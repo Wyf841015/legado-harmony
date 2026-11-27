@@ -17,6 +17,7 @@
  * 沿用 P4 书架页的处理办法：不用 CustomDialogController / bindMenu，改用页面内浮层自绘，
  * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
  */
+import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   BookSourceViewModel,
@@ -653,6 +654,14 @@ struct BookSourcePage {
           .padding({ left: 8, right: 8 })
           .onClick(() => {
             this.vm.openExportPanel();
+          })
+        Text('登录')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 8, right: 8 })
+          .onClick(() => {
+            router.pushUrl({ url: 'pages/SourceLoginPage' }).catch(() => {});
           })
       }
     }

@@ -425,12 +425,26 @@ struct SettingsPage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
+      Text('\u2315')
+        .fontSize(16)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(MD3_TOUCH_TARGET_MIN)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('搜索设置')
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
+        })
+
       Text(this.vm.colorSchemeDisplayName())
         .fontSize(META_FONT_SIZE)
         .fontColor(this.colors.onSurfaceVariant)
         .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .borderRadius(MD3_RADIUS_FULL)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.secondaryContainer, 0.6))
+        .margin({ left: 8 })
     }
     .width('100%')
     .height(HEADER_HEIGHT)

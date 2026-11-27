@@ -48,6 +48,8 @@
     "pages/ImportLocalPage",
     "pages/ImportRemotePage",
     "pages/TxtTocRulePreviewPage",
-    "pages/WebViewPage"
+    "pages/WebViewPage",
+    "pages/SettingsSearchPage",
+    "pages/SourceLoginPage"
   ]
 }
