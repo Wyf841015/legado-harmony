@@ -791,12 +791,9 @@ export class RssParser {
 
     // 摘要与正文
     item.description = RssParser.childText(node, ['description', 'summary', 'subtitle']).trim();
+    // content:encoded（本地名 encoded）优先，其次 Atom <content> / RDF <body>
     item.content = RssParser.elementText(
       RssParser.childElement(node, ['encoded', 'content', 'body'])).trim();
-    if (item.content.length === 0) {
-      // Atom 的 type="xhtml" 内容有时整段塞在 content 里，summary 也没有
-      item.content = '';
-    }
     if (item.description.length === 0) {
       item.description = item.content;
     }

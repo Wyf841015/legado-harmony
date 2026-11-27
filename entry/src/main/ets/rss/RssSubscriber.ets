@@ -370,11 +370,11 @@ export class RssSubscriber {
   // ── 收藏状态（只记标记，收藏实体由装配层落 rssStars） ──
 
   setStar(origin: string, link: string, starred: boolean = true): boolean {
-    const scope: string = RssSubscriber.keyOf(origin.trim(),
-      RssSubscriber.normalizeLink(link));
-    if (scope.length === 0 || RssSubscriber.normalizeLink(link).length === 0) {
+    const normalized: string = RssSubscriber.normalizeLink(link);
+    if (normalized.length === 0) {
       return false;
     }
+    const scope: string = RssSubscriber.keyOf(origin.trim(), normalized);
     if (starred) {
       this.starSet.add(scope);
     } else {

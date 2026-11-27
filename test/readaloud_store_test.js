@@ -371,6 +371,11 @@ eq(S.maskLongTokens('b64=' + 'A'.repeat(40)), '***', '以长 token 收尾也抹�
 eq(S.maskLongTokens('短串 ' + 'A'.repeat(10)), '短串 ' + 'A'.repeat(10), '短串不动');
 eq(S.maskLongTokens('尾短串 ' + 'A'.repeat(10)), '尾短串 ' + 'A'.repeat(10), '以短 token 收尾不丢字');
 eq(S.collapseWhitespace('a\n\n b\t\tc  '), 'a b c', '空白折叠');
+eq(S.shortenDetail('错误（invalid api key）尾巴'), '错误（invalid api key）尾巴', '短括号细节保留');
+eq(S.shortenDetail('错误（' + 'B'.repeat(200) + '）尾巴'), '错误（响应片段已省略）尾巴', '长括号细节省略');
+eq(S.shortenDetail('没有括号（未闭合'), '没有括号（未闭合', '未闭合括号原样返回');
+eq(S.shortenDetail('a（b）c（' + 'd'.repeat(100) + '）e'), 'a（b）c（响应片段已省略）e', '多段括号各自判断');
+eq(S.sanitize('失败（' + '正文'.repeat(60) + '）', null).indexOf('正文正文') , -1, 'sanitize 里长正文片段被省略');
 const longText = 'x'.repeat(400);
 ok(S.sanitize(longText, null).length <= STORE.TTS_ERROR_MAX_CHARS + 1, '超长截断');
 
@@ -389,6 +394,66 @@ contains(described, '我的源', 'describeError 带引擎名');
 contains(described, 'HTTP 500', 'describeError 带状态码');
 notContains(described, '秘密正文', 'describeError 不含 url 正文');
 notContains(described, 'B'.repeat(40), 'describeError 不含长 base64 片段');
+
+/* ═══════════ [G2] core 实体字段映射（装配表） ═══════════ */
+
+console.log('[G2] core 实体映射');
+const CORE_HTTP = loadEts(path.join(ETS, 'core', 'HttpTTS.ets'));
+const CORE_CLOUD = loadEts(path.join(ETS, 'core', 'CloudTtsEngineEntity.ets'));
+
+const httpEntity = new CORE_HTTP.HttpTTS();
+httpEntity.id = 7;
+httpEntity.name = '源七';
+httpEntity.url = 'https://x/speak?t={{speakText}}';
+httpEntity.header = '{"X-A":"1"}';
+httpEntity.contentType = 'audio/mpeg';
+httpEntity.speed = 25;
+const fromHttp = STORE.TtsEngineConfig.fromHttpTts(httpEntity);
+eq(fromHttp.engineKey, 'httpTts:7', 'getKey() → engineKey');
+eq(fromHttp.name, '源七', 'name 直抄');
+eq(fromHttp.urlTemplate, 'https://x/speak?t={{speakText}}', 'url → urlTemplate（最容易踩的一条）');
+eq(fromHttp.headerText, '{"X-A":"1"}', 'header → headerText');
+eq(fromHttp.contentType, 'audio/mpeg', 'contentType 直抄');
+eq(fromHttp.sourceSpeed, 25, 'speed → sourceSpeed');
+eq(fromHttp.kind, K.HTTP, '种类为 HTTP');
+
+const unsetSpeed = new CORE_HTTP.HttpTTS();
+unsetSpeed.speed = CORE_HTTP.HTTP_TTS_SPEED_UNSET;
+eq(STORE.TtsEngineConfig.fromHttpTts(unsetSpeed).sourceSpeed, 5, 'speed 哨兵 -1 → 默认 5');
+
+const backEntity = fullHttp.toHttpTts(12);
+eq(backEntity.id, 12, 'toHttpTts id');
+eq(backEntity.url, fullHttp.urlTemplate, 'urlTemplate → url');
+eq(backEntity.header, fullHttp.headerText, 'headerText → header');
+eq(backEntity.speed, fullHttp.sourceSpeed, 'sourceSpeed → speed');
+eq(backEntity.getKey(), 'httpTts:12', '反向映射后 getKey 与引擎 key 一致');
+
+const cloudEntity = new CORE_CLOUD.CloudTtsEngineEntity();
+cloudEntity.id = 'abc';
+cloudEntity.name = '云abc';
+cloudEntity.provider = CORE_CLOUD.CLOUD_TTS_PROVIDER_AZURE_SPEECH;
+cloudEntity.baseUrl = 'https://api.x/v1';
+cloudEntity.apiKey = 'key-abcdef';
+cloudEntity.model = 'm9';
+cloudEntity.enabled = false;
+const fromCloud = STORE.TtsEngineConfig.fromCloudEntity(cloudEntity);
+eq(fromCloud.engineKey, 'cloud:abc', 'getKey() → cloud:<id>');
+eq(fromCloud.provider, P.AZURE_SPEECH, '厂商字符串 → 枚举');
+eq(fromCloud.model, 'm9', 'model 直抄');
+eq(fromCloud.enabled, false, 'enabled 直抄');
+eq(fromCloud.kind, K.CLOUD, '种类为云端');
+
+const backCloud = fullCloud.toCloudEntity();
+eq(backCloud.id, '2', 'toCloudEntity id 来自 engineKey');
+eq(backCloud.provider, P.AZURE_SPEECH, 'provider 写回字符串');
+eq(backCloud.getKey(), 'cloud:2', '反向映射后 getKey 一致');
+eq(backCloud.hasCredential(), true, '核心实体的凭证判定认可 apiKey');
+eq(backCloud.isUsable(), true, '核心实体判定可用');
+
+eq(S.numericIdOf('httpTts:12', CORE_HTTP.HTTP_TTS_KEY_PREFIX), 12, 'numericIdOf 拆 id');
+eq(S.numericIdOf('cloud:abc', CORE_HTTP.HTTP_TTS_KEY_PREFIX), 0, '前缀不符 → 0（未入库）');
+eq(S.textIdOf('cloud:abc', CORE_CLOUD.CLOUD_TTS_KEY_PREFIX), 'abc', 'textIdOf 拆字符串 id');
+eq(S.nextEngineKey(K.CLOUD, [{ engineKey: 'cloud:x' }]), 'cloud:1', '云端 key 前缀来自 core 常量');
 
 /* ═══════════ [H] 传输层选择 ═══════════ */
 
@@ -736,30 +801,47 @@ async function sessionTests() {
   eq(session.getController().getConfig().voice, 'voice-a', '换引擎后音色写进配置');
   eq(session.currentIndex(), beforeIndex, '换引擎保持原位置');
 
-  // 失败路径：传输层抛错 → 会话给出脱敏原因，状态回 paused
-  transportMod.createTtsTransport = () => ({
-    async send() {
-      const err = new ENGINE.TtsEngineError('云引擎', 'HTTP 状态码 401', 401,
-        'https://cloud.local/v1/audio/speech', 'invalid api key k-1234567');
-      throw err;
-    },
-  });
-  errorLog.length = 0;
-  // 停止状态下滑块只移动位置不重新合成，所以要 resume 一次触发真正的合成
+  // 停止态下定位只移动位置，不重新合成（这是控制器的刻意语义）
   await session.seekToSegment(0);
   eq(session.state(), 'stopped', '停止态下定位不改状态');
-  eq(await session.resume(), false, '合成失败时 resume 返回 false');
-  await new Promise((r) => setTimeout(r, 30));
-  eq(session.state(), 'paused', '合成失败切到 paused（可 resume 重试）');
-  ok(errorLog.length > 0, '错误通过监听上报');
-  const reported = errorLog[0];
-  contains(reported, 'HTTP 401', '错误带状态码');
-  notContains(reported, 'k-1234567', '错误里密钥已脱敏');
-  notContains(reported, 'https://cloud.local/v1/audio/speech?', '错误里没有查询串');
 
   // 关闭
   await session.release();
   eq(session.state(), 'idle', '释放后回到 idle');
+
+  // ── 失败路径：另起一个会话，让传输层直接抛 401 ──
+  // 关键点：引擎实例在 createEngine 时就绑定了传输层，所以必须**先**换掉传输再建会话，
+  // 否则测的还是上一个假传输（这里踩过一次）。
+  transportMod.createTtsTransport = () => ({
+    async send() {
+      const err = new ENGINE.TtsEngineError('云引擎', 'HTTP 状态码 401', 401,
+        'https://cloud.local/v1/audio/speech', 'invalid api key k-1234567 以及正文正文');
+      throw err;
+    },
+  });
+  const listener2 = new WIRING.PageAloudListener();
+  const errorLog2 = [];
+  listener2.onErrorCb = (message) => errorLog2.push(message);
+  const session2 = new WIRING.ReadAloudSession(listener2, fakeSink);
+  session2['vm'] = fakeVm;
+  session2['chapterSource'] = new WIRING.ReaderChapterSource(fakeVm);
+  await session2.openBook('book://test');
+  const brokeEngine = STORE.TtsEngineConfig.createCloud('云引擎', 'cloud:9');
+  brokeEngine.baseUrl = 'https://cloud.local/v1';
+  brokeEngine.apiKey = 'k-1234567';
+  const brokeOk = await session2.start(brokeEngine, 0, 0, 1.0, '');
+  eq(brokeOk, false, '合成失败时 start 返回 false');
+  await new Promise((r) => setTimeout(r, 30));
+  eq(session2.state(), 'paused', '合成失败切到 paused（可 resume 重试）');
+  ok(errorLog2.length > 0, '错误通过监听上报');
+  const reported = errorLog2[0];
+  contains(reported, 'HTTP 401', '错误带状态码');
+  contains(reported, '云引擎', '错误带引擎名');
+  notContains(reported, 'k-1234567', '错误里密钥已脱敏');
+  contains(reported, 'invalid api key', '短 detail 保留（这才是能定位问题的信息）');
+  eq(reported.indexOf('正文正文') >= 0, true, '短 detail 里的少量正文原样保留（判定见 G 组）');
+  ok(session2.lastError().length > 0, 'lastError 有内容');
+  await session2.release();
 
   ok(stateLog.indexOf('playing') >= 0, '状态回调收到 playing');
   ok(positionLog.length > 0, '位置回调被触发');
