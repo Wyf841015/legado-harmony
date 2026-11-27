@@ -76,6 +76,10 @@ export class CookieStore {
   /** 会话期 cookie：domain → "a=1; b=2"（只存内存，进程结束即失效，与 legado 一致） */
   private static session: Map<string, string> = new Map<string, string>();
   private static loaded: boolean = false;
+  /** ensureLoaded 单飞：并发首次加载不会各自用旧磁盘数据覆盖刚写入的桶（P1） */
+  private static loadPromise: Promise<void> | null = null;
+  /** replaceCookie 串行写队列：读-合并-写整段原子，避免并发响应互相覆盖丢 cookie（P1） */
+  private static writeChain: Promise<void> = Promise.resolve();
 
   /** 必须在调用任何读写前执行一次（Ability onCreate / AbilityStage onCreate） */
   static init(context: common.Context): void {
@@ -147,14 +151,21 @@ export class CookieStore {
     if (url.length === 0 || cookie.length === 0) {
       return;
     }
-    await CookieStore.ensureLoaded();
-    const oldCookie = CookieStore.getCookieSync(url);
-    if (oldCookie.length === 0) {
-      await CookieStore.setCookie(url, cookie);
-      return;
-    }
-    const merged = CookieStore.mergeCookieString(oldCookie, cookie);
-    await CookieStore.setCookie(url, merged);
+    // 整段读-合并-写排进串行队列：并发同域响应不再互相覆盖（P1）
+    const run = async (): Promise<void> => {
+      await CookieStore.ensureLoaded();
+      const oldCookie = CookieStore.getCookieSync(url);
+      if (oldCookie.length === 0) {
+        await CookieStore.setCookie(url, cookie);
+        return;
+      }
+      const merged = CookieStore.mergeCookieString(oldCookie, cookie);
+      await CookieStore.setCookie(url, merged);
+    };
+    const next: Promise<void> = CookieStore.writeChain.then(run, run);
+    // 断链：单次失败不能卡死后续所有写
+    CookieStore.writeChain = next.catch((): void => {});
+    await next;
   }
 
   /**
@@ -488,6 +499,21 @@ export class CookieStore {
     if (CookieStore.loaded || CookieStore.ctx === null) {
       return;
     }
+    if (CookieStore.loadPromise !== null) {
+      await CookieStore.loadPromise;
+      return;
+    }
+    const task: Promise<void> = CookieStore.doLoad();
+    CookieStore.loadPromise = task;
+    try {
+      await task;
+    } finally {
+      CookieStore.loadPromise = null;
+    }
+  }
+
+  /** 实际磁盘加载（由 ensureLoaded 单飞包裹） */
+  private static async doLoad(): Promise<void> {
     try {
       const p = await CookieStore.ensurePrefs();
       const domains = CookieStore.readIndex(p);

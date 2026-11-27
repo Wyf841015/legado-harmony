@@ -70,6 +70,8 @@ export class FontAntiCrawler {
       }
       // ② http(s) URL：一期不支持（HttpClient 只有 string 出口，见文件头说明）
       if (clean.startsWith('http://') || clean.startsWith('https://')) {
+        // 明确告警，避免正文永久乱码却无从定位（P2）
+        console.warn('[FontAntiCrawler] 远程字体 URL 一期未支持，反爬跳过: ' + clean.substring(0, 80));
         return null;
       }
       // ③ 本地文件：file:// 前缀剥掉，或直接当路径

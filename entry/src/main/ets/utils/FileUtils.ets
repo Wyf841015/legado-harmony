@@ -240,6 +240,16 @@ export class FileUtils {
     try {
       return await fs.access(path);
     } catch (e) {
+      // 静默吞掉会让磁盘满/权限/EBUSY 无从诊断（P2）：不存在(code 2)是正常路径不记日志，
+      // 其余打一条 warn。用宽松字段探测，避免依赖 BusinessError 的具体类型。
+      const anyErr = e as Record<string, Object>;
+      if (anyErr !== null && anyErr !== undefined) {
+        const codeVal: Object | undefined = anyErr['code'];
+        const code: number = typeof codeVal === 'number' ? codeVal as number : 0;
+        if (code !== 0 && code !== 2) {
+          console.warn('[FileUtils] access 异常 code=' + code);
+        }
+      }
       return false;
     }
   }

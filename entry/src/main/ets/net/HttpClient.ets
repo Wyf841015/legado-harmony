@@ -794,6 +794,16 @@ export class HttpClient {
       declared = HttpClient.sniffHtmlCharset(bytes);
     }
     if (declared.length > 0) {
+      // GBK 解码器对 UTF-8 字节不会失败、也不产生 U+FFFD，会静默解出乱码。
+      // 若字节本身是合法 UTF-8 而声明的是非 UTF-8 编码，优先按 UTF-8（P2）。
+      const declaredIsUtf8: boolean = HttpClient.normalizeCharset(declared) === CHARSET_UTF8;
+      if (!declaredIsUtf8 && HttpClient.isValidUtf8(bytes)) {
+        const utf8attempt = HttpClient.tryDecode(bytes, CHARSET_UTF8, false);
+        if (utf8attempt.ok) {
+          const r: DecodeResult = { text: utf8attempt.text, charset: CHARSET_UTF8 };
+          return r;
+        }
+      }
       const attempt = HttpClient.tryDecode(bytes, declared, true);
       if (attempt.ok) {
         const r: DecodeResult = { text: attempt.text, charset: declared };
