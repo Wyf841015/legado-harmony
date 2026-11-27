@@ -1,0 +1,568 @@
+/**
+ * 书籍语音绑定页（书籍详情 → 语音旁白 / 上游 MainRouteBookVoiceCasting）。
+ *
+ * 迁移来源（GPL-3.0，legado 上游）：
+ *   ui/book/voice/BookVoiceCastingActivity.kt
+ *
+ * 职责：为「某本书」的每个说话主体（旁白 / 各角色 / 默认）指定 TTS 音色。
+ *   表：book_voice_bindings（主键 bookUrl + subjectType + subjectId）
+ *   subjectType：narrator（旁白）/ character（角色）/ default（兜底）
+ *   subjectId：character 时是 book_character_profiles.id，其余为空串
+ *
+ * 设计要点：
+ *   · 角色名从 book_character_profiles 反查，不把名字冗余进绑定表（上游同样的口径）
+ *   · locked=1 表示用户手工锁定，AI 自动分配不会覆盖（这里在 UI 上直接体现）
+ *   · 修改绑定是 upsert 语义，未绑定的角色也能直接加一条
+ *
+ * 未覆盖（如实标注）：从音色池里可视化挑音色（需要先有 TTS 引擎可用音色列表，
+ * 本工程 TTS 引擎管理页尚未移植），所以当前用「填音色 ID」的方式；拿到引擎后
+ * 这里换成选择器即可，数据层不用改。
+ */
+import { router } from '@kit.ArkUI';
+import { relationalStore } from '@kit.ArkData';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DbProvider } from '../data/db/DbProvider';
+import { VoiceBindingDao, VoiceBindingRow } from '../data/dao/VoiceDao';
+import { CharacterProfileDao } from '../data/dao/BookLoreDao';
+import { BookCharacterProfile } from '../core/BookKnowledge';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+/** 旁白主体的固定 id */
+const SUBJECT_NARRATOR: string = 'narrator';
+/** 兜底主体的固定 id */
+const SUBJECT_DEFAULT: string = 'default';
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 主体展示名 */
+function subjectLabelOf(row: VoiceBindingRow, names: Map<string, string>): string {
+  if (row.subjectType === SUBJECT_NARRATOR) {
+    return '旁白';
+  }
+  if (row.subjectType === SUBJECT_DEFAULT) {
+    return '默认兜底';
+  }
+  const n: string | undefined = names.get(row.subjectId);
+  return n !== undefined ? n : `角色 ${row.subjectId.substring(0, 8)}`;
+}
+
+class CastingParams {
+  bookUrl: string = '';
+  bookName: string = '';
+}
+
+@Entry
+@Component
+struct BookVoiceCastingPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private bookUrl: string = '';
+  @State private bookName: string = '';
+  @State private bindings: VoiceBindingRow[] = [];
+  @State private characters: BookCharacterProfile[] = [];
+  @State private isLoading: boolean = false;
+  @State private loadError: string = '';
+  /** characterId → 姓名 */
+  @State private names: Map<string, string> = new Map();
+
+  /* 编辑弹窗 */
+  @State private showEditor: boolean = false;
+  @State private edSubjectType: string = SUBJECT_NARRATOR;
+  @State private edSubjectId: string = '';
+  @State private edSubjectLabel: string = '';
+  @State private edVoiceId: string = '';
+  @State private edLocked: boolean = true;
+
+  private dao: VoiceBindingDao | null = null;
+  private charDao: CharacterProfileDao | null = null;
+
+  aboutToAppear(): void {
+    const params = router.getParams() as CastingParams;
+    if (params !== undefined && params !== null) {
+      this.bookUrl = params.bookUrl !== undefined ? params.bookUrl : '';
+      this.bookName = params.bookName !== undefined ? params.bookName : '';
+    }
+    if (this.bookUrl.length === 0) {
+      this.loadError = '缺少 bookUrl 参数';
+      return;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      this.dao = new VoiceBindingDao(store);
+      this.charDao = new CharacterProfileDao(store);
+      return this.load();
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private async load(): Promise<void> {
+    if (this.dao === null) {
+      return;
+    }
+    this.isLoading = true;
+    this.loadError = '';
+    try {
+      this.bindings = await this.dao.byBook(this.bookUrl);
+      if (this.charDao !== null) {
+        this.characters = await this.charDao.byBook(this.bookUrl, false);
+        const m = new Map<string, string>();
+        for (let i = 0; i < this.characters.length; i++) {
+          m.set(this.characters[i].id, this.characters[i].name);
+        }
+        this.names = m;
+      }
+    } catch (raw) {
+      this.loadError = raw instanceof Error ? raw.message : String(raw);
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  /** 该主体是否已有绑定 */
+  private hasBinding(subjectType: string, subjectId: string): boolean {
+    for (let i = 0; i < this.bindings.length; i++) {
+      const b: VoiceBindingRow = this.bindings[i];
+      if (b.subjectType === subjectType && b.subjectId === subjectId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private voiceIdOf(subjectType: string, subjectId: string): string {
+    for (let i = 0; i < this.bindings.length; i++) {
+      const b: VoiceBindingRow = this.bindings[i];
+      if (b.subjectType === subjectType && b.subjectId === subjectId) {
+        return b.voiceId;
+      }
+    }
+    return '';
+  }
+
+  private openEditor(subjectType: string, subjectId: string, label: string): void {
+    this.edSubjectType = subjectType;
+    this.edSubjectId = subjectId;
+    this.edSubjectLabel = label;
+    this.edVoiceId = this.voiceIdOf(subjectType, subjectId);
+    this.edLocked = true;
+    this.showEditor = true;
+  }
+
+  private submit(): void {
+    const voiceId: string = this.edVoiceId.trim();
+    if (voiceId.length === 0) {
+      ToastHelper.short('音色 ID 不能为空');
+      return;
+    }
+    if (this.dao === null) {
+      return;
+    }
+    const now: number = Date.now();
+    const row = new VoiceBindingRow();
+    row.bookUrl = this.bookUrl;
+    row.subjectType = this.edSubjectType;
+    row.subjectId = this.edSubjectId;
+    row.voiceId = voiceId;
+    row.locked = this.edLocked;
+    row.source = 'user';
+    row.confidence = 1;
+    row.createdAt = now;
+    row.updatedAt = now;
+    this.dao.upsert(row).then((): Promise<void> => this.load()).then((): void => {
+      this.showEditor = false;
+      ToastHelper.short('已保存绑定');
+    }).catch((e: Error) => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
+  private removeBinding(b: VoiceBindingRow): void {
+    if (this.dao === null) {
+      return;
+    }
+    this.dao.remove(this.bookUrl, b.subjectType, b.subjectId).then((): Promise<void> => this.load())
+      .then((): void => {
+        ToastHelper.short('已解除绑定');
+      }).catch((e: Error) => {
+        ToastHelper.short(`解除失败：${e.message}`);
+      });
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        this.topBar()
+
+        Scroll() {
+          Column() {
+            this.fixedCard()
+            if (this.characters.length > 0) {
+              this.characterCard()
+            }
+            if (this.bindings.length > 0) {
+              this.bindingListCard()
+            }
+            this.noteCard()
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      if (this.showEditor) {
+        this.editorOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Column() {
+        Text('语音旁白')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+        Text(this.bookName.length > 0 ? this.bookName : `${this.bindings.length} 条绑定`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 4 })
+      Text('\u21BB')
+        .fontSize(18)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('刷新')
+        .onClick((): void => {
+          this.load().catch((e: Error) => {
+            ToastHelper.short(`刷新失败：${e.message}`);
+          });
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /* ─────────── 旁白 / 默认 ─────────── */
+
+  @Builder
+  fixedCard() {
+    Column() {
+      Text('固定主体')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 8 })
+      this.fixedRow(SUBJECT_NARRATOR, '旁白', '叙述性文字使用的音色')
+      Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+      this.fixedRow(SUBJECT_DEFAULT, '默认兜底', '未匹配到角色时使用的音色')
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  fixedRow(subjectType: string, label: string, desc: string) {
+    Row() {
+      Column() {
+        Text(label)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+        Text(desc)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Text(this.voiceIdOf(subjectType, '').length > 0 ? this.voiceIdOf(subjectType, '') : '未设置')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.voiceIdOf(subjectType, '').length > 0
+          ? this.colors.primary : this.colors.onSurfaceVariant)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .constraintSize({ maxWidth: '40%' })
+        .margin({ left: 8 })
+      Text('\u203A')
+        .fontSize(16)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ left: 6 })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
+    .alignItems(VerticalAlign.Center)
+    .onClick((): void => {
+      this.openEditor(subjectType, '', label);
+    })
+  }
+
+  /* ─────────── 角色 ─────────── */
+
+  @Builder
+  characterCard() {
+    Column() {
+      Text(`角色（${this.characters.length}）`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 6 })
+      ForEach(this.characters, (c: BookCharacterProfile, idx: number) => {
+        Row() {
+          Text(c.name.length > 0 ? c.name : '(未命名)')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text(this.voiceIdOf('character', c.id).length > 0
+            ? this.voiceIdOf('character', c.id) : '未设置')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.voiceIdOf('character', c.id).length > 0
+              ? this.colors.primary : this.colors.onSurfaceVariant)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: '40%' })
+            .margin({ left: 8 })
+          Text('\u203A')
+            .fontSize(16)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ left: 6 })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => {
+          this.openEditor('character', c.id, c.name);
+        })
+        if (idx < this.characters.length - 1) {
+          Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+        }
+      }, (c: BookCharacterProfile) => c.id)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 已有绑定 ─────────── */
+
+  @Builder
+  bindingListCard() {
+    Column() {
+      Text(`已绑定（${this.bindings.length}）`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 6 })
+      ForEach(this.bindings, (b: VoiceBindingRow) => {
+        Row() {
+          Column() {
+            Row() {
+              Text(subjectLabelOf(b, this.names))
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (b.locked) {
+                Text('锁定')
+                  .fontSize(HMOS_FONT_CAPTION_L)
+                  .fontColor(this.colors.tertiary)
+                  .height(18)
+                  .padding({ left: 5, right: 5 })
+                  .borderRadius(HMOS_RADIUS_TAG)
+                  .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
+                  .margin({ left: 6 })
+              }
+            }
+            .width('100%')
+            Text(`${b.voiceId} · ${b.source}`)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .margin({ top: 2 })
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          Text('解除')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.error)
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
+            .onClick((): void => {
+              this.removeBinding(b);
+            })
+        }
+        .width('100%')
+        .padding({ top: 6, bottom: 6 })
+        .alignItems(VerticalAlign.Center)
+      }, (b: VoiceBindingRow) => `${b.subjectType}|${b.subjectId}`)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  noteCard() {
+    Column() {
+      Text('说明')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Text('· 绑定决定「谁说的话用哪个音色」，朗读时按 paragraph → 角色 → 默认 的顺序查找\n'
+        + '· 锁定的绑定不会被自动分配覆盖\n'
+        + '· 当前用「填音色 ID」的方式设置：TTS 引擎与音色列表页尚未移植，'
+        + '拿到引擎后这里会换成可视化选择器（数据层不用改）')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .lineHeight(17)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 编辑弹窗 ─────────── */
+
+  @Builder
+  editorOverlay() {
+    Column() {
+      Column() {
+        Text(`设置音色 · ${this.edSubjectLabel}`)
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 12 })
+
+        Text('音色 ID')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+        TextInput({ text: this.edVoiceId, placeholder: '如：zh-CN-XiaoxiaoNeural' })
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .margin({ top: 4, bottom: 10 })
+          .onChange((v: string): void => {
+            this.edVoiceId = v;
+          })
+
+        Row() {
+          Text('锁定（不被自动分配覆盖）')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.edLocked })
+            .selectedColor(this.colors.primary)
+            .onChange((v: boolean): void => {
+              this.edLocked = v;
+            })
+        }
+        .width('100%')
+        .height(HMOS_TOUCH_TARGET_MIN)
+
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.showEditor = false;
+            })
+          Text('保存')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.submit();
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+      }
+      .width('88%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+}

@@ -37,25 +37,25 @@ export const BGM_VOLUME_MAX: number = 1;
 
 /** 取字符串字段；缺失/类型不符 → def */
 function readStr(o: Record<string, ESObject>, key: string, def: string): string {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'string' ? v as string : def;
 }
 
 /** 取整数（Int / Long 毫秒、字节数）；缺失/类型不符 → def */
 function readInt(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? Math.round(v as number) : def;
 }
 
 /** 取浮点（Float 音量）；缺失/类型不符 → def */
 function readFloat(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? v as number : def;
 }
 
 /** 取布尔字段；兼容 SQLite 的 0/1 与 "1"/"true" */
 function readBool(o: Record<string, ESObject>, key: string, def: boolean): boolean {
-  const v = o[key];
+  const v: ESObject = o[key];
   if (typeof v === 'boolean') {
     return v as boolean;
   }

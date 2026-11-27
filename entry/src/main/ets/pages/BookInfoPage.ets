@@ -612,6 +612,19 @@ export struct BookInfoPage {
           });
         })
 
+      Text('旁白')
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 8, right: 8 })
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          router.pushUrl({
+            url: 'pages/BookVoiceCastingPage',
+            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+          });
+        })
+
       Text(this.vm.isLoadingInfo ? '刷新中' : '刷新')
         .fontSize(SMALL_FONT_SIZE)
         .fontColor(this.vm.isLoadingInfo ? this.tertiaryColor() : this.colors.primary)

@@ -986,6 +986,16 @@ struct SettingsPage {
           },
         })
         MdListItem({
+          title: '语音设置',
+          subtitle: '音色池 / BGM / 以角色规则 / 音效',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/VoiceSettingsPage', params: { tab: 'pool' } });
+          },
+        })
+        MdListItem({
           title: '书源管理',
           subtitle: '导入 / 校验 / 启停书源',
           showArrow: true,

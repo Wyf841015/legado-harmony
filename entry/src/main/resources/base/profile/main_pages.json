@@ -42,6 +42,8 @@
     "pages/BookLorePage",
     "pages/MangaReaderPage",
     "pages/VideoPlayPage",
-    "pages/SearchContentPage"
+    "pages/SearchContentPage",
+    "pages/VoiceSettingsPage",
+    "pages/BookVoiceCastingPage"
   ]
 }

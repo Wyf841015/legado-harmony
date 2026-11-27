@@ -1,0 +1,992 @@
+/**
+ * 语音设置页（设置 → 语音；书籍详情 → 语音旁白也走这里）。
+ *
+ * 迁移来源（GPL-3.0，legado 上游 HapeLee/legado-with-MD3 的朗读增强部分）：
+ *   一个页面对齐上游 5 个路由：
+ *     MainRouteVoicePool（音色池）
+ *     MainRouteBgmPool（BGM 池）
+ *     MainRouteRegexCastRule + MainRouteMultiRoleRule（正则以角色 / 多角色规则，同一套规则表）
+ *     MainRouteVoiceEffect（音效预设）
+ *   上游拆成 4-5 个 Activity，数据同源（同一组 voice_* / bgm_* / regex_cast_* 表）、
+ *   交互同构（列表 + 增删 + 开关）。这里用「一页 + 四 tab」表达。
+ *
+ * tab：
+ *   音色池 — 池列表（名称/分组/默认/启用）+ 展开看成员 + 新建 + 删除
+ *   BGM    — 池列表 + 曲目库（名称/时长/音量/启用）
+ *   以角色 — 正则规则（名称/匹配式/是否正则/作用域/启停）+ 新建 + 删除
+ *   音效   — 预设（音高/语速/混响/金属度/内置标记）
+ *
+ * 未覆盖（如实标注）：MainRouteCastCapsuleStyle（角色胶囊样式）、
+ * MainRouteMultiRoleRecognition（识别结果人工校正）—— 需要识别流水线先跑起来才有意义，
+ * 本页底部列明，不做点了没反应的入口。
+ *
+ * 数据：data/dao/VoiceDao.ets（本次新建，5 个 DAO）
+ */
+import { router } from '@kit.ArkUI';
+import { relationalStore } from '@kit.ArkData';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DbProvider } from '../data/db/DbProvider';
+import {
+  VoicePoolDao, BgmPoolDao, RegexCastRuleDao, VoiceEffectPresetDao
+} from '../data/dao/VoiceDao';
+import { VoicePool, VoicePoolMember } from '../core/VoicePoolEntities';
+import { BgmPool, BgmTrack } from '../core/BgmPoolEntities';
+import { RegexCastRule } from '../core/RegexCastRule';
+import { VoiceEffectPreset } from '../core/VoiceEffectPreset';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+class VoiceTab {
+  key: string = '';
+  label: string = '';
+
+  constructor(key: string, label: string) {
+    this.key = key;
+    this.label = label;
+  }
+}
+
+const VOICE_TABS: VoiceTab[] = [
+  new VoiceTab('pool', '音色池'),
+  new VoiceTab('bgm', 'BGM'),
+  new VoiceTab('cast', '以角色'),
+  new VoiceTab('effect', '音效')
+];
+
+/** 毫秒 → m:ss */
+function durationText(ms: number): string {
+  if (ms <= 0) {
+    return '—';
+  }
+  const total: number = Math.floor(ms / 1000);
+  const m: number = Math.floor(total / 60);
+  const s: number = total % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+class VoiceParams {
+  /** 初始 tab：pool / bgm / cast / effect */
+  tab: string = 'pool';
+}
+
+@Entry
+@Component
+struct VoiceSettingsPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private activeTab: string = 'pool';
+  @State private isLoading: boolean = false;
+  @State private loadError: string = '';
+
+  @State private pools: VoicePool[] = [];
+  @State private bgmPools: BgmPool[] = [];
+  @State private tracks: BgmTrack[] = [];
+  @State private rules: RegexCastRule[] = [];
+  @State private effects: VoiceEffectPreset[] = [];
+
+  /** 展开的音色池 id（'' = 无） */
+  @State private expandedPool: string = '';
+  @State private poolMembers: VoicePoolMember[] = [];
+  /** 展开的 BGM 池曲目 */
+  @State private expandedBgm: string = '';
+  @State private bgmTracks: BgmTrack[] = [];
+
+  /* 新建弹窗（按 tab 复用同一套输入） */
+  @State private showEditor: boolean = false;
+  @State private fName: string = '';
+  @State private fPattern: string = '';
+  @State private fUseRegex: boolean = true;
+  @State private fScope: string = '';
+
+  /* 删除确认 */
+  @State private deleteKind: string = '';
+  @State private deleteId: string = '';
+  @State private deleteName: string = '';
+
+  private poolDao: VoicePoolDao | null = null;
+  private bgmDao: BgmPoolDao | null = null;
+  private ruleDao: RegexCastRuleDao | null = null;
+  private effectDao: VoiceEffectPresetDao | null = null;
+
+  aboutToAppear(): void {
+    const params = router.getParams() as VoiceParams;
+    if (params !== undefined && params !== null && params.tab !== undefined && params.tab.length > 0) {
+      this.activeTab = params.tab;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      this.poolDao = new VoicePoolDao(store);
+      this.bgmDao = new BgmPoolDao(store);
+      this.ruleDao = new RegexCastRuleDao(store);
+      this.effectDao = new VoiceEffectPresetDao(store);
+      return this.loadAll();
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private async loadAll(): Promise<void> {
+    this.isLoading = true;
+    this.loadError = '';
+    try {
+      if (this.poolDao !== null) {
+        this.pools = await this.poolDao.allPools();
+      }
+      if (this.bgmDao !== null) {
+        this.bgmPools = await this.bgmDao.allPools();
+        this.tracks = await this.bgmDao.allTracks();
+      }
+      if (this.ruleDao !== null) {
+        this.rules = await this.ruleDao.allRules();
+      }
+      if (this.effectDao !== null) {
+        this.effects = await this.effectDao.all();
+      }
+    } catch (raw) {
+      this.loadError = raw instanceof Error ? raw.message : String(raw);
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  private countOf(key: string): number {
+    if (key === 'pool') {
+      return this.pools.length;
+    }
+    if (key === 'bgm') {
+      return this.bgmPools.length;
+    }
+    if (key === 'cast') {
+      return this.rules.length;
+    }
+    return this.effects.length;
+  }
+
+  /* ── 音色池展开 ── */
+
+  private togglePool(p: VoicePool): void {
+    if (this.expandedPool === p.id) {
+      this.expandedPool = '';
+      this.poolMembers = [];
+      return;
+    }
+    this.expandedPool = p.id;
+    this.poolMembers = [];
+    if (this.poolDao !== null) {
+      this.poolDao.membersOf(p.id).then((list: VoicePoolMember[]) => {
+        this.poolMembers = list;
+      }).catch(() => {});
+    }
+  }
+
+  /* ── BGM 池展开 ── */
+
+  private toggleBgm(p: BgmPool): void {
+    if (this.expandedBgm === p.id) {
+      this.expandedBgm = '';
+      this.bgmTracks = [];
+      return;
+    }
+    this.expandedBgm = p.id;
+    this.bgmTracks = [];
+    if (this.bgmDao !== null) {
+      this.bgmDao.tracksOf(p.id).then((list: BgmTrack[]) => {
+        this.bgmTracks = list;
+      }).catch(() => {});
+    }
+  }
+
+  /* ── 新建 ── */
+
+  private openEditor(): void {
+    this.fName = '';
+    this.fPattern = '';
+    this.fUseRegex = true;
+    this.fScope = '';
+    this.showEditor = true;
+  }
+
+  private submit(): void {
+    const name: string = this.fName.trim();
+    if (name.length === 0) {
+      ToastHelper.short('名称不能为空');
+      return;
+    }
+    const now: number = Date.now();
+    if (this.activeTab === 'pool' && this.poolDao !== null) {
+      const p = new VoicePool();
+      p.id = `vp_${now}`;
+      p.name = name;
+      p.enabled = true;
+      p.createdAt = now;
+      p.updatedAt = now;
+      this.poolDao.insertPool(p).then((): Promise<void> => this.loadAll()).then((): void => {
+        this.showEditor = false;
+        ToastHelper.short('已新建音色池');
+      }).catch((e: Error) => {
+        ToastHelper.short(`新建失败：${e.message}`);
+      });
+    } else if (this.activeTab === 'bgm' && this.bgmDao !== null) {
+      const p = new BgmPool();
+      p.id = `bp_${now}`;
+      p.name = name;
+      p.enabled = true;
+      p.createdAt = now;
+      p.updatedAt = now;
+      this.bgmDao.insertPool(p).then((): Promise<void> => this.loadAll()).then((): void => {
+        this.showEditor = false;
+        ToastHelper.short('已新建 BGM 池');
+      }).catch((e: Error) => {
+        ToastHelper.short(`新建失败：${e.message}`);
+      });
+    } else if (this.activeTab === 'cast' && this.ruleDao !== null) {
+      if (this.fPattern.trim().length === 0) {
+        ToastHelper.short('匹配式不能为空');
+        return;
+      }
+      const r = new RegexCastRule();
+      r.id = now;  // RegexCastRule.id 是 INTEGER 主键
+      r.name = name;
+      r.pattern = this.fPattern.trim();
+      r.useRegex = this.fUseRegex;
+      r.poolKind = 'voice';
+      r.scope = this.fScope.trim();
+      r.enabled = true;
+      r.order = this.rules.length;
+      r.createdAt = now;
+      r.updatedAt = now;
+      this.ruleDao.insert(r).then((): Promise<void> => this.loadAll()).then((): void => {
+        this.showEditor = false;
+        ToastHelper.short('已新建匹配规则');
+      }).catch((e: Error) => {
+        ToastHelper.short(`新建失败：${e.message}`);
+      });
+    } else if (this.activeTab === 'effect' && this.effectDao !== null) {
+      const p = new VoiceEffectPreset();
+      p.name = name;
+      p.pitch = 1;
+      p.speed = 1;
+      p.metal = false;
+      p.enabled = true;
+      p.builtin = false;
+      p.order = this.effects.length;
+      p.createdAt = now;
+      p.updatedAt = now;
+      this.effectDao.upsert(p).then((): Promise<void> => this.loadAll()).then((): void => {
+        this.showEditor = false;
+        ToastHelper.short('已新建音效预设');
+      }).catch((e: Error) => {
+        ToastHelper.short(`新建失败：${e.message}`);
+      });
+    }
+  }
+
+  private confirmDelete(kind: string, id: string, name: string): void {
+    this.deleteKind = kind;
+    this.deleteId = id;
+    this.deleteName = name;
+  }
+
+  private doDelete(): void {
+    const kind: string = this.deleteKind;
+    const id: string = this.deleteId;
+    this.deleteKind = '';
+    this.deleteId = '';
+    this.deleteName = '';
+    let op: Promise<void> | null = null;
+    if (kind === 'pool' && this.poolDao !== null) {
+      op = this.poolDao.deletePool(id);
+    } else if (kind === 'bgm' && this.bgmDao !== null) {
+      op = this.bgmDao.deletePool(id);
+    } else if (kind === 'cast' && this.ruleDao !== null) {
+      // deleteById 接收 number（regex_cast_rules 主键是 INTEGER）
+      op = this.ruleDao.deleteById(parseInt(id));
+    } else if (kind === 'effect' && this.effectDao !== null) {
+      op = this.effectDao.deleteBuiltinFalse(id);
+    }
+    if (op === null) {
+      return;
+    }
+    op.then((): Promise<void> => this.loadAll()).then((): void => {
+      ToastHelper.short('已删除');
+    }).catch((e: Error) => {
+      ToastHelper.short(`删除失败：${e.message}`);
+    });
+  }
+
+  /** 新建按钮文案（按 tab 变） */
+  private addLabel(): string {
+    if (this.activeTab === 'pool') {
+      return '新建音色池';
+    }
+    if (this.activeTab === 'bgm') {
+      return '新建 BGM 池';
+    }
+    if (this.activeTab === 'cast') {
+      return '新建匹配规则';
+    }
+    return '新建音效预设';
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        this.topBar()
+        this.tabBar()
+
+        Scroll() {
+          Column() {
+            if (this.activeTab === 'pool') {
+              this.poolTab()
+            } else if (this.activeTab === 'bgm') {
+              this.bgmTab()
+            } else if (this.activeTab === 'cast') {
+              this.castTab()
+            } else {
+              this.effectTab()
+            }
+            this.limitsCard()
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      if (this.showEditor) {
+        this.editorOverlay()
+      } else if (this.deleteId.length > 0) {
+        this.deleteOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text('语音设置')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+      Text('\uFF0B')
+        .fontSize(18)
+        .fontColor(this.colors.onPrimary)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.primary)
+        .accessibilityDescription(this.addLabel())
+        .onClick((): void => {
+          this.openEditor();
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  tabBar() {
+    Row() {
+      ForEach(VOICE_TABS, (t: VoiceTab) => {
+        Column() {
+          Text(`${t.label} ${this.countOf(t.key)}`)
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.activeTab === t.key ? this.colors.primary : this.colors.onSurfaceVariant)
+            .height(32)
+          Divider()
+            .strokeWidth(2)
+            .color(this.activeTab === t.key ? this.colors.primary : Color.Transparent)
+            .width(20)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Center)
+        .onClick((): void => {
+          this.activeTab = t.key;
+        })
+      }, (t: VoiceTab) => t.key)
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 4 })
+    .backgroundColor(this.colors.surface)
+  }
+
+  /* ─────────── 音色池 ─────────── */
+
+  @Builder
+  poolTab() {
+    if (this.pools.length === 0) {
+      this.emptyView('还没有音色池\n音色池把多个 TTS 音色打包成一组，朗读时轮换使用')
+    } else {
+      ForEach(this.pools, (p: VoicePool) => {
+        Column() {
+          Row() {
+            Column() {
+              Text(p.name)
+                .fontSize(HMOS_FONT_BODY_L)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.colors.onSurface)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              Row() {
+                if (p.groupName.length > 0) {
+                  Text(p.groupName)
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.colors.primary)
+                    .height(20)
+                    .padding({ left: 6, right: 6 })
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+                }
+                if (p.isDefault) {
+                  Text('默认')
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.colors.tertiary)
+                    .height(20)
+                    .padding({ left: 6, right: 6 })
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
+                    .margin({ left: 6 })
+                }
+                Blank()
+              }
+              .width('100%')
+              .margin({ top: 4 })
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+            Text(this.expandedPool === p.id ? '\u02C4' : '\u02C6')
+              .fontSize(16)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ left: 8 })
+          }
+          .width('100%')
+
+          if (this.expandedPool === p.id) {
+            if (this.poolMembers.length === 0) {
+              Text('这个池还没有成员音色')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ top: 8 })
+            } else {
+              Text(`成员 ${this.poolMembers.length}`)
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.primary)
+                .width('100%')
+                .margin({ top: 8, bottom: 4 })
+              ForEach(this.poolMembers, (m: VoicePoolMember) => {
+                Text(`· ${m.voiceId}${m.enabled ? '' : '（已禁用）'}`)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .width('100%')
+                  .margin({ bottom: 2 })
+              }, (m: VoicePoolMember) => m.voiceId)
+            }
+            Text('删除')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.error)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
+              .margin({ top: 8 })
+              .onClick((): void => {
+                this.confirmDelete('pool', p.id, p.name);
+              })
+          }
+        }
+        .width('100%')
+        .padding(HMOS_GAP_CARD)
+        .margin({ bottom: 8 })
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerLow)
+        .onClick((): void => {
+          this.togglePool(p);
+        })
+      }, (p: VoicePool) => p.id)
+    }
+  }
+
+  /* ─────────── BGM ─────────── */
+
+  @Builder
+  bgmTab() {
+    if (this.bgmPools.length === 0 && this.tracks.length === 0) {
+      this.emptyView('还没有 BGM\nBGM 池用于朗读时按场景播放背景音乐')
+    } else {
+      if (this.bgmPools.length > 0) {
+        Text(`BGM 池（${this.bgmPools.length}）`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 6 })
+        ForEach(this.bgmPools, (p: BgmPool) => {
+          Column() {
+            Row() {
+              Text(p.name)
+                .fontSize(HMOS_FONT_BODY_L)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+              Text(this.expandedBgm === p.id ? '\u02C4' : '\u02C6')
+                .fontSize(16)
+                .fontColor(this.colors.onSurfaceVariant)
+            }
+            .width('100%')
+            if (this.expandedBgm === p.id) {
+              if (this.bgmTracks.length === 0) {
+                Text('这个池还没有曲目')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .width('100%')
+                  .margin({ top: 6 })
+              } else {
+                ForEach(this.bgmTracks, (t: BgmTrack) => {
+                  Text(`· ${t.name} · ${durationText(t.durationMs)}`)
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .width('100%')
+                    .margin({ top: 4 })
+                }, (t: BgmTrack) => t.id)
+              }
+              Text('删除')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.error)
+                .height(28)
+                .padding({ left: 12, right: 12 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
+                .margin({ top: 8 })
+                .onClick((): void => {
+                  this.confirmDelete('bgm', p.id, p.name);
+                })
+            }
+          }
+          .width('100%')
+          .padding(HMOS_GAP_CARD)
+          .margin({ bottom: 8 })
+          .borderRadius(HMOS_RADIUS_CARD)
+          .backgroundColor(this.colors.surfaceContainerLow)
+          .onClick((): void => {
+            this.toggleBgm(p);
+          })
+        }, (p: BgmPool) => p.id)
+      }
+
+      if (this.tracks.length > 0) {
+        Text(`曲目库（${this.tracks.length}）`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: HMOS_GAP_CARD, bottom: 6 })
+        Column() {
+          ForEach(this.tracks, (t: BgmTrack) => {
+            Row() {
+              Column() {
+                Text(t.name)
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                Text(t.path)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+              Text(durationText(t.durationMs))
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+            }
+            .width('100%')
+            .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
+            .alignItems(VerticalAlign.Center)
+          }, (t: BgmTrack) => t.id)
+        }
+        .width('100%')
+        .padding(HMOS_GAP_CARD)
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerLow)
+      }
+    }
+  }
+
+  /* ─────────── 以角色（正则规则） ─────────── */
+
+  @Builder
+  castTab() {
+    if (this.rules.length === 0) {
+      this.emptyView('还没有匹配规则\n规则决定「谁说的话用哪个音色」，支持正则与作用域')
+    } else {
+      ForEach(this.rules, (r: RegexCastRule) => {
+        Column() {
+          Row() {
+            Text(r.name.length > 0 ? r.name : '(未命名)')
+              .fontSize(HMOS_FONT_BODY_L)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.onSurface)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text(r.useRegex ? '正则' : '文本')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.primary)
+              .height(20)
+              .padding({ left: 6, right: 6 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+          }
+          .width('100%')
+          Text(r.pattern)
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurfaceVariant)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .margin({ top: 6 })
+          if (r.scope.length > 0) {
+            Text(`作用域：${r.scope}`)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ top: 4 })
+          }
+          Row() {
+            Text(r.enabled ? '已启用' : '已停用')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(r.enabled ? this.colors.primary : this.colors.onSurfaceVariant)
+            Blank()
+            Text('删除')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.error)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
+              .onClick((): void => {
+                this.confirmDelete('cast', `${r.id}`, r.name);
+              })
+          }
+          .width('100%')
+          .margin({ top: 8 })
+        }
+        .width('100%')
+        .padding(HMOS_GAP_CARD)
+        .margin({ bottom: 8 })
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerLow)
+      }, (r: RegexCastRule) => `${r.id}`)
+    }
+  }
+
+  /* ─────────── 音效 ─────────── */
+
+  @Builder
+  effectTab() {
+    if (this.effects.length === 0) {
+      this.emptyView('还没有音效预设\n预设用于调整音高、语速与混响（如「低沉」「孩子气」）')
+    } else {
+      ForEach(this.effects, (e: VoiceEffectPreset) => {
+        Column() {
+          Row() {
+            Text(e.name)
+              .fontSize(HMOS_FONT_BODY_L)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.onSurface)
+              .layoutWeight(1)
+            if (e.builtin) {
+              Text('内置')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.tertiary)
+                .height(20)
+                .padding({ left: 6, right: 6 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
+            }
+          }
+          .width('100%')
+          Text(`音高 ${e.pitch.toFixed(2)} · 语速 ${e.speed.toFixed(2)}`
+            + `${e.reverbPreset > 0 ? ` · 混响 ${e.reverbPreset}` : ''}`
+            + `${e.metal ? ' · 金属音' : ''}`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ top: 4 })
+          if (!e.builtin) {
+            Text('删除')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.error)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
+              .margin({ top: 8 })
+              .onClick((): void => {
+                this.confirmDelete('effect', e.name, e.name);
+              })
+          }
+        }
+        .width('100%')
+        .padding(HMOS_GAP_CARD)
+        .margin({ bottom: 8 })
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerLow)
+      }, (e: VoiceEffectPreset) => `${e.name}`)
+    }
+  }
+
+  @Builder
+  limitsCard() {
+    Column() {
+      Text('尚未移植')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Text('· 角色胶囊样式（MainRouteCastCapsuleStyle）\n'
+        + '· 多角色识别结果校正（MainRouteMultiRoleRecognition）\n'
+        + '两者都依赖识别流水线先产出结果，届时按同样模式补齐。')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .lineHeight(17)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  emptyView(text: string) {
+    Column() {
+      Text('\u266B')
+        .fontSize(48)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ bottom: 12 })
+      Text(text)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .padding({ top: 56 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /* ─────────── 新建弹窗 ─────────── */
+
+  @Builder
+  editorOverlay() {
+    Column() {
+      Column() {
+        Text(this.addLabel())
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 12 })
+
+        Text('名称')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+        TextInput({ text: this.fName, placeholder: '例如：旁白组 / 男声组 / 低沉' })
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .margin({ top: 4, bottom: 10 })
+          .onChange((v: string): void => {
+            this.fName = v;
+          })
+
+        if (this.activeTab === 'cast') {
+          Text('匹配式')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+          TextInput({ text: this.fPattern, placeholder: '如：「张三」说|张三道' })
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .backgroundColor(this.colors.surfaceContainer)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .width('100%')
+            .margin({ top: 4, bottom: 10 })
+            .onChange((v: string): void => {
+              this.fPattern = v;
+            })
+
+          Row() {
+            Text('按正则解析')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.fUseRegex })
+              .selectedColor(this.colors.primary)
+              .onChange((v: boolean): void => {
+                this.fUseRegex = v;
+              })
+          }
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+
+          Text('作用域（可空）')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ top: 6 })
+          TextInput({ text: this.fScope, placeholder: '留空 = 全书' })
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .backgroundColor(this.colors.surfaceContainer)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .width('100%')
+            .margin({ top: 4 })
+            .onChange((v: string): void => {
+              this.fScope = v;
+            })
+        }
+
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.showEditor = false;
+            })
+          Text('创建')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.submit();
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+      }
+      .width('90%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+
+  /* ─────────── 删除确认 ─────────── */
+
+  @Builder
+  deleteOverlay() {
+    Column() {
+      Column() {
+        Text('删除确认')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`确定删除「${this.deleteName}」？`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.deleteKind = '';
+              this.deleteId = '';
+              this.deleteName = '';
+            })
+          Text('删除')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.doDelete();
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+}
