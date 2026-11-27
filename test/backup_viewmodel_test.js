@@ -132,6 +132,25 @@ const BACKUP_MANAGER_STUB = {
 };
 STUBS[path.join(ETS, 'backup/BackupManager.ets')] = BACKUP_MANAGER_STUB;
 
+/* WebDavConfig / WebDavEntry / WebDavClient 桩（VM 只用类型面 + new 配置对象） */
+class WebDavConfigStub {
+  constructor() {
+    this.baseUrl = '';
+    this.username = '';
+    this.password = '';
+    this.remoteDir = 'backup';
+    this.connectTimeout = 10;
+    this.readTimeout = 30;
+  }
+  isValid() {
+    return this.baseUrl.length > 0 && this.username.length > 0;
+  }
+}
+BACKUP_MANAGER_STUB.WebDavConfig = WebDavConfigStub;
+BACKUP_MANAGER_STUB.WebDavEntry = null;
+BACKUP_MANAGER_STUB.WebDavResult = null;
+BACKUP_MANAGER_STUB.WebDavClient = class WebDavClient {};
+
 STUBS[path.join(ETS, 'backup/BookSourceIO.ets')] = {
   BookSourceMergeMode: { OVERWRITE: 0, SKIP: 1, DUPLICATE: 2 },
   BookSourceMergeResult: null,
@@ -388,3 +407,100 @@ setTimeout(() => {
   }
   process.exit(0);
 }, 200);
+
+/* ═══ WebDAV（二期） ═══ */
+
+class FakeWebDavPort {
+  constructor() {
+    this.calls = [];
+    this.checkOk = true;
+    this.uploads = [];
+    this.snapshots = new Map();
+    this.backupNames = ['legado_backup_111.json'];
+  }
+  async check(cfg) {
+    this.calls.push(['check', cfg.baseUrl]);
+    return this.checkOk ? { ok: true, code: 207, message: '', body: '' }
+      : { ok: false, code: 401, message: '认证失败', body: '' };
+  }
+  async uploadSnapshot(cfg, fileName, snap) {
+    this.calls.push(['upload', fileName]);
+    this.uploads.push(fileName);
+    this.snapshots.set(fileName, snap);
+    return { ok: true, code: 201, message: '', body: '' };
+  }
+  async downloadSnapshot(cfg, fileName) {
+    this.calls.push(['download', fileName]);
+    const snap = this.snapshots.get(fileName);
+    if (snap === undefined) {
+      return { ok: false, snapshot: null, version: 0, error: '远端没有这个备份' };
+    }
+    return { ok: true, snapshot: snap, version: snap.version, error: '' };
+  }
+  async listBackups(cfg) {
+    this.calls.push(['list']);
+    return this.backupNames.map((n) => ({ name: n, href: '', isDir: false, size: 10, lastModified: 111 }));
+  }
+}
+
+(async () => {
+  /* 表单校验 */
+  {
+    const vm = new BVM.BackupViewModel(new FakeDataPort(null), new FakeFilePort());
+    checkTrue('webdav-form', '空地址被拦', vm.webDavFormError().length > 0);
+    vm.wdBaseUrl = 'ftp://x';
+    checkContains('webdav-form', '非 http(s) 被拦', vm.webDavFormError(), 'http');
+    vm.wdBaseUrl = ' https://dav.example.com/dav ';
+    checkTrue('webdav-form', '有地址但缺账号被拦', vm.webDavFormError().length > 0);
+    vm.wdUsername = 'u';
+    vm.wdPassword = 'p';
+    check('webdav-form', '合法通过', vm.webDavFormError(), '');
+    const cfg = vm.webDavConfig();
+    check('webdav-config', '地址 trim', cfg.baseUrl, 'https://dav.example.com/dav');
+    check('webdav-config', '目录默认 backup', cfg.remoteDir, 'backup');
+    vm.wdRemoteDir = '/books';
+    check('webdav-config', '目录覆盖', vm.webDavConfig().remoteDir, '/books');
+  }
+
+  /* 连接 + 列表 + 上传 + 拉取预览全链路 */
+  {
+    const port = new FakeDataPort(makeSnapshot(2, 1, 0, 3, 1764000000000));
+    const vm = new BVM.BackupViewModel(port, new FakeFilePort());
+    const wd = new FakeWebDavPort();
+    vm.setWebDavPort(wd);
+    vm.wdBaseUrl = 'https://dav.example.com';
+    vm.wdUsername = 'u';
+    vm.wdPassword = 'p';
+    await vm.webDavCheck();
+    check('webdav-check', '连接成功', vm.wdChecked, true);
+    check('webdav-check', '列表 1 个', vm.wdBackups.length, 1);
+    await vm.webDavBackup(1700000000000);
+    checkTrue('webdav-backup', '上传发起', wd.uploads.length === 1);
+    check('webdav-backup', '文件名复用本地命名', wd.uploads[0], 'legado_backup_1700000000000.json');
+    check('webdav-backup', 'toast 已上传', vm.toastText, '已上传 legado_backup_1700000000000.json');
+    await vm.webDavPullPreview('legado_backup_1700000000000.json');
+    check('webdav-pull', '预览成功', vm.previewOk, true);
+    check('webdav-pull', '可进入恢复', vm.canRestore(), true);
+  }
+
+  /* 认证失败 / 未装配 */
+  {
+    const vm = new BVM.BackupViewModel(new FakeDataPort(null), new FakeFilePort());
+    const wd = new FakeWebDavPort();
+    wd.checkOk = false;
+    vm.setWebDavPort(wd);
+    vm.wdBaseUrl = 'https://dav.example.com';
+    vm.wdUsername = 'u';
+    vm.wdPassword = 'bad';
+    await vm.webDavCheck();
+    check('webdav-check', '失败标记', vm.wdChecked, false);
+    checkContains('webdav-check', '失败原因透出', vm.wdCheckMessage, '认证失败');
+  }
+  {
+    const vm = new BVM.BackupViewModel(new FakeDataPort(null), new FakeFilePort());
+    vm.wdBaseUrl = 'https://dav.example.com';
+    vm.wdUsername = 'u';
+    await vm.webDavBackup(1);
+    checkContains('webdav-guard', '未装配提示', vm.toastText, '未装配');
+  }
+})();

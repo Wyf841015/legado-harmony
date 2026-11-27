@@ -272,6 +272,155 @@ export class BackupViewModel {
       this.busy = false;
     }
   }
+
+
+  // WebDAV 表单（页面 TextInput 双向镜像）
+  wdBaseUrl: string = '';
+  wdUsername: string = '';
+  wdPassword: string = '';
+  wdRemoteDir: string = '';
+
+  // WebDAV 状态
+  wdChecked: boolean = false;
+  wdCheckMessage: string = '';
+  wdBackups: WebDavEntry[] = [];
+  wdLastError: string = '';
+
+  private webDavPort: WebDavPort | null = null;
+
+  /** 构造后注入（避免改两个构造签名；测试/页面各注各的） */
+  setWebDavPort(port: WebDavPort): void {
+    this.webDavPort = port;
+  }
+
+  /** 表单 → 配置（trim + 校验；message 空 = 合法） */
+  webDavConfig(): WebDavConfig {
+    const cfg: WebDavConfig = new WebDavConfig();
+    cfg.baseUrl = this.wdBaseUrl.trim();
+    cfg.username = this.wdUsername.trim();
+    cfg.password = this.wdPassword;
+    cfg.remoteDir = this.wdRemoteDir.trim().length > 0 ? this.wdRemoteDir.trim() : cfg.remoteDir;
+    return cfg;
+  }
+
+  webDavFormError(): string {
+    const cfg: WebDavConfig = this.webDavConfig();
+    if (cfg.baseUrl.length === 0) {
+      return '请填写服务器地址';
+    }
+    if (!cfg.baseUrl.startsWith('http://') && !cfg.baseUrl.startsWith('https://')) {
+      return '地址需以 http(s):// 开头';
+    }
+    if (cfg.username.length === 0) {
+      return '请填写账号';
+    }
+    return '';
+  }
+
+  /** 测试连接 + 拉备份列表（一次完成，列表为空也视为连通） */
+  async webDavCheck(): Promise<void> {
+    const formError: string = this.webDavFormError();
+    if (formError.length > 0) {
+      this.wdLastError = formError;
+      this.toastText = formError;
+      return;
+    }
+    if (this.busy) {
+      return;
+    }
+    if (this.webDavPort === null) {
+      this.toastText = 'WebDAV 未装配';
+      return;
+    }
+    this.busy = true;
+    this.wdLastError = '';
+    try {
+      const cfg: WebDavConfig = this.webDavConfig();
+      const result: WebDavResult = await this.webDavPort.check(cfg);
+      if (!result.ok) {
+        this.wdChecked = false;
+        this.wdCheckMessage = `连接失败：${result.message}`;
+        return;
+      }
+      this.wdChecked = true;
+      this.wdBackups = await this.webDavPort.listBackups(cfg);
+      this.wdCheckMessage = `连接成功，远端备份 ${this.wdBackups.length} 个`;
+      this.toastText = 'WebDAV 连接成功';
+    } catch (raw) {
+      this.wdChecked = false;
+      this.wdLastError = 'WebDAV 异常：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 云备份：采集当前数据 → 上传（文件名复用本地命名习惯） */
+  async webDavBackup(nowMs: number): Promise<void> {
+    const formError: string = this.webDavFormError();
+    if (formError.length > 0) {
+      this.toastText = formError;
+      return;
+    }
+    if (this.busy) {
+      return;
+    }
+    if (this.webDavPort === null) {
+      this.toastText = 'WebDAV 未装配';
+      return;
+    }
+    this.busy = true;
+    this.wdLastError = '';
+    try {
+      const snap: BackupSnapshot = await this.dataPort.collect();
+      if (snap.isEmpty()) {
+        this.toastText = '当前没有可备份的数据';
+        return;
+      }
+      const cfg: WebDavConfig = this.webDavConfig();
+      const name: string = backupFileName(nowMs);
+      const result: WebDavResult = await this.webDavPort.uploadSnapshot(cfg, name, snap);
+      if (!result.ok) {
+        this.wdLastError = `上传失败：${result.message}`;
+        return;
+      }
+      this.lastSavedName = name;
+      this.toastText = `已上传 ${name}`;
+      this.wdBackups = await this.webDavPort.listBackups(cfg);
+    } catch (raw) {
+      this.wdLastError = '云备份异常：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 云恢复：下载远端备份 → 走与本地相同的预览（确认后走 restore()） */
+  async webDavPullPreview(fileName: string): Promise<void> {
+    if (this.busy || fileName.length === 0) {
+      return;
+    }
+    const formError: string = this.webDavFormError();
+    if (formError.length > 0) {
+      this.toastText = formError;
+      return;
+    }
+    if (this.webDavPort === null) {
+      this.toastText = 'WebDAV 未装配';
+      return;
+    }
+    this.busy = true;
+    this.wdLastError = '';
+    this.resetPreview();
+    try {
+      const cfg: WebDavConfig = this.webDavConfig();
+      const parsed: BackupParseResult = await this.webDavPort.downloadSnapshot(cfg, fileName);
+      this.applyParsed(parsed);
+      this.toastText = this.previewOk ? '已下载并解析，请确认后恢复' : '解析失败';
+    } catch (raw) {
+      this.wdLastError = '下载备份异常：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
 }
 
 /** 进程内文件端口兜底（真实落盘由装配层注入 fileIo 实现；重启丢失） */
@@ -321,3 +470,32 @@ export class DefaultBackupDataPort implements BackupDataPort {
     return fn(store);
   }
 }
+
+// ─────────────────────────── WebDAV（二期卡片，服务层已就绪） ───────────────────────────
+
+import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
+
+/** WebDAV 端口（测试用 Fake；默认实现直接 new WebDavClient） */
+export interface WebDavPort {
+  check(cfg: WebDavConfig): Promise<WebDavResult>;
+  uploadSnapshot(cfg: WebDavConfig, fileName: string, snap: BackupSnapshot): Promise<WebDavResult>;
+  downloadSnapshot(cfg: WebDavConfig, fileName: string): Promise<BackupParseResult>;
+  listBackups(cfg: WebDavConfig): Promise<WebDavEntry[]>;
+}
+
+export class DefaultWebDavPort implements WebDavPort {
+  check(cfg: WebDavConfig): Promise<WebDavResult> {
+    return new WebDavClient(cfg).check();
+  }
+  uploadSnapshot(cfg: WebDavConfig, fileName: string, snap: BackupSnapshot): Promise<WebDavResult> {
+    return new WebDavClient(cfg).uploadSnapshot(fileName, snap, true);
+  }
+  downloadSnapshot(cfg: WebDavConfig, fileName: string): Promise<BackupParseResult> {
+    return new WebDavClient(cfg).downloadSnapshot(fileName);
+  }
+  listBackups(cfg: WebDavConfig): Promise<WebDavEntry[]> {
+    return new WebDavClient(cfg).listBackups();
+  }
+}
+
+/** 注意：webDavPort 字段默认为空端口，未注入时 check/backup 直接提示（不抛） */

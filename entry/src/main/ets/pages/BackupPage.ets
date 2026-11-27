@@ -15,7 +15,8 @@
  */
 
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
-  RestoreSummary } from '../viewmodel/BackupViewModel';
+  RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
+import { WebDavEntry } from '../backup/BackupManager';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
@@ -207,8 +208,84 @@ struct BackupPage {
               .borderRadius(12)
             }
 
+            // ── WebDAV 云备份卡 ──
+            Column() {
+              Text('WebDAV 云备份').fontSize(16).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text1'))
+              if (this.vm.wdLastError.length > 0) {
+                Text(this.vm.wdLastError).fontSize(12).fontColor($r('app.color.danger'))
+                  .margin({ top: 4 })
+              }
+              TextInput({ text: this.vm.wdBaseUrl, placeholder: 'https://dav.example.com/dav' })
+                .height(40).margin({ top: 8 })
+                .onChange((value: string): void => { this.vm.wdBaseUrl = value; })
+              Row({ space: 8 }) {
+                TextInput({ text: this.vm.wdUsername, placeholder: '账号' })
+                  .height(40).layoutWeight(1)
+                  .onChange((value: string): void => { this.vm.wdUsername = value; })
+                TextInput({ text: this.vm.wdPassword, placeholder: '密码' })
+                  .type(InputType.Password).height(40).layoutWeight(1)
+                  .onChange((value: string): void => { this.vm.wdPassword = value; })
+              }.width('100%').margin({ top: 8 })
+              TextInput({ text: this.vm.wdRemoteDir, placeholder: '远端目录（默认 backup）' })
+                .height(40).margin({ top: 8 })
+                .onChange((value: string): void => { this.vm.wdRemoteDir = value; })
+
+              Row({ space: 8 }) {
+                Button('测试连接', { type: ButtonType.Normal })
+                  .height(40).layoutWeight(1).borderRadius(20)
+                  .backgroundColor($r('app.color.fill'))
+                  .fontColor($r('app.color.text1'))
+                  .enabled(!this.vm.busy)
+                  .onClick((): void => {
+                    this.vm.webDavCheck();
+                    ToastHelper.short(this.vm.wdCheckMessage.length > 0
+                      ? this.vm.wdCheckMessage : '连接中…');
+                  })
+                Button('上传备份', { type: ButtonType.Normal })
+                  .height(40).layoutWeight(1).borderRadius(20)
+                  .backgroundColor($r('app.color.brand'))
+                  .fontColor($r('app.color.scrim'))
+                  .enabled(!this.vm.busy)
+                  .onClick((): void => {
+                    this.vm.webDavBackup(Date.now());
+                    ToastHelper.short(this.vm.toastText.length > 0
+                      ? this.vm.toastText : '上传中…');
+                  })
+              }
+              .width('100%').margin({ top: 10 })
+
+              if (this.vm.wdCheckMessage.length > 0) {
+                Text(this.vm.wdCheckMessage).fontSize(12)
+                  .fontColor(this.vm.wdChecked ? $r('app.color.success') : $r('app.color.warn'))
+                  .margin({ top: 6 })
+              }
+
+              if (this.vm.wdBackups.length > 0) {
+                Text('远端备份（点击拉取预览，确认后在上面的恢复卡里执行）')
+                  .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 8 })
+                ForEach(this.vm.wdBackups, (entry: WebDavEntry) => {
+                  Row() {
+                    Text(entry.name).fontSize(13).fontColor($r('app.color.text1'))
+                      .layoutWeight(1).maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(formatBackupTime(entry.lastModified)).fontSize(11)
+                      .fontColor($r('app.color.text3'))
+                  }
+                  .width('100%').padding({ top: 8, bottom: 8 })
+                  .onClick((): void => {
+                    this.vm.webDavPullPreview(entry.name);
+                    ToastHelper.short(this.vm.previewOk ? '已拉取预览' : '拉取中…');
+                  })
+                }, (entry: WebDavEntry): string => entry.name)
+              }
+            }
+            .width('100%').padding(16).margin({ top: 12 })
+            .backgroundColor($r('app.color.card_bg'))
+            .borderRadius(12)
+
             // ── 说明 ──
-            Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注；WebDAV 备份待接入。')
+            Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 凭据只保存在本进程内，重启需重新填写。')
               .fontSize(12).fontColor($r('app.color.text3'))
               .width('100%').margin({ top: 16 }).lineHeight(18)
           }
