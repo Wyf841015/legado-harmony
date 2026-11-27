@@ -26,7 +26,7 @@ const MIRRORS = [
 
 // 项目实际 import 的模块（由 scan-imports 得出，硬编码便于复查）
 const ENTRY_MODULES = [
-  '@kit.AbilityKit', '@kit.ArkData', '@kit.ArkTS', '@kit.ArkUI', '@kit.AudioKit',
+  '@kit.AbilityKit', '@kit.ArkData', '@kit.ArkTS', '@kit.ArkUI', '@kit.ArkWeb', '@kit.AudioKit',
   '@kit.BasicServicesKit', '@kit.CameraKit', '@kit.CoreFileKit',
   '@kit.CryptoArchitectureKit', '@kit.ImageKit', '@kit.MediaLibraryKit',
   '@kit.NetworkKit', '@kit.PerformanceAnalysisKit',
