@@ -274,7 +274,11 @@ export class JsEngine {
       });
       const out: string = await Promise.race<string>([running, guard]);
       if (out === TIMEOUT_SENTINEL) {
-        throw new JsEngineError('TIMEOUT', `执行超时 ${budget}ms（#${seq}）；页面 JS 可能卡死，需要 refresh() 恢复`);
+        // 卡死的页面不主动重建会让后续所有 eval 连续超时（P1）。
+        // 立即 refresh 一次让下一条脚本有干净页面可用；失败只记日志不掩盖 TIMEOUT。
+        const refreshed: boolean = this.refreshPage();
+        throw new JsEngineError('TIMEOUT',
+          `执行超时 ${budget}ms（#${seq}）；已自动 reload=${refreshed}，若仍卡死需 detach 后重新 attach`);
       }
       return out;
     } catch (e) {

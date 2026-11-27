@@ -211,22 +211,34 @@ function documentRootOf(node: HtmlNode): HtmlNode {
   }
 }
 
+/** 子节点递归的最大深度：畸形/恶意深层 HTML 不该把调用栈打爆（P2） */
+const XPATH_MAX_RECURSION_DEPTH: number = 512;
+
 /** 深度优先收集整棵子树的全部节点（含文本/注释） */
-function collectAllNodes(node: HtmlNode, out: HtmlNode[]): void {
+function collectAllNodes(node: HtmlNode, out: HtmlNode[], depth: number = 0): void {
+  if (depth > XPATH_MAX_RECURSION_DEPTH) {
+    console.warn('[XPath] 节点树深度超过 ' + XPATH_MAX_RECURSION_DEPTH + '，已截断');
+    return;
+  }
   out.push(node);
   for (const child of node.childList) {
-    collectAllNodes(child, out);
+    collectAllNodes(child, out, depth + 1);
   }
 }
 
 /** 深度优先收集后代节点 */
-function collectDescendants(node: HtmlNode, out: XPathNode[], includeSelf: boolean): void {
+function collectDescendants(node: HtmlNode, out: XPathNode[], includeSelf: boolean,
+  depth: number = 0): void {
+  if (depth > XPATH_MAX_RECURSION_DEPTH) {
+    console.warn('[XPath] 后代节点深度超过 ' + XPATH_MAX_RECURSION_DEPTH + '，已截断');
+    return;
+  }
   if (includeSelf) {
     out.push(new XPathNode(node));
   }
   for (const child of node.childList) {
     out.push(new XPathNode(child));
-    collectDescendants(child, out, false);
+    collectDescendants(child, out, false, depth + 1);
   }
 }
 

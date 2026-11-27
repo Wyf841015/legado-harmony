@@ -751,6 +751,7 @@ export async function applyMergePlan(dao: BookSourceDao,
       result.inserted += 1;
     } catch (e) {
       result.failed += 1;
+      console.error('[BookSourceIO] insert 失败: ' + errorText(e));
     }
   }
   for (let i = 0; i < plan.toUpdate.length; i++) {
@@ -759,6 +760,7 @@ export async function applyMergePlan(dao: BookSourceDao,
       result.updated += 1;
     } catch (e) {
       result.failed += 1;
+      console.error('[BookSourceIO] update 失败: ' + errorText(e));
     }
   }
   for (let i = 0; i < plan.toDuplicate.length; i++) {
@@ -767,6 +769,7 @@ export async function applyMergePlan(dao: BookSourceDao,
       result.duplicated += 1;
     } catch (e) {
       result.failed += 1;
+      console.error('[BookSourceIO] duplicate insert 失败: ' + errorText(e));
     }
   }
   return result;
