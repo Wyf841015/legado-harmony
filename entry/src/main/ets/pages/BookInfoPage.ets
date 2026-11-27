@@ -560,6 +560,32 @@ export struct BookInfoPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
 
+      Text('目录')
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 8, right: 8 })
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          router.pushUrl({
+            url: 'pages/TocPage',
+            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+          });
+        })
+
+      Text('编辑')
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 8, right: 8 })
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          router.pushUrl({
+            url: 'pages/BookInfoEditPage',
+            params: { bookUrl: this.vm.bookUrl }
+          });
+        })
+
       Text(this.vm.isLoadingInfo ? '刷新中' : '刷新')
         .fontSize(SMALL_FONT_SIZE)
         .fontColor(this.vm.isLoadingInfo ? this.tertiaryColor() : this.colors.primary)

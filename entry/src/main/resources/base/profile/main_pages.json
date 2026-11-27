@@ -36,6 +36,8 @@
     "pages/SettingsBubblePage",
     "pages/SettingsCoverPage",
     "pages/SettingsDownloadPage",
-    "pages/AiSettingsPage"
+    "pages/AiSettingsPage",
+    "pages/TocPage",
+    "pages/BookInfoEditPage"
   ]
 }

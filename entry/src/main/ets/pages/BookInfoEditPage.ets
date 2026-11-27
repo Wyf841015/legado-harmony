@@ -1,0 +1,316 @@
+/**
+ * 书籍详情编辑页（书籍详情 → 编辑 / 上游 MainRouteBookInfoEdit）。
+ *
+ * 迁移来源（GPL-3.0，legado 上游）：
+ *   ui/book/info/BookInfoEditActivity.kt / BookInfoEditViewModel.kt
+ *
+ * 覆盖字段（对应 legado Book 实体的「自定义」系列）：
+ *   name（书名）/ author（作者）/ customTag（自定义标签）/ customCoverUrl（自定义封面）
+ *   / customIntro（自定义简介）/ canUpdate（允许更新）
+ *
+ * 设计要点：
+ *   · 上游把「自定义」与「原始」分开存（customXxx 覆盖 xxx，原始值仍保留供换源/刷新还原）
+ *     —— 本页遵循同样语义，只写 customXxx 字段，不改 intro/coverUrl 这类原始值
+ *   · 书名与作者是主数据，改动会直接反映到书架与阅读页
+ *   · 保存走 BookDao.update([book])，整实体落库（该方法是全字段 UPDATE）
+ *
+ * 未覆盖（如实标注）：封面图片选择器、分组迁移、书源切换、字数/目录计数编辑 ——
+ * 这些在上游分属不同页面（封面属 SettingsCover、换源属 BookSourceDebug），本页不掺进来。
+ */
+import { router } from '@kit.ArkUI';
+import { relationalStore } from '@kit.ArkData';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookDao } from '../data/dao/BookDao';
+import { Book } from '../core/Book';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+class EditParams {
+  bookUrl: string = '';
+}
+
+@Entry
+@Component
+struct BookInfoEditPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private bookUrl: string = '';
+  @State private loaded: boolean = false;
+
+  @State private fName: string = '';
+  @State private fAuthor: string = '';
+  @State private fCustomTag: string = '';
+  @State private fCustomCover: string = '';
+  @State private fCustomIntro: string = '';
+  @State private fCanUpdate: boolean = true;
+
+  /** 原始值（只读展示，让用户知道"不填就沿用这个"） */
+  @State private origIntro: string = '';
+  @State private origCover: string = '';
+  @State private origOrigin: string = '';
+
+  private dao: BookDao | null = null;
+  private book: Book | null = null;
+
+  aboutToAppear(): void {
+    const params = router.getParams() as EditParams;
+    this.bookUrl = params !== undefined && params !== null && params.bookUrl !== undefined
+      ? params.bookUrl : '';
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('缺少 bookUrl 参数');
+      return;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      this.dao = new BookDao(store);
+      return this.dao.flowGetBook(this.bookUrl);
+    }).then((b: Book | null) => {
+      if (b === null) {
+        ToastHelper.short('书籍不存在');
+        return;
+      }
+      this.book = b;
+      this.fName = b.name;
+      this.fAuthor = b.author;
+      this.fCustomTag = b.customTag;
+      this.fCustomCover = b.customCoverUrl;
+      this.fCustomIntro = b.customIntro;
+      this.fCanUpdate = b.canUpdate;
+      this.origIntro = b.intro;
+      this.origCover = b.coverUrl;
+      this.origOrigin = b.originName.length > 0 ? b.originName : b.origin;
+      this.loaded = true;
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private save(): void {
+    if (this.dao === null || this.book === null) {
+      return;
+    }
+    if (this.fName.trim().length === 0) {
+      ToastHelper.short('书名不能为空');
+      return;
+    }
+    const b: Book = this.book;
+    b.name = this.fName.trim();
+    b.author = this.fAuthor.trim();
+    b.customTag = this.fCustomTag.trim();
+    b.customCoverUrl = this.fCustomCover.trim();
+    b.customIntro = this.fCustomIntro;
+    b.canUpdate = this.fCanUpdate;
+    this.dao.update([b]).then((): void => {
+      ToastHelper.short('已保存');
+      router.back();
+    }).catch((e: Error) => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      Scroll() {
+        Column() {
+          this.basicCard()
+          this.customCard()
+          this.noteCard()
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text('编辑书籍信息')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onPrimary)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 16, right: 16 })
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.primary)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.save();
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  basicCard() {
+    Column() {
+      Text('基本信息')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 10 })
+      this.field('书名', this.fName, '', (v: string): void => {
+        this.fName = v;
+      })
+      this.field('作者', this.fAuthor, '可留空', (v: string): void => {
+        this.fAuthor = v;
+      })
+      Row() {
+        Text('允许更新')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.fCanUpdate })
+          .selectedColor(this.colors.primary)
+          .onChange((v: boolean): void => {
+            this.fCanUpdate = v;
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  customCard() {
+    Column() {
+      Text('自定义（覆盖书源提供的内容）')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 10 })
+
+      this.field('自定义标签', this.fCustomTag, '如：玄幻,连载中（留空则用书源分类）', (v: string): void => {
+        this.fCustomTag = v;
+      })
+      this.field('自定义封面 URL', this.fCustomCover, this.origCover.length > 0
+        ? `留空则用书源封面：${this.origCover}` : '留空则用书源封面', (v: string): void => {
+        this.fCustomCover = v;
+      })
+
+      Text('自定义简介')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 4 })
+      TextArea({ text: this.fCustomIntro, placeholder: this.origIntro.length > 0
+        ? '留空则用书源简介' : '留空则用书源简介' })
+        .height(120)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .onChange((v: string): void => {
+          this.fCustomIntro = v;
+        })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  noteCard() {
+    Column() {
+      Text('说明')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 6 })
+      Text(`· 「自定义」字段只覆盖显示，书源原始内容仍保留，清空即还原\n`
+        + `· 当前书源：${this.origOrigin.length > 0 ? this.origOrigin : '（本地书籍）'}\n`
+        + '· 换源 / 封面图片选择 / 分组迁移不在本页，属各自独立入口')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .lineHeight(18)
+      if (this.origIntro.length > 0) {
+        Text(`原简介：${this.origIntro}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 8 })
+      }
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  field(label: string, value: string, placeholder: string, onChange: (v: string) => void) {
+    Column() {
+      Text(label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 4 })
+      TextInput({ text: value, placeholder: placeholder })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .onChange(onChange)
+    }
+    .width('100%')
+    .margin({ bottom: 10 })
+  }
+}
