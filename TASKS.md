@@ -68,11 +68,11 @@
 | ID | 任务 | 参考源 | 产出 | 并行 |
 |---|---|---|---|---|
 | T2.1 | HTTP 客户端（Cookie/重试/代理/UA/并发限流） | `help/http/*.kt`（16） | `ets/net/` | A ✅ **已完成**：HttpClient(899)+CookieStore(587)+Semaphore(363) |
-| T2.2 | HTML 解析（替代 Jsoup） | `AnalyzeByJSoup.kt` | `ets/rule/html/` | B |
-| T2.3 | XPath 引擎（替代 JsoupXpath） | `AnalyzeByXPath.kt` | `ets/rule/xpath/` | C |
-| T2.4 | JSONPath 引擎（替代 jsonPath） | `AnalyzeByJSonPath.kt` | `ets/rule/jsonpath/` | D |
-| T2.5 | 正则 + TTF 字体解混淆 | `AnalyzeByRegex.kt`, `QueryTTF.java`(37KB) | `ets/rule/` | E |
-| T2.6 | **JS 引擎**（QuickJS NAPI 或 Web 组件 + JSBridge） | `modules/rhino/*`(31), `AnalyzeUrl.kt` | `ets/rule/js/` | F |
+| T2.2 | HTML 解析（替代 Jsoup） | `AnalyzeByJSoup.kt` | `ets/rule/html/` | ✅ **完成**：HtmlNode(1013)+HtmlParser(797)+CssSelector(1289)=3099 行，146 断言+3000 例模糊测试 |
+| T2.3 | XPath 引擎（替代 JsoupXpath） | `AnalyzeByXPath.kt` | `ets/rule/xpath/` | C ⏳ 进行中 |
+| T2.4 | JSONPath 引擎（替代 jsonPath） | `AnalyzeByJSonPath.kt` | `ets/rule/jsonpath/` | ✅ **完成**：JsonPath.ets 2024 行，146 断言（修 4 个真 bug） |
+| T2.5 | 正则 + TTF 字体解混淆 | `AnalyzeByRegex.kt`, `QueryTTF.java`(37KB) | `ets/rule/` | ✅ **完成**：TtfDecoder(1621)+RegexRule(1517)，真实字体 PUA 样本 187 断言逐字还原 |
+| T2.6 | **JS 引擎** | `help/JsExtensions.kt`(38920B/100签名), `modules/rhino/*`(31) | `ets/rule/js/` | F ⏳ J1 进行中（方案见 `docs/P2.6-js-engine-design.md`：**ArkWeb 同步 proxy，纯 ArkTS**） |
 | T2.7 | 规则引擎主控（AnalyzeRule + AnalyzeUrl） | `AnalyzeRule.kt`(34KB), `AnalyzeUrl.kt`(35KB) | `ets/rule/engine/` | G |
 
 ### P3 — UI 基础（可 3 路并行）
@@ -132,7 +132,7 @@
 |---|---|---|---|
 | P0 | ✅ **完成** | **0 错误 / 23 文件 / 11409 行** | T0.1 骨架 ✅ / T0.2 类型检查系统 ✅ / T0.3 核心实体 ✅（11 文件 3204 行）/ T0.4 工具层 ✅（5 文件 3733 行） |
 | P1 | **进行中** | — | T1.1 建表 DDL+relationalStore 封装 ⏳ / T1.2 DAO ⏳（两路并行）；T1.3-T1.5 Repository 待启动 |
-| P2 | 部分完成 | — | T2.1 HTTP 客户端 ✅；T2.2–T2.7 待启动（**JS 引擎是最大风险**） |
+| P2 | **大半完成** | **0 错误 / 37 文件 / 26396 行** | T2.1 HTTP ✅ / T2.2 HTML ✅ / T2.4 JSONPath ✅ / T2.5 TTF+正则 ✅ / T2.3 XPath ⏳ / T2.6 JS引擎 J1 ⏳ / T2.7 引擎主控待启动 |
 | P3 | 部分完成 | — | T3.1 主题系统 ✅（10 套配色 + API 26 沉浸材质）；T3.2/T3.3 组件库待启动 |
 | P4 | 未开始 | — | 翻页引擎是最大工作量 |
 | P5 | 未开始 | — | |
@@ -151,10 +151,18 @@
 
 | 项 | 说明 | 何时处理 |
 |---|---|---|
-| `BookChapter.ets` 内联了 MD5 / 1513 对繁简表 / URL 绝对化 | 写它时 `utils/` 还不存在，且禁止跨任务依赖。现 `utils/Codec.ets` 已有同能力 | P1 完成后统一改为 import，消除双份实现 |
-| `BookSource.loginInfo` 明文存储 | legado 用 AES（androidId 派生密钥），鸿蒙无 androidId 等价物 | `utils/Crypto.ets` 落地后替换 |
+| `BookChapter.ets` 内联了 MD5 / 1513 对繁简表 / URL 绝对化 | 写它时 `utils/` 还不存在。`utils/Codec.ets` 已有 MD5/URL 能力 | 繁简表要抽到 `utils/CjkConvert.ets`（JS bridge 的 `t2s`/`s2t` 也要用），P2 收尾时统一 |
+| `BookSource.loginInfo` 明文存储 | legado 用 AES（androidId 派生密钥），鸿蒙无 androidId 等价物 | `utils/Crypto.ets` ⏳ 进行中，落地后替换 |
 | `utils/Codec.ets` 3 条 TS28040 | `cryptoFramework` 同步 MD 接口标注「可能抛异常」，故意不吞 | 保持；摘要算错比崩更糟 |
 | `net/HttpClient` 的 `finalUrl` 不可靠 | `@ohos.net.http` 不暴露重定向后的 URL，只在响应带 `content-location` 时准确 | 书源规则若依赖真实 URL 需另想（如手动跟随跳转） |
 | `net/HttpClient` 无法自动区分持久/会话 cookie | `HttpResponse.cookies` 无属性信息 | 调用方解析 Set-Cookie 后走 `setSessionCookie()` |
 | multipart 上传未实现 | 已明确声明（非占位） | 书源需要传图/传文件时补 |
 | `BookGroup.getManageName()` 去掉了 context 参数 | 原依赖 Android `R.string`，改为硬编码中文 | i18n 阶段交给 UI 层 |
+
+## 7. JS 引擎（P2.6）关键结论摘要
+
+详见 `docs/P2.6-js-engine-design.md`，这里只留最容易忘的三条：
+
+1. **方案定了**：`registerJavaScriptProxy` 的 `methodList` 参数是**同步方法列表、可返回值**，对上书源 JS 的 `var h = java.ajax(url)` 语义。纯 ArkTS，不需要 QuickJS/NAPI。
+2. **必须挂常驻隐藏 Web 组件**：`WebviewController` 脱离 Web 组件会抛 `17100001`，不能凭空 new 一个就用。
+3. **最大未验证点**：同步 proxy 在 ETS 主线程执行，而 HTTP 是异步 IO —— `java.ajax()` 返回前拿不到响应体。J1（纯计算）能过不代表 J2（HTTP）能过，**必须实测**。
