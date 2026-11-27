@@ -196,7 +196,9 @@ struct SourceDebugPage {
     }
   }
 
-  private okColor(ok: boolean): ResourceColor {
+  /** Md3ColorScheme 的颜色字段是 number，这里也返回 number
+   *  （不用 ResourceColor：它是 ArkUI 全局类型，项目的语法检查环境不认识） */
+  private okColor(ok: boolean): number {
     return ok ? this.colors.primary : this.colors.error;
   }
 
