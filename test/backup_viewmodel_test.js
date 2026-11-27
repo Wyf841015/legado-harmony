@@ -36,6 +36,27 @@ function resolveEts(fromFile, spec) {
   return abs.endsWith('.ets') ? abs : abs + '.ets';
 }
 
+/**
+ * 鸿蒙 @kit.* 模块在 node 侧不存在。
+ * 上一版只用到类型导入（转译后被擦除）所以没暴露；utils/AppPrefs 起 preferences 变成
+ * 运行期值依赖，必须给桩，否则 require('@kit.ArkData') 直接 MODULE_NOT_FOUND。
+ * preferences 桩给可用的内存实现，方便将来真的测到读写路径。
+ */
+const PREFS_MEM = new Map();
+const KIT_STUB = {
+  '@kit.ArkData': {
+    preferences: {
+      getPreferences: async () => ({
+        get: async (key, def) => (PREFS_MEM.has(key) ? PREFS_MEM.get(key) : def),
+        put: async (key, val) => { PREFS_MEM.set(key, val); },
+        flush: async () => {}
+      })
+    },
+    relationalStore: {}
+  },
+  '@kit.AbilityKit': { common: {} }
+};
+
 const STUBS = {};
 
 function loadEts(file) {
@@ -47,6 +68,10 @@ function loadEts(file) {
   const code = transpile(file);
   const fn = new Function('exports', 'module', 'require', code);
   const req = (spec) => {
+    // 鸿蒙 kit 裸模块名走桩表
+    if (typeof spec === 'string' && spec.startsWith('@kit.')) {
+      return KIT_STUB[spec] !== undefined ? KIT_STUB[spec] : {};
+    }
     const target = resolveEts(file, spec);
     if (target === null) {
       return require(spec);
