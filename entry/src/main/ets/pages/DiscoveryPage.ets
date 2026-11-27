@@ -69,6 +69,25 @@ struct DiscoveryPage {
     });
   }
 
+  /** 顶部「切换分组」：在 全部 → 各分组 之间循环 */
+  private cycleGroup(): void {
+    const opts: ExploreGroupOption[] = this.vm.groupOptions;
+    if (opts.length <= 1) {
+      ToastHelper.short('只有「全部」一个分组');
+      return;
+    }
+    let idx: number = 0;
+    for (let i = 0; i < opts.length; i++) {
+      if (opts[i].group === this.vm.groupFilter) {
+        idx = i;
+        break;
+      }
+    }
+    const next: ExploreGroupOption = opts[(idx + 1) % opts.length];
+    this.vm.setGroup(next.group);
+    ToastHelper.short(`分组：${next.label}`);
+  }
+
   build() {
     Column() {
       this.topBar()
@@ -138,19 +157,39 @@ struct DiscoveryPage {
       Text('\u2315')
         .fontSize(20)
         .fontColor(this.colors.onSurfaceVariant)
-        .width(HMOS_TOUCH_TARGET_MIN)
-        .height(HMOS_TOUCH_TARGET_MIN)
+        .width(36)
+        .height(36)
         .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ left: 6 })
         .accessibilityDescription('搜索')
         .onClick((): void => {
           ToastHelper.short('发现搜索即将开放');
         })
+      // 分组切换（对应上游顶部中间的切换按钮）
+      Text('\u21C4')
+        .fontSize(18)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(36)
+        .height(36)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ left: 6 })
+        .accessibilityDescription('切换分组')
+        .onClick((): void => {
+          this.cycleGroup();
+        })
       Text('\u21BB')
         .fontSize(18)
         .fontColor(this.colors.onSurfaceVariant)
-        .width(HMOS_TOUCH_TARGET_MIN)
-        .height(HMOS_TOUCH_TARGET_MIN)
+        .width(36)
+        .height(36)
         .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ left: 6 })
         .accessibilityDescription('刷新')
         .onClick((): void => {
           this.vm.refresh().catch((e: Error) => {
@@ -201,7 +240,8 @@ struct DiscoveryPage {
   @Builder
   sourceCard(row: ExploreSourceRow) {
     Column() {
-      // 头部：名称 + 状态 + 展开箭头
+      // 头部：名称 + 右箭头（对齐上游未展开态：一行一个源名 + '>'，无副标题无徽章；
+      // 名称里的「18」「🍅」等是书源自己起的名字，原样显示不额外加工）
       Row() {
         Text(row.name)
           .fontSize(HMOS_FONT_BODY_L)
@@ -209,18 +249,8 @@ struct DiscoveryPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-
-        // 状态徽章
-        Text(this.statusText(row))
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.statusColor(row))
-          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.statusColor(row), 0.12))
-          .margin({ right: 8 })
-
-        Text(row.expanded ? '\u02C4' : '\u02C5')
-          .fontSize(14)
+        Text(row.expanded ? '\u02C5' : '\u203A')
+          .fontSize(18)
           .fontColor(this.colors.onSurfaceVariant)
       }
       .width('100%')
@@ -276,29 +306,6 @@ struct DiscoveryPage {
     .margin({ bottom: 8 })
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
-  }
-
-  private statusText(row: ExploreSourceRow): string {
-    if (row.status === ExploreKindStatus.PARSED) {
-      return `${row.kinds.length} 个分类`;
-    }
-    if (row.status === ExploreKindStatus.JS_REQUIRED) {
-      return '需 JS';
-    }
-    if (row.status === ExploreKindStatus.UNKNOWN) {
-      return '未知';
-    }
-    return '无分类';
-  }
-
-  private statusColor(row: ExploreSourceRow): number {
-    if (row.status === ExploreKindStatus.PARSED) {
-      return this.colors.primary;
-    }
-    if (row.status === ExploreKindStatus.JS_REQUIRED) {
-      return this.colors.tertiary;
-    }
-    return this.colors.onSurfaceVariant;
   }
 
   /* ─────────── 空状态 ─────────── */
