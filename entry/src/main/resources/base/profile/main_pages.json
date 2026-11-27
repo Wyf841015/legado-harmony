@@ -18,6 +18,8 @@
     "pages/ReplaceRulePage",
     "pages/AboutPage",
     "pages/ReadRecordPage",
-    "pages/BookmarkPage"
+    "pages/BookmarkPage",
+    "pages/DictRulePage",
+    "pages/TxtTocRulePage"
   ]
 }
