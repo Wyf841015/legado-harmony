@@ -1,0 +1,541 @@
+/**
+ * 替换净化页（我的 → 规则 → 替换净化）。
+ *
+ * 对照 legado-with-MD3 上游：
+ *   app/src/main/java/io/legado/app/ui/book/replace/ReplaceRuleActivity.kt / ReplaceRuleScreen.kt
+ *   路由 MainRouteReplaceRules
+ * 上游交互：规则列表（名称 + 匹配 → 替换为）＋ 右侧启用开关＋点击进编辑页＋长按/更多删除。
+ *
+ * 数据：viewmodel/ReplaceRuleViewModel.ets → data/dao/ReplaceRuleDao.ets（完整 CRUD，此前零 UI 引用）
+ *
+ * HarmonyOS 7 规范：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
+ * 顶部标题栏沉浸光感 ULTRA_THIN、圆形按钮 36vp。
+ */
+import { router } from '@kit.ArkUI';
+import { ToastHelper } from '../ui/ToastHelper';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
+  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
+import { ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+struct ReplaceRulePage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private vm: ReplaceRuleViewModel = new ReplaceRuleViewModel(null);
+
+  /* 编辑弹窗状态 */
+  @State private showEditor: boolean = false;
+  @State private editId: number = 0;
+  @State private editName: string = '';
+  @State private editGroup: string = '';
+  @State private editPattern: string = '';
+  @State private editReplacement: string = '';
+  @State private editRegex: boolean = true;
+  @State private editScopeTitle: boolean = false;
+  @State private editScopeContent: boolean = true;
+  @State private editEnabled: boolean = true;
+
+  /* 删除确认 */
+  @State private deleteId: number = 0;
+  @State private deleteName: string = '';
+
+  aboutToAppear(): void {
+    ReplaceRuleViewModel.create().then((vm: ReplaceRuleViewModel) => {
+      this.vm = vm;
+      return vm.load();
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private afterVm(): void {
+    if (this.vm.lastMessage.length > 0) {
+      ToastHelper.short(this.vm.lastMessage);
+    }
+  }
+
+  /* ── 编辑弹窗打开 ── */
+
+  private openNew(): void {
+    const blank: ReplaceRuleRow = this.vm.blankRule();
+    this.editId = 0;
+    this.editName = blank.name;
+    this.editGroup = blank.group;
+    this.editPattern = blank.pattern;
+    this.editReplacement = blank.replacement;
+    this.editRegex = blank.isRegex;
+    this.editScopeTitle = blank.scopeTitle;
+    this.editScopeContent = blank.scopeContent;
+    this.editEnabled = blank.isEnabled;
+    this.showEditor = true;
+  }
+
+  private openEdit(rule: ReplaceRuleRow): void {
+    this.editId = rule.id;
+    this.editName = rule.name;
+    this.editGroup = rule.group;
+    this.editPattern = rule.pattern;
+    this.editReplacement = rule.replacement;
+    this.editRegex = rule.isRegex;
+    this.editScopeTitle = rule.scopeTitle;
+    this.editScopeContent = rule.scopeContent;
+    this.editEnabled = rule.isEnabled;
+    this.showEditor = true;
+  }
+
+  private submitEditor(): void {
+    const rule: ReplaceRuleRow = new ReplaceRuleRow();
+    rule.id = this.editId;
+    rule.name = this.editName.trim();
+    rule.group = this.editGroup.trim();
+    rule.pattern = this.editPattern;
+    rule.replacement = this.editReplacement;
+    rule.isRegex = this.editRegex;
+    rule.scopeTitle = this.editScopeTitle;
+    rule.scopeContent = this.editScopeContent;
+    rule.isEnabled = this.editEnabled;
+    // 编辑已有规则时保留原排序；新建时用 blankRule 的最小序
+    if (this.editId !== 0) {
+      let keepOrder: number = 0;
+      for (let i = 0; i < this.vm.rules.length; i++) {
+        if (this.vm.rules[i].id === this.editId) {
+          keepOrder = this.vm.rules[i].sortOrder;
+          break;
+        }
+      }
+      rule.sortOrder = keepOrder;
+    } else {
+      rule.sortOrder = this.vm.blankRule().sortOrder;
+    }
+    this.vm.saveRule(rule).then((ok: boolean) => {
+      if (ok) {
+        this.showEditor = false;
+      }
+      this.afterVm();
+    }).catch((e: Error) => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        this.topBar()
+
+        if (this.vm.isSearch) {
+          this.searchBar()
+        }
+
+        Scroll() {
+          Column() {
+            if (this.vm.isEmpty) {
+              this.emptyView()
+            } else {
+              ForEach(this.vm.rows, (rule: ReplaceRuleRow) => {
+                this.ruleCard(rule)
+              }, (rule: ReplaceRuleRow) => `${rule.id}`)
+            }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      if (this.showEditor) {
+        this.editorOverlay()
+      } else if (this.deleteId !== 0) {
+        this.deleteConfirmOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /* ─────────── 标题栏 ─────────── */
+
+  @Builder
+  topBar() {
+    Row() {
+      // 返回
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text('替换净化')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+      Text('\u2315')
+        .fontSize(18)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ right: 8 })
+        .accessibilityDescription('搜索')
+        .onClick((): void => {
+          this.vm.toggleSearch();
+        })
+      Text('\uFF0B')
+        .fontSize(18)
+        .fontColor(this.colors.onPrimary)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.primary)
+        .accessibilityDescription('新建规则')
+        .onClick((): void => {
+          this.openNew();
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  searchBar() {
+    Row() {
+      TextInput({ text: this.vm.keyword, placeholder: '搜索规则名 / 匹配内容 / 替换为' })
+        .layoutWeight(1)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .onChange((v: string): void => {
+          this.vm.setKeyword(v);
+        })
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+  }
+
+  /* ─────────── 规则卡 ─────────── */
+
+  @Builder
+  ruleCard(rule: ReplaceRuleRow) {
+    Column() {
+      Row() {
+        Text(rule.name.length > 0 ? rule.name : '(未命名)')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: rule.isEnabled })
+          .selectedColor(this.colors.primary)
+          .onChange((_: boolean): void => {
+            this.vm.toggleEnabled(rule).then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`操作失败：${e.message}`);
+            });
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      // 匹配 → 替换为
+      Text(`${rule.isRegex ? '正则' : '文本'}：${rule.pattern}  →  ${rule.replacement.length > 0 ? rule.replacement : '(空)'}`)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .margin({ bottom: 6 })
+
+      // 作用域标签
+      Row() {
+        if (rule.scopeTitle) {
+          this.tag('标题', this.colors.tertiary)
+        }
+        if (rule.scopeContent) {
+          this.tag('正文', this.colors.primary)
+        }
+        if (rule.group.length > 0) {
+          this.tag(rule.group, this.colors.secondary)
+        }
+        Blank()
+      }
+      .width('100%')
+      .margin({ bottom: 4 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ bottom: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .onClick((): void => {
+      this.openEdit(rule);
+    })
+    .gesture(LongPressGesture().onAction((): void => {
+      this.deleteId = rule.id;
+      this.deleteName = rule.name;
+    }))
+  }
+
+  @Builder
+  tag(text: string, color: number) {
+    Text(text)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(color)
+      .height(22)
+      .padding({ left: 8, right: 8 })
+      .borderRadius(HMOS_RADIUS_TAG)
+      .backgroundColor(Md3ColorScheme.withAlpha(color, 0.12))
+      .margin({ right: 6 })
+  }
+
+  /* ─────────── 空态 ─────────── */
+
+  @Builder
+  emptyView() {
+    Column() {
+      Text('\u21BB')
+        .fontSize(48)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ bottom: 12 })
+      Text(this.vm.emptyText)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .padding({ top: 96 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /* ─────────── 编辑弹窗 ─────────── */
+
+  @Builder
+  editorOverlay() {
+    Column() {
+      Column() {
+        Text(this.editId === 0 ? '新建替换规则' : '编辑替换规则')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 12 })
+
+        Scroll() {
+          Column() {
+            this.field('规则名', this.editName, '例如：去广告', (v: string): void => {
+              this.editName = v;
+            })
+            this.field('分组（可空）', this.editGroup, '例如：通用', (v: string): void => {
+              this.editGroup = v;
+            })
+            this.field('被替换内容', this.editPattern, this.editRegex ? '正则表达式' : '纯文本', (v: string): void => {
+              this.editPattern = v;
+            })
+            this.field('替换为', this.editReplacement, '留空表示删除匹配内容', (v: string): void => {
+              this.editReplacement = v;
+            })
+
+            this.switchRow('按正则匹配', this.editRegex, (v: boolean): void => {
+              this.editRegex = v;
+            })
+            this.switchRow('作用于章节标题', this.editScopeTitle, (v: boolean): void => {
+              this.editScopeTitle = v;
+            })
+            this.switchRow('作用于正文', this.editScopeContent, (v: boolean): void => {
+              this.editScopeContent = v;
+            })
+            this.switchRow('启用', this.editEnabled, (v: boolean): void => {
+              this.editEnabled = v;
+            })
+          }
+          .width('100%')
+        }
+        .constraintSize({ maxHeight: 380 })
+        .scrollBar(BarState.Off)
+
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.showEditor = false;
+            })
+          Text('保存')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.submitEditor();
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('90%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+
+  @Builder
+  field(label: string, value: string, placeholder: string, onChange: (v: string) => void) {
+    Column() {
+      Text(label)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 4 })
+      TextInput({ text: value, placeholder: placeholder })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .onChange(onChange)
+    }
+    .width('100%')
+    .margin({ bottom: 12 })
+  }
+
+  @Builder
+  switchRow(label: string, on: boolean, onChange: (v: boolean) => void) {
+    Row() {
+      Text(label)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: on })
+        .selectedColor(this.colors.primary)
+        .onChange(onChange)
+    }
+    .width('100%')
+    .height(HMOS_TOUCH_TARGET_MIN)
+  }
+
+  /* ─────────── 删除确认 ─────────── */
+
+  @Builder
+  deleteConfirmOverlay() {
+    Column() {
+      Column() {
+        Text('删除替换规则')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`确定删除「${this.deleteName}」？`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.deleteId = 0;
+              this.deleteName = '';
+            })
+          Text('删除')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              const id: number = this.deleteId;
+              this.deleteId = 0;
+              this.deleteName = '';
+              let target: ReplaceRuleRow | null = null;
+              for (let i = 0; i < this.vm.rules.length; i++) {
+                if (this.vm.rules[i].id === id) {
+                  target = this.vm.rules[i];
+                  break;
+                }
+              }
+              if (target !== null) {
+                this.vm.deleteRule(target).then((): void => {
+                  this.afterVm();
+                }).catch((e: Error) => {
+                  ToastHelper.short(`删除失败：${e.message}`);
+                });
+              }
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+}

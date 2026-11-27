@@ -101,7 +101,7 @@ struct MyPage {
   private ruleItems(): MenuItem[] {
     return [
       this.mk('书源管理', '新建 • 导入 • 编辑或管理书源', '\u2261', 'pages/BookSourcePage', true, true),
-      this.mk('替换净化', '', '\u21BB', '', true, true),
+      this.mk('替换净化', '', '\u21BB', 'pages/ReplaceRulePage', true, true),
       this.mk('TXT 目录规则', '', '\u25A6', '', true, true),
       this.mk('字典规则', '', '\u25A4', '', true, true),
       this.mk('标签规则', '', '\u25C8', '', true, false),
@@ -117,7 +117,7 @@ struct MyPage {
       this.mk('阅读记录', '', '\u25F4', '', true, true),
       this.mk('缓存管理', '', '\u25A3', 'pages/CacheManagePage', true, true),
       this.mk('文件管理', '', '\u25AB', '', true, true),
-      this.mk('关于', '', '\u24D8', '', true, true),
+      this.mk('关于', '', '\u24D8', 'pages/AboutPage', true, true),
       this.mk('退出', '', '\u23FB', 'EXIT', false, false),
     ];
   }

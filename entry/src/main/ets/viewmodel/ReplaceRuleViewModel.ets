@@ -1,0 +1,277 @@
+/**
+ * 替换净化 ViewModel。
+ *
+ * 迁移来源：legado app/src/main/java/io/legado/app/ui/book/replace/ReplaceRuleViewModel.kt
+ *   对应路由 MainRouteReplaceRules（「我的 → 规则 → 替换净化」）
+ *
+ * 数据层复用 data/dao/ReplaceRuleDao.ets（已与 Kotlin 对齐的完整 CRUD）：
+ *   all() / findById() / insert() / update() / delete() / summary() / allGroupsUnProcessed()
+ * 这些方法此前零 UI 引用，本次接入。
+ *
+ * 规则语义（见 core/ReplaceRule.ets 与 ChapterReplaceRule 契约）：
+ *   · isRegex=true 时 pattern 按正则处理，false 时按纯文本
+ *   · scopeTitle / scopeContent 分别控制是否作用于章节标题 / 正文
+ *   · scope / excludeScope 为书名或书源名（逗号分隔），'' = 全部
+ *   · isEnabled 在执行出错时会被引擎回写为 false（本页开关与之一致）
+ */
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
+import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+
+/** 空列表文案 */
+export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
+
+@Observed
+export class ReplaceRuleViewModel {
+  private dao: ReplaceRuleDao | null = null;
+
+  /* ── 数据 ── */
+
+  /** 全量规则（排序后） */
+  rules: ReplaceRuleRow[] = [];
+  /** 关键字过滤后的可见行（UI 绑这个） */
+  rows: ReplaceRuleRow[] = [];
+
+  /* ── 查询态 ── */
+
+  keyword: string = '';
+  isSearch: boolean = false;
+
+  /* ── 状态 ── */
+
+  isLoading: boolean = false;
+  loadError: string = '';
+  loadedOnce: boolean = false;
+  lastMessage: string = '';
+
+  /* ── 汇总 ── */
+
+  totalCount: number = 0;
+  enabledCount: number = 0;
+  visibleCount: number = 0;
+  isEmpty: boolean = false;
+  emptyText: string = REPLACE_EMPTY_TEXT;
+
+  constructor(dao: ReplaceRuleDao | null) {
+    this.dao = dao;
+  }
+
+  static async create(): Promise<ReplaceRuleViewModel> {
+    const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+    return new ReplaceRuleViewModel(new ReplaceRuleDao(store));
+  }
+
+  private requireDao(): ReplaceRuleDao {
+    if (this.dao === null) {
+      throw new Error('REPLACE_NO_DAO: 未注入 ReplaceRuleDao');
+    }
+    return this.dao;
+  }
+
+  static reasonOf(raw: Object): string {
+    if (raw instanceof Error) {
+      return raw.message;
+    }
+    return String(raw);
+  }
+
+  /* ── 加载 ── */
+
+  async load(): Promise<void> {
+    this.isLoading = true;
+    this.loadError = '';
+    try {
+      const all: ReplaceRuleRow[] = await this.requireDao().all();
+      this.rules = all;
+      this.loadedOnce = true;
+      this.rebuildVisible();
+    } catch (raw) {
+      this.loadError = ReplaceRuleViewModel.reasonOf(raw);
+      this.rules = [];
+      this.rows = [];
+      this.totalCount = 0;
+      this.enabledCount = 0;
+      this.visibleCount = 0;
+      this.isEmpty = true;
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  async refresh(): Promise<void> {
+    await this.load();
+  }
+
+  /* ── 过滤 ── */
+
+  setKeyword(kw: string): void {
+    this.keyword = kw;
+    this.rebuildVisible();
+  }
+
+  toggleSearch(): void {
+    this.isSearch = !this.isSearch;
+    if (!this.isSearch) {
+      this.keyword = '';
+      this.rebuildVisible();
+    }
+  }
+
+  private match(rule: ReplaceRuleRow): boolean {
+    const kw: string = this.keyword.trim().toLowerCase();
+    if (kw.length === 0) {
+      return true;
+    }
+    return rule.name.toLowerCase().includes(kw)
+      || rule.pattern.toLowerCase().includes(kw)
+      || rule.replacement.toLowerCase().includes(kw)
+      || rule.group.toLowerCase().includes(kw);
+  }
+
+  rebuildVisible(): void {
+    const kept: ReplaceRuleRow[] = [];
+    let enabled: number = 0;
+    for (let i = 0; i < this.rules.length; i++) {
+      const r: ReplaceRuleRow = this.rules[i];
+      if (r.isEnabled) {
+        enabled++;
+      }
+      if (this.match(r)) {
+        kept.push(r);
+      }
+    }
+    // 排序：sortOrder 升序 → 名称（与 DAO 的 order by 一致）
+    kept.sort((a: ReplaceRuleRow, b: ReplaceRuleRow): number => {
+      if (a.sortOrder !== b.sortOrder) {
+        return a.sortOrder - b.sortOrder;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    this.rows = kept;
+    this.totalCount = this.rules.length;
+    this.enabledCount = enabled;
+    this.visibleCount = kept.length;
+    this.isEmpty = kept.length === 0;
+  }
+
+  /* ── 写操作 ── */
+
+  /** 新建或更新（id == 0 视为新建，交给 DAO 自增） */
+  async saveRule(rule: ReplaceRuleRow): Promise<boolean> {
+    if (rule.name.trim().length === 0) {
+      this.lastMessage = '规则名不能为空';
+      return false;
+    }
+    if (rule.pattern.length === 0) {
+      this.lastMessage = '被替换内容不能为空';
+      return false;
+    }
+    if (!rule.scopeTitle && !rule.scopeContent) {
+      this.lastMessage = '至少要勾选「作用于标题」或「作用于正文」';
+      return false;
+    }
+    try {
+      const dao: ReplaceRuleDao = this.requireDao();
+      if (rule.id === 0) {
+        await dao.insert(rule);
+        this.lastMessage = '已新建规则';
+      } else {
+        await dao.update(rule);
+        this.lastMessage = '已保存修改';
+      }
+      await this.load();
+      return true;
+    } catch (raw) {
+      this.lastMessage = `保存失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 切换启用（开关即时生效） */
+  async toggleEnabled(rule: ReplaceRuleRow): Promise<boolean> {
+    try {
+      const next: boolean = !rule.isEnabled;
+      const edited: ReplaceRuleRow = this.cloneOf(rule);
+      edited.isEnabled = next;
+      await this.requireDao().update(edited);
+      await this.load();
+      this.lastMessage = next ? '已启用' : '已禁用';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `操作失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  async deleteRule(rule: ReplaceRuleRow): Promise<boolean> {
+    try {
+      await this.requireDao().delete(rule);
+      await this.load();
+      this.lastMessage = '已删除';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 批量删除已勾选的？—— 第一版只支持单条删除，这里留出按 id 删的入口 */
+  async deleteByIds(ids: number[]): Promise<number> {
+    let done: number = 0;
+    for (let i = 0; i < ids.length; i++) {
+      let target: ReplaceRuleRow | null = null;
+      for (let j = 0; j < this.rules.length; j++) {
+        if (this.rules[j].id === ids[i]) {
+          target = this.rules[j];
+          break;
+        }
+      }
+      if (target !== null) {
+        try {
+          await this.requireDao().delete(target);
+          done++;
+        } catch (e) {
+          // 单条失败不阻断其它
+        }
+      }
+    }
+    await this.load();
+    this.lastMessage = `已删除 ${done} 条`;
+    return done;
+  }
+
+  /** 复制一份可编辑副本（避免直接改列表里的对象导致 UI 先变后验证） */
+  cloneOf(src: ReplaceRuleRow): ReplaceRuleRow {
+    const r: ReplaceRuleRow = new ReplaceRuleRow();
+    r.id = src.id;
+    r.name = src.name;
+    r.group = src.group;
+    r.pattern = src.pattern;
+    r.replacement = src.replacement;
+    r.scope = src.scope;
+    r.scopeTitle = src.scopeTitle;
+    r.scopeContent = src.scopeContent;
+    r.excludeScope = src.excludeScope;
+    r.isEnabled = src.isEnabled;
+    r.isRegex = src.isRegex;
+    r.timeoutMillisecond = src.timeoutMillisecond;
+    r.sortOrder = src.sortOrder;
+    return r;
+  }
+
+  /** 新建空白规则（sortOrder 取当前最小 - 1，与上游「新规则排最前」一致） */
+  blankRule(): ReplaceRuleRow {
+    const r: ReplaceRuleRow = new ReplaceRuleRow();
+    let minOrder: number = 0;
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.rules[i].sortOrder < minOrder) {
+        minOrder = this.rules[i].sortOrder;
+      }
+    }
+    r.sortOrder = minOrder - 1;
+    r.isEnabled = true;
+    r.isRegex = true;
+    r.scopeContent = true;
+    return r;
+  }
+}
