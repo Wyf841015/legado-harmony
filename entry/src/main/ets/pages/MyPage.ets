@@ -46,6 +46,8 @@ class MenuItem {
   title: string = '';
   subtitle: string = '';
   glyph: string = '';
+  /** HarmonyOS 7 矢量图标名（mk 第三参数传的就是它） */
+  icon: string = '';
   /** 目标路由；空串 = 未移植（点击提示）；'EXIT' = 特殊行为 */
   route: string = '';
   arrow: boolean = true;
@@ -56,6 +58,7 @@ class MenuItem {
     this.title = title;
     this.subtitle = subtitle;
     this.glyph = glyph;
+    this.icon = glyph;
     this.route = route;
     this.arrow = arrow;
     this.divider = divider;
@@ -100,25 +103,25 @@ struct MyPage {
   /** 规则分区（顺序对照 MyScreen.kt） */
   private ruleItems(): MenuItem[] {
     return [
-      this.mk('书源管理', '新建 • 导入 • 编辑或管理书源', '\u2261', 'pages/BookSourcePage', true, true),
-      this.mk('替换净化', '', '\u21BB', 'pages/ReplaceRulePage', true, true),
-      this.mk('TXT 目录规则', '', '\u25A6', 'pages/TxtTocRulePage', true, true),
-      this.mk('字典规则', '', '\u25A4', 'pages/DictRulePage', true, true),
-      this.mk('标签规则', '', '\u25C8', 'pages/HighlightTagRulePage', true, false),
+      this.mk('书源管理', '新建 • 导入 • 编辑或管理书源', 'source', 'pages/BookSourcePage', true, true),
+      this.mk('替换净化', '', 'filter', 'pages/ReplaceRulePage', true, true),
+      this.mk('TXT 目录规则', '', 'list', 'pages/TxtTocRulePage', true, true),
+      this.mk('字典规则', '', 'dictionary', 'pages/DictRulePage', true, true),
+      this.mk('标签规则', '', 'tag', 'pages/HighlightTagRulePage', true, false),
     ];
   }
 
   /** 其它分区（AI 对话→设置→书签→阅读记录→缓存管理→文件管理→关于→退出） */
   private otherItems(): MenuItem[] {
     return [
-      this.mk('AI 对话', '', '\u2726', 'pages/AiChatPage', true, true),
-      this.mk('设置', '', '\u2699', 'pages/SettingsPage', true, true),
-      this.mk('书签', '', '\u25C7', 'pages/BookmarkPage', true, true),
-      this.mk('阅读记录', '', '\u25F4', 'pages/ReadRecordPage', true, true),
-      this.mk('缓存管理', '', '\u25A3', 'pages/CacheManagePage', true, true),
-      this.mk('文件管理', '', '\u25AB', 'pages/FileManagePage', true, true),
-      this.mk('关于', '', '\u24D8', 'pages/AboutPage', true, true),
-      this.mk('退出', '', '\u23FB', 'EXIT', false, false),
+      this.mk('AI 对话', '', 'ai', 'pages/AiChatPage', true, true),
+      this.mk('设置', '', 'settings', 'pages/SettingsPage', true, true),
+      this.mk('书签', '', 'bookmark', 'pages/BookmarkPage', true, true),
+      this.mk('阅读记录', '', 'history', 'pages/ReadRecordPage', true, true),
+      this.mk('缓存管理', '', 'storage', 'pages/CacheManagePage', true, true),
+      this.mk('文件管理', '', 'folder', 'pages/FileManagePage', true, true),
+      this.mk('关于', '', 'info', 'pages/AboutPage', true, true),
+      this.mk('退出', '', 'close', 'EXIT', false, false),
     ];
   }
 
@@ -234,7 +237,7 @@ struct MyPage {
         AppListItem({
           title: it.title,
           subtitle: it.subtitle,
-          iconText: it.glyph,
+          iconName: it.icon,
           showArrow: it.arrow,
           showDivider: it.divider,
           destructive: it.route === 'EXIT',

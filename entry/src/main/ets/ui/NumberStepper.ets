@@ -426,6 +426,11 @@ export struct NumberStepper {
         width: STEPPER_BUTTON_SIZE + STEPPER_TOUCH_EXPAND * 2,
         height: STEPPER_BUTTON_SIZE + STEPPER_TOUCH_EXPAND * 2,
       })
+      .accessibilityDescription(dir > 0 ? '增加数值' : '减少数值')
+      .stateStyles({
+        pressed: { opacity: 0.6 },
+        disabled: { opacity: 0.4 }
+      })
       .onClick(() => {
         this.handleStepClick(dir);
       })

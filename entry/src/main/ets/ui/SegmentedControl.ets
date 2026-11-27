@@ -261,6 +261,11 @@ export struct SegmentedControl {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .borderRadius(MD3_RADIUS_SMALL)
           .backgroundColor(this.segmentBackground(index))
+          .accessibilityDescription(this.labels[index])
+      .stateStyles({
+        pressed: { opacity: 0.6 },
+        disabled: { opacity: 0.4 }
+      })
           .onClick(() => {
             this.handleSelect(index);
           })

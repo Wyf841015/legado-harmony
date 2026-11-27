@@ -157,6 +157,10 @@ export struct BottomNav {
     .height(HMOS_TOUCH_TARGET_MIN)
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription(def.label)
+    .stateStyles({
+      pressed: { opacity: 0.6 },
+      disabled: { opacity: 0.4 }
+    })
     .animation({ duration: HMOS_DURATION_LOCAL, curve: Curve.FastOutSlowIn })
     .onClick(() => {
       this.onSelect(def.tab);

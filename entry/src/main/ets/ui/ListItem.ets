@@ -24,6 +24,7 @@
  *     this.fontSizeStepper()
  *   }
  */
+import { HIcon } from './HarmonyIcon';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -95,6 +96,8 @@ export struct AppListItem {
   iconRes?: ResourceStr;
   /** 左侧字形图标（emoji / 符号），空串则不占位 */
   iconText: string = '';
+  /** HarmonyOS 7 矢量图标名；优先于 iconText（emoji 字形） */
+  iconName: string = '';
   /** 图标前景色（仅字形图标生效），省略用 primary */
   iconColor?: number;
   /** 右侧取值文字（如「跟随系统」「3 个」），空串不占位 */
@@ -165,7 +168,7 @@ export struct AppListItem {
 
   /** 是否有左侧图标位 */
   private hasLeading(): boolean {
-    return this.iconRes !== undefined || this.iconText.length > 0;
+    return this.iconRes !== undefined || this.iconText.length > 0 || this.iconName.length > 0;
   }
 
   /** 是否有右侧取值位 */
@@ -202,7 +205,18 @@ export struct AppListItem {
 
   @Builder
   leadingView() {
-    if (this.iconRes !== undefined) {
+    if (this.iconName.length > 0) {
+      // HarmonyOS 7：矢量图标，不用 Unicode 字形。底色/尺寸与旧 iconText 版保持一致。
+      Stack() {
+        HIcon({ name: this.iconName, iconSize: LIST_ITEM_ICON_SIZE * 0.62,
+          color: this.resolvedIconColor() })
+      }
+      .width(LIST_ITEM_ICON_SIZE)
+      .height(LIST_ITEM_ICON_SIZE)
+      .borderRadius(MD3_RADIUS_SMALL)
+      .backgroundColor(this.iconBackground())
+      .margin({ right: LIST_ITEM_ICON_GAP })
+    } else if (this.iconRes !== undefined) {
       Image(this.iconRes)
         .width(LIST_ITEM_ICON_SIZE)
         .height(LIST_ITEM_ICON_SIZE)
@@ -286,6 +300,15 @@ export struct AppListItem {
       })
       .alignItems(VerticalAlign.Center)
       .backgroundColor(this.pressed ? this.pressedColor() : Color.Transparent)
+      // HarmonyOS 7：禁用态交给组件本身，五态反馈统一走 stateStyles。
+      // pressed 用 opacity（与上面 onTouch 的 backgroundColor 不冲突），
+      // 值是属性对象而不是链式修饰符。
+      .enabled(this.isEnabled)
+      .stateStyles({
+        pressed: { opacity: 0.6 },
+        disabled: { opacity: 0.4 }
+      })
+      .accessibilityDescription(this.title)
       .onClick(() => {
         this.handleClick();
       })

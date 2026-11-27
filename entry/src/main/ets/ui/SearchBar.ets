@@ -417,6 +417,11 @@ export struct SearchBar {
           .borderRadius(SEARCH_BAR_CLEAR_TOUCH / 2)
           .backgroundColor(this.clearBackground())
           .margin({ left: SEARCH_BAR_CLEAR_GAP })
+          .accessibilityDescription('清空搜索内容')
+      .stateStyles({
+        pressed: { opacity: 0.6 },
+        disabled: { opacity: 0.4 }
+      })
           .onClick(() => {
             this.handleClear();
           })
@@ -452,6 +457,7 @@ export struct SearchBar {
     .alignItems(VerticalAlign.Center)
     .borderRadius(MD3_RADIUS_MEDIUM)
     .backgroundColor(this.historyRowBackground(index))
+    .accessibilityDescription(`搜索历史：${keyword}`)
     .onClick(() => {
       this.handleHistoryTap(keyword, index);
     })
@@ -479,6 +485,7 @@ export struct SearchBar {
             .fontColor(this.colors.primary)
             .constraintSize({ minHeight: SEARCH_BAR_CLEAR_TOUCH })
             .padding({ left: SEARCH_BAR_PANEL_PADDING, right: SEARCH_BAR_PANEL_PADDING })
+            .accessibilityDescription('清空搜索历史')
             .onClick(() => {
               this.onHistoryClear();
             })

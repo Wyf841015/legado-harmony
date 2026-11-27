@@ -474,6 +474,7 @@ export struct AppSlider {
     .onAreaChange((oldValue: Area, newValue: Area) => {
       this.updateTrackWidth(Number(newValue.width));
     })
+    .accessibilityDescription('点击轨道调节数值')
     .onClick((event: ClickEvent) => {
       this.handleTrackTap(event.x);
     })
