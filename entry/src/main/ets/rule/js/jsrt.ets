@@ -10,7 +10,7 @@
  * ── 首页怎么挂（P4 照抄即可） ─────────────────────────────────────────────
  *
  *   import { webview } from '@kit.ArkWeb';
- *   import { JSRT_PAGE_SRC, JsRuntime } from '../rule/js/jsrt';
+ *   import { JSRT_PAGE_SRC, JsRuntime } from './jsrt';
  *
  *   @Entry
  *   @Component

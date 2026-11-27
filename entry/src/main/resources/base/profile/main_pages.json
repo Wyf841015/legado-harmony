@@ -4,6 +4,9 @@
     "pages/ReaderPage",
     "pages/BookInfoPage",
     "pages/SearchPage",
-    "pages/BookSourcePage"
+    "pages/BookSourcePage",
+    "pages/SettingsPage",
+    "pages/ReadAloudPage",
+    "pages/TtsEnginePage"
   ]
 }
