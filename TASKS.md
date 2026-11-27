@@ -6,6 +6,52 @@
 
 ---
 
+## 📊 实际进度快照（滚动更新）
+
+| 指标 | 实测值 |
+|---|---|
+| 代码规模 | **155 文件 / 103,369 行** |
+| 类型检查 | **0 错误**（195 条 TS28040 提示，按 §6 允许忽略） |
+| 行为断言 | **15 套件 / 3,469 条 / 0 失败** |
+| 实体覆盖 | **52 / 59**（上游 `data/entities`） |
+| 页面 | **8 个**，全部在 `main_pages.json` 注册 |
+| commit | 38 个 |
+
+### 已完成的层
+
+| 层 | 覆盖 | 验证强度 |
+|---|---|---|
+| **规则引擎** | HTML/CSS(3099) · JSONPath(2024) · XPath(2103) · 正则(1517) · TTF 解混淆(1621) · JS 桥接 · AnalyzeRule(2408) · AnalyzeUrl(1445) · RuleAnalyzer(1002) | **高**（1000+ 离线断言，替代 jsoup / jayway / JsoupXpath） |
+| **数据层** | Schema(1732 行/66 表/75 索引/1 视图/14 种子) · DbProvider · Migrations · 5 DAO · 4 Repository | **高**（Schema 灌进真实 SQLite 逐列比对） |
+| **本地书** | TXT(1270) · EPUB(1572) · MOBI(1812) · PDF(3333) · UMD(937) · Markdown(2113) | **高**（131 条断言 + 真实文件） |
+| **网络** | HttpClient(899) · CookieStore(587) · Semaphore(363) · Crypto(1140) | **中高**（105 条与 Node crypto 逐字节对照） |
+| **服务** | ChapterCache/BookDownloader/CacheManager(2025) · 书源导入导出+WebDAV(2734) | **中高**（278 条断言） |
+| **UI** | 11 组件 · 8 页面 · 6 ViewModel | **逻辑高 / UI 零**（见 `docs/UI-layer-verification-limits.md`） |
+| **朗读** | SpeechSplitter(536) · TtsEngine(912) · ReadAloudController(851) · SpeechCache · Transport | **中高**（303 条断言，播放器走接口注入未真机验） |
+| **AI** | AiProvider(822) · PromptBuilder(651) · ChatSession(516) · AiTaskRunner(495) | **高**（850 条断言） |
+| **翻译/字典** | TranslateEngine(519) · TranslateBatcher(624) · DictLookup · TranslateCache(334) | **高**（264 条断言） |
+| **RSS** | RssParser · RssContentExtractor · RssSubscriber · RssRefreshScheduler | **中高**（228 条断言） |
+| **漫画** | MangaPageParser · MangaLoader · MangaReaderState · LocalMangaScanner | **中高**（292 条断言） |
+| **入口层** | EntryAbility · module.json5 · 8 页路由 · 应用图标 | 编译级 |
+
+### 剩余未完成
+
+| 项 | 说明 |
+|---|---|
+| 8 个实体 | BookContentProcess / BookMarking / ChapterRoleAssignment / ExactChapterPageCountEntity / KeyboardAssist / RuleSub / Server / TranslationCache（进行中） |
+| **真机闭环测试** | **全部为零** —— 交给接手的开发者，见 `HANDOFF.md` |
+| UI 层视觉/交互 | `build()` 体无法静态检查，只能真机验 |
+| 上游 5.5 万行 UI 的完整复刻 | 当前 8 页覆盖主链路（书架/阅读/详情/搜索/书源/设置/朗读/TTS配置），其余页面未做 |
+
+### 检查器的两个已知缺陷（会误导判断）
+
+1. **单文件模式对含 `@Builder` 的项目不可用**：只预处理命令行显式列出的文件，被 import 的页面走原始内容 → `@Builder` 体原样喂给 TS parser → 报几十个假错。页面一律用全量 `./run.sh`
+2. **`build()` 体被整个清空**：UI 层零类型检查。已在代码库层面应对——逻辑全部挪出 `build()`
+
+详见 `docs/tech-debt.md`。
+
+---
+
 ## 0. 硬约束（每个任务都必须遵守）
 
 | 约束 | 说明 |
