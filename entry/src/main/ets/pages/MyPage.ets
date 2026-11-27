@@ -104,7 +104,7 @@ struct MyPage {
       this.mk('替换净化', '', '\u21BB', 'pages/ReplaceRulePage', true, true),
       this.mk('TXT 目录规则', '', '\u25A6', 'pages/TxtTocRulePage', true, true),
       this.mk('字典规则', '', '\u25A4', 'pages/DictRulePage', true, true),
-      this.mk('标签规则', '', '\u25C8', '', true, false),
+      this.mk('标签规则', '', '\u25C8', 'pages/HighlightTagRulePage', true, false),
     ];
   }
 

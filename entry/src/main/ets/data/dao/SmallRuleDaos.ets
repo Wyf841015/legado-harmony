@@ -18,7 +18,8 @@
 import { relationalStore } from '@kit.ArkData';
 import { DictRule } from '../../core/DictRule';
 import { TxtTocRule } from '../../core/TxtTocRule';
-import { TABLE_DICT_RULE, TABLE_TXT_TOC_RULE } from '../db/Schema';
+import { HighlightTagRule } from '../../core/HighlightTagRule';
+import { TABLE_DICT_RULE, TABLE_TXT_TOC_RULE, TABLE_HIGHLIGHT_TAG_RULE } from '../db/Schema';
 
 // ─────────────────────────── 通用工具 ───────────────────────────
 
@@ -284,5 +285,116 @@ export class TxtTocRuleDao {
   async setEnabled(id: number, enabled: boolean): Promise<void> {
     await this.store.executeSql(
       `update ${TABLE_TXT_TOC_RULE} set enable = ? where id = ?`, [boolValue(enabled), id]);
+  }
+}
+
+// ─────────────────────────── 标签规则（高亮标签） ───────────────────────────
+
+/** highlightTagRules 全列（第 0 项是主键 id） */
+const TAG_COLUMNS: string[] = ['id', 'title', 'pattern', 'enabled', 'order'];
+
+const TAG_INSERT_SQL: string =
+  `insert or replace into ${TABLE_HIGHLIGHT_TAG_RULE}(${TAG_COLUMNS.join(', ')}) values(?, ?, ?, ?, ?)`;
+
+const TAG_UPDATE_SQL: string =
+  `update ${TABLE_HIGHLIGHT_TAG_RULE} set title = ?, pattern = ?, enabled = ?, ` +
+  `\`order\` = ? where id = ?`;
+
+/**
+ * 标签规则 DAO（上游 HighlightTagRuleDao.kt，路由 MainRouteHighlightTagRule）。
+ * 语义：阅读时用 pattern（正则）匹配正文，命中片段按规则着色/高亮。
+ * 注意 `order` 是 SQL 保留字，SQL 里必须带反引号。
+ */
+export class HighlightTagRuleDao {
+  private store: relationalStore.RdbStore;
+
+  constructor(store: relationalStore.RdbStore) {
+    this.store = store;
+  }
+
+  private async selectList(sql: string, args: Array<relationalStore.ValueType>): Promise<HighlightTagRule[]> {
+    const rs = await this.store.querySql(sql, args);
+    const out: HighlightTagRule[] = [];
+    try {
+      const idx = buildColumnIndex(rs);
+      while (rs.goToNextRow()) {
+        out.push(this.read(rs, idx));
+      }
+    } finally {
+      rs.close();
+    }
+    return out;
+  }
+
+  private read(rs: relationalStore.ResultSet, idx: Map<string, number>): HighlightTagRule {
+    const r = new HighlightTagRule();
+    r.id = readNumOr(rs, idx, 'id', 0);
+    r.title = readStr(rs, idx, 'title');
+    r.pattern = readStr(rs, idx, 'pattern');
+    r.enabled = readBoolOr(rs, idx, 'enabled', true);
+    r.order = readNumOr(rs, idx, 'order', 0);
+    return r;
+  }
+
+  private toValues(r: HighlightTagRule): Array<relationalStore.ValueType> {
+    return [r.id, r.title, r.pattern, boolValue(r.enabled), r.order];
+  }
+
+  async all(): Promise<HighlightTagRule[]> {
+    return await this.selectList(
+      `select * from ${TABLE_HIGHLIGHT_TAG_RULE} order by \`order\` asc, title asc`, []);
+  }
+
+  async enabled(): Promise<HighlightTagRule[]> {
+    return await this.selectList(
+      `select * from ${TABLE_HIGHLIGHT_TAG_RULE} where enabled = 1 order by \`order\` asc, title asc`, []);
+  }
+
+  async count(): Promise<number> {
+    const rs = await this.store.querySql(`select count(*) from ${TABLE_HIGHLIGHT_TAG_RULE}`, []);
+    try {
+      if (!rs.goToFirstRow() || rs.isColumnNull(0)) {
+        return 0;
+      }
+      return rs.getLong(0);
+    } finally {
+      rs.close();
+    }
+  }
+
+  async insert(...rules: HighlightTagRule[]): Promise<void> {
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i];
+      const id: number = r.id !== 0 ? r.id : Date.now() + i;
+      const args: Array<relationalStore.ValueType> = [
+        id, r.title, r.pattern, boolValue(r.enabled), r.order
+      ];
+      await this.store.executeSql(TAG_INSERT_SQL, args);
+    }
+  }
+
+  async update(...rules: HighlightTagRule[]): Promise<void> {
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i];
+      const args: Array<relationalStore.ValueType> = [
+        r.title, r.pattern, boolValue(r.enabled), r.order, r.id
+      ];
+      await this.store.executeSql(TAG_UPDATE_SQL, args);
+    }
+  }
+
+  async deleteById(id: number): Promise<void> {
+    await this.store.executeSql(`delete from ${TABLE_HIGHLIGHT_TAG_RULE} where id = ?`, [id]);
+  }
+
+  async delete(...rules: HighlightTagRule[]): Promise<void> {
+    for (let i = 0; i < rules.length; i++) {
+      await this.deleteById(rules[i].id);
+    }
+  }
+
+  async setEnabled(id: number, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_HIGHLIGHT_TAG_RULE} set enabled = ? where id = ?`, [boolValue(enabled), id]);
   }
 }
