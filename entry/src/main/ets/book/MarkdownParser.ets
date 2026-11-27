@@ -70,9 +70,6 @@ export const MD_DEFAULT_SAMPLE_BYTES: number = 512000;
 /** 简介截取长度（legado 也是 500） */
 export const MD_MAX_INTRO_LENGTH: number = 500;
 
-/** 一次解析最多记录的告警条数，超出折叠成一条汇总 */
-export const MD_MAX_WARNINGS: number = 20;
-
 /** 一次解析里「顺带渲染正文」的字符上限（超出后只出目录，正文按需 readChapterContent） */
 export const MD_DEFAULT_MAX_CONTENT_CHARS: number = 4000000;
 
@@ -173,8 +170,6 @@ export interface MarkdownParseOptions {
   renderContents: boolean;
   /** 顺带渲染正文的总字符上限 */
   maxContentChars: number;
-  /** 扫描时是否把「空/纯空白标题」当普通正文（默认跳过） */
-  skipBlankTitle: boolean;
 }
 
 /**
@@ -324,8 +319,7 @@ export class MarkdownParser {
       chunkSize: MD_DEFAULT_CHUNK_SIZE,
       sampleBytes: MD_DEFAULT_SAMPLE_BYTES,
       renderContents: true,
-      maxContentChars: MD_DEFAULT_MAX_CONTENT_CHARS,
-      skipBlankTitle: true
+      maxContentChars: MD_DEFAULT_MAX_CONTENT_CHARS
     };
   }
 
@@ -1296,8 +1290,17 @@ export class MarkdownParser {
         : MarkdownParser.listBulletOf(itemMarks[k]);
       const itemText: string = StringUtils.trim(itemWriter.text);
       if (itemText.length > 0) {
-        writer.text += bullet + itemText.replace(/\n/g, '\n' + StringUtils.repeat(' ', bullet.length));
-        writer.textBreak();
+        // 纯文本通道：一项一行（空行留给整张列表结束），嵌套项按符号宽度缩进
+        const lines: string[] = itemText.split('\n');
+        let firstLine: boolean = true;
+        for (let l = 0; l < lines.length; l++) {
+          const one: string = StringUtils.trim(lines[l]);
+          if (one.length === 0) {
+            continue;
+          }
+          writer.text += (firstLine ? bullet : StringUtils.repeat(' ', bullet.length)) + one + '\n';
+          firstLine = false;
+        }
       }
     }
     html += htmlClose;
@@ -1305,6 +1308,9 @@ export class MarkdownParser {
       // 松散列表不改变标签，只是提示：段落间距在阅读器侧统一处理
     }
     writer.html += html;
+    if (writer.text.length > 0) {
+      writer.textBreak();
+    }
     return i;
   }
 
@@ -2069,7 +2075,6 @@ export class MarkdownParser {
     base.renderContents = options.renderContents !== false;
     base.maxContentChars = options.maxContentChars !== undefined && options.maxContentChars > 0
       ? options.maxContentChars : MD_DEFAULT_MAX_CONTENT_CHARS;
-    base.skipBlankTitle = options.skipBlankTitle !== false;
     return base;
   }
 

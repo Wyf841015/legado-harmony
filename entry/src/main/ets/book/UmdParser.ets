@@ -222,7 +222,11 @@ export class UmdParseResult {
 
 /* ═══════════ 字节游标 ═══════════ */
 
-/** 大端/小端无关的顺序读游标（UMD 全部是小端；0x83/0x84 的类型字段是大端，单独处理） */
+/**
+ * 顺序读游标。
+ * UMD 的块结构允许「读几个字节判类型 → 整块跳过」，所以只保留 peek / peekAt / skip / has
+ * 这几个按块扫描需要的操作；数字字段统一用 UmdParser.u32leAt() 按绝对偏移取。
+ */
 class UmdCursor {
   data: Uint8Array;
   pos: number = 0;
@@ -231,23 +235,17 @@ class UmdCursor {
     this.data = data;
   }
 
+  /** 剩余字节数 */
   remaining(): number {
     return this.data.length - this.pos;
   }
 
+  /** 后面还有 count 个字节吗 */
   has(count: number): boolean {
     return this.pos + count <= this.data.length;
   }
 
-  u8(): number {
-    if (!this.has(1)) {
-      return -1;
-    }
-    const v: number = this.data[this.pos] & 0xFF;
-    this.pos++;
-    return v;
-  }
-
+  /** 当前字节；越界返回 -1 */
   peek(): number {
     if (!this.has(1)) {
       return -1;
@@ -255,6 +253,7 @@ class UmdCursor {
     return this.data[this.pos] & 0xFF;
   }
 
+  /** 相对当前位的第 offset 个字节；越界返回 -1 */
   peekAt(offset: number): number {
     const at: number = this.pos + offset;
     if (at < 0 || at >= this.data.length) {
@@ -263,50 +262,12 @@ class UmdCursor {
     return this.data[at] & 0xFF;
   }
 
-  u16le(): number {
-    if (!this.has(2)) {
-      return -1;
-    }
-    const v: number = (this.data[this.pos] & 0xFF) | ((this.data[this.pos + 1] & 0xFF) << 8);
-    this.pos += 2;
-    return v;
-  }
-
-  /** 节类型是大端：0x0083 在文件里是 00 83 */
-  u16be(): number {
-    if (!this.has(2)) {
-      return -1;
-    }
-    const v: number = ((this.data[this.pos] & 0xFF) << 8) | (this.data[this.pos + 1] & 0xFF);
-    this.pos += 2;
-    return v;
-  }
-
-  u32le(): number {
-    if (!this.has(4)) {
-      return -1;
-    }
-    const b0: number = this.data[this.pos] & 0xFF;
-    const b1: number = this.data[this.pos + 1] & 0xFF;
-    const b2: number = this.data[this.pos + 2] & 0xFF;
-    const b3: number = this.data[this.pos + 3] & 0xFF;
-    this.pos += 4;
-    return b0 + b1 * 0x100 + b2 * 0x10000 + b3 * 0x1000000;
-  }
-
+  /** 跳过 count 字节（越界就停在末尾） */
   skip(count: number): void {
     this.pos += count;
     if (this.pos > this.data.length) {
       this.pos = this.data.length;
     }
-  }
-
-  /** 读一段子数组（不复制底层 buffer，UMD 正文块可能几十 KB，够用） */
-  slice(count: number): Uint8Array {
-    const end: number = Math.min(this.data.length, this.pos + count);
-    const out: Uint8Array = this.data.subarray(this.pos, end);
-    this.pos = end;
-    return out;
   }
 }
 
@@ -406,6 +367,13 @@ export class UmdParser {
           if (contentEnd > contentStart) {
             result.info.kind = bytes[contentStart] & 0xFF;
           }
+          if (result.info.kind === UMD_KIND_COMIC) {
+            // 漫画型：正文是图片块，后面的块全是 JPG，解析下去没有意义
+            result.isComic = true;
+            result.error = '漫画型 UMD 不支持：正文是图片块，阅读器一期没有图片排版通道';
+            result.warnings.push(result.error);
+            return result;
+          }
         } else if (id >= UMD_META_TITLE && id <= UMD_META_RETAILER) {
           UmdParser.applyMetaText(id, bytes, contentStart, contentEnd, result.info);
         } else if (id === UMD_META_CONTENT_LENGTH) {
@@ -478,12 +446,6 @@ export class UmdParser {
       cursor.skip(1);
     }
 
-    if (result.info.kind === UMD_KIND_COMIC) {
-      result.isComic = true;
-      result.error = '漫画型 UMD 不支持：正文是图片块，阅读器一期没有图片排版通道';
-      result.warnings.push(result.error);
-      return result;
-    }
     if (!sawFileEnd && !bodyEnded && contentBytes === 0) {
       result.warnings.push('没读到正文块，也没读到文件结束标记（0x0C）：文件可能被截断或不是文本型 UMD');
     }
