@@ -49,8 +49,8 @@
 |---|---|---|---|
 | T0.1 | 鸿蒙工程骨架 | `AppScope/`, `build-profile.json5`, `oh-package.json5`, `entry/` | ✅ 已完成 |
 | T0.2 | ArkTS 类型检查系统 | `.compiler/`（复用 harmony-cam-server 那套，415 个 d.ts） | ✅ 已完成（55M，改 `PROJECT` 指向本工程，实测 0 错误） |
-| T0.3 | 核心数据模型 | `ets/core/*.ets`：Book / BookSource / BookChapter / Chapter / ReadRecord / Bookmark / BookGroup / SearchBook / RssSource / ReplaceRule / TTS 等（对应 entities 78 个） | ⏳ Book + ReadConfig 样板已定稿，其余 5 路并行中 |
-| T0.4 | 通用工具层 | `ets/utils/`：编码(base64/md5/sha)、JSON 安全解析、字符串、日期、网络 UA | ⏳ 并行中 |
+| T0.3 | 核心数据模型 | `ets/core/*.ets` | ✅ **已完成**：11 个文件 / 约 3200 行 / 类型检查 0 错误（Book, ReadConfig, BaseBook, BookChapter, BaseSource, BookSource, ReadRecord, ReadRecordSession, Bookmark, BookGroup, SearchBook） |
+| T0.4 | 通用工具层 | `ets/utils/`：Codec / JsonUtils / StringUtils / DateUtils / FileUtils | ⏳ 并行中（参考源 EncoderUtils/MD5Utils/UrlUtil/JsonExtensions/StringUtils/TimeUtils/FileUtils/EncodingDetect） |
 | T0.5 | 编码规范 + 任务台账 | `CONVENTIONS.md` / 本文件 | ✅ |
 
 ### P1 — 数据层（可 3 路并行）
@@ -67,7 +67,7 @@
 
 | ID | 任务 | 参考源 | 产出 | 并行 |
 |---|---|---|---|---|
-| T2.1 | HTTP 客户端（Cookie/重试/代理/UA/并发限流） | `help/http/*.kt`（16） | `ets/net/` | A |
+| T2.1 | HTTP 客户端（Cookie/重试/代理/UA/并发限流） | `help/http/*.kt`（16） | `ets/net/` | A ⏳ 并行中 |
 | T2.2 | HTML 解析（替代 Jsoup） | `AnalyzeByJSoup.kt` | `ets/rule/html/` | B |
 | T2.3 | XPath 引擎（替代 JsoupXpath） | `AnalyzeByXPath.kt` | `ets/rule/xpath/` | C |
 | T2.4 | JSONPath 引擎（替代 jsonPath） | `AnalyzeByJSonPath.kt` | `ets/rule/jsonpath/` | D |
@@ -79,7 +79,7 @@
 
 | ID | 任务 | 参考源 | 产出 |
 |---|---|---|---|
-| T3.1 | 主题/配色（MD3 → ArkUI tokens） | `ui/theme/*`(42) | `ets/theme/` |
+| T3.1 | 主题/配色（MD3 → ArkUI tokens，含 10 套预设 + API 26 uiMaterial） | `ui/theme/*`(31) | `ets/theme/` |
 | T3.2 | 通用组件 Part1（Dialog/Toast/Sheet/列表项） | `ui/widget/*`(242) | `ets/ui/` |
 | T3.3 | 通用组件 Part2（选择器/输入/开关/滑块/加载态） | 同上 | `ets/ui/` |
 
@@ -130,10 +130,19 @@
 
 | 阶段 | 状态 | 类型检查 | 备注 |
 |---|---|---|---|
-| P0 | 进行中 | — | 骨架完成，等待 T0.3/T0.4 |
-| P1 | 未开始 | — | |
-| P2 | 未开始 | — | JS 引擎是最大风险 |
-| P3 | 未开始 | — | |
+| P0 | **基本完成** | 0 错误 | T0.1 骨架 ✅ / T0.2 类型检查系统 ✅ / T0.3 核心实体 ✅（11 文件 3200 行）/ T0.4 工具层 ⏳ |
+| P1 | 未开始 | — | 依赖 T0.3（已就绪，可启动） |
+| P2 | 部分进行 | — | T2.1 HTTP 客户端 ⏳ 并行中；T2.2–T2.7 待启动（JS 引擎是最大风险） |
+| P3 | 部分进行 | — | T3.1 主题系统 ⏳ 并行中（10 套配色 + API 26 沉浸材质） |
 | P4 | 未开始 | — | 翻页引擎是最大工作量 |
 | P5 | 未开始 | — | |
 | P6 | 未开始 | — | |
+
+## 5. 已踩过的坑（避免重复）
+
+| 坑 | 现象 | 对策 |
+|---|---|---|
+| subagent 把时间全花在找文件 | 5 个 agent 全部 60s 超时零产出 | 先用 `git sparse-checkout` 把参考源码拉到本地 `.reference/`（199 个 .kt / 2.4MB），并在 context 里写死绝对路径 |
+| `.reference` 被 git 记成 gitlink | `git ls-files -s` 显示 `160000`，别人 clone 出来是空目录 | 加进 `.gitignore`，需要时重跑 sparse-checkout 重建 |
+| Kotlin interface 带默认方法体 | ArkTS interface 不支持方法体 | 落成 `abstract class RuleVariableEntity` + 具体类 `BaseBook`，Book/SearchBook 改为继承 |
+| 两路 subagent 产出互相不知道 | SearchBook 平铺字段、没 implements BaseBook | 主会话做整合：删 16 个重复字段块 + 2 个重复 variableMap()，净减 86 行 |
