@@ -16,6 +16,8 @@
     "pages/HomePage",
     "pages/DiscoveryPage",
     "pages/ReplaceRulePage",
-    "pages/AboutPage"
+    "pages/AboutPage",
+    "pages/ReadRecordPage",
+    "pages/BookmarkPage"
   ]
 }

@@ -113,8 +113,8 @@ struct MyPage {
     return [
       this.mk('AI 对话', '', '\u2726', '', true, true),
       this.mk('设置', '', '\u2699', 'pages/SettingsPage', true, true),
-      this.mk('书签', '', '\u25C7', '', true, true),
-      this.mk('阅读记录', '', '\u25F4', '', true, true),
+      this.mk('书签', '', '\u25C7', 'pages/BookmarkPage', true, true),
+      this.mk('阅读记录', '', '\u25F4', 'pages/ReadRecordPage', true, true),
       this.mk('缓存管理', '', '\u25A3', 'pages/CacheManagePage', true, true),
       this.mk('文件管理', '', '\u25AB', '', true, true),
       this.mk('关于', '', '\u24D8', 'pages/AboutPage', true, true),

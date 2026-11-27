@@ -1,0 +1,443 @@
+/**
+ * 阅读记录页（我的 → 其它 → 阅读记录）。
+ *
+ * 对照 legado-with-MD3 上游：
+ *   ui/book/readRecord/ReadRecordActivity.kt + MainRouteReadRecordOverview（总览）
+ *   · 列表按最后阅读时间倒序：书名 / 作者 / 本本阅读时长 / 最后阅读时刻
+ *   · 搜索（书名或作者模糊）
+ *   · 单条删除、清空全部（破坏性操作二次确认）
+ *   · 总览：记录条数 + 累计阅读时长
+ *
+ * 数据：viewmodel/ReadRecordViewModel.ets → data/dao/ReadRecordDao.ets
+ */
+import { router } from '@kit.ArkUI';
+import { ToastHelper } from '../ui/ToastHelper';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_DISPLAY_S,
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_SMALL
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { ReadRecordViewModel, ReadRecordRow } from '../viewmodel/ReadRecordViewModel';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+struct ReadRecordPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private vm: ReadRecordViewModel = new ReadRecordViewModel(null);
+  /** 待删除行（null 表示无） */
+  @State private deleteName: string = '';
+  @State private deleteAuthor: string = '';
+  /** 清空确认 */
+  @State private showClearConfirm: boolean = false;
+
+  aboutToAppear(): void {
+    ReadRecordViewModel.create().then((vm: ReadRecordViewModel) => {
+      this.vm = vm;
+      return vm.load();
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private afterVm(): void {
+    if (this.vm.lastMessage.length > 0) {
+      ToastHelper.short(this.vm.lastMessage);
+    }
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        this.topBar()
+
+        if (this.vm.isSearch) {
+          this.searchBar()
+        }
+
+        Scroll() {
+          Column() {
+            // 总览卡
+            this.summaryCard()
+
+            if (this.vm.isEmpty) {
+              this.emptyView()
+            } else {
+              ForEach(this.vm.rows, (row: ReadRecordRow) => {
+                this.recordCard(row)
+              }, (row: ReadRecordRow) => `${row.bookName}|${row.bookAuthor}`)
+            }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      if (this.deleteName.length > 0) {
+        this.deleteConfirmOverlay()
+      } else if (this.showClearConfirm) {
+        this.clearConfirmOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /* ─────────── 标题栏 ─────────── */
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text('阅读记录')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+      Text('\u2315')
+        .fontSize(18)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ right: 8 })
+        .accessibilityDescription('搜索')
+        .onClick((): void => {
+          this.vm.toggleSearch();
+        })
+      Text('\u22EE')
+        .fontSize(18)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('更多菜单')
+        .bindMenu([
+          { value: '刷新', action: () => {
+            this.vm.refresh().then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } },
+          { value: '清空全部记录', action: () => {
+            this.showClearConfirm = true;
+          } }
+        ])
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  searchBar() {
+    Row() {
+      TextInput({ text: this.vm.keyword, placeholder: '搜索书名或作者' })
+        .layoutWeight(1)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .onChange((v: string): void => {
+          this.vm.setKeyword(v);
+        })
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+  }
+
+  /* ─────────── 总览卡 ─────────── */
+
+  @Builder
+  summaryCard() {
+    Row() {
+      Column() {
+        Text('记录条数')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+        Row() {
+          Text(`${this.vm.totalCount}`)
+            .fontSize(HMOS_FONT_DISPLAY_S)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.colors.onSurface)
+          Text('条')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ left: 4, bottom: 4 })
+          Blank()
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Bottom)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Column() {
+        Text('累计阅读时长')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+        Text(this.vm.totalDurationText)
+          .fontSize(HMOS_FONT_TITLE_M)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.primary)
+          .margin({ top: 6 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .margin({ bottom: HMOS_GAP_CARD })
+  }
+
+  /* ─────────── 记录卡 ─────────── */
+
+  @Builder
+  recordCard(row: ReadRecordRow) {
+    Row() {
+      // 封面占位（阅读记录无封面字段，用首字）
+      Column() {
+        Text(row.bookName.length > 0 ? row.bookName.substring(0, 1) : '?')
+          .fontSize(18)
+          .fontColor(this.colors.onSecondaryContainer)
+      }
+      .width(40)
+      .height(54)
+      .borderRadius(HMOS_RADIUS_SMALL)
+      .backgroundColor(this.colors.secondaryContainer)
+      .justifyContent(FlexAlign.Center)
+
+      Column() {
+        Text(row.bookName)
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        Text(row.bookAuthor.length > 0 ? row.bookAuthor : '佚名')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 2 })
+        Row() {
+          Text(row.durationText)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+          Text(' · ')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+          Text(row.lastReadText)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
+        .width('100%')
+        .margin({ top: 4 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 12 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ bottom: 8 })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(VerticalAlign.Top)
+    .onClick((): void => {
+      ToastHelper.short('按记录跳到上次阅读位置的功能即将开放');
+    })
+    .gesture(LongPressGesture().onAction((): void => {
+      this.deleteName = row.bookName;
+      this.deleteAuthor = row.bookAuthor;
+    }))
+  }
+
+  @Builder
+  emptyView() {
+    Column() {
+      Text('\u25F4')
+        .fontSize(48)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ bottom: 12 })
+      Text(this.vm.emptyText)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .padding({ top: 64 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /* ─────────── 删除确认 ─────────── */
+
+  @Builder
+  deleteConfirmOverlay() {
+    Column() {
+      Column() {
+        Text('删除阅读记录')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`确定删除「${this.deleteName}」的阅读记录？累计时长会一并扣除。`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.deleteName = '';
+              this.deleteAuthor = '';
+            })
+          Text('删除')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              const name: string = this.deleteName;
+              const author: string = this.deleteAuthor;
+              this.deleteName = '';
+              this.deleteAuthor = '';
+              let target: ReadRecordRow | null = null;
+              for (let i = 0; i < this.vm.rows.length; i++) {
+                if (this.vm.rows[i].bookName === name && this.vm.rows[i].bookAuthor === author) {
+                  target = this.vm.rows[i];
+                  break;
+                }
+              }
+              if (target !== null) {
+                this.vm.deleteOne(target).then((): void => {
+                  this.afterVm();
+                }).catch((e: Error) => {
+                  ToastHelper.short(`删除失败：${e.message}`);
+                });
+              }
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+
+  /* ─────────── 清空确认 ─────────── */
+
+  @Builder
+  clearConfirmOverlay() {
+    Column() {
+      Column() {
+        Text('清空全部阅读记录')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`将删除全部 ${this.vm.totalCount} 条记录，累计阅读时长会归零。此操作不可撤销。`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.showClearConfirm = false;
+            })
+          Text('清空')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.showClearConfirm = false;
+              this.vm.clearAll().then((): void => {
+                this.afterVm();
+              }).catch((e: Error) => {
+                ToastHelper.short(`清空失败：${e.message}`);
+              });
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+}
