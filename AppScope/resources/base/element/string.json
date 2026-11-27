@@ -1,6 +1,6 @@
 {
   "string": [
-    { "name": "app_name", "value": "CamStream 观看端" },
-    { "name": "app_desc", "value": "连接局域网 CamStream 手机摄像头，观看画面并遥控" }
+    { "name": "app_name", "value": "阅读" },
+    { "name": "app_desc", "value": "开源阅读 —— 书源规则驱动的阅读器" }
   ]
 }

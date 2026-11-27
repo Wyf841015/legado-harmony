@@ -22,25 +22,20 @@
           {
             "entities": ["entity.system.home"],
             "actions": ["action.system.home"]
-          },
-          {
-            /* 外部唤起：camstream://connect?url=...&pwd=...&proto=...
-               供快捷指令 / 别的 App / hdc aa start -U 直接拉起并连接指定摄像头。
-               参数由 EntryAbility.onCreate / onNewIntent 解析后放进 AppStorage，
-               Connect 页读取后填入输入框（不静默连接，见 Connect.ets）。 */
-            "actions": ["action.system.start"],
-            "entities": ["entity.system.default"],
-            "uris": [
-              {
-                "scheme": "camstream",
-                "host": "connect",
-                "type": "text/plain"
-              }
-            ]
           }
-        ]
+        ],
+        /* 朗读播完一章要接着播下一章，切后台不能被杀。
+           一期未实现朗读，声明先留着（不声明的话日后加朗读要改包重装）。*/
+        "backgroundModes": ["audioPlayback"]
       }
     ],
+    /* 权限最小化：
+       · 本地书导入 / 备份导入导出走 DocumentViewPicker、FilePicker（用户主动选文件，
+         系统侧授权），不需要 READ_WRITE_DOWNLOAD_DIRECTORY 这类 ACL 受限权限，
+         个人开发者签名也拿不到
+       · 章节/封面缓存全在应用沙箱（filesDir / cacheDir），无需权限
+       · 已移除从模板带来的 CAMERA / MICROPHONE / WRITE_IMAGEVIDEO / GET_WIFI_INFO
+         —— 那是上一个项目的权限，本应用用不到 */
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET",
@@ -53,23 +48,8 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "always" }
       },
       {
-        "name": "ohos.permission.WRITE_IMAGEVIDEO",
-        "reason": "$string:perm_write_image_reason",
-        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
-      },
-      {
-        "name": "ohos.permission.CAMERA",
-        "reason": "$string:perm_camera_reason",
-        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
-      },
-      {
-        "name": "ohos.permission.MICROPHONE",
-        "reason": "$string:perm_mic_reason",
-        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
-      },
-      {
-        "name": "ohos.permission.GET_WIFI_INFO",
-        "reason": "$string:perm_netinfo_reason",
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
+        "reason": "$string:perm_background_reason",
         "usedScene": { "abilities": ["EntryAbility"], "when": "always" }
       }
     ]

@@ -1,12 +1,10 @@
 {
   "string": [
-    { "name": "module_desc", "value": "CamStream 观看端主模块" },
-    { "name": "EntryAbility_desc", "value": "观看局域网摄像头" },
-    { "name": "EntryAbility_label", "value": "CamStream" },
-    { "name": "perm_internet_reason", "value": "连接局域网内的摄像头设备" },
-    { "name": "perm_netinfo_reason", "value": "读取网络状态以判断连接是否可用" },
-    { "name": "perm_background_reason", "value": "息屏时继续接收画面" },
-      { "name": "perm_camera_reason", "value": "使用摄像头向局域网内的设备推流" },
-    { "name": "perm_write_image_reason", "value": "保存画面快照到相册" }
+    { "name": "module_desc", "value": "开源阅读 —— 书源规则驱动的阅读器" },
+    { "name": "EntryAbility_desc", "value": "书架、阅读、书源管理" },
+    { "name": "EntryAbility_label", "value": "阅读" },
+    { "name": "perm_internet_reason", "value": "访问书源网站获取书籍、章节与封面" },
+    { "name": "perm_netinfo_reason", "value": "判断当前网络是否可用，避免请求堆积" },
+    { "name": "perm_background_reason", "value": "朗读时切到后台继续播放" }
   ]
 }

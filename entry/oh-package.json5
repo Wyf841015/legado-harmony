@@ -1,9 +1,9 @@
 {
   "name": "entry",
   "version": "1.0.0",
-  "description": "CamStream 观看端主模块",
+  "description": "阅读 —— 主模块",
   "main": "",
   "author": "Wyf841015",
-  "license": "MIT",
+  "license": "GPL-3.0",
   "dependencies": {}
 }

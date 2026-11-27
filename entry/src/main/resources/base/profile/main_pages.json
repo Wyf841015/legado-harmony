@@ -1,8 +1,6 @@
 {
   "src": [
-    "pages/ModeSelect",
-    "pages/Server",
-    "pages/Connect",
-    "pages/Watch"
+    "pages/BookshelfPage",
+    "pages/ReaderPage"
   ]
 }
