@@ -1,0 +1,331 @@
+/**
+ * 发现页 ViewModel。
+ *
+ * 迁移来源：legado app/src/main/java/io/legado/app/ui/main/explore/
+ *   · ExploreViewModel.kt（selectedGroup / expandedId / exploreKinds / refreshKinds）
+ *   · ExploreScreen.kt（分组条、可展开的源列表、长按菜单）
+ *
+ * 数据层复用 data/dao/BookSourceDao.ets 中已与 Kotlin 对齐的查询：
+ *   · allEnabledExplore()  → 启用发现的完整书源（含 exploreUrl 正文，解析分类要用）
+ *   · flowExploreGroups()  → 发现分组清单
+ * 这两个方法此前已实现但没有 UI 引用，本次接入。
+ *
+ * 分类（ExploreKind）解析：本工程尚未移植 Kotlin 的 ExploreKindUiUseCase / JsEngine
+ * 的 @js 分支出，故这里只处理**静态 JSON 形态**的 exploreUrl —— 即社区主流写法：
+ *   [{"title":"玄幻","url":"..."},{"title":"都市","url":"..."}]
+ *   {"title":"全部","url":"..."}
+ * 以 '@' / '<js>' / 'js:' 开头或非 JSON 的规则标记为 JS_REQUIRED，由 UI 明确提示
+ * 「需 JS 引擎解析」，不静默失败、也不假装有分类。
+ */
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { BookSource } from '../core/BookSource';
+
+/** 分组筛选：全部 */
+export const EXPLORE_GROUP_ALL: string = '';
+
+/** 分类解析结果类型 */
+export enum ExploreKindStatus {
+  /** 无分类（exploreUrl 为空） */
+  NONE = 0,
+  /** 已解析出静态分类 */
+  PARSED = 1,
+  /** 需 JS 引擎（@js / js: / 非 JSON） */
+  JS_REQUIRED = 2,
+  /** JSON 结构不识别 */
+  UNKNOWN = 3,
+}
+
+/** 一个发现分类（对应 Kotlin ExploreKind 的 title/url 两个字段） */
+export class ExploreKindRow {
+  name: string = '';
+  url: string = '';
+
+  constructor(name: string, url: string) {
+    this.name = name;
+    this.url = url;
+  }
+}
+
+/** 一个可发现的源 + 其分类解析态 */
+export class ExploreSourceRow {
+  url: string = '';
+  name: string = '';
+  group: string = '';
+  /** 分类解析状态 */
+  status: ExploreKindStatus = ExploreKindStatus.NONE;
+  /** 解析出的分类（status = PARSED 时有效） */
+  kinds: ExploreKindRow[] = [];
+  /** 是否已展开 */
+  expanded: boolean = false;
+
+  constructor(url: string, name: string, group: string) {
+    this.url = url;
+    this.name = name;
+    this.group = group;
+  }
+}
+
+/** 分组项 */
+export class ExploreGroupOption {
+  group: string = '';
+  label: string = '';
+  count: number = 0;
+
+  constructor(group: string, label: string, count: number) {
+    this.group = group;
+    this.label = label;
+    this.count = count;
+  }
+}
+
+/** 从 JSON 元素里尽力取名字：title / name / kind，取不到用序号 */
+function kindName(o: Record<string, ESObject>, fallbackIndex: number): string {
+  const cands: string[] = ['title', 'name', 'kind', 'text'];
+  for (let i = 0; i < cands.length; i++) {
+    const v: ESObject = o[cands[i]];
+    if (typeof v === 'string' && (v as string).length > 0) {
+      return v as string;
+    }
+  }
+  return `分类 ${fallbackIndex + 1}`;
+}
+
+/** 从 JSON 元素里尽力取 url */
+function kindUrl(o: Record<string, ESObject>): string {
+  const cands: string[] = ['url', 'link', 'href'];
+  for (let i = 0; i < cands.length; i++) {
+    const v: ESObject = o[cands[i]];
+    if (typeof v === 'string') {
+      return v as string;
+    }
+  }
+  return '';
+}
+
+@Observed
+export class ExploreViewModel {
+  private dao: BookSourceDao | null = null;
+
+  /* ── 数据 ── */
+
+  /** 全量可发现源（完整实体，含 exploreUrl） */
+  sources: BookSource[] = [];
+  /** 过滤后的可见行（UI 绑这个） */
+  rows: ExploreSourceRow[] = [];
+  /** 分组项 */
+  groupOptions: ExploreGroupOption[] = [];
+
+  /* ── 查询态 ── */
+
+  groupFilter: string = EXPLORE_GROUP_ALL;
+  /** 当前展开的源 url（'' = 全收起；一次只展开一个，对齐上游 expandedId） */
+  expandedUrl: string = '';
+
+  /* ── 状态 ── */
+
+  isLoading: boolean = false;
+  loadError: string = '';
+  loadedOnce: boolean = false;
+  lastMessage: string = '';
+
+  isEmpty: boolean = false;
+  emptyText: string = '当前没有发现源！';
+
+  constructor(dao: BookSourceDao | null) {
+    this.dao = dao;
+  }
+
+  static async create(): Promise<ExploreViewModel> {
+    const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+    return new ExploreViewModel(new BookSourceDao(store));
+  }
+
+  private requireDao(): BookSourceDao {
+    if (this.dao === null) {
+      throw new Error('EXPLORE_NO_DAO: 未注入 BookSourceDao');
+    }
+    return this.dao;
+  }
+
+  static reasonOf(raw: Object): string {
+    if (raw instanceof Error) {
+      return raw.message;
+    }
+    return String(raw);
+  }
+
+  /* ── 加载 ── */
+
+  async loadSources(): Promise<void> {
+    this.isLoading = true;
+    this.loadError = '';
+    try {
+      const dao: BookSourceDao = this.requireDao();
+      const all: BookSource[] = await dao.allEnabledExplore();
+      this.sources = all;
+      this.loadedOnce = true;
+      this.rebuildVisible();
+      this.rebuildGroupOptions();
+    } catch (raw) {
+      this.loadError = ExploreViewModel.reasonOf(raw);
+      this.sources = [];
+      this.rows = [];
+      this.isEmpty = true;
+      this.groupOptions = [];
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  async refresh(): Promise<void> {
+    this.expandedUrl = '';
+    await this.loadSources();
+  }
+
+  /* ── 过滤 ── */
+
+  setGroup(group: string): void {
+    this.groupFilter = group;
+    this.expandedUrl = '';
+    this.rebuildVisible();
+  }
+
+  groupLabel(): string {
+    return this.groupFilter.length === 0 ? '全部' : this.groupFilter;
+  }
+
+  /** 分组串 → 成员 */
+  private groupMembers(group: string): string[] {
+    const out: string[] = [];
+    const parts: string[] = group.split(/[,;，；]/);
+    for (let i = 0; i < parts.length; i++) {
+      const t: string = parts[i].trim();
+      if (t.length > 0) {
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  private matchGroup(src: BookSource): boolean {
+    if (this.groupFilter.length === 0) {
+      return true;
+    }
+    const members: string[] = this.groupMembers(src.bookSourceGroup);
+    for (let i = 0; i < members.length; i++) {
+      if (members[i] === this.groupFilter) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 解析 exploreUrl 为静态分类。
+   * 只认 JSON 数组 / JSON 对象；其余形态如实标记 JS_REQUIRED 或 UNKNOWN。
+   */
+  parseKinds(exploreUrl: string): ExploreSourceRow {
+    const row: ExploreSourceRow = new ExploreSourceRow('', '', '');
+    const raw: string = exploreUrl.trim();
+    if (raw.length === 0) {
+      row.status = ExploreKindStatus.NONE;
+      return row;
+    }
+    const lower: string = raw.toLowerCase();
+    if (raw.startsWith('@') || lower.startsWith('js:') || lower.startsWith('<js>')) {
+      row.status = ExploreKindStatus.JS_REQUIRED;
+      return row;
+    }
+    if (!raw.startsWith('[') && !raw.startsWith('{')) {
+      row.status = ExploreKindStatus.JS_REQUIRED;
+      return row;
+    }
+    try {
+      if (raw.startsWith('[')) {
+        const arr: Record<string, ESObject>[] = JSON.parse(raw) as Record<string, ESObject>[];
+        const kinds: ExploreKindRow[] = [];
+        for (let i = 0; i < arr.length; i++) {
+          const item: Record<string, ESObject> = arr[i];
+          kinds.push(new ExploreKindRow(kindName(item, i), kindUrl(item)));
+        }
+        row.kinds = kinds;
+        row.status = kinds.length > 0 ? ExploreKindStatus.PARSED : ExploreKindStatus.NONE;
+        return row;
+      }
+      const obj: Record<string, ESObject> = JSON.parse(raw) as Record<string, ESObject>;
+      const kinds: ExploreKindRow[] = [new ExploreKindRow(kindName(obj, 0), kindUrl(obj))];
+      row.kinds = kinds;
+      row.status = ExploreKindStatus.PARSED;
+      return row;
+    } catch (e) {
+      row.status = ExploreKindStatus.UNKNOWN;
+      return row;
+    }
+  }
+
+  /** 重建可见行（含每个源的分类解析结果与展开态） */
+  rebuildVisible(): void {
+    const rows: ExploreSourceRow[] = [];
+    for (let i = 0; i < this.sources.length; i++) {
+      const s: BookSource = this.sources[i];
+      if (!this.matchGroup(s)) {
+        continue;
+      }
+      const parsed: ExploreSourceRow = this.parseKinds(s.exploreUrl);
+      const row: ExploreSourceRow = new ExploreSourceRow(s.bookSourceUrl, s.bookSourceName, s.bookSourceGroup);
+      row.status = parsed.status;
+      row.kinds = parsed.kinds;
+      row.expanded = this.expandedUrl.length > 0 && this.expandedUrl === s.bookSourceUrl;
+      rows.push(row);
+    }
+    rows.sort((a: ExploreSourceRow, b: ExploreSourceRow): number => a.name.localeCompare(b.name));
+    this.rows = rows;
+    this.isEmpty = rows.length === 0;
+  }
+
+  /** 重建分组项 */
+  rebuildGroupOptions(): void {
+    const order: string[] = [];
+    const counts: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < this.sources.length; i++) {
+      const members: string[] = this.groupMembers(this.sources[i].bookSourceGroup);
+      for (let j = 0; j < members.length; j++) {
+        const g: string = members[j];
+        const prev: number | undefined = counts.get(g);
+        if (prev === undefined) {
+          order.push(g);
+          counts.set(g, 1);
+        } else {
+          counts.set(g, prev + 1);
+        }
+      }
+    }
+    order.sort((a: string, b: string): number => a.localeCompare(b));
+    const options: ExploreGroupOption[] = [];
+    options.push(new ExploreGroupOption(EXPLORE_GROUP_ALL, '全部', this.sources.length));
+    for (let i = 0; i < order.length; i++) {
+      const c: number | undefined = counts.get(order[i]);
+      options.push(new ExploreGroupOption(order[i], order[i], c === undefined ? 0 : c));
+    }
+    this.groupOptions = options;
+  }
+
+  /** 展开/收起某个源（一次只展开一个，对齐上游 expandedId） */
+  toggleExpand(url: string): void {
+    this.expandedUrl = this.expandedUrl === url ? '' : url;
+    this.rebuildVisible();
+  }
+
+  /** 汇总：有静态分类的源数量 */
+  parsedCount(): number {
+    let n: number = 0;
+    for (let i = 0; i < this.rows.length; i++) {
+      if (this.rows[i].status === ExploreKindStatus.PARSED) {
+        n++;
+      }
+    }
+    return n;
+  }
+}

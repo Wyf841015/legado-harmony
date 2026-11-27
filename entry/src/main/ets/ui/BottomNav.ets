@@ -62,7 +62,7 @@ const TABS: TabDef[] = [
   // 路由为空串 = 该 tab 尚未移植，点击时给明确提示（不做无效跳转，避免白屏）
   new TabDef(MainTab.HOME, '\u2302', '首页', 'pages/HomePage'),
   new TabDef(MainTab.SHELF, '\u25A4', '书架', 'pages/BookshelfPage'),
-  new TabDef(MainTab.DISCOVERY, '\u25CE', '发现', ''),
+  new TabDef(MainTab.DISCOVERY, '\u25CE', '发现', 'pages/DiscoveryPage'),
   new TabDef(MainTab.RSS, '\u25D5', '订阅', 'pages/RssPage'),
   new TabDef(MainTab.MINE, '\u263A', '我的', 'pages/MyPage'),
 ];
