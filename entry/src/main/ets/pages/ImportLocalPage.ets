@@ -1,0 +1,531 @@
+/**
+ * 导入本地书籍（我的 → 文件管理旁 / 书架 → 导入本地 / 上游 MainRouteImportLocal）。
+ *
+ * 迁移来源（GPL-3.0，legado 上游）：
+ *   ui/main/ImportLocalActivity.kt + ImportLocalViewModel.kt
+ *
+ * 流程：选文件 → 解析目录 → 核对信息 → 入库 → 进详情页
+ *
+ * **关键工程细节（与上游不同的必要处理）**：
+ *   文件选择器返回的是「临时授权 URI」，进程重启或授权到期后就读不到了。
+ *   上游是 Android 的 SAF 长期授权，鸿蒙这里的做法是：**选完立刻把文件复制进
+ *   应用沙箱**（filesDir/books/），把沙箱路径当作 bookUrl 持久化。
+ *   否则会出现「导入成功、重启后打不开」这种最难查的问题。
+ *
+ * 解析：book/LocalBookLoader.loadToc（txt/epub/mobi/pdf/umd 五种格式，统一返回 BookChapter[]）
+ * 入库：data/repository/BookRepository.addBook（书籍 + 目录一次写入）
+ *
+ * 未覆盖（如实标注）：批量多选导入（上游支持一次选多个）、导入后自动分组的规则。
+ */
+import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { common } from '@kit.AbilityKit';
+import { relationalStore } from '@kit.ArkData';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookRepository } from '../data/repository/BookRepository';
+import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/LocalBookLoader';
+import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE } from '../core/Book';
+import { BookChapter } from '../core/BookChapter';
+import { FileUtils } from '../utils/FileUtils';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_FONT_DISPLAY_S,
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+/** 沙箱内存书的子目录 */
+const LOCAL_BOOK_DIR_NAME: string = 'books';
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 解析阶段的状态 */
+enum ImportPhase {
+  IDLE = 0,
+  PARSING = 1,
+  PARSED = 2,
+  SAVING = 3,
+  DONE = 4
+}
+
+function kindLabel(k: LocalBookKind): string {
+  if (k === LocalBookKind.TXT) {
+    return 'TXT';
+  }
+  if (k === LocalBookKind.EPUB) {
+    return 'EPUB';
+  }
+  if (k === LocalBookKind.MOBI) {
+    return 'MOBI';
+  }
+  if (k === LocalBookKind.PDF) {
+    return 'PDF';
+  }
+  if (k === LocalBookKind.UMD) {
+    return 'UMD';
+  }
+  if (k === LocalBookKind.MARKDOWN) {
+    return 'Markdown';
+  }
+  return '未知';
+}
+
+/** 取文件名（兼容 file:// URI 与普通路径） */
+function baseNameOf(path: string): string {
+  let p: string = path;
+  const q: number = p.indexOf('?');
+  if (q >= 0) {
+    p = p.substring(0, q);
+  }
+  const slash: number = p.lastIndexOf('/');
+  return slash >= 0 ? p.substring(slash + 1) : p;
+}
+
+@Entry
+@Component
+struct ImportLocalPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private phase: ImportPhase = ImportPhase.IDLE;
+  @State private pickedUri: string = '';
+  @State private sandboxPath: string = '';
+  @State private fileName: string = '';
+  @State private kind: LocalBookKind = LocalBookKind.UNKNOWN;
+  @State private title: string = '';
+  @State private author: string = '';
+  @State private chapterCount: number = 0;
+  @State private warnings: string[] = [];
+  @State private errorText: string = '';
+  /** 可编辑的导入书名（默认取解析结果） */
+  @State private editTitle: string = '';
+  @State private editAuthor: string = '';
+
+  private toc: LocalBookTocResult | null = null;
+  private repo: BookRepository | null = null;
+
+  aboutToAppear(): void {
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      this.repo = new BookRepository(store);
+    }).catch((e: Error) => {
+      this.errorText = `准备数据库失败：${e.message}`;
+    });
+  }
+
+  /** 选择文件 → 复制进沙箱 → 解析目录 */
+  private async pickAndParse(): Promise<void> {
+    this.errorText = '';
+    this.warnings = [];
+    this.toc = null;
+    this.phase = ImportPhase.IDLE;
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['.txt', '.epub', '.mobi', '.pdf', '.umd', '.md'];
+      const documentPicker = new picker.DocumentViewPicker(ctx);
+      const selected: string[] = await documentPicker.select(options);
+      if (selected.length === 0) {
+        return;
+      }
+      this.pickedUri = selected[0];
+      this.fileName = baseNameOf(this.pickedUri);
+
+      // ① 复制进沙箱（否则重启后临时授权失效）
+      const target: string = this.copyIntoBox(this.pickedUri, this.fileName);
+      this.sandboxPath = target;
+
+      // ② 解析
+      this.phase = ImportPhase.PARSING;
+      const result: LocalBookTocResult = await LocalBookLoader.loadToc(target);
+      this.toc = result;
+      this.kind = result.kind;
+      if (result.error.length > 0) {
+        this.errorText = result.error;
+        this.phase = ImportPhase.IDLE;
+        return;
+      }
+      this.chapterCount = result.chapters.length;
+      // 解析不出书名时退回文件名（去扩展名）
+      const fallback: string = this.fileName.lastIndexOf('.') > 0
+        ? this.fileName.substring(0, this.fileName.lastIndexOf('.'))
+        : this.fileName;
+      this.title = result.title.length > 0 ? result.title : fallback;
+      this.author = result.author;
+      this.editTitle = this.title;
+      this.editAuthor = this.author;
+      this.warnings = result.warnings;
+      this.phase = ImportPhase.PARSED;
+    } catch (raw) {
+      this.errorText = `选择文件失败：${raw instanceof Error ? raw.message : String(raw)}`;
+      this.phase = ImportPhase.IDLE;
+    }
+  }
+
+  /** 把选中文件复制到 filesDir/books/，返回沙箱路径 */
+  private copyIntoBox(srcUri: string, name: string): string {
+    const dir: string = `${FileUtils.filesDir()}/${LOCAL_BOOK_DIR_NAME}`;
+    if (!fs.accessSync(dir)) {
+      fs.mkdirSync(dir);
+    }
+    const target: string = `${dir}/${name}`;
+    // 同名已存在时覆盖（重复导入同一本不应产生两份）
+    if (fs.accessSync(target)) {
+      fs.unlinkSync(target);
+    }
+    const src = fs.openSync(srcUri, fs.OpenMode.READ_ONLY);
+    try {
+      fs.copyFileSync(src.fd, target);
+    } finally {
+      fs.closeSync(src);
+    }
+    return target;
+  }
+
+  /** 入库 */
+  private save(): void {
+    if (this.repo === null || this.toc === null) {
+      return;
+    }
+    const name: string = this.editTitle.trim();
+    if (name.length === 0) {
+      ToastHelper.short('书名不能为空');
+      return;
+    }
+    const chapters: BookChapter[] = this.toc.chapters;
+    if (chapters.length === 0) {
+      ToastHelper.short('没有解析到章节');
+      return;
+    }
+    this.phase = ImportPhase.SAVING;
+
+    const now: number = Date.now();
+    const book = new Book();
+    // 本地书约定：bookUrl 用沙箱路径，origin 用 BOOK_LOCAL_TAG
+    book.bookUrl = this.sandboxPath;
+    book.name = name;
+    book.author = this.editAuthor.trim();
+    book.origin = BOOK_LOCAL_TAG;
+    book.originName = '本地';
+    book.type = this.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT;
+    book.charset = this.toc.charset;
+    book.intro = this.toc.intro;
+    book.coverUrl = this.toc.coverPath;
+    book.totalChapterNum = chapters.length;
+    book.latestChapterTitle = chapters[chapters.length - 1].title;
+    book.canUpdate = false;
+    book.latestChapterTime = now;
+    book.order = 0;
+
+    this.repo.addBook(book, chapters).then((): void => {
+      this.phase = ImportPhase.DONE;
+      ToastHelper.short(`已导入《${name}》，共 ${chapters.length} 章`);
+      router.replaceUrl({
+        url: 'pages/BookInfoPage',
+        params: { bookUrl: book.bookUrl }
+      }).catch(() => {});
+    }).catch((raw: Object) => {
+      this.phase = ImportPhase.PARSED;
+      this.errorText = `入库失败：${raw instanceof Error ? raw.message : String(raw)}`;
+    });
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      Scroll() {
+        Column() {
+          this.pickCard()
+
+          if (this.phase === ImportPhase.PARSING) {
+            this.hintCard('正在解析目录…', '大文件（几十 MB 的 TXT / EPUB）需要几秒')
+          } else if (this.phase === ImportPhase.PARSED) {
+            this.infoCard()
+            if (this.warnings.length > 0) {
+              this.warningCard()
+            }
+            this.saveButton()
+          } else if (this.phase === ImportPhase.SAVING) {
+            this.hintCard('正在写入书籍与目录…', '章节很多时会稍慢')
+          } else if (this.errorText.length > 0) {
+            this.errorCard()
+          }
+
+          this.formatsCard()
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text('导入本地书籍')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  pickCard() {
+    Column() {
+      Text('\uFF0B')
+        .fontSize(36)
+        .fontColor(this.colors.primary)
+        .margin({ bottom: 8 })
+      Text(this.fileName.length > 0 ? this.fileName : '选择本地文件')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(TextAlign.Center)
+      Text(this.fileName.length > 0 ? '点此重新选择' : '支持 TXT / EPUB / MOBI / PDF / UMD / Markdown')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+        .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding({ top: 28, bottom: 28 })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Center)
+    .onClick((): void => {
+      if (this.phase !== ImportPhase.PARSING && this.phase !== ImportPhase.SAVING) {
+        this.pickAndParse().catch((e: Error) => {
+          ToastHelper.short(`操作失败：${e.message}`);
+        });
+      }
+    })
+  }
+
+  @Builder
+  infoCard() {
+    Column() {
+      Row() {
+        Text('已解析')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .height(22)
+          .padding({ left: 8, right: 8 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+        Text(kindLabel(this.kind))
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.secondary)
+          .height(22)
+          .padding({ left: 8, right: 8 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.secondary, 0.12))
+          .margin({ left: 6 })
+        Blank()
+      }
+      .width('100%')
+      .margin({ bottom: 10 })
+
+      Row() {
+        Text('章节数')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .layoutWeight(1)
+        Text(`${this.chapterCount}`)
+          .fontSize(HMOS_FONT_DISPLAY_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.primary)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Bottom)
+      .margin({ bottom: 10 })
+
+      Text('书名')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+      TextInput({ text: this.editTitle, placeholder: '书名' })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .margin({ top: 4, bottom: 10 })
+        .onChange((v: string): void => {
+          this.editTitle = v;
+        })
+
+      Text('作者')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+      TextInput({ text: this.editAuthor, placeholder: '可留空' })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .margin({ top: 4 })
+        .onChange((v: string): void => {
+          this.editAuthor = v;
+        })
+
+      if (this.sandboxPath.length > 0) {
+        Text(`已复制到应用目录：${this.sandboxPath}`)
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 10 })
+      }
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  warningCard() {
+    Column() {
+      Text(`解析提示（${this.warnings.length}）`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 4 })
+      ForEach(this.warnings, (w: string) => {
+        Text(`· ${w}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 2 })
+      }, (w: string, i: number) => `${i}|${w}`)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  saveButton() {
+    Text('导入到书架')
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.colors.onPrimary)
+      .height(HMOS_TOUCH_TARGET_MIN + 4)
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .backgroundColor(this.colors.primary)
+      .margin({ top: HMOS_GAP_CARD })
+      .onClick((): void => {
+        this.save();
+      })
+  }
+
+  @Builder
+  hintCard(title: string, desc: string) {
+    Column() {
+      Text(title)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      Text(desc)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  errorCard() {
+    Column() {
+      Text('出现问题')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.error)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Text(this.errorText)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.08))
+  }
+
+  @Builder
+  formatsCard() {
+    Column() {
+      Text('说明')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Text('· 选中的文件会被复制进应用目录，之后不再依赖原文件位置\n'
+        + '· TXT 按「第X章 / 卷」等规则切分，规则可在 我的 → TXT 目录规则 调整\n'
+        + '· PDF 按页切分并以图片方式阅读；EPUB 保留其自带目录\n'
+        + '· 批量多选导入尚未移植')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .lineHeight(17)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+}

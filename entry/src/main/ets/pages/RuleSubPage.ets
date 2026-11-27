@@ -17,6 +17,12 @@ import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { RuleSubDao } from '../data/dao/RssExtraDaos';
+import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { RssSourceDao } from '../data/dao/RssSourceDao';
+import { HttpClient, StrResponse } from '../net/HttpClient';
+import { importWithMerge, BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
+import { parseRssSources, RssSourceParseResult } from '../backup/RssSourceIO';
+import { RssSource } from '../core/RssSource';
 import {
   RuleSub, RULE_SUB_TYPE_BOOK_SOURCE, RULE_SUB_TYPE_RSS_SOURCE,
   RULE_SUB_TYPE_REPLACE_RULE, RULE_SUB_TYPE_AUTO
@@ -87,10 +93,16 @@ struct RuleSubPage {
   @State private deleteName: string = '';
 
   private dao: RuleSubDao | null = null;
+  private bookSourceDao: BookSourceDao | null = null;
+  private rssSourceDao: RssSourceDao | null = null;
+  /** 正在拉取的规则 id（0 = 空闲） */
+  @State private pullingId: number = 0;
 
   aboutToAppear(): void {
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new RuleSubDao(store);
+      this.bookSourceDao = new BookSourceDao(store);
+      this.rssSourceDao = new RssSourceDao(store);
       return this.load();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
@@ -118,6 +130,88 @@ struct RuleSubPage {
     this.fUrl = '';
     this.fType = RULE_SUB_TYPE_AUTO;
     this.showEditor = true;
+  }
+
+  /**
+   * 拉取该规则订阅并合并入库。
+   * 复用「导入远程规则」那条链路：HttpClient 拉文本 → 按 type 分发到书源/订阅源导入。
+   * type 语义见 core/RuleSub.ets：0=书源 1=订阅源 2=替换规则 3=自动。
+   */
+  private async pullRule(r: RuleSub): Promise<void> {
+    if (this.pullingId !== 0) {
+      return;
+    }
+    this.pullingId = r.id;
+    try {
+      const resp: StrResponse = await HttpClient.get(r.url);
+      if (!resp.ok) {
+        ToastHelper.short(resp.code === 0 ? `拉取失败：${resp.error}` : `HTTP ${resp.code}`);
+        return;
+      }
+      const body: string = resp.body;
+      if (body.length === 0) {
+        ToastHelper.short('响应内容为空');
+        return;
+      }
+
+      // type=2（替换规则）本工程尚无替换规则包格式，明确拒绝而不是瞎猜
+      if (r.type === RULE_SUB_TYPE_REPLACE_RULE) {
+        ToastHelper.short('替换规则包的远程导入尚未移植');
+        return;
+      }
+
+      // 自动判定：书源 JSON 顶层有 sourceUrl 字段，订阅源有 rss/ruleArticles 特征
+      let asBookSource: boolean = r.type === RULE_SUB_TYPE_BOOK_SOURCE;
+      let asRss: boolean = r.type === RULE_SUB_TYPE_RSS_SOURCE;
+      if (r.type === RULE_SUB_TYPE_AUTO) {
+        const probe: string = body.length > 200000 ? body.substring(0, 200000) : body;
+        const hasBook: boolean = probe.indexOf('"bookSourceUrl"') >= 0
+          || probe.indexOf('"ruleSearch"') >= 0;
+        const hasRss: boolean = probe.indexOf('"ruleArticles"') >= 0
+          || probe.indexOf('"sourceName"') >= 0;
+        asRss = hasRss && !hasBook;
+        asBookSource = hasBook || (!hasRss && !hasBook);
+      }
+
+      let summary: string = '';
+      if (asBookSource && this.bookSourceDao !== null) {
+        const result: BookSourceMergeResult =
+          await importWithMerge(this.bookSourceDao, body, BookSourceMergeMode.OVERWRITE);
+        summary = `书源 新增 ${result.inserted} / 覆盖 ${result.updated} / 跳过 ${result.skipped}`;
+      } else if (asRss && this.rssSourceDao !== null) {
+        const parsed: RssSourceParseResult = parseRssSources(body);
+        if (parsed.isEmpty()) {
+          ToastHelper.short('没有解析到订阅源');
+          return;
+        }
+        let added: number = 0;
+        let updated: number = 0;
+        for (let i = 0; i < parsed.sources.length; i++) {
+          const src: RssSource = parsed.sources[i];
+          const exists: boolean = await this.rssSourceDao.has(src.sourceUrl);
+          await this.rssSourceDao.insert(src);
+          if (exists) {
+            updated++;
+          } else {
+            added++;
+          }
+        }
+        summary = `订阅源 新增 ${added} / 覆盖 ${updated}`;
+      } else {
+        ToastHelper.short('数据层未就绪');
+        return;
+      }
+
+      if (this.dao !== null) {
+        await this.dao.markUpdated(r.id, Date.now());
+        await this.load();
+      }
+      ToastHelper.short(`已更新：${summary}`);
+    } catch (raw) {
+      ToastHelper.short(`拉取失败：${raw instanceof Error ? raw.message : String(raw)}`);
+    } finally {
+      this.pullingId = 0;
+    }
   }
 
   private submit(): void {
@@ -300,7 +394,11 @@ struct RuleSubPage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
-      ToastHelper.short('拉取并合并规则需要选择导入方式，将在后续版本接线');
+      if (this.pullingId === 0) {
+        this.pullRule(r).catch((e: Error) => {
+          ToastHelper.short(`拉取失败：${e.message}`);
+        });
+      }
     })
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteId = r.id;

@@ -488,6 +488,22 @@ struct BookshelfPage {
               action: () => {
                 this.vm.enterEditMode();
               }
+            },
+            {
+              value: '导入本地书籍',
+              action: () => {
+                router.pushUrl({ url: 'pages/ImportLocalPage' }).catch((e: Error) => {
+                  ToastHelper.short(`打开失败：${e.message}`);
+                });
+              }
+            },
+            {
+              value: '导入远程书籍',
+              action: () => {
+                router.pushUrl({ url: 'pages/ImportRemotePage' }).catch((e: Error) => {
+                  ToastHelper.short(`打开失败：${e.message}`);
+                });
+              }
             }
           ])
       }

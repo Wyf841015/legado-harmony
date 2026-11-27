@@ -44,6 +44,8 @@
     "pages/VideoPlayPage",
     "pages/SearchContentPage",
     "pages/VoiceSettingsPage",
-    "pages/BookVoiceCastingPage"
+    "pages/BookVoiceCastingPage",
+    "pages/ImportLocalPage",
+    "pages/ImportRemotePage"
   ]
 }
