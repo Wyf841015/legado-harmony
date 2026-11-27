@@ -38,6 +38,7 @@
     "pages/SettingsDownloadPage",
     "pages/AiSettingsPage",
     "pages/TocPage",
-    "pages/BookInfoEditPage"
+    "pages/BookInfoEditPage",
+    "pages/BookLorePage"
   ]
 }
