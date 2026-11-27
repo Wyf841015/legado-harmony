@@ -37,7 +37,7 @@ const SEGMENT_HEIGHT: number = 44;
 /** 指示器相对控件的外扩内缩量（vp）：留出 3vp 的内边距，胶囊才不会顶到边框 */
 const SEGMENT_INDICATOR_INSET: number = 3;
 /** 指示器滑动时长（ms） */
-const SEGMENT_INDICATOR_DURATION: number = 220;
+const SEGMENT_INDICATOR_DURATION: number = 200;  // 规范：Tab 切换属局部范围 200ms
 /** 指示器阴影高度（vp） */
 const SEGMENT_INDICATOR_ELEVATION: number = 2;
 /** 指示器阴影不透明度 */

@@ -68,9 +68,9 @@ const SHEET_COLLAPSE_THRESHOLD: number = 24;
 /** 拖拽手势识别的最小位移（vp） */
 const SHEET_DRAG_SLOP: number = 5;
 /** 动画时长（ms） */
-const SHEET_ENTER_DURATION: number = 280;
-const SHEET_EXIT_DURATION: number = 220;
-const SHEET_SNAP_DURATION: number = 240;
+const SHEET_ENTER_DURATION: number = 300;  // 规范：复杂/大面积浮层 300ms
+const SHEET_EXIT_DURATION: number = 200;   // 规范：局部范围 200ms
+const SHEET_SNAP_DURATION: number = 200;   // 规范：局部范围 200ms（曲线用 spring 手势回弹）
 /** 弹簧动画参数（跟手感） */
 const SHEET_SPRING_RESPONSE: number = 0.32;
 const SHEET_SPRING_DAMPING: number = 0.86;

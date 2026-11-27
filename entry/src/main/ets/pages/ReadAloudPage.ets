@@ -23,6 +23,7 @@
  *   （见 docs/P6-readaloud-handoff.md §4.4）。
  */
 
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -773,6 +774,8 @@ export struct ReadAloudPage {
     .height(HEADER_HEIGHT)
     .padding({ left: 4, right: 8 })
     .backgroundColor(this.colors.surfaceContainer)
+    // 沉浸光感（HarmonyOS 7）：顶部栏；不支持时上方底色兜底
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   /* ── 没有引擎时的空态 ── */

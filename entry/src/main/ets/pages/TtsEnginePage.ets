@@ -19,6 +19,7 @@
  * `CustomDialogController` 声明；P4 的书源页/书架页同样是页内浮层自绘，这里保持一致。
  */
 
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -574,6 +575,8 @@ export struct TtsEnginePage {
     .height(HEADER_HEIGHT)
     .padding({ left: 4, right: PAGE_PADDING })
     .backgroundColor(this.colors.surfaceContainer)
+    // 沉浸光感（HarmonyOS 7）：顶部栏；不支持时上方底色兜底
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   /* ── 两栏切换 ── */

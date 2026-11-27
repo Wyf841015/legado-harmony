@@ -21,6 +21,7 @@
  *   · 换源弹窗用已有组件 BottomSheet（不用 CustomDialogController / bindSheet）
  *   · 颜色一律取 AppStorage 里的主题色板（P4 主题服务写入），页面里不硬编码色值
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT } from '../viewmodel/BookInfoViewModel';
@@ -575,6 +576,8 @@ export struct BookInfoPage {
     .height(TOP_BAR_HEIGHT)
     .padding({ left: 4, right: 8 })
     .alignItems(VerticalAlign.Center)
+    // 沉浸光感（HarmonyOS 7）：详情页头部（浮在封面上→ULTRA_THIN）；不支持时上方底色兜底
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOOK_DETAIL_HEADER))
   }
 
   /** 头部：大封面 + 书名 / 作者 / 分类·字数·来源 / 最新章节 */
