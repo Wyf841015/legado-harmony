@@ -1,0 +1,1177 @@
+/**
+ * TTS 引擎配置页 —— 只做属性绑定与事件转发。
+ *
+ * 迁移自 legado:
+ *   · app/src/main/java/io/legado/app/ui/config/readAloud/HttpTTSActivity.kt
+ *     → httpTTS 源的增删改（名称 / url 模板 / header / 返回类型 / 语速）
+ *   · app/src/main/java/io/legado/app/ui/config/readAloud/CloudTtsEngineActivity.kt
+ *     → 云端引擎的增删改（baseUrl / apiKey / model / 音色）
+ *   · app/src/main/java/io/legado/app/ui/config/readAloud/ReadAloudEditDialog.kt
+ *     → 「测试」按钮：拿一个短句真发一次请求，验证配置能不能出声
+ *
+ * ⚠️ 本文件里没有业务逻辑：模板校验 / 占位符替换 / 语速换算 / 请求拼接 / 响应解码全在
+ *    `readaloud/TtsEngine.ets`（912 行，169 条断言）；配置存取与脱敏在
+ *    `playback/TtsEngineStore.ets`。本页只负责「把 @State 收成一份配置」与「把结果摊回界面」，
+ *    收拢逻辑都写成普通方法（不叫 build），因此能被 .compiler 真正类型检查。
+ *
+ * 为什么是页内浮层而不是 CustomDialog：见 docs/UI-layer-verification-limits.md §3.2 ——
+ * `@CustomDialog` 必须传 customStyle 才不会被系统白底盖住，而本工程的类型集里没有
+ * `CustomDialogController` 声明；P4 的书源页/书架页同样是页内浮层自绘，这里保持一致。
+ */
+
+import { router } from '@kit.ArkUI';
+import {
+  Md3ColorScheme,
+  ThemeTokens,
+  MD3_RADIUS_MEDIUM,
+  MD3_RADIUS_LARGE,
+  MD3_RADIUS_FULL,
+  MD3_RADIUS_SMALL,
+  MD3_TOUCH_TARGET_MIN,
+  MD3_STATE_PRESS_OPACITY,
+  MD3_ELEVATION_LEVEL1,
+} from '../theme/ThemeTokens';
+import { ToastHelper } from '../ui/ToastHelper';
+import { LoadingView, LoadingState } from '../ui/LoadingView';
+import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
+import { NumberStepper, StepperValueEvent } from '../ui/NumberStepper';
+import {
+  CloudTtsProvider,
+  TtsEngineKind,
+  TtsResponseFormat,
+  TTS_SOURCE_SPEED_DEFAULT,
+  TTS_SOURCE_SPEED_MAX,
+  TTS_SOURCE_SPEED_MIN,
+} from '../readaloud/TtsEngine';
+import {
+  PlaceholderHint,
+  SPEED_MULTIPLIER_MAX,
+  SPEED_MULTIPLIER_MIN,
+  TtsEngineConfig,
+  TtsEngineStore,
+  TtsEngineTestResult,
+  allCloudProviders,
+  allPlaceholders,
+  allResponseFormats,
+  cloudProviderLabel,
+  engineKindLabel,
+  responseFormatLabel,
+} from '../playback/TtsEngineStore';
+
+/** 全局色板缓存键（P4 主题服务写这里） */
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/** 字号（fp） */
+const PAGE_TITLE_FONT_SIZE: number = 20;
+const SECTION_FONT_SIZE: number = 15;
+const ROW_TITLE_FONT_SIZE: number = 15;
+const BODY_FONT_SIZE: number = 13;
+const META_FONT_SIZE: number = 11;
+const CHIP_FONT_SIZE: number = 11;
+/** 尺寸（vp） */
+const PAGE_PADDING: number = 16;
+const HEADER_HEIGHT: number = 56;
+const ROW_MIN_HEIGHT: number = 64;
+const FIELD_HEIGHT: number = 44;
+const TEXTAREA_HEIGHT: number = 84;
+const CHIP_RADIUS: number = 999;
+const CHIP_PADDING_H: number = 10;
+/** 不透明度 */
+const SECONDARY_TEXT_OPACITY: number = 0.62;
+const DISABLED_OPACITY: number = 0.38;
+const SCRIM_OPACITY: number = 0.36;
+/** 请求方法候选（与 TtsEngineStore.isKnownMethod 一致） */
+const METHOD_LABELS: string[] = ['GET', 'POST', 'PUT', 'DELETE'];
+/** 分段控件：两个栏位 */
+const TAB_HTTP: number = 0;
+const TAB_CLOUD: number = 1;
+
+/** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+export struct TtsEnginePage {
+  /** 主题色板 */
+  @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
+
+  /** 当前栏位（0 = HTTP 源 / 1 = 云端引擎） */
+  @State private tabIndex: number = TAB_HTTP;
+  /** 两栏各自的列表 */
+  @State private httpEngines: TtsEngineConfig[] = [];
+  @State private cloudEngines: TtsEngineConfig[] = [];
+  /** 首屏加载 / 错误 */
+  @State private loading: boolean = true;
+  @State private errorText: string = '';
+  @State private noticeText: string = '';
+
+  /* ── 编辑浮层 ── */
+  @State private editorVisible: boolean = false;
+  /** 正在编辑的 key（空串 = 新建） */
+  @State private editingKey: string = '';
+  @State private draftKind: TtsEngineKind = TtsEngineKind.HTTP;
+  @State private draftName: string = '';
+  @State private draftEnabled: boolean = true;
+  @State private draftUrlTemplate: string = '';
+  @State private draftMethodIndex: number = 0;
+  @State private draftHeaderText: string = '';
+  @State private draftBodyTemplate: string = '';
+  @State private draftContentType: string = '';
+  @State private draftFormatIndex: number = 0;
+  @State private draftAudioJsonField: string = 'data';
+  /** 源级语速 0..80（NumberStepper 是 @Link，必须是 @State） */
+  @State private draftSourceSpeed: number = TTS_SOURCE_SPEED_DEFAULT;
+  @State private draftProviderIndex: number = 0;
+  @State private draftBaseUrl: string = '';
+  @State private draftApiKey: string = '';
+  @State private draftModel: string = '';
+  @State private draftAudioFormat: string = 'mp3';
+  @State private draftLanguage: string = 'zh-CN';
+  /** 语音列表（逗号分隔文本；解析成数组在 store 里做） */
+  @State private draftVoicesText: string = '';
+  @State private draftSpeedMin: number = 0.8;
+  @State private draftSpeedMax: number = 2.0;
+  /** 校验问题（保存/测试时填） */
+  @State private problems: string[] = [];
+  /** 测试结果 */
+  @State private testBusy: boolean = false;
+  @State private testOk: boolean = false;
+  @State private testText: string = '';
+
+  /* ── 删除确认 ── */
+  @State private deleteVisible: boolean = false;
+  @State private deleteKey: string = '';
+  @State private deleteName: string = '';
+
+  /* ═══════════════════════ 生命周期 ═══════════════════════ */
+
+  aboutToAppear(): void {
+    this.load();
+  }
+
+  /* ═══════════════════════ 非 build 逻辑（可被类型检查） ═══════════════════════ */
+
+  /** 读配置 → 刷新两栏列表 */
+  private async load(): Promise<void> {
+    this.loading = true;
+    this.errorText = '';
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    try {
+      await store.load();
+    } catch (raw) {
+      this.errorText = '读取引擎配置失败：' + TtsEngineStore.reasonOf(raw);
+    }
+    this.refreshLists();
+    this.loading = false;
+    if (store.lastError().length > 0) {
+      this.noticeText = store.lastError();
+    }
+  }
+
+  /** 重读（落盘失败后重试） */
+  private async reload(): Promise<void> {
+    await TtsEngineStore.shared().reload();
+    this.refreshLists();
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    this.noticeText = store.lastError();
+    this.errorText = '';
+  }
+
+  /** 列表刷新（读的是 store 的副本） */
+  private refreshLists(): void {
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    this.httpEngines = store.listByKind(TtsEngineKind.HTTP);
+    this.cloudEngines = store.listByKind(TtsEngineKind.CLOUD);
+  }
+
+  /** 当前栏位对应的引擎种类 */
+  private tabKind(): TtsEngineKind {
+    return this.tabIndex === TAB_CLOUD ? TtsEngineKind.CLOUD : TtsEngineKind.HTTP;
+  }
+
+  /** 当前栏位是否云端 */
+  private isCloudTab(): boolean {
+    return this.tabIndex === TAB_CLOUD;
+  }
+
+  /** 当前栏位的列表 */
+  private currentList(): TtsEngineConfig[] {
+    return this.isCloudTab() ? this.cloudEngines : this.httpEngines;
+  }
+
+  /** 栏位切换：关掉进行中的编辑，避免草稿跨栏串味 */
+  private onTabChange(index: number): void {
+    this.tabIndex = index;
+    this.editorVisible = false;
+    this.problems = [];
+    this.testText = '';
+  }
+
+  /* ── 编辑浮层的开关 ── */
+
+  /** 新建（按当前栏位决定 HTTP / 云端） */
+  private openCreate(): void {
+    const kind: TtsEngineKind = this.tabKind();
+    const engineKey: string = TtsEngineStore.nextEngineKey(kind, TtsEngineStore.shared().list());
+    const draft: TtsEngineConfig = kind === TtsEngineKind.CLOUD
+      ? TtsEngineConfig.createCloud('新建云端引擎', engineKey)
+      : TtsEngineConfig.createHttp('新建 HTTP 源', engineKey);
+    this.fillDraft(draft);
+    this.editingKey = '';
+    this.editorVisible = true;
+  }
+
+  /** 编辑既有配置（复制一份草稿，取消不影响原配置） */
+  private openEdit(config: TtsEngineConfig): void {
+    this.fillDraft(config.copy());
+    this.editingKey = config.engineKey;
+    this.editorVisible = true;
+  }
+
+  /** 关闭编辑浮层（草稿丢弃） */
+  private closeEditor(): void {
+    this.editorVisible = false;
+    this.problems = [];
+    this.testText = '';
+    this.testOk = false;
+    this.testBusy = false;
+  }
+
+  /** 配置 → 各个 @State 字段（编辑框绑定用） */
+  private fillDraft(config: TtsEngineConfig): void {
+    this.draftKind = config.kind;
+    this.draftName = config.name;
+    this.draftEnabled = config.enabled;
+    this.draftUrlTemplate = config.urlTemplate;
+    this.draftMethodIndex = TtsEnginePage.methodIndexOf(config.method);
+    this.draftHeaderText = config.headerText;
+    this.draftBodyTemplate = config.bodyTemplate;
+    this.draftContentType = config.contentType;
+    this.draftFormatIndex = TtsEnginePage.formatIndexOf(config.responseFormat);
+    this.draftAudioJsonField = config.audioJsonField;
+    this.draftSourceSpeed = config.sourceSpeed;
+    this.draftProviderIndex = TtsEnginePage.providerIndexOf(config.provider);
+    this.draftBaseUrl = config.baseUrl;
+    this.draftApiKey = config.apiKey;
+    this.draftModel = config.model;
+    this.draftAudioFormat = config.audioFormat;
+    this.draftLanguage = config.language;
+    this.draftVoicesText = TtsEngineStore.voicesToText(config.voices);
+    this.draftSpeedMin = config.speedMin;
+    this.draftSpeedMax = config.speedMax;
+    this.problems = [];
+    this.testText = '';
+    this.testOk = false;
+    this.testBusy = false;
+  }
+
+  /** 各个 @State 字段 → 一份配置（保存 / 测试都用它） */
+  private collectDraft(): TtsEngineConfig {
+    const config: TtsEngineConfig = new TtsEngineConfig();
+    config.engineKey = this.editingKey;
+    config.kind = this.draftKind;
+    config.name = this.draftName;
+    config.enabled = this.draftEnabled;
+    config.urlTemplate = this.draftUrlTemplate;
+    config.method = TtsEnginePage.methodAt(this.draftMethodIndex);
+    config.headerText = this.draftHeaderText;
+    config.bodyTemplate = this.draftBodyTemplate;
+    config.contentType = this.draftContentType;
+    config.responseFormat = TtsEnginePage.formatAt(this.draftFormatIndex);
+    config.audioJsonField = this.draftAudioJsonField;
+    config.sourceSpeed = Math.round(this.draftSourceSpeed);
+    config.provider = TtsEnginePage.providerAt(this.draftProviderIndex);
+    config.baseUrl = this.draftBaseUrl;
+    config.apiKey = this.draftApiKey;
+    config.model = this.draftModel;
+    config.audioFormat = this.draftAudioFormat;
+    config.language = this.draftLanguage;
+    config.voices = TtsEngineStore.parseVoices(this.draftVoicesText);
+    config.speedMin = this.draftSpeedMin;
+    config.speedMax = this.draftSpeedMax;
+    return config;
+  }
+
+  /* ── 保存 / 删除 / 启停 ── */
+
+  /** 保存：先校验，有问题就地显示，不落盘 */
+  private async onSave(): Promise<void> {
+    const draft: TtsEngineConfig = this.collectDraft();
+    const problems: string[] = TtsEngineStore.validate(draft);
+    this.problems = problems;
+    if (problems.length > 0) {
+      ToastHelper.short(problems[0]);
+      return;
+    }
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    const saved: boolean = await store.save(draft);
+    this.refreshLists();
+    if (!saved) {
+      // 内存已更新，只差落盘：如实提示，不假装成功
+      this.noticeText = store.lastError();
+      ToastHelper.long(store.lastError());
+    } else {
+      ToastHelper.short('已保存：' + draft.name);
+    }
+    this.closeEditor();
+  }
+
+  /** 点删除 → 先确认 */
+  private askDelete(config: TtsEngineConfig): void {
+    this.deleteKey = config.engineKey;
+    this.deleteName = config.name;
+    this.deleteVisible = true;
+  }
+
+  /** 确认删除 */
+  private async onDelete(): Promise<void> {
+    const key: string = this.deleteKey;
+    this.deleteVisible = false;
+    this.deleteKey = '';
+    if (key.length === 0) {
+      return;
+    }
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    const ok: boolean = await store.remove(key);
+    this.refreshLists();
+    if (this.editingKey === key) {
+      this.closeEditor();
+    }
+    if (ok) {
+      ToastHelper.short('已删除：' + this.deleteName);
+    } else {
+      this.noticeText = store.lastError();
+      ToastHelper.long(store.lastError());
+    }
+    this.deleteName = '';
+  }
+
+  /** 启用/停用（直接落盘：停用后朗读页的下拉里就不再出现） */
+  private async toggleEnabled(config: TtsEngineConfig, enabled: boolean): Promise<void> {
+    const next: TtsEngineConfig = config.copy();
+    next.enabled = enabled;
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    const saved: boolean = await store.save(next);
+    this.refreshLists();
+    if (saved) {
+      ToastHelper.short((enabled ? '已启用：' : '已停用：') + config.name);
+      return;
+    }
+    this.noticeText = store.lastError();
+    ToastHelper.long(store.lastError());
+  }
+
+  /* ── 测试 ── */
+
+  /**
+   * 测试按钮：短句真发一次合成请求。
+   * 失败文案已被 `TtsEngineStore.describeError` 脱敏（抹密钥、砍 url 查询串、截断），
+   * 可以直接截图给开发者。
+   */
+  private async onTest(): Promise<void> {
+    if (this.testBusy) {
+      return;
+    }
+    const draft: TtsEngineConfig = this.collectDraft();
+    const problems: string[] = TtsEngineStore.validate(draft);
+    this.problems = problems;
+    if (problems.length > 0) {
+      this.testOk = false;
+      this.testText = '先修好上面 ' + `${problems.length}` + ' 个问题再测';
+      return;
+    }
+    this.testBusy = true;
+    this.testText = '正在合成测试语音…';
+    const result: TtsEngineTestResult = await TtsEngineStore.shared().testConfig(draft);
+    this.testBusy = false;
+    this.testOk = result.ok;
+    this.testText = result.message;
+    ToastHelper.short(result.ok ? '配置可用' : '测试失败');
+  }
+
+  /* ── 候选值映射（纯下标 ⇄ 枚举） ── */
+
+  private static methodIndexOf(method: string): number {
+    const upper: string = method.trim().toUpperCase();
+    for (let i: number = 0; i < METHOD_LABELS.length; i++) {
+      if (METHOD_LABELS[i] === upper) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  private static methodAt(index: number): string {
+    if (index < 0 || index >= METHOD_LABELS.length) {
+      return 'GET';
+    }
+    return METHOD_LABELS[index];
+  }
+
+  private static formatIndexOf(format: TtsResponseFormat): number {
+    const all: TtsResponseFormat[] = allResponseFormats();
+    for (let i: number = 0; i < all.length; i++) {
+      if (all[i] === format) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  private static formatAt(index: number): TtsResponseFormat {
+    const all: TtsResponseFormat[] = allResponseFormats();
+    if (index < 0 || index >= all.length) {
+      return TtsResponseFormat.AUTO;
+    }
+    return all[index];
+  }
+
+  private static providerIndexOf(provider: CloudTtsProvider): number {
+    const all: CloudTtsProvider[] = allCloudProviders();
+    for (let i: number = 0; i < all.length; i++) {
+      if (all[i] === provider) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  private static providerAt(index: number): CloudTtsProvider {
+    const all: CloudTtsProvider[] = allCloudProviders();
+    if (index < 0 || index >= all.length) {
+      return CloudTtsProvider.OPENAI_SPEECH;
+    }
+    return all[index];
+  }
+
+  /** 占位符提示列表 */
+  private placeholders(): PlaceholderHint[] {
+    return allPlaceholders();
+  }
+
+  /* ── 取色 token ── */
+
+  private secondaryTextColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.onSurface, SECONDARY_TEXT_OPACITY);
+  }
+
+  private disabledColor(base: number): number {
+    return Md3ColorScheme.withAlpha(base, DISABLED_OPACITY);
+  }
+
+  private pressedColor(base: number): number {
+    return Md3ColorScheme.withAlpha(base, MD3_STATE_PRESS_OPACITY);
+  }
+
+  private scrimColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.scrim, SCRIM_OPACITY);
+  }
+
+  /** 测试结果颜色：成功 primary / 失败 error */
+  private testResultColor(): number {
+    return this.testOk ? this.colors.primary : this.colors.error;
+  }
+
+  /** 编辑浮层标题 */
+  private editorTitle(): string {
+    const kindLabel: string = engineKindLabel(this.draftKind);
+    return (this.editingKey.length > 0 ? '编辑 ' : '新建 ') + kindLabel;
+  }
+
+  /* ═══════════════════════ 视图 ═══════════════════════ */
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        this.headerBar()
+        this.tabBar()
+
+        if (this.loading) {
+          LoadingView({
+            state: LoadingState.LOADING,
+            message: '正在读取引擎配置…',
+            colors: this.colors,
+          })
+            .layoutWeight(1)
+        } else if (this.currentList().length === 0) {
+          this.emptyView()
+        } else {
+          this.engineList()
+        }
+
+        if (this.noticeText.length > 0) {
+          Text(this.noticeText)
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.onErrorContainer)
+            .width('100%')
+            .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 6 })
+            .backgroundColor(this.colors.errorContainer)
+            .maxLines(3)
+            .onClick((): void => {
+              this.noticeText = '';
+            })
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      // 编辑浮层
+      if (this.editorVisible) {
+        this.editorOverlay()
+      }
+      // 删除确认浮层
+      if (this.deleteVisible) {
+        this.deleteOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /* ── 顶栏 ── */
+  @Builder
+  headerBar() {
+    Row() {
+      Text('←')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(MD3_TOUCH_TARGET_MIN)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          router.back();
+        })
+      Column() {
+        Text('朗读引擎')
+          .fontSize(PAGE_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+        Text('HTTP 源与云端引擎都在这里配置')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text('新建')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onPrimary)
+        .height(36)
+        .padding({ left: 14, right: 14 })
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(MD3_RADIUS_FULL)
+        .onClick((): void => {
+          this.openCreate();
+        })
+    }
+    .width('100%')
+    .height(HEADER_HEIGHT)
+    .padding({ left: 4, right: PAGE_PADDING })
+    .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  /* ── 两栏切换 ── */
+  @Builder
+  tabBar() {
+    Column() {
+      SegmentedControl({
+        labels: [engineKindLabel(TtsEngineKind.HTTP), engineKindLabel(TtsEngineKind.CLOUD)],
+        selectedIndex: $tabIndex,
+        colors: this.colors,
+        onChange: (e: SegmentChangeEvent): void => {
+          this.onTabChange(e.index);
+        },
+      })
+        .width('100%')
+
+      Text(this.isCloudTab()
+        ? '云端引擎：baseUrl + API Key；OpenAI / Azure 直接回音频，其它厂商回 JSON+base64'
+        : 'HTTP 源：一条 url 模板（含 {{speakText}}）+ header + 返回类型，适合自建或第三方 TTS')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .width('100%')
+        .margin({ top: 6 })
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
+  }
+
+  /* ── 空态 ── */
+  @Builder
+  emptyView() {
+    Column() {
+      Text(this.isCloudTab() ? '还没有云端引擎' : '还没有 HTTP 语音源')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+      Text('点右上角「新建」添加一条。填好名称与地址后，用编辑面板里的「测试」按钮验证能不能出声。')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .textAlign(TextAlign.Center)
+        .margin({ top: 8 })
+      Text('新建' + engineKindLabel(this.tabKind()))
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onPrimary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 20, right: 20 })
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(MD3_RADIUS_FULL)
+        .margin({ top: 20 })
+        .onClick((): void => {
+          this.openCreate();
+        })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .padding(PAGE_PADDING)
+  }
+
+  /* ── 引擎列表 ── */
+  @Builder
+  engineList() {
+    List({ space: 0 }) {
+      ForEach(this.currentList(), (config: TtsEngineConfig) => {
+        ListItem() {
+          this.engineRow(config)
+        }
+      }, (config: TtsEngineConfig) => `${config.engineKey}|${config.enabled}|${config.name}`)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .scrollBar(BarState.Auto)
+  }
+
+  /* ── 单行：名称 / 种类 / 摘要 / 启用开关 / 删除 ── */
+  @Builder
+  engineRow(config: TtsEngineConfig) {
+    Column() {
+      Row() {
+        Column() {
+          Row() {
+            Text(config.name)
+              .fontSize(ROW_TITLE_FONT_SIZE)
+              .fontColor(config.enabled ? this.colors.onSurface : this.secondaryTextColor())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text(config.engineKey)
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.secondaryTextColor())
+              .margin({ left: 6 })
+              .maxLines(1)
+          }
+          .width('100%')
+
+          Row() {
+            Text(config.kindLabel())
+              .fontSize(CHIP_FONT_SIZE)
+              .fontColor(this.colors.onSecondaryContainer)
+              .backgroundColor(this.colors.secondaryContainer)
+              .borderRadius(CHIP_RADIUS)
+              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 1, bottom: 1 })
+            Text(config.speedRangeText() + (config.voices.length > 0 ? ' · ' + `${config.voices.length}` + ' 个音色' : ''))
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.secondaryTextColor())
+              .margin({ left: 6 })
+              .maxLines(1)
+          }
+          .width('100%')
+          .margin({ top: 4 })
+
+          Text(config.summaryText())
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+            .margin({ top: 4 })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .onClick((): void => {
+          this.openEdit(config);
+        })
+
+        Column() {
+          Toggle({ type: ToggleType.Switch, isOn: config.enabled })
+            .selectedColor(this.colors.primary)
+            .onChange((isOn: boolean): void => {
+              this.toggleEnabled(config, isOn);
+            })
+          Text('删除')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.error)
+            .height(28)
+            .padding({ left: 6, right: 6 })
+            .onClick((): void => {
+              this.askDelete(config);
+            })
+        }
+        .alignItems(HorizontalAlign.End)
+        .justifyContent(FlexAlign.Center)
+      }
+      .width('100%')
+      .constraintSize({ minHeight: ROW_MIN_HEIGHT })
+      .padding({ top: 8, bottom: 8 })
+
+      Divider()
+        .color(this.colors.outlineVariant)
+    }
+    .width('100%')
+  }
+
+  /* ═══════════════ 编辑浮层 ═══════════════ */
+
+  @Builder
+  editorOverlay() {
+    Column() {
+      Column() {
+        Row() {
+          Text(this.editorTitle())
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Text('✕')
+            .fontSize(SECTION_FONT_SIZE + 2)
+            .fontColor(this.secondaryTextColor())
+            .width(36)
+            .height(36)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => {
+              this.closeEditor();
+            })
+        }
+        .width('100%')
+
+        Scroll() {
+          Column({ space: 10 }) {
+            // ① 通用字段
+            this.fieldLabel('名称')
+            this.textField(this.draftName, '给这个引擎起个名字', (value: string): void => {
+              this.draftName = value;
+            })
+
+            this.fieldLabel('引擎标识（进朗读缓存 key；新建时自动生成）')
+            Text(this.editingKey.length > 0 ? this.editingKey : '保存时自动生成')
+              .fontSize(BODY_FONT_SIZE)
+              .fontColor(this.secondaryTextColor())
+              .width('100%')
+              .height(FIELD_HEIGHT - 12)
+              .padding({ left: 12, right: 12 })
+              .backgroundColor(this.colors.surfaceVariant)
+              .borderRadius(MD3_RADIUS_MEDIUM)
+
+            this.rowWithLabel('启用')
+            Row() {
+              Toggle({ type: ToggleType.Switch, isOn: this.draftEnabled })
+                .selectedColor(this.colors.primary)
+                .onChange((isOn: boolean): void => {
+                  this.draftEnabled = isOn;
+                })
+              Text(this.draftEnabled ? '停用后不出现在朗读页引擎列表里' : '当前已停用')
+                .fontSize(META_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+                .margin({ left: 8 })
+            }
+            .width('100%')
+            .height(FIELD_HEIGHT)
+
+            if (this.draftKind !== TtsEngineKind.CLOUD) {
+              // ② HTTP 源字段
+              this.fieldLabel('url 模板（必须含 {{speakText}}）')
+              this.textArea(this.draftUrlTemplate,
+                'https://tts.example.com/speak?text={{speakText}}&speed={{speakSpeed}}&voice={{speakVoice}}',
+                TEXTAREA_HEIGHT, (value: string): void => {
+                  this.draftUrlTemplate = value;
+                })
+              this.placeholderHints()
+
+              this.fieldLabel('请求方法')
+              this.chipRow(METHOD_LABELS, [this.draftMethodIndex], (index: number): void => {
+                this.draftMethodIndex = index;
+              })
+
+              this.fieldLabel('header（JSON 对象或多行 key: value）')
+              this.textArea(this.draftHeaderText,
+                '{"User-Agent":"Mozilla/5.0"}\n或\nAuthorization: Bearer xxx', TEXTAREA_HEIGHT,
+                (value: string): void => {
+                  this.draftHeaderText = value;
+                })
+
+              this.fieldLabel('POST body 模板（GET 请求留空）')
+              this.textArea(this.draftBodyTemplate, '{"text":"{{speakText}}","speed":"{{speakSpeedTimes}}"}',
+                TEXTAREA_HEIGHT, (value: string): void => {
+                  this.draftBodyTemplate = value;
+                })
+
+              this.fieldLabel('返回类型（留空按响应推断）')
+              this.textField(this.draftContentType, 'audio/mpeg 或 application/json',
+                (value: string): void => {
+                  this.draftContentType = value;
+                })
+
+              this.fieldLabel('响应格式')
+              this.chipRow(allResponseFormats().map((f: TtsResponseFormat): string => responseFormatLabel(f)),
+                [this.draftFormatIndex], (index: number): void => {
+                  this.draftFormatIndex = index;
+                })
+
+              if (TtsEnginePage.formatAt(this.draftFormatIndex) === TtsResponseFormat.BASE64_JSON) {
+                this.fieldLabel('音频字段路径（JSON+base64 时用）')
+                this.textField(this.draftAudioJsonField, 'data / data.audio', (value: string): void => {
+                  this.draftAudioJsonField = value;
+                })
+              }
+
+              this.rowWithLabel('源语速（0..80，5 = 原速）')
+              NumberStepper({
+                value: $draftSourceSpeed,
+                min: TTS_SOURCE_SPEED_MIN,
+                max: TTS_SOURCE_SPEED_MAX,
+                step: 1,
+                suffix: '',
+                colors: this.colors,
+                onChange: (e: StepperValueEvent): void => {
+                  this.draftSourceSpeed = e.value;
+                },
+              })
+                .width('100%')
+            } else {
+              // ③ 云端字段
+              this.fieldLabel('厂商（决定请求怎么拼）')
+              this.chipRow(allCloudProviders().map((p: CloudTtsProvider): string => cloudProviderLabel(p)),
+                [this.draftProviderIndex], (index: number): void => {
+                  this.draftProviderIndex = index;
+                })
+
+              this.fieldLabel('baseUrl')
+              this.textField(this.draftBaseUrl, 'https://api.openai.com/v1', (value: string): void => {
+                this.draftBaseUrl = value;
+              })
+
+              this.fieldLabel('API Key（只存本机，错误提示里会被抹掉）')
+              TextInput({ text: this.draftApiKey, placeholder: 'sk-…' })
+                .type(InputType.Password)
+                .fontSize(BODY_FONT_SIZE)
+                .height(FIELD_HEIGHT)
+                .backgroundColor(this.colors.surfaceVariant)
+                .fontColor(this.colors.onSurface)
+                .placeholderColor(this.secondaryTextColor())
+                .borderRadius(MD3_RADIUS_MEDIUM)
+                .padding({ left: 12, right: 12 })
+                .onChange((value: string): void => {
+                  this.draftApiKey = value;
+                })
+
+              this.fieldLabel('模型')
+              this.textField(this.draftModel, 'gpt-4o-mini-tts / tts-1',
+                (value: string): void => {
+                  this.draftModel = value;
+                })
+
+              this.fieldLabel('音频格式')
+              this.textField(this.draftAudioFormat, 'mp3 / wav / pcm', (value: string): void => {
+                this.draftAudioFormat = value;
+              })
+
+              this.fieldLabel('语言（SSML 的 xml:lang）')
+              this.textField(this.draftLanguage, 'zh-CN', (value: string): void => {
+                this.draftLanguage = value;
+              })
+            }
+
+            // ④ 两类共用：音色 + 语速范围
+            this.fieldLabel('语音列表（逗号分隔，留空用引擎默认音色）')
+            this.textArea(this.draftVoicesText, 'zh-CN-XiaoxiaoNeural, en-US-AriaNeural', 60,
+              (value: string): void => {
+                this.draftVoicesText = value;
+              })
+
+            this.rowWithLabel('语速范围下限（朗读页滑块的左端）')
+            NumberStepper({
+              value: $draftSpeedMin,
+              min: SPEED_MULTIPLIER_MIN,
+              max: SPEED_MULTIPLIER_MAX,
+              step: 0.1,
+              suffix: 'x',
+              colors: this.colors,
+              onChange: (e: StepperValueEvent): void => {
+                this.draftSpeedMin = e.value;
+              },
+            })
+              .width('100%')
+
+            this.rowWithLabel('语速范围上限')
+            NumberStepper({
+              value: $draftSpeedMax,
+              min: SPEED_MULTIPLIER_MIN,
+              max: SPEED_MULTIPLIER_MAX,
+              step: 0.1,
+              suffix: 'x',
+              colors: this.colors,
+              onChange: (e: StepperValueEvent): void => {
+                this.draftSpeedMax = e.value;
+              },
+            })
+              .width('100%')
+
+            // ⑤ 校验问题 / 测试结果
+            if (this.problems.length > 0) {
+              Column() {
+                ForEach(this.problems, (problem: string, index: number) => {
+                  Text('· ' + problem)
+                    .fontSize(META_FONT_SIZE)
+                    .fontColor(this.colors.onErrorContainer)
+                    .width('100%')
+                }, (problem: string, index: number) => `problem-${index}-${problem}`)
+              }
+              .width('100%')
+              .padding(8)
+              .backgroundColor(this.colors.errorContainer)
+              .borderRadius(MD3_RADIUS_SMALL)
+            }
+
+            if (this.testText.length > 0) {
+              Text(this.testText)
+                .fontSize(META_FONT_SIZE)
+                .fontColor(this.testResultColor())
+                .width('100%')
+                .padding(8)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+                .borderRadius(MD3_RADIUS_SMALL)
+                .maxLines(5)
+            }
+          }
+          .width('100%')
+          .padding({ bottom: 8 })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+
+        // ⑥ 底部按钮：测试 / 取消 / 保存
+        Row() {
+          Text(this.testBusy ? '测试中…' : '测试')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.testBusy ? this.disabledColor(this.colors.primary) : this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.pressedColor(this.colors.primary))
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .onClick((): void => {
+              this.onTest();
+            })
+
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.surfaceVariant)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 8 })
+            .onClick((): void => {
+              this.closeEditor();
+            })
+
+          Text('保存')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 8 })
+            .onClick((): void => {
+              this.onSave();
+            })
+        }
+        .width('100%')
+        .margin({ top: 8 })
+      }
+      .width('92%')
+      .height('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 3, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* ── 编辑浮层的小部件 ── */
+
+  @Builder
+  fieldLabel(text: string) {
+    Text(text)
+      .fontSize(META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .margin({ top: 4 })
+  }
+
+  @Builder
+  rowWithLabel(text: string) {
+    Text(text)
+      .fontSize(META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .margin({ top: 8 })
+  }
+
+  @Builder
+  textField(value: string, placeholder: string, onChange: (value: string) => void) {
+    TextInput({ text: value, placeholder: placeholder })
+      .fontSize(BODY_FONT_SIZE)
+      .height(FIELD_HEIGHT)
+      .backgroundColor(this.colors.surfaceVariant)
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.secondaryTextColor())
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .padding({ left: 12, right: 12 })
+      .onChange((text: string): void => {
+        onChange(text);
+      })
+  }
+
+  @Builder
+  textArea(value: string, placeholder: string, height: number, onChange: (value: string) => void) {
+    TextArea({ text: value, placeholder: placeholder })
+      .fontSize(BODY_FONT_SIZE)
+      .height(height)
+      .backgroundColor(this.colors.surfaceVariant)
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.secondaryTextColor())
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .padding(10)
+      .onChange((text: string): void => {
+        onChange(text);
+      })
+  }
+
+  /** 一行可选芯片（单选）：labels + 当前选中下标 */
+  @Builder
+  chipRow(labels: string[], selected: number[], onPick: (index: number) => void) {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(labels, (label: string, index: number) => {
+        Text(label)
+          .fontSize(CHIP_FONT_SIZE)
+          .fontColor(selected.indexOf(index) >= 0 ? this.colors.onSecondaryContainer : this.secondaryTextColor())
+          .backgroundColor(selected.indexOf(index) >= 0
+            ? this.colors.secondaryContainer : this.colors.surfaceVariant)
+          .borderRadius(CHIP_RADIUS)
+          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 6, bottom: 6 })
+          .margin({ right: 6, bottom: 6 })
+          .onClick((): void => {
+            onPick(index);
+          })
+      }, (label: string, index: number) => `chip-${index}-${label}`)
+    }
+    .width('100%')
+  }
+
+  /** 占位符提示：可用变量白名单，避免用户写成 {{text}} 这种无效名 */
+  @Builder
+  placeholderHints() {
+    Column() {
+      Text('可用占位符（写错的值会被原样发出去，引擎就会报错）')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .width('100%')
+      ForEach(this.placeholders(), (hint: PlaceholderHint, index: number) => {
+        Row() {
+          Text(hint.placeholder)
+            .fontSize(CHIP_FONT_SIZE)
+            .fontColor(this.colors.onTertiaryContainer)
+            .backgroundColor(this.colors.tertiaryContainer)
+            .borderRadius(CHIP_RADIUS)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          Text(hint.meaning)
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .layoutWeight(1)
+            .margin({ left: 6 })
+            .maxLines(2)
+        }
+        .width('100%')
+        .margin({ top: 4 })
+      }, (hint: PlaceholderHint, index: number) => `hint-${index}-${hint.placeholder}`)
+    }
+    .width('100%')
+    .padding(8)
+    .backgroundColor(this.colors.surfaceVariant)
+    .borderRadius(MD3_RADIUS_SMALL)
+  }
+
+  /* ═══════════════ 删除确认浮层 ═══════════════ */
+
+  @Builder
+  deleteOverlay() {
+    Column() {
+      Column() {
+        Text('删除引擎')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+        Text('确定删除「' + this.deleteName + '」？朗读缓存里已合成的音频不会被删除，但这份配置会消失。')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 8 })
+
+        Row() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.pressedColor(this.colors.primary))
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .onClick((): void => {
+              this.deleteVisible = false;
+              this.deleteKey = '';
+            })
+          Text('删除')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onError)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.error)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.onDelete();
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 3, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+}

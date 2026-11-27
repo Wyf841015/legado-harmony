@@ -433,6 +433,12 @@ function makeVm(withPublisher) {
   ok(G, '段首缩进 2 个全角空格', paras[0].startsWith('\u3000\u3000'));
   pv.setFirstLineIndent(0);
   ok(G, '缩进 0 时无前缀', !pv.previewParagraphs()[0].startsWith('\u3000'));
+  // 逐段取值的接口（页面用固定下标，不走 ForEach）
+  check(G, '预览段落数接口', pv.previewParagraphCount(), VM.SETTINGS_PREVIEW_PARAGRAPHS.length);
+  check(G, '按下标取第 0 段', pv.previewParagraphAt(0), pv.previewParagraphs()[0]);
+  check(G, '按下标取第 1 段', pv.previewParagraphAt(1), pv.previewParagraphs()[1]);
+  check(G, '下标越界返回空串', pv.previewParagraphAt(99), '');
+  check(G, '负下标返回空串', pv.previewParagraphAt(-1), '');
   check(G, '缩进前缀长度', pv.indentPrefix().length, 0);
   pv.setFirstLineIndent(3);
   check(G, '缩进前缀长度 3', pv.indentPrefix().length, 3);
@@ -505,6 +511,28 @@ function makeVm(withPublisher) {
   appVm.setSystemDark(true);
   appVm.setDarkMode(VM.DarkModeSetting.FOLLOW_SYSTEM);
   check(G, 'AppStorage 跟随系统后仍为深色', storage.get(VM.APP_DARK_MODE_KEY), true);
+
+  // 配色 ColorPicker 的展示色板：10 个色块必须两两不同（否则选中态会串）
+  const swatchPalette = vm.schemeSwatchPalette();
+  check(G, '展示色板条数', swatchPalette.length, 10);
+  let distinct = true;
+  for (let i = 0; i < swatchPalette.length; i++) {
+    for (let j = i + 1; j < swatchPalette.length; j++) {
+      if (VM.sameColorIgnoringAlpha(swatchPalette[i], swatchPalette[j])) {
+        distinct = false;
+      }
+    }
+  }
+  ok(G, '展示色板两两不同', distinct);
+  check(G, 'Elink 与 Transparent 主色撞色（去重的必要性）',
+    ColorScheme.ElinkColorScheme.light.primary, ColorScheme.TransparentColorScheme.light.primary);
+  check(G, '去重后 Transparent 代表色非纯黑',
+    VM.sameColorIgnoringAlpha(swatchPalette[9], 0xFF000000), false);
+  check(G, '前 9 套取主色', swatchPalette[3], ColorScheme.GRColorScheme.light.primary);
+  vm.setColorSchemeAt(9);
+  check(G, '当前配色展示色', vm.currentSchemeSwatchColor(), swatchPalette[9]);
+  check(G, '展示色与预设同序', vm.currentSchemeSwatchColor(),
+    vm.schemeSwatchPalette()[vm.colorSchemeIndex()]);
 }
 
 /* ── 5.7 阅读背景色 ── */

@@ -376,6 +376,19 @@ export function extractWord(text: string, offset: number): string {
 
 /* ══════════════════════════ 查询接口 ══════════════════════════ */
 
+/** 错误对象 → 可读文本（ArkTS 里 catch 到的 e 只能用 as 收窄，禁止 any） */
+function errorMessage(e: ESObject): string {
+  if (e === null || e === undefined) {
+    return '未知错误';
+  }
+  const err: Error = e as Error;
+  const msg: string = err.message;
+  if (msg !== undefined && msg !== null && msg.length > 0) {
+    return msg;
+  }
+  return '未知错误';
+}
+
 /**
  * 单个字典的查询入口。
  * 真实实现见 translate/RuleDictQuery.ets（HttpClient + AnalyzeUrl/AnalyzeRule）；
@@ -474,7 +487,11 @@ export class DictLookup {
    */
   async lookup(word: string, rules: DictRule[]): Promise<DictResult> {
     const result: DictResult = new DictResult(word);
-    const usable: DictRule[] = DictLookup.sortRules(rules);
+    const sorted: DictRule[] = DictLookup.sortRules(rules);
+    const cap: number = Math.floor(this.config.maxDictionaries) > 0
+      ? Math.floor(this.config.maxDictionaries) : sorted.length;
+    // 字典太多时按优先级截断：并行查 20 个字典只会让每个都更慢
+    const usable: DictRule[] = sorted.length > cap ? sorted.slice(0, cap) : sorted;
     if (word.length === 0 || usable.length === 0) {
       return result;
     }
@@ -495,10 +512,7 @@ export class DictLookup {
             groups[slot] = DictLookup.normalizeEntries(entries, word, rule, this.config);
           }
         } catch (e) {
-          const err: Error = e as Error;
-          const msg: string = err !== null && err !== undefined && err.message !== undefined
-            && err.message !== null && err.message.length > 0 ? err.message : '未知错误';
-          failures.push(rule.name + '：' + msg);
+          failures.push(rule.name + '：' + errorMessage(e));
         }
       });
       tasks.push(task);
@@ -514,6 +528,7 @@ export class DictLookup {
    * 同序号时按名字的 UTF-16 码元序 —— 只为「顺序稳定可复现」，不追求中文拼音序
    * （拼音序要另接 StringUtils.cnCompare，查词列表本来也没这个要求）。
    * 上游 DAO 的 `WHERE enabled ORDER BY sortNumber` 是同一口径，只是没定义同序号顺序。
+   * 截断（config.maxDictionaries）在 lookup() 里做 —— 本方法只负责「顺序」。
    */
   static sortRules(rules: DictRule[]): DictRule[] {
     const out: DictRule[] = [];

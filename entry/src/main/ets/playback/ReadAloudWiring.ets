@@ -1,0 +1,723 @@
+/**
+ * 朗读页的「装配层」：把 readaloud/ 的四个纯逻辑件、真机播放器、章节来源、引擎配置接成一个能用的会话。
+ *
+ * 分工（为什么不在页面里写）：
+ *   · `readaloud/ReadAloudController.ets`（851 行）负责状态机与预取，**不认识 UI、不认识 @kit**；
+ *   · `playback/AvPlayerSink.ets` 负责真机出声（MediaKit，只能真机验证）；
+ *   · `playback/TtsEngineStore.ets` 负责「用户配了哪些引擎」的存取与实例化；
+ *   · 本文件把这三者 + 章节来源按 handoff 文档 §2 的装配示例接起来，
+ *     并给页面提供一组「不含 ArkUI 的普通方法」——所以这一层能被 .compiler 完整类型检查。
+ *     页面（ReadAloudPage.ets）只剩 bind 与事件转发。
+ *
+ * 章节来源为什么复用 `viewmodel/ReadBookViewModel`：
+ *   正文是「缓存 → 本地文件 → 书源网络」三路加载（`loadRawContent`），
+ *   这套链路、替换规则、繁简转换都已经实现并在 P4 验证过。朗读再去写一遍等于复制一份
+ *   会漂移的实现；这里只调它，不复制它。
+ */
+
+import { BookChapter } from '../core/BookChapter';
+import { ReadBookViewModel } from '../viewmodel/ReadBookViewModel';
+import {
+  ReadAloudChapter,
+  ReadAloudChapterSource,
+  ReadAloudController,
+  ReadAloudControllerConfig,
+  ReadAloudListener,
+  NoopReadAloudListener,
+  ReadAloudPosition,
+  ReadAloudState,
+} from '../readaloud/ReadAloudController';
+import { SpeechSegment } from '../readaloud/SpeechSplitter';
+import { SpeechCache } from '../readaloud/SpeechCache';
+import { createFileSpeechCache } from '../readaloud/FileSpeechCacheStore';
+import { TtsEngineStore } from './TtsEngineStore';
+import { TtsEngineConfig } from './TtsEngineStore';
+import { AvPlayerSink } from './AvPlayerSink';
+
+/* ══════════════════════════ 路由参数 ══════════════════════════ */
+
+/** 朗读页入参（阅读页弹层进入时通过 router.pushUrl({ params }) 传） */
+export class ReadAloudRouteParams {
+  /** 书地址（缓存 key 的一部分，必填） */
+  bookUrl: string = '';
+  /** 从第几章开始（-1 = 用 ViewModel 记住的上次阅读章节） */
+  chapterIndex: number = -1;
+  /** 从第几段开始（0 = 章首） */
+  segmentIndex: number = 0;
+
+  /**
+   * 从 router.getParams() 的结果里取参数。
+   * 参数缺失/类型不对一律退到默认值 —— 朗读页不该因为少一个参数就打不开。
+   */
+  static from(raw: ESObject): ReadAloudRouteParams {
+    const params: ReadAloudRouteParams = new ReadAloudRouteParams();
+    if (raw === null || raw === undefined) {
+      return params;
+    }
+    const record: Record<string, ESObject> = raw as Record<string, ESObject>;
+    const bookUrl: ESObject = record['bookUrl'];
+    if (typeof bookUrl === 'string') {
+      params.bookUrl = bookUrl as string;
+    }
+    params.chapterIndex = ReadAloudRouteParams.intOf(record['chapterIndex'], -1);
+    params.segmentIndex = ReadAloudRouteParams.intOf(record['segmentIndex'], 0);
+    if (params.segmentIndex < 0) {
+      params.segmentIndex = 0;
+    }
+    return params;
+  }
+
+  /** 宽松取整数（数字/数字字符串都认，其余走默认值） */
+  private static intOf(value: ESObject, def: number): number {
+    if (value === null || value === undefined) {
+      return def;
+    }
+    if (typeof value === 'number') {
+      const n: number = value as number;
+      return Number.isNaN(n) ? def : Math.round(n);
+    }
+    if (typeof value === 'string') {
+      const parsed: number = Number.parseInt(value as string, 10);
+      return Number.isNaN(parsed) ? def : parsed;
+    }
+    return def;
+  }
+}
+
+/* ══════════════════════════ 章节来源 ══════════════════════════ */
+
+/**
+ * 把 `ReadBookViewModel` 适配成 `ReadAloudChapterSource`。
+ *
+ * 契约（见 ReadAloudController）：返回 null = 「没有这一章」，
+ * 控制器据此收尾或跳过空章。所以这里正文为空也返回 null ——
+ * 让控制器走它自己的「跳过空章（最多 20 章）」逻辑，而不是让 UI 去判断。
+ */
+export class ReaderChapterSource implements ReadAloudChapterSource {
+  private vm: ReadBookViewModel;
+
+  constructor(vm: ReadBookViewModel) {
+    this.vm = vm;
+  }
+
+  /** 章节总数（0 = 书还没打开/目录为空） */
+  chapterCount(): number {
+    return this.vm.chapters.length;
+  }
+
+  /** 是否已经能读（目录非空） */
+  isReady(): boolean {
+    return this.vm.chapters.length > 0;
+  }
+
+  /**
+   * 载入一章正文。
+   * @param chapterIndex 章节在目录数组里的下标（与 BookChapter.index 同口径，见 ReadBookViewModel.loadChapter）
+   */
+  async loadChapter(chapterIndex: number): Promise<ReadAloudChapter | null> {
+    const chapter: BookChapter | null = this.chapterAt(chapterIndex);
+    if (chapter === null) {
+      return null;
+    }
+    const content: string = await this.vm.loadRawContent(chapter);
+    if (content === null || content === undefined || content.trim().length === 0) {
+      return null;
+    }
+    return new ReadAloudChapter(chapterIndex, this.displayTitle(chapter), content);
+  }
+
+  /** 按目录下标取章节（越界返回 null） */
+  chapterAt(chapterIndex: number): BookChapter | null {
+    const list: BookChapter[] = this.vm.chapters;
+    if (chapterIndex < 0 || chapterIndex >= list.length) {
+      return null;
+    }
+    return list[chapterIndex];
+  }
+
+  /** 章节展示标题（空标题时退化成「第 N 章」） */
+  displayTitle(chapter: BookChapter): string {
+    const title: string = chapter.title === null || chapter.title === undefined ? '' : chapter.title.trim();
+    if (title.length > 0) {
+      return title;
+    }
+    return '第 ' + `${chapter.index + 1}` + ' 章';
+  }
+
+  /** 书名（页面标题栏用） */
+  bookName(): string {
+    return this.vm.bookName;
+  }
+
+  /** 最近一次正文加载错误（空串 = 正常） */
+  errorText(): string {
+    return this.vm.errorText;
+  }
+}
+
+/* ══════════════════════════ 监听桥 ══════════════════════════ */
+
+/**
+ * `ReadAloudListener` 的桥接实现：把控制器回调转成页面回调。
+ *
+ * 为什么不用「页面 struct 直接 implements」：ArkUI 的 struct 不能声明 implements，
+ * 而且控制器回调发生在异步链里，把 @State 写操作集中在页面的箭头函数里更好排查。
+ */
+export class PageAloudListener implements ReadAloudListener {
+  /** 状态变化（播放/暂停/停止/整本播完）；字段名带 Cb 后缀，避免与接口方法 onError 重名 */
+  onStateCb: (state: ReadAloudState) => void = (state: ReadAloudState) => {
+  };
+  /** 位置变化（换段/换章） */
+  onPositionCb: (position: ReadAloudPosition) => void = (position: ReadAloudPosition) => {
+  };
+  /** 出错（已脱敏的一句话） */
+  onErrorCb: (message: string) => void = (message: string) => {
+  };
+  /** 一章播完（进下一章之前） */
+  onChapterEndCb: (chapterIndex: number) => void = (chapterIndex: number) => {
+  };
+
+  onStateChanged(state: ReadAloudState): void {
+    this.onStateCb(state);
+  }
+
+  onPositionChanged(position: ReadAloudPosition): void {
+    this.onPositionCb(position);
+  }
+
+  onError(message: string): void {
+    this.onErrorCb(message);
+  }
+
+  onChapterFinished(chapterIndex: number): void {
+    this.onChapterEndCb(chapterIndex);
+  }
+}
+
+/* ══════════════════════════ 会话 ══════════════════════════ */
+
+/**
+ * 一次朗读会话：一本书 + 一个引擎 + 一个播放器。
+ *
+ * 生命周期（页面负责调）：
+ * ```typescript
+ * const session = new ReadAloudSession(listener);
+ * await session.openBook(bookUrl);          // 打开书（目录 + 上次阅读章）
+ * await session.start(engine, ch, seg, speed, voice);
+ * ...
+ * await session.release();                  // onDisappear：停播 + 释放播放器
+ * ```
+ */
+export class ReadAloudSession {
+  private vm: ReadBookViewModel = new ReadBookViewModel();
+  private chapterSource: ReaderChapterSource;
+  private sink: AvPlayerSink;
+  private controller: ReadAloudController | null = null;
+  private listener: PageAloudListener;
+  private cache: SpeechCache | null = null;
+
+  private bookUrl: string = '';
+  private engine: TtsEngineConfig | null = null;
+  private voice: string = '';
+  private speed: number = 1.0;
+  private lastErrorText: string = '';
+  /** 段内播放进度 0..1（页面画细进度条用） */
+  private audioRatio: number = 0;
+
+  /** 页面可挂：段内进度变化 */
+  onAudioProgress: (ratio: number) => void = (ratio: number) => {
+  };
+
+  /**
+   * @param listener 页面回调桥
+   * @param sink 播放器；不传就用真机实现 `AvPlayerSink`。
+   *        留这个参数是为了让装配流程本身可测：Node 里传一个假播放器
+   *        就能跑完「开始 → 播完 → 下一段 → 暂停 → 恢复」整条链路，
+   *        不必依赖 MediaKit（见 test/readaloud_store_test.js [K]）。
+   */
+  constructor(listener: PageAloudListener, sink?: AvPlayerSink) {
+    this.listener = listener;
+    this.sink = sink === undefined ? new AvPlayerSink() : sink;
+    this.chapterSource = new ReaderChapterSource(this.vm);
+    this.sink.setProgressListener((playedMs: number, durationMs: number): void => {
+      const ratio: number = ReadAloudController.progressRatioOf(playedMs, durationMs);
+      this.audioRatio = ratio;
+      this.onAudioProgress(ratio);
+      const ctrl: ReadAloudController | null = this.controller;
+      if (ctrl !== null) {
+        // 70% 预取由控制器自己判定，这里只负责把进度喂进去
+        ctrl.reportProgress(ratio);
+      }
+    });
+  }
+
+  /* ── 查询 ── */
+
+  getController(): ReadAloudController | null {
+    return this.controller;
+  }
+
+  getChapterSource(): ReaderChapterSource {
+    return this.chapterSource;
+  }
+
+  getSink(): AvPlayerSink {
+    return this.sink;
+  }
+
+  state(): ReadAloudState {
+    return this.controller === null ? ReadAloudState.IDLE : this.controller.getState();
+  }
+
+  /** 是否整本播完（自然结束，不是用户停止） */
+  hasFinished(): boolean {
+    return this.controller === null ? false : this.controller.hasFinished();
+  }
+
+  position(): ReadAloudPosition {
+    if (this.controller === null) {
+      return new ReadAloudPosition();
+    }
+    return this.controller.getPosition();
+  }
+
+  /** 当前章的段落（切句结果；空数组 = 还没开始或章空） */
+  segments(): SpeechSegment[] {
+    return this.controller === null ? [] : this.controller.getSegments();
+  }
+
+  /** 段总数 */
+  segmentCount(): number {
+    return this.segments().length;
+  }
+
+  /** 当前段下标（-1 = 没有） */
+  currentIndex(): number {
+    const position: ReadAloudPosition = this.position();
+    return position.isValid() ? position.segmentIndex : -1;
+  }
+
+  /** 当前段文本 */
+  currentText(): string {
+    return this.position().text;
+  }
+
+  /** 段内进度 0..1 */
+  audioProgress(): number {
+    return this.audioRatio;
+  }
+
+  /** 是否正在播 */
+  isPlaying(): boolean {
+    return this.state() === ReadAloudState.PLAYING;
+  }
+
+  /** 音色 */
+  currentVoice(): string {
+    return this.voice;
+  }
+
+  /** 倍速 */
+  currentSpeed(): number {
+    return this.speed;
+  }
+
+  /** 最近一次错误（空串 = 正常） */
+  lastError(): string {
+    if (this.lastErrorText.length > 0) {
+      return this.lastErrorText;
+    }
+    const fromSink: string = this.sink.lastError();
+    if (fromSink.length > 0) {
+      return TtsEngineStore.sanitize(fromSink, this.engine);
+    }
+    return '';
+  }
+
+  /** 最近一次业务错误清理（成功推进后调用） */
+  clearError(): void {
+    this.lastErrorText = '';
+  }
+
+  /* ── 打开书 ── */
+
+  /**
+   * 打开书：读设置 + 书信息 + 目录 + 上次阅读章（正文由章节来源按需加载，这里不等）。
+   * @returns 是否成功（失败原因在 lastError）
+   */
+  async openBook(bookUrl: string): Promise<boolean> {
+    this.bookUrl = bookUrl;
+    if (bookUrl.length === 0) {
+      this.lastErrorText = '缺少书籍地址，无法朗读';
+      return false;
+    }
+    try {
+      const ok: boolean = await this.vm.openBook(bookUrl);
+      if (!ok) {
+        this.lastErrorText = this.vm.errorText.length > 0 ? this.vm.errorText : '打开书籍失败';
+        return false;
+      }
+      if (!this.chapterSource.isReady()) {
+        this.lastErrorText = '目录为空，无法朗读';
+        return false;
+      }
+      this.lastErrorText = '';
+      return true;
+    } catch (raw) {
+      this.lastErrorText = '打开书籍失败：' + TtsEngineStore.reasonOf(raw);
+      return false;
+    }
+  }
+
+  /** ViewModel 记住的当前章（openBook 之后有效） */
+  rememberedChapterIndex(): number {
+    return this.vm.chapterIndex;
+  }
+
+  /* ── 开始 / 控制 ── */
+
+  /**
+   * 开始朗读。
+   * @param engine 引擎配置（决定合成与缓存 key）
+   * @param chapterIndex 起始章（<0 用 ViewModel 记住的章）
+   * @param segmentIndex 起始段（0 = 章首）
+   */
+  async start(engine: TtsEngineConfig, chapterIndex: number, segmentIndex: number,
+    speed: number, voice: string): Promise<boolean> {
+    if (!this.chapterSource.isReady()) {
+      this.lastErrorText = '目录为空，无法朗读';
+      return false;
+    }
+    this.engine = engine;
+    this.speed = speed;
+    this.voice = voice.length > 0 ? voice : engine.defaultVoice();
+    const ctrl: ReadAloudController = this.ensureController(engine);
+    ctrl.setConfig(this.buildConfig(engine));
+    const from: number = chapterIndex >= 0 ? chapterIndex : this.rememberedChapterIndex();
+    try {
+      const ok: boolean = await ctrl.start(from, segmentIndex);
+      this.lastErrorText = ok ? '' : this.describeControllerError(ctrl, '没有可朗读的正文');
+      return ok;
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, engine);
+      return false;
+    }
+  }
+
+  /** 暂停（位置保留；恢复时从当前段开头重放，见 handoff §5 的暂停语义） */
+  pause(): void {
+    if (this.controller !== null) {
+      this.controller.pause();
+    }
+  }
+
+  /** 停止（位置保留） */
+  stop(): void {
+    if (this.controller !== null) {
+      this.controller.stop();
+    }
+  }
+
+  /** 从当前位置恢复 */
+  async resume(): Promise<boolean> {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return false;
+    }
+    try {
+      const ok: boolean = await ctrl.resume();
+      if (!ok) {
+        this.lastErrorText = this.describeControllerError(ctrl, '恢复播放失败');
+      } else {
+        this.lastErrorText = '';
+      }
+      return ok;
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, this.engine);
+      return false;
+    }
+  }
+
+  /** 播放/暂停切换（页面大按钮） */
+  async toggle(): Promise<boolean> {
+    const state: ReadAloudState = this.state();
+    if (state === ReadAloudState.PLAYING) {
+      this.pause();
+      return true;
+    }
+    if (this.controller !== null && this.segments().length > 0 && !this.hasFinished()) {
+      return await this.resume();
+    }
+    // 还没开始过 / 整本播完：用现有引擎重新开始
+    const engine: TtsEngineConfig | null = this.engine;
+    if (engine === null) {
+      this.lastErrorText = '还没有选择朗读引擎';
+      return false;
+    }
+    const position: ReadAloudPosition = this.position();
+    const chapter: number = position.isValid() ? position.chapterIndex : -1;
+    const segment: number = position.isValid() ? position.segmentIndex : 0;
+    return await this.start(engine, chapter, segment, this.speed, this.voice);
+  }
+
+  /** 下一段（跨章） */
+  async next(): Promise<boolean> {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return false;
+    }
+    try {
+      const ok: boolean = await ctrl.next();
+      if (!ok && this.hasFinished()) {
+        this.lastErrorText = '';
+        return false;
+      }
+      if (!ok) {
+        this.lastErrorText = this.describeControllerError(ctrl, '已经是最后一段');
+      }
+      return ok;
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, this.engine);
+      return false;
+    }
+  }
+
+  /** 上一段（本章第一段时跳上一章末尾） */
+  async previous(): Promise<boolean> {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return false;
+    }
+    try {
+      const ok: boolean = await ctrl.previous();
+      if (!ok) {
+        this.lastErrorText = this.describeControllerError(ctrl, '已经是第一段');
+      }
+      return ok;
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, this.engine);
+      return false;
+    }
+  }
+
+  /** 跳到本章某段 */
+  async seekToSegment(segmentIndex: number): Promise<boolean> {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return false;
+    }
+    try {
+      return await ctrl.seekToSegment(segmentIndex);
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, this.engine);
+      return false;
+    }
+  }
+
+  /** 运行中改倍速（对**下一段**生效；当前段的音频已按旧倍速合成） */
+  setSpeed(speed: number): void {
+    this.speed = speed;
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return;
+    }
+    const config: ReadAloudControllerConfig = ctrl.getConfig();
+    config.speed = speed;
+    ctrl.setConfig(config);
+  }
+
+  /** 运行中改音量（交给播放器，立即生效） */
+  setVolume(volume: number): void {
+    this.sink.setVolume(volume);
+  }
+
+  /**
+   * 换引擎。
+   * 换引擎 = 换音色来源 = 换缓存 key，所以正在进行的那一段必须重新合成；
+   * 这里按「保持当前位置重开」处理，用户听到的是无缝换声（代价是一次新的合成请求）。
+   */
+  async switchEngine(engine: TtsEngineConfig, voice: string): Promise<boolean> {
+    const previous: TtsEngineConfig | null = this.engine;
+    this.engine = engine;
+    this.voice = voice.length > 0 ? voice : engine.defaultVoice();
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return false;
+    }
+    if (previous !== null && previous.engineKey === engine.engineKey
+      && previous.defaultVoice() === this.voice) {
+      return true;
+    }
+    const config: ReadAloudControllerConfig = this.buildConfig(engine);
+    ctrl.setConfig(config);
+    ctrl.setEngine(TtsEngineStore.shared().createEngine(engine));
+    const position: ReadAloudPosition = this.position();
+    if (!position.isValid()) {
+      return true;
+    }
+    if (this.state() === ReadAloudState.PLAYING) {
+      return await this.start(engine, position.chapterIndex, position.segmentIndex, this.speed, this.voice);
+    }
+    return true;
+  }
+
+  /** 页面临走：停播 + 释放播放器 + 清缓存引用 */
+  async release(): Promise<void> {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl !== null) {
+      ctrl.stop();
+      // 断开回调：页面销毁后控制器仍可能收到在飞请求的结果
+      ctrl.setListener(new NoopReadAloudListener());
+    }
+    this.controller = null;
+    this.cache = null;
+    await this.sink.release();
+  }
+
+  /* ── 内部 ── */
+
+  /** 首次使用时建控制器（把 sink / engine / 章节来源 / 缓存按 handoff §2 装配） */
+  private ensureController(engine: TtsEngineConfig): ReadAloudController {
+    const exists: ReadAloudController | null = this.controller;
+    if (exists !== null) {
+      return exists;
+    }
+    this.cache = ReadAloudSession.createCache();
+    const tts = TtsEngineStore.shared().createEngine(engine);
+    const ctrl: ReadAloudController = new ReadAloudController(this.sink, tts, this.chapterSource,
+      this.cache === null ? undefined : this.cache);
+    ctrl.setListener(this.listener);
+    this.controller = ctrl;
+    return ctrl;
+  }
+
+  /** 控制器配置：bookUrl / engineKey / voice / speed 是缓存 key 的四个必填维度 */
+  private buildConfig(engine: TtsEngineConfig): ReadAloudControllerConfig {
+    const config: ReadAloudControllerConfig = new ReadAloudControllerConfig();
+    config.bookUrl = this.bookUrl;
+    config.engineKey = engine.engineKey;
+    config.voice = this.voice;
+    config.speed = this.speed;
+    config.useCache = true;
+    config.autoNextChapter = true;
+    config.prefetchRatio = 0.7;
+    return config;
+  }
+
+  /**
+   * 音频缓存：文件后端（`<filesDir>/read_aloud_cache/`）。
+   * 建不出来就退成「不缓存」—— 朗读能继续，只是每句都重新合成。
+   */
+  private static createCache(): SpeechCache | null {
+    try {
+      return createFileSpeechCache();
+    } catch (raw) {
+      return null;
+    }
+  }
+
+  /** 控制器失败时的兜底文案：优先用它自己的 lastError（带引擎名与状态码） */
+  private describeControllerError(ctrl: ReadAloudController, fallback: string): string {
+    const own: string = ctrl.lastError();
+    if (own.length > 0) {
+      return TtsEngineStore.sanitize(own, this.engine);
+    }
+    return fallback;
+  }
+}
+
+/* ══════════════════════════ 纯文案（可断言） ══════════════════════════ */
+
+/** 朗读页用到的文案/换算（全部静态纯函数，页面直接用） */
+export class ReadAloudText {
+
+  /** 状态文案 */
+  static stateLabel(state: ReadAloudState): string {
+    if (state === ReadAloudState.PLAYING) {
+      return '播放中';
+    }
+    if (state === ReadAloudState.PAUSED) {
+      return '已暂停';
+    }
+    if (state === ReadAloudState.STOPPED) {
+      return '已停止';
+    }
+    return '未开始';
+  }
+
+  /** 大按钮文案 */
+  static toggleLabel(state: ReadAloudState): string {
+    return state === ReadAloudState.PLAYING ? '暂停' : '播放';
+  }
+
+  /** 「第 3 / 48 段」；段数为 0 时给占位 */
+  static progressText(segmentIndex: number, total: number): string {
+    if (total <= 0) {
+      return '第 0 / 0 段';
+    }
+    const shown: number = segmentIndex < 0 ? 0 : segmentIndex + 1;
+    return '第 ' + `${shown}` + ' / ' + `${total}` + ' 段';
+  }
+
+  /** 段落进度百分比（0..100，给进度条用） */
+  static progressPercent(segmentIndex: number, total: number): number {
+    if (total <= 0) {
+      return 0;
+    }
+    const shown: number = segmentIndex < 0 ? 0 : segmentIndex + 1;
+    const ratio: number = shown / total;
+    return Math.round((ratio > 1 ? 1 : ratio) * 100);
+  }
+
+  /** 章节行文案：「第 13 章 · 章节标题」 */
+  static chapterText(position: ReadAloudPosition): string {
+    if (!position.isValid()) {
+      return '未定位到章节';
+    }
+    const title: string = position.chapterTitle.length > 0 ? position.chapterTitle : '（无标题）';
+    return title;
+  }
+
+  /** 章序号文案（0 基 → 1 基展示） */
+  static chapterNumberText(chapterIndex: number): string {
+    return chapterIndex < 0 ? '—' : '第 ' + `${chapterIndex + 1}` + ' 章';
+  }
+
+  /** 倍速文案（1.0x / 1.5x） */
+  static speedText(speed: number): string {
+    return TtsEngineStore.formatSpeed(speed) + 'x';
+  }
+
+  /** 音量文案（百分比） */
+  static volumeText(volume: number): string {
+    const v: number = volume < 0 ? 0 : (volume > 1 ? 1 : volume);
+    return `${Math.round(v * 100)}` + '%';
+  }
+
+  /** 段列表里某一行的序号文案 */
+  static segmentLabel(segment: SpeechSegment): string {
+    return `${segment.index + 1}`;
+  }
+
+  /**
+   * 播放位置 → 段列表里第几行需要高亮（-1 = 不高亮）。
+   * 抽成纯函数是为了让「高亮对不对」能被断言，而不是只能在真机上看。
+   */
+  static highlightIndexOf(position: ReadAloudPosition, segments: SpeechSegment[]): number {
+    if (!position.isValid() || segments.length === 0) {
+      return -1;
+    }
+    for (let i: number = 0; i < segments.length; i++) {
+      const seg: SpeechSegment = segments[i];
+      if (seg.index === position.segmentIndex) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** 段列表行的 key（段号 + 首字符偏移，换章后不会串行） */
+  static segmentKey(segment: SpeechSegment): string {
+    return `${segment.index}|${segment.start}|${segment.end}`;
+  }
+}

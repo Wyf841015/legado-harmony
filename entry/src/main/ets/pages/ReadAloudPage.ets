@@ -1,0 +1,1145 @@
+/**
+ * 朗读控制页 —— 只做属性绑定与事件转发。
+ *
+ * 迁移自 legado:
+ *   · app/src/main/java/io/legado/app/ui/book/read/aloud/ReadAloudDialog.kt
+ *     → 播放/暂停/上一段/下一段/停止 + 语速/音量 + 引擎选择
+ *   · app/src/main/java/io/legado/app/help/readaloud/BaseReadAloudService.kt（通知栏那套 UI）
+ *     → 一期的「弹层式控制面板」：不做常驻通知，退出页面即停
+ *
+ * ⚠️ 本文件里**没有任何会算错的逻辑**（原因见 docs/UI-layer-verification-limits.md：
+ *    `.compiler` 会把 build() 体整个清空，build() 内零类型检查）。分工：
+ *      · 播放状态机 / 预取 / 跨章衔接 → readaloud/ReadAloudController.ets（169 条断言覆盖）
+ *      · 真机出声（MediaKit）          → playback/AvPlayerSink.ets（只能真机验）
+ *      · 引擎配置存取 / 出错脱敏        → playback/TtsEngineStore.ets
+ *      · 会话装配 + 文案换算            → playback/ReadAloudWiring.ets
+ *    非 build 方法只有三类：取色 token、事件转发、把会话状态搬进 @State。
+ *
+ * 段落高亮怎么来的（真机需对齐的一点）：
+ *   `ReadAloudController.getSegments()` 给出本章全部 `SpeechSegment{text,start,end,index}`，
+ *   当前播到哪一段由 `getPosition()` 给出（`segmentIndex`）。本页左侧的段列表直接渲染
+ *   控制器的切句结果，所以高亮与播放**天然同一套下标**，不存在两套偏移互相打脸的问题。
+ *   若要把高亮搬回阅读页正文里，才需要关心 `start/end` 与阅读器段落偏移是否同源
+ *   （见 docs/P6-readaloud-handoff.md §4.4）。
+ */
+
+import { router } from '@kit.ArkUI';
+import {
+  Md3ColorScheme,
+  ThemeTokens,
+  MD3_RADIUS_MEDIUM,
+  MD3_RADIUS_LARGE,
+  MD3_RADIUS_FULL,
+  MD3_RADIUS_SMALL,
+  MD3_TOUCH_TARGET_MIN,
+  MD3_STATE_PRESS_OPACITY,
+  MD3_ELEVATION_LEVEL1,
+} from '../theme/ThemeTokens';
+import { ToastHelper } from '../ui/ToastHelper';
+import { LoadingView, LoadingState } from '../ui/LoadingView';
+import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
+import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
+import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
+import { SpeechSegment } from '../readaloud/SpeechSplitter';
+import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
+import {
+  PageAloudListener,
+  ReadAloudRouteParams,
+  ReadAloudSession,
+  ReadAloudText,
+} from '../playback/ReadAloudWiring';
+
+/** 全局色板缓存键（P4 主题服务写这里） */
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/** 引擎下拉项的 id 前缀 */
+const MENU_ID_ENGINE_PREFIX: string = 'engine:';
+
+/** 字号（fp） */
+const PAGE_TITLE_FONT_SIZE: number = 20;
+const SECTION_FONT_SIZE: number = 15;
+const BODY_FONT_SIZE: number = 15;
+const META_FONT_SIZE: number = 12;
+const CHIP_FONT_SIZE: number = 12;
+/** 尺寸（vp） */
+const PAGE_PADDING: number = 16;
+const HEADER_HEIGHT: number = 56;
+const CONTROL_BUTTON_SIZE: number = 52;
+const CONTROL_BUTTON_MAIN_SIZE: number = 64;
+const PROGRESS_HEIGHT: number = 6;
+const CHIP_RADIUS: number = 999;
+const CHIP_PADDING_H: number = 10;
+const SEGMENT_ROW_RADIUS: number = 8;
+const PARAGRAPH_GAP: number = 8;
+/** 不透明度 */
+const SECONDARY_TEXT_OPACITY: number = 0.62;
+const DISABLED_OPACITY: number = 0.38;
+/** 语速滑块范围（与 TtsEngineStore 的倍速区间一致） */
+const SPEED_MIN: number = 0.5;
+const SPEED_MAX: number = 3.0;
+const SPEED_STEP: number = 0.1;
+const SPEED_DEFAULT: number = 1.0;
+/** 音量滑块 */
+const VOLUME_MIN: number = 0;
+const VOLUME_MAX: number = 1;
+const VOLUME_STEP: number = 0.05;
+const VOLUME_DEFAULT: number = 1;
+
+/** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+export struct ReadAloudPage {
+  /** 主题色板（P4 主题服务写入 AppStorage） */
+  @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
+
+  /** 播放状态（字符串枚举，直接当 @State 用） */
+  @State private stateValue: ReadAloudState = ReadAloudState.IDLE;
+  /** 是否正在播（控制按钮形态用） */
+  @State private playing: boolean = false;
+  /** 是否已经播完整本 */
+  @State private finished: boolean = false;
+  /** 当前章标题 / 章序号文案 */
+  @State private chapterTitle: string = '';
+  @State private chapterNumber: string = '';
+  /** 当前段在章内的下标（0 基）与段总数 */
+  @State private segmentIndex: number = -1;
+  @State private segmentTotal: number = 0;
+  /** 本章切句结果（左侧列表渲染源） */
+  @State private segments: SpeechSegment[] = [];
+  /** 需要高亮的行下标（-1 = 无） */
+  @State private highlightIndex: number = -1;
+  /** 当前段文本（顶部大字卡片） */
+  @State private currentText: string = '';
+  /** 段内播放进度 0..1（细进度条） */
+  @State private audioRatio: number = 0;
+  /** 段进度条百分比（0..100） */
+  @State private segmentPercent: number = 0;
+
+  /** 可用引擎（下拉） */
+  @State private engines: TtsEngineConfig[] = [];
+  @State private engineIndex: number = 0;
+  @State private engineMenuExpanded: boolean = false;
+  /** 当前引擎的音色列表与选中下标 */
+  @State private voices: string[] = [];
+  @State private voiceIndex: number = 0;
+
+  /** 语速 / 音量 / 段定位滑块（AppSlider 是 @Link 双向绑定，必须是 @State） */
+  @State private speedValue: number = SPEED_DEFAULT;
+  @State private volumeValue: number = VOLUME_DEFAULT;
+  @State private seekValue: number = 1;
+
+  /** 错误提示（空串 = 无） */
+  @State private errorText: string = '';
+  /** 轻提示（会话级 notice，非错误） */
+  @State private noticeText: string = '';
+  /** 首屏状态 */
+  @State private loading: boolean = true;
+  @State private bootFailed: boolean = false;
+  /** 一个引擎都没配 */
+  @State private noEngine: boolean = false;
+
+  /** 会话（普通字段：不参与渲染，只作句柄） */
+  private session: ReadAloudSession | null = null;
+  private listener: PageAloudListener = new PageAloudListener();
+  /** 路由入参 */
+  private bookUrl: string = '';
+  private startChapter: number = -1;
+  private startSegment: number = 0;
+
+  /* ═══════════════════════ 生命周期 ═══════════════════════ */
+
+  aboutToAppear(): void {
+    this.boot();
+  }
+
+  /**
+   * 从引擎设置页返回时刷新引擎列表（配置可能被改过）。
+   * 之前在「一个引擎都没有」的空态停住的话，这里要接着把会话装起来，
+   * 否则用户配完引擎回来还是一屏空态。
+   */
+  onPageShow(): void {
+    if (this.loading || this.bootFailed) {
+      return;
+    }
+    this.refreshEnginesFromStore();
+    if (this.session === null && this.engines.length > 0 && this.bookUrl.length > 0) {
+      this.boot();
+    }
+  }
+
+  /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
+  aboutToDisappear(): void {
+    this.shutdown();
+  }
+
+  /** 系统返回键：先停掉声音再退，避免退到阅读页还有人在念 */
+  onBackPress(): boolean {
+    this.shutdown();
+    return false;
+  }
+
+  /* ═══════════════════════ 非 build 逻辑（可被类型检查） ═══════════════════════ */
+
+  /**
+   * 首屏装配：
+   *   参数 → 引擎列表 → 打开书（目录）→ 建会话 → 从阅读位置开始播。
+   * 任何一步失败都落到 `bootFailed + errorText`，页面显示可读原因与重试按钮。
+   */
+  private async boot(): Promise<void> {
+    this.loading = true;
+    this.bootFailed = false;
+    this.errorText = '';
+    const params: ReadAloudRouteParams = ReadAloudRouteParams.from(router.getParams());
+    this.bookUrl = params.bookUrl;
+    this.startChapter = params.chapterIndex;
+    this.startSegment = params.segmentIndex;
+
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    try {
+      await store.load();
+    } catch (raw) {
+      this.failBoot('读取引擎配置失败：' + TtsEngineStore.reasonOf(raw));
+      return;
+    }
+    this.refreshEnginesFromStore();
+    if (this.engines.length === 0) {
+      this.noEngine = true;
+      this.loading = false;
+      return;
+    }
+    if (this.bookUrl.length === 0) {
+      this.failBoot('缺少书籍参数（bookUrl），无法朗读');
+      return;
+    }
+
+    const session: ReadAloudSession = new ReadAloudSession(this.listener);
+    this.session = session;
+    this.wireListener(session);
+    const opened: boolean = await session.openBook(this.bookUrl);
+    if (!opened) {
+      this.failBoot(session.lastError());
+      return;
+    }
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine === null) {
+      this.noEngine = true;
+      this.loading = false;
+      return;
+    }
+    this.speedValue = this.clampSpeed(this.speedValue);
+    this.voices = engine.voices;
+    this.voiceIndex = 0;
+    this.seekValue = 1;
+    const started: boolean = await session.start(engine, this.startChapter, this.startSegment,
+      this.speedValue, this.currentVoice());
+    this.loading = false;
+    this.refreshFromSession();
+    if (!started) {
+      const message: string = session.lastError();
+      this.errorText = message.length > 0 ? message : '这一章没有可朗读的正文';
+      ToastHelper.long(this.errorText);
+    }
+  }
+
+  /** 监听桥：控制器的四个回调 → 页面 @State */
+  private wireListener(session: ReadAloudSession): void {
+    this.listener.onStateCb = (state: ReadAloudState): void => {
+      this.stateValue = state;
+      this.playing = state === ReadAloudState.PLAYING;
+      this.refreshFromSession();
+    };
+    this.listener.onPositionCb = (position: ReadAloudPosition): void => {
+      this.applyPosition(position);
+    };
+    this.listener.onErrorCb = (message: string): void => {
+      // 控制器给的已经是「引擎名 + 状态码」的人话，这里只补一次脱敏
+      const safe: string = TtsEngineStore.sanitize(message, this.currentEngine());
+      this.errorText = safe;
+      this.playing = false;
+      ToastHelper.long(safe);
+    };
+    this.listener.onChapterEndCb = (chapterIndex: number): void => {
+      this.noticeText = '已播完' + ReadAloudText.chapterNumberText(chapterIndex) + '，继续下一章';
+    };
+    session.onAudioProgress = (ratio: number): void => {
+      this.audioRatio = ratio;
+    };
+  }
+
+  /** 首屏失败 */
+  private failBoot(message: string): void {
+    this.loading = false;
+    this.bootFailed = true;
+    this.errorText = message.length > 0 ? message : '朗读初始化失败';
+    ToastHelper.long(this.errorText);
+  }
+
+  /** 重新装配（失败态的重试按钮） */
+  private async retryBoot(): Promise<void> {
+    await this.shutdownAndWait();
+    await this.boot();
+  }
+
+  /** 关闭会话（同步入口：内部异步，失败只记日志） */
+  private shutdown(): void {
+    const task: Promise<void> = this.shutdownAndWait();
+    task.then((): void => {
+    }).catch((raw: ESObject): void => {
+      console.warn('[ReadAloudPage] 释放会话失败: ' + TtsEngineStore.reasonOf(raw));
+    });
+  }
+
+  /** 关闭会话（可 await；重试路径要等它把播放器释放干净） */
+  private async shutdownAndWait(): Promise<void> {
+    const session: ReadAloudSession | null = this.session;
+    this.session = null;
+    if (session === null) {
+      return;
+    }
+    await session.release();
+  }
+
+  /** 把会话状态整体搬进 @State（状态变化/换段/换章后调用） */
+  private refreshFromSession(): void {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    this.stateValue = session.state();
+    this.playing = session.isPlaying();
+    this.finished = session.hasFinished();
+    this.segments = session.segments();
+    this.segmentTotal = this.segments.length;
+    this.applyPosition(session.position());
+    const sinkError: string = session.lastError();
+    if (sinkError.length > 0) {
+      this.errorText = sinkError;
+    }
+  }
+
+  /** 位置 → 章信息 / 段下标 / 高亮行 / 进度 */
+  private applyPosition(position: ReadAloudPosition): void {
+    this.chapterTitle = ReadAloudText.chapterText(position);
+    this.chapterNumber = ReadAloudText.chapterNumberText(position.chapterIndex);
+    this.segmentIndex = position.isValid() ? position.segmentIndex : -1;
+    this.currentText = position.isValid() ? position.text : '';
+    this.highlightIndex = ReadAloudText.highlightIndexOf(position, this.segments);
+    this.segmentPercent = ReadAloudText.progressPercent(this.segmentIndex, this.segmentTotal);
+    const nextSeek: number = this.segmentIndex >= 0 ? this.segmentIndex + 1 : 1;
+    if (Math.abs(nextSeek - this.seekValue) >= 1) {
+      this.seekValue = nextSeek;
+    }
+  }
+
+  /** 引擎列表刷新（保留当前选择） */
+  private refreshEnginesFromStore(): void {
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    const list: TtsEngineConfig[] = store.listEnabled();
+    const previousKey: string = this.engines.length > 0 && this.engineIndex < this.engines.length
+      ? this.engines[this.engineIndex].engineKey : store.selectedKey();
+    this.engines = list;
+    this.noEngine = list.length === 0;
+    let index: number = 0;
+    for (let i: number = 0; i < list.length; i++) {
+      if (list[i].engineKey === previousKey) {
+        index = i;
+        break;
+      }
+    }
+    this.engineIndex = index;
+    this.voices = list.length > 0 ? list[index].voices : [];
+    if (this.voiceIndex >= this.voices.length) {
+      this.voiceIndex = 0;
+    }
+  }
+
+  /** 当前引擎（没有引擎时 null） */
+  private currentEngine(): TtsEngineConfig | null {
+    if (this.engines.length === 0) {
+      return null;
+    }
+    if (this.engineIndex < 0 || this.engineIndex >= this.engines.length) {
+      return this.engines[0];
+    }
+    return this.engines[this.engineIndex];
+  }
+
+  /** 当前音色（没配音色返回空串 = 引擎默认） */
+  private currentVoice(): string {
+    if (this.voices.length === 0) {
+      return '';
+    }
+    if (this.voiceIndex < 0 || this.voiceIndex >= this.voices.length) {
+      return this.voices[0];
+    }
+    return this.voices[this.voiceIndex];
+  }
+
+  /** 倍速夹取到滑块区间（TtsEngineConfig 的语速范围在设置页定，这里再夹一次防越界） */
+  private clampSpeed(speed: number): number {
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    let min: number = SPEED_MIN;
+    let max: number = SPEED_MAX;
+    if (engine !== null) {
+      min = engine.speedMin > SPEED_MIN ? engine.speedMin : SPEED_MIN;
+      max = engine.speedMax < SPEED_MAX ? engine.speedMax : SPEED_MAX;
+      if (max <= min) {
+        min = SPEED_MIN;
+        max = SPEED_MAX;
+      }
+    }
+    let out: number = speed;
+    if (out < min) {
+      out = min;
+    }
+    if (out > max) {
+      out = max;
+    }
+    return Math.round(out * 10) / 10;
+  }
+
+  /** 语速滑块区间（引擎配的范围若更窄，按引擎的来） */
+  private speedMin(): number {
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine !== null && engine.speedMin > SPEED_MIN && engine.speedMin < SPEED_MAX) {
+      return engine.speedMin;
+    }
+    return SPEED_MIN;
+  }
+
+  private speedMax(): number {
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine !== null && engine.speedMax > SPEED_MIN && engine.speedMax < SPEED_MAX) {
+      return engine.speedMax;
+    }
+    return SPEED_MAX;
+  }
+
+  /** 段定位滑块上界（段数为 0 时给 1，避免 min == max 的除零） */
+  private seekMax(): number {
+    return this.segmentTotal > 0 ? this.segmentTotal : 1;
+  }
+
+  /* ── 播放控制（事件转发） ── */
+
+  /** 播放 / 暂停 */
+  private async onToggle(): Promise<void> {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    this.errorText = '';
+    await session.toggle();
+    this.refreshFromSession();
+    const error: string = session.lastError();
+    if (error.length > 0) {
+      this.errorText = error;
+      ToastHelper.long(error);
+    }
+  }
+
+  /** 上一段 */
+  private async onPrevious(): Promise<void> {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    this.audioRatio = 0;
+    await session.previous();
+    this.refreshFromSession();
+    this.toastSessionError(session);
+  }
+
+  /** 下一段 */
+  private async onNext(): Promise<void> {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    this.audioRatio = 0;
+    await session.next();
+    this.refreshFromSession();
+    this.toastSessionError(session);
+  }
+
+  /** 停止 */
+  private onStop(): void {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    session.stop();
+    this.audioRatio = 0;
+    this.refreshFromSession();
+  }
+
+  /** 会话有错就弹一下（成功路径不打扰） */
+  private toastSessionError(session: ReadAloudSession): void {
+    const error: string = session.lastError();
+    if (error.length === 0) {
+      return;
+    }
+    this.errorText = error;
+    ToastHelper.long(error);
+  }
+
+  /** 点段列表的某一行 → 从该段开始 */
+  private async onPickSegment(index: number): Promise<void> {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null || index < 0) {
+      return;
+    }
+    this.audioRatio = 0;
+    await session.seekToSegment(index);
+    this.refreshFromSession();
+    this.toastSessionError(session);
+  }
+
+  /** 段定位滑块松手 → 跳段（滑块是 1 基，段下标是 0 基） */
+  private async onSeekSegment(value: number): Promise<void> {
+    const target: number = Math.round(value) - 1;
+    if (target === this.segmentIndex) {
+      return;
+    }
+    await this.onPickSegment(target);
+  }
+
+  /** 语速变化：对下一段生效（当前段音频已按旧倍速合成） */
+  private onSpeedChange(value: number): void {
+    const next: number = this.clampSpeed(value);
+    this.speedValue = next;
+    const session: ReadAloudSession | null = this.session;
+    if (session !== null) {
+      session.setSpeed(next);
+    }
+    this.noticeText = '语速 ' + ReadAloudText.speedText(next) + '（从下一段起生效）';
+  }
+
+  /** 音量变化：立即生效 */
+  private onVolumeChange(value: number): void {
+    let next: number = value;
+    if (next < VOLUME_MIN) {
+      next = VOLUME_MIN;
+    }
+    if (next > VOLUME_MAX) {
+      next = VOLUME_MAX;
+    }
+    this.volumeValue = next;
+    const session: ReadAloudSession | null = this.session;
+    if (session !== null) {
+      session.setVolume(next);
+    }
+  }
+
+  /* ── 引擎下拉 ── */
+
+  /** 下拉项构造（id = `engine:<engineKey>`） */
+  private engineMenuGroups(): DropDownMenuGroup[] {
+    const options: DropDownOption[] = [];
+    for (let i: number = 0; i < this.engines.length; i++) {
+      const engine: TtsEngineConfig = this.engines[i];
+      const option: DropDownOption = {
+        id: MENU_ID_ENGINE_PREFIX + engine.engineKey,
+        title: engine.name + '（' + engine.kindLabel() + '）',
+      };
+      options.push(option);
+    }
+    if (options.length === 0) {
+      const empty: DropDownOption = { id: MENU_ID_ENGINE_PREFIX + 'none', title: '还没有配置引擎' };
+      options.push(empty);
+    }
+    const group: DropDownMenuGroup = { id: 'engines', title: '朗读引擎', options: options };
+    const groups: DropDownMenuGroup[] = [];
+    groups.push(group);
+    return groups;
+  }
+
+  /** 下拉当前选中 id */
+  private engineMenuSelectedIds(): string[] {
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine === null) {
+      return [];
+    }
+    return [MENU_ID_ENGINE_PREFIX + engine.engineKey];
+  }
+
+  /** 选中引擎 → 换引擎（保持位置重开当前段） */
+  private async onEngineSelect(event: DropDownSelectEvent): Promise<void> {
+    this.engineMenuExpanded = false;
+    const id: string = event.optionId;
+    if (id.indexOf(MENU_ID_ENGINE_PREFIX) !== 0) {
+      return;
+    }
+    const engineKey: string = id.substring(MENU_ID_ENGINE_PREFIX.length);
+    let target: number = -1;
+    for (let i: number = 0; i < this.engines.length; i++) {
+      if (this.engines[i].engineKey === engineKey) {
+        target = i;
+        break;
+      }
+    }
+    if (target < 0 || target === this.engineIndex) {
+      return;
+    }
+    this.engineIndex = target;
+    this.voices = this.engines[target].voices;
+    this.voiceIndex = 0;
+    TtsEngineStore.shared().select(engineKey);
+    const engine: TtsEngineConfig = this.engines[target];
+    this.speedValue = this.clampSpeed(this.speedValue);
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    await session.switchEngine(engine, this.currentVoice());
+    this.refreshFromSession();
+    this.noticeText = '已切换到 ' + engine.name;
+    this.toastSessionError(session);
+  }
+
+  /* ── 音色 ── */
+
+  /** 音色 chips 点击 → 换音色（同样保持位置重开） */
+  private async onPickVoice(index: number): Promise<void> {
+    if (index === this.voiceIndex) {
+      return;
+    }
+    this.voiceIndex = index;
+    const session: ReadAloudSession | null = this.session;
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (session === null || engine === null) {
+      return;
+    }
+    await session.switchEngine(engine, this.currentVoice());
+    this.refreshFromSession();
+    this.noticeText = '音色：' + this.currentVoice();
+    this.toastSessionError(session);
+  }
+
+  /** 去引擎设置页 */
+  private openEngineSettings(): void {
+    router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((raw: ESObject): void => {
+      ToastHelper.long('打开引擎设置失败：' + TtsEngineStore.reasonOf(raw));
+    });
+  }
+
+  /* ── 取色 token ── */
+
+  private secondaryTextColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.onSurface, SECONDARY_TEXT_OPACITY);
+  }
+
+  private disabledColor(base: number): number {
+    return Md3ColorScheme.withAlpha(base, DISABLED_OPACITY);
+  }
+
+  private pressedColor(base: number): number {
+    return Md3ColorScheme.withAlpha(base, MD3_STATE_PRESS_OPACITY);
+  }
+
+  /** 主控按钮底色：播完/未开始时用 secondaryContainer，表示「该重新开始了」 */
+  private mainButtonColor(): number {
+    return this.playing ? this.colors.primary : this.colors.primaryContainer;
+  }
+
+  /** 主控按钮前景色 */
+  private mainButtonForeground(): number {
+    return this.playing ? this.colors.onPrimary : this.colors.onPrimaryContainer;
+  }
+
+  /** 主控按钮文案 */
+  private mainButtonLabel(): string {
+    if (this.playing) {
+      return '暂停';
+    }
+    if (this.finished) {
+      return '重播';
+    }
+    return this.stateValue === ReadAloudState.PAUSED ? '继续' : '播放';
+  }
+
+  /** 段列表某行的底色 */
+  private segmentBackground(index: number): number {
+    if (index === this.highlightIndex) {
+      return this.colors.primaryContainer;
+    }
+    return 0x00000000;
+  }
+
+  /** 段列表某行的前景色 */
+  private segmentForeground(index: number): number {
+    if (index === this.highlightIndex) {
+      return this.colors.onPrimaryContainer;
+    }
+    return this.secondaryTextColor();
+  }
+
+  /** 是否可用播放控制（没有段/没加载完时禁用） */
+  private controlsEnabled(): boolean {
+    return this.session !== null && this.segmentTotal > 0 && !this.loading && !this.bootFailed;
+  }
+
+  /* ═══════════════════════ 视图 ═══════════════════════ */
+
+  build() {
+    Column() {
+      this.headerBar()
+
+      if (this.loading) {
+        LoadingView({
+          state: LoadingState.LOADING,
+          message: '正在准备朗读…',
+          detail: '读取引擎配置与章节目录',
+          colors: this.colors,
+        })
+          .layoutWeight(1)
+      } else if (this.bootFailed) {
+        LoadingView({
+          state: LoadingState.ERROR,
+          message: this.errorText,
+          detail: this.bookUrl,
+          retryText: '重试',
+          colors: this.colors,
+          onRetry: (): void => {
+            this.retryBoot();
+          },
+        })
+          .layoutWeight(1)
+      } else if (this.noEngine) {
+        this.emptyEngineView()
+      } else {
+        this.readerBody()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+
+  /* ── 顶栏 ── */
+  @Builder
+  headerBar() {
+    Row() {
+      Text('←')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(MD3_TOUCH_TARGET_MIN)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.shutdown();
+          router.back();
+        })
+      Column() {
+        Text('朗读')
+          .fontSize(PAGE_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+        Text(this.chapterNumber + ' · ' + ReadAloudText.stateLabel(this.stateValue))
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.Center)
+      .layoutWeight(1)
+
+      Text('引擎')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 10, right: 10 })
+        .textAlign(TextAlign.Center)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .backgroundColor(this.pressedColor(this.colors.primary))
+        .onClick((): void => {
+          this.openEngineSettings();
+        })
+    }
+    .width('100%')
+    .height(HEADER_HEIGHT)
+    .padding({ left: 4, right: 8 })
+    .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  /* ── 没有引擎时的空态 ── */
+  @Builder
+  emptyEngineView() {
+    Column() {
+      Text('还没有可用的朗读引擎')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+      Text('朗读需要一条 HTTP TTS 源或一个云端引擎（名称 / url 模板 / 音色）。')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .textAlign(TextAlign.Center)
+        .margin({ top: 8 })
+      Text('去配置引擎')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onPrimary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 20, right: 20 })
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(MD3_RADIUS_FULL)
+        .margin({ top: 20 })
+        .onClick((): void => {
+          this.openEngineSettings();
+        })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .padding(PAGE_PADDING)
+  }
+
+  /* ── 主体（可滚动） ── */
+  @Builder
+  readerBody() {
+    Scroll() {
+      Column({ space: PARAGRAPH_GAP }) {
+        this.nowPlayingCard()
+        this.progressSection()
+        this.controlBar()
+        this.speedVolumeSection()
+        this.engineSection()
+        if (this.errorText.length > 0) {
+          this.errorBanner()
+        }
+        if (this.noticeText.length > 0) {
+          Text(this.noticeText)
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.tertiary)
+            .width('100%')
+            .padding({ left: 4, right: 4 })
+        }
+        this.segmentList()
+      }
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 32 })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .scrollBar(BarState.Off)
+  }
+
+  /* ── 当前段高亮卡片 ── */
+  @Builder
+  nowPlayingCard() {
+    Column() {
+      Row() {
+        Text(this.chapterTitle)
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text(ReadAloudText.progressText(this.segmentIndex, this.segmentTotal))
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.primary)
+      }
+      .width('100%')
+
+      Text(this.currentText.length > 0 ? this.currentText : '等待开始…')
+        .fontSize(BODY_FONT_SIZE + 1)
+        .lineHeight(BODY_FONT_SIZE * 1.8)
+        .fontColor(this.currentText.length > 0 ? this.colors.onSurface : this.secondaryTextColor())
+        .width('100%')
+        .margin({ top: 8 })
+        .maxLines(6)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+      // 段内播放进度（很细，只表示「这一句念到哪」）
+      Progress({ value: this.audioRatio * 100, total: 100, type: ProgressType.Linear })
+        .width('100%')
+        .height(2)
+        .color(this.colors.primary)
+        .backgroundColor(this.colors.outlineVariant)
+        .margin({ top: 10 })
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .borderRadius(MD3_RADIUS_LARGE)
+    .margin({ top: 12 })
+  }
+
+  /* ── 段进度条 + 段定位 ── */
+  @Builder
+  progressSection() {
+    Column() {
+      Row() {
+        Text(ReadAloudText.progressText(this.segmentIndex, this.segmentTotal))
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Text(`${this.segmentPercent}` + '%')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+      }
+      .width('100%')
+
+      Progress({ value: this.segmentPercent, total: 100, type: ProgressType.Linear })
+        .width('100%')
+        .height(PROGRESS_HEIGHT)
+        .color(this.colors.primary)
+        .backgroundColor(this.colors.surfaceVariant)
+        .borderRadius(PROGRESS_HEIGHT / 2)
+        .margin({ top: 6 })
+
+      AppSlider({
+        value: $seekValue,
+        title: '定位到段',
+        min: 1,
+        max: this.seekMax(),
+        step: 1,
+        suffix: '段',
+        enabled: this.controlsEnabled(),
+        colors: this.colors,
+        onChange: (e: SliderChangeEvent): void => {
+          if (e.finished) {
+            this.onSeekSegment(e.value);
+          }
+        },
+      })
+        .width('100%')
+        .margin({ top: 4 })
+    }
+    .width('100%')
+  }
+
+  /* ── 控制按钮：上一段 / 播放暂停 / 下一段 / 停止 ── */
+  @Builder
+  controlBar() {
+    Row() {
+      Text('⏮')
+        .fontSize(22)
+        .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
+        .width(CONTROL_BUTTON_SIZE)
+        .height(CONTROL_BUTTON_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CONTROL_BUTTON_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onClick((): void => {
+          if (this.controlsEnabled()) {
+            this.onPrevious();
+          }
+        })
+
+      Text(this.mainButtonLabel())
+        .fontSize(SECTION_FONT_SIZE + 1)
+        .fontColor(this.mainButtonForeground())
+        .width(CONTROL_BUTTON_MAIN_SIZE)
+        .height(CONTROL_BUTTON_MAIN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CONTROL_BUTTON_MAIN_SIZE / 2)
+        .backgroundColor(this.mainButtonColor())
+        .margin({ left: 18, right: 18 })
+        .onClick((): void => {
+          this.onToggle();
+        })
+
+      Text('⏭')
+        .fontSize(22)
+        .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
+        .width(CONTROL_BUTTON_SIZE)
+        .height(CONTROL_BUTTON_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CONTROL_BUTTON_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onClick((): void => {
+          if (this.controlsEnabled()) {
+            this.onNext();
+          }
+        })
+
+      Blank()
+
+      Text('停止')
+        .fontSize(META_FONT_SIZE + 1)
+        .fontColor(this.colors.onErrorContainer)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 12 })
+        .textAlign(TextAlign.Center)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .backgroundColor(this.colors.errorContainer)
+        .onClick((): void => {
+          this.onStop();
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .margin({ top: 4 })
+  }
+
+  /* ── 语速 / 音量 ── */
+  @Builder
+  speedVolumeSection() {
+    Column({ space: 2 }) {
+      AppSlider({
+        value: $speedValue,
+        title: '语速',
+        min: this.speedMin(),
+        max: this.speedMax(),
+        step: SPEED_STEP,
+        suffix: 'x',
+        colors: this.colors,
+        onChange: (e: SliderChangeEvent): void => {
+          this.onSpeedChange(e.value);
+        },
+      })
+        .width('100%')
+
+      AppSlider({
+        value: $volumeValue,
+        title: '音量',
+        min: VOLUME_MIN,
+        max: VOLUME_MAX,
+        step: VOLUME_STEP,
+        showBubble: false,
+        suffix: '',
+        colors: this.colors,
+        onChange: (e: SliderChangeEvent): void => {
+          this.onVolumeChange(e.value);
+        },
+      })
+        .width('100%')
+
+      Row() {
+        Text(ReadAloudText.speedText(this.speedValue) + ' · 音量 ' + ReadAloudText.volumeText(this.volumeValue))
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+        Blank()
+        Text('语速对下一段生效')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.disabledColor(this.colors.onSurface))
+      }
+      .width('100%')
+      .padding({ left: 4, right: 4 })
+    }
+    .width('100%')
+  }
+
+  /* ── 引擎选择 + 音色 ── */
+  @Builder
+  engineSection() {
+    Column() {
+      DropDownMenu({
+        label: '朗读引擎',
+        groups: this.engineMenuGroups(),
+        selectedIds: this.engineMenuSelectedIds(),
+        multiSelect: false,
+        expanded: $engineMenuExpanded,
+        colors: this.colors,
+        showReset: false,
+        onSelect: (e: DropDownSelectEvent): void => {
+          this.onEngineSelect(e);
+        },
+      })
+        .width('100%')
+
+      if (this.voices.length > 0) {
+        Column() {
+          Text('音色')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(this.voices, (voice: string, index: number) => {
+              Text(voice)
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(index === this.voiceIndex ? this.colors.onSecondaryContainer : this.secondaryTextColor())
+                .backgroundColor(index === this.voiceIndex ? this.colors.secondaryContainer : this.colors.surfaceContainerHigh)
+                .borderRadius(CHIP_RADIUS)
+                .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 5, bottom: 5 })
+                .margin({ right: 6, top: 6 })
+                .onClick((): void => {
+                  this.onPickVoice(index);
+                })
+            }, (voice: string, index: number) => `voice-${index}-${voice}`)
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .margin({ top: 6 })
+      }
+    }
+    .width('100%')
+  }
+
+  /* ── 错误横幅（已脱敏，可直接截图反馈） ── */
+  @Builder
+  errorBanner() {
+    Row() {
+      Text(this.errorText)
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.colors.onErrorContainer)
+        .layoutWeight(1)
+        .maxLines(4)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text('✕')
+        .fontSize(META_FONT_SIZE + 2)
+        .fontColor(this.colors.onErrorContainer)
+        .width(32)
+        .height(32)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.errorText = '';
+        })
+    }
+    .width('100%')
+    .padding(10)
+    .backgroundColor(this.colors.errorContainer)
+    .borderRadius(MD3_RADIUS_MEDIUM)
+    .alignItems(VerticalAlign.Top)
+  }
+
+  /* ── 段落列表（点哪段从哪段念） ── */
+  @Builder
+  segmentList() {
+    Column() {
+      Row() {
+        Text('本章分段')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+        Blank()
+        Text('点一段从该段开始')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.disabledColor(this.colors.onSurface))
+      }
+      .width('100%')
+      .margin({ bottom: 6 })
+
+      ForEach(this.segments, (segment: SpeechSegment, index: number) => {
+        Row() {
+          Text(`${index + 1}`)
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.segmentForeground(index))
+            .width(28)
+            .textAlign(TextAlign.End)
+          Text(segment.text)
+            .fontSize(BODY_FONT_SIZE)
+            .lineHeight(BODY_FONT_SIZE * 1.7)
+            .fontColor(index === this.highlightIndex ? this.colors.onPrimaryContainer : this.colors.onSurface)
+            .layoutWeight(1)
+            .margin({ left: 8 })
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .padding({ left: 6, right: 8, top: 6, bottom: 6 })
+        .backgroundColor(this.segmentBackground(index))
+        .borderRadius(SEGMENT_ROW_RADIUS)
+        .onClick((): void => {
+          this.onPickSegment(index);
+        })
+      }, (segment: SpeechSegment, index: number) => ReadAloudText.segmentKey(segment))
+    }
+    .width('100%')
+    .padding({ top: 8 })
+  }
+}

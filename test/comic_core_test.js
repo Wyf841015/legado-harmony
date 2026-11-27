@@ -518,6 +518,10 @@ function suitePageOrder() {
   eq(MangaPageParser.parseUrls('<img srcset="s1.jpg 1x, s2.jpg 2x">', base),
     ['https://m.example.com/ch/1/s1.jpg'], 'srcset 取第一项');
 
+  // ⑫b 普通 src 里的逗号属于查询串，不能被 srcset 逻辑截断
+  eq(MangaPageParser.parseUrls('<img src="c1.jpg?size=100,200">', base),
+    ['https://m.example.com/ch/1/c1.jpg?size=100,200'], 'src 查询串里的逗号保留');
+
   // ⑬ 空内容 / 无图
   eq(MangaPageParser.parse('', base), [], '空内容 → 空页列表');
   eq(MangaPageParser.parse('   ', base), [], '全空白 → 空页列表');

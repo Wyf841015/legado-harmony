@@ -36,7 +36,7 @@
 
 import { Semaphore, sleep } from '../net/Semaphore';
 import { TranslateCache } from './TranslateCache';
-import { TranslateEngine, hasTranslatableText } from './TranslateEngine';
+import { TranslateEngine, describeError, hasTranslatableText } from './TranslateEngine';
 import { SpeechSegment, SpeechSplitter, SpeechSplitterConfig } from '../readaloud/SpeechSplitter';
 
 /* ══════════════════════════ 常量 ══════════════════════════ */
@@ -676,10 +676,7 @@ export class TranslateBatcher {
 
   /** 错误 + 出问题的文本片段（截断，便于定位是哪一段） */
   private static errorLine(text: string, e: ESObject): string {
-    const err: Error = e as Error;
-    const msg: string = err !== null && err !== undefined && err.message !== undefined
-      && err.message !== null && err.message.length > 0 ? err.message : '未知错误';
     const head: string = text.length > 16 ? text.substring(0, 16) + '…' : text;
-    return msg + '（段落：' + head + '）';
+    return describeError(e) + '（段落：' + head + '）';
   }
 }
