@@ -77,25 +77,25 @@ export const SPEECH_SEGMENT_SOURCE_REGEX_CAST: string = 'regex_cast';
 
 /** 取字符串字段；缺失/类型不符 → def */
 function readStr(o: Record<string, ESObject>, key: string, def: string): string {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'string' ? v as string : def;
 }
 
 /** 取数值字段（Int / Long）；缺失/类型不符 → def（整数字段四舍五入，避免 3.999 → 3 的段错位） */
 function readInt(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? Math.round(v as number) : def;
 }
 
 /** 取浮点字段（Float）；缺失/类型不符 → def */
 function readFloat(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? v as number : def;
 }
 
 /** 取布尔字段；兼容 SQLite 的 0/1 与 "1"/"true" */
 function readBool(o: Record<string, ESObject>, key: string, def: boolean): boolean {
-  const v = o[key];
+  const v: ESObject = o[key];
   if (typeof v === 'boolean') {
     return v as boolean;
   }

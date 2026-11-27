@@ -15,7 +15,7 @@
  *   · 修改绑定是 upsert 语义，未绑定的角色也能直接加一条
  *
  * 未覆盖（如实标注）：从音色池里可视化挑音色（需要先有 TTS 引擎可用音色列表，
- * 本工程 TTS 引擎管理页尚未移植），所以当前用「填音色 ID」的方式；拿到引擎后
+ * 本工程的云引擎与音色在「语音设置 → 云引擎」里配置），音色从这里的选择器取；
  * 这里换成选择器即可，数据层不用改。
  */
 import { router } from '@kit.ArkUI';
@@ -24,6 +24,8 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { VoiceBindingDao, VoiceBindingRow } from '../data/dao/VoiceDao';
 import { CharacterProfileDao } from '../data/dao/BookLoreDao';
+import { ReadAloudVoiceDao } from '../data/dao/TtsDao';
+import { ReadAloudSpeech } from '../core/ReadAloudSpeech';
 import { BookCharacterProfile } from '../core/BookKnowledge';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -83,10 +85,13 @@ struct BookVoiceCastingPage {
   @State private edSubjectId: string = '';
   @State private edSubjectLabel: string = '';
   @State private edVoiceId: string = '';
+  /** 可选音色（来自 read_aloud_voices：启用 + 可用 + 未排除） */
+  @State private voiceOptions: ReadAloudSpeech[] = [];
   @State private edLocked: boolean = true;
 
   private dao: VoiceBindingDao | null = null;
   private charDao: CharacterProfileDao | null = null;
+  private voiceDao: ReadAloudVoiceDao | null = null;
 
   aboutToAppear(): void {
     const params = router.getParams() as CastingParams;
@@ -101,10 +106,25 @@ struct BookVoiceCastingPage {
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new VoiceBindingDao(store);
       this.charDao = new CharacterProfileDao(store);
-      return this.load();
+      this.voiceDao = new ReadAloudVoiceDao(store);
+      return this.loadVoices().then((): Promise<void> => {
+        return this.load();
+      });
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
+  }
+
+  /** 载入可选音色；失败不影响绑定主流程（列表为空时仍可手填） */
+  private async loadVoices(): Promise<void> {
+    if (this.voiceDao === null) {
+      return;
+    }
+    try {
+      this.voiceOptions = await this.voiceDao.selectable('');
+    } catch (raw) {
+      this.voiceOptions = [];
+    }
   }
 
   private async load(): Promise<void> {
@@ -470,7 +490,7 @@ struct BookVoiceCastingPage {
         .margin({ bottom: 4 })
       Text('· 绑定决定「谁说的话用哪个音色」，朗读时按 paragraph → 角色 → 默认 的顺序查找\n'
         + '· 锁定的绑定不会被自动分配覆盖\n'
-        + '· 当前用「填音色 ID」的方式设置：TTS 引擎与音色列表页尚未移植，'
+        + '· 音色列表来自「语音设置 → 云引擎」里添加的音色；没配云引擎时可直接手填音色标识'
         + '拿到引擎后这里会换成可视化选择器（数据层不用改）')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -497,10 +517,53 @@ struct BookVoiceCastingPage {
           .width('100%')
           .margin({ bottom: 12 })
 
-        Text('音色 ID')
+        Text(this.voiceOptions.length > 0 ? '音色（点选或手填）' : '音色 ID')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
+
+        if (this.voiceOptions.length > 0) {
+          Scroll() {
+            Column() {
+              ForEach(this.voiceOptions, (v: ReadAloudSpeech) => {
+                Row() {
+                  Text(v.displayName.length > 0 ? v.displayName : v.speakerId)
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.edVoiceId === v.speakerId ? this.colors.primary : this.colors.onSurface)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                  if (this.edVoiceId === v.speakerId) {
+                    Text('\u2713')
+                      .fontSize(13)
+                      .fontColor(this.colors.primary)
+                  }
+                }
+                .width('100%')
+                .padding({ top: 7, bottom: 7, left: 8, right: 8 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(this.edVoiceId === v.speakerId
+                  ? Md3ColorScheme.withAlpha(this.colors.primary, 0.10)
+                  : Color.Transparent)
+                .onClick((): void => {
+                  this.edVoiceId = v.speakerId;
+                })
+              }, (v: ReadAloudSpeech) => v.id)
+            }
+            .width('100%')
+          }
+          .constraintSize({ maxHeight: 150 })
+          .width('100%')
+          .margin({ top: 4, bottom: 6 })
+          .scrollBar(BarState.Auto)
+
+          Text('也可以直接填音色标识')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ bottom: 2 })
+        }
+
         TextInput({ text: this.edVoiceId, placeholder: '如：zh-CN-XiaoxiaoNeural' })
           .height(HMOS_TOUCH_TARGET_MIN)
           .fontSize(HMOS_FONT_BODY_M)

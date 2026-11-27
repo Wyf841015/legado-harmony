@@ -402,6 +402,35 @@ struct VoiceSettingsPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
+      Text('云引擎')
+        .fontSize(13)
+        .fontColor(this.colors.primary)
+        .height(30)
+        .padding({ left: 10, right: 10 })
+        .borderRadius(15)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+        .margin({ right: 6 })
+        .accessibilityDescription('云 TTS 引擎')
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/CloudTtsEnginesPage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
+      Text('\u266B')
+        .fontSize(15)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(32)
+        .height(32)
+        .textAlign(TextAlign.Center)
+        .borderRadius(16)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ right: 8 })
+        .accessibilityDescription('TTS 缓存')
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/TtsCachePage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
       Text('\uFF0B')
         .fontSize(18)
         .fontColor(this.colors.onPrimary)
