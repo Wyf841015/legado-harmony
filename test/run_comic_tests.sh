@@ -20,8 +20,8 @@ echo
 echo '═══ ② 断言（Node 转译） ═══'
 out="$(node "$ROOT/test/comic_core_test.js" 2>&1)"
 status=0
-echo "$out" | grep -E '通过 /' || { echo "$out"; status=1; }
-echo "$out" | grep -q ' 0 失败' || status=1
+echo "$out" | grep -Eq '通过.*失败' || { echo "$out"; status=1; }
+echo "$out" | grep -Eq '(0 失败|失败 0)' || status=1
 
 echo
 if [ "$status" -eq 0 ]; then

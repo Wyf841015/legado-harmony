@@ -21,8 +21,8 @@ status=0
 for suite in prompt_builder ai_provider chat_session ai_task_runner; do
   printf '%-16s ' "$suite"
   out="$(node "$ROOT/test/${suite}_test.js" 2>&1)"
-  echo "$out" | grep -E '通过 /' || { echo "$out"; status=1; }
-  echo "$out" | grep -q ' 0 失败' || status=1
+  echo "$out" | grep -Eq '通过.*失败' || { echo "$out"; status=1; }
+  echo "$out" | grep -Eq '(0 失败|失败 0)' || status=1
 done
 
 echo

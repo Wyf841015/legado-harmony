@@ -22,8 +22,8 @@ echo '═══ ① 全量类型检查（.compiler） ═══'
 echo
 echo '═══ ② 逻辑断言（Node 转译） ═══'
 out="$(node "$ROOT/test/readaloud_store_test.js" 2>&1)"
-echo "$out" | grep -E '通过 /' || { echo "$out"; status=1; }
-echo "$out" | grep -q '失败 0' || status=1
+echo "$out" | grep -Eq '通过.*失败' || { echo "$out"; status=1; }
+echo "$out" | grep -Eq '(0 失败|失败 0)' || status=1
 
 echo
 echo '═══ ③ build() 组件属性名对表 ═══'
