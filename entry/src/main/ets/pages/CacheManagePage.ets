@@ -1,0 +1,276 @@
+/**
+ * 缓存管理页 —— 章节缓存的总览 / 清理 / 保护名单。
+ *
+ * 迁移自 legado: ui/book/manage/BookManageActivity.kt（缓存部分）+ help/cache/CacheManager.kt
+ * （GPL-3.0）。所有换算/钳制/名单逻辑在 viewmodel/CacheManageViewModel.ets（可被
+ * .compiler 真检查 + Node 转译断言）；本文件只做绑定与转发（docs/UI-layer-verification-limits.md）。
+ *
+ * 结构：
+ *   概览卡（总量 / 书数 / 章节数 / 配额进度条）
+ *   清理卡（按天数清理 / 配额清理 / 全部清理[二次确认]）
+ *   书列表（名称 / 大小 / 章节数 / 保护开关 / 单本清理）
+ *
+ * 危险操作约定：全部清理必须二次确认（AppDialog destructive）；单本清理受 VM 保护名单兜底。
+ */
+
+import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
+  MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
+import { ToastHelper } from '../ui/ToastHelper';
+import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+
+@Entry
+@Component
+struct CacheManagePage {
+  @State private vm: CacheManageViewModel =
+    new CacheManageViewModel(new DefaultCacheStore(), new MemoryCacheSettingsStore());
+
+  @State private ageInput: string = '30';
+  @State private quotaInput: string = '0';
+  @State private searchInput: string = '';
+  /** 全部清理二次确认（Stack 遮罩自绘，见 BookshelfPage 同款模式） */
+  @State private showClearAllConfirm: boolean = false;
+
+  aboutToAppear(): void {
+    this.ageInput = String(this.vm.ageDays);
+    this.quotaInput = String(this.vm.quotaMb);
+    this.vm.refresh();
+  }
+
+  private doClearAll(): void {
+    this.showClearAllConfirm = false;
+    this.vm.clearAll();
+    ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '清理完成');
+  }
+
+  private doClearByAge(): void {
+    this.vm.ageDays = Number(this.ageInput) || this.vm.ageDays;
+    this.vm.setAgeDays(this.vm.ageDays);
+    this.vm.clearByAge();
+    ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '清理完成');
+  }
+
+  private doEnforceQuota(): void {
+    this.vm.quotaMb = Number(this.quotaInput) || this.vm.quotaMb;
+    this.vm.setQuotaMb(this.vm.quotaMb);
+    this.vm.enforceQuota();
+    ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '清理完成');
+  }
+
+  private doClearBook(row: CacheBookRow): void {
+    this.vm.clearBook(row.bookUrl);
+    ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '清理完成');
+  }
+
+  private doToggleProtect(row: CacheBookRow): void {
+    this.vm.toggleProtect(row.bookUrl);
+    ToastHelper.short(this.vm.isProtected(row.bookUrl) ? '已加入保护名单' : '已取消保护');
+  }
+
+  private doApplyAge(text: string): void {
+    this.ageInput = text;
+    const n: number = Number(text);
+    if (Number.isFinite(n) && text.length > 0) {
+      this.vm.setAgeDays(n);
+    }
+  }
+
+  private doApplyQuota(text: string): void {
+    this.quotaInput = text;
+    const n: number = Number(text);
+    if (Number.isFinite(n) && text.length > 0) {
+      this.vm.setQuotaMb(n);
+    }
+  }
+
+  build() {
+    Stack() {
+      Column() {
+      // ── 标题栏 ──
+      Row() {
+        Text('缓存管理').fontSize(20).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text1'))
+        Blank()
+        Text(this.vm.busy ? '处理中…' : `${this.vm.bookCount} 本 · ${this.vm.sizeText}`)
+          .fontSize(13).fontColor($r('app.color.text3'))
+      }
+      .width('100%').height(48).padding({ left: 16, right: 16 })
+
+      if (this.vm.errorText.length > 0) {
+        Text(this.vm.errorText).fontSize(13).fontColor($r('app.color.danger'))
+          .width('100%').padding({ left: 16, right: 16, bottom: 8 })
+      }
+
+      Scroll() {
+        Column() {
+          // ── 概览卡 ──
+          Column() {
+            Row() {
+              Text('总占用').fontSize(14).fontColor($r('app.color.text2'))
+              Blank()
+              Text(this.vm.sizeText).fontSize(16).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text1'))
+            }.width('100%')
+            Row() {
+              Text(`书籍 ${this.vm.bookCount} · 章节 ${this.vm.chapterCount}`)
+                .fontSize(13).fontColor($r('app.color.text3'))
+              Blank()
+              Text(`配额 ${this.vm.quotaText}`).fontSize(13).fontColor($r('app.color.text3'))
+            }.width('100%').margin({ top: 6 })
+            Progress({ value: this.vm.usagePercent, total: 100, type: ProgressType.Linear })
+              .width('100%').margin({ top: 10 })
+              .color($r('app.color.brand'))
+              .backgroundColor($r('app.color.fill'))
+          }
+          .width('100%').padding(16)
+          .backgroundColor($r('app.color.card_bg'))
+          .borderRadius(12)
+
+          // ── 清理设置卡 ──
+          Column() {
+            Text('按时间清理').fontSize(15).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text1'))
+            Row() {
+              TextInput({ text: this.ageInput, placeholder: '30' })
+                .type(InputType.Number).width(120).height(40)
+                .onChange((value: string): void => { this.doApplyAge(value); })
+              Text('天前的章节缓存').fontSize(13).fontColor($r('app.color.text2'))
+                .margin({ left: 8 })
+              Blank()
+              Button('清理').height(40)
+                .backgroundColor($r('app.color.brand'))
+                .onClick((): void => { this.doClearByAge(); })
+            }.width('100%').margin({ top: 8 })
+
+            Divider().margin({ top: 12, bottom: 12 }).color($r('app.color.border'))
+
+            Text('配额上限（0 = 不限制）').fontSize(15).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text1'))
+            Row() {
+              TextInput({ text: this.quotaInput, placeholder: '0' })
+                .type(InputType.Number).width(120).height(40)
+                .onChange((value: string): void => { this.doApplyQuota(value); })
+              Text('MB').fontSize(13).fontColor($r('app.color.text2')).margin({ left: 8 })
+              Blank()
+              Button('执行').height(40)
+                .backgroundColor($r('app.color.brand'))
+                .onClick((): void => { this.doEnforceQuota(); })
+            }.width('100%').margin({ top: 8 })
+
+            Divider().margin({ top: 12, bottom: 12 }).color($r('app.color.border'))
+
+            Row() {
+              Text(`保护名单 ${this.vm.protectedUrls.length} 本`)
+                .fontSize(13).fontColor($r('app.color.text2'))
+              Blank()
+              Button('全部清理', { type: ButtonType.Normal })
+                .height(40).borderRadius(20)
+                .backgroundColor($r('app.color.warn_bg'))
+                .fontColor($r('app.color.warn'))
+                .onClick((): void => { this.showClearAllConfirm = true; })
+            }.width('100%')
+          }
+          .width('100%').padding(16).margin({ top: 12 })
+          .backgroundColor($r('app.color.card_bg'))
+          .borderRadius(12)
+
+          // ── 搜索 + 筛选 ──
+          Row() {
+            TextInput({ text: this.searchInput, placeholder: '搜索书名' })
+              .height(40).layoutWeight(1)
+              .onChange((value: string): void => {
+                this.searchInput = value;
+                this.vm.setSearchText(value);
+              })
+            Text('仅未保护').fontSize(13).fontColor($r('app.color.text2'))
+              .margin({ left: 12 })
+            Toggle({ type: ToggleType.Switch, isOn: this.vm.onlyUnprotected })
+              .onChange((isOn: boolean): void => { this.vm.setOnlyUnprotected(isOn); })
+          }
+          .width('100%').margin({ top: 12 })
+
+          // ── 书列表 ──
+          if (this.vm.rows.length === 0) {
+            Text('暂无缓存').fontSize(14).fontColor($r('app.color.text3'))
+              .width('100%').textAlign(TextAlign.Center).margin({ top: 32 })
+          } else {
+            ForEach(this.vm.rows, (row: CacheBookRow) => {
+              Row() {
+                Column() {
+                  Text(row.bookName).fontSize(15).fontColor($r('app.color.text1'))
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(`${row.sizeText} · ${row.chapterCount} 章`)
+                    .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 4 })
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+                Button(row.protected ? '取消保护' : '保护')
+                  .height(36).fontSize(13)
+                  .backgroundColor($r('app.color.fill'))
+                  .fontColor(row.protected ? $r('app.color.warn') : $r('app.color.text2'))
+                  .onClick((): void => { this.doToggleProtect(row); })
+
+                Button('清理')
+                  .height(36).fontSize(13).margin({ left: 8 })
+                  .backgroundColor($r('app.color.danger'))
+                  .opacity(row.protected ? 0.4 : 1)
+                  .onClick((): void => { this.doClearBook(row); })
+              }
+              .width('100%').padding(12)
+              .margin({ top: 8 })
+              .backgroundColor($r('app.color.card_bg'))
+              .borderRadius(12)
+            }, (row: CacheBookRow): string => row.bookUrl)
+          }
+        }
+        .width('100%').padding({ left: 16, right: 16, bottom: 24 })
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Auto)
+      }
+      .width('100%').height('100%')
+      .backgroundColor($r('app.color.page_bg'))
+
+      // ── 全部清理二次确认（遮罩层） ──
+      if (this.showClearAllConfirm) {
+        this.confirmClearAllOverlay();
+      }
+    }
+    .width('100%').height('100%')
+  }
+
+  /** 确认弹窗（页面内 Stack 遮罩；真机接 SDK 后可换 AppDialog） */
+  @Builder
+  confirmClearAllOverlay() {
+    Column() {
+      Column() {
+        Text('清理全部缓存').fontSize(18).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text1')).margin({ bottom: 8 })
+        Text(`将删除 ${this.vm.rows.length} 本书未受保护的章节缓存，正文需重新联网获取。`)
+          .fontSize(14).fontColor($r('app.color.text2')).margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(15).fontColor($r('app.color.brand'))
+            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor($r('app.color.fill'))
+            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
+            .onClick((): void => { this.showClearAllConfirm = false; })
+          Text('清理')
+            .fontSize(15).fontColor($r('app.color.danger'))
+            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor($r('app.color.warn_bg'))
+            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
+            .margin({ left: 12 })
+            .onClick((): void => { this.doClearAll(); })
+        }.width('100%')
+      }
+      .width('82%').padding(24)
+      .backgroundColor($r('app.color.card_bg'))
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%').height('100%')
+    .backgroundColor($r('app.color.scrim'))
+    .justifyContent(FlexAlign.Center)
+    .onClick((): void => { this.showClearAllConfirm = false; })
+  }
+}
