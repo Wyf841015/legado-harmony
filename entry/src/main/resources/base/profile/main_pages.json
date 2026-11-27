@@ -21,6 +21,7 @@
     "pages/BookmarkPage",
     "pages/DictRulePage",
     "pages/TxtTocRulePage",
-    "pages/HighlightTagRulePage"
+    "pages/HighlightTagRulePage",
+    "pages/FileManagePage"
   ]
 }
