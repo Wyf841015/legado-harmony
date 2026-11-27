@@ -159,6 +159,7 @@ struct DiscoveryPage {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(36)
         .height(36)
         .borderRadius(HMOS_RADIUS_FULL)
@@ -186,6 +187,7 @@ struct DiscoveryPage {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(36)
         .height(36)
         .borderRadius(HMOS_RADIUS_FULL)

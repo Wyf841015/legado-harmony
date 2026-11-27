@@ -209,6 +209,7 @@ struct SettingsSearchPage {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .margin({ bottom: 10 })
       Text(`没有找到包含「${this.keyword}」的设置项`)
         .fontSize(HMOS_FONT_BODY_M)

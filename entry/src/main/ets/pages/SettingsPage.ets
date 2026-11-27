@@ -430,6 +430,7 @@ struct SettingsPage {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
         .borderRadius(MD3_TOUCH_TARGET_MIN / 2)

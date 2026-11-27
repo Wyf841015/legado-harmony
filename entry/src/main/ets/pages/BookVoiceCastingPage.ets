@@ -291,6 +291,7 @@ struct BookVoiceCastingPage {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
@@ -539,6 +540,7 @@ struct BookVoiceCastingPage {
                         HIcon({ name: 'check', iconSize: 20,
                           color: this.colors.primary })
                       }
+                      .animation({ duration: 150, curve: Curve.FastOutSlowIn })
                   }
                 }
                 .width('100%')

@@ -432,6 +432,7 @@ struct CoverAlbumsPage {
             HIcon({ name: 'add', iconSize: 20,
               color: this.colors.onPrimary })
           }
+          .animation({ duration: 150, curve: Curve.FastOutSlowIn })
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
@@ -638,6 +639,7 @@ struct CoverAlbumsPage {
                   HIcon({ name: 'close', iconSize: 20,
                     color: Color.White })
                 }
+                .animation({ duration: 150, curve: Curve.FastOutSlowIn })
                 .width(22)
                 .height(22)
                 .borderRadius(8)

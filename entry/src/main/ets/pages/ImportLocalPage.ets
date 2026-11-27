@@ -312,6 +312,7 @@ struct ImportLocalPage {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.primary })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .margin({ bottom: 8 })
       Text(this.fileName.length > 0 ? this.fileName : '选择本地文件')
         .fontSize(HMOS_FONT_BODY_L)

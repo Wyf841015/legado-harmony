@@ -217,6 +217,7 @@ struct SearchContentPage {
                   HIcon({ name: 'search', iconSize: 20,
                     color: this.colors.onSurfaceVariant })
                 }
+                .animation({ duration: 150, curve: Curve.FastOutSlowIn })
                 .margin({ bottom: 12 })
               Text(this.searched
                 ? '没有命中\n试试更短的关键词，或先把更多章节缓存到本地'

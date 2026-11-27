@@ -129,6 +129,7 @@ struct FileManagePage {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)

@@ -188,6 +188,7 @@ struct RssPage {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
         .accessibilityDescription('搜索')
@@ -200,6 +201,7 @@ struct RssPage {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
         .accessibilityDescription('更多菜单')
@@ -235,6 +237,7 @@ struct RssPage {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .margin({ right: 8 })
       TextInput({ text: this.vm.keyword, placeholder: '搜索订阅源' })
         .layoutWeight(1)
@@ -250,6 +253,7 @@ struct RssPage {
             HIcon({ name: 'close', iconSize: 20,
               color: this.colors.onSurfaceVariant })
           }
+          .animation({ duration: 150, curve: Curve.FastOutSlowIn })
           .width(36)
           .height(36)
           .onClick((): void => {
@@ -395,6 +399,7 @@ struct RssPage {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .margin({ bottom: 12 })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)

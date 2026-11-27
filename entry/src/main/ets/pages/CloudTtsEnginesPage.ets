@@ -387,6 +387,7 @@ struct CloudTtsEnginesPage {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
         }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
@@ -572,6 +573,7 @@ struct CloudTtsEnginesPage {
                   HIcon({ name: 'close', iconSize: 20,
                     color: this.colors.onSurfaceVariant })
                 }
+                .animation({ duration: 150, curve: Curve.FastOutSlowIn })
                 .width(28)
                 .height(28)
                 .accessibilityDescription('移除音色')

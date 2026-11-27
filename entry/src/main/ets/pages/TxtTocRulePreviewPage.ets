@@ -426,6 +426,7 @@ struct TxtTocRulePreviewPage {
                   HIcon({ name: 'check', iconSize: 20,
                     color: this.colors.primary })
                 }
+                .animation({ duration: 150, curve: Curve.FastOutSlowIn })
                 .margin({ left: 8 })
             }
           }
