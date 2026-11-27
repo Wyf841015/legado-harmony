@@ -1,5 +1,28 @@
 # ArkTS 编码规范（所有 subagent 必须遵守）
 
+## 0. 目标平台
+
+**HarmonyOS 7.0 = API 26**（本项目基线，不做向下兼容）
+
+```json5
+// build-profile.json5
+"compileSdkVersion": "26.0.0",
+"targetSdkVersion": "26.0.0",
+"compatibleSdkVersion": "26.0.0",
+```
+
+要点：
+
+- 从 26.0.0 起鸿蒙 API 版本号改用 **SemVer 三段式字符串**，旧格式 `"6.1.1(24)"` 那种写法在 26 已不再使用
+- 版本大小关系（别按字符串比）：`26.2.0 > 26.1.0 > 26.0.1 > 26.0.0 > 6.1.1(24) > 6.1.0(23) > 6.0.0(20)`
+- **可以放心使用 `@since 26.x` 的 API**，不需要 `deviceInfo.apiAvailable()` 守卫（因为 compatible 就是 26）
+- `.compiler/types/api/` 里的声明是 upstream master，已含 **144 个文件 / 2967 处** `@since 26.x` 标注
+- API 26 带来的关键能力（本项目要用到的）：
+  - `@ohos.arkui.uiMaterial` — 沉浸材质 / 液态玻璃（`ImmersiveMaterial`、`ImmersiveStyle`、`MaterialLevel`、`isImmersiveMaterialSupported()`）
+  - `@ohos.multimedia.media` — 127 处 26 新接口（播放器要用的新能力先查这个文件）
+  - `@ohos.data.relationalStore` — 44 处 26 新接口（数据库层优先用新 API）
+  - `@ohos.util` / `@ohos.util.json` — 编解码与 JSON 新能力
+
 ## 1. 语言硬规则
 
 ArkTS 不是 TypeScript。以下是**编译期就会失败**的写法：

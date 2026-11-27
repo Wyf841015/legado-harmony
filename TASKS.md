@@ -1,7 +1,7 @@
 # 阅读 3.0 鸿蒙版 — 重写任务规划
 
 > 目标仓库：`HapeLee/legado-with-MD3`（GPL-3.0，Kotlin 19.87MB / 2657 个 `.kt` / 约 55–60 万行）
-> 目标工程：`/vol3/1000/hermes/legado-harmony`（HarmonyOS NEXT，ArkTS，API 12）
+> 目标工程：`/vol3/1000/hermes/legado-harmony`（**HarmonyOS 7.0 / API 26**，ArkTS，`compileSdkVersion` / `targetSdkVersion` / `compatibleSdkVersion` 三者均为 `26.0.0`）
 > 生成时间：2026-11-26
 
 ---
@@ -14,6 +14,7 @@
 | **类型检查是唯一验收线** | `cd .compiler && ./run.sh` 必须 0 错误 |
 | **ArkTS 严格模式** | 禁 `any`、禁 `@ts-ignore`、禁裸对象字面量（必须显式 interface），禁 `Object.assign` 伪类型 |
 | **GPL-3.0** | 重写版必须同样开源，文件头保留来源说明 |
+| **API 26 基线** | 不做向下兼容，`@since 26.x` 的 API 可直接用；`uiMaterial`（液态玻璃）、`relationalStore` / `media` 的 26 新接口优先 |
 | **不臆造 API** | 用了什么 `@ohos.*` / `@kit.*` 接口，必须在 `.compiler/types/api/` 里有对应 `.d.ts` 声明；没有就先跑 `fetch-types.js` 拉 |
 
 ---
@@ -47,9 +48,9 @@
 | ID | 任务 | 产出 | 状态 |
 |---|---|---|---|
 | T0.1 | 鸿蒙工程骨架 | `AppScope/`, `build-profile.json5`, `oh-package.json5`, `entry/` | ✅ 已完成 |
-| T0.2 | ArkTS 类型检查系统 | `.compiler/`（复用 harmony-cam-server 那套，415 个 d.ts） | ⏳ 复制中 |
-| T0.3 | 核心数据模型 | `ets/core/*.ets`：Book / BookSource / BookChapter / Chapter / ReadRecord / Bookmark / BookGroup / SearchBook / RssSource / ReplaceRule / TTS 等（对应 entities 78 个） | ⏳ |
-| T0.4 | 通用工具层 | `ets/utils/`：编码(base64/md5/sha)、JSON 安全解析、字符串、日期、网络 UA | ⏳ |
+| T0.2 | ArkTS 类型检查系统 | `.compiler/`（复用 harmony-cam-server 那套，415 个 d.ts） | ✅ 已完成（55M，改 `PROJECT` 指向本工程，实测 0 错误） |
+| T0.3 | 核心数据模型 | `ets/core/*.ets`：Book / BookSource / BookChapter / Chapter / ReadRecord / Bookmark / BookGroup / SearchBook / RssSource / ReplaceRule / TTS 等（对应 entities 78 个） | ⏳ Book + ReadConfig 样板已定稿，其余 5 路并行中 |
+| T0.4 | 通用工具层 | `ets/utils/`：编码(base64/md5/sha)、JSON 安全解析、字符串、日期、网络 UA | ⏳ 并行中 |
 | T0.5 | 编码规范 + 任务台账 | `CONVENTIONS.md` / 本文件 | ✅ |
 
 ### P1 — 数据层（可 3 路并行）
