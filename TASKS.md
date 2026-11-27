@@ -50,15 +50,15 @@
 | T0.1 | 鸿蒙工程骨架 | `AppScope/`, `build-profile.json5`, `oh-package.json5`, `entry/` | ✅ 已完成 |
 | T0.2 | ArkTS 类型检查系统 | `.compiler/`（复用 harmony-cam-server 那套，415 个 d.ts） | ✅ 已完成（55M，改 `PROJECT` 指向本工程，实测 0 错误） |
 | T0.3 | 核心数据模型 | `ets/core/*.ets` | ✅ **已完成**：11 个文件 / 约 3200 行 / 类型检查 0 错误（Book, ReadConfig, BaseBook, BookChapter, BaseSource, BookSource, ReadRecord, ReadRecordSession, Bookmark, BookGroup, SearchBook） |
-| T0.4 | 通用工具层 | `ets/utils/`：Codec / JsonUtils / StringUtils / DateUtils / FileUtils | ⏳ 并行中（参考源 EncoderUtils/MD5Utils/UrlUtil/JsonExtensions/StringUtils/TimeUtils/FileUtils/EncodingDetect） |
+| T0.4 | 通用工具层 | `ets/utils/` | ✅ **已完成**：5 文件 3733 行（Codec/JsonUtils/StringUtils/DateUtils/FileUtils） |
 | T0.5 | 编码规范 + 任务台账 | `CONVENTIONS.md` / 本文件 | ✅ |
 
 ### P1 — 数据层（可 3 路并行）
 
 | ID | 任务 | 参考源 | 产出 | 并行 |
 |---|---|---|---|---|
-| T1.1 | relationalStore 封装 + 建表 DDL | `data/entities/*.kt`（78） | `ets/data/db/` | A |
-| T1.2 | DAO 层 | `data/dao/*.kt`（49） | `ets/data/dao/` | B |
+| T1.1 | relationalStore 封装 + 建表 DDL | `AppDatabase.kt` + `data/entities/*.kt` | `ets/data/db/` | A ⏳ 进行中 |
+| T1.2 | DAO 层 | `data/dao/*.kt`（49，BookDao 达 48KB） | `ets/data/dao/` | B ⏳ 进行中（Book+Chapter / Source+ReadRecord+ReplaceRule 两路） |
 | T1.3 | Repository — 书籍/章节 | `data/repository/Book*`, `Chapter*` | `ets/data/repository/` | C |
 | T1.4 | Repository — 书源/订阅 | `data/repository/BookSource*`, `Rss*` | `ets/data/repository/` | D |
 | T1.5 | Repository — 阅读进度/书签/替换规则 | `data/repository/ReadRecord*`, `Bookmark*`, `ReplaceRule*` | `ets/data/repository/` | E |
@@ -67,7 +67,7 @@
 
 | ID | 任务 | 参考源 | 产出 | 并行 |
 |---|---|---|---|---|
-| T2.1 | HTTP 客户端（Cookie/重试/代理/UA/并发限流） | `help/http/*.kt`（16） | `ets/net/` | A ⏳ 并行中 |
+| T2.1 | HTTP 客户端（Cookie/重试/代理/UA/并发限流） | `help/http/*.kt`（16） | `ets/net/` | A ✅ **已完成**：HttpClient(899)+CookieStore(587)+Semaphore(363) |
 | T2.2 | HTML 解析（替代 Jsoup） | `AnalyzeByJSoup.kt` | `ets/rule/html/` | B |
 | T2.3 | XPath 引擎（替代 JsoupXpath） | `AnalyzeByXPath.kt` | `ets/rule/xpath/` | C |
 | T2.4 | JSONPath 引擎（替代 jsonPath） | `AnalyzeByJSonPath.kt` | `ets/rule/jsonpath/` | D |
@@ -79,7 +79,7 @@
 
 | ID | 任务 | 参考源 | 产出 |
 |---|---|---|---|
-| T3.1 | 主题/配色（MD3 → ArkUI tokens，含 10 套预设 + API 26 uiMaterial） | `ui/theme/*`(31) | `ets/theme/` |
+| T3.1 | 主题/配色（MD3 → ArkUI tokens，含 10 套预设 + API 26 uiMaterial） | `ui/theme/*`(31) | `ets/theme/` ✅ **已完成**：ThemeTokens(472)+ColorScheme(1285, 10套940色通道逐值相等)+ReaderTheme(456)+ImmersiveMaterialConfig(410) |
 | T3.2 | 通用组件 Part1（Dialog/Toast/Sheet/列表项） | `ui/widget/*`(242) | `ets/ui/` |
 | T3.3 | 通用组件 Part2（选择器/输入/开关/滑块/加载态） | 同上 | `ets/ui/` |
 
@@ -130,10 +130,10 @@
 
 | 阶段 | 状态 | 类型检查 | 备注 |
 |---|---|---|---|
-| P0 | **基本完成** | 0 错误 | T0.1 骨架 ✅ / T0.2 类型检查系统 ✅ / T0.3 核心实体 ✅（11 文件 3200 行）/ T0.4 工具层 ⏳ |
-| P1 | 未开始 | — | 依赖 T0.3（已就绪，可启动） |
-| P2 | 部分进行 | — | T2.1 HTTP 客户端 ⏳ 并行中；T2.2–T2.7 待启动（JS 引擎是最大风险） |
-| P3 | 部分进行 | — | T3.1 主题系统 ⏳ 并行中（10 套配色 + API 26 沉浸材质） |
+| P0 | ✅ **完成** | **0 错误 / 23 文件 / 11409 行** | T0.1 骨架 ✅ / T0.2 类型检查系统 ✅ / T0.3 核心实体 ✅（11 文件 3204 行）/ T0.4 工具层 ✅（5 文件 3733 行） |
+| P1 | **进行中** | — | T1.1 建表 DDL+relationalStore 封装 ⏳ / T1.2 DAO ⏳（两路并行）；T1.3-T1.5 Repository 待启动 |
+| P2 | 部分完成 | — | T2.1 HTTP 客户端 ✅；T2.2–T2.7 待启动（**JS 引擎是最大风险**） |
+| P3 | 部分完成 | — | T3.1 主题系统 ✅（10 套配色 + API 26 沉浸材质）；T3.2/T3.3 组件库待启动 |
 | P4 | 未开始 | — | 翻页引擎是最大工作量 |
 | P5 | 未开始 | — | |
 | P6 | 未开始 | — | |
@@ -146,3 +146,15 @@
 | `.reference` 被 git 记成 gitlink | `git ls-files -s` 显示 `160000`，别人 clone 出来是空目录 | 加进 `.gitignore`，需要时重跑 sparse-checkout 重建 |
 | Kotlin interface 带默认方法体 | ArkTS interface 不支持方法体 | 落成 `abstract class RuleVariableEntity` + 具体类 `BaseBook`，Book/SearchBook 改为继承 |
 | 两路 subagent 产出互相不知道 | SearchBook 平铺字段、没 implements BaseBook | 主会话做整合：删 16 个重复字段块 + 2 个重复 variableMap()，净减 86 行 |
+
+## 6. 技术债 / 待整合项
+
+| 项 | 说明 | 何时处理 |
+|---|---|---|
+| `BookChapter.ets` 内联了 MD5 / 1513 对繁简表 / URL 绝对化 | 写它时 `utils/` 还不存在，且禁止跨任务依赖。现 `utils/Codec.ets` 已有同能力 | P1 完成后统一改为 import，消除双份实现 |
+| `BookSource.loginInfo` 明文存储 | legado 用 AES（androidId 派生密钥），鸿蒙无 androidId 等价物 | `utils/Crypto.ets` 落地后替换 |
+| `utils/Codec.ets` 3 条 TS28040 | `cryptoFramework` 同步 MD 接口标注「可能抛异常」，故意不吞 | 保持；摘要算错比崩更糟 |
+| `net/HttpClient` 的 `finalUrl` 不可靠 | `@ohos.net.http` 不暴露重定向后的 URL，只在响应带 `content-location` 时准确 | 书源规则若依赖真实 URL 需另想（如手动跟随跳转） |
+| `net/HttpClient` 无法自动区分持久/会话 cookie | `HttpResponse.cookies` 无属性信息 | 调用方解析 Set-Cookie 后走 `setSessionCookie()` |
+| multipart 上传未实现 | 已明确声明（非占位） | 书源需要传图/传文件时补 |
+| `BookGroup.getManageName()` 去掉了 context 参数 | 原依赖 Android `R.string`，改为硬编码中文 | i18n 阶段交给 UI 层 |
