@@ -14,6 +14,7 @@
  */
 
 import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
+import { AppPrefs, PREF_LAST_BACKUP_AT } from '../utils/AppPrefs';
 import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION } from '../backup/BackupManager';
 import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
 import { DbProvider } from '../data/db/DbProvider';
@@ -21,6 +22,7 @@ import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { BookDao } from '../data/dao/BookDao';
 import { ReplaceRuleDao } from '../data/dao/ReplaceRuleDao';
 import { relationalStore } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
 
 /** 数据端口：备份采集 + 恢复落库（默认实现委托 BackupManager + 真实 DAO） */
 export interface BackupDataPort {
@@ -356,6 +358,26 @@ export class BackupViewModel {
   }
 
   /** 云备份：采集当前数据 → 上传（文件名复用本地命名习惯） */
+  /** preferences 用的 context（页面注入；为 null 时跳过时间戳记录，不影响备份本身） */
+  private prefsCtx: common.Context | null = null;
+
+  /** 注入 context（BackupPage aboutToAppear 调） */
+  setPrefsContext(ctx: common.Context): void {
+    this.prefsCtx = ctx;
+  }
+
+  /** 记录最近备份成功时间（首页 WebDAV 卡片展示用）；失败不打断备份流程 */
+  private async markBackedUp(nowMs: number): Promise<void> {
+    if (this.prefsCtx === null) {
+      return;
+    }
+    try {
+      await AppPrefs.setString(this.prefsCtx, PREF_LAST_BACKUP_AT, `${nowMs}`);
+    } catch (e) {
+      // preferences 写失败不影响已完成的备份结果
+    }
+  }
+
   async webDavBackup(nowMs: number): Promise<void> {
     const formError: string = this.webDavFormError();
     if (formError.length > 0) {
@@ -386,6 +408,7 @@ export class BackupViewModel {
       }
       this.lastSavedName = name;
       this.toastText = `已上传 ${name}`;
+      await this.markBackedUp(nowMs);
       this.wdBackups = await this.webDavPort.listBackups(cfg);
     } catch (raw) {
       this.wdLastError = '云备份异常：' + String(raw);

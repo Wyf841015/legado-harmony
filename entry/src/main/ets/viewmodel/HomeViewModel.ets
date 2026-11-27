@@ -14,8 +14,12 @@
  * 这些查询此前是已实现未接线（首页缺失），这里正式接上。
  */
 import { relationalStore } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReadRecordDao, HomeRecentBookRow } from '../data/dao/ReadRecordDao';
+import {
+  AppPrefs, PREF_READING_GOAL, PREF_LAST_BACKUP_AT, DEFAULT_READING_GOAL_MINUTES
+} from '../utils/AppPrefs';
 
 /** 最近阅读卡片展示条数（上游 HomeDashboard 同量级） */
 const RECENT_LIMIT: number = 5;
@@ -56,6 +60,13 @@ export class HomeViewModel {
   /** 最近阅读（最多 RECENT_LIMIT 条） */
   recentBooks: HomeRecentBookRow[] = [];
 
+  /* ── 阅读目标 / 备份时间（preferences，见 utils/AppPrefs.ets） ── */
+
+  /** 今日阅读目标（分钟），默认 30 */
+  readingGoalMinutes: number = DEFAULT_READING_GOAL_MINUTES;
+  /** 最近一次备份成功时间（毫秒时间戳；0 = 从未备份） */
+  lastBackupAtMs: number = 0;
+
   /* ── 状态 ── */
 
   isLoading: boolean = false;
@@ -89,6 +100,29 @@ export class HomeViewModel {
 
   /* ── 加载 ── */
 
+  /** 读取首页偏好（阅读目标 / 最近备份时间）。失败不影响仪表盘其它数据 */
+  async loadPrefs(ctx: common.Context): Promise<void> {
+    this.readingGoalMinutes = await AppPrefs.getNumber(
+      ctx, PREF_READING_GOAL, DEFAULT_READING_GOAL_MINUTES);
+    const raw: string = await AppPrefs.getString(ctx, PREF_LAST_BACKUP_AT, '');
+    const n: number = raw.length > 0 ? Number(raw) : 0;
+    this.lastBackupAtMs = Number.isFinite(n) ? n : 0;
+  }
+
+  /** 保存今日阅读目标（分钟）；返回是否成功 */
+  async saveReadingGoal(ctx: common.Context, minutes: number): Promise<boolean> {
+    const v: number = minutes > 0 ? Math.floor(minutes) : DEFAULT_READING_GOAL_MINUTES;
+    try {
+      await AppPrefs.setNumber(ctx, PREF_READING_GOAL, v);
+      this.readingGoalMinutes = v;
+      this.lastMessage = `目标已设为 ${v} 分钟`;
+      return true;
+    } catch (raw) {
+      this.lastMessage = `保存失败：${HomeViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
   async loadDashboard(): Promise<void> {
     this.isLoading = true;
     this.loadError = '';
@@ -116,6 +150,52 @@ export class HomeViewModel {
   }
 
   /* ── 派生展示值 ── */
+
+  /** 今日阅读分钟数（整数） */
+  todayMinutes(): number {
+    return msToMinutes(this.todayReadTimeMs);
+  }
+
+  /** 今日目标完成比例 0-100（目标 <= 0 时按 0 处理，避免除零） */
+  goalRatio(): number {
+    if (this.readingGoalMinutes <= 0) {
+      return 0;
+    }
+    const p: number = (this.todayMinutes() * 100) / this.readingGoalMinutes;
+    return p > 100 ? 100 : p;
+  }
+
+  /** 环内主文案：`已读 / 目标`（对齐上游「0 / 30」） */
+  goalMainText(): string {
+    return `${this.todayMinutes()} / ${this.readingGoalMinutes}`;
+  }
+
+  /** 是否已完成今日目标 */
+  goalReached(): boolean {
+    return this.readingGoalMinutes > 0 && this.todayMinutes() >= this.readingGoalMinutes;
+  }
+
+  /** 最近备份文案：`最近备份：2026年11月27日 下午12:43`；从未备份时给引导文案 */
+  backupText(): string {
+    if (this.lastBackupAtMs <= 0) {
+      return '尚未备份，点击进入备份页';
+    }
+    return `最近备份：${HomeViewModel.formatChineseTime(this.lastBackupAtMs)}`;
+  }
+
+  /** 毫秒时间戳 → 中文时刻（yyyy年M月d日 上午/下午h:mm），与上游展示一致 */
+  static formatChineseTime(ms: number): string {
+    const d: Date = new Date(ms);
+    const y: number = d.getFullYear();
+    const mo: number = d.getMonth() + 1;
+    const day: number = d.getDate();
+    const h: number = d.getHours();
+    const mi: number = d.getMinutes();
+    const ampm: string = h < 12 ? '上午' : '下午';
+    const h12: number = h % 12 === 0 ? 12 : h % 12;
+    const mm: string = mi < 10 ? `0${mi}` : `${mi}`;
+    return `${y}年${mo}月${day}日 ${ampm}${h12}:${mm}`;
+  }
 
   /** 累计阅读时长（小时，1 位小数） */
   totalHoursText(): string {

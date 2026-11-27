@@ -14,6 +14,7 @@
  * 范围约定：WebDAV 配置 UI 一期不做（服务层已有类型，接入时只加一块卡片）。
  */
 
+import { common } from '@kit.AbilityKit';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
   DefaultWebDavPort, RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
 import { WebDavEntry } from '../backup/BackupManager';
@@ -38,6 +39,8 @@ struct BackupPage {
 
   aboutToAppear(): void {
     this.vm.setSourceMergeMode(BookSourceMergeMode.OVERWRITE);
+    // 注入 context：云备份成功后把时间戳写进 preferences，供首页 WebDAV 卡片展示
+    this.vm.setPrefsContext(getContext(this) as common.UIAbilityContext);
     // 装配 WebDAV 端口：之前只在测试里注入过，生产链路恒提示「WebDAV 未装配」（P1）
     this.vm.setWebDavPort(new DefaultWebDavPort());
   }
