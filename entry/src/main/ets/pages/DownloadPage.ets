@@ -16,6 +16,10 @@
 import { DownloadViewModel, sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { router } from '@kit.ArkUI';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+
 
 @Entry
 @Component
@@ -58,15 +62,27 @@ struct DownloadPage {
       Column() {
       // ── 标题栏 ──
       Row() {
+        // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
+        Row() {
+          Text('\u2039').fontSize(24).fontColor($r('app.color.font_primary'))
+        }
+        .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityDescription('返回上一页')
+        .onClick((): void => { router.back(); })
+
         Text('下载管理').fontSize(20).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text1'))
+          .fontColor($r('app.color.font_primary'))
         Blank()
-        Text(this.vm.stateLabel).fontSize(13).fontColor($r('app.color.brand'))
+        Text(this.vm.stateLabel).fontSize(14).fontColor($r('app.color.font_emphasize'))
       }
-      .width('100%').height(48).padding({ left: 16, right: 16 })
+      .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
+      // 沉浸光感（HarmonyOS 7）：顶部悬浮组件 ULTRA_THIN；不支持的设备自动回落到 backgroundColor
+      .backgroundColor($r('app.color.comp_background_primary'))
+      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       if (this.vm.errorText.length > 0) {
-        Text(this.vm.errorText).fontSize(13).fontColor($r('app.color.danger'))
+        Text(this.vm.errorText).fontSize(14).fontColor($r('app.color.danger'))
           .width('100%').padding({ left: 16, right: 16, bottom: 8 })
       }
 
@@ -82,7 +98,7 @@ struct DownloadPage {
               Text('暂无下载任务').fontSize(16).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text2'))
             }
-            Text(this.vm.progressText).fontSize(13).fontColor($r('app.color.text3'))
+            Text(this.vm.progressText).fontSize(14).fontColor($r('app.color.text3'))
               .margin({ top: 6 })
             Progress({ value: this.vm.percent, total: 100, type: ProgressType.Linear })
               .width('100%').margin({ top: 10 })
@@ -111,24 +127,24 @@ struct DownloadPage {
           }
           .width('100%').padding(16)
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(12)
+          .borderRadius(16)
 
           // ── 控制行 ──
           Row({ space: 8 }) {
             Button(this.vm.pausedLabel(), { type: ButtonType.Normal })
-              .height(44).layoutWeight(1).borderRadius(22)
+              .height(44).layoutWeight(1).borderRadius(20)
               .backgroundColor($r('app.color.fill'))
               .fontColor($r('app.color.text1'))
               .onClick((): void => { this.doTogglePause(); })
             Button('续传失败', { type: ButtonType.Normal })
-              .height(44).layoutWeight(1).borderRadius(22)
+              .height(44).layoutWeight(1).borderRadius(20)
               .backgroundColor($r('app.color.fill'))
               .fontColor($r('app.color.text1'))
               .enabled(this.vm.failedIndices.length > 0 || this.vm.failed > 0)
               .opacity(this.vm.failedIndices.length > 0 || this.vm.failed > 0 ? 1 : 0.4)
               .onClick((): void => { this.doResumeFailed(); })
             Button('取消下载', { type: ButtonType.Normal })
-              .height(44).layoutWeight(1).borderRadius(22)
+              .height(44).layoutWeight(1).borderRadius(20)
               .backgroundColor($r('app.color.warn_bg'))
               .fontColor($r('app.color.warn'))
               .enabled(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停')
@@ -141,9 +157,9 @@ struct DownloadPage {
           if (this.vm.failedIndices.length > 0 && this.vm.bookUrl.length > 0) {
             Row() {
               Text('清除失败记录（不影响已缓存章节）')
-                .fontSize(13).fontColor($r('app.color.text2'))
+                .fontSize(14).fontColor($r('app.color.text2'))
               Blank()
-              Button('清除').height(36).fontSize(13)
+              Button('清除').height(36).fontSize(14)
                 .backgroundColor($r('app.color.fill'))
                 .fontColor($r('app.color.text2'))
                 .onClick((): void => {
@@ -153,16 +169,16 @@ struct DownloadPage {
             }
             .width('100%').padding(12).margin({ top: 12 })
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(12)
+            .borderRadius(16)
           }
 
           // ── 并发设置 ──
           Column() {
             Row() {
-              Text('同时下载章节数').fontSize(15).fontWeight(FontWeight.Medium)
+              Text('同时下载章节数').fontSize(16).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
               Blank()
-              Text(String(this.vm.concurrency)).fontSize(15)
+              Text(String(this.vm.concurrency)).fontSize(16)
                 .fontColor($r('app.color.brand'))
             }.width('100%')
             Slider({ value: this.vm.concurrency, min: 1, max: 16, step: 1 })
@@ -179,7 +195,7 @@ struct DownloadPage {
           }
           .width('100%').padding(16).margin({ top: 12 })
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(12)
+          .borderRadius(16)
 
           // ── 说明 ──
           Text('发起下载：在书详情页选择「缓存整本」或「缓存未读」。失败章节会记录序号，本页可一键续传。')
@@ -213,14 +229,14 @@ struct DownloadPage {
           .fontSize(14).fontColor($r('app.color.text2')).margin({ bottom: 16 })
         Row() {
           Text('继续下载')
-            .fontSize(15).fontColor($r('app.color.brand'))
+            .fontSize(16).fontColor($r('app.color.brand'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.fill'))
             .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
             .onClick((): void => { this.showCancelConfirm = false; })
           Text('取消下载')
-            .fontSize(15).fontColor($r('app.color.danger'))
+            .fontSize(16).fontColor($r('app.color.danger'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.warn_bg'))

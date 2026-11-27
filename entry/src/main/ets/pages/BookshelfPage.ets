@@ -22,6 +22,7 @@
  *     真机编译接入完整 SDK 后，把 confirmOverlay 换成 AppDialog 即可，配色口径已对齐。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
   SHELF_GRID_SIDE_PADDING } from '../viewmodel/BookshelfViewModel';
 import { BookRepository, ShelfFilter, ShelfSort } from '../data/repository/BookRepository';
@@ -454,6 +455,8 @@ struct BookshelfPage {
     .height(HEADER_HEIGHT)
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
     .alignItems(VerticalAlign.Center)
+    // 沉浸光感（HarmonyOS 7）：顶部悬浮 → ULTRA_THIN + 渐变模糊；不支持时走下方兜底底色
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOOKSHELF_TOP_BAR))
   }
 
   /* ── 搜索输入 ── */
@@ -628,7 +631,7 @@ struct BookshelfPage {
               .height(24)
               .textAlign(TextAlign.Center)
               .backgroundColor(this.colors.primary)
-              .borderRadius(12)
+              .borderRadius(16)
               .position({ x: 6, y: 6 })
           }
         }

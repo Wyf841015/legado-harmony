@@ -537,7 +537,7 @@ export struct TtsEnginePage {
   headerBar() {
     Row() {
       Text('←')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)

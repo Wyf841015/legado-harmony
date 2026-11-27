@@ -320,7 +320,7 @@ export struct ReaderPage {
         Column() {
           Row() {
             Text('←')
-              .fontSize(22)
+              .fontSize(24)
               .fontColor(this.vm.panelForeground())
               .width(TOUCH_TARGET)
               .height(TOUCH_TARGET)
@@ -335,7 +335,7 @@ export struct ReaderPage {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
               Text(this.vm.chapterPositionText())
-                .fontSize(11)
+                .fontSize(12)
                 .fontColor(this.vm.secondaryColor())
                 .maxLines(1)
             }
@@ -405,11 +405,11 @@ export struct ReaderPage {
 
               Row() {
                 Text(this.vm.chapterPositionText())
-                  .fontSize(11)
+                  .fontSize(12)
                   .fontColor(this.vm.secondaryColor())
                 Blank()
                 Text(this.vm.bookPercentText())
-                  .fontSize(11)
+                  .fontSize(12)
                   .fontColor(this.vm.secondaryColor())
               }
               .width('100%')
@@ -465,7 +465,7 @@ export struct ReaderPage {
               ListItem() {
                 Row() {
                   Text(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
-                    .fontSize(15)
+                    .fontSize(16)
                     .fontColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
                       ? this.vm.accentColor() : this.vm.textColor())
                     .maxLines(1)
@@ -512,7 +512,7 @@ export struct ReaderPage {
                 .fontColor(this.vm.textColor())
               Blank()
               Text('A-')
-                .fontSize(15)
+                .fontSize(16)
                 .fontColor(this.vm.textColor())
                 .width(TOUCH_TARGET)
                 .height(TOUCH_TARGET)
@@ -526,7 +526,7 @@ export struct ReaderPage {
                 .width(40)
                 .textAlign(TextAlign.Center)
               Text('A+')
-                .fontSize(15)
+                .fontSize(16)
                 .fontColor(this.vm.textColor())
                 .width(TOUCH_TARGET)
                 .height(TOUCH_TARGET)
@@ -609,12 +609,12 @@ export struct ReaderPage {
             Row() {
               ForEach(this.vm.fontOptions(), (option: object, index: number) => {
                 Text(`${this.vm.fontOptions()[index].label}`)
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(this.vm.fontFamily === this.vm.fontOptions()[index].family
                     ? this.vm.backgroundColor() : this.vm.textColor())
                   .backgroundColor(this.vm.fontFamily === this.vm.fontOptions()[index].family
                     ? this.vm.accentColor() : this.vm.panelColor())
-                  .borderRadius(14)
+                  .borderRadius(16)
                   .height(28)
                   .padding({ left: 12, right: 12 })
                   .margin({ right: 8 })
@@ -633,12 +633,12 @@ export struct ReaderPage {
               Blank()
               ForEach([0, 1, 2], (type: number) => {
                 Text(type === 0 ? '原文' : (type === 1 ? '简体' : '繁体'))
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(this.vm.chineseConvert === type
                     ? this.vm.backgroundColor() : this.vm.textColor())
                   .backgroundColor(this.vm.chineseConvert === type
                     ? this.vm.accentColor() : this.vm.panelColor())
-                  .borderRadius(14)
+                  .borderRadius(16)
                   .height(28)
                   .padding({ left: 12, right: 12 })
                   .margin({ left: 8 })

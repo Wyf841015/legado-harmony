@@ -543,7 +543,7 @@ export struct BookInfoPage {
   topBar() {
     Row() {
       Text('‹')
-        .fontSize(28)
+        .fontSize(30)
         .fontColor(this.colors.onSurface)
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)

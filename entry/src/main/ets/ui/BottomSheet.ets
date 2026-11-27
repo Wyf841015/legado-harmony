@@ -29,6 +29,7 @@
  *     })
  *   }
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { curves, display } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -510,6 +511,8 @@ export struct BottomSheet {
         .alignItems(HorizontalAlign.Center)
         .backgroundColor(this.panelColor())
         .borderRadius({ topLeft: MD3_RADIUS_EXTRA_LARGE, topRight: MD3_RADIUS_EXTRA_LARGE })
+        // 沉浸光感（HarmonyOS 7）：半模态 ULTRA_THICK；不支持时 panelColor() 兜底
+        .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOTTOM_SHEET))
         .shadow({
           radius: this.shadowRadius(),
           color: this.shadowColor(),

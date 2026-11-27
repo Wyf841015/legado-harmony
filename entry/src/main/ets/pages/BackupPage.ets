@@ -20,6 +20,10 @@ import { WebDavEntry } from '../backup/BackupManager';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { router } from '@kit.ArkUI';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+
 
 @Entry
 @Component
@@ -80,16 +84,28 @@ struct BackupPage {
       Column() {
         // ── 标题栏 ──
         Row() {
+          // 返回：规范「非一级页面必须有明确返回」；热区 44vp
+          Row() {
+            Text('\u2039').fontSize(24).fontColor($r('app.color.font_primary'))
+          }
+          .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
+          .justifyContent(FlexAlign.Center)
+          .accessibilityDescription('返回上一页')
+          .onClick((): void => { router.back(); })
+
           Text('备份与恢复').fontSize(20).fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text1'))
+            .fontColor($r('app.color.font_primary'))
           Blank()
           Text(this.vm.busy ? '处理中…' : '')
-            .fontSize(13).fontColor($r('app.color.text3'))
+            .fontSize(14).fontColor($r('app.color.font_tertiary'))
         }
-        .width('100%').height(48).padding({ left: 16, right: 16 })
+        .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
+        // 沉浸光感（HarmonyOS 7）：顶部悬浮 ULTRA_THIN + 兜底底色
+        .backgroundColor($r('app.color.comp_background_primary'))
+        .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
         if (this.vm.errorText.length > 0) {
-          Text(this.vm.errorText).fontSize(13).fontColor($r('app.color.danger'))
+          Text(this.vm.errorText).fontSize(14).fontColor($r('app.color.danger'))
             .width('100%').padding({ left: 16, right: 16, bottom: 8 })
         }
 
@@ -103,7 +119,7 @@ struct BackupPage {
                 .fontSize(12).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
               Button('立即备份', { type: ButtonType.Normal })
-                .height(44).borderRadius(22).width('100%')
+                .height(44).borderRadius(20).width('100%')
                 .backgroundColor($r('app.color.brand'))
                 .fontColor($r('app.color.scrim'))
                 .margin({ top: 12 })
@@ -112,7 +128,7 @@ struct BackupPage {
               if (this.vm.lastSavedName.length > 0) {
                 Text(`最近备份：${this.vm.lastSavedName}`).fontSize(12)
                   .fontColor($r('app.color.text2')).margin({ top: 8 })
-                Text(this.vm.lastSavedPath).fontSize(11)
+                Text(this.vm.lastSavedPath).fontSize(12)
                   .fontColor($r('app.color.text3'))
                   .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                   .margin({ top: 2 })
@@ -120,7 +136,7 @@ struct BackupPage {
             }
             .width('100%').padding(16)
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(12)
+            .borderRadius(16)
 
             // ── 恢复卡 ──
             Column() {
@@ -144,12 +160,12 @@ struct BackupPage {
               if (this.vm.previewOk) {
                 Column() {
                   Row() {
-                    Text(`版本 ${this.vm.previewVersion}`).fontSize(13)
+                    Text(`版本 ${this.vm.previewVersion}`).fontSize(14)
                       .fontColor($r('app.color.text2'))
                     Blank()
-                    Text(this.vm.previewTime).fontSize(13).fontColor($r('app.color.text2'))
+                    Text(this.vm.previewTime).fontSize(14).fontColor($r('app.color.text2'))
                   }.width('100%')
-                  Text(this.vm.previewDescribe).fontSize(13)
+                  Text(this.vm.previewDescribe).fontSize(14)
                     .fontColor($r('app.color.text1')).margin({ top: 6 })
                   if (this.vm.previewError.length > 0) {
                     Text(this.vm.previewError).fontSize(12)
@@ -170,7 +186,7 @@ struct BackupPage {
               Row({ space: 8 }) {
                 ForEach([0, 1, 2], (index: number) => {
                   Button(this.modeLabel(index), { type: ButtonType.Normal })
-                    .height(36).layoutWeight(1).borderRadius(18)
+                    .height(36).layoutWeight(1).borderRadius(20)
                     .backgroundColor(index === this.mergeModeIndex
                       ? $r('app.color.brand') : $r('app.color.fill'))
                     .fontColor(index === this.mergeModeIndex
@@ -182,7 +198,7 @@ struct BackupPage {
                 .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 6 })
 
               Button('恢复到设备', { type: ButtonType.Normal })
-                .height(44).borderRadius(22).width('100%')
+                .height(44).borderRadius(20).width('100%')
                 .backgroundColor($r('app.color.warn_bg'))
                 .fontColor($r('app.color.warn'))
                 .margin({ top: 12 })
@@ -192,14 +208,14 @@ struct BackupPage {
             }
             .width('100%').padding(16).margin({ top: 12 })
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(12)
+            .borderRadius(16)
 
             // ── 恢复结果 ──
             if (this.vm.summary !== null) {
               Column() {
-                Text('恢复结果').fontSize(15).fontWeight(FontWeight.Medium)
+                Text('恢复结果').fontSize(16).fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.text1'))
-                Text(this.vm.summary.text()).fontSize(13)
+                Text(this.vm.summary.text()).fontSize(14)
                   .fontColor(this.vm.summary.isEmpty()
                     ? $r('app.color.text3') : $r('app.color.success'))
                   .margin({ top: 6 })
@@ -207,7 +223,7 @@ struct BackupPage {
               .width('100%').padding(16).margin({ top: 12 })
               .alignItems(HorizontalAlign.Start)
               .backgroundColor($r('app.color.card_bg'))
-              .borderRadius(12)
+              .borderRadius(16)
             }
 
             // ── WebDAV 云备份卡 ──
@@ -268,10 +284,10 @@ struct BackupPage {
                   .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 8 })
                 ForEach(this.vm.wdBackups, (entry: WebDavEntry) => {
                   Row() {
-                    Text(entry.name).fontSize(13).fontColor($r('app.color.text1'))
+                    Text(entry.name).fontSize(14).fontColor($r('app.color.text1'))
                       .layoutWeight(1).maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text(formatBackupTime(entry.lastModified)).fontSize(11)
+                    Text(formatBackupTime(entry.lastModified)).fontSize(12)
                       .fontColor($r('app.color.text3'))
                   }
                   .width('100%').padding({ top: 8, bottom: 8 })
@@ -284,7 +300,7 @@ struct BackupPage {
             }
             .width('100%').padding(16).margin({ top: 12 })
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(12)
+            .borderRadius(16)
 
             // ── 说明 ──
             Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 凭据只保存在本进程内，重启需重新填写。')
@@ -320,14 +336,14 @@ struct BackupPage {
           .margin({ bottom: 16 }).lineHeight(20)
         Row() {
           Text('取消')
-            .fontSize(15).fontColor($r('app.color.brand'))
+            .fontSize(16).fontColor($r('app.color.brand'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.fill'))
             .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
             .onClick((): void => { this.showRestoreConfirm = false; })
           Text('恢复')
-            .fontSize(15).fontColor($r('app.color.scrim'))
+            .fontSize(16).fontColor($r('app.color.scrim'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.warn'))

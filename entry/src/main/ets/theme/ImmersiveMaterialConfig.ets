@@ -22,6 +22,9 @@
 import uiMaterial from '@ohos.arkui.uiMaterial';
 import { Md3ColorScheme } from './ThemeTokens';
 
+/** 深色态在 AppStorage 的键（与 viewmodel/SettingsViewModel 的 APP_DARK_MODE_KEY 同值，此处独立声明避免环依赖） */
+const APP_DARK_MODE_KEY_LOCAL: string = 'appDarkMode';
+
 /** 材质强度档位：本工程自有枚举（与系统 ImmersiveStyle 一一对应，便于持久化与整体调档） */
 export enum MaterialTone {
   /** 极薄：几乎只剩高光，叠在封面上仍能看清底层（对应 ULTRA_THIN） */
@@ -62,6 +65,8 @@ export enum GlassScene {
   BOTTOM_SHEET = 10,
   /** 轻提示条 */
   SNACK_BAR = 11,
+  /** 通用应用页顶部栏（下载/备份/缓存等二级页，规范：顶部悬浮用 ULTRA_THIN） */
+  APP_TOP_BAR = 12,
 }
 
 /** 材质不可用时的兜底底色语义（映射到 MD3 表面层级，避免硬编码色值） */
@@ -163,14 +168,16 @@ export class ImmersiveMaterialConfig {
     // 书架顶部栏：薄，无投影（紧贴状态栏），浅色主题不叠色，深色叠 35% 深底
     const topBar: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.BOOKSHELF_TOP_BAR, 'bookshelf_top_bar', '书架顶部栏',
-      MaterialTone.THIN, 0x00000000, false, MaterialFallbackRole.SURFACE);
+      // 规范：顶部悬浮组件用 ULTRA_THIN + 渐变模糊
+      MaterialTone.ULTRA_THIN, 0x00000000, false, MaterialFallbackRole.SURFACE);
     topBar.darkTintColor = 0x5912110F;
     list.push(topBar);
 
     // 书架底部导航：常规厚度，浅色叠 32% 白以压住封面墙
     const bottomNav: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.BOOKSHELF_BOTTOM_NAV, 'bookshelf_bottom_nav', '书架底部导航',
-      MaterialTone.REGULAR, 0x52FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER);
+      // 规范：底部悬浮组件用 THIN
+      MaterialTone.THIN, 0x52FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER);
     bottomNav.darkTintColor = 0x661A110F;
     bottomNav.fallback = MaterialFallbackRole.SURFACE_CONTAINER_HIGH;
     list.push(bottomNav);
@@ -185,7 +192,7 @@ export class ImmersiveMaterialConfig {
     // 阅读页底部菜单：厚（承载目录/主题/字号按钮，文字必须清晰）
     const readerMenu: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.READER_BOTTOM_MENU, 'reader_bottom_menu', '阅读界面底部菜单',
-      MaterialTone.THICK, 0x00000000, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
+      MaterialTone.THIN, 0x00000000, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
     readerMenu.darkTintColor = 0x7312110F;
     readerMenu.interactive = true;
     list.push(readerMenu);
@@ -200,14 +207,14 @@ export class ImmersiveMaterialConfig {
     // 详情页头部：薄（底图是模糊封面，材质只做轻微提亮）
     const detailHeader: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.BOOK_DETAIL_HEADER, 'book_detail_header', '书籍详情头部',
-      MaterialTone.THIN, 0x26FFFFFF, false, MaterialFallbackRole.SURFACE);
+      MaterialTone.ULTRA_THIN, 0x26FFFFFF, false, MaterialFallbackRole.SURFACE);
     detailHeader.darkTintColor = 0x40000000;
     list.push(detailHeader);
 
     // 搜索栏：常规，浅色叠 40% 白让输入框与封面墙分离
     const searchBar: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.SEARCH_BAR, 'search_bar', '搜索栏',
-      MaterialTone.REGULAR, 0x66FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER);
+      MaterialTone.ULTRA_THIN, 0x66FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER);
     searchBar.darkTintColor = 0x5912110F;
     list.push(searchBar);
 
@@ -222,7 +229,7 @@ export class ImmersiveMaterialConfig {
     // 朗读播放条：常规，交互高光
     const ttsBar: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.TTS_PLAYER_BAR, 'tts_player_bar', '朗读播放条',
-      MaterialTone.REGULAR, 0x33FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
+      MaterialTone.THIN, 0x33FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
     ttsBar.darkTintColor = 0x5912110F;
     ttsBar.interactive = true;
     list.push(ttsBar);
@@ -234,12 +241,19 @@ export class ImmersiveMaterialConfig {
     settings.darkTintColor = 0x8C12110F;
     list.push(settings);
 
-    // 底部面板：厚
+    // 底部面板：规范「半模态/大面积弹出 → ULTRA_THICK」
     const sheet: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.BOTTOM_SHEET, 'bottom_sheet', '底部面板',
-      MaterialTone.THICK, 0x00000000, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
+      MaterialTone.ULTRA_THICK, 0x00000000, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
     sheet.darkTintColor = 0x7312110F;
     list.push(sheet);
+
+    // 通用应用页顶部栏：规范「顶部悬浮 → ULTRA_THIN + 渐变模糊」
+    const appTop: MaterialSceneConfig = new MaterialSceneConfig(
+      GlassScene.APP_TOP_BAR, 'app_top_bar', '应用页顶部栏',
+      MaterialTone.ULTRA_THIN, 0x00000000, false, MaterialFallbackRole.SURFACE);
+    appTop.darkTintColor = 0x5912110F;
+    list.push(appTop);
 
     // 轻提示条：常规 + 投影，关掉交互高光
     const snack: MaterialSceneConfig = new MaterialSceneConfig(
@@ -392,6 +406,32 @@ export class ImmersiveMaterialConfig {
   }
 
   /** 材质不可用时的兜底底色（按 fallback 角色从当前 MD3 方案取） */
+  /**
+   * 供 ArkUI `.systemMaterial()` 直接用：该属性签名是
+   * `systemMaterial(material: SystemUiMaterial | undefined): T`，**不接受 null**。
+   * 不支持材质时返回 undefined —— 组件上同时设置的 backgroundColor 作为兜底生效。
+   */
+  /** 读全局深色态（SettingsViewModel 的 AppStorage 键 appDarkMode，未初始化时按浅色） */
+  static currentDark(): boolean {
+    const v: boolean | undefined = AppStorage.get<boolean>(APP_DARK_MODE_KEY_LOCAL);
+    return v === undefined ? false : v;
+  }
+
+  /**
+   * 页面侧的**一行式**入口：内部已判断支持性、深色态与用户材质开关。
+   * 用法：`.systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))`
+   * 返回 undefined 表示走兜底 backgroundColor。
+   */
+  static materialFor(scene: GlassScene): uiMaterial.ImmersiveMaterial | undefined {
+    return ImmersiveMaterialConfig.materialOrUndefined(scene, ImmersiveMaterialConfig.currentDark());
+  }
+
+  static materialOrUndefined(scene: GlassScene, darkTheme: boolean,
+    global?: MaterialGlobalConfig): uiMaterial.ImmersiveMaterial | undefined {
+    const m: uiMaterial.ImmersiveMaterial | null = ImmersiveMaterialConfig.material(scene, darkTheme, global);
+    return m === null ? undefined : m;
+  }
+
   static fallbackColor(scene: GlassScene, scheme: Md3ColorScheme): number {
     const sc: MaterialSceneConfig = ImmersiveMaterialConfig.forScene(scene);
     switch (sc.fallback) {

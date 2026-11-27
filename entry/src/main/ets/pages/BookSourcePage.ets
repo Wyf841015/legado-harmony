@@ -17,6 +17,7 @@
  * 沿用 P4 书架页的处理办法：不用 CustomDialogController / bindMenu，改用页面内浮层自绘，
  * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   BookSourceViewModel,
   SourceRow,
@@ -659,6 +660,8 @@ struct BookSourcePage {
     .height(HEADER_HEIGHT)
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
     .alignItems(VerticalAlign.Center)
+    // 沉浸光感（HarmonyOS 7）：顶部悬浮 → ULTRA_THIN + 渐变模糊；不支持时走下方兜底底色
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   /* ── 搜索 + 状态分段 + 分组下拉 + 排序菜单 ── */

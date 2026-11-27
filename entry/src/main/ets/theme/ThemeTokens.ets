@@ -32,13 +32,22 @@ export const MD3_STATE_FOCUS_OPACITY: number = 0.10;
 export const MD3_STATE_PRESS_OPACITY: number = 0.10;
 export const MD3_STATE_DRAG_OPACITY: number = 0.16;
 
-/** MD3 圆角（vp）。legado 侧由 Compose Shape 提供，这里落成显式 token */
+/**
+ * 圆角（vp）。已按 HarmonyOS 7 圆角规范对齐档位（4 / 8 / 16 / 20 / 32）：
+ *   见 theme/HmosTokens.ets 与 harmonyos-ui-ux/references/harmonyos-7-design-spec.md
+ *   · EXTRA_SMALL 4  —— 标签、角标
+ *   · SMALL       8  —— 图片、图标、小容器、列表内模块
+ *   · MEDIUM      16 —— 卡片、内容容器、中型面板
+ *   · LARGE       20 —— 按钮、菜单、选项卡、高频交互
+ *   · EXTRA_LARGE 32 —— 半模态、大型弹出框、顶层浮层
+ * 命名沿用 MD3_* 是为了不动 11 个页面 + 2 个组件的引用点；数值以鸿蒙规范为准。
+ */
 export const MD3_RADIUS_NONE: number = 0;
 export const MD3_RADIUS_EXTRA_SMALL: number = 4;
 export const MD3_RADIUS_SMALL: number = 8;
-export const MD3_RADIUS_MEDIUM: number = 12;
-export const MD3_RADIUS_LARGE: number = 16;
-export const MD3_RADIUS_EXTRA_LARGE: number = 28;
+export const MD3_RADIUS_MEDIUM: number = 16;
+export const MD3_RADIUS_LARGE: number = 20;
+export const MD3_RADIUS_EXTRA_LARGE: number = 32;
 export const MD3_RADIUS_FULL: number = 999;
 
 /** MD3 高度层级（vp 等效阴影高度），对应 Compose elevation 0..5 */

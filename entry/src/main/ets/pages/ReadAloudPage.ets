@@ -735,7 +735,7 @@ export struct ReadAloudPage {
   headerBar() {
     Row() {
       Text('←')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
@@ -927,7 +927,7 @@ export struct ReadAloudPage {
   controlBar() {
     Row() {
       Text('⏮')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
         .width(CONTROL_BUTTON_SIZE)
         .height(CONTROL_BUTTON_SIZE)
@@ -954,7 +954,7 @@ export struct ReadAloudPage {
         })
 
       Text('⏭')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
         .width(CONTROL_BUTTON_SIZE)
         .height(CONTROL_BUTTON_SIZE)

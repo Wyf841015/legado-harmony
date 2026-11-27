@@ -17,6 +17,10 @@ import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
   MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { router } from '@kit.ArkUI';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+
 
 @Entry
 @Component
@@ -87,16 +91,28 @@ struct CacheManagePage {
       Column() {
       // ── 标题栏 ──
       Row() {
+        // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
+        Row() {
+          Text('\u2039').fontSize(24).fontColor($r('app.color.font_primary'))
+        }
+        .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityDescription('返回上一页')
+        .onClick((): void => { router.back(); })
+
         Text('缓存管理').fontSize(20).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text1'))
+          .fontColor($r('app.color.font_primary'))
         Blank()
         Text(this.vm.busy ? '处理中…' : `${this.vm.bookCount} 本 · ${this.vm.sizeText}`)
-          .fontSize(13).fontColor($r('app.color.text3'))
+          .fontSize(14).fontColor($r('app.color.font_tertiary'))
       }
-      .width('100%').height(48).padding({ left: 16, right: 16 })
+      .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
+      // 沉浸光感（HarmonyOS 7）：顶部悬浮组件 ULTRA_THIN；不支持的设备自动回落到 backgroundColor
+      .backgroundColor($r('app.color.comp_background_primary'))
+      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       if (this.vm.errorText.length > 0) {
-        Text(this.vm.errorText).fontSize(13).fontColor($r('app.color.danger'))
+        Text(this.vm.errorText).fontSize(14).fontColor($r('app.color.danger'))
           .width('100%').padding({ left: 16, right: 16, bottom: 8 })
       }
 
@@ -112,9 +128,9 @@ struct CacheManagePage {
             }.width('100%')
             Row() {
               Text(`书籍 ${this.vm.bookCount} · 章节 ${this.vm.chapterCount}`)
-                .fontSize(13).fontColor($r('app.color.text3'))
+                .fontSize(14).fontColor($r('app.color.text3'))
               Blank()
-              Text(`配额 ${this.vm.quotaText}`).fontSize(13).fontColor($r('app.color.text3'))
+              Text(`配额 ${this.vm.quotaText}`).fontSize(14).fontColor($r('app.color.text3'))
             }.width('100%').margin({ top: 6 })
             Progress({ value: this.vm.usagePercent, total: 100, type: ProgressType.Linear })
               .width('100%').margin({ top: 10 })
@@ -123,17 +139,17 @@ struct CacheManagePage {
           }
           .width('100%').padding(16)
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(12)
+          .borderRadius(16)
 
           // ── 清理设置卡 ──
           Column() {
-            Text('按时间清理').fontSize(15).fontWeight(FontWeight.Medium)
+            Text('按时间清理').fontSize(16).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text1'))
             Row() {
               TextInput({ text: this.ageInput, placeholder: '30' })
                 .type(InputType.Number).width(120).height(40)
                 .onChange((value: string): void => { this.doApplyAge(value); })
-              Text('天前的章节缓存').fontSize(13).fontColor($r('app.color.text2'))
+              Text('天前的章节缓存').fontSize(14).fontColor($r('app.color.text2'))
                 .margin({ left: 8 })
               Blank()
               Button('清理').height(40)
@@ -143,13 +159,13 @@ struct CacheManagePage {
 
             Divider().margin({ top: 12, bottom: 12 }).color($r('app.color.border'))
 
-            Text('配额上限（0 = 不限制）').fontSize(15).fontWeight(FontWeight.Medium)
+            Text('配额上限（0 = 不限制）').fontSize(16).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text1'))
             Row() {
               TextInput({ text: this.quotaInput, placeholder: '0' })
                 .type(InputType.Number).width(120).height(40)
                 .onChange((value: string): void => { this.doApplyQuota(value); })
-              Text('MB').fontSize(13).fontColor($r('app.color.text2')).margin({ left: 8 })
+              Text('MB').fontSize(14).fontColor($r('app.color.text2')).margin({ left: 8 })
               Blank()
               Button('执行').height(40)
                 .backgroundColor($r('app.color.brand'))
@@ -160,7 +176,7 @@ struct CacheManagePage {
 
             Row() {
               Text(`保护名单 ${this.vm.protectedUrls.length} 本`)
-                .fontSize(13).fontColor($r('app.color.text2'))
+                .fontSize(14).fontColor($r('app.color.text2'))
               Blank()
               Button('全部清理', { type: ButtonType.Normal })
                 .height(40).borderRadius(20)
@@ -171,7 +187,7 @@ struct CacheManagePage {
           }
           .width('100%').padding(16).margin({ top: 12 })
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(12)
+          .borderRadius(16)
 
           // ── 搜索 + 筛选 ──
           Row() {
@@ -181,7 +197,7 @@ struct CacheManagePage {
                 this.searchInput = value;
                 this.vm.setSearchText(value);
               })
-            Text('仅未保护').fontSize(13).fontColor($r('app.color.text2'))
+            Text('仅未保护').fontSize(14).fontColor($r('app.color.text2'))
               .margin({ left: 12 })
             Toggle({ type: ToggleType.Switch, isOn: this.vm.onlyUnprotected })
               .onChange((isOn: boolean): void => { this.vm.setOnlyUnprotected(isOn); })
@@ -196,20 +212,20 @@ struct CacheManagePage {
             ForEach(this.vm.rows, (row: CacheBookRow) => {
               Row() {
                 Column() {
-                  Text(row.bookName).fontSize(15).fontColor($r('app.color.text1'))
+                  Text(row.bookName).fontSize(16).fontColor($r('app.color.text1'))
                     .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                   Text(`${row.sizeText} · ${row.chapterCount} 章`)
                     .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 4 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
                 Button(row.protected ? '取消保护' : '保护')
-                  .height(36).fontSize(13)
+                  .height(36).fontSize(14)
                   .backgroundColor($r('app.color.fill'))
                   .fontColor(row.protected ? $r('app.color.warn') : $r('app.color.text2'))
                   .onClick((): void => { this.doToggleProtect(row); })
 
                 Button('清理')
-                  .height(36).fontSize(13).margin({ left: 8 })
+                  .height(36).fontSize(14).margin({ left: 8 })
                   .backgroundColor($r('app.color.danger'))
                   .opacity(row.protected ? 0.4 : 1)
                   .onClick((): void => { this.doClearBook(row); })
@@ -217,7 +233,7 @@ struct CacheManagePage {
               .width('100%').padding(12)
               .margin({ top: 8 })
               .backgroundColor($r('app.color.card_bg'))
-              .borderRadius(12)
+              .borderRadius(16)
             }, (row: CacheBookRow): string => row.bookUrl)
           }
         }
@@ -248,14 +264,14 @@ struct CacheManagePage {
           .fontSize(14).fontColor($r('app.color.text2')).margin({ bottom: 16 })
         Row() {
           Text('取消')
-            .fontSize(15).fontColor($r('app.color.brand'))
+            .fontSize(16).fontColor($r('app.color.brand'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.fill'))
             .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
             .onClick((): void => { this.showClearAllConfirm = false; })
           Text('清理')
-            .fontSize(15).fontColor($r('app.color.danger'))
+            .fontSize(16).fontColor($r('app.color.danger'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.warn_bg'))

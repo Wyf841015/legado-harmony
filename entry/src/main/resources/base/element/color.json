@@ -6,39 +6,39 @@
     },
     {
       "name": "brand",
-      "value": "#1677FF"
+      "value": "#0A59F7"
     },
     {
       "name": "brand_active",
-      "value": "#0958D9"
+      "value": "#0847C4"
     },
     {
       "name": "brand_bg",
-      "value": "#E6F0FF"
+      "value": "#1F0A59F7"
     },
     {
       "name": "text1",
-      "value": "#1F2329"
+      "value": "#E5000000"
     },
     {
       "name": "text2",
-      "value": "#4E5969"
+      "value": "#99000000"
     },
     {
       "name": "text3",
-      "value": "#6B7280"
+      "value": "#66000000"
     },
     {
       "name": "border",
-      "value": "#E5E6EB"
+      "value": "#1A000000"
     },
     {
       "name": "fill",
-      "value": "#F2F3F5"
+      "value": "#0D000000"
     },
     {
       "name": "page_bg",
-      "value": "#F5F6F7"
+      "value": "#F1F3F5"
     },
     {
       "name": "card_bg",
@@ -46,15 +46,15 @@
     },
     {
       "name": "success",
-      "value": "#16803C"
+      "value": "#64BB5C"
     },
     {
       "name": "warn",
-      "value": "#B45309"
+      "value": "#ED6F21"
     },
     {
       "name": "danger",
-      "value": "#D32029"
+      "value": "#E84026"
     },
     {
       "name": "scrim",
@@ -62,11 +62,83 @@
     },
     {
       "name": "overlay",
-      "value": "#99111111"
+      "value": "#66000000"
     },
     {
       "name": "warn_bg",
-      "value": "#FFF7E6"
+      "value": "#1FED6F21"
+    },
+    {
+      "name": "font_primary",
+      "value": "#E5000000"
+    },
+    {
+      "name": "font_secondary",
+      "value": "#99000000"
+    },
+    {
+      "name": "font_tertiary",
+      "value": "#66000000"
+    },
+    {
+      "name": "font_fourth",
+      "value": "#33000000"
+    },
+    {
+      "name": "font_emphasize",
+      "value": "#0A59F7"
+    },
+    {
+      "name": "font_on_primary",
+      "value": "#FFFFFFFF"
+    },
+    {
+      "name": "background_primary",
+      "value": "#F1F3F5"
+    },
+    {
+      "name": "background_secondary",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "comp_background_primary",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "comp_background_secondary",
+      "value": "#F5F6F7"
+    },
+    {
+      "name": "comp_background_tertiary",
+      "value": "#EBEDF0"
+    },
+    {
+      "name": "comp_background_list_card",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "comp_background_emphasize",
+      "value": "#1F0A59F7"
+    },
+    {
+      "name": "interactive_pressed",
+      "value": "#1A000000"
+    },
+    {
+      "name": "interactive_hover",
+      "value": "#14000000"
+    },
+    {
+      "name": "interactive_disable",
+      "value": "#0D000000"
+    },
+    {
+      "name": "interactive_select",
+      "value": "#1F0A59F7"
+    },
+    {
+      "name": "divider",
+      "value": "#1A000000"
     }
   ]
 }

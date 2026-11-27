@@ -22,6 +22,7 @@
  *   · 相册选图走 @kit.MediaLibraryKit 的 photoAccessHelper.PhotoViewPicker（API 26 静态形态），
  *     取消/无权限时静默回滚，不弹异常。
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   DARK_MODE_LABELS,
   PAGE_FLIP_LABELS,
@@ -435,6 +436,8 @@ struct SettingsPage {
     .height(HEADER_HEIGHT)
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
     .alignItems(VerticalAlign.Center)
+    // 沉浸光感（HarmonyOS 7）：顶部悬浮 → ULTRA_THIN + 渐变模糊；不支持时走下方兜底底色
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   /* ── 分组一：阅读 ── */

@@ -28,6 +28,7 @@
  *
  *   this.dialog.open()
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -297,6 +298,8 @@ export struct AppDialog {
     .constraintSize({ minWidth: DIALOG_MIN_WIDTH, maxWidth: DIALOG_MAX_WIDTH })
     .backgroundColor(this.colors.surfaceContainerHigh)
     .borderRadius(MD3_RADIUS_EXTRA_LARGE)
+    // 沉浸光感（HarmonyOS 7）：弹出框 THICK；不支持材质时上面 surfaceContainerHigh 兜底
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.SETTINGS_DIALOG))
     .shadow({
       radius: MD3_ELEVATION_LEVEL3,
       color: this.shadowColor(),
