@@ -47,6 +47,8 @@ import {
   TTS_SOURCE_SPEED_MIN,
 } from '../readaloud/TtsEngine';
 import { createTtsTransport } from '../readaloud/HttpTtsTransport';
+import { HttpTTS, HTTP_TTS_KEY_PREFIX } from '../core/HttpTTS';
+import { CloudTtsEngineEntity, CLOUD_TTS_KEY_PREFIX } from '../core/CloudTtsEngineEntity';
 
 /* ══════════════════════════ 常量 ══════════════════════════ */
 
@@ -65,6 +67,9 @@ export const SPEED_MULTIPLIER_MAX: number = 3.0;
 
 /** 错误文案截断长度（够定位问题，又不至于把整段 JSON 贴到 UI 上） */
 export const TTS_ERROR_MAX_CHARS: number = 180;
+
+/** 括号内「响应片段」超过这个长度就整段省略（见 shortenDetail） */
+export const TTS_ERROR_DETAIL_MAX_CHARS: number = 80;
 
 /** 已知密钥被识别的最短长度（太短的不当密钥，避免误伤正常词） */
 const SECRET_MIN_LENGTH: number = 6;
@@ -270,6 +275,66 @@ export class TtsEngineConfig {
     c.speedMin = this.speedMin;
     c.speedMax = this.speedMax;
     return c;
+  }
+
+  /**
+   * 从 `core/HttpTTS` 实体装配（字段映射照 core/HttpTTS.ets 文件头那张表）：
+   *   url → urlTemplate、header → headerText、speed → sourceSpeed、getKey() → engineKey。
+   * 设置页/朗读页都用不到这个方法（它们直接编辑本类），
+   * 它的用途是「DB 表落地后从 DAO 读出来转成配置」——见文件头的落盘格式说明。
+   */
+  static fromHttpTts(entity: HttpTTS): TtsEngineConfig {
+    const config: TtsEngineConfig = TtsEngineConfig.createHttp(entity.name, entity.getKey());
+    config.urlTemplate = entity.url;
+    config.headerText = entity.header;
+    config.contentType = entity.contentType;
+    config.sourceSpeed = entity.resolvedSpeed();
+    config.enabled = true;
+    return config;
+  }
+
+  /** 从 `core/CloudTtsEngineEntity` 装配（`cloud:<id>` → engineKey） */
+  static fromCloudEntity(entity: CloudTtsEngineEntity): TtsEngineConfig {
+    const config: TtsEngineConfig = TtsEngineConfig.createCloud(entity.name, entity.getKey());
+    config.provider = TtsEngineStore.providerOf(entity.provider);
+    config.baseUrl = entity.baseUrl;
+    config.apiKey = entity.apiKey;
+    config.model = entity.model;
+    config.enabled = entity.enabled;
+    return config;
+  }
+
+  /**
+   * → `core/HttpTTS` 实体（id 由调用方给：本层不建 DB 记录）。
+   * 反向映射同样照那张表：urlTemplate → url、headerText → header、sourceSpeed → speed。
+   */
+  toHttpTts(id: number): HttpTTS {
+    const entity: HttpTTS = new HttpTTS();
+    entity.id = id;
+    entity.name = this.name;
+    entity.url = this.urlTemplate;
+    entity.header = this.headerText;
+    entity.contentType = this.contentType;
+    entity.speed = this.sourceSpeed;
+    return entity;
+  }
+
+  /**
+   * → `core/CloudTtsEngineEntity`。
+   * 语音列表与语速范围**不进这个实体**（它没有对应字段）：音色将来走
+   * `core/VoicePoolEntities` 的音色池，语速范围属于 UI 偏好；
+   * 现阶段两者存在 `<filesDir>/tts_engines.json` 里，字段不会丢。
+   */
+  toCloudEntity(): CloudTtsEngineEntity {
+    const entity: CloudTtsEngineEntity = new CloudTtsEngineEntity();
+    entity.id = TtsEngineStore.textIdOf(this.engineKey, CLOUD_TTS_KEY_PREFIX);
+    entity.name = this.name;
+    entity.provider = this.provider;
+    entity.baseUrl = this.baseUrl;
+    entity.apiKey = this.apiKey;
+    entity.model = this.model;
+    entity.enabled = this.enabled;
+    return entity;
   }
 
   /** 是否云端引擎 */
@@ -874,9 +939,13 @@ export class TtsEngineStore {
     return out;
   }
 
-  /** 生成一个新的引擎 key（`httpTts:3` / `cloud:1`），保证不与现有冲突 */
+  /**
+   * 生成一个新的引擎 key（`httpTts:3` / `cloud:1`），保证不与现有冲突。
+   * 前缀直接取 `core/HttpTTS.ets` / `core/CloudTtsEngineEntity.ets` 的常量，
+   * 免得两处各写一份字面量后悄悄漂移（key 进朗读缓存，漂移会让缓存永远命中不到）。
+   */
   static nextEngineKey(kind: TtsEngineKind, existing: TtsEngineConfig[]): string {
-    const prefix: string = kind === TtsEngineKind.CLOUD ? 'cloud:' : 'httpTts:';
+    const prefix: string = kind === TtsEngineKind.CLOUD ? CLOUD_TTS_KEY_PREFIX : HTTP_TTS_KEY_PREFIX;
     let max: number = 0;
     for (let i: number = 0; i < existing.length; i++) {
       const key: string = existing[i].engineKey;
@@ -890,6 +959,23 @@ export class TtsEngineStore {
       }
     }
     return prefix + `${max + 1}`;
+  }
+
+  /** `httpTts:12` → 12（HttpTTS.id 是 number；解析不出时返回 0 = 未入库） */
+  static numericIdOf(engineKey: string, prefix: string): number {
+    if (engineKey.indexOf(prefix) !== 0) {
+      return 0;
+    }
+    const parsed: number = Number.parseInt(engineKey.substring(prefix.length), 10);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+
+  /** `cloud:abc` → 'abc'（CloudTtsEngineEntity.id 是 string） */
+  static textIdOf(engineKey: string, prefix: string): string {
+    if (engineKey.indexOf(prefix) !== 0) {
+      return engineKey;
+    }
+    return engineKey.substring(prefix.length);
   }
 
   /* ── 序列化 ── */
@@ -1043,9 +1129,40 @@ export class TtsEngineStore {
     }
     out = TtsEngineStore.stripUrlQueries(out);
     out = TtsEngineStore.maskLongTokens(out);
+    out = TtsEngineStore.shortenDetail(out);
     out = TtsEngineStore.collapseWhitespace(out);
     if (out.length > TTS_ERROR_MAX_CHARS) {
       out = out.substring(0, TTS_ERROR_MAX_CHARS) + '…';
+    }
+    return out;
+  }
+
+  /**
+   * 括号里的「响应片段」过长就整段省略。
+   *
+   * 为什么单独一条规则：`TtsEngineError.detail` 里放的是响应正文的前 120 字符 ——
+   * 短的时候它恰好是最有用的信息（`invalid api key` / `quota exceeded`），
+   * 长的时候它往往是**回显的用户正文或 base64**，不该出现在界面上让人截图带出去。
+   * 阈值取 80：够放一句英文错误，放不下整段正文。
+   */
+  static shortenDetail(text: string): string {
+    let out: string = '';
+    let i: number = 0;
+    while (i < text.length) {
+      const open: number = text.indexOf('（', i);
+      if (open < 0) {
+        out += text.substring(i);
+        break;
+      }
+      const close: number = text.indexOf('）', open + 1);
+      if (close < 0) {
+        out += text.substring(i);
+        break;
+      }
+      out += text.substring(i, open);
+      const inner: string = text.substring(open + 1, close);
+      out += inner.length > TTS_ERROR_DETAIL_MAX_CHARS ? '（响应片段已省略）' : '（' + inner + '）';
+      i = close + 1;
     }
     return out;
   }

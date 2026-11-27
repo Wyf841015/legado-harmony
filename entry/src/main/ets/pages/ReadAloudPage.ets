@@ -30,7 +30,6 @@ import {
   MD3_RADIUS_MEDIUM,
   MD3_RADIUS_LARGE,
   MD3_RADIUS_FULL,
-  MD3_RADIUS_SMALL,
   MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL1,
@@ -865,6 +864,7 @@ export struct ReadAloudPage {
     .padding(12)
     .backgroundColor(this.colors.surfaceContainerHigh)
     .borderRadius(MD3_RADIUS_LARGE)
+    .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.16) })
     .margin({ top: 12 })
   }
 

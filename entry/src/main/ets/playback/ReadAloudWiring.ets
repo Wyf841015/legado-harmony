@@ -194,6 +194,42 @@ export class PageAloudListener implements ReadAloudListener {
   }
 }
 
+/**
+ * 脱敏桥：控制器 → 页面 的最后一道过滤。
+ *
+ * 为什么放在这里而不是页面里：控制器抛上来的错误已经带了「引擎名 + 状态码」，
+ * 但 `TtsEngineError.detail` 里可能夹着响应片段（base64、正文回显），
+ * url 模板类源还会把整段正文拼进 url。把脱敏钉在**会话层**，
+ * 任何页面拿到 `onError` 都已经是能贴日志/截图的样子；
+ * 而且这一段是普通 class，能被 test/readaloud_store_test.js 断言到。
+ */
+export class SanitizedAloudListener implements ReadAloudListener {
+  private inner: PageAloudListener;
+  /** 取当前引擎配置（脱敏要用它的 apiKey 做整串替换） */
+  private configOf: () => TtsEngineConfig | null;
+
+  constructor(inner: PageAloudListener, configOf: () => TtsEngineConfig | null) {
+    this.inner = inner;
+    this.configOf = configOf;
+  }
+
+  onStateChanged(state: ReadAloudState): void {
+    this.inner.onStateCb(state);
+  }
+
+  onPositionChanged(position: ReadAloudPosition): void {
+    this.inner.onPositionCb(position);
+  }
+
+  onError(message: string): void {
+    this.inner.onErrorCb(TtsEngineStore.sanitize(message, this.configOf()));
+  }
+
+  onChapterFinished(chapterIndex: number): void {
+    this.inner.onChapterEndCb(chapterIndex);
+  }
+}
+
 /* ══════════════════════════ 会话 ══════════════════════════ */
 
 /**
@@ -586,7 +622,9 @@ export class ReadAloudSession {
     const tts = TtsEngineStore.shared().createEngine(engine);
     const ctrl: ReadAloudController = new ReadAloudController(this.sink, tts, this.chapterSource,
       this.cache === null ? undefined : this.cache);
-    ctrl.setListener(this.listener);
+    ctrl.setListener(new SanitizedAloudListener(this.listener, (): TtsEngineConfig | null => {
+      return this.engine;
+    }));
     this.controller = ctrl;
     return ctrl;
   }
