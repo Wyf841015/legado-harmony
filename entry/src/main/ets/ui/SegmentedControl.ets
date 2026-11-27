@@ -86,7 +86,7 @@ export struct SegmentedControl {
   /** 是否显示滑块指示器（false = 只靠文字颜色区分选中） */
   @Prop showIndicator: boolean = true;
   /** 是否可交互 */
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   /** 分段内文字统一字号覆盖；<= 0 用默认字号 */
   @Prop fontSize: number = SEGMENT_FONT_SIZE;
   /** 控件高度覆盖；<= 0 用默认高度 */
@@ -168,7 +168,7 @@ export struct SegmentedControl {
   /** 点击某段：不变就吞掉，变了才回写 + 回调 */
   private handleSelect(index: number): void {
     this.pressedIndex = -1;
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     const target: number = this.clampIndex(index);
@@ -187,7 +187,7 @@ export struct SegmentedControl {
 
   /** 按下态：只记录按下的那一段 */
   private updatePressed(index: number): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       this.pressedIndex = -1;
       return;
     }
@@ -204,7 +204,7 @@ export struct SegmentedControl {
 
   /** 段文字色：选中用 onSecondaryContainer，未选中用 onSurfaceVariant */
   private labelColor(index: number): number {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, SEGMENT_DISABLED_OPACITY);
     }
     return this.isSelected(index) ? this.colors.onSecondaryContainer : this.colors.onSurfaceVariant;
@@ -290,6 +290,6 @@ export struct SegmentedControl {
     .padding({ left: SEGMENT_PADDING_H, right: SEGMENT_PADDING_H })
     .backgroundColor(this.colors.surfaceContainerHighest)
     .borderRadius(MD3_RADIUS_FULL)
-    .opacity(this.enabled ? 1 : SEGMENT_DISABLED_OPACITY)
+    .opacity(this.isEnabled ? 1 : SEGMENT_DISABLED_OPACITY)
   }
 }

@@ -116,7 +116,7 @@ export function sameColorIgnoringAlpha(a: number, b: number): boolean {
  * 组件自身不维护最近使用列表 —— 那属于页面/配置层的数据。
  */
 @Component
-export struct ColorPicker {
+export struct AppColorPicker {
   /** 当前选中的颜色（双向绑定） */
   @Link selectedColor: number;
   /** 主色板（单向输入：页面替换数组时组件跟着刷新） */
@@ -138,7 +138,7 @@ export struct ColorPicker {
   /** 主色板为空时是否用主题语义色派生的色板兜底 */
   @Prop fallbackToThemePalette: boolean = true;
   /** 是否可交互 */
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   colors: Md3ColorScheme = defaultColors();
   /** 颜色选中回调 */
@@ -216,7 +216,7 @@ export struct ColorPicker {
 
   /** 点色块：回写选中值 + 回传事件（含 hex，省得页面自己转） */
   private handleSelect(color: number, fromRecent: boolean, index: number): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     this.selectedColor = color;
@@ -317,6 +317,6 @@ export struct ColorPicker {
       }
     }
     .width('100%')
-    .opacity(this.enabled ? 1 : COLOR_PICKER_DISABLED_OPACITY)
+    .opacity(this.isEnabled ? 1 : COLOR_PICKER_DISABLED_OPACITY)
   }
 }

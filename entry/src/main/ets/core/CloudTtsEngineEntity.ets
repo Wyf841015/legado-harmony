@@ -70,19 +70,19 @@ export function isKnownCloudTtsProvider(provider: string): boolean {
 
 /** 取字符串字段；缺失/类型不符 → def */
 function readStr(o: Record<string, ESObject>, key: string, def: string): string {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'string' ? v as string : def;
 }
 
 /** 取数值字段（Long 毫秒）；缺失/类型不符 → def */
 function readNum(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? v as number : def;
 }
 
 /** 取布尔字段；兼容 SQLite 的 0/1 与 "1"/"true" */
 function readBool(o: Record<string, ESObject>, key: string, def: boolean): boolean {
-  const v = o[key];
+  const v: ESObject = o[key];
   if (typeof v === 'boolean') {
     return v as boolean;
   }
@@ -208,7 +208,7 @@ export class CloudTtsEngineEntity {
 
   /** optionsJson 可能是字符串，也可能已经是对象（手工编辑的备份） */
   private static readOptions(o: Record<string, ESObject>): string {
-    const v = o['optionsJson'];
+    const v: ESObject = o['optionsJson'];
     if (typeof v === 'string') {
       const s: string = (v as string).trim();
       return s.length === 0 ? CLOUD_TTS_OPTIONS_EMPTY : s;

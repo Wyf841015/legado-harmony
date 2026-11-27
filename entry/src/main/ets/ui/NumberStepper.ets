@@ -129,7 +129,7 @@ export struct NumberStepper {
   /** 连发间隔（ms） */
   @Prop repeatIntervalMs: number = STEPPER_REPEAT_INTERVAL_MS;
   /** 是否可交互 */
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   colors: Md3ColorScheme = defaultColors();
   /** 取值变更回调（值没变不回调） */
@@ -221,12 +221,12 @@ export struct NumberStepper {
 
   /** 能否再减 */
   private canDecrease(): boolean {
-    return this.enabled && this.value > this.min;
+    return this.isEnabled && this.value > this.min;
   }
 
   /** 能否再加 */
   private canIncrease(): boolean {
-    return this.enabled && this.value < this.effectiveMax();
+    return this.isEnabled && this.value < this.effectiveMax();
   }
 
   /**
@@ -249,7 +249,7 @@ export struct NumberStepper {
 
   /** 走一步：与上游 (value ± stepSize).coerceIn(range) 一致，只钳制不对齐 */
   private applyDelta(dir: number, source: StepperChangeSource): void {
-    if (!this.enabled || dir === 0) {
+    if (!this.isEnabled || dir === 0) {
       return;
     }
     this.setValue(this.value + this.stepSize() * dir, source);
@@ -257,7 +257,7 @@ export struct NumberStepper {
 
   /** 输入态切换：进入时把当前值抄成草稿 */
   private handleEditChange(isEditing: boolean): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       this.editing = false;
       return;
     }
@@ -340,7 +340,7 @@ export struct NumberStepper {
 
   /** 按下按钮：delay 之后开始连发，到边界自动停 */
   private beginRepeat(dir: number): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     this.stopRepeat();
@@ -495,6 +495,6 @@ export struct NumberStepper {
     .alignItems(VerticalAlign.Center)
     .backgroundColor(this.colors.surfaceContainerHigh)
     .borderRadius(MD3_RADIUS_FULL)
-    .opacity(this.enabled ? 1 : STEPPER_DISABLED_OPACITY)
+    .opacity(this.isEnabled ? 1 : STEPPER_DISABLED_OPACITY)
   }
 }

@@ -173,14 +173,19 @@ export class CacheManageViewModel {
 
   private static parseUrls(json: string): string[] {
     try {
-      const parsed: unknown = JSON.parse(json);
+      const parsed: ESObject = JSON.parse(json);
       if (!Array.isArray(parsed)) {
         return [];
       }
       const out: string[] = [];
-      for (const item of parsed) {
-        if (typeof item === 'string' && item.length > 0 && out.indexOf(item) < 0) {
-          out.push(item);
+      const list: ESObject[] = parsed as ESObject[];
+      for (let i = 0; i < list.length; i++) {
+        const item: ESObject = list[i];
+        if (typeof item === 'string') {
+          const s: string = item as string;
+          if (s.length > 0 && out.indexOf(s) < 0) {
+            out.push(s);
+          }
         }
       }
       return out;

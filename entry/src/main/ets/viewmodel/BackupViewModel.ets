@@ -13,6 +13,7 @@
  *     恢复汇总里分组数如实展示但标注「不落库」。
  */
 
+import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
 import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION } from '../backup/BackupManager';
 import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
 import { DbProvider } from '../data/db/DbProvider';
@@ -473,7 +474,6 @@ export class DefaultBackupDataPort implements BackupDataPort {
 
 // ─────────────────────────── WebDAV（二期卡片，服务层已就绪） ───────────────────────────
 
-import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
 
 /** WebDAV 端口（测试用 Fake；默认实现直接 new WebDavClient） */
 export interface WebDavPort {

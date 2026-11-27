@@ -56,19 +56,19 @@ export const HTTP_TTS_KEY_PREFIX: string = 'httpTts:';
 
 /** 取字符串字段；缺失/类型不符 → def（对应 Kotlin readString） */
 function readStr(o: Record<string, ESObject>, key: string, def: string): string {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'string' ? v as string : def;
 }
 
 /** 取数值字段；缺失/类型不符 → def（对应 Kotlin readInt / readLong） */
 function readNum(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? v as number : def;
 }
 
 /** 取布尔字段；兼容 SQLite 的 0/1 与 "1"/"true"（对应 Kotlin readBool） */
 function readBool(o: Record<string, ESObject>, key: string, def: boolean): boolean {
-  const v = o[key];
+  const v: ESObject = o[key];
   if (typeof v === 'boolean') {
     return v as boolean;
   }
@@ -278,7 +278,7 @@ export class HttpTTS {
 
   /** loginUi 可能是字符串，也可能是 JSON 数组（上游 `if (loginUi is List<*>) GSON.toJson`） */
   private static readLoginUi(o: Record<string, ESObject>): string {
-    const v = o['loginUi'];
+    const v: ESObject = o['loginUi'];
     if (typeof v === 'string') {
       return v as string;
     }

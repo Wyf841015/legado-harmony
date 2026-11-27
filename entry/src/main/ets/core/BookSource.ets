@@ -212,7 +212,7 @@ export function createReviewRule(): ReviewRule {
 
 /** 从 JSON 对象里取字符串字段；缺失/类型不符返回 '' */
 function readStr(obj: Record<string, ESObject>, key: string): string {
-  const v = obj[key];
+  const v: ESObject = obj[key];
   return typeof v === 'string' ? v as string : '';
 }
 

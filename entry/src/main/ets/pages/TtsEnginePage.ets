@@ -99,7 +99,7 @@ export struct TtsEnginePage {
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
 
   /** 当前栏位（0 = HTTP 源 / 1 = 云端引擎） */
-  @State private tabIndex: number = TAB_HTTP;
+  @State private activeTabIndex: number = TAB_HTTP;
   /** 两栏各自的列表 */
   @State private httpEngines: TtsEngineConfig[] = [];
   @State private cloudEngines: TtsEngineConfig[] = [];
@@ -189,12 +189,12 @@ export struct TtsEnginePage {
 
   /** 当前栏位对应的引擎种类 */
   private tabKind(): TtsEngineKind {
-    return this.tabIndex === TAB_CLOUD ? TtsEngineKind.CLOUD : TtsEngineKind.HTTP;
+    return this.activeTabIndex === TAB_CLOUD ? TtsEngineKind.CLOUD : TtsEngineKind.HTTP;
   }
 
   /** 当前栏位是否云端 */
   private isCloudTab(): boolean {
-    return this.tabIndex === TAB_CLOUD;
+    return this.activeTabIndex === TAB_CLOUD;
   }
 
   /** 当前栏位的列表 */
@@ -204,7 +204,7 @@ export struct TtsEnginePage {
 
   /** 栏位切换：关掉进行中的编辑，避免草稿跨栏串味 */
   private onTabChange(index: number): void {
-    this.tabIndex = index;
+    this.activeTabIndex = index;
     this.editorVisible = false;
     this.problems = [];
     this.testText = '';
@@ -582,7 +582,7 @@ export struct TtsEnginePage {
     Column() {
       SegmentedControl({
         labels: [engineKindLabel(TtsEngineKind.HTTP), engineKindLabel(TtsEngineKind.CLOUD)],
-        selectedIndex: $tabIndex,
+        selectedIndex: $activeTabIndex,
         colors: this.colors,
         onChange: (e: SegmentChangeEvent): void => {
           this.onTabChange(e.index);

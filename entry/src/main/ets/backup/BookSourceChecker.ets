@@ -492,7 +492,7 @@ function checkExplore(src: BookSource, issues: BookSourceIssue[]): void {
     }
     return;
   }
-  const arr = JsonUtils.parseArray(src.exploreUrl);
+  const arr: ESObject[] | null = JsonUtils.parseArray(src.exploreUrl);
   if (arr === null) {
     issues.push(issue(BookSourceIssueLevel.WARNING, 'exploreUrl',
       '发现地址不是合法 JSON 数组（应为 [{"title":"分类","url":"…"}, …]），发现页会空白'));
@@ -506,7 +506,7 @@ function checkExplore(src: BookSource, issues: BookSourceIssue[]): void {
   // 元素必须带 title 与 url
   let missing: number = 0;
   for (let i = 0; i < arr.length; i++) {
-    const item = arr[i];
+    const item: ESObject = arr[i];
     if (!JsonUtils.isPlainObject(item)) {
       missing += 1;
       continue;

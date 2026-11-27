@@ -245,7 +245,7 @@ export class DbProvider {
         console.error(`[DbProvider] 回滚失败 code=${rbErr.code} ${rbErr.message}`);
       }
       console.error(`[DbProvider] 事务执行失败已回滚 code=${err.code} ${err.message}`);
-      throw raw;
+      throw new Error(`[DbProvider] 事务执行失败 code=${err.code} ${err.message}`);
     }
     await tx.commit();
     return result;

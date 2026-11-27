@@ -898,7 +898,7 @@ export struct ReadAloudPage {
         max: this.seekMax(),
         step: 1,
         suffix: '段',
-        enabled: this.controlsEnabled(),
+        isEnabled: this.controlsEnabled(),
         colors: this.colors,
         onChange: (e: SliderChangeEvent): void => {
           if (e.finished) {

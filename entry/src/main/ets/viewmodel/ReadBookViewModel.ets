@@ -37,7 +37,7 @@ import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader } from '../book/LocalBookLoader';
-import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
 import { FileUtils } from '../utils/FileUtils';
@@ -807,7 +807,7 @@ export class ReadBookViewModel {
     let text: string = '';
     try {
       const analyzer = new AnalyzeRule();
-      analyzer.setVariableStore(chapter);
+      analyzer.setVariableStore(chapter as RuleVariableStore);
       analyzer.setContent(resp.body, url);
       text = analyzer.getString(rule);
     } catch (raw) {
@@ -1009,7 +1009,7 @@ export class ReadBookViewModel {
       return '';
     }
     const analyzer = new AnalyzeRule();
-    analyzer.setVariableStore(chapter);
+    analyzer.setVariableStore(chapter as RuleVariableStore);
     analyzer.setContent(resp.body, url);
     const text: string = analyzer.getString(source.ruleContent.content);
     return this.applyContentRulePreprocess(source, text);
@@ -1302,8 +1302,8 @@ export class ReadBookViewModel {
    * 恢复滚动用的百分比字符串，直接喂给 `Scroll.initialOffset({ yOffset })`
    * （该属性只在首次布局生效，正好等于「开章时定位到上次读到的位置」）。
    */
-  restoreOffsetPercent(): string {
-    return (this.restoreRatio() * 100).toFixed(2) + '%';
+  restoreOffsetPercent(): `${number}%` {
+    return `${(this.restoreRatio() * 100).toFixed(2)}%` as `${number}%`;
   }
 
   /** 本章进度 0..1 */

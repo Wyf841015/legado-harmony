@@ -433,13 +433,13 @@ function emptyParseResult(): BookSourceParseResult {
 function findWrapperArray(obj: Record<string, ESObject>): ESObject[] | null {
   const names: string[] = ['bookSources', 'bookSource', 'sources', 'data', 'list'];
   for (let i = 0; i < names.length; i++) {
-    const value = obj[names[i]];
+    const value: ESObject = obj[names[i]];
     if (Array.isArray(value)) {
       return value as ESObject[];
     }
     // 有些导出把数组再包一层字符串
     if (typeof value === 'string') {
-      const arr = JsonUtils.parseArray((value as string).trim());
+      const arr: ESObject[] | null = JsonUtils.parseArray((value as string).trim());
       if (arr !== null) {
         return arr;
       }
@@ -475,7 +475,7 @@ export function parseBookSources(text: string): BookSourceParseResult {
   let items: ESObject[] = [];
   const first: string = src.charAt(0);
   if (first === '[') {
-    const arr = JsonUtils.parseArray(src);
+    const arr: ESObject[] | null = JsonUtils.parseArray(src);
     if (arr === null) {
       const f: BookSourceParseFailure = { index: 0, name: '', message: 'JSON 数组语法错误，无法解析' };
       result.failures.push(f);
@@ -489,7 +489,7 @@ export function parseBookSources(text: string): BookSourceParseResult {
       result.failures.push(f);
       return result;
     }
-    const wrapped = findWrapperArray(obj);
+    const wrapped: ESObject[] | null = findWrapperArray(obj);
     if (wrapped !== null) {
       items = wrapped;
     } else {

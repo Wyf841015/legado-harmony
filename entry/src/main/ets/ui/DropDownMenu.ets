@@ -148,7 +148,7 @@ export struct DropDownMenu {
   /** 面板选项区最大高度（vp） */
   @Prop maxPanelHeight: number = DROP_DOWN_PANEL_MAX_HEIGHT;
   /** 是否可交互 */
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   /** 面板底部是否显示「重置」 */
   @Prop showReset: boolean = false;
   /** 重置按钮文案 */
@@ -255,7 +255,7 @@ export struct DropDownMenu {
 
   /** 展开/收起：状态没变就不回调 */
   private setExpanded(next: boolean): void {
-    if (!this.enabled || !this.hasGroups()) {
+    if (!this.isEnabled || !this.hasGroups()) {
       return;
     }
     if (this.expanded === next) {
@@ -274,7 +274,7 @@ export struct DropDownMenu {
 
   /** 切换分组标签 */
   private switchGroup(index: number): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     this.activeGroupIndex = this.clampGroupIndex(index);
@@ -283,7 +283,7 @@ export struct DropDownMenu {
 
   /** 点某个选项：报告给页面；单选点完收起，多选保持展开 */
   private handleOptionTap(option: DropDownOption): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     const group: DropDownMenuGroup | undefined = this.activeGroup();
@@ -320,7 +320,7 @@ export struct DropDownMenu {
 
   /** 触发条文字色：展开态用 onSecondaryContainer，有选中用 primary，否则 onSurface */
   private triggerColor(): number {
-    if (!this.enabled || !this.hasGroups()) {
+    if (!this.isEnabled || !this.hasGroups()) {
       return Md3ColorScheme.withAlpha(this.colors.onSurface, DROP_DOWN_DISABLED_OPACITY);
     }
     if (this.expanded) {

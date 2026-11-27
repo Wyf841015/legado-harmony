@@ -81,7 +81,7 @@ function defaultColors(): Md3ColorScheme {
  *   只在本组件里当独立行用时可以直接 `import { ListItem } from '../ui/ListItem'`。
  */
 @Component
-export struct ListItem {
+export struct AppListItem {
   /** 标题 */
   title: string = '';
   /** 副标题（第二行小字），空串不占位 */
@@ -99,13 +99,13 @@ export struct ListItem {
   /** 是否显示底部分隔线 */
   showDivider: boolean = false;
   /** 是否可交互：false 时置灰且不响应点击 */
-  enabled: boolean = true;
+  isEnabled: boolean = true;
   /** 破坏性条目（删除/退出）标题用 error 色 */
   destructive: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   colors: Md3ColorScheme = defaultColors();
   /** 点击回调 */
-  onClick: () => void = () => {
+  onItemClick: () => void = () => {
   };
   /** 长按回调（为空也允许，只是没有长按行为） */
   onLongClick: () => void = () => {
@@ -120,7 +120,7 @@ export struct ListItem {
 
   /** 标题颜色：破坏性用 error，禁用用 38% 前景 */
   private titleColor(): number {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return Md3ColorScheme.withAlpha(this.colors.onSurface, LIST_ITEM_DISABLED_OPACITY);
     }
     return this.destructive ? this.colors.error : this.colors.onSurface;
@@ -128,7 +128,7 @@ export struct ListItem {
 
   /** 副标题/取值/箭头颜色：两级弱化 */
   private secondaryColor(): number {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, LIST_ITEM_DISABLED_OPACITY);
     }
     return this.colors.onSurfaceVariant;
@@ -145,7 +145,7 @@ export struct ListItem {
     if (explicit !== undefined) {
       return explicit;
     }
-    return this.enabled ? this.colors.primary : this.secondaryColor();
+    return this.isEnabled ? this.colors.primary : this.secondaryColor();
   }
 
   /** 图标底色：primary container 的弱化态 */
@@ -170,7 +170,7 @@ export struct ListItem {
 
   /** 触控状态位：按下叠 state layer，抬起/取消清掉 */
   private updatePressed(pressed: boolean): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     this.pressed = pressed;
@@ -178,15 +178,15 @@ export struct ListItem {
 
   /** 点击：禁用时吞掉 */
   private handleClick(): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
-    this.onClick();
+    this.onItemClick();
   }
 
   /** 长按：禁用时吞掉 */
   private handleLongClick(): boolean {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return false;
     }
     this.onLongClick();

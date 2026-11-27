@@ -278,7 +278,7 @@ export class JsonUtils {
         return null;
       }
       const rec: Record<string, ESObject> = cur as Record<string, ESObject>;
-      if (!Object.prototype.hasOwnProperty.call(rec, seg)) {
+      if (Object.keys(rec).indexOf(seg) < 0) {
         return null;
       }
       cur = rec[seg];
@@ -311,7 +311,7 @@ export class JsonUtils {
         return false;
       }
       const rec: Record<string, ESObject> = cur as Record<string, ESObject>;
-      if (!Object.prototype.hasOwnProperty.call(rec, seg)) {
+      if (Object.keys(rec).indexOf(seg) < 0) {
         return false;
       }
       cur = rec[seg];
@@ -440,7 +440,7 @@ export class JsonUtils {
     if (obj === null || obj === undefined) {
       return def;
     }
-    if (!Object.prototype.hasOwnProperty.call(obj, name)) {
+    if (Object.keys(obj).indexOf(name) < 0) {
       return def;
     }
     return JsonUtils.toStringValue(obj[name], def);
@@ -451,7 +451,7 @@ export class JsonUtils {
     if (obj === null || obj === undefined) {
       return def;
     }
-    if (!Object.prototype.hasOwnProperty.call(obj, name)) {
+    if (Object.keys(obj).indexOf(name) < 0) {
       return def;
     }
     return JsonUtils.toIntValue(obj[name], def);
@@ -462,7 +462,7 @@ export class JsonUtils {
     if (obj === null || obj === undefined) {
       return def;
     }
-    if (!Object.prototype.hasOwnProperty.call(obj, name)) {
+    if (Object.keys(obj).indexOf(name) < 0) {
       return def;
     }
     return JsonUtils.toFloatValue(obj[name], def);
@@ -473,7 +473,7 @@ export class JsonUtils {
     if (obj === null || obj === undefined) {
       return def;
     }
-    if (!Object.prototype.hasOwnProperty.call(obj, name)) {
+    if (Object.keys(obj).indexOf(name) < 0) {
       return def;
     }
     return JsonUtils.toBooleanValue(obj[name], def);

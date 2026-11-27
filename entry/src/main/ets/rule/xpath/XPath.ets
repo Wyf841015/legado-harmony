@@ -193,7 +193,7 @@ function numberToXPathString(value: number): string {
   if (!Number.isFinite(value)) {
     return value > 0 ? 'Infinity' : '-Infinity';
   }
-  if (Object.is(value, -0)) {
+  if (value === 0 && 1 / value < 0) {
     return '0';
   }
   return `${value}`;

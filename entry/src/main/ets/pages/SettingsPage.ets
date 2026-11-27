@@ -58,12 +58,12 @@ import { Md3ColorScheme, ThemeTokens, MD3_STATE_PRESS_OPACITY,
   MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_RADIUS_FULL, MD3_TOUCH_TARGET_MIN,
   MD3_ELEVATION_LEVEL1 } from '../theme/ThemeTokens';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
-import { ListItem as MdListItem } from '../ui/ListItem';
+import { AppListItem as MdListItem } from '../ui/ListItem';
 import { router } from '@kit.ArkUI';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
 import { AppSlider, SliderChangeEvent, SliderDragEvent } from '../ui/AppSlider';
 import { NumberStepper, StepperValueEvent } from '../ui/NumberStepper';
-import { ColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
+import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
 import { ToastHelper } from '../ui/ToastHelper';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
@@ -596,7 +596,7 @@ struct SettingsPage {
         })
         // 10 套配色按「代表色」排成色板，点色块即切整套 MD3 配色（写 AppStorage，全应用立即生效）
         Column() {
-          ColorPicker({
+          AppColorPicker({
             selectedColor: $schemeSwatch,
             palette: this.vm.schemeSwatchPalette(),
             showRecent: false,
@@ -636,7 +636,7 @@ struct SettingsPage {
           colors: this.colors,
         })
         Column() {
-          ColorPicker({
+          AppColorPicker({
             selectedColor: $backgroundSwatch,
             palette: this.vm.backgroundPalette(),
             recentColors: this.vm.recentBackgroundColors,
@@ -654,10 +654,10 @@ struct SettingsPage {
         MdListItem({
           title: '清空自定义背景色',
           subtitle: this.vm.hasCustomBackground() ? '退回阅读主题的预设底色' : '当前未使用自定义色',
-          enabled: this.vm.hasCustomBackground(),
+          isEnabled: this.vm.hasCustomBackground(),
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.onClearCustomBackground();
           },
         })
@@ -669,16 +669,16 @@ struct SettingsPage {
           showArrow: true,
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.pickBackgroundImage();
           },
         })
 
         MdListItem({
           title: '清除背景图',
-          enabled: this.vm.hasBackgroundImage(),
+          isEnabled: this.vm.hasBackgroundImage(),
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.onClearBackgroundImage();
           },
         })
@@ -766,7 +766,7 @@ struct SettingsPage {
           subtitle: '字号 / 排版 / 主题 / 翻页 / 繁简一并还原',
           destructive: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.openResetConfirm();
           },
         })
@@ -978,7 +978,7 @@ struct SettingsPage {
           showArrow: true,
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             router.pushUrl({ url: 'pages/BookSourcePage' });
           },
         })
@@ -988,7 +988,7 @@ struct SettingsPage {
           showArrow: true,
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             router.pushUrl({ url: 'pages/CacheManagePage' });
           },
         })
@@ -997,7 +997,7 @@ struct SettingsPage {
           subtitle: '本地 / WebDAV 备份与恢复',
           showArrow: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             router.pushUrl({ url: 'pages/BackupPage' });
           },
         })

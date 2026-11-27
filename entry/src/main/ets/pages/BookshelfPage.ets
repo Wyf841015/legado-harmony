@@ -31,7 +31,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_T
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
-import { ListItem as MdListItem } from '../ui/ListItem';
+import { AppListItem as MdListItem } from '../ui/ListItem';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -548,7 +548,7 @@ struct BookshelfPage {
             value: cell.progressText,
             showDivider: true,
             colors: this.colors,
-            onClick: (): void => {
+            onItemClick: (): void => {
               this.onCellClick(cell);
             },
             onLongClick: (): void => {
@@ -754,7 +754,7 @@ struct BookshelfPage {
           value: this.vm.sortDescending ? '降序' : '升序',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.vm.toggleSortDescending();
           }
         })
@@ -763,7 +763,7 @@ struct BookshelfPage {
           value: this.vm.bookSort === ShelfSort.DUR_CHAPTER_TIME ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.applySort(ShelfSort.DUR_CHAPTER_TIME);
           }
         })
@@ -772,7 +772,7 @@ struct BookshelfPage {
           value: this.vm.bookSort === ShelfSort.LATEST_CHAPTER_TIME ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.applySort(ShelfSort.LATEST_CHAPTER_TIME);
           }
         })
@@ -781,7 +781,7 @@ struct BookshelfPage {
           value: this.vm.bookSort === ShelfSort.LATEST_OR_DUR ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.applySort(ShelfSort.LATEST_OR_DUR);
           }
         })
@@ -790,7 +790,7 @@ struct BookshelfPage {
           value: this.vm.bookSort === ShelfSort.NAME ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.applySort(ShelfSort.NAME);
           }
         })
@@ -799,7 +799,7 @@ struct BookshelfPage {
           value: this.vm.bookSort === ShelfSort.AUTHOR ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.applySort(ShelfSort.AUTHOR);
           }
         })
@@ -808,7 +808,7 @@ struct BookshelfPage {
           value: this.vm.bookSort === ShelfSort.ORDER ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.applySort(ShelfSort.ORDER);
           }
         })
@@ -817,7 +817,7 @@ struct BookshelfPage {
           value: this.vm.filter === ShelfFilter.ALL ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.selectFilter(ShelfFilter.ALL);
           }
         })
@@ -826,7 +826,7 @@ struct BookshelfPage {
           value: this.vm.filter === ShelfFilter.UNREAD ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.selectFilter(ShelfFilter.UNREAD);
           }
         })
@@ -835,7 +835,7 @@ struct BookshelfPage {
           value: this.vm.filter === ShelfFilter.READING ? '当前' : '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.selectFilter(ShelfFilter.READING);
           }
         })
@@ -844,7 +844,7 @@ struct BookshelfPage {
           value: this.vm.filter === ShelfFilter.READ_FINISHED ? '当前' : '',
           showDivider: false,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.selectFilter(ShelfFilter.READ_FINISHED);
           }
         })

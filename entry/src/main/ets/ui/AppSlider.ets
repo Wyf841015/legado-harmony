@@ -127,7 +127,7 @@ export struct AppSlider {
   /** 标题；空串则不画标题行 */
   @Prop title: string = '';
   /** 是否可交互 */
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   /** 强调色覆盖（省略用 colors.primary） */
   accentColor?: number;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
@@ -294,7 +294,7 @@ export struct AppSlider {
 
   /** 气泡是否可见 */
   private bubbleVisible(): boolean {
-    if (!this.showBubble || !this.enabled) {
+    if (!this.showBubble || !this.isEnabled) {
       return false;
     }
     return this.dragging || this.alwaysShowBubble;
@@ -364,7 +364,7 @@ export struct AppSlider {
 
   /** 拖拽开始：记下基准值 */
   private beginDrag(): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     this.dragStartValue = this.value;
@@ -373,7 +373,7 @@ export struct AppSlider {
 
   /** 拖拽中：PanGesture 给的是相对位移，换算成区间上的增量 */
   private updateDrag(offsetX: number): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     const usable: number = this.usableWidth();
@@ -393,7 +393,7 @@ export struct AppSlider {
 
   /** 点轨道跳转：x 是相对轨道左边缘的 vp 坐标 */
   private handleTrackTap(x: number): void {
-    if (!this.enabled) {
+    if (!this.isEnabled) {
       return;
     }
     const width: number = this.measuredWidth();
@@ -470,7 +470,7 @@ export struct AppSlider {
     }
     .width('100%')
     .height(SLIDER_TOUCH_HEIGHT)
-    .enabled(this.enabled)
+    .enabled(this.isEnabled)
     .onAreaChange((oldValue: Area, newValue: Area) => {
       this.updateTrackWidth(Number(newValue.width));
     })
@@ -507,6 +507,6 @@ export struct AppSlider {
       this.trackView()
     }
     .width('100%')
-    .opacity(this.enabled ? 1 : SLIDER_DISABLED_OPACITY)
+    .opacity(this.isEnabled ? 1 : SLIDER_DISABLED_OPACITY)
   }
 }

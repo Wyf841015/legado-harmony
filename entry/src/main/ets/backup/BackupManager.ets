@@ -447,7 +447,7 @@ export class BackupManager {
     const sourceArr: ESObject[] | null = JsonUtils.getArray(root, 'bookSources');
     if (sourceArr !== null) {
       for (let i = 0; i < sourceArr.length; i++) {
-        const item = sourceArr[i];
+        const item: ESObject = sourceArr[i];
         if (!JsonUtils.isPlainObject(item)) {
           continue;
         }
@@ -461,7 +461,7 @@ export class BackupManager {
     const bookArr: ESObject[] | null = JsonUtils.getArray(root, 'books');
     if (bookArr !== null) {
       for (let i = 0; i < bookArr.length; i++) {
-        const item = bookArr[i];
+        const item: ESObject = bookArr[i];
         if (!JsonUtils.isPlainObject(item)) {
           continue;
         }
@@ -475,7 +475,7 @@ export class BackupManager {
     const groupArr: ESObject[] | null = JsonUtils.getArray(root, 'bookGroups');
     if (groupArr !== null) {
       for (let i = 0; i < groupArr.length; i++) {
-        const item = groupArr[i];
+        const item: ESObject = groupArr[i];
         if (!JsonUtils.isPlainObject(item)) {
           continue;
         }
@@ -486,7 +486,7 @@ export class BackupManager {
     const ruleArr: ESObject[] | null = JsonUtils.getArray(root, 'replaceRules');
     if (ruleArr !== null) {
       for (let i = 0; i < ruleArr.length; i++) {
-        const item = ruleArr[i];
+        const item: ESObject = ruleArr[i];
         if (!JsonUtils.isPlainObject(item)) {
           continue;
         }

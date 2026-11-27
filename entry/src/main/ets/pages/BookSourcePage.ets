@@ -51,7 +51,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import { SegmentedControl } from '../ui/SegmentedControl';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
-import { ListItem as MdListItem } from '../ui/ListItem';
+import { AppListItem as MdListItem } from '../ui/ListItem';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -1000,7 +1000,7 @@ struct BookSourcePage {
           value: `${this.vm.weightDialogCurrent}`,
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.vm.openWeightDialog(this.actionSheetUrl);
             this.closeActionSheet();
           },
@@ -1010,7 +1010,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.changeWeight(this.actionSheetUrl, true);
             this.closeActionSheet();
           },
@@ -1020,7 +1020,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.changeWeight(this.actionSheetUrl, false);
             this.closeActionSheet();
           },
@@ -1030,7 +1030,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.moveOrder(this.actionSheetUrl, true);
           },
         })
@@ -1039,7 +1039,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.moveOrder(this.actionSheetUrl, false);
           },
         })
@@ -1048,7 +1048,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.moveEdge(this.actionSheetUrl, true);
           },
         })
@@ -1057,7 +1057,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.moveEdge(this.actionSheetUrl, false);
           },
         })
@@ -1066,7 +1066,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.vm.openGroupDialogForSource(SourceGroupDialogAction.SET_GROUP, '',
               this.actionSheetUrl);
             this.closeActionSheet();
@@ -1077,7 +1077,7 @@ struct BookSourcePage {
           value: '',
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.vm.openGroupDialogForSource(SourceGroupDialogAction.ADD_GROUP, '',
               this.actionSheetUrl);
             this.closeActionSheet();
@@ -1088,7 +1088,7 @@ struct BookSourcePage {
           value: this.vm.groupTitle(),
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.vm.openGroupDialogForSource(SourceGroupDialogAction.REMOVE_GROUP,
               this.vm.groupFilter, this.actionSheetUrl);
             this.closeActionSheet();
@@ -1099,7 +1099,7 @@ struct BookSourcePage {
           value: this.vm.groupTitle(),
           showDivider: true,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.vm.openGroupDialog(SourceGroupDialogAction.RENAME, this.vm.groupFilter);
             this.closeActionSheet();
           },
@@ -1110,7 +1110,7 @@ struct BookSourcePage {
           destructive: true,
           showDivider: false,
           colors: this.colors,
-          onClick: (): void => {
+          onItemClick: (): void => {
             this.deleteOne(this.actionSheetUrl);
           },
         })

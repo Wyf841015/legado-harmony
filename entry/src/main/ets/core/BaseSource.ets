@@ -117,7 +117,7 @@ export function parseStringMap(json: string): Map<string, string> {
     const keys = Object.keys(obj);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      const v = obj[k];
+      const v: ESObject = obj[k];
       if (typeof v === 'string') {
         map.set(k, v as string);
       } else if (typeof v === 'number') {
@@ -456,18 +456,18 @@ export function parseLoginUiRows(json: string): LoginUiRow[] {
     return rows;
   }
   try {
-    const arr = JSON.parse(json) as ESObject[];
+    const arr: ESObject[] = JSON.parse(json) as ESObject[];
     if (arr === undefined || arr === null) {
       return rows;
     }
     for (let i = 0; i < arr.length; i++) {
       const item = arr[i] as Record<string, ESObject>;
-      const name = item['name'];
+      const name: ESObject = item['name'];
       if (typeof name !== 'string') {
         continue;
       }
-      const typeVal = item['type'];
-      const defVal = item['default'];
+      const typeVal: ESObject = item['type'];
+      const defVal: ESObject = item['default'];
       const row: LoginUiRow = {
         name: name as string,
         type: typeof typeVal === 'string' ? typeVal as string : '',

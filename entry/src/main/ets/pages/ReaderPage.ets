@@ -105,7 +105,7 @@ export struct ReaderPage {
       return '';
     }
     const record = params as Record<string, ESObject>;
-    const value = record['bookUrl'];
+    const value: ESObject = record['bookUrl'];
     if (typeof value === 'string') {
       return value as string;
     }

@@ -957,7 +957,8 @@ export class BookSourceRepository {
     }
     const arr: ESObject[] | null = JsonUtils.parseArray(raw);
     if (arr !== null) {
-      for (const item of arr) {
+      for (let i = 0; i < arr.length; i++) {
+          const item: ESObject = arr[i];
         const obj: Record<string, ESObject> | null = JsonUtils.isPlainObject(item)
           ? JsonUtils.deepCopyObject(item as Record<string, ESObject>)
           : null;

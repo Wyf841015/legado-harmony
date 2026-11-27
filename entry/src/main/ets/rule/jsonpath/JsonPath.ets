@@ -1462,7 +1462,7 @@ export class JsonPath {
       for (let k = 0; k < seg.keys.length; k++) {
         const key: JPKey = seg.keys[k];
         const name: string = key.isIndex ? key.index.toString() : key.name;
-        if (Object.prototype.hasOwnProperty.call(rec, name)) {
+        if (Object.keys(rec).indexOf(name) >= 0) {
           out.push(rec[name]);
         }
       }
@@ -1513,7 +1513,7 @@ export class JsonPath {
           continue;
         }
         const rec: Record<string, ESObject> = node as Record<string, ESObject>;
-        if (Object.prototype.hasOwnProperty.call(rec, seg.name)) {
+        if (Object.keys(rec).indexOf(seg.name) >= 0) {
           out.push(rec[seg.name]);
         }
       }

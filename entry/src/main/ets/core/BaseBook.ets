@@ -141,7 +141,7 @@ export function parseVariableMap(variable: string): Map<string, string> {
     const keys = Object.keys(obj);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      const v = obj[k];
+      const v: ESObject = obj[k];
       // 只收 string 值：书源变量表在 legado 里就是 HashMap<String, String>
       if (typeof v === 'string') {
         map.set(k, v as string);

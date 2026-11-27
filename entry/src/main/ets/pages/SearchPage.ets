@@ -40,7 +40,7 @@ import { SearchBar, SearchChangeSource, SearchHistoryEvent, SearchQueryEvent } f
 import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
-import { ListItem as MdListItem } from '../ui/ListItem';
+import { AppListItem as MdListItem } from '../ui/ListItem';
 import {
   Md3ColorScheme,
   MD3_ELEVATION_LEVEL1,
@@ -54,6 +54,14 @@ import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookRepository } from '../data/repository/BookRepository';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
+/** 书详情路由参数（ArkTS 要求对象字面量对应显式声明类型） */
+interface BookInfoRouteParams {
+  bookUrl: string;
+  origin: string;
+  name: string;
+  author: string;
+}
+
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 页面内边距（vp） */
@@ -386,7 +394,7 @@ struct SearchPage {
 
   /** 点结果行：进书籍详情（BookInfoPage 从路由参数读 bookUrl） */
   private openBook(cell: SearchResultCell): void {
-    const params: Record<string, ESObject> = {
+    const params: BookInfoRouteParams = {
       bookUrl: cell.bookUrl,
       origin: cell.origin,
       name: cell.name,
