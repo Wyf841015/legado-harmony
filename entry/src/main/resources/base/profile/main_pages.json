@@ -9,6 +9,7 @@
     "pages/ReadAloudPage",
     "pages/TtsEnginePage",
     "pages/CacheManagePage",
-    "pages/DownloadPage"
+    "pages/DownloadPage",
+    "pages/BackupPage"
   ]
 }

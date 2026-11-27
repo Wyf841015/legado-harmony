@@ -1,0 +1,390 @@
+/**
+ * BackupViewModel 断言测试 —— 真源码转译后跑一遍
+ *
+ * 运行：node test/backup_viewmodel_test.js
+ *
+ * VM 只依赖端口与类型面：backup/BackupManager、backup/BookSourceIO、data/db/DbProvider、
+ * data/dao/* 全部用类型桩（服务层本体由 .compiler 全量检查覆盖）；VM 的
+ * 文件命名/时间格式化/预览校验/恢复聚合是真逻辑，Fake 端口跑真流程。
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+
+const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+
+const cache = new Map();
+
+function transpile(file) {
+  const src = fs.readFileSync(file, 'utf8');
+  return ts.transpileModule(src, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.CommonJS,
+      experimentalDecorators: true,
+    },
+  }).outputText;
+}
+
+function resolveEts(fromFile, spec) {
+  if (!spec.startsWith('.')) {
+    return null;
+  }
+  const abs = path.resolve(path.dirname(fromFile), spec);
+  return abs.endsWith('.ets') ? abs : abs + '.ets';
+}
+
+const STUBS = {};
+
+function loadEts(file) {
+  if (cache.has(file)) {
+    return cache.get(file).exports;
+  }
+  const mod = { exports: {} };
+  cache.set(file, mod);
+  const code = transpile(file);
+  const fn = new Function('exports', 'module', 'require', code);
+  const req = (spec) => {
+    const target = resolveEts(file, spec);
+    if (target === null) {
+      return require(spec);
+    }
+    if (STUBS[target] !== undefined) {
+      return STUBS[target];
+    }
+    if (!fs.existsSync(target)) {
+      throw new Error('找不到模块: ' + spec + ' (from ' + file + ')');
+    }
+    return loadEts(target);
+  };
+  fn(mod.exports, mod, req);
+  return mod.exports;
+}
+
+/* ═══ 桩：backup/BackupManager（parse 用真 JSON 逻辑的最小实现） ═══ */
+
+class SnapshotStub {
+  constructor() {
+    this.version = 1;
+    this.createdAt = 0;
+    this.bookSources = [];
+    this.books = [];
+    this.bookGroups = [];
+    this.replaceRules = [];
+  }
+  counts() {
+    return {
+      bookSources: this.bookSources.length,
+      books: this.books.length,
+      bookGroups: this.bookGroups.length,
+      replaceRules: this.replaceRules.length,
+    };
+  }
+  isEmpty() {
+    return this.bookSources.length === 0 && this.books.length === 0
+      && this.bookGroups.length === 0 && this.replaceRules.length === 0;
+  }
+}
+
+const BACKUP_MANAGER_STUB = {
+  BACKUP_VERSION: 1,
+  BackupSnapshot: SnapshotStub,
+  BackupParseResult: null,
+  BackupManager: {
+    serialize: (snap, pretty) => JSON.stringify(snap, null, pretty ? 2 : 0),
+    parse: (text) => {
+      try {
+        const obj = JSON.parse(text);
+        const snap = new SnapshotStub();
+        snap.version = typeof obj.version === 'number' ? obj.version : 1;
+        snap.createdAt = typeof obj.createdAt === 'number' ? obj.createdAt : 0;
+        snap.bookSources = Array.isArray(obj.bookSources) ? obj.bookSources : [];
+        snap.books = Array.isArray(obj.books) ? obj.books : [];
+        snap.bookGroups = Array.isArray(obj.bookGroups) ? obj.bookGroups : [];
+        snap.replaceRules = Array.isArray(obj.replaceRules) ? obj.replaceRules : [];
+        return { ok: true, snapshot: snap, version: snap.version, error: '' };
+      } catch (e) {
+        return { ok: false, snapshot: null, version: 0, error: 'JSON 解析失败：' + e.message };
+      }
+    },
+    collectFromDaos: async (sourceDao, bookDao, ruleDao, groups, createdAt) => {
+      const snap = new SnapshotStub();
+      snap.bookSources = await sourceDao.all();
+      snap.books = await bookDao.getAll();
+      snap.replaceRules = await ruleDao.all();
+      snap.bookGroups = groups;
+      snap.createdAt = createdAt;
+      return snap;
+    },
+    restoreBookSources: async (dao, snap, mode) => {
+      return { inserted: snap.bookSources.length, updated: 0, skipped: 0,
+        duplicated: 0, duplicateDropped: 0, failed: 0, mode };
+    },
+    restoreBooks: async (dao, snap) => snap.books.length,
+    restoreReplaceRules: async (dao, snap) => snap.replaceRules.length,
+    describe: (snap) => {
+      const c = snap.counts();
+      return `书源 ${c.bookSources} 个 / 书籍 ${c.books} 本 / 分组 ${c.bookGroups} 个 / 替换规则 ${c.replaceRules} 条`;
+    },
+  },
+};
+STUBS[path.join(ETS, 'backup/BackupManager.ets')] = BACKUP_MANAGER_STUB;
+
+STUBS[path.join(ETS, 'backup/BookSourceIO.ets')] = {
+  BookSourceMergeMode: { OVERWRITE: 0, SKIP: 1, DUPLICATE: 2 },
+  BookSourceMergeResult: null,
+};
+
+STUBS[path.join(ETS, 'data/db/DbProvider.ets')] = {
+  DbProvider: class DbProvider {
+    static async awaitStore() {
+      return {};
+    }
+  },
+};
+STUBS[path.join(ETS, 'data/dao/BookSourceDao.ets')] = { BookSourceDao: class BookSourceDao {} };
+STUBS[path.join(ETS, 'data/dao/BookDao.ets')] = { BookDao: class BookDao {} };
+STUBS[path.join(ETS, 'data/dao/ReplaceRuleDao.ets')] = { ReplaceRuleDao: class ReplaceRuleDao {} };
+
+/* ═══ 载入被测模块 ═══ */
+
+const BVM = loadEts(path.join(ETS, 'viewmodel/BackupViewModel.ets'));
+
+/* ═══ 断言工具 ═══ */
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function check(group, name, actual, expected) {
+  if (Object.is(actual, expected)) {
+    passed += 1;
+  } else {
+    failed += 1;
+    failures.push(`[${group}] ${name}\n      期望: ${JSON.stringify(expected)}\n      实际: ${JSON.stringify(actual)}`);
+  }
+}
+
+function checkTrue(group, name, cond) {
+  if (cond) {
+    passed += 1;
+  } else {
+    failed += 1;
+    failures.push(`[${group}] ${name} 期望真，实际假`);
+  }
+}
+
+function checkContains(group, name, haystack, needle) {
+  if (typeof haystack === 'string' && haystack.indexOf(needle) >= 0) {
+    passed += 1;
+  } else {
+    failed += 1;
+    failures.push(`[${group}] ${name}\n      期望含: ${JSON.stringify(needle)}\n      实际: ${JSON.stringify(haystack)}`);
+  }
+}
+
+/* ═══ 纯函数 ═══ */
+
+check('backupFileName', '正常时间戳', BVM.backupFileName(1700000000000), 'legado_backup_1700000000000.json');
+check('backupFileName', 'NaN → 0', BVM.backupFileName(Number.NaN), 'legado_backup_0.json');
+check('backupFileName', '负数 → 0', BVM.backupFileName(-5), 'legado_backup_0.json');
+
+check('backupFileTime', '回读时间戳', BVM.backupFileTime('legado_backup_1700000000000.json'), 1700000000000);
+check('backupFileTime', '无关名 → 0', BVM.backupFileTime('other.json'), 0);
+check('backupFileTime', '坏数字 → 0', BVM.backupFileTime('legado_backup_abc.json'), 0);
+
+check('formatBackupTime', '0 → 未知时间', BVM.formatBackupTime(0), '未知时间');
+{
+  // 与测试侧同一 Date 逻辑计算期望（本地时区）
+  const t = 1764000000000;
+  const d = new Date(t);
+  const pad = (n) => (n < 10 ? '0' + String(n) : String(n));
+  const expect = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  check('formatBackupTime', '本地时区格式化', BVM.formatBackupTime(t), expect);
+}
+
+/* validateRestore */
+{
+  const bad = { ok: false, snapshot: null, version: 0, error: 'JSON 解析失败' };
+  check('validateRestore', '解析失败透传', BVM.validateRestore(bad), 'JSON 解析失败');
+  const noErr = { ok: false, snapshot: null, version: 0, error: '' };
+  check('validateRestore', '无错误文案 → 默认文案', BVM.validateRestore(noErr), '备份文件无法解析');
+  const empty = new SnapshotStub();
+  const emptyResult = { ok: true, snapshot: empty, version: 1, error: '' };
+  check('validateRestore', '空备份拒绝', BVM.validateRestore(emptyResult), '备份内容为空（四类数据都没有），无需恢复');
+  const high = new SnapshotStub();
+  high.bookSources = [{}];
+  const highResult = { ok: true, snapshot: high, version: 2, error: '' };
+  checkContains('validateRestore', '版本过高提示升级', BVM.validateRestore(highResult), '请先升级');
+  const okSnap = new SnapshotStub();
+  okSnap.bookSources = [{}];
+  const okResult = { ok: true, snapshot: okSnap, version: 1, error: '' };
+  check('validateRestore', 'v1 非空通过', BVM.validateRestore(okResult), '');
+}
+
+/* summaryFromMerge */
+{
+  const s = BVM.summaryFromMerge({ inserted: 3, updated: 2, skipped: 1,
+    duplicated: 0, duplicateDropped: 0, failed: 0 });
+  check('summaryFromMerge', 'inserted 映射', s.sourcesAdded, 3);
+  check('summaryFromMerge', 'updated 映射', s.sourcesUpdated, 2);
+  check('summaryFromMerge', 'skipped 映射', s.sourcesSkipped, 1);
+  check('summaryFromMerge', '汇总文本', s.text(), '书源 新增3/更新2/跳过1 · 书籍 0 · 规则 0');
+}
+
+/* ═══ Fake 端口 ═══ */
+
+class FakeDataPort {
+  constructor(snapshot) {
+    this.snap = snapshot;
+    this.calls = [];
+    this.mergeResult = { inserted: 2, updated: 1, skipped: 1,
+      duplicated: 0, duplicateDropped: 0, failed: 0 };
+    this.booksRestored = 4;
+    this.rulesRestored = 5;
+  }
+  async collect() {
+    this.calls.push('collect');
+    return this.snap;
+  }
+  async restoreSources(snap, mode) {
+    this.calls.push(['restoreSources', mode]);
+    return this.mergeResult;
+  }
+  async restoreBooks(snap) {
+    this.calls.push('restoreBooks');
+    return this.booksRestored;
+  }
+  async restoreRules(snap) {
+    this.calls.push('restoreRules');
+    return this.rulesRestored;
+  }
+}
+
+class FakeFilePort {
+  constructor() {
+    this.data = new Map();
+    this.saveCalls = [];
+    this.readCalls = [];
+  }
+  async saveText(name, content) {
+    this.saveCalls.push([name, content]);
+    this.data.set(name, content);
+    return '/data/backup/' + name;
+  }
+  async readText(p) {
+    this.readCalls.push(p);
+    const name = p.indexOf('/') >= 0 ? p.substring(p.lastIndexOf('/') + 1) : p;
+    const v = this.data.get(name);
+    if (v === undefined) {
+      throw new Error('备份文件不存在：' + name);
+    }
+    return v;
+  }
+}
+
+function makeSnapshot(nSources, nBooks, nGroups, nRules, createdAt) {
+  const s = new SnapshotStub();
+  s.bookSources = new Array(nSources).fill(0).map((_, i) => ({ url: 'u' + i }));
+  s.books = new Array(nBooks).fill(0).map((_, i) => ({ bookUrl: 'b' + i }));
+  s.bookGroups = new Array(nGroups).fill(0).map((_, i) => ({ id: i }));
+  s.replaceRules = new Array(nRules).fill(0).map((_, i) => ({ id: i }));
+  s.createdAt = createdAt;
+  return s;
+}
+
+(async () => {
+  /* createBackup：空数据拒绝 + 正常落盘 */
+  {
+    const emptyPort = new FakeDataPort(makeSnapshot(0, 0, 0, 0, 100));
+    const file = new FakeFilePort();
+    const vm = new BVM.BackupViewModel(emptyPort, file);
+    await vm.createBackup(1700000000000);
+    check('createBackup', '空数据不发文件写入', file.saveCalls.length, 0);
+    checkContains('createBackup', '空数据提示', vm.toastText, '没有可备份');
+
+    const port = new FakeDataPort(makeSnapshot(2, 3, 1, 4, 1700000000000));
+    const vm2 = new BVM.BackupViewModel(port, file);
+    await vm2.createBackup(1700000000000);
+    check('createBackup', '落盘 1 次', file.saveCalls.length, 1);
+    check('createBackup', '文件名', file.saveCalls[0][0], 'legado_backup_1700000000000.json');
+    checkTrue('createBackup', '内容含书源', file.saveCalls[0][1].indexOf('bookSources') >= 0);
+    check('createBackup', 'lastSavedName', vm2.lastSavedName, 'legado_backup_1700000000000.json');
+    check('createBackup', 'lastSavedPath', vm2.lastSavedPath, '/data/backup/legado_backup_1700000000000.json');
+    checkContains('createBackup', 'toast', vm2.toastText, '已备份到');
+
+    vm2.busy = true;
+    await vm2.createBackup(999);
+    check('createBackup', 'busy 拦截', file.saveCalls.length, 1);
+    vm2.busy = false;
+  }
+
+  /* preview + restore 全流程（备份→读回→恢复） */
+  {
+    const port = new FakeDataPort(makeSnapshot(4, 3, 2, 5, 1764000000000));
+    const file = new FakeFilePort();
+    const vm = new BVM.BackupViewModel(port, file);
+    await vm.createBackup(1764000000000);
+    const saved = file.saveCalls[0][0];
+
+    await vm.previewBackup('backup/' + saved);
+    check('preview', 'previewOk', vm.previewOk, true);
+    check('preview', '版本', vm.previewVersion, 1);
+    checkTrue('preview', 'describe 非空', vm.previewDescribe.length > 0);
+    check('preview', '无校验错误', vm.previewError, '');
+    check('canRestore', '预览通过可恢复', vm.canRestore(), true);
+
+    await vm.restore();
+    checkTrue('restore', '发起 restoreSources', port.calls.some((c) => c[0] === 'restoreSources'));
+    checkTrue('restore', '发起 restoreBooks', port.calls.some((c) => c === 'restoreBooks'));
+    checkTrue('restore', '发起 restoreRules', port.calls.some((c) => c === 'restoreRules'));
+    checkTrue('restore', '合并模式透传', port.calls.some((c) => c[0] === 'restoreSources' && c[1] === 0));
+    check('restore', '汇总书源', vm.summary.sourcesAdded, 2);
+    check('restore', '汇总书籍', vm.summary.booksRestored, 4);
+    check('restore', '汇总规则', vm.summary.rulesRestored, 5);
+    checkContains('restore', '分组未落库标注', vm.summary.groupsNote, '分组 2 个未落库');
+    checkContains('restore', '汇总文本', vm.summary.text(), '书源 新增2/更新1/跳过1 · 书籍 4 · 规则 5');
+    check('restore', 'toast 完成', vm.toastText, '恢复完成');
+  }
+
+  /* 未预览直接恢复 → 拒绝 */
+  {
+    const vm = new BVM.BackupViewModel(new FakeDataPort(null), new FakeFilePort());
+    await vm.restore();
+    checkTrue('restore', '未预览不落库', vm.toastText.length > 0 || vm.errorText.length > 0);
+  }
+
+  /* 冲突策略切换 */
+  {
+    const vm = new BVM.BackupViewModel(new FakeDataPort(null), new FakeFilePort());
+    check('mergeMode', '默认覆盖', vm.sourceMergeModeLabel(), '覆盖同名书源');
+    vm.setSourceMergeMode(1);
+    check('mergeMode', '跳过', vm.sourceMergeModeLabel(), '保留现有（跳过）');
+    vm.setSourceMergeMode(2);
+    check('mergeMode', '副本', vm.sourceMergeModeLabel(), '新建副本');
+  }
+
+  /* 恢复失败路径 */
+  {
+    const port = new FakeDataPort(makeSnapshot(1, 0, 0, 0, 1));
+    port.restoreBooks = async () => { throw new Error('db locked'); };
+    const file = new FakeFilePort();
+    const vm = new BVM.BackupViewModel(port, file);
+    await vm.createBackup(1);
+    await vm.previewBackup('legado_backup_1.json');
+    await vm.restore();
+    checkContains('restore', '错误落到 errorText', vm.errorText, 'db locked');
+    check('restore', 'busy 复位', vm.busy, false);
+  }
+})();
+
+setTimeout(() => {
+  process.stdout.write(`\n通过 ${passed} / 失败 ${failed}\n`);
+  if (failures.length > 0) {
+    process.stdout.write('\n失败明细:\n' + failures.map((f) => '  ✗ ' + f).join('\n') + '\n');
+    process.exit(1);
+  }
+  process.exit(0);
+}, 200);

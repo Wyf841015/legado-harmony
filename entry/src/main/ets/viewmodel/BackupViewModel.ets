@@ -1,0 +1,323 @@
+/**
+ * 备份恢复页 ViewModel —— 一切会算错的逻辑都在这里。
+ *
+ * 迁移自 legado: help/Backup.kt + help/storage/Restore.kt + ui/backup/BackupViewModel.kt
+ * （GPL-3.0）。服务层 backup/BackupManager.ets 已有快照/序列化/解析/恢复落库实现；
+ * 本层做「UI 状态 + 文件名/时间戳 + 预览校验 + 恢复汇总聚合」。
+ *
+ * 端口注入：BackupDataPort（DAO 读写）+ BackupFilePort（本地文件），测试用 Fake 跑真逻辑。
+ *
+ * 范围约定（诚实标注）：
+ *   · WebDAV：服务层已有配置/传输类型，本页一期只做本地备份/恢复，WebDAV 配置 UI 待接线；
+ *   · 分组恢复：P1 无 book_groups DAO，服务层 groupsToRestore 只给数据不落库，
+ *     恢复汇总里分组数如实展示但标注「不落库」。
+ */
+
+import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION } from '../backup/BackupManager';
+import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { BookDao } from '../data/dao/BookDao';
+import { ReplaceRuleDao } from '../data/dao/ReplaceRuleDao';
+import { relationalStore } from '@kit.ArkData';
+
+/** 数据端口：备份采集 + 恢复落库（默认实现委托 BackupManager + 真实 DAO） */
+export interface BackupDataPort {
+  collect(): Promise<BackupSnapshot>;
+  restoreSources(snap: BackupSnapshot, mode: BookSourceMergeMode): Promise<BookSourceMergeResult>;
+  restoreBooks(snap: BackupSnapshot): Promise<number>;
+  restoreRules(snap: BackupSnapshot): Promise<number>;
+}
+
+/** 文件端口：备份文本落盘 / 读取（默认实现写 filesDir/backup/） */
+export interface BackupFilePort {
+  saveText(fileName: string, content: string): Promise<string>;
+  readText(path: string): Promise<string>;
+}
+
+/** 备份文件名：legado_<UTC时间戳>.json（同 legado Backup.kt 的命名习惯） */
+export function backupFileName(nowMs: number): string {
+  const t: number = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : 0;
+  return `legado_backup_${t}.json`;
+}
+
+/** 备份文件名 → 时间戳（解析不出返回 0） */
+export function backupFileTime(fileName: string): number {
+  const m: string = 'legado_backup_';
+  const at: number = fileName.indexOf(m);
+  if (at < 0) {
+    return 0;
+  }
+  const rest: string = fileName.substring(at + m.length).replace('.json', '');
+  const n: number = Number(rest);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** 时间戳 → 本地展示（本地时区，页面直接绑） */
+export function formatBackupTime(nowMs: number): string {
+  if (!Number.isFinite(nowMs) || nowMs <= 0) {
+    return '未知时间';
+  }
+  const d: Date = new Date(nowMs);
+  const pad = (n: number): string => (n < 10 ? '0' + String(n) : String(n));
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
+    + `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 恢复前置校验：返回可直接展示的中文原因，空串 = 通过 */
+export function validateRestore(preview: BackupParseResult): string {
+  if (!preview.ok || preview.snapshot === null) {
+    return preview.error.length > 0 ? preview.error : '备份文件无法解析';
+  }
+  if (preview.snapshot.isEmpty()) {
+    return '备份内容为空（四类数据都没有），无需恢复';
+  }
+  if (preview.version > BACKUP_VERSION) {
+    return `备份版本 ${preview.version} 高于当前程序支持的 ${BACKUP_VERSION}，请先升级`;
+  }
+  return '';
+}
+
+/** 恢复汇总（扁平字段：页面直接绑，聚合在 VM 里算） */
+export class RestoreSummary {
+  sourcesAdded: number = 0;
+  sourcesUpdated: number = 0;
+  sourcesSkipped: number = 0;
+  booksRestored: number = 0;
+  rulesRestored: number = 0;
+  /** 分组只透传不落库（P1 无 DAO），如实标注 */
+  groupsNote: string = '';
+  isEmpty(): boolean {
+    return this.sourcesAdded === 0 && this.sourcesUpdated === 0 && this.sourcesSkipped === 0
+      && this.booksRestored === 0 && this.rulesRestored === 0;
+  }
+  text(): string {
+    return `书源 新增${this.sourcesAdded}/更新${this.sourcesUpdated}/跳过${this.sourcesSkipped}`
+      + ` · 书籍 ${this.booksRestored} · 规则 ${this.rulesRestored}${this.groupsNote}`;
+  }
+}
+
+/** BookSourceMergeResult → 汇总字段（服务层字段名在此对齐，改字段只动这里） */
+export function summaryFromMerge(result: BookSourceMergeResult): RestoreSummary {
+  const s: RestoreSummary = new RestoreSummary();
+  s.sourcesAdded = result.inserted;
+  s.sourcesUpdated = result.updated;
+  s.sourcesSkipped = result.skipped;
+  return s;
+}
+
+export class BackupViewModel {
+  private dataPort: BackupDataPort;
+  private filePort: BackupFilePort;
+
+  // ── 备份侧 ──
+  lastSavedPath: string = '';
+  lastSavedName: string = '';
+
+  // ── 预览（恢复侧第一步：读文件 → parse → 预览） ──
+  previewOk: boolean = false;
+  previewVersion: number = 0;
+  previewTime: string = '';
+  previewDescribe: string = '';
+  previewError: string = '';
+  /** 当前预览中的快照（确认恢复时直接用，避免二次解析） */
+  private previewSnapshot: BackupSnapshot | null = null;
+
+  // ── 恢复设置 ──
+  /** 书源冲突策略：0 覆盖 / 1 跳过 / 2 新建副本（默认覆盖，同 legado Restore） */
+  sourceMergeMode: BookSourceMergeMode = BookSourceMergeMode.OVERWRITE;
+
+  // ── 恢复结果 ──
+  summary: RestoreSummary | null = null;
+
+  // ── UI 状态 ──
+  busy: boolean = false;
+  errorText: string = '';
+  toastText: string = '';
+
+  constructor(dataPort: BackupDataPort, filePort: BackupFilePort) {
+    this.dataPort = dataPort;
+    this.filePort = filePort;
+  }
+
+  /** 采集 + 序列化 + 落盘；返回文件路径（错误落 errorText，busy 全程托管） */
+  async createBackup(nowMs: number): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.errorText = '';
+    try {
+      const snap: BackupSnapshot = await this.dataPort.collect();
+      if (snap.isEmpty()) {
+        this.toastText = '当前没有可备份的数据（书源/书籍/规则都是空的）';
+        return;
+      }
+      const text: string = BackupManager.serialize(snap, true);
+      const name: string = backupFileName(nowMs);
+      const path: string = await this.filePort.saveText(name, text);
+      this.lastSavedPath = path;
+      this.lastSavedName = name;
+      this.toastText = `已备份到 ${name}`;
+    } catch (raw) {
+      this.errorText = '备份失败：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 读取备份文本 → 解析 → 预览字段（不落库） */
+  async previewBackup(path: string): Promise<void> {
+    if (this.busy || path.length === 0) {
+      return;
+    }
+    this.busy = true;
+    this.errorText = '';
+    this.resetPreview();
+    try {
+      const text: string = await this.filePort.readText(path);
+      this.applyParsed(BackupManager.parse(text));
+    } catch (raw) {
+      this.errorText = '读取备份失败：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 直接解析文本（页面从文件选择器拿到内容时用） */
+  previewText(text: string): void {
+    this.errorText = '';
+    this.resetPreview();
+    this.applyParsed(BackupManager.parse(text));
+  }
+
+  private resetPreview(): void {
+    this.previewOk = false;
+    this.previewVersion = 0;
+    this.previewTime = '';
+    this.previewDescribe = '';
+    this.previewError = '';
+    this.previewSnapshot = null;
+    this.summary = null;
+  }
+
+  private applyParsed(result: BackupParseResult): void {
+    this.previewOk = result.ok;
+    this.previewVersion = result.version;
+    if (!result.ok || result.snapshot === null) {
+      this.previewError = result.error;
+      this.previewSnapshot = null;
+      return;
+    }
+    const snap: BackupSnapshot = result.snapshot;
+    this.previewSnapshot = snap;
+    this.previewTime = formatBackupTime(snap.createdAt);
+    this.previewDescribe = BackupManager.describe(snap);
+    this.previewError = validateRestore(result);
+  }
+
+  /** 预览通过才允许恢复（页面按钮 enabled 绑它） */
+  canRestore(): boolean {
+    return this.previewOk && this.previewSnapshot !== null && this.previewError.length === 0;
+  }
+
+  setSourceMergeMode(mode: BookSourceMergeMode): void {
+    this.sourceMergeMode = mode;
+  }
+
+  /** 书源冲突策略文案（页面直接绑） */
+  sourceMergeModeLabel(): string {
+    switch (this.sourceMergeMode) {
+      case BookSourceMergeMode.OVERWRITE:
+        return '覆盖同名书源';
+      case BookSourceMergeMode.SKIP:
+        return '保留现有（跳过）';
+      case BookSourceMergeMode.DUPLICATE:
+        return '新建副本';
+      default:
+        return '覆盖同名书源';
+    }
+  }
+
+  /** 执行恢复（危险操作：页面二次确认后调用；预览快照为空时拒绝并提示） */
+  async restore(): Promise<void> {
+    if (this.previewSnapshot === null) {
+      this.toastText = '请先解析备份文件';
+      return;
+    }
+    if (this.busy) {
+      return;
+    }
+    if (!this.canRestore()) {
+      this.toastText = this.previewError.length > 0 ? this.previewError : '请先选择备份文件';
+      return;
+    }
+    this.busy = true;
+    this.errorText = '';
+    try {
+      const snap: BackupSnapshot = this.previewSnapshot;
+      const merge: BookSourceMergeResult =
+        await this.dataPort.restoreSources(snap, this.sourceMergeMode);
+      const s: RestoreSummary = summaryFromMerge(merge);
+      s.booksRestored = await this.dataPort.restoreBooks(snap);
+      s.rulesRestored = await this.dataPort.restoreRules(snap);
+      if (snap.bookGroups.length > 0) {
+        s.groupsNote = `（分组 ${snap.bookGroups.length} 个未落库）`;
+      }
+      this.summary = s;
+      this.toastText = s.isEmpty() ? '备份与现有数据一致，未做修改' : '恢复完成';
+    } catch (raw) {
+      this.errorText = '恢复失败：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+/** 进程内文件端口兜底（真实落盘由装配层注入 fileIo 实现；重启丢失） */
+export class MemoryBackupFilePort implements BackupFilePort {
+  private data: Map<string, string> = new Map<string, string>();
+  async saveText(fileName: string, content: string): Promise<string> {
+    this.data.set(fileName, content);
+    return 'memory://backup/' + fileName;
+  }
+  async readText(path: string): Promise<string> {
+    const name: string = path.indexOf('/') >= 0 ? path.substring(path.lastIndexOf('/') + 1) : path;
+    const value: string | undefined = this.data.get(name);
+    if (value === undefined) {
+      throw new Error('备份文件不存在：' + name);
+    }
+    return value;
+  }
+}
+
+/** 默认装配：真实 DAO 落库（页面 import 用；分组无 DAO，恢复侧不落库） */
+export class DefaultBackupDataPort implements BackupDataPort {
+  async collect(): Promise<BackupSnapshot> {
+    const store = await DbProvider.awaitStore();
+    const sourceDao: BookSourceDao = new BookSourceDao(store);
+    const bookDao: BookDao = new BookDao(store);
+    const ruleDao: ReplaceRuleDao = new ReplaceRuleDao(store);
+    // 分组实体无 DAO（P1），备份侧传空数组：书分组计数为 0 如实展示
+    return BackupManager.collectFromDaos(sourceDao, bookDao, ruleDao, [], Date.now());
+  }
+  restoreSources(snap: BackupSnapshot, mode: BookSourceMergeMode): Promise<BookSourceMergeResult> {
+    return this.withStore(async (store): Promise<BookSourceMergeResult> => {
+      return BackupManager.restoreBookSources(new BookSourceDao(store), snap, mode);
+    });
+  }
+  restoreBooks(snap: BackupSnapshot): Promise<number> {
+    return this.withStore(async (store): Promise<number> => {
+      return BackupManager.restoreBooks(new BookDao(store), snap);
+    });
+  }
+  restoreRules(snap: BackupSnapshot): Promise<number> {
+    return this.withStore(async (store): Promise<number> => {
+      return BackupManager.restoreReplaceRules(new ReplaceRuleDao(store), snap);
+    });
+  }
+  private async withStore<T>(fn: (store: relationalStore.RdbStore) => Promise<T>): Promise<T> {
+    const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+    return fn(store);
+  }
+}
