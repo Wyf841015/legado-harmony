@@ -15,7 +15,7 @@
  */
 
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
-  RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
+  DefaultWebDavPort, RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
 import { WebDavEntry } from '../backup/BackupManager';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -34,6 +34,8 @@ struct BackupPage {
 
   aboutToAppear(): void {
     this.vm.setSourceMergeMode(BookSourceMergeMode.OVERWRITE);
+    // 装配 WebDAV 端口：之前只在测试里注入过，生产链路恒提示「WebDAV 未装配」（P1）
+    this.vm.setWebDavPort(new DefaultWebDavPort());
   }
 
   private doBackup(): void {

@@ -1045,16 +1045,16 @@ export class WebDavClient {
     return this.send('DELETE', url, '', '', '');
   }
 
-  /** 校验账号：PROPFIND 根目录，401 之外都算「连得上」 */
+  /** 校验账号：PROPFIND 根目录，仅 2xx/207 视为连得上 */
   async check(): Promise<WebDavResult> {
     const result: WebDavResult = await this.propfind('', 0);
-    if (result.code === 401) {
-      return result;
+    const success: boolean = (result.code >= 200 && result.code < 300) || result.code === 207;
+    if (success) {
+      return davResult(true, result.code, '', '');
     }
-    if (result.code === 0) {
-      return result;
-    }
-    return davResult(true, result.code, '', '');
+    // 401/403/404/500/503/网络错误(code=0) 一律按失败返回，不再误报连通（P1）
+    return davResult(false, result.code, result.message.length > 0
+      ? result.message : ('WebDAV 校验失败，HTTP ' + result.code), '');
   }
 
   // ── 备份业务 ──

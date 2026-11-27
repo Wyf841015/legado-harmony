@@ -29,6 +29,12 @@ struct DownloadPage {
     this.vm.refresh();
   }
 
+  /** 从书详情/其它页返回时刷新下载进度（P1：之前只在 aboutToAppear 刷一次，
+   *  下载中 percent/stateLabel 停在同一帧） */
+  onPageShow(): void {
+    this.vm.refresh();
+  }
+
   private doResumeFailed(): void {
     if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('没有可续传的任务，请先在书详情页发起下载');

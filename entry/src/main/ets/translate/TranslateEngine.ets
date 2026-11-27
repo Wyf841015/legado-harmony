@@ -450,7 +450,9 @@ export class TranslateEngineRegistry {
 
   /** 注册（同名覆盖，不改变它在列表中的位置） */
   register(engine: TranslateEngine): TranslateEngineRegistry {
-    const name: string = engine.name.trim();
+    // 与 get() 一致统一 lowercase：否则自定义大写名引擎 register 存 'MyEngine'、
+    // get() 查 'myengine' 恒 miss、getOrDefault 永远回落第一个（P2）
+    const name: string = engine.name.trim().toLowerCase();
     if (name.length === 0) {
       throw new Error('翻译引擎名不能为空');
     }

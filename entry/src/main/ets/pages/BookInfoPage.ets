@@ -144,8 +144,9 @@ function paramText(params: Record<string, ESObject>, key: string): string {
 @Entry
 @Component
 export struct BookInfoPage {
-  /** 书地址；路由进入时由调用方通过 router.pushUrl({ params: { bookUrl } }) 传入 */
-  @Prop bookUrl: string = '';
+  /** 书地址。@Entry 根组件没有父级，@Prop 恒为 '' 且触发编译 WARN；
+   * 改为普通字段，统一由 router.getParams() 提供（P1） */
+  private bookUrl: string = '';
 
   /** 全部派生状态（扁平字段，见 ViewModel 文件头） */
   @State private vm: BookInfoViewModel =
@@ -234,7 +235,7 @@ export struct BookInfoPage {
     ToastHelper.long('操作失败：' + reason);
   }
 
-  /** 书地址来源：优先 @Prop，其次路由参数 */
+  /** 书地址来源：预留字段优先，其次路由参数 */
   private resolveBookUrl(): string {
     if (this.bookUrl.length > 0) {
       return this.bookUrl;

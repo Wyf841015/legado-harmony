@@ -452,10 +452,24 @@ export class FileUtils {
       await fs.rename(tempPath, path);
       return true;
     } catch (e) {
-      // 个别场景 rename 不能覆盖已存在目标：退回原地写
-      const ok: boolean = await FileUtils.writeText(path, text, charset);
-      await FileUtils.deletePath(tempPath, true);
-      return ok;
+      // 个别场景 rename 不能覆盖已存在目标：先删目标再 rename。
+      // 绝不退回 writeText(path) 原地 CREATE|TRUNC —— 那正是原子写要防的半截文件（P1）。
+      try {
+        await fs.unlink(path);
+      } catch (unlinkErr) {
+        // 目标不存在（ENOENT）也算可继续，rename 会自行成功
+      }
+      let renamed: boolean = false;
+      try {
+        await fs.rename(tempPath, path);
+        renamed = true;
+      } catch (renameErr) {
+        renamed = false;
+      }
+      if (!renamed) {
+        await FileUtils.deletePath(tempPath, true);
+      }
+      return renamed;
     }
   }
 

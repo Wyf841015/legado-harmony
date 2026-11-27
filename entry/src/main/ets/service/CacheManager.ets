@@ -22,6 +22,9 @@
 import { FileUtils } from '../utils/FileUtils';
 import { ChapterCache, BookCacheEntry } from './ChapterCache';
 
+/** 缓存书籍目录名格式：<safeName>_<16位hex hash>；其它名字一律不是我们创建的缓存目录（P1 删除守卫） */
+const BOOK_CACHE_DIR_PATTERN: RegExp = /^[A-Za-z0-9_-]+_[0-9a-f]{16}$/;
+
 /** 默认的缓存保留天数（超过则视为过期）。0 表示不按时间淘汰 */
 export const CACHE_DEFAULT_MAX_AGE_DAYS: number = 30;
 
@@ -227,7 +230,7 @@ export class CacheManager {
       if (book.accessTime() >= cutoffMs) {
         continue;
       }
-      const ok: boolean = await CacheManager.removeEntry(book);
+      const ok: boolean = await CacheManager.removeEntry(book, protect);
       if (!ok) {
         continue;
       }
@@ -276,7 +279,7 @@ export class CacheManager {
       const book: CacheBookEntry = books[i];
       if (book.bookUrl.length === 0) {
         // 没有 meta 的目录：无从得知是否受保护，直接当垃圾清掉
-        const okOrphan: boolean = await CacheManager.removeEntry(book);
+        const okOrphan: boolean = await CacheManager.removeEntry(book, protect);
         if (okOrphan) {
           total -= book.bytes;
           result.removedBooks++;
@@ -289,7 +292,7 @@ export class CacheManager {
       if (protect.has(book.bookUrl)) {
         continue;
       }
-      const ok: boolean = await CacheManager.removeEntry(book);
+      const ok: boolean = await CacheManager.removeEntry(book, protect);
       if (!ok) {
         continue;
       }
@@ -341,12 +344,21 @@ export class CacheManager {
   // ────────────────────────── 内部 ──────────────────────────
 
   /** 删一条缓存记录：优先按 bookUrl 走 ChapterCache；meta 缺失时按目录名删 */
-  private static async removeEntry(entry: CacheBookEntry): Promise<boolean> {
+  private static async removeEntry(entry: CacheBookEntry, protect: Set<string>): Promise<boolean> {
     if (entry.bookUrl.length > 0) {
+      // 保护名单里的书（含正在读/正在下）绝不因 meta 缺失被误删
+      if (protect.has(entry.bookUrl)) {
+        return false;
+      }
       return await ChapterCache.removeBook(entry.bookUrl);
     }
+    // bookUrl 为空 = meta 缺失的孤儿目录。只删「确实是我们生成的」名字，
+    // 避免 root 被 setRootDir 指向任意目录时把无关内容一起删掉（P1）
+    if (!BOOK_CACHE_DIR_PATTERN.test(entry.dirName)) {
+      return false;
+    }
     const root: string = ChapterCache.rootDir();
-    if (root.length === 0 || entry.dirName.length === 0) {
+    if (root.length === 0) {
       return false;
     }
     return await FileUtils.deletePath(FileUtils.getPath(root, [entry.dirName]), true);

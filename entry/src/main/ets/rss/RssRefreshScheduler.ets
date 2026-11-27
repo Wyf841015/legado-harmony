@@ -62,6 +62,16 @@ export const RSS_REFRESH_MAX_CONCURRENCY: number = 16;
 
 // ═══════════════════════ 类型 ═══════════════════════
 
+/**
+ * 单次刷新的有效性令牌（P2 超时反写修复）。
+ * withTimeout 超时后滞后完成的 refreshOne 仍会继续执行，若不拦截，
+ * 它会把 outcome.ok 从 false 覆盖回 true、并错误推进水位。
+ * 超时时置 valid=false，refreshOne 在写结果/水位前检查，杜绝滞后写入。
+ */
+class RssRefreshToken {
+  valid: boolean = true;
+}
+
 /** 单个源的刷新结果 */
 export class RssSourceOutcome {
   sourceUrl: string = '';
@@ -425,12 +435,15 @@ export class RssRefreshScheduler {
       this.peakActive = this.activeCount;
     }
     const startedAt: number = Date.now();
+    const token: RssRefreshToken = new RssRefreshToken();
     try {
       if (listener !== null) {
         listener.onSourceStart(source);
       }
-      await this.withTimeout(this.refreshOne(source, opts, outcome), opts.timeoutMs);
+      await this.withTimeout(this.refreshOne(source, opts, outcome, token), opts.timeoutMs);
     } catch (e) {
+      // 超时/异常：作废令牌，滞后完成的 refreshOne 不得再写 ok / 推进水位
+      token.valid = false;
       outcome.ok = false;
       outcome.error = '源刷新异常: ' + rssErrorText(e);
     } finally {
@@ -447,7 +460,7 @@ export class RssRefreshScheduler {
 
   /** 真正干活：取 → 解析 → 增量过滤 → 去重合并 → 推进水位 */
   private async refreshOne(source: RssSource, opts: RssRefreshOptions,
-    outcome: RssSourceOutcome): Promise<void> {
+    outcome: RssSourceOutcome, token: RssRefreshToken): Promise<void> {
     const sortName: string = source.sourceName;
     const listUrl: string = RssRefreshScheduler.listUrlOf(source);
     if (listUrl.length === 0) {
@@ -477,6 +490,9 @@ export class RssRefreshScheduler {
       if (parsed.warnings.length > 0) {
         outcome.error = '列表解析失败: ' + parsed.firstWarning();
         return;
+      }
+      if (!token.valid) {
+        return;  // 已超时，滞后任务不得把结果翻成成功
       }
       outcome.ok = true;
       outcome.error = '';
@@ -508,6 +524,9 @@ export class RssRefreshScheduler {
     outcome.updated = merged.updated.length;
     outcome.addedArticles = merged.added;
 
+    if (!token.valid) {
+      return;  // 已超时，滞后任务不得推进水位 / 反写 ok=true（P2）
+    }
     // 推进水位：取本轮**全部**条目的最大时间（含被过滤掉的，避免水位倒退）
     let maxMillis: number = 0;
     for (let i = 0; i < parsed.items.length; i++) {

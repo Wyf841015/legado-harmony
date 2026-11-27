@@ -397,6 +397,10 @@ export class RssSubscriber {
 
   /** 从收藏实体重建标记（装配层启动时灌一次即可） */
   setStarredKeys(origins: string[], links: string[]): void {
+    if (origins.length !== links.length) {
+      console.warn('[RssSubscriber] setStarredKeys 两数组长度不等 (' +
+        origins.length + ' vs ' + links.length + ')，多余的标记会被丢弃（P2）');
+    }
     const n: number = origins.length < links.length ? origins.length : links.length;
     for (let i = 0; i < n; i++) {
       this.setStar(origins[i], links[i], true);

@@ -162,7 +162,17 @@ export struct ReadAloudPage {
    * 否则用户配完引擎回来还是一屏空态。
    */
   onPageShow(): void {
-    if (this.loading || this.bootFailed) {
+    if (this.loading) {
+      return;
+    }
+    // bootFailed 时不能跳过刷新：用户可能刚在引擎页修好配置，
+    // 这里要先清失败态再重扫引擎列表，否则永远停在错误屏（P2）
+    if (this.bootFailed) {
+      this.bootFailed = false;
+      this.refreshEnginesFromStore();
+      if (this.engines.length > 0 && this.bookUrl.length > 0) {
+        this.boot();
+      }
       return;
     }
     this.refreshEnginesFromStore();

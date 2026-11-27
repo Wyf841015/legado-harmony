@@ -103,6 +103,11 @@ struct BookshelfPage {
     this.reload();
   }
 
+  /** 从阅读页/加书流程返回时重拉书架，进度与分组角标不会陈旧（P1） */
+  onPageShow(): void {
+    this.reload();
+  }
+
   /* ═══════════ 非 build 逻辑（可被类型检查；只做取色与转发） ═══════════ */
 
   /** 加载书架 + 分组角标 */
