@@ -1,0 +1,26 @@
+/**
+ * 漫画（设置 → 漫画）。
+ *
+ * 对照 legado-with-MD3 上游路由 MainRouteSettingsManga。
+ * 具体设置项定义在 settings/SettingsPageDefs.ets（配置驱动），
+ * 渲染与持久化统一走 ui/SettingsListShell.ets —— 本文件只负责把配置挂到壳上。
+ *
+ * 注意：@Entry 的 build 根节点必须是容器组件，所以自定义组件外面包了一层 Column。
+ */
+import { SettingsListShell } from '../ui/SettingsListShell';
+import { SETTINGS_MANGA_GROUPS } from '../settings/SettingsPageDefs';
+
+@Entry
+@Component
+struct SettingsMangaPage {
+  build() {
+    Column() {
+      SettingsListShell({
+        title: '漫画',
+        groups: SETTINGS_MANGA_GROUPS
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+}

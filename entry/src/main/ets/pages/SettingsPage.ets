@@ -1004,6 +1004,86 @@ struct SettingsPage {
             router.pushUrl({ url: 'pages/BackupPage' });
           },
         })
+        MdListItem({
+          title: '其它设置',
+          subtitle: '界面 / 行为 / 数据习惯',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsOtherPage' });
+          },
+        })
+        MdListItem({
+          title: '封面',
+          subtitle: '封面来源与缓存、封面相册',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsCoverPage' });
+          },
+        })
+        MdListItem({
+          title: '下载与缓存',
+          subtitle: '并发数 / 重试 / 仅 Wi-Fi',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsDownloadPage' });
+          },
+        })
+        MdListItem({
+          title: '翻译',
+          subtitle: '翻译接口、目标语言与行为',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsTranslationPage' });
+          },
+        })
+        MdListItem({
+          title: '漫画',
+          subtitle: '翻页方向、裁边、预加载',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsMangaPage' });
+          },
+        })
+        MdListItem({
+          title: '气泡',
+          subtitle: '气泡大小、透明度与反馈',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsBubblePage' });
+          },
+        })
+        MdListItem({
+          title: '隐私',
+          subtitle: '数据保护与网络匿名',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsPrivatePage' });
+          },
+        })
+        MdListItem({
+          title: '实验室',
+          subtitle: '实验性功能与调试开关',
+          showArrow: true,
+          showDivider: false,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/SettingsLabPage' });
+          },
+        })
       }
     }
   }

@@ -27,6 +27,14 @@
     "pages/RssSourceManagePage",
     "pages/RssSourceEditPage",
     "pages/RssFavoritesPage",
-    "pages/RuleSubPage"
+    "pages/RuleSubPage",
+    "pages/SettingsOtherPage",
+    "pages/SettingsLabPage",
+    "pages/SettingsTranslationPage",
+    "pages/SettingsMangaPage",
+    "pages/SettingsPrivatePage",
+    "pages/SettingsBubblePage",
+    "pages/SettingsCoverPage",
+    "pages/SettingsDownloadPage"
   ]
 }
