@@ -17,3 +17,6 @@ oh_modules/
 .vscode/
 *.iml
 .DS_Store
+
+# legado 参考源码（sparse checkout 得来，2.4MB，可随时重建，不入库）
+.reference/
