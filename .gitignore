@@ -20,3 +20,6 @@ oh_modules/
 
 # legado 参考源码（sparse checkout 得来，2.4MB，可随时重建，不入库）
 .reference/
+
+# 阅读器 ViewModel 转译产物（node tools/reader-verify/build.js 生成）
+tools/reader-verify/out/
