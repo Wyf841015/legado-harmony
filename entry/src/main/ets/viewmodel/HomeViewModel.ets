@@ -1,0 +1,159 @@
+/**
+ * 首页（阅读仪表盘）ViewModel。
+ *
+ * 迁移来源：legado app/src/main/java/io/legado/app/ui/main/home/
+ *   · HomeViewModel.kt   → 本类（总阅读本数 / 总时长 / 当日时长 / 最近阅读）
+ *   · HomeContract.kt    → HomeDashboardUi 的字段就落在这里
+ *   · HomeScreen.kt(1463 行) → pages/HomePage.ets 的卡片顺序
+ *
+ * 统计口径直接复用 data/dao/ReadRecordDao.ets 里已与 Kotlin 对齐的三个查询：
+ *   · getTotalReadTime()             → sum(readTime)（毫秒）
+ *   · observeTotalReadBookCount()    → 按 (bookName, bookAuthor) 去重的书目数
+ *   · observeReadTimeByDate(date)    → 当日总时长
+ *   · observeRecentHomeBooks(limit)  → 最近阅读（LEFT JOIN books 取封面与进度）
+ * 这些查询此前是已实现未接线（首页缺失），这里正式接上。
+ */
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
+import { ReadRecordDao, HomeRecentBookRow } from '../data/dao/ReadRecordDao';
+
+/** 最近阅读卡片展示条数（上游 HomeDashboard 同量级） */
+const RECENT_LIMIT: number = 5;
+
+/** 毫秒 → 小时（保留 1 位小数，纯展示） */
+function msToHours(ms: number): number {
+  return Math.round(ms / 360000) / 10;
+}
+
+/** 毫秒 → 分钟（向下取整） */
+function msToMinutes(ms: number): number {
+  return Math.floor(ms / 60000);
+}
+
+/** 今日日期（yyyy-MM-dd，本地时区；与 readRecord 的日期列格式一致） */
+function todayText(): string {
+  const d: Date = new Date();
+  const y: number = d.getFullYear();
+  const m: number = d.getMonth() + 1;
+  const day: number = d.getDate();
+  const mm: string = m < 10 ? `0${m}` : `${m}`;
+  const dd: string = day < 10 ? `0${day}` : `${day}`;
+  return `${y}-${mm}-${dd}`;
+}
+
+@Observed
+export class HomeViewModel {
+  private recordDao: ReadRecordDao | null = null;
+
+  /* ── 仪表盘数据 ── */
+
+  /** 累计阅读书目数（同名同作者只算一本） */
+  totalReadBooks: number = 0;
+  /** 累计阅读时长（毫秒） */
+  totalReadTimeMs: number = 0;
+  /** 今日阅读时长（毫秒） */
+  todayReadTimeMs: number = 0;
+  /** 最近阅读（最多 RECENT_LIMIT 条） */
+  recentBooks: HomeRecentBookRow[] = [];
+
+  /* ── 状态 ── */
+
+  isLoading: boolean = false;
+  loadError: string = '';
+  loadedOnce: boolean = false;
+  lastMessage: string = '';
+
+  constructor(recordDao: ReadRecordDao | null) {
+    this.recordDao = recordDao;
+  }
+
+  /** 用 DbProvider 的 store 建可用实例 */
+  static async create(): Promise<HomeViewModel> {
+    const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+    return new HomeViewModel(new ReadRecordDao(store));
+  }
+
+  private requireDao(): ReadRecordDao {
+    if (this.recordDao === null) {
+      throw new Error('HOME_NO_DAO: 未注入 ReadRecordDao');
+    }
+    return this.recordDao;
+  }
+
+  static reasonOf(raw: Object): string {
+    if (raw instanceof Error) {
+      return raw.message;
+    }
+    return String(raw);
+  }
+
+  /* ── 加载 ── */
+
+  async loadDashboard(): Promise<void> {
+    this.isLoading = true;
+    this.loadError = '';
+    try {
+      const dao: ReadRecordDao = this.requireDao();
+      this.totalReadBooks = await dao.observeTotalReadBookCount();
+      this.totalReadTimeMs = await dao.getTotalReadTime();
+      this.todayReadTimeMs = await dao.observeReadTimeByDate(todayText());
+      this.recentBooks = await dao.observeRecentHomeBooks(RECENT_LIMIT);
+      this.loadedOnce = true;
+      this.lastMessage = '';
+    } catch (raw) {
+      this.loadError = HomeViewModel.reasonOf(raw);
+      this.totalReadBooks = 0;
+      this.totalReadTimeMs = 0;
+      this.todayReadTimeMs = 0;
+      this.recentBooks = [];
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  async refresh(): Promise<void> {
+    await this.loadDashboard();
+  }
+
+  /* ── 派生展示值 ── */
+
+  /** 累计阅读时长（小时，1 位小数） */
+  totalHoursText(): string {
+    return msToHours(this.totalReadTimeMs).toFixed(1);
+  }
+
+  /** 今日阅读（分钟） */
+  todayMinutesText(): string {
+    return `${msToMinutes(this.todayReadTimeMs)}`;
+  }
+
+  /** 是否有最近阅读 */
+  hasRecent(): boolean {
+    return this.recentBooks.length > 0;
+  }
+
+  /**
+   * 最近阅读的进度文本：`第 x / y 章`；书籍已不在书架（bookUrl ''）时退化为章节标题或空串。
+   */
+  progressText(row: HomeRecentBookRow): string {
+    if (row.totalChapterNum > 0) {
+      const cur: number = row.chapterIndex + 1;
+      return `第 ${cur} / ${row.totalChapterNum} 章`;
+    }
+    return row.chapterTitle;
+  }
+
+  /** 进度百分比 0-100（用于进度条；章数未知时 0） */
+  progressPercent(row: HomeRecentBookRow): number {
+    if (row.totalChapterNum <= 0) {
+      return 0;
+    }
+    const p: number = ((row.chapterIndex + 1) * 100) / row.totalChapterNum;
+    return p > 100 ? 100 : p;
+  }
+
+  /** 该行是否还能跳转（书架里仍有此书） */
+  canOpen(row: HomeRecentBookRow): boolean {
+    return row.bookUrl.length > 0;
+  }
+}

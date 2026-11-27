@@ -12,6 +12,7 @@
     "pages/DownloadPage",
     "pages/BackupPage",
     "pages/MyPage",
-    "pages/RssPage"
+    "pages/RssPage",
+    "pages/HomePage"
   ]
 }
