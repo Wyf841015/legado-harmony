@@ -13,14 +13,14 @@
  * 危险操作约定：取消下载必须二次确认（AppDialog destructive）。
  */
 
-import { DownloadViewModel, DefaultDownloaderPort, ChapterRef } from '../viewmodel/DownloadViewModel';
+import { DownloadViewModel, DefaultDownloaderPort, sharedDownloader, ChapterRef } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 
 @Entry
 @Component
 struct DownloadPage {
-  @State private vm: DownloadViewModel = new DownloadViewModel(new DefaultDownloaderPort());
+  @State private vm: DownloadViewModel = new DownloadViewModel(sharedDownloader());
 
   /** 页面可注入待下载章节（书详情页发起后跳转本页时调用） */
   @State private chapterCount: number = 0;

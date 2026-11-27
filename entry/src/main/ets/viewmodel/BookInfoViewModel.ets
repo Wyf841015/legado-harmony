@@ -36,6 +36,7 @@
 import { http } from '@kit.NetworkKit';
 import { BookRepository } from '../data/repository/BookRepository';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
+import { ChapterRef } from '../service/BookDownloader';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import {
   Book,
@@ -375,6 +376,22 @@ export class BookInfoViewModel {
 
   hasChapterRepository(): boolean {
     return this.chapterRepo !== null;
+  }
+
+  /**
+   * 收集待下载章节（书详情页「缓存」入口）。
+   * mode: 'all' 全部章节 / 'unread' 从当前阅读位置开始（含当前章）。
+   * 卷名/占位章（url 为空）剔除——下载器对它们会 skip，提前过滤省一次查询。
+   */
+  async collectChaptersForDownload(mode: string): Promise<ChapterRef[]> {
+    if (this.chapterRepo === null || this.bookUrl.length === 0) {
+      return [];
+    }
+    const list: BookChapter[] = await this.chapterRepo.getChapterList(this.bookUrl);
+    const from: number = mode === 'unread'
+      ? Math.max(0, Math.floor(this.durChapterIndex))
+      : 0;
+    return chaptersToRefs(list, from);
   }
 
   hasSourceRepository(): boolean {
@@ -1818,4 +1835,24 @@ export class BookInfoViewModel {
     }
     return `${raw}`;
   }
+}
+
+/**
+ * BookChapter[] → 下载章节引用（纯函数，可单测）。
+ * fromIndex 起截（含 from），url 为空的卷名/占位章剔除，index/title/url 原样拷贝。
+ */
+export function chaptersToRefs(list: BookChapter[], fromIndex: number): ChapterRef[] {
+  const out: ChapterRef[] = [];
+  const from: number = Number.isFinite(fromIndex) && fromIndex > 0 ? Math.floor(fromIndex) : 0;
+  for (const ch of list) {
+    if (ch.index < from) {
+      continue;
+    }
+    if (ch.url.length === 0) {
+      continue;
+    }
+    const ref: ChapterRef = { index: ch.index, title: ch.title, url: ch.url };
+    out.push(ref);
+  }
+  return out;
 }

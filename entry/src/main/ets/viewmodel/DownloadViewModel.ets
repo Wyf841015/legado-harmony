@@ -309,6 +309,17 @@ export function clampProgress(value: number): number {
 }
 
 /** 默认装配：真 BookDownloader + Http 内容提供者（页面 import 用这个） */
+
+/** 全局共享下载器（书详情页发起 + 下载页监控必须看到同一份状态） */
+let sharedPort: DefaultDownloaderPort | null = null;
+
+export function sharedDownloader(): DefaultDownloaderPort {
+  if (sharedPort === null) {
+    sharedPort = new DefaultDownloaderPort();
+  }
+  return sharedPort;
+}
+
 export class DefaultDownloaderPort implements DownloaderPort {
   private downloader: BookDownloader;
   constructor() {

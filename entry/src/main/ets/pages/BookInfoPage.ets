@@ -40,6 +40,7 @@ import {
 import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
+import { sharedDownloader, ChapterRef } from '../viewmodel/DownloadViewModel';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -302,6 +303,29 @@ export struct BookInfoPage {
     router.pushUrl({ url: 'pages/ReaderPage', params: { bookUrl: this.vm.bookUrl } });
   }
 
+  /**
+   * 发起缓存下载（缓存整本 / 缓存未读）→ 跳下载管理页看进度。
+   * 状态共享：sharedDownloader() 单例，下载页监控的就是同一份 BookDownloader。
+   */
+  private startDownload(mode: string): void {
+    if (!this.vm.hasChapterRepository()) {
+      ToastHelper.short('数据还没就绪，稍后再试');
+      return;
+    }
+    const task: Promise<ChapterRef[]> = this.vm.collectChaptersForDownload(mode);
+    task.then((chapters: ChapterRef[]): void => {
+      if (chapters.length === 0) {
+        ToastHelper.short('还没有可缓存的章节，先刷新目录');
+        return;
+      }
+      sharedDownloader().start(this.vm.bookUrl, chapters);
+      ToastHelper.short(`已开始缓存 ${chapters.length} 章`);
+      router.pushUrl({ url: 'pages/DownloadPage' });
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('发起缓存失败：' + String(raw));
+    });
+  }
+
   /** 点目录预览里的一章 → 进阅读页（阅读页按自己的进度定位） */
   private openChapter(item: TocPreviewItem): void {
     if (this.vm.bookUrl.length === 0) {
@@ -478,6 +502,7 @@ export struct BookInfoPage {
             Column({ space: SECTION_GAP }) {
               this.headerBlock()
               this.actionRow()
+              this.cacheActionRow()
               this.introBlock()
               this.tocPreviewBlock()
             }
@@ -669,6 +694,40 @@ export struct BookInfoPage {
         .opacity(this.vm.canChangeSource() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.openSourceSheet();
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 缓存入口行：整本 / 未读 → 发起后跳下载管理页（同 legado BookInfo 的缓存按钮组） */
+  @Builder
+  cacheActionRow() {
+    Row({ space: 8 }) {
+      Text('缓存整本')
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(this.vm.canRead() ? this.buttonTonalText() : this.secondaryColor())
+        .backgroundColor(this.vm.canRead() ? this.buttonTonalBg() : this.cardColor())
+        .borderRadius(MD3_RADIUS_LARGE)
+        .height(ACTION_BUTTON_HEIGHT)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
+        .onClick(() => {
+          this.startDownload('all');
+        })
+
+      Text('缓存未读')
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(this.vm.canRead() ? this.buttonTonalText() : this.secondaryColor())
+        .backgroundColor(this.vm.canRead() ? this.buttonTonalBg() : this.cardColor())
+        .borderRadius(MD3_RADIUS_LARGE)
+        .height(ACTION_BUTTON_HEIGHT)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
+        .onClick(() => {
+          this.startDownload('unread');
         })
     }
     .width('100%')
