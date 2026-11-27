@@ -986,6 +986,16 @@ struct SettingsPage {
           },
         })
         MdListItem({
+          title: '网页浏览',
+          subtitle: '打开任意网页（书源登录 / 规则调试的底座）',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/WebViewPage' });
+          },
+        })
+        MdListItem({
           title: '语音设置',
           subtitle: '音色池 / BGM / 以角色规则 / 音效',
           showArrow: true,

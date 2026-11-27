@@ -170,6 +170,21 @@ struct TxtTocRulePage {
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
+      Text('预览')
+        .fontSize(13)
+        .fontColor(this.colors.primary)
+        .height(32)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(16)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+        .margin({ right: 8 })
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('规则预览')
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/TxtTocRulePreviewPage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
       Text('\uFF0B')
         .fontSize(18)
         .fontColor(this.colors.onPrimary)

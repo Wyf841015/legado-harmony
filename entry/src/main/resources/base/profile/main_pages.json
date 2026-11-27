@@ -46,6 +46,8 @@
     "pages/VoiceSettingsPage",
     "pages/BookVoiceCastingPage",
     "pages/ImportLocalPage",
-    "pages/ImportRemotePage"
+    "pages/ImportRemotePage",
+    "pages/TxtTocRulePreviewPage",
+    "pages/WebViewPage"
   ]
 }
