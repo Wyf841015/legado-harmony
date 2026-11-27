@@ -180,13 +180,13 @@ export function createRssRuleSet(): RssRuleSet {
 
 /** 从 JSON 对象里取字符串字段；缺失/类型不符返回 '' */
 function readStr(obj: Record<string, ESObject>, key: string): string {
-  const v = obj[key];
+  const v: ESObject = obj[key];
   return typeof v === 'string' ? v as string : '';
 }
 
 /** 从 JSON 对象里取整数字段；缺失/类型不符返回 fallback */
 function readNum(obj: Record<string, ESObject>, key: string, fallback: number): number {
-  const v = obj[key];
+  const v: ESObject = obj[key];
   if (typeof v === 'number') {
     return v as number;
   }
@@ -198,7 +198,7 @@ function readNum(obj: Record<string, ESObject>, key: string, fallback: number): 
 
 /** 从 JSON 对象里取布尔字段；缺失/类型不符返回 fallback。数字 0/1 也认 */
 function readBool(obj: Record<string, ESObject>, key: string, fallback: boolean): boolean {
-  const v = obj[key];
+  const v: ESObject = obj[key];
   if (typeof v === 'boolean') {
     return v as boolean;
   }
@@ -394,23 +394,23 @@ export function rssRuleSetFromJson(json: string): RssRuleSet {
   if (o === undefined) {
     return rs;
   }
-  const list = o['list'];
+  const list: ESObject = o['list'];
   if (typeof list === 'object' && list !== null) {
     rs.list = rssListRuleFromJson(JSON.stringify(list));
   }
-  const item = o['item'];
+  const item: ESObject = o['item'];
   if (typeof item === 'object' && item !== null) {
     rs.item = rssItemRuleFromJson(JSON.stringify(item));
   }
-  const content = o['content'];
+  const content: ESObject = o['content'];
   if (typeof content === 'object' && content !== null) {
     rs.content = rssContentRuleFromJson(JSON.stringify(content));
   }
-  const webView = o['webView'];
+  const webView: ESObject = o['webView'];
   if (typeof webView === 'object' && webView !== null) {
     rs.webView = rssWebViewRuleFromJson(JSON.stringify(webView));
   }
-  const startPage = o['startPage'];
+  const startPage: ESObject = o['startPage'];
   if (typeof startPage === 'object' && startPage !== null) {
     rs.startPage = rssStartPageRuleFromJson(JSON.stringify(startPage));
   }

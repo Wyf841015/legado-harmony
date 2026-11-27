@@ -63,7 +63,7 @@ const TABS: TabDef[] = [
   new TabDef(MainTab.HOME, '\u2302', '首页', ''),
   new TabDef(MainTab.SHELF, '\u25A4', '书架', 'pages/BookshelfPage'),
   new TabDef(MainTab.DISCOVERY, '\u25CE', '发现', ''),
-  new TabDef(MainTab.RSS, '\u25D5', '订阅', ''),
+  new TabDef(MainTab.RSS, '\u25D5', '订阅', 'pages/RssPage'),
   new TabDef(MainTab.MINE, '\u263A', '我的', 'pages/MyPage'),
 ];
 

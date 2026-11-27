@@ -11,6 +11,7 @@
     "pages/CacheManagePage",
     "pages/DownloadPage",
     "pages/BackupPage",
-    "pages/MyPage"
+    "pages/MyPage",
+    "pages/RssPage"
   ]
 }

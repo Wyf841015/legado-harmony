@@ -1,0 +1,566 @@
+/**
+ * 订阅（RSS）页。
+ *
+ * **逐项对照** legado-with-MD3 上游（本地参考 /vol2/1000/legado-ref）：
+ *   app/src/main/java/io/legado/app/ui/main/rss/RssScreen.kt（481 行）
+ *   · 标题 = R.string.rss（订阅）；副标题 = state.group.ifEmpty { R.string.all }（全部）
+ *   · 右上角：搜索（R.string.search）+ 更多菜单（R.string.more_menu，内含「订阅源管理」）
+ *   · 搜索框 placeholder = R.string.search_rss_source（搜索订阅源）
+ *   · 网格：LazyVerticalGrid(GridCells.Adaptive(minSize = 72.dp))
+ *     前两项固定为「规则」(R.string.rule_subscription) 与「收藏」(R.string.favorite)
+ *   · 每项 RssSourceGridItem：图标 + 名称；点击 OpenSource；长按菜单
+ *     ToTop(置顶) / Edit(编辑) / Login(登录) / Disable(禁用源) / Delete(删除)
+ *   · 拉取/未启用源在网格里降透明度（上游 draw = 提醒/划线语义）
+ *
+ * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、
+ * 触控 ≥44vp、网格项最小 72vp、顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
+ */
+import { router } from '@kit.ArkUI';
+import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
+import { ToastHelper } from '../ui/ToastHelper';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_SECTION, HMOS_GAP_CARD,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_BODY_M,
+  HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_SMALL
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 网格快捷入口（规则 / 收藏），与订阅源同尺寸共处一个网格 */
+class QuickEntry {
+  key: string = '';
+  label: string = '';
+  glyph: string = '';
+
+  constructor(key: string, label: string, glyph: string) {
+    this.key = key;
+    this.label = label;
+    this.glyph = glyph;
+  }
+}
+
+const QUICK_ENTRIES: QuickEntry[] = [
+  new QuickEntry('rule', '规则', '\u2699'),
+  new QuickEntry('favorite', '收藏', '\u2605'),
+];
+
+@Entry
+@Component
+struct RssPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private vm: RssViewModel = new RssViewModel(null);
+  /** 长按操作菜单的目标订阅源（空串 = 菜单关闭） */
+  @State private menuUrl: string = '';
+  @State private menuName: string = '';
+  /** 菜单目标当前是否启用（决定显示「禁用源」还是「启用源」） */
+  @State private menuEnabled: boolean = true;
+  /** 删除二次确认目标 */
+  @State private deleteUrl: string = '';
+  @State private deleteName: string = '';
+
+  aboutToAppear(): void {
+    this.boot();
+  }
+
+  onPageShow(): void {
+    // 从其它页面返回时刷新（新增/导入订阅源后）
+    if (this.vm.loadedOnce) {
+      this.vm.refresh().then((): void => {
+        this.afterVmChange();
+      }).catch((e: Error) => {
+        ToastHelper.short(`刷新失败：${e.message}`);
+      });
+    }
+  }
+
+  private boot(): void {
+    RssViewModel.create().then((vm: RssViewModel) => {
+      this.vm = vm;
+      return vm.loadSources();
+    }).then((): void => {
+      this.afterVmChange();
+    }).catch((e: Error) => {
+      ToastHelper.short(`订阅源加载失败：${e.message}`);
+    });
+  }
+
+  /** VM 变化后把提示与菜单态同步到页面 */
+  private afterVmChange(): void {
+    if (this.vm.lastMessage.length > 0) {
+      ToastHelper.short(this.vm.lastMessage);
+    }
+    // 当前菜单/删除目标已不在列表里就收起
+    if (this.menuUrl.length > 0 && this.vm.findByUrl(this.menuUrl) === null) {
+      this.menuUrl = '';
+    }
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        this.topBar()
+
+        if (this.vm.isSearch) {
+          this.searchBar()
+        }
+
+        Scroll() {
+          Column() {
+            if (this.vm.isEmpty) {
+              this.emptyView()
+            } else {
+              this.grid()
+            }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+
+        BottomNav({
+          current: MainTab.RSS,
+          colors: this.colors,
+          onSelect: (tab: MainTab): void => {
+            if (tab === MainTab.RSS) {
+              return;
+            }
+            const route: string = routeOfTab(tab);
+            if (route.length === 0) {
+              ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
+              return;
+            }
+            router.replaceUrl({ url: route }).catch((e: Error) => {
+              ToastHelper.short(`切换失败：${e.message}`);
+            });
+          }
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      if (this.deleteUrl.length > 0) {
+        this.deleteConfirmOverlay()
+      } else if (this.menuUrl.length > 0) {
+        this.sourceMenuOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /* ─────────── 标题栏 ─────────── */
+
+  @Builder
+  topBar() {
+    Row() {
+      Column() {
+        Text('订阅')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+        // 副标题 = 当前分组（'' → 全部），对照上游 subtitle
+        Text(this.vm.groupLabel())
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 2 })
+      }
+      .alignItems(HorizontalAlign.Start)
+
+      Blank()
+
+      // 搜索
+      Text('\u2315')
+        .fontSize(20)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(HMOS_TOUCH_TARGET_MIN)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('搜索')
+        .onClick((): void => {
+          this.vm.toggleSearch();
+        })
+
+      // 更多：订阅源管理入口
+      Text('\u22EE')
+        .fontSize(20)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(HMOS_TOUCH_TARGET_MIN)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('更多菜单')
+        .onClick((): void => {
+          ToastHelper.short('订阅源管理即将开放（导入/导出订阅源）');
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /* ─────────── 搜索栏 ─────────── */
+
+  @Builder
+  searchBar() {
+    Row() {
+      Text('\u2315')
+        .fontSize(16)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ right: 8 })
+      TextInput({ text: this.vm.keyword, placeholder: '搜索订阅源' })
+        .layoutWeight(1)
+        .height(36)
+        .fontSize(HMOS_FONT_BODY_M)
+        .backgroundColor(Color.Transparent)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .onChange((value: string): void => {
+          this.vm.setKeyword(value);
+        })
+      if (this.vm.keyword.length > 0) {
+        Text('\u2715')
+          .fontSize(16)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width(36)
+          .height(36)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.vm.setKeyword('');
+          })
+      }
+    }
+    .width('100%')
+    .height(44)
+    .margin({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+    .padding({ left: 12, right: 4 })
+    .borderRadius(HMOS_RADIUS_BUTTON)
+    .backgroundColor(this.colors.surfaceContainerHigh)
+  }
+
+  /* ─────────── 网格 ─────────── */
+
+  @Builder
+  grid() {
+    Grid() {
+      // 快捷入口：规则 / 收藏（与上游前两项一致）
+      ForEach(QUICK_ENTRIES, (q: QuickEntry) => {
+        GridItem() {
+          this.quickCell(q)
+        }
+      }, (q: QuickEntry) => q.key)
+
+      // 订阅源
+      ForEach(this.vm.rows, (row: RssSourceRow) => {
+        GridItem() {
+          this.sourceCell(row)
+        }
+      }, (row: RssSourceRow) => row.url)
+    }
+    // 上游 Adaptive(minSize = 72.dp)：这里取 3 等分，最小项宽已远超 72vp
+    .columnsTemplate('1fr 1fr 1fr')
+    .columnsGap(HMOS_GAP_CARD)
+    .rowsGap(HMOS_GAP_CARD)
+    .width('100%')
+    .padding({ top: HMOS_GAP_CARD })
+  }
+
+  @Builder
+  quickCell(q: QuickEntry) {
+    Column() {
+      Column() {
+        Text(q.glyph)
+          .fontSize(24)
+          .fontColor(this.colors.primary)
+      }
+      .width(52)
+      .height(52)
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+      .justifyContent(FlexAlign.Center)
+
+      Text(q.label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurface)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 6 })
+        .width('100%')
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .height(96)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .onClick((): void => {
+      if (q.key === 'rule') {
+        ToastHelper.short('规则订阅即将开放（按规则自动抓取）');
+      } else {
+        ToastHelper.short('收藏列表即将开放');
+      }
+    })
+  }
+
+  @Builder
+  sourceCell(row: RssSourceRow) {
+    Column() {
+      // 图标：有 sourceIcon 用图，否则用名称首字占位（上游同样有占位逻辑）
+      Stack() {
+        if (row.icon.length > 0) {
+          Image(row.icon)
+            .width(52)
+            .height(52)
+            .borderRadius(HMOS_RADIUS_CARD)
+            .objectFit(ImageFit.Cover)
+            .alt($r('app.media.app_icon'))
+        } else {
+          Column() {
+            Text(row.name.length > 0 ? row.name.substring(0, 1) : '?')
+              .fontSize(22)
+              .fontColor(this.colors.onSecondaryContainer)
+          }
+          .width(52)
+          .height(52)
+          .borderRadius(HMOS_RADIUS_CARD)
+          .backgroundColor(this.colors.secondaryContainer)
+          .justifyContent(FlexAlign.Center)
+        }
+      }
+      .width(52)
+      .height(52)
+
+      Text(row.name)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurface)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 6 })
+        .width('100%')
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .height(96)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    // 禁用的源降透明度（上游 draw 提醒语义）
+    .opacity(row.enabled ? 1 : 0.45)
+    .onClick((): void => {
+      if (!row.enabled) {
+        ToastHelper.short('该订阅源已禁用');
+        return;
+      }
+      ToastHelper.short(`打开「${row.name}」的文章列表即将开放`);
+    })
+    .gesture(LongPressGesture().onAction((): void => {
+      this.menuUrl = row.url;
+      this.menuName = row.name;
+      this.menuEnabled = row.enabled;
+    }))
+  }
+
+  /* ─────────── 空状态 ─────────── */
+
+  @Builder
+  emptyView() {
+    Column() {
+      Text('\u2315')
+        .fontSize(48)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ bottom: 12 })
+      Text(this.vm.emptyText)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .padding({ top: 96 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /* ─────────── 长按菜单（置顶/编辑/登录/禁用源/删除，底部弹出对齐上游 ModalBottomSheet） ─────────── */
+
+  @Builder
+  sourceMenuOverlay() {
+    Column() {
+      Column() {
+        // 标题：订阅源名称
+        Text(this.menuName)
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+
+        this.menuItem('置顶', false, (): void => {
+          this.runMenuAction('top');
+        })
+        this.menuItem('编辑', false, (): void => {
+          this.runMenuAction('edit');
+        })
+        this.menuItem('登录', false, (): void => {
+          this.runMenuAction('login');
+        })
+        this.menuItem(this.menuEnabled ? '禁用源' : '启用源', false, (): void => {
+          this.runMenuAction('toggle');
+        })
+        this.menuItem('删除', true, (): void => {
+          this.runMenuAction('delete');
+        })
+
+        // 取消
+        Column() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .textAlign(TextAlign.Center)
+            .width('100%')
+        }
+        .width('100%')
+        .height(HMOS_TOUCH_TARGET_MIN + 8)
+        .justifyContent(FlexAlign.Center)
+        .onClick((): void => {
+          this.menuUrl = '';
+          this.menuName = '';
+        })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.menuUrl = '';
+      this.menuName = '';
+    })
+  }
+
+  @Builder
+  menuItem(label: string, destructive: boolean, action: () => void) {
+    Text(label)
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontColor(destructive ? this.colors.error : this.colors.onSurface)
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+      .onClick(action)
+  }
+
+  /** 菜单动作分发（先取出目标 url 再清菜单态，避免读已清空的 @State） */
+  private runMenuAction(kind: string): void {
+    const url: string = this.menuUrl;
+    const name: string = this.menuName;
+    this.menuUrl = '';
+    if (url.length === 0) {
+      return;
+    }
+    if (kind === 'top') {
+      this.vm.setTop(url).then((): void => {
+        this.afterVmChange();
+      }).catch((e: Error) => {
+        ToastHelper.short(`置顶失败：${e.message}`);
+      });
+    } else if (kind === 'edit') {
+      ToastHelper.short('订阅源编辑器即将开放');
+    } else if (kind === 'login') {
+      ToastHelper.short('订阅源登录即将开放');
+    } else if (kind === 'toggle') {
+      this.vm.toggleEnabled(url).then((): void => {
+        this.afterVmChange();
+      }).catch((e: Error) => {
+        ToastHelper.short(`操作失败：${e.message}`);
+      });
+    } else if (kind === 'delete') {
+      this.deleteUrl = url;
+      this.deleteName = name;
+    }
+  }
+
+  /* ─────────── 删除二次确认 ─────────── */
+
+  @Builder
+  deleteConfirmOverlay() {
+    Column() {
+      Column() {
+        Text('删除订阅源')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`确定删除「${this.deleteName}」？该源的已读记录与收藏一并移除。`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.deleteUrl = '';
+              this.deleteName = '';
+            })
+          Text('删除')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              const url: string = this.deleteUrl;
+              this.deleteUrl = '';
+              this.deleteName = '';
+              this.menuUrl = '';
+              this.vm.deleteSource(url).then((): void => {
+                this.afterVmChange();
+              }).catch((e: Error) => {
+                ToastHelper.short(`删除失败：${e.message}`);
+              });
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.deleteUrl = '';
+      this.deleteName = '';
+    })
+  }
+}

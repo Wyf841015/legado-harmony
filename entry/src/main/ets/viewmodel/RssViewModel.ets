@@ -1,0 +1,384 @@
+/**
+ * 订阅（RSS）页 ViewModel。
+ *
+ * 迁移来源：legado app/src/main/java/io/legado/app/ui/main/rss/
+ *   · RssViewModel.kt     → 本类（列表 / 分组 / 搜索 / 置顶 / 禁用 / 删除）
+ *   · RssUiState.kt       → 下面的扁平行类与各字段
+ *   · RssIntent.OpenSource/ToggleSearch/OpenRuleSub/OpenFavorites → 页面按需调用
+ *
+ * ArkUI 的 @Observed 只观察顶层字段的新值，嵌套对象改内层字段不触发重绘，
+ * 因此 UI 绑定的行是**扁平**的 RssSourceRow（一次整体替换 = 一次刷新），
+ * 完整实体留在 sources 里供删除/编辑使用。此取舍与 BookSourceViewModel 一致。
+ */
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
+import { RssSourceDao } from '../data/dao/RssSourceDao';
+import { RssSource } from '../core/RssSource';
+
+/** 分组筛选：全部 */
+export const RSS_GROUP_FILTER_ALL: string = '';
+/** 空列表文案（对齐上游 EmptyMessageView 语境） */
+export const RSS_EMPTY_TEXT: string = '还没有订阅源\n在「订阅源管理」里添加或导入';
+
+/**
+ * 网格里一行的扁平视图数据。
+ * 只放 UI 真正要用的字段，避免每次重绘深比较整个 RssSource（45 字段）。
+ */
+export class RssSourceRow {
+  /** 主键（点击/长按回调携带） */
+  url: string = '';
+  /** 显示名 */
+  name: string = '';
+  /** 图标 url（空串时页面画占位字形） */
+  icon: string = '';
+  /** 分组原串（逗号/分号分隔） */
+  group: string = '';
+  /** 是否启用（禁用项在网格里降透明度） */
+  enabled: boolean = true;
+  /** 置顶顺序（越大越前） */
+  customOrder: number = 0;
+  /** 是否需要登录（loginUrl 非空） */
+  hasLogin: boolean = false;
+
+  constructor(url: string, name: string, icon: string, group: string,
+    enabled: boolean, customOrder: number, hasLogin: boolean) {
+    this.url = url;
+    this.name = name;
+    this.icon = icon;
+    this.group = group;
+    this.enabled = enabled;
+    this.customOrder = customOrder;
+    this.hasLogin = hasLogin;
+  }
+}
+
+/** 分组下拉项 */
+export class RssGroupOption {
+  /** 分组名；'' 是「全部」 */
+  group: string = '';
+  /** 展示名 */
+  label: string = '';
+  /** 该分组下订阅源数量 */
+  count: number = 0;
+
+  constructor(group: string, label: string, count: number) {
+    this.group = group;
+    this.label = label;
+    this.count = count;
+  }
+}
+
+@Observed
+export class RssViewModel {
+  /** 数据访问；为 null 时（预览/测试）DB 动作抛明确错误，不静默 */
+  private dao: RssSourceDao | null = null;
+
+  /* ── 数据 ── */
+
+  /** 全量订阅源（删除/编辑要用完整实体） */
+  sources: RssSource[] = [];
+  /** 过滤后可见行（UI 绑这个） */
+  rows: RssSourceRow[] = [];
+  /** 分组下拉项 */
+  groupOptions: RssGroupOption[] = [];
+
+  /* ── 查询态 ── */
+
+  /** 搜索关键字（内存过滤，不查库） */
+  keyword: string = '';
+  /** 当前分组筛选；'' = 全部 */
+  groupFilter: string = RSS_GROUP_FILTER_ALL;
+  /** 搜索框是否展开（上游 ToggleSearch） */
+  isSearch: boolean = false;
+
+  /* ── 加载态 ── */
+
+  isLoading: boolean = false;
+  loadError: string = '';
+  loadedOnce: boolean = false;
+  /** 最近一次操作提示（页面 toast 用；空串 = 无） */
+  lastMessage: string = '';
+
+  /* ── 汇总（派生） ── */
+
+  totalCount: number = 0;
+  visibleCount: number = 0;
+  enabledCount: number = 0;
+  disabledCount: number = 0;
+  isEmpty: boolean = false;
+  emptyText: string = RSS_EMPTY_TEXT;
+
+  constructor(dao: RssSourceDao | null) {
+    this.dao = dao;
+  }
+
+  /** 用 DbProvider 的 store 建一个可用实例 */
+  static async create(): Promise<RssViewModel> {
+    const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+    return new RssViewModel(new RssSourceDao(store));
+  }
+
+  private requireDao(): RssSourceDao {
+    if (this.dao === null) {
+      throw new Error('RSS_NO_DAO: 未注入 RssSourceDao');
+    }
+    return this.dao;
+  }
+
+  /** 把任意异常转成可展示文案（不吞栈） */
+  static reasonOf(raw: Object): string {
+    if (raw instanceof Error) {
+      return raw.message;
+    }
+    return String(raw);
+  }
+
+  /* ═══════════ 加载 ═══════════ */
+
+  async loadSources(): Promise<void> {
+    this.isLoading = true;
+    this.loadError = '';
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      const all: RssSource[] = await dao.allSources();
+      this.sources = all;
+      this.loadedOnce = true;
+      this.lastMessage = '';
+      this.rebuildVisible();
+      this.rebuildGroupOptions();
+    } catch (raw) {
+      this.loadError = RssViewModel.reasonOf(raw);
+      this.sources = [];
+      this.totalCount = 0;
+      this.rebuildVisible();
+      this.rebuildGroupOptions();
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  /** 重新加载（进页面 / 操作后） */
+  async refresh(): Promise<void> {
+    await this.loadSources();
+  }
+
+  /** 落库结果 → 内存（纯函数式一步，测试可直接喂数据） */
+  applyLoaded(sources: RssSource[]): void {
+    this.sources = sources;
+    this.loadError = '';
+    this.rebuildVisible();
+    this.rebuildGroupOptions();
+  }
+
+  /* ═══════════ 过滤 + 重建 ═══════════ */
+
+  /** 设置关键字并重建（页面 oninput 调） */
+  setKeyword(kw: string): void {
+    this.keyword = kw;
+    this.rebuildVisible();
+  }
+
+  /** 切换搜索框展开态；收起时清空关键字（对齐上游 ToggleSearch 行为） */
+  toggleSearch(): void {
+    this.isSearch = !this.isSearch;
+    if (!this.isSearch) {
+      this.keyword = '';
+      this.rebuildVisible();
+    }
+  }
+
+  /** 设置分组筛选 */
+  setGroup(group: string): void {
+    this.groupFilter = group;
+    this.rebuildVisible();
+  }
+
+  /** 从一个订阅源的分组串里取成员数组 */
+  static groupMembers(group: string): string[] {
+    const out: string[] = [];
+    const parts: string[] = group.split(/[,;，；]/);
+    for (let i = 0; i < parts.length; i++) {
+      const t: string = parts[i].trim();
+      if (t.length > 0) {
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  /** 是否命中分组筛选 */
+  private matchGroup(src: RssSource): boolean {
+    if (this.groupFilter.length === 0) {
+      return true;
+    }
+    const members: string[] = RssViewModel.groupMembers(src.sourceGroup);
+    for (let i = 0; i < members.length; i++) {
+      if (members[i] === this.groupFilter) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 是否命中关键字（名称 / url 任一包含） */
+  private matchKeyword(src: RssSource): boolean {
+    const kw: string = this.keyword.trim().toLowerCase();
+    if (kw.length === 0) {
+      return true;
+    }
+    return src.sourceName.toLowerCase().includes(kw) || src.sourceUrl.toLowerCase().includes(kw);
+  }
+
+  /** 重建可见行 + 全部派生汇总 */
+  rebuildVisible(): void {
+    const kept: RssSource[] = [];
+    let enabled: number = 0;
+    for (let i = 0; i < this.sources.length; i++) {
+      const s: RssSource = this.sources[i];
+      if (s.enabled) {
+        enabled++;
+      }
+      if (this.matchGroup(s) && this.matchKeyword(s)) {
+        kept.push(s);
+      }
+    }
+    // 排序：置顶（customOrder 降序）→ 名称升序（对齐 DAO 的 order by）
+    kept.sort((a: RssSource, b: RssSource): number => {
+      if (a.customOrder !== b.customOrder) {
+        return b.customOrder - a.customOrder;
+      }
+      return a.sourceName.localeCompare(b.sourceName);
+    });
+    const rows: RssSourceRow[] = [];
+    for (let i = 0; i < kept.length; i++) {
+      const s: RssSource = kept[i];
+      rows.push(new RssSourceRow(
+        s.sourceUrl, s.sourceName, s.sourceIcon, s.sourceGroup,
+        s.enabled, s.customOrder, s.loginUrl.length > 0));
+    }
+    this.rows = rows;
+    this.totalCount = this.sources.length;
+    this.visibleCount = rows.length;
+    this.enabledCount = enabled;
+    this.disabledCount = this.sources.length - enabled;
+    this.isEmpty = rows.length === 0;
+  }
+
+  /** 重建分组下拉项（「全部」+ 各分组 + 计数） */
+  rebuildGroupOptions(): void {
+    const order: string[] = [];
+    const counts: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < this.sources.length; i++) {
+      const members: string[] = RssViewModel.groupMembers(this.sources[i].sourceGroup);
+      for (let j = 0; j < members.length; j++) {
+        const g: string = members[j];
+        const prev: number | undefined = counts.get(g);
+        if (prev === undefined) {
+          order.push(g);
+          counts.set(g, 1);
+        } else {
+          counts.set(g, prev + 1);
+        }
+      }
+    }
+    order.sort((a: string, b: string): number => a.localeCompare(b));
+    const options: RssGroupOption[] = [];
+    options.push(new RssGroupOption(RSS_GROUP_FILTER_ALL, '全部', this.sources.length));
+    for (let i = 0; i < order.length; i++) {
+      const c: number | undefined = counts.get(order[i]);
+      options.push(new RssGroupOption(order[i], order[i], c === undefined ? 0 : c));
+    }
+    this.groupOptions = options;
+  }
+
+  /** 当前分组展示名（标题副标题用；'' → 「全部」） */
+  groupLabel(): string {
+    return this.groupFilter.length === 0 ? '全部' : this.groupFilter;
+  }
+
+  /* ═══════════ 操作 ═══════════ */
+
+  /** 置顶（customOrder 取当前最大值 + 1） */
+  async setTop(url: string): Promise<boolean> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let maxOrder: number = 0;
+      for (let i = 0; i < this.sources.length; i++) {
+        if (this.sources[i].customOrder > maxOrder) {
+          maxOrder = this.sources[i].customOrder;
+        }
+      }
+      await dao.setCustomOrder(url, maxOrder + 1);
+      await this.loadSources();
+      this.lastMessage = '已置顶';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `置顶失败：${RssViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 取消置顶 */
+  async clearTop(url: string): Promise<boolean> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      await dao.setCustomOrder(url, 0);
+      await this.loadSources();
+      this.lastMessage = '已取消置顶';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `取消失败：${RssViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 切换启用/禁用 */
+  async toggleEnabled(url: string): Promise<boolean> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let target: RssSource | null = null;
+      for (let i = 0; i < this.sources.length; i++) {
+        if (this.sources[i].sourceUrl === url) {
+          target = this.sources[i];
+          break;
+        }
+      }
+      if (target === null) {
+        this.lastMessage = '订阅源不存在';
+        return false;
+      }
+      const next: boolean = !target.enabled;
+      await dao.setEnabled(url, next);
+      await this.loadSources();
+      this.lastMessage = next ? '已启用' : '已禁用';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `操作失败：${RssViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 删除订阅源（调用方负责二次确认） */
+  async deleteSource(url: string): Promise<boolean> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      await dao.deleteByUrl(url);
+      await this.loadSources();
+      this.lastMessage = '已删除';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${RssViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 按 url 取完整实体（编辑页用） */
+  findByUrl(url: string): RssSource | null {
+    for (let i = 0; i < this.sources.length; i++) {
+      if (this.sources[i].sourceUrl === url) {
+        return this.sources[i];
+      }
+    }
+    return null;
+  }
+}
