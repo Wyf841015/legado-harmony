@@ -8,7 +8,8 @@
  *   · Long 统一用 number（ArkTS 无 Long；毫秒时间戳在 double 安全整数范围内）
  *   · 非持久化字段（infoHtml/tocHtml/downloadUrls）加 @Transient 注释说明不入库
  */
-import { ReadConfig, READ_CONFIG_UNSET, PAGE_ANIM_SCROLL } from './ReadConfig';
+import { ReadConfig, PAGE_ANIM_SCROLL } from './ReadConfig';
+import { BaseBook } from './BaseBook';
 
 /** 书籍类型位标志，对应 legado constant/BookType */
 export const BOOK_TYPE_TEXT: number = 0;
@@ -22,10 +23,7 @@ export const BOOK_TYPE_MANGA: number = 32;
 /** 本地书的伪书源标识，对应 legado BookType.localTag */
 export const BOOK_LOCAL_TAG: string = 'loc_book';
 
-export class Book {
-  /** 详情页 URL；本地书存完整文件路径。**主键** */
-  bookUrl: string = '';
-
+export class Book extends BaseBook {
   /** 目录页 URL（toc = table of contents） */
   tocUrl: string = '';
 
@@ -34,15 +32,6 @@ export class Book {
 
   /** 书源名称，或本地书籍文件名 */
   originName: string = '';
-
-  /** 书名（书源获取） */
-  name: string = '';
-
-  /** 作者（书源获取） */
-  author: string = '';
-
-  /** 分类（书源获取） */
-  kind: string = '';
 
   /** 分类（用户修改） */
   customTag: string = '';
@@ -107,9 +96,6 @@ export class Book {
   /** 最近一次阅读时间（毫秒） */
   durChapterTime: number = 0;
 
-  /** 字数（字符串，因为书源常返回 "100万字" 这类描述） */
-  wordCount: string = '';
-
   /** 刷新书架时是否更新这本书的信息 */
   canUpdate: boolean = true;
 
@@ -122,9 +108,6 @@ export class Book {
   /** 书源内排序 */
   originOrder: number = 0;
 
-  /** 自定义书籍变量（JSON 字符串，供书源规则检索） */
-  variable: string = '';
-
   /** 单本书的阅读设置（JSON 字符串，入库） */
   readConfig: string = '';
 
@@ -135,12 +118,7 @@ export class Book {
   listIntro: string = '';
 
   // ── 以下为非持久化运行时字段（不写入 relationalStore） ──
-
-  /** 详情页 HTML 缓存（@Transient） */
-  infoHtml: string = '';
-
-  /** 目录页 HTML 缓存（@Transient） */
-  tocHtml: string = '';
+  // infoHtml / tocHtml 由 BaseBook 提供
 
   /** 备用下载地址（@Transient） */
   downloadUrls: string[] = [];
@@ -157,27 +135,6 @@ export class Book {
     this.readConfig = cfg.toJson();
   }
 
-  /** 解析 variable 成键值表；脏 JSON 返回空表 */
-  variableMap(): Map<string, string> {
-    const map = new Map<string, string>();
-    if (this.variable.length === 0) {
-      return map;
-    }
-    try {
-      const obj = JSON.parse(this.variable) as Record<string, ESObject>;
-      const keys = Object.keys(obj);
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        const v = obj[k];
-        if (typeof v === 'string') {
-          map.set(k, v as string);
-        }
-      }
-    } catch (e) {
-      return map;
-    }
-    return map;
-  }
 
   /** 去掉作者名里的「作者：」「著」等噪声 */
   realAuthor(): string {

@@ -18,6 +18,7 @@
  */
 import { Book, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_FILE, BOOK_TYPE_EPUB, BOOK_TYPE_MANGA } from './Book';
 
+import { BaseBook } from './BaseBook';
 /** 表名，与 legado 保持一致 */
 export const SEARCH_BOOK_TABLE: string = 'searchBooks';
 
@@ -40,10 +41,7 @@ export const BOOK_TYPE_ALL_LOCAL_MASK: number =
   | BOOK_TYPE_LOCAL | BOOK_TYPE_EPUB | BOOK_TYPE_MANGA;
 
 /** 搜索快照：搜索结果列表里的一条，也用于「换源」与「加入书架」的中间态 */
-export class SearchBook {
-  /** 详情页 URL。**主键**，唯一索引 */
-  bookUrl: string = '';
-
+export class SearchBook extends BaseBook {
   /** 书源 URL，外键指向 book_sources.bookSourceUrl（级联删除） */
   origin: string = '';
 
@@ -53,23 +51,11 @@ export class SearchBook {
   /** 类型位标志，见 Book.BOOK_TYPE_*；默认 BookType.text */
   type: number = BOOK_TYPE_TEXT;
 
-  /** 书名 */
-  name: string = '';
-
-  /** 作者 */
-  author: string = '';
-
-  /** 分类（截断至 1000 字符） */
-  kind: string = '';
-
   /** 封面 URL */
   coverUrl: string = '';
 
   /** 简介（截断至 5000 字符） */
   intro: string = '';
-
-  /** 字数（字符串，书源常返回「100万字」这类描述） */
-  wordCount: string = '';
 
   /** 最新章节标题（截断至 200 字符） */
   latestChapterTitle: string = '';
@@ -79,9 +65,6 @@ export class SearchBook {
 
   /** 搜索到这条结果的时间（毫秒），过期清理用 */
   time: number = Date.now();
-
-  /** 书源自定义变量（JSON 字符串） */
-  variable: string = '';
 
   /** 书源内排序 */
   originOrder: number = 0;
@@ -96,12 +79,7 @@ export class SearchBook {
   respondTime: number = -1;
 
   // ── 以下为非持久化运行时字段（Kotlin @Ignore @IgnoredOnParcel，不写库） ──
-
-  /** 详情页 HTML 缓存 */
-  infoHtml: string = '';
-
-  /** 目录页 HTML 缓存 */
-  tocHtml: string = '';
+  // infoHtml / tocHtml 由 BaseBook 提供
 
   /** 命中的书源集合（Kotlin by lazy origins: LinkedHashSet<String>），首元素恒为 origin */
   originList: string[] = [];
@@ -144,27 +122,6 @@ export class SearchBook {
     return other.originOrder - this.originOrder;
   }
 
-  /** 解析 variable 成键值表；脏 JSON 返回空表（对应 Kotlin variableMap） */
-  variableMap(): Map<string, string> {
-    const map = new Map<string, string>();
-    if (this.variable.length === 0) {
-      return map;
-    }
-    try {
-      const obj = JSON.parse(this.variable) as Record<string, ESObject>;
-      const keys = Object.keys(obj);
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        const v = obj[k];
-        if (typeof v === 'string') {
-          map.set(k, v as string);
-        }
-      }
-    } catch (e) {
-      return map;
-    }
-    return map;
-  }
 
   /** 记录又一个书源命中了同一本书（对应 Kotlin origins.add + addOrigin） */
   addOrigin(origin: string): void {
