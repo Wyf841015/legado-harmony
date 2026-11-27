@@ -1,0 +1,1662 @@
+/**
+ * 阅读页逻辑层（一期：滚动模式）。设计参照 legado:
+ *   · feature/reader/ReadBookController.kt            —— 章节加载 / 切换 / 进度
+ *   · ui/book/read/ReadBookViewModel.kt               —— 打开书、上下章、预取
+ *   · help/book/ContentProcessor.kt                   —— 正文处理流水线（去重标题 → 重排 → 繁简 → 净化 → 分段）
+ *   · help/book/ContentHelp.kt                        —— reSegment 段落重排（本文件为可读子集，见 reSegment 注释）
+ *   · model/localBook/TextFile.kt                     —— 本地书按字节区间回读正文
+ *   · model/WebBook.kt                                —— 网络书按书源 ruleContent 取正文
+ *
+ * 差异（一期边界，务必先读 docs/P4.1-reader-pagination-real-architecture.md）：
+ *   · **不做分页**。上游 ReaderChapterBlockMeasurer(54KB) + ReaderPaginator(59KB) + ReaderCanvasSurface(201KB)
+ *     是块级排版流水线，二期（P4.2）才做。本文件的阅读进度一律用「章节序号 + 章内字符偏移」，
+ *     不产生页号，也不依赖任何测量结果。
+ *   · 正文按段落切好交给 UI（`paragraphs`），由 UI 用 Scroll + 逐段 Text 渲染；
+ *     整章塞进一个 Text 在几千字的章节上会明显掉帧。
+ *   · reSegment（legado 的 ContentHelp.reSegment）只实现「合并错断 + 去段内空白 + 引号对话切段」，
+ *     上游的引号配对状态机与随机强制切分（findNewLines/forceSplit）留到二期连同分页一起做。
+ *   · 繁简转换走 utils/CjkConvert（core/BookChapter 内联的那份 1513 对表只用于章节标题）。
+ *
+ * 与 UI 的分工（docs/UI-layer-verification-limits.md）：`build()` 体无法被类型检查，
+ * 所以凡是「会算错」的东西都在本文件里：三路章节加载链、进度换算、段落切分、
+ * 替换净化、繁简转换、点击分区判定。ReaderPage 的 build() 只做绑定。
+ */
+import { Book } from '../core/Book';
+import {
+  BookChapter,
+  CHINESE_CONVERT_NONE,
+  CHINESE_CONVERT_T2S,
+  CHINESE_CONVERT_S2T
+} from '../core/BookChapter';
+import { ReadConfig } from '../core/ReadConfig';
+import { BookSource } from '../core/BookSource';
+import { BookRepository } from '../data/repository/BookRepository';
+import { ChapterRepository } from '../data/repository/ChapterRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+import { DbProvider } from '../data/db/DbProvider';
+import { ChapterCache } from '../service/ChapterCache';
+import { TxtParser } from '../book/TxtParser';
+import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { HttpClient, StrResponse } from '../net/HttpClient';
+import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
+import { FileUtils } from '../utils/FileUtils';
+import {
+  ReaderPalette,
+  ReaderTheme,
+  ReaderThemeMode,
+  READER_FONT_SIZE_DEFAULT,
+  READER_FONT_SIZE_MAX,
+  READER_FONT_SIZE_MIN,
+  READER_LINE_SPACING_DEFAULT,
+  READER_LINE_SPACING_MAX,
+  READER_LINE_SPACING_MIN,
+  READER_PARAGRAPH_SPACING_DEFAULT,
+  READER_PARAGRAPH_SPACING_MAX,
+  READER_PARAGRAPH_SPACING_MIN
+} from '../theme/ReaderTheme';
+
+/* ═══════════════════════════ 常量 ═══════════════════════════ */
+
+/** 阅读排版设置的落盘文件名（放在 FileUtils.filesDir() 下） */
+export const READER_SETTINGS_FILE: string = 'reader_settings.json';
+
+/** 默认段首缩进：两个全角空格（上游 ReadBookConfig.paragraphIndent 的默认值） */
+export const DEFAULT_PARAGRAPH_INDENT: string = '\u3000\u3000';
+
+/** 进度自动保存的最小间隔（ms）。滚动时每次 onScroll 都写库会拖慢主线程 */
+export const PROGRESS_AUTOSAVE_MS: number = 3000;
+
+/** 预取半径：当前章 ±1（一期只预取正文，不做分页预排版） */
+export const PREFETCH_RADIUS: number = 1;
+
+/** 点击左边缘的比例上限：小于它 → 上一屏 */
+export const TAP_ZONE_LEFT_MAX_RATIO: number = 0.3;
+
+/** 点击右边缘的比例下限：大于它 → 下一屏 */
+export const TAP_ZONE_RIGHT_MIN_RATIO: number = 0.7;
+
+/**
+ * 章节标题前置噪声的字符类（正则片段）。
+ * 上游用的是 `\p{P}`（任意 Unicode 标点）；ArkTS 的 RegExp 对 unicode property escape 的支持
+ * 依运行时而定，为了两端（真机 / Node 断言）行为一致，这里显式列出 ASCII 标点 + 中日韩标点区段。
+ */
+const TITLE_PUNCT_CLASS: string =
+  '\\s\\u00A0\\u3000!-/:-@\\[-`{-~\\u2000-\\u206F\\u3001-\\u303F\\uFF01-\\uFF65\\u2010-\\u2027';
+
+/** 句末标点（ContentHelp.MARK_SENTENCES_END） */
+const SENTENCE_END_CHARS: string = '？。！?!~';
+
+/** 行内空白（含全角空格 U+3000；`\s` 不含它，上游同样要单独写） */
+const LINE_SPACE_REGEX: RegExp = /[\u3000\s]+/g;
+
+/** 段落 trim 用的空白判定（上游 `it.code <= 0x20 || it == '　'`） */
+const PARAGRAPH_BLANK_CODES: number = 0x20;
+
+/**
+ * ArkUI `Scroll.onScroll` 的 yOffset 正方向与「内容滚动偏移」相反
+ * （SDK 注释：正值表示向上滑动 = 已滚动距离变小）。
+ * 真机上若发现进度条随手指反向走，把这个常量改成 1 即可 —— 只影响符号，不改任何换算。
+ */
+export const SCROLL_DELTA_SIGN: number = -1;
+
+/* ═══════════════════════════ 小工具 ═══════════════════════════ */
+
+/** 异常 → 文案（ArkTS 里 `catch` 拿到的是 ESObject，不能直接当 Error 用） */
+function reasonOf(raw: ESObject): string {
+  const e = raw as Error;
+  if (e !== null && e !== undefined && e.message !== undefined && e.message.length > 0) {
+    return e.message;
+  }
+  return `${raw}`;
+}
+
+/** 正则元字符转义（对应 Kotlin String.escapeRegex） */
+function escapeRegex(text: string): string {
+  let out: string = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch: string = text.charAt(i);
+    out += '\\^$.*+?()[]{}|/'.indexOf(ch) >= 0 ? '\\' + ch : ch;
+  }
+  return out;
+}
+
+/** 纯文本替换（不解释 replacement 里的 $1 之类） */
+function replaceAllLiteral(text: string, pattern: string, replacement: string): string {
+  if (pattern.length === 0) {
+    return text;
+  }
+  return text.split(pattern).join(replacement);
+}
+
+/**
+ * 编译替换规则的正则，并强制带 `g`。
+ * 上游 ReplaceRule.regex 是 Kotlin 的 Regex（自带全局语义）；JS 侧必须显式加 `g`，
+ * 否则 `String.replace` 只替第一处，净化规则会看起来「没生效」。
+ * Java 的内联标志前缀 `(?m)(?s)(?i)` 剥出来转成 flags（与 core/ReplaceRule.compileRegex 同口径）。
+ */
+function compileRuleRegex(pattern: string): RegExp | null {
+  if (pattern.length === 0) {
+    return null;
+  }
+  let body: string = pattern;
+  let flags: string = 'g';
+  while (body.length > 4 && body.startsWith('(?') && body.charAt(3) === ')') {
+    const f: string = body.charAt(2);
+    if (f !== 'm' && f !== 's' && f !== 'i') {
+      break;
+    }
+    if (flags.indexOf(f) < 0) {
+      flags += f;
+    }
+    body = body.substring(4);
+  }
+  try {
+    return new RegExp(body, flags);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** 段落 trim：去掉首尾 ASCII 空白与全角空格 */
+function trimParagraph(line: string): string {
+  let start: number = 0;
+  let end: number = line.length;
+  while (start < end) {
+    const c: number = line.charCodeAt(start);
+    if (c > PARAGRAPH_BLANK_CODES && c !== 0x3000) {
+      break;
+    }
+    start++;
+  }
+  while (end > start) {
+    const c: number = line.charCodeAt(end - 1);
+    if (c > PARAGRAPH_BLANK_CODES && c !== 0x3000) {
+      break;
+    }
+    end--;
+  }
+  return line.substring(start, end);
+}
+
+/** 该字符是否句末标点 */
+function isSentenceEnd(ch: string): boolean {
+  return ch.length > 0 && SENTENCE_END_CHARS.indexOf(ch) >= 0;
+}
+
+/** 文本是否以句末标点结束 */
+function endsWithSentenceEnd(text: string): boolean {
+  if (text.length === 0) {
+    return false;
+  }
+  return isSentenceEnd(text.charAt(text.length - 1));
+}
+
+/** 数字收敛到 [min, max] */
+function clampNumber(value: number, min: number, max: number): number {
+  if (!(value >= min)) {
+    return min;
+  }
+  if (value > max) {
+    return max;
+  }
+  return value;
+}
+
+/* ═══════════════════════════ 枚举 / 数据结构 ═══════════════════════════ */
+
+/** 正文来源（三路加载链的命中结果，UI 可据此显示「缓存 / 本地 / 网络」） */
+export enum ContentSourceKind {
+  NONE = 0,
+  /** service/ChapterCache 命中 */
+  CACHE = 1,
+  /** 本地书：book/TxtParser.readChapterContent */
+  LOCAL = 2,
+  /** 网络书：书源 ruleContent + rule/engine/AnalyzeRule */
+  NETWORK = 3
+}
+
+/** 点击分区（一期：左 30% 上一屏 / 中间呼出菜单 / 右 30% 下一屏） */
+export enum TapZone {
+  PREV = 0,
+  MENU = 1,
+  NEXT = 2
+}
+
+/** 繁简转换档位（与 core/BookChapter 的 CHINESE_CONVERT_* 同值，供 UI 直接列举） */
+export const CHINESE_CONVERT_LABELS: string[] = ['原文', '转简体', '转繁体'];
+
+/** 字体选项（family 传空串表示用系统默认字体） */
+export interface ReaderFontOption {
+  id: string;
+  label: string;
+  family: string;
+}
+
+/** 可选字体。真机上缺字体会静默回落到系统字体，不会崩，所以这里可以放心列常见几档 */
+export const READER_FONT_OPTIONS: ReaderFontOption[] = [
+  { id: 'system', label: '系统默认', family: '' },
+  { id: 'sans', label: '黑体', family: 'HarmonyOS Sans' },
+  { id: 'serif', label: '宋体', family: 'serif' }
+];
+
+/** 段落切分结果：indented 给 UI 直接渲染，plain 用于进度换算与搜索 */
+export class ParagraphText {
+  /** 带段首缩进的段落（UI 逐段渲染） */
+  indented: string[] = [];
+  /** 不带缩进的同序段落（进度、断言、后续搜索定位用） */
+  plain: string[] = [];
+  /** 章内字符总数 = plain.join('\n').length（durChapterPos 的取值上限） */
+  charCount: number = 0;
+
+  isEmpty(): boolean {
+    return this.indented.length === 0;
+  }
+}
+
+/** 替换净化的执行结果 */
+export class ReplaceOutcome {
+  text: string = '';
+  /** 真正改动了文本的规则名（上游 BookContent.effectiveReplaceRules 的近似） */
+  appliedNames: string[] = [];
+  /** 执行出错被跳过的规则（不中断整章） */
+  errors: string[] = [];
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+/** 阅读排版设置（跨书共享，落盘成 JSON） */
+export class ReaderSettings {
+  fontSize: number = READER_FONT_SIZE_DEFAULT;
+  /** 行距倍数，1.0 = 无额外行高 */
+  lineSpacing: number = READER_LINE_SPACING_DEFAULT;
+  /** 段距（vp） */
+  paragraphSpacing: number = READER_PARAGRAPH_SPACING_DEFAULT;
+  /** 字体 family，'' = 系统默认 */
+  fontFamily: string = '';
+  /** 背景档位，见 ReaderThemeMode */
+  themeMode: number = ReaderThemeMode.PARCHMENT;
+  /** 繁简：CHINESE_CONVERT_NONE / T2S / S2T */
+  chineseConvert: number = CHINESE_CONVERT_NONE;
+  /** 全局默认是否启用替换净化（单本书的 ReadConfig.useReplaceRule 优先） */
+  replaceRuleDefault: boolean = true;
+
+  constructor(src?: ReaderSettings) {
+    if (src !== undefined) {
+      this.fontSize = src.fontSize;
+      this.lineSpacing = src.lineSpacing;
+      this.paragraphSpacing = src.paragraphSpacing;
+      this.fontFamily = src.fontFamily;
+      this.themeMode = src.themeMode;
+      this.chineseConvert = src.chineseConvert;
+      this.replaceRuleDefault = src.replaceRuleDefault;
+    }
+  }
+
+  /** 全部字段收敛到合法区间（设置文件被手改成越界值也不会让正文渲染崩掉） */
+  normalize(): void {
+    this.fontSize = clampNumber(Math.round(this.fontSize), READER_FONT_SIZE_MIN, READER_FONT_SIZE_MAX);
+    this.lineSpacing = clampNumber(this.lineSpacing, READER_LINE_SPACING_MIN, READER_LINE_SPACING_MAX);
+    this.paragraphSpacing = clampNumber(Math.round(this.paragraphSpacing),
+      READER_PARAGRAPH_SPACING_MIN, READER_PARAGRAPH_SPACING_MAX);
+    if (this.themeMode < 0 || this.themeMode > 5) {
+      this.themeMode = ReaderThemeMode.PARCHMENT;
+    }
+    if (this.chineseConvert !== CHINESE_CONVERT_T2S && this.chineseConvert !== CHINESE_CONVERT_S2T) {
+      this.chineseConvert = CHINESE_CONVERT_NONE;
+    }
+  }
+
+  toJson(): string {
+    return JSON.stringify(this);
+  }
+
+  /** 解析失败返回默认实例（设置文件可能是旧版本/半截 JSON） */
+  static fromJson(text: string): ReaderSettings {
+    const s = new ReaderSettings();
+    if (text.length === 0) {
+      return s;
+    }
+    try {
+      const o = JSON.parse(text) as Record<string, ESObject>;
+      if (o === null || o === undefined) {
+        return s;
+      }
+      if (typeof o.fontSize === 'number') {
+        s.fontSize = o.fontSize as number;
+      }
+      if (typeof o.lineSpacing === 'number') {
+        s.lineSpacing = o.lineSpacing as number;
+      }
+      if (typeof o.paragraphSpacing === 'number') {
+        s.paragraphSpacing = o.paragraphSpacing as number;
+      }
+      if (typeof o.fontFamily === 'string') {
+        s.fontFamily = o.fontFamily as string;
+      }
+      if (typeof o.themeMode === 'number') {
+        s.themeMode = o.themeMode as number;
+      }
+      if (typeof o.chineseConvert === 'number') {
+        s.chineseConvert = o.chineseConvert as number;
+      }
+      if (typeof o.replaceRuleDefault === 'boolean') {
+        s.replaceRuleDefault = o.replaceRuleDefault as boolean;
+      }
+    } catch (e) {
+      return new ReaderSettings();
+    }
+    s.normalize();
+    return s;
+  }
+}
+
+/**
+ * 设置存取口。默认实现落盘（App 内），测试/预览可以换成内存实现，
+ * 这样 ReadBookViewModel 的全部逻辑可以在 Node 里直接跑断言（见 tools/reader-verify）。
+ */
+export interface ReaderSettingsStore {
+  read(): Promise<string>;
+  write(text: string): Promise<void>;
+}
+
+/** 内存实现（单测 / 预览用；进程内不持久化） */
+export class MemoryReaderSettingsStore implements ReaderSettingsStore {
+  private text: string = '';
+
+  async read(): Promise<string> {
+    return this.text;
+  }
+
+  async write(text: string): Promise<void> {
+    this.text = text;
+  }
+}
+
+/** 落盘实现：<filesDir>/reader_settings.json */
+export class FileReaderSettingsStore implements ReaderSettingsStore {
+  private overridePath: string = '';
+
+  /** 覆盖落盘路径（传空串回到默认位置） */
+  constructor(path: string = '') {
+    this.overridePath = path;
+  }
+
+  private filePath(): string {
+    if (this.overridePath.length > 0) {
+      return this.overridePath;
+    }
+    const base: string = FileUtils.filesDir();
+    if (base.length === 0) {
+      return '';
+    }
+    return FileUtils.getPath(base, [READER_SETTINGS_FILE]);
+  }
+
+  async read(): Promise<string> {
+    const path: string = this.filePath();
+    if (path.length === 0) {
+      return '';
+    }
+    if (!(await FileUtils.exist(path))) {
+      return '';
+    }
+    return await FileUtils.readText(path, 'utf-8');
+  }
+
+  async write(text: string): Promise<void> {
+    const path: string = this.filePath();
+    if (path.length === 0) {
+      return;
+    }
+    await FileUtils.writeTextAtomic(path, text, 'utf-8');
+  }
+}
+
+/* ═══════════════════════════ ViewModel ═══════════════════════════ */
+
+/**
+ * 阅读页 ViewModel（一期滚动模式）。
+ *
+ * 状态是「扁平字段」而不是嵌套对象：ArkUI 里 @State 持有 @Observed 实例时只观察它的第一层字段，
+ * 嵌一层 ReaderSettings 改内层字段不会触发重绘（docs/UI-layer-verification-limits.md §3.3）。
+ * 所以排版设置的每一项都在这里平铺一份，落盘时再聚成 ReaderSettings。
+ */
+@Observed
+export class ReadBookViewModel {
+  // ────────── 书 ──────────
+  bookUrl: string = '';
+  bookName: string = '';
+  bookAuthor: string = '';
+  /** 是否本地书（决定正文走 TxtParser 还是书源） */
+  isLocalBook: boolean = false;
+  /** 书源 URL（网络书的 AnalyzeRule 上下文；本地书为空串） */
+  bookOrigin: string = '';
+
+  // ────────── 目录 ──────────
+  chapters: BookChapter[] = [];
+  chapterCount: number = 0;
+
+  // ────────── 当前章 ──────────
+  chapterIndex: number = 0;
+  chapterTitle: string = '';
+  /** 逐段渲染的正文（已缩进） */
+  paragraphs: string[] = [];
+  /** 当前章纯文本字符总数 */
+  chapterCharCount: number = 0;
+  /** 正文来源，见 ContentSourceKind */
+  contentSource: number = ContentSourceKind.NONE;
+
+  // ────────── 进度（字符偏移，不是页号） ──────────
+  durChapterPos: number = 0;
+  lastReadTime: number = 0;
+
+  // ────────── 排版设置（扁平） ──────────
+  fontSize: number = READER_FONT_SIZE_DEFAULT;
+  lineSpacing: number = READER_LINE_SPACING_DEFAULT;
+  paragraphSpacing: number = READER_PARAGRAPH_SPACING_DEFAULT;
+  fontFamily: string = '';
+  themeMode: number = ReaderThemeMode.PARCHMENT;
+  chineseConvert: number = CHINESE_CONVERT_NONE;
+  /** 替换净化是否生效（全局默认 ∩ 本书 ReadConfig） */
+  replaceRuleEnabled: boolean = true;
+  /** 正文重新分段（本书 ReadConfig.reSegment） */
+  reSegmentEnabled: boolean = false;
+  paragraphIndent: string = DEFAULT_PARAGRAPH_INDENT;
+
+  // ────────── 加载 / 错误状态 ──────────
+  /** 打开书（书信息 + 目录）中 */
+  pageLoading: boolean = false;
+  /** 正文加载中 */
+  chapterLoading: boolean = false;
+  /** 非空即有错误，UI 直接显示 */
+  errorText: string = '';
+  /** 最近一次提示（预取失败之类的软错误，不阻塞阅读） */
+  noticeText: string = '';
+
+  // ────────── 内部状态（非 UI） ──────────
+  private book: Book | null = null;
+  private bookRepo: BookRepository | null = null;
+  private chapterRepo: ChapterRepository | null = null;
+  private ruleDao: ReplaceRuleDao | null = null;
+  private sourceRepo: BookSourceRepository | null = null;
+  private settingsStore: ReaderSettingsStore = new FileReaderSettingsStore();
+  /** 标题替换规则（打开书时按 scope 查一次） */
+  private titleRules: ReplaceRuleRow[] = [];
+  /** 正文替换规则（同上） */
+  private contentRules: ReplaceRuleRow[] = [];
+  /** 载入新章时要恢复到的字符偏移（-1 表示从头开始） */
+  private pendingRestorePos: number = -1;
+  /** 正在预取的章节序号，避免同一章重复下载 */
+  private prefetching: number[] = [];
+  private lastSaveTime: number = 0;
+  /** 当前 Scroll 的累计滚动偏移（vp）。页面只喂 delta，换算全在这里（见 accumulateScrollDelta） */
+  private scrollOffsetY: number = 0;
+  /** 章节内容的内存小缓存（避免在 ±1 之间来回切时反复处理正文） */
+  private processedCache: Map<string, ParagraphText> = new Map<string, ParagraphText>();
+
+  /* ═════════════════ 装配 ═════════════════ */
+
+  /** 换设置存储实现（测试 / 预览用；默认落盘） */
+  useSettingsStore(store: ReaderSettingsStore): void {
+    this.settingsStore = store;
+  }
+
+  /** 朗读/其它模块想拿当前书对象时用（可能为 null） */
+  currentBook(): Book | null {
+    return this.book;
+  }
+
+  private requireBookRepo(): BookRepository {
+    this.ensureRepos();
+    const repo = this.bookRepo;
+    if (repo === null) {
+      throw new Error('READER_NO_DB: 先 await DbProvider.init(context)');
+    }
+    return repo;
+  }
+
+  private requireChapterRepo(): ChapterRepository {
+    this.ensureRepos();
+    const repo = this.chapterRepo;
+    if (repo === null) {
+      throw new Error('READER_NO_DB: 先 await DbProvider.init(context)');
+    }
+    return repo;
+  }
+
+  private requireRuleDao(): ReplaceRuleDao {
+    this.ensureRepos();
+    const dao = this.ruleDao;
+    if (dao === null) {
+      throw new Error('READER_NO_DB: 先 await DbProvider.init(context)');
+    }
+    return dao;
+  }
+
+  private requireSourceRepo(): BookSourceRepository {
+    this.ensureRepos();
+    const repo = this.sourceRepo;
+    if (repo === null) {
+      throw new Error('READER_NO_DB: 先 await DbProvider.init(context)');
+    }
+    return repo;
+  }
+
+  /** 延迟建仓储：DbProvider 未 init 时不在这里崩，等到真正要读数据时抛明确错误 */
+  private ensureRepos(): void {
+    if (this.bookRepo !== null) {
+      return;
+    }
+    const store = DbProvider.getStore();
+    this.bookRepo = new BookRepository(store);
+    this.chapterRepo = new ChapterRepository(store);
+    this.ruleDao = new ReplaceRuleDao(store);
+    this.sourceRepo = new BookSourceRepository(store);
+  }
+
+  /* ═════════════════ 打开书 ═════════════════ */
+
+  /**
+   * 打开一本书：读设置 → 书信息 → 目录 → 定位到上次阅读章节并载入正文。
+   * @return 是否成功（失败原因看在 errorText）
+   */
+  async openBook(bookUrl: string): Promise<boolean> {
+    this.resetAll();
+    if (bookUrl.length === 0) {
+      this.errorText = '缺少书籍地址';
+      return false;
+    }
+    this.bookUrl = bookUrl;
+    this.pageLoading = true;
+    try {
+      await this.loadSettings();
+      const book: Book | null = await this.requireBookRepo().getBook(bookUrl);
+      if (book === null) {
+        this.errorText = `书不存在：${bookUrl}`;
+        return false;
+      }
+      this.applyBook(book);
+      const list: BookChapter[] = await this.requireChapterRepo().getChapterList(bookUrl);
+      this.chapters = list;
+      this.chapterCount = list.length;
+      if (list.length === 0) {
+        this.errorText = '目录为空，可能是书源目录规则失效或本地文件未解析';
+        return false;
+      }
+      await this.loadReplaceRules();
+      // 定位到上次阅读章节（上游 durChapterIndex），章内位置延后到正文处理完再落
+      const index: number = this.clampIndex(book.durChapterIndex);
+      this.pendingRestorePos = book.durChapterPos;
+      await this.loadChapter(index, true);
+      this.prefetchNeighbors();
+      return this.errorText.length === 0;
+    } catch (raw) {
+      this.errorText = '打开失败：' + reasonOf(raw);
+      return false;
+    } finally {
+      this.pageLoading = false;
+    }
+  }
+
+  /** 只重载当前章（正文拉取失败后的「重试」按钮） */
+  async reloadChapter(): Promise<boolean> {
+    if (this.chapters.length === 0) {
+      return false;
+    }
+    this.processedCache.clear();
+    await this.loadChapter(this.chapterIndex, true);
+    return this.errorText.length === 0;
+  }
+
+  /** 清空状态（重开前的复位） */
+  private resetAll(): void {
+    this.book = null;
+    this.bookUrl = '';
+    this.bookName = '';
+    this.bookAuthor = '';
+    this.isLocalBook = false;
+    this.bookOrigin = '';
+    this.chapters = [];
+    this.chapterCount = 0;
+    this.chapterIndex = 0;
+    this.chapterTitle = '';
+    this.paragraphs = [];
+    this.chapterCharCount = 0;
+    this.contentSource = ContentSourceKind.NONE;
+    this.durChapterPos = 0;
+    this.errorText = '';
+    this.noticeText = '';
+    this.pendingRestorePos = -1;
+    this.prefetching = [];
+    this.scrollOffsetY = 0;
+    this.titleRules = [];
+    this.contentRules = [];
+    this.processedCache.clear();
+  }
+
+  /** 书信息落到扁平字段，并同步本书的阅读设置（寻源/本地判定也在这里决定） */
+  private applyBook(book: Book): void {
+    this.book = book;
+    this.bookUrl = book.bookUrl;
+    this.bookName = book.name;
+    this.bookAuthor = book.author;
+    this.isLocalBook = book.isLocal();
+    this.bookOrigin = book.isLocal() ? '' : book.origin;
+    const cfg: ReadConfig = book.readConfigObj();
+    this.reSegmentEnabled = cfg.reSegment;
+    this.replaceRuleEnabled = book.useReplaceRule(cfg.useReplaceRule !== false);
+    // 上次阅读时间原样带出，保存进度时「只前进不后退」由页面控制
+    this.lastReadTime = book.durChapterTime;
+  }
+
+  /** 按 scope 拉一次替换规则（标题 + 正文各一份） */
+  private async loadReplaceRules(): Promise<void> {
+    try {
+      const dao: ReplaceRuleDao = this.requireRuleDao();
+      this.titleRules = await dao.findEnabledByTitleScope(this.bookName, this.bookOrigin);
+      this.contentRules = await dao.findEnabledByContentScope(this.bookName, this.bookOrigin);
+    } catch (raw) {
+      // 规则读不到不该影响阅读，正文按「无净化」继续
+      this.titleRules = [];
+      this.contentRules = [];
+      this.noticeText = '替换规则读取失败：' + reasonOf(raw);
+    }
+  }
+
+  /* ═════════════════ 章节加载链 ═════════════════ */
+
+  /**
+   * 载入指定章节。三路链：缓存 → 本地 → 网络（见 loadRawContent）。
+   * @param restorePos true = 恢复 pendingRestorePos（打开书 / 重载），false = 从章首开始（切章）
+   */
+  async loadChapter(index: number, restorePos: boolean): Promise<void> {
+    if (this.chapters.length === 0) {
+      return;
+    }
+    const target: number = this.clampIndex(index);
+    const chapter: BookChapter = this.chapters[target];
+    this.chapterLoading = true;
+    this.errorText = '';
+    try {
+      const raw: string = await this.loadRawContent(chapter);
+      const processed: ParagraphText | null = this.produceParagraphs(chapter, raw);
+      if (processed === null) {
+        this.chapterIndex = target;
+        this.chapterTitle = chapter.title;
+        this.paragraphs = [];
+        this.chapterCharCount = 0;
+        this.durChapterPos = 0;
+        if (this.errorText.length === 0) {
+          this.errorText = this.isLocalBook
+            ? '本章正文为空：本地文件未就绪或章节区间无效'
+            : '本章正文为空：书源正文规则未取到内容';
+        }
+        return;
+      }
+      this.chapterIndex = target;
+      this.chapterTitle = this.displayTitleOf(chapter);
+      this.durChapterPos = restorePos
+        ? clampNumber(this.pendingRestorePos >= 0 ? this.pendingRestorePos : this.durChapterPos,
+          0, processed.charCount)
+        : 0;
+      this.pendingRestorePos = -1;
+      this.paragraphs = processed.indented;
+      this.chapterCharCount = processed.charCount;
+      this.scrollOffsetY = 0;
+      await this.saveProgress(true);
+    } catch (raw) {
+      this.errorText = '章节加载失败：' + reasonOf(raw);
+    } finally {
+      this.chapterLoading = false;
+    }
+  }
+
+  /**
+   * 三路正文加载链（本任务的核心）：
+   *   ① service/ChapterCache 命中 → 直接用，且不重复写盘；
+   *   ② 本地书 → book/TxtParser.readChapterContent（按 chapter.start/end 字节区间回读）；
+   *   ③ 网络书 → 书源 ruleContent + rule/engine/AnalyzeRule。
+   * ②③ 拿到正文后回写缓存，下次开同一章走 ①。
+   * @return 原始正文（已去重标题之前的形态）；失败返回空串并写 errorText
+   */
+  async loadRawContent(chapter: BookChapter): Promise<string> {
+    // ① 缓存
+    const cached: string = await ChapterCache.readContent(this.bookUrl, chapter.index);
+    if (cached.length > 0) {
+      this.contentSource = ContentSourceKind.CACHE;
+      return cached;
+    }
+    // ② 本地书
+    if (this.isLocalBook) {
+      const local: string = await this.readLocalContent(chapter);
+      if (local.length > 0) {
+        this.contentSource = ContentSourceKind.LOCAL;
+        this.writeBackCache(chapter, local);
+        return local;
+      }
+      this.contentSource = ContentSourceKind.NONE;
+      return '';
+    }
+    // ③ 网络书
+    const remote: string = await this.readNetworkContent(chapter);
+    if (remote.length > 0) {
+      this.contentSource = ContentSourceKind.NETWORK;
+      this.writeBackCache(chapter, remote);
+      return remote;
+    }
+    this.contentSource = ContentSourceKind.NONE;
+    return '';
+  }
+
+  /** 本地书正文：TxtParser 按章节字节区间回读 */
+  private async readLocalContent(chapter: BookChapter): Promise<string> {
+    const path: string = this.localFilePath();
+    if (path.length === 0) {
+      this.errorText = '本地书路径为空，无法定位正文文件';
+      return '';
+    }
+    const book = this.book;
+    const charset: string = book !== null && book.charset.length > 0 ? book.charset : 'utf-8';
+    try {
+      const text: string = await TxtParser.readChapterContent(path, charset, chapter);
+      return text;
+    } catch (raw) {
+      this.errorText = '本地正文读取失败：' + reasonOf(raw);
+      return '';
+    }
+  }
+
+  /**
+   * 网络书正文：HTTP 取章节页 → AnalyzeRule 跑书源 ruleContent.content。
+   * sourceRegex（正文取源正则）与 replaceRegex（正文替换）按字段语义做一次预处理，
+   * 与上游 WebBook 的口径基本一致（上游对这两个字段还支持 `##` 分隔的多段写法，一期不展开）。
+   */
+  private async readNetworkContent(chapter: BookChapter): Promise<string> {
+    let source: BookSource | null = null;
+    try {
+      source = await this.requireSourceRepo().getSource(this.bookOrigin);
+    } catch (raw) {
+      this.errorText = '书源读取失败：' + reasonOf(raw);
+      return '';
+    }
+    if (source === null) {
+      this.errorText = `书源不存在：${this.bookOrigin}`;
+      return '';
+    }
+    const url: string = chapter.getAbsoluteURL();
+    if (url.length === 0) {
+      this.errorText = '章节地址为空';
+      return '';
+    }
+    const resp: StrResponse = await HttpClient.get(url);
+    if (!resp.ok) {
+      this.errorText = `请求章节失败（${resp.code}）：${resp.error.length > 0 ? resp.error : url}`;
+      return '';
+    }
+    const rule: string = source.ruleContent.content;
+    if (rule.length === 0) {
+      this.errorText = '书源未配置正文规则 ruleContent.content';
+      return '';
+    }
+    let text: string = '';
+    try {
+      const analyzer = new AnalyzeRule();
+      analyzer.setVariableStore(chapter);
+      analyzer.setContent(resp.body, url);
+      text = analyzer.getString(rule);
+    } catch (raw) {
+      this.errorText = '正文规则解析失败：' + reasonOf(raw);
+      return '';
+    }
+    if (text.length === 0) {
+      this.errorText = '正文规则未取到内容（可能是付费/反爬/规则失效）';
+      return '';
+    }
+    return this.applyContentRulePreprocess(source, text);
+  }
+
+  /** ruleContent 的 sourceRegex / replaceRegex 预处理 */
+  private applyContentRulePreprocess(source: BookSource, text: string): string {
+    let out: string = text;
+    const sourceRegex: string = source.ruleContent.sourceRegex;
+    if (sourceRegex.length > 0) {
+      const re: RegExp | null = compileRuleRegex(sourceRegex);
+      if (re !== null) {
+        const m: RegExpExecArray | null = re.exec(out);
+        if (m !== null && m.length > 0) {
+          // 有捕获组就取最后一组（书源惯例：`<div id="content">(.*?)</div>` 取正文）
+          out = m.length > 1 && m[1] !== undefined ? m[1] : m[0];
+        }
+      }
+    }
+    const replaceRegex: string = source.ruleContent.replaceRegex;
+    if (replaceRegex.length > 0) {
+      const re: RegExp | null = compileRuleRegex(replaceRegex);
+      if (re !== null) {
+        out = out.replace(re, '');
+      }
+    }
+    return out;
+  }
+
+  /** 本地书正文文件路径（bookUrl 去掉 file:// 前缀；为空时退回 originName） */
+  localFilePath(): string {
+    const book = this.book;
+    if (book === null) {
+      return '';
+    }
+    let path: string = book.bookUrl;
+    if (path.startsWith('file://')) {
+      path = path.substring('file://'.length);
+    }
+    if (path.length === 0) {
+      path = book.originName;
+    }
+    return path;
+  }
+
+  /** 回写章节缓存（失败只记录提示，不影响本次阅读） */
+  private writeBackCache(chapter: BookChapter, text: string): void {
+    if (text.length === 0) {
+      return;
+    }
+    ChapterCache.write(this.bookUrl, chapter.index, chapter.title, chapter.url, text,
+      'utf-8', this.bookName).catch((raw: ESObject) => {
+      this.noticeText = '章节缓存写入失败：' + reasonOf(raw);
+    });
+  }
+
+  /* ═════════════════ 章节切换 + 预取 ═════════════════ */
+
+  /** 下一章（卷名行跳过） */
+  async nextChapter(): Promise<boolean> {
+    const next: number = this.nextReadableIndex(this.chapterIndex, 1);
+    if (next < 0) {
+      this.noticeText = '已经是最后一章';
+      return false;
+    }
+    await this.loadChapter(next, false);
+    this.prefetchNeighbors();
+    return this.errorText.length === 0;
+  }
+
+  /** 上一章（卷名行跳过） */
+  async prevChapter(): Promise<boolean> {
+    const prev: number = this.nextReadableIndex(this.chapterIndex, -1);
+    if (prev < 0) {
+      this.noticeText = '已经是第一章';
+      return false;
+    }
+    await this.loadChapter(prev, false);
+    this.prefetchNeighbors();
+    return this.errorText.length === 0;
+  }
+
+  /** 目录点击跳章 */
+  async jumpToChapter(index: number): Promise<boolean> {
+    if (index < 0 || index >= this.chapters.length) {
+      return false;
+    }
+    if (index === this.chapterIndex) {
+      return true;
+    }
+    await this.loadChapter(index, false);
+    this.prefetchNeighbors();
+    return this.errorText.length === 0;
+  }
+
+  /**
+   * 从 from 出发沿 step 方向找下一个非卷名章节。
+   * 卷名（isVolume）不是正文，跳过去会得到空白页；上游同样跳过。
+   * @return 找不到返回 -1
+   */
+  nextReadableIndex(from: number, step: number): number {
+    let i: number = from + step;
+    while (i >= 0 && i < this.chapters.length) {
+      if (!this.chapters[i].isVolume) {
+        return i;
+      }
+      i += step;
+    }
+    return -1;
+  }
+
+  /** 是否还有下一章 / 上一章（UI 按钮置灰用） */
+  hasNextChapter(): boolean {
+    return this.nextReadableIndex(this.chapterIndex, 1) >= 0;
+  }
+
+  hasPrevChapter(): boolean {
+    return this.nextReadableIndex(this.chapterIndex, -1) >= 0;
+  }
+
+  /**
+   * 预取当前章 ±PREFETCH_RADIUS 的正文（只填空缓存，不碰当前章）。
+   * 切章后立刻能读下一章 = 翻页手感；失败静默（网络抖动不该弹错误）。
+   */
+  prefetchNeighbors(): void {
+    for (let d = 1; d <= PREFETCH_RADIUS; d++) {
+      this.prefetchChapter(this.chapterIndex + d);
+      this.prefetchChapter(this.chapterIndex - d);
+    }
+  }
+
+  private prefetchChapter(index: number): void {
+    if (index < 0 || index >= this.chapters.length) {
+      return;
+    }
+    if (index === this.chapterIndex) {
+      return;
+    }
+    if (this.prefetching.indexOf(index) >= 0) {
+      return;
+    }
+    const chapter: BookChapter = this.chapters[index];
+    if (chapter.isVolume) {
+      return;
+    }
+    this.prefetching.push(index);
+    ChapterCache.has(this.bookUrl, index).then(async (exists: boolean) => {
+      try {
+        if (exists) {
+          return;
+        }
+        const text: string = await this.fetchRawForPrefetch(chapter);
+        if (text.length > 0) {
+          await ChapterCache.write(this.bookUrl, index, chapter.title, chapter.url, text,
+            'utf-8', this.bookName);
+        }
+      } catch (raw) {
+        // 预取失败无需打扰读者
+      } finally {
+        const at: number = this.prefetching.indexOf(index);
+        if (at >= 0) {
+          this.prefetching.splice(at, 1);
+        }
+      }
+    });
+  }
+
+  /** 预取用的一路（不打 errorText、不改 contentSource，避免抢当前章的 UI 状态） */
+  private async fetchRawForPrefetch(chapter: BookChapter): Promise<string> {
+    if (this.isLocalBook) {
+      const path: string = this.localFilePath();
+      if (path.length === 0) {
+        return '';
+      }
+      const book = this.book;
+      const charset: string = book !== null && book.charset.length > 0 ? book.charset : 'utf-8';
+      return await TxtParser.readChapterContent(path, charset, chapter);
+    }
+    const source: BookSource | null = await this.requireSourceRepo().getSource(this.bookOrigin);
+    if (source === null || source.ruleContent.content.length === 0) {
+      return '';
+    }
+    const url: string = chapter.getAbsoluteURL();
+    if (url.length === 0) {
+      return '';
+    }
+    const resp: StrResponse = await HttpClient.get(url);
+    if (!resp.ok) {
+      return '';
+    }
+    const analyzer = new AnalyzeRule();
+    analyzer.setVariableStore(chapter);
+    analyzer.setContent(resp.body, url);
+    const text: string = analyzer.getString(source.ruleContent.content);
+    return this.applyContentRulePreprocess(source, text);
+  }
+
+  /* ═════════════════ 正文处理流水线 ═════════════════ */
+
+  /**
+   * 原始正文 → 渲染段落。顺序严格照 ContentProcessor.getContent：
+   *   去重复标题 → （可选）重新分段 → 繁简转换 → 替换净化 → 加标题 → 切段缩进
+   * @return 空正文返回 null
+   */
+  private produceParagraphs(chapter: BookChapter, raw: string): ParagraphText | null {
+    const cacheKey: string = `${chapter.index}|${this.contentSignature()}`;
+    const hit: ParagraphText | undefined = this.processedCache.get(cacheKey);
+    if (hit !== undefined) {
+      return hit;
+    }
+    if (raw.length === 0) {
+      return null;
+    }
+    let text: string = raw;
+    // ① 去重复标题（正文开头又出现一次书名/章节名，多数盗版源如此）
+    text = this.removeSameTitle(text, chapter);
+    // ② 重新分段（本书 ReadConfig.reSegment）
+    if (this.reSegmentEnabled) {
+      text = this.reSegment(text, chapter.title);
+    }
+    // ③ 繁简转换
+    if (this.chineseConvert === CHINESE_CONVERT_T2S) {
+      text = chineseToSimplified(text);
+    } else if (this.chineseConvert === CHINESE_CONVERT_S2T) {
+      text = chineseToTraditional(text);
+    }
+    // ④ 替换净化
+    if (this.replaceRuleEnabled) {
+      const outcome: ReplaceOutcome = this.applyReplaceRules(text);
+      text = outcome.text;
+      if (outcome.errors.length > 0) {
+        this.noticeText = '替换净化出错：' + outcome.errors.join('；');
+      }
+    }
+    // ⑤ 章节标题拼在最前（首段不缩进，与上游 firstUnindented = includeTitle 一致）
+    const title: string = this.displayTitleOf(chapter);
+    if (title.length > 0) {
+      text = title + '\n' + text;
+    }
+    // ⑥ 切段 + 缩进
+    const result: ParagraphText = this.splitParagraphs(text, this.paragraphIndent, true);
+    if (result.isEmpty()) {
+      return null;
+    }
+    this.processedCache.set(cacheKey, result);
+    return result;
+  }
+
+  /** 影响正文处理结果的设置指纹（设置一改，处理缓存整体失效） */
+  private contentSignature(): string {
+    const replaceOn: string = this.replaceRuleEnabled ? '1' : '0';
+    const reSegmentOn: string = this.reSegmentEnabled ? '1' : '0';
+    return `${replaceOn}${reSegmentOn}${this.chineseConvert}|${this.contentRules.length}|`
+      + `${this.titleRules.length}`;
+  }
+
+  /**
+   * 段落切分，等价上游 MixedContentSegments.paragraphs：
+   * 逐行 trim（含全角空格），空行丢弃，非空行加段首缩进；
+   * firstUnindented = true 时第一段（章节标题）不缩进。
+   */
+  splitParagraphs(content: string, indent: string, firstUnindented: boolean): ParagraphText {
+    const result = new ParagraphText();
+    const lines: string[] = content.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const value: string = trimParagraph(lines[i]);
+      if (value.length === 0) {
+        continue;
+      }
+      result.plain.push(value);
+      if (firstUnindented && result.indented.length === 0) {
+        result.indented.push(value);
+      } else {
+        result.indented.push(indent + value);
+      }
+    }
+    result.charCount = result.plain.join('\n').length;
+    return result;
+  }
+
+  /**
+   * 去掉正文开头重复的标题。
+   * 上游正则：`^(\s|\p{P}|书名)*标题(\s)*`，第一次没命中时再用「经标题净化规则改写后的标题」试一次。
+   * 这里的 \p{P} 换成显式标点类（见 TITLE_PUNCT_CLASS 的说明）。
+   */
+  removeSameTitle(content: string, chapter: BookChapter): string {
+    if (content.length === 0) {
+      return content;
+    }
+    const removed: string = this.tryRemoveTitle(content, chapter.title);
+    if (removed.length !== content.length) {
+      return removed;
+    }
+    if (!this.replaceRuleEnabled || this.titleRules.length === 0) {
+      return content;
+    }
+    const replacedTitle: string = chapter.getDisplayTitle(this.titleRules, true, false,
+      this.chineseConvert);
+    if (replacedTitle.length === 0) {
+      return content;
+    }
+    return this.tryRemoveTitle(content, replacedTitle);
+  }
+
+  /** 单次尝试；未命中返回原串（长度不变即可判定未命中） */
+  private tryRemoveTitle(content: string, title: string): string {
+    const trimmedTitle: string = title.trim();
+    if (trimmedTitle.length === 0) {
+      return content;
+    }
+    const nameAlt: string = this.bookName.length > 0 ? escapeRegex(this.bookName) : '(?!)';
+    const titlePattern: string = escapeRegex(trimmedTitle).replace(LINE_SPACE_REGEX, '\\s*');
+    const pattern: string = '^(?:[' + TITLE_PUNCT_CLASS + ']|' + nameAlt + ')*'
+      + titlePattern + '[\\s\\u3000]*';
+    try {
+      const re = new RegExp(pattern);
+      const m: RegExpExecArray | null = re.exec(content);
+      if (m === null || m[0].length === 0) {
+        return content;
+      }
+      // 整章都被当成标题时保留原文（否则页面上什么都不剩）
+      if (m[0].length >= content.length) {
+        return content;
+      }
+      return content.substring(m[0].length);
+    } catch (e) {
+      return content;
+    }
+  }
+
+  /**
+   * 正文重新分段（ContentHelp.reSegment 的可读子集，见文件头差异说明）：
+   *   1. 每行去掉段内空白（含全角空格）；
+   *   2. 上一段没有以句末标点结束时，与下一段粘合（修盗版源「一句一断行」）；
+   *   3. 按引号切分对话（`”“` / `。”` / `。x` 三类上游正则）；
+   *   4. `说/道/问` 后紧跟英文句点 → 补成中文句号并断段（上游同一处修正）。
+   */
+  reSegment(content: string, chapterTitle: string): string {
+    if (content.length === 0) {
+      return content;
+    }
+    const lines: string[] = content.split('\n');
+    const glued: string[] = [];
+    let buffer: string = '';
+    for (let i = 0; i < lines.length; i++) {
+      const line: string = lines[i].replace(LINE_SPACE_REGEX, '');
+      if (line.length === 0) {
+        continue;
+      }
+      if (buffer.length === 0) {
+        buffer = line;
+        continue;
+      }
+      if (endsWithSentenceEnd(buffer) || buffer === chapterTitle.trim()) {
+        glued.push(buffer);
+        buffer = line;
+      } else {
+        buffer += line;
+      }
+    }
+    if (buffer.length > 0) {
+      glued.push(buffer);
+    }
+    let text: string = glued.join('\n');
+    text = text.replace(/["”“]+\s*["”“]+/g, '”\n“');
+    text = text.replace(/["”“]+([？。！?!~])["”“]+/g, '”$1\n“');
+    text = text.replace(/["”“]+([？。！?!~])([^"”“])/g, '”$1\n$2');
+    text = text.replace(/([问说喊唱叫骂道着答])\./g, '$1。\n');
+    return text;
+  }
+
+  /**
+   * 替换净化。等价 ContentProcessor 里那段 forEach：
+   *   先把每行 trim → 逐条规则跑（正则/纯文本），改动了文本的规则记进 appliedNames，
+   *   单条规则出错只跳过它自己（不中断整章，也不停用规则 —— 停用需要回写 DB，
+   *   那是规则管理页的事，阅读页只在 noticeText 里提示）。
+   */
+  applyReplaceRules(content: string): ReplaceOutcome {
+    const outcome = new ReplaceOutcome(content);
+    if (this.contentRules.length === 0) {
+      return outcome;
+    }
+    let text: string = this.trimAllLines(content);
+    for (let i = 0; i < this.contentRules.length; i++) {
+      const rule: ReplaceRuleRow = this.contentRules[i];
+      if (rule.pattern.length === 0 || !rule.isEnabled) {
+        continue;
+      }
+      try {
+        const before: string = text;
+        if (rule.isRegex) {
+          const re: RegExp | null = compileRuleRegex(rule.pattern);
+          if (re === null) {
+            outcome.errors.push(`${rule.name}: 正则无法编译`);
+            continue;
+          }
+          text = text.replace(re, rule.replacement);
+        } else {
+          text = replaceAllLiteral(text, rule.pattern, rule.replacement);
+        }
+        if (text !== before) {
+          outcome.appliedNames.push(rule.name);
+        }
+      } catch (raw) {
+        outcome.errors.push(`${rule.name}: ${reasonOf(raw)}`);
+      }
+    }
+    outcome.text = text;
+    return outcome;
+  }
+
+  /** 逐行 trim（上游 trimLines） */
+  private trimAllLines(content: string): string {
+    const lines: string[] = content.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      lines[i] = trimParagraph(lines[i]);
+    }
+    return lines.join('\n');
+  }
+
+  /** 章节展示标题（标题繁简 + 标题净化规则） */
+  displayTitleOf(chapter: BookChapter): string {
+    const useReplace: boolean = this.replaceRuleEnabled && this.titleRules.length > 0;
+    const title: string = chapter.getDisplayTitle(this.titleRules, useReplace, true,
+      this.chineseConvert);
+    return title.length > 0 ? title : chapter.title;
+  }
+
+  /* ═════════════════ 阅读进度（字符偏移） ═════════════════ */
+
+  /**
+   * 滚动位置 → 阅读进度。页面把 Scroll 的偏移与两个高度传进来，换算全在本方法里，
+   * 页面不写任何公式（build() 体无法被检查，见 docs/UI-layer-verification-limits.md）。
+   */
+  updateScrollProgress(offsetY: number, contentHeight: number, viewportHeight: number): void {
+    this.scrollOffsetY = offsetY;
+    const scrollable: number = contentHeight - viewportHeight;
+    if (scrollable <= 0) {
+      this.durChapterPos = 0;
+      return;
+    }
+    const ratio: number = clampNumber(offsetY / scrollable, 0, 1);
+    this.durChapterPos = Math.round(ratio * this.chapterCharCount);
+    this.autoSaveProgress();
+  }
+
+  /**
+   * 增量式推进度：ArkUI 的 `Scroll.onScroll(xOffset, yOffset)` 给的是**本帧位移**而不是绝对偏移，
+   * 所以由 ViewModel 自己累计。页面只需把 yOffset 原样传进来（一行绑定，无公式）。
+   * 累计值域被 clamp 到 [0, contentHeight - viewportHeight]，越界回弹不会把进度带飞。
+   */
+  accumulateScrollDelta(deltaY: number, contentHeight: number, viewportHeight: number): void {
+    const scrollable: number = contentHeight - viewportHeight;
+    if (scrollable <= 0) {
+      this.updateScrollProgress(0, contentHeight, viewportHeight);
+      return;
+    }
+    const next: number = clampNumber(this.scrollOffsetY + SCROLL_DELTA_SIGN * deltaY, 0, scrollable);
+    this.updateScrollProgress(next, contentHeight, viewportHeight);
+  }
+
+  /** 当前累计滚动偏移（vp），页面用于「同章内保存/恢复」的一致性校验 */
+  currentScrollOffset(): number {
+    return this.scrollOffsetY;
+  }
+
+  /** 直接设章内字符偏移（书签、朗读定位、目录跳转后的精确恢复） */
+  setReadPos(pos: number): void {
+    this.durChapterPos = clampNumber(Math.round(pos), 0, this.chapterCharCount);
+    this.autoSaveProgress();
+  }
+
+  /** 恢复滚动用的比例（0..1），页面据此 scrollTo */
+  restoreRatio(): number {
+    if (this.chapterCharCount <= 0) {
+      return 0;
+    }
+    return clampNumber(this.durChapterPos / this.chapterCharCount, 0, 1);
+  }
+
+  /**
+   * 恢复滚动用的百分比字符串，直接喂给 `Scroll.initialOffset({ yOffset })`
+   * （该属性只在首次布局生效，正好等于「开章时定位到上次读到的位置」）。
+   */
+  restoreOffsetPercent(): string {
+    return (this.restoreRatio() * 100).toFixed(2) + '%';
+  }
+
+  /** 本章进度 0..1 */
+  chapterPercent(): number {
+    return this.restoreRatio();
+  }
+
+  /** 全书进度 0..1（章序号 + 章内比例） */
+  bookPercent(): number {
+    if (this.chapterCount <= 0) {
+      return 0;
+    }
+    return clampNumber((this.chapterIndex + this.restoreRatio()) / this.chapterCount, 0, 1);
+  }
+
+  /** 百分比文案：保留一位小数，末章末尾显示 100.0% */
+  bookPercentText(): string {
+    const p: number = this.bookPercent() * 100;
+    if (p >= 99.999) {
+      return '100.0%';
+    }
+    return p.toFixed(1) + '%';
+  }
+
+  /** 「第 3/120 章」 */
+  chapterPositionText(): string {
+    if (this.chapterCount <= 0) {
+      return '';
+    }
+    return `第 ${this.chapterIndex + 1}/${this.chapterCount} 章`;
+  }
+
+  /** 阅读多久没写库就自动补一次（滚动时调，内部节流；节流状态由 saveProgress 自己维护） */
+  private autoSaveProgress(): void {
+    const now: number = Date.now();
+    if (now - this.lastSaveTime < PROGRESS_AUTOSAVE_MS) {
+      return;
+    }
+    this.saveProgress(false).catch((raw: ESObject) => {
+      this.noticeText = '进度保存失败：' + reasonOf(raw);
+    });
+  }
+
+  /**
+   * 保存阅读进度到 books 表（durChapterIndex / durChapterPos / durChapterTime / durChapterTitle）。
+   * @param force true = 忽略节流（切章、退出页面时用）
+   */
+  async saveProgress(force: boolean): Promise<void> {
+    const book = this.book;
+    if (book === null || this.chapterCount === 0) {
+      return;
+    }
+    const now: number = Date.now();
+    if (!force && now - this.lastSaveTime < PROGRESS_AUTOSAVE_MS) {
+      return;
+    }
+    this.lastSaveTime = now;
+    this.lastReadTime = now;
+    book.durChapterIndex = this.chapterIndex;
+    book.durChapterPos = this.durChapterPos;
+    book.durChapterTime = now;
+    const title: string = this.chapterTitle;
+    const titleChanged: boolean = book.durChapterTitle !== title;
+    book.durChapterTitle = title;
+    const repo: BookRepository = this.requireBookRepo();
+    // 热路径只写三列；章节标题变了才整行更新（整行写会把所有列都刷一遍）
+    await repo.updateReadProgress(book.bookUrl, this.chapterIndex, this.durChapterPos, now);
+    if (titleChanged) {
+      await repo.updateBook(book);
+    }
+  }
+
+  /* ═════════════════ 阅读设置 ═════════════════ */
+
+  /** 读设置（openBook 会自动调一次；单独调也安全） */
+  async loadSettings(): Promise<void> {
+    let text: string = '';
+    try {
+      text = await this.settingsStore.read();
+    } catch (e) {
+      text = '';
+    }
+    const settings: ReaderSettings = ReaderSettings.fromJson(text);
+    this.fontSize = settings.fontSize;
+    this.lineSpacing = settings.lineSpacing;
+    this.paragraphSpacing = settings.paragraphSpacing;
+    this.fontFamily = settings.fontFamily;
+    this.themeMode = settings.themeMode;
+    this.chineseConvert = settings.chineseConvert;
+    // 书的 ReadConfig 优先；这里只落全局默认，applyBook 会再与本书合一次
+    this.replaceRuleEnabled = settings.replaceRuleDefault;
+  }
+
+  /** 当前设置快照（落盘 / 传给子组件用） */
+  snapshotSettings(): ReaderSettings {
+    const s = new ReaderSettings();
+    s.fontSize = this.fontSize;
+    s.lineSpacing = this.lineSpacing;
+    s.paragraphSpacing = this.paragraphSpacing;
+    s.fontFamily = this.fontFamily;
+    s.themeMode = this.themeMode;
+    s.chineseConvert = this.chineseConvert;
+    s.replaceRuleDefault = this.replaceRuleEnabled;
+    s.normalize();
+    return s;
+  }
+
+  /** 落盘（设置变更后自动调用；失败只提示） */
+  async saveSettings(): Promise<void> {
+    try {
+      await this.settingsStore.write(this.snapshotSettings().toJson());
+    } catch (raw) {
+      this.noticeText = '设置保存失败：' + reasonOf(raw);
+    }
+  }
+
+  /** 字号 ±step（clamp 到 [12, 40]） */
+  async stepFontSize(step: number): Promise<void> {
+    const next: number = clampNumber(this.fontSize + step, READER_FONT_SIZE_MIN, READER_FONT_SIZE_MAX);
+    await this.setFontSize(next);
+  }
+
+  async setFontSize(size: number): Promise<void> {
+    this.fontSize = clampNumber(Math.round(size), READER_FONT_SIZE_MIN, READER_FONT_SIZE_MAX);
+    await this.afterLayoutChanged();
+  }
+
+  async setLineSpacing(spacing: number): Promise<void> {
+    this.lineSpacing = clampNumber(spacing, READER_LINE_SPACING_MIN, READER_LINE_SPACING_MAX);
+    await this.afterLayoutChanged();
+  }
+
+  async setParagraphSpacing(spacing: number): Promise<void> {
+    this.paragraphSpacing = clampNumber(Math.round(spacing),
+      READER_PARAGRAPH_SPACING_MIN, READER_PARAGRAPH_SPACING_MAX);
+    await this.afterLayoutChanged();
+  }
+
+  async setFontFamily(family: string): Promise<void> {
+    this.fontFamily = family;
+    await this.afterLayoutChanged();
+  }
+
+  async setThemeMode(mode: number): Promise<void> {
+    const normalized: number = mode < 0 || mode > 5 ? ReaderThemeMode.PARCHMENT : mode;
+    this.themeMode = normalized;
+    await this.saveSettings();
+  }
+
+  /** 繁简切换：会改变正文字符数，必须重算段落（进 processedCache 之前先清缓存） */
+  async setChineseConvert(type: number): Promise<void> {
+    const normalized: number = type === CHINESE_CONVERT_T2S || type === CHINESE_CONVERT_S2T
+      ? type : CHINESE_CONVERT_NONE;
+    this.chineseConvert = normalized;
+    await this.saveSettings();
+    if (this.chapters.length > 0) {
+      this.processedCache.clear();
+      await this.loadChapter(this.chapterIndex, true);
+    }
+  }
+
+  /** 替换净化开关（会改变正文内容，同样要重算；并回写本书 ReadConfig.useReplaceRule） */
+  async setReplaceRuleEnabled(enabled: boolean): Promise<void> {
+    this.replaceRuleEnabled = enabled;
+    const book = this.book;
+    if (book !== null) {
+      const cfg: ReadConfig = book.readConfigObj();
+      cfg.useReplaceRule = enabled;
+      book.setReadConfigObj(cfg);
+      try {
+        await this.requireBookRepo().updateBook(book);
+      } catch (raw) {
+        this.noticeText = '阅读设置回写失败：' + reasonOf(raw);
+      }
+    }
+    if (this.chapters.length > 0) {
+      this.processedCache.clear();
+      await this.loadChapter(this.chapterIndex, true);
+    }
+  }
+
+  /** 重新分段开关（本书 ReadConfig.reSegment，兼顾落库） */
+  async setReSegmentEnabled(enabled: boolean): Promise<void> {
+    this.reSegmentEnabled = enabled;
+    const book = this.book;
+    if (book !== null) {
+      const cfg: ReadConfig = book.readConfigObj();
+      cfg.reSegment = enabled;
+      book.setReadConfigObj(cfg);
+      try {
+        await this.requireBookRepo().updateBook(book);
+      } catch (raw) {
+        this.noticeText = '阅读设置回写失败：' + reasonOf(raw);
+      }
+    }
+    if (this.chapters.length > 0) {
+      this.processedCache.clear();
+      await this.loadChapter(this.chapterIndex, true);
+    }
+  }
+
+  /** 排版类变更：落盘 + 保持阅读位置（字号变了，字符偏移不变，页面按比例滚回去） */
+  private async afterLayoutChanged(): Promise<void> {
+    await this.saveSettings();
+  }
+
+  /** 字体选项（UI 循环渲染用） */
+  fontOptions(): ReaderFontOption[] {
+    return READER_FONT_OPTIONS;
+  }
+
+  /** 当前字体展示名 */
+  fontFamilyLabel(): string {
+    for (let i = 0; i < READER_FONT_OPTIONS.length; i++) {
+      if (READER_FONT_OPTIONS[i].family === this.fontFamily) {
+        return READER_FONT_OPTIONS[i].label;
+      }
+    }
+    return READER_FONT_OPTIONS[0].label;
+  }
+
+  /* ═════════════════ 主题 / 样式取值 ═════════════════ */
+
+  /** 当前配色（FOLLOW_APP 档在没有全局色板时会退回亮色 MD3，不会崩） */
+  palette(): ReaderPalette {
+    return ReaderTheme.palette(ReaderTheme.fromValue(this.themeMode));
+  }
+
+  /** 正文区背景色 */
+  backgroundColor(): number {
+    return this.palette().background;
+  }
+
+  /** 正文文字色 */
+  textColor(): number {
+    return this.palette().text;
+  }
+
+  /** 章节标题色 */
+  titleColor(): number {
+    return this.palette().titleText;
+  }
+
+  /** 次要文字色（页脚进度 / 时间） */
+  secondaryColor(): number {
+    return this.palette().secondaryText;
+  }
+
+  /** 菜单浮层底色 */
+  panelColor(): number {
+    return this.palette().panelBackground;
+  }
+
+  /** 菜单浮层前景色 */
+  panelForeground(): number {
+    return this.palette().panelForeground;
+  }
+
+  /** 强调色（当前章高亮） */
+  accentColor(): number {
+    return this.palette().accent;
+  }
+
+  /** 分隔线色 */
+  dividerColor(): number {
+    return this.palette().divider;
+  }
+
+  /** 是否深色档（状态栏图标 / 滚动条配色） */
+  isDarkTheme(): boolean {
+    return this.palette().isDark;
+  }
+
+  /** 正文字号（fp） */
+  bodyFontSize(): number {
+    return this.fontSize;
+  }
+
+  /** 正文行高（vp）= 字号 × 行距倍数；ArkUI 的 lineHeight 需要绝对高度而不是倍数 */
+  bodyLineHeight(): number {
+    return Math.round(this.fontSize * this.lineSpacing);
+  }
+
+  /** 段间距（vp） */
+  paragraphGap(): number {
+    return this.paragraphSpacing;
+  }
+
+  /** 章标题字号（fp）：比正文大 6，上限 40 */
+  titleFontSize(): number {
+    return clampNumber(this.fontSize + 6, READER_FONT_SIZE_MIN, READER_FONT_SIZE_MAX);
+  }
+
+  /** 点击分区判定：左 30% 上一屏 / 中间呼出菜单 / 右 30% 下一屏 */
+  tapZoneOf(xRatio: number): TapZone {
+    if (xRatio < TAP_ZONE_LEFT_MAX_RATIO) {
+      return TapZone.PREV;
+    }
+    if (xRatio > TAP_ZONE_RIGHT_MIN_RATIO) {
+      return TapZone.NEXT;
+    }
+    return TapZone.MENU;
+  }
+
+  /* ═════════════════ 目录 / 辅助 ═════════════════ */
+
+  /** 章节目录项展示标题（去掉换行 + 标题替换规则） */
+  chapterLabelAt(index: number): string {
+    if (index < 0 || index >= this.chapters.length) {
+      return '';
+    }
+    return this.displayTitleOf(this.chapters[index]);
+  }
+
+  /**
+   * 目录窗口：只渲染当前章附近 [index-half, index+half] 的条目。
+   * 一期用普通 ForEach 渲染，一次给几千行会明显拖慢弹层打开；
+   * 二期换 LazyForEach + IDataSource，这里的方法签名不用变。
+   */
+  tocWindow(half: number): BookChapter[] {
+    if (this.chapters.length === 0) {
+      return [];
+    }
+    const from: number = Math.max(0, this.chapterIndex - half);
+    const to: number = Math.min(this.chapters.length - 1, this.chapterIndex + half);
+    return this.chapters.slice(from, to + 1);
+  }
+
+  /** 目录窗口相对当前章的起始偏移（UI 高亮下标要用绝对 index - from） */
+  tocWindowStart(half: number): number {
+    return Math.max(0, this.chapterIndex - half);
+  }
+
+  /** 来源文案（调试/占位提示用） */
+  contentSourceText(): string {
+    switch (this.contentSource) {
+      case ContentSourceKind.CACHE:
+        return '缓存';
+      case ContentSourceKind.LOCAL:
+        return '本地';
+      case ContentSourceKind.NETWORK:
+        return '网络';
+      default:
+        return '无';
+    }
+  }
+
+  /** 当前章序号收敛到合法范围 */
+  private clampIndex(index: number): number {
+    if (this.chapters.length === 0) {
+      return 0;
+    }
+    if (!(index >= 0)) {
+      return 0;
+    }
+    if (index >= this.chapters.length) {
+      return this.chapters.length - 1;
+    }
+    return Math.trunc(index);
+  }
+}
