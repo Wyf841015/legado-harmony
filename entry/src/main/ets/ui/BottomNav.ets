@@ -133,28 +133,29 @@ export struct BottomNav {
 
   @Builder
   tabItem(def: TabDef) {
-    Row() {
-      if (this.current === def.tab) {
-        // 选中：胶囊高亮 + 字形 + 文字
-        Row({ space: 6 }) {
-          HIcon({ name: def.icon, iconSize: 24, color: this.colors.primary })
-          Text(def.label)
-            .fontSize(HMOS_FONT_CAPTION_M + 2)
-            .fontColor(this.colors.primary)
-            .fontWeight(FontWeight.Medium)
-        }
-        .padding({ left: 14, right: 14 })
-        .height(32)
-        .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(this.selectedPill())
-      } else {
-        // 未选中：只显示字形（与 legado 上游一致）
-        HIcon({ name: def.icon, iconSize: 24, color: this.colors.onSurfaceVariant })
-          .height(32)
+    // HarmonyOS 7 NavigationBar：5 项结构完全一致（图标胶囊 + 文字）。
+    // 旧实现选中项塞「图标+文字」进胶囊、未选中只有图标 → 视觉重心忽左忽右，真机上很明显。
+    Column({ space: 2 }) {
+      Stack() {
+        HIcon({
+          name: def.icon,
+          iconSize: 20,
+          color: this.current === def.tab ? this.colors.primary : this.colors.onSurfaceVariant
+        })
       }
+      .width(48)
+      .height(28)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.current === def.tab ? this.selectedPill() : Color.Transparent)
+
+      Text(def.label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.current === def.tab ? this.colors.primary : this.colors.onSurfaceVariant)
+        .fontWeight(this.current === def.tab ? FontWeight.Medium : FontWeight.Normal)
+        .maxLines(1)
     }
     .layoutWeight(1)
-    .height(HMOS_TOUCH_TARGET_MIN)
+    .height(48)
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription(def.label)
     .stateStyles({

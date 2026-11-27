@@ -24,6 +24,8 @@ import {
   ThemeTokens,
   MD3_TOUCH_TARGET_MIN,
 } from '../theme/ThemeTokens';
+import { HIcon } from './HarmonyIcon';
+import { HMOS_RADIUS_FULL } from '../theme/HmosTokens';
 
 /** 三态枚举 */
 export enum LoadingState {
@@ -192,13 +194,22 @@ export struct LoadingView {
 
   @Builder
   faceView() {
-    Text(this.resolveFace())
-      .fontSize(this.compact ? LOADING_FACE_FONT_SIZE - 8 : LOADING_FACE_FONT_SIZE)
-      .fontColor(this.colors.onSurfaceVariant)
-      .textAlign(TextAlign.Center)
-      .onClick(() => {
-        this.changeFace();
+    // HarmonyOS 7 空状态：矢量图标 + 12% 主题色圆底，替换上游的颜文字。
+    // 颜文字在不同字体/字号下粗细不一，真机上就是截图里那个「随手拼的哭脸」。
+    Stack() {
+      HIcon({
+        name: this.state === LoadingState.ERROR ? 'info' : 'bookshelf',
+        iconSize: this.compact ? 28 : 40,
+        color: this.colors.onSurfaceVariant
       })
+    }
+    .width(this.compact ? 48 : 72)
+    .height(this.compact ? 48 : 72)
+    .borderRadius(HMOS_RADIUS_FULL)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+    .onClick(() => {
+      this.changeFace();
+    })
   }
 
   @Builder

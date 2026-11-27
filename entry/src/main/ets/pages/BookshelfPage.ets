@@ -44,11 +44,11 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 封面宽高比（封面高 = 宽 / 0.72） */
 const COVER_ASPECT_RATIO: number = 0.72;
 /** 标题字号 / 副标题字号（fp） */
-const PAGE_TITLE_FONT_SIZE: number = 22;
+const PAGE_TITLE_FONT_SIZE: number = 20;
 const PAGE_SUBTITLE_FONT_SIZE: number = 12;
 const CELL_TITLE_FONT_SIZE: number = 13;
 const CELL_META_FONT_SIZE: number = 11;
-const SECTION_FONT_SIZE: number = 15;
+const SECTION_FONT_SIZE: number = 14;
 /** 封面占位字字号（fp） */
 const COVER_INITIAL_FONT_SIZE: number = 28;
 /** 页面间距（vp） */
@@ -61,7 +61,7 @@ const SELECTION_BAR_HEIGHT: number = 64;
 /** 角标直径（vp） */
 const BADGE_SIZE: number = 16;
 /** 顶部圆形按钮尺寸（对齐上游三个/两个圆形按钮） */
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 32;
 /** 遮罩不透明度（M3 scrim 标准值 32%） */
 const SCRIM_OPACITY: number = 0.32;
 /** 其它不透明度 */
@@ -431,7 +431,7 @@ struct BookshelfPage {
         Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
           .fontSize(PAGE_TITLE_FONT_SIZE)
           .fontColor(this.colors.onSurface)
-          .fontWeight(FontWeight.Bold)
+          .fontWeight(FontWeight.Medium)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -450,7 +450,7 @@ struct BookshelfPage {
       } else {
         // 右上两个圆形按钮（对齐上游截图）：搜索 / 更多
         Stack() {
-            HIcon({ name: 'search', iconSize: 20,
+            HIcon({ name: 'search', iconSize: 22,
               color: this.colors.onSurfaceVariant })
           }
           .animation({ duration: 150, curve: Curve.FastOutSlowIn })
@@ -464,7 +464,7 @@ struct BookshelfPage {
             this.toggleSearch();
           })
         Stack() {
-            HIcon({ name: 'more', iconSize: 20,
+            HIcon({ name: 'more', iconSize: 22,
               color: this.colors.onSurfaceVariant })
           }
           .animation({ duration: 150, curve: Curve.FastOutSlowIn })
@@ -551,7 +551,7 @@ struct BookshelfPage {
               .fontWeight(tab.groupId === this.vm.groupId ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(tab.groupId === this.vm.groupId ? this.colors.primary : this.colors.onSurfaceVariant)
             Row()
-              .width(tab.groupId === this.vm.groupId ? 20 : 0)
+              .width(tab.groupId === this.vm.groupId ? 24 : 0)
               .height(2)
               .borderRadius(4)
               .backgroundColor(this.colors.primary)
@@ -559,13 +559,13 @@ struct BookshelfPage {
           }
           .height(TAB_HEIGHT)
           .justifyContent(FlexAlign.Center)
-          .padding({ left: 10, right: 10 })
+          .padding({ left: 14, right: 14 })
           .onClick(() => {
             this.selectGroup(tab.groupId);
           })
         }, (tab: ShelfGroupTab) => `${tab.groupId}`)
       }
-      .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+      .padding({ left: PAGE_PADDING + 4, right: PAGE_PADDING + 4 })
     }
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
