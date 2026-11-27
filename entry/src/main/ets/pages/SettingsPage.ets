@@ -461,13 +461,18 @@ struct SettingsPage {
       this.sectionTitle('阅读')
 
       Column() {
+        // 尾随闭包（不能用 trailingSlot: this.fontSizeStepper）——
+        // @Builder 作为 @BuilderParam 参数传入子组件后，其 this 会绑定成 AppListItem，
+        // 里面的 $fontSize 就变成未定义源变量，@Link 构造时抛 SyntaxError 被系统杀进程。
+        // 尾随闭包的 this 保持在 SettingsPage，$fontSize 才指向本页 @State。
         MdListItem({
           title: '字号',
           subtitle: `正文与预览同步（${READER_FONT_SIZE_MIN}–${READER_FONT_SIZE_MAX} fp）`,
           showDivider: true,
           colors: this.colors,
-          trailingSlot: this.fontSizeStepper,
-        })
+        }) {
+          this.fontSizeStepper()
+        }
 
         MdListItem({
           title: '行距',
@@ -573,13 +578,15 @@ struct SettingsPage {
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 6 })
 
+        // 同上：首行缩进步数器也必须用尾随闭包，避免 @Link 源变量丢失
         MdListItem({
           title: '首行缩进',
           subtitle: '0 = 不缩进，2 = 缩进两个汉字',
           showDivider: true,
           colors: this.colors,
-          trailingSlot: this.indentStepper,
-        })
+        }) {
+          this.indentStepper()
+        }
 
         MdListItem({
           title: '字体',

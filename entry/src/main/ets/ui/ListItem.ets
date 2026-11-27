@@ -17,7 +17,12 @@
  * 用法：
  *   ListItem({ title: '书源管理', subtitle: '3 个书源已启用', showArrow: true, onClick: () => {} })
  *   ListItem({ title: '主题', value: '跟随系统', showArrow: true, onLongClick: () => {} })
- *   ListItem({ title: '字号', value: `${cfg.fontSize}`, trailingSlot: this.fontSizeStepper })
+ *   // 右侧插槽含 @Link（如 NumberStepper value: $x）时必须用尾随闭包：
+ *   // 写成 trailingSlot: this.fontSizeStepper 会让 builder 的 this 绑到 AppListItem，
+ *   // $x 变成未定义源变量，@Link 构造抛 SyntaxError → 整个应用被系统杀掉。
+ *   ListItem({ title: '字号', value: `${cfg.fontSize}` }) {
+ *     this.fontSizeStepper()
+ *   }
  */
 import {
   Md3ColorScheme,
