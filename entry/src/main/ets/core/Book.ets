@@ -11,17 +11,34 @@
 import { ReadConfig, PAGE_ANIM_SCROLL } from './ReadConfig';
 import { BaseBook } from './BaseBook';
 
-/** 书籍类型位标志，对应 legado constant/BookType */
-export const BOOK_TYPE_TEXT: number = 0;
-export const BOOK_TYPE_AUDIO: number = 1;
-export const BOOK_TYPE_IMAGE: number = 2;
-export const BOOK_TYPE_FILE: number = 4;
-export const BOOK_TYPE_LOCAL: number = 8;
-export const BOOK_TYPE_EPUB: number = 16;
-export const BOOK_TYPE_MANGA: number = 32;
+/**
+ * 书籍类型位标志，严格对应 legado constant/BookType.kt（已核对上游源码）
+ *
+ * ⚠️ 这些是**二进制位**，不是序号：video 占 4 是上游保留位，其余类型从 8 起。
+ * 初版这里曾误写成 0/1/2/4/8/16/32 的连续序号，会让所有按位查询静默落空
+ * （`type & 64` 永远为 0，`books.type` 筛选、isImage() 判定全失效），已修正。
+ */
+export const BOOK_TYPE_VIDEO: number = 4;
+export const BOOK_TYPE_TEXT: number = 8;
+export const BOOK_TYPE_UPDATE_ERROR: number = 16;
+export const BOOK_TYPE_AUDIO: number = 32;
+export const BOOK_TYPE_IMAGE: number = 64;
+export const BOOK_TYPE_WEB_FILE: number = 128;
+export const BOOK_TYPE_LOCAL: number = 256;
+export const BOOK_TYPE_ARCHIVE: number = 512;
+export const BOOK_TYPE_NOT_SHELF: number = 1024;
 
-/** 本地书的伪书源标识，对应 legado BookType.localTag */
+/** 所有可从书源转换的类型 = text|image|audio|video|webFile */
+export const ALL_BOOK_TYPE: number = 236;
+
+/** 上面的全集再加上 local */
+export const ALL_BOOK_TYPE_LOCAL: number = 492;
+
+/** 本地书的伪书源标识 */
 export const BOOK_LOCAL_TAG: string = 'loc_book';
+
+/** WebDAV 书籍的 origin 前缀，可从 webDav 更新或重新下载 */
+export const BOOK_WEBDAV_TAG: string = 'webDav::';
 
 export class Book extends BaseBook {
   /** 目录页 URL（toc = table of contents） */
@@ -162,24 +179,112 @@ export class Book extends BaseBook {
     return this.customTag.length > 0 ? this.customTag : this.kind;
   }
 
-  /** 是否本地书 */
+  // ── 类型判定（严格对齐 legado help/book/BookExtensions.kt） ──
+
+  /** isType(t) 等价：`type and t > 0` */
+  isType(bookType: number): boolean {
+    return (this.type & bookType) > 0;
+  }
+
+  /**
+   * 是否本地书。上游逻辑：type 为 0（老数据）时靠 origin 判定，
+   * 否则看 local 位。
+   */
   isLocal(): boolean {
-    return this.origin === BOOK_LOCAL_TAG;
+    if (this.type === 0) {
+      return this.origin === BOOK_LOCAL_TAG || this.origin.startsWith(BOOK_WEBDAV_TAG);
+    }
+    return this.isType(BOOK_TYPE_LOCAL);
   }
 
-  /** 是否图片类（漫画/图源） */
+  /** 是否图片类（在线图源） */
   isImage(): boolean {
-    return (this.type & BOOK_TYPE_IMAGE) > 0 || (this.type & BOOK_TYPE_MANGA) > 0;
+    return this.isType(BOOK_TYPE_IMAGE);
   }
 
-  /** 是否 EPUB */
-  isEpub(): boolean {
-    return (this.type & BOOK_TYPE_EPUB) > 0;
-  }
-
-  /** 是否音频（朗读类） */
+  /** 是否音频书 */
   isAudio(): boolean {
-    return (this.type & BOOK_TYPE_AUDIO) > 0;
+    return this.isType(BOOK_TYPE_AUDIO);
+  }
+
+  /** 是否视频书 */
+  isVideo(): boolean {
+    return this.isType(BOOK_TYPE_VIDEO);
+  }
+
+  /** 在线文本（非本地 + text 位） */
+  isOnLineTxt(): boolean {
+    return !this.isLocal() && this.isType(BOOK_TYPE_TEXT);
+  }
+
+  /** 只提供下载服务的网站 */
+  isWebFile(): boolean {
+    return this.isType(BOOK_TYPE_WEB_FILE);
+  }
+
+  /** 书籍信息更新失败 */
+  isUpError(): boolean {
+    return this.isType(BOOK_TYPE_UPDATE_ERROR);
+  }
+
+  /** 从压缩包解压来的书 */
+  isArchive(): boolean {
+    return this.isType(BOOK_TYPE_ARCHIVE);
+  }
+
+  /** 未正式加入书架的临时阅读书籍 */
+  isNotShelf(): boolean {
+    return this.isType(BOOK_TYPE_NOT_SHELF);
+  }
+
+  // ── 本地书格式判定（上游靠 originName 后缀，**不是**类型位） ──
+
+  /** 文件名（小写）是否以任一后缀结尾 */
+  private originNameEndsWith(suffixes: string[]): boolean {
+    const name = this.originName.toLowerCase();
+    for (let i = 0; i < suffixes.length; i++) {
+      if (name.endsWith(suffixes[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  isLocalTxt(): boolean {
+    return this.isLocal() && this.originNameEndsWith(['.txt']);
+  }
+
+  isEpub(): boolean {
+    return this.isLocal() && this.originNameEndsWith(['.epub']);
+  }
+
+  isUmd(): boolean {
+    return this.isLocal() && this.originNameEndsWith(['.umd']);
+  }
+
+  isPdf(): boolean {
+    return this.isLocal() && this.originNameEndsWith(['.pdf']);
+  }
+
+  isMobi(): boolean {
+    return this.isLocal() && this.originNameEndsWith(['.mobi', '.azw3', '.azw']);
+  }
+
+  isMarkdown(): boolean {
+    return this.isLocal() && this.originNameEndsWith(['.md', '.markdown']);
+  }
+
+  /** 本地漫画：图片目录 或 CBZ/ZIP 压缩包（旧文本阅读器读目录必抛 EISDIR） */
+  isLocalManga(): boolean {
+    return this.isLocal() && (this.isImage() || this.originNameEndsWith(['.cbz']));
+  }
+
+  /**
+   * 阅读器统一分流（书架/详情页/各入口共用，勿再手写条件）：
+   * 本地漫画恒进漫画阅读器；在线图片书跟随 showMangaUi 设置。
+   */
+  shouldOpenMangaReader(showMangaUi: boolean): boolean {
+    return this.isLocalManga() || (this.isImage() && showMangaUi);
   }
 
   /** 最后一章索引 */

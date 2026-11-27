@@ -16,7 +16,7 @@
  *   · equals/hashCode → equalsBook()/hashCodeValue()
  *   · GSON 解析 → JSON.parse + Record<string, ESObject>（仅用于动态 JSON，符合规范）
  */
-import { Book, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_FILE, BOOK_TYPE_EPUB, BOOK_TYPE_MANGA } from './Book';
+import { Book, ALL_BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT } from './Book';
 
 import { BaseBook } from './BaseBook';
 /** 表名，与 legado 保持一致 */
@@ -35,10 +35,13 @@ export const SEARCH_BOOK_INTRO_MAX: number = 5000;
 /** 最新章节标题最大长度 */
 export const SEARCH_BOOK_CHAPTER_TITLE_MAX: number = 200;
 
-/** 全部本地书类型掩码（text|audio|image|file|local|epub|manga，对应 BookType.allBookTypeLocal） */
-export const BOOK_TYPE_ALL_LOCAL_MASK: number =
-  BOOK_TYPE_TEXT | BOOK_TYPE_AUDIO | BOOK_TYPE_IMAGE | BOOK_TYPE_FILE
-  | BOOK_TYPE_LOCAL | BOOK_TYPE_EPUB | BOOK_TYPE_MANGA;
+/**
+ * 全部本地书类型掩码，对应 BookType.allBookTypeLocal
+ * （text|audio|image|video|webFile|local = 8|32|64|4|128|256 = 492）
+ *
+ * 注：epub / manga **不是** BookType 位，上游靠 originName 后缀判定（见 Book.isEpub()）。
+ */
+export const BOOK_TYPE_ALL_LOCAL_MASK: number = ALL_BOOK_TYPE_LOCAL;
 
 /** 搜索快照：搜索结果列表里的一条，也用于「换源」与「加入书架」的中间态 */
 export class SearchBook extends BaseBook {
