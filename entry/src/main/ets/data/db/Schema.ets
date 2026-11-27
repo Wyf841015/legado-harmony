@@ -111,6 +111,10 @@ export const TABLE_READ_ALOUD_AUDIO_DOWNLOAD: string = 'read_aloud_audio_downloa
 export const TABLE_READ_ALOUD_VOICE: string = 'read_aloud_voices';
 /** legado BookVoiceBindingEntity.kt */
 export const TABLE_BOOK_VOICE_BINDING: string = 'book_voice_bindings';
+/** legado CoverAlbum（自定义封面相册；表为本工程新增，上游用 Room 表同名） */
+export const TABLE_COVER_ALBUM: string = 'cover_albums';
+/** legado CoverAlbumImage（相册内图片，按 dark 标记分浅色/深色两套） */
+export const TABLE_COVER_ALBUM_IMAGE: string = 'cover_album_images';
 /** legado ChapterSpeechAnalysisEntity.kt */
 export const TABLE_CHAPTER_SPEECH_ANALYSIS: string = 'chapter_speech_analysis';
 /** legado ChapterSpeechSegmentEntity.kt */
@@ -1605,6 +1609,42 @@ FROM book_sources`;
 /** 全部视图 */
 export const ALL_CREATE_VIEW_SQL: string[] = [SQL_CREATE_VIEW_BOOK_SOURCE_PART];
 
+/**
+ * 封面相册。
+ *
+ * 迁移来源（GPL-3.0，legado 上游）：domain/model/CoverAlbum.kt
+ * `CoverAlbum(id, name, lightImages, darkImages)` —— 一个相册下挂两套图，
+ * 所以图片拆到 cover_album_images 表，用 `dark` 区分浅色/深色，不存两个数组字段
+ * （SQLite 里塞 JSON 数组会让「按相册查图」「删单张」都要全表反序列化）。
+ */
+export const SQL_CREATE_COVER_ALBUM: string = `
+CREATE TABLE IF NOT EXISTS \`cover_albums\` (
+  \`id\` TEXT NOT NULL PRIMARY KEY,
+  \`name\` TEXT NOT NULL,
+  \`sortNumber\` INTEGER NOT NULL DEFAULT 0,
+  \`createdAt\` INTEGER NOT NULL,
+  \`updatedAt\` INTEGER NOT NULL
+)`;
+
+/**
+ * 相册内图片。path 是沙箱内相对路径（应用私有目录），不存绝对路径 ——
+ * 应用升级/迁移后沙箱根会变，存绝对路径会导致整库图片失联。
+ */
+export const SQL_CREATE_COVER_ALBUM_IMAGE: string = `
+CREATE TABLE IF NOT EXISTS \`cover_album_images\` (
+  \`id\` TEXT NOT NULL PRIMARY KEY,
+  \`albumId\` TEXT NOT NULL,
+  \`fileName\` TEXT NOT NULL,
+  \`path\` TEXT NOT NULL,
+  \`dark\` INTEGER NOT NULL DEFAULT 0,
+  \`sortNumber\` INTEGER NOT NULL DEFAULT 0,
+  \`createdAt\` INTEGER NOT NULL
+)`;
+
+export const SQL_CREATE_INDEX_COVER_ALBUM_IMAGE_ALBUM: string =
+  'CREATE INDEX IF NOT EXISTS \`index_coverAlbumImages_albumId\` ON \`cover_album_images\`(\`albumId\`)';
+
+
 // ═══════════════════════ 组合执行入口 ═══════════════════════
 /** 全部建表语句（顺序执行即可，父表在前） */
 export const ALL_CREATE_TABLE_SQL: string[] = [
@@ -1674,6 +1714,8 @@ export const ALL_CREATE_TABLE_SQL: string[] = [
   SQL_CREATE_READ_RECORD,
   SQL_CREATE_READ_RECORD_DETAIL,
   SQL_CREATE_READ_RECORD_SESSION,
+  SQL_CREATE_COVER_ALBUM,
+  SQL_CREATE_COVER_ALBUM_IMAGE,
 ];
 
 /**

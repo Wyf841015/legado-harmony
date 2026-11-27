@@ -1,0 +1,547 @@
+/**
+ * 角色胶囊样式（语音设置 → 胶囊样式 / 上游 MainRouteCastCapsuleStyle）。
+ *
+ * 迁移来源（GPL-3.0，legado 上游 HapeLee/legado-with-MD3）：
+ *   ui/book/readaloud/cast/CastCapsuleStyleScreen.kt
+ *   domain 侧：feature/reader/core/cast/CastCapsuleStyle.kt
+ *   store 侧：help/readaloud/cast/CastCapsuleStyleStore.kt
+ *
+ * 胶囊是什么：朗读时正文上方悬浮的那条「头像 + 角色名 + 音色池」小药丸，
+ * 用来告诉用户「现在是谁在念」。本页调它的外观。
+ *
+ * 字段与上游一一对应（13 个）：
+ *   cornerRadius(0-100, 100=全圆) / bgColor / bgColorNight / bgImage / bgImageNight
+ *   avatarRadius / avatarScale / avatarDx / avatarDy
+ *   showAvatar / showName / showPool
+ *
+ * 存储：全部落在 preferences，前缀 `cast.capsule.`；布尔存 `.b` 的 0/1
+ * （与 settings/SettingsListShell 的既有约定一致，避免类型混用）。
+ *
+ * 本页带实时预览：改任何参数，上方那条胶囊立刻变。上游同样是「所见即所得」，
+ * 因为调圆角/偏移这类数值，光看数字没法判断效果。
+ *
+ * 未覆盖（如实标注）：bgImage / bgImageNight 目前只存路径，不做图片选择器；
+ *   胶囊的真实渲染在朗读控制器（ReadAloudController）里，本页只负责存配置。
+ */
+import { router } from '@kit.ArkUI';
+import common from '@ohos.app.ability.common';
+import { ToastHelper } from '../ui/ToastHelper';
+import { AppPrefs } from '../utils/AppPrefs';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+/** preferences 前缀：与上游 CastCapsuleStyleStore 的 key 空间对齐 */
+const P: string = 'cast.capsule.';
+
+/** 常用底色（0 = 跟随主题） */
+class ColorOption {
+  label: string = '';
+  value: number = 0;
+
+  constructor(label: string, value: number) {
+    this.label = label;
+    this.value = value;
+  }
+}
+
+const BG_COLORS: ColorOption[] = [
+  new ColorOption('跟随主题', 0),
+  new ColorOption('白', 0xFFFFFFFF),
+  new ColorOption('浅灰', 0xFFF1F3F5),
+  new ColorOption('米黄', 0xFFFDF6E3),
+  new ColorOption('深灰', 0xFF2B2B2B),
+  new ColorOption('墨黑', 0xFF121212)
+];
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 0xARGb → #AARRGGBB 字符串（ArkUI 接受 '#AARRGGBB' 形式的十六进制色） */
+function hexColor(argb: number): string {
+  const s: string = argb.toString(16).padStart(8, '0');
+  return `#${s}`;
+}
+
+@Entry
+@Component
+struct CastCapsuleStylePage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /* 13 个字段（默认值与上游 CastCapsuleStyle 的默认值一致） */
+  @State private cornerRadius: number = 100;
+  @State private bgColor: number = 0;
+  @State private bgColorNight: number = 0;
+  @State private bgImage: string = '';
+  @State private bgImageNight: string = '';
+  @State private avatarRadius: number = 100;
+  @State private avatarScale: number = 100;
+  @State private avatarDx: number = 0;
+  @State private avatarDy: number = 0;
+  @State private showAvatar: boolean = true;
+  @State private showName: boolean = true;
+  @State private showPool: boolean = true;
+
+  @State private isLoaded: boolean = false;
+
+  private ctx: common.Context | null = null;
+
+  aboutToAppear(): void {
+    this.ctx = getContext(this) as common.Context;
+    this.loadAll().catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private async loadAll(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    const ctx: common.Context = this.ctx;
+    this.cornerRadius = await AppPrefs.getNumber(ctx, `${P}cornerRadius`, 100);
+    this.bgColor = await AppPrefs.getNumber(ctx, `${P}bgColor`, 0);
+    this.bgColorNight = await AppPrefs.getNumber(ctx, `${P}bgColorNight`, 0);
+    this.bgImage = await AppPrefs.getString(ctx, `${P}bgImage`, '');
+    this.bgImageNight = await AppPrefs.getString(ctx, `${P}bgImageNight`, '');
+    this.avatarRadius = await AppPrefs.getNumber(ctx, `${P}avatarRadius`, 100);
+    this.avatarScale = await AppPrefs.getNumber(ctx, `${P}avatarScale`, 100);
+    this.avatarDx = await AppPrefs.getNumber(ctx, `${P}avatarDx`, 0);
+    this.avatarDy = await AppPrefs.getNumber(ctx, `${P}avatarDy`, 0);
+    this.showAvatar = (await AppPrefs.getNumber(ctx, `${P}showAvatar.b`, 1)) !== 0;
+    this.showName = (await AppPrefs.getNumber(ctx, `${P}showName.b`, 1)) !== 0;
+    this.showPool = (await AppPrefs.getNumber(ctx, `${P}showPool.b`, 1)) !== 0;
+    this.isLoaded = true;
+  }
+
+  private saveNumber(key: string, value: number): void {
+    if (this.ctx === null) {
+      return;
+    }
+    AppPrefs.setNumber(this.ctx, `${P}${key}`, value).catch((e: Error) => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
+  private saveBool(key: string, value: boolean): void {
+    if (this.ctx === null) {
+      return;
+    }
+    AppPrefs.setNumber(this.ctx, `${P}${key}.b`, value ? 1 : 0).catch((e: Error) => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
+  private resetAll(): void {
+    this.cornerRadius = 100;
+    this.bgColor = 0;
+    this.bgColorNight = 0;
+    this.bgImage = '';
+    this.bgImageNight = '';
+    this.avatarRadius = 100;
+    this.avatarScale = 100;
+    this.avatarDx = 0;
+    this.avatarDy = 0;
+    this.showAvatar = true;
+    this.showName = true;
+    this.showPool = true;
+    if (this.ctx === null) {
+      return;
+    }
+    const ctx: common.Context = this.ctx;
+    Promise.all([
+      AppPrefs.setNumber(ctx, `${P}cornerRadius`, 100),
+      AppPrefs.setNumber(ctx, `${P}bgColor`, 0),
+      AppPrefs.setNumber(ctx, `${P}bgColorNight`, 0),
+      AppPrefs.setString(ctx, `${P}bgImage`, ''),
+      AppPrefs.setString(ctx, `${P}bgImageNight`, ''),
+      AppPrefs.setNumber(ctx, `${P}avatarRadius`, 100),
+      AppPrefs.setNumber(ctx, `${P}avatarScale`, 100),
+      AppPrefs.setNumber(ctx, `${P}avatarDx`, 0),
+      AppPrefs.setNumber(ctx, `${P}avatarDy`, 0),
+      AppPrefs.setNumber(ctx, `${P}showAvatar.b`, 1),
+      AppPrefs.setNumber(ctx, `${P}showName.b`, 1),
+      AppPrefs.setNumber(ctx, `${P}showPool.b`, 1)
+    ]).then((): void => {
+      ToastHelper.short('已恢复默认');
+    }).catch((e: Error) => {
+      ToastHelper.short(`恢复失败：${e.message}`);
+    });
+  }
+
+  /* ── 预览计算 ── */
+
+  private previewBg(): number | string {
+    if (this.bgColor !== 0) {
+      return hexColor(this.bgColor);
+    }
+    // 跟随主题：用正文反色派生的那层淡底（这里用 surfaceContainerHigh 近似）
+    return this.colors.surfaceContainerHigh;
+  }
+
+  /** 胶囊高度固定 40，圆角按比例换算（100 = 全圆 = 高/2） */
+  private previewRadius(): number {
+    const h: number = 40;
+    return h / 2 * (Math.max(0, Math.min(100, this.cornerRadius)) / 100);
+  }
+
+  /** 头像直径 = 基线 28 × avatarScale% */
+  private avatarSize(): number {
+    return 28 * (Math.max(0, Math.min(100, this.avatarScale)) / 100);
+  }
+
+  private avatarRadiusPx(): number {
+    const d: number = this.avatarSize();
+    return d / 2 * (Math.max(0, Math.min(100, this.avatarRadius)) / 100);
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      Scroll() {
+        Column() {
+          this.previewCard()
+          this.geometryCard()
+          this.avatarCard()
+          this.visibilityCard()
+          this.noteCard()
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text('胶囊样式')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+      Text('恢复默认')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(30)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(15)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onClick((): void => {
+          this.resetAll();
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /* ─────────── 实时预览 ─────────── */
+
+  @Builder
+  previewCard() {
+    Column() {
+      Text('预览')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 10 })
+
+      // 模拟正文背景
+      Column() {
+        Row() {
+          // 头像
+          if (this.showAvatar) {
+            Stack() {
+              Text('\u263A')
+                .fontSize(this.avatarSize() * 0.6)
+                .fontColor(this.colors.onPrimary)
+            }
+            .width(this.avatarSize())
+            .height(this.avatarSize())
+            .borderRadius(this.avatarRadiusPx())
+            .backgroundColor(this.colors.primary)
+            .margin({
+              left: 8 + this.avatarDx,
+              top: this.avatarDy
+            })
+          }
+          // 角色名
+          if (this.showName) {
+            Text('旁白')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
+                ? '#FFFFFF' : this.colors.onSurface)
+              .margin({ left: this.showAvatar ? 6 : 10 })
+          }
+          // 音色池
+          if (this.showPool) {
+            Text('默认音色')
+              .fontSize(10)
+              .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
+                ? '#CCFFFFFF' : this.colors.onSurfaceVariant)
+              .margin({ left: 6 })
+          }
+          Blank()
+        }
+        .height(40)
+        .width('100%')
+        .borderRadius(this.previewRadius())
+        .backgroundColor(this.previewBg())
+        .alignItems(VerticalAlign.Center)
+        .padding({ right: 12 })
+      }
+      .width('100%')
+      .padding(12)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .backgroundColor(this.colors.surfaceContainer)
+
+      Text(`圆角 ${this.cornerRadius} · 头像 ${this.avatarScale}% · 偏移 (${this.avatarDx}, ${this.avatarDy})`)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 8 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 几何（圆角 + 底色） ─────────── */
+
+  @Builder
+  geometryCard() {
+    Column() {
+      Text('底板')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 8 })
+
+      this.sliderRow('圆角', `${this.cornerRadius}`, this.cornerRadius, 0, 100, (v: number): void => {
+        this.cornerRadius = Math.round(v);
+        this.saveNumber('cornerRadius', this.cornerRadius);
+      })
+      Text('100 = 正好是高度的一半（全圆）；0 = 直角')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 10 })
+
+      Text('底色')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 6 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(BG_COLORS, (c: ColorOption) => {
+          Row() {
+            if (c.value !== 0) {
+              Column()
+                .width(12)
+                .height(12)
+                .borderRadius(6)
+                .backgroundColor(hexColor(c.value))
+                .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2) })
+                .margin({ right: 5 })
+            }
+            Text(c.label)
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.bgColor === c.value ? this.colors.primary : this.colors.onSurfaceVariant)
+          }
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .borderRadius(14)
+          .backgroundColor(this.bgColor === c.value
+            ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12)
+            : this.colors.surfaceContainer)
+          .margin({ right: 6, bottom: 6 })
+          .onClick((): void => {
+            this.bgColor = c.value;
+            this.saveNumber('bgColor', c.value);
+          })
+        }, (c: ColorOption) => `${c.value}`)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 头像 ─────────── */
+
+  @Builder
+  avatarCard() {
+    Column() {
+      Text('头像')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 8 })
+
+      this.sliderRow('圆角', `${this.avatarRadius}`, this.avatarRadius, 0, 100, (v: number): void => {
+        this.avatarRadius = Math.round(v);
+        this.saveNumber('avatarRadius', this.avatarRadius);
+      })
+      this.sliderRow('大小', `${this.avatarScale}%`, this.avatarScale, 0, 100, (v: number): void => {
+        this.avatarScale = Math.round(v);
+        this.saveNumber('avatarScale', this.avatarScale);
+      })
+      this.sliderRow('横向偏移', `${this.avatarDx}`, this.avatarDx, -12, 12, (v: number): void => {
+        this.avatarDx = Math.round(v);
+        this.saveNumber('avatarDx', this.avatarDx);
+      })
+      this.sliderRow('纵向偏移', `${this.avatarDy}`, this.avatarDy, -12, 12, (v: number): void => {
+        this.avatarDy = Math.round(v);
+        this.saveNumber('avatarDy', this.avatarDy);
+      })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 显示项 ─────────── */
+
+  @Builder
+  visibilityCard() {
+    Column() {
+      Text('显示内容')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Text('关掉的那一栏连宽度一起省掉（不是画了再藏），胶囊会更短')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 8 })
+
+      this.switchRow('显示头像', this.showAvatar, (v: boolean): void => {
+        this.showAvatar = v;
+        this.saveBool('showAvatar', v);
+      })
+      this.switchRow('显示角色名', this.showName, (v: boolean): void => {
+        this.showName = v;
+        this.saveBool('showName', v);
+      })
+      this.switchRow('显示音色池', this.showPool, (v: boolean): void => {
+        this.showPool = v;
+        this.saveBool('showPool', v);
+      })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  sliderRow(label: string, valueText: string, value: number, min: number, max: number,
+    onChange: (v: number) => void) {
+    Column() {
+      Row() {
+        Text(label)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text(valueText)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+      }
+      .width('100%')
+      Slider({ value: value, min: min, max: max, step: 1 })
+        .width('100%')
+        .blockColor(this.colors.primary)
+        .selectedColor(this.colors.primary)
+        .trackColor(this.colors.surfaceContainerHigh)
+        .onChange((v: number): void => {
+          onChange(v);
+        })
+    }
+    .width('100%')
+    .margin({ bottom: 6 })
+  }
+
+  @Builder
+  switchRow(label: string, checked: boolean, onChange: (v: boolean) => void) {
+    Row() {
+      Text(label)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: checked })
+        .selectedColor(this.colors.primary)
+        .onChange((isOn: boolean): void => {
+          onChange(isOn);
+        })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  noteCard() {
+    Column() {
+      Text('说明')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Text('· 胶囊是朗读时正文上方那条「头像 + 角色名 + 音色池」的提示条\n'
+        + '· 底色选「跟随主题」时沿用正文反色派生的淡底，深浅色自动适配\n'
+        + '· 夜间底色 / 夜间背景图字段已存档，等朗读控制器接上夜间配色后生效\n'
+        + '· 本页只存配置，实际绘制在 ReadAloudController 侧')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .lineHeight(17)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+}

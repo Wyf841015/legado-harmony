@@ -53,6 +53,8 @@
     "pages/SourceLoginPage",
     "pages/AiProfilesPage",
     "pages/CloudTtsEnginesPage",
-    "pages/TtsCachePage"
+    "pages/TtsCachePage",
+    "pages/CoverAlbumsPage",
+    "pages/CastCapsuleStylePage"
   ]
 }

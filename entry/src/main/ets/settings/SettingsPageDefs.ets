@@ -198,7 +198,7 @@ export const SETTINGS_COVER_GROUPS: SettingGroup[] = [
     txt('setting.cover.quality', '封面清晰度', 'low / medium / high', 'medium', 'medium'),
   ]),
   new SettingGroup('相册', [
-    nav('封面相册', '管理已保存的自定义封面', ''),
+    nav('封面相册', '管理已保存的自定义封面', 'pages/CoverAlbumsPage'),
   ]),
 ];
 

@@ -49,7 +49,32 @@ export interface DbMigration {
  * 以后加表：Schema 里补 SQL_CREATE_XXX 并 push 进 ALL_CREATE_TABLE_SQL，
  * 同时在这里 push 一条 `CREATE TABLE ...`，让老库也能长出新表。
  */
-export const MIGRATIONS: DbMigration[] = [];
+export const MIGRATIONS: DbMigration[] = [
+  {
+    version: 2,
+    description: '封面相册：新增 cover_albums / cover_album_images 两张表',
+    statements: [
+      'CREATE TABLE IF NOT EXISTS `cover_albums` (' +
+      '  `id` TEXT NOT NULL PRIMARY KEY,' +
+      '  `name` TEXT NOT NULL,' +
+      '  `sortNumber` INTEGER NOT NULL DEFAULT 0,' +
+      '  `createdAt` INTEGER NOT NULL,' +
+      '  `updatedAt` INTEGER NOT NULL' +
+      ')',
+      'CREATE TABLE IF NOT EXISTS `cover_album_images` (' +
+      '  `id` TEXT NOT NULL PRIMARY KEY,' +
+      '  `albumId` TEXT NOT NULL,' +
+      '  `fileName` TEXT NOT NULL,' +
+      '  `path` TEXT NOT NULL,' +
+      '  `dark` INTEGER NOT NULL DEFAULT 0,' +
+      '  `sortNumber` INTEGER NOT NULL DEFAULT 0,' +
+      '  `createdAt` INTEGER NOT NULL' +
+      ')',
+      'CREATE INDEX IF NOT EXISTS `index_coverAlbumImages_albumId` ' +
+      'ON `cover_album_images`(`albumId`)'
+    ]
+  }
+];
 
 /** 迁移列表里最大的版本号；空列表时就是基线版本 */
 function computeLatestVersion(list: DbMigration[]): number {

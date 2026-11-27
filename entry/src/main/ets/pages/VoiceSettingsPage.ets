@@ -810,14 +810,42 @@ struct VoiceSettingsPage {
   @Builder
   limitsCard() {
     Column() {
+      // 角色胶囊样式：已实现，直接进
+      Row() {
+        Column() {
+          Text('角色胶囊样式')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .width('100%')
+          Text('朗读时正文上方那条「头像 + 角色名 + 音色池」的外观')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Text('\u203A')
+          .fontSize(16)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+      .padding({ top: 4, bottom: 10 })
+      .onClick((): void => {
+        router.pushUrl({ url: 'pages/CastCapsuleStylePage' }).catch((e: Error) => {
+          ToastHelper.short(`打开失败：${e.message}`);
+        });
+      })
+
+      Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+
       Text('尚未移植')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.tertiary)
         .width('100%')
-        .margin({ bottom: 4 })
-      Text('· 角色胶囊样式（MainRouteCastCapsuleStyle）\n'
-        + '· 多角色识别结果校正（MainRouteMultiRoleRecognition）\n'
-        + '两者都依赖识别流水线先产出结果，届时按同样模式补齐。')
+        .margin({ top: 10, bottom: 4 })
+      Text('· 多角色识别结果校正（MainRouteMultiRoleRecognition）\n'
+        + '依赖识别流水线先产出结果，届时按同样模式补齐。')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
