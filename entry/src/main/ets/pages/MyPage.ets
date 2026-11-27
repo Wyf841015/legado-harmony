@@ -162,7 +162,9 @@ struct MyPage {
             Blank().height(HMOS_GAP_SECTION)
           }
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          // 底部导航是 Stack 叠加层，Scroll 必须留出它 + 安全区的高度，
+          // 否则最后一项（缓存管理）会被底栏盖住（真机 P0）。
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 88 })
         }
         .layoutWeight(1)
         .width('100%')

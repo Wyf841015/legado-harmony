@@ -571,6 +571,20 @@ struct BookshelfPage {
     .scrollBar(BarState.Off)
     .width('100%')
     .height(TAB_HEIGHT)
+    // 右侧渐变：提示分类栏可横滑，避免末项被裁切时用户不知道还有内容
+    .overlay(this.groupTabFade(), { align: Alignment.End })
+  }
+
+  @Builder
+  groupTabFade() {
+    Row()
+      .width(24)
+      .height(TAB_HEIGHT)
+      .linearGradient({
+        angle: 90,
+        colors: [[Md3ColorScheme.withAlpha(this.colors.surface, 0), 0.0],
+                 [Md3ColorScheme.withAlpha(this.colors.surface, 1), 1.0]]
+      })
   }
 
   /* ── 网格主体 ── */

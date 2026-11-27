@@ -208,7 +208,7 @@ export struct AppListItem {
     if (this.iconName.length > 0) {
       // HarmonyOS 7：矢量图标，不用 Unicode 字形。底色/尺寸与旧 iconText 版保持一致。
       Stack() {
-        HIcon({ name: this.iconName, iconSize: LIST_ITEM_ICON_SIZE * 0.62,
+        HIcon({ name: this.iconName, iconSize: LIST_ITEM_ICON_SIZE * 0.78,
           color: this.resolvedIconColor() })
       }
       .width(LIST_ITEM_ICON_SIZE)

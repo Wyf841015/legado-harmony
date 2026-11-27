@@ -882,6 +882,7 @@ struct SettingsPage {
       }
       .width('100%')
       .constraintSize({ minHeight: PREVIEW_MIN_HEIGHT, maxHeight: PREVIEW_MAX_HEIGHT })
+      .clip(true)
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
 
       Text(this.vm.previewMetricsText())

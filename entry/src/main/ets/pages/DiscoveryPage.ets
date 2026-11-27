@@ -316,10 +316,14 @@ struct DiscoveryPage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u25CE')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
-        .margin({ bottom: 12 })
+      Stack() {
+        HIcon({ name: 'discover', iconSize: 44, color: this.colors.primary })
+      }
+      .width(72)
+      .height(72)
+      .borderRadius(36)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+      .margin({ bottom: 16 })
       Text('当前没有发现源！')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)

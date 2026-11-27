@@ -16,14 +16,14 @@
 import { Md3ColorScheme } from './ThemeTokens';
 
 /** 默认配色：ThemeEngine.resolveBaseColorScheme 里 `?: GRColorScheme` 的回退值 */
-export const DEFAULT_COLOR_SCHEME_NAME: string = 'GR';
+export const DEFAULT_COLOR_SCHEME_NAME: string = 'HMOS';
 
 /** 强制不透明时 Transparent 退化成的预设名（上游是 WH，本工程未纳入，退回默认） */
-export const OPAQUE_FALLBACK_COLOR_SCHEME_NAME: string = 'GR';
+export const OPAQUE_FALLBACK_COLOR_SCHEME_NAME: string = 'HMOS';
 
 /** 全部预设名（顺序即配色列表展示顺序） */
 export const COLOR_SCHEME_NAMES: string[] = [
-  'August', 'Carlotta', 'Elink', 'GR', 'Koharu', 'Lemon', 'Mujika', 'Phoebe', 'Sora', 'Transparent',
+  'HMOS', 'August', 'Carlotta', 'Elink', 'GR', 'Koharu', 'Lemon', 'Mujika', 'Phoebe', 'Sora', 'Transparent',
 ];
 
 /**
@@ -1034,6 +1034,115 @@ export class SoraColorScheme {
   }
 }
 
+export class HmosColorScheme {
+  /** 亮色方案（Compose lightColorScheme(...) 等价） */
+  static readonly light: Md3ColorScheme = new Md3ColorScheme({
+    primary: 0xFF0A59F7,  // 主色
+    onPrimary: 0xFFFFFFFF,  // 主色前景
+    primaryContainer: 0xFFD6E8FF,  // 主色容器
+    onPrimaryContainer: 0xFF0847C4,  // 主色容器前景
+    secondary: 0xFF44546B,  // 次色
+    onSecondary: 0xFFFFFFFF,  // 次色前景
+    secondaryContainer: 0xFFD8E3F8,  // 次色容器
+    onSecondaryContainer: 0xFF3D4758,  // 次色容器前景
+    tertiary: 0xFF00796B,  // 第三色
+    onTertiary: 0xFFFFFFFF,  // 第三色前景
+    tertiaryContainer: 0xFFC8F2EC,  // 第三色容器
+    onTertiaryContainer: 0xFF004D42,  // 第三色容器前景
+    error: 0xFFBA1A1A,  // 错误色
+    onError: 0xFFFFFFFF,  // 错误色前景
+    errorContainer: 0xFFFFDAD6,  // 错误容器
+    onErrorContainer: 0xFF93000A,  // 错误容器前景
+    background: 0xFFF8F9FF,  // 页面背景
+    onBackground: 0xFF191C20,  // 页面背景前景
+    surface: 0xFFF8F9FF,  // 表面
+    onSurface: 0xFF191C20,  // 表面前景
+    surfaceVariant: 0xFFDFE2EB,  // 表面变体
+    onSurfaceVariant: 0xFF43474E,  // 表面变体前景
+    outline: 0xFF73777F,  // 描边
+    outlineVariant: 0xFFC3C6CF,  // 弱描边
+    scrim: 0xFF000000,  // 模态遮罩
+    inverseSurface: 0xFF2E3035,  // 反色表面
+    inverseOnSurface: 0xFFF0F0F7,  // 反色表面前景
+    inversePrimary: 0xFF8FB8FF,  // 反色主色
+    primaryFixed: 0xFFD6E8FF,  // 主色固定
+    onPrimaryFixed: 0xFF001C38,  // 主色固定前景
+    primaryFixedDim: 0xFF8FB8FF,  // 主色固定暗
+    onPrimaryFixedVariant: 0xFF0847C4,  // 主色固定变体前景
+    secondaryFixed: 0xFFD8E3F8,  // 次色固定
+    onSecondaryFixed: 0xFF111C2B,  // 次色固定前景
+    secondaryFixedDim: 0xFFBCC7DC,  // 次色固定暗
+    onSecondaryFixedVariant: 0xFF3D4758,  // 次色固定变体前景
+    tertiaryFixed: 0xFFC8F2EC,  // 第三色固定
+    onTertiaryFixed: 0xFF00332E,  // 第三色固定前景
+    tertiaryFixedDim: 0xFFA7E8DE,  // 第三色固定暗
+    onTertiaryFixedVariant: 0xFF004D42,  // 第三色固定变体前景
+    surfaceDim: 0xFFD9DAE0,  // 最暗表面
+    surfaceBright: 0xFFF8F9FF,  // 最亮表面
+    surfaceContainerLowest: 0xFFFFFFFF,  // 容器最低
+    surfaceContainerLow: 0xFFF2F3FA,  // 容器低
+    surfaceContainer: 0xFFEDEDF4,  // 容器
+    surfaceContainerHigh: 0xFFE7E8EE,  // 容器高
+    surfaceContainerHighest: 0xFFE1E2E9,  // 容器最高
+  });
+
+  /** 暗色方案（Compose darkColorScheme(...) 等价） */
+  static readonly dark: Md3ColorScheme = new Md3ColorScheme({
+    primary: 0xFF8FB8FF,  // 主色
+    onPrimary: 0xFF003199,  // 主色前景
+    primaryContainer: 0xFF0847C4,  // 主色容器
+    onPrimaryContainer: 0xFFD6E8FF,  // 主色容器前景
+    secondary: 0xFFBCC7DC,  // 次色
+    onSecondary: 0xFF263141,  // 次色前景
+    secondaryContainer: 0xFF3D4758,  // 次色容器
+    onSecondaryContainer: 0xFFD8E3F8,  // 次色容器前景
+    tertiary: 0xFFA7E8DE,  // 第三色
+    onTertiary: 0xFF00463D,  // 第三色前景
+    tertiaryContainer: 0xFF004D42,  // 第三色容器
+    onTertiaryContainer: 0xFFC8F2EC,  // 第三色容器前景
+    error: 0xFFFFB4AB,  // 错误色
+    onError: 0xFF690005,  // 错误色前景
+    errorContainer: 0xFF93000A,  // 错误容器
+    onErrorContainer: 0xFFFFDAD6,  // 错误容器前景
+    background: 0xFF111318,  // 页面背景
+    onBackground: 0xFFE1E2E9,  // 页面背景前景
+    surface: 0xFF111318,  // 表面
+    onSurface: 0xFFE1E2E9,  // 表面前景
+    surfaceVariant: 0xFF43474E,  // 表面变体
+    onSurfaceVariant: 0xFFC3C6CF,  // 表面变体前景
+    outline: 0xFF8D9199,  // 描边
+    outlineVariant: 0xFF43474E,  // 弱描边
+    scrim: 0xFF000000,  // 模态遮罩
+    inverseSurface: 0xFFE1E2E9,  // 反色表面
+    inverseOnSurface: 0xFF2E3035,  // 反色表面前景
+    inversePrimary: 0xFF0A59F7,  // 反色主色
+    primaryFixed: 0xFFD6E8FF,  // 主色固定
+    onPrimaryFixed: 0xFF001C38,  // 主色固定前景
+    primaryFixedDim: 0xFF8FB8FF,  // 主色固定暗
+    onPrimaryFixedVariant: 0xFF0847C4,  // 主色固定变体前景
+    secondaryFixed: 0xFFD8E3F8,  // 次色固定
+    onSecondaryFixed: 0xFF111C2B,  // 次色固定前景
+    secondaryFixedDim: 0xFFBCC7DC,  // 次色固定暗
+    onSecondaryFixedVariant: 0xFF3D4758,  // 次色固定变体前景
+    tertiaryFixed: 0xFFC8F2EC,  // 第三色固定
+    onTertiaryFixed: 0xFF00332E,  // 第三色固定前景
+    tertiaryFixedDim: 0xFFA7E8DE,  // 第三色固定暗
+    onTertiaryFixedVariant: 0xFF004D42,  // 第三色固定变体前景
+    surfaceDim: 0xFF111318,  // 最暗表面
+    surfaceBright: 0xFF37393E,  // 最亮表面
+    surfaceContainerLowest: 0xFF0C0E13,  // 容器最低
+    surfaceContainerLow: 0xFF191C20,  // 容器低
+    surfaceContainer: 0xFF1D2024,  // 容器
+    surfaceContainerHigh: 0xFF282A2F,  // 容器高
+    surfaceContainerHighest: 0xFF32353A,  // 容器最高
+  });
+
+  /** 按深浅色取方案 */
+  static forDark(darkTheme: boolean): Md3ColorScheme {
+    return darkTheme ? HmosColorScheme.dark : HmosColorScheme.light;
+  }
+}
+
 /**
  * legado {@code TransparentColorScheme}：亮色 + 暗色各 47 个 MD3 语义色。
  */
@@ -1196,6 +1305,7 @@ export class ColorSchemes {
   /** 全部预设（含亮/暗两套，供配色设置页直接渲染） */
   static presets(): ColorSchemePreset[] {
     return [
+      new ColorSchemePreset('HMOS', '鸿蒙7（系统蓝）', HmosColorScheme.light, HmosColorScheme.dark),
       new ColorSchemePreset('August', 'August（陶土橙）', AugustColorScheme.light, AugustColorScheme.dark),
       new ColorSchemePreset('Carlotta', 'Carlotta（玫瑰粉）', CarlottaColorScheme.light, CarlottaColorScheme.dark),
       new ColorSchemePreset('Elink', 'Elink（水墨黑白）', ElinkColorScheme.light, ElinkColorScheme.dark),
@@ -1226,7 +1336,7 @@ export class ColorSchemes {
 
   /** 默认预设（GR） */
   static defaultPreset(): ColorSchemePreset {
-    return new ColorSchemePreset('GR', 'GR（橄榄绿）', GRColorScheme.light, GRColorScheme.dark);
+    return new ColorSchemePreset('HMOS', '鸿蒙7（系统蓝）', HmosColorScheme.light, HmosColorScheme.dark);
   }
 
   /** 按名取亮色方案 */

@@ -46,7 +46,7 @@ const DEFAULT_FACES: string[] = ['(；′⌒`)', '(つ﹏⊂)', '(•̀ᴗ•́)
 /** 加载中态用的颜文字（空态/错误态之外的第三张脸） */
 const ERROR_FACE: string = '(；´д｀)ゞ';
 /** 间距（vp） */
-const LOADING_CONTENT_GAP: number = 12;
+const LOADING_CONTENT_GAP: number = 16;
 const LOADING_PADDING: number = 16;
 /** 尺寸（vp） */
 const LOADING_INDICATOR_SIZE: number = 36;
@@ -199,14 +199,14 @@ export struct LoadingView {
     Stack() {
       HIcon({
         name: this.state === LoadingState.ERROR ? 'info' : 'bookshelf',
-        iconSize: this.compact ? 28 : 40,
-        color: this.colors.onSurfaceVariant
+        iconSize: this.compact ? 32 : 52,
+        color: this.colors.primary
       })
     }
-    .width(this.compact ? 48 : 72)
-    .height(this.compact ? 48 : 72)
+    .width(this.compact ? 56 : 88)
+    .height(this.compact ? 56 : 88)
     .borderRadius(HMOS_RADIUS_FULL)
-    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
     .onClick(() => {
       this.changeFace();
     })

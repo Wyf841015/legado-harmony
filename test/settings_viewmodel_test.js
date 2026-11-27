@@ -168,7 +168,7 @@ function makeVm(withPublisher) {
   check(G, 'pagePadding', d.pagePadding, ReaderTheme.READER_PAGE_PADDING_DEFAULT);
   check(G, 'firstLineIndent', d.firstLineIndent, 2);
   check(G, 'fontId', d.fontId, 'system');
-  check(G, 'colorSchemeName', d.colorSchemeName, 'GR');
+  check(G, 'colorSchemeName', d.colorSchemeName, 'HMOS');
   check(G, 'darkMode', d.darkMode, VM.DarkModeSetting.FOLLOW_SYSTEM);
   check(G, 'readerThemeMode', d.readerThemeMode, ReaderTheme.ReaderThemeMode.FOLLOW_APP);
   check(G, 'pageFlipMode', d.pageFlipMode, VM.PageFlipMode.COVER);
@@ -359,7 +359,7 @@ function makeVm(withPublisher) {
   // 恢复默认
   vm2.resetToDefaults();
   check(G, 'reset 字号', vm2.fontSize, ReaderTheme.READER_FONT_SIZE_DEFAULT);
-  check(G, 'reset 配色', vm2.colorSchemeName, 'GR');
+  check(G, 'reset 配色', vm2.colorSchemeName, 'HMOS');
   check(G, 'reset 翻页', vm2.pageFlipMode, VM.PageFlipMode.COVER);
   check(G, 'reset 繁简', vm2.chineseConvert, BookChapter.CHINESE_CONVERT_NONE);
   check(G, 'reset 后 dirty', vm2.dirty, false);
@@ -378,7 +378,7 @@ function makeVm(withPublisher) {
   check(G, '载入越界字号被夹', vm5.fontSize, ReaderTheme.READER_FONT_SIZE_MAX);
   check(G, '载入越界行距被夹', vm5.lineSpacing, ReaderTheme.READER_LINE_SPACING_MIN);
   check(G, '载入越界翻页回落', vm5.pageFlipMode, VM.PageFlipMode.COVER);
-  check(G, '载入未分配色回落 GR', vm5.colorSchemeName, 'GR');
+  check(G, '载入未分配色回落 HMOS', vm5.colorSchemeName, 'HMOS');
   const jsonRound = VM.AppSettings.fromJson(partial.toJson());
   check(G, 'JSON 往返 fontSize', jsonRound.fontSize, 30);
   ok(G, 'toJson 可解析', typeof JSON.parse(jsonRound.toJson()) === 'object');
@@ -448,27 +448,27 @@ function makeVm(withPublisher) {
 {
   const G = '主题';
   const { vm, publisher } = makeVm();
-  check(G, '预设名条数', vm.colorSchemeNames().length, 10);
-  check(G, '预设展示名条数', vm.colorSchemeLabels().length, 10);
-  check(G, '预设计数', vm.presetCount(), 10);
-  check(G, '首套预设名', vm.presetNameAt(0), 'August');
-  check(G, '末套预设名', vm.presetNameAt(9), 'Transparent');
-  check(G, '首套色块主色', vm.presetSwatchColor(0), ColorScheme.AugustColorScheme.light.primary);
-  check(G, '默认配色下标', vm.colorSchemeIndex(), 3); // GR 是第 4 个
-  ok(G, '默认命中预设', vm.isCurrentSchemeAt(3));
-  ok(G, '默认展示名含 GR', vm.colorSchemeDisplayName().indexOf('GR') >= 0);
+  check(G, '预设名条数', vm.colorSchemeNames().length, 11);
+  check(G, '预设展示名条数', vm.colorSchemeLabels().length, 11);
+  check(G, '预设计数', vm.presetCount(), 11);
+  check(G, '首套预设名', vm.presetNameAt(0), 'HMOS');
+  check(G, '末套预设名', vm.presetNameAt(10), 'Transparent');
+  check(G, '首套色块主色', vm.presetSwatchColor(0), ColorScheme.HmosColorScheme.light.primary);
+  check(G, '默认配色下标', vm.colorSchemeIndex(), 0); // HMOS 是第 1 个
+  ok(G, '默认命中预设', vm.isCurrentSchemeAt(0));
+  ok(G, '默认展示名含鸿蒙7', vm.colorSchemeDisplayName().indexOf('鸿蒙7') >= 0);
 
   // 大小写不敏感 + 未知名回落
   vm.setColorScheme('sora');
   check(G, '大小写不敏感', vm.colorSchemeName, 'Sora');
   check(G, 'publisher 收到名', publisher.lastName, 'Sora');
   vm.setColorScheme('不存在的配色');
-  check(G, '未知名回落 GR', vm.colorSchemeName, 'GR');
+  check(G, '未知名回落 HMOS', vm.colorSchemeName, 'HMOS');
   vm.setColorScheme('Transparent');
   check(G, '透明预设可选', vm.colorSchemeName, 'Transparent');
-  check(G, 'Transparent resolve(forceOpaque)', ColorScheme.ColorSchemes.resolveName('Transparent', true), 'GR');
+  check(G, 'Transparent resolve(forceOpaque)', ColorScheme.ColorSchemes.resolveName('Transparent', true), 'HMOS');
   vm.setColorSchemeAt(4);
-  check(G, '按下标选配色', vm.colorSchemeName, 'Koharu');
+  check(G, '按下标选配色', vm.colorSchemeName, 'GR');
 
   // 深浅色
   vm.setDarkModeAt(VM.DarkModeSetting.DARK);
@@ -514,7 +514,7 @@ function makeVm(withPublisher) {
 
   // 配色 ColorPicker 的展示色板：10 个色块必须两两不同（否则选中态会串）
   const swatchPalette = vm.schemeSwatchPalette();
-  check(G, '展示色板条数', swatchPalette.length, 10);
+  check(G, '展示色板条数', swatchPalette.length, 11);
   let distinct = true;
   for (let i = 0; i < swatchPalette.length; i++) {
     for (let j = i + 1; j < swatchPalette.length; j++) {
@@ -527,8 +527,8 @@ function makeVm(withPublisher) {
   check(G, 'Elink 与 Transparent 主色撞色（去重的必要性）',
     ColorScheme.ElinkColorScheme.light.primary, ColorScheme.TransparentColorScheme.light.primary);
   check(G, '去重后 Transparent 代表色非纯黑',
-    VM.sameColorIgnoringAlpha(swatchPalette[9], 0xFF000000), false);
-  check(G, '前 9 套取主色', swatchPalette[3], ColorScheme.GRColorScheme.light.primary);
+    VM.sameColorIgnoringAlpha(swatchPalette[10], 0xFF000000), false);
+  check(G, '首套取主色', swatchPalette[0], ColorScheme.HmosColorScheme.light.primary);
   vm.setColorSchemeAt(9);
   check(G, '当前配色展示色', vm.currentSchemeSwatchColor(), swatchPalette[9]);
   check(G, '展示色与预设同序', vm.currentSchemeSwatchColor(),

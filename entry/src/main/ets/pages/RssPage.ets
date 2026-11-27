@@ -396,11 +396,14 @@ struct RssPage {
   emptyView() {
     Column() {
       Stack() {
-          HIcon({ name: 'search', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .margin({ bottom: 12 })
+        HIcon({ name: 'rss', iconSize: 44, color: this.colors.primary })
+      }
+      .width(72)
+      .height(72)
+      .borderRadius(36)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+      .margin({ bottom: 16 })
+      .animation({ duration: 150, curve: Curve.FastOutSlowIn })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
