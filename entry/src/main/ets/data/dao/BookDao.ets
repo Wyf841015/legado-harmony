@@ -34,6 +34,7 @@
  *   两处不能混用。
  */
 import { relationalStore } from '@kit.ArkData';
+import { runStoreTransaction } from '../db/StoreTransaction';
 import { Book, BOOK_LOCAL_TAG } from '../../core/Book';
 import { BookSource } from '../../core/BookSource';
 import {
@@ -660,15 +661,8 @@ export class BookDao {
 
   /** 对应 Room 的 @Transaction：任一语句抛错则整体回滚 */
   private async inTransaction(work: () => Promise<void>): Promise<void> {
-    this.store.beginTransaction();
-    try {
-      await work();
-      this.store.commit();
-    } catch (e) {
-      this.store.rollBack();
-      const err = e as Error;
-      throw err;
-    }
+    // 统一走共享事务守卫：仓储层已开事务时内层直接复用，避免嵌套 BEGIN（P0-1）
+    await runStoreTransaction(this.store, work);
   }
 
   /** 对应 Kotlin `.filterNot { it.isNotShelf }` */
@@ -1175,19 +1169,14 @@ export class BookDao {
    */
   async upWordCount(bookUrl: string, wordCount: string): Promise<number> {
     const where = "bookUrl = ? and (wordCount is null or trim(wordCount) = '')";
-    this.store.beginTransaction();
-    try {
-      const affected = await this.queryNumber('SELECT COUNT(*) FROM books WHERE ' + where, [bookUrl]);
+    let affected: number = 0;
+    await runStoreTransaction(this.store, async (): Promise<void> => {
+      affected = await this.queryNumber('SELECT COUNT(*) FROM books WHERE ' + where, [bookUrl]);
       if (affected > 0) {
         await this.exec('update books set wordCount = ? where ' + where, [wordCount, bookUrl]);
       }
-      this.store.commit();
-      return affected;
-    } catch (e) {
-      this.store.rollBack();
-      const err = e as Error;
-      throw err;
-    }
+    });
+    return affected;
   }
 
   /** @Delete（按主键 bookUrl 删除） */

@@ -16,14 +16,16 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DbProvider } from '../data/db/DbProvider';
-import { DEFAULT_COLOR_SCHEME_NAME } from '../theme/ColorScheme';
-import { ThemeTokens } from '../theme/ThemeTokens';
+import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
+import { Md3ColorScheme } from '../theme/ThemeTokens';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
 
 /** 组件库（ui/*.ets）统一从这个键读主题色，见 docs/tech-debt.md */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 配色名单独存这个键（appColorScheme 存的是 Md3ColorScheme 对象，不是名字） */
+const APP_COLOR_SCHEME_NAME_KEY: string = 'appColorSchemeName';
 /** 首页路由；main_pages.json 里必须存在同名条目 */
 const HOME_PAGE: string = 'pages/BookshelfPage';
 
@@ -35,9 +37,13 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'onCreate, launchReason=%{public}d', launchParam.launchReason);
 
-    // 主题缓存先写好默认值：组件在页面首帧就会读它，不能等到异步初始化完成
-    AppStorage.setOrCreate<string>(APP_COLOR_SCHEME_KEY, DEFAULT_COLOR_SCHEME_NAME);
-    AppStorage.setOrCreate<string>('appColorSchemeName', DEFAULT_COLOR_SCHEME_NAME);
+    // 主题缓存先写好默认值：组件在页面首帧就会读它，不能等到异步初始化完成。
+    // appColorScheme 存 Md3ColorScheme **对象**（页面 @StorageLink 按此类型读），
+    // 配色名另存 appColorSchemeName —— 之前把 'GR' 字符串写进对象键，
+    // 导致首帧 colors.* 全 undefined、换肤失效（P0-2）。
+    AppStorage.setOrCreate<Md3ColorScheme>(APP_COLOR_SCHEME_KEY,
+      ColorSchemes.forDark(false, DEFAULT_COLOR_SCHEME_NAME));
+    AppStorage.setOrCreate<string>(APP_COLOR_SCHEME_NAME_KEY, DEFAULT_COLOR_SCHEME_NAME);
 
     // 数据库初始化放在这里（不是 onWindowStageCreate）：
     // 页面 build 期间就要查书架，早一点开始能少一次等待
@@ -99,9 +105,9 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
-    // 用户可能在系统设置里切换了深浅色，回到前台时让页面重新取一次
-    const scheme: string = AppStorage.get<string>(APP_COLOR_SCHEME_KEY) ?? DEFAULT_COLOR_SCHEME_NAME;
-    AppStorage.setOrCreate<string>(APP_COLOR_SCHEME_KEY, scheme);
+    // 系统深浅色由 SettingsViewModel 订阅 AppStorage 自行重算色板并发布；
+    // 这里**不要**再读写 appColorScheme（旧实现把对象当 string 读回又写回，
+    // 每次回前台都把用户选好的整套配色覆盖成 'GR'）。
     // 数据库若首次初始化失败过，回到前台再试一次（用户可能刚清了空间）
     if (!this.dbReady) {
       this.initDatabase(this.context);

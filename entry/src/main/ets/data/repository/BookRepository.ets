@@ -25,6 +25,7 @@
  */
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../db/DbProvider';
+import { runStoreTransaction } from '../db/StoreTransaction';
 import {
   BookDao,
   BookShelfItem,
@@ -162,18 +163,8 @@ export class BookRepository {
    * 就能把多张表的写入包成原子操作（见文件头差异说明）。
    */
   private async runInTransaction(work: () => Promise<void>): Promise<void> {
-    this.store.beginTransaction();
-    try {
-      await work();
-      this.store.commit();
-    } catch (raw) {
-      try {
-        this.store.rollBack();
-      } catch (rb) {
-        console.error('[BookRepository] 回滚失败: ' + reasonOf(rb));
-      }
-      throw raw as Error;
-    }
+    // 统一走共享事务守卫：可安全嵌套，不会二次 beginTransaction（P0-1）
+    await runStoreTransaction(this.store, work);
   }
 
   /* ═══════════════════════ 单本 / 批量查询 ═══════════════════════ */

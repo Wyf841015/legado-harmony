@@ -21,6 +21,7 @@
  *     由 DbProvider 在开库时设置，DAO 不重复处理
  */
 import { relationalStore } from '@kit.ArkData';
+import { runStoreTransaction } from '../db/StoreTransaction';
 import { BookChapter } from '../../core/BookChapter';
 import { DaoRowReader, nullIfEmpty } from './BookDao';
 
@@ -221,15 +222,8 @@ export class BookChapterDao {
 
   /** 对应 Room 的 @Transaction */
   private async inTransaction(work: () => Promise<void>): Promise<void> {
-    this.store.beginTransaction();
-    try {
-      await work();
-      this.store.commit();
-    } catch (e) {
-      this.store.rollBack();
-      const err = e as Error;
-      throw err;
-    }
+    // 统一走共享事务守卫：仓储层已开事务时内层直接复用，避免嵌套 BEGIN（P0-1）
+    await runStoreTransaction(this.store, work);
   }
 
   /* ─────────── 查询 ─────────── */

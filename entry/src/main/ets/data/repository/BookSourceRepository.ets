@@ -20,6 +20,7 @@
  */
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../db/DbProvider';
+import { runStoreTransaction } from '../db/StoreTransaction';
 import {
   BookSourceDao,
   BookSourcePartRow,
@@ -146,18 +147,8 @@ export class BookSourceRepository {
 
   /** 连接级事务（DAO 语句都走同一个 store） */
   private async runInTransaction(work: () => Promise<void>): Promise<void> {
-    this.store.beginTransaction();
-    try {
-      await work();
-      this.store.commit();
-    } catch (raw) {
-      try {
-        this.store.rollBack();
-      } catch (rb) {
-        console.error('[BookSourceRepository] 回滚失败: ' + reasonOf(rb));
-      }
-      throw raw as Error;
-    }
+    // 统一走共享事务守卫：可安全嵌套，不会二次 beginTransaction（P0-1）
+    await runStoreTransaction(this.store, work);
   }
 
   /* ═══════════════════════ 单条查询 ═══════════════════════ */

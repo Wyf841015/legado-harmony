@@ -159,6 +159,9 @@ export class HttpRequest {
   limiterKey: string = '';
   /** 是否允许命中 HTTP 缓存 */
   usingCache: boolean = false;
+  /** 允许访问私网/回环地址。默认 true：本地阅读器常用局域网自建书源；
+   *  导入不可信第三方书源时可设 false 收紧（P0-3/P1） */
+  allowPrivateNetwork: boolean = true;
 
   constructor(url: string) {
     this.url = url;
@@ -248,6 +251,12 @@ export class HttpRequest {
     return this;
   }
 
+  /** 收紧到只允许公网（拒绝私网/回环/元数据地址）。默认放行以保护局域网自建书源 */
+  setAllowPrivateNetwork(allow: boolean): HttpRequest {
+    this.allowPrivateNetwork = allow;
+    return this;
+  }
+
   setUsingCache(use: boolean): HttpRequest {
     this.usingCache = use;
     return this;
@@ -316,8 +325,15 @@ export class HttpClient {
    * 返回的 StrResponse 一定是最终结果（不会抛异常）。
    */
   static async request(req: HttpRequest): Promise<StrResponse> {
+    // P0-3：发请求前校验 URL scheme 与（可选）私网目标；不合法直接返回失败响应，不抛
+    const urlError: string = HttpClient.validateUrl(req);
+    if (urlError.length > 0) {
+      return HttpClient.failedResponse(req, urlError, 0);
+    }
     const bucketKey = req.limiterKey.length > 0 ? req.limiterKey : CookieStore.subDomain(req.url);
-    const extraRetry = req.retry > 0 ? req.retry : 0;
+    // P1：POST/PUT/PATCH/DELETE 等非幂等方法默认不重试（5xx/超时可能已产生副作用）
+    const idempotent: boolean = req.method === RequestMethod.GET || req.method === RequestMethod.HEAD;
+    const extraRetry = (idempotent && req.retry > 0) ? req.retry : 0;
     let attempt = 0;
     while (true) {
       const resp = await HttpClient.limiter.run(bucketKey, (): Promise<StrResponse> => {
@@ -481,6 +497,69 @@ export class HttpClient {
   // ── 重试 ──
 
   /** 值得重试：网络层失败（code=0，含超时/DNS/断连）、5xx、408、429 */
+  /**
+   * P0-3：请求 URL 安全校验。
+   *   · 强制 http/https —— book 源里出现 file:// / javascript: / data: 一律拒绝，
+   *     避免字体 spec / 恶意规则读沙箱文件或注入脚本；
+   *   · allowPrivateNetwork=false 时，额外拒绝回环 / 私网 / 链路本地 / 云元数据地址。
+   *     默认 true：legado 类阅读器大量使用局域网自建书源，默认拦截会误伤。
+   * 说明：DNS rebinding 需要连接层解析后校验 IP，本地客户端无该能力，此处只做字面量判定。
+   * @returns 错误原因；空串 = 通过
+   */
+  private static validateUrl(req: HttpRequest): string {
+    const url: string = req.url;
+    if (url.length === 0) {
+      return 'URL 为空';
+    }
+    const lower: string = url.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      return '仅允许 http(s) 协议: ' + url.substring(0, 48);
+    }
+    if (req.allowPrivateNetwork) {
+      return '';
+    }
+    // 去掉 scheme 与 userinfo，取 host 段
+    const rest: string = url.substring(lower.indexOf('://') + 3);
+    const at: number = rest.indexOf('@');
+    const hostPort: string = at >= 0 ? rest.substring(at + 1) : rest;
+    const cut: number = hostPort.search(/[/\?#]/);
+    let host: string = cut >= 0 ? hostPort.substring(0, cut) : hostPort;
+    // IPv6 字面量 [::1]
+    if (host.startsWith('[')) {
+      const end: number = host.indexOf(']');
+      host = end > 0 ? host.substring(1, end) : host;
+    } else {
+      const colon: number = host.indexOf(':');
+      if (colon >= 0) {
+        host = host.substring(0, colon);
+      }
+    }
+    const h: string = host.toLowerCase();
+    if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0' ||
+        h === '169.254.169.254' || h === 'metadata.google.internal' ||
+        h.startsWith('127.') || h.startsWith('10.') || h.startsWith('192.168.') ||
+        h.startsWith('169.254.') || h.startsWith('172.')) {
+      return '目标为私网/回环/元数据地址，已被拦截（可 setAllowPrivateNetwork(true) 放行）';
+    }
+    return '';
+  }
+
+  /** 构造一个失败响应（URL 校验失败、超时等复用），避免各处手写对象字面量 */
+  private static failedResponse(req: HttpRequest, error: string, callTime: number): StrResponse {
+    const failed: StrResponse = {
+      ok: false,
+      code: 0,
+      body: '',
+      headers: new Map<string, string>(),
+      finalUrl: req.url,
+      error: error,
+      cookies: '',
+      charset: '',
+      callTime: callTime
+    };
+    return failed;
+  }
+
   private static shouldRetry(resp: StrResponse): boolean {
     if (resp.code === 0) {
       return true;
@@ -538,6 +617,11 @@ export class HttpClient {
    *     请用 maxRedirects=0 自己跟 Location）
    */
   private static resolveFinalUrl(requestUrl: string, headers: Map<string, string>): string {
+    // 优先 location（302/301 的最终地址），其次 content-location
+    const location = HttpClient.headerOf(headers, 'location');
+    if (location.length > 0) {
+      return HttpClient.resolveUrl(requestUrl, location);
+    }
     const contentLocation = HttpClient.headerOf(headers, 'content-location');
     if (contentLocation.length === 0) {
       return requestUrl;
