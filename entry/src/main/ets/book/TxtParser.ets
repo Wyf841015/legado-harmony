@@ -16,7 +16,7 @@
  *     totalLength = 文件字节数；charCount = 解码后的字符数。
  *   · 编码探测：Kotlin 用 icu4j 的 CharsetDetector 统计模型；这里用已有的 utils 能力
  *     （FileUtils.metaCharset + Codec.detectCharset：BOM / UTF-16 null 模式 / UTF-8 严格校验 / GBK·BIG5 双字节合法率），
- *     一个字节都不重写。
+ *     一个字节都不重写。探测样本会先裁到最后一个换行（否则按字节硬截会把 UTF-8 书误判成 GBK）。
  *   · 大文件：Kotlin 用 512KB buffer + 回退到最后一个 \n；这里同一套思路，但块大小可配（默认 1MB），
  *     全程只在内存里保留「一块 + 上一块的残行」，50MB 的书不会一次性入内存。
  *   · Kotlin 的 getSplitLongChapter() 会真的把超长章拆成子章；本任务只要求「提示」，故只写 warnings，
@@ -597,7 +597,7 @@ export class TxtParser {
       const rule: TxtTocRule = selection.rule;
       const chapterPattern: RegExp | null = TxtParser.compilePattern(rule.chapterRule);
       if (chapterPattern === null) {
-        // 正则编译不过就不该用它（selectRule 的 firstHit 已经试编过一次，这里是双保险）
+        // 正则编译不过就不该用它（bestHit 里已经试编过一次，这里是双保险）
         selection.rule = null;
         selection.source = RULE_SOURCE_NONE;
         return selection;
@@ -1023,21 +1023,42 @@ export class TxtParser {
     return base;
   }
 
-  /** 编码探测：HTML meta 优先，其次 Codec.detectCharset（BOM → UTF-16 null 模式 → UTF-8 严格校验 → GBK/BIG5） */
+  /**
+   * 编码探测：HTML meta 优先，其次 Codec.detectCharset（BOM → UTF-16 null 模式 → UTF-8 严格校验 → GBK/BIG5）。
+   *
+   * ⚠️ 探测前必须把样本裁到**最后一个换行**：head 是按字节数硬截的，末尾很可能正好是半个多字节字符，
+   * `Codec.isValidUtf8` 会因此判假，接着 GBK 双字节合法率胜出 —— 一本好好的 UTF-8 中文书就被判成 GBK，
+   * 全文变乱码（实测 512000 字节处截断的 UTF-8 文件必然踩到）。换行在 UTF-8/GBK/BIG5 里都是单字节 0x0A，
+   * 裁到它后面就得到一个「字符对齐」的样本，UTF-16 也不受影响（它有自己的 2 字节换行判断）。
+   */
   private static detectCharset(head: Uint8Array, options: TxtParseOptions, warnings: string[]): string {
     if (options.charset.length > 0) {
       return Codec.normalizeCharsetName(options.charset);
     }
-    const meta: string = FileUtils.metaCharset(head);
+    const sample: Uint8Array = TxtParser.trimToLastLineBreak(head);
+    const meta: string = FileUtils.metaCharset(sample);
     if (meta.length > 0) {
       return meta;
     }
-    const guess = Codec.detectCharset(head);
+    const guess = Codec.detectCharset(sample);
     if (guess.confidence < 0.6) {
       warnings.push('编码探测置信度偏低（' + guess.name + ' / ' + guess.reason
         + '），若显示乱码请为本书手动指定编码');
     }
     return guess.name;
+  }
+
+  /** 裁到最后一个换行之后（含），用于拿到字符对齐的探测样本；没有换行就原样返回 */
+  private static trimToLastLineBreak(bytes: Uint8Array): Uint8Array {
+    if (bytes === null || bytes === undefined || bytes.length === 0) {
+      return bytes;
+    }
+    for (let i = bytes.length - 1; i > 0; i--) {
+      if (bytes[i] === LF) {
+        return bytes.subarray(0, i + 1);
+      }
+    }
+    return bytes;
   }
 
   /** BOM 字节数（UTF-8 三字节、UTF-16 两字节、无 BOM 为 0） */
