@@ -319,11 +319,10 @@ struct RssPage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
-      if (q.key === 'rule') {
-        ToastHelper.short('规则订阅即将开放（按规则自动抓取）');
-      } else {
-        ToastHelper.short('收藏列表即将开放');
-      }
+      const route: string = q.key === 'rule' ? 'pages/RuleSubPage' : 'pages/RssFavoritesPage';
+      router.pushUrl({ url: route }).catch((e: Error) => {
+        ToastHelper.short(`打开失败：${e.message}`);
+      });
     })
   }
 

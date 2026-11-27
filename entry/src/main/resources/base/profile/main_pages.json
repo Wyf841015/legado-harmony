@@ -25,6 +25,8 @@
     "pages/FileManagePage",
     "pages/AiChatPage",
     "pages/RssSourceManagePage",
-    "pages/RssSourceEditPage"
+    "pages/RssSourceEditPage",
+    "pages/RssFavoritesPage",
+    "pages/RuleSubPage"
   ]
 }
