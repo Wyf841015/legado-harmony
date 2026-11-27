@@ -1,6 +1,9 @@
 {
   "src": [
     "pages/BookshelfPage",
-    "pages/ReaderPage"
+    "pages/ReaderPage",
+    "pages/BookInfoPage",
+    "pages/SearchPage",
+    "pages/BookSourcePage"
   ]
 }
