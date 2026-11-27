@@ -1,0 +1,1564 @@
+/**
+ * 搜索页 ViewModel —— 多源并发搜索的**全部逻辑**都在这里
+ *
+ * 迁移自 legado:
+ *   · ui/main/search/SearchViewModel.kt（搜索态 / 关键字历史 / 分组筛选）
+ *   · model/webBook/WebBook.kt 里的搜索分支（searchBook / searchBookMulti / analyzeSearch）
+ *     注：本工程的 `.reference/legado-with-MD3` 只同步了 data/、model/analyzeRule/ 等目录，
+ *     `ui/main/search/` 与 `model/webBook/` 未纳入，业务语义按 data/repository/SearchRepository.kt
+ *     （saveSearchKeyword / enabledSources / getBookSourceParts 的取源顺序）+
+ *     data/entities/SearchBook.kt + entities/rule/SearchRule.kt 的字段约定重写。
+ *   · data/repository/SearchRepository.kt（saveSearchKeyword 的 usage+1 / lastUseTime 语义）
+ *
+ * 为什么逻辑必须写在这个文件里（见 docs/UI-layer-verification-limits.md）：
+ *   `.compiler` 会把 `build() { … }` 整个清空，build() 内零类型检查。所以并发调度、限流、
+ *   逐步合并去重、取消语义、错误隔离、关键字历史全部落成**普通 class 方法**：
+ *   它们能被真正类型检查，也能被 ohos-typescript 转译后在 Node 里跑断言
+ *   （验证脚本：`test/search_viewmodel_test.js`）。pages/SearchPage.ets 只剩属性绑定与事件转发。
+ *
+ * 与 Kotlin 侧的差异：
+ *   · Kotlin `CoroutineScope` + `Channel` + `async` 逐源回传 → ArkTS 的 **Promise + Semaphore**：
+ *     全部任务一次性发起，`Semaphore.withPermit` 限流（默认 6，对应 legado 的
+ *     `searchBookMulti` 里 `channelFlow` 的并发数），每源结束立刻改状态并回调 listener，
+ *     不需要等 Promise.all 完成 —— 这就是「逐步返回」。
+ *   · Kotlin `Flow<List<SearchBook>>` 的响应式归并 → `results` 扁平数组 + 每次变更整体替换
+ *     （@Observed 只观察顶层字段，而 `Array.push` 不触发重绘）。
+ *   · Kotlin `originList: LinkedHashSet` 挂在 SearchBook 上 → 这里另建 `SearchResultCell`
+ *     承载「同名同作者归并后的展示行」，SearchBook 实体原样留在 `rawBooks` 里给加入书架用。
+ *   · **请求链保持 AnalyzeUrl → AnalyzeRule 不变**：本文件不直接调 HttpClient / fetch。
+ *     `AnalyzeUrlFetcher` 用 `new AnalyzeUrl(rule, params).parse()` 拼 URL 再 `send()` 发请求；
+ *     解析用 `new AnalyzeRule(jsBridge)` 逐条读 ruleSearch。
+ *     为了能在 Node 里无网络验证并发/取消，fetch 这一层做成 `SearchFetcher` 端口（可注入）。
+ *   · JS 规则（`@js:` / `<js>`）：ArkTS 侧的 JS 引擎是 ArkWeb 异步 proxy，
+ *     AnalyzeUrl / AnalyzeRule 都要求**同步** evalJs，所以这里只做端口透传 ——
+ *     注入 `setJsBridge()` 后 JS 段生效，不注入则按两个引擎的既定行为跳过并记 warning。
+ */
+
+import { relationalStore } from '@kit.ArkData';
+import { BOOK_SOURCE_TYPE_TEXT, BookSource, SearchRule } from '../core/BookSource';
+import { parseStringMap } from '../core/BaseSource';
+import { SearchBook } from '../core/SearchBook';
+import { SearchKeyword } from '../core/SearchKeyword';
+import {
+  BOOK_TYPE_AUDIO,
+  BOOK_TYPE_IMAGE,
+  BOOK_TYPE_TEXT,
+  BOOK_TYPE_VIDEO,
+  BOOK_TYPE_WEB_FILE,
+} from '../core/Book';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { DbProvider } from '../data/db/DbProvider';
+import { TABLE_SEARCH_KEYWORD } from '../data/db/Schema';
+import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
+import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
+import { Semaphore } from '../net/Semaphore';
+import { StringUtils } from '../utils/StringUtils';
+
+/* ═══════════════════════ 常量 ═══════════════════════ */
+
+/** 默认并发源数（legado `searchBookMulti` 的 defaultDispatcher 收敛值） */
+export const SEARCH_DEFAULT_CONCURRENCY: number = 6;
+/** 并发上限：再高对站点不礼貌，也没有收益（瓶颈在站点响应） */
+export const SEARCH_MAX_CONCURRENCY: number = 32;
+/** 搜索历史最多保留条数 */
+export const SEARCH_HISTORY_MAX: number = 20;
+/** 热词最多展示条数 */
+export const SEARCH_HOT_WORD_MAX: number = 10;
+/** 默认页码（legado 搜索固定第 1 页） */
+export const SEARCH_DEFAULT_PAGE: number = 1;
+/** 无历史时的热词兜底（legado 侧由书源首页模块提供，这里用内置词条） */
+export const SEARCH_HOT_WORD_PRESETS: string[] = [
+  '诡秘之主', '剑来', '大奉打更人', '道诡异仙',
+  '凡人修仙传', '宿命之环', '吞噬星空', '斗破苍穹',
+];
+
+/** 搜索态 */
+export enum SearchState {
+  /** 还没搜过 */
+  IDLE = 0,
+  /** 搜索中（有源在飞） */
+  SEARCHING = 1,
+  /** 全部源已结束 */
+  FINISHED = 2,
+  /** 用户中途取消（已返回的结果保留） */
+  CANCELLED = 3,
+}
+
+/** 单个书源的搜索态 */
+export enum SearchSourceStatus {
+  /** 排队中（等 Semaphore 许可） */
+  PENDING = 0,
+  /** 正在请求 */
+  RUNNING = 1,
+  /** 拿到结果 */
+  SUCCESS = 2,
+  /** 请求成功但没解析出书 */
+  EMPTY = 3,
+  /** 请求/解析失败 */
+  FAILED = 4,
+  /** 没跑（缺搜索地址 / 已取消） */
+  SKIPPED = 5,
+}
+
+/** 状态文案（页面直接绑，不在 build() 里拼字符串） */
+const SOURCE_STATUS_TEXT: string[] = ['等待', '搜索中', '完成', '无结果', '失败', '跳过'];
+/** 搜索态文案 */
+const SEARCH_STATE_TEXT: string[] = ['', '搜索中', '搜索完成', '已取消'];
+
+/* ═══════════════════════ 小工具 ═══════════════════════ */
+
+/** 统一错误描述（ArkTS 的 catch 变量类型是 ESObject，不能直接读 .message） */
+export function describeError(raw: ESObject): string {
+  if (raw === null || raw === undefined) {
+    return '未知错误';
+  }
+  const err = raw as Error;
+  if (err !== null && err !== undefined && err.message !== undefined && err.message.length > 0) {
+    return err.message;
+  }
+  return `${raw}`;
+}
+
+/** BookSourceType（0..4）→ Book.type（位标志），用于搜索结果的类型着色 */
+export function bookTypeOfSourceType(sourceType: number): number {
+  if (sourceType === 1) {
+    return BOOK_TYPE_AUDIO;
+  }
+  if (sourceType === 2) {
+    return BOOK_TYPE_IMAGE;
+  }
+  if (sourceType === 3) {
+    return BOOK_TYPE_WEB_FILE;
+  }
+  if (sourceType === 4) {
+    return BOOK_TYPE_VIDEO;
+  }
+  return BOOK_TYPE_TEXT;
+}
+
+/**
+ * 归并用的文本规范化：去掉全部空白（含全角空格）并转小写。
+ * 中文书名里夹空格/换行很常见（`诡秘 之主` vs `诡秘之主`），不归一就会漏合并。
+ */
+function compactForKey(text: string): string {
+  const src: string = StringUtils.collapseSpace(text).toLowerCase();
+  let out: string = '';
+  for (let i = 0; i < src.length; i++) {
+    const ch: string = src.charAt(i);
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u3000') {
+      continue;
+    }
+    out = out + ch;
+  }
+  return out;
+}
+
+/**
+ * 结果归并用的键：书名 + 作者，忽略大小写与全部空白。
+ * 与 legado 换源弹窗的分组口径一致（同名同作者视为同一本书的不同来源）。
+ */
+export function mergeKeyOf(name: string, author: string): string {
+  return compactForKey(name) + '\u0001' + compactForKey(author);
+}
+
+/** 书源执行顺序：权重高的先跑，同权重按 customOrder，再按名称（对齐 BookSourceRepository.sortByWeight） */
+export function compareSourceOrder(a: BookSource, b: BookSource): number {
+  let diff: number = b.weight - a.weight;
+  if (diff === 0) {
+    diff = a.customOrder - b.customOrder;
+  }
+  if (diff === 0) {
+    diff = StringUtils.cnCompare(a.bookSourceName, b.bookSourceName);
+  }
+  return diff;
+}
+
+/* ═══════════════════════ 请求端口（AnalyzeUrl 的薄封装） ═══════════════════════ */
+
+/** 一次单源搜索请求的入参（全部是解析 AnalyzeUrl 需要的东西） */
+export class SearchRequest {
+  /** 书源 searchUrl 规则原文（含 {{key}} / 选项段 / @js:） */
+  ruleUrl: string = '';
+  /** 书源地址（AnalyzeUrl 的 baseUrl + 相对地址基准） */
+  sourceUrl: string = '';
+  /** 书源名（日志/诊断用） */
+  sourceName: string = '';
+  /** 搜索关键字（AnalyzeUrl 以 {{key}} / {{searchKey}} 替换） */
+  key: string = '';
+  /** 页码，从 1 开始 */
+  page: number = SEARCH_DEFAULT_PAGE;
+  /** 源级请求头（BookSource.getHeaderMap 的结果） */
+  headerMap: Map<string, string> = new Map<string, string>();
+  /** 源级自定义变量（BookSource.getVariable 的 JSON 解析结果） */
+  variables: Map<string, string> = new Map<string, string>();
+  /** 限流桶 key（同书源共用一个桶） */
+  limiterKey: string = '';
+}
+
+/** 一次单源搜索请求的结果（字段对齐 StrResponse，去掉用不到的响应头/字符集） */
+export class SearchResponse {
+  /** 是否成功（2xx 且没有网络层错误） */
+  ok: boolean = false;
+  /** 响应正文 */
+  body: string = '';
+  /** 最终地址（重定向后；用作 AnalyzeRule 的相对地址基准） */
+  finalUrl: string = '';
+  /** 错误描述，成功时为空串 */
+  error: string = '';
+  /** 耗时（ms）；网络层没给就用本地计时 */
+  elapsedMs: number = 0;
+
+  /** 构造一个失败结果（不抛异常，错误落在字段里） */
+  static failure(error: string): SearchResponse {
+    const resp = new SearchResponse();
+    resp.ok = false;
+    resp.error = error;
+    return resp;
+  }
+}
+
+/**
+ * 发请求的端口。**默认实现走 AnalyzeUrl**（拼 URL + 发请求），
+ * 测试里换成假实现即可在无网络环境验证并发/取消/错误隔离。
+ */
+export interface SearchFetcher {
+  fetch(request: SearchRequest): Promise<SearchResponse>;
+}
+
+/** JsBridgeLike → JsEvaluator 的显式适配（两个引擎的接口同形但必须显式实现，禁鸭子赋值） */
+class JsEvaluatorAdapter implements JsEvaluator {
+  private bridge: JsBridgeLike;
+
+  constructor(bridge: JsBridgeLike) {
+    this.bridge = bridge;
+  }
+
+  evalJs(script: string, bindings: Map<string, string>): string {
+    return this.bridge.evalJs(script, bindings);
+  }
+}
+
+/**
+ * 默认请求实现：AnalyzeUrl 负责「规则 → 真实请求」，不在这里手写任何 URL 拼接。
+ * 不注入 JsEvaluator 时 JS 段被 AnalyzeUrl 跳过（它自己会记 warning），不阻断请求。
+ */
+export class AnalyzeUrlFetcher implements SearchFetcher {
+  private evaluator: JsEvaluator | null = null;
+
+  constructor(evaluator: JsEvaluator | null = null) {
+    this.evaluator = evaluator;
+  }
+
+  async fetch(request: SearchRequest): Promise<SearchResponse> {
+    const params: AnalyzeUrlParams = {
+      key: request.key,
+      page: request.page,
+      baseUrl: request.sourceUrl,
+      headerMap: request.headerMap,
+      variables: request.variables,
+      userAgent: DEFAULT_USER_AGENT,
+      limiterKey: request.limiterKey,
+    };
+    if (this.evaluator !== null) {
+      params.jsEvaluator = this.evaluator;
+    }
+    const analyzer = new AnalyzeUrl(request.ruleUrl, params);
+    analyzer.parse();
+    const started: number = Date.now();
+    let resp: StrResponse;
+    try {
+      resp = await analyzer.send();
+    } catch (raw) {
+      return SearchResponse.failure('请求异常：' + describeError(raw));
+    }
+    const out = new SearchResponse();
+    out.ok = resp.ok;
+    out.body = resp.body;
+    out.finalUrl = resp.finalUrl;
+    out.error = resp.error;
+    out.elapsedMs = resp.callTime > 0 ? resp.callTime : Date.now() - started;
+    return out;
+  }
+}
+
+/* ═══════════════════════ 关键字历史存储端口 ═══════════════════════ */
+
+/**
+ * 搜索关键字存取端口。实体用 core/SearchKeyword（word 主键 / usage / lastUseTime），
+ * 表结构在 data/db/Schema 的 SQL_CREATE_SEARCH_KEYWORD 里已就绪。
+ */
+export interface SearchKeywordStore {
+  /** 按最近使用倒序读取 */
+  loadAll(): Promise<SearchKeyword[]>;
+  /** 按主键 word 覆盖写（对应 Room 的 insert-or-update） */
+  upsert(item: SearchKeyword): Promise<void>;
+  /** 清空 */
+  clear(): Promise<void>;
+}
+
+/** 默认实现：进程内内存表（未接 DB / 单测用） */
+export class MemorySearchKeywordStore implements SearchKeywordStore {
+  private rows: SearchKeyword[] = [];
+
+  async loadAll(): Promise<SearchKeyword[]> {
+    const out: SearchKeyword[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      out.push(this.rows[i].clone());
+    }
+    return out;
+  }
+
+  async upsert(item: SearchKeyword): Promise<void> {
+    for (let i = 0; i < this.rows.length; i++) {
+      if (this.rows[i].word === item.word) {
+        this.rows[i] = item.clone();
+        return;
+      }
+    }
+    this.rows.push(item.clone());
+  }
+
+  async clear(): Promise<void> {
+    this.rows = [];
+  }
+}
+
+/**
+ * relationalStore 实现：直接读写 search_keywords 表。
+ *
+ * 为什么放在 ViewModel 文件里而不是 data/dao：本任务不允许改动 data/ 下的既有文件，
+ * 而 `search_keywords` 目前还没有 DAO/Repository（SearchKeyword 实体与建表 DDL 已就绪）。
+ * 后续 data 层补上 SearchKeywordDao 后，把这里替换成注入即可（接口不变）。
+ */
+export class RdbSearchKeywordStore implements SearchKeywordStore {
+  private store: relationalStore.RdbStore;
+
+  constructor(store: relationalStore.RdbStore) {
+    this.store = store;
+  }
+
+  /** 库未初始化时退化成内存实现（搜索历史丢一次，但不该让搜索页打不开） */
+  static fromProvider(): SearchKeywordStore {
+    try {
+      return new RdbSearchKeywordStore(DbProvider.getStore());
+    } catch (raw) {
+      console.warn('[SearchViewModel] DB 未就绪，搜索历史退回内存存储：' + describeError(raw));
+      return new MemorySearchKeywordStore();
+    }
+  }
+
+  async loadAll(): Promise<SearchKeyword[]> {
+    const sql: string = `SELECT \`word\`, \`usage\`, \`lastUseTime\` FROM ${TABLE_SEARCH_KEYWORD} `
+      + 'ORDER BY `lastUseTime` DESC LIMIT ?';
+    const args: Array<relationalStore.ValueType> = [SEARCH_HISTORY_MAX];
+    const rs: relationalStore.ResultSet = await this.store.querySql(sql, args);
+    const out: SearchKeyword[] = [];
+    try {
+      while (rs.goToNextRow()) {
+        const item = new SearchKeyword();
+        item.word = rs.getString(0);
+        item.usage = rs.getLong(1);
+        item.lastUseTime = rs.getLong(2);
+        out.push(item);
+      }
+    } finally {
+      rs.close();
+    }
+    return out;
+  }
+
+  async upsert(item: SearchKeyword): Promise<void> {
+    const sql: string = `INSERT OR REPLACE INTO ${TABLE_SEARCH_KEYWORD} `
+      + '(`word`, `usage`, `lastUseTime`) VALUES (?, ?, ?)';
+    const args: Array<relationalStore.ValueType> = [item.word, item.usage, item.lastUseTime];
+    await this.store.executeSql(sql, args);
+  }
+
+  async clear(): Promise<void> {
+    const args: Array<relationalStore.ValueType> = [];
+    await this.store.executeSql(`DELETE FROM ${TABLE_SEARCH_KEYWORD}`, args);
+  }
+}
+
+/* ═══════════════════════ 展示模型（页面直接绑的扁平数据） ═══════════════════════ */
+
+/** 单源搜索进度行（页面「每源状态」列表的一项） */
+export class SearchSourceRow {
+  /** 书源地址（身份） */
+  url: string = '';
+  /** 书源名 */
+  name: string = '';
+  /** 见 SearchSourceStatus */
+  status: number = SearchSourceStatus.PENDING;
+  /** 本源解析出的结果条数 */
+  bookCount: number = 0;
+  /** 耗时（ms） */
+  elapsedMs: number = 0;
+  /** 失败原因 / 跳过原因 */
+  error: string = '';
+
+  constructor(url: string, name: string) {
+    this.url = url;
+    this.name = name;
+  }
+
+  /** 是否已结束（含失败/跳过） */
+  isSettled(): boolean {
+    return this.status >= SearchSourceStatus.SUCCESS;
+  }
+
+  /** 状态文案 */
+  statusText(): string {
+    const index: number = this.status;
+    if (index < 0 || index >= SOURCE_STATUS_TEXT.length) {
+      return '未知';
+    }
+    return SOURCE_STATUS_TEXT[index];
+  }
+
+  /** 行尾文案：「12 本 · 320ms」/「失败」/「搜索中…」 */
+  detailText(): string {
+    if (this.status === SearchSourceStatus.RUNNING) {
+      return '搜索中…';
+    }
+    if (this.status === SearchSourceStatus.FAILED) {
+      return this.error.length > 0 ? this.error : '失败';
+    }
+    if (this.status === SearchSourceStatus.SKIPPED) {
+      return this.error.length > 0 ? this.error : '已跳过';
+    }
+    if (this.status === SearchSourceStatus.PENDING) {
+      return '等待中…';
+    }
+    const parts: string[] = [];
+    if (this.status === SearchSourceStatus.EMPTY) {
+      parts.push('无结果');
+    } else {
+      parts.push(`${this.bookCount} 本`);
+    }
+    if (this.elapsedMs > 0) {
+      parts.push(`${Math.round(this.elapsedMs)}ms`);
+    }
+    return parts.join(' · ');
+  }
+}
+
+/**
+ * 归并后的搜索结果显示行：**字段全部扁平、全部是基本类型**，
+ * 因为 @Observed 不观察嵌套对象的内层字段（见 BookshelfViewModel 文件头同一段说明）。
+ */
+export class SearchResultCell {
+  /** 书名 */
+  name: string = '';
+  /** 作者 */
+  author: string = '';
+  /** 分类 */
+  kind: string = '';
+  /** 字数文案 */
+  wordCount: string = '';
+  /** 最新章节标题 */
+  latestChapterTitle: string = '';
+  /** 简介 */
+  intro: string = '';
+  /** 封面（可能是相对地址，已在解析时补全） */
+  coverUrl: string = '';
+  /** 详情页地址（代表来源的那条） */
+  bookUrl: string = '';
+  /** 代表来源地址 */
+  origin: string = '';
+  /** 代表来源名 */
+  originName: string = '';
+  /** 命中该书的来源数 */
+  originCount: number = 1;
+  /** 全部命中来源地址（首元素恒为 origin） */
+  origins: string[] = [];
+  /** 全部命中来源名（与 origins 同序） */
+  originNames: string[] = [];
+  /** 是否已在书架（按 bookUrl 或 名+作者 查重） */
+  inShelf: boolean = false;
+  /** 代表来源的响应耗时（ms） */
+  respondTime: number = 0;
+  /** 书源内排序（BookSource.customOrder） */
+  originOrder: number = 0;
+  /** 命中时间（ms） */
+  time: number = 0;
+
+  /** 归并键 */
+  mergeKey(): string {
+    return mergeKeyOf(this.name, this.author);
+  }
+
+  /** 无封面时的占位字（书名首字） */
+  coverInitial(): string {
+    const t: string = this.name.trim();
+    return t.length > 0 ? t.substring(0, 1) : '书';
+  }
+
+  /** 副标题：「作者 · 玄幻 · 123.4 万字」 */
+  subtitle(): string {
+    const parts: string[] = [];
+    const author: string = this.author.trim();
+    parts.push(author.length > 0 ? author : '未知作者');
+    const kind: string = this.kind.trim();
+    if (kind.length > 0) {
+      parts.push(kind);
+    }
+    const wc: string = this.wordCount.trim();
+    if (wc.length > 0) {
+      parts.push(wc);
+    }
+    return parts.join(' · ');
+  }
+
+  /** 来源徽标文案：单源显示源名，多源显示「N 源」 */
+  originBadge(): string {
+    if (this.originCount > 1) {
+      return `${this.originCount} 源`;
+    }
+    return this.originName.length > 0 ? this.originName : '未知来源';
+  }
+
+  /** 全部来源名（多源时给详情/换源用），'、' 连接 */
+  originListText(): string {
+    if (this.originNames.length === 0) {
+      return this.originName;
+    }
+    return this.originNames.join('、');
+  }
+
+  /** 最新章节展示文案 */
+  lastChapterText(): string {
+    const t: string = this.latestChapterTitle.trim();
+    return t.length > 0 ? t : '无最新章节';
+  }
+
+  /**
+   * 又有一个来源命中了同一本书：只做「补空 + 记来源」，
+   * 已有值不被后到的来源覆盖（先到的来源权重更高，见 compareSourceOrder）。
+   */
+  absorb(book: SearchBook): void {
+    if (book.origin.length > 0 && this.origins.indexOf(book.origin) < 0) {
+      this.origins.push(book.origin);
+      this.originNames.push(book.originName);
+      this.originCount = this.origins.length;
+    }
+    if (this.coverUrl.length === 0) {
+      this.coverUrl = book.coverUrl;
+    }
+    if (this.intro.length === 0) {
+      this.intro = book.intro;
+    }
+    if (this.latestChapterTitle.length === 0) {
+      this.latestChapterTitle = book.latestChapterTitle;
+    }
+    if (this.wordCount.length === 0) {
+      this.wordCount = book.wordCount;
+    }
+    if (this.kind.length === 0) {
+      this.kind = book.kind;
+    }
+    if (this.author.length === 0) {
+      this.author = book.author;
+    }
+  }
+}
+
+/** listener 回调的快照（避免调用方持有 VM 内部数组引用） */
+export class SearchSnapshot {
+  /** 见 SearchState */
+  state: number = SearchState.IDLE;
+  /** 当前关键字 */
+  keyword: string = '';
+  /** 已完成源数 */
+  finished: number = 0;
+  /** 总源数 */
+  total: number = 0;
+  /** 去重后的结果条数 */
+  resultCount: number = 0;
+  /** 去重后的结果（同一批对象引用，只读用） */
+  results: SearchResultCell[] = [];
+}
+
+/** 一次搜索的收尾汇总 */
+export class SearchSummary {
+  keyword: string = '';
+  /** 见 SearchState */
+  state: number = SearchState.IDLE;
+  totalSources: number = 0;
+  succeeded: number = 0;
+  empty: number = 0;
+  failed: number = 0;
+  skipped: number = 0;
+  /** 去重后的结果条数 */
+  totalBooks: number = 0;
+  /** 原始结果条数（未去重，用于「N 源共 M 条」） */
+  rawBooks: number = 0;
+  /** 总耗时（ms） */
+  elapsedMs: number = 0;
+  /** 失败源名列表 */
+  failedSources: string[] = [];
+
+  /** 汇总文案：「12 源 / 8 成功 / 2 失败 · 34 本 · 3.2s」 */
+  summaryText(): string {
+    const parts: string[] = [];
+    parts.push(`${this.totalSources} 源`);
+    parts.push(`${this.succeeded} 成功`);
+    if (this.failed > 0) {
+      parts.push(`${this.failed} 失败`);
+    }
+    if (this.skipped > 0) {
+      parts.push(`${this.skipped} 跳过`);
+    }
+    parts.push(`${this.totalBooks} 本`);
+    if (this.elapsedMs > 0) {
+      parts.push(`${(this.elapsedMs / 1000).toFixed(1)}s`);
+    }
+    return parts.join(' · ');
+  }
+}
+
+/**
+ * 逐步返回的通知端口。
+ *
+ * 三个回调的触发时机：
+ *   onStateChanged     —— 搜索态变化（IDLE→SEARCHING→FINISHED/CANCELLED）
+ *   onSourceSettled    —— 任意一个源结束（成功/空/失败/跳过）；**先到的源先通知**
+ *   onResultsChanged   —— 每次单源结束后推一次合并去重后的结果快照
+ *   onSearchFinished   —— 全部源结束（含取消）
+ */
+export interface SearchListener {
+  onStateChanged(state: number): void;
+  onSourceSettled(row: SearchSourceRow): void;
+  onResultsChanged(snapshot: SearchSnapshot): void;
+  onSearchFinished(summary: SearchSummary): void;
+}
+
+/** 什么都不做的 listener（页面只想读字段时用它，省掉 if 判空） */
+export class NoopSearchListener implements SearchListener {
+  onStateChanged(state: number): void {
+  }
+
+  onSourceSettled(row: SearchSourceRow): void {
+  }
+
+  onResultsChanged(snapshot: SearchSnapshot): void {
+  }
+
+  onSearchFinished(summary: SearchSummary): void {
+  }
+}
+
+/* ═══════════════════════ ViewModel ═══════════════════════ */
+
+/**
+ * 搜索页状态与逻辑。
+ *
+ * 典型用法（页面里只有一个 `vm.search(word)` 调用）：
+ *
+ *   const vm = new SearchViewModel(BookSourceRepository.fromProvider(), BookRepository.fromProvider());
+ *   vm.setKeywordStore(RdbSearchKeywordStore.fromProvider());
+ *   await vm.loadHistory();
+ *   const summary = await vm.search('斗破苍穹');
+ *
+ * 并发 / 取消 / 错误隔离都由本类负责，页面不写任何循环或 catch。
+ */
+@Observed
+export class SearchViewModel {
+
+  /* ── 注入的依赖 ── */
+
+  private sourceRepository: BookSourceRepository | null = null;
+  private bookRepository: BookRepository | null = null;
+  private fetcher: SearchFetcher = new AnalyzeUrlFetcher();
+  /** 是否由外部指定了 fetcher（是则 setJsBridge 不重建默认实现） */
+  private fetcherInjected: boolean = false;
+  private jsBridge: JsBridgeLike | null = null;
+  private keywordStore: SearchKeywordStore = new MemorySearchKeywordStore();
+  private listener: SearchListener | null = null;
+  private concurrency: number = SEARCH_DEFAULT_CONCURRENCY;
+
+  /* ── 搜索态（页面绑这些） ── */
+
+  /** 见 SearchState */
+  state: number = SearchState.IDLE;
+  /** 本次关键字 */
+  keyword: string = '';
+  /** 参与搜索的源总数 */
+  totalSources: number = 0;
+  /** 已结束的源数（含失败/跳过） */
+  finishedSources: number = 0;
+  /** 正在飞的源数 */
+  runningSources: number = 0;
+  /** 成功源数 */
+  successCount: number = 0;
+  /** 失败源数 */
+  failedCount: number = 0;
+  /** 无结果源数 */
+  emptyCount: number = 0;
+  /** 失败源名（错误隔离的可见证据） */
+  failedSources: string[] = [];
+  /** 去重后的结果（UI 直接 ForEach 这个） */
+  results: SearchResultCell[] = [];
+  /** 每源进度行 */
+  sources: SearchSourceRow[] = [];
+  /** 搜索历史（最近使用在前） */
+  historyWords: string[] = [];
+  /** 热词（有历史时按 usage 取，否则用内置词条） */
+  hotWords: string[] = [];
+  /** 页面级错误（书源仓储不可用 / 没有书源 …） */
+  errorText: string = '';
+  /** 本次搜索总耗时（ms） */
+  elapsedMs: number = 0;
+  /** 本次搜索的并发峰值（调参/自检用） */
+  peakConcurrency: number = 0;
+
+  /* ── 内部状态（不进 UI） ── */
+
+  /** 归并键 → 代表 SearchBook 实体（加入书架时用） */
+  private rawBooks: Map<string, SearchBook> = new Map();
+  /** 归并键 → results 下标 */
+  private cellIndex: Map<string, number> = new Map();
+  /** 书架查重：bookUrl 集合 */
+  private shelfUrls: Set<string> = new Set();
+  /** 书架查重：name\u0001author 集合 */
+  private shelfKeys: Set<string> = new Set();
+  /** 取消标志位（只置位，不抛异常） */
+  private cancelRequested: boolean = false;
+  /** 轮次号：新一轮搜索让在飞的旧任务静默退出 */
+  private runId: number = 0;
+  /** 本轮开始时间 */
+  private searchStartedAt: number = 0;
+  /** 本轮原始结果条数（未去重） */
+  private rawBookCount: number = 0;
+  /** 上一次收尾汇总 */
+  private lastSummary: SearchSummary = new SearchSummary();
+  /** 本轮使用的信号量（每轮重建，保证峰值统计只反映本轮） */
+  private sem: Semaphore = new Semaphore(SEARCH_DEFAULT_CONCURRENCY);
+
+  constructor(sourceRepository: BookSourceRepository | null = null,
+    bookRepository: BookRepository | null = null) {
+    this.sourceRepository = sourceRepository;
+    this.bookRepository = bookRepository;
+  }
+
+  /* ═══════════ 注入 ═══════════ */
+
+  /** 注入 JS 求值器（不注入则 AnalyzeUrl/AnalyzeRule 跳过 JS 段，各自记 warning） */
+  setJsBridge(bridge: JsBridgeLike | null): void {
+    this.jsBridge = bridge;
+    if (!this.fetcherInjected) {
+      this.fetcher = new AnalyzeUrlFetcher(bridge === null ? null : new JsEvaluatorAdapter(bridge));
+    }
+  }
+
+  /** 替换请求实现（单测注入假网络；生产不调） */
+  setFetcher(fetcher: SearchFetcher): void {
+    this.fetcher = fetcher;
+    this.fetcherInjected = true;
+  }
+
+  /** 替换关键字存储（默认内存；页面传 RdbSearchKeywordStore.fromProvider()） */
+  setKeywordStore(store: SearchKeywordStore): void {
+    this.keywordStore = store;
+  }
+
+  /** 挂 listener（逐步返回的通知出口） */
+  setListener(listener: SearchListener | null): void {
+    this.listener = listener;
+  }
+
+  /** 并发源数（clamp 到 1..SEARCH_MAX_CONCURRENCY） */
+  setConcurrency(n: number): void {
+    let v: number = Math.floor(n);
+    if (v < 1) {
+      v = 1;
+    }
+    if (v > SEARCH_MAX_CONCURRENCY) {
+      v = SEARCH_MAX_CONCURRENCY;
+    }
+    this.concurrency = v;
+  }
+
+  /** 当前并发设置 */
+  getConcurrency(): number {
+    return this.concurrency;
+  }
+
+  /* ═══════════ 关键字历史 ═══════════ */
+
+  /** 读历史 + 刷新热词 */
+  async loadHistory(): Promise<void> {
+    let rows: SearchKeyword[] = [];
+    try {
+      rows = await this.keywordStore.loadAll();
+    } catch (raw) {
+      console.warn('[SearchViewModel] 读取搜索历史失败：' + describeError(raw));
+      rows = [];
+    }
+    this.historyWords = this.toWordList(rows, SEARCH_HISTORY_MAX);
+    this.hotWords = this.buildHotWords(rows);
+  }
+
+  /**
+   * 记一次关键字：已有则 usage+1 并刷新 lastUseTime（对齐 legado saveSearchKeyword），
+   * 否则插入 usage=1 的新记录。任何失败都只记日志，不影响搜索本身。
+   */
+  async saveKeyword(keyword: string): Promise<void> {
+    const word: string = keyword.trim();
+    if (word.length === 0) {
+      return;
+    }
+    const now: number = Date.now();
+    try {
+      const rows: SearchKeyword[] = await this.keywordStore.loadAll();
+      let hit: SearchKeyword | null = null;
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].word === word) {
+          hit = rows[i];
+          break;
+        }
+      }
+      if (hit === null) {
+        const item = new SearchKeyword();
+        item.word = word;
+        item.usage = 1;
+        item.lastUseTime = now;
+        await this.keywordStore.upsert(item);
+      } else {
+        const item: SearchKeyword = hit.clone();
+        item.bump(now);
+        await this.keywordStore.upsert(item);
+      }
+      await this.loadHistory();
+    } catch (raw) {
+      console.warn('[SearchViewModel] 保存搜索历史失败：' + describeError(raw));
+    }
+  }
+
+  /** 清空历史（热词退回内置词条） */
+  async clearHistory(): Promise<void> {
+    try {
+      await this.keywordStore.clear();
+    } catch (raw) {
+      console.warn('[SearchViewModel] 清空搜索历史失败：' + describeError(raw));
+    }
+    this.historyWords = [];
+    this.hotWords = this.buildHotWords([]);
+  }
+
+  /** SearchKeyword 列表 → 展示用字符串列表（按 lastUseTime 倒序，去重，限长） */
+  private toWordList(rows: SearchKeyword[], limit: number): string[] {
+    const sorted: SearchKeyword[] = rows.slice();
+    sorted.sort((a: SearchKeyword, b: SearchKeyword): number => b.lastUseTime - a.lastUseTime);
+    const out: string[] = [];
+    for (let i = 0; i < sorted.length; i++) {
+      if (out.length >= limit) {
+        break;
+      }
+      const word: string = sorted[i].word.trim();
+      if (word.length === 0 || out.indexOf(word) >= 0) {
+        continue;
+      }
+      out.push(word);
+    }
+    return out;
+  }
+
+  /** 热词：历史按 usage 取前 N，历史为空（或不足）时用内置词条补齐 */
+  private buildHotWords(rows: SearchKeyword[]): string[] {
+    const byUsage: SearchKeyword[] = rows.slice();
+    byUsage.sort((a: SearchKeyword, b: SearchKeyword): number => {
+      const diff: number = b.usage - a.usage;
+      return diff !== 0 ? diff : b.lastUseTime - a.lastUseTime;
+    });
+    const out: string[] = [];
+    for (let i = 0; i < byUsage.length; i++) {
+      if (out.length >= SEARCH_HOT_WORD_MAX) {
+        break;
+      }
+      const word: string = byUsage[i].word.trim();
+      if (word.length > 0 && out.indexOf(word) < 0) {
+        out.push(word);
+      }
+    }
+    for (let i = 0; i < SEARCH_HOT_WORD_PRESETS.length; i++) {
+      if (out.length >= SEARCH_HOT_WORD_MAX) {
+        break;
+      }
+      const word: string = SEARCH_HOT_WORD_PRESETS[i];
+      if (out.indexOf(word) < 0) {
+        out.push(word);
+      }
+    }
+    return out;
+  }
+
+  /* ═══════════ 搜索主流程 ═══════════ */
+
+  /**
+   * 发起一次多源并发搜索。
+   *
+   * 语义要点：
+   *   · 立刻返回 Promise（不阻塞 UI），但结果/进度是**边跑边推**的（listener + 扁平字段）；
+   *   · 每个源在 Semaphore 限流下独立请求，单源失败只进 failedSources，不影响别的源；
+   *   · 新一轮搜索会让在飞的旧一轮静默退出（runId 比对），不会把旧结果混进新列表。
+   *
+   * @param keyword 关键字（会 trim）
+   * @param group   只搜某个书源分组（空串 = 全部启用源）
+   */
+  async search(keyword: string, group: string = ''): Promise<SearchSummary> {
+    const word: string = keyword.trim();
+    this.runId = this.runId + 1;
+    const runId: number = this.runId;
+    this.resetRunState(word);
+
+    if (word.length === 0) {
+      this.errorText = '请输入搜索关键字';
+      this.setState(SearchState.IDLE);
+      return this.buildSummary(SearchState.IDLE);
+    }
+    const repo: BookSourceRepository | null = this.sourceRepository;
+    if (repo === null) {
+      this.errorText = '书源仓储不可用（数据库未初始化）';
+      this.setState(SearchState.FINISHED);
+      this.lastSummary = this.buildSummary(SearchState.FINISHED);
+      this.notifyFinished();
+      return this.lastSummary;
+    }
+
+    this.setState(SearchState.SEARCHING);
+    this.searchStartedAt = Date.now();
+
+    // ① 取启用的书源（权重高的先跑）
+    let enabled: BookSource[] = [];
+    try {
+      enabled = await repo.getEnabledSources();
+    } catch (raw) {
+      this.errorText = '读取书源失败：' + describeError(raw);
+      this.setState(SearchState.FINISHED);
+      this.lastSummary = this.buildSummary(SearchState.FINISHED);
+      this.notifyFinished();
+      return this.lastSummary;
+    }
+    if (this.isStale(runId)) {
+      // 期间用户又搜了别的词：这一轮直接作废（不抛异常）
+      return this.lastSummary;
+    }
+
+    // ② 过滤分组 + 建进度行
+    const planned: BookSource[] = this.filterSources(enabled, group);
+    const runnable: BookSource[] = [];
+    const rows: SearchSourceRow[] = [];
+    for (let i = 0; i < planned.length; i++) {
+      const source: BookSource = planned[i];
+      const row = new SearchSourceRow(source.bookSourceUrl, source.bookSourceName);
+      if (source.searchUrl.trim().length === 0) {
+        row.status = SearchSourceStatus.SKIPPED;
+        row.error = '缺少搜索地址';
+      } else {
+        runnable.push(source);
+      }
+      rows.push(row);
+    }
+    this.sources = rows;
+    this.totalSources = rows.length;
+    this.recount();
+    this.publishSources();
+
+    if (rows.length === 0) {
+      this.errorText = group.trim().length > 0 ? `分组「${group.trim()}」里没有启用的书源` : '没有启用的书源';
+      this.elapsedMs = Date.now() - this.searchStartedAt;
+      this.setState(SearchState.FINISHED);
+      this.lastSummary = this.buildSummary(SearchState.FINISHED);
+      this.notifyFinished();
+      return this.lastSummary;
+    }
+
+    // ③ 书架查重索引（失败不影响搜索）
+    await this.loadShelfIndex();
+    if (this.isStale(runId)) {
+      return this.lastSummary;
+    }
+
+    // ④ 并发跑（信号量限流；单源内部已做错误隔离，Promise.all 不会 reject）
+    this.sem = new Semaphore(this.concurrency);
+    const tasks: Promise<void>[] = [];
+    for (let i = 0; i < runnable.length; i++) {
+      const source: BookSource = runnable[i];
+      tasks.push(this.sem.withPermit<void>((): Promise<void> => this.runOneSource(source, runId)));
+    }
+    await Promise.all(tasks);
+
+    // ⑤ 收尾
+    if (this.isStale(runId)) {
+      return this.lastSummary;
+    }
+    this.elapsedMs = Date.now() - this.searchStartedAt;
+    this.peakConcurrency = this.sem.peakUsage;
+    this.runningSources = 0;
+    const finalState: number = this.cancelRequested ? SearchState.CANCELLED : SearchState.FINISHED;
+    this.setState(finalState);
+    this.lastSummary = this.buildSummary(finalState);
+    await this.saveKeyword(word);
+    this.notifyFinished();
+    return this.lastSummary;
+  }
+
+  /** 取消：只置标志位 + 改状态，不抛异常；已返回结果保留，在飞的丢弃 */
+  cancel(): void {
+    if (this.state !== SearchState.SEARCHING) {
+      return;
+    }
+    this.cancelRequested = true;
+    this.setState(SearchState.CANCELLED);
+    this.publishResults();
+  }
+
+  /** 是否正在搜索 */
+  isSearching(): boolean {
+    return this.state === SearchState.SEARCHING;
+  }
+
+  /** 回到初始态（进页面 / 清空关键字时用） */
+  reset(): void {
+    this.cancelRequested = false;
+    this.runId = this.runId + 1;
+    this.resetRunState('');
+    this.setState(SearchState.IDLE);
+  }
+
+  /* ═══════════ 单源请求链 ═══════════ */
+
+  /**
+   * 单源搜索：AnalyzeUrl 发请求 → AnalyzeRule 解析 ruleSearch → SearchBook[] → 归并。
+   * 全程不抛异常（失败写进 row + failedSources），保证一个源炸不影响其他源。
+   */
+  private async runOneSource(source: BookSource, runId: number): Promise<void> {
+    const row: SearchSourceRow | null = this.rowOf(source.bookSourceUrl);
+    if (row === null) {
+      return;
+    }
+    if (this.isStale(runId)) {
+      return;
+    }
+    if (this.cancelRequested) {
+      row.status = SearchSourceStatus.SKIPPED;
+      row.error = '已取消';
+      this.settle(row, 0);
+      return;
+    }
+
+    row.status = SearchSourceStatus.RUNNING;
+    this.recount();
+    this.publishSources();
+
+    const started: number = Date.now();
+    let resp: SearchResponse;
+    try {
+      resp = await this.fetcher.fetch(this.buildRequest(source));
+    } catch (raw) {
+      resp = SearchResponse.failure('请求异常：' + describeError(raw));
+    }
+    const elapsed: number = resp.elapsedMs > 0 ? resp.elapsedMs : Date.now() - started;
+
+    if (this.isStale(runId)) {
+      // 新一轮搜索已接管：本轮结果不再写入（避免串台）
+      return;
+    }
+    if (this.cancelRequested) {
+      row.status = SearchSourceStatus.SKIPPED;
+      row.error = '已取消';
+      this.settle(row, elapsed);
+      return;
+    }
+    if (!resp.ok) {
+      row.status = SearchSourceStatus.FAILED;
+      row.error = resp.error.length > 0 ? resp.error : '请求失败';
+      this.settle(row, elapsed);
+      return;
+    }
+    if (resp.body.trim().length === 0) {
+      row.status = SearchSourceStatus.FAILED;
+      row.error = '响应为空';
+      this.settle(row, elapsed);
+      return;
+    }
+
+    let books: SearchBook[] = [];
+    try {
+      books = this.parseSourceResult(source, resp);
+    } catch (raw) {
+      row.status = SearchSourceStatus.FAILED;
+      row.error = '解析失败：' + describeError(raw);
+      this.settle(row, elapsed);
+      return;
+    }
+    if (this.cancelRequested) {
+      row.status = SearchSourceStatus.SKIPPED;
+      row.error = '已取消';
+      this.settle(row, elapsed);
+      return;
+    }
+    if (books.length === 0) {
+      row.status = SearchSourceStatus.EMPTY;
+      this.settle(row, elapsed);
+      return;
+    }
+
+    this.mergeBooks(books);
+    this.rawBookCount = this.rawBookCount + books.length;
+    row.bookCount = books.length;
+    row.status = SearchSourceStatus.SUCCESS;
+    this.settle(row, elapsed);
+  }
+
+  /** 组装单源请求（header 走 BookSource.getHeaderMap，变量走 getVariable 的 JSON） */
+  private buildRequest(source: BookSource): SearchRequest {
+    const request = new SearchRequest();
+    request.ruleUrl = source.searchUrl;
+    request.sourceUrl = source.bookSourceUrl;
+    request.sourceName = source.bookSourceName;
+    request.key = this.keyword;
+    request.page = SEARCH_DEFAULT_PAGE;
+    request.limiterKey = source.bookSourceUrl;
+    try {
+      request.headerMap = source.getHeaderMap(DEFAULT_USER_AGENT);
+    } catch (raw) {
+      console.warn(`[SearchViewModel] 书源请求头解析失败（${source.bookSourceName}）：` + describeError(raw));
+      request.headerMap = new Map<string, string>();
+    }
+    try {
+      request.variables = parseStringMap(source.getVariable());
+    } catch (raw) {
+      request.variables = new Map<string, string>();
+    }
+    return request;
+  }
+
+  /**
+   * 解析单源响应：ruleSearch 的 bookList 取节点集，逐条读字段构造成 SearchBook。
+   *
+   * 字段顺序与 legado analyzeSearch 一致：name / author / kind / wordCount /
+   * lastChapter / intro / coverUrl / bookUrl。
+   */
+  private parseSourceResult(source: BookSource, resp: SearchResponse): SearchBook[] {
+    const books: SearchBook[] = [];
+    const searchRule: SearchRule = source.ruleSearch;
+    const listRule: string = searchRule.bookList.trim();
+    if (listRule.length === 0) {
+      // 没有列表规则 = 这不是「搜索结果页」型书源，无法解析
+      return books;
+    }
+    const rule = new AnalyzeRule(this.jsBridge);
+    rule.setRuleName(source.bookSourceName);
+    rule.setContent(resp.body, source.bookSourceUrl);
+    if (resp.finalUrl.length > 0) {
+      rule.setRedirectUrl(resp.finalUrl);
+    }
+    const items: ESObject[] = rule.getElements(listRule);
+    const bookType: number = bookTypeOfSourceType(source.bookSourceType);
+    for (let i = 0; i < items.length; i++) {
+      const item: ESObject = items[i];
+      const name: string = rule.getString(searchRule.name, item).trim();
+      if (name.length === 0) {
+        continue;
+      }
+      const bookUrl: string = this.readUrlField(rule, searchRule.bookUrl, item);
+      if (bookUrl.length === 0) {
+        // 没有详情地址的结果无法打开，也不该进书架
+        continue;
+      }
+      const book = new SearchBook();
+      book.name = name;
+      book.author = rule.getString(searchRule.author, item).trim();
+      book.kind = rule.getString(searchRule.kind, item).trim();
+      book.wordCount = rule.getString(searchRule.wordCount, item).trim();
+      book.latestChapterTitle = rule.getString(searchRule.lastChapter, item).trim();
+      book.intro = rule.getString(searchRule.intro, item).trim();
+      book.coverUrl = this.readUrlField(rule, searchRule.coverUrl, item);
+      book.bookUrl = bookUrl;
+      book.origin = source.bookSourceUrl;
+      book.originName = source.bookSourceName;
+      book.type = bookType;
+      book.originOrder = source.customOrder;
+      book.respondTime = Math.round(resp.elapsedMs);
+      book.time = Date.now();
+      book.addOrigin(source.bookSourceUrl);
+      book.normalize();
+      books.push(book);
+    }
+    return books;
+  }
+
+  /**
+   * 读一个「地址型」字段：先用 getString 拿原文，再补成绝对地址。
+   *
+   * 不用 `getStringAsUrl` 的原因：它在规则取不到值时会回退到 baseUrl，
+   * 在列表场景下那会造出一堆指向搜索页本身的假地址；这里取不到就当没有。
+   */
+  private readUrlField(rule: AnalyzeRule, ruleText: string, item: ESObject): string {
+    const text: string = ruleText.trim();
+    if (text.length === 0) {
+      return '';
+    }
+    const raw: string = rule.getString(text, item).trim();
+    if (raw.length === 0) {
+      return '';
+    }
+    return rule.getAbsoluteUrl(raw);
+  }
+
+  /* ═══════════ 归并去重 ═══════════ */
+
+  /**
+   * 把一批 SearchBook 归并进 results：同名同作者算一本，记来源数，补空字段。
+   * @returns 新增的展示行数（老书被判为重复，只累加 originCount）
+   */
+  private mergeBooks(books: SearchBook[]): number {
+    let added: number = 0;
+    for (let i = 0; i < books.length; i++) {
+      const book: SearchBook = books[i];
+      const cell: SearchResultCell = this.toCell(book);
+      const key: string = cell.mergeKey();
+      const existing: number | undefined = this.cellIndex.get(key);
+      if (existing === undefined) {
+        this.cellIndex.set(key, this.results.length);
+        this.results.push(cell);
+        this.rawBooks.set(key, book);
+        added = added + 1;
+        continue;
+      }
+      const target: SearchResultCell = this.results[existing];
+      target.absorb(book);
+    }
+    return added;
+  }
+
+  /** SearchBook → 展示行（含书架查重结果） */
+  private toCell(book: SearchBook): SearchResultCell {
+    const cell = new SearchResultCell();
+    cell.name = book.name;
+    cell.author = book.author;
+    cell.kind = book.kind;
+    cell.wordCount = book.wordCount;
+    cell.latestChapterTitle = book.latestChapterTitle;
+    cell.intro = book.intro;
+    cell.coverUrl = book.coverUrl;
+    cell.bookUrl = book.bookUrl;
+    cell.origin = book.origin;
+    cell.originName = book.originName;
+    cell.originCount = 1;
+    cell.origins = [book.origin];
+    cell.originNames = [book.originName];
+    cell.respondTime = book.respondTime;
+    cell.originOrder = book.originOrder;
+    cell.time = book.time;
+    cell.inShelf = this.isInShelf(book);
+    return cell;
+  }
+
+  /** 书架查重：先按 bookUrl，再按「书名 + 作者」 */
+  private isInShelf(book: SearchBook): boolean {
+    if (this.shelfUrls.has(book.bookUrl)) {
+      return true;
+    }
+    return this.shelfKeys.has(mergeKeyOf(book.name, book.author));
+  }
+
+  /** 载入书架查重索引（失败只记日志：查重不准不影响搜索） */
+  private async loadShelfIndex(): Promise<void> {
+    const repo: BookRepository | null = this.bookRepository;
+    this.shelfUrls = new Set<string>();
+    this.shelfKeys = new Set<string>();
+    if (repo === null) {
+      return;
+    }
+    try {
+      const books = await repo.getAllBooks();
+      for (let i = 0; i < books.length; i++) {
+        this.shelfUrls.add(books[i].bookUrl);
+        this.shelfKeys.add(mergeKeyOf(books[i].name, books[i].author));
+      }
+    } catch (raw) {
+      console.warn('[SearchViewModel] 书架查重索引载入失败：' + describeError(raw));
+    }
+  }
+
+  /* ═══════════ 加入书架 ═══════════ */
+
+  /**
+   * 把某条结果（代表来源）加入书架。
+   * @param cell    结果行
+   * @param groupId 书架分组（0 = 默认分组）
+   * @returns 是否成功；失败原因写进 errorText 并返回 false（不抛）
+   */
+  async addToShelf(cell: SearchResultCell, groupId: number = 0): Promise<boolean> {
+    const repo: BookRepository | null = this.bookRepository;
+    if (repo === null) {
+      this.errorText = '书籍仓储不可用（数据库未初始化）';
+      return false;
+    }
+    const book: SearchBook | undefined = this.rawBooks.get(cell.mergeKey());
+    if (book === undefined) {
+      this.errorText = '这条结果没有可用的书源数据，请重新搜索';
+      return false;
+    }
+    try {
+      await repo.addSearchBook(book, [], groupId);
+      cell.inShelf = true;
+      this.shelfUrls.add(book.bookUrl);
+      this.shelfKeys.add(mergeKeyOf(book.name, book.author));
+      this.publishResults();
+      return true;
+    } catch (raw) {
+      this.errorText = '加入书架失败：' + describeError(raw);
+      return false;
+    }
+  }
+
+  /* ═══════════ 取源 ═══════════ */
+
+  /** 启用源 → 按分组过滤 → 权重排序（纯内存，可单测） */
+  private filterSources(enabled: BookSource[], group: string): BookSource[] {
+    const target: string = group.trim();
+    const out: BookSource[] = [];
+    for (let i = 0; i < enabled.length; i++) {
+      const source: BookSource = enabled[i];
+      if (!source.enabled) {
+        continue;
+      }
+      if (target.length > 0 && !source.hasGroup(target)) {
+        continue;
+      }
+      out.push(source);
+    }
+    out.sort(compareSourceOrder);
+    return out;
+  }
+
+  /* ═══════════ 状态与计数 ═══════════ */
+
+  /** 重置本轮所有可变状态（不动历史/热词） */
+  private resetRunState(word: string): void {
+    this.cancelRequested = false;
+    this.keyword = word;
+    this.errorText = '';
+    this.state = SearchState.IDLE;
+    this.totalSources = 0;
+    this.finishedSources = 0;
+    this.runningSources = 0;
+    this.successCount = 0;
+    this.failedCount = 0;
+    this.emptyCount = 0;
+    this.failedSources = [];
+    this.results = [];
+    this.sources = [];
+    this.elapsedMs = 0;
+    this.peakConcurrency = 0;
+    this.rawBooks = new Map<string, SearchBook>();
+    this.cellIndex = new Map<string, number>();
+    this.rawBookCount = 0;
+    this.lastSummary = new SearchSummary();
+  }
+
+  /** 改状态并通知书（同值不重复通知） */
+  private setState(state: number): void {
+    if (this.state === state) {
+      return;
+    }
+    this.state = state;
+    if (this.listener !== null) {
+      this.listener.onStateChanged(state);
+    }
+  }
+
+  /** 单源结束：落耗时、重算计数、通知 listener（结果快照随每次结束一起推） */
+  private settle(row: SearchSourceRow, elapsed: number): void {
+    if (elapsed > 0) {
+      row.elapsedMs = elapsed;
+    }
+    if (row.status === SearchSourceStatus.FAILED && row.error.length > 0) {
+      // 失败源名进 failedSources（错误隔离的可见证据）
+      if (this.failedSources.indexOf(row.name) < 0) {
+        this.failedSources.push(row.name);
+      }
+    }
+    this.recount();
+    this.publishSources();
+    if (this.listener !== null) {
+      this.listener.onSourceSettled(row);
+    }
+    this.publishResults();
+  }
+
+  /** 从 sources 重算各项计数（单一数据源，避免加减出错） */
+  private recount(): void {
+    let finished: number = 0;
+    let running: number = 0;
+    let success: number = 0;
+    let failed: number = 0;
+    let empty: number = 0;
+    const failedNames: string[] = [];
+    for (let i = 0; i < this.sources.length; i++) {
+      const row: SearchSourceRow = this.sources[i];
+      if (row.status === SearchSourceStatus.RUNNING) {
+        running = running + 1;
+      }
+      if (!row.isSettled()) {
+        continue;
+      }
+      finished = finished + 1;
+      if (row.status === SearchSourceStatus.SUCCESS) {
+        success = success + 1;
+      } else if (row.status === SearchSourceStatus.FAILED) {
+        failed = failed + 1;
+        if (row.name.length > 0 && failedNames.indexOf(row.name) < 0) {
+          failedNames.push(row.name);
+        }
+      } else if (row.status === SearchSourceStatus.EMPTY) {
+        empty = empty + 1;
+      }
+    }
+    this.finishedSources = finished;
+    this.runningSources = running;
+    this.successCount = success;
+    this.failedCount = failed;
+    this.emptyCount = empty;
+    this.failedSources = failedNames;
+  }
+
+  /** 通知进度行变化（数组整体替换，否则 @Observed 看不到） */
+  private publishSources(): void {
+    this.sources = this.sources.slice();
+  }
+
+  /** 通知结果集变化（数组整体替换 + listener 快照） */
+  private publishResults(): void {
+    this.results = this.results.slice();
+    const callback: SearchListener | null = this.listener;
+    if (callback === null) {
+      return;
+    }
+    const snapshot = new SearchSnapshot();
+    snapshot.state = this.state;
+    snapshot.keyword = this.keyword;
+    snapshot.finished = this.finishedSources;
+    snapshot.total = this.totalSources;
+    snapshot.resultCount = this.results.length;
+    snapshot.results = this.results;
+    callback.onResultsChanged(snapshot);
+  }
+
+  /** 收尾通知书 */
+  private notifyFinished(): void {
+    if (this.listener !== null) {
+      this.listener.onSearchFinished(this.lastSummary);
+    }
+  }
+
+  /** 组装收尾汇总 */
+  private buildSummary(state: number): SearchSummary {
+    const summary = new SearchSummary();
+    summary.keyword = this.keyword;
+    summary.state = state;
+    summary.totalSources = this.totalSources;
+    summary.succeeded = this.successCount;
+    summary.empty = this.emptyCount;
+    summary.failed = this.failedCount;
+    summary.skipped = this.totalSources - this.successCount - this.emptyCount - this.failedCount;
+    summary.totalBooks = this.results.length;
+    summary.rawBooks = this.rawBookCount;
+    summary.elapsedMs = this.elapsedMs;
+    summary.failedSources = this.failedSources.slice();
+    return summary;
+  }
+
+  /** 本轮是否已被新一轮覆盖 */
+  private isStale(runId: number): boolean {
+    return runId !== this.runId;
+  }
+
+  /** 按书源地址找进度行 */
+  private rowOf(url: string): SearchSourceRow | null {
+    for (let i = 0; i < this.sources.length; i++) {
+      if (this.sources[i].url === url) {
+        return this.sources[i];
+      }
+    }
+    return null;
+  }
+
+  /* ═══════════ 给页面用的派生文案 ═══════════ */
+
+  /** 是否有结果 */
+  hasResults(): boolean {
+    return this.results.length > 0;
+  }
+
+  /** 是否画「搜索中」占位（还没出结果时才画，避免结果列表被闪掉） */
+  shouldShowLoading(): boolean {
+    return this.state === SearchState.SEARCHING && this.results.length === 0;
+  }
+
+  /** 是否画空态（搜完了、没有结果、也不是仓储级错误） */
+  shouldShowEmpty(): boolean {
+    if (this.state !== SearchState.FINISHED && this.state !== SearchState.CANCELLED) {
+      return false;
+    }
+    if (this.results.length > 0) {
+      return false;
+    }
+    return this.totalSources > 0 || this.errorText.length > 0;
+  }
+
+  /** 空态/错误态文案 */
+  emptyText(): string {
+    if (this.errorText.length > 0) {
+      return this.errorText;
+    }
+    if (this.totalSources > 0 && this.failedCount === this.totalSources) {
+      return '全部书源都搜索失败了';
+    }
+    if (this.state === SearchState.CANCELLED) {
+      return '已取消搜索';
+    }
+    if (this.keyword.length > 0) {
+      return `没有找到「${this.keyword}」`;
+    }
+    return '输入书名或作者开始搜索';
+  }
+
+  /** 进度文案：「12/20 源 · 34 本」 */
+  progressText(): string {
+    if (this.state === SearchState.IDLE) {
+      return '';
+    }
+    const head: string = `${this.finishedSources}/${this.totalSources} 源`;
+    if (this.results.length === 0) {
+      return head;
+    }
+    return `${head} · ${this.results.length} 本`;
+  }
+
+  /** 搜索态文案 */
+  stateText(): string {
+    const index: number = this.state;
+    if (index < 0 || index >= SEARCH_STATE_TEXT.length) {
+      return '';
+    }
+    return SEARCH_STATE_TEXT[index];
+  }
+
+  /** 上一次搜索的汇总（页面可拿它在顶部显示统计） */
+  getLastSummary(): SearchSummary {
+    return this.lastSummary;
+  }
+
+  /** 取某条结果对应的原始 SearchBook（加入书架 / 换源用；找不到返回 null） */
+  findSearchBook(cell: SearchResultCell): SearchBook | null {
+    const book: SearchBook | undefined = this.rawBooks.get(cell.mergeKey());
+    return book === undefined ? null : book;
+  }
+}

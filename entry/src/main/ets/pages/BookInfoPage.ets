@@ -1,0 +1,883 @@
+/**
+ * 书籍详情页 —— 只做属性绑定与事件转发
+ *
+ * 迁移自 legado: ui/book/info/BookInfoScreen.kt（108 KB）
+ *
+ * 结构对应关系：
+ *   · 背景：封面放大铺底 + 高斯模糊 + surface 渐变遮罩（legado: BookInfoBackdropStyle）
+ *   · 头部：大封面 + 书名 / 作者 / 分类·字数·来源 / 最新章节
+ *   · 按钮组：加入书架 / 开始阅读 / 换源（legado: BookInfoScreen 的底部按钮行）
+ *   · 简介：折叠 4 行 + 「展开/收起」（阈值在 VM 的 INTRO_EXPAND_THRESHOLD）
+ *   · 目录预览：最近 N 章（N = ViewModel.TOC_PREVIEW_COUNT，切窗算法在 VM）
+ *   · 换源弹层：ui/BottomSheet 承载候选列表（评分/章节数/耗时都由 VM 算好）
+ *
+ * ⚠️ 本文件里**没有任何会算错的逻辑**：匹配度评分、候选排序、目录切窗、简介折叠判定、
+ * 封面缓存路径、SearchBook 转换全在 viewmodel/BookInfoViewModel.ets（普通 class，
+ * 可被 .compiler 真检查 + Node 断言）。原因见 docs/UI-layer-verification-limits.md：
+ * 检查器会清空 build() 体，build() 内零类型检查。这里留下的非 build 方法只有
+ * 「取色 token」「路由参数解析」「事件转发」三类。
+ *
+ * 组件层声明说明（.compiler/types 只覆盖 @ohos.* / @kit.* 模块层，没有 ArkUI 组件层全局类型）：
+ *   · 换源弹窗用已有组件 BottomSheet（不用 CustomDialogController / bindSheet）
+ *   · 颜色一律取 AppStorage 里的主题色板（P4 主题服务写入），页面里不硬编码色值
+ */
+import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT } from '../viewmodel/BookInfoViewModel';
+import { BookRepository } from '../data/repository/BookRepository';
+import { ChapterRepository } from '../data/repository/ChapterRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { FileUtils } from '../utils/FileUtils';
+import {
+  Md3ColorScheme,
+  MD3_ELEVATION_LEVEL1,
+  MD3_RADIUS_EXTRA_LARGE,
+  MD3_RADIUS_LARGE,
+  MD3_RADIUS_MEDIUM,
+  MD3_TOUCH_TARGET_MIN,
+  ThemeTokens,
+} from '../theme/ThemeTokens';
+import { LoadingState, LoadingView } from '../ui/LoadingView';
+import { BottomSheet } from '../ui/BottomSheet';
+import { ToastHelper } from '../ui/ToastHelper';
+
+/** 全局色板缓存键（P4 主题切换写这里） */
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/* ── 尺寸（vp） ── */
+/** 背景封面高度 */
+const BACKDROP_HEIGHT: number = 280;
+/** 背景模糊半径 */
+const BACKDROP_BLUR: number = 40;
+/** 背景封面不透明度（模糊后再压一层，避免抢前景文字） */
+const BACKDROP_IMAGE_OPACITY: number = 0.55;
+/** 大封面尺寸与圆角 */
+const COVER_WIDTH: number = 104;
+const COVER_HEIGHT: number = 144;
+const COVER_RADIUS: number = MD3_RADIUS_MEDIUM;
+/** 页面边距 */
+const PAGE_PADDING: number = 16;
+const SECTION_GAP: number = 16;
+const ROW_GAP: number = 12;
+/** 顶栏高度 */
+const TOP_BAR_HEIGHT: number = 56;
+/** 主按钮高度*/
+const ACTION_BUTTON_HEIGHT: number = 44;
+/** 简介折叠区最小高度（保证按钮位置稳定） */
+const INTRO_MIN_HEIGHT: number = 64;
+/** 轮播/列表行高 */
+const CHAPTER_ROW_HEIGHT: number = 44;
+const CANDIDATE_ROW_HEIGHT: number = 64;
+/** 换源弹层高度 */
+const SOURCE_SHEET_HEIGHT: number = 460;
+/** 封面占位字字号（fp） */
+const COVER_INITIAL_FONT_SIZE: number = 34;
+
+/* ── 字号（fp） ── */
+const TITLE_FONT_SIZE: number = 22;
+const AUTHOR_FONT_SIZE: number = 14;
+const META_FONT_SIZE: number = 12;
+const SECTION_TITLE_FONT_SIZE: number = 15;
+const BODY_FONT_SIZE: number = 14;
+const ACTION_FONT_SIZE: number = 15;
+const SMALL_FONT_SIZE: number = 12;
+
+/* ── 不透明度 ── */
+const SECONDARY_TEXT_OPACITY: number = 0.62;
+const TERTIARY_TEXT_OPACITY: number = 0.45;
+const DISABLED_OPACITY: number = 0.38;
+const SCRIM_OPACITY: number = 0.32;
+
+/** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 取仓储：DB 未初始化时返回 null（由 VM 的报错态兜底），不把异常抛到 UI 线程 */
+function tryBookRepo(): BookRepository | null {
+  try {
+    return BookRepository.fromProvider();
+  } catch (raw) {
+    console.warn('[BookInfoPage] BookRepository 不可用: ' + describe(raw));
+    return null;
+  }
+}
+
+function tryChapterRepo(): ChapterRepository | null {
+  try {
+    return ChapterRepository.fromProvider();
+  } catch (raw) {
+    console.warn('[BookInfoPage] ChapterRepository 不可用: ' + describe(raw));
+    return null;
+  }
+}
+
+function trySourceRepo(): BookSourceRepository | null {
+  try {
+    return BookSourceRepository.fromProvider();
+  } catch (raw) {
+    console.warn('[BookInfoPage] BookSourceRepository 不可用: ' + describe(raw));
+    return null;
+  }
+}
+
+/** 错误原因文本（页面只用于 toast/日志，不算业务逻辑） */
+function describe(raw: ESObject): string {
+  const err = raw as Error;
+  if (err !== null && err !== undefined && err.message !== undefined && err.message.length > 0) {
+    return err.message;
+  }
+  return `${raw}`;
+}
+
+/** 路由参数里的字符串字段 */
+function paramText(params: Record<string, ESObject>, key: string): string {
+  const value: ESObject | undefined = params[key];
+  if (typeof value === 'string') {
+    return value as string;
+  }
+  return '';
+}
+
+@Entry
+@Component
+export struct BookInfoPage {
+  /** 书地址；路由进入时由调用方通过 router.pushUrl({ params: { bookUrl } }) 传入 */
+  @Prop bookUrl: string = '';
+
+  /** 全部派生状态（扁平字段，见 ViewModel 文件头） */
+  @State private vm: BookInfoViewModel =
+    new BookInfoViewModel(tryBookRepo(), tryChapterRepo(), trySourceRepo());
+  /** 主题色板（P4 主题服务写入 AppStorage） */
+  @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
+  /** 换源弹层是否展开 */
+  @State private showSourceSheet: boolean = false;
+  /** 候选补详情是否已经触发过（只在第一次打开弹层时补，避免反复爬站点） */
+  @State private enriched: boolean = false;
+
+  /* ═══════════ 生命周期 ═══════════ */
+
+  aboutToAppear(): void {
+    this.boot();
+  }
+
+  /* ═══════════ 非 build 逻辑（只做参数解析与事件转发） ═══════════ */
+
+  /** 打开详情：优先 @Prop，其次路由参数 */
+  private boot(): void {
+    this.bootstrapSandboxDirs();
+    const url: string = this.resolveBookUrl();
+    if (url.length === 0) {
+      ToastHelper.long('缺少书籍地址');
+      return;
+    }
+    const task: Promise<boolean> = this.vm.openBook(url);
+    task.then((opened: boolean): void => {
+      if (!opened) {
+        this.openFromRouteCandidate(url);
+        return;
+      }
+      this.afterLoaded();
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 书架里没有这本书时，尝试用路由参数当「未上架的搜索结果」打开 */
+  private openFromRouteCandidate(url: string): void {
+    const origin: string = this.routeParam('origin');
+    if (origin.length === 0) {
+      ToastHelper.long(this.vm.loadError.length > 0 ? this.vm.loadError : '这本书不在书架里');
+      return;
+    }
+    const candidate: SourceCandidate = new SourceCandidate();
+    candidate.bookUrl = url;
+    candidate.sourceUrl = origin;
+    candidate.sourceName = this.routeParam('originName');
+    candidate.name = this.routeParam('name');
+    candidate.author = this.routeParam('author');
+    const task: Promise<boolean> = this.vm.openCandidate(candidate);
+    task.then((): void => {
+      this.afterLoaded();
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 详情就绪后的收尾：异步下封面 + 提示 */
+  private afterLoaded(): void {
+    const notice: string = this.vm.takeNotice();
+    if (notice.length > 0) {
+      ToastHelper.short(notice);
+    }
+    const coverTask: Promise<string> = this.vm.downloadCover();
+    coverTask.then((): void => {
+      this.flushNotice();
+    }).catch((raw: ESObject): void => {
+      console.warn('[BookInfoPage] 封面缓存失败: ' + describe(raw));
+    });
+  }
+
+  /** 提示队列：把 VM 攒下的一次性提示弹出来 */
+  private flushNotice(): void {
+    const notice: string = this.vm.takeNotice();
+    if (notice.length > 0) {
+      ToastHelper.short(notice);
+    }
+  }
+
+  private reportError(raw: ESObject): void {
+    const reason: string = describe(raw);
+    console.warn('[BookInfoPage] ' + reason);
+    ToastHelper.long('操作失败：' + reason);
+  }
+
+  /** 书地址来源：优先 @Prop，其次路由参数 */
+  private resolveBookUrl(): string {
+    if (this.bookUrl.length > 0) {
+      return this.bookUrl;
+    }
+    return this.routeParam('bookUrl');
+  }
+
+  /**
+   * 沙箱目录兜底注入（幂等）。
+   * FileUtils 的目录本应由 EntryAbility 启动时 initWithContext 注入；这里做一次兜底，
+   * 否则封面缓存会因为 cacheDir 为空而静默跳过（封面仍能直连远程地址显示）。
+   */
+  private bootstrapSandboxDirs(): void {
+    if (FileUtils.isInited()) {
+      return;
+    }
+    try {
+      const ctx = getContext(this) as common.Context;
+      FileUtils.initWithContext(ctx);
+    } catch (raw) {
+      console.warn('[BookInfoPage] 沙箱目录注入失败: ' + describe(raw));
+    }
+  }
+
+  /** 读一个路由参数字符串 */
+  private routeParam(key: string): string {
+    const params = router.getParams();
+    if (params === undefined || params === null) {
+      return '';
+    }
+    const record = params as Record<string, ESObject>;
+    return paramText(record, key);
+  }
+
+  /* ── 事件转发 ── */
+
+  /** 重新拉详情（顶栏刷新 / 错误态重试） */
+  private reload(): void {
+    const task: Promise<boolean> = this.vm.loadDetail(true);
+    task.then((): void => {
+      this.afterLoaded();
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 加入书架 */
+  private addToShelf(): void {
+    const task: Promise<boolean> = this.vm.addToShelf();
+    task.then((ok: boolean): void => {
+      this.flushNotice();
+      if (!ok && this.vm.loadError.length > 0) {
+        ToastHelper.long(this.vm.loadError);
+      }
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 开始阅读：目录已就绪就直接进阅读页 */
+  private startReading(): void {
+    if (!this.vm.canRead()) {
+      ToastHelper.short('还没有目录，先刷新试试');
+      return;
+    }
+    router.pushUrl({ url: 'pages/ReaderPage', params: { bookUrl: this.vm.bookUrl } });
+  }
+
+  /** 点目录预览里的一章 → 进阅读页（阅读页按自己的进度定位） */
+  private openChapter(item: TocPreviewItem): void {
+    if (this.vm.bookUrl.length === 0) {
+      return;
+    }
+    router.pushUrl({ url: 'pages/ReaderPage', params: { bookUrl: this.vm.bookUrl, chapterIndex: item.chapterIndex } });
+  }
+
+  /** 打开换源弹层：第一次展开时触发搜索 */
+  private openSourceSheet(): void {
+    if (!this.vm.canChangeSource()) {
+      ToastHelper.short('本地书不需要换源');
+      return;
+    }
+    this.showSourceSheet = true;
+    this.searchSources();
+  }
+
+  /** 触发换源搜索，搜完顺手补前几个候选的目录条数 */
+  private searchSources(): void {
+    const task: Promise<number> = this.vm.searchChangeSources();
+    task.then((count: number): void => {
+      if (count === 0) {
+        ToastHelper.short(this.vm.searchProgressText.length > 0 ? this.vm.searchProgressText : '没有找到同名书籍');
+        return;
+      }
+      if (this.enriched) {
+        return;
+      }
+      this.enriched = true;
+      const enrichTask: Promise<number> = this.vm.enrichCandidates();
+      enrichTask.then((): void => {
+        this.flushNotice();
+      }).catch((raw: ESObject): void => {
+        console.warn('[BookInfoPage] 候选补详情失败: ' + describe(raw));
+      });
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 选中一个候选换源 */
+  private applyCandidate(index: number): void {
+    this.showSourceSheet = false;
+    const task: Promise<boolean> = this.vm.applySourceCandidate(index);
+    task.then((ok: boolean): void => {
+      this.flushNotice();
+      if (!ok && this.vm.loadError.length > 0) {
+        ToastHelper.long(this.vm.loadError);
+        return;
+      }
+      const coverTask: Promise<string> = this.vm.downloadCover(true);
+      coverTask.then((): void => {
+        this.flushNotice();
+      }).catch((raw: ESObject): void => {
+        console.warn('[BookInfoPage] 换源后封面缓存失败: ' + describe(raw));
+      });
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /* ── 取色（全部走 token） ── */
+
+  private backdropMaskStart(): number {
+    return Md3ColorScheme.withAlpha(this.colors.surface, 0);
+  }
+
+  private backdropMaskEnd(): number {
+    return this.colors.surface;
+  }
+
+  private coverPlaceholderColor(): number {
+    return this.colors.secondaryContainer;
+  }
+
+  private cardColor(): number {
+    return this.colors.surfaceContainerLow;
+  }
+
+  private secondaryColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.onSurface, SECONDARY_TEXT_OPACITY);
+  }
+
+  private tertiaryColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.onSurface, TERTIARY_TEXT_OPACITY);
+  }
+
+  private dividerColor(): number {
+    return this.colors.outlineVariant;
+  }
+
+  private buttonPrimaryBg(): number {
+    return this.colors.primary;
+  }
+
+  private buttonPrimaryText(): number {
+    return this.colors.onPrimary;
+  }
+
+  private buttonTonalBg(): number {
+    return this.colors.secondaryContainer;
+  }
+
+  private buttonTonalText(): number {
+    return this.colors.onSecondaryContainer;
+  }
+
+  /* ── 页面状态判定（只读 VM 字段，不做计算） ── */
+
+  private showLoading(): boolean {
+    return this.vm.isLoadingInfo && !this.vm.loadedOnce;
+  }
+
+  private showError(): boolean {
+    return !this.vm.isLoadingInfo && this.vm.loadedOnce === false && this.vm.loadError.length > 0;
+  }
+
+  private coverInitial(): string {
+    const name: string = this.vm.name.length > 0 ? this.vm.name : '书';
+    return name.substring(0, 1);
+  }
+
+  /* ═══════════ UI ═══════════ */
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // ① 背景层：封面铺底 + 模糊 + surface 渐变遮罩（颜色全取 token）
+      Column() {
+        Image(this.vm.coverDisplayUrl())
+          .width('100%')
+          .height(BACKDROP_HEIGHT)
+          .objectFit(ImageFit.Cover)
+          .blur(BACKDROP_BLUR)
+          .opacity(BACKDROP_IMAGE_OPACITY)
+      }
+      .width('100%')
+      .height(BACKDROP_HEIGHT)
+      .backgroundColor(this.coverPlaceholderColor())
+
+      Column()
+        .width('100%')
+        .height(BACKDROP_HEIGHT)
+        .linearGradient({
+          angle: 180,
+          colors: [[this.backdropMaskStart(), 0.0], [this.backdropMaskEnd(), 0.72],
+            [this.backdropMaskEnd(), 1.0]],
+        })
+
+      // ② 前景
+      Column() {
+        this.topBar()
+
+        if (this.showLoading()) {
+          LoadingView({
+            state: LoadingState.LOADING,
+            message: '正在获取详情…',
+            colors: this.colors,
+          })
+            .layoutWeight(1)
+        } else if (this.showError()) {
+          LoadingView({
+            state: LoadingState.ERROR,
+            message: '详情加载失败',
+            detail: this.vm.loadError,
+            colors: this.colors,
+            onRetry: () => {
+              this.reload();
+            },
+          })
+            .layoutWeight(1)
+        } else {
+          Scroll() {
+            Column({ space: SECTION_GAP }) {
+              this.headerBlock()
+              this.actionRow()
+              this.introBlock()
+              this.tocPreviewBlock()
+            }
+            .width('100%')
+            .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 32 })
+            .alignItems(HorizontalAlign.Start)
+          }
+          .layoutWeight(1)
+          .scrollBar(BarState.Off)
+          .align(Alignment.TopStart)
+        }
+      }
+      .width('100%')
+      .height('100%')
+
+      // ③ 换源弹层（用已有 BottomSheet 承载）
+      BottomSheet({
+        show: this.showSourceSheet,
+        title: this.vm.changeSourceTitle(),
+        sheetHeight: SOURCE_SHEET_HEIGHT,
+        showClose: true,
+        colors: this.colors,
+        onClose: () => {
+          this.showSourceSheet = false;
+        },
+      }) {
+        this.sourceSheetContent()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.surface)
+  }
+
+  /** 顶栏：返回 + 来源名 + 刷新 */
+  @Builder
+  topBar() {
+    Row() {
+      Text('‹')
+        .fontSize(28)
+        .fontColor(this.colors.onSurface)
+        .width(MD3_TOUCH_TARGET_MIN)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          router.back();
+        })
+
+      Text(this.vm.originName.length > 0 ? this.vm.originName : '书籍详情')
+        .fontSize(AUTHOR_FONT_SIZE)
+        .fontColor(this.secondaryColor())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+
+      Text(this.vm.isLoadingInfo ? '刷新中' : '刷新')
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.vm.isLoadingInfo ? this.tertiaryColor() : this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 12 })
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          if (!this.vm.isLoadingInfo) {
+            this.reload();
+          }
+        })
+    }
+    .width('100%')
+    .height(TOP_BAR_HEIGHT)
+    .padding({ left: 4, right: 8 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 头部：大封面 + 书名 / 作者 / 分类·字数·来源 / 最新章节 */
+  @Builder
+  headerBlock() {
+    Row({ space: ROW_GAP }) {
+      // 封面（无封面时用首字占位，底色取 secondaryContainer）
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.vm.coverDisplayUrl().length > 0) {
+          Image(this.vm.coverDisplayUrl())
+            .width(COVER_WIDTH)
+            .height(COVER_HEIGHT)
+            .objectFit(ImageFit.Cover)
+            .borderRadius(COVER_RADIUS)
+        } else {
+          Text(this.coverInitial())
+            .fontSize(COVER_INITIAL_FONT_SIZE)
+            .fontColor(this.colors.onSecondaryContainer)
+            .width(COVER_WIDTH)
+            .height(COVER_HEIGHT)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.coverPlaceholderColor())
+            .borderRadius(COVER_RADIUS)
+        }
+      }
+      .width(COVER_WIDTH)
+      .height(COVER_HEIGHT)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1, color: Md3ColorScheme.withAlpha(this.colors.scrim, SCRIM_OPACITY), offsetY: 2 })
+      .borderRadius(COVER_RADIUS)
+
+      Column({ space: 6 }) {
+        Text(this.vm.name.length > 0 ? this.vm.name : '未命名')
+          .fontSize(TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(this.vm.author.length > 0 ? this.vm.author : '佚名')
+          .fontSize(AUTHOR_FONT_SIZE)
+          .fontColor(this.secondaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(this.vm.metaText())
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(this.vm.latestText())
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        if (this.vm.inBookshelf) {
+          Text('已在书架')
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.colors.onPrimaryContainer)
+            .backgroundColor(this.colors.primaryContainer)
+            .borderRadius(MD3_RADIUS_LARGE)
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .justifyContent(FlexAlign.Center)
+      .height(COVER_HEIGHT)
+    }
+    .width('100%')
+    .padding({ top: 8 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 按钮组：加入书架 / 开始阅读 / 换源（颜色全取 token） */
+  @Builder
+  actionRow() {
+    Row({ space: 8 }) {
+      Text(this.vm.shelfButtonText())
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(this.vm.inBookshelf ? this.secondaryColor() : this.buttonTonalText())
+        .backgroundColor(this.vm.inBookshelf ? this.cardColor() : this.buttonTonalBg())
+        .borderRadius(MD3_RADIUS_LARGE)
+        .height(ACTION_BUTTON_HEIGHT)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          if (!this.vm.inBookshelf) {
+            this.addToShelf();
+          }
+        })
+
+      Text('开始阅读')
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(this.vm.canRead() ? this.buttonPrimaryText() : this.secondaryColor())
+        .backgroundColor(this.vm.canRead() ? this.buttonPrimaryBg() : this.cardColor())
+        .borderRadius(MD3_RADIUS_LARGE)
+        .height(ACTION_BUTTON_HEIGHT)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
+        .onClick(() => {
+          this.startReading();
+        })
+
+      Text('换源')
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(this.vm.canChangeSource() ? this.buttonTonalText() : this.secondaryColor())
+        .backgroundColor(this.vm.canChangeSource() ? this.buttonTonalBg() : this.cardColor())
+        .borderRadius(MD3_RADIUS_LARGE)
+        .height(ACTION_BUTTON_HEIGHT)
+        .padding({ left: 16, right: 16 })
+        .textAlign(TextAlign.Center)
+        .opacity(this.vm.canChangeSource() ? 1 : DISABLED_OPACITY)
+        .onClick(() => {
+          this.openSourceSheet();
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 简介：折叠 4 行 + 展开/收起（阈值与行数都在 VM） */
+  @Builder
+  introBlock() {
+    Column({ space: 8 }) {
+      Row() {
+        Text('简介')
+          .fontSize(SECTION_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        if (this.vm.introCanExpand) {
+          Text(this.vm.introExpanded ? '收起' : '展开')
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .padding({ left: 12 })
+            .textAlign(TextAlign.Center)
+            .onClick(() => {
+              this.vm.toggleIntro();
+            })
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(this.vm.introText.length > 0 ? this.vm.introText : '暂无简介')
+        .fontSize(BODY_FONT_SIZE)
+        .fontColor(this.vm.introText.length > 0 ? this.colors.onSurfaceVariant : this.tertiaryColor())
+        .lineHeight(21)
+        .maxLines(this.vm.introMaxLines())
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .constraintSize({ minHeight: INTRO_MIN_HEIGHT })
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(this.cardColor())
+    .borderRadius(MD3_RADIUS_LARGE)
+  }
+
+  /** 目录预览：最近 N 章（切窗在 VM 的 buildPreview） */
+  @Builder
+  tocPreviewBlock() {
+    Column({ space: 4 }) {
+      Row() {
+        Text(this.vm.tocHeaderText())
+          .fontSize(SECTION_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        if (this.vm.isLoadingToc) {
+          Text('加载中…')
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.tertiaryColor())
+        } else if (this.vm.hasMoreChapters) {
+          Text(`只看最近 ${TOC_PREVIEW_COUNT} 章`)
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.tertiaryColor())
+        }
+      }
+      .width('100%')
+      .height(MD3_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      if (this.vm.previewCount === 0) {
+        Text(this.vm.isLoadingToc ? '正在获取目录…' : '暂无目录')
+          .fontSize(BODY_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+          .width('100%')
+          .padding({ top: 12, bottom: 12 })
+      } else {
+        ForEach(this.vm.previewChapters, (item: TocPreviewItem) => {
+          Row({ space: 8 }) {
+            Text(`${item.displayIndex}`)
+              .fontSize(SMALL_FONT_SIZE)
+              .fontColor(this.tertiaryColor())
+              .width(36)
+            Text(item.title)
+              .fontSize(BODY_FONT_SIZE)
+              .fontColor(this.colors.onSurface)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            if (item.isVip) {
+              Text('VIP')
+                .fontSize(10)
+                .fontColor(this.colors.error)
+            }
+          }
+          .width('100%')
+          .height(CHAPTER_ROW_HEIGHT)
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => {
+            this.openChapter(item);
+          })
+        }, (item: TocPreviewItem) => `toc-${item.chapterIndex}-${item.title}`)
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(this.cardColor())
+    .borderRadius(MD3_RADIUS_EXTRA_LARGE)
+  }
+
+  /** 换源弹层内容：候选列表（评分/章节数/耗时都由 VM 算好） */
+  @Builder
+  sourceSheetContent() {
+    Column() {
+      Row() {
+        Text(this.vm.isSearchingSources
+          ? `${this.vm.searchProgressText}（${this.vm.searchedSourceCount}/${this.vm.totalSourceCount}）`
+          : `已搜 ${this.vm.searchedSourceCount}/${this.vm.totalSourceCount} 个源`)
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.secondaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text('重新搜索')
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.vm.isSearchingSources ? this.tertiaryColor() : this.colors.primary)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 12, right: 12 })
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            if (!this.vm.isSearchingSources) {
+              this.enriched = false;
+              this.searchSources();
+            }
+          })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 8, bottom: 4 })
+      .alignItems(VerticalAlign.Center)
+
+      if (this.vm.candidates.length === 0) {
+        LoadingView({
+          state: this.vm.isSearchingSources ? LoadingState.LOADING : LoadingState.EMPTY,
+          message: this.vm.isSearchingSources ? '正在搜索可换的书源…' : '没有找到同名书籍',
+          compact: true,
+          colors: this.colors,
+        })
+          .layoutWeight(1)
+      } else {
+        List() {
+          ForEach(this.vm.candidates, (item: SourceCandidate, index: number) => {
+            ListItem() {
+              Column({ space: 4 }) {
+                Row({ space: 8 }) {
+                  Text(item.sourceName)
+                    .fontSize(BODY_FONT_SIZE)
+                    .fontColor(this.colors.onSurface)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                  Text(item.scoreText())
+                    .fontSize(SMALL_FONT_SIZE)
+                    .fontColor(this.colors.primary)
+                }
+                .width('100%')
+
+                Text(`${item.name}${item.author.length > 0 ? ' · ' + item.author : ''}`)
+                  .fontSize(SMALL_FONT_SIZE)
+                  .fontColor(this.secondaryColor())
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+
+                Row({ space: 8 }) {
+                  Text(item.chapterCountText())
+                    .fontSize(10)
+                    .fontColor(this.tertiaryColor())
+                  Text(item.respondTimeText())
+                    .fontSize(10)
+                    .fontColor(this.tertiaryColor())
+                  if (item.latestChapterTitle.length > 0) {
+                    Text(item.latestChapterTitle)
+                      .fontSize(10)
+                      .fontColor(this.tertiaryColor())
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1)
+                  }
+                }
+                .width('100%')
+              }
+              .width('100%')
+              .height(CANDIDATE_ROW_HEIGHT)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Start)
+              .padding({ left: 16, right: 16 })
+              .onClick(() => {
+                this.applyCandidate(index);
+              })
+            }
+          }, (item: SourceCandidate, index: number) => `cand-${index}-${item.bookUrl}`)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .divider({ strokeWidth: 1, color: this.dividerColor() })
+        .scrollBar(BarState.Auto)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+}

@@ -1,0 +1,1821 @@
+/**
+ * 书籍详情页 ViewModel —— **一切会算错的逻辑都在这里**
+ *
+ * 迁移自 legado:
+ *   · ui/book/info/BookInfoViewModel.kt（62 KB：详情拉取 / 封面 / 目录 / 换源入口）
+ *   · ui/book/changesource/ChangeBookSourceComposeViewModel.kt（候选收集 + 排序 + 打分收藏）
+ *   · domain/usecase/ChangeSourceSearchUseCase.kt（逐源搜索 → 过滤 → 补目录/字数）
+ *   · model/webBook/WebBook.kt 的 getBookInfo / getChapterList 两段（AnalyzeRule 规则解析）
+ *
+ * 为什么逻辑必须写在这个文件里（见 docs/UI-layer-verification-limits.md）：
+ *   本工程的 ArkTS 检查器会把 `build() { … }` 整个清空，build() 内零类型检查。
+ *   所以「匹配度评分 / 候选排序 / SearchBook → Book 转换 / 目录预览切窗 / 简介折叠判定」
+ *   全部写成**普通 class 方法或静态纯函数**：它们能被真正类型检查，也能被 ohos-typescript
+ *   转译后在 Node 里跑断言（验证脚本：`test/bookinfo_viewmodel_test.js`）。
+ *   页面（pages/BookInfoPage.ets）只剩属性绑定与事件转发。
+ *
+ * 与 Kotlin 侧的差异：
+ *   · StateFlow / combine → **扁平字段 + 显式 rebuild**（同 BookshelfViewModel 的约定）：
+ *     列表（候选 / 目录预览）整体替换，不做「改列表里某一项的字段」的局部刷新。
+ *   · 上游的 `WebBook.getBookInfoAwait` / `getChapterListAwait` 是一条大流水线（含登录、JS、
+ *     WebView、并发限流、目录翻页 nextTocUrl）。这里落地的是**规则主干**：
+ *     AnalyzeUrl 解析 URL（含 {{key}}/{{page}}/选项段/相对地址补全）→ HttpClient 取页面 →
+ *     AnalyzeRule 跑 ruleBookInfo / ruleToc。上游的特有能力现状：
+ *       - `ruleBookInfo.init`（先取一次详情页地址）不实现，直接用 bookUrl 当详情页；
+ *       - `ruleToc.nextTocUrl` 多页目录不实现，只取第一页（够详情页预览用）；
+ *       - JS 规则：AnalyzeRule 不注入 JsEngine，`@js:` / `{{…}}` 会原样保留并记 warning。
+ *     以上都在返回值里体现（目录条数就是第一页的条数），不假装成功。
+ *   · 换源：上游是 Flow + flatMapMerge 并发 + searchBooks 表缓存；这里是**顺序逐源搜索**
+ *     （避免同时打十几个站点），结果只留在内存。评分口径是自研的（上游只有「收藏置顶 +
+ *     源权重」两档，没有可迁移的相似度算法），规则集中在本文件的 scoreCandidate 里，
+ *     阈值与权重都是导出常量，便于测试与调参。
+ *   · 换源落库：上游 ChangeBookSourceUseCase 会搬阅读进度、缓存、净化目录标题；
+ *     这里只做「删旧书插新书 + 写新目录」（BookRepository.replaceBook + saveToc），
+ *     进度字段从旧书原样带到新书上，其余迁移策略留给后续任务。
+ */
+import { http } from '@kit.NetworkKit';
+import { BookRepository } from '../data/repository/BookRepository';
+import { ChapterRepository } from '../data/repository/ChapterRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import {
+  Book,
+  BOOK_TYPE_AUDIO,
+  BOOK_TYPE_IMAGE,
+  BOOK_TYPE_LOCAL,
+  BOOK_TYPE_NOT_SHELF,
+  BOOK_TYPE_VIDEO,
+} from '../core/Book';
+import { BookChapter, md5Hex } from '../core/BookChapter';
+import {
+  BookInfoRule,
+  BookSource,
+  BOOK_SOURCE_TYPE_AUDIO,
+  BOOK_SOURCE_TYPE_IMAGE,
+  BOOK_SOURCE_TYPE_TEXT,
+  BOOK_SOURCE_TYPE_VIDEO,
+  SearchRule,
+  TocRule,
+} from '../core/BookSource';
+import { SearchBook } from '../core/SearchBook';
+import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
+import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
+import { StringUtils } from '../utils/StringUtils';
+import { FileUtils } from '../utils/FileUtils';
+
+/* ═══════════════════════ 常量（阈值集中在这里，便于调参与测试） ═══════════════════════ */
+
+/** 目录预览章数：详情页只列「最近 N 章」 */
+export const TOC_PREVIEW_COUNT: number = 10;
+/** 简介折叠阈值（字符数）：超过才显示「展开」 */
+export const INTRO_EXPAND_THRESHOLD: number = 120;
+/** 简介展开后的最大行数（不再继续长） */
+export const INTRO_MAX_LINES: number = 1000;
+/** 简介折叠时的行数 */
+export const INTRO_COLLAPSED_LINES: number = 4;
+
+/** 书名匹配满分 */
+export const MATCH_NAME_WEIGHT: number = 60;
+/** 作者匹配满分 */
+export const MATCH_AUTHOR_WEIGHT: number = 25;
+/** 章节数吻合满分 */
+export const MATCH_CHAPTER_WEIGHT: number = 15;
+/** 候选可接受的最低总分（低于它不进列表） */
+export const MATCH_ACCEPT_SCORE: number = 55;
+/** 候选可接受的最低书名分（只靠作者撞对不算同一本书） */
+export const MATCH_ACCEPT_NAME_SCORE: number = 32;
+/** 作者未知（书源没给作者）时的中性分：既不奖励也不淘汰 */
+export const MATCH_UNKNOWN_AUTHOR_SCORE: number = 8;
+/** 章节数未知（还没补目录）时的中性分 */
+export const MATCH_UNKNOWN_CHAPTER_SCORE: number = 8;
+
+/** 换源候选补详情（目录条数/封面/简介）的条数上限：只补前 N 个，避免把全网都爬一遍 */
+export const CANDIDATE_ENRICH_LIMIT: number = 6;
+
+/** 封面请求超时（ms） */
+export const COVER_CONNECT_TIMEOUT_MS: number = 15000;
+export const COVER_READ_TIMEOUT_MS: number = 30000;
+/** 封面缓存子目录（相对 FileUtils.cacheDir()） */
+export const COVER_CACHE_DIR: string = 'covers';
+
+/** 书名里要剥掉的后缀噪声（站点标题党常见写法） */
+const BOOK_NAME_NOISE: string[] = [
+  '全文免费阅读', '最新章节列表', '最新章节', '全文阅读', '无弹窗', '免费阅读',
+  '在线阅读', 'txt下载', 'TXT下载', '小说', '全文',
+];
+/** 作者里要剥掉的尾巴 */
+const AUTHOR_NOISE: string[] = ['著', '作', '编著', '编', '译', '原作', '作者'];
+
+/** 章节标题里要剪掉的噪声（与 StringUtils.chapterNameKey 的口径不同：这里不删「第N章」） */
+const INTRO_TAG_PATTERN: RegExp = /<[^>]*>/g;
+
+/* ═══════════════════════ 网络抽象（可注入 → Node 断言无需真网络） ═══════════════════════ */
+
+/**
+ * 页面取文接口。默认实现走 AnalyzeUrl + HttpClient（真机路径），
+ * 测试里注入假实现即可把「规则解析 → 评分 → 排序」整条链路跑成断言。
+ */
+export interface BookInfoHttp {
+  /** 按书源规则取页面文本（ruleUrl 里可含 {{key}} / {{page}} / 选项段） */
+  fetchText(ruleUrl: string, source: BookSource | null, key: string): Promise<StrResponse>;
+}
+
+/** 真机默认实现：AnalyzeUrl 解析规则 → HttpClient 发请求 */
+export class AnalyzeUrlHttp implements BookInfoHttp {
+  async fetchText(ruleUrl: string, source: BookSource | null, key: string): Promise<StrResponse> {
+    const headerMap: Map<string, string> = source === null
+      ? new Map<string, string>() : source.getHeaderMap(DEFAULT_USER_AGENT);
+    const params: AnalyzeUrlParams = {
+      key: key,
+      page: 1,
+      baseUrl: source === null ? '' : source.bookSourceUrl,
+      headerMap: headerMap,
+      limiterKey: source === null ? '' : source.bookSourceUrl,
+    };
+    const analyzerUrl: AnalyzeUrl = new AnalyzeUrl(ruleUrl, params);
+    analyzerUrl.parse();
+    return await analyzerUrl.send();
+  }
+}
+
+/* ═══════════════════════ 评分 / 候选 / 预览（全部可断言的数据类） ═══════════════════════ */
+
+/** 匹配度明细（0～100 分 + 三段构成，UI 可直接展示，测试逐段断言） */
+export class CandidateScore {
+  /** 书名分 0..MATCH_NAME_WEIGHT */
+  nameScore: number = 0;
+  /** 作者分 0..MATCH_AUTHOR_WEIGHT */
+  authorScore: number = 0;
+  /** 章节数分 0..MATCH_CHAPTER_WEIGHT */
+  chapterScore: number = 0;
+  /** 总分 0..100 */
+  total: number = 0;
+
+  constructor(nameScore: number = 0, authorScore: number = 0, chapterScore: number = 0) {
+    this.nameScore = nameScore;
+    this.authorScore = authorScore;
+    this.chapterScore = chapterScore;
+    this.total = nameScore + authorScore + chapterScore;
+  }
+}
+
+/**
+ * 一条换源候选（= 某个书源搜到的「同一本书」）。
+ * 字段扁平、全基本类型：@Observed 不观察嵌套对象内层字段，整体替换才会刷新。
+ * 颜色/图标不在这里：只给 matched* 布尔与分数，页面按主题 token 取色。
+ */
+export class SourceCandidate {
+  /** 书源地址（身份） */
+  sourceUrl: string = '';
+  /** 书源名（展示） */
+  sourceName: string = '';
+  /** 候选书的地址（换源后它成为新的 bookUrl） */
+  bookUrl: string = '';
+  name: string = '';
+  author: string = '';
+  kind: string = '';
+  wordCount: string = '';
+  coverUrl: string = '';
+  /** 简介（已转纯文本，超长会截断成摘要） */
+  intro: string = '';
+  latestChapterTitle: string = '';
+  /** 目录条数；-1 = 还没补（详情页只补前 N 个） */
+  chapterCount: number = -1;
+  /** 本次搜索耗时（ms） */
+  respondTimeMs: number = 0;
+  /** 书源在书源列表里的顺序（同分时的稳定序） */
+  originOrder: number = 0;
+
+  /* ── 评分（applyCandidates 写入） ── */
+  score: number = 0;
+  nameScore: number = 0;
+  authorScore: number = 0;
+  chapterScore: number = 0;
+  /** 书名归一后完全相同 */
+  isSameName: boolean = false;
+  /** 书名归一后互相包含 */
+  isNameContained: boolean = false;
+  /** 作者归一后匹配（含互相包含） */
+  isSameAuthor: boolean = false;
+
+  /** 是否已有目录条数（详情页据此显示「N 章」或「—」） */
+  hasChapterCount(): boolean {
+    return this.chapterCount > 0;
+  }
+
+  /** 章节数文案（未知返回 '—'） */
+  chapterCountText(): string {
+    return this.chapterCount > 0 ? `${this.chapterCount} 章` : '—';
+  }
+
+  /** 耗时文案 */
+  respondTimeText(): string {
+    return this.respondTimeMs > 0 ? `${this.respondTimeMs} ms` : '—';
+  }
+
+  /** 评分文案（列表右侧） */
+  scoreText(): string {
+    return `${this.score} 分`;
+  }
+}
+
+/** 目录预览里的一行 */
+export class TocPreviewItem {
+  /** 章节在目录里的 0 基序号（点击进阅读要用） */
+  chapterIndex: number = 0;
+  /** 展示用 1 基序号 */
+  displayIndex: number = 1;
+  title: string = '';
+  /** 该章在书源处的地址（点击进阅读的兜底） */
+  url: string = '';
+  isVip: boolean = false;
+}
+
+/** 详情页从书源解析出来的字段集（解析与落状态的中间产物） */
+export class BookDetailDraft {
+  name: string = '';
+  author: string = '';
+  kind: string = '';
+  wordCount: string = '';
+  /** 原始简介（可能带 HTML，展示前过 plainText） */
+  intro: string = '';
+  /** 封面绝对地址 */
+  coverUrl: string = '';
+  /** 最新章节名 */
+  latestChapterTitle: string = '';
+  /** 目录页绝对地址（详情里没配就回落到详情页地址） */
+  tocUrl: string = '';
+  /** 详情页实际地址（相对链接按它补全） */
+  infoUrl: string = '';
+}
+
+/** 目录规则里的「卷名」形态：chapterName 规则本身的语义标记 */
+export class ChapterNamePlan {
+  /** 真正取标题用的规则 */
+  nameRule: string = '';
+  /** 该行是卷名（取自 ruleToc.isVolume 是否配置） */
+  isVolumeRow: boolean = false;
+}
+
+/* ═══════════════════════ ViewModel ═══════════════════════ */
+
+/**
+ * 书籍详情 ViewModel。
+ *
+ * 用法（页面）：
+ *   @State private vm: BookInfoViewModel = new BookInfoViewModel(tryBookRepo(), tryChapterRepo(), trySourceRepo());
+ *   aboutToAppear() { this.vm.openBook(this.resolveBookUrl()); }
+ *   之后页面只读 vm 的**扁平字段**（name / introText / previewChapters / candidates …），
+ *   事件一律转发回 VM 方法（VM 内部再回调仓储与网络）。
+ */
+@Observed
+export class BookInfoViewModel {
+
+  /* ── 依赖（全部可空：DB 未就绪时页面照样能画骨架，动作给出明确报错） ── */
+  private bookRepo: BookRepository | null = null;
+  private chapterRepo: ChapterRepository | null = null;
+  private sourceRepo: BookSourceRepository | null = null;
+  /** 取文通道（默认 AnalyzeUrl + HttpClient；测试注入假实现） */
+  private fetcher: BookInfoHttp = new AnalyzeUrlHttp();
+
+  /** 当前书实体（页面不展示但要原样带回的字段：group / readConfig / customTag …） */
+  private book: Book | null = null;
+  /** 当前书源（换源/详情解析都要它的规则） */
+  private currentSource: BookSource | null = null;
+  /** 完整目录（内存里的最新一份；未落库时也要能显示"共 N 章"） */
+  private chapters: BookChapter[] = [];
+
+  /* ── 书信息（扁平展示字段） ── */
+  bookUrl: string = '';
+  name: string = '';
+  author: string = '';
+  kind: string = '';
+  wordCount: string = '';
+  coverUrl: string = '';
+  customCoverUrl: string = '';
+  latestChapterTitle: string = '';
+  origin: string = '';
+  originName: string = '';
+  durChapterTitle: string = '';
+  durChapterIndex: number = 0;
+  durChapterPos: number = 0;
+  /** 目录总章数 */
+  totalChapterNum: number = 0;
+  /** 是否已在书架 */
+  inBookshelf: boolean = false;
+  /** 是否本地书（本地书没有书源，换源/详情拉取要早退） */
+  isLocal: boolean = false;
+  /** 是否更新失败（type 带 update error 位） */
+  parseFailed: boolean = false;
+
+  /* ── 简介 ── */
+  /** 展示用简介（已转纯文本 + 折叠空白） */
+  introText: string = '';
+  /** 是否展开 */
+  introExpanded: boolean = false;
+  /** 是否可展开（超长才显示按钮） */
+  introCanExpand: boolean = false;
+
+  /* ── 目录预览 ── */
+  previewChapters: TocPreviewItem[] = [];
+  /** 预览章数（= previewChapters.length，扁平冗余一份方便页面画标题） */
+  previewCount: number = 0;
+  /** 目录是否还有更多（总章数 > 预览条数） */
+  hasMoreChapters: boolean = false;
+
+  /* ── 换源候选 ── */
+  candidates: SourceCandidate[] = [];
+  candidateCount: number = 0;
+  /** 是否有可换的源 */
+  hasCandidates: boolean = false;
+  /** 逐源搜索进度文案 */
+  searchProgressText: string = '';
+  /** 已完成的源数 / 总源数 */
+  searchedSourceCount: number = 0;
+  totalSourceCount: number = 0;
+
+  /* ── 封面缓存 ── */
+  /** 沙箱里缓存好的封面路径（空串 = 没下载） */
+  cachedCoverPath: string = '';
+  /** cachedCoverPath 对应的远程地址（地址变了要重下） */
+  private cachedCoverSource: string = '';
+
+  /* ── 加载态 ── */
+  isLoadingInfo: boolean = false;
+  isLoadingToc: boolean = false;
+  isSearchingSources: boolean = false;
+  /** 详情是否已经成功拉取过（决定页面画骨架还是 loading） */
+  loadedOnce: boolean = false;
+  /** 错误文案（详情拉取失败） */
+  loadError: string = '';
+  /** 一次性提示（toast 用；页面读走后再调 clearNotice） */
+  noticeText: string = '';
+
+  constructor(bookRepo: BookRepository | null = null, chapterRepo: ChapterRepository | null = null,
+    sourceRepo: BookSourceRepository | null = null) {
+    this.bookRepo = bookRepo;
+    this.chapterRepo = chapterRepo;
+    this.sourceRepo = sourceRepo;
+  }
+
+  /* ═══════════ 依赖注入 ═══════════ */
+
+  /** 运行期换仓储（页面在 DB 初始化完成后塞进来） */
+  attachRepositories(bookRepo: BookRepository, chapterRepo: ChapterRepository,
+    sourceRepo: BookSourceRepository): void {
+    this.bookRepo = bookRepo;
+    this.chapterRepo = chapterRepo;
+    this.sourceRepo = sourceRepo;
+  }
+
+  /** 注入取文通道（测试/离线预览用；不调用则走 AnalyzeUrl + HttpClient） */
+  setFetcher(fetcher: BookInfoHttp): void {
+    this.fetcher = fetcher;
+  }
+
+  hasChapterRepository(): boolean {
+    return this.chapterRepo !== null;
+  }
+
+  hasSourceRepository(): boolean {
+    return this.sourceRepo !== null;
+  }
+
+  private requireBookRepo(): BookRepository {
+    const repo: BookRepository | null = this.bookRepo;
+    if (repo === null) {
+      throw new Error('BookInfoViewModel: 未注入 BookRepository，无法执行书籍数据库操作');
+    }
+    return repo;
+  }
+
+  private requireChapterRepo(): ChapterRepository {
+    const repo: ChapterRepository | null = this.chapterRepo;
+    if (repo === null) {
+      throw new Error('BookInfoViewModel: 未注入 ChapterRepository，无法读取目录');
+    }
+    return repo;
+  }
+
+  private requireSourceRepo(): BookSourceRepository {
+    const repo: BookSourceRepository | null = this.sourceRepo;
+    if (repo === null) {
+      throw new Error('BookInfoViewModel: 未注入 BookSourceRepository，无法读取书源');
+    }
+    return repo;
+  }
+
+  /* ═══════════ 打开（详情页入口） ═══════════ */
+
+  /**
+   * 打开一本书（书架里的书）：
+   *   ① 读库拿整行 → 应用到展示字段
+   *   ② 目录先用库里的（离线也能看预览），再按需联网刷新
+   *   ③ 书源存在且是网络书 → loadDetail 拉详情 + 目录
+   * @returns 是否成功打开（书架里没有这本书时返回 false）
+   */
+  async openBook(bookUrl: string): Promise<boolean> {
+    this.resetAll();
+    this.bookUrl = bookUrl;
+    const repo: BookRepository | null = this.bookRepo;
+    if (repo === null) {
+      this.loadError = '数据库未就绪';
+      return false;
+    }
+    let entity: Book | null = null;
+    try {
+      entity = await repo.getBook(bookUrl);
+    } catch (raw) {
+      this.loadError = '读取书籍失败：' + BookInfoViewModel.reasonOf(raw);
+      return false;
+    }
+    if (entity === null) {
+      this.loadError = '书架里没有这本书';
+      return false;
+    }
+    this.inBookshelf = true;
+    this.applyBookEntity(entity);
+    await this.loadStoredToc(bookUrl);
+    await this.loadDetail(true);
+    return true;
+  }
+
+  /**
+   * 打开一条搜索结果（书还没上架，详情页从候选进入）。
+   * 全部字段来自候选，详情/目录按书源规则现拉。
+   */
+  async openCandidate(candidate: SourceCandidate): Promise<boolean> {
+    this.resetAll();
+    this.bookUrl = candidate.bookUrl;
+    this.name = candidate.name;
+    this.author = candidate.author;
+    this.kind = candidate.kind;
+    this.wordCount = candidate.wordCount;
+    this.coverUrl = candidate.coverUrl;
+    this.origin = candidate.sourceUrl;
+    this.originName = candidate.sourceName;
+    this.latestChapterTitle = candidate.latestChapterTitle;
+    this.introText = candidate.intro;
+    this.introCanExpand = candidate.intro.length > INTRO_EXPAND_THRESHOLD;
+    this.inBookshelf = false;
+    this.isLocal = false;
+    const book: Book = new Book();
+    book.bookUrl = candidate.bookUrl;
+    book.name = candidate.name;
+    book.author = candidate.author;
+    book.kind = candidate.kind;
+    book.wordCount = candidate.wordCount;
+    book.coverUrl = candidate.coverUrl;
+    book.intro = candidate.intro;
+    book.latestChapterTitle = candidate.latestChapterTitle;
+    book.origin = candidate.sourceUrl;
+    book.originName = candidate.sourceName;
+    this.book = book;
+    await this.loadDetail(true);
+    return true;
+  }
+
+  /** 实体 → 展示字段（唯一的入口，避免各处漏字段） */
+  applyBookEntity(book: Book): void {
+    this.book = book;
+    this.bookUrl = book.bookUrl;
+    this.name = book.name.length > 0 ? book.name : '未命名';
+    this.author = book.author;
+    this.kind = book.kind;
+    this.wordCount = book.wordCount;
+    this.coverUrl = book.coverUrl;
+    this.customCoverUrl = book.customCoverUrl;
+    this.latestChapterTitle = book.latestChapterTitle;
+    this.origin = book.origin;
+    this.originName = book.originName;
+    this.durChapterTitle = book.durChapterTitle;
+    this.durChapterIndex = book.durChapterIndex;
+    this.durChapterPos = book.durChapterPos;
+    this.totalChapterNum = book.totalChapterNum;
+    this.isLocal = (book.type & BOOK_TYPE_LOCAL) > 0;
+    this.introText = BookInfoViewModel.plainText(book.customIntro.length > 0
+      ? book.customIntro : book.intro);
+    this.introCanExpand = this.introText.length > INTRO_EXPAND_THRESHOLD;
+    this.introExpanded = false;
+  }
+
+  /** 清空所有状态（重进详情页 / 换书时） */
+  private resetAll(): void {
+    this.book = null;
+    this.currentSource = null;
+    this.chapters = [];
+    this.bookUrl = '';
+    this.name = '';
+    this.author = '';
+    this.kind = '';
+    this.wordCount = '';
+    this.coverUrl = '';
+    this.customCoverUrl = '';
+    this.latestChapterTitle = '';
+    this.origin = '';
+    this.originName = '';
+    this.durChapterTitle = '';
+    this.durChapterIndex = 0;
+    this.durChapterPos = 0;
+    this.totalChapterNum = 0;
+    this.inBookshelf = false;
+    this.isLocal = false;
+    this.parseFailed = false;
+    this.introText = '';
+    this.introExpanded = false;
+    this.introCanExpand = false;
+    this.previewChapters = [];
+    this.previewCount = 0;
+    this.hasMoreChapters = false;
+    this.candidates = [];
+    this.candidateCount = 0;
+    this.hasCandidates = false;
+    this.searchProgressText = '';
+    this.searchedSourceCount = 0;
+    this.totalSourceCount = 0;
+    this.loadedOnce = false;
+    this.loadError = '';
+    this.noticeText = '';
+  }
+
+  /* ═══════════ 目录（库里的一份） ═══════════ */
+
+  /** 用库里的目录填预览（离线可用）；库里没有就保持原样，等联网拉 */
+  private async loadStoredToc(bookUrl: string): Promise<void> {
+    const repo: ChapterRepository | null = this.chapterRepo;
+    if (repo === null || bookUrl.length === 0) {
+      return;
+    }
+    try {
+      const list: BookChapter[] = await repo.getChapterList(bookUrl);
+      if (list.length > 0) {
+        this.applyChapters(list);
+      }
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] 本地目录读取失败: ' + BookInfoViewModel.reasonOf(raw));
+    }
+  }
+
+  /* ═══════════ 详情 + 目录（联网） ═══════════ */
+
+  /**
+   * 拉详情：书源 ruleBookInfo 解析简介/封面/分类/字数/目录地址，随后拉目录。
+   * @param refreshToc 是否顺带重拉目录（false = 只更新详情字段）
+   * @returns 是否成功
+   */
+  async loadDetail(refreshToc: boolean = true): Promise<boolean> {
+    if (this.isLocal) {
+      // 本地书没有书源：详情来自书籍实体本身
+      this.loadedOnce = true;
+      return true;
+    }
+    const sourceRepo: BookSourceRepository | null = this.sourceRepo;
+    if (sourceRepo === null) {
+      this.loadError = '书源库未就绪';
+      return false;
+    }
+    if (this.bookUrl.length === 0) {
+      this.loadError = '书籍地址为空';
+      return false;
+    }
+    this.isLoadingInfo = true;
+    this.loadError = '';
+    try {
+      const source: BookSource | null = await sourceRepo.getSource(this.origin);
+      if (source === null) {
+        // 书源被删了：不算致命，页面照样显示库里已有的简介
+        this.loadError = '';
+        this.noticeText = `书源不存在：${this.originName.length > 0 ? this.originName : this.origin}`;
+        this.loadedOnce = true;
+        return false;
+      }
+      this.currentSource = source;
+      const draft: BookDetailDraft = await this.fetchInfo(source, this.bookUrl, this.name, this.author);
+      this.applyDraft(draft);
+      this.loadedOnce = true;
+      if (refreshToc) {
+        await this.loadToc();
+      }
+      return true;
+    } catch (raw) {
+      this.loadError = '获取详情失败：' + BookInfoViewModel.reasonOf(raw);
+      return false;
+    } finally {
+      this.isLoadingInfo = false;
+    }
+  }
+
+  /**
+   * 拉目录：source.ruleToc 解析 chapterList/chapterName/chapterUrl。
+   * 目录地址优先用详情页给的 tocUrl，其次书实体的 tocUrl，最后回落到详情页本身。
+   */
+  async loadToc(): Promise<BookChapter[]> {
+    const source: BookSource | null = this.currentSource;
+    if (source === null) {
+      return this.chapters;
+    }
+    if (this.isLocal) {
+      return this.chapters;
+    }
+    const tocUrl: string = BookInfoViewModel.resolveTocUrl(source, this.bookUrl, this.bookTocUrl());
+    if (tocUrl.length === 0) {
+      return this.chapters;
+    }
+    this.isLoadingToc = true;
+    try {
+      const list: BookChapter[] = await this.fetchToc(source, tocUrl, this.bookUrl);
+      if (list.length > 0) {
+        this.applyChapters(list);
+      }
+      return list;
+    } catch (raw) {
+      this.noticeText = '目录获取失败：' + BookInfoViewModel.reasonOf(raw);
+      return this.chapters;
+    } finally {
+      this.isLoadingToc = false;
+    }
+  }
+
+  /** 书实体里的 tocUrl（没有实体时是空串） */
+  private bookTocUrl(): string {
+    const book: Book | null = this.book;
+    return book === null ? '' : book.tocUrl;
+  }
+
+  /**
+   * 目录地址决策（纯函数）：
+   *   详情页 ruleBookInfo.tocUrl 取到的 → 书实体里存的 → 详情页本身（多数书源详情页即目录页）。
+   */
+  static resolveTocUrl(source: BookSource, bookUrl: string, storedTocUrl: string): string {
+    if (storedTocUrl.length > 0) {
+      return storedTocUrl;
+    }
+    if (bookUrl.length > 0) {
+      return bookUrl;
+    }
+    return source.bookSourceUrl;
+  }
+
+  /**
+   * 取详情页并解析 ruleBookInfo。
+   * @param bookUrl 详情页地址（多数书源就是书籍地址）
+   */
+  private async fetchInfo(source: BookSource, bookUrl: string, bookName: string,
+    bookAuthor: string): Promise<BookDetailDraft> {
+    const rule: BookInfoRule = source.ruleBookInfo;
+    const resp: StrResponse = await this.fetcher.fetchText(bookUrl, source, '');
+    if (!resp.ok) {
+      throw new Error(BookInfoViewModel.httpFailText('详情页', resp));
+    }
+    const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : bookUrl;
+    const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
+      bookName, bookAuthor, bookUrl);
+    return BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl);
+  }
+
+  /**
+   * 解析 ruleBookInfo（纯函数，可单测）。
+   * 规则为空时**不覆盖**已有值（返回空串），由 applyDraft 决定保留旧值。
+   */
+  static parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string): BookDetailDraft {
+    const draft: BookDetailDraft = new BookDetailDraft();
+    draft.infoUrl = pageUrl;
+    draft.name = BookInfoViewModel.cleanText(analyzer.getString(rule.name));
+    draft.author = BookInfoViewModel.cleanText(analyzer.getString(rule.author));
+    draft.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind));
+    draft.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount));
+    draft.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro));
+    draft.latestChapterTitle = BookInfoViewModel.cleanText(analyzer.getString(rule.lastChapter));
+    const cover: string = analyzer.getString(rule.coverUrl).trim();
+    draft.coverUrl = cover.length > 0 ? analyzer.getAbsoluteUrl(cover) : '';
+    const toc: string = analyzer.getString(rule.tocUrl).trim();
+    // 目录规则取不到就沿用详情页地址（书源惯例：详情页 = 目录页）
+    draft.tocUrl = toc.length > 0 ? analyzer.getAbsoluteUrl(toc) : pageUrl;
+    return draft;
+  }
+
+  /** 取目录页并解析 ruleToc */
+  private async fetchToc(source: BookSource, tocUrl: string, bookUrl: string): Promise<BookChapter[]> {
+    const resp: StrResponse = await this.fetcher.fetchText(tocUrl, source, '');
+    if (!resp.ok) {
+      throw new Error(BookInfoViewModel.httpFailText('目录页', resp));
+    }
+    const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : tocUrl;
+    const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
+      this.name, this.author, bookUrl);
+    return BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
+  }
+
+  /**
+   * 解析 ruleToc 成章节列表（纯函数，可单测）。
+   * 对应上游 BookChapterList.getTocList 的主干：
+   *   chapterList → 每项的 chapterName / chapterUrl 规则 → 绝对化 → 组装 BookChapter。
+   * `ruleToc.isVolume` 配了时逐行求值：取到非空文本的那一行是卷名（isVolume = true）。
+   */
+  static parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
+    pageUrl: string): BookChapter[] {
+    const out: BookChapter[] = [];
+    const listRule: string = rule.chapterList.trim();
+    if (listRule.length === 0) {
+      return out;
+    }
+    const elements: ESObject[] = analyzer.getElements(listRule);
+    const namePlan: ChapterNamePlan = BookInfoViewModel.planChapterName(rule);
+    for (let i = 0; i < elements.length; i++) {
+      const element: ESObject = elements[i];
+      let title: string = BookInfoViewModel.cleanText(analyzer.getString(namePlan.nameRule, element));
+      const volumeText: string = namePlan.isVolumeRow
+        ? BookInfoViewModel.cleanText(analyzer.getString(rule.isVolume, element)) : '';
+      const isVolume: boolean = volumeText.length > 0;
+      if (isVolume && title.length === 0) {
+        title = volumeText;
+      }
+      const rawUrl: string = analyzer.getString(rule.chapterUrl, element).trim();
+      const url: string = rawUrl.length > 0 ? analyzer.getAbsoluteUrl(rawUrl) : pageUrl;
+      if (title.length === 0 && rawUrl.length === 0) {
+        continue;
+      }
+      // 容器行剔除（同 parseSearchItem：链式 chapterList 规则会把列表容器本身带进来，
+      // 它的取值是整段文本拼接，含换行）
+      if (title.indexOf('\n') >= 0 || rawUrl.indexOf('\n') >= 0) {
+        continue;
+      }
+      const chapter: BookChapter = new BookChapter();
+      chapter.url = url;
+      chapter.title = title.length > 0 ? title : `第 ${i + 1} 章`;
+      chapter.bookUrl = bookUrl;
+      chapter.baseUrl = pageUrl;
+      chapter.index = out.length;
+      chapter.isVolume = isVolume;
+      chapter.isVip = BookInfoViewModel.truthy(analyzer.getString(rule.isVip, element));
+      chapter.isPay = BookInfoViewModel.truthy(analyzer.getString(rule.isPay, element));
+      chapter.tag = BookInfoViewModel.cleanText(analyzer.getString(rule.updateTime, element));
+      out.push(chapter);
+    }
+    return out;
+  }
+
+  /** 目录标题规则形态：只有「配了 isVolume 规则」这一种约定，不做未实现的上游写法 */
+  static planChapterName(rule: TocRule): ChapterNamePlan {
+    const plan: ChapterNamePlan = new ChapterNamePlan();
+    const nameRule: string = rule.chapterName.trim();
+    plan.nameRule = nameRule.length > 0 ? nameRule : '';
+    plan.isVolumeRow = rule.isVolume.trim().length > 0;
+    return plan;
+  }
+
+  /** 详情字段并进展示状态（空值不覆盖旧值，避免一次失败的解析把已有信息擦掉） */
+  applyDraft(draft: BookDetailDraft): void {
+    if (draft.name.length > 0) {
+      this.name = draft.name;
+    }
+    if (draft.author.length > 0) {
+      this.author = draft.author;
+    }
+    if (draft.kind.length > 0) {
+      this.kind = draft.kind;
+    }
+    if (draft.wordCount.length > 0) {
+      this.wordCount = draft.wordCount;
+    }
+    if (draft.coverUrl.length > 0) {
+      this.coverUrl = draft.coverUrl;
+    }
+    if (draft.latestChapterTitle.length > 0) {
+      this.latestChapterTitle = draft.latestChapterTitle;
+    }
+    if (draft.intro.length > 0) {
+      this.introText = draft.intro;
+      this.introCanExpand = this.introText.length > INTRO_EXPAND_THRESHOLD;
+    }
+    const book: Book | null = this.book;
+    if (book !== null) {
+      if (draft.name.length > 0) {
+        book.name = draft.name;
+      }
+      if (draft.author.length > 0) {
+        book.author = draft.author;
+      }
+      if (draft.coverUrl.length > 0) {
+        book.coverUrl = draft.coverUrl;
+      }
+      if (draft.intro.length > 0) {
+        book.intro = draft.intro;
+        book.listIntro = draft.intro;
+      }
+      if (draft.tocUrl.length > 0) {
+        book.tocUrl = draft.tocUrl;
+      }
+      if (draft.kind.length > 0) {
+        book.kind = draft.kind;
+      }
+      if (draft.wordCount.length > 0) {
+        book.wordCount = draft.wordCount;
+      }
+    }
+  }
+
+  /** 目录 → 总章数 / 最新章节 / 预览列表（唯一的目录落地出口） */
+  applyChapters(list: BookChapter[]): void {
+    this.chapters = list;
+    this.totalChapterNum = list.length;
+    const latest: string = BookRepository.lastChapterTitle(list);
+    if (latest.length > 0) {
+      this.latestChapterTitle = latest;
+    }
+    this.previewChapters = BookInfoViewModel.buildPreview(list, TOC_PREVIEW_COUNT);
+    this.previewCount = this.previewChapters.length;
+    this.hasMoreChapters = this.totalChapterNum > this.previewCount;
+  }
+
+  /**
+   * 目录预览切窗：取**最后 N 章**（legado 详情页的「最新章节」口径），卷名行不计入。
+   * 返回顺序仍是目录正序（从旧到新），页面直接正序画。
+   */
+  static buildPreview(list: BookChapter[], count: number): TocPreviewItem[] {
+    const out: TocPreviewItem[] = [];
+    if (count <= 0) {
+      return out;
+    }
+    const picked: BookChapter[] = [];
+    for (let i = list.length - 1; i >= 0 && picked.length < count; i--) {
+      const chapter: BookChapter = list[i];
+      if (chapter.isVolume) {
+        continue;
+      }
+      picked.push(chapter);
+    }
+    for (let i = picked.length - 1; i >= 0; i--) {
+      const chapter: BookChapter = picked[i];
+      const item: TocPreviewItem = new TocPreviewItem();
+      item.chapterIndex = chapter.index;
+      item.displayIndex = chapter.index + 1;
+      item.title = chapter.title;
+      item.url = chapter.url;
+      item.isVip = chapter.isVip;
+      out.push(item);
+    }
+    return out;
+  }
+
+  /* ═══════════ 加入书架 ═══════════ */
+
+  /**
+   * 加入书架：
+   *   ① 详情页字段 → SearchBook（SearchBook → Book 的转换交给 BookRepository.convertSearchBook，
+   *      与搜索页共用同一套字段映射，避免两处口径漂移）
+   *   ② 目录随书同事务落库（BookRepository.addSearchBook）
+   * @returns 是否成功（失败原因写进 loadError）
+   */
+  async addToShelf(groupId: number = 0): Promise<boolean> {
+    if (this.inBookshelf) {
+      return true;
+    }
+    if (this.bookUrl.length === 0) {
+      this.loadError = '书籍地址为空，无法加入书架';
+      return false;
+    }
+    const repo: BookRepository | null = this.bookRepo;
+    if (repo === null) {
+      this.loadError = '数据库未就绪';
+      return false;
+    }
+    try {
+      if (this.isLocal) {
+        const localBook: Book = BookInfoViewModel.shelfBookOfState(this.book, this.bookUrl, this.name,
+          this.author, this.kind, this.wordCount, this.coverUrl, this.introText,
+          this.latestChapterTitle, '', this.origin, this.originName);
+        await repo.addBook(localBook, this.chapters);
+        this.book = localBook;
+      } else {
+        const searchBook: SearchBook = this.currentSearchBook();
+        const saved: Book = await repo.addSearchBook(searchBook, this.chapters, groupId);
+        this.book = saved;
+        this.totalChapterNum = saved.totalChapterNum > 0 ? saved.totalChapterNum : this.chapters.length;
+      }
+      this.inBookshelf = true;
+      this.noticeText = '已加入书架';
+      return true;
+    } catch (raw) {
+      this.loadError = '加入书架失败：' + BookInfoViewModel.reasonOf(raw);
+      return false;
+    }
+  }
+
+  /**
+   * 当前展示状态 → SearchBook（纯转换，可单测）。
+   * 注意：SearchBook 是搜索快照实体，字段口径与书源搜索结果一致；
+   * 这里的 type 里不能带「未上架」位，否则 convertSearchBook 之后书架会过滤掉它。
+   */
+  currentSearchBook(): SearchBook {
+    const searchBook: SearchBook = new SearchBook();
+    searchBook.name = this.name;
+    searchBook.author = this.author;
+    searchBook.kind = this.kind;
+    searchBook.wordCount = this.wordCount;
+    searchBook.bookUrl = this.bookUrl;
+    searchBook.origin = this.origin;
+    searchBook.originName = this.originName;
+    searchBook.coverUrl = this.coverUrl;
+    searchBook.intro = this.introText;
+    searchBook.latestChapterTitle = this.latestChapterTitle;
+    searchBook.tocUrl = this.bookTocUrl();
+    searchBook.type = BookInfoViewModel.shelfBookType(this.isLocal);
+    searchBook.time = Date.now();
+    return searchBook;
+  }
+
+  /** 上架用的 type 位：本地书 = LOCAL|TEXT，网络书 = TEXT（都不带 NOT_SHELF） */
+  static shelfBookType(isLocal: boolean): number {
+    return isLocal ? 256 : 8;
+  }
+
+  /**
+   * 直接由展示字段拼 Book（本地书上架用；网络书走 convertSearchBook）。
+   * 与 BookRepository.convertSearchBook 的字段口径保持一致。
+   */
+  static shelfBookOfState(base: Book | null, bookUrl: string, name: string, author: string,
+    kind: string, wordCount: string, coverUrl: string, intro: string, latestChapterTitle: string,
+    tocUrl: string, origin: string, originName: string): Book {
+    const book: Book = base === null ? new Book() : BookInfoViewModel.cloneBook(base);
+    book.bookUrl = bookUrl;
+    book.name = name;
+    book.author = author;
+    book.kind = kind;
+    book.wordCount = wordCount;
+    book.coverUrl = coverUrl;
+    book.intro = intro;
+    book.listIntro = intro;
+    book.latestChapterTitle = latestChapterTitle;
+    if (tocUrl.length > 0) {
+      book.tocUrl = tocUrl;
+    }
+    if (origin.length > 0) {
+      book.origin = origin;
+    }
+    if (originName.length > 0) {
+      book.originName = originName;
+    }
+    book.type = book.type & ~BOOK_TYPE_NOT_SHELF;
+    return book;
+  }
+
+  /* ═══════════ 换源：候选搜索 ═══════════ */
+
+  /**
+   * 换源搜索：逐个启用书源用 ruleSearch 按书名搜，解析出候选后统一评分排序。
+   * @param name 搜索关键字（默认当前书名；换源也可按作者搜，传参覆盖）
+   * @returns 候选条数
+   */
+  async searchChangeSources(keyword: string = ''): Promise<number> {
+    if (this.isLocal) {
+      this.noticeText = '本地书不需要换源';
+      return 0;
+    }
+    const repo: BookSourceRepository | null = this.sourceRepo;
+    if (repo === null) {
+      this.noticeText = '书源库未就绪';
+      return 0;
+    }
+    const key: string = StringUtils.trim(keyword.length > 0 ? keyword : this.name);
+    if (key.length === 0) {
+      this.noticeText = '书名为空，无法换源';
+      return 0;
+    }
+    this.isSearchingSources = true;
+    this.searchProgressText = '正在搜索…';
+    this.searchedSourceCount = 0;
+    this.totalSourceCount = 0;
+    try {
+      const all: BookSource[] = await repo.getEnabledSources();
+      const sources: BookSource[] = BookInfoViewModel.searchableSources(all, this.origin, this.bookTypeMask());
+      this.totalSourceCount = sources.length;
+      const collected: SourceCandidate[] = [];
+      for (let i = 0; i < sources.length; i++) {
+        const source: BookSource = sources[i];
+        this.searchProgressText = `正在搜索 ${source.bookSourceName}（${i + 1}/${sources.length}）`;
+        let list: SourceCandidate[] = [];
+        try {
+          list = await this.searchOneSource(source, key);
+        } catch (raw) {
+          // 单个书源失败不影响整体：记警告继续
+          console.warn(`[BookInfoViewModel] ${source.bookSourceName} 搜索失败: `
+            + BookInfoViewModel.reasonOf(raw));
+          list = [];
+        }
+        for (const candidate of list) {
+          collected.push(candidate);
+        }
+        this.searchedSourceCount = i + 1;
+        // 渐进式刷新：搜完一个源就重排一次，页面能边搜边看到结果
+        this.applyCandidates(collected);
+      }
+      this.applyCandidates(collected);
+      this.searchProgressText = this.candidates.length > 0
+        ? `找到 ${this.candidates.length} 个可换源` : '没有找到同名书籍';
+      return this.candidates.length;
+    } catch (raw) {
+      this.noticeText = '换源搜索失败：' + BookInfoViewModel.reasonOf(raw);
+      return 0;
+    } finally {
+      this.isSearchingSources = false;
+    }
+  }
+
+  /** 书的媒体类型位（音频/图片/视频书只能换同类源；文本源的类型是 0） */
+  private bookTypeMask(): number {
+    const type: number = this.book === null ? 0 : this.book.type;
+    if ((type & BOOK_TYPE_AUDIO) > 0) {
+      return BOOK_SOURCE_TYPE_AUDIO;
+    }
+    if ((type & BOOK_TYPE_IMAGE) > 0) {
+      return BOOK_SOURCE_TYPE_IMAGE;
+    }
+    if ((type & BOOK_TYPE_VIDEO) > 0) {
+      return BOOK_SOURCE_TYPE_VIDEO;
+    }
+    return BOOK_SOURCE_TYPE_TEXT;
+  }
+
+  /**
+   * 可作为换源目标的书源（纯函数）：
+   *   ① 启用、配了搜索地址与 ruleSearch.bookList（缺一不可搜）
+   *   ② 不是当前书源（换源是把这本书换到别的源）
+   *   ③ 类型同类（文本书不换到音频源；文本源的类型值是 0，所以这里必须按等值比）
+   */
+  static searchableSources(sources: BookSource[], currentOrigin: string, typeMask: number): BookSource[] {
+    const out: BookSource[] = [];
+    for (const source of sources) {
+      if (!source.enabled) {
+        continue;
+      }
+      if (source.bookSourceUrl === currentOrigin) {
+        continue;
+      }
+      if (source.searchUrl.trim().length === 0) {
+        continue;
+      }
+      if (source.ruleSearch.bookList.trim().length === 0) {
+        continue;
+      }
+      if (source.bookSourceType !== typeMask) {
+        continue;
+      }
+      out.push(source);
+    }
+    out.sort((a: BookSource, b: BookSource): number => {
+      if (a.customOrder !== b.customOrder) {
+        return a.customOrder - b.customOrder;
+      }
+      return StringUtils.compareByCodePoint(a.bookSourceUrl, b.bookSourceUrl);
+    });
+    return out;
+  }
+
+  /**
+   * 在单个书源里搜一本同名书。
+   * 对应上游 WebBook.searchBookAwait(source, name) + ChangeSourceSearchUseCase 的过滤：
+   * 上游是 `fName == name && fAuthor.contains(author)` 的硬过滤；这里改成
+   * 「全部解析出来 → 交给 scoreCandidate 打分 → 阈值淘汰」，更容易解释也更好调。
+   */
+  async searchOneSource(source: BookSource, key: string): Promise<SourceCandidate[]> {
+    const rule: SearchRule = source.ruleSearch;
+    const searchUrl: string = source.searchUrl.trim();
+    if (searchUrl.length === 0 || rule.bookList.trim().length === 0) {
+      return [];
+    }
+    const startedAt: number = Date.now();
+    const resp: StrResponse = await this.fetcher.fetchText(searchUrl, source, key);
+    const respondTimeMs: number = Date.now() - startedAt;
+    if (!resp.ok) {
+      throw new Error(BookInfoViewModel.httpFailText('搜索页', resp));
+    }
+    const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : searchUrl;
+    const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
+      this.name, this.author, this.bookUrl);
+    const elements: ESObject[] = analyzer.getElements(rule.bookList);
+    const out: SourceCandidate[] = [];
+    for (let i = 0; i < elements.length; i++) {
+      const element: ESObject = elements[i];
+      const candidate: SourceCandidate | null = BookInfoViewModel.parseSearchItem(analyzer, rule,
+        element, source, respondTimeMs);
+      if (candidate === null) {
+        continue;
+      }
+      out.push(candidate);
+    }
+    return out;
+  }
+
+  /** 搜索结果里的一项 → 候选（纯函数；名字或地址缺失时返回 null） */
+  static parseSearchItem(analyzer: AnalyzeRule, rule: SearchRule, element: ESObject,
+    source: BookSource, respondTimeMs: number): SourceCandidate | null {
+    const name: string = BookInfoViewModel.cleanText(analyzer.getString(rule.name, element));
+    const rawUrl: string = analyzer.getString(rule.bookUrl, element).trim();
+    if (name.length === 0 || rawUrl.length === 0) {
+      return null;
+    }
+    // 链式 bookList 规则（`class.list@tag.div`）可能把容器本身也算进来：
+    // 容器行的取值是整段文本拼接（含换行），据此剔除，避免产生一条假候选。
+    if (name.indexOf('\n') >= 0 || rawUrl.indexOf('\n') >= 0) {
+      return null;
+    }
+    const candidate: SourceCandidate = new SourceCandidate();
+    candidate.sourceUrl = source.bookSourceUrl;
+    candidate.sourceName = source.bookSourceName;
+    candidate.originOrder = source.customOrder;
+    candidate.name = name;
+    candidate.author = BookInfoViewModel.cleanText(analyzer.getString(rule.author, element));
+    candidate.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind, element));
+    candidate.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount, element));
+    candidate.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro, element));
+    candidate.latestChapterTitle =
+      BookInfoViewModel.cleanText(analyzer.getString(rule.lastChapter, element));
+    candidate.bookUrl = analyzer.getAbsoluteUrl(rawUrl);
+    const cover: string = analyzer.getString(rule.coverUrl, element).trim();
+    candidate.coverUrl = cover.length > 0 ? analyzer.getAbsoluteUrl(cover) : '';
+    candidate.respondTimeMs = respondTimeMs;
+    return candidate;
+  }
+
+  /**
+   * 候选评分（纯函数，**这是换源的核心算法**）。
+   *
+   * 三段加权，总分 0..100：
+   *   ① 书名（0..60）：归一后相同 60；互相包含 48；编辑距离相似度分档 42/32/20/10；
+   *      低于 0.35 记 0（名字都不像，基本不是同一本书）
+   *   ② 作者（0..25）：相同 25；互相包含 18；相似 ≥0.6 给 10；
+   *      候选没作者 → 中性 8（不奖励不淘汰）；有作者但完全不像 → 0
+   *   ③ 章节数（0..15）：按 min/max 的比例给分（总章数未知时给中性 8）
+   *
+   * 阈值：总分 ≥ MATCH_ACCEPT_SCORE 且书名分 ≥ MATCH_ACCEPT_NAME_SCORE 才算候选
+   *       （避免「作者撞对但书是另一本」混进来）。
+   */
+  static scoreCandidate(name: string, author: string, candidate: SourceCandidate,
+    bookTotalChapterNum: number): CandidateScore {
+    const bookName: string = BookInfoViewModel.normalizeName(name);
+    const candName: string = BookInfoViewModel.normalizeName(candidate.name);
+    const bookAuthor: string = BookInfoViewModel.normalizeAuthor(author);
+    const candAuthor: string = BookInfoViewModel.normalizeAuthor(candidate.author);
+    const nameScore: number = BookInfoViewModel.nameScoreOf(bookName, candName, candidate);
+    const authorScore: number = BookInfoViewModel.authorScoreOf(bookAuthor, candAuthor, candidate);
+    const chapterScore: number = BookInfoViewModel.chapterScoreOf(candidate.chapterCount, bookTotalChapterNum);
+    return new CandidateScore(nameScore, authorScore, chapterScore);
+  }
+
+  /** 书名分（同时把 isSameName / isNameContained 写到候选上，供 UI 展示） */
+  private static nameScoreOf(bookName: string, candName: string, candidate: SourceCandidate): number {
+    if (bookName.length === 0 || candName.length === 0) {
+      return 0;
+    }
+    if (bookName === candName) {
+      candidate.isSameName = true;
+      return MATCH_NAME_WEIGHT;
+    }
+    if (candName.indexOf(bookName) >= 0 || bookName.indexOf(candName) >= 0) {
+      candidate.isNameContained = true;
+      return 48;
+    }
+    const similarity: number = StringUtils.similarity(bookName, candName);
+    if (similarity >= 0.8) {
+      return 42;
+    }
+    if (similarity >= 0.65) {
+      return 32;
+    }
+    if (similarity >= 0.5) {
+      return 20;
+    }
+    if (similarity >= 0.35) {
+      return 10;
+    }
+    return 0;
+  }
+
+  /** 作者分 */
+  private static authorScoreOf(bookAuthor: string, candAuthor: string, candidate: SourceCandidate): number {
+    if (candAuthor.length === 0) {
+      return MATCH_UNKNOWN_AUTHOR_SCORE;
+    }
+    if (bookAuthor.length === 0) {
+      return MATCH_UNKNOWN_AUTHOR_SCORE;
+    }
+    if (bookAuthor === candAuthor) {
+      candidate.isSameAuthor = true;
+      return MATCH_AUTHOR_WEIGHT;
+    }
+    if (candAuthor.indexOf(bookAuthor) >= 0 || bookAuthor.indexOf(candAuthor) >= 0) {
+      candidate.isSameAuthor = true;
+      return 18;
+    }
+    if (StringUtils.similarity(bookAuthor, candAuthor) >= 0.6) {
+      return 10;
+    }
+    return 0;
+  }
+
+  /** 章节数分：min/max 比例，未知给中性分 */
+  private static chapterScoreOf(candidateChapterCount: number, bookTotalChapterNum: number): number {
+    if (candidateChapterCount <= 0) {
+      return 0;
+    }
+    if (bookTotalChapterNum <= 0) {
+      return MATCH_UNKNOWN_CHAPTER_SCORE;
+    }
+    const max: number = Math.max(candidateChapterCount, bookTotalChapterNum);
+    const min: number = Math.min(candidateChapterCount, bookTotalChapterNum);
+    if (max <= 0) {
+      return MATCH_UNKNOWN_CHAPTER_SCORE;
+    }
+    const score: number = Math.round(MATCH_CHAPTER_WEIGHT * (min / max));
+    return score < 3 ? 3 : score;
+  }
+
+  /**
+   * 候选打分 + 过滤 + 排序 + 去重，然后整体替换 this.candidates。
+   * 排序口径（对齐上游 filterResults 的思路，分档可解释）：
+   *   总分 ↓ → 章节数 ↓ → 耗时 ↑ → 源顺序 ↑ → 书源名（码点序）↑
+   */
+  applyCandidates(raw: SourceCandidate[]): void {
+    this.candidates = BookInfoViewModel.rankCandidates(raw, this.name, this.author, this.totalChapterNum);
+    this.candidateCount = this.candidates.length;
+    this.hasCandidates = this.candidates.length > 0;
+  }
+
+  /** 打分 + 过滤 + 去重 + 排序（纯函数，可单测） */
+  static rankCandidates(raw: SourceCandidate[], name: string, author: string,
+    bookTotalChapterNum: number): SourceCandidate[] {
+    const accepted: SourceCandidate[] = [];
+    for (const candidate of raw) {
+      const score: CandidateScore = BookInfoViewModel.scoreCandidate(name, author, candidate,
+        bookTotalChapterNum);
+      candidate.nameScore = score.nameScore;
+      candidate.authorScore = score.authorScore;
+      candidate.chapterScore = score.chapterScore;
+      candidate.score = score.total;
+      if (score.total < MATCH_ACCEPT_SCORE || score.nameScore < MATCH_ACCEPT_NAME_SCORE) {
+        continue;
+      }
+      accepted.push(candidate);
+    }
+    // 去重：同一 bookUrl 只留最高分（同一个源可能重复给出同一本）
+    const byUrl: Map<string, SourceCandidate> = new Map<string, SourceCandidate>();
+    const keys: string[] = [];
+    for (const candidate of accepted) {
+      const key: string = BookInfoViewModel.candidateKey(candidate);
+      const existing: SourceCandidate | undefined = byUrl.get(key);
+      if (existing === undefined) {
+        byUrl.set(key, candidate);
+        keys.push(key);
+      } else if (candidate.score > existing.score) {
+        byUrl.set(key, candidate);
+      }
+    }
+    const deduped: SourceCandidate[] = [];
+    for (const key of keys) {
+      const kept: SourceCandidate | undefined = byUrl.get(key);
+      if (kept !== undefined) {
+        deduped.push(kept);
+      }
+    }
+    deduped.sort((a: SourceCandidate, b: SourceCandidate): number => {
+      if (a.score !== b.score) {
+        return b.score - a.score;
+      }
+      if (a.chapterCount !== b.chapterCount) {
+        return b.chapterCount - a.chapterCount;
+      }
+      const timeA: number = a.respondTimeMs > 0 ? a.respondTimeMs : Number.MAX_SAFE_INTEGER;
+      const timeB: number = b.respondTimeMs > 0 ? b.respondTimeMs : Number.MAX_SAFE_INTEGER;
+      if (timeA !== timeB) {
+        return timeA - timeB;
+      }
+      if (a.originOrder !== b.originOrder) {
+        return a.originOrder - b.originOrder;
+      }
+      return StringUtils.compareByCodePoint(a.sourceName, b.sourceName);
+    });
+    return deduped;
+  }
+
+  /** 候选去重键：地址优先，缺地址时退化成「源+书名+作者」 */
+  static candidateKey(candidate: SourceCandidate): string {
+    const url: string = candidate.bookUrl.trim();
+    if (url.length > 0) {
+      return url;
+    }
+    return `${candidate.sourceUrl}|${candidate.name}|${candidate.author}`;
+  }
+
+  /**
+   * 给前 N 个候选补「目录条数 / 封面 / 简介」（换源列表要展示这些）。
+   * 顺序拉，失败只跳过该候选（不清空已补到的信息）。
+   * @returns 实际补到的条数
+   */
+  async enrichCandidates(limit: number = CANDIDATE_ENRICH_LIMIT): Promise<number> {
+    const repo: BookSourceRepository | null = this.sourceRepo;
+    if (repo === null || this.candidates.length === 0) {
+      return 0;
+    }
+    const capped: number = Math.min(limit, this.candidates.length);
+    let filled: number = 0;
+    const snapshot: SourceCandidate[] = this.candidates.slice();
+    for (let i = 0; i < capped; i++) {
+      const candidate: SourceCandidate = snapshot[i];
+      if (candidate.chapterCount > 0) {
+        continue;
+      }
+      try {
+        const source: BookSource | null = await repo.getSource(candidate.sourceUrl);
+        if (source === null) {
+          continue;
+        }
+        const draft: BookDetailDraft = await this.fetchInfo(source, candidate.bookUrl,
+          candidate.name, candidate.author);
+        if (candidate.coverUrl.length === 0 && draft.coverUrl.length > 0) {
+          candidate.coverUrl = draft.coverUrl;
+        }
+        if (candidate.intro.length === 0 && draft.intro.length > 0) {
+          candidate.intro = BookInfoViewModel.truncate(draft.intro, 200);
+        }
+        if (draft.kind.length > 0 && candidate.kind.length === 0) {
+          candidate.kind = draft.kind;
+        }
+        const list: BookChapter[] = await this.fetchToc(source, draft.tocUrl, candidate.bookUrl);
+        candidate.chapterCount = list.length;
+        const latest: string = BookRepository.lastChapterTitle(list);
+        if (latest.length > 0) {
+          candidate.latestChapterTitle = latest;
+        }
+        filled++;
+      } catch (raw) {
+        console.warn('[BookInfoViewModel] 候选补详情失败: ' + BookInfoViewModel.reasonOf(raw));
+      }
+    }
+    // 章节数变了 → 分数要重算 → 整体重排
+    this.applyCandidates(this.candidates);
+    return filled;
+  }
+
+  /* ═══════════ 换源：应用 ═══════════ */
+
+  /**
+   * 应用某个候选（换源）。
+   *   · 已在书架：删旧书插新书（replaceBook），再把新目录写进去（saveToc）
+   *   · 不在书架：只改内存里的身份，不进库
+   * 阅读进度/分组/自定义封面等用户数据从旧书原样带到新书（上游 ChangeBookSourceUseCase 也这么做）。
+   */
+  async applySourceCandidate(index: number): Promise<boolean> {
+    if (index < 0 || index >= this.candidates.length) {
+      return false;
+    }
+    const candidate: SourceCandidate = this.candidates[index];
+    const oldBook: Book | null = this.book;
+    const oldBookUrl: string = oldBook === null ? this.bookUrl : oldBook.bookUrl;
+    const nextBook: Book = BookInfoViewModel.bookFromCandidate(oldBook, candidate);
+    // 先把身份切过去（页面立刻能看到新源的书名/地址），失败再回滚字段
+    this.origin = candidate.sourceUrl;
+    this.originName = candidate.sourceName;
+    this.bookUrl = candidate.bookUrl;
+    this.name = candidate.name;
+    this.author = candidate.author.length > 0 ? candidate.author : this.author;
+    if (candidate.coverUrl.length > 0) {
+      this.coverUrl = candidate.coverUrl;
+    }
+    if (candidate.intro.length > 0) {
+      this.introText = candidate.intro;
+      this.introCanExpand = this.introText.length > INTRO_EXPAND_THRESHOLD;
+    }
+    this.book = nextBook;
+    this.currentSource = null;
+    const repo: BookRepository | null = this.bookRepo;
+    if (repo === null || !this.inBookshelf) {
+      // 没上架：只改内存，随后照常用新源重新拉详情
+      this.cachedCoverPath = '';
+      this.cachedCoverSource = '';
+      this.noticeText = `已切换到 ${candidate.sourceName}`;
+      await this.loadDetail(true);
+      return true;
+    }
+    this.isLoadingInfo = true;
+    try {
+      const sourceRepo: BookSourceRepository = this.requireSourceRepo();
+      const source: BookSource | null = await sourceRepo.getSource(candidate.sourceUrl);
+      if (source === null) {
+        throw new Error(`书源不存在：${candidate.sourceUrl}`);
+      }
+      this.currentSource = source;
+      const draft: BookDetailDraft = await this.fetchInfo(source, candidate.bookUrl,
+        candidate.name, candidate.author);
+      this.applyDraft(draft);
+      const list: BookChapter[] = await this.fetchToc(source, draft.tocUrl, candidate.bookUrl);
+      if (oldBook === null) {
+        throw new Error('换源失败：当前书实体丢失');
+      }
+      // ① 换行（旧 bookUrl 的孤儿章节由 replaceBook 清掉）
+      await repo.replaceBook(oldBook, nextBook);
+      // ② 新目录落库
+      const saved: Book = await repo.saveToc(nextBook, list, nextBook.bookUrl);
+      this.book = saved;
+      this.applyChapters(list);
+      this.applyBookEntity(saved);
+      this.cachedCoverPath = '';
+      this.cachedCoverSource = '';
+      this.loadedOnce = true;
+      this.noticeText = `已换源到 ${candidate.sourceName}`;
+      return true;
+    } catch (raw) {
+      // 回滚到旧身份，避免页面停在一个不存在的书上
+      if (oldBook !== null) {
+        this.applyBookEntity(oldBook);
+        this.currentSource = null;
+        await this.loadDetail(false);
+      }
+      this.loadError = '换源失败：' + BookInfoViewModel.reasonOf(raw);
+      console.warn(`[BookInfoViewModel] 换源失败(${oldBookUrl} → ${candidate.bookUrl}): `
+        + BookInfoViewModel.reasonOf(raw));
+      return false;
+    } finally {
+      this.isLoadingInfo = false;
+    }
+  }
+
+  /**
+   * 候选 → 新书实体（纯函数，可单测）。
+   * 保留旧书的用户数据（分组/进度/自定义封面/阅读配置…），只换「来源 + 身份 + 源侧字段」。
+   * **不修改入参 base**：换源失败要能回滚到旧实体，所以这里必须先深拷一份。
+   */
+  static bookFromCandidate(base: Book | null, candidate: SourceCandidate): Book {
+    const book: Book = base === null ? new Book() : BookInfoViewModel.cloneBook(base);
+    book.bookUrl = candidate.bookUrl;
+    book.origin = candidate.sourceUrl;
+    book.originName = candidate.sourceName;
+    book.name = candidate.name;
+    if (candidate.author.length > 0) {
+      book.author = candidate.author;
+    }
+    if (candidate.kind.length > 0) {
+      book.kind = candidate.kind;
+    }
+    if (candidate.wordCount.length > 0) {
+      book.wordCount = candidate.wordCount;
+    }
+    if (candidate.coverUrl.length > 0) {
+      book.coverUrl = candidate.coverUrl;
+    }
+    if (candidate.intro.length > 0) {
+      book.intro = candidate.intro;
+      book.listIntro = candidate.intro;
+    }
+    if (candidate.latestChapterTitle.length > 0) {
+      book.latestChapterTitle = candidate.latestChapterTitle;
+    }
+    if (candidate.chapterCount > 0) {
+      book.totalChapterNum = candidate.chapterCount;
+    }
+    // 目录地址要随源重新解析：旧 tocUrl 指向旧源，必须清掉
+    book.tocUrl = '';
+    book.infoHtml = '';
+    book.tocHtml = '';
+    book.type = book.type & ~BOOK_TYPE_NOT_SHELF;
+    return book;
+  }
+
+  /**
+   * 书实体深拷（字段逐项显式搬运）。
+   * 换源要在「旧实体不被污染」的前提下造新书 —— ArkTS 禁止 Object.assign 拼类型，
+   * 所以这里把 core/Book.ets 的字段全列一遍；漏字段会在 Node 断言里被抓到
+   * （test/bookinfo_viewmodel_test.js 的 J 段逐个比对用户数据是否保留）。
+   */
+  static cloneBook(base: Book): Book {
+    const book: Book = new Book();
+    // BaseBook
+    book.name = base.name;
+    book.author = base.author;
+    book.bookUrl = base.bookUrl;
+    book.kind = base.kind;
+    book.wordCount = base.wordCount;
+    book.infoHtml = base.infoHtml;
+    book.tocHtml = base.tocHtml;
+    // RuleVariableEntity
+    book.variable = base.variable;
+    // Book
+    book.tocUrl = base.tocUrl;
+    book.origin = base.origin;
+    book.originName = base.originName;
+    book.customTag = base.customTag;
+    book.seriesId = base.seriesId;
+    book.seriesOrder = base.seriesOrder;
+    book.coverUrl = base.coverUrl;
+    book.customCoverUrl = base.customCoverUrl;
+    book.intro = base.intro;
+    book.customIntro = base.customIntro;
+    book.remark = base.remark;
+    book.charset = base.charset;
+    book.type = base.type;
+    book.group = base.group;
+    book.isPrivate = base.isPrivate;
+    book.latestChapterTitle = base.latestChapterTitle;
+    book.latestChapterTime = base.latestChapterTime;
+    book.lastCheckTime = base.lastCheckTime;
+    book.lastCheckCount = base.lastCheckCount;
+    book.totalChapterNum = base.totalChapterNum;
+    book.durChapterTitle = base.durChapterTitle;
+    book.durChapterIndex = base.durChapterIndex;
+    book.durChapterPos = base.durChapterPos;
+    book.durChapterTime = base.durChapterTime;
+    book.canUpdate = base.canUpdate;
+    book.disableReadRecord = base.disableReadRecord;
+    book.order = base.order;
+    book.originOrder = base.originOrder;
+    book.readConfig = base.readConfig;
+    book.syncTime = base.syncTime;
+    book.listIntro = base.listIntro;
+    book.downloadUrls = base.downloadUrls.slice();
+    return book;
+  }
+
+  /* ═══════════ 封面下载（异步 + 沙箱缓存） ═══════════ */
+
+  /**
+   * 下载封面到沙箱缓存（已缓存且地址没变则直接命中）。
+   * 失败不抛：返回空串，页面用封面地址直连兜底。
+   * @returns 本地文件路径（失败/无封面时为空串）
+   */
+  async downloadCover(force: boolean = false): Promise<string> {
+    const url: string = this.coverUrl.trim();
+    if (url.length === 0) {
+      return '';
+    }
+    if (!force && this.cachedCoverPath.length > 0 && this.cachedCoverSource === url) {
+      return this.cachedCoverPath;
+    }
+    if (!FileUtils.isInited()) {
+      // 页面还没初始化沙箱目录：跳过缓存，不报错（直连远程封面）
+      return '';
+    }
+    const path: string = BookInfoViewModel.coverCachePath(this.bookUrl, url);
+    try {
+      if (!force) {
+        const exists: boolean = await FileUtils.exist(path);
+        if (exists) {
+          this.cachedCoverPath = path;
+          this.cachedCoverSource = url;
+          return path;
+        }
+      }
+      const bytes: Uint8Array = await this.fetchBytes(url);
+      if (bytes.length === 0) {
+        return '';
+      }
+      const written: boolean = await FileUtils.writeBytes(path, bytes);
+      if (!written) {
+        return '';
+      }
+      this.cachedCoverPath = path;
+      this.cachedCoverSource = url;
+      return path;
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] 封面缓存失败: ' + BookInfoViewModel.reasonOf(raw));
+      return '';
+    }
+  }
+
+  /** 封面缓存路径（纯函数）：covers/<书名哈希>_<封面地址哈希>.<后缀> */
+  static coverCachePath(bookUrl: string, coverUrl: string): string {
+    const dir: string = FileUtils.cacheDir();
+    const name: string = md5Hex(`${bookUrl}|${coverUrl}`);
+    const ext: string = BookInfoViewModel.coverSuffix(coverUrl);
+    return `${dir}/${COVER_CACHE_DIR}/${name}${ext}`;
+  }
+
+  /** 封面后缀：取地址里的扩展名，认不出来按 .jpg（书源封面九成是 jpg） */
+  static coverSuffix(coverUrl: string): string {
+    const suffix: string = FileUtils.getSuffix(coverUrl, 'jpg').toLowerCase();
+    if (suffix === 'jpeg' || suffix === 'jpg' || suffix === 'png' || suffix === 'webp'
+      || suffix === 'gif' || suffix === 'bmp') {
+      return '.' + suffix;
+    }
+    return '.jpg';
+  }
+
+  /** 取原始字节（HttpClient 只给文本，封面必须走 ARRAY_BUFFER 通道） */
+  private async fetchBytes(url: string): Promise<Uint8Array> {
+    const request: http.HttpRequest = http.createHttp();
+    try {
+      const headers: Record<string, string> = {
+        'user-agent': DEFAULT_USER_AGENT,
+        'accept': 'image/avif,image/webp,image/*,*/*;q=0.8',
+      };
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.GET,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        header: headers,
+        connectTimeout: COVER_CONNECT_TIMEOUT_MS,
+        readTimeout: COVER_READ_TIMEOUT_MS,
+      };
+      const response: http.HttpResponse = await request.request(url, options);
+      if (response.responseCode >= 400) {
+        return new Uint8Array(0);
+      }
+      const raw: string | Object | ArrayBuffer = response.result;
+      if (!(raw instanceof ArrayBuffer)) {
+        return new Uint8Array(0);
+      }
+      return new Uint8Array(raw as ArrayBuffer);
+    } finally {
+      request.destroy();
+    }
+  }
+
+  /* ═══════════ 展示派生（都放这里，build() 只读） ═══════════ */
+
+  /** 简介展开/折叠 */
+  toggleIntro(): void {
+    if (!this.introCanExpand) {
+      return;
+    }
+    this.introExpanded = !this.introExpanded;
+  }
+
+  /** 简介最大行数：折叠 4 行，展开后放开 */
+  introMaxLines(): number {
+    return this.introExpanded ? INTRO_MAX_LINES : INTRO_COLLAPSED_LINES;
+  }
+
+  /** 展示封面：自定义封面 > 本地缓存 > 远程地址 */
+  coverDisplayUrl(): string {
+    if (this.customCoverUrl.length > 0) {
+      return this.customCoverUrl;
+    }
+    if (this.cachedCoverPath.length > 0) {
+      return 'file://' + this.cachedCoverPath;
+    }
+    return this.coverUrl;
+  }
+
+  /** 副信息行：分类 · 字数 · 来源（空项自动跳过） */
+  metaText(): string {
+    const parts: string[] = [];
+    if (this.kind.length > 0) {
+      parts.push(this.kind);
+    }
+    if (this.wordCount.length > 0) {
+      parts.push(this.wordCount);
+    }
+    if (this.originName.length > 0) {
+      parts.push(this.originName);
+    }
+    return parts.join(' · ');
+  }
+
+  /** 最新章节文案 */
+  latestText(): string {
+    if (this.latestChapterTitle.length > 0) {
+      return `最新：${this.latestChapterTitle}`;
+    }
+    return this.totalChapterNum > 0 ? `共 ${this.totalChapterNum} 章` : '暂无目录';
+  }
+
+  /** 目录标题：共 N 章 / 预览 N 章 */
+  tocHeaderText(): string {
+    if (this.totalChapterNum <= 0) {
+      return this.isLoadingToc ? '目录加载中…' : '暂无目录';
+    }
+    if (this.previewCount >= this.totalChapterNum) {
+      return `目录（共 ${this.totalChapterNum} 章）`;
+    }
+    return `最新章节（共 ${this.totalChapterNum} 章）`;
+  }
+
+  /** 能不能开始阅读（有目录或有阅读进度） */
+  canRead(): boolean {
+    return this.previewCount > 0 || this.totalChapterNum > 0 || this.inBookshelf;
+  }
+
+  /** 加入书架按钮文案 */
+  shelfButtonText(): string {
+    return this.inBookshelf ? '已在书架' : '加入书架';
+  }
+
+  /** 换源按钮是否可点（本地书不能换源） */
+  canChangeSource(): boolean {
+    return !this.isLocal && this.bookUrl.length > 0;
+  }
+
+  /** 换源面板标题 */
+  changeSourceTitle(): string {
+    if (this.isSearchingSources) {
+      return this.searchProgressText.length > 0 ? this.searchProgressText : '正在搜索…';
+    }
+    if (this.candidates.length === 0) {
+      return '换源';
+    }
+    return `可换源（${this.candidates.length}）`;
+  }
+
+  /** 读走一次性提示（页面 toast 后清空） */
+  takeNotice(): string {
+    const text: string = this.noticeText;
+    this.noticeText = '';
+    return text;
+  }
+
+  /* ═══════════ 静态工具（全部可断言） ═══════════ */
+
+  /** 建规则解析器：注入书名/作者变量 + 页面地址（相对链接按它补全） */
+  static buildAnalyzer(html: string, pageUrl: string, source: BookSource | null, bookName: string,
+    bookAuthor: string, bookUrl: string): AnalyzeRule {
+    const analyzer: AnalyzeRule = new AnalyzeRule();
+    if (source !== null) {
+      analyzer.setRuleName(source.bookSourceName);
+      // 书源里的 {{cookie}} / {{bookName}} 一类占位从变量表取（JS 段未注入会原样保留）
+      source.getHeaderMap(DEFAULT_USER_AGENT).forEach((value: string, key: string) => {
+        if (key.toLowerCase() === 'cookie') {
+          analyzer.put('cookie', value);
+        }
+      });
+    }
+    analyzer.put('bookName', bookName);
+    analyzer.put('bookAuthor', bookAuthor);
+    analyzer.put('bookUrl', bookUrl);
+    analyzer.put('baseUrl', pageUrl);
+    analyzer.setContent(html, pageUrl);
+    return analyzer;
+  }
+
+  /** 书名归一：去 HTML / 书名号 / 站点噪声 / 空白与分隔符，转小写 */
+  static normalizeName(raw: string): string {
+    let text: string = StringUtils.delHtmlTag(raw === null || raw === undefined ? '' : raw);
+    text = text.replace(INTRO_TAG_PATTERN, '');
+    for (const noise of BOOK_NAME_NOISE) {
+      text = text.split(noise).join('');
+    }
+    text = text.replace(/[《》「」『』【】\[\]()（）<>""''"']/g, '');
+    text = text.replace(/[\s\-_·・—–,，.。:：!！?？]/g, '');
+    return text.toLowerCase();
+  }
+
+  /** 作者归一：去 HTML / 括号注释 / 「作者：」前缀 / 著·作·编·译 尾巴 / 空白，转小写 */
+  static normalizeAuthor(raw: string): string {
+    let text: string = StringUtils.delHtmlTag(raw === null || raw === undefined ? '' : raw);
+    text = text.replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '');
+    // 站点常见前缀：「作者：xxx」「著者: xxx」（只吃带冒号的，避免削掉作者名本身的字）
+    text = text.replace(/^\s*(作者|著者|原作|作)\s*[:：]\s*/, '');
+    text = text.replace(/[\s\-_·・]/g, '');
+    for (const noise of AUTHOR_NOISE) {
+      if (text.length > noise.length && text.endsWith(noise)) {
+        text = text.substring(0, text.length - noise.length);
+      }
+    }
+    return text.toLowerCase();
+  }
+
+  /** 取规则结果并清干净（去标签、解实体、折空白） */
+  static cleanText(raw: string): string {
+    if (raw === null || raw === undefined || raw.length === 0) {
+      return '';
+    }
+    return StringUtils.delHtmlTag(raw).trim();
+  }
+
+  /** 转纯文本（简介展示用）：多段换行保留，标签与实体处理掉 */
+  static plainText(raw: string): string {
+    if (raw === null || raw === undefined || raw.length === 0) {
+      return '';
+    }
+    return StringUtils.collapseSpace(StringUtils.delHtmlTag(raw));
+  }
+
+  /** 截断（带省略号） */
+  static truncate(text: string, maxLength: number): string {
+    if (maxLength <= 0 || text.length <= maxLength) {
+      return text;
+    }
+    return text.substring(0, maxLength) + '…';
+  }
+
+  /** 规则结果当布尔用（空 / 'false' / '0' 视为假） */
+  static truthy(value: string): boolean {
+    const text: string = StringUtils.trim(value).toLowerCase();
+    if (text.length === 0 || text === 'false' || text === '0' || text === 'null') {
+      return false;
+    }
+    return true;
+  }
+
+  /** HTTP 失败文案（统一口径，便于排查是网络还是解析） */
+  static httpFailText(pageName: string, resp: StrResponse): string {
+    const reason: string = resp.error.length > 0 ? resp.error : `HTTP ${resp.code}`;
+    return `${pageName}请求失败（${resp.code}）：${reason}`;
+  }
+
+  /** 错误原因提取（Error.message 优先，非 Error 走字符串化） */
+  private static reasonOf(raw: ESObject): string {
+    const err = raw as Error;
+    if (err !== null && err !== undefined && err.message !== undefined && err.message.length > 0) {
+      return err.message;
+    }
+    return `${raw}`;
+  }
+}

@@ -1,0 +1,1600 @@
+/**
+ * 书源管理页 —— 只做属性绑定与事件转发
+ *
+ * 迁移自 legado:
+ *   · ui/config/bookSource/BookSourceScreen.kt（顶部搜索 + 分组下拉 + 排序菜单 + 列表 + 底部批量条）
+ *   · ui/config/bookSource/BookSourceAdapter.kt（每行：名称 / 分组 / 启用开关 / 权重）
+ *   · ui/config/bookSource/CheckSourceDialog.kt（体检结果面板，按级别分组可折叠）
+ *   · help/storage/Restore.kt / Backup.kt 的导入导出入口（文件路径选择弹窗）
+ *
+ * ⚠️ 本文件里**没有任何会算错的逻辑**：过滤、排序、分组折算、权重夹取、
+ * 多选集合、体检分级、导入结果汇总、导出内容全在 viewmodel/BookSourceViewModel.ets
+ * （普通 class，可被 .compiler 真检查 + Node 断言）。
+ * 原因见 docs/UI-layer-verification-limits.md：检查器会把 build() 体整个清空，build() 内零类型检查。
+ * 这里留下的非 build 方法只有「取色 token」与「事件转发」两类。
+ *
+ * 组件层声明不在本工程类型集里（.compiler/types 只覆盖 @ohos.* 模块层）的部分，
+ * 沿用 P4 书架页的处理办法：不用 CustomDialogController / bindMenu，改用页面内浮层自绘，
+ * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
+ */
+import {
+  BookSourceViewModel,
+  SourceRow,
+  SourceGroupOption,
+  SourceGroupDialogAction,
+  SourceGroupCleanOutcome,
+  SourceImportOutcome,
+  SourceExportOutcome,
+  SourceIssueLine,
+  SourceSortMode,
+  SourceStateFilter,
+  SOURCE_STATE_FILTER_LABELS,
+  SOURCE_GROUP_FILTER_ALL,
+  SOURCE_GROUP_FILTER_UNGROUPED,
+  SOURCE_WEIGHT_MAX,
+  SOURCE_WEIGHT_MIN,
+} from '../viewmodel/BookSourceViewModel';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookSourceMergeMode } from '../backup/BookSourceIO';
+import {
+  Md3ColorScheme,
+  ThemeTokens,
+  MD3_RADIUS_MEDIUM,
+  MD3_RADIUS_LARGE,
+  MD3_RADIUS_SMALL,
+  MD3_TOUCH_TARGET_MIN,
+  MD3_STATE_PRESS_OPACITY,
+  MD3_ELEVATION_LEVEL1,
+} from '../theme/ThemeTokens';
+import { LoadingView, LoadingState } from '../ui/LoadingView';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
+import { SegmentedControl } from '../ui/SegmentedControl';
+// ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
+import { ListItem as MdListItem } from '../ui/ListItem';
+
+/** 全局色板缓存键（P4 主题切换写这里） */
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/** 字号（fp） */
+const PAGE_TITLE_FONT_SIZE: number = 22;
+const PAGE_SUBTITLE_FONT_SIZE: number = 12;
+const ROW_TITLE_FONT_SIZE: number = 15;
+const ROW_META_FONT_SIZE: number = 11;
+const SECTION_FONT_SIZE: number = 15;
+const CHIP_FONT_SIZE: number = 11;
+/** 尺寸（vp） */
+const PAGE_PADDING: number = 16;
+const HEADER_HEIGHT: number = 56;
+const ROW_MIN_HEIGHT: number = 64;
+const SELECTION_BAR_HEIGHT: number = 60;
+const CONTROL_HEIGHT: number = 32;
+const CHIP_RADIUS: number = 6;
+const CHIP_PADDING_H: number = 8;
+/** 不透明度 */
+const SECONDARY_TEXT_OPACITY: number = 0.62;
+const DISABLED_OPACITY: number = 0.38;
+const SCRIM_OPACITY: number = 0.32;
+/** 行内长按进多选的时长（ms） */
+const ROW_LONG_PRESS_DURATION: number = 400;
+/** 分组下拉 / 排序菜单的 id 前缀（与 ViewModel 的分组哨兵值区分开） */
+const MENU_ID_ALL: string = 'group:all';
+const MENU_ID_UNGROUPED: string = 'group:ungrouped';
+const MENU_ID_GROUP_PREFIX: string = 'group:';
+const MENU_ID_SORT_PREFIX: string = 'sort:';
+
+/** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 取仓储：DB 未初始化时不抛到 UI 线程，交给 ViewModel 的 loadSources 报错态 */
+function tryRepository(): BookSourceRepository | null {
+  try {
+    return BookSourceRepository.fromProvider();
+  } catch (raw) {
+    const err = raw as Error;
+    const reason: string = err !== null && err !== undefined && err.message !== undefined
+      ? err.message : `${raw}`;
+    console.warn('[BookSourcePage] 仓储不可用: ' + reason);
+    return null;
+  }
+}
+
+/** 异步动作的统一 catch（页面只负责提示，不吞错） */
+function reasonOf(raw: ESObject): string {
+  const err = raw as Error;
+  if (err !== null && err !== undefined && err.message !== undefined && err.message.length > 0) {
+    return err.message;
+  }
+  return `${raw}`;
+}
+
+@Entry
+@Component
+struct BookSourcePage {
+  /** 全部派生状态都在这一组 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
+  @State private vm: BookSourceViewModel = new BookSourceViewModel(tryRepository());
+  /** 主题色板（P4 主题服务写入 AppStorage） */
+  @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
+  /** SegmentedControl 的下标（@Link 双向绑定，变化时同步给 VM） */
+  @State private stateFilterIndex: number = 0;
+  /** 分组下拉 / 排序菜单的展开态（DropDownMenu 的 @Link） */
+  @State private groupMenuExpanded: boolean = false;
+  @State private sortMenuExpanded: boolean = false;
+  /** 行操作浮层（点一行弹出） */
+  @State private actionSheetVisible: boolean = false;
+  @State private actionSheetUrl: string = '';
+  @State private actionSheetName: string = '';
+  /** 删除确认浮层 */
+  @State private confirmDeleteVisible: boolean = false;
+
+  /* ═══════════ 生命周期 ═══════════ */
+
+  aboutToAppear(): void {
+    this.reload();
+  }
+
+  /* ═══════════ 非 build 逻辑（可被类型检查；只做取色与转发） ═══════════ */
+
+  /** 加载书源列表 */
+  private reload(): void {
+    const task: Promise<void> = this.vm.loadSources();
+    task.then((): void => {
+      if (this.vm.loadError.length > 0) {
+        ToastHelper.long('书源加载失败：' + this.vm.loadError);
+      }
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 统一错误提示 */
+  private reportError(raw: ESObject): void {
+    const reason: string = reasonOf(raw);
+    console.warn('[BookSourcePage] ' + reason);
+    ToastHelper.long('操作失败：' + reason);
+  }
+
+  /** 异步动作统一收尾：成功提示 + 失败 toast */
+  private runAction(task: Promise<number>, successText: string): void {
+    task.then((count: number): void => {
+      ToastHelper.short(successText.length > 0 ? successText : `完成（${count} 项）`);
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 次要文字色（onSurface + 62%） */
+  private secondaryTextColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.onSurface, SECONDARY_TEXT_OPACITY);
+  }
+
+  /** 遮罩色 */
+  private scrimColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.scrim, SCRIM_OPACITY);
+  }
+
+  /** 禁用态文字色 */
+  private disabledColor(base: number): number {
+    return Md3ColorScheme.withAlpha(base, DISABLED_OPACITY);
+  }
+
+  /** 按下态底色（state layer） */
+  private pressedColor(base: number): number {
+    return Md3ColorScheme.withAlpha(base, MD3_STATE_PRESS_OPACITY);
+  }
+
+  /** 权重正负对应的语义色：正 = primary，负 = error，0 = onSurfaceVariant */
+  private weightColor(weight: number): number {
+    if (weight > 0) {
+      return this.colors.primary;
+    }
+    if (weight < 0) {
+      return this.colors.error;
+    }
+    return this.colors.onSurfaceVariant;
+  }
+
+  /** 体检级别对应的语义色 */
+  private levelColor(level: number): number {
+    if (level === 0) {
+      return this.colors.error;
+    }
+    if (level === 1) {
+      return this.colors.tertiary;
+    }
+    return this.colors.onSurfaceVariant;
+  }
+
+  /* ── 分组下拉 / 排序菜单的选项构造（纯映射，无业务判断） ── */
+
+  /** 分组下拉：一个分组，选项 = 全部 / 各分组 / 未分组 */
+  private groupMenuGroups(): DropDownMenuGroup[] {
+    const options: DropDownOption[] = [];
+    for (const option of this.vm.groupOptions) {
+      const id: string = BookSourcePage.groupMenuIdOf(option);
+      const item: DropDownOption = { id: id, title: `${option.title}（${option.count}）` };
+      options.push(item);
+    }
+    if (options.length === 0) {
+      const all: DropDownOption = { id: MENU_ID_ALL, title: '全部书源（0）' };
+      options.push(all);
+    }
+    const group: DropDownMenuGroup = { id: 'group', title: '分组', options: options };
+    const groups: DropDownMenuGroup[] = [];
+    groups.push(group);
+    return groups;
+  }
+
+  /** 分组下拉项 → 菜单 id（哨兵值映射成稳定 id，避开空串） */
+  private static groupMenuIdOf(option: SourceGroupOption): string {
+    if (option.name === SOURCE_GROUP_FILTER_ALL) {
+      return MENU_ID_ALL;
+    }
+    if (option.name === SOURCE_GROUP_FILTER_UNGROUPED) {
+      return MENU_ID_UNGROUPED;
+    }
+    return MENU_ID_GROUP_PREFIX + option.name;
+  }
+
+  /** 分组下拉当前选中项 */
+  private groupMenuSelectedIds(): string[] {
+    if (this.vm.groupFilter === SOURCE_GROUP_FILTER_ALL) {
+      return [MENU_ID_ALL];
+    }
+    if (this.vm.groupFilter === SOURCE_GROUP_FILTER_UNGROUPED) {
+      return [MENU_ID_UNGROUPED];
+    }
+    return [MENU_ID_GROUP_PREFIX + this.vm.groupFilter];
+  }
+
+  /** 点分组下拉的选项 */
+  private onGroupOptionSelect(event: DropDownSelectEvent): void {
+    this.groupMenuExpanded = false;
+    if (event.optionId === MENU_ID_ALL) {
+      this.vm.setGroupFilter(SOURCE_GROUP_FILTER_ALL);
+      return;
+    }
+    if (event.optionId === MENU_ID_UNGROUPED) {
+      this.vm.setGroupFilter(SOURCE_GROUP_FILTER_UNGROUPED);
+      return;
+    }
+    if (event.optionId.startsWith(MENU_ID_GROUP_PREFIX)) {
+      this.vm.setGroupFilter(event.optionId.substring(MENU_ID_GROUP_PREFIX.length));
+    }
+  }
+
+  /** 排序菜单：一个分组，五个选项 */
+  private sortMenuGroups(): DropDownMenuGroup[] {
+    const modes: SourceSortMode[] = [
+      SourceSortMode.WEIGHT_DESC,
+      SourceSortMode.WEIGHT_ASC,
+      SourceSortMode.CUSTOM_ORDER,
+      SourceSortMode.NAME,
+      SourceSortMode.RESPOND_TIME,
+    ];
+    const options: DropDownOption[] = [];
+    for (const mode of modes) {
+      const item: DropDownOption = {
+        id: MENU_ID_SORT_PREFIX + mode,
+        title: BookSourceViewModel.sortLabel(mode),
+      };
+      options.push(item);
+    }
+    const group: DropDownMenuGroup = { id: 'sort', title: '排序', options: options };
+    const groups: DropDownMenuGroup[] = [];
+    groups.push(group);
+    return groups;
+  }
+
+  private sortMenuSelectedIds(): string[] {
+    return [MENU_ID_SORT_PREFIX + this.vm.sortMode];
+  }
+
+  private onSortOptionSelect(event: DropDownSelectEvent): void {
+    this.sortMenuExpanded = false;
+    const raw: string = event.optionId.startsWith(MENU_ID_SORT_PREFIX)
+      ? event.optionId.substring(MENU_ID_SORT_PREFIX.length) : '';
+    const mode: number = Number.parseInt(raw, 10);
+    if (Number.isFinite(mode)) {
+      this.vm.setSortMode(mode as SourceSortMode);
+    }
+  }
+
+  /** SegmentedControl 切换 → 状态筛选 */
+  private onStateFilterChange(index: number): void {
+    this.stateFilterIndex = index;
+    this.vm.setStateFilterIndex(index);
+  }
+
+  /* ── 行交互 ── */
+
+  private onRowClick(row: SourceRow): void {
+    if (this.vm.isEditMode) {
+      this.vm.toggleSelect(row.bookSourceUrl);
+      return;
+    }
+    this.openActionSheet(row);
+  }
+
+  private onRowLongPress(row: SourceRow): void {
+    if (this.vm.isEditMode) {
+      this.vm.toggleSelect(row.bookSourceUrl);
+      return;
+    }
+    this.vm.enterEditMode();
+    this.vm.toggleSelect(row.bookSourceUrl);
+  }
+
+  private openActionSheet(row: SourceRow): void {
+    this.actionSheetUrl = row.bookSourceUrl;
+    this.actionSheetName = row.name;
+    this.actionSheetVisible = true;
+  }
+
+  private closeActionSheet(): void {
+    this.actionSheetVisible = false;
+  }
+
+  /* ── 单条动作转发 ── */
+
+  private toggleSourceEnabled(row: SourceRow, enabled: boolean): void {
+    const task: Promise<boolean> = this.vm.setEnabled(row.bookSourceUrl, enabled);
+    task.then((ok: boolean): void => {
+      if (ok) {
+        ToastHelper.short(enabled ? '已启用' : '已禁用');
+      }
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private changeWeight(url: string, up: boolean): void {
+    const task: Promise<number> = up ? this.vm.increaseWeight(url) : this.vm.decreaseWeight(url);
+    task.then((weight: number): void => {
+      ToastHelper.short(`权重 ${weight}`);
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private moveOrder(url: string, up: boolean): void {
+    const task: Promise<boolean> = this.vm.moveSourceBy(url, up);
+    task.then((ok: boolean): void => {
+      this.closeActionSheet();
+      if (!ok) {
+        ToastHelper.short(up ? '已经在最前面' : '已经在最后面');
+        return;
+      }
+      ToastHelper.short(up ? '上移一位' : '下移一位');
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private moveEdge(url: string, toTop: boolean): void {
+    const task: Promise<boolean> = this.vm.moveToEdge(url, toTop);
+    task.then((): void => {
+      this.closeActionSheet();
+      ToastHelper.short(toTop ? '已置顶' : '已置底');
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private deleteOne(url: string): void {
+    const task: Promise<number> = this.vm.deleteSource(url);
+    task.then((count: number): void => {
+      this.closeActionSheet();
+      ToastHelper.short(`已删除 ${count} 个书源`);
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /* ── 批量动作转发 ── */
+
+  private deleteSelected(): void {
+    const task: Promise<number> = this.vm.deleteSelected();
+    task.then((count: number): void => {
+      this.confirmDeleteVisible = false;
+      ToastHelper.short(`已删除 ${count} 个书源`);
+    }).catch((raw: ESObject): void => {
+      this.confirmDeleteVisible = false;
+      this.reportError(raw);
+    });
+  }
+
+  private setSelectedEnabled(enabled: boolean): void {
+    this.runAction(this.vm.setSelectedEnabled(enabled), enabled ? '已批量启用' : '已批量禁用');
+  }
+
+  private cleanGroups(): void {
+    const task: Promise<SourceGroupCleanOutcome> = this.vm.cleanDirtyGroups();
+    task.then((outcome: SourceGroupCleanOutcome): void => {
+      ToastHelper.short(outcome.summaryText());
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private confirmGroupDialog(): void {
+    const task: Promise<number> = this.vm.confirmGroupDialog();
+    task.then((count: number): void => {
+      ToastHelper.short(count > 0 ? `已更新 ${count} 个书源` : this.vm.lastMessage);
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private confirmWeightDialog(): void {
+    const task: Promise<number> = this.vm.confirmWeightDialog();
+    task.then((weight: number): void => {
+      this.closeActionSheet();
+      ToastHelper.short(`权重已设为 ${weight}`);
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /* ── 体检 ── */
+
+  private runCheck(selectedOnly: boolean): void {
+    if (this.vm.totalCount === 0) {
+      ToastHelper.short('还没有可体检的书源');
+      return;
+    }
+    ToastHelper.short('正在离线体检…');
+    const task: Promise<void> = this.vm.runCheck(selectedOnly);
+    task.then((): void => {
+      ToastHelper.short(this.vm.checkSummaryText);
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /* ── 导入 / 导出 ── */
+
+  private doImport(): void {
+    const mode: BookSourceMergeMode = this.vm.importMode;
+    const task: Promise<SourceImportOutcome> = this.vm.importFromFile(this.vm.importPath, mode);
+    task.then((outcome: SourceImportOutcome): void => {
+      ToastHelper.long(outcome.summaryText());
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  private doExport(): void {
+    const task: Promise<SourceExportOutcome> = this.vm.exportToFile(this.vm.exportPath);
+    task.then((outcome: SourceExportOutcome): void => {
+      ToastHelper.long(outcome.summaryText());
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 导出 JSON 预览（复制到剪贴板的行为留给后续任务，这里只展示字符数） */
+  private previewExport(): void {
+    const json: string = this.vm.exportJsonText();
+    this.vm.exportSummaryText = `JSON 预览：${json.length} 字符 / ${this.vm.exportTargets().length} 个书源`;
+    ToastHelper.short(this.vm.exportSummaryText);
+  }
+
+  /* ═══════════ UI ═══════════ */
+
+  build() {
+    Stack() {
+      Column() {
+        this.headerBar()
+        this.filterBar()
+        if (this.vm.dirtyGroupTotal > 0) {
+          this.dirtyBanner()
+        }
+
+        if (this.vm.isLoading && !this.vm.loadedOnce) {
+          Column() {
+            LoadingView({
+              state: LoadingState.LOADING,
+              message: '正在加载书源…',
+              colors: this.colors,
+            })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+        } else if (this.vm.loadError.length > 0) {
+          Column() {
+            LoadingView({
+              state: LoadingState.ERROR,
+              message: '书源加载失败',
+              detail: this.vm.loadError,
+              colors: this.colors,
+              onRetry: (): void => {
+                this.reload();
+              },
+            })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+        } else if (this.vm.shouldShowEmpty()) {
+          Column() {
+            LoadingView({
+              state: LoadingState.EMPTY,
+              message: this.vm.emptyText,
+              colors: this.colors,
+              actionText: this.vm.keyword.length > 0 ? '清空搜索' : '刷新',
+              onAction: (): void => {
+                if (this.vm.keyword.length > 0) {
+                  this.vm.clearKeyword();
+                } else {
+                  this.reload();
+                }
+              },
+            })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+        } else {
+          this.listBody()
+        }
+
+        if (this.vm.isEditMode) {
+          this.selectionBar()
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      if (this.vm.checkPanelVisible) {
+        this.checkOverlay()
+      }
+      if (this.actionSheetVisible) {
+        this.actionSheet()
+      }
+      if (this.vm.groupDialogVisible) {
+        this.textInputOverlay(this.vm.groupDialogTitle, this.vm.groupDialogInput, '分组名',
+          (value: string): void => {
+            this.vm.setGroupDialogInput(value);
+          },
+          (): void => {
+            this.vm.closeGroupDialog();
+          },
+          (): void => {
+            this.confirmGroupDialog();
+          })
+      }
+      if (this.vm.weightDialogVisible) {
+        this.textInputOverlay(`${this.vm.weightDialogName}：权重（${SOURCE_WEIGHT_MIN} ~ ${SOURCE_WEIGHT_MAX}）`,
+          this.vm.weightDialogInput, '权重数值',
+          (value: string): void => {
+            this.vm.setWeightDialogInput(value);
+          },
+          (): void => {
+            this.vm.closeWeightDialog();
+          },
+          (): void => {
+            this.confirmWeightDialog();
+          })
+      }
+      if (this.vm.importVisible) {
+        this.importOverlay()
+      }
+      if (this.vm.exportVisible) {
+        this.exportOverlay()
+      }
+      if (this.confirmDeleteVisible) {
+        this.confirmOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /* ── 顶部标题栏 ── */
+  @Builder
+  headerBar() {
+    Row() {
+      Column() {
+        Text(this.vm.headerTitle())
+          .fontSize(PAGE_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .fontWeight(FontWeight.Medium)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.vm.headerSubtitle())
+          .fontSize(PAGE_SUBTITLE_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .margin({ top: 2 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      if (this.vm.isEditMode) {
+        Text('取消')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 12, right: 12 })
+          .onClick(() => {
+            this.vm.exitEditMode();
+          })
+      } else {
+        Text('体检')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 8, right: 8 })
+          .onClick(() => {
+            if (this.vm.checkRan) {
+              this.vm.showCheckPanel();
+            } else {
+              this.runCheck(false);
+            }
+          })
+        Text('导入')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 8, right: 8 })
+          .onClick(() => {
+            this.vm.openImportPanel();
+          })
+        Text('导出')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 8, right: 8 })
+          .onClick(() => {
+            this.vm.openExportPanel();
+          })
+      }
+    }
+    .width('100%')
+    .height(HEADER_HEIGHT)
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /* ── 搜索 + 状态分段 + 分组下拉 + 排序菜单 ── */
+  @Builder
+  filterBar() {
+    Column() {
+      Row() {
+        TextInput({ text: this.vm.keyword, placeholder: '搜索书源名 / 地址 / 分组（本地过滤）' })
+          .fontSize(ROW_META_FONT_SIZE + 2)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .backgroundColor(this.colors.surfaceVariant)
+          .fontColor(this.colors.onSurface)
+          .placeholderColor(this.secondaryTextColor())
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.vm.setKeyword(value);
+          })
+      }
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+
+      Row() {
+        SegmentedControl({
+          labels: SOURCE_STATE_FILTER_LABELS,
+          selectedIndex: $stateFilterIndex,
+          colors: this.colors,
+          onChange: (e) => {
+            this.onStateFilterChange(e.index);
+          },
+        })
+          .layoutWeight(1)
+
+        DropDownMenu({
+          label: '分组',
+          groups: this.groupMenuGroups(),
+          selectedIds: this.groupMenuSelectedIds(),
+          colors: this.colors,
+          expanded: $groupMenuExpanded,
+          onSelect: (e: DropDownSelectEvent): void => {
+            this.onGroupOptionSelect(e);
+          },
+        })
+          .layoutWeight(1)
+
+        DropDownMenu({
+          label: this.vm.sortLabelText(),
+          groups: this.sortMenuGroups(),
+          selectedIds: this.sortMenuSelectedIds(),
+          colors: this.colors,
+          expanded: $sortMenuExpanded,
+          onSelect: (e: DropDownSelectEvent): void => {
+            this.onSortOptionSelect(e);
+          },
+        })
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+  }
+
+  /* ── 脏分组提示条 ── */
+  @Builder
+  dirtyBanner() {
+    Row() {
+      Text(`有 ${this.vm.dirtyGroupTotal} 个书源的分组需要清理（多余空白 / 重复名 / 失效标记）`)
+        .fontSize(ROW_META_FONT_SIZE)
+        .fontColor(this.colors.onTertiaryContainer)
+        .layoutWeight(1)
+        .maxLines(2)
+      Text('清理')
+        .fontSize(ROW_META_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .height(CONTROL_HEIGHT)
+        .onClick(() => {
+          this.cleanGroups();
+        })
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 6 })
+    .backgroundColor(this.colors.tertiaryContainer)
+  }
+
+  /* ── 列表主体 ── */
+  @Builder
+  listBody() {
+    List({ space: 0 }) {
+      ForEach(this.vm.rows, (row: SourceRow) => {
+        ListItem() {
+          this.rowItem(row)
+        }
+      }, (row: SourceRow) => `${row.bookSourceUrl}|${row.enabled}|${row.weight}|${row.isSelected}|${row.groupText}|${row.customOrder}`)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .scrollBar(BarState.Auto)
+  }
+
+  /* ── 单行：名称 / 分组 / 启用开关 / 权重 ── */
+  @Builder
+  rowItem(row: SourceRow) {
+    Column() {
+      Row() {
+        if (this.vm.isEditMode) {
+          Text(row.isSelected ? '✓' : '○')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(row.isSelected ? this.colors.primary : this.colors.onSurfaceVariant)
+            .width(28)
+            .textAlign(TextAlign.Center)
+            .onClick(() => {
+              this.vm.toggleSelect(row.bookSourceUrl);
+            })
+        }
+
+        Column() {
+          Row() {
+            Text(row.name)
+              .fontSize(ROW_TITLE_FONT_SIZE)
+              .fontColor(row.enabled ? this.colors.onSurface : this.secondaryTextColor())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text(`#${row.index}`)
+              .fontSize(ROW_META_FONT_SIZE)
+              .fontColor(this.secondaryTextColor())
+              .margin({ left: 6 })
+          }
+          .width('100%')
+
+          Row() {
+            Text(row.groupText)
+              .fontSize(CHIP_FONT_SIZE)
+              .fontColor(this.colors.onSecondaryContainer)
+              .backgroundColor(this.colors.secondaryContainer)
+              .borderRadius(CHIP_RADIUS)
+              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 1, bottom: 1 })
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: '70%' })
+
+            Text(row.metaText)
+              .fontSize(ROW_META_FONT_SIZE)
+              .fontColor(this.secondaryTextColor())
+              .margin({ left: 6 })
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .margin({ top: 4 })
+          .alignItems(VerticalAlign.Center)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .height(ROW_MIN_HEIGHT)
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => {
+          this.onRowClick(row);
+        })
+        .gesture(
+          LongPressGesture({ repeat: false, duration: ROW_LONG_PRESS_DURATION })
+            .onAction(() => {
+              this.onRowLongPress(row);
+            })
+        )
+
+        Column() {
+          Toggle({ type: ToggleType.Switch, isOn: row.enabled })
+            .selectedColor(this.colors.primary)
+            .onChange((isOn: boolean) => {
+              this.toggleSourceEnabled(row, isOn);
+            })
+
+          Row() {
+            Text('−')
+              .fontSize(SECTION_FONT_SIZE)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width(28)
+              .height(28)
+              .textAlign(TextAlign.Center)
+              .borderRadius(MD3_RADIUS_SMALL)
+              .backgroundColor(this.pressedColor(this.colors.onSurface))
+              .onClick(() => {
+                this.changeWeight(row.bookSourceUrl, false);
+              })
+            Text(`${row.weight}`)
+              .fontSize(CHIP_FONT_SIZE)
+              .fontColor(this.weightColor(row.weight))
+              .width(28)
+              .textAlign(TextAlign.Center)
+              .onClick(() => {
+                if (this.vm.isEditMode) {
+                  return;
+                }
+                this.vm.openWeightDialog(row.bookSourceUrl);
+              })
+            Text('+')
+              .fontSize(SECTION_FONT_SIZE)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width(28)
+              .height(28)
+              .textAlign(TextAlign.Center)
+              .borderRadius(MD3_RADIUS_SMALL)
+              .backgroundColor(this.pressedColor(this.colors.onSurface))
+              .onClick(() => {
+                this.changeWeight(row.bookSourceUrl, true);
+              })
+          }
+          .margin({ top: 2 })
+          .alignItems(VerticalAlign.Center)
+        }
+        .alignItems(HorizontalAlign.End)
+      }
+      .width('100%')
+      .constraintSize({ minHeight: ROW_MIN_HEIGHT })
+      .alignItems(VerticalAlign.Center)
+
+      Divider()
+        .color(this.colors.outlineVariant)
+    }
+    .width('100%')
+    .padding({ top: 8 })
+    .backgroundColor(row.isSelected ? this.pressedColor(this.colors.primary) : this.colors.background)
+  }
+
+  /* ── 多选操作栏 ── */
+  @Builder
+  selectionBar() {
+    Column() {
+      Divider().color(this.colors.outlineVariant)
+      Row() {
+        Text(this.vm.isAllSelected ? '取消全选' : '全选')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            if (this.vm.isAllSelected) {
+              this.vm.clearSelection();
+            } else {
+              this.vm.selectAll();
+            }
+          })
+        Text('反选')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            this.vm.invertSelection();
+          })
+        Text('启用')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : this.disabledColor(this.colors.onSurface))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.setSelectedEnabled(true);
+            }
+          })
+        Text('禁用')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : this.disabledColor(this.colors.onSurface))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.setSelectedEnabled(false);
+            }
+          })
+        Text('改分组')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : this.disabledColor(this.colors.onSurface))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.vm.openGroupDialog(SourceGroupDialogAction.SET_GROUP, '');
+            }
+          })
+        Text('导出')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            this.vm.openExportPanel();
+          })
+        Text('删除')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.error
+            : this.disabledColor(this.colors.error))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.confirmDeleteVisible = true;
+            }
+          })
+      }
+      .width('100%')
+      .height(SELECTION_BAR_HEIGHT)
+    }
+    .width('100%')
+    .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  /* ── 行操作浮层 ── */
+  @Builder
+  actionSheet() {
+    Column() {
+      Column() {
+        Text(this.actionSheetName)
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .padding({ left: PAGE_PADDING, top: 12, bottom: 4 })
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+        MdListItem({
+          title: '设置权重…',
+          value: `${this.vm.weightDialogCurrent}`,
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.vm.openWeightDialog(this.actionSheetUrl);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '权重 +1',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.changeWeight(this.actionSheetUrl, true);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '权重 -1',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.changeWeight(this.actionSheetUrl, false);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '手动顺序上移',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.moveOrder(this.actionSheetUrl, true);
+          },
+        })
+        MdListItem({
+          title: '手动顺序下移',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.moveOrder(this.actionSheetUrl, false);
+          },
+        })
+        MdListItem({
+          title: '置顶',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.moveEdge(this.actionSheetUrl, true);
+          },
+        })
+        MdListItem({
+          title: '置底',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.moveEdge(this.actionSheetUrl, false);
+          },
+        })
+        MdListItem({
+          title: '改分组…',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.vm.openGroupDialogForSource(SourceGroupDialogAction.SET_GROUP, '',
+              this.actionSheetUrl);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '加入分组…',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.vm.openGroupDialogForSource(SourceGroupDialogAction.ADD_GROUP, '',
+              this.actionSheetUrl);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '从分组移除…',
+          value: this.vm.groupTitle(),
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.vm.openGroupDialogForSource(SourceGroupDialogAction.REMOVE_GROUP,
+              this.vm.groupFilter, this.actionSheetUrl);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '重命名当前分组…',
+          value: this.vm.groupTitle(),
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            this.vm.openGroupDialog(SourceGroupDialogAction.RENAME, this.vm.groupFilter);
+            this.closeActionSheet();
+          },
+        })
+        MdListItem({
+          title: '删除这个书源',
+          value: '',
+          destructive: true,
+          showDivider: false,
+          colors: this.colors,
+          onClick: (): void => {
+            this.deleteOne(this.actionSheetUrl);
+          },
+        })
+        Text('取消')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(MD3_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .margin({ top: 8 })
+          .onClick(() => {
+            this.closeActionSheet();
+          })
+      }
+      .width('100%')
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+      .padding({ bottom: PAGE_PADDING })
+      .constraintSize({ maxHeight: '80%' })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor(this.scrimColor())
+    .onClick(() => {
+      this.closeActionSheet();
+    })
+  }
+
+  /* ── 体检结果面板（按 level 分组，可折叠） ── */
+  @Builder
+  checkOverlay() {
+    Column() {
+      Column() {
+        Row() {
+          Text('书源体检')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Text('重新体检')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .padding({ left: 8, right: 8 })
+            .height(CONTROL_HEIGHT)
+            .onClick(() => {
+              this.runCheck(this.vm.checkSelectedOnly);
+            })
+          Text('关闭')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .padding({ left: 8, right: 8 })
+            .height(CONTROL_HEIGHT)
+            .onClick(() => {
+              this.vm.hideCheckPanel();
+            })
+        }
+        .width('100%')
+        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12, bottom: 4 })
+
+        Text(this.vm.checkSummaryText)
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
+
+        Scroll() {
+          Column() {
+            this.checkLevelSection(0, '错误', this.vm.checkErrorCount, this.vm.checkErrorExpanded,
+              this.vm.checkErrorLines)
+            this.checkLevelSection(1, '警告', this.vm.checkWarningCount, this.vm.checkWarningExpanded,
+              this.vm.checkWarningLines)
+            this.checkLevelSection(2, '提示', this.vm.checkInfoCount, this.vm.checkInfoExpanded,
+              this.vm.checkInfoLines)
+            if (this.vm.checkErrorCount === 0 && this.vm.checkWarningCount === 0
+              && this.vm.checkInfoCount === 0) {
+              Text('全部书源都没有发现离线可判的问题')
+                .fontSize(ROW_META_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+                .width('100%')
+                .padding(PAGE_PADDING)
+            }
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Auto)
+      }
+      .width('100%')
+      .height('86%')
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* 体检面板里的一个级别分区（标题行可点折叠） */
+  @Builder
+  checkLevelSection(level: number, title: string, count: number, expanded: boolean,
+    lines: SourceIssueLine[]) {
+    Column() {
+      Row() {
+        Text(expanded ? '▾' : '▸')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width(16)
+        Text(`${title} ${count}`)
+          .fontSize(ROW_META_FONT_SIZE + 1)
+          .fontColor(this.levelColor(level))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .height(CONTROL_HEIGHT + 4)
+      .onClick(() => {
+        this.vm.toggleCheckGroup(level);
+      })
+
+      if (expanded) {
+        Column() {
+          ForEach(lines, (line: SourceIssueLine, index: number) => {
+            Column() {
+              Row() {
+                Text(line.sourceName)
+                  .fontSize(CHIP_FONT_SIZE)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .backgroundColor(this.colors.surfaceVariant)
+                  .borderRadius(CHIP_RADIUS)
+                  .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 1, bottom: 1 })
+                  .maxLines(1)
+                  .constraintSize({ maxWidth: '60%' })
+                Text(line.field.length > 0 ? line.field : '整体')
+                  .fontSize(CHIP_FONT_SIZE)
+                  .fontColor(this.secondaryTextColor())
+                  .margin({ left: 6 })
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+
+              Text(line.message)
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.colors.onSurface)
+                .width('100%')
+                .margin({ top: 2 })
+            }
+            .width('100%')
+            .padding({ top: 6, bottom: 6 })
+          }, (line: SourceIssueLine, index: number) => `${line.sourceUrl}|${line.field}|${index}`)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+  }
+
+  /* ── 导入弹窗（文件路径 + 去重模式 + 结果明细） ── */
+  @Builder
+  importOverlay() {
+    Column() {
+      Column() {
+        Text('导入书源')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        TextInput({ text: this.vm.importPath, placeholder: '书源 JSON 文件路径' })
+          .fontSize(ROW_META_FONT_SIZE)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .backgroundColor(this.colors.surfaceVariant)
+          .fontColor(this.colors.onSurface)
+          .placeholderColor(this.secondaryTextColor())
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .onChange((value: string) => {
+            this.vm.setImportPath(value);
+          })
+
+        Text('同源处理方式')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 12, bottom: 4 })
+
+        Row() {
+          this.importModeChip(BookSourceMergeMode.OVERWRITE, '覆盖')
+          this.importModeChip(BookSourceMergeMode.SKIP, '跳过')
+          this.importModeChip(BookSourceMergeMode.DUPLICATE, '建副本')
+        }
+        .width('100%')
+
+        Text(this.vm.importSummaryText.length > 0 ? this.vm.importSummaryText
+          : '支持 legado bookSource.json（裸数组）、单个书源对象、带 version 的包装格式')
+          .fontSize(CHIP_FONT_SIZE)
+          .fontColor(this.vm.importSummaryText.length > 0 ? this.colors.onSurface
+            : this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 12 })
+
+        if (this.vm.importDetailLines.length > 0) {
+          Scroll() {
+            Column() {
+              ForEach(this.vm.importDetailLines, (line: string, index: number) => {
+                Text(line)
+                  .fontSize(CHIP_FONT_SIZE)
+                  .fontColor(this.secondaryTextColor())
+                  .width('100%')
+              }, (line: string, index: number) => `${index}|${line}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .constraintSize({ maxHeight: 160 })
+          .margin({ top: 8 })
+        }
+
+        Row() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.pressedColor(this.colors.primary))
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .onClick(() => {
+              this.vm.closeImportPanel();
+            })
+          Text(this.vm.importBusy ? '导入中…' : '开始导入')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.vm.importBusy ? this.disabledColor(this.colors.primary)
+              : this.colors.primary)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 12 })
+            .onClick(() => {
+              if (!this.vm.importBusy) {
+                this.doImport();
+              }
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('90%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* 导入弹窗里的去重模式单选片 */
+  @Builder
+  importModeChip(mode: BookSourceMergeMode, title: string) {
+    Text(title)
+      .fontSize(ROW_META_FONT_SIZE)
+      .fontColor(this.vm.importMode === mode ? this.colors.onPrimary : this.colors.onSurface)
+      .backgroundColor(this.vm.importMode === mode ? this.colors.primary
+        : this.colors.surfaceVariant)
+      .borderRadius(CHIP_RADIUS)
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .margin({ right: 8 })
+      .onClick(() => {
+        this.vm.setImportMode(mode);
+      })
+  }
+
+  /* ── 导出弹窗（文件路径 + 预览 + 结果） ── */
+  @Builder
+  exportOverlay() {
+    Column() {
+      Column() {
+        Text('导出书源')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        Text(`导出范围：${this.vm.selectedCount > 0 ? `选中 ${this.vm.selectedCount} 个`
+          : '当前可见的全部书源'}`)
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        TextInput({ text: this.vm.exportPath, placeholder: '导出 JSON 的保存路径' })
+          .fontSize(ROW_META_FONT_SIZE)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .backgroundColor(this.colors.surfaceVariant)
+          .fontColor(this.colors.onSurface)
+          .placeholderColor(this.secondaryTextColor())
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .onChange((value: string) => {
+            this.vm.setExportPath(value);
+          })
+
+        Text(this.vm.exportSummaryText.length > 0 ? this.vm.exportSummaryText
+          : '导出的 JSON 与 legado bookSource.json 同构，可直接互相导入')
+          .fontSize(CHIP_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 12 })
+
+        Row() {
+          Text('预览')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.pressedColor(this.colors.primary))
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .onClick(() => {
+              this.previewExport();
+            })
+          Text(this.vm.exportBusy ? '导出中…' : '写文件')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.vm.exportBusy ? this.disabledColor(this.colors.primary)
+              : this.colors.primary)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 12 })
+            .onClick(() => {
+              if (!this.vm.exportBusy) {
+                this.doExport();
+              }
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+
+        Text('关闭')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .height(MD3_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .margin({ top: 4 })
+          .onClick(() => {
+            this.vm.closeExportPanel();
+          })
+      }
+      .width('90%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* ── 通用文本输入弹窗（分组名 / 权重都用它） ── */
+  @Builder
+  textInputOverlay(title: string, value: string, placeholder: string,
+    onChange: (value: string) => void, onCancel: () => void, onConfirm: () => void) {
+    Column() {
+      Column() {
+        Text(title)
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 12 })
+          .maxLines(2)
+
+        TextInput({ text: value, placeholder: placeholder })
+          .fontSize(ROW_META_FONT_SIZE + 1)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .backgroundColor(this.colors.surfaceVariant)
+          .fontColor(this.colors.onSurface)
+          .placeholderColor(this.secondaryTextColor())
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .onChange((text: string) => {
+            onChange(text);
+          })
+
+        Row() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.pressedColor(this.colors.primary))
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .onClick(() => {
+              onCancel();
+            })
+          Text('确定')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 12 })
+            .onClick(() => {
+              onConfirm();
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* ── 删除确认浮层 ── */
+  @Builder
+  confirmOverlay() {
+    Column() {
+      Column() {
+        Text('删除书源')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`确定删除选中的 ${this.vm.selectedCount} 个书源？删除后不可恢复。`)
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.pressedColor(this.colors.primary))
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .onClick(() => {
+              this.confirmDeleteVisible = false;
+            })
+          Text('删除')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onError)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.error)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .margin({ left: 12 })
+            .onClick(() => {
+              this.deleteSelected();
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+}
