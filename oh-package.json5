@@ -1,0 +1,16 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "legado-harmony",
+  "version": "1.0.0",
+  "description": "阅读 3.0 鸿蒙版（HarmonyOS NEXT）",
+  "main": "",
+  "author": "Wyf841015",
+  "license": "MIT",
+  "dependencies": {
+    
+  },
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  },
+  "dynamicDependencies": {}
+}

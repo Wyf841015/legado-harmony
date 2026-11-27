@@ -1,0 +1,138 @@
+# 阅读 3.0 鸿蒙版 — 重写任务规划
+
+> 目标仓库：`HapeLee/legado-with-MD3`（GPL-3.0，Kotlin 19.87MB / 2657 个 `.kt` / 约 55–60 万行）
+> 目标工程：`/vol3/1000/hermes/legado-harmony`（HarmonyOS NEXT，ArkTS，API 12）
+> 生成时间：2026-11-26
+
+---
+
+## 0. 硬约束（每个任务都必须遵守）
+
+| 约束 | 说明 |
+|---|---|
+| **无鸿蒙 SDK** | 本机没有 DevEco / hvigorw / ohpm，**不能出 HAP**。验证手段只有 `.compiler` 的 ArkTS 类型检查 |
+| **类型检查是唯一验收线** | `cd .compiler && ./run.sh` 必须 0 错误 |
+| **ArkTS 严格模式** | 禁 `any`、禁 `@ts-ignore`、禁裸对象字面量（必须显式 interface），禁 `Object.assign` 伪类型 |
+| **GPL-3.0** | 重写版必须同样开源，文件头保留来源说明 |
+| **不臆造 API** | 用了什么 `@ohos.*` / `@kit.*` 接口，必须在 `.compiler/types/api/` 里有对应 `.d.ts` 声明；没有就先跑 `fetch-types.js` 拉 |
+
+---
+
+## 1. 总览：源码体积分布（实测，按需重写的工作量依据）
+
+| legado 模块 | 文件数 | 体积 | 鸿蒙对应目录 |
+|---|---:|---:|---|
+| `ui/book`（阅读器+详情+漫画） | 290 | 4657 KB | `ets/reader`, `ui/` |
+| `ui/widget`（组件库） | 242 | 1621 KB | `ets/ui` |
+| `ui/main`（书架） | 67 | 1115 KB | `ets/pages`, `ui/` |
+| `data/repository` | 149 | 1116 KB | `ets/data/repository` |
+| `ui/config`（设置） | 87 | 698 KB | `ets/ui`, `pages` |
+| `help/readaloud`（朗读） | 53 | 495 KB | `ets/service` |
+| `help`（http/config/storage） | 189 | 1428 KB | `ets/net`, `utils` |
+| `feature`（142） | 142 | 1224 KB | 分散 |
+| `model/analyzeRule`（书源引擎） | 11 | 154 KB | `ets/rule/engine` |
+| `model/localBook`（本地书解析） | 16 | 179 KB | `ets/book` |
+| `data/dao` | 49 | 183 KB | `ets/data/dao` |
+| `data/entities` | 78 | 160 KB | `ets/core` |
+| `domain`（use case） | 212 | 584 KB | `ets/data/repository` |
+| `lib/mobi` | 34 | 53 KB | `ets/book` |
+| `lib/icu4j` | 8 | 158 KB | `ets/utils` |
+
+---
+
+## 2. 阶段划分
+
+### P0 — 地基（串行，主会话负责）
+
+| ID | 任务 | 产出 | 状态 |
+|---|---|---|---|
+| T0.1 | 鸿蒙工程骨架 | `AppScope/`, `build-profile.json5`, `oh-package.json5`, `entry/` | ✅ 已完成 |
+| T0.2 | ArkTS 类型检查系统 | `.compiler/`（复用 harmony-cam-server 那套，415 个 d.ts） | ⏳ 复制中 |
+| T0.3 | 核心数据模型 | `ets/core/*.ets`：Book / BookSource / BookChapter / Chapter / ReadRecord / Bookmark / BookGroup / SearchBook / RssSource / ReplaceRule / TTS 等（对应 entities 78 个） | ⏳ |
+| T0.4 | 通用工具层 | `ets/utils/`：编码(base64/md5/sha)、JSON 安全解析、字符串、日期、网络 UA | ⏳ |
+| T0.5 | 编码规范 + 任务台账 | `CONVENTIONS.md` / 本文件 | ✅ |
+
+### P1 — 数据层（可 3 路并行）
+
+| ID | 任务 | 参考源 | 产出 | 并行 |
+|---|---|---|---|---|
+| T1.1 | relationalStore 封装 + 建表 DDL | `data/entities/*.kt`（78） | `ets/data/db/` | A |
+| T1.2 | DAO 层 | `data/dao/*.kt`（49） | `ets/data/dao/` | B |
+| T1.3 | Repository — 书籍/章节 | `data/repository/Book*`, `Chapter*` | `ets/data/repository/` | C |
+| T1.4 | Repository — 书源/订阅 | `data/repository/BookSource*`, `Rss*` | `ets/data/repository/` | D |
+| T1.5 | Repository — 阅读进度/书签/替换规则 | `data/repository/ReadRecord*`, `Bookmark*`, `ReplaceRule*` | `ets/data/repository/` | E |
+
+### P2 — 网络与规则引擎（**核心难点**，可 4 路并行）
+
+| ID | 任务 | 参考源 | 产出 | 并行 |
+|---|---|---|---|---|
+| T2.1 | HTTP 客户端（Cookie/重试/代理/UA/并发限流） | `help/http/*.kt`（16） | `ets/net/` | A |
+| T2.2 | HTML 解析（替代 Jsoup） | `AnalyzeByJSoup.kt` | `ets/rule/html/` | B |
+| T2.3 | XPath 引擎（替代 JsoupXpath） | `AnalyzeByXPath.kt` | `ets/rule/xpath/` | C |
+| T2.4 | JSONPath 引擎（替代 jsonPath） | `AnalyzeByJSonPath.kt` | `ets/rule/jsonpath/` | D |
+| T2.5 | 正则 + TTF 字体解混淆 | `AnalyzeByRegex.kt`, `QueryTTF.java`(37KB) | `ets/rule/` | E |
+| T2.6 | **JS 引擎**（QuickJS NAPI 或 Web 组件 + JSBridge） | `modules/rhino/*`(31), `AnalyzeUrl.kt` | `ets/rule/js/` | F |
+| T2.7 | 规则引擎主控（AnalyzeRule + AnalyzeUrl） | `AnalyzeRule.kt`(34KB), `AnalyzeUrl.kt`(35KB) | `ets/rule/engine/` | G |
+
+### P3 — UI 基础（可 3 路并行）
+
+| ID | 任务 | 参考源 | 产出 |
+|---|---|---|---|
+| T3.1 | 主题/配色（MD3 → ArkUI tokens） | `ui/theme/*`(42) | `ets/theme/` |
+| T3.2 | 通用组件 Part1（Dialog/Toast/Sheet/列表项） | `ui/widget/*`(242) | `ets/ui/` |
+| T3.3 | 通用组件 Part2（选择器/输入/开关/滑块/加载态） | 同上 | `ets/ui/` |
+
+### P4 — 主要界面（可 4 路并行）
+
+| ID | 任务 | 体积 | 产出 |
+|---|---|---:|---|
+| T4.1 | 书架页 | 1115 KB | `ets/pages/Bookshelf.ets` |
+| T4.2 | 书籍详情页 | 108 KB×n | `ets/pages/BookInfo.ets` |
+| T4.3 | **阅读页 + 翻页引擎**（最重） | 197+165+123 KB | `ets/reader/` |
+| T4.4 | 搜索页 / 目录 / 书签 / 笔记 | — | `ets/pages/` |
+| T4.5 | 设置页 / 书源管理 | 698 KB | `ets/pages/` |
+
+### P5 — 本地书籍解析（可 3 路并行）
+
+| ID | 任务 | 参考源 | 产出 |
+|---|---|---|---|
+| T5.1 | TXT（编码检测 + 章节切分 + 规则） | `model/localBook/*Txt*` | `ets/book/TxtParser.ets` |
+| T5.2 | EPUB（69 文件 447 KB） | `model/localBook/*Epub*` | `ets/book/EpubParser.ets` |
+| T5.3 | MOBI/AZW3（34 文件 53 KB） | `lib/mobi/*` | `ets/book/MobiParser.ets` |
+| T5.4 | PDF | `PdfFile.kt` | `ets/book/PdfParser.ets` |
+
+### P6 — 增强功能（可 4 路并行）
+
+| ID | 任务 | 参考源 | 产出 |
+|---|---|---|---|
+| T6.1 | 朗读 TTS（53 文件 495 KB） | `help/readaloud/*` | `ets/service/` |
+| T6.2 | 缓存 / 离线下载 | `model/cache/*` | `ets/service/` |
+| T6.3 | 订阅 RSS（28 文件 261 KB） | `ui/rss/*`, `model/rss/*` | `ets/rss/` |
+| T6.4 | 漫画（25 文件 165 KB） | `ui/book/manga/*` | `ets/comic/` |
+| T6.5 | 翻译（139 文件 1089 KB） | 翻译相关 | `ets/translate/` |
+| T6.6 | WebDAV 备份/恢复 | `lib/webdav/*` | `ets/backup/` |
+| T6.7 | 书源导入导出（JSON） | — | `ets/backup/` |
+
+---
+
+## 3. 执行策略
+
+1. **不允许"一次全写完"**：55 万行无法单轮交付。按 P0 → P1 → P2 → P3/P5 → P4 → P6 顺序推进。
+2. **每个批次结束必须**：跑 `.compiler` 类型检查到 0 错误 + 更新本文件的状态列 + git commit。
+3. **并行方式**：同一阶段内标 A/B/C… 的任务互不依赖，可同批派发 subagent；不同阶段的同名并行位（如 P1-A 与 P2-A）含义不同，不冲突。
+4. **参考代码获取**：subagent 用 GitHub raw 拉取单个源文件精读，不要整仓 clone（103 MB 且网络不稳）：
+   `https://raw.githubusercontent.com/HapeLee/legado-with-MD3/main/<path>`
+
+---
+
+## 4. 进度台账
+
+| 阶段 | 状态 | 类型检查 | 备注 |
+|---|---|---|---|
+| P0 | 进行中 | — | 骨架完成，等待 T0.3/T0.4 |
+| P1 | 未开始 | — | |
+| P2 | 未开始 | — | JS 引擎是最大风险 |
+| P3 | 未开始 | — | |
+| P4 | 未开始 | — | 翻页引擎是最大工作量 |
+| P5 | 未开始 | — | |
+| P6 | 未开始 | — | |

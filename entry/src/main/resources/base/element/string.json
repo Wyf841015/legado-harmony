@@ -1,0 +1,12 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "CamStream 局域网手机摄像头" },
+    { "name": "EntryAbility_desc", "value": "局域网手机摄像头（推流端与观看端）" },
+    { "name": "EntryAbility_label", "value": "CamStream" },
+    { "name": "perm_internet_reason", "value": "连接局域网内的摄像头设备并推流" },
+    { "name": "perm_netinfo_reason", "value": "读取网络状态以判断连接是否可用" },
+    { "name": "perm_write_image_reason", "value": "保存画面快照与录像到相册" },
+    { "name": "perm_camera_reason", "value": "采集画面用于预览与推流" },
+    { "name": "perm_mic_reason", "value": "采集环境声音编入视频流" }
+  ]
+}

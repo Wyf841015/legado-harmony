@@ -1,0 +1,12 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "CamStream viewer module" },
+    { "name": "EntryAbility_desc", "value": "Watch a LAN camera" },
+    { "name": "EntryAbility_label", "value": "CamStream" },
+    { "name": "perm_internet_reason", "value": "Connect to camera devices on the LAN" },
+    { "name": "perm_netinfo_reason", "value": "Read network state" },
+    { "name": "perm_background_reason", "value": "Keep receiving frames while screen is off" },
+      { "name": "perm_camera_reason", "value": "Use the camera to stream to devices on the LAN" },
+    { "name": "perm_write_image_reason", "value": "Save frame snapshots to the album" }
+  ]
+}

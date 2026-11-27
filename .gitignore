@@ -1,0 +1,19 @@
+# 鸿蒙构建产物
+build/
+.hvigor/
+.cxx/
+oh_modules/
+*.har
+*.hap
+*.hsp
+
+# 类型检查系统（55M，含 node_modules 和 415 个 d.ts，不入库；由 README 说明重建方式）
+.compiler/node_modules/
+.compiler/types/
+.compiler/package-lock.json
+
+# 编辑器
+.idea/
+.vscode/
+*.iml
+.DS_Store

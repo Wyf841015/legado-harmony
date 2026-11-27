@@ -1,0 +1,6 @@
+{
+  "string": [
+    { "name": "app_name", "value": "CamStream 观看端" },
+    { "name": "app_desc", "value": "连接局域网 CamStream 手机摄像头，观看画面并遥控" }
+  ]
+}
