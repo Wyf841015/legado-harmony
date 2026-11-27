@@ -280,10 +280,11 @@ function main() {
     eq(off.length, 1, '软上限 <= 0 时不做降级');
     eq(off[0].text.length, 95, '整段照出');
 
-    // 硬上限小于软上限：硬切更碎
+    // 硬上限小于软上限：硬切更碎（最后一段仍允许 ≤ 软上限，硬切只是「找不到断点」时的粒度）
     const tighter = split(noPunct, cfg(30, 10));
-    ok(tighter.length >= 9, '硬上限调小 → 段数变多: ' + tighter.length);
+    ok(tighter.length > hard.length, `硬上限调小 → 段数变多: ${tighter.length} > ${hard.length}`);
     ok(tighter.every((s) => s.end - s.start <= 30), '仍受软上限约束');
+    eq(tighter.map((s) => s.text.length).reduce((a, b) => a + b, 0), 95, '硬切不丢字');
 
     // 有句末标点的长段：先按句切，再对超长句降级
     const mixed = '短句。' + '这一句特别长，'.repeat(6) + '结束。';
@@ -349,7 +350,7 @@ function main() {
     eq(SpeechSplitter.bracketCloserOf('【'), '】', '【 的对子是 】');
     eq(SpeechSplitter.bracketCloserOf('”'), '', '右引号不是括号左半');
     eq(SPLITTER_PROBE('你好。世界。'), 3, '句号结束位置 = 标点后一位');
-    eq(SPLITTER_PROBE('3.14 好的。'), 7, '小数点被跳过，句号才切');
+    eq(SPLITTER_PROBE('3.14 好的。'), 8, '小数点被跳过，句号才切');
     eq(SpeechSplitter.hardCutEnd('abcdef', 0, 3), 3, 'hardCutEnd 正常硬切');
     eq(SpeechSplitter.hardCutEnd('abcdef', 4, 10), 6, 'hardCutEnd 不越界');
 

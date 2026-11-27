@@ -140,7 +140,7 @@ function runAssemble(opts) {
   return PromptBuilder.assemble(req);
 }
 
-function main() {
+async function main() {
 
 /* ═══════════════════════ 测试 1：token 估算 ═══════════════════════ */
 console.log('\n[1] token 估算：中文 1 字 1 token / 英文 4 字 1 token');
