@@ -111,7 +111,7 @@ struct MyPage {
   /** 其它分区（AI 对话→设置→书签→阅读记录→缓存管理→文件管理→关于→退出） */
   private otherItems(): MenuItem[] {
     return [
-      this.mk('AI 对话', '', '\u2726', '', true, true),
+      this.mk('AI 对话', '', '\u2726', 'pages/AiChatPage', true, true),
       this.mk('设置', '', '\u2699', 'pages/SettingsPage', true, true),
       this.mk('书签', '', '\u25C7', 'pages/BookmarkPage', true, true),
       this.mk('阅读记录', '', '\u25F4', 'pages/ReadRecordPage', true, true),

@@ -98,7 +98,7 @@ export class AiChatMessage {
       return parsed as string;
     }
     if (Array.isArray(parsed)) {
-      const arr = parsed as ESObject[];
+      const arr: ESObject[] = parsed as ESObject[];
       const texts: string[] = [];
       for (let i = 0; i < arr.length; i++) {
         const item = arr[i] as Record<string, ESObject>;
@@ -160,7 +160,7 @@ export class AiChatMessage {
       }
       return out;
     }
-    const arr = parsed as ESObject[];
+    const arr: ESObject[] = parsed as ESObject[];
     for (let i = 0; i < arr.length; i++) {
       const item = arr[i] as Record<string, ESObject>;
       if (item === null || item === undefined) {

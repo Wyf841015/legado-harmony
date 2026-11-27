@@ -22,6 +22,7 @@
     "pages/DictRulePage",
     "pages/TxtTocRulePage",
     "pages/HighlightTagRulePage",
-    "pages/FileManagePage"
+    "pages/FileManagePage",
+    "pages/AiChatPage"
   ]
 }
