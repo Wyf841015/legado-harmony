@@ -131,7 +131,7 @@ struct WebViewPage {
         // 通用浏览器模式：先输地址
         Column() {
           Text('\u{1F310}')
-            .fontSize(40)
+            .fontSize(48)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ bottom: 12 })
           Text('打开一个网页')
@@ -187,7 +187,7 @@ struct WebViewPage {
       } else if (this.errorText.length > 0) {
         Column() {
           Text('\u26A0')
-            .fontSize(40)
+            .fontSize(48)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ bottom: 10 })
           Text(this.errorText)
@@ -237,7 +237,7 @@ struct WebViewPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -268,7 +268,7 @@ struct WebViewPage {
       .margin({ left: 4 })
 
       Text('\u21BB')
-        .fontSize(17)
+        .fontSize(18)
         .fontColor(this.colors.onSurfaceVariant)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -282,7 +282,7 @@ struct WebViewPage {
           }
         })
       Text('\u22EE')
-        .fontSize(17)
+        .fontSize(18)
         .fontColor(this.colors.onSurfaceVariant)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)

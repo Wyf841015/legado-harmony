@@ -156,7 +156,7 @@ struct TtsCachePage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -172,7 +172,7 @@ struct TtsCachePage {
         .margin({ left: 4 })
       Blank()
       Text('\u21BB')
-        .fontSize(17)
+        .fontSize(18)
         .fontColor(this.colors.onSurfaceVariant)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)

@@ -405,7 +405,7 @@ struct CoverAlbumsPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -445,7 +445,7 @@ struct CoverAlbumsPage {
           .fontColor(this.colors.onPrimary)
           .height(30)
           .padding({ left: 12, right: 12 })
-          .borderRadius(15)
+          .borderRadius(16)
           .backgroundColor(this.colors.primary)
           .onClick((): void => {
             this.importImages();
@@ -483,7 +483,7 @@ struct CoverAlbumsPage {
       if (this.albums.length === 0) {
         Column() {
           Text('\u25A3')
-            .fontSize(44)
+            .fontSize(48)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ bottom: 10 })
           Text('还没有相册\n建一个相册，把喜欢的图导进来')
@@ -609,7 +609,7 @@ struct CoverAlbumsPage {
       if (this.images.length === 0) {
         Column() {
           Text('\u25A3')
-            .fontSize(40)
+            .fontSize(48)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ bottom: 8 })
           Text(this.darkTab === 1 ? '还没有深色图' : '还没有浅色图')
@@ -639,8 +639,8 @@ struct CoverAlbumsPage {
                 .width(22)
                 .height(22)
                 .textAlign(TextAlign.Center)
-                .borderRadius(11)
-                .backgroundColor('#99000000')
+                .borderRadius(8)
+                .backgroundColor($r('app.color.scrim'))
                 .margin({ top: 4, right: 4 })
                 .accessibilityDescription('删除图片')
                 .onClick((): void => {

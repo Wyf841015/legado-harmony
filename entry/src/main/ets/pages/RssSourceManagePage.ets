@@ -135,7 +135,7 @@ struct RssSourceManagePage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -232,7 +232,7 @@ struct RssSourceManagePage {
         } else {
           Column() {
             Text(row.name.length > 0 ? row.name.substring(0, 1) : '?')
-              .fontSize(15)
+              .fontSize(16)
               .fontColor(this.colors.onSecondaryContainer)
           }
           .width(32)

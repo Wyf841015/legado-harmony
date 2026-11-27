@@ -112,7 +112,7 @@ struct AboutPage {
           Column() {
             Column() {
               Text('\u25A4')
-                .fontSize(36)
+                .fontSize(38)
                 .fontColor(this.colors.onPrimary)
             }
             .width(72)
@@ -199,7 +199,7 @@ struct AboutPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)

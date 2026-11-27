@@ -32,7 +32,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL,
+  HMOS_FONT_PRIMARY_DARK
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -234,7 +235,7 @@ struct CastCapsuleStylePage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -254,7 +255,7 @@ struct CastCapsuleStylePage {
         .fontColor(this.colors.onSurfaceVariant)
         .height(30)
         .padding({ left: 12, right: 12 })
-        .borderRadius(15)
+        .borderRadius(16)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
           this.resetAll();
@@ -304,15 +305,15 @@ struct CastCapsuleStylePage {
               .fontSize(HMOS_FONT_CAPTION_L)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
-                ? '#FFFFFF' : this.colors.onSurface)
+                ? HMOS_FONT_PRIMARY_DARK : this.colors.onSurface)
               .margin({ left: this.showAvatar ? 6 : 10 })
           }
           // 音色池
           if (this.showPool) {
             Text('默认音色')
-              .fontSize(10)
+              .fontSize(12)
               .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
-                ? '#CCFFFFFF' : this.colors.onSurfaceVariant)
+                ? Md3ColorScheme.withAlpha(HMOS_FONT_PRIMARY_DARK, 0.8) : this.colors.onSurfaceVariant)
               .margin({ left: 6 })
           }
           Blank()
@@ -374,7 +375,7 @@ struct CastCapsuleStylePage {
               Column()
                 .width(12)
                 .height(12)
-                .borderRadius(6)
+                .borderRadius(8)
                 .backgroundColor(hexColor(c.value))
                 .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2) })
                 .margin({ right: 5 })
@@ -385,7 +386,7 @@ struct CastCapsuleStylePage {
           }
           .height(28)
           .padding({ left: 10, right: 10 })
-          .borderRadius(14)
+          .borderRadius(16)
           .backgroundColor(this.bgColor === c.value
             ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12)
             : this.colors.surfaceContainer)

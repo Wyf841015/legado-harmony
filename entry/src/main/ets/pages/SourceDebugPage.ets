@@ -268,7 +268,7 @@ struct SourceDebugPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -288,7 +288,7 @@ struct SourceDebugPage {
         .fontColor(this.running ? this.colors.onSurfaceVariant : this.colors.onPrimary)
         .height(30)
         .padding({ left: 16, right: 16 })
-        .borderRadius(15)
+        .borderRadius(16)
         .backgroundColor(this.running ? this.colors.surfaceContainerHigh : this.colors.primary)
         .onClick((): void => {
           this.runDebug().catch((e: Error) => {
@@ -461,7 +461,7 @@ struct SourceDebugPage {
         Column() {
           Row() {
             Text(s.ok ? '\u2713' : '\u2715')
-              .fontSize(13)
+              .fontSize(14)
               .fontColor(this.okColor(s.ok))
               .width(18)
             Text(s.title)

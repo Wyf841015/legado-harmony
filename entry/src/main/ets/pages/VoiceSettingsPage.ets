@@ -387,7 +387,7 @@ struct VoiceSettingsPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -403,11 +403,11 @@ struct VoiceSettingsPage {
         .margin({ left: 4 })
       Blank()
       Text('云引擎')
-        .fontSize(13)
+        .fontSize(14)
         .fontColor(this.colors.primary)
         .height(30)
         .padding({ left: 10, right: 10 })
-        .borderRadius(15)
+        .borderRadius(16)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .margin({ right: 6 })
         .accessibilityDescription('云 TTS 引擎')
@@ -417,7 +417,7 @@ struct VoiceSettingsPage {
           });
         })
       Text('\u266B')
-        .fontSize(15)
+        .fontSize(16)
         .fontColor(this.colors.onSurfaceVariant)
         .width(32)
         .height(32)

@@ -280,7 +280,7 @@ struct ImportLocalPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -308,7 +308,7 @@ struct ImportLocalPage {
   pickCard() {
     Column() {
       Text('\uFF0B')
-        .fontSize(36)
+        .fontSize(38)
         .fontColor(this.colors.primary)
         .margin({ bottom: 8 })
       Text(this.fileName.length > 0 ? this.fileName : '选择本地文件')

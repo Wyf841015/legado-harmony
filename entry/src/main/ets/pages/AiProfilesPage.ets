@@ -354,7 +354,7 @@ struct AiProfilesPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -656,7 +656,7 @@ struct AiProfilesPage {
   emptyView(text: string) {
     Column() {
       Text('\u2726')
-        .fontSize(44)
+        .fontSize(48)
         .fontColor(this.colors.onSurfaceVariant)
         .margin({ bottom: 10 })
       Text(text)
@@ -735,7 +735,7 @@ struct AiProfilesPage {
                     .fontColor(this.fTaskType === t ? this.colors.onPrimary : this.colors.onSurfaceVariant)
                     .height(28)
                     .padding({ left: 12, right: 12 })
-                    .borderRadius(14)
+                    .borderRadius(16)
                     .backgroundColor(this.fTaskType === t ? this.colors.primary : this.colors.surfaceContainer)
                     .margin({ right: 6, bottom: 6 })
                     .onClick((): void => {

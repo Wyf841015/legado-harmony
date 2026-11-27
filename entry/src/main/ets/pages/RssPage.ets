@@ -341,7 +341,7 @@ struct RssPage {
         } else {
           Column() {
             Text(row.name.length > 0 ? row.name.substring(0, 1) : '?')
-              .fontSize(22)
+              .fontSize(24)
               .fontColor(this.colors.onSecondaryContainer)
           }
           .width(52)

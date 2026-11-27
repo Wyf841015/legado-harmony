@@ -103,7 +103,7 @@ struct SettingsSearchPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -205,7 +205,7 @@ struct SettingsSearchPage {
   emptyCard() {
     Column() {
       Text('\u2315')
-        .fontSize(44)
+        .fontSize(48)
         .fontColor(this.colors.onSurfaceVariant)
         .margin({ bottom: 10 })
       Text(`没有找到包含「${this.keyword}」的设置项`)

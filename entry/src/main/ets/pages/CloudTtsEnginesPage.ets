@@ -367,7 +367,7 @@ struct CloudTtsEnginesPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -409,7 +409,7 @@ struct CloudTtsEnginesPage {
       Row() {
         Column() {
           Text(`${this.bundles.length}`)
-            .fontSize(26)
+            .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.colors.onSurface)
           Text('云引擎')
@@ -420,7 +420,7 @@ struct CloudTtsEnginesPage {
         .alignItems(HorizontalAlign.Start)
         Column() {
           Text(`${this.voiceCount()}`)
-            .fontSize(26)
+            .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.colors.primary)
           Text('音色')
@@ -568,7 +568,7 @@ struct CloudTtsEnginesPage {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
               Text('\u2715')
-                .fontSize(13)
+                .fontSize(14)
                 .fontColor(this.colors.onSurfaceVariant)
                 .width(28)
                 .height(28)
@@ -595,7 +595,7 @@ struct CloudTtsEnginesPage {
   emptyCard() {
     Column() {
       Text('\u266B')
-        .fontSize(44)
+        .fontSize(48)
         .fontColor(this.colors.onSurfaceVariant)
         .margin({ bottom: 10 })
       Text('还没有云 TTS 引擎\n朗读会走系统 TTS；加上云引擎后可选更多音色')
@@ -675,7 +675,7 @@ struct CloudTtsEnginesPage {
                   .fontColor(this.fProviderIdx === idx ? this.colors.onPrimary : this.colors.onSurfaceVariant)
                   .height(28)
                   .padding({ left: 10, right: 10 })
-                  .borderRadius(14)
+                  .borderRadius(16)
                   .backgroundColor(this.fProviderIdx === idx ? this.colors.primary : this.colors.surfaceContainer)
                   .margin({ right: 6, bottom: 6 })
                   .onClick((): void => {

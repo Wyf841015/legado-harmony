@@ -593,7 +593,7 @@ export struct ReaderPage {
                       color: this.vm.themeMode === mode ? this.vm.accentColor() : this.vm.dividerColor()
                     })
                   Text(this.themeLabel(mode))
-                    .fontSize(10)
+                    .fontSize(12)
                     .fontColor(this.vm.secondaryColor())
                     .margin({ top: 4 })
                 }

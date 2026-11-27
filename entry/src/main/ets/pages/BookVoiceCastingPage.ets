@@ -261,7 +261,7 @@ struct BookVoiceCastingPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -535,7 +535,7 @@ struct BookVoiceCastingPage {
                     .layoutWeight(1)
                   if (this.edVoiceId === v.speakerId) {
                     Text('\u2713')
-                      .fontSize(13)
+                      .fontSize(14)
                       .fontColor(this.colors.primary)
                   }
                 }

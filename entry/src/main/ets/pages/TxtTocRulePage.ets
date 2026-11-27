@@ -152,7 +152,7 @@ struct TxtTocRulePage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -171,7 +171,7 @@ struct TxtTocRulePage {
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
       Text('预览')
-        .fontSize(13)
+        .fontSize(14)
         .fontColor(this.colors.primary)
         .height(32)
         .padding({ left: 12, right: 12 })

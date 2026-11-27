@@ -14,6 +14,7 @@
  *   BottomNav({ current: MainTab.SHELF, onSelect: (tab: MainTab): void => { ... } })
  */
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { HIcon } from './HarmonyIcon';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_FULL, HMOS_DURATION_LOCAL
@@ -40,15 +41,18 @@ export enum MainTab {
 /** 单个 tab 的静态描述 */
 class TabDef {
   tab: MainTab = MainTab.HOME;
-  /** 字形（无图标资源，用等宽几何符号，避免依赖 sys.symbol 是否齐全） */
+  /** 旧字形字段，保留兼容 glyphOfTab() 的调用点 */
   glyph: string = '';
+  /** HarmonyOS 7 矢量图标名（ui/HarmonyIcon.ets） */
+  icon: string = '';
   label: string = '';
   /** 目标路由（空串 = 尚未实现，点击给提示） */
   route: string = '';
 
-  constructor(tab: MainTab, glyph: string, label: string, route: string) {
+  constructor(tab: MainTab, icon: string, label: string, route: string) {
     this.tab = tab;
-    this.glyph = glyph;
+    this.icon = icon;
+    this.glyph = icon;
     this.label = label;
     this.route = route;
   }
@@ -60,11 +64,11 @@ class TabDef {
  */
 const TABS: TabDef[] = [
   // 路由为空串 = 该 tab 尚未移植，点击时给明确提示（不做无效跳转，避免白屏）
-  new TabDef(MainTab.HOME, '\u2302', '首页', 'pages/HomePage'),
-  new TabDef(MainTab.SHELF, '\u25A4', '书架', 'pages/BookshelfPage'),
-  new TabDef(MainTab.DISCOVERY, '\u25CE', '发现', 'pages/DiscoveryPage'),
-  new TabDef(MainTab.RSS, '\u25D5', '订阅', 'pages/RssPage'),
-  new TabDef(MainTab.MINE, '\u263A', '我的', 'pages/MyPage'),
+  new TabDef(MainTab.HOME, 'home', '首页', 'pages/HomePage'),
+  new TabDef(MainTab.SHELF, 'bookshelf', '书架', 'pages/BookshelfPage'),
+  new TabDef(MainTab.DISCOVERY, 'discover', '发现', 'pages/DiscoveryPage'),
+  new TabDef(MainTab.RSS, 'rss', '订阅', 'pages/RssPage'),
+  new TabDef(MainTab.MINE, 'person', '我的', 'pages/MyPage'),
 ];
 
 /** 按 tab 取目标路由（空串 = 尚未实现） */
@@ -133,9 +137,7 @@ export struct BottomNav {
       if (this.current === def.tab) {
         // 选中：胶囊高亮 + 字形 + 文字
         Row({ space: 6 }) {
-          Text(def.glyph)
-            .fontSize(HMOS_FONT_SUBTITLE_L)
-            .fontColor(this.colors.primary)
+          HIcon({ name: def.icon, iconSize: 24, color: this.colors.primary })
           Text(def.label)
             .fontSize(HMOS_FONT_CAPTION_M + 2)
             .fontColor(this.colors.primary)
@@ -147,9 +149,7 @@ export struct BottomNav {
         .backgroundColor(this.selectedPill())
       } else {
         // 未选中：只显示字形（与 legado 上游一致）
-        Text(def.glyph)
-          .fontSize(22)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: def.icon, iconSize: 24, color: this.colors.onSurfaceVariant })
           .height(32)
       }
     }

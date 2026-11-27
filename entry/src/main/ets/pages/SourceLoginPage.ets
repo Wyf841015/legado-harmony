@@ -208,7 +208,7 @@ struct SourceLoginPage {
   topBar() {
     Row() {
       Text('\u2039')
-        .fontSize(22)
+        .fontSize(24)
         .fontColor(this.colors.onSurface)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -228,7 +228,7 @@ struct SourceLoginPage {
         .fontColor(this.colors.primary)
         .height(30)
         .padding({ left: 12, right: 12 })
-        .borderRadius(15)
+        .borderRadius(16)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .margin({ right: 6 })
         .onClick((): void => {
@@ -238,7 +238,7 @@ struct SourceLoginPage {
           });
         })
       Text('\u21BB')
-        .fontSize(17)
+        .fontSize(18)
         .fontColor(this.colors.onSurfaceVariant)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
@@ -266,7 +266,7 @@ struct SourceLoginPage {
       Row() {
         Column() {
           Text(`${this.rows.length}`)
-            .fontSize(26)
+            .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.colors.onSurface)
           Text('可登录书源')
@@ -277,7 +277,7 @@ struct SourceLoginPage {
         .alignItems(HorizontalAlign.Start)
         Column() {
           Text(`${this.loggedCount()}`)
-            .fontSize(26)
+            .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.colors.primary)
           Text('已保存登录')
@@ -396,7 +396,7 @@ struct SourceLoginPage {
   emptyCard() {
     Column() {
       Text('\u26BF')
-        .fontSize(44)
+        .fontSize(48)
         .fontColor(this.colors.onSurfaceVariant)
         .margin({ bottom: 10 })
       Text(this.onlyLoginSources

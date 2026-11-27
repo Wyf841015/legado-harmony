@@ -887,7 +887,7 @@ export struct BookInfoPage {
               .layoutWeight(1)
             if (item.isVip) {
               Text('VIP')
-                .fontSize(10)
+                .fontSize(12)
                 .fontColor(this.colors.error)
             }
           }
@@ -972,14 +972,14 @@ export struct BookInfoPage {
 
                 Row({ space: 8 }) {
                   Text(item.chapterCountText())
-                    .fontSize(10)
+                    .fontSize(12)
                     .fontColor(this.tertiaryColor())
                   Text(item.respondTimeText())
-                    .fontSize(10)
+                    .fontSize(12)
                     .fontColor(this.tertiaryColor())
                   if (item.latestChapterTitle.length > 0) {
                     Text(item.latestChapterTitle)
-                      .fontSize(10)
+                      .fontSize(12)
                       .fontColor(this.tertiaryColor())
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
