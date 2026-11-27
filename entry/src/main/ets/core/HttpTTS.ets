@@ -226,8 +226,10 @@ export class HttpTTS {
 
   /**
    * 从 JSON 数组还原（上游 fromJsonArray 的对应物）。
-   * 与上游的差异：上游遇到坏元素 getOrThrow 整批失败，这里跳过坏元素、留下能用的源 ——
-   * 用户导入一个 200 条的源列表时，不该因为第 3 条少了 url 就全丢掉。
+   * 与上游的差异：上游遇到坏元素 getOrThrow **整批失败**；这里逐条降级 ——
+   * 非对象元素直接跳过，字段缺失/类型不符的元素退化成「字段为默认值」的实例。
+   * 用户导入一个 200 条的源列表时，不该因为第 3 条少了 url 就全丢掉
+   * （能不能用由调用方按 hasUrlTemplate() 筛）。
    */
   static fromJsonArray(text: string): HttpTTS[] {
     const out: HttpTTS[] = [];

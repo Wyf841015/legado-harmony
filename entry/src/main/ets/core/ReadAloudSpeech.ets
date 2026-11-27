@@ -145,7 +145,11 @@ export class ReadAloudSpeech {
   /** 主键（上游 String）：分配角色、绑定表都按它引用 */
   id: string = '';
 
-  /** 引擎种类，取值见 READ_ALOUD_ENGINE_*（与 TtsEngineKind 同值，进缓存 key 的引擎段） */
+  /**
+   * 引擎种类，取值见 READ_ALOUD_ENGINE_*（与 TtsEngineKind 同值，进缓存 key 的引擎段）。
+   * 默认 http（最常见的源）；写入时必须按实际引擎赋值 —— 默认值只是让无参构造可用，
+   * 它会让「系统 TTS 音色」被误记成 http 源音色。
+   */
   engineType: string = READ_ALOUD_ENGINE_HTTP;
 
   /** 引擎 id：httpTTS 源用 HttpTTS.id，云端引擎用 CloudTtsEngineEntity.id，系统 TTS 留空 */
