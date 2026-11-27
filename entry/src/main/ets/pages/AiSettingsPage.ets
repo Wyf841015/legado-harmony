@@ -363,19 +363,30 @@ struct AiSettingsPage {
   @Builder
   limitsCard() {
     Column() {
-      Text('尚未移植')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.tertiary)
-        .width('100%')
-        .margin({ bottom: 6 })
-      Text('· 模型档案（ai_model_profiles）：上游用于按模型配置上下文窗口/价格\n'
-        + '· 提示词预设（ai_prompt_presets）与摘要任务（ai_task_presets）\n'
-        + '以上三张表已建但还没有编辑界面，需要时会按同样的模式补齐。')
+      Row() {
+        Text('模型档案 / 提示词 / 摘要任务')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text('\u203A')
+          .fontSize(16)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+      Text('按模型配置上下文窗口与输出上限、管理提示词与任务预设')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
-        .lineHeight(18)
+        .margin({ top: 2 })
     }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .onClick((): void => {
+      router.pushUrl({ url: 'pages/AiProfilesPage', params: { tab: 'model' } }).catch(() => {});
+    })
     .width('100%')
     .padding(HMOS_GAP_CARD)
     .margin({ top: HMOS_GAP_CARD })

@@ -50,6 +50,7 @@
     "pages/TxtTocRulePreviewPage",
     "pages/WebViewPage",
     "pages/SettingsSearchPage",
-    "pages/SourceLoginPage"
+    "pages/SourceLoginPage",
+    "pages/AiProfilesPage"
   ]
 }

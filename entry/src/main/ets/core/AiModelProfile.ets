@@ -176,7 +176,7 @@ export class AiModelProfile {
     }
     if (raw.charAt(0) === '[') {
       try {
-        const arr = JSON.parse(raw) as ESObject[];
+        const arr: ESObject = JSON.parse(raw) as ESObject[];
         if (arr !== null && arr !== undefined && Array.isArray(arr)) {
           for (let i = 0; i < arr.length; i++) {
             const item: ESObject = arr[i];
