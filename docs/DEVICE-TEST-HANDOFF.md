@@ -1,19 +1,26 @@
 # 真机闭环测试交接文档（DEVICE-TEST-HANDOFF）
 
-> 交付基线：`7db0436`（含死代码清理后的编译 0 错误 / 195 诊断）。
+> 交付基线：`fbad5e8`（**真编译 BUILD SUCCESSFUL / 0 ERROR，产出 `entry-default-unsigned.hap` 6.7MB**）。
 > 交接对象：有 DevEco Studio / 真机 / 完整 HarmonyOS SDK 的闭环测试 agent。
 > 工程根：`/vol3/1000/hermes/legado-harmony`，包名 `com.hermes.legado`，API 26。
+> 编译环境：`/vol2/1000/DevEco`（华为官方 Command Line Tools 26.0.0.865 / hvigor 6.26.9 / JDK 21），详见其 `SETUP.md`。
 
 ## 0. 一句话背景
 
 Android 开源阅读 legado（GPL-3.0）→ HarmonyOS ArkTS 全量重写。
-**本机（开发环境）无 SDK / 无真机，所有 UI 的运行时行为从未验证过**——
-静态层面已做到：全量编译 0 错误、全部业务逻辑进 ViewModel 并有 Node 转译断言。
-真机侧要做的就是把「能编译」变成「能运行」。
+**本机（开发环境）已能真编译出 HAP，但没有真机，所有 UI 的运行时行为从未验证过**——
+静态层面已做到：真 ArkTS 编译器 `assembleHap` 0 ERROR、全部业务逻辑进 ViewModel 并有 Node 转译断言、
+自制检查器 0 错误、25 个测试脚本全绿。真机侧要做的就是把「能编译」变成「能运行」。
+
+> 历史：首次真编译曾暴露 63 个 ArkTS 语义错误（自制检查器抓不到），已全部修复于 `fbad5e8`，
+> 完整诊断与修法见 `/vol2/1000/DevEco/COMPILE-ERRORS.md`。
 
 ## 1. 环境与验证命令（在开发机 / 真机侧各跑一次）
 
 ```bash
+# 真编译（本机可用）：BUILD SUCCESSFUL / 0 ERROR，产出未签名 HAP
+bash /vol2/1000/DevEco/scripts/build.sh
+
 # 静态全量（本机可用）：0 错误 / 195 诊断 / 22 文件为基线
 cd /vol3/1000/hermes/legado-harmony/.compiler && ./run.sh
 

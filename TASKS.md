@@ -46,10 +46,21 @@
 | ArkWeb 同步 proxy | 能否同步拿 `java.ajax()` 响应体——书源 JS 引擎关键路径，**真机最先验证** |
 | 上游 5.5 万行 UI 的完整复刻 | 当前 11 页覆盖主链路（书架/阅读/详情/搜索/书源/设置/朗读/TTS配置/缓存/下载/备份），其余次要页面未做 |
 
-### 检查器的两个已知缺陷（会误导判断）
+> **2026-11-27 更新**：本机已装华为官方 Command Line Tools 26.0.0.865（`/vol2/1000/DevEco`），
+> 首次真编译暴露 63 个 ArkTS 语义错误（自制检查器全漏），已全部修复于 `fbad5e8`，
+> 现 `BUILD SUCCESSFUL` / 0 ERROR，产出未签名 HAP 6.7MB。
+> 因此**「编译能否通过」不再依赖真机**，真机侧只剩运行时行为与签名安装。
+> 完整诊断见 `/vol2/1000/DevEco/COMPILE-ERRORS.md`。
+
+### 检查器的三个已知缺陷（会误导判断）
 
 1. **单文件模式对含 `@Builder` 的项目不可用**：只预处理命令行显式列出的文件，被 import 的页面走原始内容 → `@Builder` 体原样喂给 TS parser → 报几十个假错。页面一律用全量 `./run.sh`
 2. **`build()` 体被整个清空**：UI 层零类型检查。已在代码库层面应对——逻辑全部挪出 `build()`
+3. **只做 TS 类型检查，不做 ArkTS 语义约束**（最重要）：自制检查器用 ohos-typescript 4.9.5，
+   禁 `any`/`unknown`、禁 prototype 赋值/Function.call、组件命名与字段冲突、import 位置、
+   `Dimension` branded 类型、结构化类型等 **ArkTS 子集规则一条都不检查** —— 曾出现
+   「自制 0 错误、真编译器 63 错误」。`./run.sh` 只能当快速语法检查，
+   验收一律以 `bash /vol2/1000/DevEco/scripts/build.sh` 的真编译为准。
 
 详见 `docs/tech-debt.md`。
 

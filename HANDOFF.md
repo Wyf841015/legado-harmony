@@ -173,14 +173,15 @@ entry/src/main/ets/
 
 ## 8. 构建
 
+本机已有华为官方 Command Line Tools 26.0.0.865（装在 `/vol2/1000/DevEco`），可真编译出 HAP：
+
 ```bash
-# 本机没有鸿蒙 SDK / DevEco / hvigor / ohpm，无法出 HAP
-# 需要你在有 DevEco Studio 的环境里：
-#   1. 用 DevEco Studio 打开 /vol3/1000/hermes/legado-harmony
-#   2. 确认 SDK 为 API 26
-#   3. Build > Build Hap(s)
+bash /vol2/1000/DevEco/scripts/build.sh
+# → BUILD SUCCESSFUL / 0 ERROR
+# → entry/build/default/outputs/default/entry-default-unsigned.hap（未签名，6.7MB）
 ```
 
+产出为**未签名** HAP，真机安装需要签名证书与 profile（见 §6 真机 agent 部分）。
 `build-profile.json5` 已配好三个版本字段为 `26.0.0`，`AppScope/app.json5` 是 `com.hermes.legado`。
 
 ---
