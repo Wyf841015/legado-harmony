@@ -954,6 +954,12 @@ export class AnalyzeRule implements SourceRuleHost {
   // ── 注入 ──
   private jsBridge: JsBridgeLike | null = null;
   private variableStore: RuleVariableStore | null = null;
+  /**
+   * 可选正文解码钩子（字体反爬等后处理）。null = 关闭，主链零影响。
+   * 由调用方构造好 FontAntiCrawler.makeDecoder() 返回的闭包后注入；
+   * AnalyzeRule 自身不 import FontAntiCrawler，依赖方向保持单向。
+   */
+  textDecoder: ((text: string) => string) | null = null;
 
   // ── 变量表与诊断 ──
   private variables: Map<string, string> = new Map<string, string>();
@@ -1318,12 +1324,25 @@ export class AnalyzeRule implements SourceRuleHost {
    * 含 `&` 时自动反转义（与上游 `unescape = true` 一致）。
    */
   getString(rule: string, mContent: ESObject | null = null): string {
-    return this.runString(this.splitSourceRule(rule), mContent, true);
+    return this.applyTextDecoder(this.runString(this.splitSourceRule(rule), mContent, true));
   }
 
   /** 取单值但不反转义（对应上游 `getString(rule, unescape = false)`；ArkTS 不能重载） */
   getStringUnescaped(rule: string, mContent: ESObject | null = null): string {
-    return this.runString(this.splitSourceRule(rule), mContent, false);
+    return this.applyTextDecoder(this.runString(this.splitSourceRule(rule), mContent, false));
+  }
+
+  /** 可选正文解码钩子；未注入/null 时零开销，钩子抛错时原样返回（降级不中断主链） */
+  private applyTextDecoder(text: string): string {
+    const decoder: ((text: string) => string) | null = this.textDecoder;
+    if (decoder === null || text.length === 0) {
+      return text;
+    }
+    try {
+      return decoder(text);
+    } catch (e) {
+      return text;
+    }
   }
 
   /**
@@ -1344,7 +1363,16 @@ export class AnalyzeRule implements SourceRuleHost {
    */
   getStringList(rule: string, mContent: ESObject | null = null): string[] {
     const result: ESObject = this.runList(this.splitSourceRule(rule), mContent);
-    return AnalyzeRule.listToText(result);
+    const texts: string[] = AnalyzeRule.listToText(result);
+    const decoder: ((text: string) => string) | null = this.textDecoder;
+    if (decoder === null) {
+      return texts;
+    }
+    // 与 getString 同一钩子；逐项 try/catch，单项失败不影响其他项
+    for (let i = 0; i < texts.length; i++) {
+      texts[i] = this.applyTextDecoder(texts[i]);
+    }
+    return texts;
   }
 
   /**
