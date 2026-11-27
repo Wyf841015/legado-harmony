@@ -70,3 +70,46 @@
 
 **规则**：并行 subagent 运行期间**不要动** `.compiler/`、`data/db/Schema.ets`、`CONVENTIONS.md`
 这类被所有 agent 读的共享文件。要改就等它们全部返回。
+
+---
+
+## TD-7 `utils/Crypto.ets` —— 做了但**没有使用场景**（我基于错误假设做的）
+
+**现状**：1140 行，105 条断言（与 Node crypto / OpenSSL 逐字节对照，FIPS 向量验证过），
+实现 MD5/SHA 系列、HMAC、AES-128/192/256 × CBC/ECB × PKCS7、RSA PKCS1_v1.5、单 DES（3DES-EDE 等价）。
+**全工程无人 import。**
+
+**为什么无人用（查证过程）**：
+- 当初做它的理由是「补上 JS bridge 需要的 AES/RSA/HMAC/DES」——**这个前提是错的**
+- 上游 `help/JsExtensions.kt`（100 签名 / 66 独立方法名）的加密类方法**只有**：
+  `base64Encode` / `base64Decode` / `base64DecodeToByteArray` / `hexEncodeToString` /
+  `hexDecodeToString` / `hexDecodeToByteArray`
+- 书源规则里搜不到任何 `java.aes*` / `java.rsa*` 形式的调用
+- 上游全仓唯一用 `Cipher.getInstance` 的地方是
+  `data/repository/manga/translation/MangaCloudOcrProtocol.kt`（漫画云 OCR 协议）
+
+**结论**：这不影响任何功能，但**别误以为书源的加密能力靠它**。
+书源能用到的加密就是 `JavaBridge` 里那几个（base64/hex/md5），那条链是通的。
+
+**什么时候该动它**：
+- 实现漫画云 OCR 时，把它接到 `MangaCloudOcrProtocol` 的等价实现上
+- 或者将来做加密备份、加密书源时
+- 在那之前它就是一堆经过验证的死代码；**不必删**（重写成本高于留着），但别在架构图里画它
+
+---
+
+## TD-8 五个「做完没接线」的模块
+
+第二轮审计（检测「声明了但无人 import」）扫出这些，都已确认状态：
+
+| 模块 | 行数 | 状态 |
+|---|---|---|
+| `book/{Epub,Mobi,Pdf,Umd,Markdown}Parser` | 9767 | **修复中** —— 建 `LocalBookLoader` 统一分发并接进 `ReadBookViewModel` |
+| `rule/TtfDecoder.ets` | 1621 | **修复中** —— 建 `FontAntiCrawler` 接进 `AnalyzeRule` |
+| `utils/Crypto.ets` | 1140 | 见 TD-7，**确认无场景**，保留不动 |
+| `service/{BookDownloader,CacheManager}` | 1170 | **等 UI** —— 缓存管理页未做 |
+| `backup/BackupManager.ets` | 1099 | **等 UI** —— 备份恢复页未做 |
+| `theme/ImmersiveMaterialConfig.ets` | — | **等 UI** —— 液态玻璃是可选视觉特性，未启用 |
+
+**教训**：「模块完成」和「功能可用」是两件事。分批派工时每批都被约束「不改其他目录」，
+于是每个模块都完美自洽，但装配层无人负责。**每轮必须跑一次这个审计。**
