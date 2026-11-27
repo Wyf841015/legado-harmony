@@ -267,6 +267,36 @@ export class TtsTemplate {
     return bytes;
   }
 
+  /**
+   * 只在「字节看起来是 JSON 文本」时解码成字符串，否则返回空串。
+   * 用途：按 ARRAY_BUFFER 取回来的响应可能是音频也可能是 JSON，
+   * 不能无条件当文本解码（音频会被解成乱码，白占内存）。
+   */
+  static jsonishDecode(bytes: Uint8Array): string {
+    let i: number = 0;
+    // 跳过 BOM 与前导空白
+    while (i < bytes.length) {
+      const b: number = bytes[i];
+      if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) {
+        i++;
+        continue;
+      }
+      if (b === 0xef && i + 2 < bytes.length && bytes[i + 1] === 0xbb && bytes[i + 2] === 0xbf) {
+        i += 3;
+        continue;
+      }
+      break;
+    }
+    if (i >= bytes.length) {
+      return '';
+    }
+    const first: number = bytes[i];
+    if (first !== 0x7b && first !== 0x5b) {
+      return '';
+    }
+    return TtsBase64.utf8Decode(bytes);
+  }
+
   /** RFC 3986 百分号编码（相当于 encodeURIComponent，但不依赖平台实现） */
   static encodeComponent(text: string): string {
     const bytes: Uint8Array = TtsTemplate.utf8Bytes(text);

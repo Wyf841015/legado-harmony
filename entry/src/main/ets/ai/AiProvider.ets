@@ -669,7 +669,7 @@ export class OpenAiCompatProvider implements AiProvider {
       out.text = JsonUtils.getString(first, 'text', '');
     }
 
-    if (out.text.length === 0) {
+    if (out.text.trim().length === 0) {
       if (out.reasoning.length > 0) {
         throw new AiProviderError(providerName, '响应解析', 0,
           '只返回了思考内容（reasoning），未返回正文；该模型可能需要关闭 thinking');
@@ -797,7 +797,7 @@ export class OpenAiCompatProvider implements AiProvider {
     }
     out.text = texts.join('');
     out.reasoning = thinkings.join('');
-    if (out.text.length === 0) {
+    if (out.text.trim().length === 0) {
       if (out.reasoning.length > 0) {
         throw new AiProviderError(providerName, '流式累加', 0,
           '只累加到思考内容，没有正文；该模型可能需要关闭 thinking');
