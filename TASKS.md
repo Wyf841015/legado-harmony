@@ -8,14 +8,17 @@
 
 ## 📊 实际进度快照（滚动更新）
 
+> **2026-11-27 终态**：全部可离线完成的工作已收尾，进入真机闭环测试阶段。
+> 交接文档：`docs/DEVICE-TEST-HANDOFF.md`（11 页验收点 / UNVERIFIED 优先级 / 真机坑）。
+
 | 指标 | 实测值 |
 |---|---|
-| 代码规模 | **155 文件 / 103,369 行** |
+| 代码规模 | **173 文件 / 108,904 行** |
 | 类型检查 | **0 错误**（195 条 TS28040 提示，按 §6 允许忽略） |
-| 行为断言 | **15 套件 / 3,469 条 / 0 失败** |
-| 实体覆盖 | **52 / 59**（上游 `data/entities`） |
-| 页面 | **8 个**，全部在 `main_pages.json` 注册 |
-| commit | 38 个 |
+| 行为断言 | **21 套件 / ~4,430 条 / 0 失败** |
+| 实体覆盖 | **59 / 59**（上游 `data/entities`，AI 8 + 朗读语音 12 已补齐） |
+| 页面 | **11 个**，全部在 `main_pages.json` 注册，**全部可达**（设置页「更多」→ 书源/缓存/备份；书详情 → 下载管理） |
+| commit | HEAD `d008b65`（工作树干净） |
 
 ### 已完成的层
 
@@ -26,22 +29,22 @@
 | **本地书** | TXT(1270) · EPUB(1572) · MOBI(1812) · PDF(3333) · UMD(937) · Markdown(2113) | **高**（131 条断言 + 真实文件） |
 | **网络** | HttpClient(899) · CookieStore(587) · Semaphore(363) · Crypto(1140) | **中高**（105 条与 Node crypto 逐字节对照） |
 | **服务** | ChapterCache/BookDownloader/CacheManager(2025) · 书源导入导出+WebDAV(2734) | **中高**（278 条断言） |
-| **UI** | 11 组件 · 8 页面 · 6 ViewModel | **逻辑高 / UI 零**（见 `docs/UI-layer-verification-limits.md`） |
+| **UI** | 11 组件 · 11 页面 · 9 ViewModel | **逻辑高 / UI 零**（见 `docs/UI-layer-verification-limits.md`） |
 | **朗读** | SpeechSplitter(536) · TtsEngine(912) · ReadAloudController(851) · SpeechCache · Transport | **中高**（303 条断言，播放器走接口注入未真机验） |
 | **AI** | AiProvider(822) · PromptBuilder(651) · ChatSession(516) · AiTaskRunner(495) | **高**（850 条断言） |
 | **翻译/字典** | TranslateEngine(519) · TranslateBatcher(624) · DictLookup · TranslateCache(334) | **高**（264 条断言） |
 | **RSS** | RssParser · RssContentExtractor · RssSubscriber · RssRefreshScheduler | **中高**（228 条断言） |
 | **漫画** | MangaPageParser · MangaLoader · MangaReaderState · LocalMangaScanner | **中高**（292 条断言） |
-| **入口层** | EntryAbility · module.json5 · 8 页路由 · 应用图标 | 编译级 |
+| **入口层** | EntryAbility · module.json5 · 11 页路由 · 应用图标 | 编译级 |
 
-### 剩余未完成
+### 剩余未完成（全部依赖真机）
 
 | 项 | 说明 |
 |---|---|
-| 8 个实体 | BookContentProcess / BookMarking / ChapterRoleAssignment / ExactChapterPageCountEntity / KeyboardAssist / RuleSub / Server / TranslationCache（进行中） |
-| **真机闭环测试** | **全部为零** —— 交给接手的开发者，见 `HANDOFF.md` |
+| **真机闭环测试** | 交给有 SDK/真机的 agent，开工文档 `docs/DEVICE-TEST-HANDOFF.md` |
 | UI 层视觉/交互 | `build()` 体无法静态检查，只能真机验 |
-| 上游 5.5 万行 UI 的完整复刻 | 当前 8 页覆盖主链路（书架/阅读/详情/搜索/书源/设置/朗读/TTS配置），其余页面未做 |
+| ArkWeb 同步 proxy | 能否同步拿 `java.ajax()` 响应体——书源 JS 引擎关键路径，**真机最先验证** |
+| 上游 5.5 万行 UI 的完整复刻 | 当前 11 页覆盖主链路（书架/阅读/详情/搜索/书源/设置/朗读/TTS配置/缓存/下载/备份），其余次要页面未做 |
 
 ### 检查器的两个已知缺陷（会误导判断）
 
@@ -176,14 +179,8 @@
 
 | 阶段 | 状态 | 类型检查 | 备注 |
 |---|---|---|---|
-| P0 | ✅ **完成** | **0 错误 / 23 文件 / 11409 行** | T0.1 骨架 ✅ / T0.2 类型检查系统 ✅ / T0.3 核心实体 ✅（11 文件 3204 行）/ T0.4 工具层 ✅（5 文件 3733 行） |
-| P1 | **进行中** | — | T1.1 建表 DDL+relationalStore 封装 ⏳ / T1.2 DAO ⏳（两路并行）；T1.3-T1.5 Repository 待启动 |
-| P2 | **大半完成** | **0 错误 / 37 文件 / 26396 行** | T2.1 HTTP ✅ / T2.2 HTML ✅ / T2.4 JSONPath ✅ / T2.5 TTF+正则 ✅ / T2.3 XPath ⏳ / T2.6 JS引擎 J1 ⏳ / T2.7 引擎主控待启动 |
-| P3 | 部分完成 | — | T3.1 主题系统 ✅（10 套配色 + API 26 沉浸材质）；T3.2/T3.3 组件库待启动 |
-| P4 | 未开始 | — | 翻页引擎是最大工作量 |
-| P5 | 未开始 | — | |
-| P6 | 未开始 | — | |
-
+| **P0–P6 全部** | ✅ **离线部分全部完成**（2026-11-27 终态） | **0 错误 / 195 诊断 / 22 文件** | 173 文件 / 108,904 行 / 21 套件 ~4,430 断言 0 失败 / 11 页全注册全接线；历史分阶段明细见 git log，终态交接见 `docs/DEVICE-TEST-HANDOFF.md` |
+  
 ## 5. 已踩过的坑（避免重复）
 
 | 坑 | 现象 | 对策 |

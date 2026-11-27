@@ -42,9 +42,9 @@ node test/font_anti_crawler_test.js          # 35
 | SettingsPage | 设置 | 10 套配色写入 `appColorScheme`（注意 EntryAbility 写的是 string，页面 resolveColors 有兜底——真机若首帧配色不对，根因在 ability 侧） |
 | ReadAloudPage | 阅读菜单 | 朗读播放/暂停/换源；页面与 TtsEngineStore 装配层为最后一批产出，**运行时零验证** |
 | TtsEnginePage | 朗读设置 | TTS 引擎配置 |
-| CacheManagePage | （待挂入口） | 总览/按天数清理/配额清理/全部清理（遮罩确认）/保护名单（保护后「清理」按钮置灰并拒绝） |
+| CacheManagePage | 设置→更多→缓存管理 | 总览/按天数清理/配额清理/全部清理（遮罩确认）/保护名单（保护后「清理」按钮置灰并拒绝） |
 | DownloadPage | BookInfo 发起 | 进度条/暂停/继续/取消（遮罩确认）/失败续传/并发滑杆；与 BookInfo 共享 **sharedDownloader() 单例** |
-| BackupPage | （待挂入口） | 本地备份落盘 / 解析预览 / 三种书源冲突策略 / 恢复（遮罩确认）/ WebDAV 连接·上传·列表·拉取预览 |
+| BackupPage | 设置→更多→备份与恢复 | 本地备份落盘 / 解析预览 / 三种书源冲突策略 / 恢复（遮罩确认）/ WebDAV 连接·上传·列表·拉取预览 |
 
 **入口接线（已完成）**：SettingsPage「更多」分组 → 书源管理 / 缓存管理 /
 备份与恢复（`otherSection`，router.pushUrl）；下载入口在 BookInfoPage「缓存整本/未读」。
