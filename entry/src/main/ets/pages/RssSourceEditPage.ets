@@ -1,0 +1,387 @@
+/**
+ * 订阅源编辑页（订阅源管理 → 点击某条 / 右上「+」新建）。
+ *
+ * 对照 legado-with-MD3 上游：
+ *   ui/main/rss/RssSourceEditActivity.kt（路由 MainRouteRssSourceEdit）
+ *
+ * 字段取舍（诚实标注）：RssSource 共 45 个字段，本页覆盖**日常维护必需的 16 个**
+ * （基本信息 5 / 发现与翻页 4 / 条目规则 5 / 正文规则 1 + 开关），
+ * 其余（loginUi / jsLib / injectJs / webView 系等）属「写源」级字段，
+ * 上游也是分标签页编辑，本工程后续再补；未覆盖字段会**原样保留**（不因编辑而丢）。
+ *
+ * 数据：RssViewModel ← RssSourceDao；参数 sourceUrl 为空表示新建。
+ */
+import { router } from '@kit.ArkUI';
+import { ToastHelper } from '../ui/ToastHelper';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { RssViewModel } from '../viewmodel/RssViewModel';
+import { RssSource } from '../core/RssSource';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 路由参数 */
+class EditParams {
+  sourceUrl: string = '';
+}
+
+@Entry
+@Component
+struct RssSourceEditPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private vm: RssViewModel = new RssViewModel(null);
+  /** 是否新建（sourceUrl 为空） */
+  @State private isNew: boolean = true;
+  @State private loaded: boolean = false;
+
+  /* 基本信息 */
+  @State private fUrl: string = '';
+  @State private fName: string = '';
+  @State private fIcon: string = '';
+  @State private fGroup: string = '';
+  @State private fComment: string = '';
+  @State private fEnabled: boolean = true;
+
+  /* 发现与翻页 */
+  @State private fSortUrl: string = '';
+  @State private fSearchUrl: string = '';
+  @State private fRuleArticles: string = '';
+  @State private fRuleNextPage: string = '';
+
+  /* 条目规则 */
+  @State private fRuleTitle: string = '';
+  @State private fRuleLink: string = '';
+  @State private fRulePubDate: string = '';
+  @State private fRuleDescription: string = '';
+  @State private fRuleImage: string = '';
+
+  /* 正文规则 */
+  @State private fRuleContent: string = '';
+
+  /** 原实体（保存时保留未在表单里出现的字段） */
+  private original: RssSource = new RssSource();
+
+  aboutToAppear(): void {
+    const params = router.getParams() as EditParams;
+    const url: string = params !== undefined && params !== null && params.sourceUrl !== undefined
+      ? params.sourceUrl
+      : '';
+    this.isNew = url.length === 0;
+    RssViewModel.create().then((vm: RssViewModel) => {
+      this.vm = vm;
+      return vm.loadSources();
+    }).then(() => {
+      if (!this.isNew) {
+        const found: RssSource | null = this.vm.findByUrl(url);
+        if (found !== null) {
+          this.fillFrom(found);
+        } else {
+          ToastHelper.short('订阅源不存在，已切换为新建');
+          this.isNew = true;
+        }
+      }
+      this.loaded = true;
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  /** 实体 → 表单（未覆盖的字段留在 original 里） */
+  private fillFrom(s: RssSource): void {
+    this.original = s;
+    this.fUrl = s.sourceUrl;
+    this.fName = s.sourceName;
+    this.fIcon = s.sourceIcon;
+    this.fGroup = s.sourceGroup;
+    this.fComment = s.sourceComment;
+    this.fEnabled = s.enabled;
+    this.fSortUrl = s.sortUrl;
+    this.fSearchUrl = s.searchUrl;
+    this.fRuleArticles = s.ruleArticles;
+    this.fRuleNextPage = s.ruleNextPage;
+    this.fRuleTitle = s.ruleTitle;
+    this.fRuleLink = s.ruleLink;
+    this.fRulePubDate = s.rulePubDate;
+    this.fRuleDescription = s.ruleDescription;
+    this.fRuleImage = s.ruleImage;
+    this.fRuleContent = s.ruleContent;
+  }
+
+  /** 表单 → 实体（在原实体上改，保留未覆盖字段） */
+  private buildEntity(): RssSource {
+    const s: RssSource = this.isNew ? this.vm.blankSource() : this.original;
+    s.sourceUrl = this.fUrl.trim();
+    s.sourceName = this.fName.trim();
+    s.sourceIcon = this.fIcon.trim();
+    s.sourceGroup = this.fGroup.trim();
+    s.sourceComment = this.fComment.trim();
+    s.enabled = this.fEnabled;
+    s.sortUrl = this.fSortUrl.trim();
+    s.searchUrl = this.fSearchUrl.trim();
+    s.ruleArticles = this.fRuleArticles.trim();
+    s.ruleNextPage = this.fRuleNextPage.trim();
+    s.ruleTitle = this.fRuleTitle.trim();
+    s.ruleLink = this.fRuleLink.trim();
+    s.rulePubDate = this.fRulePubDate.trim();
+    s.ruleDescription = this.fRuleDescription.trim();
+    s.ruleImage = this.fRuleImage.trim();
+    s.ruleContent = this.fRuleContent.trim();
+    return s;
+  }
+
+  private save(): void {
+    const url: string = this.fUrl.trim();
+    if (url.length === 0) {
+      ToastHelper.short('订阅源地址不能为空');
+      return;
+    }
+    if (!url.toLowerCase().startsWith('http://') && !url.toLowerCase().startsWith('https://')) {
+      ToastHelper.short('订阅源地址必须以 http:// 或 https:// 开头');
+      return;
+    }
+    this.vm.saveSource(this.buildEntity()).then((ok: boolean) => {
+      ToastHelper.short(this.vm.lastMessage);
+      if (ok) {
+        router.back();
+      }
+    }).catch((e: Error) => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      Scroll() {
+        Column() {
+          this.basicCard()
+          this.discoverCard()
+          this.itemRuleCard()
+          this.contentRuleCard()
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Text('\u2039')
+        .fontSize(22)
+        .fontColor(this.colors.onSurface)
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('返回')
+        .onClick((): void => {
+          router.back();
+        })
+      Text(this.isNew ? '新建订阅源' : '编辑订阅源')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .margin({ left: 4 })
+      Blank()
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onPrimary)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 16, right: 16 })
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.primary)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.save();
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /* ─────────── 基本信息 ─────────── */
+
+  @Builder
+  basicCard() {
+    Column() {
+      this.cardTitle('基本信息')
+      this.field('订阅源地址', this.fUrl, 'https://example.com/feed', !this.isNew, (v: string): void => {
+        this.fUrl = v;
+      })
+      this.field('名称', this.fName, '例如：某某资讯', true, (v: string): void => {
+        this.fName = v;
+      })
+      this.field('图标地址（可空）', this.fIcon, 'https://.../icon.png', true, (v: string): void => {
+        this.fIcon = v;
+      })
+      this.field('分组（可空）', this.fGroup, '例如：科技,资讯', true, (v: string): void => {
+        this.fGroup = v;
+      })
+      this.field('注释（可空）', this.fComment, '', true, (v: string): void => {
+        this.fComment = v;
+      })
+      Row() {
+        Text('启用')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.fEnabled })
+          .selectedColor(this.colors.primary)
+          .onChange((v: boolean): void => {
+            this.fEnabled = v;
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 发现与翻页 ─────────── */
+
+  @Builder
+  discoverCard() {
+    Column() {
+      this.cardTitle('发现与翻页')
+      this.field('分类地址（可空）', this.fSortUrl, '多分类源的分类列表页', true, (v: string): void => {
+        this.fSortUrl = v;
+      })
+      this.field('搜索地址（可空）', this.fSearchUrl, '含 {{key}} 占位', true, (v: string): void => {
+        this.fSearchUrl = v;
+      })
+      this.field('列表规则', this.fRuleArticles, '提取文章列表的规则', true, (v: string): void => {
+        this.fRuleArticles = v;
+      })
+      this.field('下一页规则（可空）', this.fRuleNextPage, '翻页规则', true, (v: string): void => {
+        this.fRuleNextPage = v;
+      })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 条目规则 ─────────── */
+
+  @Builder
+  itemRuleCard() {
+    Column() {
+      this.cardTitle('条目规则')
+      this.field('标题', this.fRuleTitle, '', true, (v: string): void => {
+        this.fRuleTitle = v;
+      })
+      this.field('链接', this.fRuleLink, '', true, (v: string): void => {
+        this.fRuleLink = v;
+      })
+      this.field('发布时间（可空）', this.fRulePubDate, '', true, (v: string): void => {
+        this.fRulePubDate = v;
+      })
+      this.field('描述（可空）', this.fRuleDescription, '', true, (v: string): void => {
+        this.fRuleDescription = v;
+      })
+      this.field('封面图（可空）', this.fRuleImage, '', true, (v: string): void => {
+        this.fRuleImage = v;
+      })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 正文规则 ─────────── */
+
+  @Builder
+  contentRuleCard() {
+    Column() {
+      this.cardTitle('正文规则')
+      this.field('正文', this.fRuleContent, '提取文章正文的规则', true, (v: string): void => {
+        this.fRuleContent = v;
+      })
+      Text('提示：规则语法与 legado 一致（CSS 选择器 / XPath / @js 正则）。'
+        + '登录、WebView、注入脚本等写源级字段暂未在此页开放，保存时会原样保留。')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 8 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /* ─────────── 片段 ─────────── */
+
+  @Builder
+  cardTitle(text: string) {
+    Text(text)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(this.colors.primary)
+      .width('100%')
+      .margin({ bottom: 10 })
+  }
+
+  @Builder
+  field(label: string, value: string, placeholder: string, editable: boolean, onChange: (v: string) => void) {
+    Column() {
+      Row() {
+        Text(label)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        if (!editable) {
+          Text('（主键，不可改）')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.tertiary)
+        }
+      }
+      .width('100%')
+      .margin({ bottom: 4 })
+      TextInput({ text: value, placeholder: placeholder })
+        .enabled(editable)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(editable ? this.colors.onSurface : this.colors.onSurfaceVariant)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .onChange(onChange)
+    }
+    .width('100%')
+    .margin({ bottom: 10 })
+  }
+}

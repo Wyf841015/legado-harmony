@@ -14,6 +14,7 @@ import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { RssSource } from '../core/RssSource';
+import { parseRssSources, exportRssSources, RssSourceParseResult } from '../backup/RssSourceIO';
 
 /** 分组筛选：全部 */
 export const RSS_GROUP_FILTER_ALL: string = '';
@@ -370,6 +371,82 @@ export class RssViewModel {
       this.lastMessage = `删除失败：${RssViewModel.reasonOf(raw)}`;
       return false;
     }
+  }
+
+  /* ═══════════ 导入 / 导出 / 保存 ═══════════ */
+
+  /**
+   * 导入 JSON 文本。
+   * overwrite=true 时同 url 覆盖；false 时跳过已存在的（对齐书源导入的两种去重策略）。
+   */
+  async importJson(text: string, overwrite: boolean): Promise<RssSourceParseResult> {
+    const parsed: RssSourceParseResult = parseRssSources(text);
+    if (parsed.isEmpty()) {
+      this.lastMessage = parsed.failCount() > 0
+        ? `导入失败：${parsed.issues[0].reason}`
+        : '没有可导入的订阅源';
+      return parsed;
+    }
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let added: number = 0;
+      let updated: number = 0;
+      let skipped: number = 0;
+      for (let i = 0; i < parsed.sources.length; i++) {
+        const src: RssSource = parsed.sources[i];
+        const exists: boolean = await dao.has(src.sourceUrl);
+        if (exists && !overwrite) {
+          skipped++;
+          continue;
+        }
+        await dao.insert(src);
+        if (exists) {
+          updated++;
+        } else {
+          added++;
+        }
+      }
+      await this.loadSources();
+      this.lastMessage = `导入完成：新增 ${added}，覆盖 ${updated}，跳过 ${skipped}`;
+    } catch (raw) {
+      this.lastMessage = `导入失败：${RssViewModel.reasonOf(raw)}`;
+    }
+    return parsed;
+  }
+
+  /** 新建或更新单条订阅源（id/主键是 sourceUrl） */
+  async saveSource(src: RssSource): Promise<boolean> {
+    if (src.sourceUrl.trim().length === 0) {
+      this.lastMessage = '订阅源地址不能为空';
+      return false;
+    }
+    if (src.sourceName.trim().length === 0) {
+      this.lastMessage = '订阅源名称不能为空';
+      return false;
+    }
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      const exists: boolean = await dao.has(src.sourceUrl);
+      await dao.insert(src);
+      await this.loadSources();
+      this.lastMessage = exists ? '已保存修改' : '已新建订阅源';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `保存失败：${RssViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /** 导出全部订阅源为 JSON */
+  exportJson(pretty: boolean): string {
+    return exportRssSources(this.sources, pretty);
+  }
+
+  /** 新建空白订阅源 */
+  blankSource(): RssSource {
+    const s = new RssSource();
+    s.enabled = true;
+    return s;
   }
 
   /** 按 url 取完整实体（编辑页用） */

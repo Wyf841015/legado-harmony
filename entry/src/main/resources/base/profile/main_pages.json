@@ -23,6 +23,8 @@
     "pages/TxtTocRulePage",
     "pages/HighlightTagRulePage",
     "pages/FileManagePage",
-    "pages/AiChatPage"
+    "pages/AiChatPage",
+    "pages/RssSourceManagePage",
+    "pages/RssSourceEditPage"
   ]
 }

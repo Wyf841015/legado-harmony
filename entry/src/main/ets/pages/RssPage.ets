@@ -202,9 +202,20 @@ struct RssPage {
         .height(HMOS_TOUCH_TARGET_MIN)
         .textAlign(TextAlign.Center)
         .accessibilityDescription('更多菜单')
-        .onClick((): void => {
-          ToastHelper.short('订阅源管理即将开放（导入/导出订阅源）');
-        })
+        .bindMenu([
+          { value: '订阅源管理', action: () => {
+            router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch((e: Error) => {
+              ToastHelper.short(`打开失败：${e.message}`);
+            });
+          } },
+          { value: '刷新', action: () => {
+            this.vm.refresh().then((): void => {
+              this.afterVmChange();
+            }).catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } }
+        ])
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)
