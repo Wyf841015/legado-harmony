@@ -37,6 +37,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -730,9 +731,10 @@ struct SourceDebugPage {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 if (idx === this.selectedIndex) {
-                  Text('\u2713')
-                    .fontSize(14)
-                    .fontColor(this.colors.primary)
+                  Stack() {
+                      HIcon({ name: 'check', iconSize: 20,
+                        color: this.colors.primary })
+                    }
                 }
               }
               .width('100%')

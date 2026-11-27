@@ -21,6 +21,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -175,12 +176,12 @@ struct RssSourceManagePage {
           this.importText = '';
           this.showImport = true;
         })
-      Text('\uFF0B')
-        .fontSize(18)
-        .fontColor(this.colors.onPrimary)
+      Stack() {
+          HIcon({ name: 'add', iconSize: 20,
+            color: this.colors.onPrimary })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.primary)
         .accessibilityDescription('新建订阅源')

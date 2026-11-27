@@ -34,6 +34,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HomeViewModel } from '../viewmodel/HomeViewModel';
 import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -203,12 +204,12 @@ struct HomePage {
         .onClick((): void => {
           ToastHelper.short('首页组件管理即将开放（自定义卡片显隐与排序）');
         })
-      Text('\u22EE')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'more', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')

@@ -21,6 +21,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ReadRecordViewModel, ReadRecordRow } from '../viewmodel/ReadRecordViewModel';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -123,12 +124,12 @@ struct ReadRecordPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
-      Text('\u2315')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
@@ -136,12 +137,12 @@ struct ReadRecordPage {
         .onClick((): void => {
           this.vm.toggleSearch();
         })
-      Text('\u22EE')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'more', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')

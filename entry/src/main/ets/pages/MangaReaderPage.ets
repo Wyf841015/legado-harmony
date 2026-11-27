@@ -33,6 +33,7 @@ import {
   HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -260,12 +261,12 @@ struct MangaReaderPage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       .margin({ left: 4 })
-      Text('\u21BB')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'refresh', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('重新解析')

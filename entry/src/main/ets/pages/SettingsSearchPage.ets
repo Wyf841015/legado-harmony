@@ -28,6 +28,7 @@ import {
   HMOS_RADIUS_FULL, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -204,14 +205,14 @@ struct SettingsSearchPage {
   @Builder
   emptyCard() {
     Column() {
-      Text('\u2315')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .margin({ bottom: 10 })
       Text(`没有找到包含「${this.keyword}」的设置项`)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
-        .textAlign(TextAlign.Center)
       Text('试试更短的关键词，或从设置的各分区里找')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)

@@ -36,6 +36,7 @@ import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
+import { HIcon } from '../ui/HarmonyIcon';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -448,12 +449,12 @@ struct BookshelfPage {
           })
       } else {
         // 右上两个圆形按钮（对齐上游截图）：搜索 / 更多
-        Text('\u2315')
-          .fontSize(18)
-          .fontColor(this.colors.onSurfaceVariant)
+        Stack() {
+            HIcon({ name: 'search', iconSize: 20,
+              color: this.colors.onSurfaceVariant })
+          }
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .margin({ right: 8 })
@@ -461,12 +462,12 @@ struct BookshelfPage {
           .onClick(() => {
             this.toggleSearch();
           })
-        Text('\u22EE')
-          .fontSize(18)
-          .fontColor(this.colors.onSurfaceVariant)
+        Stack() {
+            HIcon({ name: 'more', iconSize: 20,
+              color: this.colors.onSurfaceVariant })
+          }
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .accessibilityDescription('更多菜单')

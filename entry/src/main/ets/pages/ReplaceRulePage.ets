@@ -23,6 +23,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
 import { ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -197,12 +198,12 @@ struct ReplaceRulePage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
-      Text('\u2315')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
@@ -210,12 +211,12 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.toggleSearch();
         })
-      Text('\uFF0B')
-        .fontSize(18)
-        .fontColor(this.colors.onPrimary)
+      Stack() {
+          HIcon({ name: 'add', iconSize: 20,
+            color: this.colors.onPrimary })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.primary)
         .accessibilityDescription('新建规则')
@@ -333,14 +334,14 @@ struct ReplaceRulePage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u21BB')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'refresh', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .margin({ bottom: 12 })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
-        .textAlign(TextAlign.Center)
     }
     .width('100%')
     .padding({ top: 96 })

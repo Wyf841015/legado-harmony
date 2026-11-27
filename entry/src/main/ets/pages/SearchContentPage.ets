@@ -32,6 +32,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -212,16 +213,16 @@ struct SearchContentPage {
         Column() {
           if (this.hits.length === 0) {
             Column() {
-              Text('\u2315')
-                .fontSize(48)
-                .fontColor(this.colors.onSurfaceVariant)
+              Stack() {
+                  HIcon({ name: 'search', iconSize: 20,
+                    color: this.colors.onSurfaceVariant })
+                }
                 .margin({ bottom: 12 })
               Text(this.searched
                 ? '没有命中\n试试更短的关键词，或先把更多章节缓存到本地'
                 : '在章节正文里搜索\n只搜索已缓存章节（缓存是文件粒度，未缓存的需要先打开一次）')
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.colors.onSurfaceVariant)
-                .textAlign(TextAlign.Center)
             }
             .width('100%')
             .padding({ top: 72 })

@@ -29,6 +29,7 @@ import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 import {
   ExploreViewModel, ExploreSourceRow, ExploreKindRow, ExploreGroupOption,
   ExploreKindStatus, EXPLORE_GROUP_ALL
@@ -154,12 +155,12 @@ struct DiscoveryPage {
 
       Blank()
 
-      Text('\u2315')
-        .fontSize(20)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(36)
         .height(36)
-        .textAlign(TextAlign.Center)
         .borderRadius(HMOS_RADIUS_FULL)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ left: 6 })
@@ -181,12 +182,12 @@ struct DiscoveryPage {
         .onClick((): void => {
           this.cycleGroup();
         })
-      Text('\u21BB')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'refresh', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(36)
         .height(36)
-        .textAlign(TextAlign.Center)
         .borderRadius(HMOS_RADIUS_FULL)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ left: 6 })

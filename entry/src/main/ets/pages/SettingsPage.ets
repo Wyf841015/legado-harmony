@@ -69,6 +69,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { HIcon } from '../ui/HarmonyIcon';
 
 /** 全局色板缓存键（与 ui/ 下 11 个组件、其它页面同一口径） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -425,12 +426,12 @@ struct SettingsPage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      Text('\u2315')
-        .fontSize(16)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('搜索设置')

@@ -32,6 +32,7 @@ import {
   HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -256,12 +257,12 @@ struct TocPage {
           this.reversed = !this.reversed;
         })
 
-      Text('\u21BB')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'refresh', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('刷新')

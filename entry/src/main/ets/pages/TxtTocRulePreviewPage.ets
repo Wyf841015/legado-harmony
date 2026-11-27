@@ -36,6 +36,7 @@ import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -421,9 +422,10 @@ struct TxtTocRulePreviewPage {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
             if (idx === this.selectedIndex) {
-              Text('\u2713')
-                .fontSize(16)
-                .fontColor(this.colors.primary)
+              Stack() {
+                  HIcon({ name: 'check', iconSize: 20,
+                    color: this.colors.primary })
+                }
                 .margin({ left: 8 })
             }
           }

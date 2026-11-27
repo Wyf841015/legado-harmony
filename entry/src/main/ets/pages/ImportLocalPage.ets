@@ -37,6 +37,7 @@ import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -307,9 +308,10 @@ struct ImportLocalPage {
   @Builder
   pickCard() {
     Column() {
-      Text('\uFF0B')
-        .fontSize(38)
-        .fontColor(this.colors.primary)
+      Stack() {
+          HIcon({ name: 'add', iconSize: 20,
+            color: this.colors.primary })
+        }
         .margin({ bottom: 8 })
       Text(this.fileName.length > 0 ? this.fileName : '选择本地文件')
         .fontSize(HMOS_FONT_BODY_L)
@@ -317,7 +319,6 @@ struct ImportLocalPage {
         .fontColor(this.colors.onSurface)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(TextAlign.Center)
       Text(this.fileName.length > 0 ? '点此重新选择' : '支持 TXT / EPUB / MOBI / PDF / UMD / Markdown')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)

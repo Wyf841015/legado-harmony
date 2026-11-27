@@ -36,6 +36,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -427,12 +428,12 @@ struct CoverAlbumsPage {
         .layoutWeight(1)
         .margin({ left: 4 })
       if (this.mode === ViewMode.LIST) {
-        Text('\uFF0B')
-          .fontSize(18)
-          .fontColor(this.colors.onPrimary)
+        Stack() {
+            HIcon({ name: 'add', iconSize: 20,
+              color: this.colors.onPrimary })
+          }
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
           .backgroundColor(this.colors.primary)
           .accessibilityDescription('新建相册')
@@ -633,12 +634,12 @@ struct CoverAlbumsPage {
                 .height('100%')
                 .objectFit(ImageFit.Cover)
                 .borderRadius(HMOS_RADIUS_SMALL)
-              Text('\u2715')
-                .fontSize(12)
-                .fontColor(Color.White)
+              Stack() {
+                  HIcon({ name: 'close', iconSize: 20,
+                    color: Color.White })
+                }
                 .width(22)
                 .height(22)
-                .textAlign(TextAlign.Center)
                 .borderRadius(8)
                 .backgroundColor($r('app.color.scrim'))
                 .margin({ top: 4, right: 4 })

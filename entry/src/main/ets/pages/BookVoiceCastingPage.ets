@@ -35,6 +35,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -286,12 +287,12 @@ struct BookVoiceCastingPage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       .margin({ left: 4 })
-      Text('\u21BB')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'refresh', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('刷新')
@@ -534,9 +535,10 @@ struct BookVoiceCastingPage {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
                   if (this.edVoiceId === v.speakerId) {
-                    Text('\u2713')
-                      .fontSize(14)
-                      .fontColor(this.colors.primary)
+                    Stack() {
+                        HIcon({ name: 'check', iconSize: 20,
+                          color: this.colors.primary })
+                      }
                   }
                 }
                 .width('100%')

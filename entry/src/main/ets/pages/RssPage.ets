@@ -26,6 +26,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -183,24 +184,24 @@ struct RssPage {
       Blank()
 
       // 搜索
-      Text('\u2315')
-        .fontSize(20)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('搜索')
         .onClick((): void => {
           this.vm.toggleSearch();
         })
 
       // 更多：订阅源管理入口
-      Text('\u22EE')
-        .fontSize(20)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'more', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('更多菜单')
         .bindMenu([
           { value: '订阅源管理', action: () => {
@@ -230,9 +231,10 @@ struct RssPage {
   @Builder
   searchBar() {
     Row() {
-      Text('\u2315')
-        .fontSize(16)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .margin({ right: 8 })
       TextInput({ text: this.vm.keyword, placeholder: '搜索订阅源' })
         .layoutWeight(1)
@@ -244,12 +246,12 @@ struct RssPage {
           this.vm.setKeyword(value);
         })
       if (this.vm.keyword.length > 0) {
-        Text('\u2715')
-          .fontSize(16)
-          .fontColor(this.colors.onSurfaceVariant)
+        Stack() {
+            HIcon({ name: 'close', iconSize: 20,
+              color: this.colors.onSurfaceVariant })
+          }
           .width(36)
           .height(36)
-          .textAlign(TextAlign.Center)
           .onClick((): void => {
             this.vm.setKeyword('');
           })
@@ -389,14 +391,14 @@ struct RssPage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u2315')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      Stack() {
+          HIcon({ name: 'search', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
         .margin({ bottom: 12 })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
-        .textAlign(TextAlign.Center)
     }
     .width('100%')
     .padding({ top: 96 })

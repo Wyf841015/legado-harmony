@@ -36,6 +36,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -382,12 +383,12 @@ struct CloudTtsEnginesPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
-      Text('\uFF0B')
-        .fontSize(18)
-        .fontColor(this.colors.onPrimary)
+      Stack() {
+          HIcon({ name: 'add', iconSize: 20,
+            color: this.colors.onPrimary })
+        }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.primary)
         .accessibilityDescription('新建云引擎')
@@ -567,12 +568,12 @@ struct CloudTtsEnginesPage {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
-              Text('\u2715')
-                .fontSize(14)
-                .fontColor(this.colors.onSurfaceVariant)
+              Stack() {
+                  HIcon({ name: 'close', iconSize: 20,
+                    color: this.colors.onSurfaceVariant })
+                }
                 .width(28)
                 .height(28)
-                .textAlign(TextAlign.Center)
                 .accessibilityDescription('移除音色')
                 .onClick((): void => {
                   this.deleteVoice(v);
