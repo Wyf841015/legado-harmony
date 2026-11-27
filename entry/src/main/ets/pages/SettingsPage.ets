@@ -976,6 +976,16 @@ struct SettingsPage {
 
       Column() {
         MdListItem({
+          title: 'AI 设置',
+          subtitle: '服务商、API Key 与默认模型',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            router.pushUrl({ url: 'pages/AiSettingsPage' });
+          },
+        })
+        MdListItem({
           title: '书源管理',
           subtitle: '导入 / 校验 / 启停书源',
           showArrow: true,

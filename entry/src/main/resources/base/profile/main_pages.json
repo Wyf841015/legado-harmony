@@ -35,6 +35,7 @@
     "pages/SettingsPrivatePage",
     "pages/SettingsBubblePage",
     "pages/SettingsCoverPage",
-    "pages/SettingsDownloadPage"
+    "pages/SettingsDownloadPage",
+    "pages/AiSettingsPage"
   ]
 }

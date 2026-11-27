@@ -210,32 +210,80 @@ export class ProviderProfileDao {
       if (!rs.goToFirstRow()) {
         return null;
       }
-      const idx = buildColumnIndex(rs);
-      const cfg = new AiProviderConfig();
-      cfg.id = readStr(rs, idx, 'id');
-      cfg.name = readStr(rs, idx, 'name');
-      cfg.baseUrl = readStr(rs, idx, 'baseUrl');
-      cfg.apiKey = readStr(rs, idx, 'apiKey');
-      const protocol: string = readStr(rs, idx, 'protocol');
-      if (protocol.length > 0) {
-        cfg.protocol = protocol;
-      }
-      const chatPath: string = readStr(rs, idx, 'chatPath');
-      if (chatPath.length > 0) {
-        cfg.chatPath = chatPath;
-      }
-      const authType: string = readStr(rs, idx, 'authType');
-      if (authType === 'none') {
-        cfg.authType = AiAuthType.NONE;
-      } else if (authType === 'header') {
-        cfg.authType = AiAuthType.HEADER;
-      } else {
-        cfg.authType = AiAuthType.BEARER;
-      }
-      return cfg;
+      return this.readConfig(rs, buildColumnIndex(rs));
     } finally {
       rs.close();
     }
+  }
+
+  /** 全部服务商配置（列表展示用），按创建时间升序 */
+  async all(): Promise<AiProviderConfig[]> {
+    const rs = await this.store.querySql(
+      `select * from ${TABLE_PROVIDER} order by createdAt asc`, []);
+    const out: AiProviderConfig[] = [];
+    try {
+      const idx = buildColumnIndex(rs);
+      while (rs.goToNextRow()) {
+        out.push(this.readConfig(rs, idx));
+      }
+    } finally {
+      rs.close();
+    }
+    return out;
+  }
+
+  /** 行 → AiProviderConfig（firstEnabled 与 all 共用，避免两份映射） */
+  private readConfig(rs: relationalStore.ResultSet, idx: Map<string, number>): AiProviderConfig {
+    const cfg = new AiProviderConfig();
+    cfg.id = readStr(rs, idx, 'id');
+    cfg.name = readStr(rs, idx, 'name');
+    cfg.baseUrl = readStr(rs, idx, 'baseUrl');
+    cfg.apiKey = readStr(rs, idx, 'apiKey');
+    const protocol: string = readStr(rs, idx, 'protocol');
+    if (protocol.length > 0) {
+      cfg.protocol = protocol;
+    }
+    const chatPath: string = readStr(rs, idx, 'chatPath');
+    if (chatPath.length > 0) {
+      cfg.chatPath = chatPath;
+    }
+    const authType: string = readStr(rs, idx, 'authType');
+    if (authType === 'none') {
+      cfg.authType = AiAuthType.NONE;
+    } else if (authType === 'header') {
+      cfg.authType = AiAuthType.HEADER;
+    } else {
+      cfg.authType = AiAuthType.BEARER;
+    }
+    return cfg;
+  }
+
+  /** 新增或覆盖一条服务商配置（id 为主键） */
+  async insert(cfg: AiProviderConfig, enabled: boolean, nowMs: number): Promise<void> {
+    await this.store.executeSql(
+      `insert or replace into ${TABLE_PROVIDER}` +
+      `(id, name, protocol, baseUrl, modelsUrl, apiKey, authType, secretRef, headersJson, ` +
+      `chatPath, responsesPath, messagesPath, modelsPath, customHeadersJson, enabled, createdAt, updatedAt) ` +
+      `values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [cfg.id, cfg.name, cfg.protocol, cfg.baseUrl, '', cfg.apiKey, cfg.authType, '', '',
+        cfg.chatPath, '', '', cfg.modelsPath, '', enabled ? 1 : 0, nowMs, nowMs]);
+  }
+
+  async update(cfg: AiProviderConfig, enabled: boolean, nowMs: number): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_PROVIDER} set name = ?, protocol = ?, baseUrl = ?, apiKey = ?, authType = ?, ` +
+      `chatPath = ?, modelsPath = ?, enabled = ?, updatedAt = ? where id = ?`,
+      [cfg.name, cfg.protocol, cfg.baseUrl, cfg.apiKey, cfg.authType,
+        cfg.chatPath, cfg.modelsPath, enabled ? 1 : 0, nowMs, cfg.id]);
+  }
+
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_PROVIDER} set enabled = ? where id = ?`, [enabled ? 1 : 0, id]);
+  }
+
+  async deleteById(id: string): Promise<void> {
+    await this.store.executeSql(`delete from ${TABLE_PROVIDER} where id = ?`, [id]);
   }
 
   /** 服务商条数（用于判断是否需要提示去配置） */
