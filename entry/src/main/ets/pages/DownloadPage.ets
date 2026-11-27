@@ -13,7 +13,7 @@
  * 危险操作约定：取消下载必须二次确认（AppDialog destructive）。
  */
 
-import { DownloadViewModel, DefaultDownloaderPort, sharedDownloader, ChapterRef } from '../viewmodel/DownloadViewModel';
+import { DownloadViewModel, sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 
@@ -22,21 +22,11 @@ import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 struct DownloadPage {
   @State private vm: DownloadViewModel = new DownloadViewModel(sharedDownloader());
 
-  /** 页面可注入待下载章节（书详情页发起后跳转本页时调用） */
-  @State private chapterCount: number = 0;
   /** 取消下载二次确认（Stack 遮罩自绘） */
   @State private showCancelConfirm: boolean = false;
 
   aboutToAppear(): void {
     this.vm.refresh();
-  }
-
-  /** 书详情页/阅读页发起下载后调（注入章节列表并开始） */
-  startWithChapters(bookUrl: string, bookName: string, chapters: ChapterRef[]): void {
-    this.vm.setChapters(chapters);
-    this.chapterCount = chapters.length;
-    this.vm.start(bookUrl, bookName);
-    ToastHelper.short('已开始下载');
   }
 
   private doResumeFailed(): void {
