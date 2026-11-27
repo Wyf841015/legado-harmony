@@ -90,6 +90,9 @@ export const SOURCE_JSON_FILE_NAME: string = 'bookSource.json';
 export const SOURCE_JSON_DIR_NAME: string = 'bookSource';
 /** 体检面板每个级别最多展示的条数（一次体检可能几千条，全画出来会卡） */
 export const SOURCE_CHECK_MAX_LINES: number = 200;
+/** 导入结果明细里每类最多留多少条名字（其余折成「另有 n 条」） */
+export const SOURCE_IMPORT_DETAIL_MAX: number = 20;
+
 /** 响应时间文案的「未知」阈值（<= 0 视为没测过；legado DEFAULT_RESPOND_TIME 是 180000） */
 export const SOURCE_RESPOND_UNKNOWN: number = 0;
 
@@ -372,31 +375,46 @@ export class SourceImportOutcome {
     outcome.total = outcome.inserted + outcome.updated + outcome.skipped + outcome.duplicated
       + outcome.failed;
     for (let i = 0; i < plan.toInsert.length; i++) {
+      if (outcome.insertedNames.length >= SOURCE_IMPORT_DETAIL_MAX) {
+        break;
+      }
       outcome.insertedNames.push(SourceImportOutcome.nameOf(plan.toInsert[i]));
     }
     for (let i = 0; i < plan.toUpdate.length; i++) {
+      if (outcome.updatedNames.length >= SOURCE_IMPORT_DETAIL_MAX) {
+        break;
+      }
       outcome.updatedNames.push(SourceImportOutcome.nameOf(plan.toUpdate[i]));
     }
     for (let i = 0; i < plan.toSkip.length; i++) {
+      if (outcome.skippedNames.length >= SOURCE_IMPORT_DETAIL_MAX) {
+        break;
+      }
       outcome.skippedNames.push(SourceImportOutcome.nameOf(plan.toSkip[i]) + '（库里已有）');
     }
     for (let i = 0; i < plan.duplicatedInBatch.length; i++) {
+      if (outcome.skippedNames.length >= SOURCE_IMPORT_DETAIL_MAX) {
+        break;
+      }
       const dup: BookSource = plan.duplicatedInBatch[i];
       outcome.skippedNames.push(SourceImportOutcome.nameOf(dup) + '（文件内重复）');
     }
     for (let i = 0; i < plan.toDuplicate.length; i++) {
+      if (outcome.duplicatedNames.length >= SOURCE_IMPORT_DETAIL_MAX) {
+        break;
+      }
       const copy: BookSource = plan.toDuplicate[i];
       outcome.duplicatedNames.push(`${SourceImportOutcome.nameOf(copy)} → ${copy.bookSourceUrl}`);
     }
     for (let i = 0; i < failureLines.length; i++) {
+      if (outcome.failures.length >= SOURCE_IMPORT_DETAIL_MAX) {
+        break;
+      }
       outcome.failures.push(failureLines[i]);
     }
     return outcome;
   }
 }
-
-/** 导入结果明细里每类最多留多少条名字（其余折成「另有 n 条」） */
-export const SOURCE_IMPORT_DETAIL_MAX: number = 20;
 
 /** 一次导出的结果 */
 export class SourceExportOutcome {
