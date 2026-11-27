@@ -27,6 +27,7 @@ import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
   SHELF_GRID_SIDE_PADDING } from '../viewmodel/BookshelfViewModel';
+import { BOOK_GROUP_ID_ALL } from '../core/BookGroup';
 import { BookRepository, ShelfFilter, ShelfSort } from '../data/repository/BookRepository';
 import { BookGroup } from '../core/BookGroup';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN,
@@ -56,9 +57,10 @@ const HEADER_HEIGHT: number = 56;
 const TAB_HEIGHT: number = 40;
 const SELECTION_BAR_HEIGHT: number = 64;
 /** 进度条高度 / 圆角（vp） */
-const PROGRESS_HEIGHT: number = 3;
 /** 角标直径（vp） */
 const BADGE_SIZE: number = 16;
+/** 顶部圆形按钮尺寸（对齐上游三个/两个圆形按钮） */
+const CIRCLE_BTN_SIZE: number = 36;
 /** 遮罩不透明度（M3 scrim 标准值 32%） */
 const SCRIM_OPACITY: number = 0.32;
 /** 其它不透明度 */
@@ -424,16 +426,13 @@ struct BookshelfPage {
   headerBar() {
     Row() {
       Column() {
-        Text(this.vm.headerTitle())
+        // 上游固定标题「书架」；多选态切到「已选 N 项」，保留批量操作语义
+        Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
           .fontSize(PAGE_TITLE_FONT_SIZE)
           .fontColor(this.colors.onSurface)
-          .fontWeight(FontWeight.Medium)
+          .fontWeight(FontWeight.Bold)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.vm.headerSubtitle())
-          .fontSize(PAGE_SUBTITLE_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
@@ -448,30 +447,49 @@ struct BookshelfPage {
             this.vm.exitEditMode();
           })
       } else {
-        Text(this.vm.searchMode ? '关闭搜索' : '搜索')
-          .fontSize(SECTION_FONT_SIZE)
+        // 右上两个圆形按钮（对齐上游截图）：搜索 / 更多
+        Text('\u2315')
+          .fontSize(18)
           .fontColor(this.colors.onSurfaceVariant)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
+          .width(CIRCLE_BTN_SIZE)
+          .height(CIRCLE_BTN_SIZE)
+          .textAlign(TextAlign.Center)
+          .borderRadius(CIRCLE_BTN_SIZE / 2)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .margin({ right: 8 })
+          .accessibilityDescription('搜索')
           .onClick(() => {
             this.toggleSearch();
           })
-        Text(this.vm.layout === ShelfLayoutMode.GRID ? '列表' : '网格')
-          .fontSize(SECTION_FONT_SIZE)
+        Text('\u22EE')
+          .fontSize(18)
           .fontColor(this.colors.onSurfaceVariant)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
-          .onClick(() => {
-            this.toggleLayout();
-          })
-        Text('排序')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
-          .onClick(() => {
-            this.showSortPanel = true;
-          })
+          .width(CIRCLE_BTN_SIZE)
+          .height(CIRCLE_BTN_SIZE)
+          .textAlign(TextAlign.Center)
+          .borderRadius(CIRCLE_BTN_SIZE / 2)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .accessibilityDescription('更多菜单')
+          .bindMenu([
+            {
+              value: this.vm.layout === ShelfLayoutMode.GRID ? '切换为列表' : '切换为网格',
+              action: () => {
+                this.toggleLayout();
+              }
+            },
+            {
+              value: '排序',
+              action: () => {
+                this.showSortPanel = true;
+              }
+            },
+            {
+              value: '进入多选',
+              action: () => {
+                this.vm.enterEditMode();
+              }
+            }
+          ])
       }
     }
     .width('100%')
@@ -502,29 +520,27 @@ struct BookshelfPage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
   }
 
-  /* ── 分组 tab 横滑条 ── */
+  /* ── 分组 tab 横滑条（上游形态：选中项蓝字 + 蓝色短下划线，无胶囊底） ── */
   @Builder
   groupTabBar() {
     Scroll() {
       Row() {
         ForEach(this.vm.groupTabs, (tab: ShelfGroupTab) => {
-          Row() {
-            Text(tab.title)
-              .fontSize(CELL_TITLE_FONT_SIZE)
-              .fontColor(this.vm.groupId === tab.groupId ? this.colors.onPrimaryContainer
-                : this.colors.onSurfaceVariant)
-            if (tab.count >= 0) {
-              Text(`${tab.count}`)
-                .fontSize(CELL_META_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-                .margin({ left: 4 })
-            }
+          Column() {
+            Text(tab.groupId === BOOK_GROUP_ID_ALL ? '全部' : tab.title)
+              .fontSize(SECTION_FONT_SIZE)
+              .fontWeight(tab.groupId === this.vm.groupId ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(tab.groupId === this.vm.groupId ? this.colors.primary : this.colors.onSurfaceVariant)
+            Row()
+              .width(tab.groupId === this.vm.groupId ? 20 : 0)
+              .height(2)
+              .borderRadius(1)
+              .backgroundColor(this.colors.primary)
+              .margin({ top: 4 })
           }
-          .height(TAB_HEIGHT - 8)
-          .padding({ left: 12, right: 12 })
-          .borderRadius((TAB_HEIGHT - 8) / 2)
-          .backgroundColor(this.vm.groupId === tab.groupId ? this.colors.primaryContainer
-            : Md3ColorScheme.withAlpha(this.colors.surfaceVariant, 0))
+          .height(TAB_HEIGHT)
+          .justifyContent(FlexAlign.Center)
+          .padding({ left: 10, right: 10 })
           .onClick(() => {
             this.selectGroup(tab.groupId);
           })
@@ -624,18 +640,19 @@ struct BookshelfPage {
           .borderRadius(MD3_RADIUS_MEDIUM)
         }
 
-        // 新章角标
-        if (cell.isNew) {
+        // 未读章节数角标（上游形态：封面右上角白底黑字圆角矩形，有未读即显示）
+        if (cell.unreadChapterNum > 0) {
           Text(`${cell.unreadChapterNum}`)
             .fontSize(CELL_META_FONT_SIZE)
-            .fontColor(this.colors.onError)
-            .backgroundColor(this.colors.error)
-            .height(BADGE_SIZE)
-            .constraintSize({ minWidth: BADGE_SIZE })
-            .borderRadius(BADGE_SIZE / 2)
+            .fontColor('#E5000000')
+            .backgroundColor('#F2FFFFFF')
+            .height(BADGE_SIZE + 2)
+            .constraintSize({ minWidth: BADGE_SIZE + 6 })
+            .padding({ left: 5, right: 5 })
+            .borderRadius(6)
             .textAlign(TextAlign.Center)
             .position({ x: '100%', y: 0 })
-            .translate({ x: -BADGE_SIZE - 2, y: 2 })
+            .translate({ x: -BADGE_SIZE - 8, y: 4 })
         }
 
         // 多选勾选态
@@ -669,18 +686,6 @@ struct BookshelfPage {
         .margin({ top: CELL_GAP })
         .width('100%')
 
-      if (cell.progressText.length > 0) {
-        Progress({ value: cell.progressPercent, total: 100, type: ProgressType.Linear })
-          .color(this.colors.primary)
-          .backgroundColor(this.colors.surfaceVariant)
-          .height(PROGRESS_HEIGHT)
-          .width('100%')
-          .margin({ top: 2 })
-        Text(cell.progressText)
-          .fontSize(CELL_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-      }
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
