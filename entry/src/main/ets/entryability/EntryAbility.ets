@@ -26,10 +26,14 @@ const TAG: string = 'Legado';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 配色名单独存这个键（appColorScheme 存的是 Md3ColorScheme 对象，不是名字） */
 const APP_COLOR_SCHEME_NAME_KEY: string = 'appColorSchemeName';
+/** 深色态键（与 viewmodel/SettingsViewModel 的 APP_DARK_MODE_KEY 同值；此处独立声明避免环依赖） */
+const APP_DARK_MODE_KEY: string = 'appDarkMode';
 /** 首页路由；main_pages.json 里必须存在同名条目 */
 const HOME_PAGE: string = 'pages/BookshelfPage';
 
 export default class EntryAbility extends UIAbility {
+  /** 主窗口引用（onForeground 里重设系统条配色要用） */
+  private mainWindow: window.Window | null = null;
   /** 数据库是否初始化成功。失败时页面应展示可读错误，而不是白屏 */
   private dbReady: boolean = false;
   private dbError: string = '';
@@ -82,29 +86,60 @@ export default class EntryAbility extends UIAbility {
       hilog.info(DOMAIN, TAG, 'loadContent ok');
     });
 
-    // 沉浸式：阅读器需要贴边显示，状态栏透明 + 内容延伸
+    // 窗口与系统条：**不做**全屏布局。
+    // 真机实测：setWindowLayoutFullScreen(true) 会让页面内容顶到状态栏下方，
+    // 标题与状态栏图标重叠、右侧「排序/搜索」等入口被状态栏盖住看不见。
+    // 全屏布局要求每个页面自己避让安全区（padding），本工程 11 个页面均未实现，
+    // 因此改为让系统自动避让（内容从系统条下方开始），系统条用页面背景色保持视觉连续。
+    // 需要真正沉浸的页面（如阅读器）可在进入时自行调用 setWindowLayoutFullScreen(true)。
     windowStage.getMainWindow().then((win: window.Window) => {
-      // 全屏布局：内容延伸到状态栏/导航栏区域，靠页面的 padding 自己避让
-      win.setWindowLayoutFullScreen(true).catch((e: BusinessError) => {
+      this.mainWindow = win;
+      win.setWindowLayoutFullScreen(false).catch((e: BusinessError) => {
         hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen failed: %{public}s', e.message);
       });
-      // 系统条透明（0x00000000），页面上自己画背景
-      win.setWindowSystemBarProperties({
-        statusBarColor: '#00000000',
-        navigationBarColor: '#00000000',
-        statusBarContentColor: '#000000',
-        navigationBarContentColor: '#000000',
-      }).catch((e: BusinessError) => {
-        hilog.warn(DOMAIN, TAG, 'setWindowSystemBarProperties failed: %{public}s', e.message);
-      });
+      EntryAbility.applySystemBar(win, EntryAbility.currentDark());
+      // 记录系统条高度：供后续需要真沉浸（贴边显示）的页面自行加 padding 使用
+      try {
+        const sys: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+        AppStorage.setOrCreate<number>('statusBarHeightVp', px2vp(sys.topRect.height));
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'getWindowAvoidArea 不可用，跳过系统条高度记录');
+      }
       // 保持屏幕常亮由阅读页按需开启（用户可能希望自动熄屏），这里不设
     }).catch((e: BusinessError) => {
       hilog.error(DOMAIN, TAG, 'getMainWindow failed: %{public}s', e.message);
     });
   }
 
+  /** 当前是否深色（SettingsViewModel 写 appDarkMode；未初始化按浅色） */
+  private static currentDark(): boolean {
+    const v: boolean | undefined = AppStorage.get<boolean>(APP_DARK_MODE_KEY);
+    return v === undefined ? false : v;
+  }
+
+  /**
+   * 系统条配色：与页面背景同色，避免出现异色条带。
+   * 浅色取雪域灰 #F1F3F5（HarmonyOS 背景基色），深色取纯黑（规范：深色下一级/二级背景都是黑）。
+   */
+  private static applySystemBar(win: window.Window, dark: boolean): void {
+    const bg: string = dark ? '#000000' : '#F1F3F5';
+    const fg: string = dark ? '#FFFFFF' : '#000000';
+    win.setWindowSystemBarProperties({
+      statusBarColor: bg,
+      navigationBarColor: bg,
+      statusBarContentColor: fg,
+      navigationBarContentColor: fg,
+    }).catch((e: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'setWindowSystemBarProperties failed: %{public}s', e.message);
+    });
+  }
+
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
+    // 用户可能在系统设置里切了深浅色：同步系统条配色
+    if (this.mainWindow !== null) {
+      EntryAbility.applySystemBar(this.mainWindow, EntryAbility.currentDark());
+    }
     // 系统深浅色由 SettingsViewModel 订阅 AppStorage 自行重算色板并发布；
     // 这里**不要**再读写 appColorScheme（旧实现把对象当 string 读回又写回，
     // 每次回前台都把用户选好的整套配色覆盖成 'GR'）。
