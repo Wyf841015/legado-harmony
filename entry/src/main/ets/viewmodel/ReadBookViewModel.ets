@@ -36,7 +36,7 @@ import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ChapterCache } from '../service/ChapterCache';
-import { TxtParser } from '../book/TxtParser';
+import { LocalBookLoader } from '../book/LocalBookLoader';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
@@ -751,17 +751,20 @@ export class ReadBookViewModel {
     return '';
   }
 
-  /** 本地书正文：TxtParser 按章节字节区间回读 */
+  /** 本地书正文：LocalBookLoader 按格式分发（TXT 字节区间 / EPUB·MOBI·PDF·UMD·MD 各自定位语义） */
   private async readLocalContent(chapter: BookChapter): Promise<string> {
+    const book = this.book;
+    if (book === null) {
+      this.errorText = '本地书实体缺失，无法定位正文文件';
+      return '';
+    }
     const path: string = this.localFilePath();
     if (path.length === 0) {
       this.errorText = '本地书路径为空，无法定位正文文件';
       return '';
     }
-    const book = this.book;
-    const charset: string = book !== null && book.charset.length > 0 ? book.charset : 'utf-8';
     try {
-      const text: string = await TxtParser.readChapterContent(path, charset, chapter);
+      const text: string = await LocalBookLoader.loadContent(book, chapter);
       return text;
     } catch (raw) {
       this.errorText = '本地正文读取失败：' + reasonOf(raw);
@@ -983,13 +986,15 @@ export class ReadBookViewModel {
   /** 预取用的一路（不打 errorText、不改 contentSource，避免抢当前章的 UI 状态） */
   private async fetchRawForPrefetch(chapter: BookChapter): Promise<string> {
     if (this.isLocalBook) {
+      const book = this.book;
+      if (book === null) {
+        return '';
+      }
       const path: string = this.localFilePath();
       if (path.length === 0) {
         return '';
       }
-      const book = this.book;
-      const charset: string = book !== null && book.charset.length > 0 ? book.charset : 'utf-8';
-      return await TxtParser.readChapterContent(path, charset, chapter);
+      return await LocalBookLoader.loadContent(book, chapter);
     }
     const source: BookSource | null = await this.requireSourceRepo().getSource(this.bookOrigin);
     if (source === null || source.ruleContent.content.length === 0) {

@@ -1,0 +1,296 @@
+/**
+ * 本地书统一加载器（迁移自上游 androidBook/LocalBook.kt 语义，一期适配 6 种格式）。
+ *
+ * 迁移来源：legado-with-MD3 app/src/main/java/io/legado/app/model/localBook/LocalBook.kt
+ * （GPL-3.0）。上游按 ContentProcessor 分 TXT/Audio/Video/Image/ZIP 等形态；本工程
+ * 6 个解析器（Txt/Epub/Mobi/Pdf/Umd/Markdown）已各自完成格式解析，本文件只做
+ * 「统一分发 + 章节定位语义隔离」，不重复实现任何格式逻辑。
+ *
+ * 各格式章节定位语义（为什么 start/end 不能混用）：
+ * · TXT     start/end = 字节偏移区间（正文按字节区间随机回读，charset 需持久化到 book.charset）
+ * · MOBI    start/end = PDB 文本记录换算后的字符偏移（readChapterText 每次重读全文再切片）
+ * · PDF     start/end = 页索引（0 起，readChapterContent 会重新解析整份 PDF 再按页区间拼接）
+ * · UMD     定位键 = chapter.index（正文块在解析结果 chapterTexts[] 里的序号）
+ * · EPUB    定位键 = chapter.index（解析结果 chapters[] 的 spine 顺序，正文在 EpubChapter.text）
+ * · Markdown start/end = 字节偏移区间（同 TXT）
+ * 本层不翻译这些语义——loadContent 把 chapter 原样交给对应解析器，由解析器自己解释。
+ *
+ * 性能取舍（一期诚实声明）：EPUB/UMD/PDF/MOBI 的单章回读都是「重新解析整个文件再定位」，
+ * 依赖 ReadBookViewModel 三路链的 ① 章节缓存（ChapterCache）兜住重复解析；真正支持字节区间
+ * 随机访问的只有 TXT 和 Markdown。
+ *
+ * 转换约定：上游 LocalBook 会把解析结果回填 book（name/author/charset/intro/封面）。
+ * 本层把回填放进 LocalBookTocResult，由调用方（导入流程 / ViewModel）写回 Book 实体。
+ */
+
+import { Book } from '../core/Book';
+import { BookChapter } from '../core/BookChapter';
+import { FileUtils } from '../utils/FileUtils';
+import { TxtParser } from './TxtParser';
+import { EpubParser, EpubChapter } from './EpubParser';
+import { MobiParser } from './MobiParser';
+import { PdfParser } from './PdfParser';
+import { UmdParser } from './UmdParser';
+import { MarkdownParser } from './MarkdownParser';
+
+/** 本地书格式种类 */
+export enum LocalBookKind {
+  TXT = 'TXT',
+  EPUB = 'EPUB',
+  MOBI = 'MOBI',
+  PDF = 'PDF',
+  UMD = 'UMD',
+  MARKDOWN = 'MARKDOWN',
+  /** 未识别扩展名（loadToc/loadContent 会直接报错而不是猜格式） */
+  UNKNOWN = 'UNKNOWN'
+}
+
+/**
+ * loadToc 的统一结果。chapters 之外的字段是给调用方回填 Book 实体用的
+ * （上游 LocalBook.kt 的 getBookInfo 语义）。
+ */
+export class LocalBookTocResult {
+  kind: LocalBookKind = LocalBookKind.UNKNOWN;
+  chapters: BookChapter[] = [];
+  /** 各格式解析结果里的书名（TXT 无 → 空串，调用方回退文件名） */
+  title: string = '';
+  author: string = '';
+  /** TXT/Markdown 探测出的字符集（回填 book.charset，正文回读要用） */
+  charset: string = '';
+  /** 简介（EPUB 的 dc:description / Markdown 的导语；其余格式为空） */
+  intro: string = '';
+  /** EPUB 封面落盘后的绝对路径（其余格式为空串） */
+  coverPath: string = '';
+  /** 非空 = 解析失败（各解析器 error 字段的透传） */
+  error: string = '';
+  /** 解析过程产生的非致命警告（zip 重试、编码回退等） */
+  warnings: string[] = [];
+}
+
+/** loadContent 失败时抛出的错误（消息带格式与原因，调用方直接展示） */
+export class LocalBookLoadError extends Error {
+  kind: LocalBookKind;
+  constructor(kind: LocalBookKind, message: string) {
+    super(message);
+    this.name = 'LocalBookLoadError';
+    this.kind = kind;
+  }
+}
+
+const KIND_LABELS: Map<LocalBookKind, string> = new Map<LocalBookKind, string>([
+  [LocalBookKind.TXT, 'TXT 文本'],
+  [LocalBookKind.EPUB, 'EPUB 电子书'],
+  [LocalBookKind.MOBI, 'MOBI 电子书'],
+  [LocalBookKind.PDF, 'PDF 文档'],
+  [LocalBookKind.UMD, 'UMD 电子书'],
+  [LocalBookKind.MARKDOWN, 'Markdown 文档'],
+  [LocalBookKind.UNKNOWN, '未知格式']
+]);
+
+/** 小写扩展名 → 格式。EPUB 在上游也是 zip 的一种，但有自己的解析器，优先于通用 zip 判定 */
+const EXT_TO_KIND: Map<string, LocalBookKind> = new Map<string, LocalBookKind>([
+  ['txt', LocalBookKind.TXT],
+  ['epub', LocalBookKind.EPUB],
+  ['mobi', LocalBookKind.MOBI],
+  ['prc', LocalBookKind.MOBI],
+  ['azw', LocalBookKind.MOBI],
+  ['azw3', LocalBookKind.MOBI],
+  ['pdf', LocalBookKind.PDF],
+  ['umd', LocalBookKind.UMD],
+  ['md', LocalBookKind.MARKDOWN],
+  ['markdown', LocalBookKind.MARKDOWN]
+]);
+
+export class LocalBookLoader {
+  /** 按扩展名判定格式；大小写不敏感；带查询串/锚点的 URL 形态先剥掉 */
+  static detectKind(path: string): LocalBookKind {
+    const clean: string = path.split('?')[0].split('#')[0];
+    const dot: number = clean.lastIndexOf('.');
+    if (dot < 0 || dot === clean.length - 1) {
+      return LocalBookKind.UNKNOWN;
+    }
+    const ext: string = clean.slice(dot + 1).toLowerCase();
+    const kind: LocalBookKind | undefined = EXT_TO_KIND.get(ext);
+    return kind === undefined ? LocalBookKind.UNKNOWN : kind;
+  }
+
+  /** 格式的展示名（错误提示用） */
+  static kindLabel(kind: LocalBookKind): string {
+    const label: string | undefined = KIND_LABELS.get(kind);
+    return label === undefined ? '未知格式' : label;
+  }
+
+  /** 是否可被本加载器处理 */
+  static isSupported(path: string): boolean {
+    return LocalBookLoader.detectKind(path) !== LocalBookKind.UNKNOWN;
+  }
+
+  /**
+   * 统一目录解析入口。按扩展名分发到对应解析器，把「解析器各自的 Result」归一成
+   * LocalBookTocResult（BookChapter[] 已是公共实体，EPUB 的 EpubChapter 在此转换）。
+   * 失败不抛异常——error 字段非空即失败（与各解析器 Result.error 的口径一致）。
+   */
+  static async loadToc(path: string): Promise<LocalBookTocResult> {
+    const result: LocalBookTocResult = new LocalBookTocResult();
+    const kind: LocalBookKind = LocalBookLoader.detectKind(path);
+    result.kind = kind;
+    if (kind === LocalBookKind.UNKNOWN) {
+      result.error = '不支持的本地书格式：' + path;
+      return result;
+    }
+    try {
+      switch (kind) {
+        case LocalBookKind.TXT:
+          return await LocalBookLoader.loadTxtToc(path, result);
+        case LocalBookKind.EPUB:
+          return await LocalBookLoader.loadEpubToc(path, result);
+        case LocalBookKind.MOBI:
+          return await LocalBookLoader.loadMobiToc(path, result);
+        case LocalBookKind.PDF:
+          return await LocalBookLoader.loadPdfToc(path, result);
+        case LocalBookKind.UMD:
+          return await LocalBookLoader.loadUmdToc(path, result);
+        case LocalBookKind.MARKDOWN:
+          return await LocalBookLoader.loadMarkdownToc(path, result);
+        default:
+          result.error = '不支持的本地书格式：' + path;
+          return result;
+      }
+    } catch (raw) {
+      const err = raw as Error;
+      result.error = LocalBookLoader.kindLabel(kind) + ' 解析异常：' + err.message;
+      return result;
+    }
+  }
+
+  /**
+   * 统一单章正文回读。path/charset 都从 book 实体取（loadToc 时已回填 charset），
+   * kind 由路径现场判定，不要求调用方存 kind。
+   * @returns 正文；解析器报错时返回空串（不抛异常，错误原因走 errorText 由调用方看）
+   */
+  static async loadContent(book: Book, chapter: BookChapter): Promise<string> {
+    const path: string = book.bookUrl;
+    const kind: LocalBookKind = LocalBookLoader.detectKind(path);
+    if (kind === LocalBookKind.UNKNOWN) {
+      throw new LocalBookLoadError(kind, '不支持的本地书格式：' + path);
+    }
+    switch (kind) {
+      case LocalBookKind.TXT: {
+        const charset: string = book.charset.length > 0 ? book.charset : 'utf-8';
+        return await TxtParser.readChapterContent(path, charset, chapter);
+      }
+      case LocalBookKind.EPUB:
+        return await LocalBookLoader.readEpubChapter(path, chapter);
+      case LocalBookKind.MOBI:
+        return await MobiParser.readChapterText(path, chapter, MobiParser.defaultOptions());
+      case LocalBookKind.PDF:
+        return await PdfParser.readChapterContent(path, chapter, PdfParser.defaultOptions(path));
+      case LocalBookKind.UMD:
+        return await UmdParser.readChapterContent(path, chapter, UmdParser.defaultOptions(path));
+      case LocalBookKind.MARKDOWN: {
+        const mdContent = await MarkdownParser.readChapterContent(
+          path,
+          chapter,
+          MarkdownParser.defaultOptions(path)
+        );
+        return mdContent.text;
+      }
+      default:
+        throw new LocalBookLoadError(kind, '不支持的本地书格式：' + path);
+    }
+  }
+
+  /* ─────────────── 各格式目录装载 ─────────────── */
+
+  private static async loadTxtToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    // TxtParseResult 无 error 字段：解析失败走 throw（由 loadToc 外层 catch 收敛），失败时不进这行
+    const parsed = await TxtParser.parseFile(path, TxtParser.defaultOptions());
+    result.chapters = parsed.chapters;
+    result.charset = parsed.charset;
+    result.intro = parsed.intro;
+    result.warnings = parsed.warnings;
+    return result;
+  }
+
+  private static async loadEpubToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    // EPUB 解压需要工作目录；统一放 <filesDir>/epub-extract/（defaultOptions 会自清理）
+    const workDir: string = FileUtils.getPath(FileUtils.filesDir(), ['epub-extract']);
+    const parsed = await EpubParser.parse(path, workDir);
+    // EpubParser.parse 失败走 throw（EpubParseResult 无 error 字段），由 loadToc 外层 catch 收敛
+    result.chapters = EpubParser.toBookChapters(parsed, path);
+    result.title = parsed.title;
+    result.author = parsed.author;
+    result.intro = parsed.description;
+    result.coverPath = parsed.coverPath;
+    result.warnings = parsed.warnings;
+    return result;
+  }
+
+  private static async loadMobiToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    const parsed = await MobiParser.parseFile(path, MobiParser.defaultOptions());
+    if (parsed.error.length > 0) {
+      result.error = parsed.error;
+      return result;
+    }
+    result.chapters = parsed.chapters;
+    result.title = parsed.title;
+    result.author = parsed.author;
+    return result;
+  }
+
+  private static async loadPdfToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    const parsed = await PdfParser.parseFile(path, PdfParser.defaultOptions(path));
+    if (parsed.error.length > 0) {
+      result.error = parsed.error;
+      return result;
+    }
+    result.chapters = parsed.chapters;
+    if (parsed.info.title.length > 0) {
+      result.title = parsed.info.title;
+    }
+    if (parsed.info.author.length > 0) {
+      result.author = parsed.info.author;
+    }
+    return result;
+  }
+
+  private static async loadUmdToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    const parsed = await UmdParser.parseFile(path, UmdParser.defaultOptions(path));
+    if (parsed.error.length > 0) {
+      result.error = parsed.error;
+      return result;
+    }
+    result.chapters = parsed.chapters;
+    result.title = parsed.info.title;
+    result.author = parsed.info.author;
+    return result;
+  }
+
+  private static async loadMarkdownToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    const parsed = await MarkdownParser.parseFile(path, MarkdownParser.defaultOptions(path));
+    if (parsed.error.length > 0) {
+      result.error = parsed.error;
+      return result;
+    }
+    result.chapters = parsed.chapters;
+    result.charset = parsed.charset;
+    result.intro = parsed.intro;
+    return result;
+  }
+
+  /** EPUB 单章正文：重解析取 spine 顺序第 index 章（章节缓存层兜住重复解析） */
+  private static async readEpubChapter(path: string, chapter: BookChapter): Promise<string> {
+    const workDir: string = FileUtils.getPath(FileUtils.filesDir(), ['epub-extract']);
+    const parsed = await EpubParser.parse(path, workDir);
+    const target: EpubChapter | undefined = parsed.chapters[chapter.index];
+    if (target === undefined) {
+      throw new LocalBookLoadError(
+        LocalBookKind.EPUB,
+        `章节序号越界：${chapter.index} / 共 ${parsed.chapters.length} 章`
+      );
+    }
+    return target.text;
+  }
+
+  /** EpubChapter[] → BookChapter[] 的转换已由 EpubParser.toBookChapters 提供，本层直接复用 */
+}
