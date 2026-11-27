@@ -46,8 +46,8 @@ node test/font_anti_crawler_test.js          # 35
 | DownloadPage | BookInfo 发起 | 进度条/暂停/继续/取消（遮罩确认）/失败续传/并发滑杆；与 BookInfo 共享 **sharedDownloader() 单例** |
 | BackupPage | （待挂入口） | 本地备份落盘 / 解析预览 / 三种书源冲突策略 / 恢复（遮罩确认）/ WebDAV 连接·上传·列表·拉取预览 |
 
-**已知接线缺口（真机阶段顺手挂入口即可）**：CacheManagePage / BackupPage 尚无
-设置页跳转入口（页面已注册 `main_pages.json`，`router.pushUrl` 一行即可）。
+**入口接线（已完成）**：SettingsPage「更多」分组 → 书源管理 / 缓存管理 /
+备份与恢复（`otherSection`，router.pushUrl）；下载入口在 BookInfoPage「缓存整本/未读」。
 
 ## 3. UNVERIFIED 清单（优先打这些）
 

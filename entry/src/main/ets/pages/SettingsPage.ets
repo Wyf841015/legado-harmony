@@ -59,6 +59,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL1 } from '../theme/ThemeTokens';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { ListItem as MdListItem } from '../ui/ListItem';
+import { router } from '@kit.ArkUI';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
 import { AppSlider, SliderChangeEvent, SliderDragEvent } from '../ui/AppSlider';
 import { NumberStepper, StepperValueEvent } from '../ui/NumberStepper';
@@ -964,6 +965,46 @@ struct SettingsPage {
   }
 
   /* ── 恢复默认确认浮层（真机接入完整 SDK 后可换成 ui/AppDialog） ── */
+  /** 更多：书源 / 缓存 / 备份三个工具页入口（router 跳转，页面均已注册 main_pages.json） */
+  @Builder
+  otherSection() {
+    Column() {
+      this.sectionTitle('更多')
+
+      Column() {
+        MdListItem({
+          title: '书源管理',
+          subtitle: '导入 / 校验 / 启停书源',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            router.pushUrl({ url: 'pages/BookSourcePage' });
+          },
+        })
+        MdListItem({
+          title: '缓存管理',
+          subtitle: '章节缓存总览与清理（支持保护名单）',
+          showArrow: true,
+          showDivider: true,
+          colors: this.colors,
+          onClick: (): void => {
+            router.pushUrl({ url: 'pages/CacheManagePage' });
+          },
+        })
+        MdListItem({
+          title: '备份与恢复',
+          subtitle: '本地 / WebDAV 备份与恢复',
+          showArrow: true,
+          colors: this.colors,
+          onClick: (): void => {
+            router.pushUrl({ url: 'pages/BackupPage' });
+          },
+        })
+      }
+    }
+  }
+
   @Builder
   resetConfirmOverlay() {
     Column() {
@@ -1026,6 +1067,7 @@ struct SettingsPage {
             this.appearanceSection()
             this.flipSection()
             this.advancedSection()
+            this.otherSection()
           }
           .width('100%')
           .padding({ top: SECTION_GAP, bottom: SECTION_GAP })
