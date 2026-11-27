@@ -39,6 +39,9 @@
     "pages/AiSettingsPage",
     "pages/TocPage",
     "pages/BookInfoEditPage",
-    "pages/BookLorePage"
+    "pages/BookLorePage",
+    "pages/MangaReaderPage",
+    "pages/VideoPlayPage",
+    "pages/SearchContentPage"
   ]
 }

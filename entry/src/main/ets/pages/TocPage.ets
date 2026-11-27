@@ -21,6 +21,8 @@ import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
+import { BookDao } from '../data/dao/BookDao';
+import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -63,7 +65,11 @@ struct TocPage {
   @State private volumeCount: number = 0;
   @State private currentIndex: number = -1;
 
+  /** 书籍类型（决定点章节后去哪个阅读器） */
+  @State private bookType: number = 0;
+
   private dao: BookChapterDao | null = null;
+  private bookDao: BookDao | null = null;
 
   aboutToAppear(): void {
     const params = router.getParams() as TocParams;
@@ -78,7 +84,22 @@ struct TocPage {
     }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new BookChapterDao(store);
+      this.bookDao = new BookDao(store);
       return this.load();
+    }).then((): Promise<void> => {
+      // 读取书籍类型：漫画(64)/视频(4) 要走各自的阅读器，其余走文字阅读器
+      if (this.bookDao === null) {
+        return Promise.resolve();
+      }
+      return this.bookDao.flowGetBook(this.bookUrl).then((b: Book | null): Promise<void> => {
+        if (b !== null) {
+          this.bookType = b.type;
+          if (this.bookName.length === 0) {
+            this.bookName = b.name;
+          }
+        }
+        return Promise.resolve();
+      });
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
@@ -125,9 +146,16 @@ struct TocPage {
       ToastHelper.short('这是卷标题，请选择具体章节');
       return;
     }
+    // 按书籍类型分发：漫画 → 漫画阅读器；视频 → 视频播放器；其余 → 文字阅读器
+    let route: string = 'pages/ReaderPage';
+    if (this.bookType === BOOK_TYPE_IMAGE) {
+      route = 'pages/MangaReaderPage';
+    } else if (this.bookType === BOOK_TYPE_VIDEO) {
+      route = 'pages/VideoPlayPage';
+    }
     router.pushUrl({
-      url: 'pages/ReaderPage',
-      params: { bookUrl: this.bookUrl, chapterIndex: c.index }
+      url: route,
+      params: { bookUrl: this.bookUrl, chapterIndex: c.index, chapterTitle: c.title }
     }).catch((e: Error) => {
       ToastHelper.short(`打开失败：${e.message}`);
     });
