@@ -10,15 +10,18 @@
  * 结构对应关系：
  *   · 顶部：复用 ui/SearchBar（自带历史下拉 + 防抖 + 清空/取消/回车）
  *   · 未搜索时：搜索历史 + 热词面板（点一下直接搜）
- *   · 搜索中：进度行（已完成源数/总数 + 命中书数）+ 可展开的「每源状态」面板
- *   · 主体：结果列表（书名 / 作者+分类+字数 / 来源徽标 / 最新章节），点击进详情
+ *   · 搜索中：进度区（已完成源数/总数 + 命中书数 + 进度条 + 取消按钮）
+ *     + 每源状态面板（成功 / 失败 / 无结果 / 进行中，圆点着色，随每源结束实时刷新）
+ *   · 主体：结果列表（书名 / 作者·分类·字数 / 来源徽标 / 最新章节），点击进 pages/BookInfoPage
+ *     （LazyForEach + 本文件内的数据源，写法对齐 BookshelfPage 的 ShelfBookDataSource）
  *   · 空态 / 错误态：ui/LoadingView 三态组件
  *
  * ⚠️ 本文件里**没有任何会算错的逻辑**：并发调度、限流、逐步合并去重、取消、错误隔离、
  * 关键字历史全在 viewmodel/SearchViewModel.ets（普通 class，可被 .compiler 真检查 +
  * Node 断言，验证脚本 test/search_viewmodel_test.js）。
  * 原因见 docs/UI-layer-verification-limits.md：检查器会清空 build() 体，build() 内零类型检查。
- * 这里留下的非 build 方法只有「取色 token」「派生文案判定」「事件转发」三类。
+ * 这里留下的非 build 方法只有「取色 token」「派生文案判定」「事件转发」三类，
+ * 外加一个纯搬运的 LazyForEach 数据源（只存数组 + 派发通知，不做任何计算）。
  */
 
 import { router } from '@kit.ArkUI';
@@ -36,13 +39,14 @@ import {
 import { SearchBar, SearchChangeSource, SearchHistoryEvent, SearchQueryEvent } from '../ui/SearchBar';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
+// ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
+import { ListItem as MdListItem } from '../ui/ListItem';
 import {
   Md3ColorScheme,
   MD3_ELEVATION_LEVEL1,
+  MD3_RADIUS_FULL,
   MD3_RADIUS_LARGE,
   MD3_RADIUS_MEDIUM,
-  MD3_RADIUS_FULL,
-  MD3_STATE_PRESS_OPACITY,
   MD3_TOUCH_TARGET_MIN,
   ThemeTokens,
 } from '../theme/ThemeTokens';
@@ -54,9 +58,8 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 页面内边距（vp） */
 const PAGE_PADDING: number = 16;
-/** 结果行间距（vp） */
+/** 结果行间距 / 内边距（vp） */
 const ROW_GAP: number = 8;
-/** 结果行内边距（vp） */
 const ROW_PADDING: number = 8;
 /** 封面尺寸（vp） */
 const COVER_WIDTH: number = 52;
@@ -74,27 +77,35 @@ const COVER_INITIAL_FONT_SIZE: number = 22;
 const BADGE_HEIGHT: number = 18;
 const BADGE_PADDING_H: number = 6;
 /** 每源状态面板最大高度（vp） */
-const SOURCE_PANEL_MAX_HEIGHT: number = 200;
-/** 每源状态行高（vp） */
-const SOURCE_ROW_HEIGHT: number = 32;
+const SOURCE_PANEL_MAX_HEIGHT: number = 240;
+/** 进度条高度（vp） */
+const PROGRESS_BAR_HEIGHT: number = 3;
+/** 历史下拉最多展示条数 */
+const SEARCH_BAR_HISTORY_SHOWN: number = 8;
+/** 输入防抖（ms） */
+const SEARCH_BAR_DEBOUNCE_MS: number = 300;
 /** 未命中颜色/不透明度 */
 const SECONDARY_TEXT_OPACITY: number = 0.62;
-const DISABLED_OPACITY: number = 0.38;
+const SHADOW_OPACITY: number = 0.08;
 /** 封面占位底色有几种（页面把它映射到容器色 token） */
 const COVER_TINT_COUNT: number = 4;
 /** 热词/历史 chip 高度（vp） */
 const CHIP_HEIGHT: number = 32;
 const CHIP_PADDING_H: number = 12;
-/** 详情页路由（由书籍详情任务提供；未注册时 push 会被 catch 住） */
+/** 详情页路由（BookInfoPage 从路由参数读 bookUrl） */
 const BOOK_INFO_PAGE_URL: string = 'pages/BookInfoPage';
 /** 文案 */
 const TEXT_HISTORY: string = '搜索历史';
 const TEXT_HOT_WORD: string = '大家都在搜';
 const TEXT_CLEAR: string = '清空';
+const TEXT_CANCEL: string = '取消';
 const TEXT_SOURCE_PANEL: string = '书源状态';
 const TEXT_RETRY: string = '重试';
 const TEXT_SHELF_BADGE: string = '已在书架';
-const TEXT_PROGRESS_TAP: string = '查看';
+const TEXT_PLACEHOLDER: string = '搜索书名或作者';
+/** 状态圆点字形（未开跑是空心点） */
+const DOT_SETTLED_OR_RUNNING: string = '●';
+const DOT_PENDING: string = '○';
 
 /** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
 function resolveColors(): Md3ColorScheme {
@@ -115,7 +126,7 @@ function trySourceRepository(): BookSourceRepository | null {
   }
 }
 
-/** 取书籍仓储（查重 / 加入书架）；不可用时返回 null */
+/** 取书籍仓储（书架查重 / 加入书架）；不可用时返回 null */
 function tryBookRepository(): BookRepository | null {
   try {
     return BookRepository.fromProvider();
@@ -125,12 +136,106 @@ function tryBookRepository(): BookRepository | null {
   }
 }
 
+/* ═══════════════════════ LazyForEach 数据源 ═══════════════════════ */
+
 /**
- * 页面挂的 listener：VM 每源结束都会推一次。
- * 这里只做「搜索结束后提示一次汇总」，其余交给 @Observed 字段驱动 UI ——
- * 逐步返回本身不依赖 listener（listener 是给非绑定型副作用的出口）。
+ * ArkUI 的 `IDataSource` / `DataChangeListener` 是 ets-loader 的**全局内置声明**，
+ * 本工程的类型检查集（.compiler/types）只覆盖 @ohos.* 模块层，没有这两个名字。
+ * 因此按官方签名补一份同形接口（与 BookshelfViewModel 的 ShelfIDataSource 处理方式一致：
+ * 真机上框架使用的是 ArkUI 的原始声明，结构一致即可直接传）。
+ */
+interface SearchDataChangeListener {
+  onDataReloaded(): void;
+
+  onDataAdd(index: number): void;
+
+  onDataMove(from: number, to: number): void;
+
+  onDataDelete(index: number): void;
+
+  onDataChange(index: number): void;
+}
+
+interface SearchIDataSource {
+  totalCount(): number;
+
+  getData(index: number): SearchResultCell;
+
+  registerDataChangeListener(listener: SearchDataChangeListener): void;
+
+  unregisterDataChangeListener(listener: SearchDataChangeListener): void;
+}
+
+/**
+ * 结果列表数据源：包住 ViewModel 推来的 SearchResultCell 数组，向 LazyForEach 派发变更。
+ *
+ * 为什么放在页面文件里：SearchViewModel 已定稿不允许改，而 `Array.push` 不触发重绘
+ * （见 ViewModel 文件头「@Observed 只观察顶层字段」），所以列表改成数据源驱动：
+ * ViewModel 每次 `results = results.slice()` 后经 listener 通知页面，页面整体替换一次。
+ * 本类只做「存数组 + 通知」，不含任何计算。
+ */
+class SearchResultDataSource implements SearchIDataSource {
+  private cells: SearchResultCell[] = [];
+  private listeners: SearchDataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.cells.length;
+  }
+
+  /** 越界返回空 cell（LazyForEach 在数据收缩的同一帧可能仍按旧索引取） */
+  getData(index: number): SearchResultCell {
+    if (index < 0 || index >= this.cells.length) {
+      return new SearchResultCell();
+    }
+    return this.cells[index];
+  }
+
+  registerDataChangeListener(listener: SearchDataChangeListener): void {
+    if (this.listeners.indexOf(listener) >= 0) {
+      return;
+    }
+    this.listeners.push(listener);
+  }
+
+  unregisterDataChangeListener(listener: SearchDataChangeListener): void {
+    const index: number = this.listeners.indexOf(listener);
+    if (index >= 0) {
+      this.listeners.splice(index, 1);
+    }
+  }
+
+  /** 整体替换（ViewModel 每推一次快照走这条） */
+  setCells(cells: SearchResultCell[]): void {
+    this.cells = cells.slice();
+    for (let i = 0; i < this.listeners.length; i++) {
+      this.listeners[i].onDataReloaded();
+    }
+  }
+
+  /** 当前条数（页面判断该画列表还是空态） */
+  size(): number {
+    return this.cells.length;
+  }
+}
+
+/* ═══════════════════════ 页面 listener ═══════════════════════ */
+
+/**
+ * 页面挂的 listener：ViewModel 每源结束都会推一次（逐步返回）。
+ * 这里只做两件事：把结果搬进数据源、搜索收尾时给一次汇总提示；
+ * 其余判定全部读 ViewModel 的公开字段与派生方法，不在这里重算。
  */
 class PageSearchListener implements SearchListener {
+  /** 结果集变化 → 同步数据源 */
+  private onResults: () => void;
+  /** 搜索收尾 → 提示 + 收面板 */
+  private onDone: (summary: SearchSummary) => void;
+
+  constructor(onResults: () => void, onDone: (summary: SearchSummary) => void) {
+    this.onResults = onResults;
+    this.onDone = onDone;
+  }
+
   onStateChanged(state: number): void {
     console.info(`[SearchPage] 搜索态 → ${state}`);
   }
@@ -141,16 +246,16 @@ class PageSearchListener implements SearchListener {
 
   onResultsChanged(snapshot: SearchSnapshot): void {
     console.info(`[SearchPage] 逐步返回 ${snapshot.finished}/${snapshot.total} 源，${snapshot.resultCount} 本`);
+    this.onResults();
   }
 
   onSearchFinished(summary: SearchSummary): void {
-    if (summary.state === SearchState.CANCELLED) {
-      ToastHelper.short('已取消搜索');
-      return;
-    }
-    ToastHelper.short(summary.summaryText());
+    this.onResults();
+    this.onDone(summary);
   }
 }
+
+/* ═══════════════════════ 页面 ═══════════════════════ */
 
 @Entry
 @Component
@@ -161,15 +266,25 @@ struct SearchPage {
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
   /** 搜索框文本（SearchBar 用 @Link 双向绑定） */
   @State private query: string = '';
-  /** 每源状态面板是否展开 */
+  /** 每源状态面板是否「手动」展开（搜索中会强制展开，见 sourcesVisible） */
   @State private showSourcePanel: boolean = false;
+  /** 结果列表数据源（LazyForEach 用；不由 @State 驱动，靠 onDataReloaded 通知） */
+  private resultSource: SearchResultDataSource = new SearchResultDataSource();
 
   /* ═══════════ 生命周期 ═══════════ */
 
   aboutToAppear(): void {
     this.vm.setKeywordStore(RdbSearchKeywordStore.fromProvider());
-    this.vm.setListener(new PageSearchListener());
+    this.vm.setListener(new PageSearchListener(
+      (): void => {
+        this.syncResults();
+      },
+      (summary: SearchSummary): void => {
+        this.onSearchFinished(summary);
+      },
+    ));
     this.loadHistory();
+    this.syncResults();
   }
 
   aboutToDisappear(): void {
@@ -179,6 +294,22 @@ struct SearchPage {
   }
 
   /* ═══════════ 非 build 逻辑（取色 + 派生判定 + 事件转发） ═══════════ */
+
+  /** 把 ViewModel 的结果整体搬进数据源（唯一的数据通路，页面不自己拼数组） */
+  private syncResults(): void {
+    this.resultSource.setCells(this.vm.results);
+  }
+
+  /** 搜索收尾：刷新列表 + 收面板 + 一次汇总提示 */
+  private onSearchFinished(summary: SearchSummary): void {
+    this.syncResults();
+    this.showSourcePanel = false;
+    if (summary.state === SearchState.CANCELLED) {
+      ToastHelper.short('已取消搜索');
+      return;
+    }
+    ToastHelper.short(summary.summaryText());
+  }
 
   /** 读搜索历史（异步，失败只记日志；VM 内部已兜底） */
   private loadHistory(): void {
@@ -195,10 +326,11 @@ struct SearchPage {
       return;
     }
     this.showSourcePanel = false;
+    this.syncResults();
     const task: Promise<SearchSummary> = this.vm.search(trimmed);
     task.then((): void => {
-      // 收尾提示由 PageSearchListener.onSearchFinished 负责，这里只兜底日志
-      console.info('[SearchPage] 搜索结束');
+      // 收尾提示由 PageSearchListener.onSearchFinished 负责，这里只兜底同步一次
+      this.syncResults();
     }).catch((raw: ESObject): void => {
       console.error('[SearchPage] 搜索异常: ' + `${raw}`);
     });
@@ -209,6 +341,7 @@ struct SearchPage {
     if (event.query.length === 0 && event.source === SearchChangeSource.CLEAR) {
       this.vm.reset();
       this.showSourcePanel = false;
+      this.syncResults();
     }
   }
 
@@ -217,15 +350,29 @@ struct SearchPage {
     this.doSearch(event.query);
   }
 
-  /** 点「取消」：收起搜索态 */
+  /** 点「取消」：搜索中中断在飞的源（已返回的结果保留）；不在搜索中则回初始态 */
   private handleCancel(): void {
-    this.vm.cancel();
+    if (this.vm.isSearching()) {
+      this.vm.cancel();
+      this.syncResults();
+      ToastHelper.short('已取消搜索');
+      return;
+    }
+    this.vm.reset();
     this.showSourcePanel = false;
+    this.syncResults();
   }
 
-  /** 点历史/热词：直接搜 */
+  /** 搜索框里点历史下拉的某一项：直接搜 */
   private handleHistoryPick(event: SearchHistoryEvent): void {
+    this.query = event.keyword;
     this.doSearch(event.keyword);
+  }
+
+  /** 点历史 / 热词 chip */
+  private pickWord(word: string): void {
+    this.query = word;
+    this.doSearch(word);
   }
 
   /** 点「清空历史」 */
@@ -237,7 +384,7 @@ struct SearchPage {
     });
   }
 
-  /** 点结果行：进书籍详情（详情页由书籍详情任务提供，未注册时提示） */
+  /** 点结果行：进书籍详情（BookInfoPage 从路由参数读 bookUrl） */
   private openBook(cell: SearchResultCell): void {
     const params: Record<string, ESObject> = {
       bookUrl: cell.bookUrl,
@@ -248,7 +395,7 @@ struct SearchPage {
     const options: router.RouterOptions = { url: BOOK_INFO_PAGE_URL, params: params };
     router.pushUrl(options).catch((raw: ESObject): void => {
       console.warn('[SearchPage] 打开详情页失败: ' + `${raw}`);
-      ToastHelper.short(`书籍详情页尚未接入：${cell.name}`);
+      ToastHelper.short(`暂时打不开详情页：${cell.name}`);
     });
   }
 
@@ -262,12 +409,57 @@ struct SearchPage {
     this.showSourcePanel = !this.showSourcePanel;
   }
 
-  /** 是否显示历史/热词面板（还没开始搜、也没有结果时） */
+  /* ── 派生判定（全部读 ViewModel，页面不重算） ── */
+
+  /** 是否显示历史/热词面板（还没开始搜时） */
   private showSuggest(): boolean {
     if (this.vm.state !== SearchState.IDLE) {
       return false;
     }
     return this.vm.historyWords.length > 0 || this.vm.hotWords.length > 0;
+  }
+
+  /** 是否显示进度区（搜过就显示，含搜索中 / 完成 / 取消） */
+  private showProgress(): boolean {
+    return this.vm.state !== SearchState.IDLE;
+  }
+
+  /** 每源状态面板是否可见：搜索中强制可见，结束后由手动展开态决定 */
+  private sourcesVisible(): boolean {
+    if (this.vm.sources.length === 0) {
+      return false;
+    }
+    return this.showSourcePanel || this.vm.isSearching();
+  }
+
+  /** 搜索中是否可取消 */
+  private canCancel(): boolean {
+    return this.vm.isSearching();
+  }
+
+  /** 进度百分比（0..100），供 Progress 组件 */
+  private progressPercent(): number {
+    if (this.vm.totalSources <= 0) {
+      return 0;
+    }
+    const percent: number = Math.round(this.vm.finishedSources * 100 / this.vm.totalSources);
+    if (percent < 0) {
+      return 0;
+    }
+    return percent > 100 ? 100 : percent;
+  }
+
+  /** 各状态计数文案：「成功 8 · 空 2 · 失败 1」 */
+  private countsText(): string {
+    if (this.vm.totalSources <= 0) {
+      return '';
+    }
+    return `成功 ${this.vm.successCount} · 空 ${this.vm.emptyCount} · 失败 ${this.vm.failedCount}`;
+  }
+
+  /** 每源状态面板折叠按钮文案 */
+  private sourcePanelToggleText(): string {
+    return this.showSourcePanel ? `${TEXT_SOURCE_PANEL} ▴` : `${TEXT_SOURCE_PANEL} ▾`;
   }
 
   /** 空态/错误态：有错误文案或全部失败时画错误态（带重试），否则画空态 */
@@ -286,6 +478,21 @@ struct SearchPage {
     return `正在搜索 ${this.vm.finishedSources}/${this.vm.totalSources} 源…`;
   }
 
+  /** 错误态详情：失败源清单 */
+  private errorDetail(): string {
+    if (this.vm.failedSources.length === 0) {
+      return '';
+    }
+    return '失败书源：' + this.vm.failedSources.join('、');
+  }
+
+  /** 是否该画结果列表 */
+  private showResultList(): boolean {
+    return this.resultSource.size() > 0 || this.vm.hasResults();
+  }
+
+  /* ── 取色（一律走 token，禁硬编码色值） ── */
+
   /** 每源状态圆点颜色 */
   private sourceStatusColor(row: SearchSourceRow): number {
     if (row.status === SearchSourceStatus.SUCCESS) {
@@ -300,9 +507,25 @@ struct SearchPage {
     return this.colors.onSurfaceVariant;
   }
 
-  /** 进度条颜色：取消态灰掉 */
+  /** 每源状态圆点字形：排队中是空心点，其余实心点 */
+  private sourceStatusDot(row: SearchSourceRow): string {
+    return row.status === SearchSourceStatus.PENDING ? DOT_PENDING : DOT_SETTLED_OR_RUNNING;
+  }
+
+  /** 进度条颜色：取消态灰掉，完成态主色，搜索中第三色 */
   private progressColor(): number {
-    return this.vm.state === SearchState.CANCELLED ? this.colors.onSurfaceVariant : this.colors.primary;
+    if (this.vm.state === SearchState.CANCELLED) {
+      return this.colors.onSurfaceVariant;
+    }
+    if (this.vm.state === SearchState.FINISHED) {
+      return this.colors.primary;
+    }
+    return this.colors.tertiary;
+  }
+
+  /** 次要文字色（onSurfaceVariant + 62%） */
+  private secondaryTextColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, SECONDARY_TEXT_OPACITY);
   }
 
   /** 结果行封面占位底色（按书名散列到容器色 token，避免一片同色） */
@@ -325,8 +548,8 @@ struct SearchPage {
     return this.colors.surfaceContainerHighest;
   }
 
-  /** 封面占位字的颜色 */
-  private coverInitialColor(cell: SearchResultCell): number {
+  /** 封面占位字色 */
+  private coverInitialColor(): number {
     return this.colors.onSurfaceVariant;
   }
 
@@ -340,18 +563,29 @@ struct SearchPage {
     return this.colors.primaryContainer;
   }
 
-  /** 结果行按下态底色 */
-  private rowPressedBackground(): number {
-    return Md3ColorScheme.withAlpha(this.colors.onSurface, MD3_STATE_PRESS_OPACITY);
-  }
-
   /** chip 底色 */
   private chipBackground(): number {
     return this.colors.surfaceContainerHigh;
   }
 
+  /** 历史 chip 文字色 */
+  private chipTextColor(): number {
+    return this.colors.onSurface;
+  }
+
+  /** 热词 chip 文字色（用主色与历史区分） */
+  private hotChipTextColor(): number {
+    return this.colors.primary;
+  }
+
+  /** 结果行阴影色 */
+  private rowShadowColor(): number {
+    return Md3ColorScheme.withAlpha(this.colors.scrim, SHADOW_OPACITY);
+  }
+
   /* ═══════════ UI 片段（纯声明，无逻辑） ═══════════ */
 
+  /** 未搜索时的历史 / 热词面板 */
   @Builder
   suggestPanel() {
     Column() {
@@ -366,6 +600,7 @@ struct SearchPage {
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.primary)
             .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
+            .padding({ left: ROW_GAP, right: ROW_GAP })
             .onClick(() => {
               this.handleHistoryClear();
             })
@@ -378,15 +613,14 @@ struct SearchPage {
           ForEach(this.vm.historyWords, (word: string) => {
             Text(word)
               .fontSize(SUBTITLE_FONT_SIZE)
-              .fontColor(this.colors.onSurface)
+              .fontColor(this.chipTextColor())
               .height(CHIP_HEIGHT)
               .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
               .backgroundColor(this.chipBackground())
               .borderRadius(MD3_RADIUS_FULL)
               .margin({ right: ROW_GAP, bottom: ROW_GAP })
               .onClick(() => {
-                this.query = word;
-                this.doSearch(word);
+                this.pickWord(word);
               })
           }, (word: string) => `h-${word}`)
         }
@@ -404,15 +638,14 @@ struct SearchPage {
           ForEach(this.vm.hotWords, (word: string) => {
             Text(word)
               .fontSize(SUBTITLE_FONT_SIZE)
-              .fontColor(this.colors.primary)
+              .fontColor(this.hotChipTextColor())
               .height(CHIP_HEIGHT)
               .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
               .backgroundColor(this.chipBackground())
               .borderRadius(MD3_RADIUS_FULL)
               .margin({ right: ROW_GAP, bottom: ROW_GAP })
               .onClick(() => {
-                this.query = word;
-                this.doSearch(word);
+                this.pickWord(word);
               })
           }, (word: string) => `hot-${word}`)
         }
@@ -424,71 +657,83 @@ struct SearchPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** 进度区：已完成源数/总数 + 状态 + 取消 + 进度条 + 各状态计数 + 面板折叠 */
   @Builder
   progressBar() {
-    Row() {
-      Text(this.vm.progressText())
-        .layoutWeight(1)
-        .fontSize(PROGRESS_FONT_SIZE)
-        .fontColor(this.progressColor())
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-      Text(this.vm.stateText())
-        .fontSize(PROGRESS_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
-        .margin({ right: ROW_GAP })
-
-      if (this.vm.sources.length > 0) {
-        Text(this.showSourcePanel ? TEXT_SOURCE_PANEL + ' ▴' : TEXT_SOURCE_PANEL + ' ▾')
+    Column() {
+      Row() {
+        Text(this.vm.progressText())
+          .layoutWeight(1)
           .fontSize(PROGRESS_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
-          .onClick(() => {
-            this.toggleSourcePanel();
-          })
+          .fontColor(this.progressColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+        Text(this.vm.stateText())
+          .fontSize(PROGRESS_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .margin({ right: ROW_GAP })
+
+        if (this.canCancel()) {
+          Text(TEXT_CANCEL)
+            .fontSize(PROGRESS_FONT_SIZE)
+            .fontColor(this.colors.error)
+            .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
+            .padding({ left: ROW_GAP, right: ROW_GAP })
+            .onClick(() => {
+              this.handleCancel();
+            })
+        }
+
+        if (this.vm.sources.length > 0) {
+          Text(this.sourcePanelToggleText())
+            .fontSize(PROGRESS_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
+            .padding({ left: ROW_GAP })
+            .onClick(() => {
+              this.toggleSourcePanel();
+            })
+        }
       }
-    }
-    .width('100%')
-    .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-    .alignItems(VerticalAlign.Center)
-  }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
 
-  @Builder
-  sourceRow(row: SearchSourceRow) {
-    Row() {
-      Text('●')
+      Progress({ value: this.progressPercent(), total: 100, type: ProgressType.Linear })
+        .color(this.progressColor())
+        .backgroundColor(this.colors.surfaceVariant)
+        .height(PROGRESS_BAR_HEIGHT)
+        .width('100%')
+
+      Text(this.countsText())
+        .width('100%')
         .fontSize(BADGE_FONT_SIZE)
-        .fontColor(this.sourceStatusColor(row))
-        .margin({ right: ROW_GAP })
-
-      Text(row.name)
-        .layoutWeight(1)
-        .fontSize(PROGRESS_FONT_SIZE)
-        .fontColor(this.colors.onSurface)
+        .fontColor(this.secondaryTextColor())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-      Text(row.detailText())
-        .fontSize(BADGE_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 4 })
     }
     .width('100%')
-    .height(SOURCE_ROW_HEIGHT)
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-    .alignItems(VerticalAlign.Center)
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: ROW_GAP })
+    .alignItems(HorizontalAlign.Start)
   }
 
+  /** 每源状态面板（失败原因就在行尾，随每源结束实时刷新） */
   @Builder
   sourcePanel() {
     Scroll() {
       Column() {
         ForEach(this.vm.sources, (row: SearchSourceRow) => {
-          this.sourceRow(row)
-        }, (row: SearchSourceRow) => `${row.url}-${row.status}`)
+          MdListItem({
+            title: row.name,
+            subtitle: row.statusText(),
+            iconText: this.sourceStatusDot(row),
+            iconColor: this.sourceStatusColor(row),
+            value: row.detailText(),
+            showDivider: true,
+            colors: this.colors,
+          })
+        }, (row: SearchSourceRow) => `${row.url}#${row.status}#${row.bookCount}`)
       }
       .width('100%')
     }
@@ -500,14 +745,15 @@ struct SearchPage {
     .margin({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: ROW_GAP })
   }
 
+  /** 单条结果行：封面 / 书名 / 作者·分类·字数 / 来源徽标 / 最新章节 */
   @Builder
   resultRow(cell: SearchResultCell) {
     Row() {
-      // 封面：有图先不引入网络图片组件（主题/token 自绘，缺图时用首字占位）
+      // 封面：不引网络图片组件（token 自绘 + 书名首字占位，缺图/加载中都不闪）
       Stack() {
         Text(cell.coverInitial())
           .fontSize(COVER_INITIAL_FONT_SIZE)
-          .fontColor(this.coverInitialColor(cell))
+          .fontColor(this.coverInitialColor())
       }
       .width(COVER_WIDTH)
       .height(COVER_HEIGHT)
@@ -536,7 +782,7 @@ struct SearchPage {
         Text(cell.subtitle())
           .width('100%')
           .fontSize(SUBTITLE_FONT_SIZE)
-          .fontColor(Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, SECONDARY_TEXT_OPACITY))
+          .fontColor(this.secondaryTextColor())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 2 })
@@ -554,7 +800,7 @@ struct SearchPage {
           Text(cell.lastChapterText())
             .layoutWeight(1)
             .fontSize(CHAPTER_FONT_SIZE)
-            .fontColor(Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, SECONDARY_TEXT_OPACITY))
+            .fontColor(this.secondaryTextColor())
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -574,7 +820,7 @@ struct SearchPage {
     .backgroundColor(this.colors.surfaceContainerLow)
     .shadow({
       radius: MD3_ELEVATION_LEVEL1,
-      color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.08),
+      color: this.rowShadowColor(),
       offsetX: 0,
       offsetY: MD3_ELEVATION_LEVEL1,
     })
@@ -583,32 +829,37 @@ struct SearchPage {
     })
   }
 
+  /** 结果列表（LazyForEach + 数据源：长列表只构建可见项） */
   @Builder
   resultList() {
     List({ space: ROW_GAP }) {
-      ForEach(this.vm.results, (cell: SearchResultCell) => {
+      LazyForEach(this.resultSource, (cell: SearchResultCell) => {
         ListItem() {
           this.resultRow(cell)
         }
-      }, (cell: SearchResultCell) => `${cell.origin}-${cell.bookUrl}`)
+      }, (cell: SearchResultCell) => `${cell.origin}#${cell.bookUrl}#${cell.inShelf ? 1 : 0}`)
     }
     .layoutWeight(1)
     .width('100%')
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: ROW_GAP })
     .scrollBar(BarState.Auto)
     .edgeEffect(EdgeEffect.Spring)
   }
 
   build() {
     Column() {
-      // ① 搜索条（历史下拉由组件自带）
+      // ① 搜索条（防抖 / 清空 / 取消 / 历史下拉都由组件自带）
       Column() {
         SearchBar({
           query: $query,
-          placeholder: '搜索书名或作者',
+          placeholder: TEXT_PLACEHOLDER,
           history: this.vm.historyWords,
-          debounceMs: 300,
+          historyTitle: TEXT_HISTORY,
+          maxHistory: SEARCH_BAR_HISTORY_SHOWN,
+          debounceMs: SEARCH_BAR_DEBOUNCE_MS,
           showHistory: true,
+          showHistoryClear: true,
+          autoFocus: false,
           onQueryChange: (e: SearchQueryEvent) => {
             this.handleQueryChange(e);
           },
@@ -635,17 +886,17 @@ struct SearchPage {
         this.suggestPanel()
       }
 
-      // ③ 进度行（搜过就显示）
-      if (this.vm.state !== SearchState.IDLE) {
+      // ③ 进度区（已完成源数/总数 + 取消按钮）
+      if (this.showProgress()) {
         this.progressBar()
       }
 
-      // ④ 每源状态面板
-      if (this.showSourcePanel && this.vm.sources.length > 0) {
+      // ④ 每源状态面板（搜索中自动展开）
+      if (this.sourcesVisible()) {
         this.sourcePanel()
       }
 
-      // ⑤ 主体：加载态 / 空态 / 结果列表
+      // ⑤ 主体：加载态 / 空态·错误态 / 结果列表
       if (this.vm.shouldShowLoading()) {
         Column() {
           LoadingView({
@@ -662,10 +913,14 @@ struct SearchPage {
           LoadingView({
             state: this.emptyState(),
             message: this.vm.emptyText(),
-            detail: this.vm.failedSources.length > 0 ? '失败书源：' + this.vm.failedSources.join('、') : '',
+            detail: this.errorDetail(),
             retryText: TEXT_RETRY,
             showRetry: true,
+            actionText: TEXT_RETRY,
             onRetry: () => {
+              this.retry();
+            },
+            onAction: () => {
               this.retry();
             },
             colors: this.colors,
@@ -674,10 +929,10 @@ struct SearchPage {
         .layoutWeight(1)
         .width('100%')
         .justifyContent(FlexAlign.Center)
-      } else if (this.vm.hasResults()) {
+      } else if (this.showResultList()) {
         this.resultList()
       } else {
-        // 初始态：什么提示都不给，等用户输入（历史/热词已在上面）
+        // 初始态：等用户输入（历史/热词已在上面）
         Blank()
       }
     }
