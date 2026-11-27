@@ -51,6 +51,7 @@ import {
   BookSourceParseResult,
   exportBookSources,
   importBookSourcesFromFile,
+  importBookSourcesFromInput,
   planMerge,
 } from '../backup/BookSourceIO';
 import {
@@ -1586,7 +1587,7 @@ export class BookSourceViewModel {
         this.applyImportOutcome(empty);
         return empty;
       }
-      const parsed: BookSourceParseResult = await importBookSourcesFromFile(target);
+      const parsed: BookSourceParseResult = await importBookSourcesFromInput(target);
       const failureLines: string[] = SourceImportOutcome.failureLinesOf(parsed.failures);
       if (parsed.sources.length === 0) {
         const none: SourceImportOutcome = SourceImportOutcome.failure(

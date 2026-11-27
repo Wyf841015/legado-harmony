@@ -1307,7 +1307,7 @@ struct BookSourcePage {
           .width('100%')
           .margin({ bottom: 8 })
 
-        TextInput({ text: this.vm.importPath, placeholder: '书源 JSON 文件路径' })
+        TextInput({ text: this.vm.importPath, placeholder: '书源 URL / JSON 文本 / 本地文件路径' })
           .fontSize(ROW_META_FONT_SIZE)
           .height(MD3_TOUCH_TARGET_MIN)
           .backgroundColor(this.colors.surfaceVariant)
@@ -1332,7 +1332,7 @@ struct BookSourcePage {
         .width('100%')
 
         Text(this.vm.importSummaryText.length > 0 ? this.vm.importSummaryText
-          : '支持 legado bookSource.json（裸数组）、单个书源对象、带 version 的包装格式')
+          : '支持书源 URL、粘贴 JSON 文本、legado bookSource.json（裸数组/单对象/带 version 包装）')
           .fontSize(CHIP_FONT_SIZE)
           .fontColor(this.vm.importSummaryText.length > 0 ? this.colors.onSurface
             : this.secondaryTextColor())

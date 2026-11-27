@@ -29,6 +29,7 @@ import {
 import { JsonUtils } from '../utils/JsonUtils';
 import { FileUtils } from '../utils/FileUtils';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { HttpClient } from '../net/HttpClient';
 
 // ─────────────────────────── 常量 ───────────────────────────
 
@@ -588,6 +589,58 @@ export async function importBookSourcesFromFile(path: string): Promise<BookSourc
     return r;
   }
   return parseBookSources(text);
+}
+
+/**
+ * 统一导入入口：path 既可以是本地文件路径，也可以是 http(s) URL 或一段裸 JSON 文本。
+ *
+ * 为什么要支持 URL：legado 书源/订阅源的分发方式就是给一个 URL（用户实测给的是
+ * https://legado.aoaostar.com/sources/xxx.json）。只支持本地路径时，真机上 App 沙箱
+ * 还读不到 /data/local/tmp（hdc shell 与 App uid 隔离），等于书源无法导入。
+ *
+ * fetcher 可注入是为了 Node 测试可断言（不必真联网）；生产传 undefined 走全局 fetch。
+ */
+export async function importBookSourcesFromInput(
+  input: string,
+  fetcher?: (url: string) => Promise<string>
+): Promise<BookSourceParseResult> {
+  const target: string = input.trim();
+  if (target.length === 0) {
+    const r = emptyParseResult();
+    r.failures.push({ index: 0, name: '', message: '导入内容为空' });
+    return r;
+  }
+  // 裸 JSON 文本：直接解析（剪贴板导入场景）
+  if (target.startsWith('[') || target.startsWith('{')) {
+    return parseBookSources(target);
+  }
+  // 网络 URL
+  if (target.startsWith('http://') || target.startsWith('https://')) {
+    try {
+      const text: string = fetcher !== undefined
+        ? await fetcher(target)
+        : await fetchTextForImport(target);
+      if (text.length === 0) {
+        const r = emptyParseResult();
+        r.failures.push({ index: 0, name: '', message: '网络书源内容为空' });
+        return r;
+      }
+      return parseBookSources(text);
+    } catch (e) {
+      const r = emptyParseResult();
+      const msg: string = e instanceof Error ? e.message : String(e);
+      r.failures.push({ index: 0, name: '', message: `网络导入失败：${msg}` });
+      return r;
+    }
+  }
+  return importBookSourcesFromFile(target);
+}
+
+/** 生产网络读取：带 20s 超时，避免弱网卡死导入流程 */
+async function fetchTextForImport(url: string): Promise<string> {
+  // 用项目统一的 @ohos.net.http 客户端（ArkTS 非浏览器环境没有 fetch/Response 全局）。
+  // HttpClient 内部已处理 gzip / 超时 / header，避免再造一套网络栈。
+  return HttpClient.getText(url);
 }
 
 /** 导出裸数组到文件（原子写：先写 .tmp 再 rename） */

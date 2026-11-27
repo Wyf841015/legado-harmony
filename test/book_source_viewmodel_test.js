@@ -367,6 +367,13 @@ const STUBS = {
   '@kit.CoreFileKit': { fileIo: {} },
   '@kit.AbilityKit': { common: {} },
   [path.join(ETS, 'utils/FileUtils.ets')]: { FileUtils: FakeFileUtils },
+  [path.join(ETS, 'net/HttpClient.ets')]: {
+    HttpClient: {
+      getText: async (url) => {
+        throw new Error('STUB: 测试请给 importBookSourcesFromInput 传 fetcher');
+      }
+    }
+  },
   [path.join(ETS, 'data/dao/BookSourceDao.ets')]: daoStub,
   [path.join(ETS, 'data/repository/BookSourceRepository.ets')]: {
     BookSourceRepository: class BookSourceRepository {
@@ -1445,6 +1452,41 @@ console.log('\n[13] 面板开关 / 提示文案 / 杂项');
   eq(BookSourceViewModel.matchesKeyword(vm4.findSource('u://1'), ''), true, '空关键字全命中');
   eq(BookSourceViewModel.rowOf(vm4.findSource('u://1'), false, 1).isSelected, false, 'rowOf 未选中');
 }
+
+  // ── 导入三路入口（URL / 裸 JSON / 本地文件）—— F-001 回归测试 ──
+  console.log('\n[14] 导入三路入口：URL / 文本 / 文件');
+  {
+    const oneJson = JSON.stringify([{
+      bookSourceUrl: 'https://import.example',
+      bookSourceName: '导入测试源',
+      searchUrl: 'https://import.example/search?q={{key}}',
+      ruleSearch: { bookList: '.item', name: 'a@text' }
+    }]);
+    // ① 裸 JSON 文本
+    const r1 = await ioMod.importBookSourcesFromInput(oneJson);
+    eq(r1.sources.length, 1, '裸 JSON 文本直接解析出 1 个源');
+    eq(r1.sources[0].bookSourceName, '导入测试源', '文本导入源名正确');
+    // ② URL（注入 fetcher，免联网）
+    let fetchedUrl = '';
+    const r2 = await ioMod.importBookSourcesFromInput(
+      'https://legado.aoaostar.com/sources/test.json',
+      async (url) => { fetchedUrl = url; return oneJson; });
+    eq(fetchedUrl, 'https://legado.aoaostar.com/sources/test.json', 'URL 被 fetcher 收到');
+    eq(r2.sources.length, 1, 'URL 导入解析出 1 个源');
+    // ③ fetcher 抛错 → failures 有明确信息，不抛出
+    const r3 = await ioMod.importBookSourcesFromInput(
+      'https://bad.example/x.json',
+      async () => { throw new Error('HTTP 404'); });
+    eq(r3.sources.length, 0, '网络失败返回 0 个源');
+    ok(r3.failures[0].message.indexOf('HTTP 404') >= 0, '失败信息含 HTTP 404');
+    // ④ 空输入
+    const r4 = await ioMod.importBookSourcesFromInput('   ');
+    eq(r4.sources.length, 0, '空输入 0 个源');
+    // ⑤ 本地文件路径仍走 FileUtils（回归）
+    FakeFileUtils.files.set('/data/local/check.json', oneJson);
+    const r5 = await ioMod.importBookSourcesFromInput('/data/local/check.json');
+    eq(r5.sources.length, 1, '本地路径仍可导入（回归）');
+  }
 
 }
 

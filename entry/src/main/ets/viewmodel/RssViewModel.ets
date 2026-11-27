@@ -14,7 +14,8 @@ import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { RssSource } from '../core/RssSource';
-import { parseRssSources, exportRssSources, RssSourceParseResult } from '../backup/RssSourceIO';
+import { parseRssSources, exportRssSources, RssSourceParseResult, RssSourceParseIssue } from '../backup/RssSourceIO';
+import { HttpClient } from '../net/HttpClient';
 
 /** 分组筛选：全部 */
 export const RSS_GROUP_FILTER_ALL: string = '';
@@ -380,7 +381,21 @@ export class RssViewModel {
    * overwrite=true 时同 url 覆盖；false 时跳过已存在的（对齐书源导入的两种去重策略）。
    */
   async importJson(text: string, overwrite: boolean): Promise<RssSourceParseResult> {
-    const parsed: RssSourceParseResult = parseRssSources(text);
+    // 支持粘贴订阅源 URL：https://legado.aoaostar.com/sources/xxx.json
+    // 订阅源分享场景给的就是 URL，只支持裸 JSON 会让用户还得先自己下载。
+    let payload: string = text.trim();
+    if (payload.startsWith('http://') || payload.startsWith('https://')) {
+      try {
+        payload = await HttpClient.getText(payload);
+      } catch (e) {
+        const failed: RssSourceParseResult = new RssSourceParseResult();
+        const msg: string = e instanceof Error ? e.message : String(e);
+        failed.issues.push(new RssSourceParseIssue(0, `URL 读取失败：${msg}`));
+        this.lastMessage = `导入失败：${msg}`;
+        return failed;
+      }
+    }
+    const parsed: RssSourceParseResult = parseRssSources(payload);
     if (parsed.isEmpty()) {
       this.lastMessage = parsed.failCount() > 0
         ? `导入失败：${parsed.issues[0].reason}`
