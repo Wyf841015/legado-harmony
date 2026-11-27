@@ -10,6 +10,7 @@
     "pages/TtsEnginePage",
     "pages/CacheManagePage",
     "pages/DownloadPage",
-    "pages/BackupPage"
+    "pages/BackupPage",
+    "pages/MyPage"
   ]
 }

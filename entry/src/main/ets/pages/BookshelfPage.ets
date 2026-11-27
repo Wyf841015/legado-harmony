@@ -22,6 +22,8 @@
  *     真机编译接入完整 SDK 后，把 confirmOverlay 换成 AppDialog 即可，配色口径已对齐。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
+import { router } from '@kit.ArkUI';
+import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
   SHELF_GRID_SIDE_PADDING } from '../viewmodel/BookshelfViewModel';
@@ -379,6 +381,27 @@ struct BookshelfPage {
 
         if (this.vm.isEditMode) {
           this.selectionBar()
+        }
+
+        // 底部 5 项导航（编辑模式下隐藏，避免与多选操作栏抢焦点）
+        if (!this.vm.isEditMode) {
+          BottomNav({
+            current: MainTab.SHELF,
+            colors: this.colors,
+            onSelect: (tab: MainTab): void => {
+              if (tab === MainTab.SHELF) {
+                return;
+              }
+              const route: string = routeOfTab(tab);
+              if (route.length === 0) {
+                ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
+                return;
+              }
+              router.replaceUrl({ url: route }).catch((e: Error) => {
+                ToastHelper.short(`切换失败：${e.message}`);
+              });
+            }
+          })
         }
       }
       .width('100%')
