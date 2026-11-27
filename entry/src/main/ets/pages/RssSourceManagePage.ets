@@ -153,11 +153,24 @@ struct RssSourceManagePage {
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
+      Text('调试')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 6, right: 6 })
+        .onClick((): void => {
+          router.pushUrl({
+            url: 'pages/SourceDebugPage',
+            params: { type: 'rss' }
+          }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
       Text('导入')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
         .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 8, right: 8 })
+        .padding({ left: 6, right: 6 })
         .onClick((): void => {
           this.importText = '';
           this.showImport = true;

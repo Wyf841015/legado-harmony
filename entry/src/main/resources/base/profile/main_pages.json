@@ -55,6 +55,7 @@
     "pages/CloudTtsEnginesPage",
     "pages/TtsCachePage",
     "pages/CoverAlbumsPage",
-    "pages/CastCapsuleStylePage"
+    "pages/CastCapsuleStylePage",
+    "pages/SourceDebugPage"
   ]
 }

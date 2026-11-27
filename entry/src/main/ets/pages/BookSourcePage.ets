@@ -659,9 +659,20 @@ struct BookSourcePage {
           .fontSize(SECTION_FONT_SIZE)
           .fontColor(this.colors.onSurfaceVariant)
           .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
+          .padding({ left: 6, right: 6 })
           .onClick(() => {
             router.pushUrl({ url: 'pages/SourceLoginPage' }).catch(() => {});
+          })
+        Text('调试')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 6, right: 6 })
+          .onClick(() => {
+            router.pushUrl({
+              url: 'pages/SourceDebugPage',
+              params: { type: 'book' }
+            }).catch(() => {});
           })
       }
     }
