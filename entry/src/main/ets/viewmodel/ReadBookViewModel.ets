@@ -40,7 +40,8 @@ import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
-import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/HttpClient';
+import { HttpClient, HttpRequest, RequestMethod, StrResponse, DEFAULT_USER_AGENT } from '../net/HttpClient';
+import { WebViewFetcher } from '../net/WebViewFetcher';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
 import { FileUtils } from '../utils/FileUtils';
 import {
@@ -821,9 +822,13 @@ export class ReadBookViewModel {
   async loadRawContent(chapter: BookChapter): Promise<string> {
     // ① 缓存
     const cached: string = await ChapterCache.readContent(this.bookUrl, chapter.index);
-    if (cached.length > 0) {
+    if (cached.length > 0 && !ReadBookViewModel.isDetailPageContent(cached)) {
       this.contentSource = ContentSourceKind.CACHE;
       return cached;
+    }
+    // 缓存里是详情页导航（此前章节 URL 错误时写入的脏缓存）→ 视为无效，走网络重取。
+    if (cached.length > 0) {
+      this.processedCache.clear();
     }
     // ② 本地书
     if (this.isLocalBook) {
@@ -912,6 +917,21 @@ export class ReadBookViewModel {
     } catch (raw) {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
       return '';
+    }
+    // SPA 正文兜底：静态 HTML 里正文容器为空（章节靠 JS 渲染，如连尚读书部分章节），
+    // 用 ArkWeb 渲染后取 DOM 再跑一次正文规则。
+    if (text.length === 0) {
+      const wf = await WebViewFetcher.instance().fetch(url, source.getHeaderMap(DEFAULT_USER_AGENT));
+      if (wf.ok && wf.html.length > 0) {
+        try {
+          const wa = new AnalyzeRule();
+          wa.setVariableStore(chapter as RuleVariableStore);
+          wa.setContent(wf.html, url);
+          text = wa.getString(rule);
+        } catch (raw) {
+          text = '';
+        }
+      }
     }
     if (text.length === 0) {
       this.errorText = '正文规则未取到内容（可能是付费/反爬/规则失效）';
@@ -1126,6 +1146,23 @@ export class ReadBookViewModel {
    * 若不剥离会显示「<!doctype html><html>...」整页源码（真机实测）。
    * 只在含有明显 HTML 标记时触发，避免误伤正文里的普通 < > 符号。
    */
+  /** 识别「详情页导航被误存成正文」的脏缓存（无小说正文、全是站点框架文案） */
+  private static isDetailPageContent(text: string): boolean {
+    if (text.length === 0) {
+      return false;
+    }
+    const markers: string[] = ['作者介绍', '最新章节', '版权所有', '扫一扫', '客户端',
+      '快速导航', '完结（字）', '上架', '作者'];
+    let hits: number = 0;
+    for (const m of markers) {
+      if (text.indexOf(m) >= 0) {
+        hits++;
+      }
+    }
+    // 真正的正文段落通常很长；详情页框架命中多个标记且正文很短
+    return hits >= 3 && text.length < 2000;
+  }
+
   private stripHtmlIfNeeded(raw: string): string {
     if (raw.indexOf('<html') < 0 && raw.indexOf('<div') < 0 && raw.indexOf('<p ') < 0
       && raw.indexOf('<br') < 0 && raw.indexOf('<!doctype') < 0) {
