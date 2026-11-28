@@ -165,5 +165,73 @@ console.log('\n== 3. 按角色取音色 ==');
   })());
 }
 
+console.log('\n== 4. 正则规则 → 分配 ==');
+{
+  const content = '张三说：“来了。”李四答：「走了。」旁白：“夜深了。”';
+  const rules = [
+    (() => { const r = new M.CastRuleSpec(); r.name = '张三'; r.pattern = '张三'; r.useRegex = false; r.poolLabel = '男青年'; r.order = 1; return r; })(),
+    (() => { const r = new M.CastRuleSpec(); r.name = '李四'; r.pattern = '李四'; r.useRegex = false; r.poolLabel = '老者'; r.order = 2; return r; })(),
+  ];
+  const rows = M.assignRolesByRules(content, rules, 'https://x/book');
+  ok('两条规则各命中一句', rows.length === 2, rows.length);
+  ok('第一句归张三', rows[0].quoteOrdinal === 1 && rows[0].characterName === '张三'
+    && rows[0].voicePoolLabel === '男青年', JSON.stringify(rows[0]));
+  ok('第二句归李四', rows[1].quoteOrdinal === 2 && rows[1].characterName === '李四', JSON.stringify(rows[1]));
+  ok('没命中的引号不产生分配', rows.every((r) => r.quoteOrdinal !== 3));
+
+  // order 决定优先级：同一句都命中时取 order 小的
+  const both = [
+    (() => { const r = new M.CastRuleSpec(); r.name = '甲'; r.pattern = '说'; r.useRegex = false; r.order = 5; return r; })(),
+    (() => { const r = new M.CastRuleSpec(); r.name = '乙'; r.pattern = '说'; r.useRegex = false; r.order = 1; return r; })(),
+  ];
+  const rows2 = M.assignRolesByRules(content, both, '');
+  ok('order 小的优先', rows2[0].characterName === '乙', rows2[0].characterName);
+
+  // 正则模式
+  const regexRule = (() => {
+    const r = new M.CastRuleSpec();
+    r.name = '张三';
+    r.pattern = '张三.{0,3}说';
+    r.useRegex = true;
+    return r;
+  })();
+  ok('正则命中', M.assignRolesByRules(content, [regexRule], '').length === 1);
+
+  // 非法正则：退化成字面子串，不抛
+  const badRegex = (() => {
+    const r = new M.CastRuleSpec();
+    r.name = '张三';
+    r.pattern = '张(三';   // 非法
+    r.useRegex = true;
+    return r;
+  })();
+  ok('非法正则不抛且不命中', M.assignRolesByRules(content, [badRegex], '').length === 0);
+
+  // scope / excludeScope
+  const scoped = (() => {
+    const r = new M.CastRuleSpec();
+    r.name = '张三'; r.pattern = '张三'; r.useRegex = false;
+    r.scope = 'book'; r.excludeScope = 'evil';
+    return r;
+  })();
+  ok('scope 命中时生效', M.assignRolesByRules(content, [scoped], 'https://x/book').length === 1);
+  ok('scope 不命中时跳过', M.assignRolesByRules(content, [scoped], 'https://other/y').length === 0);
+  ok('excludeScope 生效',
+    M.assignRolesByRules(content, [scoped], 'https://x/book/evil').length === 0);
+
+  // 停用 / 无名字的规则
+  const disabled = (() => { const r = new M.CastRuleSpec(); r.name = '张三'; r.pattern = '张三'; r.useRegex = false; r.enabled = false; return r; })();
+  ok('停用规则不生效', M.assignRolesByRules(content, [disabled], '').length === 0);
+  const noName = (() => { const r = new M.CastRuleSpec(); r.name = '  '; r.pattern = '张三'; r.useRegex = false; return r; })();
+  ok('无角色名的规则不产生分配', M.assignRolesByRules(content, [noName], '').length === 0);
+  ok('空规则表返回空', M.assignRolesByRules(content, [], '').length === 0);
+  ok('空正文返回空', M.assignRolesByRules('', rules, '').length === 0);
+
+  // 生成的分配能直接喂给注入
+  const injected = M.injectRoleMarkers(content, rows, cfg);
+  ok('规则分配可注入', injected.injected === 2
+    && injected.text.indexOf('<<张三（男青年）>>“来了。”') >= 0, injected.text);
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

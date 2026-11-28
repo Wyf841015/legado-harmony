@@ -53,7 +53,10 @@ import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { CastSyntaxConfig, decodeCastSyntax } from '../core/CastSyntax';
-import { CastVoiceBinding } from '../core/CastMarkup';
+import { CastVoiceBinding, CastRuleSpec } from '../core/CastMarkup';
+import { RegexCastRuleDao, VoicePoolDao } from '../data/dao/VoiceDao';
+import { RegexCastRule } from '../core/RegexCastRule';
+import { VoicePool } from '../core/VoicePoolEntities';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { CastCharacterDao, ChapterRoleAssignmentDao } from '../data/dao/CastDao';
 import { CastCharacter } from '../core/CastCharacter';
@@ -406,6 +409,39 @@ export struct ReadAloudPage {
       const bookUrl: string = this.bookUrl;
       session.setCastAssignmentLoader((chapterIndex: number): Promise<ChapterRoleAssignment[]> => {
         return assignDao.byChapter(bookUrl, chapterIndex);
+      });
+      // 正则规则兜底：分配表为空时按规则即时生成角色
+      const ruleDao: RegexCastRuleDao = new RegexCastRuleDao(store);
+      const poolDao: VoicePoolDao = new VoicePoolDao(store);
+      ruleDao.allRules().then((rules: RegexCastRule[]) => {
+        return poolDao.allPools().then((pools: VoicePool[]) => {
+          const nameOf: Map<string, string> = new Map<string, string>();
+          for (let i = 0; i < pools.length; i++) {
+            nameOf.set(pools[i].id, pools[i].name);
+          }
+          const specs: CastRuleSpec[] = [];
+          for (let i = 0; i < rules.length; i++) {
+            const r: RegexCastRule = rules[i];
+            if (!r.enabled || r.poolKind !== 'role') {
+              continue;
+            }
+            const spec: CastRuleSpec = new CastRuleSpec();
+            spec.name = r.name;
+            spec.pattern = r.pattern;
+            spec.useRegex = r.useRegex;
+            const poolName: string | undefined = nameOf.get(r.poolId);
+            spec.poolLabel = poolName === undefined ? '' : poolName;
+            spec.voiceEffect = r.voiceEffect;
+            spec.enabled = r.enabled;
+            spec.order = r.order;
+            spec.scope = r.scope;
+            spec.excludeScope = r.excludeScope;
+            specs.push(spec);
+          }
+          session.setCastRules(specs, bookUrl);
+        });
+      }).catch((e: Error) => {
+        console.warn('[ReadAloud] 读多角色规则失败: ' + e.message);
       });
       return charDao.byBook(bookUrl).then((rows: CastCharacter[]) => {
         const bindings: CastVoiceBinding[] = [];

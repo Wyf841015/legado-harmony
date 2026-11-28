@@ -34,7 +34,8 @@ import { TtsEngineStore } from './TtsEngineStore';
 import { TtsEngineConfig } from './TtsEngineStore';
 import { CastSyntaxConfig, speakTextOf, speakPlanOf } from '../core/CastSyntax';
 import {
-  CastVoiceBinding, resolveCastVoice, injectRoleMarkers, CastInjectResult
+  CastVoiceBinding, resolveCastVoice, injectRoleMarkers, CastInjectResult,
+  CastRuleSpec, assignRolesByRules
 } from '../core/CastMarkup';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { AvPlayerSink } from './AvPlayerSink';
@@ -104,9 +105,19 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
   private castSyntax: CastSyntaxConfig | null = null;
   /** 取某一章的「哪句归谁」；null = 没有分配表可读 */
   private assignmentLoader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null = null;
+  /** 正则规则（分配表为空时按规则即时生成；空 = 不用规则） */
+  private castRules: CastRuleSpec[] = [];
+  /** 书范围标识（书名/源地址，用于规则的 scope 判定） */
+  private bookScope: string = '';
 
   constructor(vm: ReadBookViewModel) {
     this.vm = vm;
+  }
+
+  /** 注入正则规则（分配表没数据时的兜底来源） */
+  setCastRules(rules: CastRuleSpec[], bookScope: string): void {
+    this.castRules = rules === null || rules === undefined ? [] : rules;
+    this.bookScope = bookScope;
   }
 
   /** 注入多角色所需的两样东西（符号配置 + 分配来源） */
@@ -142,9 +153,16 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
     // 多角色：把「哪句归谁」注入成正文标记（读不到分配就原样朗读）
     const config: CastSyntaxConfig | null = this.castSyntax;
     const loader = this.assignmentLoader;
-    if (config !== null && loader !== null) {
+    if (config !== null && (loader !== null || this.castRules.length > 0)) {
       try {
-        const rows: ChapterRoleAssignment[] = await loader(chapterIndex);
+        let rows: ChapterRoleAssignment[] = [];
+        if (loader !== null) {
+          rows = await loader(chapterIndex);
+        }
+        // 分配表为空 → 按正则规则即时生成（用户不必先手动分配）
+        if (rows.length === 0 && this.castRules.length > 0) {
+          rows = assignRolesByRules(content, this.castRules, this.bookScope);
+        }
         if (rows.length > 0) {
           const injected: CastInjectResult = injectRoleMarkers(content, rows, config);
           if (injected.injected > 0) {
@@ -695,6 +713,11 @@ export class ReadAloudSession {
     }
     const pick = resolveCastVoice(this.castBindings, plan.role, plan.pool, '');
     return pick.voiceId;
+  }
+
+  /** 注入正则规则（分配表为空时按规则即时生成） */
+  setCastRules(rules: CastRuleSpec[], bookScope: string): void {
+    this.chapterSource.setCastRules(rules, bookScope);
   }
 
   /** 注入「哪句归谁」的来源（页面用 DAO 提供） */

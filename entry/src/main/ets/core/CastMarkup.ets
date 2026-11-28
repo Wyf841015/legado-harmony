@@ -271,3 +271,120 @@ export class CastMarkup {
     return parseMarkerOf(config, text.substring(startAt, markerEnd)) !== null;
   }
 }
+
+/* ══════════════════════════ 正则规则 → 分配 ══════════════════════════ */
+
+/**
+ * 规则的输入形状（不直接依赖 core/RegexCastRule，便于纯函数测试）。
+ * 语义对齐 RegexCastRule：pattern 匹配对话附近文本 → 目的地是「角色 + 声音池」。
+ */
+export class CastRuleSpec {
+  /** 角色名（写进分配的 characterName；空则本条不产生角色分配） */
+  name: string = '';
+  /** 匹配片段 */
+  pattern: string = '';
+  /** 是否按正则解释 pattern */
+  useRegex: boolean = true;
+  /** 声音池展示名（写进 voicePoolLabel；空 = 只按角色名走） */
+  poolLabel: string = '';
+  /** 变声器预设名 */
+  voiceEffect: string = '';
+  /** 是否启用 */
+  enabled: boolean = true;
+  /** 顺序（小的先匹配） */
+  order: number = 0;
+  /** 限定书（书名或源地址子串；空 = 不限） */
+  scope: string = '';
+  /** 排除书（空 = 不排除） */
+  excludeScope: string = '';
+}
+
+/** 规则是否适用于这本书（与上游 scope/excludeScope 同语义：子串匹配） */
+export function ruleAppliesTo(rule: CastRuleSpec, bookScope: string): boolean {
+  if (rule.excludeScope.length > 0 && bookScope.indexOf(rule.excludeScope) >= 0) {
+    return false;
+  }
+  if (rule.scope.length > 0 && bookScope.indexOf(rule.scope) < 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 规则命中的上下文：**上一段引号结束之后**到本引号结束之间，最多往前 `before` 字符。
+ *
+ * ⚠ 必须从上一段引号之后开始截：否则「张三说：“来了。”李四答：“走了。”」的第二句
+ * 上下文会把张三也带进来，张三的规则会重复命中（实测踩过，3 句全归张三）。
+ * 说话人只看紧邻本句的引导语才符合实际语感。
+ */
+function matchContextOf(content: string, span: QuoteSpan, guideFrom: number, before: number): string {
+  const from: number = Math.max(guideFrom, span.start - before);
+  return content.substring(from, span.end);
+}
+
+/** 一条规则在给定上下文里是否命中 */
+function ruleHits(rule: CastRuleSpec, context: string): boolean {
+  const pattern: string = rule.pattern;
+  if (pattern.length === 0) {
+    return false;
+  }
+  if (!rule.useRegex) {
+    return context.indexOf(pattern) >= 0;
+  }
+  try {
+    const re: RegExp = new RegExp(pattern);
+    return re.test(context);
+  } catch (e) {
+    // 非法正则当作字面串处理（保守：至少不会让整章报废）
+    return context.indexOf(pattern) >= 0;
+  }
+}
+
+/**
+ * 按规则为整章生成角色分配（不落库，纯计算）。
+ *
+ * 每个开引号取**第一条命中**的启用规则（order 小的优先，同 order 按传入顺序），
+ * 与上游「正则规则自上而下首个命中」一致。
+ *
+ * @param before 上下文向前取多少字符（默认 60，够覆盖「某某说道：」这类引导语）
+ */
+export function assignRolesByRules(content: string, rules: CastRuleSpec[], bookScope: string,
+  before: number = 60): ChapterRoleAssignment[] {
+  const out: ChapterRoleAssignment[] = [];
+  if (content.length === 0 || rules.length === 0) {
+    return out;
+  }
+  const usable: CastRuleSpec[] = [];
+  for (let i = 0; i < rules.length; i++) {
+    const r: CastRuleSpec = rules[i];
+    if (r.enabled && r.name.trim().length > 0 && ruleAppliesTo(r, bookScope)) {
+      usable.push(r);
+    }
+  }
+  if (usable.length === 0) {
+    return out;
+  }
+  usable.sort((a: CastRuleSpec, b: CastRuleSpec): number => a.order - b.order);
+
+  const spans: QuoteSpan[] = findQuoteSpans(content);
+  let prevEnd: number = 0;
+  for (let i = 0; i < spans.length; i++) {
+    const span: QuoteSpan = spans[i];
+    const context: string = matchContextOf(content, span, prevEnd, before);
+    prevEnd = span.end;
+    for (let j = 0; j < usable.length; j++) {
+      const rule: CastRuleSpec = usable[j];
+      if (!ruleHits(rule, context)) {
+        continue;
+      }
+      const a: ChapterRoleAssignment = new ChapterRoleAssignment();
+      a.quoteOrdinal = span.ordinal;
+      a.characterName = rule.name.trim();
+      a.voicePoolLabel = rule.poolLabel.trim();
+      a.voiceEffect = rule.voiceEffect;
+      out.push(a);
+      break;
+    }
+  }
+  return out;
+}
