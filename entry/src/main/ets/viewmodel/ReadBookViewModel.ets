@@ -1448,8 +1448,7 @@ export class ReadBookViewModel {
   async loadSettings(): Promise<void> {
     let text: string = '';
     try {
-      // 联机诊断：暂时跳过文件读取，直接默认设置（验证 fs.access 是否是卡死源）
-      text = '';
+      text = await this.settingsStore.read();
     } catch (e) {
       text = '';
     }

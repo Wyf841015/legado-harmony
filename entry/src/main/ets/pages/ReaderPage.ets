@@ -65,8 +65,6 @@ export struct ReaderPage {
   /** 全部阅读状态 */
   @State vm: ReadBookViewModel = new ReadBookViewModel();
   @State private bootTimedOut: boolean = false;
-  /** 联机诊断：事件循环心跳（每秒+1，卡住则不再变化） */
-  @State private debugTick: number = 0;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   @State menuVisible: boolean = false;
   /** 目录弹层 */
@@ -80,7 +78,6 @@ export struct ReaderPage {
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
 
   aboutToAppear(): void {
-    setInterval((): void => { this.debugTick++; }, 1000);
     // 延迟到首帧之后再 boot：aboutToAppear 里同步调 async boot() 会让它
     // 在首帧渲染前跑完同步段（router.getParams / resetAll / await DB），
     // 真机上观察到这会让 UI 线程卡死（心跳停在 0）。
@@ -266,7 +263,7 @@ export struct ReaderPage {
   private statusMessage(): string {
     const base: string = this.statusMessageBase();
     // 诊断后缀：让真机界面直接 tell 我们卡在哪（联机抓不到 JS 日志时的唯一通道）
-    const diag: string = ` [心跳:${this.debugTick} 阶段:${this.vm.debugStage} | 书签:${this.vm.bookName} | 章数:${this.vm.chapterCount} | URL:${this.vm.bookUrl.substring(0, 40)}]`;
+    const diag: string = ` [阶段:${this.vm.debugStage} | 书签:${this.vm.bookName} | 章数:${this.vm.chapterCount} | URL:${this.vm.bookUrl.substring(0, 40)}]`;
     return base + diag;
   }
 
