@@ -690,6 +690,54 @@ export struct ReadAloudPage {
     return this.secondaryTextColor();
   }
 
+  @Builder
+  navTitle() {
+    Row({ space: 4 }) {
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
+      }
+      .width(MD3_TOUCH_TARGET_MIN)
+      .height(MD3_TOUCH_TARGET_MIN)
+      .backgroundColor(Color.Transparent)
+      .accessibilityDescription('返回')
+      .onClick((): void => {
+        this.shutdown();
+        router.back();
+      })
+
+      Column() {
+        Text('朗读')
+          .fontSize(PAGE_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+        Text(this.chapterNumber + ' · ' + ReadAloudText.stateLabel(this.stateValue))
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4 })
+  }
+
+  @Builder
+  navMenus() {
+    Button() {
+      Text('引擎')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.primary)
+    }
+    .height(MD3_TOUCH_TARGET_MIN)
+    .padding({ left: 12, right: 12 })
+    .backgroundColor(this.pressedColor(this.colors.primary))
+    .borderRadius(MD3_RADIUS_MEDIUM)
+    .onClick((): void => {
+      this.openEngineSettings();
+    })
+  }
+
   /** 是否可用播放控制（没有段/没加载完时禁用） */
   private controlsEnabled(): boolean {
     return this.session !== null && this.segmentTotal > 0 && !this.loading && !this.bootFailed;
@@ -698,8 +746,8 @@ export struct ReadAloudPage {
   /* ═══════════════════════ 视图 ═══════════════════════ */
 
   build() {
+    Navigation() {
     Column() {
-      this.headerBar()
 
       if (this.loading) {
         LoadingView({
@@ -730,6 +778,15 @@ export struct ReadAloudPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+
+    }
+    .hideTitleBar(false)
+    .hideBackButton(true)
+    .title(this.navTitle)
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
   /* ── 顶栏 ── */

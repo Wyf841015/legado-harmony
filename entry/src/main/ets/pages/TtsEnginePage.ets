@@ -477,6 +477,53 @@ export struct TtsEnginePage {
     return this.testOk ? this.colors.primary : this.colors.error;
   }
 
+  @Builder
+  navTitle() {
+    Row({ space: 4 }) {
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
+      }
+      .width(MD3_TOUCH_TARGET_MIN)
+      .height(MD3_TOUCH_TARGET_MIN)
+      .backgroundColor(Color.Transparent)
+      .accessibilityDescription('返回')
+      .onClick((): void => {
+        router.back();
+      })
+
+      Column() {
+        Text('朗读引擎')
+          .fontSize(PAGE_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+        Text('HTTP 源与云端引擎都在这里配置')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4 })
+  }
+
+  @Builder
+  navMenus() {
+    Button() {
+      Text('新建')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.primary)
+    }
+    .height(MD3_TOUCH_TARGET_MIN)
+    .padding({ left: 12, right: 12 })
+    .backgroundColor(this.pressedColor(this.colors.primary))
+    .borderRadius(MD3_RADIUS_MEDIUM)
+    .onClick((): void => {
+      this.openCreate();
+    })
+  }
+
   /** 编辑浮层标题 */
   private editorTitle(): string {
     const kindLabel: string = engineKindLabel(this.draftKind);
@@ -486,10 +533,10 @@ export struct TtsEnginePage {
   /* ═══════════════════════ 视图 ═══════════════════════ */
 
   build() {
+    Navigation() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        this.headerBar()
-        this.tabBar()
+          this.tabBar()
 
         if (this.loading) {
           LoadingView({
@@ -532,6 +579,15 @@ export struct TtsEnginePage {
     }
     .width('100%')
     .height('100%')
+
+    }
+    .hideTitleBar(false)
+    .hideBackButton(true)
+    .title(this.navTitle)
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
   /* ── 顶栏 ── */
