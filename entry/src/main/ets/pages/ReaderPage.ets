@@ -17,7 +17,7 @@
  * 因此本页**不使用 Scroller**：进度靠 ViewModel 累计 onScroll 的增量，
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
-import { router } from '@kit.ArkUI';
+import { router, window } from '@kit.ArkUI';
 import {
   ReadBookViewModel,
   TapZone
@@ -43,6 +43,10 @@ const TOC_ACTIVE_OPACITY: number = 0.12;
 const TOC_WINDOW_HALF: number = 100;
 /** 取不到布局尺寸时的兜底（vp） */
 const FALLBACK_VIEWPORT_WIDTH: number = 360;
+/** 顶栏点击带的纵向范围（vp）：菜单可见时该带内按横向比例分发 */
+const TOP_BAR_HIT_BAND: number = 500;
+/** 顶栏避让窗口顶部触摸死区的下移量（vp） */
+const TOP_BAR_SAFE_TOP: number = 44;
 
 /** 矩形区域（窗口坐标，vp）：用于绕开命中测试的点击分发 */
 class HitRect {
@@ -116,6 +120,12 @@ export struct ReaderPage {
    * 底栏同样写法的按钮却正常）。这里让三个按钮各自上报真实矩形，由根节点的 onTouch 统一分发，
    * 绕开命中测试问题。
    */
+  /**
+   * 触摸坐标与本页绘制/布局坐标的纵向偏移（vp）。
+   * 真机实测：触摸事件报的是「窗口坐标」，而按钮 onAreaChange 上报的矩形是「屏幕坐标」，
+   * 两者相差一个状态栏高度（约 38~46vp）。不补这个偏移，点看得见的按钮会全部落空。
+   */
+  @State private touchOffsetY: number = 0;
   @State private hitBack: HitRect = new HitRect();
   @State private hitToc: HitRect = new HitRect();
   @State private hitFont: HitRect = new HitRect();
@@ -128,6 +138,7 @@ export struct ReaderPage {
     // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
     // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
     this.dbgStage = 'appear';
+    this.resolveTouchOffset();
     this.boot();
   }
 
@@ -208,8 +219,66 @@ export struct ReaderPage {
   /* ─────────────────────────── 交互 ─────────────────────────── */
 
   /** 正文区点击：左侧上一章 / 中间显隐菜单 / 右侧下一章（分区判定在 VM 里） */
-  private handleContentTap(x: number, width: number): void {
+  /**
+   * 顶栏点击分发。
+   * 真机问题：顶栏按钮的 onClick 收不到事件（底栏正常），且窗口顶部约 95px 是系统触摸死区，
+   * 所以顶栏整体下移，并在这里按「按钮上报矩形 → 顶部带横向比例」两级判定兜底。
+   * 返回 true 表示本次点击已被顶栏消费。
+   */
+  /** 取状态栏高度作为触摸坐标补偿量（失败则退化为 40vp） */
+  private resolveTouchOffset(): void {
+    try {
+      const win: window.Window = window.getLastWindow(getContext(this));
+      const area: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      const px: number = area.topRect.height;
+      this.touchOffsetY = px > 0 ? px2vp(px) : 40;
+    } catch (e) {
+      this.touchOffsetY = 40;
+    }
+  }
+
+  private dispatchTopBar(x: number, y: number, width: number): boolean {
+    if (!this.menuVisible || y < 0) {
+      return false;
+    }
+    // 触摸报的是窗口坐标，按钮矩形是屏幕坐标 → 补偿状态栏高度
+    const sy: number = y + this.touchOffsetY;
+    if (this.hitBack.contains(x, sy)) {
+      this.persistAndLeave();
+      return true;
+    }
+    if (this.hitFont.contains(x, sy)) {
+      this.settingsVisible = true;
+      return true;
+    }
+    if (this.hitToc.contains(x, sy)) {
+      this.tocVisible = true;
+      return true;
+    }
+    if (sy > TOP_BAR_HIT_BAND) {
+      return false;
+    }
+    const ratio: number = x / (width > 0 ? width : FALLBACK_VIEWPORT_WIDTH);
+    if (ratio < 0.22) {
+      this.persistAndLeave();
+      return true;
+    }
+    if (ratio > 0.86) {
+      this.settingsVisible = true;
+      return true;
+    }
+    if (ratio > 0.62) {
+      this.tocVisible = true;
+      return true;
+    }
+    return false;
+  }
+
+  private handleContentTap(x: number, width: number, y: number = -1): void {
     const safeWidth: number = width > 0 ? width : FALLBACK_VIEWPORT_WIDTH;
+    if (this.dispatchTopBar(x, y, safeWidth)) {
+      return;
+    }
     const zone: TapZone = this.vm.tapZoneOf(x / safeWidth);
     if (zone === TapZone.MENU) {
       this.menuVisible = !this.menuVisible;
@@ -527,7 +596,7 @@ export struct ReaderPage {
               this.onViewportAreaChange(Number(newValue.width), Number(newValue.height));
             })
             .onClick((event: ClickEvent) => {
-              this.handleContentTap(event.x, this.viewportWidth);
+              this.handleContentTap(event.x, this.viewportWidth, event.y);
             })
           }, (chapterIndex: number) => `body-${chapterIndex}`)
         }
@@ -540,8 +609,40 @@ export struct ReaderPage {
       if (this.menuVisible) {
         Column() {
           Blank()
-          Row() {
-            Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
+          // 底栏面板：上面一行是常用入口，下面一行是章节进度
+          Column() {
+            Row({ space: 20 }) {
+              Text('← 返回')
+                .fontSize(14)
+                .fontColor(this.vm.panelForeground())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.persistAndLeave();
+                })
+              Text('目录')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.tocVisible = true;
+                })
+              Text('Aa 字号')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.settingsVisible = true;
+                })
+              Blank()
+            }
+            .width('100%')
+            .padding({ left: 8, right: 8, top: 4 })
+
+            Row() {
+              Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
               .fontSize(14)
               .fontColor(this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
               .height(TOUCH_TARGET)
@@ -594,6 +695,8 @@ export struct ReaderPage {
           .width('100%')
           .height(BOTTOM_BAR_HEIGHT)
           .padding({ left: 8, right: 8 })
+          }
+          .width('100%')
           .backgroundColor(this.vm.panelColor())
           .borderRadius({ topLeft: PANEL_RADIUS, topRight: PANEL_RADIUS })
           .shadow({ radius: 6, color: 0x33000000, offsetY: -2 })
@@ -677,6 +780,9 @@ export struct ReaderPage {
           .hitTestBehavior(HitTestMode.Block)
         }
         .width('100%')
+        // 真机上窗口顶部约 95px 是触摸死区（系统状态栏拦截），顶栏原来正好压在里面，
+        // 导致「看得见但点不到」。整体下移避让。
+        .margin({ top: TOP_BAR_SAFE_TOP })
         .backgroundColor(this.vm.panelColor())
         .borderRadius({ bottomLeft: PANEL_RADIUS, bottomRight: PANEL_RADIUS })
         .shadow({ radius: 6, color: 0x33000000, offsetY: 2 })
@@ -948,25 +1054,16 @@ export struct ReaderPage {
     // 顶栏点击分发：顶栏按钮的 onClick 在真机上收不到事件（底栏正常），
     // 但触摸一定能到根节点，所以按按钮上报的矩形在这里统一判定。
     .onTouch((event: TouchEvent) => {
-      if (event.type !== TouchType.Up || !this.menuVisible) {
+      if (event.type !== TouchType.Up) {
         return;
       }
       if (event.touches.length === 0) {
         return;
       }
-      const px: number = event.touches[0].x;
-      const py: number = event.touches[0].y;
-      if (this.hitBack.contains(px, py)) {
-        this.persistAndLeave();
+      if (!this.menuVisible) {
         return;
       }
-      if (this.hitToc.contains(px, py)) {
-        this.tocVisible = true;
-        return;
-      }
-      if (this.hitFont.contains(px, py)) {
-        this.settingsVisible = true;
-      }
+      this.dispatchTopBar(event.touches[0].x, event.touches[0].y, this.viewportWidth);
     })
   }
 }
