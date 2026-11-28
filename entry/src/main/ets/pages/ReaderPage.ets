@@ -378,8 +378,6 @@ export struct ReaderPage {
                 .fontColor(this.vm.panelForeground())
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text('[DBG] ' + (this.vm.chapterCount > 0 ? this.vm.chapterUrlAt(this.vm.chapterIndex).substring(0, 60) : 'no-ch'))
-                .fontSize(8)
                 .fontColor(this.vm.panelForeground())
               Text(this.vm.chapterPositionText())
                 .fontSize(12)

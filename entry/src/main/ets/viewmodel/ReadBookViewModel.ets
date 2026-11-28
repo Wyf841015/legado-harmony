@@ -626,6 +626,13 @@ export class ReadBookViewModel {
       }
       this.chapters = list;
       this.chapterCount = list.length;
+      if (list.length === 0 && !book.isLocal()) {
+        // DB 里没目录（导入时解析失败/SPA 书源）→ 用书源规则 + WebView 现场重拉
+        const recovered: boolean = await this.refreshTocFromSource();
+        if (recovered && this.chapters.length > 0) {
+          return this.errorText.length === 0;
+        }
+      }
       if (list.length === 0) {
         if (this.errorText.length === 0) {
           this.errorText = '目录为空，可能是书源目录规则失效或本地文件未解析';
@@ -918,6 +925,11 @@ export class ReadBookViewModel {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
       return '';
     }
+    // 规则没匹配到正文容器时 getString 可能兜底返回整页 HTML——视为没取到。
+    const firstHead: string = text.substring(0, 200).toLowerCase();
+    if (firstHead.indexOf('<!doctype') >= 0 || firstHead.indexOf('<html') >= 0) {
+      text = '';
+    }
     // SPA 正文兜底：静态 HTML 里正文容器为空（章节靠 JS 渲染，如连尚读书部分章节），
     // 用 ArkWeb 渲染后取 DOM 再跑一次正文规则。
     if (text.length === 0) {
@@ -932,6 +944,12 @@ export class ReadBookViewModel {
           text = '';
         }
       }
+    }
+    // 规则没匹配到正文容器时，getString 可能兜底返回整页 HTML——视为失败，
+    // 绝不写进缓存（否则下次缓存命中直接显示导航，且逃过 strip）。
+    const head: string = text.substring(0, 200).toLowerCase();
+    if (text.length === 0 || head.indexOf('<!doctype') >= 0 || head.indexOf('<html') >= 0) {
+      text = '';
     }
     if (text.length === 0) {
       this.errorText = '正文规则未取到内容（可能是付费/反爬/规则失效）';
@@ -1151,6 +1169,12 @@ export class ReadBookViewModel {
     if (text.length === 0) {
       return false;
     }
+    const head: string = text.substring(0, 200).toLowerCase();
+    // 整页 HTML 被当成正文存进缓存（此前章节 URL 指向详情页时 stripHtmlIfNeeded
+    // 没生效写入的脏数据）——正文缓存只应是文本/片段，绝不该是完整 HTML 文档。
+    if (head.indexOf('<!doctype') >= 0 || head.indexOf('<html') >= 0) {
+      return true;
+    }
     const markers: string[] = ['作者介绍', '最新章节', '版权所有', '扫一扫', '客户端',
       '快速导航', '完结（字）', '上架', '作者'];
     let hits: number = 0;
@@ -1159,7 +1183,6 @@ export class ReadBookViewModel {
         hits++;
       }
     }
-    // 真正的正文段落通常很长；详情页框架命中多个标记且正文很短
     return hits >= 3 && text.length < 2000;
   }
 
