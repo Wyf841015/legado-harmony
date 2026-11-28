@@ -4,6 +4,10 @@
  *
  * 约定：groupId < 0 是内置虚拟分组（只读）；自定义分组 groupId >= 1，
  * 新建时取现有最大值 + 1。删除分组只删 book_groups 行，不删书籍。
+ *
+ * ⚠️ 全部用 executeSql/querySql 原生 SQL（工程标准，见 SmallRuleDaos）：
+ * `order` 是 SQL 保留字，必须带反引号；ValuesBucket/RdbPredicates 方式会
+ * 「SQLite: Generic error: Insert failed」（真机实测新建分组失败）。
  */
 import { relationalStore } from '@kit.ArkData';
 import { TABLE_BOOK_GROUP } from '../data/db/Schema';
@@ -39,30 +43,23 @@ export class GroupManager {
 
   /** 列出全部分组，内置在前（按 order），自定义在后 */
   async list(): Promise<GroupRow[]> {
-    const predicates: relationalStore.RdbPredicates =
-      new relationalStore.RdbPredicates(TABLE_BOOK_GROUP);
-    predicates.orderByAsc('`order`');
-    const cursor: relationalStore.ResultSet = await this.store.query(predicates,
-      ['groupId', 'groupName', 'order']);
-    const builtIn: GroupRow[] = [];
-    const custom: GroupRow[] = [];
+    // 用 CASE 把内置（groupId<0）排前面，再按 order；反引号包 order
+    const sql: string = `select groupId, groupName, \`order\` from ${TABLE_BOOK_GROUP} ` +
+      `order by case when groupId < 0 then 0 else 1 end, \`order\` asc`;
+    const cursor: relationalStore.ResultSet = await this.store.querySql(sql, []);
+    const out: GroupRow[] = [];
     try {
       while (cursor.goToNextRow()) {
         const id: number = cursor.getLong(cursor.getColumnIndex('groupId'));
         const name: string = cursor.getString(cursor.getColumnIndex('groupName'));
         const orderIdx: number = cursor.getColumnIndex('order');
         const order: number = orderIdx >= 0 ? cursor.getLong(orderIdx) : 0;
-        const row: GroupRow = new GroupRow(id, name, order, id < 0);
-        if (id < 0) {
-          builtIn.push(row);
-        } else {
-          custom.push(row);
-        }
+        out.push(new GroupRow(id, name, order, id < 0));
       }
     } finally {
       cursor.close();
     }
-    return builtIn.concat(custom);
+    return out;
   }
 
   /** 新建自定义分组：groupId = max(现有自定义 id) + 1 */
@@ -79,16 +76,14 @@ export class GroupManager {
       }
     }
     const newId: number = maxId + 1;
-    const values: relationalStore.ValuesBucket = {
-      'groupId': newId,
-      'groupName': trimmed,
-      'order': newId,
-      'enableRefresh': 1,
-      'show': 1,
-      'bookSort': -1
-    };
+    // 原生 SQL + ? 占位符；所有 NOT NULL 列显式给值
+    const sql: string = `insert into ${TABLE_BOOK_GROUP} ` +
+      `(groupId, groupName, cover, \`order\`, enableRefresh, \`show\`, bookSort, isPrivate) ` +
+      `values (?, ?, ?, ?, ?, ?, ?, ?)`;
+    const args: Array<relationalStore.ValueType> =
+      [newId, trimmed, '', newId, 1, 1, -1, 0];
     try {
-      await this.store.insert(TABLE_BOOK_GROUP, values);
+      await this.store.executeSql(sql, args);
     } catch (e) {
       throw new Error('新建分组失败：' + GroupManager.reasonOf(e as ESObject));
     }
@@ -104,11 +99,9 @@ export class GroupManager {
     if (trimmed.length === 0) {
       throw new Error('分组名不能为空');
     }
-    const values: relationalStore.ValuesBucket = { 'groupName': trimmed };
-    const predicates: relationalStore.RdbPredicates =
-      new relationalStore.RdbPredicates(TABLE_BOOK_GROUP).equalTo('groupId', id);
+    const sql: string = `update ${TABLE_BOOK_GROUP} set groupName = ? where groupId = ?`;
     try {
-      await this.store.update(values, predicates);
+      await this.store.executeSql(sql, [trimmed, id]);
     } catch (e) {
       throw new Error('重命名失败：' + GroupManager.reasonOf(e as ESObject));
     }
@@ -119,10 +112,9 @@ export class GroupManager {
     if (id < 0) {
       throw new Error('内置分组不可删除');
     }
-    const predicates: relationalStore.RdbPredicates =
-      new relationalStore.RdbPredicates(TABLE_BOOK_GROUP).equalTo('groupId', id);
+    const sql: string = `delete from ${TABLE_BOOK_GROUP} where groupId = ?`;
     try {
-      await this.store.delete(predicates);
+      await this.store.executeSql(sql, [id]);
     } catch (e) {
       throw new Error('删除分组失败：' + GroupManager.reasonOf(e as ESObject));
     }
