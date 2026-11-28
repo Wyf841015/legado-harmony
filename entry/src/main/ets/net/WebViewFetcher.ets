@@ -92,8 +92,10 @@ export class WebViewFetcher {
         resolve(fail);
       }, this.timeoutMs);
       this.pending.set(id, { resolve: resolve, timerId: timerId });
+      // 先记当前请求，再交给宿主（宿主设 pageUrl 触发 onPageEnd 时会读它）
+      this.currentRequest = new WebViewRenderRequest(id, url, new Map<string, string>(headers));
       try {
-        renderer(new WebViewRenderRequest(id, url, new Map<string, string>(headers)));
+        renderer(this.currentRequest);
       } catch (raw) {
         this.pending.delete(id);
         clearTimeout(timerId);

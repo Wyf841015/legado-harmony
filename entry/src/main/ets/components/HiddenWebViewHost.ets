@@ -40,16 +40,23 @@ export struct HiddenWebViewHost {
         if (req === null) {
           return;
         }
-        // runJavaScript 取渲染后的完整 DOM（JS 执行完，SPA 章节已插入）
-        this.controller.runJavaScript('document.documentElement.outerHTML',
-          (err: Error, html: string): void => {
-            if (err !== null && err !== undefined) {
-              WebViewFetcher.instance().resolveRender(req.requestId, '', '', err.message);
-            } else {
-              WebViewFetcher.instance().resolveRender(req.requestId, html,
-                this.controller.getUrl(), '');
-            }
-          });
+        // 上游 BackstageWebView 在 onPageEnd 后 postDelayed(1000 + delayTime) 再取 DOM，
+        // Nuxt/Vue 的 hydration 是异步的，太早取还是空容器。这里固定 1200ms 兜底。
+        setTimeout((): void => {
+          const pending = WebViewFetcher.instance().currentPendingRequest();
+          if (pending === null || pending.requestId !== req.requestId) {
+            return;
+          }
+          this.controller.runJavaScript('document.documentElement.outerHTML',
+            (err: Error, html: string): void => {
+              if (err !== null && err !== undefined) {
+                WebViewFetcher.instance().resolveRender(req.requestId, '', '', err.message);
+              } else {
+                WebViewFetcher.instance().resolveRender(req.requestId, html,
+                  this.controller.getUrl(), '');
+              }
+            });
+        }, 1200);
       })
       .onErrorReceive((event: Object): void => {
         const req = WebViewFetcher.instance().currentPendingRequest();
