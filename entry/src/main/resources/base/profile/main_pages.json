@@ -24,6 +24,8 @@
     "pages/RssSourceManagePage",
     "pages/RssSourceEditPage",
     "pages/RssFavoritesPage",
+    "pages/RssReadPage",
+    "pages/RssArticleListPage",
     "pages/RuleSubPage",
     "pages/SettingsOtherPage",
     "pages/SettingsLabPage",

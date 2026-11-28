@@ -363,7 +363,11 @@ export struct RssPage {
         ToastHelper.short('该订阅源已禁用');
         return;
       }
-      ToastHelper.short(`打开「${row.name}」的文章列表即将开放`);
+      const params: Record<string, ESObject> = { 'sourceUrl': row.url, 'sourceName': row.name };
+      const options: router.RouterOptions = { url: 'pages/RssArticleListPage', params: params };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开文章列表失败：' + `${raw}`);
+      });
     })
     .gesture(LongPressGesture().onAction((): void => {
       this.menuUrl = row.url;
@@ -485,9 +489,14 @@ export struct RssPage {
         ToastHelper.short(`置顶失败：${e.message}`);
       });
     } else if (kind === 'edit') {
-      ToastHelper.short('订阅源编辑器即将开放');
+      const params: Record<string, ESObject> = { 'sourceUrl': url };
+      const options: router.RouterOptions = { url: 'pages/RssSourceEditPage', params: params };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开编辑器失败：' + `${raw}`);
+      });
     } else if (kind === 'login') {
-      ToastHelper.short('订阅源登录即将开放');
+      // 本工程没有 WebView 登录容器：如实说明，不假装能做
+      ToastHelper.short('该工程未移植网页登录容器（WebView），暂不支持订阅源登录');
     } else if (kind === 'toggle') {
       this.vm.toggleEnabled(url).then((): void => {
         this.afterVmChange();

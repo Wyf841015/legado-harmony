@@ -297,8 +297,11 @@ struct RssArticleListPage {
         .scrollBar(BarState.Auto)
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8 })
       } else {
-        this.statusView()
-          .layoutWeight(1)
+        Column() {
+          this.statusView()
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
     }
     .width('100%')
