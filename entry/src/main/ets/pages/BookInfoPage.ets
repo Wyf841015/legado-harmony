@@ -163,7 +163,9 @@ export struct BookInfoPage {
   /* ═══════════ 生命周期 ═══════════ */
 
   aboutToAppear(): void {
-    this.boot();
+    // 与 ReaderPage 同因：aboutToAppear 里同步调 async boot() 会让真机 UI 线程
+    // 在首帧渲染前卡死（目录/详情永远加载不出来）。延迟到首帧之后执行。
+    setTimeout((): void => { this.boot(); }, 100);
   }
 
   /* ═══════════ 非 build 逻辑（只做参数解析与事件转发） ═══════════ */

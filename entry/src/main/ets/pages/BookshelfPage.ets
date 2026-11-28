@@ -39,6 +39,8 @@ import { AppListItem as MdListItem } from '../ui/ListItem';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BookshelfIO, BookListImportResult, BookListItem } from '../backup/BookshelfIO';
 import { Book } from '../core/Book';
+import { DbProvider } from '../data/db/DbProvider';
+import { relationalStore } from '@kit.ArkData';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -115,7 +117,15 @@ struct BookshelfPage {
 
   aboutToAppear(): void {
     this.vm.setViewportWidth(this.viewWidth);
-    this.reload();
+    // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
+    // 改成 awaitStore() 等 DB 就绪后再注入仓储，然后重拉书架。
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore): void => {
+      this.vm.attachRepository(new BookRepository(store));
+      this.reload();
+    }).catch((raw: Object): void => {
+      console.error('[BookshelfPage] DB 初始化失败: ' + `${raw}`);
+      this.reload();
+    });
   }
 
   /** 从阅读页/加书流程返回时重拉书架，进度与分组角标不会陈旧（P1） */

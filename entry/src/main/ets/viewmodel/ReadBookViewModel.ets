@@ -35,6 +35,7 @@ import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { DbProvider } from '../data/db/DbProvider';
+import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
@@ -473,6 +474,8 @@ export class ReadBookViewModel {
   chapterLoading: boolean = false;
   /** 非空即有错误，UI 直接显示 */
   errorText: string = '';
+  /** 联机诊断：openBook 卡在哪一步（界面后缀直接显示） */
+  debugStage: string = '-';
   /** 最近一次提示（预取失败之类的软错误，不阻塞阅读） */
   noticeText: string = '';
 
@@ -547,14 +550,11 @@ export class ReadBookViewModel {
 
   /** 延迟建仓储：DbProvider 未 init 时不在这里崩，等到真正要读数据时抛明确错误 */
   private ensureRepos(): void {
-    if (this.bookRepo !== null) {
-      return;
+    // openBook 开头已通过 awaitStore() 异步注入；这里只做防空（不再同步 getStore，
+    // 避免 DB 未初始化时同步抛错卡死事件循环）
+    if (this.bookRepo === null) {
+      console.warn('[ReadBookViewModel] ensureRepos: repo 尚未注入（openBook 未走？）');
     }
-    const store = DbProvider.getStore();
-    this.bookRepo = new BookRepository(store);
-    this.chapterRepo = new ChapterRepository(store);
-    this.ruleDao = new ReplaceRuleDao(store);
-    this.sourceRepo = new BookSourceRepository(store);
   }
 
   /* ═════════════════ 打开书 ═════════════════ */
@@ -571,14 +571,29 @@ export class ReadBookViewModel {
     }
     this.bookUrl = bookUrl;
     this.pageLoading = true;
+    this.debugStage = '0:awaitDB';
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      this.bookRepo = new BookRepository(store);
+      this.chapterRepo = new ChapterRepository(store);
+      this.ruleDao = new ReplaceRuleDao(store);
+      this.sourceRepo = new BookSourceRepository(store);
+    } catch (raw) {
+      this.errorText = '数据库未就绪：' + reasonOf(raw);
+      return false;
+    }
+    this.debugStage = '1:loadSettings';
     try {
       await this.loadSettings();
+      this.debugStage = '2:getBook';
       const book: Book | null = await this.requireBookRepo().getBook(bookUrl);
       if (book === null) {
         this.errorText = `书不存在：${bookUrl}`;
         return false;
       }
+      this.debugStage = '3:applyBook';
       this.applyBook(book);
+      this.debugStage = '4:getChapterList';
       let list: BookChapter[] = await this.requireChapterRepo().getChapterList(bookUrl);
       // 本地书目录兜底：DB 里没有目录时（导入时解析失败/书单导入的「假本地书」/
       // 旧版本遗留），现场用 LocalBookLoader 从文件重新解析并入库，自愈。
@@ -596,6 +611,7 @@ export class ReadBookViewModel {
           this.errorText = '本地目录解析失败：' + reasonOf(e);
         }
       }
+      this.debugStage = '5:chapters=' + list.length;
       this.chapters = list;
       this.chapterCount = list.length;
       if (list.length === 0) {
@@ -604,11 +620,14 @@ export class ReadBookViewModel {
         }
         return false;
       }
+      this.debugStage = '6:replaceRules';
       await this.loadReplaceRules();
       // 定位到上次阅读章节（上游 durChapterIndex），章内位置延后到正文处理完再落
       const index: number = this.clampIndex(book.durChapterIndex);
       this.pendingRestorePos = book.durChapterPos;
+      this.debugStage = '7:loadChapter';
       await this.loadChapter(index, true);
+      this.debugStage = '8:done';
       this.prefetchNeighbors();
       return this.errorText.length === 0;
     } catch (raw) {
@@ -1429,7 +1448,8 @@ export class ReadBookViewModel {
   async loadSettings(): Promise<void> {
     let text: string = '';
     try {
-      text = await this.settingsStore.read();
+      // 联机诊断：暂时跳过文件读取，直接默认设置（验证 fs.access 是否是卡死源）
+      text = '';
     } catch (e) {
       text = '';
     }
