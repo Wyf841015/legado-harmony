@@ -483,6 +483,14 @@ export class ReadBookViewModel {
   fontFamily: string = '';
   themeMode: number = ReaderThemeMode.PARCHMENT;
   chineseConvert: number = CHINESE_CONVERT_NONE;
+  /**
+   * 本章真正改动了文本的替换规则名（上游 BookContent.effectiveReplaceRules 的等价物）。
+   * 阅读设置里「替换净化」那行用它显示角标：没有角标，用户开了净化也看不出是否起作用。
+   */
+  effectiveReplaceNames: string[] = [];
+  /** 最近一次替换出错被跳过的规则（与 noticeText 同源） */
+  effectiveReplaceErrors: string[] = [];
+
   /** 替换净化是否生效（全局默认 ∩ 本书 ReadConfig） */
   replaceRuleEnabled: boolean = true;
   /** 正文重新分段（本书 ReadConfig.reSegment） */
@@ -1335,6 +1343,8 @@ export class ReadBookViewModel {
     const cacheKey: string = `${chapter.index}|${this.contentSignature()}`;
     const hit: ParagraphText | undefined = this.processedCache.get(cacheKey);
     if (hit !== undefined) {
+      // 缓存里只有切好的段落，没有"哪些规则生效过"；这里不清空也不瞎填，
+      // 保留上一次的值（同一章重复渲染时值是对的；换章会重新算）
       return hit;
     }
     if (raw.length === 0) {
@@ -1354,9 +1364,16 @@ export class ReadBookViewModel {
       text = chineseToTraditional(text);
     }
     // ④ 替换净化
+    if (!this.replaceRuleEnabled) {
+      // 关掉时角标要归零，否则用户以为还在生效
+      this.effectiveReplaceNames = [];
+      this.effectiveReplaceErrors = [];
+    }
     if (this.replaceRuleEnabled) {
       const outcome: ReplaceOutcome = this.applyReplaceRules(text);
       text = outcome.text;
+      this.effectiveReplaceNames = outcome.appliedNames;
+      this.effectiveReplaceErrors = outcome.errors;
       if (outcome.errors.length > 0) {
         this.noticeText = '替换净化出错：' + outcome.errors.join('；');
       }

@@ -2059,6 +2059,21 @@ export struct ReaderPage {
               Text('替换净化')
                 .fontSize(14)
                 .fontColor(this.vm.textColor())
+              // 生效角标（上游 replace_badge）：本章真正改动过文本的规则条数。
+              // 没有它，用户开了净化也看不出是否起作用（规则写错时静默不生效）
+              if (this.vm.replaceRuleEnabled) {
+                Text(this.vm.effectiveReplaceNames.length > 0
+                  ? `${this.vm.effectiveReplaceNames.length} 条生效`
+                  : '本章 0 条命中')
+                  .fontSize(11)
+                  .fontColor(this.vm.effectiveReplaceNames.length > 0
+                    ? this.vm.accentColor() : this.vm.secondaryColor())
+                  .backgroundColor(this.vm.effectiveReplaceNames.length > 0
+                    ? 0x22FF9800 : 0x00000000)
+                  .borderRadius(8)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .margin({ left: 8 })
+              }
               Blank()
               Toggle({ type: ToggleType.Switch, isOn: this.vm.replaceRuleEnabled })
                 .selectedColor(this.vm.accentColor())
