@@ -59,6 +59,7 @@ import {
 } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { WebViewFetcher } from '../net/WebViewFetcher';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
@@ -133,6 +134,7 @@ export class AnalyzeUrlHttp implements BookInfoHttp {
       baseUrl: source === null ? '' : source.bookSourceUrl,
       headerMap: headerMap,
       limiterKey: source === null ? '' : source.bookSourceUrl,
+      jsEvaluator: SHARED_JS_EVALUATOR,
     };
     const analyzerUrl: AnalyzeUrl = new AnalyzeUrl(ruleUrl, params);
     analyzerUrl.parse();
@@ -1782,7 +1784,8 @@ export class BookInfoViewModel {
   /** 建规则解析器：注入书名/作者变量 + 页面地址（相对链接按它补全） */
   static buildAnalyzer(html: string, pageUrl: string, source: BookSource | null, bookName: string,
     bookAuthor: string, bookUrl: string): AnalyzeRule {
-    const analyzer: AnalyzeRule = new AnalyzeRule();
+    // 注入同步 @js 求值器：详情/目录规则里的 @js 段否则会被跳过
+    const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
     if (source !== null) {
       analyzer.setRuleName(source.bookSourceName);
       // 书源里的 {{cookie}} / {{bookName}} 一类占位从变量表取（JS 段未注入会原样保留）

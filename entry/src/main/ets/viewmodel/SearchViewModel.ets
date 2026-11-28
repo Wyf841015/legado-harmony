@@ -51,6 +51,7 @@ import { BookRepository } from '../data/repository/BookRepository';
 import { DbProvider } from '../data/db/DbProvider';
 import { TABLE_SEARCH_KEYWORD } from '../data/db/Schema';
 import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
 import { Semaphore } from '../net/Semaphore';
@@ -741,6 +742,9 @@ export class SearchViewModel {
     bookRepository: BookRepository | null = null) {
     this.sourceRepository = sourceRepository;
     this.bookRepository = bookRepository;
+    // 默认就用同步 @js 解释器：页面忘了调 setJsBridge 时，搜索规则里的 @js 段仍能求值
+    this.jsBridge = SHARED_JS_EVALUATOR;
+    this.fetcher = new AnalyzeUrlFetcher(new JsEvaluatorAdapter(SHARED_JS_EVALUATOR));
   }
 
   /* ═══════════ 注入 ═══════════ */

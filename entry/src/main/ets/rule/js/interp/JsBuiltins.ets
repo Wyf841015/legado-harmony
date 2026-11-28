@@ -1,0 +1,805 @@
+/**
+ * @js 解释器 · 内置对象与方法。
+ *
+ * 单位置放「字符串/数组/对象方法 + JSON/Math + 全局函数」，解释器只负责分派。
+ * 方法覆盖以**书源实际用法**为准（不是完整 ECMAScript）：
+ *   · 字符串：replace/replaceAll/split/trim/substring/slice/indexOf/match/search……
+ *   · 数组：join/map/filter/reduce/slice/concat/indexOf/includes/find/sort/reverse……
+ *   · 全局：parseInt/parseFloat/isNaN/encodeURIComponent/String/Number/Array/Object/JSON/Math
+ *
+ * 关键约定：返回 null 表示「这个方法我没实现」，由解释器抛错。
+ * **绝不静默返回 undefined** —— 书源里 `result.replace(...)` 若静默失败，
+ * 规则会算出空串，用户看到的是"书源坏了"，比报错难查得多。
+ */
+import {
+  JsValue, JsType, toNumber, toJsString, isTruthy, jsEquals, arrayJoin, typeOf, cloneValue,
+  numberToJsString, stringToNumber
+} from './JsValue';
+import { JsInterp } from './JsInterp';
+
+/** 回调调用器（解释器注入：执行用户函数/箭头函数） */
+export type JsCallbackInvoker = (fn: JsValue, args: JsValue[]) => JsValue;
+
+/** 方法表：字符串方法 */
+const STRING_METHODS: string[] = [
+  'charAt', 'charCodeAt', 'codePointAt', 'indexOf', 'lastIndexOf', 'includes',
+  'startsWith', 'endsWith', 'slice', 'substring', 'substr', 'split', 'replace',
+  'replaceAll', 'trim', 'trimStart', 'trimEnd', 'toUpperCase', 'toLowerCase',
+  'toLocaleUpperCase', 'toLocaleLowerCase', 'repeat', 'padStart', 'padEnd',
+  'match', 'matchAll', 'search', 'concat', 'toString', 'valueOf', 'at', 'localeCompare'
+];
+
+/** 方法表：数组方法 */
+const ARRAY_METHODS: string[] = [
+  'join', 'slice', 'concat', 'map', 'filter', 'forEach', 'reduce', 'reduceRight',
+  'indexOf', 'lastIndexOf', 'includes', 'find', 'findIndex', 'some', 'every',
+  'push', 'pop', 'shift', 'unshift', 'sort', 'reverse', 'flat', 'fill', 'at',
+  'toString', 'keys', 'values', 'entries'
+];
+
+/** 方法表：对象方法 */
+const OBJECT_METHODS: string[] = ['hasOwnProperty', 'toString', 'valueOf', 'propertyIsEnumerable'];
+
+export class JsBuiltins {
+  private interp: JsInterp;
+
+  constructor(interp: JsInterp) {
+    this.interp = interp;
+  }
+
+  /** 是否认识这个「类型.方法」组合（解释器据此决定要不要报错） */
+  knowsMethod(receiverType: JsType, method: string): boolean {
+    if (receiverType === JsType.STRING) {
+      return STRING_METHODS.indexOf(method) >= 0;
+    }
+    if (receiverType === JsType.ARRAY) {
+      return ARRAY_METHODS.indexOf(method) >= 0;
+    }
+    if (receiverType === JsType.OBJECT) {
+      return OBJECT_METHODS.indexOf(method) >= 0;
+    }
+    return false;
+  }
+
+  /* ═════════════ 属性读取（.length 等） ═════════════ */
+
+  /** 读属性；没有该属性返回 undefined（不报错，与 JS 一致） */
+  getProperty(receiver: JsValue, name: string): JsValue {
+    if (receiver.type === JsType.STRING && name === 'length') {
+      return JsValue.ofNum(receiver.str.length);
+    }
+    if (receiver.type === JsType.ARRAY && name === 'length') {
+      return JsValue.ofNum(receiver.arr.length);
+    }
+    if (receiver.type === JsType.OBJECT) {
+      const v: JsValue | undefined = receiver.obj.get(name);
+      return v === undefined ? JsValue.undefined() : v;
+    }
+    if (receiver.type === JsType.ARRAY) {
+      // 数组上的非方法属性（length 已处理）
+      return JsValue.undefined();
+    }
+    if (receiver.type === JsType.STRING) {
+      // 'abc'[0] 已由 INDEX 节点处理；.0 这种属性访问少见到不必支持
+      return JsValue.undefined();
+    }
+    return JsValue.undefined();
+  }
+
+  /* ═════════════ 方法调用 ═════════════ */
+
+  /**
+   * 调用方法。不认识返回 null。
+   * 数组的变异方法（push/pop/sort/reverse…）会**原地修改** receiver.arr，
+   * 与 JS 语义一致（书源里 `arr.sort()` 之后直接用 arr 是常见写法）。
+   */
+  callMethod(receiver: JsValue, method: string, args: JsValue[],
+    invoke: JsCallbackInvoker): JsValue | null {
+    if (receiver.type === JsType.STRING) {
+      if (STRING_METHODS.indexOf(method) >= 0) {
+        return this.callString(receiver.str, method, args, invoke);
+      }
+      return null;
+    }
+    if (receiver.type === JsType.ARRAY) {
+      if (ARRAY_METHODS.indexOf(method) >= 0) {
+        return this.callArray(receiver, method, args, invoke);
+      }
+      return null;
+    }
+    if (receiver.type === JsType.OBJECT) {
+      if (OBJECT_METHODS.indexOf(method) >= 0) {
+        return this.callObject(receiver, method, args);
+      }
+      return null;
+    }
+    // 数字/布尔的方法：只支持 toString/valueOf
+    if ((receiver.type === JsType.NUMBER || receiver.type === JsType.BOOLEAN)
+      && (method === 'toString' || method === 'valueOf')) {
+      if (method === 'valueOf') {
+        return receiver;
+      }
+      if (receiver.type === JsType.NUMBER) {
+        const radix: number = args.length > 0 ? Math.round(toNumber(args[0])) : 10;
+        if (radix === 10 || !Number.isFinite(radix) || radix < 2 || radix > 36) {
+          return JsValue.ofStr(numberToJsString(receiver.num));
+        }
+        return JsValue.ofStr(receiver.num.toString(radix));
+      }
+      return JsValue.ofStr(toJsString(receiver));
+    }
+    return null;
+  }
+
+  /* ───────────────── 字符串 ───────────────── */
+
+  private callString(s: string, method: string, args: JsValue[],
+    invoke: JsCallbackInvoker): JsValue {
+    switch (method) {
+      case 'charAt': {
+        const i: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        return JsValue.ofStr(i >= 0 && i < s.length ? s.charAt(i) : '');
+      }
+      case 'charCodeAt': {
+        const i: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        if (i < 0 || i >= s.length) {
+          return JsValue.ofNum(NaN);
+        }
+        return JsValue.ofNum(s.charCodeAt(i));
+      }
+      case 'codePointAt': {
+        const i: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        if (i < 0 || i >= s.length) {
+          return JsValue.undefined();
+        }
+        const cp: number | undefined = s.codePointAt(i);
+        return cp === undefined ? JsValue.undefined() : JsValue.ofNum(cp);
+      }
+      case 'indexOf': {
+        const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        const from: number = args.length > 1 ? Math.trunc(toNumber(args[1])) : 0;
+        return JsValue.ofNum(s.indexOf(needle, from < 0 ? 0 : from));
+      }
+      case 'lastIndexOf': {
+        const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        return JsValue.ofNum(s.lastIndexOf(needle));
+      }
+      case 'includes': {
+        const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        return JsValue.ofBool(s.indexOf(needle) >= 0);
+      }
+      case 'startsWith': {
+        const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        return JsValue.ofBool(s.startsWith(needle));
+      }
+      case 'endsWith': {
+        const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        return JsValue.ofBool(s.endsWith(needle));
+      }
+      case 'slice': {
+        const len: number = s.length;
+        const start: number = normalizeIndex(args.length > 0 ? toNumber(args[0]) : 0, len);
+        const end: number = args.length > 1 ? normalizeIndex(toNumber(args[1]), len) : len;
+        if (end <= start) {
+          return JsValue.ofStr('');
+        }
+        return JsValue.ofStr(s.substring(start, end));
+      }
+      case 'substring': {
+        const len: number = s.length;
+        let start: number = args.length > 0 ? clampIndex(toNumber(args[0]), len) : 0;
+        let end: number = args.length > 1 ? clampIndex(toNumber(args[1]), len) : len;
+        if (start > end) {
+          const tmp: number = start;
+          start = end;
+          end = tmp;
+        }
+        return JsValue.ofStr(s.substring(start, end));
+      }
+      case 'substr': {
+        const len: number = s.length;
+        let start: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        if (start < 0) {
+          start = Math.max(len + start, 0);
+        }
+        let count: number = args.length > 1 ? Math.trunc(toNumber(args[1])) : len - start;
+        if (!Number.isFinite(count) || count < 0) {
+          count = 0;
+        }
+        return JsValue.ofStr(s.substring(start, Math.min(start + count, len)));
+      }
+      case 'split': {
+        if (args.length === 0 || args[0].isUndefined()) {
+          return JsValue.ofArray([JsValue.ofStr(s)]);
+        }
+        const limit: number = args.length > 1 ? Math.trunc(toNumber(args[1])) : -1;
+        const sep: JsValue = args[0];
+        let parts: string[] = [];
+        if (sep.type === JsType.REGEX && sep.regex !== null) {
+          parts = s.split(sep.regex);
+        } else {
+          const sepStr: string = toJsString(sep);
+          parts = sepStr.length === 0 ? splitIntoChars(s) : s.split(sepStr);
+        }
+        if (limit >= 0 && parts.length > limit) {
+          parts = parts.slice(0, limit);
+        }
+        const out: JsValue[] = [];
+        for (let i = 0; i < parts.length; i++) {
+          out.push(JsValue.ofStr(parts[i]));
+        }
+        return JsValue.ofArray(out);
+      }
+      case 'replace': {
+        if (args.length < 2) {
+          return JsValue.ofStr(s);
+        }
+        const pattern: JsValue = args[0];
+        const replacement: JsValue = args[1];
+        return JsValue.ofStr(this.replaceCore(s, pattern, replacement, false, invoke));
+      }
+      case 'replaceAll': {
+        if (args.length < 2) {
+          return JsValue.ofStr(s);
+        }
+        return JsValue.ofStr(this.replaceCore(s, args[0], args[1], true, invoke));
+      }
+      case 'trim':
+        return JsValue.ofStr(s.trim());
+      case 'trimStart':
+        return JsValue.ofStr(s.replace(/^\s+/, ''));
+      case 'trimEnd':
+        return JsValue.ofStr(s.replace(/\s+$/, ''));
+      case 'toUpperCase':
+      case 'toLocaleUpperCase':
+        return JsValue.ofStr(s.toUpperCase());
+      case 'toLowerCase':
+      case 'toLocaleLowerCase':
+        return JsValue.ofStr(s.toLowerCase());
+      case 'repeat': {
+        const n: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        if (!Number.isFinite(n) || n <= 0) {
+          return JsValue.ofStr('');
+        }
+        return JsValue.ofStr(s.repeat(Math.min(n, 10000)));
+      }
+      case 'padStart': {
+        const target: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        const pad: string = args.length > 1 ? toJsString(args[1]) : ' ';
+        return JsValue.ofStr(padTo(s, target, pad, true));
+      }
+      case 'padEnd': {
+        const target: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        const pad: string = args.length > 1 ? toJsString(args[1]) : ' ';
+        return JsValue.ofStr(padTo(s, target, pad, false));
+      }
+      case 'match': {
+        if (args.length === 0) {
+          return JsValue.ofArray([]);
+        }
+        return this.matchCore(s, args[0]);
+      }
+      case 'matchAll': {
+        if (args.length === 0) {
+          return JsValue.ofArray([]);
+        }
+        return this.matchAllCore(s, args[0]);
+      }
+      case 'search': {
+        if (args.length === 0) {
+          return JsValue.ofNum(-1);
+        }
+        const pattern: JsValue = args[0];
+        if (pattern.type === JsType.REGEX && pattern.regex !== null) {
+          return JsValue.ofNum(s.search(pattern.regex));
+        }
+        return JsValue.ofNum(s.indexOf(toJsString(pattern)));
+      }
+      case 'concat': {
+        let out: string = s;
+        for (let i = 0; i < args.length; i++) {
+          out += toJsString(args[i]);
+        }
+        return JsValue.ofStr(out);
+      }
+      case 'toString':
+      case 'valueOf':
+        return JsValue.ofStr(s);
+      case 'at': {
+        const i: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        const idx: number = i < 0 ? s.length + i : i;
+        return JsValue.ofStr(idx >= 0 && idx < s.length ? s.charAt(idx) : '');
+      }
+      case 'localeCompare': {
+        const other: string = args.length > 0 ? toJsString(args[0]) : '';
+        return JsValue.ofNum(s < other ? -1 : (s > other ? 1 : 0));
+      }
+      default:
+        return JsValue.undefined();
+    }
+  }
+
+  /** replace / replaceAll 的实现（含 $1..$9、$&、函数回调） */
+  private replaceCore(s: string, pattern: JsValue, replacement: JsValue, all: boolean,
+    invoke: JsCallbackInvoker): string {
+    const useRegex: boolean = pattern.type === JsType.REGEX && pattern.regex !== null;
+    let flags: string = useRegex ? pattern.regexFlags : '';
+    if (all && !useRegex) {
+      // 字符串模式下 replaceAll 替换所有；用 split/join 避免正则转义问题
+      const needle: string = toJsString(pattern);
+      if (needle.length === 0) {
+        return s;
+      }
+      if (replacement.type === JsType.FUNCTION) {
+        let out: string = '';
+        let from: number = 0;
+        while (true) {
+          const at: number = s.indexOf(needle, from);
+          if (at < 0) {
+            out += s.substring(from);
+            break;
+          }
+          out += s.substring(from, at);
+          const callArgs: JsValue[] = [JsValue.ofStr(needle), JsValue.ofNum(at), JsValue.ofStr(s)];
+          out += toJsString(invoke(replacement, callArgs));
+          from = at + needle.length;
+        }
+        return out;
+      }
+      return s.split(needle).join(toJsString(replacement));
+    }
+    if (!useRegex) {
+      // replace 字符串模式：只替换第一个
+      const needle: string = toJsString(pattern);
+      const at: number = s.indexOf(needle);
+      if (at < 0) {
+        return s;
+      }
+      if (replacement.type === JsType.FUNCTION) {
+        const callArgs: JsValue[] = [JsValue.ofStr(needle), JsValue.ofNum(at), JsValue.ofStr(s)];
+        const value: string = toJsString(invoke(replacement, callArgs));
+        return s.substring(0, at) + value + s.substring(at + needle.length);
+      }
+      return s.substring(0, at) + toJsString(replacement) + s.substring(at + needle.length);
+    }
+    // 正则模式
+    const global: boolean = all || flags.indexOf('g') >= 0;
+    const re: RegExp = this.makeRegex(pattern.regexSource, flags, global);
+    if (replacement.type === JsType.FUNCTION) {
+      return s.replace(re, (...matchArgs: string[]): string => {
+        const callArgs: JsValue[] = [];
+        for (let i = 0; i < matchArgs.length; i++) {
+          const a: ESObject = matchArgs[i];
+          if (typeof a === 'number') {
+            callArgs.push(JsValue.ofNum(a as number));
+          } else {
+            callArgs.push(JsValue.ofStr(a === undefined ? '' : `${a}`));
+          }
+        }
+        return toJsString(invoke(replacement, callArgs));
+      });
+    }
+    const repl: string = toJsString(replacement);
+    // $& 在 ArkTS 的 replace 里可用；$1..$9 也可用，直接交给运行时
+    return s.replace(re, repl);
+  }
+
+  /** match：返回数组（含捕获组）或 null */
+  private matchCore(s: string, pattern: JsValue): JsValue {
+    if (pattern.type === JsType.REGEX && pattern.regex !== null) {
+      const global: boolean = pattern.regexFlags.indexOf('g') >= 0;
+      if (global) {
+        const re: RegExp = this.makeRegex(pattern.regexSource, pattern.regexFlags, true);
+        const all: RegExpMatchArray | null = s.match(re);
+        if (all === null) {
+          return JsValue.null();
+        }
+        const out: JsValue[] = [];
+        for (let i = 0; i < all.length; i++) {
+          out.push(JsValue.ofStr(all[i]));
+        }
+        return JsValue.ofArray(out);
+      }
+      const re: RegExp = this.makeRegex(pattern.regexSource, pattern.regexFlags, false);
+      const m: RegExpMatchArray | null = s.match(re);
+      if (m === null) {
+        return JsValue.null();
+      }
+      return this.matchArrayToValue(m);
+    }
+    // 字符串模式：等价于 new RegExp(转义).exec
+    const needle: string = toJsString(pattern);
+    const at: number = s.indexOf(needle);
+    if (at < 0) {
+      return JsValue.null();
+    }
+    return JsValue.ofArray([JsValue.ofStr(needle)]);
+  }
+
+  private matchAllCore(s: string, pattern: JsValue): JsValue {
+    if (pattern.type !== JsType.REGEX || pattern.regex === null) {
+      const needle: string = toJsString(pattern);
+      const out: JsValue[] = [];
+      let from: number = 0;
+      while (true) {
+        const at: number = s.indexOf(needle, from);
+        if (at < 0) {
+          break;
+        }
+        out.push(JsValue.ofArray([JsValue.ofStr(needle)]));
+        from = at + Math.max(1, needle.length);
+      }
+      return JsValue.ofArray(out);
+    }
+    const re: RegExp = this.makeRegex(pattern.regexSource, pattern.regexFlags, true);
+    const out: JsValue[] = [];
+    let m: RegExpExecArray | null = re.exec(s);
+    let guard: number = 0;
+    while (m !== null && guard < 10000) {
+      out.push(this.matchArrayToValue(m));
+      if (m[0].length === 0) {
+        re.lastIndex += 1; // 防死循环
+      }
+      m = re.exec(s);
+      guard += 1;
+    }
+    return JsValue.ofArray(out);
+  }
+
+  private matchArrayToValue(m: RegExpMatchArray | RegExpExecArray): JsValue {
+    const out: JsValue[] = [];
+    for (let i = 0; i < m.length; i++) {
+      const g: string | undefined = m[i];
+      out.push(g === undefined ? JsValue.undefined() : JsValue.ofStr(g));
+    }
+    // match 数组还带 index / input / groups
+    const value: JsValue = JsValue.ofArray(out);
+    value.obj = new Map<string, JsValue>();
+    const index: number | undefined = m.index;
+    value.obj.set('index', JsValue.ofNum(index === undefined ? -1 : index));
+    value.obj.set('input', JsValue.ofStr(m.input === undefined ? '' : m.input));
+    return value;
+  }
+
+  private makeRegex(source: string, flags: string, forceGlobal: boolean): RegExp {
+    let f: string = flags.replace(/g/g, '');
+    if (forceGlobal) {
+      f += 'g';
+    }
+    try {
+      return new RegExp(source, f);
+    } catch (e) {
+      return new RegExp(source, '');
+    }
+  }
+
+  /* ───────────────── 数组 ───────────────── */
+
+  private callArray(receiver: JsValue, method: string, args: JsValue[],
+    invoke: JsCallbackInvoker): JsValue {
+    const items: JsValue[] = receiver.arr;
+    switch (method) {
+      case 'join': {
+        const sep: string = args.length > 0 && !args[0].isUndefined() ? toJsString(args[0]) : ',';
+        return JsValue.ofStr(arrayJoin(items, sep));
+      }
+      case 'toString':
+        return JsValue.ofStr(arrayJoin(items, ','));
+      case 'slice': {
+        const len: number = items.length;
+        const start: number = normalizeIndex(args.length > 0 ? toNumber(args[0]) : 0, len);
+        const end: number = args.length > 1 ? normalizeIndex(toNumber(args[1]), len) : len;
+        return JsValue.ofArray(end <= start ? [] : items.slice(start, end));
+      }
+      case 'concat': {
+        const out: JsValue[] = items.slice();
+        for (let i = 0; i < args.length; i++) {
+          const a: JsValue = args[i];
+          if (a.type === JsType.ARRAY) {
+            for (let j = 0; j < a.arr.length; j++) {
+              out.push(a.arr[j]);
+            }
+          } else {
+            out.push(a);
+          }
+        }
+        return JsValue.ofArray(out);
+      }
+      case 'map': {
+        if (args.length === 0) {
+          return JsValue.ofArray([]);
+        }
+        const fn: JsValue = args[0];
+        const out: JsValue[] = [];
+        for (let i = 0; i < items.length; i++) {
+          out.push(invoke(fn, [items[i], JsValue.ofNum(i), receiver]));
+        }
+        return JsValue.ofArray(out);
+      }
+      case 'filter': {
+        if (args.length === 0) {
+          return JsValue.ofArray([]);
+        }
+        const fn: JsValue = args[0];
+        const out: JsValue[] = [];
+        for (let i = 0; i < items.length; i++) {
+          if (isTruthy(invoke(fn, [items[i], JsValue.ofNum(i), receiver]))) {
+            out.push(items[i]);
+          }
+        }
+        return JsValue.ofArray(out);
+      }
+      case 'forEach': {
+        if (args.length === 0) {
+          return JsValue.undefined();
+        }
+        const fn: JsValue = args[0];
+        for (let i = 0; i < items.length; i++) {
+          invoke(fn, [items[i], JsValue.ofNum(i), receiver]);
+        }
+        return JsValue.undefined();
+      }
+      case 'reduce':
+      case 'reduceRight': {
+        if (args.length === 0) {
+          return JsValue.undefined();
+        }
+        const fn: JsValue = args[0];
+        const reverse: boolean = method === 'reduceRight';
+        const order: number[] = [];
+        for (let i = 0; i < items.length; i++) {
+          order.push(reverse ? items.length - 1 - i : i);
+        }
+        let acc: JsValue;
+        let startAt: number = 0;
+        if (args.length > 1) {
+          acc = args[1];
+        } else {
+          if (order.length === 0) {
+            return JsValue.undefined();
+          }
+          acc = items[order[0]];
+          startAt = 1;
+        }
+        for (let k = startAt; k < order.length; k++) {
+          const idx: number = order[k];
+          acc = invoke(fn, [acc, items[idx], JsValue.ofNum(idx), receiver]);
+        }
+        return acc;
+      }
+      case 'indexOf': {
+        if (args.length === 0) {
+          return JsValue.ofNum(-1);
+        }
+        for (let i = 0; i < items.length; i++) {
+          if (jsEquals(items[i], args[0], true)) {
+            return JsValue.ofNum(i);
+          }
+        }
+        return JsValue.ofNum(-1);
+      }
+      case 'lastIndexOf': {
+        if (args.length === 0) {
+          return JsValue.ofNum(-1);
+        }
+        for (let i = items.length - 1; i >= 0; i--) {
+          if (jsEquals(items[i], args[0], true)) {
+            return JsValue.ofNum(i);
+          }
+        }
+        return JsValue.ofNum(-1);
+      }
+      case 'includes': {
+        if (args.length === 0) {
+          return JsValue.ofBool(false);
+        }
+        for (let i = 0; i < items.length; i++) {
+          if (jsEquals(items[i], args[0], true)) {
+            return JsValue.ofBool(true);
+          }
+        }
+        return JsValue.ofBool(false);
+      }
+      case 'find': {
+        if (args.length === 0) {
+          return JsValue.undefined();
+        }
+        const fn: JsValue = args[0];
+        for (let i = 0; i < items.length; i++) {
+          if (isTruthy(invoke(fn, [items[i], JsValue.ofNum(i), receiver]))) {
+            return items[i];
+          }
+        }
+        return JsValue.undefined();
+      }
+      case 'findIndex': {
+        if (args.length === 0) {
+          return JsValue.ofNum(-1);
+        }
+        const fn: JsValue = args[0];
+        for (let i = 0; i < items.length; i++) {
+          if (isTruthy(invoke(fn, [items[i], JsValue.ofNum(i), receiver]))) {
+            return JsValue.ofNum(i);
+          }
+        }
+        return JsValue.ofNum(-1);
+      }
+      case 'some': {
+        if (args.length === 0) {
+          return JsValue.ofBool(false);
+        }
+        const fn: JsValue = args[0];
+        for (let i = 0; i < items.length; i++) {
+          if (isTruthy(invoke(fn, [items[i], JsValue.ofNum(i), receiver]))) {
+            return JsValue.ofBool(true);
+          }
+        }
+        return JsValue.ofBool(false);
+      }
+      case 'every': {
+        if (args.length === 0) {
+          return JsValue.ofBool(true);
+        }
+        const fn: JsValue = args[0];
+        for (let i = 0; i < items.length; i++) {
+          if (!isTruthy(invoke(fn, [items[i], JsValue.ofNum(i), receiver]))) {
+            return JsValue.ofBool(false);
+          }
+        }
+        return JsValue.ofBool(true);
+      }
+      case 'push': {
+        for (let i = 0; i < args.length; i++) {
+          items.push(args[i]);
+        }
+        return JsValue.ofNum(items.length);
+      }
+      case 'pop': {
+        const v: JsValue | undefined = items.pop();
+        return v === undefined ? JsValue.undefined() : v;
+      }
+      case 'shift': {
+        const v: JsValue | undefined = items.shift();
+        return v === undefined ? JsValue.undefined() : v;
+      }
+      case 'unshift': {
+        for (let i = args.length - 1; i >= 0; i--) {
+          items.unshift(args[i]);
+        }
+        return JsValue.ofNum(items.length);
+      }
+      case 'sort': {
+        // 无参：按字符串排序（JS 语义）；有参：用户比较函数
+        if (args.length === 0 || args[0].isUndefined()) {
+          items.sort((a: JsValue, b: JsValue): number => {
+            const sa: string = toJsString(a);
+            const sb: string = toJsString(b);
+            return sa < sb ? -1 : (sa > sb ? 1 : 0);
+          });
+          return receiver;
+        }
+        const cmp: JsValue = args[0];
+        items.sort((a: JsValue, b: JsValue): number => {
+          const r: number = toNumber(invoke(cmp, [a, b]));
+          return Number.isNaN(r) ? 0 : r;
+        });
+        return receiver;
+      }
+      case 'reverse': {
+        items.reverse();
+        return receiver;
+      }
+      case 'flat': {
+        const depth: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 1;
+        return JsValue.ofArray(flatten(items, depth <= 0 ? 0 : depth));
+      }
+      case 'fill': {
+        if (args.length === 0) {
+          return receiver;
+        }
+        const value: JsValue = args[0];
+        const start: number = args.length > 1 ? Math.trunc(toNumber(args[1])) : 0;
+        const end: number = args.length > 2 ? Math.trunc(toNumber(args[2])) : items.length;
+        for (let i = Math.max(0, start); i < Math.min(items.length, end); i++) {
+          items[i] = value;
+        }
+        return receiver;
+      }
+      case 'at': {
+        const i: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        const idx: number = i < 0 ? items.length + i : i;
+        return idx >= 0 && idx < items.length ? items[idx] : JsValue.undefined();
+      }
+      case 'keys': {
+        const out: JsValue[] = [];
+        for (let i = 0; i < items.length; i++) {
+          out.push(JsValue.ofNum(i));
+        }
+        return JsValue.ofArray(out);
+      }
+      case 'values':
+        return JsValue.ofArray(items.slice());
+      case 'entries': {
+        const out: JsValue[] = [];
+        for (let i = 0; i < items.length; i++) {
+          out.push(JsValue.ofArray([JsValue.ofNum(i), items[i]]));
+        }
+        return JsValue.ofArray(out);
+      }
+      default:
+        return JsValue.undefined();
+    }
+  }
+
+  /* ───────────────── 对象 ───────────────── */
+
+  private callObject(receiver: JsValue, method: string, args: JsValue[]): JsValue {
+    if (method === 'hasOwnProperty') {
+      const key: string = args.length > 0 ? toJsString(args[0]) : '';
+      return JsValue.ofBool(receiver.obj.has(key));
+    }
+    if (method === 'toString') {
+      return JsValue.ofStr('[object Object]');
+    }
+    if (method === 'valueOf') {
+      return receiver;
+    }
+    return JsValue.ofBool(false);
+  }
+}
+
+/** 负下标按 JS slice 语义处理 */
+function normalizeIndex(index: number, len: number): number {
+  if (!Number.isFinite(index)) {
+    return 0;
+  }
+  const i: number = Math.trunc(index);
+  if (i < 0) {
+    return Math.max(len + i, 0);
+  }
+  return Math.min(i, len);
+}
+
+/** substring 用：裁剪到 [0, len] */
+function clampIndex(index: number, len: number): number {
+  if (!Number.isFinite(index)) {
+    return 0;
+  }
+  return Math.min(Math.max(Math.trunc(index), 0), len);
+}
+
+function splitIntoChars(s: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    out.push(s.charAt(i));
+  }
+  return out;
+}
+
+function padTo(s: string, target: number, pad: string, atStart: boolean): string {
+  if (!Number.isFinite(target) || pad.length === 0 || s.length >= target) {
+    return s;
+  }
+  let fill: string = '';
+  while (fill.length < target - s.length) {
+    fill += pad;
+  }
+  fill = fill.substring(0, target - s.length);
+  return atStart ? fill + s : s + fill;
+}
+
+function flatten(items: JsValue[], depth: number): JsValue[] {
+  const out: JsValue[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const v: JsValue = items[i];
+    if (v.type === JsType.ARRAY && depth > 0) {
+      const inner: JsValue[] = flatten(v.arr, depth - 1);
+      for (let j = 0; j < inner.length; j++) {
+        out.push(inner[j]);
+      }
+    } else {
+      out.push(v);
+    }
+  }
+  return out;
+}

@@ -40,6 +40,7 @@ import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookInfoViewModel } from './BookInfoViewModel';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
@@ -1089,7 +1090,8 @@ export class ReadBookViewModel {
     }
     let text: string = '';
     try {
-      const analyzer = new AnalyzeRule();
+      // 注入同步 @js 求值器：不注入时正文规则里的 @js 段会被整段跳过
+      const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
       analyzer.setVariableStore(chapter as RuleVariableStore);
       analyzer.setContent(resp.body, url);
       text = analyzer.getString(rule);
@@ -1115,7 +1117,7 @@ export class ReadBookViewModel {
       this.mark('N7:webview ok=' + wf.ok + ' len=' + wf.html.length + ' err=' + wf.error.substring(0, 24));
       if (wf.ok && wf.html.length > 0) {
         try {
-          const wa = new AnalyzeRule();
+          const wa = new AnalyzeRule(SHARED_JS_EVALUATOR);
           wa.setVariableStore(chapter as RuleVariableStore);
           wa.setContent(wf.html, url);
           text = wa.getString(rule);
@@ -1349,7 +1351,7 @@ export class ReadBookViewModel {
     if (!resp.ok) {
       return '';
     }
-    const analyzer = new AnalyzeRule();
+    const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
     analyzer.setVariableStore(chapter as RuleVariableStore);
     analyzer.setContent(resp.body, url);
     const text: string = analyzer.getString(source.ruleContent.content);

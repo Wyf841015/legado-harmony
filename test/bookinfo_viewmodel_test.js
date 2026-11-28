@@ -83,6 +83,40 @@ function loadEts(file) {
 
 /* ═══════════ 2. 真机专属依赖的 stub ═══════════ */
 
+/**
+ * utils/Codec 的 Node 等价实现。
+ *
+ * BookInfoViewModel 现在静态注入 @js 求值器（rule/js/JsEvaluatorAdapter），
+ * 它会链式加载 rule/js/interp/* → utils/Codec → @kit.ArkTS，
+ * 而 @kit.ArkTS 是设备侧模块。这里用 Node 的等价实现顶掉：
+ * 本测试不验证编解码，只需要模块能加载且 md5/base64 语义正确。
+ */
+const CODEC_STUB = {
+  exports: {
+    Codec: {
+      md5(text) {
+        return require('crypto').createHash('md5').update(text, 'utf8').digest('hex');
+      },
+      md5_16(text) {
+        const full = require('crypto').createHash('md5').update(text, 'utf8').digest('hex');
+        return full.substring(8, 24);
+      },
+      base64Encode(text) {
+        return Buffer.from(text, 'utf8').toString('base64');
+      },
+      base64Decode(text) {
+        return Buffer.from(text, 'base64').toString('utf8');
+      },
+      encodeUriComponent(text) {
+        return encodeURIComponent(text);
+      },
+      utf8Bytes(text) {
+        return new Uint8Array(Buffer.from(text, 'utf8'));
+      },
+    },
+  },
+};
+
 /** 记录 DAO 写入，用来断言「加书架/换源到底写了什么」 */
 const writes = {
   books: [],
@@ -265,6 +299,11 @@ const STUBS = {
     BookSourceRepository: class BookSourceRepository {},
   },
 };
+
+// rule/js/interp/JsInterp 依赖 utils/Codec（→ @kit.ArkTS），用 Node 等价实现顶掉
+STUBS[path.join(ETS, 'utils/Codec.ets')] = CODEC_STUB;
+STUBS['@kit.ArkTS'] = { util: { TextEncoder: class { encodeInto() { return new Uint8Array(0); } } } };
+STUBS['@kit.CryptoArchitectureKit'] = { cryptoFramework: {} };
 
 /* ═══════════ 3. 装饰器等 ArkUI 全局（转译后是普通函数调用） ═══════════ */
 globalThis.Observed = (target) => target;

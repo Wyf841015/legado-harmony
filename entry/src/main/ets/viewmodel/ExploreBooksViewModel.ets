@@ -17,6 +17,7 @@
 import { BookSource, ExploreRule } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
 import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import {
   SearchRequest, SearchResponse, SearchFetcher, AnalyzeUrlFetcher,
   bookTypeOfSourceType
@@ -81,7 +82,7 @@ export class ExploreBooksViewModel {
   kindStatus: ExploreKindStatus = ExploreKindStatus.NONE;
 
   private source: BookSource | null = null;
-  private jsBridge: JsBridgeLike | null = null;
+  private jsBridge: JsBridgeLike | null = SHARED_JS_EVALUATOR;
   private fetcher: SearchFetcher = new AnalyzeUrlFetcher();
   /** 轮次号：并发/重进时丢弃过期结果 */
   private runId: number = 0;

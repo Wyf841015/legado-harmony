@@ -17,6 +17,7 @@
  *   net/HttpClient / StrResponse  —— 响应对象（由 AnalyzeUrl.send 返回）
  */
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { DEBUG_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { StrResponse } from '../net/HttpClient';
 import { BookSource, SearchRule } from '../core/BookSource';
@@ -186,7 +187,7 @@ export class SourceDebugViewModel {
 
     // ── Step 3：逐条规则求值 ──
     const t2: number = Date.now();
-    const engine = new AnalyzeRule(null);
+    const engine = new AnalyzeRule(DEBUG_JS_EVALUATOR);
     try {
       engine.setContent(body, finalUrl);
     } catch (raw) {
@@ -308,7 +309,7 @@ export class SourceDebugViewModel {
 
     // ── 规则求值 ──
     const t2: number = Date.now();
-    const engine = new AnalyzeRule(null);
+    const engine = new AnalyzeRule(DEBUG_JS_EVALUATOR);
     try {
       engine.setContent(body, finalUrl);
     } catch (raw) {
