@@ -1,0 +1,216 @@
+/**
+ * 扫码导入纯逻辑单测（core/QrImport.ets）。
+ *
+ * 二维码内容来自外部，格式五花八门。这块判断错的后果是「扫了没反应」或
+ * 「导入了错的东西」，所以钉住：
+ *   ① legado:// 与老 yuedu:// 两种 scheme 都要认（网上流传的老码大多是 yuedu://）
+ *   ② src 参数必须解码（%3A%2F%2F → ://），不解码就拼出坏地址
+ *   ③ 本应用没有导入入口的类型必须如实 supported=false，不能假装能导
+ *   ④ 非导入二维码（普通文案）要明确说"不是导入二维码"
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+
+const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+
+function transpile(file) {
+  const src = fs.readFileSync(file, 'utf8').replace(/^\s*@\w+(\([^)]*\))?\s*$/gm, '');
+  return ts.transpileModule(src, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+}
+
+// Codec 依赖 @kit.ArkTS，单测里给一个最小 stub（只需 decodeUriComponent）
+const CODEC_STUB = `
+exports.Codec = {
+  decodeUriComponent: (t) => {
+    try { return decodeURIComponent(t); } catch (e) { return t; }
+  },
+  decodeUri: (t) => { try { return decodeURIComponent(t); } catch (e) { return t; } },
+  percentDecode: (t, cs) => { try { return decodeURIComponent(t); } catch (e) { return t; } },
+};
+`;
+
+const cache = new Map();
+function loadEts(file) {
+  if (cache.has(file)) return cache.get(file).exports;
+  const mod = { exports: {} };
+  cache.set(file, mod);
+  const req = (spec) => {
+    if (!spec.startsWith('.')) return {};
+    let target = path.resolve(path.dirname(file), spec);
+    if (!target.endsWith('.ets')) target += '.ets';
+    if (!fs.existsSync(target)) return {};
+    if (path.basename(target) === 'Codec.ets') {
+      const m = { exports: {} };
+      new Function('exports', 'module', CODEC_STUB)(m.exports, m);
+      return m.exports;
+    }
+    return loadEts(target);
+  };
+  new Function('exports', 'module', 'require', transpile(file))(mod.exports, mod, req);
+  return mod.exports;
+}
+
+const Q = loadEts(path.join(ETS, 'core/QrImport.ets'));
+
+let pass = 0, fail = 0;
+const ok = (n, c, x) => {
+  if (c) { pass++; console.log(`  ✓ ${n}`); }
+  else { fail++; console.log(`  ✗ ${n}${x !== undefined ? ' → ' + JSON.stringify(x) : ''}`); }
+};
+
+const enc = (u) => encodeURIComponent(u);
+
+console.log('\n== 1. legado:// 深链解析 ==');
+{
+  const url = 'https://example.com/bookSource.json';
+  const d = Q.classifyScanText(`legado://import/bookSource?src=${enc(url)}`);
+  ok('action=import-url', d.action === Q.ACTION_IMPORT_URL, d.action);
+  ok('kind=bookSource', d.intent.kind === Q.KIND_BOOK_SOURCE, d.intent.kind);
+  ok('src 已解码', d.intent.srcUrl === url, d.intent.srcUrl);
+  ok('fromScheme 标记', d.intent.fromScheme === true);
+  ok('支持导入', d.supported === true);
+  ok('有提示文案', d.hint.length > 0, d.hint);
+
+  const rss = Q.classifyScanText(`legado://import/rssSource?src=${enc(url)}`);
+  ok('rssSource 也支持', rss.intent.kind === Q.KIND_RSS_SOURCE && rss.supported === true, rss.intent.kind);
+}
+
+console.log('\n== 2. 老 yuedu:// scheme ==');
+{
+  const url = 'https://a.com/s.json';
+  const d = Q.classifyScanText(`yuedu://import/bookSource?src=${enc(url)}`);
+  ok('yuedu:// 也认', d.intent.fromScheme === true && d.intent.kind === Q.KIND_BOOK_SOURCE, d.intent.kind);
+  ok('src 解码正确', d.intent.srcUrl === url, d.intent.srcUrl);
+  // 上游有三斜杠写法
+  const d3 = Q.classifyScanText(`legado:///import/bookSource?src=${enc(url)}`);
+  ok('三斜杠兼容', d3.intent.kind === Q.KIND_BOOK_SOURCE, d3.intent.kind);
+}
+
+console.log('\n== 3. 本应用没有入口的类型要如实说 ==');
+{
+  const cases = [
+    ['replaceRule', Q.KIND_REPLACE_RULE, '替换规则'],
+    ['dictRule', Q.KIND_DICT_RULE, '字典规则'],
+    ['httpTTS', Q.KIND_HTTP_TTS, '在线朗读引擎'],
+    ['theme', Q.KIND_THEME, '主题'],
+    ['textTocRule', Q.KIND_TEXT_TOC_RULE, '目录规则'],
+    ['readConfig', Q.KIND_READ_CONFIG, '阅读排版配置'],
+    ['addToBookshelf', Q.KIND_ADD_TO_SHELF, '书籍'],
+  ];
+  for (const [p, kind, label] of cases) {
+    const d = Q.classifyScanText(`legado://import/${p}?src=${enc('https://x.com/a.json')}`);
+    ok(`${p}: kind 正确`, d.intent.kind === kind, d.intent.kind);
+    ok(`${p}: 不支持直接导（不假装）`, d.supported === false, d.supported);
+    ok(`${p}: action=unsupported`, d.action === Q.ACTION_UNSUPPORTED_KIND, d.action);
+    ok(`${p}: 文案含类型名 ${label}`, d.hint.indexOf(label) >= 0, d.hint);
+  }
+}
+
+console.log('\n== 4. importonline 的 host 分支 ==');
+{
+  const u = 'https://b.com/x.json';
+  const bs = Q.classifyScanText(`legado://import/importonline?src=${enc(u)}&host=booksource`);
+  ok('host=booksource → 书源', bs.intent.kind === Q.KIND_BOOK_SOURCE && bs.supported, bs.intent.kind);
+  const rss = Q.classifyScanText(`legado://import/importonline?src=${enc(u)}&host=rsssource`);
+  ok('host=rsssource → 订阅源', rss.intent.kind === Q.KIND_RSS_SOURCE, rss.intent.kind);
+  const rep = Q.classifyScanText(`legado://import/importonline?src=${enc(u)}&host=replace`);
+  ok('host=replace → 替换规则', rep.intent.kind === Q.KIND_REPLACE_RULE, rep.intent.kind);
+  const bub = Q.classifyScanText(`legado://import/importonline?src=${enc(u)}&host=bubble`);
+  ok('host=bubble → 识别为气泡包', bub.intent.kindLabel === '段评气泡包', bub.intent.kindLabel);
+  ok('气泡包不支持', bub.supported === false);
+  const noHost = Q.classifyScanText(`legado://import/importonline?src=${enc(u)}`);
+  ok('无 host 时不瞎猜类型', noHost.intent.kind === Q.KIND_UNKNOWN, noHost.intent.kind);
+  ok('无 host 时不假装支持', noHost.supported === false);
+}
+
+console.log('\n== 5. 缺 src 参数 ==');
+{
+  const d = Q.classifyScanText('legado://import/bookSource');
+  ok('没有 src → 无法识别', d.action === Q.ACTION_UNRECOGNIZED, d.action);
+  ok('文案提到 src', d.hint.indexOf('src') >= 0, d.hint);
+}
+
+console.log('\n== 6. 裸 JSON / 裸网址 ==');
+{
+  const json = '[{"bookSourceUrl":"https://a.com","bookSourceName":"测试源"}]';
+  const dj = Q.classifyScanText(json);
+  ok('JSON → import-json', dj.action === Q.ACTION_IMPORT_JSON, dj.action);
+  ok('JSON 按书源导入', dj.intent.kind === Q.KIND_BOOK_SOURCE && dj.supported, dj.intent.kind);
+  ok('JSON 原文保留', dj.intent.srcUrl === '' && dj.intent.raw === json);
+
+  const single = '{"bookSourceUrl":"https://a.com"}';
+  ok('单对象 JSON 也认', Q.classifyScanText(single).action === Q.ACTION_IMPORT_JSON);
+
+  const url = 'https://example.com/sources.json';
+  const du = Q.classifyScanText(url);
+  ok('裸网址 → import-url', du.action === Q.ACTION_IMPORT_URL, du.action);
+  ok('裸网址填进 srcUrl', du.intent.srcUrl === url, du.intent.srcUrl);
+  ok('裸网址默认按书源', du.supported === true);
+}
+
+console.log('\n== 7. 空 / 无关内容 ==');
+{
+  ok('空串 → empty', Q.classifyScanText('').action === Q.ACTION_EMPTY);
+  ok('全空白 → empty', Q.classifyScanText('   \n ').action === Q.ACTION_EMPTY);
+  const d = Q.classifyScanText('随便一段文字');
+  ok('普通文字 → 无法识别', d.action === Q.ACTION_UNRECOGNIZED, d.action);
+  ok('普通文字不当作支持', d.supported === false);
+  ok('文案说明不是导入二维码', d.hint.indexOf('不是导入二维码') >= 0, d.hint);
+  // 半截 JSON 不算 JSON（避免把残码当书源导入）
+  ok('半截 JSON 不算', Q.classifyScanText('[{"a":1}').action === Q.ACTION_UNRECOGNIZED);
+}
+
+console.log('\n== 8. 清洗与工具函数 ==');
+{
+  ok('去零宽字符', Q.cleanScanText('\u200b hello \ufeff') === 'hello',
+    `"${Q.cleanScanText('\u200b hello \ufeff')}"`);
+  ok('去首尾空白', Q.cleanScanText('  x  ') === 'x');
+  ok('queryParam 取值', Q.queryParam('a=1&b=2', 'b') === '2');
+  ok('queryParam 解码', Q.queryParam('src=https%3A%2F%2Fa.com', 'src') === 'https://a.com');
+  ok('queryParam 缺失返回空', Q.queryParam('a=1', 'zz') === '');
+  ok('looksLikeJson 数组', Q.looksLikeJson('[1,2]') === true);
+  ok('looksLikeJson 对象', Q.looksLikeJson('{"a":1}') === true);
+  ok('looksLikeJson 普通文字', Q.looksLikeJson('abc') === false);
+  ok('looksLikeHttpUrl https', Q.looksLikeHttpUrl('HTTPS://a.com') === true);
+  ok('looksLikeHttpUrl 非网址', Q.looksLikeHttpUrl('abc') === false);
+  ok('kindLabelOf 未知', Q.kindLabelOf('xx') === '未知类型');
+  ok('isKindSupported 只认两种',
+    Q.isKindSupported(Q.KIND_BOOK_SOURCE) && Q.isKindSupported(Q.KIND_RSS_SOURCE)
+    && !Q.isKindSupported(Q.KIND_THEME));
+}
+
+console.log('\n== 9. 前后空格/换行的扫码结果 ==');
+{
+  const url = 'https://z.com/a.json';
+  const d = Q.classifyScanText(`  \nlegado://import/bookSource?src=${enc(url)}\n  `);
+  ok('带空白也能解析', d.intent.kind === Q.KIND_BOOK_SOURCE && d.intent.srcUrl === url, d.intent.srcUrl);
+}
+
+console.log('\n== 10. 页面接线（源码级断言，防"写了方法没接入口"）==');
+{
+  const fs2 = require('fs');
+  const page = fs2.readFileSync(path.join(ETS, 'pages/BookSourcePage.ets'), 'utf8');
+  const rssPage = fs2.readFileSync(path.join(ETS, 'pages/RssSourceManagePage.ets'), 'utf8');
+  const scanner = fs2.readFileSync(path.join(ETS, 'service/QrScanner.ets'), 'utf8');
+
+  ok('书源页菜单有「扫码导入」', page.indexOf("'扫码导入'") >= 0);
+  ok('书源页调 scanImport', page.indexOf('this.scanImport()') >= 0);
+  ok('书源页调用扫码服务', page.indexOf('scanQrCode(') >= 0);
+  ok('书源页用 classifyScanText 解析', page.indexOf('classifyScanText(') >= 0);
+  ok('书源页把结果写进导入框', page.indexOf('this.vm.importPath =') >= 0);
+  ok('书源页打开导入面板', page.indexOf('this.vm.openImportPanel()') >= 0);
+  ok('订阅源跳转带 qrImport 参数', page.indexOf('qrImport: decision.intent.srcUrl') >= 0);
+  ok('订阅页读 qrImport 参数', rssPage.indexOf('params.qrImport') >= 0);
+  ok('订阅页预填 importText', rssPage.indexOf('this.importText = incoming') >= 0);
+  ok('扫码服务用 ScanKit', scanner.indexOf('scanBarcode.startScanForResult') >= 0);
+  ok('扫码服务只认二维码', scanner.indexOf('ScanType.QR_CODE') >= 0);
+  ok('扫码取消不当错误', scanner.indexOf('cancelled') >= 0);
+}
+
+console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
+process.exit(fail === 0 ? 0 : 1);

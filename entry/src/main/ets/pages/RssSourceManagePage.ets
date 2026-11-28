@@ -48,6 +48,16 @@ struct RssSourceManagePage {
   @State private deleteName: string = '';
 
   aboutToAppear(): void {
+    // 从书源页扫码过来时带 qrImport 参数：预填并打开导入弹窗，
+    // 让用户看到内容、确认覆盖策略后再导（不静默直接写库）
+    const params = router.getParams() as Record<string, string>;
+    if (params !== null && params !== undefined) {
+      const incoming: string = params.qrImport === undefined ? '' : params.qrImport;
+      if (incoming.length > 0) {
+        this.importText = incoming;
+        this.showImport = true;
+      }
+    }
     RssViewModel.create().then((vm: RssViewModel) => {
       this.vm = vm;
       return vm.loadSources();

@@ -19,6 +19,7 @@
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   BookSourceViewModel,
@@ -52,6 +53,10 @@ import {
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
+import {
+  classifyScanText, ScanDecision, ACTION_IMPORT_JSON, KIND_BOOK_SOURCE, KIND_RSS_SOURCE
+} from '../core/QrImport';
+import { scanQrCode, ScanOutcome } from '../service/QrScanner';
 import { SegmentedControl } from '../ui/SegmentedControl';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
@@ -445,6 +450,45 @@ struct BookSourcePage {
 
   /* ── 体检 ── */
 
+  /**
+   * 扫码导入（上游 ui/qrcode + ui/association/OnLineImportActivity 的等价物）。
+   *
+   * 解析出三种结果，分别处理：
+   *   · 书源 → 预填导入框并打开导入面板（让用户看到内容、选覆盖策略，不静默写库）
+   *   · 订阅源 → 带着内容跳到订阅页（那边 importJson 本来就支持 URL 与 JSON）
+   *   · 本应用没有入口的类型（替换规则/字典/主题/TTS…）→ 如实提示去哪儿导，
+   *     **不假装导入成功** —— 扫完什么都不发生比给个假成功更糟
+   */
+  private async scanImport(): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const outcome: ScanOutcome = await scanQrCode(ctx);
+    if (!outcome.ok) {
+      if (!outcome.cancelled && outcome.error.length > 0) {
+        ToastHelper.short(outcome.error);
+      }
+      return;
+    }
+    const decision: ScanDecision = classifyScanText(outcome.text);
+    if (decision.supported && decision.intent.kind === KIND_BOOK_SOURCE) {
+      // JSON 直接给原文；URL 给解析出的地址（scheme 里的 src 已解码）
+      this.vm.importPath = decision.action === ACTION_IMPORT_JSON ? outcome.text : decision.intent.srcUrl;
+      this.vm.openImportPanel();
+      ToastHelper.short(decision.hint);
+      return;
+    }
+    if (decision.supported && decision.intent.kind === KIND_RSS_SOURCE) {
+      router.pushUrl({
+        url: 'pages/RssSourceManagePage',
+        params: { qrImport: decision.intent.srcUrl }
+      }).catch((e: Error): void => {
+        ToastHelper.short(`打开订阅页失败：${e.message}`);
+      });
+      return;
+    }
+    // 不支持的：把原因原样告诉用户
+    ToastHelper.short(decision.hint);
+  }
+
   private runCheck(selectedOnly: boolean): void {
     if (this.vm.totalCount === 0) {
       ToastHelper.short('还没有可体检的书源');
@@ -553,6 +597,12 @@ struct BookSourcePage {
               } else {
                 this.runCheck(false);
               }
+            }
+          },
+          {
+            value: '扫码导入',
+            action: () => {
+              this.scanImport();
             }
           },
           {
