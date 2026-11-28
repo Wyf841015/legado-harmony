@@ -24,6 +24,7 @@ import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { DictRule } from '../core/DictRule';
 import { DictEntry, DictLookup, DictQueryProvider } from './DictLookup';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 
 /** 字典请求的读超时（ms）：查词是交互动作，不能像下载正文那样等 60 秒 */
 export const DICT_READ_TIMEOUT_MS: number = 8000;
@@ -59,7 +60,9 @@ export class RuleDictQuery implements DictQueryProvider {
       page: 1,
       connectTimeout: DICT_CONNECT_TIMEOUT_MS,
       readTimeout: DICT_READ_TIMEOUT_MS,
-      limiterKey: this.limiterKey.length > 0 ? this.limiterKey : ('dict:' + rule.name)
+      limiterKey: this.limiterKey.length > 0 ? this.limiterKey : ('dict:' + rule.name),
+      // 字典规则也可能带 @js（URL 里拼签名、正文里清洗），不注入会被整段跳过
+      jsEvaluator: SHARED_JS_EVALUATOR,
     };
     const analyzeUrl: AnalyzeUrl = new AnalyzeUrl(rule.urlRule, params);
     analyzeUrl.parse();
@@ -75,7 +78,7 @@ export class RuleDictQuery implements DictQueryProvider {
     if (rule.useBodyAsResult()) {
       return DictLookup.parseBodyEntries(rule.name, rule.sortNumber, body);
     }
-    const analyzer: AnalyzeRule = new AnalyzeRule();
+    const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
     analyzer.setRuleName(rule.name);
     analyzer.setContent(body, resp.finalUrl.length > 0 ? resp.finalUrl : analyzeUrl.getRequestUrl());
     const extracted: string = analyzer.getString(rule.showRule);

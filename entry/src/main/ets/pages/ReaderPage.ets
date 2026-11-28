@@ -34,6 +34,13 @@ import {
   charsetLabel, nextCharset, canonicalCharset, shouldOfferCharset, looksGarbled,
   charsetSwitchTip
 } from '../core/LocalCharset';
+import {
+  DictEntryView, DictPanelState, resolveWord, toPanelState
+} from '../core/DictPanel';
+import { DictLookup, DictResult } from '../translate/DictLookup';
+import { RuleDictQuery } from '../translate/RuleDictQuery';
+import { DictRule } from '../core/DictRule';
+import { DictRuleDao } from '../data/dao/SmallRuleDaos';
 import { GoogleTranslateEngine, detectLanguage, TARGET_LANGUAGES } from '../translate/TranslateEngine';
 import { TranslateBatcher, BatchConfig, TranslateOutcome } from '../translate/TranslateBatcher';
 import { TranslateCache } from '../translate/TranslateCache';
@@ -185,6 +192,19 @@ export struct ReaderPage {
   @State private refreshingChapter: boolean = false;
   /** 本地书编码切换中的标记与提示 */
   @State private charsetBusy: boolean = false;
+  /** 查词（选中文字 → 词典）：面板状态 + 待查词 */
+  @State private dictVisible: boolean = false;
+  @State private dictWord: string = '';
+  @State private dictLoading: boolean = false;
+  @State private dictSummary: string = '查询中…';
+  @State private dictEntries: DictEntryView[] = [];
+  @State private dictErrors: string[] = [];
+  @State private dictCandidates: string[] = [];
+  @State private dictNoDictionary: boolean = false;
+  /** 选中文字的浮动提示（有选中才显示「查词」按钮） */
+  @State private pickedWord: string = '';
+  /** 启用中的字典数（0 = 不显示查词入口） */
+  @State private dictRuleCount: number = 0;
   @State private charsetTip: string = '';
   /** 当前书源是否启用（禁用动作只在非本地书出现） */
   @State private sourceEnabled: boolean = true;
@@ -277,6 +297,7 @@ export struct ReaderPage {
       this.targetChapterPos = -1;
     }
     await this.loadEyeSettings();
+    await this.loadDictRuleCount();
     this.statusText = this.vm.errorText;
     this.dbgStage = 'open:' + (ok ? 'ok' : 'fail') + ' ch=' + this.vm.chapterCount
       + ' p=' + this.vm.paragraphs.length + ' err=' + this.vm.errorText.substring(0, 30);
@@ -857,6 +878,11 @@ export struct ReaderPage {
               .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
               .fontFamily(this.vm.fontFamily)
               .textAlign(TextAlign.Start)
+              // 允许选择（同时给用户复制能力）；选中后弹「查词」
+              .copyOption(CopyOptions.LocalDevice)
+              .onTextSelectionChange((start: number, end: number): void => {
+                this.onParagraphSelected(this.vm.paragraphText(paragraph, index === 0), start, end);
+              })
           }, (paragraph: string, index: number) => `nb-${offset}-${index}`)
         }
         .width('100%')
@@ -1096,6 +1122,90 @@ export struct ReaderPage {
     }
   }
 
+  /* ─────────── 查词（选中文字 → 词典）─────────── */
+
+  /** 启动时数一下启用中的字典（0 时不显示查词入口，免得点了提示"没字典"） */
+  private async loadDictRuleCount(): Promise<void> {
+    try {
+      const store = await DbProvider.awaitStore();
+      const rules: DictRule[] = await new DictRuleDao(store).enabled();
+      this.dictRuleCount = rules.length;
+    } catch (raw) {
+      // 读不到就当没有字典：不影响阅读，只是不显示查词入口
+      this.dictRuleCount = 0;
+    }
+  }
+
+  /**
+   * 正文选中变化：把选中的范围解析成要查的词。
+   *
+   * ArkUI 给的是字符下标，用户手指压出来的范围常常只有半个词，
+   * 所以交给 resolveWord 做左右扩展（详见 core/DictPanel）。
+   */
+  private onParagraphSelected(paragraph: string, start: number, end: number): void {
+    if (!this.dictLookupEnabled()) {
+      return;
+    }
+    const picked = resolveWord(paragraph, start, end);
+    this.pickedWord = picked.word;
+  }
+
+  /** 有没有启用中的字典（没有就不显示查词入口，免得点了说"没字典"） */
+  private dictLookupEnabled(): boolean {
+    return this.dictRuleCount > 0;
+  }
+
+  /**
+   * 查词。
+   *
+   * 上游 ui/dict/DictActivity 的等价物：DictLookup 按优先级并发查各字典，
+   * 单字典失败只记 errors（不影响其他字典的结果）。
+   */
+  private async lookupWord(word: string): Promise<void> {
+    const target: string = word.trim();
+    if (target.length === 0) {
+      return;
+    }
+    this.dictWord = target;
+    this.dictVisible = true;
+    this.sheetMode = 4;
+    this.sheetVisible = true;
+    this.dictLoading = true;
+    this.dictSummary = '查询中…';
+    this.dictEntries = [];
+    this.dictErrors = [];
+    this.dictCandidates = [];
+    this.dictNoDictionary = false;
+    try {
+      const store = await DbProvider.awaitStore();
+      const rules: DictRule[] = await new DictRuleDao(store).enabled();
+      if (rules.length === 0) {
+        this.dictRuleCount = 0;
+        this.applyDictState(toPanelState(new DictResult(target), 0));
+        return;
+      }
+      this.dictRuleCount = rules.length;
+      const lookup: DictLookup = new DictLookup(new RuleDictQuery());
+      const result = await lookup.lookup(target, rules);
+      this.applyDictState(toPanelState(result, rules.length));
+    } catch (raw) {
+      const err = raw as Error;
+      this.dictErrors = [`查词失败：${err.message}`];
+      this.dictSummary = '查词失败';
+    } finally {
+      this.dictLoading = false;
+    }
+  }
+
+  private applyDictState(state: DictPanelState): void {
+    this.dictWord = state.word.length > 0 ? state.word : this.dictWord;
+    this.dictEntries = state.entries;
+    this.dictErrors = state.errors;
+    this.dictCandidates = state.candidates;
+    this.dictNoDictionary = state.noDictionary;
+    this.dictSummary = state.summary();
+  }
+
   /* ─────────── 禁用当前书源 ─────────── */
 
   private async refreshSourceEnabled(): Promise<void> {
@@ -1322,6 +1432,128 @@ export struct ReaderPage {
   }
 
   /** 翻译面板内容 */
+  @Builder
+  dictSheetContent() {
+    Column() {
+      if (this.dictLoading) {
+        Row() {
+          LoadingProgress().width(22).height(22)
+          Text('查询中…')
+            .fontSize(13)
+            .fontColor(this.vm.secondaryColor())
+            .margin({ left: 8 })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 24, bottom: 24 })
+      } else if (this.dictNoDictionary) {
+        Column() {
+          Text('还没有启用任何字典')
+            .fontSize(14)
+            .fontColor(this.vm.textColor())
+          Text('到「我的 → 规则 → 字典规则」里启用或新建一条，再回来长按选中文字查词')
+            .fontSize(12)
+            .fontColor(this.vm.secondaryColor())
+            .textAlign(TextAlign.Center)
+            .margin({ top: 6 })
+        }
+        .width('100%')
+        .padding(24)
+        .alignItems(HorizontalAlign.Center)
+      } else if (this.dictEntries.length === 0) {
+        Column() {
+          Text(this.dictSummary)
+            .fontSize(14)
+            .fontColor(this.vm.textColor())
+          ForEach(this.dictErrors, (e: string) => {
+            Text(e)
+              .fontSize(11)
+              .fontColor(this.vm.secondaryColor())
+              .margin({ top: 4 })
+          }, (e: string, i: number) => `dict-err-${i}`)
+        }
+        .width('100%')
+        .padding(24)
+        .alignItems(HorizontalAlign.Center)
+      } else {
+        List({ space: 10 }) {
+          ForEach(this.dictEntries, (entry: DictEntryView, index: number) => {
+            ListItem() {
+              Column() {
+                Row() {
+                  Text(entry.word)
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.vm.textColor())
+                  if (entry.extra.length > 0) {
+                    Text(entry.extra)
+                      .fontSize(11)
+                      .fontColor(this.vm.secondaryColor())
+                      .margin({ left: 8 })
+                  }
+                  Blank()
+                  Text(entry.dictName)
+                    .fontSize(10)
+                    .fontColor(this.vm.secondaryColor())
+                }
+                .width('100%')
+
+                ForEach(entry.lines, (line: string, li: number) => {
+                  Text(line)
+                    .fontSize(13)
+                    .fontColor(this.vm.textColor())
+                    .width('100%')
+                    .margin({ top: 3 })
+                }, (line: string, li: number) => `dict-${index}-${li}`)
+              }
+              .width('100%')
+              .padding(10)
+              .backgroundColor(this.vm.panelColor())
+              .borderRadius(10)
+              .alignItems(HorizontalAlign.Start)
+            }
+          }, (entry: DictEntryView, index: number) => `entry-${index}-${entry.dictName}`)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Auto)
+
+        // 失败信息不藏起来：部分字典失败时用户要能看到哪个失败了
+        if (this.dictErrors.length > 0) {
+          Text(this.dictErrors.join('；'))
+            .fontSize(10)
+            .fontColor(this.vm.secondaryColor())
+            .width('100%')
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 6 })
+        }
+      }
+
+      // 候选词：点一下换词重查（中文分词经常有歧义）
+      if (this.dictCandidates.length > 1) {
+        Row({ space: 8 }) {
+          ForEach(this.dictCandidates, (cand: string) => {
+            Text(cand)
+              .fontSize(12)
+              .fontColor(cand === this.dictWord ? this.vm.accentColor() : this.vm.secondaryColor())
+              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+              .backgroundColor(this.vm.panelColor())
+              .borderRadius(10)
+              .onClick(() => {
+                this.lookupWord(cand);
+              })
+          }, (cand: string, i: number) => `cand-${i}`)
+        }
+        .width('100%')
+        .margin({ top: 8 })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16, bottom: 16 })
+  }
+
   @Builder
   translateSheetContent() {
     Column() {
@@ -1624,6 +1856,10 @@ export struct ReaderPage {
     .letterSpacing(this.vm.bodyLetterSpacing())
     .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
     .fontFamily(this.vm.fontFamily)
+    .copyOption(CopyOptions.LocalDevice)
+    .onTextSelectionChange((start: number, end: number): void => {
+      this.onParagraphSelected(paragraph, start, end);
+    })
     .textAlign(TextAlign.Start)
   }
 
@@ -1736,6 +1972,8 @@ export struct ReaderPage {
       this.tocSheet()
     } else if (this.sheetMode === 3) {
       this.translateSheetContent()
+    } else if (this.sheetMode === 4) {
+      this.dictSheetContent()
     } else {
       this.settingsSheet()
     }
@@ -2424,6 +2662,43 @@ export struct ReaderPage {
           .hitTestBehavior(HitTestMode.Transparent)
       }
 
+      // ②'' 查词浮条：选中文字后出现在底部（点它才真正查，避免长按选中就弹窗打断阅读）
+      if (this.pickedWord.length > 0 && this.dictLookupEnabled() && !this.menuVisible) {
+        Column() {
+          Blank()
+          Row({ space: 10 }) {
+            Text(`查词「${this.pickedWord.length > 12 ? this.pickedWord.substring(0, 12) + '…' : this.pickedWord}」`)
+              .fontSize(13)
+              .fontColor(this.vm.panelForeground())
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('关闭')
+              .fontSize(12)
+              .fontColor(this.vm.panelForeground())
+              .opacity(0.7)
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.pickedWord = '';
+              })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+          .backgroundColor(this.vm.panelColor())
+          .borderRadius(12)
+          .margin({ left: 16, right: 16, bottom: 24 })
+          .onClick(() => {
+            const word: string = this.pickedWord;
+            this.pickedWord = '';
+            this.lookupWord(word);
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+
       // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
       if (this.menuVisible) {
         Column() {
@@ -2571,13 +2846,14 @@ export struct ReaderPage {
     .hideToolBar(true)
     .navBarWidth('100%')
     .bindSheet($$this.sheetVisible, this.sheetContent, {
-      height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : 460),
+      height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : (this.sheetMode === 4 ? 520 : 460)),
       dragBar: true,
       showClose: true,
       title: {
         title: this.sheetMode === 1
           ? `目录（${this.vm.chapterCount}）`
-          : (this.sheetMode === 3 ? '翻译本章' : '阅读设置')
+          : (this.sheetMode === 3 ? '翻译本章'
+            : (this.sheetMode === 4 ? `词典 · ${this.dictWord}` : '阅读设置'))
       }
     })
     .width('100%')
