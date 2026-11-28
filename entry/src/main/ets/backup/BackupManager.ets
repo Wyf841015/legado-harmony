@@ -603,6 +603,14 @@ export class WebDavConfig {
 }
 
 /** WebDAV 单次调用结果。不抛异常，失败信息在 message 里 */
+/** 二进制下载结果（书籍文件用；body 是字节，不能当文本读） */
+export interface WebDavBinaryResult {
+  ok: boolean;
+  code: number;
+  message: string;
+  bytes: ArrayBuffer | null;
+}
+
 export interface WebDavResult {
   ok: boolean;
   /** HTTP 状态码；网络层失败为 0 */
@@ -1037,6 +1045,58 @@ export class WebDavClient {
   async download(remotePath: string): Promise<WebDavResult> {
     const url: string = this.fullUrl(remotePath, false);
     return this.send('GET', url, '', '', '');
+  }
+
+  /**
+   * 二进制下载（书籍文件）。
+   * 与 download() 的区别：expectDataType 用 ARRAY_BUFFER，避免把 epub/pdf 当字符串读坏。
+   */
+  async downloadBytes(remotePath: string): Promise<WebDavBinaryResult> {
+    const url: string = this.fullUrl(remotePath, false);
+    const headers: Record<string, string> = {};
+    headers['Authorization'] = this.authHeader();
+    headers['Accept'] = '*/*';
+    const options: http.HttpRequestOptions = {
+      method: http.RequestMethod.GET,
+      header: headers,
+      expectDataType: http.HttpDataType.ARRAY_BUFFER,
+      connectTimeout: this.config.connectTimeout > 0
+        ? this.config.connectTimeout : WEBDAV_DEFAULT_CONNECT_TIMEOUT,
+      readTimeout: this.config.readTimeout > 0
+        ? this.config.readTimeout : WEBDAV_DEFAULT_READ_TIMEOUT,
+      usingCache: false,
+      maxRedirects: 5
+    };
+    const request = http.createHttp();
+    try {
+      const resp: http.HttpResponse = await request.request(url, options);
+      const code: number = resp.responseCode as number;
+      const ok: boolean = code >= 200 && code < 300;
+      let bytes: ArrayBuffer | null = null;
+      if (ok && resp.result instanceof ArrayBuffer) {
+        bytes = resp.result as ArrayBuffer;
+      }
+      const result: WebDavBinaryResult = {
+        ok: ok && bytes !== null,
+        code: code,
+        message: ok ? (bytes === null ? '响应不是二进制数据' : '')
+          : WebDavClient.describeCode(code, 'GET'),
+        bytes: bytes
+      };
+      return result;
+    } catch (e) {
+      const err = e as Error;
+      const result: WebDavBinaryResult = {
+        ok: false, code: 0, message: `网络请求失败：${err.message}`, bytes: null
+      };
+      return result;
+    } finally {
+      try {
+        request.destroy();
+      } catch (ignore) {
+        // destroy 失败不影响结果
+      }
+    }
   }
 
   /** DELETE 删除 */

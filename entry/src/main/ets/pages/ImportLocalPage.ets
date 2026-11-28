@@ -322,6 +322,39 @@ struct ImportLocalPage {
   }
 
   @Builder
+  remoteCard() {
+    Row() {
+      Column() {
+        Text('从 WebDAV 导入')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+        Text('浏览远程书库目录，下载后按本地书导入（密码不保存）')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 2 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Text('\u203A')
+        .fontSize(16)
+        .fontColor(this.colors.onSurfaceVariant)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(VerticalAlign.Center)
+    .onClick((): void => {
+      router.pushUrl({ url: 'pages/RemoteBookPage' }).catch((e: Error) => {
+        ToastHelper.short(`打开失败：${e.message}`);
+      });
+    })
+  }
+
+  @Builder
   batchCard() {
     Column() {
       Row() {
@@ -380,6 +413,7 @@ struct ImportLocalPage {
         Column() {
           this.pickCard()
           this.batchCard()
+          this.remoteCard()
 
           if (this.phase === ImportPhase.PARSING) {
             this.hintCard('正在解析目录…', '大文件（几十 MB 的 TXT / EPUB）需要几秒')
