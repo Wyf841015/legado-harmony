@@ -461,54 +461,6 @@ struct SettingsPage {
   }
 
   @Builder
-  headerBar() {
-    Row() {
-      Column() {
-        Text('设置')
-          .fontSize(PAGE_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .fontWeight(FontWeight.Medium)
-          .width('100%')
-          .textAlign(TextAlign.Start)
-        Text(this.vm.saveStateText())
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .textAlign(TextAlign.Start)
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Stack() {
-          HIcon({ name: 'search', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(MD3_TOUCH_TARGET_MIN)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .accessibilityDescription('搜索设置')
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
-        })
-
-      Text(this.vm.colorSchemeDisplayName())
-        .fontSize(META_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-        .borderRadius(MD3_RADIUS_FULL)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.secondaryContainer, 0.6))
-        .margin({ left: 8 })
-    }
-    .width('100%')
-    .height(HEADER_HEIGHT)
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-    .alignItems(VerticalAlign.Center)
-    // 沉浸光感（HarmonyOS 7）：顶部悬浮 → ULTRA_THIN + 渐变模糊；不支持时走下方兜底底色
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
-  }
-
   /* ── 分组一：阅读 ── */
   @Builder
   readingSection() {

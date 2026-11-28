@@ -592,47 +592,6 @@ export struct TtsEnginePage {
 
   /* ── 顶栏 ── */
   @Builder
-  headerBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
-        .width(MD3_TOUCH_TARGET_MIN)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text('朗读引擎')
-          .fontSize(PAGE_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-        Text('HTTP 源与云端引擎都在这里配置')
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .maxLines(1)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-
-      Text('新建')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onPrimary)
-        .height(36)
-        .padding({ left: 14, right: 14 })
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(MD3_RADIUS_FULL)
-        .onClick((): void => {
-          this.openCreate();
-        })
-    }
-    .width('100%')
-    .height(HEADER_HEIGHT)
-    .padding({ left: 4, right: PAGE_PADDING })
-    .backgroundColor(this.colors.surfaceContainer)
-    // 沉浸光感（HarmonyOS 7）：顶部栏；不支持时上方底色兜底
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
-  }
-
   /* ── 两栏切换 ── */
   @Builder
   tabBar() {

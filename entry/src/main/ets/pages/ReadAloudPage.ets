@@ -791,48 +791,6 @@ export struct ReadAloudPage {
 
   /* ── 顶栏 ── */
   @Builder
-  headerBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
-        .width(MD3_TOUCH_TARGET_MIN)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .onClick((): void => {
-          this.shutdown();
-          router.back();
-        })
-      Column() {
-        Text('朗读')
-          .fontSize(PAGE_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-        Text(this.chapterNumber + ' · ' + ReadAloudText.stateLabel(this.stateValue))
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .maxLines(1)
-      }
-      .alignItems(HorizontalAlign.Center)
-      .layoutWeight(1)
-
-      Text('引擎')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.pressedColor(this.colors.primary))
-        .onClick((): void => {
-          this.openEngineSettings();
-        })
-    }
-    .width('100%')
-    .height(HEADER_HEIGHT)
-    .padding({ left: 4, right: 8 })
-    .backgroundColor(this.colors.surfaceContainer)
-    // 沉浸光感（HarmonyOS 7）：顶部栏；不支持时上方底色兜底
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
-  }
-
   /* ── 没有引擎时的空态 ── */
   @Builder
   emptyEngineView() {
