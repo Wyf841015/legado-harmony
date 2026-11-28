@@ -506,6 +506,8 @@ struct BookshelfPage {
           this.listBody()
           }
         }
+        .layoutWeight(1)
+        .width('100%')
         .onRefreshing(() => { this.pullRefresh(); })
 
         if (this.vm.isEditMode) {
