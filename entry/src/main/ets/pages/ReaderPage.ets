@@ -21,6 +21,10 @@ import { common } from '@kit.AbilityKit';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
+import {
+  AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
+  AUTO_TURN_INTERVAL_OPTIONS
+} from '../core/AutoPageTurn';
 import { PageCurlGeometry } from '../core/PageCurlGeometry';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -130,6 +134,11 @@ export struct ReaderPage {
   private pageScroller: Scroller = new Scroller();
   /** 是否已滚到本章末尾：用 onReachEnd 事件判定，避免高度算术误差导致永远进不了下一章 */
   @State private atChapterEnd: boolean = false;
+  /** 自动翻页：开关 / 间隔秒 / 间隔选择弹层 */
+  @State private autoTurnOn: boolean = false;
+  @State private autoTurnSeconds: number = 10;
+  @State private autoTurnPickerVisible: boolean = false;
+  private autoTurnTimer: number = -1;
 
   /**
    * 顶栏按钮的命中矩形（窗口坐标，vp）。
@@ -148,6 +157,15 @@ export struct ReaderPage {
   @State private hitFont: HitRect = new HitRect();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
+
+  /**
+   * 离开页面：一定要停掉自动翻页定时器。
+   * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
+   */
+  aboutToDisappear(): void {
+    this.autoTurnOn = false;
+    this.stopAutoTurnTimer();
+  }
 
   aboutToAppear(): void {
     // 真机实测：aboutToAppear 里 setTimeout(100ms) 的回调不会触发（arkui 页面
@@ -868,6 +886,84 @@ export struct ReaderPage {
     }
   }
 
+  /* ─────────── 自动翻页 ─────────── */
+
+  /**
+   * 开/关自动翻页。
+   *
+   * 判定全部交给 core/AutoPageTurn.decideTurn（纯函数，有 23 条断言），
+   * 这里只做三件事：起停定时器、在 tick 里执行判定结果、用户手动操作时顺手关掉。
+   */
+  private toggleAutoTurn(on: boolean): void {
+    this.autoTurnOn = on;
+    if (!on) {
+      this.stopAutoTurnTimer();
+      return;
+    }
+    this.startAutoTurnTimer();
+  }
+
+  private startAutoTurnTimer(): void {
+    this.stopAutoTurnTimer();
+    const period: number = clampIntervalSeconds(this.autoTurnSeconds) * 1000;
+    this.autoTurnTimer = setInterval((): void => {
+      this.onAutoTurnTick();
+    }, period);
+  }
+
+  private stopAutoTurnTimer(): void {
+    if (this.autoTurnTimer > 0) {
+      clearInterval(this.autoTurnTimer);
+      this.autoTurnTimer = -1;
+    }
+  }
+
+  /** 一拍：按纯函数判定翻页 / 等待 / 停止 */
+  private onAutoTurnTick(): void {
+    const state: AutoTurnState = new AutoTurnState(
+      this.autoTurnOn,
+      this.vm.errorText.length === 0 && this.vm.paragraphs.length > 0,
+      this.atChapterEnd,
+      this.vm.chapterIndex,
+      this.vm.chapterCount,
+      this.vm.chapterIndex + 1 < this.vm.chapterCount
+    );
+    const action: AutoTurnAction = decideTurn(state);
+    if (action === AutoTurnAction.STOP) {
+      this.autoTurnOn = false;
+      this.stopAutoTurnTimer();
+      ToastHelper.short('已到全书末尾，自动翻页停止');
+      return;
+    }
+    if (action !== AutoTurnAction.TURN) {
+      return;
+    }
+    if (this.atChapterEnd) {
+      this.atChapterEnd = false;
+      this.goNext();
+      return;
+    }
+    this.turnPageForward();
+  }
+
+  /** 改变间隔：开着的话按新间隔重建定时器 */
+  private setAutoTurnSeconds(seconds: number): void {
+    this.autoTurnSeconds = clampIntervalSeconds(seconds);
+    if (this.autoTurnOn) {
+      this.startAutoTurnTimer();
+    }
+  }
+
+  /** 间隔循环切到下一档（选项表在 core/AutoPageTurn 里） */
+  private cycleAutoTurnInterval(): void {
+    const list: number[] = AUTO_TURN_INTERVAL_OPTIONS;
+    let at: number = list.indexOf(this.autoTurnSeconds);
+    if (at < 0) {
+      at = 0;
+    }
+    this.setAutoTurnSeconds(list[(at + 1) % list.length]);
+  }
+
   /** 下一章 */
   private async goNext(): Promise<void> {
     this.showChapterLoadingHint(this.vm.chapterIndex + 1);
@@ -1383,6 +1479,37 @@ export struct ReaderPage {
               }, (type: number) => `convert-${type}`)
             }
             .width('100%')
+
+            // 自动翻页：开关 + 间隔（间隔用 Button 循环，同翻页动画的理由）
+            Row() {
+              Text('自动翻页')
+                .fontSize(14)
+                .fontColor(this.vm.textColor())
+              if (this.autoTurnOn) {
+                Text(`每 ${this.autoTurnSeconds} 秒`)
+                  .fontSize(12)
+                  .fontColor(this.vm.secondaryColor())
+                  .margin({ left: 8 })
+              }
+              Blank()
+              if (this.autoTurnOn) {
+                Button('换间隔')
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .height(34)
+                  .fontSize(13)
+                  .fontColor(this.vm.accentColor())
+                  .onClick((): void => {
+                    this.cycleAutoTurnInterval();
+                  })
+                  .margin({ right: 8 })
+              }
+              Toggle({ type: ToggleType.Switch, isOn: this.autoTurnOn })
+                .onChange((on: boolean): void => {
+                  this.toggleAutoTurn(on);
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
 
             // 翻页动画档位（设置页的分段/菜单控件在真机点不动，这里用 Button 循环）
             Row() {
