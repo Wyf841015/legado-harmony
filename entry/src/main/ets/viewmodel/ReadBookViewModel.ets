@@ -478,6 +478,12 @@ export class ReadBookViewModel {
   errorText: string = '';
   /** 联机诊断：openBook 卡在哪一步（界面后缀直接显示） */
   debugStage: string = '-';
+
+  /** 阶段埋点：同时更新界面字段和 hilog（真机出问题时 hilog 能直接看到走到哪） */
+  private mark(stage: string): void {
+    this.debugStage = stage;
+    console.info('[LEGADO-STAGE] ' + stage);
+  }
   /** 最近一次提示（预取失败之类的软错误，不阻塞阅读） */
   noticeText: string = '';
 
@@ -573,7 +579,7 @@ export class ReadBookViewModel {
     }
     this.bookUrl = bookUrl;
     this.pageLoading = true;
-    this.debugStage = '0:awaitDB';
+    this.mark('0:awaitDB');
     try {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       this.bookRepo = new BookRepository(store);
@@ -584,18 +590,18 @@ export class ReadBookViewModel {
       this.errorText = '数据库未就绪：' + reasonOf(raw);
       return false;
     }
-    this.debugStage = '1:loadSettings';
+    this.mark('1:loadSettings');
     try {
       await this.loadSettings();
-      this.debugStage = '2:getBook';
+      this.mark('2:getBook');
       const book: Book | null = await this.requireBookRepo().getBook(bookUrl);
       if (book === null) {
         this.errorText = `书不存在：${bookUrl}`;
         return false;
       }
-      this.debugStage = '3:applyBook';
+      this.mark('3:applyBook');
       this.applyBook(book);
-      this.debugStage = '4:getChapterList';
+      this.mark('4:getChapterList');
       let list: BookChapter[] = await this.requireChapterRepo().getChapterList(bookUrl);
       // 本地书目录兜底：DB 里没有目录时（导入时解析失败/书单导入的「假本地书」/
       // 旧版本遗留），现场用 LocalBookLoader 从文件重新解析并入库，自愈。
@@ -613,12 +619,12 @@ export class ReadBookViewModel {
           this.errorText = '本地目录解析失败：' + reasonOf(e);
         }
       }
-      this.debugStage = '5:chapters=' + list.length;
+      this.mark('5:chapters=' + list.length);
       // SPA 目录自愈：网络书的章节 URL 全等于书 URL（详情页）时，说明目录解析
       // 时静态 HTML 的章节容器为空、href 兜底成 pageUrl。用 ArkWeb 渲染后重拉。
       if (!book.isLocal() && list.length > 0 &&
         list.every((c: BookChapter): boolean => c.url.length === 0 || c.url === bookUrl)) {
-        this.debugStage = '5a:spa-toc-refresh';
+        this.mark('5a:spa-toc-refresh');
         const refreshed: boolean = await this.refreshTocFromSource();
         if (refreshed) {
           return this.errorText.length === 0;
@@ -639,14 +645,14 @@ export class ReadBookViewModel {
         }
         return false;
       }
-      this.debugStage = '6:replaceRules';
+      this.mark('6:replaceRules');
       await this.loadReplaceRules();
       // 定位到上次阅读章节（上游 durChapterIndex），章内位置延后到正文处理完再落
       const index: number = this.clampIndex(book.durChapterIndex);
       this.pendingRestorePos = book.durChapterPos;
-      this.debugStage = '7:loadChapter';
+      this.mark('7:loadChapter');
       await this.loadChapter(index, true);
-      this.debugStage = '8:done';
+      this.mark('8:done');
       this.prefetchNeighbors();
       return this.errorText.length === 0;
     } catch (raw) {
@@ -673,6 +679,14 @@ export class ReadBookViewModel {
    * 成功后替换 chapters 并重载当前章。
    */
   /** 诊断：当前章节 URL */
+  /** 指定章节标题（越界返回空串）：翻章反馈用 */
+  chapterTitleAt(index: number): string {
+    if (index < 0 || index >= this.chapters.length) {
+      return '';
+    }
+    return this.chapters[index].title;
+  }
+
   chapterUrlAt(index: number): string {
     if (index < 0 || index >= this.chapters.length) {
       return '';
@@ -785,8 +799,11 @@ export class ReadBookViewModel {
     this.chapterLoading = true;
     this.errorText = '';
     try {
+      this.mark('7a:raw url=' + chapter.url.substring(0, 46));
       const raw: string = await this.loadRawContent(chapter);
+      this.mark('7b:raw len=' + raw.length);
       const processed: ParagraphText | null = this.produceParagraphs(chapter, raw);
+      this.mark('7c:paragraphs=' + (processed === null ? -1 : processed.indented.length));
       if (processed === null) {
         this.chapterIndex = target;
         this.chapterTitle = chapter.title;
@@ -828,7 +845,9 @@ export class ReadBookViewModel {
    */
   async loadRawContent(chapter: BookChapter): Promise<string> {
     // ① 缓存
+    this.mark('C1:cache-read');
     const cached: string = await ChapterCache.readContent(this.bookUrl, chapter.index);
+    this.mark('C2:cache len=' + cached.length);
     if (cached.length > 0 && !ReadBookViewModel.isDetailPageContent(cached)) {
       this.contentSource = ContentSourceKind.CACHE;
       return cached;
@@ -887,12 +906,14 @@ export class ReadBookViewModel {
    */
   private async readNetworkContent(chapter: BookChapter): Promise<string> {
     let source: BookSource | null = null;
+    this.mark('N1:getSource');
     try {
       source = await this.requireSourceRepo().getSource(this.bookOrigin);
     } catch (raw) {
       this.errorText = '书源读取失败：' + reasonOf(raw);
       return '';
     }
+    this.mark('N2:source=' + (source === null ? 'null' : 'ok'));
     if (source === null) {
       this.errorText = `书源不存在：${this.bookOrigin}`;
       return '';
@@ -905,7 +926,9 @@ export class ReadBookViewModel {
     // 正文抓取用短超时（全局默认 readTimeout=60s，会让用户以为「一直加载中」），
     // 且不重试（章节正文失败应快速给出明确错误，让用户可换源/重试）
     const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0);
+    this.mark('N3:http start');
     const resp: StrResponse = await HttpClient.request(req);
+    this.mark('N4:http code=' + resp.code + ' len=' + resp.body.length);
     if (!resp.ok) {
       this.errorText = `请求章节失败（${resp.code}）：${resp.error.length > 0 ? resp.error : url}`;
       return '';
@@ -925,6 +948,7 @@ export class ReadBookViewModel {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
       return '';
     }
+    this.mark('N5:rule len=' + text.length);
     // 规则没匹配到正文容器时 getString 可能兜底返回整页 HTML——视为没取到。
     const firstHead: string = text.substring(0, 200).toLowerCase();
     if (firstHead.indexOf('<!doctype') >= 0 || firstHead.indexOf('<html') >= 0) {
@@ -933,7 +957,13 @@ export class ReadBookViewModel {
     // SPA 正文兜底：静态 HTML 里正文容器为空（章节靠 JS 渲染，如连尚读书部分章节），
     // 用 ArkWeb 渲染后取 DOM 再跑一次正文规则。
     if (text.length === 0) {
+      this.mark('N6:webview start');
+      // 正文页渲染兜底用更短超时：站点不提供的章节（付费/下架）渲染出来也是空，
+      // 15s 全量等待只会让用户以为「一直加载中」
+      WebViewFetcher.instance().setTimeoutMs(8000);
       const wf = await WebViewFetcher.instance().fetch(url, source.getHeaderMap(DEFAULT_USER_AGENT));
+      WebViewFetcher.instance().setTimeoutMs(15000);
+      this.mark('N7:webview ok=' + wf.ok + ' len=' + wf.html.length + ' err=' + wf.error.substring(0, 24));
       if (wf.ok && wf.html.length > 0) {
         try {
           const wa = new AnalyzeRule();
@@ -1566,12 +1596,15 @@ export class ReadBookViewModel {
   /** 读设置（openBook 会自动调一次；单独调也安全） */
   async loadSettings(): Promise<void> {
     let text: string = '';
+    this.mark('1a:settings-read');
     try {
       text = await this.settingsStore.read();
     } catch (e) {
       text = '';
     }
+    this.mark('1b:settings-parsed len=' + text.length);
     const settings: ReaderSettings = ReaderSettings.fromJson(text);
+    this.mark('1c:settings-fromJson');
     this.fontSize = settings.fontSize;
     this.lineSpacing = settings.lineSpacing;
     this.paragraphSpacing = settings.paragraphSpacing;

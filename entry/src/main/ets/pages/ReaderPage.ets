@@ -64,6 +64,14 @@ export struct ReaderPage {
 
   /** 全部阅读状态 */
   @State vm: ReadBookViewModel = new ReadBookViewModel();
+  /** 跨页面实例的诊断阶段：@State vm 被重建时 vm.debugStage 会丢，
+   *  AppStorage 里的值能留住，联机看界面即可判断真正走到哪一步 */
+  @StorageLink('dbgStage') dbgStage: string = '-';
+  /** boot 幂等标记：aboutToAppear / onPageShow 都可能触发 */
+  private bootStarted: boolean = false;
+  /** 错误文案镜像：@Observed 深层字段变化不保证重建 LoadingView，
+   *  这里用原始类型 @State 承接，确保错误一定能刷到屏幕上 */
+  @State private statusText: string = '';
   @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   @State menuVisible: boolean = false;
@@ -78,10 +86,16 @@ export struct ReaderPage {
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
 
   aboutToAppear(): void {
-    // 延迟到首帧之后再 boot：aboutToAppear 里同步调 async boot() 会让它
-    // 在首帧渲染前跑完同步段（router.getParams / resetAll / await DB），
-    // 真机上观察到这会让 UI 线程卡死（心跳停在 0）。
-    setTimeout((): void => { this.boot(); }, 100);
+    // 真机实测：aboutToAppear 里 setTimeout(100ms) 的回调不会触发（arkui 页面
+    // 首次挂载后定时器被丢），导致 boot() 永不执行、一直停在「目录为空」。
+    // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
+    // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
+    this.dbgStage = 'appear';
+    this.boot();
+  }
+
+  onPageShow(): void {
+    this.dbgStage = this.dbgStage + '|show';
   }
 
   /** 系统返回：先落盘进度再退出 */
@@ -94,18 +108,31 @@ export struct ReaderPage {
 
   /** 打开书：先读设置，再走 ViewModel 的 openBook（书信息 + 目录 + 上次章节 + 正文） */
   private async boot(): Promise<void> {
-    const url: string = this.resolveBookUrl();
-    if (url.length === 0) {
+    if (this.bootStarted) {
       return;
     }
+    this.bootStarted = true;
+    this.dbgStage = 'boot:enter';
+    this.vm.debugStage = 'boot:enter';
+    const url: string = this.resolveBookUrl();
+    if (url.length === 0) {
+      this.dbgStage = 'boot:no-url';
+      this.vm.debugStage = 'boot:no-url';
+      return;
+    }
+    this.dbgStage = 'boot:url=' + url.substring(0, 36);
+    this.vm.debugStage = 'boot:url';
     // 15s 兜底：openBook 若卡在某个 await（慢网络/目录抓取），不能永远停在「正在加载正文」
     const timerId: number = setTimeout((): void => {
       if (this.vm.paragraphs.length === 0 && this.vm.errorText.length === 0) {
         this.bootTimedOut = true;
       }
     }, 15000);
-    await this.vm.openBook(url);
+    const ok: boolean = await this.vm.openBook(url);
     clearTimeout(timerId);
+    this.statusText = this.vm.errorText;
+    this.dbgStage = 'open:' + (ok ? 'ok' : 'fail') + ' ch=' + this.vm.chapterCount
+      + ' p=' + this.vm.paragraphs.length + ' err=' + this.vm.errorText.substring(0, 30);
   }
 
   /** 书地址来源：预留字段优先，其次路由参数 */
@@ -136,7 +163,9 @@ export struct ReaderPage {
 
   /** 重试（正文拉取失败时 LoadingView 的按钮） */
   private async retryLoad(): Promise<void> {
+    this.statusText = '';
     await this.vm.reloadChapter();
+    this.statusText = this.vm.errorText;
   }
 
   /* ─────────────────────────── 交互 ─────────────────────────── */
@@ -173,14 +202,28 @@ export struct ReaderPage {
   }
 
   /** 上一章 */
+  /** 翻章反馈：先亮出「正在加载第 N 章」，避免失败章看起来像没响应 */
+  private showChapterLoadingHint(index: number): void {
+    if (index >= 0 && index < this.vm.chapterCount) {
+      const title: string = this.vm.chapterTitleAt(index);
+      this.statusText = title.length > 0 ? '正在加载：' + title : '正在加载第 ' + (index + 1) + ' 章…';
+    } else {
+      this.statusText = '正在加载…';
+    }
+  }
+
   private async goPrev(): Promise<void> {
+    this.showChapterLoadingHint(this.vm.chapterIndex - 1);
     await this.vm.prevChapter();
+    this.statusText = this.vm.errorText;
     this.menuVisible = false;
   }
 
   /** 下一章 */
   private async goNext(): Promise<void> {
+    this.showChapterLoadingHint(this.vm.chapterIndex + 1);
     await this.vm.nextChapter();
+    this.statusText = this.vm.errorText;
     this.menuVisible = false;
   }
 
@@ -264,14 +307,13 @@ export struct ReaderPage {
 
   /** 错误/加载提示文案（空正文兜底给明确提示，不改 @State 避免重渲染） */
   private statusMessage(): string {
-    const base: string = this.statusMessageBase();
-    // 诊断后缀：让真机界面直接 tell 我们卡在哪（联机抓不到 JS 日志时的唯一通道）
-    const chUrl: string = this.vm.chapterCount > 0 ? this.vm.chapterUrlAt(this.vm.chapterIndex) : '';
-    const diag: string = ` [章URL:${chUrl.substring(0, 70)} | 阶段:${this.vm.debugStage} | 章数:${this.vm.chapterCount}]`;
-    return base + diag;
+    return this.statusMessageBase();
   }
 
   private statusMessageBase(): string {
+    if (this.statusText.length > 0) {
+      return this.statusText;
+    }
     if (this.vm.errorText.length > 0) {
       return this.vm.errorText;
     }
@@ -281,7 +323,7 @@ export struct ReaderPage {
     if (this.showError()) {
       return this.vm.chapterCount === 0 ? '目录为空：本地文件未解析或书源目录规则失效' : '本书没有可阅读的正文：本地文件缺失或章节区间无效';
     }
-    return '正在加载正文… [' + this.vm.debugStage + ']';
+    return '正在加载正文…';
   }
 
   /** 底部进度条当前值（0..100，按全书进度） */
@@ -297,16 +339,50 @@ export struct ReaderPage {
       Stack() {
         if (this.vm.paragraphs.length === 0) {
           // 没有正文：加载中或错误（错误带重试）
-          LoadingView({
-            state: this.showError() ? LoadingState.ERROR : LoadingState.LOADING,
-            message: this.statusMessage(),
-            detail: this.showError() ? this.vm.contentSourceText() : this.vm.chapterTitle,
-            onRetry: () => {
-              this.retryLoad();
+          Column() {
+            LoadingView({
+              state: this.showError() ? LoadingState.ERROR : LoadingState.LOADING,
+              message: this.statusMessage(),
+              detail: this.showError() ? this.vm.contentSourceText() : this.vm.chapterTitle,
+              onRetry: () => {
+                this.retryLoad();
+              }
+            })
+              .width('100%')
+            // 坏章出口：站点不提供本章正文（付费/下架/规则失效）时，
+            // 让用户能直接跳到相邻章节，而不是卡在错误页反复重试
+            if (this.showError() && this.vm.chapterCount > 0) {
+              Row({ space: 12 }) {
+                Button('上一章')
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .enabled(this.vm.chapterIndex > 0)
+                  .onClick((): void => {
+                    this.showChapterLoadingHint(this.vm.chapterIndex - 1);
+                    this.vm.loadChapter(this.vm.chapterIndex - 1, false)
+                      .then((): void => { this.statusText = this.vm.errorText; });
+                  })
+                Button('下一章')
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .enabled(this.vm.chapterIndex < this.vm.chapterCount - 1)
+                  .onClick((): void => {
+                    this.showChapterLoadingHint(this.vm.chapterIndex + 1);
+                    this.vm.loadChapter(this.vm.chapterIndex + 1, false)
+                      .then((): void => { this.statusText = this.vm.errorText; });
+                  })
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .margin({ top: 12, bottom: 24 })
             }
+          }
+          .width('100%')
+          .height('100%')
+          .margin({ top: BODY_PADDING_V * 4 })
+          // 正文没加载出来（加载中/错误）时，左右区域同样能翻章：
+          // 否则这一层遮罩会把翻页手势全吃掉，用户只能反复点重试
+          .onClick((event: ClickEvent) => {
+            this.handleContentTap(event.x, this.viewportWidth);
           })
-            .width('100%')
-            .margin({ top: BODY_PADDING_V * 4 })
         } else {
           /**
            * 用 ForEach 的 key = 章节序号，把 Scroll 在换章时**整体重建**：
