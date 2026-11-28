@@ -36,7 +36,7 @@ import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ChapterCache } from '../service/ChapterCache';
-import { LocalBookLoader } from '../book/LocalBookLoader';
+import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/HttpClient';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
@@ -579,11 +579,29 @@ export class ReadBookViewModel {
         return false;
       }
       this.applyBook(book);
-      const list: BookChapter[] = await this.requireChapterRepo().getChapterList(bookUrl);
+      let list: BookChapter[] = await this.requireChapterRepo().getChapterList(bookUrl);
+      // 本地书目录兜底：DB 里没有目录时（导入时解析失败/书单导入的「假本地书」/
+      // 旧版本遗留），现场用 LocalBookLoader 从文件重新解析并入库，自愈。
+      if (list.length === 0 && book.isLocal() && book.bookUrl.length > 0) {
+        try {
+          const result: LocalBookTocResult = await LocalBookLoader.loadToc(book.bookUrl);
+          if (result.error.length === 0 && result.chapters.length > 0) {
+            // 直接用解析结果阅读（不入库，避免已存在的书 insert 冲突）
+            list = result.chapters;
+          } else {
+            this.errorText = result.error.length > 0 ? result.error
+              : '本地文件解析不出章节（文件缺失或格式不支持）';
+          }
+        } catch (e) {
+          this.errorText = '本地目录解析失败：' + reasonOf(e);
+        }
+      }
       this.chapters = list;
       this.chapterCount = list.length;
       if (list.length === 0) {
-        this.errorText = '目录为空，可能是书源目录规则失效或本地文件未解析';
+        if (this.errorText.length === 0) {
+          this.errorText = '目录为空，可能是书源目录规则失效或本地文件未解析';
+        }
         return false;
       }
       await this.loadReplaceRules();
