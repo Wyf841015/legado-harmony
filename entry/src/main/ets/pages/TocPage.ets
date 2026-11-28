@@ -171,9 +171,7 @@ struct TocPage {
         Column() {
           if (this.chapters.length === 0) {
             Column() {
-              Text('\u2630')
-                .fontSize(48)
-                .fontColor(this.colors.onSurfaceVariant)
+              HIcon({ name: 'list', iconSize: 24, color: $r('app.color.font_primary') })
                 .margin({ bottom: 12 })
               Text(this.keyword.trim().length > 0
                 ? '没有匹配的章节'
@@ -214,12 +212,9 @@ struct TocPage {
   @Builder
   topBar() {
     Row() {
-      Text('\u2039')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('返回')
         .onClick((): void => {
           router.back();

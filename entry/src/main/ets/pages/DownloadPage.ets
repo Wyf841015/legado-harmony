@@ -13,6 +13,7 @@
  * 危险操作约定：取消下载必须二次确认（AppDialog destructive）。
  */
 
+import { HIcon } from '../ui/HarmonyIcon';
 import { DownloadViewModel, sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
@@ -64,7 +65,7 @@ struct DownloadPage {
       Row() {
         // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
         Row() {
-          Text('\u2039').fontSize(24).fontColor($r('app.color.font_primary'))
+          HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         }
         .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
         .justifyContent(FlexAlign.Center)

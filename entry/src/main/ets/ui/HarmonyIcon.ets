@@ -112,7 +112,7 @@ export struct HIcon {
   /** 视觉尺寸（vp），默认 24。不能叫 size —— 与 CustomComponent 基类属性冲突 */
   @Prop iconSize: number = 24;
   /** 颜色（number，与 Md3ColorScheme 字段一致） */
-  @Prop color: number = 0xFF000000;
+  @Prop color: ResourceColor = 0xFF000000;
 
   build() {
     // 系统组件：SymbolGlyph（HarmonyOS Symbol 图标，单色渲染跟随主题色）

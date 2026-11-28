@@ -11,6 +11,7 @@
  * 为什么版本不用常量：`bundleManager.getBundleInfoForSelfSync()` 读的是真实安装包信息，
  * 打包改版本号后无需改代码，也不会出现「界面版本与实际包不一致」。
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { bundleManager } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -198,12 +199,9 @@ struct AboutPage {
   @Builder
   topBar() {
     Row() {
-      Text('\u2039')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('返回')
         .onClick((): void => {
           router.back();

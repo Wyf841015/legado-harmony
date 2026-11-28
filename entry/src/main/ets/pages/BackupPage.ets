@@ -14,6 +14,7 @@
  * 范围约定：WebDAV 配置 UI 一期不做（服务层已有类型，接入时只加一块卡片）。
  */
 
+import { HIcon } from '../ui/HarmonyIcon';
 import { common } from '@kit.AbilityKit';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
   DefaultWebDavPort, RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
@@ -89,7 +90,7 @@ struct BackupPage {
         Row() {
           // 返回：规范「非一级页面必须有明确返回」；热区 44vp
           Row() {
-            Text('\u2039').fontSize(24).fontColor($r('app.color.font_primary'))
+            HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
           }
           .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
           .justifyContent(FlexAlign.Center)

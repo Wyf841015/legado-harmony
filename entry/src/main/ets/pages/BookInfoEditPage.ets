@@ -17,6 +17,7 @@
  * 未覆盖（如实标注）：封面图片选择器、分组迁移、书源切换、字数/目录计数编辑 ——
  * 这些在上游分属不同页面（封面属 SettingsCover、换源属 BookSourceDebug），本页不掺进来。
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -148,12 +149,9 @@ struct BookInfoEditPage {
   @Builder
   topBar() {
     Row() {
-      Text('\u2039')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('返回')
         .onClick((): void => {
           router.back();

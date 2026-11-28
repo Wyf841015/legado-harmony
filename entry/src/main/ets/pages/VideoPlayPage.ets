@@ -10,6 +10,7 @@
  *
  * 未覆盖（如实标注）：播放进度记忆、倍速、字幕、WebView 抽流。
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -184,12 +185,9 @@ struct VideoPlayPage {
   @Builder
   topBar() {
     Row() {
-      Text('\u2039')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('返回')
         .onClick((): void => {
           router.back();

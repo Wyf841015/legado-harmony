@@ -11,6 +11,7 @@
  * 值的读写：utils/AppPrefs.ets，键即 SettingItem.key（前缀 setting.）。
  * 首屏一次性读出全部开关/文本值，交互时先改内存再落盘（写失败只提示，不阻塞 UI）。
  */
+import { HIcon } from './HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from './ToastHelper';
@@ -178,12 +179,9 @@ export struct SettingsListShell {
     Column() {
       // 标题栏
       Row() {
-        Text('\u2039')
-          .fontSize(24)
-          .fontColor(this.colors.onSurface)
+        HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
           .accessibilityDescription('返回')
           .onClick((): void => {
             router.back();

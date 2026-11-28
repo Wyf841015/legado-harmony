@@ -105,12 +105,9 @@ struct FileManagePage {
   @Builder
   topBar() {
     Row() {
-      Text('\u2039')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('返回')
         .onClick((): void => {
           if (this.vm.parentPath.length > 0) {

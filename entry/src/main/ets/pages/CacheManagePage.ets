@@ -13,6 +13,7 @@
  * 危险操作约定：全部清理必须二次确认（AppDialog destructive）；单本清理受 VM 保护名单兜底。
  */
 
+import { HIcon } from '../ui/HarmonyIcon';
 import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
   MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -93,7 +94,7 @@ struct CacheManagePage {
       Row() {
         // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
         Row() {
-          Text('\u2039').fontSize(24).fontColor($r('app.color.font_primary'))
+          HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         }
         .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
         .justifyContent(FlexAlign.Center)

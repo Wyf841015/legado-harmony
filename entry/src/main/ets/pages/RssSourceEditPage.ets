@@ -11,6 +11,7 @@
  *
  * 数据：RssViewModel ← RssSourceDao；参数 sourceUrl 为空表示新建。
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -189,12 +190,9 @@ struct RssSourceEditPage {
   @Builder
   topBar() {
     Row() {
-      Text('\u2039')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('返回')
         .onClick((): void => {
           router.back();
