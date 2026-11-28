@@ -43,6 +43,29 @@ const TOC_ACTIVE_OPACITY: number = 0.12;
 const TOC_WINDOW_HALF: number = 100;
 /** 取不到布局尺寸时的兜底（vp） */
 const FALLBACK_VIEWPORT_WIDTH: number = 360;
+
+/** 矩形区域（窗口坐标，vp）：用于绕开命中测试的点击分发 */
+class HitRect {
+  x: number = 0;
+  y: number = 0;
+  w: number = 0;
+  h: number = 0;
+
+  static of(x: number, y: number, w: number, h: number): HitRect {
+    const r: HitRect = new HitRect();
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.h = h;
+    return r;
+  }
+
+  contains(px: number, py: number): boolean {
+    return this.w > 0 && this.h > 0 &&
+      px >= this.x && px <= this.x + this.w &&
+      py >= this.y && py <= this.y + this.h;
+  }
+}
 const FALLBACK_VIEWPORT_HEIGHT: number = 640;
 /** 设置面板里主题色块的尺寸（vp） */
 const THEME_SWATCH_SIZE: number = 40;
@@ -84,6 +107,18 @@ export struct ReaderPage {
   @State contentHeight: number = 0;
   /** 正文滚动控制器：支持「章内翻一屏」，翻到章末才进下一章 */
   private pageScroller: Scroller = new Scroller();
+  /** 是否已滚到本章末尾：用 onReachEnd 事件判定，避免高度算术误差导致永远进不了下一章 */
+  @State private atChapterEnd: boolean = false;
+
+  /**
+   * 顶栏按钮的命中矩形（窗口坐标，vp）。
+   * 真机实测：顶栏按钮的 onClick 收不到事件（触摸能到页面根节点，ArkUI 命中测试却不派发给它们，
+   * 底栏同样写法的按钮却正常）。这里让三个按钮各自上报真实矩形，由根节点的 onTouch 统一分发，
+   * 绕开命中测试问题。
+   */
+  @State private hitBack: HitRect = new HitRect();
+  @State private hitToc: HitRect = new HitRect();
+  @State private hitFont: HitRect = new HitRect();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
 
@@ -193,21 +228,28 @@ export struct ReaderPage {
    * 章首再点左侧才回上一章。
    */
   private turnPageForward(): void {
+    // 已经到章末（或本章一屏就能显示完）：进下一章
+    if (this.atChapterEnd) {
+      this.atChapterEnd = false;
+      this.goNext();
+      return;
+    }
     let offsetY: number = 0;
     try {
       offsetY = this.pageScroller.currentOffset().yOffset;
     } catch (e) {
       offsetY = 0;
     }
-    const maxOffset: number = Math.max(0, this.contentHeight - this.viewportHeight);
-    // 还差一屏以上：章内下翻
-    if (offsetY < maxOffset - 8) {
-      const target: number = Math.min(maxOffset, offsetY + this.viewportHeight);
-      this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
-      return;
+    // 章内下翻一屏（不夹边界，避免误判成到底而卡住）
+    try {
+      this.pageScroller.scrollTo({
+        xOffset: 0,
+        yOffset: offsetY + this.viewportHeight,
+        animation: { duration: 180 }
+      });
+    } catch (e) {
+      console.info('[LEGADO-PAGE] fwd FAIL ' + e);
     }
-    // 已经到章末：进下一章
-    this.goNext();
   }
 
   /** 章内上翻；章首再点左侧才回上一章 */
@@ -220,7 +262,11 @@ export struct ReaderPage {
     }
     if (offsetY > 8) {
       const target: number = Math.max(0, offsetY - this.viewportHeight);
-      this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
+      try {
+        this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
+      } catch (e) {
+        console.info('[LEGADO-PAGE] back FAIL ' + e);
+      }
       return;
     }
     this.goPrev();
@@ -255,6 +301,7 @@ export struct ReaderPage {
 
   private async goPrev(): Promise<void> {
     this.showChapterLoadingHint(this.vm.chapterIndex - 1);
+    this.atChapterEnd = false;
     await this.vm.prevChapter();
     this.statusText = this.vm.errorText;
     this.menuVisible = false;
@@ -272,6 +319,7 @@ export struct ReaderPage {
   /** 下一章 */
   private async goNext(): Promise<void> {
     this.showChapterLoadingHint(this.vm.chapterIndex + 1);
+    this.atChapterEnd = false;
     await this.vm.nextChapter();
     this.statusText = this.vm.errorText;
     this.menuVisible = false;
@@ -472,6 +520,9 @@ export struct ReaderPage {
             .onScroll((xOffset: number, yOffset: number) => {
               this.onScrollDelta(yOffset);
             })
+            .onReachEnd(() => {
+              this.atChapterEnd = true;
+            })
             .onAreaChange((oldValue: Area, newValue: Area) => {
               this.onViewportAreaChange(Number(newValue.width), Number(newValue.height));
             })
@@ -484,63 +535,6 @@ export struct ReaderPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.vm.backgroundColor())
-
-      // ② 顶部 AppBar（沉浸式：点正文才出现）
-      if (this.menuVisible) {
-        Column() {
-          Row() {
-            Text('←')
-              .fontSize(24)
-              .fontColor(this.vm.panelForeground())
-              .width(TOUCH_TARGET)
-              .height(TOUCH_TARGET)
-              .textAlign(TextAlign.Center)
-              .onClick(() => {
-                this.persistAndLeave();
-              })
-            Column() {
-              Text(this.vm.bookName)
-                .fontSize(16)
-                .fontColor(this.vm.panelForeground())
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .fontColor(this.vm.panelForeground())
-              Text(this.vm.chapterPositionText())
-                .fontSize(12)
-                .fontColor(this.vm.secondaryColor())
-                .maxLines(1)
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Center)
-
-            Text('目录')
-              .fontSize(14)
-              .fontColor(this.vm.panelForeground())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .textAlign(TextAlign.Center)
-              .onClick(() => {
-                this.tocVisible = true;
-              })
-            Text('Aa')
-              .fontSize(16)
-              .fontColor(this.vm.panelForeground())
-              .width(TOUCH_TARGET)
-              .height(TOUCH_TARGET)
-              .textAlign(TextAlign.Center)
-              .onClick(() => {
-                this.settingsVisible = true;
-              })
-          }
-          .width('100%')
-          .height(TOP_BAR_HEIGHT)
-          .padding({ left: 4, right: 4 })
-        }
-        .width('100%')
-        .backgroundColor(this.vm.panelColor())
-        .borderRadius({ bottomLeft: PANEL_RADIUS, bottomRight: PANEL_RADIUS })
-        .shadow({ radius: 6, color: 0x33000000, offsetY: 2 })
-      }
 
       // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
       if (this.menuVisible) {
@@ -606,7 +600,88 @@ export struct ReaderPage {
         }
         .width('100%')
         .height('100%')
+        // 这个全屏容器只用来把底栏贴到底部，但它压在顶栏之上会把顶栏的点击全吃掉，
+        // 设为 Transparent：自己不响应，子节点（底栏按钮）照常响应，事件可穿透到下层
+        .hitTestBehavior(HitTestMode.Transparent)
       }
+      // ② 顶部 AppBar（沉浸式：点正文才出现）
+      if (this.menuVisible) {
+        Column() {
+          Row() {
+            Button('←')
+              .type(ButtonType.Normal)
+              .stateEffect(false)
+              .fontSize(24)
+              .fontColor(this.vm.panelForeground())
+              .backgroundColor(Color.Transparent)
+              .width(TOUCH_TARGET)
+              .height(TOUCH_TARGET)
+              .onAreaChange((oldArea: Area, newArea: Area) => {
+              this.hitBack = HitRect.of(Number(newArea.globalPosition.x), Number(newArea.globalPosition.y),
+                Number(newArea.width), Number(newArea.height));
+            })
+              .onClick(() => {
+                this.persistAndLeave();
+              })
+            Column() {
+              Text(this.vm.bookName)
+                .fontSize(16)
+                .fontColor(this.vm.panelForeground())
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .fontColor(this.vm.panelForeground())
+              Text(this.vm.chapterPositionText())
+                .fontSize(12)
+                .fontColor(this.vm.secondaryColor())
+                .maxLines(1)
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Center)
+
+            Button('目录')
+              .type(ButtonType.Normal)
+              .stateEffect(false)
+              .fontSize(14)
+              .fontColor(this.vm.panelForeground())
+              .backgroundColor(Color.Transparent)
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onAreaChange((oldArea: Area, newArea: Area) => {
+              this.hitToc = HitRect.of(Number(newArea.globalPosition.x), Number(newArea.globalPosition.y),
+                Number(newArea.width), Number(newArea.height));
+            })
+              .onClick(() => {
+                console.info('[LEGADO-MENU] 目录 clicked');
+                this.tocVisible = true;
+              })
+            Button('Aa')
+              .type(ButtonType.Normal)
+              .stateEffect(false)
+              .fontSize(16)
+              .fontColor(this.vm.panelForeground())
+              .backgroundColor(Color.Transparent)
+              .width(TOUCH_TARGET)
+              .height(TOUCH_TARGET)
+              .onAreaChange((oldArea: Area, newArea: Area) => {
+              this.hitFont = HitRect.of(Number(newArea.globalPosition.x), Number(newArea.globalPosition.y),
+                Number(newArea.width), Number(newArea.height));
+            })
+              .onClick(() => {
+                console.info('[LEGADO-MENU] Aa clicked');
+                this.settingsVisible = true;
+              })
+          }
+          .width('100%')
+          .height(TOP_BAR_HEIGHT)
+          .padding({ left: 4, right: 4 })
+          .hitTestBehavior(HitTestMode.Block)
+        }
+        .width('100%')
+        .backgroundColor(this.vm.panelColor())
+        .borderRadius({ bottomLeft: PANEL_RADIUS, bottomRight: PANEL_RADIUS })
+        .shadow({ radius: 6, color: 0x33000000, offsetY: 2 })
+      }
+
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       HiddenWebViewHost()
 
@@ -870,5 +945,28 @@ export struct ReaderPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
+    // 顶栏点击分发：顶栏按钮的 onClick 在真机上收不到事件（底栏正常），
+    // 但触摸一定能到根节点，所以按按钮上报的矩形在这里统一判定。
+    .onTouch((event: TouchEvent) => {
+      if (event.type !== TouchType.Up || !this.menuVisible) {
+        return;
+      }
+      if (event.touches.length === 0) {
+        return;
+      }
+      const px: number = event.touches[0].x;
+      const py: number = event.touches[0].y;
+      if (this.hitBack.contains(px, py)) {
+        this.persistAndLeave();
+        return;
+      }
+      if (this.hitToc.contains(px, py)) {
+        this.tocVisible = true;
+        return;
+      }
+      if (this.hitFont.contains(px, py)) {
+        this.settingsVisible = true;
+      }
+    })
   }
 }
