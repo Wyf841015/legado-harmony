@@ -186,6 +186,9 @@ export struct ReaderPage {
   /** 本地书编码切换中的标记与提示 */
   @State private charsetBusy: boolean = false;
   @State private charsetTip: string = '';
+  /** 当前书源是否启用（禁用动作只在非本地书出现） */
+  @State private sourceEnabled: boolean = true;
+  @State private disablingSource: boolean = false;
   @State private refreshChapterTip: string = '';
 
   /**
@@ -1093,6 +1096,46 @@ export struct ReaderPage {
     }
   }
 
+  /* ─────────── 禁用当前书源 ─────────── */
+
+  private async refreshSourceEnabled(): Promise<void> {
+    if (this.vm.isLocalBook) {
+      return;
+    }
+    try {
+      this.sourceEnabled = await this.vm.isCurrentSourceEnabled();
+    } catch (raw) {
+      console.warn('[SOURCE] 读取书源状态失败: ' + `${raw}`);
+    }
+  }
+
+  /**
+   * 禁用当前书源（上游 disable_source）。
+   *
+   * 书源返回乱码/防盗版/404 时，用户想的是"先把它关了，免得它污染搜索结果"，
+   * 而不是"删掉书源"—— 本方法只置 enabled=false，随时能在书源页重新打开。
+   */
+  private async disableCurrentSource(): Promise<void> {
+    if (this.disablingSource || this.vm.isLocalBook) {
+      return;
+    }
+    this.disablingSource = true;
+    try {
+      const done: boolean = await this.vm.disableCurrentSource();
+      if (done) {
+        this.sourceEnabled = false;
+        ToastHelper.short('已禁用当前书源（可在书源页重新启用）');
+      } else {
+        ToastHelper.short('禁用失败：找不到当前书源');
+      }
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`禁用失败：${err.message}`);
+    } finally {
+      this.disablingSource = false;
+    }
+  }
+
   /* ─────────── 本地书编码 ─────────── */
 
   /**
@@ -1429,6 +1472,7 @@ export struct ReaderPage {
     this.tocVisible = true;
     this.sheetMode = 1;
     this.sheetVisible = true;
+    this.refreshSourceEnabled();
   }
 
   /** 打开阅读设置（系统半模态） */
@@ -1730,6 +1774,18 @@ export struct ReaderPage {
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (!this.vm.isLocalBook) {
+              Text(this.sourceEnabled ? '禁用书源' : '已禁用')
+                .fontSize(13)
+                .fontColor(this.sourceEnabled ? this.vm.secondaryColor() : this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 8, right: 8 })
+                .onClick(() => {
+                  if (this.sourceEnabled) {
+                    this.disableCurrentSource();
+                  }
+                })
+            }
             Text(this.refreshingChapter ? '重取中…' : '重取本章')
               .fontSize(13)
               .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())

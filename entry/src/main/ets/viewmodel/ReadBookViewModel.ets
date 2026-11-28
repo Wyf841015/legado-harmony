@@ -728,6 +728,43 @@ export class ReadBookViewModel {
    * ② 删本章磁盘缓存（缓存里存的是按旧编码解出的乱码文本）
    * ③ 重读当前章，返回新正文供调用方判乱码
    */
+  /**
+   * 禁用当前书源（上游 read menu 的 `disable_source`，仅非本地书适用）。
+   *
+   * 用途：某个书源开始返回乱码/防盗版段落/404 时，在阅读现场把它关掉，
+   * 免得它继续参与搜索与发现；同时配合换源继续读这本书。
+   * 只改 enabled，**不删书源**（用户可能只是想临时停用）。
+   */
+  async disableCurrentSource(): Promise<boolean> {
+    if (this.isLocalBook || this.bookOrigin.length === 0) {
+      return false;
+    }
+    const repo: BookSourceRepository = this.requireSourceRepo();
+    const source: BookSource | null = await repo.getSource(this.bookOrigin);
+    if (source === null) {
+      return false;
+    }
+    if (!source.enabled) {
+      return true; // 已经禁用了，幂等返回
+    }
+    source.enabled = false;
+    source.lastUpdateTime = Date.now();
+    await repo.updateSource(source);
+    return true;
+  }
+
+  /** 当前书源是否已禁用（页面据此显示「已禁用」而不是再点一次） */
+  async isCurrentSourceEnabled(): Promise<boolean> {
+    if (this.isLocalBook || this.bookOrigin.length === 0) {
+      return false;
+    }
+    const source: BookSource | null = await this.requireSourceRepo().getSource(this.bookOrigin);
+    if (source === null) {
+      return false;
+    }
+    return source.enabled;
+  }
+
   /** 当前本地书编码（页面显示用；未打开书时按 UTF-8） */
   get bookCharset(): string {
     const book = this.book;
