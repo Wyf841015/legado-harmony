@@ -24,6 +24,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
 import { ChapterCache } from '../service/ChapterCache';
+import { ReadAloudAudioDownloadDao } from '../data/dao/ReadAloudAudioDownloadDao';
 import {
   BookDownloader, ChapterRef, HttpChapterContentProvider, DownloadOptions, DownloadProgressSink
 } from '../service/BookDownloader';
@@ -97,6 +98,8 @@ struct TocPage {
 
   /** 已缓存章节序号（ChapterCache 磁盘缓存；下载完成后刷新） */
   @State private cachedIndices: number[] = [];
+  /** 已下载「听书音频」的章节序号（read_aloud_audio_downloads 且判定完成） */
+  @State private audioChapters: number[] = [];
   /** 多选下载 */
   @State private selecting: boolean = false;
   @State private selectedIndices: number[] = [];
@@ -157,6 +160,18 @@ struct TocPage {
     } catch (e) {
       this.cachedIndices = [];
     }
+    // 听书音频：只认「句数对得上」的完整记录（半套不算）
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: ReadAloudAudioDownloadDao = new ReadAloudAudioDownloadDao(store);
+      this.audioChapters = await dao.completedChapters(this.bookUrl);
+    } catch (e) {
+      this.audioChapters = [];
+    }
+  }
+
+  private hasAudio(index: number): boolean {
+    return this.audioChapters.indexOf(index) >= 0;
   }
 
   private isCached(index: number): boolean {
@@ -573,15 +588,27 @@ struct TocPage {
         .backgroundColor(this.selectedIndices.indexOf(c.index) >= 0
           ? this.colors.primary : Color.Transparent)
         .margin({ left: 6 })
-    } else if (this.isCached(c.index)) {
-      Text('已缓存')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(20)
-        .padding({ left: 6, right: 6 })
-        .borderRadius(HMOS_RADIUS_TAG)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .margin({ left: 6 })
+    } else {
+      if (this.isCached(c.index)) {
+        Text('已缓存')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(20)
+          .padding({ left: 6, right: 6 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .margin({ left: 6 })
+      }
+      if (this.hasAudio(c.index)) {
+        Text('音频')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(20)
+          .padding({ left: 6, right: 6 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .margin({ left: 6 })
+      }
     }
   }
 }
