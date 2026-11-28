@@ -18,6 +18,7 @@
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { PageFlipMode } from '../viewmodel/SettingsViewModel';
 import { router, window } from '@kit.ArkUI';
 import {
   ReadBookViewModel,
@@ -260,10 +261,232 @@ export struct ReaderPage {
       return;
     }
     if (zone === TapZone.PREV) {
+      if (this.startTurn(false)) {
+        return;
+      }
       this.turnPageBackward();
       return;
     }
+    // 到章末先换章，再翻页（否则会翻到不存在的页上）
+    if (this.atChapterEnd) {
+      this.atChapterEnd = false;
+      this.goNext();
+      return;
+    }
+    if (this.startTurn(true)) {
+      return;
+    }
     this.turnPageForward();
+  }
+
+  /* ══════════ 翻页动画（对齐上游 ReaderPageTransition / PageAnim） ══════════ */
+
+  /** 翻页方式：0 覆盖 / 1 滑动 / 2 无动画 / 3 滚动（滚动走连续滚动，不翻转） */
+  @StorageLink('readerPageFlipMode') pageFlip: number = PageFlipMode.COVER;
+  /** 翻转方向：+1 下一页 / -1 上一页 / 0 未翻转 */
+  @State turnDir: number = 0;
+  /** 翻转进度 0..1 */
+  @State turnProgress: number = 0;
+  /** 邻页的滚动偏移（下一页 / 上一页） */
+  @State turnToOffset: number = 0;
+  private neighborScroller: Scroller = new Scroller();
+  /** 拖拽起始 offset（手势累计位移以按下点为基准） */
+  private dragStartOffset: number = 0;
+
+  private currentOffsetY(): number {
+    try {
+      return this.pageScroller.currentOffset().yOffset;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  /** 当前页位移：覆盖 = 整页左移；滑动 = 与邻页同步平移 */
+  private currentTranslationX(): number {
+    if (this.turnDir === 0) {
+      return 0;
+    }
+    const w: number = this.viewportWidth;
+    const p: number = this.turnProgress;
+    if (this.pageFlip === PageFlipMode.COVER) {
+      return this.turnDir > 0 ? -w * p : 0;
+    }
+    if (this.pageFlip === PageFlipMode.SLIDE) {
+      return this.turnDir > 0 ? -w * p : w * p;
+    }
+    return 0;
+  }
+
+  /** 邻页位移：覆盖 = 静止 / 从左侧滑入；滑动 = 从另一侧跟进 */
+  private neighborTranslationX(): number {
+    if (this.turnDir === 0) {
+      return 0;
+    }
+    const w: number = this.viewportWidth;
+    const p: number = this.turnProgress;
+    if (this.pageFlip === PageFlipMode.COVER) {
+      return this.turnDir > 0 ? 0 : -w * (1 - p);
+    }
+    if (this.pageFlip === PageFlipMode.SLIDE) {
+      return this.turnDir > 0 ? w * (1 - p) : -w * (1 - p);
+    }
+    return 0;
+  }
+
+  /** 无动画档：翻转瞬间直接切页，当前页让位 */
+  private currentOpacity(): number {
+    if (this.pageFlip === PageFlipMode.NONE && this.turnDir !== 0) {
+      return 0;
+    }
+    return 1;
+  }
+
+  /** 动画时长按剩余距离比例（上游 settleDurationMillis 的简化） */
+  private turnDuration(remaining: number): number {
+    const page: number = this.viewportWidth;
+    if (page <= 0) {
+      return 240;
+    }
+    const ratio: number = Math.min(1, remaining / page);
+    return Math.max(80, Math.round(260 * ratio));
+  }
+
+  /**
+   * 水平翻页：返回 true 表示已接管，调用方不要再走滚动路径。
+   * 语义对齐上游 ReaderPageTransitionPolicy.release：进度 ≥ 0.35 或速度 ≥ 900 才提交。
+   */
+  private startTurn(forward: boolean): boolean {
+    if (this.pageFlip === PageFlipMode.SCROLL || this.turnDir !== 0) {
+      return false;
+    }
+    const from: number = this.currentOffsetY();
+    const target: number = forward ? from + this.viewportHeight : Math.max(0, from - this.viewportHeight);
+    if (forward && target <= from) {
+      return false;
+    }
+    if (!forward && target >= from) {
+      return false;
+    }
+    this.turnDir = forward ? 1 : -1;
+    this.turnToOffset = target;
+    this.turnProgress = 0;
+    const duration: number = this.pageFlip === PageFlipMode.NONE ? 0 : this.turnDuration(this.viewportWidth);
+    this.getUIContext().animateTo({
+      duration: duration,
+      curve: Curve.FastOutSlowIn,
+      onFinish: (): void => {
+        this.commitTurn();
+      }
+    }, () => {
+      this.turnProgress = 1;
+    });
+    return true;
+  }
+
+  /** 收尾：真实内容挪到目标页，再复位过渡状态（顺序不能反，否则会闪回） */
+  private commitTurn(): void {
+    const target: number = this.turnToOffset;
+    this.turnProgress = 0;
+    this.turnDir = 0;
+    try {
+      this.pageScroller.scrollTo({ xOffset: 0, yOffset: target });
+    } catch (e) {
+    }
+    this.atChapterEnd = false;
+  }
+
+  /** 拖拽中：跟手更新进度（方向锁定后不再改向，等价上游 lockedDirection） */
+  private onTurnDragUpdate(dx: number): void {
+    if (this.pageFlip === PageFlipMode.SCROLL || this.viewportWidth <= 0) {
+      return;
+    }
+    if (this.turnDir === 0) {
+      this.dragStartOffset = this.currentOffsetY();
+    }
+    const forward: boolean = dx < 0;
+    const dir: number = forward ? 1 : -1;
+    if (this.turnDir !== 0 && this.turnDir !== dir) {
+      return;
+    }
+    const target: number = forward
+      ? this.dragStartOffset + this.viewportHeight
+      : Math.max(0, this.dragStartOffset - this.viewportHeight);
+    // 没有可翻的邻居页就不跟手（章首/章末交给换章逻辑）
+    if (forward && target <= this.dragStartOffset) {
+      return;
+    }
+    if (!forward && target >= this.dragStartOffset) {
+      return;
+    }
+    this.turnDir = dir;
+    this.turnToOffset = target;
+    this.turnProgress = Math.min(1, Math.abs(dx) / this.viewportWidth);
+  }
+
+  /** 松手：进度 ≥ 0.35 或甩速 ≥ 900 提交，否则回弹（上游 release 判定） */
+  private onTurnDragEnd(velocityX: number): void {
+    if (this.turnDir === 0 || this.pageFlip === PageFlipMode.SCROLL) {
+      this.turnDir = 0;
+      this.turnProgress = 0;
+      return;
+    }
+    const velocityCommits: boolean = this.turnDir > 0 ? velocityX <= -900 : velocityX >= 900;
+    const commit: boolean = this.turnProgress >= 0.35 || velocityCommits;
+    const from: number = this.turnProgress;
+    if (commit) {
+      this.getUIContext().animateTo({
+        duration: this.turnDuration(this.viewportWidth * (1 - from)),
+        curve: Curve.FastOutSlowIn,
+        onFinish: (): void => {
+          this.commitTurn();
+        }
+      }, () => {
+        this.turnProgress = 1;
+      });
+      return;
+    }
+    this.getUIContext().animateTo({
+      duration: this.turnDuration(this.viewportWidth * from),
+      curve: Curve.FastOutSlowIn,
+      onFinish: (): void => {
+        this.turnDir = 0;
+        this.turnProgress = 0;
+      }
+    }, () => {
+      this.turnProgress = 0;
+    });
+  }
+
+  /** 邻页层：只渲染不接手势，避免抢走当前页的点击/滚动 */
+  @Builder
+  neighborLayer() {
+    ForEach([this.turnToOffset], (offset: number) => {
+      Scroll(this.neighborScroller) {
+        Column({ space: this.paragraphGap() }) {
+          ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
+            Text(paragraph)
+              .width('100%')
+              .fontSize(this.vm.bodyFontSize())
+              .lineHeight(this.vm.bodyLineHeight())
+              .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
+              .fontFamily(this.vm.fontFamily)
+              .textAlign(TextAlign.Start)
+          }, (paragraph: string, index: number) => `nb-${offset}-${index}`)
+        }
+        .width('100%')
+        .padding({
+          left: BODY_PADDING_H,
+          right: BODY_PADDING_H,
+          top: BODY_PADDING_V,
+          bottom: BODY_PADDING_V * 3
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .scrollBar(BarState.Off)
+      .initialOffset({ xOffset: 0, yOffset: offset })
+      .hitTestBehavior(HitTestMode.None)
+    }, (offset: number) => `nb-${offset}`)
   }
 
   /**
@@ -793,6 +1016,16 @@ export struct ReaderPage {
       Stack({ alignContent: Alignment.TopStart }) {
       // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
       Stack() {
+        // 下一页垫在当前页下面（覆盖效果要能露出它）
+        if (this.turnDir > 0 && this.pageFlip !== PageFlipMode.SCROLL && this.vm.paragraphs.length > 0) {
+          Column() {
+            this.neighborLayer()
+          }
+          .width('100%')
+          .height('100%')
+          .translate({ x: this.neighborTranslationX() })
+          .backgroundColor(this.vm.backgroundColor())
+        }
         if (this.vm.paragraphs.length === 0) {
           // 没有正文：加载中或错误（错误带重试）
           Column() {
@@ -889,10 +1122,35 @@ export struct ReaderPage {
             })
           }, (chapterIndex: number) => `body-${chapterIndex}`)
         }
+        // 上一页盖在当前页上面（从左侧滑入）
+        if (this.turnDir < 0 && this.pageFlip !== PageFlipMode.SCROLL && this.vm.paragraphs.length > 0) {
+          Column() {
+            this.neighborLayer()
+          }
+          .width('100%')
+          .height('100%')
+          .translate({ x: this.neighborTranslationX() })
+          .backgroundColor(this.vm.backgroundColor())
+        }
       }
       .width('100%')
       .height('100%')
       .backgroundColor(this.vm.backgroundColor())
+      .translate({ x: this.currentTranslationX() })
+      .opacity(this.currentOpacity())
+      .parallelGesture(
+        PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
+          .onActionUpdate((event: GestureEvent) => {
+            this.onTurnDragUpdate(event.offsetX);
+          })
+          .onActionEnd((event: GestureEvent) => {
+            this.onTurnDragEnd(event.velocityX);
+          })
+          .onActionCancel(() => {
+            this.turnDir = 0;
+            this.turnProgress = 0;
+          })
+      )
 
       // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
       if (this.menuVisible) {

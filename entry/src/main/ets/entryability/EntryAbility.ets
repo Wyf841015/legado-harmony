@@ -41,6 +41,8 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // 翻页动画默认档（设置页会覆盖：0 覆盖 / 1 滑动 / 2 无动画 / 3 滚动）
+    AppStorage.setOrCreate('readerPageFlipMode', 0);
     hilog.info(DOMAIN, TAG, 'onCreate, launchReason=%{public}d', launchParam.launchReason);
 
     // 主题缓存先写好默认值：组件在页面首帧就会读它，不能等到异步初始化完成。

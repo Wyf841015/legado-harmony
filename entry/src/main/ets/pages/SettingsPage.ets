@@ -187,6 +187,7 @@ struct SettingsPage {
     this.firstLineIndent = this.vm.firstLineIndent;
     this.darkModeIndex = this.vm.darkModeIndex();
     this.pageFlipIndex = this.vm.pageFlipIndex();
+    AppStorage.setOrCreate('readerPageFlipMode', this.pageFlipIndex);
     this.chineseConvertIndex = this.vm.chineseConvertIndex();
     this.schemeSwatch = this.vm.currentSchemeSwatchColor();
     this.backgroundSwatch = this.vm.resolvedBackgroundColor();
@@ -352,6 +353,8 @@ struct SettingsPage {
   private onPageFlipChange(event: SegmentChangeEvent): void {
     this.vm.setPageFlipAt(event.index);
     this.commit();
+    // 阅读页用 @StorageLink('readerPageFlipMode') 监听，切换后立即生效
+    AppStorage.setOrCreate('readerPageFlipMode', event.index);
   }
 
   /** 繁简转换分段切换 */
