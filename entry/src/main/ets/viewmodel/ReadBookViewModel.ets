@@ -613,6 +613,16 @@ export class ReadBookViewModel {
         }
       }
       this.debugStage = '5:chapters=' + list.length;
+      // SPA 目录自愈：网络书的章节 URL 全等于书 URL（详情页）时，说明目录解析
+      // 时静态 HTML 的章节容器为空、href 兜底成 pageUrl。用 ArkWeb 渲染后重拉。
+      if (!book.isLocal() && list.length > 0 &&
+        list.every((c: BookChapter): boolean => c.url.length === 0 || c.url === bookUrl)) {
+        this.debugStage = '5a:spa-toc-refresh';
+        const refreshed: boolean = await this.refreshTocFromSource();
+        if (refreshed) {
+          return this.errorText.length === 0;
+        }
+      }
       this.chapters = list;
       this.chapterCount = list.length;
       if (list.length === 0) {
@@ -654,6 +664,14 @@ export class ReadBookViewModel {
    * ArkWeb 渲染（Nuxt/Vue SPA 站点静态 HTML 里没有章节链接）。
    * 成功后替换 chapters 并重载当前章。
    */
+  /** 诊断：当前章节 URL */
+  chapterUrlAt(index: number): string {
+    if (index < 0 || index >= this.chapters.length) {
+      return '';
+    }
+    return this.chapters[index].url;
+  }
+
   async refreshTocFromSource(): Promise<boolean> {
     if (this.bookUrl.length === 0 || this.bookRepo === null || this.chapterRepo === null
       || this.sourceRepo === null) {

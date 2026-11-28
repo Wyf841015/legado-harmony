@@ -266,7 +266,8 @@ export struct ReaderPage {
   private statusMessage(): string {
     const base: string = this.statusMessageBase();
     // 诊断后缀：让真机界面直接 tell 我们卡在哪（联机抓不到 JS 日志时的唯一通道）
-    const diag: string = ` [阶段:${this.vm.debugStage} | 书签:${this.vm.bookName} | 章数:${this.vm.chapterCount} | URL:${this.vm.bookUrl.substring(0, 40)}]`;
+    const chUrl: string = this.vm.chapterCount > 0 ? this.vm.chapterUrlAt(this.vm.chapterIndex) : '';
+    const diag: string = ` [章URL:${chUrl.substring(0, 70)} | 阶段:${this.vm.debugStage} | 章数:${this.vm.chapterCount}]`;
     return base + diag;
   }
 
@@ -377,6 +378,9 @@ export struct ReaderPage {
                 .fontColor(this.vm.panelForeground())
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text('[DBG] ' + (this.vm.chapterCount > 0 ? this.vm.chapterUrlAt(this.vm.chapterIndex).substring(0, 60) : 'no-ch'))
+                .fontSize(8)
+                .fontColor(this.vm.panelForeground())
               Text(this.vm.chapterPositionText())
                 .fontSize(12)
                 .fontColor(this.vm.secondaryColor())

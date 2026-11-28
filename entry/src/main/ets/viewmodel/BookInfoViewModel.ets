@@ -60,6 +60,7 @@ import {
 import { SearchBook } from '../core/SearchBook';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
+import { WebViewFetcher } from '../net/WebViewFetcher';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
 import { StringUtils } from '../utils/StringUtils';
 import { FileUtils } from '../utils/FileUtils';
@@ -722,10 +723,28 @@ export class BookInfoViewModel {
     if (!resp.ok) {
       throw new Error(BookInfoViewModel.httpFailText('目录页', resp));
     }
-    const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : tocUrl;
-    const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
+    let pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : tocUrl;
+    let body: string = resp.body;
+    let analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(body, pageUrl, source,
       this.name, this.author, bookUrl);
-    return BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
+    let list: BookChapter[] = BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
+    // SPA 兜底：静态 HTML 里章节容器（如 #test）为空，章节靠 JS 渲染。
+    // 判据：解析出的章节 URL 全部回落成 pageUrl（没拿到真实 href）。
+    // 此时用 ArkWeb 渲染后取 DOM 重解析一次。
+    if (list.length === 0 || list.every((c: BookChapter): boolean => c.url === pageUrl)) {
+      const wf = await WebViewFetcher.instance().fetch(tocUrl, source.getHeaderMap(DEFAULT_USER_AGENT));
+      if (wf.ok && wf.html.length > 0) {
+        body = wf.html;
+        pageUrl = wf.finalUrl.length > 0 ? wf.finalUrl : pageUrl;
+        analyzer = BookInfoViewModel.buildAnalyzer(body, pageUrl, source, this.name, this.author, bookUrl);
+        const webviewList: BookChapter[] = BookInfoViewModel.parseChapters(analyzer,
+          source.ruleToc, bookUrl, pageUrl);
+        if (webviewList.length > 0 && !webviewList.every((c: BookChapter): boolean => c.url === pageUrl)) {
+          return webviewList;
+        }
+      }
+    }
+    return list;
   }
 
   /**
