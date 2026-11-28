@@ -155,6 +155,47 @@ export struct BookshelfPage {
     ToastHelper.long('操作失败：' + reason);
   }
 
+  /** 多选「分组」菜单：自定义分组（内置分组没有位值，不参与加入/移出） */
+  private customGroups(): BookGroup[] {
+    const out: BookGroup[] = [];
+    const all: BookGroup[] = this.vm.groups;
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].groupId > 0) {
+        out.push(all[i]);
+      }
+    }
+    return out;
+  }
+
+  /** 把当前选中的书加入/移出某个分组（位掩码只动目标位） */
+  private async applyGroup(group: BookGroup, add: boolean): Promise<void> {
+    const books = this.vm.selectedBooks();
+    if (books.length === 0) {
+      return;
+    }
+    const urls: string[] = [];
+    for (let i = 0; i < books.length; i++) {
+      urls.push(books[i].bookUrl);
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: BookGroupDao = new BookGroupDao(store);
+      if (add) {
+        await dao.addBooksToGroup(urls, group.groupId);
+      } else {
+        await dao.removeBooksFromGroup(urls, group.groupId);
+      }
+      ToastHelper.long(`${add ? '已加入' : '已移出'}「${group.groupName}」${urls.length} 本`);
+      await this.vm.loadGroupCounts();
+      // 正在看的就是这个分组时刷新列表（否则书已变但界面还是旧的）
+      if (this.vm.groupId === group.groupId) {
+        await this.vm.refresh();
+      }
+    } catch (raw) {
+      ToastHelper.long(`操作失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
   private onLoaded(): void {
     // 内置分组（全部/本地/音频/视频…）+ 自定义分组（book_groups 表）
     const builtIn: BookGroup[] = BookshelfViewModel.builtInGroups();
@@ -876,6 +917,28 @@ export struct BookshelfPage {
     .width('100%')
   }
 
+  /** 「分组」下拉菜单：每个自定义分组两行（加入 / 移出） */
+  private groupMenu(): MenuElement[] {
+    const out: MenuElement[] = [];
+    const groups: BookGroup[] = this.customGroups();
+    for (let i = 0; i < groups.length; i++) {
+      const g: BookGroup = groups[i];
+      out.push({
+        value: `加入「${g.groupName}」`,
+        action: (): void => {
+          this.applyGroup(g, true);
+        }
+      });
+      out.push({
+        value: `移出「${g.groupName}」`,
+        action: (): void => {
+          this.applyGroup(g, false);
+        }
+      });
+    }
+    return out;
+  }
+
   /* ── 多选操作条 ── */
   @Builder
   selectionBar() {
@@ -928,7 +991,16 @@ export struct BookshelfPage {
               this.doHide();
             }
           })
-        Text('移除')
+        Text('分组')
+          .fontSize(CELL_TITLE_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 && this.customGroups().length > 0
+            ? this.colors.onSurface
+            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .bindMenu(this.customGroups().length === 0 ? [] : this.groupMenu())
+        Text('移出')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.vm.groupId > 0 ? this.colors.onSurfaceVariant
             : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))

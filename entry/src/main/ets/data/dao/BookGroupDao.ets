@@ -155,6 +155,51 @@ export class BookGroupDao {
     await this.store.executeSql(`delete from ${TABLE_BOOK_GROUP} where groupId = ?`, [groupId]);
   }
 
+  /** 把若干本书加入某个分组（只加不清：原有的其它分组位保留） */
+  async addBooksToGroup(bookUrls: string[], groupId: number): Promise<number> {
+    if (!isGroupBit(groupId)) {
+      throw new Error(`分组 id 必须是 2 的幂（位值），收到 ${groupId}`);
+    }
+    let changed: number = 0;
+    for (let i = 0; i < bookUrls.length; i++) {
+      await this.store.executeSql(
+        'update books set `group` = `group` | ? where bookUrl = ?', [groupId, bookUrls[i]]);
+      changed++;
+    }
+    return changed;
+  }
+
+  /** 把若干本书移出某个分组（只清这个位） */
+  async removeBooksFromGroup(bookUrls: string[], groupId: number): Promise<number> {
+    if (!isGroupBit(groupId)) {
+      throw new Error(`分组 id 必须是 2 的幂（位值），收到 ${groupId}`);
+    }
+    let changed: number = 0;
+    for (let i = 0; i < bookUrls.length; i++) {
+      await this.store.executeSql(
+        'update books set `group` = `group` & ~? where bookUrl = ?', [groupId, bookUrls[i]]);
+      changed++;
+    }
+    return changed;
+  }
+
+  /** 每本书当前的分组掩码（多选用） */
+  async masksOf(bookUrls: string[]): Promise<Map<string, number>> {
+    const out: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < bookUrls.length; i++) {
+      const rs = await this.store.querySql(
+        'select `group` from books where bookUrl = ?', [bookUrls[i]]);
+      try {
+        if (rs.goToFirstRow()) {
+          out.set(bookUrls[i], n(rs, colIndex(rs), 'group'));
+        }
+      } finally {
+        rs.close();
+      }
+    }
+    return out;
+  }
+
   /** 每个分组有多少本书（一本书可属多组，按位拆开分别计数） */
   async bookCounts(): Promise<Map<number, number>> {
     const rs = await this.store.querySql(
