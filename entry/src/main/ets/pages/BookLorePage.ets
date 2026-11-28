@@ -22,6 +22,17 @@
  * 数据：data/dao/BookLoreDao.ets（本次新建，5 个 DAO）
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { common } from '@kit.AbilityKit';
+import { ReadBookViewModel } from '../viewmodel/ReadBookViewModel';
+import { ProviderProfileDao } from '../data/dao/AiChatDao';
+import { AiProvider, AiProviderConfig, AiProviderFactory, ChatRequest, ChatResponse } from '../ai/AiProvider';
+import { PromptMessage, ChatRole } from '../ai/PromptBuilder';
+import { PREF_AI_CHAT_MODEL } from '../viewmodel/AiChatViewModel';
+import { AppPrefs } from '../utils/AppPrefs';
+import {
+  extractLore, LoreExtractResult, LORE_DEFAULT_MAX_CHAPTERS
+} from '../ai/BookLoreExtractor';
+import { BookChapter } from '../core/BookChapter';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -263,6 +274,14 @@ struct BookLorePage {
   build() {
     Column() {
       this.topBar()
+
+      if (this.extractMsg.length > 0) {
+        Text(this.extractMsg)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.extractMsg.indexOf('失败') >= 0 ? this.colors.error : this.colors.onSurfaceVariant)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6, bottom: 6 })
+      }
       this.tabBar()
 
       Scroll() {
@@ -289,6 +308,30 @@ struct BookLorePage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+  }
+
+  /** 顶栏的 AI 抽取按钮（抽取中显示转圈，抽完显示结果摘要） */
+  @Builder
+  extractButton() {
+    Row() {
+      if (this.extracting) {
+        LoadingProgress()
+          .width(18)
+          .height(18)
+          .color(this.colors.primary)
+      } else {
+        Text('AI 抽取')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+      }
+    }
+    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+    .borderRadius(HMOS_RADIUS_TAG)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+    .enabled(!this.extracting)
+    .onClick((): void => {
+      this.runExtract();
+    })
   }
 
   @Builder
@@ -319,6 +362,7 @@ struct BookLorePage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       .margin({ left: 4 })
+      this.extractButton()
       Text(this.isLoading ? '…' : '\u21BB')
         .fontSize(18)
         .fontColor(this.colors.onSurfaceVariant)
@@ -375,7 +419,7 @@ struct BookLorePage {
   @Builder
   characterTab() {
     if (this.characters.length === 0) {
-      this.emptyView('没有角色资料\n角色由 AI 抽取流程写入，本工程尚未移植该抽取器')
+      this.emptyView('没有角色资料\n点右上「AI 抽取」，用已配置的模型从正文里抽取')
     } else {
       ForEach(this.characters, (c: BookCharacterProfile) => {
         Column() {
@@ -666,6 +710,113 @@ struct BookLorePage {
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
       }, (r: BookCharacterRelation) => r.id)
+    }
+  }
+
+  /* ═══════════ AI 抽取 ═══════════ */
+
+  /** 抽取中 */
+  @State private extracting: boolean = false;
+  /** 抽取进度/结果文案 */
+  @State private extractMsg: string = '';
+
+  /**
+   * 跑一次抽取：取前 N 章正文 → 分批问 AI → 落四张表 → 刷新列表。
+   *
+   * 复用的既有能力：
+   *   · ReadBookViewModel.openBook/loadRawContent —— 与阅读页完全同一套规则解析与本地书读取；
+   *   · ProviderProfileDao.firstEnabled + PREF_AI_CHAT_MODEL —— 与 AI 对话页同一份服务商与模型配置。
+   * 所以这里不重复实现网络/规则/AI 协议，只做编排。
+   */
+  private async runExtract(): Promise<void> {
+    if (this.extracting || this.bookUrl.length === 0) {
+      return;
+    }
+    this.extracting = true;
+    this.extractMsg = '正在准备…';
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const providerDao: ProviderProfileDao = new ProviderProfileDao(store);
+      const cfg: AiProviderConfig | null = await providerDao.firstEnabled();
+      if (cfg === null) {
+        this.extractMsg = '还没有配置 AI 服务商（我的 → AI 设置 里添加并启用一条）';
+        return;
+      }
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const model: string = await AppPrefs.getString(ctx, PREF_AI_CHAT_MODEL, '');
+      if (model.length === 0) {
+        this.extractMsg = '还没有设置默认模型名（我的 → AI 设置 → 模型）';
+        return;
+      }
+
+      const vm: ReadBookViewModel = new ReadBookViewModel();
+      const opened: boolean = await vm.openBook(this.bookUrl);
+      if (!opened) {
+        this.extractMsg = `打开书籍失败：${vm.errorText}`;
+        return;
+      }
+      const all: BookChapter[] = vm.chapters;
+      if (all.length === 0) {
+        this.extractMsg = '这本书没有章节';
+        return;
+      }
+      const chapters: BookChapter[] = all.slice(0, Math.min(LORE_DEFAULT_MAX_CHAPTERS, all.length));
+
+      const provider: AiProvider = AiProviderFactory.create(cfg);
+      const aiCaller = async (prompt: string): Promise<string> => {
+        const req: ChatRequest = new ChatRequest();
+        req.model = model;
+        req.messages = [new PromptMessage(ChatRole.USER, prompt)];
+        const resp: ChatResponse = await provider.chat(req);
+        return resp.text;
+      };
+      const fetchChapter = async (chapter: BookChapter): Promise<string> => {
+        return await vm.loadRawContent(chapter);
+      };
+
+      const result: LoreExtractResult = await extractLore(
+        aiCaller, fetchChapter, this.bookUrl, this.bookName, '', chapters,
+        (done: number, total: number, message: string): void => {
+          this.extractMsg = message;
+        });
+
+      // 落库：先插角色（事件/关系依赖角色 id），再知识/事件/关系
+      if (this.charDao !== null) {
+        for (let i = 0; i < result.characters.length; i++) {
+          const existing = await this.charDao.byId(result.characters[i].id);
+          if (existing === null) {
+            await this.charDao.insert(result.characters[i]);
+          }
+        }
+      }
+      if (this.knowledgeDao !== null) {
+        for (let i = 0; i < result.knowledge.length; i++) {
+          const existing = await this.knowledgeDao.byId(result.knowledge[i].id);
+          if (existing === null) {
+            await this.knowledgeDao.insert(result.knowledge[i]);
+          }
+        }
+      }
+      if (this.eventDao !== null) {
+        for (let i = 0; i < result.events.length; i++) {
+          await this.eventDao.insert(result.events[i]);
+        }
+      }
+      if (this.relationDao !== null) {
+        for (let i = 0; i < result.relations.length; i++) {
+          await this.relationDao.insert(result.relations[i]);
+        }
+      }
+
+      await this.loadAll();
+      const head: string = result.error.length > 0 ? `（${result.error}）` : '';
+      this.extractMsg = `抽取完成：角色 ${result.characters.length} / 知识 ${result.knowledge.length}`
+        + ` / 事件 ${result.events.length} / 关系 ${result.relations.length}${head}`;
+      ToastHelper.short(this.extractMsg);
+    } catch (raw) {
+      this.extractMsg = `抽取失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+    } finally {
+      this.extracting = false;
     }
   }
 
