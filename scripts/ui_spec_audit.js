@@ -1,0 +1,387 @@
+#!/usr/bin/env node
+/**
+ * HarmonyOS 7 UI 规范机器审计（可回归）。
+ *
+ * 用途：把官方设计规范里**能机器判定**的条目变成断言，避免"看着像合规"。
+ * 规范来源（developer.huawei.com doccenter-ux-design，2026-11 抓取）：
+ *   视觉风格 / 色彩 / 文本排版 / 圆角参数 / 间隔参数 / 沉浸光感
+ *   布局基础 / 响应式应用架构 / 动效属性 / 转场动效 / 手势动效
+ *   标题栏 / 底部页签 / 列表 / 按钮 / 半模态面板 / 弹出框 / 工具栏 / 菜单 / 即时反馈
+ *
+ * 用法：
+ *   node scripts/ui_spec_audit.js            # 人类可读报告
+ *   node scripts/ui_spec_audit.js --json     # 机器可读（CI 用）
+ *   node scripts/ui_spec_audit.js --fail-on-p0   # 有 P0 违规时退出码 1
+ *
+ * 判据分三档：
+ *   P0 官方硬指标（触控 44vp、圆角档位、字号阶梯、token 对齐、硬编码色值）
+ *   P1 规范推荐（间距网格、材质接线、无障碍描述、动效时长档位）
+ *   P2 优化项（LazyForEach、stateStyles、响应式断点）
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const ETS = path.join(ROOT, 'entry/src/main/ets');
+const RES = path.join(ROOT, 'entry/src/main/resources');
+
+/* ─────────────── 官方规范数值（改这里 = 改判据）─────────────── */
+
+// 文本排版阶梯（phone）：Display 56/48/38、Title 30/24/20、Subtitle 18/16/14、Body 16/14/12、Caption 12/10
+const FONT_STEPS = [10, 12, 14, 16, 18, 20, 24, 30, 38, 48, 56];
+// 圆角档位：4/8/16/20/32 + 0(直角) + 999(胶囊)
+const RADIUS_STEPS = [0, 4, 8, 16, 20, 32, 999];
+// 8vp 网格（4 可用于小图标/紧凑间距）
+const GRID_STEPS = [0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64];
+// 交互热区下限（无障碍基线）
+const TOUCH_MIN = 44;
+// 动效五档时长
+const DURATION_STEPS = [100, 150, 200, 250, 300, 350, 400, 500];
+
+/* ─────────────── 采集 ─────────────── */
+
+function walk(dir, out = []) {
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name);
+    const st = fs.statSync(p);
+    if (st.isDirectory()) walk(p, out);
+    else if (name.endsWith('.ets') || name.endsWith('.ts')) out.push(p);
+  }
+  return out;
+}
+
+/** 逐字符扫描，跳过字符串/模板/注释 —— 统计括号和正则时不能把字面量算进去 */
+function stripCode(text) {
+  let out = '';
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < n && text[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && next === '*') {
+      i += 2;
+      while (i < n && !(text[i] === '*' && text[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      const quote = c;
+      i++;
+      while (i < n) {
+        if (text[i] === '\\') { i += 2; continue; }
+        if (text[i] === quote) { i++; break; }
+        i++;
+      }
+      out += '""';
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/** 提取所有 .method(number) 的数值 */
+function collectNumbers(text, method) {
+  const re = new RegExp('\\.' + method + '\\(\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*\\)', 'g');
+  const out = [];
+  let m;
+  while ((m = re.exec(text)) !== null) out.push(Number(m[1]));
+  return out;
+}
+
+const files = walk(ETS);
+const pageFiles = files.filter((f) => f.includes('/pages/'));
+const uiFiles = files.filter((f) => f.includes('/ui/'));
+const themeFiles = files.filter((f) => f.includes('/theme/'));
+const componentFiles = pageFiles.concat(uiFiles);
+
+const issues = [];
+function add(level, rule, file, detail, hint) {
+  issues.push({
+    level,
+    rule,
+    file: path.relative(ROOT, file),
+    detail,
+    hint,
+  });
+}
+
+/* ─────────────── 1. 硬编码色值（P0）─────────────── */
+
+const HEX_RE = /#[0-9A-Fa-f]{3,8}\b/g;
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  const hits = code.match(HEX_RE) || [];
+  if (hits.length > 0) {
+    add('P0', 'no-hardcoded-hex', f, `${hits.length} 处字符串色值: ${[...new Set(hits)].slice(0, 5).join(' ')}`,
+      '颜色走 $r(\'app.color.*\') 或 theme token');
+  }
+}
+
+// 0x 颜色字面量：允许在 theme/ 与阅读器主题系统（合法 number 用法），组件层禁止
+const HEXNUM_RE = /0x[0-9A-Fa-f]{8}\b/g;
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  const hits = code.match(HEXNUM_RE) || [];
+  if (hits.length > 0) {
+    add('P1', 'no-hardcoded-argb', f, `${hits.length} 处 0xARGB: ${[...new Set(hits)].slice(0, 4).join(' ')}`,
+      '改用 token；阅读器主题色请走 ColorScheme');
+  }
+}
+
+/* ─────────────── 2. 字号阶梯（P0）─────────────── */
+
+const fontSizes = new Map();
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  for (const n of collectNumbers(code, 'fontSize')) {
+    fontSizes.set(n, (fontSizes.get(n) || 0) + 1);
+  }
+}
+const badFonts = [...fontSizes.keys()].filter((n) => !FONT_STEPS.includes(n));
+if (badFonts.length > 0) {
+  add('P0', 'font-ladder', ETS, `非阶梯字号: ${badFonts.sort((a, b) => a - b).join(', ')}`,
+    `只允许 ${FONT_STEPS.join('/')}`);
+}
+if (fontSizes.size > 8) {
+  add('P1', 'font-too-many-steps', ETS, `字号取值 ${fontSizes.size} 档（规范 ≤8 级）`,
+    '收敛到最接近的档位');
+}
+
+/* ─────────────── 3. 圆角档位（P0）─────────────── */
+
+const radii = new Map();
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  for (const n of collectNumbers(code, 'borderRadius')) {
+    radii.set(n, (radii.get(n) || 0) + 1);
+  }
+}
+const badRadii = [...radii.keys()].filter((n) => !RADIUS_STEPS.includes(n));
+if (badRadii.length > 0) {
+  add('P0', 'radius-ladder', ETS, `非规范圆角: ${badRadii.sort((a, b) => a - b).join(', ')}`,
+    `只允许 ${RADIUS_STEPS.join('/')}（层级正相关：角标4 图片8 卡片16 按钮20 弹层32）`);
+}
+
+/* ─────────────── 4. 间距网格（P1）─────────────── */
+
+const badSpacing = new Map();
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  // padding(N) / padding({all:N}) / margin(N) / margin({top:N...}) / space: N
+  const pats = [
+    /\.padding\(\s*([0-9]+)\s*\)/g,
+    /\.margin\(\s*([0-9]+)\s*\)/g,
+    /\.(?:padding|margin)\(\{[^}]*?\b(?:top|bottom|left|right|all)\s*:\s*([0-9]+)/g,
+    /\bspace\s*:\s*([0-9]+)\b/g,
+  ];
+  const vals = [];
+  for (const re of pats) {
+    let m;
+    while ((m = re.exec(code)) !== null) vals.push(Number(m[1]));
+  }
+  const bad = vals.filter((n) => !GRID_STEPS.includes(n));
+  if (bad.length > 0) {
+    badSpacing.set(f, bad);
+    add('P1', 'spacing-grid', f, `${bad.length} 处非网格间距: ${[...new Set(bad)].sort((a, b) => a - b).slice(0, 6).join(', ')}`,
+      '间距取 4/8 网格倍数（卡片间 12、明显边界 16、无边界 8）');
+  }
+}
+
+/* ─────────────── 5. 触控热区（P0）─────────────── */
+/* 启发式：同一链上既有 .onClick 又写死了 height(<44) 的，视为热区不足 */
+
+let smallTargets = 0;
+for (const f of componentFiles) {
+  const src = fs.readFileSync(f, 'utf8');
+  const code = stripCode(src);
+  const lines = code.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('.onClick')) continue;
+    // 往回看 12 行找该组件的 .height(N)
+    for (let j = i; j >= Math.max(0, i - 12); j--) {
+      const m = lines[j].match(/\.height\(\s*([0-9]+)\s*\)/);
+      if (m !== null) {
+        const h = Number(m[1]);
+        if (h > 0 && h < TOUCH_MIN) {
+          smallTargets++;
+          add('P0', 'touch-target', f, `可点击元素高度 ${h}vp < ${TOUCH_MIN}vp（第 ${j + 1} 行附近）`,
+            '外层包 44vp 容器或用 responseRegion 扩热区');
+        }
+        break;
+      }
+    }
+  }
+}
+
+/* ─────────────── 6. 无障碍描述（P1）─────────────── */
+/* 纯图标按钮：Button 里只有 HIcon/Image/SymbolGlyph 的，应有 accessibilityDescription */
+
+let iconButtons = 0;
+let iconButtonsDescribed = 0;
+for (const f of componentFiles) {
+  const src = fs.readFileSync(f, 'utf8');
+  const code = stripCode(src);
+  const btnRe = /Button\s*\(\s*(?:\{[^}]*\})?\s*\)\s*\{/g;
+  let m;
+  while ((m = btnRe.exec(code)) !== null) {
+    // 取该 Button 体（到下一个 Button 或 300 字符）
+    const seg = code.slice(m.index, m.index + 600);
+    if (!/HIcon\(|Image\(|SymbolGlyph\(/.test(seg)) continue;
+    iconButtons++;
+    if (/accessibilityDescription|accessibilityText/.test(seg)) iconButtonsDescribed++;
+  }
+}
+if (iconButtons > 0 && iconButtonsDescribed < iconButtons) {
+  add('P1', 'a11y-description', ETS,
+    `纯图标按钮 ${iconButtons} 个，其中 ${iconButtonsDescribed} 个有 accessibilityDescription`,
+    '纯图标按钮必须加无障碍描述（读屏用户看不到图标含义）');
+}
+
+/* ─────────────── 7. 动效时长档位（P1）─────────────── */
+
+const badDur = new Map();
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  const vals = collectNumbers(code, 'duration')
+    .concat(collectNumbers(code, 'animationDuration'));
+  const bad = vals.filter((n) => !DURATION_STEPS.includes(n));
+  if (bad.length > 0) {
+    badDur.set(f, bad);
+    add('P1', 'duration-steps', f, `非档位时长: ${[...new Set(bad)].join(', ')}ms`,
+      `规范五档 100/150/200/300/350（另 250/400/500 可用于长列表/加载）`);
+  }
+}
+
+/* ─────────────── 8. 材质接线（P1）─────────────── */
+
+const allCode = componentFiles.map((f) => ({ f, code: stripCode(fs.readFileSync(f, 'utf8')) }));
+const withTopBar = allCode.filter((x) => /HMOS_TITLE_BAR_HEIGHT|\.title\(|titleBar/i.test(x.code));
+const withMaterial = allCode.filter((x) => /systemMaterial|ImmersiveMaterialConfig|materialFor/.test(x.code));
+if (withTopBar.length > 0 && withMaterial.length < withTopBar.length * 0.5) {
+  add('P1', 'material-wiring', ETS,
+    `带顶栏/标题栏的文件 ${withTopBar.length} 个，接了沉浸光感材质的 ${withMaterial.length} 个`,
+    'HarmonyOS 7 沉浸光感：顶栏 ULTRA_THIN、底栏 THIN、弹出 THICK、半模态 ULTRA_THICK');
+}
+
+/* ─────────────── 9. 长列表 LazyForEach（P2）─────────────── */
+
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  const forEach = (code.match(/\bForEach\s*\(/g) || []).length;
+  const lazy = (code.match(/\bLazyForEach\s*\(/g) || []).length;
+  if (forEach >= 3 && lazy === 0) {
+    add('P2', 'lazy-list', f, `ForEach ${forEach} 处、LazyForEach 0 处`,
+      '可能承载长列表的页面应改 LazyForEach（一次性建节点会卡）');
+  }
+}
+
+/* ─────────────── 10. 状态反馈（P1）─────────────── */
+
+let onClickTotal = 0;
+let stateStylesTotal = 0;
+for (const f of componentFiles) {
+  const code = stripCode(fs.readFileSync(f, 'utf8'));
+  onClickTotal += (code.match(/\.onClick\s*\(/g) || []).length;
+  stateStylesTotal += (code.match(/\.stateStyles\s*\(/g) || []).length;
+}
+if (onClickTotal > 0 && stateStylesTotal < onClickTotal * 0.15) {
+  add('P1', 'pressed-feedback', ETS,
+    `.onClick ${onClickTotal} 处，.stateStyles ${stateStylesTotal} 处（覆盖不足 15%）`,
+    'pressed/disabled 两态即可，但关键按钮要有');
+}
+
+/* ─────────────── 11. Token 对齐（P0）─────────────── */
+
+function loadColorKeys(file) {
+  if (!fs.existsSync(file)) return null;
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return new Set((json.color || []).map((c) => c.name));
+}
+const baseKeys = loadColorKeys(path.join(RES, 'base/element/color.json'));
+const darkKeys = loadColorKeys(path.join(RES, 'dark/element/color.json'));
+if (baseKeys !== null && darkKeys !== null) {
+  const onlyBase = [...baseKeys].filter((k) => !darkKeys.has(k));
+  const onlyDark = [...darkKeys].filter((k) => !baseKeys.has(k));
+  if (onlyBase.length > 0 || onlyDark.length > 0) {
+    add('P0', 'token-parity', path.join(RES, 'element/color.json'),
+      `base 独有 ${onlyBase.length} 个 ${onlyBase.slice(0, 5).join(',')}；dark 独有 ${onlyDark.length} 个 ${onlyDark.slice(0, 5).join(',')}`,
+      'base 与 dark 必须同名 key 两套');
+  }
+}
+// 引用的 key 必须都有定义
+const refRe = /app\.color\.([A-Za-z0-9_]+)/g;
+const refs = new Set();
+for (const f of componentFiles) {
+  const src = fs.readFileSync(f, 'utf8');
+  let m;
+  while ((m = refRe.exec(src)) !== null) refs.add(m[1]);
+}
+if (baseKeys !== null) {
+  const missing = [...refs].filter((k) => !baseKeys.has(k));
+  if (missing.length > 0) {
+    add('P0', 'token-undefined', path.join(RES, 'element/color.json'),
+      `${missing.length} 个被引用但未定义的 color key: ${missing.slice(0, 8).join(', ')}`,
+      '未定义引用运行时会取不到色值（暗雷）');
+  }
+}
+
+/* ─────────────── 输出 ─────────────── */
+
+const byLevel = { P0: [], P1: [], P2: [] };
+for (const it of issues) byLevel[it.level].push(it);
+
+const usedFonts = [...fontSizes.keys()].sort((a, b) => a - b);
+const usedRadii = [...radii.keys()].sort((a, b) => a - b);
+
+const summary = {
+  scanned: { total: files.length, pages: pageFiles.length, ui: uiFiles.length, theme: themeFiles.length },
+  fontSizes: usedFonts,
+  radii: usedRadii,
+  touchTargetTooSmall: smallTargets,
+  a11y: { iconButtons, described: iconButtonsDescribed },
+  stateStyles: { onClick: onClickTotal, stateStyles: stateStylesTotal },
+  counts: { P0: byLevel.P0.length, P1: byLevel.P1.length, P2: byLevel.P2.length },
+};
+
+if (process.argv.includes('--json')) {
+  console.log(JSON.stringify({ summary, issues }, null, 2));
+} else {
+  console.log('══════════ HarmonyOS 7 UI 规范审计 ══════════');
+  console.log(`扫描：${summary.scanned.total} 文件（pages ${summary.scanned.pages} / ui ${summary.scanned.ui} / theme ${summary.scanned.theme}）`);
+  console.log(`字号取值：${usedFonts.join(', ')} （${usedFonts.length} 档，规范 ≤8）`);
+  console.log(`圆角取值：${usedRadii.join(', ')}`);
+  console.log(`触控热区过小的可点击元素：${smallTargets}`);
+  console.log(`纯图标按钮无障碍：${iconButtonsDescribed}/${iconButtons}`);
+  console.log(`交互反馈：onClick ${onClickTotal} / stateStyles ${stateStylesTotal}`);
+  console.log('');
+  for (const level of ['P0', 'P1', 'P2']) {
+    const list = byLevel[level];
+    console.log(`── ${level}：${list.length} 项 ──`);
+    // 同类规则聚合
+    const byRule = new Map();
+    for (const it of list) {
+      if (!byRule.has(it.rule)) byRule.set(it.rule, []);
+      byRule.get(it.rule).push(it);
+    }
+    for (const [rule, items] of byRule) {
+      console.log(`  [${rule}] ${items.length} 处 — ${items[0].hint}`);
+      for (const it of items.slice(0, 6)) {
+        console.log(`      ${it.file}: ${it.detail}`);
+      }
+      if (items.length > 6) console.log(`      …还有 ${items.length - 6} 处`);
+    }
+    console.log('');
+  }
+}
+
+if (process.argv.includes('--fail-on-p0') && byLevel.P0.length > 0) {
+  process.exit(1);
+}

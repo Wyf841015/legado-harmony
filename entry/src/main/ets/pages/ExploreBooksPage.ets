@@ -207,7 +207,7 @@ struct ExploreBooksPage {
         Image(row.book.coverUrl)
           .width(48)
           .height(64)
-          .borderRadius(6)
+          .borderRadius(8)
           .objectFit(ImageFit.Cover)
           .alt($r('app.media.app_icon'))
       } else {
@@ -218,7 +218,7 @@ struct ExploreBooksPage {
         }
         .width(48)
         .height(64)
-        .borderRadius(6)
+        .borderRadius(8)
         .backgroundColor(this.colors.surfaceContainerHighest)
       }
 

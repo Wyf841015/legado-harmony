@@ -333,7 +333,7 @@ export struct DiscoveryPage {
       }
       .width(72)
       .height(72)
-      .borderRadius(36)
+      .borderRadius(32)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
       .margin({ bottom: 16 })
       Text('当前没有发现源！')

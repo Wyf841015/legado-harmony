@@ -113,7 +113,7 @@ struct AboutPage {
           Column() {
             Column() {
               Text('\u25A4')
-                .fontSize(38)
+                .fontSize(48)
                 .fontColor(this.colors.onPrimary)
             }
             .width(72)

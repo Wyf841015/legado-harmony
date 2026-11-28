@@ -280,12 +280,12 @@ struct CacheManagePage {
             if (this.orphanScan !== null && this.orphanScan.hasOrphans()) {
               Row() {
                 Text(`共 ${this.orphanScan.orphans.length} 本 · ${formatBytes(this.orphanScan.orphanBytes())}`)
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor($r('app.color.text2'))
                 Blank()
                 Text(selectedUrls(this.orphanScan.orphans).length === this.orphanScan.orphans.length
                   ? '取消全选' : '全选')
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor($r('app.color.brand'))
                   .height(32)
                   .padding({ left: 8, right: 8 })
@@ -316,12 +316,12 @@ struct CacheManagePage {
                     })
                   Column() {
                     Text(row.displayName())
-                      .fontSize(13)
+                      .fontSize(14)
                       .fontColor($r('app.color.text1'))
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                     Text(`${row.chapterCount} 章 · ${formatBytes(row.bytes)}`)
-                      .fontSize(11)
+                      .fontSize(12)
                       .fontColor($r('app.color.text3'))
                   }
                   .alignItems(HorizontalAlign.Start)
@@ -349,7 +349,7 @@ struct CacheManagePage {
             // meta 缺失的目录：bookUrl 判断不出来，不擅自删
             if (this.orphanScan !== null && this.orphanScan.unknown.length > 0) {
               Text(`${this.orphanScan.unknown.length} 个缓存目录缺少元数据，无法判断属于哪本书，已跳过（不自动删除）`)
-                .fontSize(11)
+                .fontSize(12)
                 .fontColor($r('app.color.text3'))
                 .width('100%')
                 .margin({ top: 8 })

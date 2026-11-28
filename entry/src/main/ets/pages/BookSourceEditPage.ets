@@ -228,12 +228,12 @@ struct BookSourceEditPage {
   cardTitle(title: string, subtitle: string) {
     Column() {
       Text(title)
-        .fontSize(15)
+        .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .width('100%')
       if (subtitle.length > 0) {
         Text(subtitle)
-          .fontSize(11)
+          .fontSize(12)
           .opacity(0.6)
           .width('100%')
           .margin({ top: 2 })
@@ -258,7 +258,7 @@ struct BookSourceEditPage {
         .width('100%')
       TextInput({ text: value, placeholder: hint })
         .height(36)
-        .fontSize(13)
+        .fontSize(14)
         .width('100%')
         .margin({ top: 2 })
         .onChange((v: string): void => {
@@ -295,7 +295,7 @@ struct BookSourceEditPage {
         .width('100%')
       TextInput({ text: value, placeholder: hint })
         .height(36)
-        .fontSize(13)
+        .fontSize(14)
         .width('100%')
         .margin({ top: 2 })
         .onChange((v: string): void => {
@@ -324,7 +324,7 @@ struct BookSourceEditPage {
           .fontWeight(FontWeight.Medium)
           .layoutWeight(1)
         Text(`${this.filledCount(fields, map)}/${fields.length} 已填`)
-          .fontSize(11)
+          .fontSize(12)
           .opacity(0.6)
       }
       .width('100%')
@@ -361,7 +361,7 @@ struct BookSourceEditPage {
         Column() {
           if (this.loadError.length > 0) {
             Text(this.loadError)
-              .fontSize(13)
+              .fontSize(14)
               .fontColor(this.colors.error)
               .width('100%')
               .padding(12)
@@ -380,11 +380,11 @@ struct BookSourceEditPage {
                 .opacity(0.7)
               Blank()
               Text(TYPE_LABELS[this.typeIndex])
-                .fontSize(13)
+                .fontSize(14)
                 .height(34)
                 .padding({ left: 12, right: 12 })
                 .backgroundColor(this.colors.surfaceContainerHigh)
-                .borderRadius(17)
+                .borderRadius(16)
                 .onClick(() => {
                   this.typeIndex = (this.typeIndex + 1) % TYPE_LABELS.length;
                 })
@@ -401,7 +401,7 @@ struct BookSourceEditPage {
                 .type(InputType.Number)
                 .width(90)
                 .height(34)
-                .fontSize(13)
+                .fontSize(14)
                 .textAlign(TextAlign.End)
                 .onChange((v: string): void => {
                   this.weightText = v;
@@ -412,7 +412,7 @@ struct BookSourceEditPage {
 
             Row() {
               Text('启用')
-                .fontSize(13)
+                .fontSize(14)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.sourceEnabled })
                 .onChange((on: boolean): void => {
@@ -424,7 +424,7 @@ struct BookSourceEditPage {
 
             Row() {
               Text('参与发现')
-                .fontSize(13)
+                .fontSize(14)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.enabledExplore })
                 .onChange((on: boolean): void => {

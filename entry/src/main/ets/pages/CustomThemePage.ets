@@ -267,7 +267,7 @@ struct CustomThemePage {
           Column()
             .width(30)
             .height(30)
-            .borderRadius(15)
+            .borderRadius(16)
             .backgroundColor(c)
             .margin({ right: 8 })
             .onClick((): void => {
@@ -351,7 +351,7 @@ struct CustomThemePage {
             Column()
               .width(28)
               .height(28)
-              .borderRadius(14)
+              .borderRadius(16)
               .backgroundColor(entry.seed | 0xFF000000)
             Column() {
               Text(entry.name)

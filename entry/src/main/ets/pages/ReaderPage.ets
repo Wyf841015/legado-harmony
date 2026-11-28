@@ -1439,7 +1439,7 @@ export struct ReaderPage {
         Row() {
           LoadingProgress().width(22).height(22)
           Text('查询中…')
-            .fontSize(13)
+            .fontSize(14)
             .fontColor(this.vm.secondaryColor())
             .margin({ left: 8 })
         }
@@ -1467,7 +1467,7 @@ export struct ReaderPage {
             .fontColor(this.vm.textColor())
           ForEach(this.dictErrors, (e: string) => {
             Text(e)
-              .fontSize(11)
+              .fontSize(12)
               .fontColor(this.vm.secondaryColor())
               .margin({ top: 4 })
           }, (e: string, i: number) => `dict-err-${i}`)
@@ -1482,25 +1482,25 @@ export struct ReaderPage {
               Column() {
                 Row() {
                   Text(entry.word)
-                    .fontSize(15)
+                    .fontSize(16)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.vm.textColor())
                   if (entry.extra.length > 0) {
                     Text(entry.extra)
-                      .fontSize(11)
+                      .fontSize(12)
                       .fontColor(this.vm.secondaryColor())
                       .margin({ left: 8 })
                   }
                   Blank()
                   Text(entry.dictName)
-                    .fontSize(10)
+                    .fontSize(12)
                     .fontColor(this.vm.secondaryColor())
                 }
                 .width('100%')
 
                 ForEach(entry.lines, (line: string, li: number) => {
                   Text(line)
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(this.vm.textColor())
                     .width('100%')
                     .margin({ top: 3 })
@@ -1509,7 +1509,7 @@ export struct ReaderPage {
               .width('100%')
               .padding(10)
               .backgroundColor(this.vm.panelColor())
-              .borderRadius(10)
+              .borderRadius(8)
               .alignItems(HorizontalAlign.Start)
             }
           }, (entry: DictEntryView, index: number) => `entry-${index}-${entry.dictName}`)
@@ -1521,7 +1521,7 @@ export struct ReaderPage {
         // 失败信息不藏起来：部分字典失败时用户要能看到哪个失败了
         if (this.dictErrors.length > 0) {
           Text(this.dictErrors.join('；'))
-            .fontSize(10)
+            .fontSize(12)
             .fontColor(this.vm.secondaryColor())
             .width('100%')
             .maxLines(2)
@@ -1539,7 +1539,7 @@ export struct ReaderPage {
               .fontColor(cand === this.dictWord ? this.vm.accentColor() : this.vm.secondaryColor())
               .padding({ left: 8, right: 8, top: 4, bottom: 4 })
               .backgroundColor(this.vm.panelColor())
-              .borderRadius(10)
+              .borderRadius(8)
               .onClick(() => {
                 this.lookupWord(cand);
               })
@@ -1559,7 +1559,7 @@ export struct ReaderPage {
     Column() {
       Row() {
         Text('目标语言')
-          .fontSize(13)
+          .fontSize(14)
           .fontColor(this.vm.secondaryColor())
         Blank()
         Select(TARGET_LANGUAGES.map((lang) => {
@@ -1606,7 +1606,7 @@ export struct ReaderPage {
           Column() {
             ForEach(splitTranslatedLines(this.translateText), (line: string, i: number) => {
               Text(line)
-                .fontSize(15)
+                .fontSize(16)
                 .fontColor(this.vm.textColor())
                 .width('100%')
                 .lineHeight(24)
@@ -1940,7 +1940,7 @@ export struct ReaderPage {
     Row({ space: 2 }) {
       Button('目录')
         .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(15)
+        .fontSize(16)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
         .onClick(() => {
@@ -1948,7 +1948,7 @@ export struct ReaderPage {
         })
       Button('朗读')
         .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(15)
+        .fontSize(16)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
         .onClick(() => {
@@ -1988,7 +1988,7 @@ export struct ReaderPage {
               .fontColor(this.vm.secondaryColor())
             Blank()
             Text('刷新目录')
-              .fontSize(13)
+              .fontSize(14)
               .fontColor(this.vm.accentColor())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
@@ -2007,14 +2007,14 @@ export struct ReaderPage {
           // 「刷新目录」只重解析章节列表，正文仍读缓存；正文错乱时要的是下面这个
           Row() {
             Text(this.refreshChapterTip.length > 0 ? this.refreshChapterTip : '正文错乱/遇到防盗版段落时用')
-              .fontSize(11)
+              .fontSize(12)
               .fontColor(this.vm.secondaryColor())
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             if (!this.vm.isLocalBook) {
               Text(this.sourceEnabled ? '禁用书源' : '已禁用')
-                .fontSize(13)
+                .fontSize(14)
                 .fontColor(this.sourceEnabled ? this.vm.secondaryColor() : this.vm.accentColor())
                 .height(TOUCH_TARGET)
                 .padding({ left: 8, right: 8 })
@@ -2025,7 +2025,7 @@ export struct ReaderPage {
                 })
             }
             Text(this.refreshingChapter ? '重取中…' : '重取本章')
-              .fontSize(13)
+              .fontSize(14)
               .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
@@ -2232,7 +2232,7 @@ export struct ReaderPage {
                 Button(this.charsetBusy ? '切换中…' : '换编码')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(34)
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(this.vm.accentColor())
                   .enabled(!this.charsetBusy)
                   .onClick((): void => {
@@ -2244,7 +2244,7 @@ export struct ReaderPage {
 
               if (this.charsetTip.length > 0) {
                 Text(this.charsetTip)
-                  .fontSize(11)
+                  .fontSize(12)
                   .fontColor(this.vm.secondaryColor())
                   .width('100%')
                   .margin({ top: 2 })
@@ -2276,7 +2276,7 @@ export struct ReaderPage {
               if (this.eyeOn) {
                 Row() {
                   Text('强度')
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(this.vm.secondaryColor())
                   Slider({ value: this.eyeIntensity, min: 0, max: 100, step: 5 })
                     .layoutWeight(1)
@@ -2299,7 +2299,7 @@ export struct ReaderPage {
 
                 Row() {
                   Text('跟随深色')
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(this.vm.secondaryColor())
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.eyeAutoNight })
@@ -2315,7 +2315,7 @@ export struct ReaderPage {
 
                 Row() {
                   Text('限定时段')
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(this.vm.secondaryColor())
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.eyeSchedule })
@@ -2333,7 +2333,7 @@ export struct ReaderPage {
                   Row() {
                     TextInput({ text: this.eyeStart, placeholder: '22:00' })
                       .height(34)
-                      .fontSize(13)
+                      .fontSize(14)
                       .layoutWeight(1)
                       .onChange((v: string): void => {
                         this.eyeStart = v;
@@ -2346,7 +2346,7 @@ export struct ReaderPage {
                       .margin({ left: 8, right: 8 })
                     TextInput({ text: this.eyeEnd, placeholder: '07:00' })
                       .height(34)
-                      .fontSize(13)
+                      .fontSize(14)
                       .layoutWeight(1)
                       .onChange((v: string): void => {
                         this.eyeEnd = v;
@@ -2358,7 +2358,7 @@ export struct ReaderPage {
                   .margin({ top: 6 })
                   .alignItems(VerticalAlign.Center)
                   Text('支持跨零点（如 22:00 到 07:00）；时间写错时按「不限制时段」处理')
-                    .fontSize(11)
+                    .fontSize(12)
                     .fontColor(this.vm.secondaryColor())
                     .width('100%')
                     .margin({ top: 4 })
@@ -2383,7 +2383,7 @@ export struct ReaderPage {
                 Button('换间隔')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(34)
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(this.vm.accentColor())
                   .onClick((): void => {
                     this.cycleAutoTurnInterval();
@@ -2407,7 +2407,7 @@ export struct ReaderPage {
               Button(this.pageFlipLabelOf(this.pageFlip))
                 .buttonStyle(ButtonStyleMode.NORMAL)
                 .height(34)
-                .fontSize(13)
+                .fontSize(14)
                 .fontColor(this.vm.accentColor())
                 .onClick((): void => {
                   this.cyclePageFlip();
@@ -2426,7 +2426,7 @@ export struct ReaderPage {
                 Text(this.vm.effectiveReplaceNames.length > 0
                   ? `${this.vm.effectiveReplaceNames.length} 条生效`
                   : '本章 0 条命中')
-                  .fontSize(11)
+                  .fontSize(12)
                   .fontColor(this.vm.effectiveReplaceNames.length > 0
                     ? this.vm.accentColor() : this.vm.secondaryColor())
                   .backgroundColor(this.vm.effectiveReplaceNames.length > 0
@@ -2668,7 +2668,7 @@ export struct ReaderPage {
           Blank()
           Row({ space: 10 }) {
             Text(`查词「${this.pickedWord.length > 12 ? this.pickedWord.substring(0, 12) + '…' : this.pickedWord}」`)
-              .fontSize(13)
+              .fontSize(14)
               .fontColor(this.vm.panelForeground())
               .layoutWeight(1)
               .maxLines(1)
@@ -2686,7 +2686,7 @@ export struct ReaderPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           .backgroundColor(this.vm.panelColor())
-          .borderRadius(12)
+          .borderRadius(16)
           .margin({ left: 16, right: 16, bottom: 24 })
           .onClick(() => {
             const word: string = this.pickedWord;

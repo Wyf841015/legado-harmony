@@ -173,7 +173,7 @@ struct CrashReportPage {
       }
 
       Text(this.summaryText)
-        .fontSize(13)
+        .fontSize(14)
         .fontColor($r('app.color.text3'))
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -183,13 +183,13 @@ struct CrashReportPage {
         Column() {
           Row() {
             Text(this.detailName)
-              .fontSize(13)
+              .fontSize(14)
               .fontColor($r('app.color.text2'))
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('复制')
-              .fontSize(13)
+              .fontSize(14)
               .fontColor($r('app.color.brand'))
               .height(32)
               .padding({ left: 8, right: 8 })
@@ -197,7 +197,7 @@ struct CrashReportPage {
                 this.copyDetail();
               })
             Text('返回列表')
-              .fontSize(13)
+              .fontSize(14)
               .fontColor($r('app.color.text3'))
               .height(32)
               .padding({ left: 8, right: 8 })
@@ -211,7 +211,7 @@ struct CrashReportPage {
 
           Scroll() {
             Text(this.detailText)
-              .fontSize(11)
+              .fontSize(12)
               .fontFamily('monospace')
               .fontColor($r('app.color.text1'))
               .width('100%')
@@ -226,7 +226,7 @@ struct CrashReportPage {
       } else if (this.loading) {
         Column() {
           LoadingProgress().width(28).height(28)
-          Text('读取中…').fontSize(13).fontColor($r('app.color.text3')).margin({ top: 8 })
+          Text('读取中…').fontSize(14).fontColor($r('app.color.text3')).margin({ top: 8 })
         }
         .width('100%')
         .layoutWeight(1)
@@ -235,7 +235,7 @@ struct CrashReportPage {
         Column() {
           HIcon({ name: 'check', iconSize: 40, color: $r('app.color.text3') })
           Text('没有崩溃记录')
-            .fontSize(15)
+            .fontSize(16)
             .fontColor($r('app.color.text2'))
             .margin({ top: 10 })
           Text('应用崩溃时会在这里留一份记录，方便排查；只存本机，不上报')
@@ -261,7 +261,7 @@ struct CrashReportPage {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .width('100%')
                   Text(`${record.timeText()} · ${formatSize(record.bytes)}`)
-                    .fontSize(11)
+                    .fontSize(12)
                     .fontColor($r('app.color.text3'))
                     .margin({ top: 4 })
                 }
@@ -280,7 +280,7 @@ struct CrashReportPage {
               .width('100%')
               .padding(12)
               .backgroundColor($r('app.color.card_bg'))
-              .borderRadius(12)
+              .borderRadius(16)
               .onClick((): void => {
                 this.openDetail(record);
               })
@@ -293,7 +293,7 @@ struct CrashReportPage {
 
         // 目录位置说明：用户要取证时需要知道文件在哪
         Text(`记录目录：${crashDir().length > 0 ? crashDir() : '（沙箱未就绪）'}`)
-          .fontSize(10)
+          .fontSize(12)
           .fontColor($r('app.color.text3'))
           .width('100%')
           .padding({ left: 16, right: 16, top: 6, bottom: 10 })

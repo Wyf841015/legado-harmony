@@ -582,7 +582,7 @@ struct TocPage {
         .width(20)
         .height(20)
         .textAlign(TextAlign.Center)
-        .borderRadius(10)
+        .borderRadius(8)
         .borderWidth(this.selectedIndices.indexOf(c.index) >= 0 ? 0 : 1)
         .borderColor(this.colors.outline)
         .backgroundColor(this.selectedIndices.indexOf(c.index) >= 0

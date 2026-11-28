@@ -365,7 +365,7 @@ struct AudioPlayPage {
   coverArea() {
     Column() {
       Text('\u266B')
-        .fontSize(64)
+        .fontSize(48)
         .fontColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.85))
       Text(this.chapterTitle.length > 0 ? this.chapterTitle : '音频')
         .fontSize(HMOS_FONT_BODY_M)

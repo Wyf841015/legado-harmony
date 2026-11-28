@@ -386,7 +386,7 @@ export struct RssPage {
       }
       .width(72)
       .height(72)
-      .borderRadius(36)
+      .borderRadius(32)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
       .margin({ bottom: 16 })
       .animation({ duration: 150, curve: Curve.FastOutSlowIn })

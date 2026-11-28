@@ -708,7 +708,7 @@ struct SettingsPage {
         Row() {
           Column() {
             Text('自定义主题')
-              .fontSize(15)
+              .fontSize(16)
               .fontColor(this.colors.onSurface)
               .width('100%')
             Text('用种子色调出自己的配色（可保存多套）')
