@@ -237,7 +237,22 @@ export struct ReaderPage {
 
   /** 是否展示错误态 */
   private showError(): boolean {
-    return this.vm.errorText.length > 0;
+    if (this.vm.errorText.length > 0) {
+      return true;
+    }
+    // 兜底：加载已结束但仍无正文 → 不能永远停在「正在加载正文…」
+    return !this.vm.pageLoading && this.vm.paragraphs.length === 0;
+  }
+
+  /** 错误/加载提示文案（空正文兜底给明确提示，不改 @State 避免重渲染） */
+  private statusMessage(): string {
+    if (this.vm.errorText.length > 0) {
+      return this.vm.errorText;
+    }
+    if (this.showError()) {
+      return this.vm.chapterCount === 0 ? '目录为空：本地文件未解析或书源目录规则失效' : '本书没有可阅读的正文：本地文件缺失或章节区间无效';
+    }
+    return '正在加载正文…';
   }
 
   /** 底部进度条当前值（0..100，按全书进度） */
@@ -255,7 +270,7 @@ export struct ReaderPage {
           // 没有正文：加载中或错误（错误带重试）
           LoadingView({
             state: this.showError() ? LoadingState.ERROR : LoadingState.LOADING,
-            message: this.showError() ? this.vm.errorText : '正在加载正文…',
+            message: this.statusMessage(),
             detail: this.showError() ? this.vm.contentSourceText() : this.vm.chapterTitle,
             onRetry: () => {
               this.retryLoad();

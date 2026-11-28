@@ -296,7 +296,7 @@ struct BookshelfPage {
 
   /** 导出书单：把当前书架所有书序列化为书单 JSON（上游 ExportSheet） */
   private exportBookshelf(): void {
-    const books = this.vm.allVisibleBooksForToc();
+    const books = this.vm.allVisibleBooks();
     if (books.length === 0) {
       ToastHelper.short('书架为空，无可导出的书单');
       return;
@@ -329,7 +329,7 @@ struct BookshelfPage {
       ToastHelper.short('没有可导入的书');
       return;
     }
-    const current = this.vm.allVisibleBooksForToc();
+    const current = this.vm.allVisibleBooks();
     const existing: string[] = current.map((b): string => b.bookUrl);
     const fresh: BookListItem[] = BookshelfIO.excludeExisting(parsed.items, existing);
     if (fresh.length === 0) {
@@ -431,7 +431,7 @@ struct BookshelfPage {
       this.isRefreshing = false;
       return;
     }
-    const targets = this.vm.allVisibleBooksForToc();
+    const targets = this.vm.allVisibleBooks();
     if (targets.length === 0) {
       this.isRefreshing = false;
       return;

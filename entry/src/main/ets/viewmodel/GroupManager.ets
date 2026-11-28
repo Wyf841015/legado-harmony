@@ -43,14 +43,15 @@ export class GroupManager {
       new relationalStore.RdbPredicates(TABLE_BOOK_GROUP);
     predicates.orderByAsc('`order`');
     const cursor: relationalStore.ResultSet = await this.store.query(predicates,
-      ['groupId', 'groupName', '`order`']);
+      ['groupId', 'groupName', 'order']);
     const builtIn: GroupRow[] = [];
     const custom: GroupRow[] = [];
     try {
       while (cursor.goToNextRow()) {
         const id: number = cursor.getLong(cursor.getColumnIndex('groupId'));
         const name: string = cursor.getString(cursor.getColumnIndex('groupName'));
-        const order: number = cursor.getLong(cursor.getColumnIndex('`order`'));
+        const orderIdx: number = cursor.getColumnIndex('order');
+        const order: number = orderIdx >= 0 ? cursor.getLong(orderIdx) : 0;
         const row: GroupRow = new GroupRow(id, name, order, id < 0);
         if (id < 0) {
           builtIn.push(row);

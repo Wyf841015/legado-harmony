@@ -45,13 +45,14 @@ struct GroupManagePage {
   private manager: GroupManager | null = null;
 
   aboutToAppear(): void {
-    try {
-      this.manager = new GroupManager(DbProvider.getStore());
+    // 等 DB 初始化完成（EntryAbility 里是异步 init，直接 getStore 会 DB_NOT_INITIALIZED）
+    DbProvider.awaitStore().then((store): void => {
+      this.manager = new GroupManager(store);
       this.reload();
-    } catch (e) {
-      ToastHelper.long('分组管理初始化失败：' + `${e}`);
+    }).catch((e: Error): void => {
+      ToastHelper.long('分组管理初始化失败：' + e.message);
       this.isLoading = false;
-    }
+    });
   }
 
   private reload(): void {

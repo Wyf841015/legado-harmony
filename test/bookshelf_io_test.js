@@ -106,5 +106,12 @@ const fresh = io.BookshelfIO.excludeExisting(r1.items, ['u://1']);
 eq(fresh.length, 1, '排除已有书');
 eq(fresh[0].bookUrl, 'u://2', '排除后剩余');
 
+// 11. 回归：本地书（canUpdate=false）也必须能进书单序列化
+//    真机 bug：导出书单误用 allVisibleBooksForToc() 过滤掉本地书 → 有书却提示书架为空
+const localBook = { bookUrl: 'local://x', name: '本地书', author: 'a', origin: 'loc_book',
+  originName: '', kind: 'txt', wordCount: '', customTag: '', canUpdate: false };
+const localJson = io.BookshelfIO.serialize([localBook]);
+eq(JSON.parse(localJson).length, 1, '本地书能进书单（不受 canUpdate 影响）');
+
 console.log(`═════ ${pass} 通过 / ${fail} 失败 ═════`);
 process.exit(fail > 0 ? 1 : 0);

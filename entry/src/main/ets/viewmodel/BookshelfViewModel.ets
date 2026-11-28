@@ -880,16 +880,22 @@ export class BookshelfViewModel {
    * 返回删除本数；选中为空时是 0，不做任何 IO。
    */
   /** 当前可见的全部书（更新目录用：没勾书就更新全部可见书） */
-  allVisibleBooksForToc(): BookShelfItem[] {
+  /** 当前可见的全部书（导出书单/导入去重/下拉刷新用，含本地书） */
+  allVisibleBooks(): BookShelfItem[] {
     const cells: ShelfBookCell[] = this.dataSource.snapshot();
     const out: BookShelfItem[] = [];
     for (let i = 0; i < cells.length; i++) {
       const item: BookShelfItem | null = this.findBook(cells[i].bookUrl);
-      if (item !== null && item.canUpdate) {
+      if (item !== null) {
         out.push(item);
       }
     }
     return out;
+  }
+
+  /** 可更新目录的书（仅在线书源书，本地书 canUpdate=false） */
+  allVisibleBooksForToc(): BookShelfItem[] {
+    return this.allVisibleBooks().filter((b: BookShelfItem): boolean => b.canUpdate);
   }
 
   /**
