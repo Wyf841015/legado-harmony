@@ -18,6 +18,7 @@
  *      这套控件在真机上能点（bindMenu/SegmentButton 点不动）
  */
 import { router } from '@kit.ArkUI';
+import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
@@ -382,6 +383,7 @@ struct BookSourceEditPage {
               Text(TYPE_LABELS[this.typeIndex])
                 .fontSize(14)
                 .height(34)
+                .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .padding({ left: 12, right: 12 })
                 .backgroundColor(this.colors.surfaceContainerHigh)
                 .borderRadius(16)

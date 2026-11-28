@@ -402,6 +402,7 @@ struct HighlightGroupRulePage {
           Button(this.editingTagId > 0 ? '保存修改' : '添加')
             .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .height(38)
+            .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
             .onClick((): void => {
               this.saveTagRule();
@@ -410,6 +411,7 @@ struct HighlightGroupRulePage {
             Button('取消')
               .buttonStyle(ButtonStyleMode.TEXTUAL)
               .height(38)
+              .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ left: 8 })
               .onClick((): void => {
                 this.resetTagForm();
@@ -593,6 +595,7 @@ struct HighlightGroupRulePage {
             Column()
               .width(28)
               .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .borderRadius(16)
               .backgroundColor(c)
               .borderWidth(this.hlTextColor === c ? 2 : 0)
@@ -624,6 +627,7 @@ struct HighlightGroupRulePage {
             Column()
               .width(28)
               .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .borderRadius(16)
               .backgroundColor(c)
               .borderWidth(this.hlBgColor === c ? 2 : 0)
@@ -649,6 +653,7 @@ struct HighlightGroupRulePage {
           Button(this.editingHlId.length > 0 ? '保存修改' : '添加')
             .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .height(38)
+            .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
             .onClick((): void => {
               this.saveHlRule();
@@ -657,6 +662,7 @@ struct HighlightGroupRulePage {
             Button('取消')
               .buttonStyle(ButtonStyleMode.TEXTUAL)
               .height(38)
+              .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ left: 8 })
               .onClick((): void => {
                 this.resetHlForm();

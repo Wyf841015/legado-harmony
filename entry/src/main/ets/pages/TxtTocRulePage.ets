@@ -172,6 +172,7 @@ struct TxtTocRulePage {
         .fontSize(14)
         .fontColor(this.colors.primary)
         .height(32)
+        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 12, right: 12 })
         .borderRadius(16)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))

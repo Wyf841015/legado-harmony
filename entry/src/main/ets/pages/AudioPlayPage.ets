@@ -512,6 +512,7 @@ struct AudioPlayPage {
             Button('用浏览器打开')
               .buttonStyle(ButtonStyleMode.NORMAL)
               .height(40)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ top: 12 })
               .onClick((): void => {
                 router.pushUrl({

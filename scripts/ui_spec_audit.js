@@ -52,33 +52,48 @@ function walk(dir, out = []) {
   return out;
 }
 
-/** 逐字符扫描，跳过字符串/模板/注释 —— 统计括号和正则时不能把字面量算进去 */
+/**
+ * 逐字符扫描，跳过字符串/模板/注释 —— 统计括号和正则时不能把字面量算进去。
+ *
+ * **必须保留换行**：报告里要给出真实文件行号，供人工定位。早期版本把整段字符串
+ * 压成 `""` 导致行号漂移，报出来的行号和源码对不上，等于定位不了。
+ */
 function stripCode(text) {
   let out = '';
   let i = 0;
   const n = text.length;
+  const newlinesOf = (from, to) => {
+    let k = 0;
+    for (let j = from; j < to && j < n; j++) if (text[j] === '\n') k++;
+    return '\n'.repeat(k);
+  };
   while (i < n) {
     const c = text[i];
     const next = text[i + 1];
     if (c === '/' && next === '/') {
+      const start = i;
       while (i < n && text[i] !== '\n') i++;
+      out += newlinesOf(start, i);
       continue;
     }
     if (c === '/' && next === '*') {
+      const start = i;
       i += 2;
       while (i < n && !(text[i] === '*' && text[i + 1] === '/')) i++;
       i += 2;
+      out += newlinesOf(start, Math.min(i, n));
       continue;
     }
     if (c === "'" || c === '"' || c === '`') {
       const quote = c;
+      const start = i;
       i++;
       while (i < n) {
         if (text[i] === '\\') { i += 2; continue; }
         if (text[i] === quote) { i++; break; }
         i++;
       }
-      out += '""';
+      out += '""' + newlinesOf(start, Math.min(i, n));
       continue;
     }
     out += c;
@@ -199,24 +214,47 @@ for (const f of componentFiles) {
 /* 启发式：同一链上既有 .onClick 又写死了 height(<44) 的，视为热区不足 */
 
 let smallTargets = 0;
+// 组件开标签：用于判断「.height 是否属于 onClick 所在的那条链」
+const COMP_OPEN_RE = /^\s{0,40}(Text|Button|Row|Column|Stack|Flex|Image|Checkbox|Toggle|Slider|Counter|Search|List|ListItem|HIcon|Badge|Circle|Divider|Progress|LoadingProgress|Grid|Tabs|TabContent|Swiper|Radio|Rating|Blank|Scroll|SymbolGlyph|TextInput|TextArea|QRCode)\s*[({]/;
 for (const f of componentFiles) {
   const src = fs.readFileSync(f, 'utf8');
   const code = stripCode(src);
   const lines = code.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].includes('.onClick')) continue;
-    // 往回看 12 行找该组件的 .height(N)
-    for (let j = i; j >= Math.max(0, i - 12); j--) {
-      const m = lines[j].match(/\.height\(\s*([0-9]+)\s*\)/);
-      if (m !== null) {
-        const h = Number(m[1]);
-        if (h > 0 && h < TOUCH_MIN) {
-          smallTargets++;
-          add('P0', 'touch-target', f, `可点击元素高度 ${h}vp < ${TOUCH_MIN}vp（第 ${j + 1} 行附近）`,
-            '外层包 44vp 容器或用 responseRegion 扩热区');
-        }
+    // 向上找到**本条链**的组件开标签；只在开标签到 onClick 之间找 .height
+    let openAt = -1;
+    for (let j = i - 1; j >= Math.max(0, i - 40); j--) {
+      if (COMP_OPEN_RE.test(lines[j])) {
+        openAt = j;
         break;
       }
+    }
+    if (openAt < 0) continue;
+    for (let j = openAt; j <= i; j++) {
+      const m = lines[j].match(/\.height\(\s*([0-9]+)\s*\)/);
+      if (m === null) continue;
+      const h = Number(m[1]);
+      // 只有「自身写死小高度」才算热区不足；h<16 的多为分隔线/指示条，跳过
+      if (h >= 16 && h < TOUCH_MIN) {
+        // 已经用 responseRegion 把热区扩到 ≥44 的，算达标（规范推荐做法：
+        // 视觉尺寸不变、热区放大，不要逼着把 28vp 的 chip 做成 44vp 的胖按钮）
+        let expanded = false;
+        for (let k = j; k <= Math.min(lines.length - 1, i + 12); k++) {
+          const rr = lines[k].match(new RegExp('responseRegion\\(.*height\\s*:\\s*(?:HMOS_TOUCH_TARGET_MIN|([0-9]+))'));
+          if (rr !== null) {
+            const v = rr[1] === undefined ? 999 : Number(rr[1]);
+            if (v >= TOUCH_MIN) expanded = true;
+            break;
+          }
+        }
+        if (!expanded) {
+          smallTargets++;
+          add('P0', 'touch-target', f, `可点击元素高度 ${h}vp < ${TOUCH_MIN}vp（第 ${j + 1} 行）`,
+            '保持视觉不变，加 responseRegion 竖向扩到 44vp');
+        }
+      }
+      break;
     }
   }
 }

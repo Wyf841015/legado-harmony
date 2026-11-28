@@ -20,6 +20,7 @@
  */
 
 import { HIcon } from '../ui/HarmonyIcon';
+import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
@@ -727,6 +728,7 @@ export struct TtsEnginePage {
             .fontSize(META_FONT_SIZE)
             .fontColor(this.colors.error)
             .height(28)
+            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 6, right: 6 })
             .onClick((): void => {
               this.askDelete(config);
@@ -759,6 +761,7 @@ export struct TtsEnginePage {
           HIcon({ name: 'close', iconSize: 20, color: this.secondaryTextColor() })
             .width(36)
             .height(36)
+            .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .onClick((): void => {
               this.closeEditor();
             })

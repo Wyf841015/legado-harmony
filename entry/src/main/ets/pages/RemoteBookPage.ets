@@ -394,6 +394,7 @@ struct RemoteBookPage {
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .width('100%')
         .height(40)
+        .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .margin({ top: 10 })
         .enabled(!this.loading)
         .onClick((): void => {
@@ -411,6 +412,7 @@ struct RemoteBookPage {
         Button('保存')
           .buttonStyle(ButtonStyleMode.NORMAL)
           .height(40)
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ left: 8 })
           .enabled(this.baseUrl.trim().length > 0)
           .onClick((): void => {

@@ -18,6 +18,7 @@
  * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -984,6 +985,7 @@ struct BookSourcePage {
             HIcon({ name: 'close', iconSize: 18, color: this.colors.onSurfaceVariant })
               .width(28)
               .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .borderRadius(MD3_RADIUS_SMALL)
               .backgroundColor(this.pressedColor(this.colors.onSurface))
               .onClick(() => {
@@ -1005,6 +1007,7 @@ struct BookSourcePage {
               .fontColor(this.colors.onSurfaceVariant)
               .width(28)
               .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .textAlign(TextAlign.Center)
               .borderRadius(MD3_RADIUS_SMALL)
               .backgroundColor(this.pressedColor(this.colors.onSurface))

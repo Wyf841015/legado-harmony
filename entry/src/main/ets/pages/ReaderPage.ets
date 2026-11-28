@@ -18,6 +18,7 @@
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
 import { common } from '@kit.AbilityKit';
+import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
@@ -1586,6 +1587,7 @@ export struct ReaderPage {
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .width('90%')
         .height(40)
+        .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .margin({ top: 10 })
         .enabled(!this.translating)
         .onClick((): void => {
@@ -2185,6 +2187,7 @@ export struct ReaderPage {
                     ? this.vm.accentColor() : this.vm.panelColor())
                   .borderRadius(16)
                   .height(28)
+                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 12, right: 12 })
                   .margin({ right: 8 })
                   .onClick(() => {
@@ -2209,6 +2212,7 @@ export struct ReaderPage {
                     ? this.vm.accentColor() : this.vm.panelColor())
                   .borderRadius(16)
                   .height(28)
+                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 12, right: 12 })
                   .margin({ left: 8 })
                   .onClick(() => {
@@ -2232,6 +2236,7 @@ export struct ReaderPage {
                 Button(this.charsetBusy ? '切换中…' : '换编码')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(34)
+                  .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .fontSize(14)
                   .fontColor(this.vm.accentColor())
                   .enabled(!this.charsetBusy)
@@ -2383,6 +2388,7 @@ export struct ReaderPage {
                 Button('换间隔')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(34)
+                  .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .fontSize(14)
                   .fontColor(this.vm.accentColor())
                   .onClick((): void => {
@@ -2407,6 +2413,7 @@ export struct ReaderPage {
               Button(this.pageFlipLabelOf(this.pageFlip))
                 .buttonStyle(ButtonStyleMode.NORMAL)
                 .height(34)
+                .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .fontSize(14)
                 .fontColor(this.vm.accentColor())
                 .onClick((): void => {

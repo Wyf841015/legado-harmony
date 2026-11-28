@@ -25,7 +25,11 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+import {
+  HMOS_TITLE_BAR_HEIGHT,
+  HMOS_MARGIN_SIDE,
+  HMOS_TOUCH_TARGET_MIN
+} from '../theme/HmosTokens';
 
 
 @Entry
@@ -156,6 +160,7 @@ struct BackupPage {
                   .onChange((value: string): void => { this.backupPathInput = value; })
                 Button('解析')
                   .height(40).margin({ left: 8 })
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.brand'))
                   .enabled(this.backupPathInput.length > 0 && !this.vm.busy)
                   .onClick((): void => { this.doPreview(); })
@@ -192,6 +197,7 @@ struct BackupPage {
                 ForEach([0, 1, 2], (index: number) => {
                   Button(this.modeLabel(index), { type: ButtonType.Normal })
                     .height(36).layoutWeight(1).borderRadius(20)
+                    .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                     .backgroundColor(index === this.mergeModeIndex
                       ? $r('app.color.brand') : $r('app.color.fill'))
                     .fontColor(index === this.mergeModeIndex
@@ -257,6 +263,7 @@ struct BackupPage {
               Row({ space: 8 }) {
                 Button('测试连接', { type: ButtonType.Normal })
                   .height(40).layoutWeight(1).borderRadius(20)
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.fill'))
                   .fontColor($r('app.color.text1'))
                   .enabled(!this.vm.busy)
@@ -267,6 +274,7 @@ struct BackupPage {
                   })
                 Button('上传备份', { type: ButtonType.Normal })
                   .height(40).layoutWeight(1).borderRadius(20)
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.brand'))
                   .fontColor($r('app.color.scrim'))
                   .enabled(!this.vm.busy)

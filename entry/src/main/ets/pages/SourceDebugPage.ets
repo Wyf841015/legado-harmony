@@ -285,6 +285,7 @@ struct SourceDebugPage {
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.running ? this.colors.onSurfaceVariant : this.colors.onPrimary)
         .height(30)
+        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 16, right: 16 })
         .borderRadius(16)
         .backgroundColor(this.running ? this.colors.surfaceContainerHigh : this.colors.primary)

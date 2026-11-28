@@ -315,6 +315,7 @@ struct BookGroupPage {
               Button('新建')
                 .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .height(38)
+                .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .margin({ left: 8 })
                 .onClick((): void => {
                   this.createGroup();
@@ -345,6 +346,7 @@ struct BookGroupPage {
             Button(this.busy ? '处理中…' : '立即应用')
               .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .height(38)
+              .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .width('100%')
               .margin({ top: 10 })
               .enabled(!this.busy)

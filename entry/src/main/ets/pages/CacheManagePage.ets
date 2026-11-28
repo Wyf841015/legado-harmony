@@ -27,7 +27,11 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+import {
+  HMOS_TITLE_BAR_HEIGHT,
+  HMOS_MARGIN_SIDE,
+  HMOS_TOUCH_TARGET_MIN
+} from '../theme/HmosTokens';
 
 
 @Entry
@@ -262,6 +266,7 @@ struct CacheManagePage {
               Blank()
               Button(this.orphanScanning ? '扫描中…' : '扫描')
                 .height(36)
+                .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .enabled(!this.orphanScanning && !this.orphanDeleting)
                 .onClick((): void => {
                   this.scanOrphans();
@@ -288,6 +293,7 @@ struct CacheManagePage {
                   .fontSize(14)
                   .fontColor($r('app.color.brand'))
                   .height(32)
+                  .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 8, right: 8 })
                   .onClick((): void => {
                     const scan = this.orphanScan;
@@ -334,6 +340,7 @@ struct CacheManagePage {
 
               Button(this.orphanDeleting ? '清理中…' : '清理所选')
                 .height(38)
+                .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .width('100%')
                 .enabled(!this.orphanDeleting)
                 .margin({ top: 8 })
@@ -372,6 +379,7 @@ struct CacheManagePage {
                 .margin({ left: 8 })
               Blank()
               Button('清理').height(40)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.brand'))
                 .onClick((): void => { this.doClearByAge(); })
             }.width('100%').margin({ top: 8 })
@@ -387,6 +395,7 @@ struct CacheManagePage {
               Text('MB').fontSize(14).fontColor($r('app.color.text2')).margin({ left: 8 })
               Blank()
               Button('执行').height(40)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.brand'))
                 .onClick((): void => { this.doEnforceQuota(); })
             }.width('100%').margin({ top: 8 })
@@ -399,6 +408,7 @@ struct CacheManagePage {
               Blank()
               Button('全部清理', { type: ButtonType.Normal })
                 .height(40).borderRadius(20)
+                .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.warn_bg'))
                 .fontColor($r('app.color.warn'))
                 .onClick((): void => { this.systemConfirmDialog(); })
@@ -439,12 +449,14 @@ struct CacheManagePage {
 
                 Button(row.protected ? '取消保护' : '保护')
                   .height(36).fontSize(14)
+                  .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.fill'))
                   .fontColor(row.protected ? $r('app.color.warn') : $r('app.color.text2'))
                   .onClick((): void => { this.doToggleProtect(row); })
 
                 Button('清理')
                   .height(36).fontSize(14).margin({ left: 8 })
+                  .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.danger'))
                   .opacity(row.protected ? 0.4 : 1)
                   .onClick((): void => { this.doClearBook(row); })

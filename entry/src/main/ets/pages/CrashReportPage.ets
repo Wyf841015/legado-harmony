@@ -17,7 +17,11 @@ import {
 } from '../service/CrashRecorder';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
-import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+import {
+  HMOS_TITLE_BAR_HEIGHT,
+  HMOS_MARGIN_SIDE,
+  HMOS_TOUCH_TARGET_MIN
+} from '../theme/HmosTokens';
 
 @Entry
 @Component
@@ -142,6 +146,7 @@ struct CrashReportPage {
           HIcon({ name: 'back', iconSize: 20, color: $r('app.color.font_primary') })
         }
         .width(40).height(40)
+        .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .justifyContent(FlexAlign.Center)
         .accessibilityDescription('返回上一页')
         .onClick((): void => { router.back(); })
@@ -154,6 +159,7 @@ struct CrashReportPage {
             .fontSize(14)
             .fontColor($r('app.color.danger'))
             .height(40)
+            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 8, right: 8 })
             .onClick((): void => {
               this.confirmClearAll();
@@ -192,6 +198,7 @@ struct CrashReportPage {
               .fontSize(14)
               .fontColor($r('app.color.brand'))
               .height(32)
+              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .padding({ left: 8, right: 8 })
               .onClick((): void => {
                 this.copyDetail();
@@ -200,6 +207,7 @@ struct CrashReportPage {
               .fontSize(14)
               .fontColor($r('app.color.text3'))
               .height(32)
+              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .padding({ left: 8, right: 8 })
               .onClick((): void => {
                 this.detailName = '';
@@ -272,6 +280,7 @@ struct CrashReportPage {
                   .fontSize(12)
                   .fontColor($r('app.color.danger'))
                   .height(36)
+                  .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 8, right: 8 })
                   .onClick((): void => {
                     this.confirmDelete(record.fileName);

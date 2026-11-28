@@ -166,6 +166,7 @@ struct ExploreBooksPage {
               .fontSize(HMOS_FONT_CAPTION_L)
               .fontColor(kind.url === this.vm.kindUrl ? this.colors.onPrimary : this.colors.onSurfaceVariant)
               .height(32)
+              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .padding({ left: 14, right: 14 })
               .borderRadius(HMOS_RADIUS_FULL)
               .backgroundColor(kind.url === this.vm.kindUrl
@@ -294,6 +295,7 @@ struct ExploreBooksPage {
         Button('重试')
           .buttonStyle(ButtonStyleMode.NORMAL)
           .height(36)
+          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ top: 12 })
           .onClick((): void => {
             this.vm.retry().catch((e: Error) => {
@@ -325,6 +327,7 @@ struct ExploreBooksPage {
           Button(this.vm.loadingMore ? '加载中…' : '加载更多')
             .buttonStyle(ButtonStyleMode.NORMAL)
             .height(40)
+            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .width('100%')
             .enabled(!this.vm.loadingMore)
             .onClick((): void => {

@@ -422,6 +422,7 @@ struct RssArticleListPage {
         Button('立即刷新')
           .buttonStyle(ButtonStyleMode.NORMAL)
           .height(36)
+          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ top: 12 })
           .enabled(!this.vm.refreshing)
           .onClick((): void => {

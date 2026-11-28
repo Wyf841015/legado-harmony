@@ -460,6 +460,7 @@ struct BookVoiceCastingPage {
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.error)
             .height(28)
+            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 10, right: 10 })
             .borderRadius(HMOS_RADIUS_TAG)
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))

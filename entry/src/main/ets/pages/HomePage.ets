@@ -237,6 +237,7 @@ export struct HomePage {
               .fontSize(18)
               .width(32)
               .height(32)
+              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .textAlign(TextAlign.Center)
               .borderRadius(16)
               .backgroundColor(this.colors.surfaceContainerHigh)
@@ -250,6 +251,7 @@ export struct HomePage {
               .fontSize(18)
               .width(32)
               .height(32)
+              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .textAlign(TextAlign.Center)
               .borderRadius(16)
               .backgroundColor(this.colors.surfaceContainerHigh)
@@ -277,6 +279,7 @@ export struct HomePage {
             .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.onSurfaceVariant)
             .height(40)
+            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
             .onClick((): void => {
@@ -285,6 +288,7 @@ export struct HomePage {
           Button('保存')
             .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .height(40)
+            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
             .onClick((): void => {
               this.applyLayout();

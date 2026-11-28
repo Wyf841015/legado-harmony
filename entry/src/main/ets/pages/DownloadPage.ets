@@ -19,7 +19,11 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+import {
+  HMOS_TITLE_BAR_HEIGHT,
+  HMOS_MARGIN_SIDE,
+  HMOS_TOUCH_TARGET_MIN
+} from '../theme/HmosTokens';
 
 
 @Entry
@@ -161,6 +165,7 @@ struct DownloadPage {
                 .fontSize(14).fontColor($r('app.color.text2'))
               Blank()
               Button('清除').height(36).fontSize(14)
+              .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.fill'))
                 .fontColor($r('app.color.text2'))
                 .onClick((): void => {

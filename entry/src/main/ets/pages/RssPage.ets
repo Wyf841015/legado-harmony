@@ -238,6 +238,7 @@ export struct RssPage {
           .animation({ duration: 150, curve: Curve.FastOutSlowIn })
           .width(36)
           .height(36)
+          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.vm.setKeyword('');
           })

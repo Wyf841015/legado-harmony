@@ -302,6 +302,7 @@ struct TxtTocRulePreviewPage {
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
         .height(30)
+        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 12, right: 12 })
         .borderRadius(HMOS_RADIUS_FULL)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))

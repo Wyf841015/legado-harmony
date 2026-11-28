@@ -288,6 +288,7 @@ struct TtsCachePage {
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.onError)
             .height(30)
+            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 14, right: 14 })
             .borderRadius(HMOS_RADIUS_TAG)
             .backgroundColor(this.colors.error)

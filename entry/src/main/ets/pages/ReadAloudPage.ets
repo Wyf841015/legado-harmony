@@ -24,6 +24,7 @@
  */
 
 import { HIcon } from '../ui/HarmonyIcon';
+import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
@@ -571,6 +572,7 @@ export struct ReadAloudPage {
         Button(this.audioDownloading ? '合成中…' : '下载本章')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .height(34)
+          .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .enabled(!this.audioDownloading)
           .onClick((): void => {
             this.downloadChapterAudio();
@@ -1333,6 +1335,7 @@ export struct ReadAloudPage {
       HIcon({ name: 'close', iconSize: 20, color: this.colors.onErrorContainer })
         .width(32)
         .height(32)
+        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .onClick((): void => {
           this.errorText = '';
         })

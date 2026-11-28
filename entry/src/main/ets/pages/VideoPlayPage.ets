@@ -292,6 +292,7 @@ struct VideoPlayPage {
         Button(this.extracting ? '正在查找…' : '查找播放地址')
           .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .height(40)
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .enabled(!this.extracting)
           .onClick((): void => {
@@ -300,6 +301,7 @@ struct VideoPlayPage {
         Button('用浏览器打开')
           .buttonStyle(ButtonStyleMode.NORMAL)
           .height(40)
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .margin({ left: 10 })
           .onClick((): void => {

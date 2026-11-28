@@ -241,6 +241,7 @@ struct RssFavoritesPage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.groupFilter.length === 0 ? this.colors.onPrimary : this.colors.onSurfaceVariant)
           .height(30)
+          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .padding({ left: 12, right: 12 })
           .borderRadius(HMOS_RADIUS_FULL)
           .backgroundColor(this.groupFilter.length === 0
@@ -254,6 +255,7 @@ struct RssFavoritesPage {
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.groupFilter === g ? this.colors.onPrimary : this.colors.onSurfaceVariant)
             .height(30)
+            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 12, right: 12 })
             .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(this.groupFilter === g

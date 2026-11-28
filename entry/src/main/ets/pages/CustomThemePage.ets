@@ -267,6 +267,7 @@ struct CustomThemePage {
           Column()
             .width(30)
             .height(30)
+            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .borderRadius(16)
             .backgroundColor(c)
             .margin({ right: 8 })
@@ -301,6 +302,7 @@ struct CustomThemePage {
         Button('应用')
           .buttonStyle(ButtonStyleMode.NORMAL)
           .height(40)
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .onClick((): void => {
             this.applyNow();
@@ -308,6 +310,7 @@ struct CustomThemePage {
         Button('应用并保存')
           .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .height(40)
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .margin({ left: 10 })
           .onClick((): void => {

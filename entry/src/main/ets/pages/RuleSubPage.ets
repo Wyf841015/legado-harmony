@@ -548,6 +548,7 @@ struct RuleSubPage {
       .fontSize(HMOS_FONT_CAPTION_L)
       .fontColor(this.fType === type ? this.colors.onPrimary : this.colors.onSurfaceVariant)
       .height(30)
+      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .padding({ left: 12, right: 12 })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.fType === type ? this.colors.primary : this.colors.surfaceContainer)

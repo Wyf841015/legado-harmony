@@ -159,6 +159,7 @@ struct FileManagePage {
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(g.key === this.vm.activeKey ? this.colors.onPrimary : this.colors.onSurfaceVariant)
             .height(32)
+            .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 14, right: 14 })
             .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(g.key === this.vm.activeKey

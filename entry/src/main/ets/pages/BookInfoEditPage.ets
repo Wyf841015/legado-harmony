@@ -275,6 +275,7 @@ struct BookInfoEditPage {
         Button('从相册选封面')
           .buttonStyle(ButtonStyleMode.NORMAL)
           .height(38)
+          .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .onClick((): void => {
             this.pickCoverFromAlbum();
@@ -282,6 +283,7 @@ struct BookInfoEditPage {
         Button('清除')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .height(38)
+          .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ left: 8 })
           .onClick((): void => {
             this.clearCustomCover();

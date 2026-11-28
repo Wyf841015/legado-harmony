@@ -252,6 +252,7 @@ struct CastCapsuleStylePage {
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
         .height(30)
+        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 12, right: 12 })
         .borderRadius(16)
         .backgroundColor(this.colors.surfaceContainerHigh)
@@ -383,6 +384,7 @@ struct CastCapsuleStylePage {
               .fontColor(this.bgColor === c.value ? this.colors.primary : this.colors.onSurfaceVariant)
           }
           .height(28)
+          .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .padding({ left: 10, right: 10 })
           .borderRadius(16)
           .backgroundColor(this.bgColor === c.value
