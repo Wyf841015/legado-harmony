@@ -168,6 +168,8 @@ export struct SegmentedControl {
 
   /** 点击某段：不变就吞掉，变了才回写 + 回调 */
   private handleSelect(index: number): void {
+    console.info('[SEG] handleSelect index=' + index + ' enabled=' + this.isEnabled +
+      ' prev=' + this.activeIndex());
     this.pressedIndex = -1;
     if (!this.isEnabled) {
       return;
@@ -307,12 +309,24 @@ export struct SegmentedControl {
       .opacity(this.isEnabled ? 1 : SEGMENT_DISABLED_OPACITY)
   }
 
-  /** labels → 系统 SegmentButton 的按钮元组（2~3 段，超出按 3 段渲染） */
+  /**
+   * labels → 系统 SegmentButton 的按钮元组。
+   * 框架的 ItemRestriction 上限是 5 段（[T,T,T?,T?,T?]），超出部分不再展示。
+   */
   private buttonsTuple(): ItemRestriction<SegmentButtonTextItem> {
     const l0: string = this.labels.length > 0 ? this.labels[0] : '';
     const l1: string = this.labels.length > 1 ? this.labels[1] : '';
     const l2: string = this.labels.length > 2 ? this.labels[2] : '';
-    if (this.labels.length >= 3) {
+    const l3: string = this.labels.length > 3 ? this.labels[3] : '';
+    const l4: string = this.labels.length > 4 ? this.labels[4] : '';
+    const n: number = this.labels.length;
+    if (n >= 5) {
+      return [{ text: l0 }, { text: l1 }, { text: l2 }, { text: l3 }, { text: l4 }];
+    }
+    if (n === 4) {
+      return [{ text: l0 }, { text: l1 }, { text: l2 }, { text: l3 }];
+    }
+    if (n === 3) {
       return [{ text: l0 }, { text: l1 }, { text: l2 }];
     }
     return [{ text: l0 }, { text: l1 }];

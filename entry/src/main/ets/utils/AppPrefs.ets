@@ -26,6 +26,9 @@ export const PREF_READING_GOAL: string = 'readingGoalMinutes';
 /** 最近备份成功时间（毫秒时间戳，字符串形式存储便于跨类型） */
 export const PREF_LAST_BACKUP_AT: string = 'lastBackupAt';
 
+/** 翻页动画档位（0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画） */
+export const PREF_PAGE_FLIP_MODE: string = 'readerPageFlipMode';
+
 /** 默认阅读目标（分钟）—— 与上游 ReadingGoalCard 默认一致 */
 export const DEFAULT_READING_GOAL_MINUTES: number = 30;
 

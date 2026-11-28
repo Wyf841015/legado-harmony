@@ -22,6 +22,8 @@
  *   · 相册选图走 @kit.MediaLibraryKit 的 photoAccessHelper.PhotoViewPicker（API 26 静态形态），
  *     取消/无权限时静默回滚，不弹异常。
  */
+import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
+import { AppPrefs, PREF_PAGE_FLIP_MODE } from '../utils/AppPrefs';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   DARK_MODE_LABELS,
@@ -118,7 +120,7 @@ function resolveColors(): Md3ColorScheme {
 @Component
 struct SettingsPage {
   /** 全部派生状态与设置值都在这个 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
-  @State private vm: SettingsViewModel = new SettingsViewModel();
+  @State private vm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
   /** 主题色板（VM 的 ThemePublisher 写 AppStorage 后这里自动刷新） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
 
@@ -139,6 +141,12 @@ struct SettingsPage {
 
   /** 恢复默认的确认浮层是否展开 */
   @State private showResetConfirm: boolean = false;
+  /**
+   * 重绘信号：SettingsViewModel 的属性变更不保证被 build 观察到
+   * （通过方法读值时不建立依赖），所以所有 setter 都顺手 +1，
+   * 让页面整体重跑一遍，副标题/数值文案才会跟着变。
+   */
+  @State private tick: number = 0;
 
   /* ═══════════ 生命周期 ═══════════ */
 
@@ -146,6 +154,7 @@ struct SettingsPage {
     // 先同步系统深浅色，再读存档：跟随系统档要用到它
     this.vm.setSystemDark(this.readSystemDark());
     this.vm.load();
+    this.vm.applyTheme();
     this.syncFromVm();
   }
 
@@ -215,6 +224,7 @@ struct SettingsPage {
 
   /** 行距滑杆：拖动中只改内存，松手才落盘 */
   private onLineSpacingChange(event: SliderChangeEvent): void {
+    this.bump();
     this.vm.setLineSpacing(event.value);
     if (event.finished) {
       this.commit();
@@ -223,6 +233,7 @@ struct SettingsPage {
 
   /** 段距滑杆 */
   private onParagraphSpacingChange(event: SliderChangeEvent): void {
+    this.bump();
     this.vm.setParagraphSpacing(event.value);
     if (event.finished) {
       this.commit();
@@ -231,6 +242,7 @@ struct SettingsPage {
 
   /** 字间距滑杆 */
   private onLetterSpacingChange(event: SliderChangeEvent): void {
+    this.bump();
     this.vm.setLetterSpacing(event.value);
     if (event.finished) {
       this.commit();
@@ -239,10 +251,37 @@ struct SettingsPage {
 
   /** 页边距滑杆 */
   private onPagePaddingChange(event: SliderChangeEvent): void {
+    this.bump();
     this.vm.setPagePadding(event.value);
     if (event.finished) {
       this.commit();
     }
+  }
+
+
+  /** 重绘信号 +1（所有改设置的地方都调一次） */
+  private bump(): void {
+    this.tick = this.tick + 1;
+  }
+
+  /** 行距文案（读 @State，不用 vm，避免方法读值不建立依赖导致数字不刷新） */
+  private lineSpacingLabel(): string {
+    return `${Math.round(this.lineSpacing * 10) / 10} 倍`;
+  }
+
+  /** 段距文案 */
+  private paragraphSpacingLabel(): string {
+    return `${this.paragraphSpacing} vp`;
+  }
+
+  /** 字间距文案 */
+  private letterSpacingLabel(): string {
+    return `${Math.round(this.letterSpacing * 10) / 10} fp`;
+  }
+
+  /** 页边距文案 */
+  private pagePaddingLabel(): string {
+    return `${this.pagePadding} vp`;
   }
 
   /** 滑杆拖拽结束（兜底：某些动作只发 drag 状态不发 finished） */
@@ -254,6 +293,7 @@ struct SettingsPage {
 
   /** 首行缩进步进器 */
   private onFirstLineIndentChange(value: number): void {
+    this.bump();
     this.vm.setFirstLineIndent(value);
     this.commit();
   }
@@ -284,6 +324,7 @@ struct SettingsPage {
 
   /** 深浅色分段切换 */
   private onDarkModeChange(event: SegmentChangeEvent): void {
+    this.bump();
     this.vm.setDarkModeAt(event.index);
     this.commit();
   }
@@ -350,15 +391,35 @@ struct SettingsPage {
   /* ── 翻页 / 高级事件 ── */
 
   /** 翻页方式分段切换 */
-  private onPageFlipChange(event: SegmentChangeEvent): void {
-    this.vm.setPageFlipAt(event.index);
+  /** 菜单选档：写 vm + 刷新 UI + 广播 + 落盘 */
+  private applyPageFlip(index: number): void {
+    this.bump();
+    this.vm.setPageFlipAt(index);
+    this.pageFlipIndex = this.vm.pageFlipIndex();
     this.commit();
-    // 阅读页用 @StorageLink('readerPageFlipMode') 监听，切换后立即生效
+    AppStorage.setOrCreate('readerPageFlipMode', this.pageFlipIndex);
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.setNumber(ctx, PREF_PAGE_FLIP_MODE, this.pageFlipIndex).catch((): void => {
+    });
+  }
+
+  private onPageFlipChange(event: SegmentChangeEvent): void {
+    console.info('[FLIP] onChange index=' + event.index);
+    this.vm.setPageFlipAt(event.index);
+    // 同步 @State，否则副标题「当前：…」和选中态不会刷新
+    this.pageFlipIndex = this.vm.pageFlipIndex();
+    this.commit();
+    // 阅读页用 @StorageLink('readerPageFlipMode') 监听，切换后立即生效；
+    // 同时写 preferences 落盘，重启后保留
     AppStorage.setOrCreate('readerPageFlipMode', event.index);
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.setNumber(ctx, PREF_PAGE_FLIP_MODE, event.index).catch((): void => {
+    });
   }
 
   /** 繁简转换分段切换 */
   private onChineseConvertChange(event: SegmentChangeEvent): void {
+    this.bump();
     this.vm.setChineseConvertAt(event.index);
     this.commit();
   }
@@ -487,7 +548,7 @@ struct SettingsPage {
         MdListItem({
           title: '行距',
           subtitle: '行高 = 字号 × 行距',
-          value: this.vm.lineSpacingText(),
+          value: this.lineSpacingLabel(),
           showDivider: true,
           colors: this.colors,
         })
@@ -513,7 +574,7 @@ struct SettingsPage {
         MdListItem({
           title: '段距',
           subtitle: '段落之间的空隙',
-          value: this.vm.paragraphSpacingText(),
+          value: this.paragraphSpacingLabel(),
           showDivider: true,
           colors: this.colors,
         })
@@ -539,7 +600,7 @@ struct SettingsPage {
         MdListItem({
           title: '字间距',
           subtitle: '0 为字库默认，负值收紧',
-          value: this.vm.letterSpacingText(),
+          value: this.letterSpacingLabel(),
           showDivider: true,
           colors: this.colors,
         })
@@ -565,7 +626,7 @@ struct SettingsPage {
         MdListItem({
           title: '页边距',
           subtitle: '正文左右留白',
-          value: this.vm.pagePaddingText(),
+          value: this.pagePaddingLabel(),
           showDivider: true,
           colors: this.colors,
         })
@@ -739,18 +800,29 @@ struct SettingsPage {
           showDivider: true,
           colors: this.colors,
         })
-        Column() {
-          SegmentedControl({
-            labels: PAGE_FLIP_LABELS,
-            selectedIndex: $pageFlipIndex,
-            colors: this.colors,
-            onChange: (e: SegmentChangeEvent): void => {
-              this.onPageFlipChange(e);
-            },
-          })
+        // 系统 Select 选档（bindMenu / SegmentButton 在真机上都点不动，Select 是项目里已验证可用的表单控件）
+        Row() {
+          Select([
+            { value: PAGE_FLIP_LABELS[0] },
+            { value: PAGE_FLIP_LABELS[1] },
+            { value: PAGE_FLIP_LABELS[2] },
+            { value: PAGE_FLIP_LABELS[3] },
+            { value: PAGE_FLIP_LABELS[4] }
+          ])
+            .selected(this.pageFlipIndex)
+            .value(this.vm.pageFlipLabel())
+            .font({ size: 15 })
+            .fontColor(this.colors.primary)
+            .selectedOptionFontColor(this.colors.primary)
+            .optionFontColor(this.colors.onSurface)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .onSelect((index: number) => {
+              this.applyPageFlip(index);
+            })
+          Blank()
         }
         .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 10 })
+        .padding({ left: 16, right: 16, bottom: 12 })
       }
       .width('100%')
       .backgroundColor(this.colors.surfaceContainerLow)
@@ -1221,6 +1293,13 @@ struct SettingsPage {
     Navigation() {
     Stack() {
       Column() {
+
+        // 依赖占位：读一次 tick，任何设置变更都会让整页重绘
+        // （SettingsViewModel 的属性变更不会自动被 build 观察到，numeric 文案会卡住）
+        Text(`${this.tick}`)
+          .height(0)
+          .opacity(0)
+          .accessibilityLevel('no')
 
         Scroll() {
           Column() {

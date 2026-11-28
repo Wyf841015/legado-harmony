@@ -17,8 +17,10 @@
  * 因此本页**不使用 Scroller**：进度靠 ViewModel 累计 onScroll 的增量，
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
+import { common } from '@kit.AbilityKit';
+import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
-import { PageFlipMode } from '../viewmodel/SettingsViewModel';
+import { PageFlipMode, SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { router, window } from '@kit.ArkUI';
 import {
   ReadBookViewModel,
@@ -249,13 +251,18 @@ export struct ReaderPage {
   }
 
   private handleContentTap(x: number, width: number, y: number = -1): void {
-    console.info('[TAP] content x=' + Math.round(x) + ' y=' + Math.round(y) +
-      ' w=' + Math.round(width));
+    // 拖拽中/刚拖完：忽略这次由手势补发的点击
+    if (this.turnDir !== 0 || Date.now() - this.lastDragEndAt < 350) {
+      return;
+    }
     const safeWidth: number = width > 0 ? width : FALLBACK_VIEWPORT_WIDTH;
     if (this.dispatchTopBar(x, y, safeWidth)) {
       return;
     }
     const zone: TapZone = this.vm.tapZoneOf(x / safeWidth);
+    console.info('[TURN] tap zone=' + zone + ' off=' + Math.round(this.currentOffsetY()) +
+      ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.pageFlip +
+      ' content=' + Math.round(this.contentHeight));
     if (zone === TapZone.MENU) {
       this.menuVisible = !this.menuVisible;
       return;
@@ -292,6 +299,12 @@ export struct ReaderPage {
   private neighborScroller: Scroller = new Scroller();
   /** 拖拽起始 offset（手势累计位移以按下点为基准） */
   private dragStartOffset: number = 0;
+  /**
+   * 上一次拖拽结束的时间戳。
+   * 真机实测：横向滑动手势结束后系统还会补发一次 onClick，
+   * 若不过滤，会出现「往右滑（想看上一页）却又被点击逻辑推去下一页」。
+   */
+  private lastDragEndAt: number = 0;
 
   private currentOffsetY(): number {
     try {
@@ -314,6 +327,10 @@ export struct ReaderPage {
     if (this.pageFlip === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? -w * p : w * p;
     }
+    // 视差：上层只走 22%（下层同步跟进，视觉上像两层错开）
+    if (this.pageFlip === PageFlipMode.PARALLAX) {
+      return this.turnDir > 0 ? -w * p : w * p;
+    }
     return 0;
   }
 
@@ -330,6 +347,10 @@ export struct ReaderPage {
     if (this.pageFlip === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? w * (1 - p) : -w * (1 - p);
     }
+    // 视差：下层按 22% 跟随（上游 ReaderParallaxPolicy.movementFraction）
+    if (this.pageFlip === PageFlipMode.PARALLAX) {
+      return this.turnDir > 0 ? w * (1 - p) * 0.22 : -w * (1 - p) * 0.22;
+    }
     return 0;
   }
 
@@ -337,6 +358,14 @@ export struct ReaderPage {
   private currentOpacity(): number {
     if (this.pageFlip === PageFlipMode.NONE && this.turnDir !== 0) {
       return 0;
+    }
+    return 1;
+  }
+
+  /** 邻页透明度：淡入淡出档用（上游 FADE 的 next.alpha = progress） */
+  private neighborOpacity(): number {
+    if (this.pageFlip === PageFlipMode.FADE) {
+      return this.turnProgress;
     }
     return 1;
   }
@@ -367,6 +396,8 @@ export struct ReaderPage {
     if (!forward && target >= from) {
       return false;
     }
+    console.info('[TURN] start forward=' + forward + ' from=' + Math.round(from) +
+      ' target=' + Math.round(target) + ' dur=' + this.turnDuration(this.viewportWidth));
     this.turnDir = forward ? 1 : -1;
     this.turnToOffset = target;
     this.turnProgress = 0;
@@ -386,6 +417,7 @@ export struct ReaderPage {
   /** 收尾：真实内容挪到目标页，再复位过渡状态（顺序不能反，否则会闪回） */
   private commitTurn(): void {
     const target: number = this.turnToOffset;
+    console.info('[TURN] commit -> ' + Math.round(target));
     this.turnProgress = 0;
     this.turnDir = 0;
     try {
@@ -425,11 +457,14 @@ export struct ReaderPage {
 
   /** 松手：进度 ≥ 0.35 或甩速 ≥ 900 提交，否则回弹（上游 release 判定） */
   private onTurnDragEnd(velocityX: number): void {
+    this.lastDragEndAt = Date.now();
     if (this.turnDir === 0 || this.pageFlip === PageFlipMode.SCROLL) {
       this.turnDir = 0;
       this.turnProgress = 0;
       return;
     }
+    console.info('[TURN] dragEnd dir=' + this.turnDir + ' p=' + this.turnProgress.toFixed(2) +
+      ' v=' + Math.round(velocityX) + ' target=' + Math.round(this.turnToOffset));
     const velocityCommits: boolean = this.turnDir > 0 ? velocityX <= -900 : velocityX >= 900;
     const commit: boolean = this.turnProgress >= 0.35 || velocityCommits;
     const from: number = this.turnProgress;
@@ -457,6 +492,42 @@ export struct ReaderPage {
     });
   }
 
+  /** 翻页档位文案 */
+  private pageFlipLabelOf(mode: number): string {
+    if (mode === PageFlipMode.SLIDE) {
+      return '滑动';
+    }
+    if (mode === PageFlipMode.PARALLAX) {
+      return '视差';
+    }
+    if (mode === PageFlipMode.FADE) {
+      return '淡入淡出';
+    }
+    if (mode === PageFlipMode.SCROLL) {
+      return '滚动';
+    }
+    if (mode === PageFlipMode.NONE) {
+      return '无动画';
+    }
+    return '覆盖';
+  }
+
+  /** 点一下切到下一档（0→1→2→3→4→0），并落盘 */
+  private cyclePageFlip(): void {
+    const next: number = (this.pageFlip + 1) % 5;
+    this.pageFlip = next;
+    AppStorage.setOrCreate('readerPageFlipMode', next);
+    // 写进设置本体（SettingsViewModel + 落盘 store），与设置页共用同一份配置
+    try {
+      const svm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
+      svm.load();
+      svm.setPageFlipAt(next);
+      svm.save();
+    } catch (e) {
+      console.error('[TURN] save pageFlip failed: ' + e);
+    }
+  }
+
   /** 邻页层：只渲染不接手势，避免抢走当前页的点击/滚动 */
   @Builder
   neighborLayer() {
@@ -464,10 +535,11 @@ export struct ReaderPage {
       Scroll(this.neighborScroller) {
         Column({ space: this.paragraphGap() }) {
           ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
-            Text(paragraph)
+            Text(this.vm.paragraphText(paragraph, index === 0))
               .width('100%')
               .fontSize(this.vm.bodyFontSize())
               .lineHeight(this.vm.bodyLineHeight())
+              .letterSpacing(this.vm.bodyLetterSpacing())
               .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
               .fontFamily(this.vm.fontFamily)
               .textAlign(TextAlign.Start)
@@ -475,8 +547,8 @@ export struct ReaderPage {
         }
         .width('100%')
         .padding({
-          left: BODY_PADDING_H,
-          right: BODY_PADDING_H,
+          left: this.vm.bodyPaddingH(),
+          right: this.vm.bodyPaddingH(),
           top: BODY_PADDING_V,
           bottom: BODY_PADDING_V * 3
         })
@@ -974,6 +1046,23 @@ export struct ReaderPage {
             }
             .width('100%')
 
+            // 翻页动画档位（设置页的分段/菜单控件在真机点不动，这里用 Button 循环）
+            Row() {
+              Text('翻页动画')
+                .fontSize(14)
+                .fontColor(this.vm.textColor())
+              Blank()
+              Button(this.pageFlipLabelOf(this.pageFlip))
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .height(34)
+                .fontSize(13)
+                .fontColor(this.vm.accentColor())
+                .onClick((): void => {
+                  this.cyclePageFlip();
+                })
+            }
+            .width('100%')
+
             // 正文净化 / 重新分段
             Row() {
               Text('替换净化')
@@ -1017,7 +1106,8 @@ export struct ReaderPage {
       // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
       Stack() {
         // 下一页垫在当前页下面（覆盖效果要能露出它）
-        if (this.turnDir > 0 && this.pageFlip !== PageFlipMode.SCROLL && this.vm.paragraphs.length > 0) {
+        if (this.turnDir > 0 && this.pageFlip !== PageFlipMode.SCROLL
+          && this.pageFlip !== PageFlipMode.FADE && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
           }
@@ -1083,10 +1173,11 @@ export struct ReaderPage {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
                 ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
-                  Text(paragraph)
+                  Text(this.vm.paragraphText(paragraph, index === 0))
                     .width('100%')
                     .fontSize(this.vm.bodyFontSize())
                     .lineHeight(this.vm.bodyLineHeight())
+                    .letterSpacing(this.vm.bodyLetterSpacing())
                     .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
                     .fontFamily(this.vm.fontFamily)
                     .textAlign(TextAlign.Start)
@@ -1094,8 +1185,8 @@ export struct ReaderPage {
               }
               .width('100%')
               .padding({
-                left: BODY_PADDING_H,
-                right: BODY_PADDING_H,
+                left: this.vm.bodyPaddingH(),
+                right: this.vm.bodyPaddingH(),
                 top: BODY_PADDING_V,
                 bottom: BODY_PADDING_V * 3
               })
@@ -1123,13 +1214,15 @@ export struct ReaderPage {
           }, (chapterIndex: number) => `body-${chapterIndex}`)
         }
         // 上一页盖在当前页上面（从左侧滑入）
-        if (this.turnDir < 0 && this.pageFlip !== PageFlipMode.SCROLL && this.vm.paragraphs.length > 0) {
+        if (this.turnDir !== 0 && (this.turnDir < 0 || this.pageFlip === PageFlipMode.FADE)
+          && this.pageFlip !== PageFlipMode.SCROLL && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
           }
           .width('100%')
           .height('100%')
           .translate({ x: this.neighborTranslationX() })
+          .opacity(this.neighborOpacity())
           .backgroundColor(this.vm.backgroundColor())
         }
       }
@@ -1147,6 +1240,7 @@ export struct ReaderPage {
             this.onTurnDragEnd(event.velocityX);
           })
           .onActionCancel(() => {
+            this.lastDragEndAt = Date.now();
             this.turnDir = 0;
             this.turnProgress = 0;
           })

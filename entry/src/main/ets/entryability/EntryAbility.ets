@@ -11,6 +11,8 @@
  * `DB_NOT_INITIALIZED`。除此之外页面各管各的。
  */
 
+import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
+import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { AbilityConstant, UIAbility, Want, common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
@@ -41,7 +43,8 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    // 翻页动画默认档（设置页会覆盖：0 覆盖 / 1 滑动 / 2 无动画 / 3 滚动）
+    // 翻页动画档位：preferences 落盘（AppStorage 只是进程内镜像）
+    // 0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画
     AppStorage.setOrCreate('readerPageFlipMode', 0);
     hilog.info(DOMAIN, TAG, 'onCreate, launchReason=%{public}d', launchParam.launchReason);
 
@@ -66,6 +69,19 @@ export default class EntryAbility extends UIAbility {
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'CookieStore init failed: %{public}s', `${e}`);
     }
+
+    // 设置落盘：预读 preferences 到内存缓存（SettingsStore 是同步接口，必须先加载）
+    // 读完把翻页档位广播到 AppStorage，阅读页的 @StorageLink 会自动更新
+    PrefsSettingsStore.init(this.context)
+      .then((): void => {
+        // 设置全部落盘在 preferences 里：启动即加载并应用，否则主题/翻页等重启就回默认
+        const vm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
+        vm.load();
+        vm.applyTheme();
+        AppStorage.setOrCreate('readerPageFlipMode', vm.pageFlipIndex());
+      })
+      .catch((): void => {
+      });
 
     // 数据库初始化放在这里（不是 onWindowStageCreate）：
     // 页面 build 期间就要查书架，早一点开始能少一次等待

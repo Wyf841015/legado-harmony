@@ -62,6 +62,8 @@ import {
 } from '../theme/ReaderTheme';
 import {
   PAGE_ANIM_COVER,
+  PAGE_ANIM_FADE,
+  PAGE_ANIM_PARALLAX,
   PAGE_ANIM_NONE,
   PAGE_ANIM_SCROLL,
   PAGE_ANIM_SLIDE,
@@ -139,16 +141,20 @@ export enum PageFlipMode {
   COVER = 0,
   /** 滑动（PAGE_ANIM_SLIDE） */
   SLIDE = 1,
-  /** 无动画（PAGE_ANIM_NONE） */
-  NONE = 2,
+  /** 视差（PAGE_ANIM_PARALLAX）：下层按 22% 位移跟随 */
+  PARALLAX = 2,
+  /** 淡入淡出（PAGE_ANIM_FADE） */
+  FADE = 3,
   /** 滚动（PAGE_ANIM_SCROLL） */
-  SCROLL = 3,
+  SCROLL = 4,
+  /** 无动画（PAGE_ANIM_NONE）：保留枚举以兼容历史配置，设置页不再提供该档 */
+  NONE = 5,
 }
 
 /** 深浅色档位文案（顺序 = DarkModeSetting） */
 export const DARK_MODE_LABELS: string[] = ['跟随系统', '强制浅色', '强制深色'];
 /** 翻页方式文案（顺序 = PageFlipMode） */
-export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '无动画', '滚动'];
+export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入淡出', '滚动'];
 /** 繁简转换文案（顺序 = core/BookChapter 的 CHINESE_CONVERT_*） */
 export const SETTINGS_CHINESE_CONVERT_LABELS: string[] = ['不转换', '繁转简', '简转繁'];
 /** 阅读背景预设名（顺序 = backgroundPalette()） */
@@ -246,7 +252,8 @@ export function normalizeDarkMode(value: number): number {
 /** 翻页方式归一：越界 → 覆盖（legado 默认动画也是覆盖） */
 export function normalizePageFlipMode(value: number): number {
   const v: number = Math.round(value);
-  if (v === PageFlipMode.SLIDE || v === PageFlipMode.NONE || v === PageFlipMode.SCROLL) {
+  if (v === PageFlipMode.SLIDE || v === PageFlipMode.PARALLAX
+    || v === PageFlipMode.FADE || v === PageFlipMode.SCROLL) {
     return v;
   }
   return PageFlipMode.COVER;
@@ -1049,6 +1056,10 @@ export class SettingsViewModel {
         return PAGE_ANIM_NONE;
       case PageFlipMode.SCROLL:
         return PAGE_ANIM_SCROLL;
+      case PageFlipMode.PARALLAX:
+        return PAGE_ANIM_PARALLAX;
+      case PageFlipMode.FADE:
+        return PAGE_ANIM_FADE;
       default:
         return PAGE_ANIM_COVER;
     }
@@ -1060,9 +1071,14 @@ export class SettingsViewModel {
       case PAGE_ANIM_SLIDE:
         return PageFlipMode.SLIDE;
       case PAGE_ANIM_NONE:
-        return PageFlipMode.NONE;
+        // 设置页已不再提供「无动画」档，历史配置统一落到滚动（观感最接近无翻页动画）
+        return PageFlipMode.SCROLL;
       case PAGE_ANIM_SCROLL:
         return PageFlipMode.SCROLL;
+      case PAGE_ANIM_PARALLAX:
+        return PageFlipMode.PARALLAX;
+      case PAGE_ANIM_FADE:
+        return PageFlipMode.FADE;
       default:
         return PageFlipMode.COVER;
     }
@@ -1378,7 +1394,12 @@ export class SettingsViewModel {
 
   /** 翻页方式文案 */
   pageFlipLabel(): string {
-    return PAGE_FLIP_LABELS[this.pageFlipIndex()];
+    const idx: number = this.pageFlipIndex();
+    // 越界保护：历史配置可能落在已下线的档位（如「无动画」），不能让 UI 渲染出 undefined
+    if (idx < 0 || idx >= PAGE_FLIP_LABELS.length) {
+      return PAGE_FLIP_LABELS[PageFlipMode.COVER];
+    }
+    return PAGE_FLIP_LABELS[idx];
   }
 
   /** 繁简档位下标 */

@@ -21,6 +21,8 @@
  * 所以凡是「会算错」的东西都在本文件里：三路章节加载链、进度换算、段落切分、
  * 替换净化、繁简转换、点击分区判定。ReaderPage 的 build() 只做绑定。
  */
+import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
+import { SETTINGS_STORE_KEY, SettingsViewModel } from './SettingsViewModel';
 import { Book } from '../core/Book';
 import {
   BookChapter,
@@ -285,6 +287,12 @@ export class ReaderSettings {
   chineseConvert: number = CHINESE_CONVERT_NONE;
   /** 全局默认是否启用替换净化（单本书的 ReadConfig.useReplaceRule 优先） */
   replaceRuleDefault: boolean = true;
+  /** 字间距（fp，0 = 字库默认）：设置页 letterSpacing 同名字段 */
+  letterSpacing: number = 0;
+  /** 左右页边距（vp）：设置页 pagePadding 同名字段 */
+  pagePadding: number = 20;
+  /** 首行缩进字符数：设置页 firstLineIndent 同名字段 */
+  firstLineIndent: number = 2;
 
   constructor(src?: ReaderSettings) {
     if (src !== undefined) {
@@ -295,6 +303,9 @@ export class ReaderSettings {
       this.themeMode = src.themeMode;
       this.chineseConvert = src.chineseConvert;
       this.replaceRuleDefault = src.replaceRuleDefault;
+      this.letterSpacing = src.letterSpacing;
+      this.pagePadding = src.pagePadding;
+      this.firstLineIndent = src.firstLineIndent;
     }
   }
 
@@ -458,6 +469,12 @@ export class ReadBookViewModel {
 
   // ────────── 排版设置（扁平） ──────────
   fontSize: number = READER_FONT_SIZE_DEFAULT;
+  /** 字间距（fp，0 = 字库默认）—— 与设置页 letterSpacing 同名 */
+  letterSpacing: number = 0;
+  /** 左右页边距（vp）—— 与设置页 pagePadding 同名 */
+  pagePadding: number = 20;
+  /** 首行缩进字符数（0 = 不缩进）—— 与设置页 firstLineIndent 同名 */
+  firstLineIndent: number = 2;
   lineSpacing: number = READER_LINE_SPACING_DEFAULT;
   paragraphSpacing: number = READER_PARAGRAPH_SPACING_DEFAULT;
   fontFamily: string = '';
@@ -1597,10 +1614,19 @@ export class ReadBookViewModel {
   async loadSettings(): Promise<void> {
     let text: string = '';
     this.mark('1a:settings-read');
+    // 与设置页共用同一份配置（preferences 的 readingSettings）：之前这里只读文件 store，
+    // 导致设置页调的排版在阅读页完全不生效
     try {
-      text = await this.settingsStore.read();
+      text = new PrefsSettingsStore().readString(SETTINGS_STORE_KEY);
     } catch (e) {
       text = '';
+    }
+    if (text.length === 0) {
+      try {
+        text = await this.settingsStore.read();
+      } catch (e) {
+        text = '';
+      }
     }
     this.mark('1b:settings-parsed len=' + text.length);
     const settings: ReaderSettings = ReaderSettings.fromJson(text);
@@ -1608,6 +1634,9 @@ export class ReadBookViewModel {
     this.fontSize = settings.fontSize;
     this.lineSpacing = settings.lineSpacing;
     this.paragraphSpacing = settings.paragraphSpacing;
+    this.letterSpacing = settings.letterSpacing;
+    this.pagePadding = settings.pagePadding;
+    this.firstLineIndent = settings.firstLineIndent;
     this.fontFamily = settings.fontFamily;
     this.themeMode = settings.themeMode;
     this.chineseConvert = settings.chineseConvert;
@@ -1621,6 +1650,9 @@ export class ReadBookViewModel {
     s.fontSize = this.fontSize;
     s.lineSpacing = this.lineSpacing;
     s.paragraphSpacing = this.paragraphSpacing;
+    s.letterSpacing = this.letterSpacing;
+    s.pagePadding = this.pagePadding;
+    s.firstLineIndent = this.firstLineIndent;
     s.fontFamily = this.fontFamily;
     s.themeMode = this.themeMode;
     s.chineseConvert = this.chineseConvert;
@@ -1630,9 +1662,25 @@ export class ReadBookViewModel {
   }
 
   /** 落盘（设置变更后自动调用；失败只提示） */
+  /**
+   * 保存排版设置。
+   *
+   * 之前写的是独立的文件 store，而设置页写的是 preferences 的 readingSettings，
+   * 两份配置各写各的 → 谁后写谁生效，用户看到「设置页调了阅读页不变」。
+   * 现在统一写同一份 AppSettings JSON（只覆盖阅读相关的几个字段，其余保持不动）。
+   */
   async saveSettings(): Promise<void> {
     try {
-      await this.settingsStore.write(this.snapshotSettings().toJson());
+      const svm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
+      svm.load();
+      svm.setFontSize(this.fontSize);
+      svm.setLineSpacing(this.lineSpacing);
+      svm.setParagraphSpacing(this.paragraphSpacing);
+      svm.setLetterSpacing(this.letterSpacing);
+      svm.setPagePadding(this.pagePadding);
+      svm.setFirstLineIndent(this.firstLineIndent);
+      svm.setChineseConvert(this.chineseConvert);
+      svm.save();
     } catch (raw) {
       this.noticeText = '设置保存失败：' + reasonOf(raw);
     }
@@ -1808,6 +1856,35 @@ export class ReadBookViewModel {
   /** 段间距（vp） */
   paragraphGap(): number {
     return this.paragraphSpacing;
+  }
+
+  /** 正文左右页边距（vp）：设置页可调，限制在合理区间避免正文被挤成一条线 */
+  bodyPaddingH(): number {
+    return clampNumber(Math.round(this.pagePadding), 8, 64);
+  }
+
+  /**
+   * 段落显示文本：按首行缩进字符数在段首补全角空格。
+   * ArkUI 的 Text 没有 textIndent，用全角空格是阅读类应用的通用做法。
+   */
+  paragraphText(raw: string, isTitle: boolean): string {
+    if (isTitle) {
+      return raw;
+    }
+    const n: number = clampNumber(Math.round(this.firstLineIndent), 0, 4);
+    if (n <= 0 || raw.length === 0) {
+      return raw;
+    }
+    let pad: string = '';
+    for (let i = 0; i < n; i++) {
+      pad += '\u3000';
+    }
+    return pad + raw;
+  }
+
+  /** 正文字间距（fp）：0 = 字库默认 */
+  bodyLetterSpacing(): number {
+    return clampNumber(this.letterSpacing, -2, 8);
   }
 
   /** 章标题字号（fp）：比正文大 6，上限 40 */
