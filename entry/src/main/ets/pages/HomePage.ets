@@ -24,6 +24,10 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ToastHelper } from '../ui/ToastHelper';
+import {
+  HomeCardId, HomeCardLayout, HOME_CARD_TITLES, defaultHomeLayout,
+  loadHomeLayout, saveHomeLayout
+} from '../viewmodel/HomeCardLayout';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -55,10 +59,24 @@ export struct HomePage {
   @State private vm: HomeViewModel = new HomeViewModel(null);
   /** 阅读目标编辑弹窗 */
   @State private showGoalEditor: boolean = false;
+  /** 首页卡片布局（顺序 + 显隐） */
+  @State private layout: HomeCardLayout = defaultHomeLayout();
+  /** 组件管理面板是否展开 */
+  @State private showLayoutSheet: boolean = false;
+  /** 面板里的草稿（确认才落盘） */
+  @State private draft: HomeCardLayout = defaultHomeLayout();
   @State private goalInput: string = '';
 
   aboutToAppear(): void {
     this.boot();
+    const ctx = getContext(this) as common.UIAbilityContext;
+    loadHomeLayout(ctx).then((l: HomeCardLayout) => {
+      this.layout = l;
+      this.draft = l.clone();
+    }).catch((): void => {
+      this.layout = defaultHomeLayout();
+      this.draft = defaultHomeLayout();
+    });
   }
 
   onPageShow(): void {
@@ -121,23 +139,26 @@ export struct HomePage {
 
         Scroll() {
           Column() {
-            // ── 最近阅读 ──
-            this.recentCard()
-
-            // ── 累计阅读 / 阅读时长（带图标并排）──
-            Row() {
-              this.statCard('\u25A5', '累计阅读', `${this.vm.totalReadBooks}`, '本')
-              Blank().width(HMOS_GAP_CARD)
-              this.statCard('\u25F4', '阅读时长', this.vm.totalHoursText(), '小时')
-            }
-            .width('100%')
-            .margin({ top: HMOS_GAP_CARD })
-
-            // ── 今日阅读目标（环形 + 铅笔编辑）──
-            this.goalCard()
-
-            // ── WebDAV 备份（显示最近备份时间）──
-            this.backupCard()
+            // 卡片按用户保存的顺序/显隐渲染（首页组件管理）
+            ForEach(this.layout.order, (cardId: number) => {
+              if (this.layout.isVisible(cardId)) {
+                if (cardId === HomeCardId.RECENT) {
+                  this.recentCard()
+                } else if (cardId === HomeCardId.STATS) {
+                  Row() {
+                    this.statCard('\u25A5', '累计阅读', `${this.vm.totalReadBooks}`, '本')
+                    Blank().width(HMOS_GAP_CARD)
+                    this.statCard('\u25F4', '阅读时长', this.vm.totalHoursText(), '小时')
+                  }
+                  .width('100%')
+                  .margin({ top: HMOS_GAP_CARD })
+                } else if (cardId === HomeCardId.GOAL) {
+                  this.goalCard()
+                } else if (cardId === HomeCardId.BACKUP) {
+                  this.backupCard()
+                }
+              }
+            }, (cardId: number) => `${cardId}-${this.layout.isVisible(cardId)}`)
 
             Blank().height(HMOS_GAP_SECTION)
           }
@@ -157,6 +178,125 @@ export struct HomePage {
       if (this.showGoalEditor) {
         this.goalEditorOverlay()
       }
+
+      if (this.showLayoutSheet) {
+        this.layoutSheet()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+
+  /* ═══════════ 首页组件管理（显隐 + 排序） ═══════════ */
+
+  private titleOfCard(id: number): string {
+    return id >= 0 && id < HOME_CARD_TITLES.length ? HOME_CARD_TITLES[id] : `卡片 ${id}`;
+  }
+
+  private applyLayout(): void {
+    const next: HomeCardLayout = this.draft.clone();
+    this.layout = next;
+    this.showLayoutSheet = false;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    saveHomeLayout(ctx, next).then((ok: boolean) => {
+      ToastHelper.short(ok ? '首页布局已保存' : '保存失败，仅本次生效');
+    });
+  }
+
+  @Builder
+  layoutSheet() {
+    Stack() {
+      // 遮罩：点击关闭不保存
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick((): void => {
+          this.showLayoutSheet = false;
+        })
+
+      Column() {
+        Text('首页组件')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 4 })
+        Text('开关控制显隐，箭头调整顺序')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 12 })
+
+        ForEach(this.draft.order, (cardId: number, idx: number) => {
+          Row() {
+            Text(this.titleOfCard(cardId))
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .layoutWeight(1)
+
+            Text('\u2191')
+              .fontSize(18)
+              .width(32)
+              .height(32)
+              .textAlign(TextAlign.Center)
+              .borderRadius(16)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+              .opacity(idx === 0 ? 0.35 : 1)
+              .onClick((): void => {
+                if (this.draft.moveUp(cardId)) {
+                  this.draft = this.draft.clone();
+                }
+              })
+            Text('\u2193')
+              .fontSize(18)
+              .width(32)
+              .height(32)
+              .textAlign(TextAlign.Center)
+              .borderRadius(16)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+              .margin({ left: 6 })
+              .opacity(idx === this.draft.order.length - 1 ? 0.35 : 1)
+              .onClick((): void => {
+                if (this.draft.moveDown(cardId)) {
+                  this.draft = this.draft.clone();
+                }
+              })
+            Toggle({ type: ToggleType.Switch, isOn: this.draft.isVisible(cardId) })
+              .margin({ left: 10 })
+              .onChange((on: boolean): void => {
+                this.draft.setVisible(cardId, on);
+                this.draft = this.draft.clone();
+              })
+          }
+          .width('100%')
+          .height(48)
+          .alignItems(VerticalAlign.Center)
+        }, (cardId: number) => `layout-${cardId}`)
+
+        Row() {
+          Text('恢复默认')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .height(40)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => {
+              this.draft = defaultHomeLayout();
+            })
+          Button('保存')
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .height(40)
+            .layoutWeight(1)
+            .onClick((): void => {
+              this.applyLayout();
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+      }
+      .width('88%')
+      .padding(HMOS_GAP_CARD)
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerLow)
     }
     .width('100%')
     .height('100%')
@@ -184,7 +324,8 @@ export struct HomePage {
         .margin({ right: 8 })
         .accessibilityDescription('首页组件')
         .onClick((): void => {
-          ToastHelper.short('首页组件管理即将开放（自定义卡片显隐与排序）');
+          this.draft = this.layout.clone();
+          this.showLayoutSheet = true;
         })
       Stack() {
           HIcon({ name: 'more', iconSize: 20,

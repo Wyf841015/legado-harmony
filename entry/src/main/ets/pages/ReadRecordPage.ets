@@ -12,6 +12,10 @@
  */
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookDao } from '../data/dao/BookDao';
+import { Book } from '../core/Book';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -287,12 +291,36 @@ struct ReadRecordPage {
     .backgroundColor(this.colors.surfaceContainerLow)
     .alignItems(VerticalAlign.Top)
     .onClick((): void => {
-      ToastHelper.short('按记录跳到上次阅读位置的功能即将开放');
+      this.openBookRecord(row);
     })
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteName = row.bookName;
       this.deleteAuthor = row.bookAuthor;
     }))
+  }
+
+  /**
+   * 按记录打开书籍：ReadRecord 只存书名+作者（联合主键），
+   * 所以先去书架按 name+author 找 Book，再进阅读页 —— 阅读页本身会恢复到
+   * 上次的章节与位置，这就是上游「点阅读记录继续读」的行为。
+   */
+  private openBookRecord(row: ReadRecordRow): void {
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      const dao: BookDao = new BookDao(store);
+      return dao.getBookByNameAuthor(row.bookName, row.bookAuthor);
+    }).then((book: Book | null) => {
+      if (book === null) {
+        ToastHelper.short(`书架里没有《${row.bookName}》，无法继续阅读`);
+        return;
+      }
+      const params: Record<string, ESObject> = { 'bookUrl': book.bookUrl };
+      const options: router.RouterOptions = { url: 'pages/ReaderPage', params: params };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开阅读页失败：' + `${raw}`);
+      });
+    }).catch((e: Error) => {
+      ToastHelper.short(`打开失败：${e.message}`);
+    });
   }
 
   @Builder

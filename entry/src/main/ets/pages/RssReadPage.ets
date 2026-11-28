@@ -76,7 +76,31 @@ struct RssReadPage {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       this.articleDao = new RssArticleDao(store);
       this.starDao = new RssStarDao(store);
-      const found: RssArticle | null = await this.articleDao.findOne(this.origin, this.link);
+      let found: RssArticle | null = await this.articleDao.findOne(this.origin, this.link);
+      if (found === null) {
+        // 收藏夹里的文章可能已经从 rssArticles 清掉（按源清缓存时），回落到收藏表
+        const stars: RssStar[] = this.starDao === null ? [] : await this.starDao.all();
+        for (let i = 0; i < stars.length; i++) {
+          if (stars[i].origin === this.origin && stars[i].link === this.link) {
+            const star: RssStar = stars[i];
+            const revived: RssArticle = new RssArticle();
+            revived.origin = star.origin;
+            revived.sort = star.sort;
+            revived.title = star.title;
+            revived.link = star.link;
+            revived.pubDate = star.pubDate;
+            revived.description = star.description;
+            revived.content = star.content;
+            revived.image = star.image;
+            revived.group = star.group;
+            revived.variable = star.variable;
+            revived.type = star.type;
+            revived.read = true;
+            found = revived;
+            break;
+          }
+        }
+      }
       if (found === null) {
         this.error = '找不到这篇文章（可能已从订阅源删除）';
         this.loading = false;

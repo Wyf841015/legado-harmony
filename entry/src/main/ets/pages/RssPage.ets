@@ -495,8 +495,13 @@ export struct RssPage {
         ToastHelper.short('打开编辑器失败：' + `${raw}`);
       });
     } else if (kind === 'login') {
-      // 本工程没有 WebView 登录容器：如实说明，不假装能做
-      ToastHelper.short('该工程未移植网页登录容器（WebView），暂不支持订阅源登录');
+      // 复用通用登录页：列出配了 loginUrl 的订阅源 → WebView 打开 → 存 cookie
+      const options: router.RouterOptions = {
+        url: 'pages/SourceLoginPage', params: { 'type': 'rss' } as Record<string, ESObject>
+      };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开登录页失败：' + `${raw}`);
+      });
     } else if (kind === 'toggle') {
       this.vm.toggleEnabled(url).then((): void => {
         this.afterVmChange();

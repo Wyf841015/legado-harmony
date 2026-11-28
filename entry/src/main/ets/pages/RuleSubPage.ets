@@ -15,6 +15,8 @@
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
+import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+import { ReplaceRule } from '../core/ReplaceRule';
 import { DbProvider } from '../data/db/DbProvider';
 import { RuleSubDao } from '../data/dao/RssExtraDaos';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
@@ -155,9 +157,30 @@ struct RuleSubPage {
         return;
       }
 
-      // type=2（替换规则）本工程尚无替换规则包格式，明确拒绝而不是瞎猜
+      // type=2：替换规则包。格式与上游一致 —— JSON 数组，元素字段对齐 ReplaceRule
       if (r.type === RULE_SUB_TYPE_REPLACE_RULE) {
-        ToastHelper.short('替换规则包的远程导入尚未移植');
+        const parsed: ReplaceRule[] = parseReplaceRules(body);
+        if (parsed.length === 0) {
+          ToastHelper.short('没有解析到替换规则（期望 JSON 数组，字段见替换净化页）');
+          return;
+        }
+        const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+        const ruleDao: ReplaceRuleDao = new ReplaceRuleDao(store);
+        let added: number = 0;
+        for (let i = 0; i < parsed.length; i++) {
+          const rule: ReplaceRule = parsed[i];
+          if (rule.name.length === 0 || rule.pattern.length === 0) {
+            continue;
+          }
+          // 导入的规则一律当新规则（id=0 走自增），避免覆盖本机同 id 的规则
+          await ruleDao.insert(toReplaceRuleRow(rule));
+          added++;
+        }
+        if (this.dao !== null) {
+          await this.dao.markUpdated(r.id, Date.now());
+          await this.load();
+        }
+        ToastHelper.short(`已导入替换规则 ${added} 条`);
         return;
       }
 
@@ -599,4 +622,68 @@ struct RuleSubPage {
     .justifyContent(FlexAlign.Center)
     .backgroundColor($r('app.color.scrim'))
   }
+}
+
+/**
+ * 解析替换规则包。
+ *
+ * 上游 RuleSub 拉下来的替换规则就是 `ReplaceRule` 的 JSON 数组；也兼容：
+ *   · 单个对象（只有一条规则）
+ *   · `{ "replaceRules": [...] }` 包裹形态（部分社区规则包这么写）
+ * 解析失败的条目直接跳过，不因为一条坏数据整包失败。
+ */
+function parseReplaceRules(body: string): ReplaceRule[] {
+  const out: ReplaceRule[] = [];
+  const text: string = body.trim();
+  if (text.length === 0) {
+    return out;
+  }
+  let items: string[] = [];
+  try {
+    if (text.startsWith('[')) {
+      const arr: Record<string, ESObject>[] = JSON.parse(text) as Record<string, ESObject>[];
+      for (let i = 0; i < arr.length; i++) {
+        items.push(JSON.stringify(arr[i]));
+      }
+    } else {
+      const obj: Record<string, ESObject> = JSON.parse(text) as Record<string, ESObject>;
+      const wrapped: ESObject = obj.replaceRules;
+      if (Array.isArray(wrapped)) {
+        const arr = wrapped as Record<string, ESObject>[];
+        for (let i = 0; i < arr.length; i++) {
+          items.push(JSON.stringify(arr[i]));
+        }
+      } else {
+        items.push(JSON.stringify(obj));
+      }
+    }
+  } catch (e) {
+    return out;
+  }
+  for (let i = 0; i < items.length; i++) {
+    const rule: ReplaceRule | null = ReplaceRule.replaceRuleFromJson(items[i]);
+    if (rule !== null) {
+      out.push(rule);
+    }
+  }
+  return out;
+}
+
+/** core/ReplaceRule → DAO 的 ReplaceRuleRow（ArkTS 不支持结构类型，必须逐字段映射） */
+function toReplaceRuleRow(src: ReplaceRule): ReplaceRuleRow {
+  const row: ReplaceRuleRow = new ReplaceRuleRow();
+  row.id = 0;
+  row.name = src.name;
+  row.group = src.group;
+  row.pattern = src.pattern;
+  row.replacement = src.replacement;
+  row.scope = src.scope;
+  row.scopeTitle = src.scopeTitle;
+  row.scopeContent = src.scopeContent;
+  row.excludeScope = src.excludeScope;
+  row.isEnabled = src.isEnabled;
+  row.isRegex = src.isRegex;
+  row.timeoutMillisecond = src.timeoutMillisecond;
+  row.sortOrder = src.sortOrder;
+  return row;
 }

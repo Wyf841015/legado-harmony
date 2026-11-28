@@ -332,7 +332,13 @@ struct RssFavoritesPage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
-      ToastHelper.short('文章阅读页尚未移植，收藏内容可在后续版本的订阅文章列表打开');
+      const params: Record<string, ESObject> = {
+        'origin': s.origin, 'link': s.link, 'title': s.title
+      };
+      const options: router.RouterOptions = { url: 'pages/RssReadPage', params: params };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开文章失败：' + `${raw}`);
+      });
     })
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteOrigin = s.origin;

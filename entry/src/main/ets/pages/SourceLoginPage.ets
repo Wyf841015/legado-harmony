@@ -24,6 +24,8 @@ import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { RssSourceDao } from '../data/dao/RssSourceDao';
+import { RssSource } from '../core/RssSource';
 import { BookSource } from '../core/BookSource';
 import { CookieStore } from '../net/CookieStore';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -79,10 +81,23 @@ struct SourceLoginPage {
   @State private clearName: string = '';
 
   private dao: BookSourceDao | null = null;
+  private rssDao: RssSourceDao | null = null;
+  /** 登录对象类型：'book' = 书源（默认）/ 'rss' = 订阅源 */
+  @State private loginType: string = 'book';
 
   aboutToAppear(): void {
+    // 路由参数 type 区分书源登录 / 订阅源登录（上游 SourceLoginType 同一套）
+    const params: ESObject = router.getParams();
+    if (params !== undefined && params !== null) {
+      const record = params as Record<string, ESObject>;
+      const t: ESObject = record['type'];
+      if (typeof t === 'string' && (t as string).length > 0) {
+        this.loginType = t as string;
+      }
+    }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new BookSourceDao(store);
+      this.rssDao = new RssSourceDao(store);
       return this.load();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
@@ -96,6 +111,10 @@ struct SourceLoginPage {
     this.isLoading = true;
     this.loadError = '';
     try {
+      if (this.loginType === 'rss') {
+        this.rows = await this.loadRssRows();
+        return;
+      }
       const all: BookSource[] = await this.dao.all();
       const rows: LoginRow[] = [];
       for (let i = 0; i < all.length; i++) {
@@ -126,10 +145,39 @@ struct SourceLoginPage {
     }
   }
 
+  /** 订阅源登录行（字段与书源同构：名字/地址/loginUrl/启用/是否已有 cookie） */
+  private async loadRssRows(): Promise<LoginRow[]> {
+    const rows: LoginRow[] = [];
+    if (this.rssDao === null) {
+      return rows;
+    }
+    const all: RssSource[] = await this.rssDao.allSources();
+    for (let i = 0; i < all.length; i++) {
+      const s: RssSource = all[i];
+      const loginUrl: string = s.loginUrl;
+      if (this.onlyLoginSources && loginUrl.length === 0) {
+        continue;
+      }
+      let has: boolean = false;
+      let len: number = 0;
+      try {
+        has = CookieStore.hasCookie(s.sourceUrl);
+        if (has) {
+          len = CookieStore.getCookieSync(s.sourceUrl).length;
+        }
+      } catch (e) {
+        has = false;
+      }
+      rows.push(new LoginRow(s.sourceName, s.sourceUrl, loginUrl, s.enabled, has, len));
+    }
+    return rows;
+  }
+
   /** 打开登录页：复用 WebView 的 cookieKey 模式 */
   private openLogin(row: LoginRow): void {
     if (row.loginUrl.length === 0) {
-      ToastHelper.short('该书源没有配置登录地址（loginUrl）');
+      ToastHelper.short(this.loginType === 'rss'
+        ? '该订阅源没有配置登录地址（loginUrl）' : '该书源没有配置登录地址（loginUrl）');
       return;
     }
     router.pushUrl({
