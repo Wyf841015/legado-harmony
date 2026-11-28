@@ -24,6 +24,7 @@ import { PageCurlOverlay } from '../ui/PageCurlOverlay';
 import { PageCurlGeometry } from '../core/PageCurlGeometry';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
+import { ToastHelper } from '../ui/ToastHelper';
 import { PageFlipMode, SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { router, window } from '@kit.ArkUI';
 import {
@@ -882,6 +883,27 @@ export struct ReaderPage {
   }
 
   /** 打开目录（系统半模态） */
+  /**
+   * 打开朗读控制页。
+   * 朗读链路（切句 / 预取 / 跨章衔接 / TTS 引擎）在 readaloud + playback 里早已完备，
+   * 缺的只是这个入口 —— 带当前书地址与章节过去即可。
+   */
+  private openReadAloud(): void {
+    if (this.vm.bookUrl.length === 0) {
+      ToastHelper.short('书籍信息还没加载好，稍后再试');
+      return;
+    }
+    const params: Record<string, ESObject> = {
+      'bookUrl': this.vm.bookUrl,
+      'chapterIndex': this.vm.chapterIndex,
+      'segmentIndex': 0
+    };
+    const options: router.RouterOptions = { url: 'pages/ReadAloudPage', params: params };
+    router.pushUrl(options).catch((raw: ESObject): void => {
+      ToastHelper.short('打开朗读失败：' + `${raw}`);
+    });
+  }
+
   private openToc(): void {
     this.tocVisible = true;
     this.sheetMode = 1;
@@ -1028,6 +1050,14 @@ export struct ReaderPage {
         .height(TOUCH_TARGET)
         .onClick(() => {
           this.openToc();
+        })
+      Button('朗读')
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontSize(15)
+        .fontColor(this.vm.panelForeground())
+        .height(TOUCH_TARGET)
+        .onClick(() => {
+          this.openReadAloud();
         })
       Button('Aa')
         .buttonStyle(ButtonStyleMode.TEXTUAL)
