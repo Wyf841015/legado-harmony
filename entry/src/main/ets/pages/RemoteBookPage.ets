@@ -24,6 +24,8 @@ import {
   RemoteEntryRow, sortEntries, joinDir, parentDir, breadcrumbsOf, baseNameOf
 } from '../viewmodel/RemoteBookViewModel';
 import { AppPrefs } from '../utils/AppPrefs';
+import { ServerDao, serverLabelOf } from '../data/dao/ServerDao';
+import { Server, ServerWebDavConfig } from '../core/Server';
 import { FileUtils } from '../utils/FileUtils';
 import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/LocalBookLoader';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE } from '../core/Book';
@@ -64,6 +66,9 @@ struct RemoteBookPage {
   @State private errorText: string = '';
   @State private connected: boolean = false;
   @State private importing: string = '';
+  /** 已保存的服务器（多套连接配置，密码不落盘） */
+  @State private servers: Server[] = [];
+  @State private serverName: string = '';
 
   private repo: BookRepository | null = null;
 
@@ -84,9 +89,75 @@ struct RemoteBookPage {
     }).catch((): void => {});
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.repo = new BookRepository(store);
+      return this.loadServers();
     }).catch((e: Error) => {
       this.errorText = `数据库未就绪：${e.message}`;
     });
+  }
+
+  private async loadServers(): Promise<void> {
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: ServerDao = new ServerDao(store);
+      this.servers = await dao.all();
+    } catch (e) {
+      this.servers = [];
+    }
+  }
+
+  /** 用某条已存服务器的地址/账号填表（密码仍需手输） */
+  private applyServer(server: Server): void {
+    const cfg: ServerWebDavConfig | null = server.getWebDavConfig();
+    if (cfg === null) {
+      ToastHelper.short('这条服务器没有可用配置');
+      return;
+    }
+    this.baseUrl = cfg.url;
+    this.username = cfg.username;
+    this.password = '';
+    this.serverName = serverLabelOf(server);
+    ToastHelper.short('已带入地址与账号，请补密码');
+  }
+
+  /** 把当前填写内容存成一条服务器（密码刻意不写库） */
+  private async saveServer(): Promise<void> {
+    const url: string = this.baseUrl.trim();
+    if (url.length === 0) {
+      ToastHelper.short('先填地址再保存');
+      return;
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: ServerDao = new ServerDao(store);
+      const cfg: ServerWebDavConfig = {
+        url: url,
+        username: this.username.trim(),
+        // 传进去也只是为了让实体结构完整：DAO 写库前会统一剥掉密码
+        password: this.password
+      };
+      const name: string = this.serverName.trim().length > 0
+        ? this.serverName.trim() : url;
+      const sort: number = await dao.nextSortNumber();
+      await dao.saveWebDav(name, cfg, sort);
+      await this.loadServers();
+      ToastHelper.short('已保存（密码不入库，下次需重输）');
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`保存失败：${err.message}`);
+    }
+  }
+
+  private async removeServer(server: Server): Promise<void> {
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: ServerDao = new ServerDao(store);
+      await dao.delete(server.id);
+      await this.loadServers();
+      ToastHelper.short('已删除');
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`删除失败：${err.message}`);
+    }
   }
 
   private client(): WebDavClient {
@@ -243,11 +314,54 @@ struct RemoteBookPage {
   @Builder
   formCard() {
     Column() {
-      Text('WebDAV 连接')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.tertiary)
+      Row() {
+        Text('WebDAV 连接')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .layoutWeight(1)
+        Text('密码从不保存')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ bottom: 6 })
+
+      // 已存服务器：点一下带地址与账号（密码仍需手输）
+      if (this.servers.length > 0) {
+        Scroll() {
+          Row() {
+            ForEach(this.servers, (server: Server, i: number) => {
+              Row() {
+                Text(serverLabelOf(server))
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.primary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .constraintSize({ maxWidth: 150 })
+                Text('\u00D7')
+                  .fontSize(HMOS_FONT_CAPTION_L)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .padding({ left: 6, right: 2 })
+                  .onClick((): void => {
+                    this.removeServer(server);
+                  })
+              }
+              .padding({ left: 10, right: 8, top: 4, bottom: 4 })
+              .margin({ right: 6 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+              .onClick((): void => {
+                this.applyServer(server);
+              })
+            }, (server: Server, i: number) => `srv-${server.id}-${i}`)
+          }
+        }
         .width('100%')
-        .margin({ bottom: 6 })
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .margin({ bottom: 8 })
+      }
       TextInput({ text: this.baseUrl, placeholder: 'https://dav.example.com/dav' })
         .height(40)
         .fontSize(HMOS_FONT_BODY_S)
@@ -285,6 +399,27 @@ struct RemoteBookPage {
         .onClick((): void => {
           this.loadDir();
         })
+
+      Row() {
+        TextInput({ text: this.serverName, placeholder: '给这台服务器起个名字' })
+          .height(40)
+          .fontSize(HMOS_FONT_BODY_S)
+          .layoutWeight(1)
+          .onChange((v: string): void => {
+            this.serverName = v;
+          })
+        Button('保存')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .height(40)
+          .margin({ left: 8 })
+          .enabled(this.baseUrl.trim().length > 0)
+          .onClick((): void => {
+            this.saveServer();
+          })
+      }
+      .width('100%')
+      .margin({ top: 8 })
+      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
