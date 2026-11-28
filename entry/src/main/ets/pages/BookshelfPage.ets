@@ -102,6 +102,7 @@ struct BookshelfPage {
   /** 排序浮层是否展开 */
   @State private showSortPanel: boolean = false;
   @State private showLayoutPanel: boolean = false;
+  @State private isRefreshing: boolean = false;
   @State private showBookListExport: boolean = false;
   @State private showBookListImport: boolean = false;
   @State private bookListJson: string = '';
@@ -239,8 +240,16 @@ struct BookshelfPage {
       this.vm.toggleSelect(cell.bookUrl);
       return;
     }
-    this.vm.enterEditMode();
-    this.vm.toggleSelect(cell.bookUrl);
+    // 对齐上游：普通态长按进书籍详情（不是进多选）。多选从「选择模式」菜单进入。
+    const params: Record<string, Object> = {
+      'bookUrl': cell.bookUrl,
+      'name': cell.name,
+      'author': cell.author,
+      'originName': cell.originName
+    };
+    router.pushUrl({ url: 'pages/BookInfoPage', params: params }).catch((e: Error): void => {
+      ToastHelper.long(`打开书籍详情失败：${e.message}`);
+    });
   }
 
   /** 打开阅读页：阅读页属 P4.2，尚未落地，这里如实提示而不是假装跳转 */
@@ -416,6 +425,24 @@ struct BookshelfPage {
     });
   }
 
+  /** 下拉刷新：对齐上游 AppPullToRefresh —— 更新当前组目录（限量），失败不阻断 */
+  private pullRefresh(): void {
+    if (this.vm.isEditMode) {
+      this.isRefreshing = false;
+      return;
+    }
+    const targets = this.vm.allVisibleBooksForToc();
+    if (targets.length === 0) {
+      this.isRefreshing = false;
+      return;
+    }
+    this.vm.refreshToc(targets.map((b): string => b.bookUrl)).then((): void => {
+      this.isRefreshing = false;
+    }).catch((): void => {
+      this.isRefreshing = false;
+    });
+  }
+
   /* ═══════════ UI ═══════════ */
 
   build() {
@@ -427,10 +454,11 @@ struct BookshelfPage {
         }
         this.groupTabBar()
 
-        if (this.vm.isLoading && !this.vm.loadedOnce) {
-          Column() {
-            LoadingView({
-              state: LoadingState.LOADING,
+        Refresh({ refreshing: this.isRefreshing, offset: 60, friction: 80 }) {
+          if (this.vm.isLoading && !this.vm.loadedOnce) {
+            Column() {
+              LoadingView({
+                state: LoadingState.LOADING,
               message: '正在加载书架…',
               colors: this.colors
             })
@@ -476,7 +504,9 @@ struct BookshelfPage {
           this.gridBody()
         } else {
           this.listBody()
+          }
         }
+        .onRefreshing(() => { this.pullRefresh(); })
 
         if (this.vm.isEditMode) {
           this.selectionBar()
@@ -580,7 +610,8 @@ struct BookshelfPage {
           .accessibilityDescription('更多菜单')
           // 对齐上游 legado BookshelfScreen.kt 的 moreActions（11 项，顺序一致）
           .bindMenu([
-            { value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
+            { value: '全局搜索', action: () => { this.openSourceSearch(); } },
+{ value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
             { value: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
             { value: '更新目录', action: () => { this.refreshToc(); } },
             { value: '布局设置', action: () => { this.showLayoutPanel = true; } },
