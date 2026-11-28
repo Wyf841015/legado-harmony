@@ -127,8 +127,11 @@ export struct ReaderPage {
 
   /** 退出前保存进度 */
   private persistAndLeave(): void {
-    this.vm.saveProgress(true);
+    // 先返回，进度异步保存：onBackPress 同步路径里若有 DB 写会卡住真机返回键。
     router.back();
+    this.vm.saveProgress(true).catch((raw: ESObject): void => {
+      console.warn('[ReaderPage] 返回时进度保存失败: ' + `${raw}`);
+    });
   }
 
   /** 重试（正文拉取失败时 LoadingView 的按钮） */
