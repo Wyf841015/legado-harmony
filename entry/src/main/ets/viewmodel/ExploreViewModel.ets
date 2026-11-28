@@ -130,6 +130,8 @@ export class ExploreViewModel {
   loadedOnce: boolean = false;
   lastMessage: string = '';
 
+  /** 搜索关键字（本地过滤） */
+  keyword: string = '';
   isEmpty: boolean = false;
   emptyText: string = '当前没有发现源！';
 
@@ -238,8 +240,15 @@ export class ExploreViewModel {
       row.status = ExploreKindStatus.JS_REQUIRED;
       return row;
     }
+    // 既不是 JSON 也不是 JS 的，多半就是一条普通地址规则（含 {{page}} 占位）：
+    // 上游把这种 exploreUrl 当成「单分类」用源自己的地址取列表，这里按「全部」处理。
     if (!raw.startsWith('[') && !raw.startsWith('{')) {
-      row.status = ExploreKindStatus.JS_REQUIRED;
+      if (lower.startsWith('http') || raw.indexOf('{{') >= 0 || raw.startsWith('/')) {
+        row.kinds = [new ExploreKindRow('全部', raw)];
+        row.status = ExploreKindStatus.PARSED;
+        return row;
+      }
+      row.status = ExploreKindStatus.UNKNOWN;
       return row;
     }
     try {
@@ -265,12 +274,30 @@ export class ExploreViewModel {
     }
   }
 
+  /** 关键字过滤（按书源名/分组，本地筛选，不联网） */
+  setKeyword(keyword: string): void {
+    this.keyword = keyword.trim();
+    this.rebuildVisible();
+  }
+
+  /** 关键字是否命中（源名或分组名包含即算命中） */
+  private matchKeyword(s: BookSource): boolean {
+    const kw: string = this.keyword.toLowerCase();
+    if (s.bookSourceName.toLowerCase().indexOf(kw) >= 0) {
+      return true;
+    }
+    return s.bookSourceGroup.toLowerCase().indexOf(kw) >= 0;
+  }
+
   /** 重建可见行（含每个源的分类解析结果与展开态） */
   rebuildVisible(): void {
     const rows: ExploreSourceRow[] = [];
     for (let i = 0; i < this.sources.length; i++) {
       const s: BookSource = this.sources[i];
       if (!this.matchGroup(s)) {
+        continue;
+      }
+      if (this.keyword.length > 0 && !this.matchKeyword(s)) {
         continue;
       }
       const parsed: ExploreSourceRow = this.parseKinds(s.exploreUrl);

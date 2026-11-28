@@ -3,6 +3,7 @@
     "pages/MainTabsPage",
     "pages/ReaderPage",
     "pages/BookInfoPage",
+    "pages/ExploreBooksPage",
     "pages/SearchPage",
     "pages/BookSourcePage",
     "pages/SettingsPage",

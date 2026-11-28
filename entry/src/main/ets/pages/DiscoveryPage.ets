@@ -47,6 +47,10 @@ export struct DiscoveryPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: ExploreViewModel = new ExploreViewModel(null);
+  /** 搜索框是否展开 */
+  @State private showSearch: boolean = false;
+  /** 搜索关键字（按书源名/分组本地过滤） */
+  @State private keyword: string = '';
 
   aboutToAppear(): void {
     this.boot();
@@ -149,7 +153,11 @@ export struct DiscoveryPage {
         .margin({ left: 6 })
         .accessibilityDescription('搜索')
         .onClick((): void => {
-          ToastHelper.short('发现搜索即将开放');
+          this.showSearch = !this.showSearch;
+          if (!this.showSearch) {
+            this.keyword = '';
+            this.vm.setKeyword('');
+          }
         })
       // 分组切换（对应上游顶部中间的切换按钮）
       Text('\u21C4')
@@ -188,6 +196,68 @@ export struct DiscoveryPage {
     .alignItems(VerticalAlign.Center)
     .backgroundColor(this.colors.surface)
     .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /** 进某个源的发现列表（不带分类 = 用它自己的 exploreUrl） */
+  private openSource(row: ExploreSourceRow): void {
+    const params: Record<string, ESObject> = {
+      'sourceUrl': row.url,
+      'sourceName': row.name,
+      'kindUrl': '',
+      'kindName': ''
+    };
+    this.pushExplore(params);
+  }
+
+  /** 进某个分类的发现列表 */
+  private openKind(row: ExploreSourceRow, kind: ExploreKindRow): void {
+    const params: Record<string, ESObject> = {
+      'sourceUrl': row.url,
+      'sourceName': row.name,
+      'kindUrl': kind.url,
+      'kindName': kind.name
+    };
+    this.pushExplore(params);
+  }
+
+  private pushExplore(params: Record<string, ESObject>): void {
+    const options: router.RouterOptions = { url: 'pages/ExploreBooksPage', params: params };
+    router.pushUrl(options).catch((raw: ESObject): void => {
+      ToastHelper.short('打开发现结果失败：' + `${raw}`);
+    });
+  }
+
+  /* ─────────── 搜索框（本地按源名筛选） ─────────── */
+
+  @Builder
+  searchBar() {
+    Row() {
+      HIcon({ name: 'search', iconSize: 18, color: this.colors.onSurfaceVariant })
+      TextInput({ text: this.keyword, placeholder: '筛选发现源' })
+        .layoutWeight(1)
+        .height(40)
+        .backgroundColor(Color.Transparent)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .onChange((value: string): void => {
+          this.keyword = value;
+          this.vm.setKeyword(value);
+        })
+      if (this.keyword.length > 0) {
+        HIcon({ name: 'close', iconSize: 16, color: this.colors.onSurfaceVariant })
+          .onClick((): void => {
+            this.keyword = '';
+            this.vm.setKeyword('');
+          })
+      }
+    }
+    .width('100%')
+    .height(44)
+    .padding({ left: 12, right: 12 })
+    .borderRadius(HMOS_RADIUS_FULL)
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .alignItems(VerticalAlign.Center)
   }
 
   /* ─────────── 分组条（全部 + 各分组） ─────────── */
@@ -234,7 +304,7 @@ export struct DiscoveryPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text(row.expanded ? '\u02C5' : '\u203A')
+        Text('\u203A')
           .fontSize(18)
           .fontColor(this.colors.onSurfaceVariant)
       }
@@ -242,49 +312,9 @@ export struct DiscoveryPage {
       .height(HMOS_TOUCH_TARGET_MIN)
       .alignItems(VerticalAlign.Center)
       .onClick((): void => {
-        this.vm.toggleExpand(row.url);
+        this.openSource(row);
       })
 
-      // 展开体：分类标签
-      if (row.expanded) {
-        if (row.status === ExploreKindStatus.PARSED) {
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(row.kinds, (kind: ExploreKindRow, idx: number) => {
-              Text(kind.name)
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.onSecondaryContainer)
-                .height(32)
-                .padding({ left: 12, right: 12 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(this.colors.secondaryContainer)
-                .margin({ right: 8, bottom: 8 })
-                .onClick((): void => {
-                  ToastHelper.short(`「${kind.name}」浏览结果页即将开放`);
-                })
-            }, (kind: ExploreKindRow, idx: number) => `${row.url}-${idx}-${kind.name}`)
-          }
-          .width('100%')
-          .padding({ top: 4, bottom: 8 })
-        } else if (row.status === ExploreKindStatus.JS_REQUIRED) {
-          Text('该源的发现规则需 JS 引擎解析（本工程暂未移植该能力）')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-            .padding({ top: 4, bottom: 8 })
-        } else if (row.status === ExploreKindStatus.UNKNOWN) {
-          Text('发现规则结构无法识别')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-            .padding({ top: 4, bottom: 8 })
-        } else {
-          Text('该源未配置发现规则')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-            .padding({ top: 4, bottom: 8 })
-        }
-      }
     }
     .width('100%')
     .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 4, bottom: 4 })
