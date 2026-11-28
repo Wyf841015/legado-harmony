@@ -13,6 +13,8 @@
 
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
+import { setSourceJsRuntime } from '../core/BaseSource';
+import { SOURCE_JS_RUNTIME } from '../rule/js/SourceJsRuntimeImpl';
 import { AbilityConstant, UIAbility, Want, common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
@@ -43,6 +45,9 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
+    // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
+    setSourceJsRuntime(SOURCE_JS_RUNTIME);
     // 翻页动画档位：preferences 落盘（AppStorage 只是进程内镜像）
     // 0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画
     AppStorage.setOrCreate('readerPageFlipMode', 0);

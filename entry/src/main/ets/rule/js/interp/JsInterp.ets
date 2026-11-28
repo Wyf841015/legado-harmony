@@ -157,9 +157,25 @@ export class JsInterp {
    * @returns 脚本完成值的字符串形式（null/undefined → 空串，便于拼接规则）
    */
   run(script: string, bindings: Map<string, string>): string {
+    const scope: JsScope = this.createScope();
+    return this.runInScope(script, bindings, scope);
+  }
+
+  /** 新建一个挂在全局作用域下的子作用域（jsLib 共享作用域用） */
+  createScope(): JsScope {
+    return new JsScope(this.global);
+  }
+
+  /**
+   * 在**已存在的作用域**里求值。
+   *
+   * 与 run() 的区别：不新建作用域，所以上一次求值留下的变量/函数还在
+   * —— 书源 jsLib（每源共享的 JS 库）就靠这个：先把 jsLib 跑进作用域，
+   * 后续每条规则都在同一个作用域里求值，才能调用 jsLib 里定义的函数。
+   */
+  runInScope(script: string, bindings: Map<string, string>, scope: JsScope): string {
     this.steps = 0;
     this.depth = 0;
-    const scope: JsScope = new JsScope(this.global);
     bindings.forEach((value: string, key: string): void => {
       scope.declare(key, JsValue.ofStr(value));
     });

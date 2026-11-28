@@ -60,6 +60,16 @@ export interface SourceJsRuntime {
 
   /** 从共享作用域移除 jsLib，对应 legado SharedJsScope.remove(jsLib) */
   removeJsLib(jsLib: string): void;
+
+  /**
+   * 可选：带 jsLib 共享作用域的求值。
+   *
+   * legado 里 jsLib 是「每源一份的 JS 库」，先执行一次，之后该源所有规则都能调用它的函数。
+   * 实现方支持时由 evalJS 优先调用（把 sourceKey/jsLib 一并传下去），
+   * 不支持则退回无状态的 evalJs（jsLib 里的函数不可用）。
+   */
+  evalJsForSource?(jsCode: string, bindings: Map<string, string>,
+    sourceKey: string, jsLib: string): string;
 }
 
 let gJsRuntime: SourceJsRuntime | undefined = undefined;
@@ -437,6 +447,11 @@ export abstract class BaseSource {
     }
     const bindings = new Map<string, string>();
     bindings.set('baseUrl', this.getKey());
+    // 支持 jsLib 共享作用域的实现优先（书源 jsLib 里定义的函数才能被规则调用）
+    // 注意：ArkTS 禁止 Function.call/apply，所以这里不能用 withLib.call(...)
+    if (runtime.evalJsForSource !== undefined) {
+      return runtime.evalJsForSource(jsStr, bindings, this.getKey(), this.jsLib);
+    }
     return runtime.evalJs(jsStr, bindings);
   }
 }
