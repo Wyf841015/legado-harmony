@@ -711,6 +711,28 @@ export class ReadBookViewModel {
   }
 
   /** 只重载当前章（正文拉取失败后的「重试」按钮） */
+  /**
+   * 重取当前章正文（上游 refresh_current）。
+   *
+   * 与 reloadChapter 的区别是**关键的那一步**：先把这一章的磁盘缓存删掉。
+   * 不删缓存的话 loadRawContent 会原样读回旧的脏正文 —— 用户点「刷新」
+   * 看到的还是同一段错字/防盗版提示，等于按钮没作用。
+   * （reloadChapter 的语义是"按当前数据重新渲染"，用于重分段/换主题后，不该联网）
+   */
+  async refreshCurrentChapter(): Promise<boolean> {
+    if (this.chapters.length === 0 || this.bookUrl.length === 0) {
+      return false;
+    }
+    const index: number = this.clampIndex(this.chapterIndex);
+    await ChapterCache.removeChapter(this.bookUrl, index);
+    this.processedCache.clear();
+    await this.loadChapter(index, true);
+    if (this.errorText.length === 0) {
+      this.contentSource = ContentSourceKind.NONE; // 下一拍由 loadRawContent 重新判定
+    }
+    return this.errorText.length === 0;
+  }
+
   async reloadChapter(): Promise<boolean> {
     if (this.chapters.length === 0) {
       return false;

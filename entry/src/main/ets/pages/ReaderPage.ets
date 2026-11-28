@@ -178,6 +178,8 @@ export struct ReaderPage {
   /** 每分钟重算一次是否生效（时段边界要能实时切换） */
   private eyeTimer: number = -1;
   @State private eyeActive: boolean = false;
+  @State private refreshingChapter: boolean = false;
+  @State private refreshChapterTip: string = '';
 
   /**
    * 顶栏按钮的命中矩形（窗口坐标，vp）。
@@ -1057,6 +1059,33 @@ export struct ReaderPage {
    * 朗读链路（切句 / 预取 / 跨章衔接 / TTS 引擎）在 readaloud + playback 里早已完备，
    * 缺的只是这个入口 —— 带当前书地址与章节过去即可。
    */
+  /* ─────────── 重取本章 ─────────── */
+
+  /**
+   * 重取当前章（删掉本章磁盘缓存后联网重下）。
+   *
+   * 和「刷新目录」是两件事：刷新目录只重解析章节列表，正文仍读缓存。
+   * 正文错乱/遇到防盗版占位段落时，需要的是这个。
+   */
+  private async refreshCurrentChapter(): Promise<void> {
+    if (this.refreshingChapter) {
+      return;
+    }
+    this.refreshingChapter = true;
+    this.refreshChapterTip = '重取中…';
+    try {
+      const ok: boolean = await this.vm.refreshCurrentChapter();
+      this.refreshChapterTip = ok
+        ? `已重取：${this.vm.chapterTitle}`
+        : (this.vm.errorText.length > 0 ? this.vm.errorText : '重取失败');
+    } catch (raw) {
+      const err = raw as Error;
+      this.refreshChapterTip = `重取失败：${err.message}`;
+    } finally {
+      this.refreshingChapter = false;
+    }
+  }
+
   /* ─────────── 护眼（整屏滤光）─────────── */
 
   /**
@@ -1657,7 +1686,28 @@ export struct ReaderPage {
               .fontColor(this.vm.secondaryColor())
           }
           .width('100%')
+          .padding({ left: 16, right: 16, bottom: 4 })
+
+          // 「刷新目录」只重解析章节列表，正文仍读缓存；正文错乱时要的是下面这个
+          Row() {
+            Text(this.refreshChapterTip.length > 0 ? this.refreshChapterTip : '正文错乱/遇到防盗版段落时用')
+              .fontSize(11)
+              .fontColor(this.vm.secondaryColor())
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.refreshingChapter ? '重取中…' : '重取本章')
+              .fontSize(13)
+              .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.refreshCurrentChapter();
+              })
+          }
+          .width('100%')
           .padding({ left: 16, right: 16, bottom: 8 })
+          .alignItems(VerticalAlign.Center)
 
           List() {
             ForEach(this.vm.tocWindow(TOC_WINDOW_HALF), (chapter: BookChapter, index: number) => {
