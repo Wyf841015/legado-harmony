@@ -488,18 +488,25 @@ export struct NumberStepper {
     .constraintSize({ minWidth: STEPPER_VALUE_MIN_WIDTH })
     .alignItems(VerticalAlign.Center)
   }
-
   build() {
-    Row() {
-      this.stepButton(-1, STEPPER_MINUS_TEXT)
-      this.valueView()
-      this.stepButton(1, STEPPER_PLUS_TEXT)
+    // 系统组件：Counter（鸿蒙按钮式步进器），加减按钮由框架渲染并处理命中
+    Counter() {
+      Text(this.displayValue())
+        .fontSize(16)
+        .fontColor(this.colors.onSurface)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ minWidth: 56 })
     }
-    .height(STEPPER_HEIGHT)
-    .padding({ left: STEPPER_PADDING_H, right: STEPPER_PADDING_H })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surfaceContainerHigh)
-    .borderRadius(MD3_RADIUS_FULL)
+    .height(40)
+    .enableDec(this.isEnabled && this.canDecrease())
+    .enableInc(this.isEnabled && this.canIncrease())
+    .onDec(() => {
+      this.handleStepClick(-1);
+    })
+    .onInc(() => {
+      this.handleStepClick(1);
+    })
     .opacity(this.isEnabled ? 1 : STEPPER_DISABLED_OPACITY)
+    .accessibilityText(this.suffix.length > 0 ? `数值${this.displayValue()}${this.suffix}` : `数值${this.displayValue()}`)
   }
 }

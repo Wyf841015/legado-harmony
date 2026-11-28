@@ -496,16 +496,51 @@ export struct AppSlider {
         })
     )
   }
-
   build() {
     Column() {
       if (this.title.length > 0) {
-        this.titleView()
+        Row() {
+          Text(this.title)
+            .fontSize(14)
+            .fontColor(this.colors.onSurfaceVariant)
+          Blank()
+          Text(this.formatValue(this.value) + this.suffix)
+            .fontSize(12)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
+        .width('100%')
+        .margin({ bottom: 4 })
       }
 
-      this.bubbleView()
-
-      this.trackView()
+      // 系统组件：Slider（气泡提示由 showTips 提供，不再自绘 track/thumb/bubble）
+      Slider({
+        value: this.clampValue(this.value),
+        min: this.min,
+        max: this.effectiveMax(),
+        step: this.snapToStep && this.step > 0 ? this.step : 0.0001,
+        style: SliderStyle.OutSet
+      })
+        .width('100%')
+        .selectedColor(this.resolvedAccent())
+        .blockColor(this.resolvedAccent())
+        .trackColor(this.colors.surfaceContainerHighest)
+        .showTips(this.showBubble || this.alwaysShowBubble || this.dragging,
+          this.formatValue(this.value) + this.suffix)
+        .enabled(this.isEnabled)
+        .onChange((v: number, mode: SliderChangeMode) => {
+          const q: number = this.quantize(v);
+          if (mode === SliderChangeMode.Begin) {
+            this.setDragging(true);
+            this.emitChange(q, false);
+            return;
+          }
+          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            this.applyValue(this.snapOnRelease(q), true);
+            this.setDragging(false);
+            return;
+          }
+          this.applyValue(q, false);
+        })
     }
     .width('100%')
     .opacity(this.isEnabled ? 1 : SLIDER_DISABLED_OPACITY)
