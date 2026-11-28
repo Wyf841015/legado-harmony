@@ -842,6 +842,41 @@ async function main() {
   ok(fromB.length >= 1, '第二个书源的候选也在', fromB.length);
   eq(fromB[0].bookUrl, 'https://src-b.com/b/9', '第二个源的候选地址正确');
 
+  /* 排序稳定性：毫秒级耗时差不能压过 originOrder
+     —— 这条断言是"测试偶发红"逼出来的真问题：两个源几乎同时返回时，
+     谁的 Date.now() 差值小 1ms 谁排前面，用户每次看到的排名都不一样。 */
+  {
+    const mk = (sourceUrl, sourceName, order, respondTimeMs) => {
+      const c = new SourceCandidate();
+      c.bookUrl = `${sourceUrl}/b/1`;
+      c.sourceUrl = sourceUrl;
+      c.sourceName = sourceName;
+      c.name = BOOK_NAME;
+      c.author = BOOK_AUTHOR;
+      c.originOrder = order;
+      c.respondTimeMs = respondTimeMs;
+      return c;
+    };
+    // 慢源快 1ms 但自定义顺序靠后 → 仍应排在后面
+    const ranked = BookInfoViewModel.rankCandidates([
+      mk('https://src-b.com', '书源B', 2, 1),
+      mk('https://src-a.com', '书源A', 1, 3),
+    ], BOOK_NAME, BOOK_AUTHOR, 100);
+    eq(ranked[0].sourceName, '书源A', '毫秒噪声不影响排名（自定义顺序优先）');
+
+    // 慢到超过一个桶（>200ms）才真的往后排
+    const ranked2 = BookInfoViewModel.rankCandidates([
+      mk('https://src-b.com', '书源B', 2, 20),
+      mk('https://src-a.com', '书源A', 1, 900),
+    ], BOOK_NAME, BOOK_AUTHOR, 100);
+    eq(ranked2[0].sourceName, '书源B', '明显更慢的源才排后面');
+
+    ok(BookInfoViewModel.respondBucket(0) > BookInfoViewModel.respondBucket(500),
+      '没耗时的排最后');
+    eq(BookInfoViewModel.respondBucket(1), BookInfoViewModel.respondBucket(199),
+      '同一桶内耗时视为相同');
+  }
+
   /* ═══════════════════════════════════════════════════════════
    * G. 候选补详情（章节数 / 封面 / 简介）
    * ═══════════════════════════════════════════════════════════ */

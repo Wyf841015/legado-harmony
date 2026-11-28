@@ -38,6 +38,7 @@ import {
   SOURCE_WEIGHT_MAX,
   SOURCE_WEIGHT_MIN,
 } from '../viewmodel/BookSourceViewModel';
+import { BookSource } from '../core/BookSource';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import {
@@ -54,8 +55,12 @@ import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import {
-  classifyScanText, ScanDecision, ACTION_IMPORT_JSON, KIND_BOOK_SOURCE, KIND_RSS_SOURCE
+  classifyScanText, ScanDecision, ACTION_IMPORT_JSON, KIND_BOOK_SOURCE, KIND_RSS_SOURCE,
+  KIND_ADD_TO_SHELF
 } from '../core/QrImport';
+import {
+  matchSourceForUrl, SourceMatchResult, looksLikeBookUrl
+} from '../core/SourceMatcher';
 import { scanQrCode, ScanOutcome } from '../service/QrScanner';
 import { SegmentedControl } from '../ui/SegmentedControl';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
@@ -476,6 +481,10 @@ struct BookSourcePage {
       ToastHelper.short(decision.hint);
       return;
     }
+    if (decision.supported && decision.intent.kind === KIND_ADD_TO_SHELF) {
+      this.openBookByUrl(decision.intent.srcUrl);
+      return;
+    }
     if (decision.supported && decision.intent.kind === KIND_RSS_SOURCE) {
       router.pushUrl({
         url: 'pages/RssSourceManagePage',
@@ -487,6 +496,43 @@ struct BookSourcePage {
     }
     // 不支持的：把原因原样告诉用户
     ToastHelper.short(decision.hint);
+  }
+
+  /**
+   * 按书籍链接加书架（上游 ui/association/AddToBookshelfDialog 的等价物）。
+   *
+   * 在**已启用的书源**里按「后缀指定 → 域名 → 详情页正则」三段匹配，
+   * 匹配到就带 origin 打开书籍详情页 —— 那边的 openCandidate 会去取详情，
+   * 用户在详情里点「加入书架」即可（不在这里静默入库，加书架该由用户确认）。
+   */
+  private openBookByUrl(rawUrl: string): void {
+    if (!looksLikeBookUrl(rawUrl)) {
+      ToastHelper.long('这不是书籍链接（需要 http/https 地址）');
+      return;
+    }
+    const enabled: BookSource[] = this.vm.sources.filter((s: BookSource): boolean => s.enabled);
+    if (enabled.length === 0) {
+      ToastHelper.long('还没有启用任何书源，无法解析书籍链接');
+      return;
+    }
+    const matched: SourceMatchResult = matchSourceForUrl(enabled, rawUrl);
+    if (!matched.matched()) {
+      ToastHelper.long(`${matched.describe()}；先导入对应网站的书源再试`);
+      return;
+    }
+    const source: BookSource = matched.source as BookSource;
+    router.pushUrl({
+      url: 'pages/BookInfoPage',
+      params: {
+        bookUrl: matched.realBookUrl,
+        origin: source.bookSourceUrl,
+        originName: source.bookSourceName
+      }
+    }).then((): void => {
+      ToastHelper.short(matched.describe());
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开失败：${e.message}`);
+    });
   }
 
   private runCheck(selectedOnly: boolean): void {

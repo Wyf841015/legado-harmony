@@ -100,7 +100,6 @@ console.log('\n== 3. 本应用没有入口的类型要如实说 ==');
     ['theme', Q.KIND_THEME, '主题'],
     ['textTocRule', Q.KIND_TEXT_TOC_RULE, '目录规则'],
     ['readConfig', Q.KIND_READ_CONFIG, '阅读排版配置'],
-    ['addToBookshelf', Q.KIND_ADD_TO_SHELF, '书籍'],
   ];
   for (const [p, kind, label] of cases) {
     const d = Q.classifyScanText(`legado://import/${p}?src=${enc('https://x.com/a.json')}`);
@@ -109,6 +108,14 @@ console.log('\n== 3. 本应用没有入口的类型要如实说 ==');
     ok(`${p}: action=unsupported`, d.action === Q.ACTION_UNSUPPORTED_KIND, d.action);
     ok(`${p}: 文案含类型名 ${label}`, d.hint.indexOf(label) >= 0, d.hint);
   }
+
+  // addToBookshelf 是例外：现在真能落地（按 bookUrl 匹配书源 → 打开详情加书架）
+  const shelf = Q.classifyScanText(`legado://import/addToBookshelf?src=${enc('https://x.com/book/1')}`);
+  ok('addToBookshelf: kind 正确', shelf.intent.kind === Q.KIND_ADD_TO_SHELF, shelf.intent.kind);
+  ok('addToBookshelf: 现在支持', shelf.supported === true, shelf.supported);
+  ok('addToBookshelf: action=import-url', shelf.action === Q.ACTION_IMPORT_URL, shelf.action);
+  ok('addToBookshelf: src 已解码', shelf.intent.srcUrl === 'https://x.com/book/1', shelf.intent.srcUrl);
+  ok('addToBookshelf: 文案提到书源', shelf.hint.indexOf('书源') >= 0, shelf.hint);
 }
 
 console.log('\n== 4. importonline 的 host 分支 ==');
@@ -179,9 +186,9 @@ console.log('\n== 8. 清洗与工具函数 ==');
   ok('looksLikeHttpUrl https', Q.looksLikeHttpUrl('HTTPS://a.com') === true);
   ok('looksLikeHttpUrl 非网址', Q.looksLikeHttpUrl('abc') === false);
   ok('kindLabelOf 未知', Q.kindLabelOf('xx') === '未知类型');
-  ok('isKindSupported 只认两种',
+  ok('isKindSupported 认三种',
     Q.isKindSupported(Q.KIND_BOOK_SOURCE) && Q.isKindSupported(Q.KIND_RSS_SOURCE)
-    && !Q.isKindSupported(Q.KIND_THEME));
+    && Q.isKindSupported(Q.KIND_ADD_TO_SHELF) && !Q.isKindSupported(Q.KIND_THEME));
 }
 
 console.log('\n== 9. 前后空格/换行的扫码结果 ==');
@@ -210,6 +217,14 @@ console.log('\n== 10. 页面接线（源码级断言，防"写了方法没接入
   ok('扫码服务用 ScanKit', scanner.indexOf('scanBarcode.startScanForResult') >= 0);
   ok('扫码服务只认二维码', scanner.indexOf('ScanType.QR_CODE') >= 0);
   ok('扫码取消不当错误', scanner.indexOf('cancelled') >= 0);
+  // 书籍链接分支（addToBookshelf）接线
+  ok('书源页有 openBookByUrl 方法', page.indexOf('private openBookByUrl') >= 0);
+  ok('书源页按书籍链接分支', page.indexOf('KIND_ADD_TO_SHELF') >= 0);
+  ok('书源页用 matchSourceForUrl 匹配', page.indexOf('matchSourceForUrl(') >= 0);
+  ok('书源页只从已启用书源里匹配', page.indexOf('s.enabled)') >= 0);
+  ok('书源页跳详情页带 origin', page.indexOf('origin: source.bookSourceUrl') >= 0);
+  ok('书源页跳详情用剥了后缀的地址', page.indexOf('bookUrl: matched.realBookUrl') >= 0);
+  ok('匹配不到时如实提示', page.indexOf('先导入对应网站的书源再试') >= 0);
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);

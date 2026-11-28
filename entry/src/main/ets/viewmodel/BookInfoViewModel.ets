@@ -87,6 +87,16 @@ export const MATCH_CHAPTER_WEIGHT: number = 15;
 export const MATCH_ACCEPT_SCORE: number = 55;
 /** 候选可接受的最低书名分（只靠作者撞对不算同一本书） */
 export const MATCH_ACCEPT_NAME_SCORE: number = 32;
+
+/**
+ * 换源候选排序里「耗时」的分桶粒度（ms）。
+ *
+ * 为什么需要分桶：耗时是 wall clock 差出来的，两个几乎同时返回的源经常差 0~2ms。
+ * 直接把毫秒差当排序键，会让「快 1ms」压过用户自定义的书源顺序（customOrder），
+ * 用户每次搜同一本书看到的换源排名都不一样 —— 而那些毫秒对用户毫无意义。
+ * 只有慢到肉眼可感（超过一个桶）才让它往后排。
+ */
+export const RANK_TIME_BUCKET_MS: number = 200;
 /** 作者未知（书源没给作者）时的中性分：既不奖励也不淘汰 */
 export const MATCH_UNKNOWN_AUTHOR_SCORE: number = 8;
 /** 章节数未知（还没补目录）时的中性分 */
@@ -1343,10 +1353,10 @@ export class BookInfoViewModel {
       if (a.chapterCount !== b.chapterCount) {
         return b.chapterCount - a.chapterCount;
       }
-      const timeA: number = a.respondTimeMs > 0 ? a.respondTimeMs : Number.MAX_SAFE_INTEGER;
-      const timeB: number = b.respondTimeMs > 0 ? b.respondTimeMs : Number.MAX_SAFE_INTEGER;
-      if (timeA !== timeB) {
-        return timeA - timeB;
+      const bucketA: number = BookInfoViewModel.respondBucket(a.respondTimeMs);
+      const bucketB: number = BookInfoViewModel.respondBucket(b.respondTimeMs);
+      if (bucketA !== bucketB) {
+        return bucketA - bucketB;
       }
       if (a.originOrder !== b.originOrder) {
         return a.originOrder - b.originOrder;
@@ -1354,6 +1364,17 @@ export class BookInfoViewModel {
       return StringUtils.compareByCodePoint(a.sourceName, b.sourceName);
     });
     return deduped;
+  }
+
+  /**
+   * 耗时 → 排序桶。没测到耗时（≤0）排最后。
+   * 见 RANK_TIME_BUCKET_MS 的注释：毫秒级噪声不该影响排名。
+   */
+  static respondBucket(respondTimeMs: number): number {
+    if (respondTimeMs <= 0) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    return Math.floor(respondTimeMs / RANK_TIME_BUCKET_MS);
   }
 
   /** 候选去重键：地址优先，缺地址时退化成「源+书名+作者」 */

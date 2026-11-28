@@ -99,7 +99,9 @@ export function kindLabelOf(kind: string): string {
  * 其余类型**没有**导入界面 —— 如实返回 false 并告诉用户去哪个页面，不假装导入成功。
  */
 export function isKindSupported(kind: string): boolean {
-  return kind === KIND_BOOK_SOURCE || kind === KIND_RSS_SOURCE;
+  // addToBookshelf 现在也能落地：按 bookUrl 在已启用书源里匹配（core/SourceMatcher），
+  // 匹配到就直接打开书籍详情让用户加书架。
+  return kind === KIND_BOOK_SOURCE || kind === KIND_RSS_SOURCE || kind === KIND_ADD_TO_SHELF;
 }
 
 /** 该类型应该去哪个页面导入（用于提示文案） */
@@ -336,6 +338,12 @@ export function classifyScanText(text: string): ScanDecision {
       decision.action = ACTION_IMPORT_URL;
       decision.supported = true;
       decision.hint = `识别到${intent.kindLabel}地址，将在线导入`;
+      return decision;
+    }
+    if (intent.kind === KIND_ADD_TO_SHELF) {
+      decision.action = ACTION_IMPORT_URL;
+      decision.supported = true;
+      decision.hint = '识别到书籍链接，将查找书源并加入书架';
       return decision;
     }
     if (intent.kind === KIND_UNKNOWN) {
