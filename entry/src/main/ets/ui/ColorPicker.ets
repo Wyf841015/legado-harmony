@@ -29,6 +29,7 @@
  *     },
  *   })
  */
+import { HIcon } from './HarmonyIcon';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -247,12 +248,9 @@ export struct AppColorPicker {
 
       if (this.isSelected(color)) {
         // 选中角标：primary 底 + onPrimary 字，任何色块上都保证对比度
-        Text(COLOR_PICKER_BADGE_MARK)
+        HIcon({ name: 'check', iconSize: 16, color: this.colors.onPrimary })
           .width(COLOR_PICKER_BADGE_SIZE)
           .height(COLOR_PICKER_BADGE_SIZE)
-          .fontSize(COLOR_PICKER_BADGE_FONT_SIZE)
-          .fontColor(this.colors.onPrimary)
-          .textAlign(TextAlign.Center)
           .backgroundColor(this.colors.primary)
           .borderRadius(MD3_RADIUS_FULL)
           .position({ x: size - COLOR_PICKER_BADGE_SIZE, y: 0 })

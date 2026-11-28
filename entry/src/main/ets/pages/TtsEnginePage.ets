@@ -19,6 +19,7 @@
  * `CustomDialogController` 声明；P4 的书源页/书架页同样是页内浮层自绘，这里保持一致。
  */
 
+import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
@@ -537,12 +538,9 @@ export struct TtsEnginePage {
   @Builder
   headerBar() {
     Row() {
-      Text('←')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .onClick((): void => {
           router.back();
         })
@@ -743,12 +741,9 @@ export struct TtsEnginePage {
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onSurface)
             .layoutWeight(1)
-          Text('✕')
-            .fontSize(SECTION_FONT_SIZE + 2)
-            .fontColor(this.secondaryTextColor())
+          HIcon({ name: 'close', iconSize: 20, color: this.secondaryTextColor() })
             .width(36)
             .height(36)
-            .textAlign(TextAlign.Center)
             .onClick((): void => {
               this.closeEditor();
             })

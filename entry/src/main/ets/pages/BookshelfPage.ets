@@ -836,12 +836,9 @@ export struct BookshelfPage {
             .borderRadius(MD3_RADIUS_MEDIUM)
             .opacity(cell.isSelected ? 1 : 0)
           if (cell.isSelected) {
-            Text('✓')
-              .fontSize(CELL_TITLE_FONT_SIZE)
-              .fontColor(this.colors.onPrimary)
+            HIcon({ name: 'check', iconSize: 20, color: this.colors.onPrimary })
               .width(24)
               .height(24)
-              .textAlign(TextAlign.Center)
               .backgroundColor(this.colors.primary)
               .borderRadius(16)
               .position({ x: 6, y: 6 })

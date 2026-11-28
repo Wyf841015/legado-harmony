@@ -249,9 +249,7 @@ export struct AppListItem {
           .constraintSize({ maxWidth: LIST_ITEM_VALUE_MAX_WIDTH })
       }
       if (this.showArrow) {
-        Text(LIST_ITEM_ARROW)
-          .fontSize(LIST_ITEM_ARROW_FONT_SIZE)
-          .fontColor(this.secondaryColor())
+        HIcon({ name: 'chevron', iconSize: 18, color: this.secondaryColor() })
           .margin({ left: this.hasValue() ? LIST_ITEM_TRAILING_GAP : 0 })
       }
     }

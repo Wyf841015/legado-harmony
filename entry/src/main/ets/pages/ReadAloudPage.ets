@@ -23,6 +23,7 @@
  *   （见 docs/P6-readaloud-handoff.md §4.4）。
  */
 
+import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
@@ -735,12 +736,9 @@ export struct ReadAloudPage {
   @Builder
   headerBar() {
     Row() {
-      Text('←')
-        .fontSize(24)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .onClick((): void => {
           this.shutdown();
           router.back();
@@ -929,12 +927,9 @@ export struct ReadAloudPage {
   @Builder
   controlBar() {
     Row() {
-      Text('⏮')
-        .fontSize(24)
-        .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
+      HIcon({ name: 'back', iconSize: 24, color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
         .width(CONTROL_BUTTON_SIZE)
         .height(CONTROL_BUTTON_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CONTROL_BUTTON_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
@@ -956,12 +951,9 @@ export struct ReadAloudPage {
           this.onToggle();
         })
 
-      Text('⏭')
-        .fontSize(24)
-        .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
+      HIcon({ name: 'play', iconSize: 24, color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
         .width(CONTROL_BUTTON_SIZE)
         .height(CONTROL_BUTTON_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CONTROL_BUTTON_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
@@ -1094,12 +1086,9 @@ export struct ReadAloudPage {
         .layoutWeight(1)
         .maxLines(4)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text('✕')
-        .fontSize(META_FONT_SIZE + 2)
-        .fontColor(this.colors.onErrorContainer)
+      HIcon({ name: 'close', iconSize: 20, color: this.colors.onErrorContainer })
         .width(32)
         .height(32)
-        .textAlign(TextAlign.Center)
         .onClick((): void => {
           this.errorText = '';
         })

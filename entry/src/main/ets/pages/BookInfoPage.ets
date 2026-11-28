@@ -21,6 +21,7 @@
  *   · 换源弹窗用已有组件 BottomSheet（不用 CustomDialogController / bindSheet）
  *   · 颜色一律取 AppStorage 里的主题色板（P4 主题服务写入），页面里不硬编码色值
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -548,12 +549,9 @@ export struct BookInfoPage {
   @Builder
   topBar() {
     Row() {
-      Text('‹')
-        .fontSize(30)
-        .fontColor(this.colors.onSurface)
+      HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           router.back();
         })

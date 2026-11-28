@@ -17,6 +17,7 @@
  * 沿用 P4 书架页的处理办法：不用 CustomDialogController / bindMenu，改用页面内浮层自绘，
  * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -792,11 +793,8 @@ struct BookSourcePage {
     Column() {
       Row() {
         if (this.vm.isEditMode) {
-          Text(row.isSelected ? '✓' : '○')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(row.isSelected ? this.colors.primary : this.colors.onSurfaceVariant)
+          HIcon({ name: row.isSelected ? 'check' : 'radio', iconSize: 18, color: row.isSelected ? this.colors.primary : this.colors.onSurfaceVariant })
             .width(28)
-            .textAlign(TextAlign.Center)
             .onClick(() => {
               this.vm.toggleSelect(row.bookSourceUrl);
             })
@@ -862,12 +860,9 @@ struct BookSourcePage {
             })
 
           Row() {
-            Text('−')
-              .fontSize(SECTION_FONT_SIZE)
-              .fontColor(this.colors.onSurfaceVariant)
+            HIcon({ name: 'close', iconSize: 18, color: this.colors.onSurfaceVariant })
               .width(28)
               .height(28)
-              .textAlign(TextAlign.Center)
               .borderRadius(MD3_RADIUS_SMALL)
               .backgroundColor(this.pressedColor(this.colors.onSurface))
               .onClick(() => {
