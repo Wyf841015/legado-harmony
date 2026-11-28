@@ -22,7 +22,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
 import { BookDao } from '../data/dao/BookDao';
-import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE } from '../core/Book';
+import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -153,6 +153,8 @@ struct TocPage {
       route = 'pages/MangaReaderPage';
     } else if (this.bookType === BOOK_TYPE_VIDEO) {
       route = 'pages/VideoPlayPage';
+    } else if (this.bookType === BOOK_TYPE_AUDIO) {
+      route = 'pages/AudioPlayPage';
     }
     router.pushUrl({
       url: route,

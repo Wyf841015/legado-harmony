@@ -306,7 +306,9 @@ export struct BookInfoPage {
       ToastHelper.short('还没有目录，先刷新试试');
       return;
     }
-    router.pushUrl({ url: 'pages/ReaderPage', params: { bookUrl: this.vm.bookUrl } });
+    // 音频书 → 音频播放页；其余 → 文字阅读页
+    const route: string = this.vm.isAudioBook() ? 'pages/AudioPlayPage' : 'pages/ReaderPage';
+    router.pushUrl({ url: route, params: { bookUrl: this.vm.bookUrl } });
   }
 
   /**

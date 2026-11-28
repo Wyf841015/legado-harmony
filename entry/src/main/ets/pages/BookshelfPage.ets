@@ -265,8 +265,10 @@ export struct BookshelfPage {
   /** 点击书籍卡片 → 阅读页（此前是「阅读页尚未实现」Toast，ReaderPage 已实现却无入口） */
   private openBook(cell: ShelfBookCell): void {
     const params: Record<string, Object> = { 'bookUrl': cell.bookUrl };
-    router.pushUrl({ url: 'pages/ReaderPage', params: params }).catch((e: Error): void => {
-      ToastHelper.long(`打开阅读页失败：${e.message}`);
+    // 音频书要进音频播放页（进文字阅读器只会是空白正文）
+    const route: string = cell.isAudio ? 'pages/AudioPlayPage' : 'pages/ReaderPage';
+    router.pushUrl({ url: route, params: params }).catch((e: Error): void => {
+      ToastHelper.long(`打开失败：${e.message}`);
     });
   }
 

@@ -17,7 +17,11 @@
  */
 
 /** 媒体扩展名（判定候选地址用） */
-export const MEDIA_EXTENSIONS: string[] = ['.m3u8', '.mp4', '.flv', '.mkv', '.webm', '.mov', '.mpd', '.ts'];
+export const MEDIA_EXTENSIONS: string[] = [
+  '.m3u8', '.mp4', '.flv', '.mkv', '.webm', '.mov', '.mpd', '.ts',
+  // 音频书章节常见格式（视频页与音频页共用同一个抽取器）
+  '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.wav', '.opus'
+];
 
 /** 一个候选媒体地址 */
 export class MediaCandidate {

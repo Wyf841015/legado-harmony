@@ -1,0 +1,560 @@
+/**
+ * 音频书播放页（上游 ui/book/audio/AudioPlayScreen.kt）。
+ *
+ * 为什么单独一页：音频书（BOOK_TYPE_AUDIO）的章节 url 是 mp3/m4a 这类媒体地址，
+ * 之前统一落到 ReaderPage（文字阅读器）—— 打开就是空白正文，等于没实现。
+ *
+ * 实现取舍：
+ *   · 播放器用 @kit.MediaKit 的 AVPlayer 直接播 URL（流式），不用 Video 组件
+ *     （Video 会给音频加一块黑底视频区，且没有 setSpeed/精确 seek）；
+ *   · 章节 url 若不是媒体地址（有的源给播放页），复用 net/MediaUrlExtractor 从
+ *     HTML 里抽地址（与视频页同一套逻辑，扩展名表已含常见音频格式）；
+ *   · 进度记忆复用 viewmodel/VideoPlaybackPrefs（同一份 preferences 键，按 书+章节 存）；
+ *   · AVPlayer 的每个原生调用都包 try/catch，失败转成人话 Toast，不让异常飞到 UI 线程。
+ *
+ * 已知边界（真机需复测）：AVPlayer 的 duration/timeUpdate 回调时机、
+ * 以及 release() 在页面快速进出时是否稳定。
+ */
+import { HIcon } from '../ui/HarmonyIcon';
+import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import media from '@ohos.multimedia.media';
+import { relationalStore } from '@kit.ArkData';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookChapterDao } from '../data/dao/BookChapterDao';
+import { BookChapter } from '../core/BookChapter';
+import { HttpClient, StrResponse } from '../net/HttpClient';
+import { MediaCandidate, extractMediaCandidates, looksLikeMediaUrl } from '../net/MediaUrlExtractor';
+import { positionOf, savePosition, formatClock } from '../viewmodel/VideoPlaybackPrefs';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+/** 支持的倍速 */
+const SPEEDS: number[] = [0.75, 1, 1.25, 1.5, 2];
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+function paramText(record: Record<string, ESObject> | null, key: string): string {
+  if (record === null) {
+    return '';
+  }
+  const v: ESObject = record[key];
+  return (v === undefined || v === null) ? '' : `${v}`;
+}
+
+@Entry
+@Component
+struct AudioPlayPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private bookUrl: string = '';
+  @State private chapterIndex: number = 0;
+  @State private chapterTitle: string = '';
+  @State private mediaUrl: string = '';
+  @State private loading: boolean = true;
+  @State private errorText: string = '';
+  /** 播放状态 */
+  @State private playing: boolean = false;
+  @State private prepared: boolean = false;
+  @State private seconds: number = 0;
+  @State private duration: number = 0;
+  @State private speed: number = 1;
+  @State private seeking: number = 0;
+  @State private dragging: boolean = false;
+
+  private player: media.AVPlayer | null = null;
+  private chapterDao: BookChapterDao | null = null;
+  private lastSavedSecond: number = -1;
+  private lastSaveAt: number = 0;
+  private restored: boolean = false;
+
+  aboutToAppear(): void {
+    const params: ESObject = router.getParams();
+    const record: Record<string, ESObject> | null =
+      (params === undefined || params === null) ? null : params as Record<string, ESObject>;
+    this.bookUrl = paramText(record, 'bookUrl');
+    this.chapterTitle = paramText(record, 'chapterTitle');
+    const idxText: string = paramText(record, 'chapterIndex');
+    this.chapterIndex = idxText.length > 0 ? Number(idxText) : 0;
+    this.boot();
+  }
+
+  aboutToDisappear(): void {
+    this.persistPosition(true);
+    this.releasePlayer();
+  }
+
+  private async boot(): Promise<void> {
+    if (this.bookUrl.length === 0) {
+      this.errorText = '缺少书籍参数';
+      this.loading = false;
+      return;
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      this.chapterDao = new BookChapterDao(store);
+      const chapter: BookChapter | null =
+        await this.chapterDao.getChapterByIndex(this.bookUrl, this.chapterIndex);
+      if (chapter === null) {
+        this.errorText = '章节不存在';
+        return;
+      }
+      if (this.chapterTitle.length === 0) {
+        this.chapterTitle = chapter.title;
+      }
+      const url: string = chapter.url.length > 0 ? chapter.url : chapter.baseUrl;
+      if (url.length === 0) {
+        this.errorText = '这一章没有音频地址';
+        return;
+      }
+      if (looksLikeMediaUrl(url)) {
+        this.mediaUrl = url;
+        this.startPlayback();
+        return;
+      }
+      // 播放页：从 HTML 里抽音频地址
+      const extracted: string = await this.extractFromPage(url);
+      if (extracted.length === 0) {
+        this.errorText = '这一章是播放页，且页面里没找到音频地址（可用浏览器打开试试）';
+        return;
+      }
+      this.mediaUrl = extracted;
+      this.startPlayback();
+    } catch (raw) {
+      this.errorText = `加载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  /** 从播放页 HTML 抽音频地址（取优先级最高的候选） */
+  private async extractFromPage(pageUrl: string): Promise<string> {
+    try {
+      const headers: Map<string, string> = new Map<string, string>();
+      headers.set('Referer', pageUrl);
+      const resp: StrResponse = await HttpClient.get(pageUrl, headers);
+      if (!resp.ok) {
+        return '';
+      }
+      const list: MediaCandidate[] = extractMediaCandidates(resp.body, pageUrl);
+      return list.length > 0 ? list[0].url : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /** 创建 AVPlayer 并播放 */
+  private startPlayback(): void {
+    media.createAVPlayer().then((created: media.AVPlayer) => {
+      this.player = created;
+      this.bindPlayerEvents(created);
+      created.url = this.mediaUrl;
+      return created.prepare();
+    }).then((): void => {
+      this.prepared = true;
+      const p: media.AVPlayer | null = this.player;
+      if (p !== null) {
+        this.applySpeed(p);
+        this.restorePosition();
+        p.play();
+        this.playing = true;
+      }
+    }).catch((raw: ESObject) => {
+      this.errorText = `播放失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+    });
+  }
+
+  private bindPlayerEvents(p: media.AVPlayer): void {
+    p.on('stateChange', (state: string): void => {
+      if (state !== 'completed') {
+        return;
+      }
+      this.playing = false;
+      // 播完归零，下次从头
+      this.persistPosition(true);
+      this.seconds = 0;
+      const done: media.AVPlayer | null = this.player;
+      if (done !== null) {
+        try {
+          done.seek(0);
+        } catch (e) {
+          console.warn('[AudioPlay] seek(0) 失败: ' + `${e}`);
+        }
+      }
+    });
+    p.on('timeUpdate', (time: number): void => {
+      this.seconds = time / 1000;
+      this.persistPosition(false);
+    });
+    p.on('durationUpdate', (duration: number): void => {
+      this.duration = duration / 1000;
+    });
+    p.on('error', (err: ESObject): void => {
+      this.errorText = `播放器错误：${err instanceof Error ? (err as Error).message : `${err}`}`;
+      this.playing = false;
+    });
+  }
+
+  private applySpeed(p: media.AVPlayer): void {
+    try {
+      p.setSpeed(this.speed);
+    } catch (e) {
+      console.warn('[AudioPlay] setSpeed 失败: ' + `${e}`);
+    }
+  }
+
+  private togglePlay(): void {
+    const p: media.AVPlayer | null = this.player;
+    if (p === null) {
+      return;
+    }
+    try {
+      if (this.playing) {
+        p.pause();
+        this.playing = false;
+        this.persistPosition(true);
+      } else {
+        p.play();
+        this.playing = true;
+      }
+    } catch (raw) {
+      ToastHelper.short(`操作失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  private seekTo(seconds: number): void {
+    const p: media.AVPlayer | null = this.player;
+    if (p === null) {
+      return;
+    }
+    try {
+      p.seek(Math.max(Math.floor(seconds * 1000), 0));
+      this.seconds = seconds;
+    } catch (e) {
+      console.warn('[AudioPlay] seek 失败: ' + `${e}`);
+    }
+  }
+
+  private restorePosition(): void {
+    if (this.restored) {
+      return;
+    }
+    this.restored = true;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    positionOf(ctx, this.bookUrl, this.chapterIndex).then((sec: number) => {
+      if (sec > 1 && (this.duration <= 0 || sec < this.duration - 1)) {
+        this.seekTo(sec);
+        ToastHelper.short(`已从 ${formatClock(sec)} 继续播放`);
+      }
+    }).catch((): void => {});
+  }
+
+  private persistPosition(force: boolean): void {
+    if (this.bookUrl.length === 0 || this.seconds <= 0) {
+      return;
+    }
+    const now: number = Date.now();
+    const second: number = Math.floor(this.seconds);
+    if (!force && (now - this.lastSaveAt < 5000 || second === this.lastSavedSecond)) {
+      return;
+    }
+    this.lastSaveAt = now;
+    this.lastSavedSecond = second;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    savePosition(ctx, this.bookUrl, this.chapterIndex, this.seconds).catch((): void => {});
+  }
+
+  private releasePlayer(): void {
+    const p: media.AVPlayer | null = this.player;
+    this.player = null;
+    if (p === null) {
+      return;
+    }
+    try {
+      p.off('stateChange');
+      p.off('timeUpdate');
+      p.off('durationUpdate');
+      p.off('error');
+    } catch (e) {
+      // off 失败不阻塞释放
+    }
+    p.release().catch((): void => {});
+  }
+
+  /** 切换章节（同书内） */
+  private async switchChapter(delta: number): Promise<void> {
+    const target: number = this.chapterIndex + delta;
+    if (target < 0) {
+      ToastHelper.short('已经是第一章');
+      return;
+    }
+    if (this.chapterDao === null) {
+      return;
+    }
+    const next: BookChapter | null = await this.chapterDao.getChapterByIndex(this.bookUrl, target);
+    if (next === null) {
+      ToastHelper.short(delta > 0 ? '已经是最后一章' : '已经是第一章');
+      return;
+    }
+    this.persistPosition(true);
+    this.releasePlayer();
+    this.chapterIndex = target;
+    this.chapterTitle = next.title;
+    this.mediaUrl = '';
+    this.seconds = 0;
+    this.duration = 0;
+    this.prepared = false;
+    this.playing = false;
+    this.restored = false;
+    this.lastSavedSecond = -1;
+    this.loading = true;
+    await this.boot();
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Stack() {
+        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+      }
+      .width(HMOS_TOUCH_TARGET_MIN)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .onClick((): void => {
+        router.back();
+      })
+      Column() {
+        Text('音频书')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+        if (this.chapterTitle.length > 0) {
+          Text(this.chapterTitle)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 8 })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  coverArea() {
+    Column() {
+      Text('\u266B')
+        .fontSize(64)
+        .fontColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.85))
+      Text(this.chapterTitle.length > 0 ? this.chapterTitle : '音频')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .textAlign(TextAlign.Center)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 16 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_SECTION)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  controls() {
+    Column() {
+      Slider({
+        value: this.dragging ? this.seeking : this.seconds,
+        min: 0,
+        max: this.duration > 0 ? this.duration : 1,
+        step: 1,
+        style: SliderStyle.OutSet
+      })
+        .width('100%')
+        .blockColor(this.colors.primary)
+        .selectedColor(this.colors.primary)
+        .onChange((value: number, mode: SliderChangeMode): void => {
+          if (mode === SliderChangeMode.Begin) {
+            this.dragging = true;
+            this.seeking = value;
+          } else if (mode === SliderChangeMode.Moving) {
+            this.seeking = value;
+          } else {
+            // End / Click 都直接生效
+            this.dragging = false;
+            this.seekTo(value);
+          }
+        })
+
+      Row() {
+        Text(formatClock(this.dragging ? this.seeking : this.seconds))
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        Blank()
+        Text(formatClock(this.duration))
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+
+      Row() {
+        Button('上一章')
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .onClick((): void => {
+            this.switchChapter(-1);
+          })
+        Blank()
+        Stack() {
+          HIcon({
+            name: this.playing ? 'pause' : 'play',
+            iconSize: 28,
+            color: this.colors.onPrimary
+          })
+        }
+        .width(64)
+        .height(64)
+        .borderRadius(32)
+        .backgroundColor(this.colors.primary)
+        .onClick((): void => {
+          this.togglePlay();
+        })
+        Blank()
+        Button('下一章')
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .onClick((): void => {
+            this.switchChapter(1);
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 8 })
+
+      Row() {
+        Text('倍速')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        ForEach(SPEEDS, (rate: number) => {
+          Text(`${rate}x`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.speed === rate ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(this.speed === rate ? this.colors.primary
+              : this.colors.surfaceContainerHigh)
+            .margin({ left: 6 })
+            .onClick((): void => {
+              this.speed = rate;
+              const p: media.AVPlayer | null = this.player;
+              if (p !== null) {
+                this.applySpeed(p);
+              }
+            })
+        }, (rate: number) => `audio-rate-${rate}`)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 12 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      if (this.loading) {
+        Column() {
+          LoadingProgress()
+            .width(40)
+            .height(40)
+            .color(this.colors.primary)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.errorText.length > 0) {
+        Column() {
+          Text(this.errorText)
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.error)
+            .textAlign(TextAlign.Center)
+            .width('100%')
+          if (this.mediaUrl.length > 0) {
+            Button('用浏览器打开')
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .height(40)
+              .margin({ top: 12 })
+              .onClick((): void => {
+                router.pushUrl({
+                  url: 'pages/WebViewPage',
+                  params: { url: this.mediaUrl, title: this.chapterTitle }
+                }).catch((e: Error) => {
+                  ToastHelper.short(`打开失败：${e.message}`);
+                });
+              })
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .padding(HMOS_MARGIN_SIDE)
+      } else {
+        Scroll() {
+          Column() {
+            this.coverArea()
+            this.controls()
+            if (this.mediaUrl.length > 0) {
+              Text(this.mediaUrl)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+                .margin({ top: HMOS_GAP_CARD })
+                .copyOption(CopyOptions.LocalDevice)
+            }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+}

@@ -1063,6 +1063,21 @@ export class BookInfoViewModel {
     }
   }
 
+  /** 是否音频书（详情页据此决定「阅读」按钮进音频播放页还是文字阅读页） */
+  isAudioBook(): boolean {
+    return this.book !== null && (this.book.type & BOOK_TYPE_AUDIO) > 0;
+  }
+
+  /** 是否视频书 */
+  isVideoBook(): boolean {
+    return this.book !== null && (this.book.type & BOOK_TYPE_VIDEO) > 0;
+  }
+
+  /** 是否图片书（漫画） */
+  isImageBook(): boolean {
+    return this.book !== null && (this.book.type & BOOK_TYPE_IMAGE) > 0;
+  }
+
   /** 书的媒体类型位（音频/图片/视频书只能换同类源；文本源的类型是 0） */
   private bookTypeMask(): number {
     const type: number = this.book === null ? 0 : this.book.type;
