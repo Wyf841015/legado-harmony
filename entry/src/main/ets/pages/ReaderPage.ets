@@ -82,6 +82,8 @@ export struct ReaderPage {
 
   /** 正文区可滚动内容高度 / 视口宽高（由 onAreaChange 记录，用于进度换算） */
   @State contentHeight: number = 0;
+  /** 正文滚动控制器：支持「章内翻一屏」，翻到章末才进下一章 */
+  private pageScroller: Scroller = new Scroller();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
 
@@ -179,10 +181,49 @@ export struct ReaderPage {
       return;
     }
     if (zone === TapZone.PREV) {
-      this.vm.prevChapter();
+      this.turnPageBackward();
       return;
     }
-    this.vm.nextChapter();
+    this.turnPageForward();
+  }
+
+  /**
+   * 章内翻页（legado 的翻页语义）：
+   * 一章还没读完时，点右侧只往下滚一屏；滚到章末才进下一章。
+   * 章首再点左侧才回上一章。
+   */
+  private turnPageForward(): void {
+    let offsetY: number = 0;
+    try {
+      offsetY = this.pageScroller.currentOffset().yOffset;
+    } catch (e) {
+      offsetY = 0;
+    }
+    const maxOffset: number = Math.max(0, this.contentHeight - this.viewportHeight);
+    // 还差一屏以上：章内下翻
+    if (offsetY < maxOffset - 8) {
+      const target: number = Math.min(maxOffset, offsetY + this.viewportHeight);
+      this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
+      return;
+    }
+    // 已经到章末：进下一章
+    this.goNext();
+  }
+
+  /** 章内上翻；章首再点左侧才回上一章 */
+  private turnPageBackward(): void {
+    let offsetY: number = 0;
+    try {
+      offsetY = this.pageScroller.currentOffset().yOffset;
+    } catch (e) {
+      offsetY = 0;
+    }
+    if (offsetY > 8) {
+      const target: number = Math.max(0, offsetY - this.viewportHeight);
+      this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
+      return;
+    }
+    this.goPrev();
   }
 
   /** Scroll.onScroll：只把增量交给 VM，换算在 VM 里做 */
@@ -217,6 +258,15 @@ export struct ReaderPage {
     await this.vm.prevChapter();
     this.statusText = this.vm.errorText;
     this.menuVisible = false;
+    // 回上一章时落在章末（legado 语义）：否则新章停在章首，
+    // 再点左侧会立刻退回更前面一章，连续左翻会一路倒章
+    if (this.vm.errorText.length === 0) {
+      try {
+        this.pageScroller.scrollEdge(Edge.Bottom);
+      } catch (e) {
+        // Scroll 尚未重建完成时忽略，下一次左翻会继续按章首逻辑处理
+      }
+    }
   }
 
   /** 下一章 */
@@ -390,7 +440,7 @@ export struct ReaderPage {
            * 和「换章回到章首」这两个语义同时成立（一期不引 Scroller，见文件头说明）。
            */
           ForEach([this.vm.chapterIndex], (chapterIndex: number) => {
-            Scroll() {
+            Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
                 ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
