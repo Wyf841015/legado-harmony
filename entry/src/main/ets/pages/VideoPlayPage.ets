@@ -11,6 +11,8 @@
  * 未覆盖（如实标注）：播放进度记忆、倍速、字幕、WebView 抽流。
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { HttpClient, StrResponse } from '../net/HttpClient';
+import { MediaCandidate, extractMediaCandidates } from '../net/MediaUrlExtractor';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -62,6 +64,14 @@ struct VideoPlayPage {
   @State private chapterTitle: string = '';
   @State private mediaUrl: string = '';
   @State private playable: boolean = false;
+  /** 章节地址是播放页时，可以去页面里抽媒体地址 */
+  @State private needsExtract: boolean = false;
+  /** 抽取中 */
+  @State private extracting: boolean = false;
+  /** 抽到的候选地址 */
+  @State private candidates: MediaCandidate[] = [];
+  /** 抽取失败原因 */
+  @State private extractError: string = '';
   @State private isLoading: boolean = true;
   @State private errorText: string = '';
 
@@ -95,7 +105,8 @@ struct VideoPlayPage {
       if (url.length === 0) {
         this.errorText = '这一章没有媒体地址';
       } else if (!looksLikeMedia(url)) {
-        this.errorText = '这一章的地址不像媒体文件，需要先从网页里抽取流地址（本工程尚未移植该抽取）';
+        // 播放页：可以点一下从页面里抽媒体地址
+        this.needsExtract = true;
       } else {
         this.playable = true;
       }
@@ -104,6 +115,158 @@ struct VideoPlayPage {
     }).finally(() => {
       this.isLoading = false;
     });
+  }
+
+  /**
+   * 从播放页 HTML 里抽媒体地址。
+   * 不用 WebView：直接 HTTP 抓页面（带 Referer，很多站点不带就返回拦截页），
+   * 再扫 <video>/<source>/脚本变量/裸链接四类线索。
+   */
+  private async extractFromPage(): Promise<void> {
+    if (this.extracting || this.mediaUrl.length === 0) {
+      return;
+    }
+    this.extracting = true;
+    this.extractError = '';
+    this.candidates = [];
+    try {
+      const headers: Map<string, string> = new Map<string, string>();
+      headers.set('Referer', this.mediaUrl);
+      const resp: StrResponse = await HttpClient.get(this.mediaUrl, headers);
+      if (!resp.ok) {
+        this.extractError = resp.code === 0 ? `抓取失败：${resp.error}` : `抓取失败：HTTP ${resp.code}`;
+        return;
+      }
+      const list: MediaCandidate[] = extractMediaCandidates(resp.body, this.mediaUrl);
+      this.candidates = list;
+      if (list.length === 0) {
+        this.extractError = '页面上没找到媒体地址（可能需要登录，或地址由脚本动态拼接）';
+        return;
+      }
+      // 只有一个候选就直接播，多个让用户挑（清晰度/线路不同）
+      if (list.length === 1) {
+        this.playCandidate(list[0]);
+      }
+    } catch (raw) {
+      this.extractError = `抽取失败：${raw instanceof Error ? raw.message : String(raw)}`;
+    } finally {
+      this.extracting = false;
+    }
+  }
+
+  private playCandidate(c: MediaCandidate): void {
+    this.mediaUrl = c.url;
+    this.needsExtract = false;
+    this.candidates = [];
+    this.errorText = '';
+    this.playable = true;
+    ToastHelper.short(`开始播放（来源：${c.from}）`);
+  }
+
+  private copyUrl(url: string): void {
+    // 复制给外部播放器用（本页不引系统剪贴板依赖，交给 WebViewPage 那套太重，这里用简单实现）
+    this.mediaUrl = url;
+    ToastHelper.short('已填入播放地址，可长按下方地址复制');
+  }
+
+  /** 候选地址列表 */
+  @Builder
+  candidateList() {
+    Column() {
+      Text(`找到 ${this.candidates.length} 个播放地址`)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+        .margin({ bottom: 8 })
+      ForEach(this.candidates, (c: MediaCandidate, idx: number) => {
+        Row() {
+          Text(`${idx + 1}`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width(22)
+          Column() {
+            Text(c.from)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.tertiary)
+              .width('100%')
+            Text(c.url)
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontColor(this.colors.onSurface)
+              .width('100%')
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .margin({ top: 2 })
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .padding({ top: 8, bottom: 8 })
+        .alignItems(VerticalAlign.Top)
+        .onClick((): void => {
+          this.playCandidate(c);
+        })
+      }, (c: MediaCandidate, idx: number) => `cand-${idx}-${c.url.length}`)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 播放页抽取入口 */
+  @Builder
+  extractCard() {
+    Column() {
+      Text('这一章是播放页，不是媒体文件')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      Text('可以从页面里自动找播放地址（抓 HTML 扫 video/source/脚本里的 m3u8、mp4）')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 4, bottom: 10 })
+      Row() {
+        Button(this.extracting ? '正在查找…' : '查找播放地址')
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
+          .height(40)
+          .layoutWeight(1)
+          .enabled(!this.extracting)
+          .onClick((): void => {
+            this.extractFromPage();
+          })
+        Button('用浏览器打开')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .height(40)
+          .layoutWeight(1)
+          .margin({ left: 10 })
+          .onClick((): void => {
+            router.pushUrl({
+              url: 'pages/WebViewPage',
+              params: { url: this.mediaUrl, title: this.chapterTitle }
+            }).catch((e: Error) => {
+              ToastHelper.short(`打开失败：${e.message}`);
+            });
+          })
+      }
+      .width('100%')
+      if (this.extractError.length > 0) {
+        Text(this.extractError)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.error)
+          .width('100%')
+          .margin({ top: 8 })
+      }
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
   }
 
   build() {
@@ -142,6 +305,19 @@ struct VideoPlayPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
             .margin({ top: 8 })
+          if (this.candidates.length > 0) {
+            this.candidateList()
+          }
+        }
+        .width('100%')
+        .padding(HMOS_MARGIN_SIDE)
+      } else if (this.needsExtract) {
+        // 章节 url 是播放页 → 提供「从页面里找播放地址」入口
+        Column() {
+          this.extractCard()
+          if (this.candidates.length > 0) {
+            this.candidateList()
+          }
         }
         .width('100%')
         .padding(HMOS_MARGIN_SIDE)
