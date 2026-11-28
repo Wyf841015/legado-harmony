@@ -15,8 +15,9 @@
  *   图片地址解析 ← comic/MangaPageParser.parse(content, baseUrl)
  *     （负责相对地址 / 协议相对地址 / data: 直通）
  *
- * 未覆盖（如实标注）：图片磁盘缓存（comic/MangaLoader 已具备能力，但需要与预加载策略
- * 一起设计才有意义）、缩放拖拽、长按保存。
+ * 已覆盖：竖向连续滚动、章内上一章/下一章、图片磁盘缓存 + 前后预取（MangaLoader：
+ *   并发 3、按 URL 哈希落盘到 cache/manga/<书哈希>/<章>/）、缓存进度提示。
+ * 未覆盖（如实标注）：双指缩放拖拽、长按保存到相册。
  */
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -26,6 +27,11 @@ import { BookChapterDao } from '../data/dao/BookChapterDao';
 import { BookChapter } from '../core/BookChapter';
 import { ChapterCache } from '../service/ChapterCache';
 import { MangaPageParser, MangaPage } from '../comic/MangaPageParser';
+import {
+  MangaLoader, MangaLoaderConfig, MangaPageLoad, HttpMangaImageFetcher
+} from '../comic/MangaLoader';
+import fs from '@ohos.file.fs';
+import { FileUtils } from '../utils/FileUtils';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -64,6 +70,13 @@ struct MangaReaderPage {
   @State private hasNext: boolean = false;
 
   private chapterDao: BookChapterDao | null = null;
+  /** 页序号 → 本地缓存文件路径（下载落盘后可离线看，页与页之间不再重复请求） */
+  @State private localPaths: Map<number, string> = new Map<number, string>();
+  /** 加载器（磁盘缓存 + 并发限制 + 前后预取） */
+  private loader: MangaLoader | null = null;
+  private prefetching: boolean = false;
+  /** 已经渲染到的最远页（决定续预取起点） */
+  private seenIndex: number = 0;
 
   aboutToAppear(): void {
     const params = router.getParams() as MangaParams;
@@ -84,10 +97,88 @@ struct MangaReaderPage {
     });
   }
 
+  /**
+   * 本章图片缓存目录：cache/manga/<bookUrl 哈希>/<chapterIndex>/。
+   * 章级目录便于「清一章」和「整本清理」，与 MangaLoader 的设计约定一致。
+   */
+  private cacheDirFor(): string {
+    const base: string = FileUtils.cacheDir();
+    let hash: number = 0;
+    for (let i = 0; i < this.bookUrl.length; i++) {
+      hash = (hash * 31 + this.bookUrl.charCodeAt(i)) | 0;
+    }
+    const dir: string = `${base}/manga/${(hash >>> 0).toString(16)}/${this.chapterIndex}`;
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+    } catch (e) {
+      console.warn('[MangaReader] 建缓存目录失败: ' + `${e}`);
+    }
+    return dir;
+  }
+
+  /** 建（或复用）本章加载器 */
+  private ensureLoader(): MangaLoader {
+    const existing: MangaLoader | null = this.loader;
+    if (existing !== null) {
+      return existing;
+    }
+    const config: MangaLoaderConfig = new MangaLoaderConfig(this.cacheDirFor(), 3);
+    const created: MangaLoader = new MangaLoader(new HttpMangaImageFetcher(), config);
+    this.loader = created;
+    return created;
+  }
+
+  /**
+   * 预取：把「当前可见 + 前后各 prefetchRadius 页」拉下来落盘，并把路径写进 localPaths。
+   * 滚动条漫没法精确知道可见页，这里按「已加载到的最大页」往后推窗口。
+   */
+  private async prefetchFrom(startIndex: number): Promise<void> {
+    const loader: MangaLoader | null = this.loader;
+    if (loader === null || this.prefetching) {
+      return;
+    }
+    this.prefetching = true;
+    try {
+      const around: MangaPageLoad[] = await loader.prefetchAround(startIndex);
+      if (around.length === 0) {
+        return;
+      }
+      const next: Map<number, string> = new Map<number, string>();
+      this.localPaths.forEach((v: string, k: number) => {
+        next.set(k, v);
+      });
+      let changed: boolean = false;
+      for (let i = 0; i < around.length; i++) {
+        const one: MangaPageLoad = around[i];
+        if (one.ok && one.path.length > 0 && next.get(one.index) !== one.path) {
+          next.set(one.index, one.path);
+          changed = true;
+        }
+      }
+      if (changed) {
+        this.localPaths = next;
+      }
+    } catch (e) {
+      console.warn('[MangaReader] 预取失败: ' + `${e}`);
+    } finally {
+      this.prefetching = false;
+    }
+  }
+
+  /** 渲染用地址：优先本地缓存，其次原始 URL（Image 支持远程直连） */
+  private srcOf(p: MangaPage): string {
+    const local: string | undefined = this.localPaths.get(p.index);
+    return local !== undefined && local.length > 0 ? `file://${local}` : p.url;
+  }
+
   private async load(): Promise<void> {
     this.isLoading = true;
     this.loadError = '';
     this.pages = [];
+    this.localPaths = new Map<number, string>();
+    this.loader = null;
     try {
       // ① 相邻章节可用性（决定上一章/下一章按钮）
       if (this.chapterDao !== null) {
@@ -131,11 +222,25 @@ struct MangaReaderPage {
         return;
       }
       this.pages = parsed;
+
+      // ⑤ 装配加载器并预取首屏（图片落盘后重看不重复下载）
+      const loader: MangaLoader = this.ensureLoader();
+      const urls: string[] = [];
+      for (let i = 0; i < parsed.length; i++) {
+        urls.push(parsed[i].url);
+      }
+      loader.setPages(urls);
+      this.prefetchFrom(0);
     } catch (raw) {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
     } finally {
       this.isLoading = false;
     }
+  }
+
+  /** 本章缓存进度文案（如「已缓存 8/20 页」） */
+  private cacheText(): string {
+    return `已缓存 ${this.localPaths.size}/${this.pages.length} 页`;
   }
 
   private jump(delta: number): void {
@@ -190,11 +295,18 @@ struct MangaReaderPage {
           ForEach(this.pages, (p: MangaPage) => {
             ListItem() {
               Column() {
-                Image(p.url)
+                Image(this.srcOf(p))
                   .width('100%')
                   .objectFit(ImageFit.Contain)
                   .alt($r('app.media.app_icon'))
                   .borderRadius(4)
+                  .onComplete((): void => {
+                    // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
+                    if (p.index >= this.seenIndex) {
+                      this.seenIndex = p.index;
+                      this.prefetchFrom(p.index);
+                    }
+                  })
                 Text(`${p.index + 1} / ${this.pages.length}`)
                   .fontSize(HMOS_FONT_CAPTION_L)
                   .fontColor(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.35))
@@ -284,8 +396,15 @@ struct MangaReaderPage {
 
   @Builder
   bottomBar() {
-    Row() {
-      Text('上一章')
+    Column() {
+      Text(this.cacheText())
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .textAlign(TextAlign.Center)
+        .margin({ bottom: 6 })
+      Row() {
+        Text('上一章')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.hasPrev ? this.colors.primary : this.colors.onSurfaceVariant)
         .height(HMOS_TOUCH_TARGET_MIN)
@@ -318,6 +437,8 @@ struct MangaReaderPage {
             ToastHelper.short('已经是最后一章');
           }
         })
+      }
+      .width('100%')
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
