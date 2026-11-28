@@ -202,38 +202,55 @@ export struct SettingsListShell {
       .backgroundColor(this.colors.surface)
       .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
-      Scroll() {
-        Column() {
-          ForEach(this.groups, (g: SettingGroup) => {
-            Text(g.title)
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .padding({ left: HMOS_GAP_CARD, bottom: 6 })
-            Column() {
-              ForEach(g.items, (it: SettingItem, idx: number) => {
-                this.itemRow(it, idx === g.items.length - 1)
-              }, (it: SettingItem) => `${g.title}|${it.label}`)
-            }
+      // 系统组件：List + ListItemGroup（分组标题吸顶、分隔线、滚动由框架实现）
+      List() {
+        ForEach(this.groups, (g: SettingGroup) => {
+          ListItemGroup({ header: this.groupHeader(g) }) {
+            ForEach(g.items, (it: SettingItem) => {
+              ListItem() {
+                this.itemRow(it, true)
+              }
+            }, (it: SettingItem) => `${g.title}|${it.label}`)
+          }
+          .divider({
+            strokeWidth: 0.5,
+            color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08),
+            startMargin: 12,
+            endMargin: 12
+          })
+          .backgroundColor(this.colors.surfaceContainerLow)
+          .borderRadius(HMOS_RADIUS_CARD)
+          .margin({ bottom: HMOS_GAP_CARD })
+        }, (g: SettingGroup) => g.title)
+
+        ListItem() {
+          Row()
             .width('100%')
-            .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-            .borderRadius(HMOS_RADIUS_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-            .margin({ bottom: HMOS_GAP_CARD })
-          }, (g: SettingGroup) => g.title)
-          Blank().height(HMOS_GAP_SECTION)
+            .height(HMOS_GAP_SECTION)
         }
-        .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
       }
       .layoutWeight(1)
       .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
       .scrollBar(BarState.Off)
+      .sticky(StickyStyle.Header)
+      .edgeEffect(EdgeEffect.Spring)
       .align(Alignment.Top)
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+  }
+
+  /** 分组标题（系统 ListItemGroup 的 header） */
+  @Builder
+  groupHeader(g: SettingGroup) {
+    Text(g.title)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(this.colors.onSurfaceVariant)
+      .width('100%')
+      .padding({ left: HMOS_GAP_CARD, top: 8, bottom: 6 })
+      .backgroundColor(this.colors.background)
   }
 
   /** 单行：按 kind 分发 */
