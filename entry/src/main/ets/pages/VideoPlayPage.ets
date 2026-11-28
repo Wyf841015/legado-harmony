@@ -13,6 +13,8 @@
 import { HIcon } from '../ui/HarmonyIcon';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates } from '../net/MediaUrlExtractor';
+import { common } from '@kit.AbilityKit';
+import { positionOf, savePosition, formatClock } from '../viewmodel/VideoPlaybackPrefs';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -23,7 +25,8 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M,
-  HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD
+  HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -72,6 +75,19 @@ struct VideoPlayPage {
   @State private candidates: MediaCandidate[] = [];
   /** 抽取失败原因 */
   @State private extractError: string = '';
+  /** 播放进度（秒）与总时长 */
+  @State private seconds: number = 0;
+  @State private duration: number = 0;
+  /** 倍速 */
+  @State private speed: number = 1;
+  /** 上次保存的时间点（节流用） */
+  private lastSavedSecond: number = -1;
+  private lastSaveAt: number = 0;
+  /** 恢复位置只做一次 */
+  private restored: boolean = false;
+  /** 倍速切换导致组件重建后要回到的位置（秒） */
+  private resumeSeconds: number = 0;
+  private videoController: VideoController = new VideoController();
   @State private isLoading: boolean = true;
   @State private errorText: string = '';
 
@@ -161,6 +177,47 @@ struct VideoPlayPage {
     this.errorText = '';
     this.playable = true;
     ToastHelper.short(`开始播放（来源：${c.from}）`);
+  }
+
+  /** 播放开始后恢复上次位置（只做一次） */
+  private restorePosition(): void {
+    if (this.restored || this.bookUrl.length === 0) {
+      return;
+    }
+    this.restored = true;
+    // 倍速切换导致重建：直接回到切换瞬间的位置
+    if (this.resumeSeconds > 1) {
+      const at: number = this.resumeSeconds;
+      this.resumeSeconds = 0;
+      this.videoController.setCurrentTime(at, SeekMode.Accurate);
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    positionOf(ctx, this.bookUrl, this.chapterIndex).then((sec: number) => {
+      if (sec > 1 && this.duration > 0 && sec < this.duration - 1) {
+        this.videoController.setCurrentTime(sec, SeekMode.Accurate);
+        ToastHelper.short(`已从 ${formatClock(sec)} 继续播放`);
+      }
+    }).catch((): void => {
+      // 记不到位置不影响播放
+    });
+  }
+
+  /** 保存进度（节流：距上次保存 ≥5s 或强制时写盘） */
+  private persistPosition(force: boolean): void {
+    if (this.bookUrl.length === 0 || this.seconds <= 0) {
+      return;
+    }
+    const now: number = Date.now();
+    const second: number = Math.floor(this.seconds);
+    if (!force && (now - this.lastSaveAt < 5000 || second === this.lastSavedSecond)) {
+      return;
+    }
+    this.lastSaveAt = now;
+    this.lastSavedSecond = second;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const sec: number = this.seconds;
+    savePosition(ctx, this.bookUrl, this.chapterIndex, sec).catch((): void => {});
   }
 
   private copyUrl(url: string): void {
@@ -269,6 +326,10 @@ struct VideoPlayPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  aboutToDisappear(): void {
+    this.persistPosition(true);
+  }
+
   build() {
     Column() {
       this.topBar()
@@ -285,7 +346,11 @@ struct VideoPlayPage {
         .alignItems(HorizontalAlign.Center)
       } else if (this.playable) {
         Column() {
-          Video({ src: this.mediaUrl })
+          ForEach([this.speed], (rate: number) => {
+            Video({
+              src: this.mediaUrl, controller: this.videoController,
+              currentProgressRate: rate
+            })
             .width('100%')
             .height('auto')
             .aspectRatio(16 / 9)
@@ -294,10 +359,50 @@ struct VideoPlayPage {
             .objectFit(ImageFit.Contain)
             .backgroundColor(Color.Black)
             .borderRadius(HMOS_RADIUS_CARD)
+            .onPrepared((event: PreparedInfo): void => {
+              this.duration = event.duration;
+              this.restorePosition();
+            })
+            .onUpdate((event: PlaybackInfo): void => {
+              this.seconds = event.time;
+              this.persistPosition(false);
+            })
+            .onFinish((): void => {
+              // 播完把进度归零，下次从头看
+              this.persistPosition(true);
+            })
             .onError((): void => {
               this.errorText = '播放失败：地址可能已失效，或需要登录/Referer';
               this.playable = false;
             })
+          }, (rate: number) => `video-${rate}`)
+          Row() {
+            Text(`${formatClock(this.seconds)} / ${formatClock(this.duration)}`)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+            Blank()
+            ForEach([0.75, 1, 1.25, 1.5, 2], (rate: number) => {
+              Text(`${rate}x`)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.speed === rate ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(this.speed === rate ? this.colors.primary
+                  : this.colors.surfaceContainerHigh)
+                .margin({ left: 4 })
+                .onClick((): void => {
+                  // 倍速写在 VideoOptions 里，改它必须重建组件 → 记住当前进度再切
+                  this.resumeSeconds = this.seconds;
+                  this.restored = false;
+                  this.speed = rate;
+                  ToastHelper.short(`倍速 ${rate}x`);
+                })
+            }, (rate: number) => `rate-${rate}`)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ top: 8 })
+
           Text(this.mediaUrl)
             .fontSize(HMOS_FONT_BODY_S)
             .fontColor(this.colors.onSurfaceVariant)
