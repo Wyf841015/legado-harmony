@@ -456,6 +456,72 @@ export struct BookshelfPage {
     });
   }
 
+  @Builder
+  navTitle() {
+    // 上游固定标题「书架」；多选态切到「已选 N 项」
+    Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
+      .fontSize(PAGE_TITLE_FONT_SIZE)
+      .fontColor(this.colors.onSurface)
+      .fontWeight(FontWeight.Medium)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .padding({ left: 16 })
+  }
+
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
+      if (this.vm.isEditMode) {
+        Button() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+        }
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 12 })
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.vm.exitEditMode();
+        })
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurfaceVariant })
+        }
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('搜索')
+        .onClick(() => {
+          this.toggleSearch();
+        })
+
+        Button({ type: ButtonType.Circle }) {
+          HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurfaceVariant })
+        }
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('更多菜单')
+        .bindMenu([
+{ value: '全局搜索', action: () => { this.openSourceSearch(); } },
+{ value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
+            { value: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
+            { value: '更新目录', action: () => { this.refreshToc(); } },
+            { value: '布局设置', action: () => { this.showLayoutPanel = true; } },
+            { value: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
+            { value: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
+            { value: '选择模式', action: () => { this.vm.enterEditMode(); } },
+            { value: '书架管理', action: () => { this.navTo('pages/CacheManagePage'); } },
+            { value: '导出书单', action: () => { this.exportBookshelf(); } },
+            { value: '导入书单', action: () => { this.importBookshelf(); } },
+            { value: '日志', action: () => { this.navTo('pages/ReadRecordPage'); } }
+        ])
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ right: 8 })
+  }
+
   /** 下拉刷新：对齐上游 AppPullToRefresh —— 更新当前组目录（限量），失败不阻断 */
   private pullRefresh(): void {
     if (this.vm.isEditMode) {
@@ -477,9 +543,9 @@ export struct BookshelfPage {
   /* ═══════════ UI ═══════════ */
 
   build() {
+    Navigation() {
     Stack() {
       Column() {
-        this.headerBar()
         if (this.vm.searchMode) {
           this.searchBar()
         }
@@ -569,6 +635,15 @@ export struct BookshelfPage {
     }
     .width('100%')
     .height('100%')
+
+    }
+    .hideTitleBar(false)
+    .hideBackButton(true)
+    .title(this.navTitle)
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
   /* ── 顶部标题栏 ── */
