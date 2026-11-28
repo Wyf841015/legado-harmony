@@ -259,6 +259,8 @@ export struct BottomSheet {
 
   /** show 变化：从关到开时清掉上一次的拖拽残留与展开态 */
   private onShowChanged(): void {
+    // 把页面驱动的 show 同步给系统半模态
+    this.sheetVisible = this.show;
     this.dragOffset = 0;
     this.expanded = false;
     this.dragging = false;
@@ -431,101 +433,36 @@ export struct BottomSheet {
     }
     .width('100%')
   }
+  /** 系统半模态的可见性（页面通过 show 单向驱动，关闭时回调 onClose） */
+  @State private sheetVisible: boolean = false;
+
+  /** 面板内容：选项列表 + 页面插槽（标题/拖拽把手/关闭按钮由系统半模态提供） */
+  @Builder
+  sheetBody() {
+    Column() {
+      if (this.items.length > 0) {
+        this.optionList()
+      }
+      this.contentSlot()
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ bottom: 16 })
+  }
 
   build() {
-    if (this.show) {
-      Stack({ alignContent: Alignment.Bottom }) {
-        // 遮罩：点它关闭
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.scrimColor())
-          .transition(TransitionEffect.OPACITY.animation({
-            duration: SHEET_ENTER_DURATION,
-            curve: Curve.EaseOut,
-          }))
-          .onClick(() => {
-            this.handleScrimClick();
-          })
-
-        // 面板
-        Column() {
-          // 拖拽把手的触控区：手势只挂这一条，避免和正文 Scroll 的滚动抢事件
-          Row() {
-            Row()
-              .width(SHEET_HANDLE_WIDTH)
-              .height(SHEET_HANDLE_HEIGHT)
-              .borderRadius(SHEET_HANDLE_HEIGHT / 2)
-              .backgroundColor(this.handleColor())
-          }
-          .width('100%')
-          .height(SHEET_HANDLE_TOUCH_HEIGHT)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .gesture(
-            PanGesture({ distance: SHEET_DRAG_SLOP, direction: PanDirection.Vertical })
-              .onActionStart(() => {
-                this.handleDragStart();
-              })
-              .onActionUpdate((event: GestureEvent) => {
-                this.handleDragUpdate(event.offsetY);
-              })
-              .onActionEnd(() => {
-                this.handleDragEnd();
-              })
-              .onActionCancel(() => {
-                this.handleDragCancel();
-              })
-          )
-
-          if (this.title.length > 0 || this.showClose) {
-            this.header()
-          }
-
-          Scroll() {
-            Column() {
-              if (this.items.length > 0) {
-                this.optionList()
-              }
-              this.contentSlot()
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .align(Alignment.Top)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring)
-
-          if (this.bottomInset > 0) {
-            Row()
-              .width('100%')
-              .height(this.bottomInset)
-          }
+    // 系统组件：bindSheet 半模态（拖拽、遮罩、关闭按钮、标题栏全部由框架实现）
+    Column()
+      .width(0)
+      .height(0)
+      .bindSheet($$this.sheetVisible, this.sheetBody, {
+        height: this.sheetHeight,
+        dragBar: true,
+        showClose: this.showClose,
+        title: { title: this.title },
+        onDisappear: () => {
+          this.onClose();
         }
-        .width('100%')
-        .height(this.currentHeight())
-        .constraintSize({ maxHeight: `${this.maxHeightRatio * 100}%` })
-        .padding({ left: SHEET_PADDING_H, right: SHEET_PADDING_H })
-        .alignItems(HorizontalAlign.Center)
-        .backgroundColor(this.panelColor())
-        .borderRadius({ topLeft: MD3_RADIUS_EXTRA_LARGE, topRight: MD3_RADIUS_EXTRA_LARGE })
-        // 沉浸光感（HarmonyOS 7）：半模态 ULTRA_THICK；不支持时 panelColor() 兜底
-        .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOTTOM_SHEET))
-        .shadow({
-          radius: this.shadowRadius(),
-          color: this.shadowColor(),
-          offsetX: 0,
-          offsetY: -2,
-        })
-        .offset({ y: this.dragTranslate() })
-        .transition(TransitionEffect.translate({ y: '100%' })
-          .animation({ duration: SHEET_ENTER_DURATION, curve: Curve.FastOutSlowIn })
-          .combine(TransitionEffect.OPACITY.animation({ duration: SHEET_EXIT_DURATION })))
-      }
-      .width('100%')
-      .height('100%')
-    }
+      })
   }
 }

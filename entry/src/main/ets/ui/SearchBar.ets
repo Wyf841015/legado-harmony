@@ -377,63 +377,33 @@ export struct SearchBar {
 
   @Builder
   searchField() {
-    Row() {
-      Text(SEARCH_BAR_ICON_SEARCH)
-        .fontSize(SEARCH_BAR_ICON_FONT_SIZE)
-        .fontColor(this.iconColor())
-        .margin({ right: SEARCH_BAR_ICON_GAP })
-
-      TextInput({ text: this.query, placeholder: this.placeholder })
-        .layoutWeight(1)
-        .height('100%')
-        .fontSize(SEARCH_BAR_FONT_SIZE)
-        .fontColor(this.colors.onSurface)
-        .placeholderColor(this.colors.onSurfaceVariant)
-        .placeholderFont({ size: SEARCH_BAR_FONT_SIZE })
-        .caretColor(this.colors.primary)
-        .maxLength(SEARCH_BAR_MAX_LENGTH)
-        .backgroundColor(Color.Transparent)
-        .padding(0)
-        .borderRadius(0)
-        .enterKeyType(EnterKeyType.Search)
-        .defaultFocus(this.autoFocus)
-        .onChange((value: string) => {
-          this.handleTextChange(value);
-        })
-        .onSubmit(() => {
-          this.handleSubmit();
-        })
-        .onEditChange((isEditing: boolean) => {
-          this.handleEditChange(isEditing);
-        })
-
-      if (this.hasText()) {
-        Text(SEARCH_BAR_ICON_CLEAR)
-          .fontSize(SEARCH_BAR_ICON_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .textAlign(TextAlign.Center)
-          .width(SEARCH_BAR_CLEAR_TOUCH)
-          .height(SEARCH_BAR_CLEAR_TOUCH)
-          .borderRadius(SEARCH_BAR_CLEAR_TOUCH / 2)
-          .backgroundColor(this.clearBackground())
-          .margin({ left: SEARCH_BAR_CLEAR_GAP })
-          .accessibilityDescription('清空搜索内容')
-      .stateStyles({
-        pressed: { opacity: 0.6 },
-        disabled: { opacity: 0.4 }
+    // 系统组件：Search —— 放大镜、清除按钮、焦点态、输入法联动均由框架提供
+    Search({ value: this.query, placeholder: this.placeholder })
+      .layoutWeight(1)
+      .height(SEARCH_BAR_HEIGHT)
+      .textFont({ size: SEARCH_BAR_FONT_SIZE })
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.colors.onSurfaceVariant)
+      .placeholderFont({ size: SEARCH_BAR_FONT_SIZE })
+      .caretStyle({ color: this.colors.primary })
+      .maxLength(SEARCH_BAR_MAX_LENGTH)
+      .enterKeyType(EnterKeyType.Search)
+      .defaultFocus(this.autoFocus)
+      .searchIcon({ size: SEARCH_BAR_ICON_FONT_SIZE, color: this.iconColor() })
+      .cancelButton({ style: CancelButtonStyle.INVISIBLE })
+      .onChange((value: string) => {
+        this.handleTextChange(value);
       })
-          .onClick(() => {
-            this.handleClear();
-          })
-      }
-    }
-    .layoutWeight(1)
-    .height(SEARCH_BAR_HEIGHT)
-    .padding({ left: SEARCH_BAR_PADDING_H, right: SEARCH_BAR_PADDING_H })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.fieldBackground())
-    .borderRadius(MD3_RADIUS_FULL)
-    .border({ width: 1, color: this.fieldBorderColor() })
+      .onSubmit((value: string) => {
+        this.handleSubmit();
+      })
+      .onFocus(() => {
+        this.handleEditChange(true);
+      })
+      .onBlur(() => {
+        this.handleEditChange(false);
+      })
+      .accessibilityDescription('搜索框')
   }
 
   @Builder

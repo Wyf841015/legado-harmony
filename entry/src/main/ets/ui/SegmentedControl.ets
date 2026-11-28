@@ -24,6 +24,7 @@
  *     onChange: (e: SegmentChangeEvent) => { this.switchTab(e.index) },
  *   })
  */
+import { SegmentButton, SegmentButtonOptions, SegmentButtonTextItem, ItemRestriction } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -282,19 +283,46 @@ export struct SegmentedControl {
     .height('100%')
     .alignItems(VerticalAlign.Center)
   }
+  /** 系统 SegmentButton 的选中下标数组（框架要求数组形态） */
+  @State private selectedIndexes: number[] = [0];
+
+  aboutToAppear(): void {
+    const i: number = this.clampIndex(this.selectedIndex);
+    this.selectedIndexes = i >= 0 ? [i] : [0];
+  }
+
+  @Builder
+  systemSegments() {
+    SegmentButton({
+      options: SegmentButtonOptions.tab({
+        buttons: this.buttonsTuple()
+      }),
+      selectedIndexes: this.selectedIndexes,
+      onItemClicked: (index: number) => {
+        this.handleSelect(index);
+        this.selectedIndexes = [index];
+      }
+    })
+      .width('100%')
+      .opacity(this.isEnabled ? 1 : SEGMENT_DISABLED_OPACITY)
+  }
+
+  /** labels → 系统 SegmentButton 的按钮元组（2~3 段，超出按 3 段渲染） */
+  private buttonsTuple(): ItemRestriction<SegmentButtonTextItem> {
+    const l0: string = this.labels.length > 0 ? this.labels[0] : '';
+    const l1: string = this.labels.length > 1 ? this.labels[1] : '';
+    const l2: string = this.labels.length > 2 ? this.labels[2] : '';
+    if (this.labels.length >= 3) {
+      return [{ text: l0 }, { text: l1 }, { text: l2 }];
+    }
+    return [{ text: l0 }, { text: l1 }];
+  }
 
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.showIndicator) {
-        this.indicatorView()
-      }
-      this.labelsView()
+    Column() {
+      this.systemSegments()
     }
     .width('100%')
     .height(this.resolvedHeight())
-    .padding({ left: SEGMENT_PADDING_H, right: SEGMENT_PADDING_H })
-    .backgroundColor(this.colors.surfaceContainerHighest)
-    .borderRadius(MD3_RADIUS_FULL)
-    .opacity(this.isEnabled ? 1 : SEGMENT_DISABLED_OPACITY)
   }
 }
