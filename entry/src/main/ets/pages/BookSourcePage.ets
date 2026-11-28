@@ -480,6 +480,98 @@ struct BookSourcePage {
     });
   }
 
+  @Builder
+  navTitle() {
+    Column() {
+      Text(this.vm.headerTitle())
+        .fontSize(PAGE_TITLE_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .fontWeight(FontWeight.Medium)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text(this.vm.headerSubtitle())
+        .fontSize(PAGE_SUBTITLE_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .margin({ top: 2 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 16 })
+  }
+
+  @Builder
+  navMenus() {
+    Row({ space: 4 }) {
+      if (this.vm.isEditMode) {
+        Button() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+        }
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 12 })
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.vm.exitEditMode();
+        })
+      } else {
+        Button() {
+          Text('调试')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+        }
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 8, right: 8 })
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          router.pushUrl({
+            url: 'pages/SourceDebugPage',
+            params: { type: 'book' }
+          }).catch(() => {});
+        })
+
+        Button({ type: ButtonType.Circle }) {
+          HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurfaceVariant })
+        }
+        .width(MD3_TOUCH_TARGET_MIN)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .backgroundColor(Color.Transparent)
+        .accessibilityDescription('更多操作')
+        .bindMenu([
+          {
+            value: '体检',
+            action: () => {
+              if (this.vm.checkRan) {
+                this.vm.showCheckPanel();
+              } else {
+                this.runCheck(false);
+              }
+            }
+          },
+          {
+            value: '导入',
+            action: () => {
+              this.vm.openImportPanel();
+            }
+          },
+          {
+            value: '导出',
+            action: () => {
+              this.vm.openExportPanel();
+            }
+          },
+          {
+            value: '登录',
+            action: () => {
+              router.pushUrl({ url: 'pages/SourceLoginPage' }).catch(() => {});
+            }
+          }
+        ])
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ right: 8 })
+  }
+
   /** 导出 JSON 预览（复制到剪贴板的行为留给后续任务，这里只展示字符数） */
   private previewExport(): void {
     const json: string = this.vm.exportJsonText();
@@ -490,9 +582,9 @@ struct BookSourcePage {
   /* ═══════════ UI ═══════════ */
 
   build() {
+    Navigation() {
     Stack() {
       Column() {
-        this.headerBar()
         this.filterBar()
         if (this.vm.dirtyGroupTotal > 0) {
           this.dirtyBanner()
@@ -598,6 +690,15 @@ struct BookSourcePage {
     }
     .width('100%')
     .height('100%')
+
+    }
+    .hideTitleBar(false)
+    .hideBackButton(true)
+    .title(this.navTitle)
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
   /* ── 顶部标题栏 ── */
