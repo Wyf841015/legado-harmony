@@ -1043,6 +1043,32 @@ export class ReadBookViewModel {
    *   去重复标题 → （可选）重新分段 → 繁简转换 → 替换净化 → 加标题 → 切段缩进
    * @return 空正文返回 null
    */
+  /**
+   * HTML 源码兜底清洗：部分书源 ruleContent.content 用 @js/整页选择器返回带标签的 HTML，
+   * 若不剥离会显示「<!doctype html><html>...」整页源码（真机实测）。
+   * 只在含有明显 HTML 标记时触发，避免误伤正文里的普通 < > 符号。
+   */
+  private stripHtmlIfNeeded(raw: string): string {
+    if (raw.indexOf('<html') < 0 && raw.indexOf('<div') < 0 && raw.indexOf('<p ') < 0
+      && raw.indexOf('<br') < 0 && raw.indexOf('<!doctype') < 0) {
+      return raw;
+    }
+    let text: string = raw;
+    // script/style 连同内容一起删（否则 JS 代码会混进正文）
+    text = text.replace(/<script[\s\S]*?<\/script>/gi, '');
+    text = text.replace(/<style[\s\S]*?<\/style>/gi, '');
+    // 块级标签转成换行（p/div/br/h1-h6/li），保证分段
+    text = text.replace(/<\/(p|div|h[1-6]|li|tr)>/gi, '\n');
+    text = text.replace(/<br\s*\/?>/gi, '\n');
+    // 其余标签直接去掉
+    text = text.replace(/<[^>]+>/g, '');
+    // HTML 实体
+    text = text.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'");
+    return text.trim();
+  }
+
   private produceParagraphs(chapter: BookChapter, raw: string): ParagraphText | null {
     const cacheKey: string = `${chapter.index}|${this.contentSignature()}`;
     const hit: ParagraphText | undefined = this.processedCache.get(cacheKey);
@@ -1052,7 +1078,7 @@ export class ReadBookViewModel {
     if (raw.length === 0) {
       return null;
     }
-    let text: string = raw;
+    let text: string = this.stripHtmlIfNeeded(raw);
     // ① 去重复标题（正文开头又出现一次书名/章节名，多数盗版源如此）
     text = this.removeSameTitle(text, chapter);
     // ② 重新分段（本书 ReadConfig.reSegment）

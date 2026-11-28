@@ -257,6 +257,13 @@ export struct ReaderPage {
 
   /** 错误/加载提示文案（空正文兜底给明确提示，不改 @State 避免重渲染） */
   private statusMessage(): string {
+    const base: string = this.statusMessageBase();
+    // 诊断后缀：让真机界面直接 tell 我们卡在哪（联机抓不到 JS 日志时的唯一通道）
+    const diag: string = ` [书签:${this.vm.bookName} | 本地:${this.vm.isLocalBook ? 'Y' : 'N'} | 章数:${this.vm.chapterCount} | URL:${this.vm.bookUrl.substring(0, 40)}]`;
+    return base + diag;
+  }
+
+  private statusMessageBase(): string {
     if (this.vm.errorText.length > 0) {
       return this.vm.errorText;
     }
