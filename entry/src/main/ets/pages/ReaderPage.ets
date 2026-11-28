@@ -22,6 +22,13 @@ import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
+import { GoogleTranslateEngine, detectLanguage, TARGET_LANGUAGES } from '../translate/TranslateEngine';
+import { TranslateBatcher, BatchConfig, TranslateOutcome } from '../translate/TranslateBatcher';
+import { TranslateCache } from '../translate/TranslateCache';
+import {
+  paragraphsToSource, sourceCharCount, shouldTranslate, isSameLanguage, translateResultText,
+  splitTranslatedLines, targetCodeAt, targetLabelAt, clampTargetIndex, TRANSLATE_TARGET_DEFAULT_INDEX
+} from '../core/TranslatePanel';
 import { Bookmark } from '../core/Bookmark';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
@@ -146,6 +153,13 @@ export struct ReaderPage {
   @State private autoTurnSeconds: number = 10;
   @State private autoTurnPickerVisible: boolean = false;
   private autoTurnTimer: number = -1;
+  /** 翻译面板 */
+  @State private translateVisible: boolean = false;
+  @State private translating: boolean = false;
+  @State private translateTip: string = '';
+  @State private translateText: string = '';
+  @State private translateTarget: number = TRANSLATE_TARGET_DEFAULT_INDEX;
+  private translateCache: TranslateCache = new TranslateCache();
 
   /**
    * 顶栏按钮的命中矩形（窗口坐标，vp）。
@@ -1023,6 +1037,140 @@ export struct ReaderPage {
    * 朗读链路（切句 / 预取 / 跨章衔接 / TTS 引擎）在 readaloud + playback 里早已完备，
    * 缺的只是这个入口 —— 带当前书地址与章节过去即可。
    */
+  /* ─────────── 翻译 ─────────── */
+
+  /** 打开翻译面板（复用同一个 bindSheet，靠 sheetMode 切内容） */
+  private openTranslate(): void {
+    this.translateVisible = true;
+    this.translateTip = '';
+    this.translateText = '';
+    this.sheetMode = 3;
+    this.sheetVisible = true;
+  }
+
+  /**
+   * 翻译本章。
+   *
+   * translate/ 下的引擎与批处理器早就完备（含切块、去重、缓存、重试），
+   * 之前只是没人调用。这里只用免费 GTX 引擎（不需要 token）。
+   * 目标语言与正文同语种时直接提示，不做无意义的网络往返。
+   */
+  private async translateChapter(): Promise<void> {
+    if (this.translating) {
+      return;
+    }
+    const paragraphs: string[] = this.vm.paragraphs;
+    if (!shouldTranslate(paragraphs)) {
+      this.translateTip = '这一章内容太少，不用翻译';
+      return;
+    }
+    const source: string = paragraphsToSource(paragraphs);
+    const target: string = targetCodeAt(this.translateTarget);
+    const detected: string = detectLanguage(source);
+    if (isSameLanguage(detected, target)) {
+      this.translateTip = `正文看起来已经是${targetLabelAt(this.translateTarget)}，不需要翻译`;
+      return;
+    }
+    this.translating = true;
+    this.translateText = '';
+    this.translateTip = `翻译中（${sourceCharCount(paragraphs)} 字）…`;
+    try {
+      const engine: GoogleTranslateEngine = new GoogleTranslateEngine();
+      const config: BatchConfig = new BatchConfig();
+      const batcher: TranslateBatcher = new TranslateBatcher(engine, this.translateCache, config);
+      const outcome: TranslateOutcome = await batcher.translateText(source, 'auto', target);
+      this.translateText = outcome.text;
+      this.translateTip = translateResultText(outcome.partial, outcome.failedChunks,
+        outcome.cacheHits, outcome.requestCount);
+      if (outcome.errors.length > 0) {
+        this.translateTip += `（${outcome.errors[0].substring(0, 40)}）`;
+      }
+    } catch (raw) {
+      const err = raw as Error;
+      this.translateTip = `翻译失败：${err.message}`;
+    } finally {
+      this.translating = false;
+    }
+  }
+
+  /** 翻译面板内容 */
+  @Builder
+  translateSheetContent() {
+    Column() {
+      Row() {
+        Text('目标语言')
+          .fontSize(13)
+          .fontColor(this.vm.secondaryColor())
+        Blank()
+        Select(TARGET_LANGUAGES.map((lang) => {
+          const item: SelectOption = { value: lang.label };
+          return item;
+        }))
+          .selected(clampTargetIndex(this.translateTarget))
+          .value(targetLabelAt(this.translateTarget))
+          .font({ size: 14 })
+          .fontColor(this.vm.accentColor())
+          .selectedOptionFontColor(this.vm.accentColor())
+          .backgroundColor(this.vm.backgroundColor())
+          .onSelect((index: number) => {
+            this.translateTarget = clampTargetIndex(index);
+            this.translateText = '';
+            this.translateTip = '';
+          })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+
+      Button(this.translating ? '翻译中…' : '翻译本章')
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
+        .width('90%')
+        .height(40)
+        .margin({ top: 10 })
+        .enabled(!this.translating)
+        .onClick((): void => {
+          this.translateChapter();
+        })
+
+      if (this.translateTip.length > 0) {
+        Text(this.translateTip)
+          .fontSize(12)
+          .fontColor(this.vm.secondaryColor())
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 8 })
+          .lineHeight(17)
+      }
+
+      if (this.translateText.length > 0) {
+        Scroll() {
+          Column() {
+            ForEach(splitTranslatedLines(this.translateText), (line: string, i: number) => {
+              Text(line)
+                .fontSize(15)
+                .fontColor(this.vm.textColor())
+                .width('100%')
+                .lineHeight(24)
+                .margin({ bottom: 8 })
+            }, (line: string, i: number) => `tr-${i}`)
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+          .alignItems(HorizontalAlign.Start)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
+        .margin({ top: 8 })
+      } else {
+        Blank()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+
   /**
    * 给当前章加书签。
    *
@@ -1357,6 +1505,8 @@ export struct ReaderPage {
   sheetContent() {
     if (this.sheetMode === 1) {
       this.tocSheet()
+    } else if (this.sheetMode === 3) {
+      this.translateSheetContent()
     } else {
       this.settingsSheet()
     }
@@ -1865,6 +2015,15 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.openToc();
                 })
+              Text('翻译')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.menuVisible = false;
+                  this.openTranslate();
+                })
               Text('书签')
                 .fontSize(14)
                 .fontColor(this.vm.accentColor())
@@ -1977,10 +2136,14 @@ export struct ReaderPage {
     .hideToolBar(true)
     .navBarWidth('100%')
     .bindSheet($$this.sheetVisible, this.sheetContent, {
-      height: this.sheetMode === 1 ? 420 : 460,
+      height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : 460),
       dragBar: true,
       showClose: true,
-      title: { title: this.sheetMode === 1 ? `目录（${this.vm.chapterCount}）` : '阅读设置' }
+      title: {
+        title: this.sheetMode === 1
+          ? `目录（${this.vm.chapterCount}）`
+          : (this.sheetMode === 3 ? '翻译本章' : '阅读设置')
+      }
     })
     .width('100%')
     .height('100%')
