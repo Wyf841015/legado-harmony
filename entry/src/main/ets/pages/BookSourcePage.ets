@@ -538,6 +538,14 @@ struct BookSourcePage {
         .accessibilityDescription('更多操作')
         .bindMenu([
           {
+            value: '新建书源',
+            action: () => {
+              router.pushUrl({ url: 'pages/BookSourceEditPage' }).catch((e: Error) => {
+                ToastHelper.short(`打开失败：${e.message}`);
+              });
+            }
+          },
+          {
             value: '体检',
             action: () => {
               if (this.vm.checkRan) {
@@ -1031,6 +1039,22 @@ struct BookSourcePage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
+        MdListItem({
+          title: '编辑书源…',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            const url: string = this.actionSheetUrl;
+            this.closeActionSheet();
+            router.pushUrl({
+              url: 'pages/BookSourceEditPage',
+              params: { 'bookSourceUrl': url }
+            }).catch((e: Error) => {
+              ToastHelper.short(`打开失败：${e.message}`);
+            });
+          },
+        })
         MdListItem({
           title: '设置权重…',
           value: `${this.vm.weightDialogCurrent}`,

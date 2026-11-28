@@ -6,6 +6,7 @@
     "pages/ExploreBooksPage",
     "pages/SearchPage",
     "pages/BookSourcePage",
+    "pages/BookSourceEditPage",
     "pages/SettingsPage",
     "pages/CustomThemePage",
     "pages/ReadAloudPage",

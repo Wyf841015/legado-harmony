@@ -160,6 +160,23 @@ export interface ReviewRule {
 
 // ─────────────────────────── 规则工厂（字段全默认 ''） ───────────────────────────
 
+/**
+ * 新建一份默认书源。
+ *
+ * 规则对象必须是**新实例**：直接 `new BookSource()` 时各 rule 字段是类实例字段初始化，
+ * ArkTS 里同一 Page 反复 new 没问题，但表单要拿它当"空模板"改字段，
+ * 所以用工厂显式把五个规则对象都换成新的空规则，避免共享引用导致改一处脏两处。
+ */
+export function createBookSource(): BookSource {
+  const source: BookSource = new BookSource();
+  source.ruleSearch = createSearchRule();
+  source.ruleExplore = createExploreRule();
+  source.ruleBookInfo = createBookInfoRule();
+  source.ruleToc = createTocRule();
+  source.ruleContent = createContentRule();
+  return source;
+}
+
 export function createSearchRule(): SearchRule {
   const r: SearchRule = {
     checkKeyWord: '', bookList: '', name: '', author: '', intro: '', kind: '',
