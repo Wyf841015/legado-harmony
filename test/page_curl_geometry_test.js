@@ -1,0 +1,160 @@
+/**
+ * 仿真翻页几何单测（core/PageCurlGeometry.ets）。
+ *
+ * 目的：折页这份数学是纯函数，必须能在没有真机的情况下验 —— 一旦触点/页角算出
+ * NaN 或者终点不落在屏幕外，真机上就是「折页卡住不翻页」。
+ *
+ * 断言的都是可证伪的不变量：
+ *   1. 帧的所有点有限（isValid）
+ *   2. 触点被夹在页内时，折页起点 start1 落在 [0, width] 内
+ *   3. 收尾终点：提交时送出屏幕外，取消时回到起始侧
+ *   4. 收尾时长有下限，且随剩余距离单调
+ *   5. 镜像矩阵近似保持长度（正交反射）
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+
+const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+
+function transpile(file) {
+  const src = fs.readFileSync(file, 'utf8');
+  return ts.transpileModule(src, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.CommonJS,
+      experimentalDecorators: true,
+    },
+  }).outputText;
+}
+
+const cache = new Map();
+function loadEts(file) {
+  if (cache.has(file)) {
+    return cache.get(file).exports;
+  }
+  const mod = { exports: {} };
+  cache.set(file, mod);
+  const code = transpile(file);
+  const fn = new Function('exports', 'module', 'require', code);
+  fn(mod.exports, mod, (spec) => {
+    if (!spec.startsWith('.')) {
+      return require(spec);
+    }
+    let p = path.resolve(path.dirname(file), spec);
+    if (!p.endsWith('.ets')) {
+      p = p + '.ets';
+    }
+    return loadEts(p);
+  });
+  return mod.exports;
+}
+
+const geo = loadEts(path.join(ETS, 'core/PageCurlGeometry.ets'));
+const {
+  PageCurlGeometry, CurlPoint, CURL_BASE_DURATION_MILLIS,
+  CURL_BACK_SHADOW_ARGB, CURL_FRONT_SHADOW_ARGB,
+} = geo;
+
+let pass = 0;
+let fail = 0;
+
+function ok(name, cond, extra) {
+  if (cond) {
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } else {
+    fail++;
+    console.log(`  ✗ ${name}${extra !== undefined ? ' → ' + extra : ''}`);
+  }
+}
+
+const W = 373;
+const H = 777;
+
+console.log('\n== 1. 帧有效性（触点扫过整页都不能出 NaN）==');
+{
+  let invalid = 0;
+  let checked = 0;
+  for (let x = 0; x <= W; x += 7) {
+    for (let y = 0; y <= H; y += 29) {
+      checked++;
+      const f = PageCurlGeometry.calculate(W, H, x, y, null);
+      if (f === null || !f.isValid()) {
+        invalid++;
+      }
+    }
+  }
+  ok(`${checked} 个触点里没有无效帧`, invalid === 0, `invalid=${invalid}`);
+}
+
+console.log('\n== 2. 起点收口在页内 ==');
+{
+  let outOfRange = 0;
+  for (let x = 0.5; x < W; x += 5) {
+    const f = PageCurlGeometry.calculate(W, H, x, H / 2, new CurlPoint(W, H));
+    if (f !== null && (f.start1.x < -0.01 || f.start1.x > W + 0.01)) {
+      outOfRange++;
+    }
+  }
+  ok('start1.x 始终落在 [0, width]', outOfRange === 0, `out=${outOfRange}`);
+}
+
+console.log('\n== 3. 收尾终点 ==');
+{
+  ok('向后翻·提交 → 送出左侧', PageCurlGeometry.settledX(true, true, W) === -W);
+  ok('向后翻·取消 → 回右侧', PageCurlGeometry.settledX(true, false, W) === W);
+  ok('向前翻·提交 → 送出右侧', PageCurlGeometry.settledX(false, true, W) === W);
+  ok('向前翻·取消 → 回左侧', PageCurlGeometry.settledX(false, false, W) === -W);
+}
+
+console.log('\n== 4. 收尾时长 ==');
+{
+  const d0 = PageCurlGeometry.settleDurationMillis(100, 100, W);
+  const dSmall = PageCurlGeometry.settleDurationMillis(100, 110, W);
+  const dBig = PageCurlGeometry.settleDurationMillis(100, 400, W);
+  const floor = Math.floor(CURL_BASE_DURATION_MILLIS * 0.25);
+  ok('距离为 0 → 0ms', d0 === 0, `got ${d0}`);
+  ok('有下限（不小于基准 25%）', dSmall >= floor, `got ${dSmall} < ${floor}`);
+  ok('距离越大时长越长', dBig >= dSmall, `${dBig} vs ${dSmall}`);
+  ok('上限不超过基准', dBig <= CURL_BASE_DURATION_MILLIS, `got ${dBig}`);
+}
+
+console.log('\n== 5. 镜像矩阵是正交反射 ==');
+{
+  const f = PageCurlGeometry.calculate(W, H, W * 0.4, H * 0.7, new CurlPoint(W, H));
+  ok('帧存在', f !== null);
+  if (f !== null) {
+    const m = f.mirror;
+    // 列向量单位长 + 相互正交（反射矩阵的充要条件，det = -1）
+    const c1 = Math.hypot(m.scaleX, m.skewX);
+    const c2 = Math.hypot(m.skewY, m.scaleY);
+    const dot = m.scaleX * m.skewY + m.skewX * m.scaleY;
+    const det = m.scaleX * m.scaleY - m.skewX * m.skewY;
+    ok('列向量长为 1', Math.abs(c1 - 1) < 1e-6 && Math.abs(c2 - 1) < 1e-6, `${c1}, ${c2}`);
+    ok('列向量正交', Math.abs(dot) < 1e-6, `dot=${dot}`);
+    ok('行列式为 -1（反射）', Math.abs(det + 1) < 1e-6, `det=${det}`);
+  }
+}
+
+console.log('\n== 6. 拖拽/页角策略 ==');
+{
+  ok('向后翻拖拽 x 不超过 width-inset',
+    PageCurlGeometry.dragX(true, W, W) <= W - W * 0.04 + 1e-6);
+  ok('向前翻拖拽 x 不小于 inset',
+    PageCurlGeometry.dragX(false, 0, W) >= W * 0.04);
+  ok('向后翻页角跟触点上下半屏',
+    PageCurlGeometry.cornerY(true, 10, H) === 0 && PageCurlGeometry.cornerY(true, H - 10, H) === H);
+  ok('向前翻页角固定在底角', PageCurlGeometry.cornerY(false, 10, H) === H);
+}
+
+console.log('\n== 7. 阴影常量 ==');
+{
+  ok('背面阴影 0x99111111', CURL_BACK_SHADOW_ARGB === 0x99111111);
+  ok('前侧阴影 0x4D111111', CURL_FRONT_SHADOW_ARGB === 0x4D111111);
+}
+
+console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
+process.exit(fail === 0 ? 0 : 1);

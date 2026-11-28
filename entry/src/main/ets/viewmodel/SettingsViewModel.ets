@@ -67,6 +67,7 @@ import {
   PAGE_ANIM_NONE,
   PAGE_ANIM_SCROLL,
   PAGE_ANIM_SLIDE,
+  PAGE_ANIM_SIMULATION,
   ReadConfig,
 } from '../core/ReadConfig';
 import {
@@ -147,6 +148,8 @@ export enum PageFlipMode {
   FADE = 3,
   /** 滚动（PAGE_ANIM_SCROLL） */
   SCROLL = 4,
+  /** 仿真（PAGE_ANIM_SIMULATION）：Canvas 折页卷曲 */
+  SIMULATION = 6,
   /** 无动画（PAGE_ANIM_NONE）：保留枚举以兼容历史配置，设置页不再提供该档 */
   NONE = 5,
 }
@@ -154,7 +157,7 @@ export enum PageFlipMode {
 /** 深浅色档位文案（顺序 = DarkModeSetting） */
 export const DARK_MODE_LABELS: string[] = ['跟随系统', '强制浅色', '强制深色'];
 /** 翻页方式文案（顺序 = PageFlipMode） */
-export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入淡出', '滚动'];
+export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真'];
 /** 繁简转换文案（顺序 = core/BookChapter 的 CHINESE_CONVERT_*） */
 export const SETTINGS_CHINESE_CONVERT_LABELS: string[] = ['不转换', '繁转简', '简转繁'];
 /** 阅读背景预设名（顺序 = backgroundPalette()） */
@@ -253,7 +256,8 @@ export function normalizeDarkMode(value: number): number {
 export function normalizePageFlipMode(value: number): number {
   const v: number = Math.round(value);
   if (v === PageFlipMode.SLIDE || v === PageFlipMode.PARALLAX
-    || v === PageFlipMode.FADE || v === PageFlipMode.SCROLL) {
+    || v === PageFlipMode.FADE || v === PageFlipMode.SCROLL
+    || v === PageFlipMode.SIMULATION) {
     return v;
   }
   return PageFlipMode.COVER;
@@ -1060,6 +1064,8 @@ export class SettingsViewModel {
         return PAGE_ANIM_PARALLAX;
       case PageFlipMode.FADE:
         return PAGE_ANIM_FADE;
+      case PageFlipMode.SIMULATION:
+        return PAGE_ANIM_SIMULATION;
       default:
         return PAGE_ANIM_COVER;
     }
@@ -1079,6 +1085,8 @@ export class SettingsViewModel {
         return PageFlipMode.PARALLAX;
       case PAGE_ANIM_FADE:
         return PageFlipMode.FADE;
+      case PAGE_ANIM_SIMULATION:
+        return PageFlipMode.SIMULATION;
       default:
         return PageFlipMode.COVER;
     }

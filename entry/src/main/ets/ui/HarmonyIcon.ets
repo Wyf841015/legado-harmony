@@ -70,6 +70,8 @@ SYMBOL_MAP.set('list', $r('sys.symbol.list_bullet'));
 SYMBOL_MAP.set('dictionary', $r('sys.symbol.book_pages'));
 SYMBOL_MAP.set('tag', $r('sys.symbol.bookmark'));
 SYMBOL_MAP.set('ai', $r('sys.symbol.wand_and_stars'));
+SYMBOL_MAP.set('star', $r('sys.symbol.star'));
+SYMBOL_MAP.set('star_outline', $r('sys.symbol.star'));
 SYMBOL_MAP.set('bookmark', $r('sys.symbol.bookmark'));
 SYMBOL_MAP.set('history', $r('sys.symbol.clock'));
 SYMBOL_MAP.set('storage', $r('sys.symbol.externaldrive'));

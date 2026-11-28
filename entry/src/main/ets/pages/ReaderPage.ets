@@ -18,6 +18,10 @@
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
 import { common } from '@kit.AbilityKit';
+import { componentSnapshot } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
+import { PageCurlOverlay } from '../ui/PageCurlOverlay';
+import { PageCurlGeometry } from '../core/PageCurlGeometry';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { PageFlipMode, SettingsViewModel } from '../viewmodel/SettingsViewModel';
@@ -306,6 +310,92 @@ export struct ReaderPage {
    */
   private lastDragEndAt: number = 0;
 
+  /* ── 仿真（卷曲）翻页状态 ── */
+  /** 折页层是否激活 */
+  @State curlActive: boolean = false;
+  /** 触点（vp） */
+  @State curlTouchX: number = 0;
+  @State curlTouchY: number = 0;
+  /** 锁定的页角 */
+  @State curlCornerX: number = 0;
+  @State curlCornerY: number = 0;
+  /** 快照版本（变化 → 折页层重绘） */
+  @State curlSnapshotRev: number = 0;
+  /** 当前页快照（仿真贴图；不参与 diff，故不放 @State） */
+  private curlSnapshot: image.PixelMap | null = null;
+  /** 本次折页方向 */
+  private curlForward: boolean = true;
+  /** 手势起点（页内绝对坐标） */
+  private curlStartX: number = 0;
+  private curlStartY: number = 0;
+
+  /** 是否走仿真（卷曲）翻页 */
+  private isCurlMode(): boolean {
+    return this.pageFlip === PageFlipMode.SIMULATION;
+  }
+
+  /** 抓当前页快照：折页层拿它做贴图（失败就退化成无特效，不阻断翻页） */
+  private capturePageSnapshot(): void {
+    componentSnapshot.get('readerPageSurface')
+      .then((pm: image.PixelMap): void => {
+        this.curlSnapshot = pm;
+        this.curlSnapshotRev = this.curlSnapshotRev + 1;
+      })
+      .catch((raw: ESObject): void => {
+        console.warn('[TURN] snapshot failed: ' + `${raw}`);
+        this.curlActive = false;
+      });
+  }
+
+  /** 开始折页：锁角 + 置触点 + 拿快照 */
+  private beginCurl(forward: boolean, startX: number, startY: number): void {
+    this.curlForward = forward;
+    this.curlCornerX = forward ? this.viewportWidth : 0;
+    this.curlCornerY = PageCurlGeometry.cornerY(forward, startY, this.viewportHeight);
+    this.curlTouchX = startX;
+    this.curlTouchY = startY;
+    this.curlActive = true;
+    if (this.curlSnapshot === null) {
+      this.capturePageSnapshot();
+    } else {
+      this.curlSnapshotRev = this.curlSnapshotRev + 1;
+    }
+  }
+
+  /** 拖拽中：触点跟手（夹在页内，避免贝塞尔塌陷） */
+  private updateCurl(x: number, y: number): void {
+    this.curlTouchX = PageCurlGeometry.dragX(this.curlForward, x, this.viewportWidth);
+    this.curlTouchY = y;
+    this.curlSnapshotRev = this.curlSnapshotRev + 1;
+  }
+
+  /** 收尾：commit ? 折出屏幕后落页 : 折回原位 */
+  private settleCurl(commit: boolean): void {
+    const target: number = PageCurlGeometry.settledX(this.curlForward, commit, this.viewportWidth);
+    const duration: number = Math.max(
+      PageCurlGeometry.settleDurationMillis(this.curlTouchX, target, this.viewportWidth), 1);
+    console.info('[TURN] curl settle commit=' + commit + ' from=' + Math.round(this.curlTouchX) +
+      ' to=' + Math.round(target) + ' dur=' + duration);
+    this.getUIContext().animateTo({
+      duration: duration,
+      curve: Curve.FastOutSlowIn,
+      onFinish: (): void => {
+        if (commit) {
+          this.commitTurn();
+        } else {
+          this.turnDir = 0;
+          this.turnProgress = 0;
+        }
+        this.curlActive = false;
+        this.curlSnapshotRev = this.curlSnapshotRev + 1;
+      }
+    }, () => {
+      this.curlTouchX = target;
+      this.curlTouchY = PageCurlGeometry.cornerY(this.curlForward, this.curlCornerY,
+        this.viewportHeight);
+    });
+  }
+
   private currentOffsetY(): number {
     try {
       return this.pageScroller.currentOffset().yOffset;
@@ -399,6 +489,20 @@ export struct ReaderPage {
     console.info('[TURN] start forward=' + forward + ' from=' + Math.round(from) +
       ' target=' + Math.round(target) + ' dur=' + this.turnDuration(this.viewportWidth));
     this.turnDir = forward ? 1 : -1;
+    // 仿真档：不开属性动画，走折页（先摆到起点，下一帧再收尾）
+    if (this.isCurlMode()) {
+      this.turnToOffset = target;
+      this.turnProgress = 1;
+      const startX: number = PageCurlGeometry.programmaticX(forward, this.viewportWidth);
+      const startY: number = forward
+        ? PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight)
+        : this.viewportHeight;
+      this.beginCurl(forward, startX, startY);
+      setTimeout((): void => {
+        this.settleCurl(true);
+      }, 16);
+      return true;
+    }
     this.turnToOffset = target;
     this.turnProgress = 0;
     const duration: number = this.pageFlip === PageFlipMode.NONE ? 0 : this.turnDuration(this.viewportWidth);
@@ -492,6 +596,75 @@ export struct ReaderPage {
     });
   }
 
+  /** 手势触点绝对 x（vp）；拿不到就用起点兜底 */
+  private fingerX(event: GestureEvent): number {
+    const list = event.fingerList;
+    if (list !== undefined && list !== null && list.length > 0) {
+      return list[0].localX;
+    }
+    return this.curlStartX + event.offsetX;
+  }
+
+  private fingerY(event: GestureEvent): number {
+    const list = event.fingerList;
+    if (list !== undefined && list !== null && list.length > 0) {
+      return list[0].localY;
+    }
+    return this.curlStartY + event.offsetY;
+  }
+
+  /** 仿真档拖拽：第一次移动时才确定方向与目标页 */
+  private onCurlDragUpdate(event: GestureEvent): void {
+    if (this.viewportWidth <= 0) {
+      return;
+    }
+    const forward: boolean = event.offsetX < 0;
+    const dir: number = forward ? 1 : -1;
+    if (this.turnDir === 0) {
+      const from: number = this.currentOffsetY();
+      const target: number = forward ? from + this.viewportHeight
+        : Math.max(0, from - this.viewportHeight);
+      // 没有可翻的邻页就不起折页（章首/章末交给换章逻辑）
+      if (forward && target <= from) {
+        return;
+      }
+      if (!forward && target >= from) {
+        return;
+      }
+      this.dragStartOffset = from;
+      this.turnDir = dir;
+      this.turnToOffset = target;
+      this.turnProgress = 1;
+      this.beginCurl(forward, this.curlStartX, this.curlStartY);
+    }
+    if (this.turnDir !== dir) {
+      return;
+    }
+    const x: number = this.curlStartX + event.offsetX;
+    const y: number = this.curlStartY + event.offsetY;
+    this.updateCurl(x, y);
+  }
+
+  /** 仿真档松手：按甩速判提交，再折出去/折回来 */
+  private onCurlDragEnd(event: GestureEvent): void {
+    this.lastDragEndAt = Date.now();
+    if (this.turnDir === 0 || !this.curlActive) {
+      this.turnDir = 0;
+      this.turnProgress = 0;
+      this.curlActive = false;
+      return;
+    }
+    // 折过去多少 = 触点到页角的距离 / 页宽；甩速够快直接提交（上游同一口径）
+    const distance: number = Math.abs(this.curlTouchX - this.curlCornerX);
+    const ratio: number = this.viewportWidth > 0 ? distance / this.viewportWidth : 0;
+    const velocityCommits: boolean = this.turnDir > 0 ? event.velocityX <= -900 : event.velocityX >= 900;
+    const commit: boolean = ratio >= 0.35 || velocityCommits ||
+      Math.abs(event.offsetX) >= this.viewportWidth * 0.35;
+    console.info('[TURN] curlEnd dir=' + this.turnDir + ' ratio=' + ratio.toFixed(2) +
+      ' v=' + Math.round(event.velocityX) + ' commit=' + commit);
+    this.settleCurl(commit);
+  }
+
   /** 翻页档位文案 */
   private pageFlipLabelOf(mode: number): string {
     if (mode === PageFlipMode.SLIDE) {
@@ -506,6 +679,9 @@ export struct ReaderPage {
     if (mode === PageFlipMode.SCROLL) {
       return '滚动';
     }
+    if (mode === PageFlipMode.SIMULATION) {
+      return '仿真';
+    }
     if (mode === PageFlipMode.NONE) {
       return '无动画';
     }
@@ -514,7 +690,7 @@ export struct ReaderPage {
 
   /** 点一下切到下一档（0→1→2→3→4→0），并落盘 */
   private cyclePageFlip(): void {
-    const next: number = (this.pageFlip + 1) % 5;
+    const next: number = (this.pageFlip + 1) % 6;
     this.pageFlip = next;
     AppStorage.setOrCreate('readerPageFlipMode', next);
     // 写进设置本体（SettingsViewModel + 落盘 store），与设置页共用同一份配置
@@ -1116,6 +1292,16 @@ export struct ReaderPage {
           .translate({ x: this.neighborTranslationX() })
           .backgroundColor(this.vm.backgroundColor())
         }
+        // 仿真档往回翻：上一页垫在下面（折页折起来才看得到它）
+        if (this.pageFlip === PageFlipMode.SIMULATION && this.turnDir < 0
+          && this.vm.paragraphs.length > 0) {
+          Column() {
+            this.neighborLayer()
+          }
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.vm.backgroundColor())
+        }
         if (this.vm.paragraphs.length === 0) {
           // 没有正文：加载中或错误（错误带重试）
           Column() {
@@ -1215,7 +1401,8 @@ export struct ReaderPage {
         }
         // 上一页盖在当前页上面（从左侧滑入）
         if (this.turnDir !== 0 && (this.turnDir < 0 || this.pageFlip === PageFlipMode.FADE)
-          && this.pageFlip !== PageFlipMode.SCROLL && this.vm.paragraphs.length > 0) {
+          && this.pageFlip !== PageFlipMode.SCROLL && this.pageFlip !== PageFlipMode.SIMULATION
+          && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
           }
@@ -1228,23 +1415,54 @@ export struct ReaderPage {
       }
       .width('100%')
       .height('100%')
+      .id('readerPageSurface')
       .backgroundColor(this.vm.backgroundColor())
       .translate({ x: this.currentTranslationX() })
       .opacity(this.currentOpacity())
       .parallelGesture(
         PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
+          .onActionStart((event: GestureEvent) => {
+            const x: number = this.fingerX(event);
+            const y: number = this.fingerY(event);
+            this.curlStartX = x;
+            this.curlStartY = y;
+          })
           .onActionUpdate((event: GestureEvent) => {
-            this.onTurnDragUpdate(event.offsetX);
+            if (this.isCurlMode()) {
+              this.onCurlDragUpdate(event);
+            } else {
+              this.onTurnDragUpdate(event.offsetX);
+            }
           })
           .onActionEnd((event: GestureEvent) => {
-            this.onTurnDragEnd(event.velocityX);
+            if (this.isCurlMode()) {
+              this.onCurlDragEnd(event);
+            } else {
+              this.onTurnDragEnd(event.velocityX);
+            }
           })
           .onActionCancel(() => {
             this.lastDragEndAt = Date.now();
             this.turnDir = 0;
             this.turnProgress = 0;
+            this.curlActive = false;
           })
       )
+
+      // ②.5 仿真折页层：盖在正文上，只画「被折起来的那部分」，其余透明露出邻页
+      if (this.pageFlip === PageFlipMode.SIMULATION) {
+        PageCurlOverlay({
+          snapshot: this.curlSnapshot,
+          snapshotRev: this.curlSnapshotRev,
+          touchX: this.curlTouchX,
+          touchY: this.curlTouchY,
+          cornerX: this.curlCornerX,
+          cornerY: this.curlCornerY,
+          pageWidth: this.viewportWidth,
+          pageHeight: this.viewportHeight,
+          active: this.curlActive
+        })
+      }
 
       // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
       if (this.menuVisible) {
