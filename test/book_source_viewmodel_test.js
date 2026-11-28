@@ -1488,6 +1488,19 @@ console.log('\n[13] 面板开关 / 提示文案 / 杂项');
     eq(r5.sources.length, 1, '本地路径仍可导入（回归）');
   }
 
+  // ── 导入结果明细：失败详情必须置顶（真机 3907 条书源导入暴露） ──
+  console.log('\n[15] 导入结果明细：失败详情置顶');
+  {
+    const existing = [src('u://1', '甲', '', 0, 1, true)];
+    const incoming = [src('u://2', '新增源A', '', 0, 2, true), src('u://3', '新增源B', '', 0, 3, true)];
+    const plan = planMerge(existing, incoming, BookSourceMergeMode.OVERWRITE);
+    const outcome = SourceImportOutcome.fromPlan(plan, ['某源解析失败：JSON 格式错误'],
+      BookSourceMergeMode.OVERWRITE);
+    const lines = outcome.detailLines();
+    ok(lines[0].indexOf('失败') >= 0, '失败小节排在明细第一行');
+    ok(lines[1].indexOf('JSON 格式错误') >= 0, '失败原因紧跟其后可见');
+  }
+
 }
 
 main().then(() => {

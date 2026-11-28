@@ -118,6 +118,7 @@ function reasonOf(raw: ESObject): string {
 struct BookSourcePage {
   /** 全部派生状态都在这一组 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
   @State private vm: BookSourceViewModel = new BookSourceViewModel(tryRepository());
+  @State private importDetailExpanded: boolean = false;
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
   /** SegmentedControl 的下标（@Link 双向绑定，变化时同步给 VM） */
@@ -1352,8 +1353,21 @@ struct BookSourcePage {
             .width('100%')
           }
           .width('100%')
-          .constraintSize({ maxHeight: 160 })
+          .constraintSize({ maxHeight: this.importDetailExpanded ? 480 : 240 })
           .margin({ top: 8 })
+        }
+        // 明细可展开：3907 条导入时 2583 条新增会把失败详情挤出可视区，
+        // 默认 240vp + 点击展开 480vp，失败已置顶但仍给用户看全量明细的能力。
+        if (this.vm.importDetailLines.length > 3) {
+          Text(this.importDetailExpanded ? '收起明细' : '展开全部明细')
+            .fontSize(CHIP_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 4 })
+            .onClick(() => {
+              this.importDetailExpanded = !this.importDetailExpanded;
+            })
         }
 
         Row() {

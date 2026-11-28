@@ -292,16 +292,18 @@ export class SourceImportOutcome {
   /** 明细行（弹窗正文，按「新增/更新/跳过/副本/失败」分组） */
   detailLines(): string[] {
     const lines: string[] = [];
-    SourceImportOutcome.pushSection(lines, '新增', this.insertedNames, this.inserted);
-    SourceImportOutcome.pushSection(lines, '更新', this.updatedNames, this.updated);
-    SourceImportOutcome.pushSection(lines, '跳过', this.skippedNames, this.skipped);
-    SourceImportOutcome.pushSection(lines, '副本', this.duplicatedNames, this.duplicated);
+    // 失败详情必须置顶：2583 条新增会把列表撑满，失败原因排在最后用户永远看不到。
+    // 真机实测：3907 条导入里失败 1 条，详情被 160vp 的明细区截断。
     if (this.failures.length > 0) {
       lines.push(`失败 ${this.failed} 条：`);
       for (let i = 0; i < this.failures.length; i++) {
         lines.push('  · ' + this.failures[i]);
       }
     }
+    SourceImportOutcome.pushSection(lines, '新增', this.insertedNames, this.inserted);
+    SourceImportOutcome.pushSection(lines, '更新', this.updatedNames, this.updated);
+    SourceImportOutcome.pushSection(lines, '跳过', this.skippedNames, this.skipped);
+    SourceImportOutcome.pushSection(lines, '副本', this.duplicatedNames, this.duplicated);
     if (lines.length === 0) {
       lines.push(this.summaryText());
     }
