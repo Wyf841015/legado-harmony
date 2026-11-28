@@ -14,6 +14,9 @@
  *   · displayName 是按主色色相起的展示名（上游只有英文枚举名，没有官方中译）
  */
 import { Md3ColorScheme } from './ThemeTokens';
+import {
+  isCustomSchemeName, seedOfSchemeName, schemeNameOfSeed, customSchemeOfName
+} from './CustomThemeRegistry';
 
 /** 默认配色：ThemeEngine.resolveBaseColorScheme 里 `?: GRColorScheme` 的回退值 */
 export const DEFAULT_COLOR_SCHEME_NAME: string = 'HMOS';
@@ -1292,8 +1295,11 @@ export class ColorSchemes {
     return COLOR_SCHEME_NAMES.slice(0);
   }
 
-  /** 是否有这套预设 */
+  /** 是否有这套预设（含用户自定义的 CUSTOM#<seed>） */
   static has(name: string): boolean {
+    if (isCustomSchemeName(name) && seedOfSchemeName(name) >= 0) {
+      return true;
+    }
     return COLOR_SCHEME_NAMES.indexOf(ColorSchemes.normalize(name)) >= 0;
   }
 
@@ -1351,11 +1357,23 @@ export class ColorSchemes {
 
   /** 按名 + 深浅色取方案 */
   static forDark(darkTheme: boolean, name: string): Md3ColorScheme {
+    if (isCustomSchemeName(name)) {
+      const custom: Md3ColorScheme | null = customSchemeOfName(name, darkTheme);
+      if (custom !== null) {
+        return custom;
+      }
+    }
     return ColorSchemes.get(name).forDark(darkTheme);
   }
 
-  /** 展示名（未知→默认预设的展示名） */
+  /** 展示名（未知→默认预设的展示名；自定义主题显示「自定义 #RRGGBB」） */
   static displayName(name: string): string {
+    if (isCustomSchemeName(name)) {
+      const seed: number = seedOfSchemeName(name);
+      if (seed >= 0) {
+        return `自定义 ${schemeNameOfSeed(seed).substring(7)}`;
+      }
+    }
     return ColorSchemes.get(name).displayName;
   }
 
@@ -1364,6 +1382,13 @@ export class ColorSchemes {
    * 上游退化成 WH 预设，本工程未纳入 WH，因此退化成默认 GR。
    */
   static resolveName(name: string, forceOpaque: boolean): string {
+    // 自定义主题（CUSTOM#<seedHex>）不走预设回落，直接归一化成规范写法
+    if (isCustomSchemeName(name)) {
+      const seed: number = seedOfSchemeName(name);
+      if (seed >= 0) {
+        return schemeNameOfSeed(seed);
+      }
+    }
     const key: string = ColorSchemes.normalize(name);
     if (forceOpaque && key === 'Transparent') {
       return OPAQUE_FALLBACK_COLOR_SCHEME_NAME;

@@ -119,6 +119,56 @@ export interface Md3Colors {
  * MD3 语义色 token 类。
  * 全部字段都是 0xAARRGGBB 的 number，可直传 ArkUI 组件属性（.backgroundColor(c.primary) 等）。
  */
+export const MD3_ZERO_COLORS: Md3Colors = {
+  primary: 0,
+  onPrimary: 0,
+  primaryContainer: 0,
+  onPrimaryContainer: 0,
+  secondary: 0,
+  onSecondary: 0,
+  secondaryContainer: 0,
+  onSecondaryContainer: 0,
+  tertiary: 0,
+  onTertiary: 0,
+  tertiaryContainer: 0,
+  onTertiaryContainer: 0,
+  error: 0,
+  onError: 0,
+  errorContainer: 0,
+  onErrorContainer: 0,
+  background: 0,
+  onBackground: 0,
+  surface: 0,
+  onSurface: 0,
+  surfaceVariant: 0,
+  onSurfaceVariant: 0,
+  outline: 0,
+  outlineVariant: 0,
+  scrim: 0,
+  inverseSurface: 0,
+  inverseOnSurface: 0,
+  inversePrimary: 0,
+  primaryFixed: 0,
+  onPrimaryFixed: 0,
+  primaryFixedDim: 0,
+  onPrimaryFixedVariant: 0,
+  secondaryFixed: 0,
+  onSecondaryFixed: 0,
+  secondaryFixedDim: 0,
+  onSecondaryFixedVariant: 0,
+  tertiaryFixed: 0,
+  onTertiaryFixed: 0,
+  tertiaryFixedDim: 0,
+  onTertiaryFixedVariant: 0,
+  surfaceDim: 0,
+  surfaceBright: 0,
+  surfaceContainerLowest: 0,
+  surfaceContainerLow: 0,
+  surfaceContainer: 0,
+  surfaceContainerHigh: 0,
+  surfaceContainerHighest: 0,
+};
+
 export class Md3ColorScheme implements Md3Colors {
   /** 主色：品牌/强调，用于 FAB、选中态、进度 */
   primary: number = 0x00000000;
@@ -184,7 +234,7 @@ export class Md3ColorScheme implements Md3Colors {
   surfaceContainerHigh: number = 0x00000000;
   surfaceContainerHighest: number = 0x00000000;
 
-  constructor(src: Md3Colors) {
+  constructor(src: Md3Colors = MD3_ZERO_COLORS) {
     this.primary = src.primary;
     this.onPrimary = src.onPrimary;
     this.primaryContainer = src.primaryContainer;

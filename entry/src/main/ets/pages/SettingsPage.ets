@@ -705,6 +705,33 @@ struct SettingsPage {
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 10 })
 
+        Row() {
+          Column() {
+            Text('自定义主题')
+              .fontSize(15)
+              .fontColor(this.colors.onSurface)
+              .width('100%')
+            Text('用种子色调出自己的配色（可保存多套）')
+              .fontSize(12)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ top: 2 })
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          Text('\u203A')
+            .fontSize(16)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
+        .width('100%')
+        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/CustomThemePage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
+
         MdListItem({
           title: '深色模式',
           subtitle: this.vm.darkModeDetailText(),

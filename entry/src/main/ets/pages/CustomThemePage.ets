@@ -1,0 +1,435 @@
+/**
+ * 自定义主题（对照上游 ui/config/SettingsCustomThemeScreen + SettingsThemeManageScreen）。
+ *
+ * 一块页里做两件事：上半调色（色相/饱和/明度 + 预设种子色 + 实时预览 + 应用/保存），
+ * 下半管理已保存的主题（应用 / 删除）。上游拆成两个路由，这里合成一页 ——
+ * 调完色紧接着就要保存，来回跳页反而费事。
+ *
+ * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
+ */
+import { HIcon } from '../ui/HarmonyIcon';
+import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { ToastHelper } from '../ui/ToastHelper';
+import {
+  CustomThemeEntry, buildCustomScheme, colorOfHsl, hslOf, schemeNameOfSeed
+} from '../theme/CustomThemeRegistry';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import {
+  loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme
+} from '../viewmodel/CustomThemeViewModel';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
+  HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
+} from '../theme/HmosTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const CIRCLE_BTN_SIZE: number = 36;
+
+/** 几个好看的起手种子色 */
+const SEED_PRESETS: number[] = [
+  0xFF3F51B5, 0xFF009688, 0xFFE91E63, 0xFFFF9800,
+  0xFF673AB7, 0xFF2196F3, 0xFF795548, 0xFF4CAF50
+];
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+struct CustomThemePage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** 种子色的 HSL 三分量 */
+  @State private hue: number = 230;
+  @State private sat: number = 55;
+  @State private light: number = 50;
+  /** 主题名 */
+  @State private themeName: string = '';
+  /** 已保存主题 */
+  @State private entries: CustomThemeEntry[] = [];
+  /** 当前是否暗色（预览与换肤都按它算） */
+  @State private dark: boolean = false;
+
+  private loaded: boolean = false;
+
+  aboutToAppear(): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    // 当前生效的配色名若是自定义主题，把它的种子色填进调色器（继续微调）
+    const currentName: string | undefined = AppStorage.get<string>('appColorSchemeName');
+    if (currentName !== undefined && currentName.startsWith('CUSTOM#')) {
+      const hex: string = currentName.substring(7);
+      const seed: number = parseInt(hex, 16);
+      if (Number.isFinite(seed)) {
+        const hsl: number[] = hslOf(seed);
+        this.hue = Math.round(hsl[0]);
+        this.sat = Math.round(hsl[1] * 100);
+        this.light = Math.round(hsl[2] * 100);
+      }
+    }
+    this.loaded = true;
+    loadCustomThemes(ctx).then((list: CustomThemeEntry[]) => {
+      this.entries = list;
+    }).catch((): void => {});
+  }
+
+  /** 当前调色器对应的种子色 */
+  private seed(): number {
+    return colorOfHsl(this.hue, this.sat / 100, this.light / 100);
+  }
+
+  /** 当前调色器派生出的配色（预览用） */
+  private preview(): Md3ColorScheme {
+    return buildCustomScheme(this.seed(), this.dark);
+  }
+
+  private seedHex(): string {
+    return schemeNameOfSeed(this.seed()).substring(7);
+  }
+
+  private applyNow(): void {
+    const name: string = applyCustomTheme(this.seed(), this.dark);
+    // AppStorage 换了对象，@StorageLink 会自动刷新页面配色
+    ToastHelper.short(`已应用 ${name.substring(7)}`);
+  }
+
+  private async saveCurrent(): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    try {
+      const next: CustomThemeEntry[] = await saveCustomTheme(ctx, this.themeName, this.seed(), this.entries);
+      this.entries = next;
+      this.themeName = '';
+      ToastHelper.short('已保存到自定义主题');
+    } catch (raw) {
+      ToastHelper.short(`保存失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  private async removeEntry(entry: CustomThemeEntry): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    try {
+      const next: CustomThemeEntry[] = await deleteCustomTheme(ctx, entry.id, this.entries);
+      this.entries = next;
+      ToastHelper.short(`已删除「${entry.name}」`);
+    } catch (raw) {
+      ToastHelper.short(`删除失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Stack() {
+        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+      }
+      .width(HMOS_TOUCH_TARGET_MIN)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .onClick((): void => {
+        router.back();
+      })
+      Text('自定义主题')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+        .margin({ left: 8 })
+      Text(this.dark ? '暗色预览' : '亮色预览')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+        .borderRadius(HMOS_RADIUS_TAG)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onClick((): void => {
+          this.dark = !this.dark;
+        })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /** 实时预览：用一个卡片把关键色都摆出来 */
+  @Builder
+  previewCard() {
+    Column() {
+      Text('预览')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 8 })
+      Row() {
+        Text(this.seedHex())
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        Blank()
+        Text(`H${Math.round(this.hue)} S${Math.round(this.sat)} L${Math.round(this.light)}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+
+      Row() {
+        ForEach([this.preview().primary, this.preview().primaryContainer,
+          this.preview().secondary, this.preview().tertiary, this.preview().error],
+          (c: number, idx: number) => {
+            Column()
+              .width(44)
+              .height(44)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(c)
+              .margin({ right: 8 })
+          }, (c: number, idx: number) => `sw-${idx}-${c}`)
+      }
+      .width('100%')
+      .margin({ top: 10 })
+
+      Row() {
+        Text('按钮示例')
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.preview().onPrimary)
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.preview().primary)
+        Text('次要')
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.preview().onSecondaryContainer)
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.preview().secondaryContainer)
+          .margin({ left: 8 })
+      }
+      .width('100%')
+      .margin({ top: 10 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  slidersCard() {
+    Column() {
+      Text('调色')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 6 })
+
+      Text(`色相 ${Math.round(this.hue)}`)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+      Slider({ value: this.hue, min: 0, max: 360, step: 1 })
+        .width('100%')
+        .onChange((v: number): void => {
+          this.hue = v;
+        })
+
+      Text(`饱和度 ${Math.round(this.sat)}%`)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 8 })
+      Slider({ value: this.sat, min: 10, max: 100, step: 1 })
+        .width('100%')
+        .onChange((v: number): void => {
+          this.sat = v;
+        })
+
+      Text(`明度 ${Math.round(this.light)}%`)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 8 })
+      Slider({ value: this.light, min: 20, max: 80, step: 1 })
+        .width('100%')
+        .onChange((v: number): void => {
+          this.light = v;
+        })
+
+      Text('起手色')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 10, bottom: 6 })
+      Row() {
+        ForEach(SEED_PRESETS, (c: number) => {
+          Column()
+            .width(30)
+            .height(30)
+            .borderRadius(15)
+            .backgroundColor(c)
+            .margin({ right: 8 })
+            .onClick((): void => {
+              const hsl: number[] = hslOf(c);
+              this.hue = hsl[0];
+              this.sat = hsl[1] * 100;
+              this.light = hsl[2] * 100;
+            })
+        }, (c: number, idx: number) => `seed-${idx}`)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  actionsCard() {
+    Column() {
+      TextInput({ text: this.themeName, placeholder: '给主题起个名（可留空）' })
+        .height(40)
+        .fontSize(HMOS_FONT_BODY_S)
+        .onChange((v: string): void => {
+          this.themeName = v;
+        })
+      Row() {
+        Button('应用')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .height(40)
+          .layoutWeight(1)
+          .onClick((): void => {
+            this.applyNow();
+          })
+        Button('应用并保存')
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
+          .height(40)
+          .layoutWeight(1)
+          .margin({ left: 10 })
+          .onClick((): void => {
+            this.applyNow();
+            this.saveCurrent();
+          })
+      }
+      .width('100%')
+      .margin({ top: 10 })
+      Text('说明：配色由种子色派生（primary/容器/表面/描边等），亮暗两套分开算；'
+        + '保存后可在下面的列表里随时切回来。')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 10 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  listCard() {
+    Column() {
+      Text(`已保存 ${this.entries.length} 套`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.tertiary)
+        .width('100%')
+        .margin({ bottom: 8 })
+      if (this.entries.length === 0) {
+        Text('还没有保存的自定义主题')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+      } else {
+        ForEach(this.entries, (entry: CustomThemeEntry) => {
+          Row() {
+            Column()
+              .width(28)
+              .height(28)
+              .borderRadius(14)
+              .backgroundColor(entry.seed | 0xFF000000)
+            Column() {
+              Text(entry.name)
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
+                .width('100%')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(schemeNameOfSeed(entry.seed).substring(7))
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ top: 2 })
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+            .margin({ left: 10 })
+            Text('应用')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+              .onClick((): void => {
+                const hsl: number[] = hslOf(entry.seed);
+                this.hue = hsl[0];
+                this.sat = hsl[1] * 100;
+                this.light = hsl[2] * 100;
+                applyCustomTheme(entry.seed, this.dark);
+                ToastHelper.short(`已应用「${entry.name}」`);
+              })
+            Text('删除')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.error)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+              .margin({ left: 6 })
+              .onClick((): void => {
+                this.removeEntry(entry);
+              })
+          }
+          .width('100%')
+          .padding({ top: 8, bottom: 8 })
+          .alignItems(VerticalAlign.Center)
+        }, (entry: CustomThemeEntry) => entry.id)
+      }
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      Scroll() {
+        Column() {
+          this.previewCard()
+          this.slidersCard()
+          this.actionsCard()
+          this.listCard()
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Auto)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+}
