@@ -102,10 +102,14 @@ export struct ReaderPage {
   @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   @State menuVisible: boolean = false;
-  /** 目录弹层 */
+  /** 目录弹层（保留原字段，实际由下面的系统半模态统一承载） */
   @State tocVisible: boolean = false;
   /** 设置弹层 */
   @State settingsVisible: boolean = false;
+  /** 系统半模态可见性：同一个组件只能绑一个 bindSheet，用 mode 切换内容 */
+  @State private sheetVisible: boolean = false;
+  /** 1 = 目录，2 = 阅读设置 */
+  @State private sheetMode: number = 1;
 
   /** 正文区可滚动内容高度 / 视口宽高（由 onAreaChange 记录，用于进度换算） */
   @State contentHeight: number = 0;
@@ -138,7 +142,6 @@ export struct ReaderPage {
     // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
     // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
     this.dbgStage = 'appear';
-    console.info('[LEGADO-BUILD] tag=topbar104');
     this.resolveTouchOffset();
     this.boot();
   }
@@ -238,54 +241,8 @@ export struct ReaderPage {
     }
   }
 
+  /** 顶栏已改用系统 Navigation 组件，命中测试由框架负责 */
   private dispatchTopBar(x: number, y: number, width: number): boolean {
-    console.info('[TOP] enter x=' + Math.round(x) + ' y=' + Math.round(y) +
-      ' menu=' + this.menuVisible + ' off=' + Math.round(this.touchOffsetY) +
-      ' back=' + Math.round(this.hitBack.x) + ',' + Math.round(this.hitBack.y) + ',' +
-      Math.round(this.hitBack.w) + 'x' + Math.round(this.hitBack.h) +
-      ' toc=' + Math.round(this.hitToc.x) + ',' + Math.round(this.hitToc.y) + ',' +
-      Math.round(this.hitToc.w) + 'x' + Math.round(this.hitToc.h) +
-      ' font=' + Math.round(this.hitFont.x) + ',' + Math.round(this.hitFont.y) + ',' +
-      Math.round(this.hitFont.w) + 'x' + Math.round(this.hitFont.h) +
-      ' w=' + Math.round(width));
-    if (!this.menuVisible || y < 0) {
-      return false;
-    }
-    // 实测坐标系：onAreaChange 的 globalPosition 是屏幕 vp（含状态栏），
-    // 触摸事件是窗口 vp（不含状态栏）→ 必须补一个状态栏高度
-    const sy: number = y + this.touchOffsetY;
-    if (this.hitBack.contains(x, sy)) {
-      console.info('[TOP] hit back(rect) sy=' + Math.round(sy));
-      this.persistAndLeave();
-      return true;
-    }
-    if (this.hitFont.contains(x, sy)) {
-      console.info('[TOP] hit font(rect) sy=' + Math.round(sy));
-      this.settingsVisible = true;
-      return true;
-    }
-    if (this.hitToc.contains(x, sy)) {
-      console.info('[TOP] hit toc(rect) sy=' + Math.round(sy));
-      this.tocVisible = true;
-      return true;
-    }
-    if (sy > TOP_BAR_HIT_BAND) {
-      return false;
-    }
-    const ratio: number = x / (width > 0 ? width : FALLBACK_VIEWPORT_WIDTH);
-    console.info('[TOP] band sy=' + Math.round(sy) + ' ratio=' + ratio.toFixed(2));
-    if (ratio < 0.18) {
-      this.persistAndLeave();
-      return true;
-    }
-    if (ratio > 0.86) {
-      this.settingsVisible = true;
-      return true;
-    }
-    if (ratio > 0.62) {
-      this.tocVisible = true;
-      return true;
-    }
     return false;
   }
 
@@ -334,7 +291,6 @@ export struct ReaderPage {
         animation: { duration: 180 }
       });
     } catch (e) {
-      console.info('[LEGADO-PAGE] fwd FAIL ' + e);
     }
   }
 
@@ -351,7 +307,6 @@ export struct ReaderPage {
       try {
         this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
       } catch (e) {
-        console.info('[LEGADO-PAGE] back FAIL ' + e);
       }
       return;
     }
@@ -420,9 +375,30 @@ export struct ReaderPage {
     await this.vm.jumpToChapter(target);
   }
 
+  /** 打开目录（系统半模态） */
+  private openToc(): void {
+    this.tocVisible = true;
+    this.sheetMode = 1;
+    this.sheetVisible = true;
+  }
+
+  /** 打开阅读设置（系统半模态） */
+  private openSettings(): void {
+    this.settingsVisible = true;
+    this.sheetMode = 2;
+    this.sheetVisible = true;
+  }
+
+  /** 关闭半模态 */
+  private closeSheet(): void {
+    this.sheetVisible = false;
+    this.tocVisible = false;
+    this.settingsVisible = false;
+  }
+
   /** 目录点击 */
   private async pickChapter(index: number): Promise<void> {
-    this.tocVisible = false;
+    this.closeSheet();
     await this.vm.jumpToChapter(index);
   }
 
@@ -517,307 +493,59 @@ export struct ReaderPage {
 
   /* ─────────────────────────── 视图 ─────────────────────────── */
 
-  build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
-      Stack() {
-        if (this.vm.paragraphs.length === 0) {
-          // 没有正文：加载中或错误（错误带重试）
-          Column() {
-            LoadingView({
-              state: this.showError() ? LoadingState.ERROR : LoadingState.LOADING,
-              message: this.statusMessage(),
-              detail: this.showError() ? this.vm.contentSourceText() : this.vm.chapterTitle,
-              onRetry: () => {
-                this.retryLoad();
-              }
-            })
-              .width('100%')
-            // 坏章出口：站点不提供本章正文（付费/下架/规则失效）时，
-            // 让用户能直接跳到相邻章节，而不是卡在错误页反复重试
-            if (this.showError() && this.vm.chapterCount > 0) {
-              Row({ space: 12 }) {
-                Button('上一章')
-                  .buttonStyle(ButtonStyleMode.NORMAL)
-                  .enabled(this.vm.chapterIndex > 0)
-                  .onClick((): void => {
-                    this.showChapterLoadingHint(this.vm.chapterIndex - 1);
-                    this.vm.loadChapter(this.vm.chapterIndex - 1, false)
-                      .then((): void => { this.statusText = this.vm.errorText; });
-                  })
-                Button('下一章')
-                  .buttonStyle(ButtonStyleMode.NORMAL)
-                  .enabled(this.vm.chapterIndex < this.vm.chapterCount - 1)
-                  .onClick((): void => {
-                    this.showChapterLoadingHint(this.vm.chapterIndex + 1);
-                    this.vm.loadChapter(this.vm.chapterIndex + 1, false)
-                      .then((): void => { this.statusText = this.vm.errorText; });
-                  })
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Center)
-              .margin({ top: 12, bottom: 24 })
-            }
-          }
-          .width('100%')
-          .height('100%')
-          .margin({ top: BODY_PADDING_V * 4 })
-          // 正文没加载出来（加载中/错误）时，左右区域同样能翻章：
-          // 否则这一层遮罩会把翻页手势全吃掉，用户只能反复点重试
-          .onClick((event: ClickEvent) => {
-            this.handleContentTap(event.x, this.viewportWidth);
-          })
-        } else {
-          /**
-           * 用 ForEach 的 key = 章节序号，把 Scroll 在换章时**整体重建**：
-           * `initialOffset` 只在首次布局生效，重建才能让「开章定位到上次读完的位置」
-           * 和「换章回到章首」这两个语义同时成立（一期不引 Scroller，见文件头说明）。
-           */
-          ForEach([this.vm.chapterIndex], (chapterIndex: number) => {
-            Scroll(this.pageScroller) {
-              // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
-              Column({ space: this.paragraphGap() }) {
-                ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
-                  Text(paragraph)
-                    .width('100%')
-                    .fontSize(this.vm.bodyFontSize())
-                    .lineHeight(this.vm.bodyLineHeight())
-                    .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
-                    .fontFamily(this.vm.fontFamily)
-                    .textAlign(TextAlign.Start)
-                }, (paragraph: string, index: number) => `${chapterIndex}-${index}`)
-              }
-              .width('100%')
-              .padding({
-                left: BODY_PADDING_H,
-                right: BODY_PADDING_H,
-                top: BODY_PADDING_V,
-                bottom: BODY_PADDING_V * 3
-              })
-              .onAreaChange((oldValue: Area, newValue: Area) => {
-                this.onContentAreaChange(Number(newValue.height));
-              })
-            }
-            .width('100%')
-            .height('100%')
-            .scrollBar(BarState.Off)
-            .edgeEffect(EdgeEffect.Spring)
-            .initialOffset({ xOffset: 0, yOffset: this.vm.restoreOffsetPercent() })
-            .onScroll((xOffset: number, yOffset: number) => {
-              this.onScrollDelta(yOffset);
-            })
-            .onReachEnd(() => {
-              this.atChapterEnd = true;
-            })
-            .onAreaChange((oldValue: Area, newValue: Area) => {
-              this.onViewportAreaChange(Number(newValue.width), Number(newValue.height));
-            })
-            .onClick((event: ClickEvent) => {
-              this.handleContentTap(event.x, this.viewportWidth, event.y);
-            })
-          }, (chapterIndex: number) => `body-${chapterIndex}`)
-        }
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.vm.backgroundColor())
 
-      // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
-      if (this.menuVisible) {
-        Column() {
-          Blank()
-          // 底栏面板：上面一行是常用入口，下面一行是章节进度
-          Column() {
-            Row({ space: 20 }) {
-              Text('← 返回')
-                .fontSize(14)
-                .fontColor(this.vm.panelForeground())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.persistAndLeave();
-                })
-              Text('目录')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.tocVisible = true;
-                })
-              Text('Aa 字号')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.settingsVisible = true;
-                })
-              Blank()
-            }
-            .width('100%')
-            .padding({ left: 8, right: 8, top: 4 })
+  /* ───────── 系统组件：Navigation 标题栏 + bindSheet 半模态 ───────── */
 
-            Row() {
-              Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
-              .fontSize(14)
-              .fontColor(this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
-                this.goPrev();
-              })
-            Column() {
-              Row() {
-                Progress({ value: this.progressValue(), total: 100, type: ProgressType.Linear })
-                  .width('100%')
-                  .height(PROGRESS_HEIGHT)
-                  .color(this.vm.accentColor())
-                  .backgroundColor(this.vm.dividerColor())
-              }
-              .layoutWeight(1)
-              .padding({ left: 8, right: 8 })
+  @Builder
+  navTitle() {
+    Column() {
+      Text(this.vm.bookName)
+        .fontSize(16)
+        .fontColor(this.vm.panelForeground())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text(this.vm.chapterPositionText())
+        .fontSize(12)
+        .fontColor(this.vm.secondaryColor())
+    }
+    .alignItems(HorizontalAlign.Center)
+    .width('100%')
+  }
 
-              Slider({ value: this.progressValue(), min: 0, max: 100, step: 1 })
-                .width('100%')
-                .height(24)
-                .selectedColor(this.vm.accentColor())
-                .onChange((value: number) => {
-                  this.seekChapter(value);
-                })
+  @Builder
+  navMenus() {
+    Row({ space: 2 }) {
+      Button('目录')
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontSize(15)
+        .fontColor(this.vm.panelForeground())
+        .height(TOUCH_TARGET)
+        .onClick(() => {
+          this.openToc();
+        })
+      Button('Aa')
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontSize(16)
+        .fontColor(this.vm.panelForeground())
+        .height(TOUCH_TARGET)
+        .onClick(() => {
+          this.openSettings();
+        })
+    }
+    .padding({ right: 8 })
+  }
 
-              Row() {
-                Text(this.vm.chapterPositionText())
-                  .fontSize(12)
-                  .fontColor(this.vm.secondaryColor())
-                Blank()
-                Text(this.vm.bookPercentText())
-                  .fontSize(12)
-                  .fontColor(this.vm.secondaryColor())
-              }
-              .width('100%')
-              .padding({ left: 8, right: 8 })
-            }
-            .layoutWeight(1)
+  @Builder
+  sheetContent() {
+    if (this.sheetMode === 1) {
+      this.tocSheet()
+    } else {
+      this.settingsSheet()
+    }
+  }
 
-            Text(this.vm.hasNextChapter() ? '下一章' : '已是末章')
-              .fontSize(14)
-              .fontColor(this.vm.hasNextChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
-                this.goNext();
-              })
-          }
-          .width('100%')
-          .height(BOTTOM_BAR_HEIGHT)
-          .padding({ left: 8, right: 8 })
-          }
-          .width('100%')
-          .backgroundColor(this.vm.panelColor())
-          .borderRadius({ topLeft: PANEL_RADIUS, topRight: PANEL_RADIUS })
-          .shadow({ radius: 6, color: 0x33000000, offsetY: -2 })
-        }
-        .width('100%')
-        .height('100%')
-        // 这个全屏容器只用来把底栏贴到底部，但它压在顶栏之上会把顶栏的点击全吃掉，
-        // 设为 Transparent：自己不响应，子节点（底栏按钮）照常响应，事件可穿透到下层
-        .hitTestBehavior(HitTestMode.Transparent)
-      }
-      // ② 顶部 AppBar（沉浸式：点正文才出现）
-      if (this.menuVisible) {
-        Column() {
-          Row() {
-            Button('←')
-              .type(ButtonType.Normal)
-              .stateEffect(false)
-              .fontSize(24)
-              .fontColor(this.vm.panelForeground())
-              .backgroundColor(Color.Transparent)
-              .width(TOUCH_TARGET)
-              .height(TOUCH_TARGET)
-              .onAreaChange((oldArea: Area, newArea: Area) => {
-              this.hitBack = HitRect.of(Number(newArea.globalPosition.x), Number(newArea.globalPosition.y),
-                Number(newArea.width), Number(newArea.height));
-            })
-              .onClick(() => {
-                this.persistAndLeave();
-              })
-            Column() {
-              Text(this.vm.bookName)
-                .fontSize(16)
-                .fontColor(this.vm.panelForeground())
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .fontColor(this.vm.panelForeground())
-              Text(this.vm.chapterPositionText())
-                .fontSize(12)
-                .fontColor(this.vm.secondaryColor())
-                .maxLines(1)
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Center)
-
-            Button('目录')
-              .type(ButtonType.Normal)
-              .stateEffect(false)
-              .fontSize(14)
-              .fontColor(this.vm.panelForeground())
-              .backgroundColor(Color.Transparent)
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onAreaChange((oldArea: Area, newArea: Area) => {
-              this.hitToc = HitRect.of(Number(newArea.globalPosition.x), Number(newArea.globalPosition.y),
-                Number(newArea.width), Number(newArea.height));
-            })
-              .onClick(() => {
-                console.info('[LEGADO-MENU] 目录 clicked');
-                this.tocVisible = true;
-              })
-            Button('Aa')
-              .type(ButtonType.Normal)
-              .stateEffect(false)
-              .fontSize(16)
-              .fontColor(this.vm.panelForeground())
-              .backgroundColor(Color.Transparent)
-              .width(TOUCH_TARGET)
-              .height(TOUCH_TARGET)
-              .onAreaChange((oldArea: Area, newArea: Area) => {
-              this.hitFont = HitRect.of(Number(newArea.globalPosition.x), Number(newArea.globalPosition.y),
-                Number(newArea.width), Number(newArea.height));
-            })
-              .onClick(() => {
-                console.info('[LEGADO-MENU] Aa clicked');
-                this.settingsVisible = true;
-              })
-          }
-          .width('100%')
-          .height(TOP_BAR_HEIGHT)
-          .padding({ left: 4, right: 4 })
-          .hitTestBehavior(HitTestMode.Block)
-        }
-        .width('100%')
-        // 真机上窗口顶部约 95px 是触摸死区（系统状态栏拦截），顶栏原来正好压在里面，
-        // 导致「看得见但点不到」。整体下移避让。
-        .margin({ top: TOP_BAR_SAFE_TOP })
-        .backgroundColor(this.vm.panelColor())
-        .borderRadius({ bottomLeft: PANEL_RADIUS, bottomRight: PANEL_RADIUS })
-        .shadow({ radius: 6, color: 0x33000000, offsetY: 2 })
-      }
-
-      // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
-      HiddenWebViewHost()
-
-      // ④ 目录弹层（已有组件 BottomSheet 承载）
-      BottomSheet({
-        show: this.tocVisible,
-        title: `目录（${this.vm.chapterCount}）`,
-        sheetHeight: 420,
-        showClose: true,
-        onClose: () => {
-          this.tocVisible = false;
-        }
-      }) {
+  @Builder
+  tocSheet() {
         Column() {
           Row() {
             Text(this.vm.chapterPositionText())
@@ -872,18 +600,10 @@ export struct ReaderPage {
         }
         .width('100%')
         .height('100%')
-      }
+  }
 
-      // ⑤ 阅读设置弹层
-      BottomSheet({
-        show: this.settingsVisible,
-        title: '阅读设置',
-        sheetHeight: 460,
-        showClose: true,
-        onClose: () => {
-          this.settingsVisible = false;
-        }
-      }) {
+  @Builder
+  settingsSheet() {
         Scroll() {
           Column({ space: 12 }) {
             // 字号
@@ -1063,24 +783,242 @@ export struct ReaderPage {
         .width('100%')
         .height('100%')
         .scrollBar(BarState.Off)
+  }
+
+  build() {
+    // 顶栏用系统 Navigation 标题栏（命中测试与安全区由框架负责），
+    // 目录/设置用系统半模态 bindSheet，不再自定义浮层与坐标分发。
+    Navigation() {
+      Stack({ alignContent: Alignment.TopStart }) {
+      // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
+      Stack() {
+        if (this.vm.paragraphs.length === 0) {
+          // 没有正文：加载中或错误（错误带重试）
+          Column() {
+            LoadingView({
+              state: this.showError() ? LoadingState.ERROR : LoadingState.LOADING,
+              message: this.statusMessage(),
+              detail: this.showError() ? this.vm.contentSourceText() : this.vm.chapterTitle,
+              onRetry: () => {
+                this.retryLoad();
+              }
+            })
+              .width('100%')
+            // 坏章出口：站点不提供本章正文（付费/下架/规则失效）时，
+            // 让用户能直接跳到相邻章节，而不是卡在错误页反复重试
+            if (this.showError() && this.vm.chapterCount > 0) {
+              Row({ space: 12 }) {
+                Button('上一章')
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .enabled(this.vm.chapterIndex > 0)
+                  .onClick((): void => {
+                    this.showChapterLoadingHint(this.vm.chapterIndex - 1);
+                    this.vm.loadChapter(this.vm.chapterIndex - 1, false)
+                      .then((): void => { this.statusText = this.vm.errorText; });
+                  })
+                Button('下一章')
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .enabled(this.vm.chapterIndex < this.vm.chapterCount - 1)
+                  .onClick((): void => {
+                    this.showChapterLoadingHint(this.vm.chapterIndex + 1);
+                    this.vm.loadChapter(this.vm.chapterIndex + 1, false)
+                      .then((): void => { this.statusText = this.vm.errorText; });
+                  })
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .margin({ top: 12, bottom: 24 })
+            }
+          }
+          .width('100%')
+          .height('100%')
+          .margin({ top: BODY_PADDING_V * 4 })
+          // 正文没加载出来（加载中/错误）时，左右区域同样能翻章：
+          // 否则这一层遮罩会把翻页手势全吃掉，用户只能反复点重试
+          .onClick((event: ClickEvent) => {
+            this.handleContentTap(event.x, this.viewportWidth);
+          })
+        } else {
+          /**
+           * 用 ForEach 的 key = 章节序号，把 Scroll 在换章时**整体重建**：
+           * `initialOffset` 只在首次布局生效，重建才能让「开章定位到上次读完的位置」
+           * 和「换章回到章首」这两个语义同时成立（一期不引 Scroller，见文件头说明）。
+           */
+          ForEach([this.vm.chapterIndex], (chapterIndex: number) => {
+            Scroll(this.pageScroller) {
+              // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
+              Column({ space: this.paragraphGap() }) {
+                ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
+                  Text(paragraph)
+                    .width('100%')
+                    .fontSize(this.vm.bodyFontSize())
+                    .lineHeight(this.vm.bodyLineHeight())
+                    .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
+                    .fontFamily(this.vm.fontFamily)
+                    .textAlign(TextAlign.Start)
+                }, (paragraph: string, index: number) => `${chapterIndex}-${index}`)
+              }
+              .width('100%')
+              .padding({
+                left: BODY_PADDING_H,
+                right: BODY_PADDING_H,
+                top: BODY_PADDING_V,
+                bottom: BODY_PADDING_V * 3
+              })
+              .onAreaChange((oldValue: Area, newValue: Area) => {
+                this.onContentAreaChange(Number(newValue.height));
+              })
+            }
+            .width('100%')
+            .height('100%')
+            .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .initialOffset({ xOffset: 0, yOffset: this.vm.restoreOffsetPercent() })
+            .onScroll((xOffset: number, yOffset: number) => {
+              this.onScrollDelta(yOffset);
+            })
+            .onReachEnd(() => {
+              this.atChapterEnd = true;
+            })
+            .onAreaChange((oldValue: Area, newValue: Area) => {
+              this.onViewportAreaChange(Number(newValue.width), Number(newValue.height));
+            })
+            .onClick((event: ClickEvent) => {
+              this.handleContentTap(event.x, this.viewportWidth, event.y);
+            })
+          }, (chapterIndex: number) => `body-${chapterIndex}`)
+        }
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.vm.backgroundColor())
+
+      // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
+      if (this.menuVisible) {
+        Column() {
+          Blank()
+          // 底栏面板：上面一行是常用入口，下面一行是章节进度
+          Column() {
+            Row({ space: 20 }) {
+              Text('← 返回')
+                .fontSize(14)
+                .fontColor(this.vm.panelForeground())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.persistAndLeave();
+                })
+              Text('目录')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.openToc();
+                })
+              Text('Aa 字号')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.openSettings();
+                })
+              Blank()
+            }
+            .width('100%')
+            .padding({ left: 8, right: 8, top: 4 })
+
+            Row() {
+              Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
+              .fontSize(14)
+              .fontColor(this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.goPrev();
+              })
+            Column() {
+              Row() {
+                Progress({ value: this.progressValue(), total: 100, type: ProgressType.Linear })
+                  .width('100%')
+                  .height(PROGRESS_HEIGHT)
+                  .color(this.vm.accentColor())
+                  .backgroundColor(this.vm.dividerColor())
+              }
+              .layoutWeight(1)
+              .padding({ left: 8, right: 8 })
+
+              Slider({ value: this.progressValue(), min: 0, max: 100, step: 1 })
+                .width('100%')
+                .height(24)
+                .selectedColor(this.vm.accentColor())
+                .onChange((value: number) => {
+                  this.seekChapter(value);
+                })
+
+              Row() {
+                Text(this.vm.chapterPositionText())
+                  .fontSize(12)
+                  .fontColor(this.vm.secondaryColor())
+                Blank()
+                Text(this.vm.bookPercentText())
+                  .fontSize(12)
+                  .fontColor(this.vm.secondaryColor())
+              }
+              .width('100%')
+              .padding({ left: 8, right: 8 })
+            }
+            .layoutWeight(1)
+
+            Text(this.vm.hasNextChapter() ? '下一章' : '已是末章')
+              .fontSize(14)
+              .fontColor(this.vm.hasNextChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.goNext();
+              })
+          }
+          .width('100%')
+          .height(BOTTOM_BAR_HEIGHT)
+          .padding({ left: 8, right: 8 })
+          }
+          .width('100%')
+          .backgroundColor(this.vm.panelColor())
+          .borderRadius({ topLeft: PANEL_RADIUS, topRight: PANEL_RADIUS })
+          .shadow({ radius: 6, color: 0x33000000, offsetY: -2 })
+        }
+        .width('100%')
+        .height('100%')
+        // 这个全屏容器只用来把底栏贴到底部，但它压在顶栏之上会把顶栏的点击全吃掉，
+        // 设为 Transparent：自己不响应，子节点（底栏按钮）照常响应，事件可穿透到下层
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+      // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
+      // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
+      HiddenWebViewHost()
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.vm.backgroundColor())
     }
+    .hideTitleBar(!this.menuVisible)
+    .title(this.navTitle)
+    .menus(this.navMenus)
+    .hideBackButton(false)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .hideToolBar(true)
+    .navBarWidth('100%')
+    .bindSheet($$this.sheetVisible, this.sheetContent, {
+      height: this.sheetMode === 1 ? 420 : 460,
+      dragBar: true,
+      showClose: true,
+      title: { title: this.sheetMode === 1 ? `目录（${this.vm.chapterCount}）` : '阅读设置' }
+    })
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
-    // 顶栏点击分发：顶栏按钮的 onClick 在真机上收不到事件（底栏正常），
-    // 但触摸一定能到根节点，所以按按钮上报的矩形在这里统一判定。
-    .onTouch((event: TouchEvent) => {
-      if (event.type !== TouchType.Up) {
-        return;
-      }
-      if (event.touches.length === 0) {
-        return;
-      }
-      if (!this.menuVisible) {
-        return;
-      }
-      this.dispatchTopBar(event.touches[0].x, event.touches[0].y, this.viewportWidth);
-    })
   }
 }
