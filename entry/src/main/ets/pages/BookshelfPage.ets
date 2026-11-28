@@ -37,6 +37,8 @@ import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
 import { HIcon } from '../ui/HarmonyIcon';
+import { BookshelfIO, BookListImportResult, BookListItem } from '../backup/BookshelfIO';
+import { Book } from '../core/Book';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -99,6 +101,12 @@ struct BookshelfPage {
   @State private viewWidth: number = 360;
   /** 排序浮层是否展开 */
   @State private showSortPanel: boolean = false;
+  @State private showLayoutPanel: boolean = false;
+  @State private showBookListExport: boolean = false;
+  @State private showBookListImport: boolean = false;
+  @State private bookListJson: string = '';
+  @State private bookImportText: string = '';
+  @State private bookImportInfo: string = '';
   /** 删除确认浮层是否展开 */
   @State private showDeleteConfirm: boolean = false;
 
@@ -236,8 +244,12 @@ struct BookshelfPage {
   }
 
   /** 打开阅读页：阅读页属 P4.2，尚未落地，这里如实提示而不是假装跳转 */
+  /** 点击书籍卡片 → 阅读页（此前是「阅读页尚未实现」Toast，ReaderPage 已实现却无入口） */
   private openBook(cell: ShelfBookCell): void {
-    ToastHelper.short(`阅读页尚未实现：${cell.name}`);
+    const params: Record<string, Object> = { 'bookUrl': cell.bookUrl };
+    router.pushUrl({ url: 'pages/ReaderPage', params: params }).catch((e: Error): void => {
+      ToastHelper.long(`打开阅读页失败：${e.message}`);
+    });
   }
 
   private toggleSearch(): void {
@@ -273,14 +285,59 @@ struct BookshelfPage {
       .catch((raw: ESObject) => { this.reportError(raw); });
   }
 
-  /** 导出书单：走已有备份页（导出书源同链路） */
+  /** 导出书单：把当前书架所有书序列化为书单 JSON（上游 ExportSheet） */
   private exportBookshelf(): void {
-    this.navTo('pages/BackupPage');
+    const books = this.vm.allVisibleBooksForToc();
+    if (books.length === 0) {
+      ToastHelper.short('书架为空，无可导出的书单');
+      return;
+    }
+    this.bookListJson = BookshelfIO.serialize(books);
+    this.showBookListExport = true;
   }
 
-  /** 导入书单：走已有备份页（导入书源同链路） */
+  /** 导入书单：粘贴书单 JSON → 解析预览 → 去重落库（上游 ImportSheet） */
   private importBookshelf(): void {
-    this.navTo('pages/BackupPage');
+    this.bookImportText = '';
+    this.bookImportInfo = '';
+    this.showBookListImport = true;
+  }
+
+  /** 解析书单 JSON 并预览（不落库） */
+  private previewBookList(): void {
+    const parsed: BookListImportResult = BookshelfIO.parse(this.bookImportText);
+    if (parsed.failures.length > 0) {
+      this.bookImportInfo = '解析失败：' + parsed.failures[0];
+      return;
+    }
+    this.bookImportInfo = `可导入 ${parsed.items.length} 本（重复跳过 ${parsed.skipped}）`;
+  }
+
+  /** 确认导入：过滤已有书 → addBooks 落库 */
+  private confirmBookListImport(): void {
+    const parsed: BookListImportResult = BookshelfIO.parse(this.bookImportText);
+    if (parsed.items.length === 0) {
+      ToastHelper.short('没有可导入的书');
+      return;
+    }
+    const current = this.vm.allVisibleBooksForToc();
+    const existing: string[] = current.map((b): string => b.bookUrl);
+    const fresh: BookListItem[] = BookshelfIO.excludeExisting(parsed.items, existing);
+    if (fresh.length === 0) {
+      ToastHelper.short('书单里的书都已在书架');
+      this.showBookListImport = false;
+      return;
+    }
+    const repo: BookRepository = BookRepository.fromProvider();
+    const books: Book[] = fresh.map((it): Book => BookshelfIO.toBook(it));
+    repo.addBooks(books).then((): void => {
+      this.showBookListImport = false;
+      this.vm.loadBooks().then((): void => {
+        ToastHelper.short(`已导入 ${books.length} 本`);
+      });
+    }).catch((e: Error): void => {
+      ToastHelper.long('导入书单失败：' + e.message);
+    });
   }
 
   private toggleLayout(): void {
@@ -456,6 +513,15 @@ struct BookshelfPage {
       if (this.showDeleteConfirm) {
         this.confirmOverlay()
       }
+      if (this.showLayoutPanel) {
+        this.layoutOverlay()
+      }
+      if (this.showBookListExport) {
+        this.bookListExportOverlay()
+      }
+      if (this.showBookListImport) {
+        this.bookListImportOverlay()
+      }
     }
     .width('100%')
     .height('100%')
@@ -517,7 +583,7 @@ struct BookshelfPage {
             { value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
             { value: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
             { value: '更新目录', action: () => { this.refreshToc(); } },
-            { value: '布局设置', action: () => { this.showSortPanel = true; } },
+            { value: '布局设置', action: () => { this.showLayoutPanel = true; } },
             { value: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
             { value: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
             { value: '选择模式', action: () => { this.vm.enterEditMode(); } },
@@ -834,6 +900,182 @@ struct BookshelfPage {
     }
     .width('100%')
     .backgroundColor(this.colors.surfaceContainer)
+  }
+
+
+  /* ── 布局设置浮层（上游 ConfigSheet） ── */
+  @Builder
+  layoutOverlay() {
+    Column() {
+      Column() {
+        Text('布局设置')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 10 })
+        Row() {
+          Text('列表')
+            .fontSize(CELL_TITLE_FONT_SIZE)
+            .fontColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.onPrimary : this.colors.onSurface)
+            .backgroundColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.primary : this.colors.surfaceVariant)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; })
+          Text('网格')
+            .fontSize(CELL_TITLE_FONT_SIZE)
+            .fontColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.onPrimary : this.colors.onSurface)
+            .backgroundColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.primary : this.colors.surfaceVariant)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .margin({ left: 8 })
+            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; })
+        }
+        .width('100%')
+        Text('网格列数：' + this.vm.gridColumns + '（跟随屏宽自动计算，切换列表/网格后生效）')
+          .fontSize(CELL_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 10 })
+        Text('关闭')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onPrimary)
+          .backgroundColor(this.colors.primary)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .margin({ top: 12 })
+          .onClick(() => { this.showLayoutPanel = false; })
+      }
+      .width('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* ── 书单导出浮层（上游 ExportSheet） ── */
+  @Builder
+  bookListExportOverlay() {
+    Column() {
+      Column() {
+        Text('导出书单')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 8 })
+        Text('下面是当前书架的书单 JSON，可长按复制保存到别处')
+          .fontSize(CELL_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+        Scroll() {
+          Text(this.bookListJson)
+            .fontSize(CELL_META_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .width('100%')
+            .textAlign(TextAlign.Start)
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 300 })
+        .margin({ top: 8 })
+        .padding(8)
+        .backgroundColor(this.colors.surfaceVariant)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        Text('关闭')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onPrimary)
+          .backgroundColor(this.colors.primary)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .margin({ top: 12 })
+          .onClick(() => { this.showBookListExport = false; })
+      }
+      .width('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* ── 书单导入浮层（上游 ImportSheet） ── */
+  @Builder
+  bookListImportOverlay() {
+    Column() {
+      Column() {
+        Text('导入书单')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 8 })
+        TextArea({ text: this.bookImportText, placeholder: '粘贴书单 JSON（裸数组或 {books:[...]}）' })
+          .fontSize(CELL_META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceVariant)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .width('100%')
+          .height(120)
+          .onChange((v: string): void => {
+            this.bookImportText = v;
+            this.bookImportInfo = '';
+          })
+        if (this.bookImportInfo.length > 0) {
+          Text(this.bookImportInfo)
+            .fontSize(CELL_META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .width('100%')
+            .margin({ top: 6 })
+        }
+        Row() {
+          Text('取消')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick(() => { this.showBookListImport = false; })
+          Text('预览')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick(() => { this.previewBookList(); })
+          Text('导入')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick(() => { this.confirmBookListImport(); })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+      }
+      .width('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.scrimColor())
   }
 
   /* ── 排序 / 筛选浮层 ── */
