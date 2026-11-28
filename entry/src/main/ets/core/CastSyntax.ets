@@ -262,3 +262,70 @@ export function decodeCastSyntax(text: string): CastSyntaxConfig {
   }
   return out;
 }
+
+/* ══════════════════════════ 朗读侧：去标记 ══════════════════════════ */
+
+/** 一段正文的朗读计划 */
+export class CastSpeakPlan {
+  /** 真正念出来的文字（标记已剥离） */
+  text: string = '';
+  /** 说话角色（无标记为空串） */
+  role: string = '';
+  /** 声音池标签（无标记为空串） */
+  pool: string = '';
+}
+
+/**
+ * 把正文里的角色标记剥掉，并取出**第一个**角色与声音池。
+ *
+ * 为什么必须剥：标记是给朗读引擎看的，不剥就会把「<<张三（男青年）>>」当正文念出来。
+ * 为什么取第一个：一段切句里通常只有一个说话人；多个时以首个为准（后续按需扩展成多角色段）。
+ */
+export function speakPlanOf(config: CastSyntaxConfig, raw: string): CastSpeakPlan {
+  const plan: CastSpeakPlan = new CastSpeakPlan();
+  if (raw.length === 0) {
+    return plan;
+  }
+  const start: string = config.markStart;
+  const end: string = config.markEnd;
+  if (start.length === 0 || end.length === 0) {
+    plan.text = raw;
+    return plan;
+  }
+  let out: string = '';
+  let cursor: number = 0;
+  while (cursor < raw.length) {
+    const from: number = raw.indexOf(start, cursor);
+    if (from < 0) {
+      out += raw.substring(cursor);
+      break;
+    }
+    out += raw.substring(cursor, from);
+    const to: number = raw.indexOf(end, from + start.length);
+    if (to < 0) {
+      // 没有收尾符：剩下全是正文，原样保留（半截标记不该吞正文）
+      out += raw.substring(from);
+      break;
+    }
+    const marker: string = raw.substring(from, to + end.length);
+    const parsed: CastMarker | null = parseMarkerOf(config, marker);
+    if (parsed !== null) {
+      if (plan.role.length === 0) {
+        plan.role = parsed.name;
+        plan.pool = parsed.pool;
+      }
+      // 标记本身不念
+    } else {
+      // 解析不出角色：保留原文，避免误删正文
+      out += marker;
+    }
+    cursor = to + end.length;
+  }
+  plan.text = out;
+  return plan;
+}
+
+/** 只取念出来的文字（缓存 key 与合成都用它） */
+export function speakTextOf(config: CastSyntaxConfig, raw: string): string {
+  return speakPlanOf(config, raw).text;
+}

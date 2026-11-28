@@ -169,5 +169,48 @@ console.log('\n== 7. 编解码 ==');
     JSON.stringify(conflicting.values()));
 }
 
+console.log('\n== 8. 朗读侧去标记 ==');
+{
+  const d = new CastSyntaxConfig();
+  // 单标记 + 正文
+  const plan1 = C.speakPlanOf(d, '<<张三（男青年）>>说道：「来了。」');
+  ok('标记被剥掉', plan1.text === '说道：「来了。」', plan1.text);
+  ok('取到角色', plan1.role === '张三', plan1.role);
+  ok('取到声音池', plan1.pool === '男青年', plan1.pool);
+
+  // 无标记：原文不动
+  const plan2 = C.speakPlanOf(d, '他说道：「来了。」');
+  ok('无标记原文不动', plan2.text === '他说道：「来了。」' && plan2.role === '');
+  ok('无标记不产生角色', plan2.pool === '');
+
+  // 多个标记：全剥掉，角色取第一个
+  const plan3 = C.speakPlanOf(d, '<<张三>>说<<李四>>答');
+  ok('多标记全剥掉', plan3.text === '说答', plan3.text);
+  ok('角色取第一个', plan3.role === '张三', plan3.role);
+
+  // 半个标记（缺收尾）：不能吞正文
+  const plan4 = C.speakPlanOf(d, '<<张三说了一半');
+  ok('半截标记保留原文', plan4.text === '<<张三说了一半', plan4.text);
+
+  // 标记里名字非法：保留原文（宁可不删）
+  const plan5 = C.speakPlanOf(d, '<<张三,李四>>说话');
+  ok('非法名字标记保留原文', plan5.text === '<<张三,李四>>说话', plan5.text);
+
+  // 只有一个角色标记无池
+  const plan6 = C.speakPlanOf(d, '<<王五>>');
+  ok('只剥标记文本为空', plan6.text === '' && plan6.role === '王五');
+
+  // 自定义符号
+  const custom = new CastSyntaxConfig('[[', ']]', '【', '】');
+  const plan7 = C.speakPlanOf(custom, '[[李四【少女】]]笑了');
+  ok('自定义符号也能剥', plan7.text === '笑了' && plan7.role === '李四' && plan7.pool === '少女',
+    JSON.stringify([plan7.text, plan7.role, plan7.pool]));
+
+  // speakTextOf 只是 text 的快捷方式
+  ok('speakTextOf 一致', C.speakTextOf(d, '<<张三>>走了') === '走了');
+  // 空串安全
+  ok('空串安全', C.speakPlanOf(d, '').text === '' && C.speakTextOf(d, '') === '');
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

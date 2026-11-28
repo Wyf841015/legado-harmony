@@ -49,9 +49,14 @@ import {
   ReadAloudSession,
   ReadAloudText,
 } from '../playback/ReadAloudWiring';
+import { common } from '@kit.AbilityKit';
+import { CastSyntaxConfig, decodeCastSyntax } from '../core/CastSyntax';
+import { AppPrefs } from '../utils/AppPrefs';
 
 /** 全局色板缓存键（P4 主题服务写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 多角色识别符号配置的 preferences 键（与 MultiRoleRecognitionPage 一致） */
+const CAST_SYNTAX_KEY: string = 'castSyntax';
 
 /** 引擎下拉项的 id 前缀 */
 const MENU_ID_ENGINE_PREFIX: string = 'engine:';
@@ -231,6 +236,15 @@ export struct ReadAloudPage {
     const session: ReadAloudSession = new ReadAloudSession(this.listener);
     this.session = session;
     this.wireListener(session);
+    // 多角色识别符号：有配置就剥掉标记再念（读不到就当没有，不影响朗读）
+    const uiCtx = getContext(this) as common.Context;
+    AppPrefs.getString(uiCtx, CAST_SYNTAX_KEY, '').then((text: string) => {
+      if (text.length === 0) {
+        return;
+      }
+      const config: CastSyntaxConfig = decodeCastSyntax(text);
+      session.setCastSyntax(config);
+    }).catch((): void => {});
     const opened: boolean = await session.openBook(this.bookUrl);
     if (!opened) {
       this.failBoot(session.lastError());

@@ -196,6 +196,12 @@ export class ReadAloudController {
   private engine: TtsEngine;
   private chapterSource: ReadAloudChapterSource;
   private cache: SpeechCache | null;
+  /**
+   * 「这段正文真正要念什么」的钩子。
+   * 默认恒等；接线后由外层注入（多角色识别的标记要剥掉再念）。
+   * 放在这里而不是直接读 prefs：控制器保持纯函数可测，prefs 由页面/装配层负责。
+   */
+  private speakText: (raw: string) => string = (raw: string): string => raw;
   private config: ReadAloudControllerConfig;
   private listener: ReadAloudListener = new NoopReadAloudListener();
 
@@ -244,6 +250,11 @@ export class ReadAloudController {
     this.engine = engine;
     // 换引擎 = 换音色来源，预取结果作废
     this.clearPrefetch();
+  }
+
+  /** 注入「去标记后的朗读文本」钩子（传 null 恢复恒等） */
+  setSpeakText(hook: ((raw: string) => string) | null): void {
+    this.speakText = hook === null ? (raw: string): string => raw : hook;
   }
 
   setCache(cache: SpeechCache | null): void {
@@ -594,7 +605,7 @@ export class ReadAloudController {
       }
     }
     try {
-      const audio: ArrayBuffer = await this.engine.synthesize(unit.segment.text,
+      const audio: ArrayBuffer = await this.engine.synthesize(this.speakText(unit.segment.text),
         this.config.voice, this.config.speed);
       this.synthesizedCount++;
       if (audio.byteLength === 0) {
@@ -768,7 +779,8 @@ export class ReadAloudController {
       this.config.engineKey,
       this.config.voice,
       SpeechCacheKeySpec.percentOf(this.config.speed),
-      headSignatureOf(unit.segment.text),
+      // 去标记后的文本才算缓存 key：改符号配置后不会拿到旧音频
+      headSignatureOf(this.speakText(unit.segment.text)),
     );
   }
 

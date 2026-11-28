@@ -32,6 +32,7 @@ import { SpeechCache } from '../readaloud/SpeechCache';
 import { createFileSpeechCache } from '../readaloud/FileSpeechCacheStore';
 import { TtsEngineStore } from './TtsEngineStore';
 import { TtsEngineConfig } from './TtsEngineStore';
+import { CastSyntaxConfig, speakTextOf } from '../core/CastSyntax';
 import { AvPlayerSink } from './AvPlayerSink';
 
 /* ══════════════════════════ 路由参数 ══════════════════════════ */
@@ -251,6 +252,8 @@ export class ReadAloudSession {
   private controller: ReadAloudController | null = null;
   private listener: PageAloudListener;
   private cache: SpeechCache | null = null;
+  /** 多角色识别符号配置（null = 无配置，原样朗读） */
+  private castSyntax: CastSyntaxConfig | null = null;
 
   private bookUrl: string = '';
   private engine: TtsEngineConfig | null = null;
@@ -625,8 +628,24 @@ export class ReadAloudSession {
     ctrl.setListener(new SanitizedAloudListener(this.listener, (): TtsEngineConfig | null => {
       return this.engine;
     }));
+    // 正文里的角色标记（默认 <<张三（男青年）>>）不念出来：剥掉再送 TTS
+    ctrl.setSpeakText((raw: string): string => this.speakText(raw));
     this.controller = ctrl;
     return ctrl;
+  }
+
+  /**
+   * 去标记：用注入的符号配置剥掉角色标记（未注入则原样返回）。
+   * 配置由朗读页在加载 prefs 后通过 setCastSyntax 注入。
+   */
+  private speakText(raw: string): string {
+    const config: CastSyntaxConfig | null = this.castSyntax;
+    return config === null ? raw : speakTextOf(config, raw);
+  }
+
+  /** 注入符号配置（null = 不去标记） */
+  setCastSyntax(config: CastSyntaxConfig | null): void {
+    this.castSyntax = config;
   }
 
   /** 控制器配置：bookUrl / engineKey / voice / speed 是缓存 key 的四个必填维度 */
