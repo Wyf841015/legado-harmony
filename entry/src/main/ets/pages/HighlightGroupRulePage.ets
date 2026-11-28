@@ -287,6 +287,15 @@ struct HighlightGroupRulePage {
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
         .margin({ left: 8 })
+      Text('分组管理')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .borderRadius(HMOS_RADIUS_TAG)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/BookGroupPage' });
+        })
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)

@@ -21,6 +21,7 @@
     "pages/TxtTocRulePage",
     "pages/HighlightTagRulePage",
     "pages/HighlightGroupRulePage",
+    "pages/BookGroupPage",
     "pages/FileManagePage",
     "pages/AiChatPage",
     "pages/RssSourceManagePage",

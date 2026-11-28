@@ -30,6 +30,7 @@ import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHEL
 import { BOOK_GROUP_ID_ALL } from '../core/BookGroup';
 import { BookRepository, ShelfFilter, ShelfSort } from '../data/repository/BookRepository';
 import { BookGroup } from '../core/BookGroup';
+import { BookGroupDao } from '../data/dao/BookGroupDao';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY, MD3_ELEVATION_LEVEL1 } from '../theme/ThemeTokens';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
@@ -155,9 +156,21 @@ export struct BookshelfPage {
   }
 
   private onLoaded(): void {
-    // 分组实体（book_groups）本次 P1 没有 DAO，先用内置分组；自定义分组由后续任务注入
-    const groups: BookGroup[] = BookshelfViewModel.builtInGroups();
-    this.vm.setGroups(groups);
+    // 内置分组（全部/本地/音频/视频…）+ 自定义分组（book_groups 表）
+    const builtIn: BookGroup[] = BookshelfViewModel.builtInGroups();
+    this.vm.setGroups(builtIn);
+    // 自定义分组异步补上：读不到就只用内置分组，不影响书架
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore): Promise<BookGroup[]> => {
+      const dao: BookGroupDao = new BookGroupDao(store);
+      return dao.all();
+    }).then((custom: BookGroup[]): void => {
+      if (custom.length === 0) {
+        return;
+      }
+      this.vm.setGroups(builtIn.concat(custom));
+    }).catch((e: Error) => {
+      console.warn('[BookshelfPage] 读自定义分组失败: ' + e.message);
+    });
     const countsTask: Promise<void> = this.vm.loadGroupCounts();
     countsTask.then((): void => {
       this.showSortPanel = false;
