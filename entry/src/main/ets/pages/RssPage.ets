@@ -53,9 +53,8 @@ const QUICK_ENTRIES: QuickEntry[] = [
   new QuickEntry('favorite', '收藏', '\u2605'),
 ];
 
-@Entry
 @Component
-struct RssPage {
+export struct RssPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: RssViewModel = new RssViewModel(null);
@@ -131,24 +130,7 @@ struct RssPage {
         .scrollBar(BarState.Off)
         .align(Alignment.Top)
 
-        BottomNav({
-          current: MainTab.RSS,
-          colors: this.colors,
-          onSelect: (tab: MainTab): void => {
-            if (tab === MainTab.RSS) {
-              return;
-            }
-            const route: string = routeOfTab(tab);
-            if (route.length === 0) {
-              ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
-              return;
-            }
-            router.replaceUrl({ url: route }).catch((e: Error) => {
-              ToastHelper.short(`切换失败：${e.message}`);
-            });
-          }
-        })
-      }
+}
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.background)

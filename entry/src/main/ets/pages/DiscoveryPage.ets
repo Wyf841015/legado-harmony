@@ -42,9 +42,8 @@ function resolveColors(): Md3ColorScheme {
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
 }
 
-@Entry
 @Component
-struct DiscoveryPage {
+export struct DiscoveryPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: ExploreViewModel = new ExploreViewModel(null);
@@ -113,24 +112,7 @@ struct DiscoveryPage {
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
 
-      BottomNav({
-        current: MainTab.DISCOVERY,
-        colors: this.colors,
-        onSelect: (tab: MainTab): void => {
-          if (tab === MainTab.DISCOVERY) {
-            return;
-          }
-          const route: string = routeOfTab(tab);
-          if (route.length === 0) {
-            ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
-            return;
-          }
-          router.replaceUrl({ url: route }).catch((e: Error) => {
-            ToastHelper.short(`切换失败：${e.message}`);
-          });
-        }
-      })
-    }
+}
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)

@@ -92,9 +92,8 @@ function tryRepository(): BookRepository | null {
   }
 }
 
-@Entry
 @Component
-struct BookshelfPage {
+export struct BookshelfPage {
   /** 全部派生状态都在这一个 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
   @State private vm: BookshelfViewModel = new BookshelfViewModel(tryRepository());
   /** 主题色板（P4 主题服务写入 AppStorage） */
@@ -547,25 +546,6 @@ struct BookshelfPage {
         }
 
         // 底部 5 项导航（编辑模式下隐藏，避免与多选操作栏抢焦点）
-        if (!this.vm.isEditMode) {
-          BottomNav({
-            current: MainTab.SHELF,
-            colors: this.colors,
-            onSelect: (tab: MainTab): void => {
-              if (tab === MainTab.SHELF) {
-                return;
-              }
-              const route: string = routeOfTab(tab);
-              if (route.length === 0) {
-                ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
-                return;
-              }
-              router.replaceUrl({ url: route }).catch((e: Error) => {
-                ToastHelper.short(`切换失败：${e.message}`);
-              });
-            }
-          })
-        }
       }
       .width('100%')
       .height('100%')
@@ -966,7 +946,6 @@ struct BookshelfPage {
     .width('100%')
     .backgroundColor(this.colors.surfaceContainer)
   }
-
 
   /* ── 布局设置浮层（上游 ConfigSheet） ── */
   @Builder

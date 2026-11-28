@@ -65,9 +65,8 @@ class MenuItem {
   }
 }
 
-@Entry
 @Component
-struct MyPage {
+export struct MyPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   /** Web 服务开关（本工程未实现内嵌 HTTP 服务，先占位、不落假状态） */
@@ -172,24 +171,7 @@ struct MyPage {
         .align(Alignment.Top)
 
         // ── 底部 5 项导航 ──
-        BottomNav({
-          current: MainTab.MINE,
-          colors: this.colors,
-          onSelect: (tab: MainTab): void => {
-            if (tab === MainTab.MINE) {
-              return;
-            }
-            const route: string = routeOfTab(tab);
-            if (route.length === 0) {
-              ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
-              return;
-            }
-            router.replaceUrl({ url: route }).catch((e: Error) => {
-              ToastHelper.short(`切换失败：${e.message}`);
-            });
-          }
-        })
-      }
+}
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.background)

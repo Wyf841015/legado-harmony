@@ -60,6 +60,7 @@ export function iconPath(name: string): string {
 const SYMBOL_MAP: Map<string, Resource> = new Map();
 SYMBOL_MAP.set('home', $r('sys.symbol.house'));
 SYMBOL_MAP.set('bookshelf', $r('sys.symbol.book'));
+SYMBOL_MAP.set('discover', $r('sys.symbol.compass'));
 SYMBOL_MAP.set('rss', $r('sys.symbol.dot_radiowaves_left_and_right'));
 SYMBOL_MAP.set('person', $r('sys.symbol.person'));
 SYMBOL_MAP.set('settings', $r('sys.symbol.gearshape'));
@@ -95,7 +96,7 @@ export function hasSymbol(name: string): boolean {
 }
 
 /** 取系统符号资源；未映射返回 null 语义的占位（调用前先用 hasSymbol 判定） */
-function symbolOf(name: string): Resource {
+export function symbolOf(name: string): Resource {
   const r: Resource | undefined = SYMBOL_MAP.get(name);
   return r !== undefined ? r : $r('sys.symbol.info_circle');
 }

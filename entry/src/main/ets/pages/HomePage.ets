@@ -48,9 +48,8 @@ function resolveColors(): Md3ColorScheme {
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
 }
 
-@Entry
 @Component
-struct HomePage {
+export struct HomePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: HomeViewModel = new HomeViewModel(null);
@@ -150,24 +149,7 @@ struct HomePage {
         .scrollBar(BarState.Off)
         .align(Alignment.Top)
 
-        BottomNav({
-          current: MainTab.HOME,
-          colors: this.colors,
-          onSelect: (tab: MainTab): void => {
-            if (tab === MainTab.HOME) {
-              return;
-            }
-            const route: string = routeOfTab(tab);
-            if (route.length === 0) {
-              ToastHelper.short(`「${labelOfTab(tab)}」尚未实现`);
-              return;
-            }
-            router.replaceUrl({ url: route }).catch((e: Error) => {
-              ToastHelper.short(`切换失败：${e.message}`);
-            });
-          }
-        })
-      }
+}
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.background)

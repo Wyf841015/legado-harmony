@@ -1,6 +1,6 @@
 {
   "src": [
-    "pages/BookshelfPage",
+    "pages/MainTabsPage",
     "pages/ReaderPage",
     "pages/BookInfoPage",
     "pages/SearchPage",
@@ -11,10 +11,6 @@
     "pages/CacheManagePage",
     "pages/DownloadPage",
     "pages/BackupPage",
-    "pages/MyPage",
-    "pages/RssPage",
-    "pages/HomePage",
-    "pages/DiscoveryPage",
     "pages/ReplaceRulePage",
     "pages/AboutPage",
     "pages/ReadRecordPage",

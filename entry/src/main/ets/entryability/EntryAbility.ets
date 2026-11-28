@@ -31,7 +31,7 @@ const APP_COLOR_SCHEME_NAME_KEY: string = 'appColorSchemeName';
 /** 深色态键（与 viewmodel/SettingsViewModel 的 APP_DARK_MODE_KEY 同值；此处独立声明避免环依赖） */
 const APP_DARK_MODE_KEY: string = 'appDarkMode';
 /** 首页路由；main_pages.json 里必须存在同名条目 */
-const HOME_PAGE: string = 'pages/BookshelfPage';
+const HOME_PAGE: string = 'pages/MainTabsPage';
 
 export default class EntryAbility extends UIAbility {
   /** 主窗口引用（onForeground 里重设系统条配色要用） */
