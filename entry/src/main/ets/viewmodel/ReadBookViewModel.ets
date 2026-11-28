@@ -38,7 +38,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader } from '../book/LocalBookLoader';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
-import { HttpClient, StrResponse } from '../net/HttpClient';
+import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/HttpClient';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
 import { FileUtils } from '../utils/FileUtils';
 import {
@@ -794,7 +794,10 @@ export class ReadBookViewModel {
       this.errorText = '章节地址为空';
       return '';
     }
-    const resp: StrResponse = await HttpClient.get(url);
+    // 正文抓取用短超时（全局默认 readTimeout=60s，会让用户以为「一直加载中」），
+    // 且不重试（章节正文失败应快速给出明确错误，让用户可换源/重试）
+    const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0);
+    const resp: StrResponse = await HttpClient.request(req);
     if (!resp.ok) {
       this.errorText = `请求章节失败（${resp.code}）：${resp.error.length > 0 ? resp.error : url}`;
       return '';

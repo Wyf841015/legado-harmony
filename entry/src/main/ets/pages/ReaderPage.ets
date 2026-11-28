@@ -63,6 +63,7 @@ export struct ReaderPage {
 
   /** 全部阅读状态 */
   @State vm: ReadBookViewModel = new ReadBookViewModel();
+  @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   @State menuVisible: boolean = false;
   /** 目录弹层 */
@@ -93,7 +94,14 @@ export struct ReaderPage {
     if (url.length === 0) {
       return;
     }
+    // 15s 兜底：openBook 若卡在某个 await（慢网络/目录抓取），不能永远停在「正在加载正文」
+    const timerId: number = setTimeout((): void => {
+      if (this.vm.paragraphs.length === 0 && this.vm.errorText.length === 0) {
+        this.bootTimedOut = true;
+      }
+    }, 15000);
     await this.vm.openBook(url);
+    clearTimeout(timerId);
   }
 
   /** 书地址来源：预留字段优先，其次路由参数 */
@@ -237,6 +245,9 @@ export struct ReaderPage {
 
   /** 是否展示错误态 */
   private showError(): boolean {
+    if (this.bootTimedOut) {
+      return true;
+    }
     if (this.vm.errorText.length > 0) {
       return true;
     }
@@ -248,6 +259,9 @@ export struct ReaderPage {
   private statusMessage(): string {
     if (this.vm.errorText.length > 0) {
       return this.vm.errorText;
+    }
+    if (this.bootTimedOut) {
+      return '加载超时：书源响应过慢或规则失效，请换源或检查网络';
     }
     if (this.showError()) {
       return this.vm.chapterCount === 0 ? '目录为空：本地文件未解析或书源目录规则失效' : '本书没有可阅读的正文：本地文件缺失或章节区间无效';
