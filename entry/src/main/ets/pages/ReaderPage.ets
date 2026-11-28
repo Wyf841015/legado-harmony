@@ -331,7 +331,27 @@ export struct ReaderPage {
 
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
-    return this.pageFlip === PageFlipMode.SIMULATION;
+    return this.pageFlip === PageFlipMode.SIMULATION
+      || this.pageFlip === PageFlipMode.IOS_CURL
+      || this.pageFlip === PageFlipMode.GOOGLE_CURL;
+  }
+
+  /**
+   * 卷曲档的锁定页角 y：
+   *   · 仿真 = 跟触点上下半屏（上游 SimulationPageDelegate）；
+   *   · iOS 卷曲 = 固定顶角（从下往上卷，Apple Books 观感）；
+   *   · 谷歌卷曲 = 固定底角（从上往下卷，Play Books 观感）。
+   * 三种共用同一套折页几何，差别只在页角与卷起方向 —— 与上游把三档拆成
+   * 三个 renderer 但共用 PageCurlGeometry 的做法同构。
+   */
+  private curlCornerYFor(forward: boolean, capturedY: number): number {
+    if (this.pageFlip === PageFlipMode.IOS_CURL) {
+      return 0;
+    }
+    if (this.pageFlip === PageFlipMode.GOOGLE_CURL) {
+      return this.viewportHeight;
+    }
+    return PageCurlGeometry.cornerY(forward, capturedY, this.viewportHeight);
   }
 
   /** 抓当前页快照：折页层拿它做贴图（失败就退化成无特效，不阻断翻页） */
@@ -351,7 +371,7 @@ export struct ReaderPage {
   private beginCurl(forward: boolean, startX: number, startY: number): void {
     this.curlForward = forward;
     this.curlCornerX = forward ? this.viewportWidth : 0;
-    this.curlCornerY = PageCurlGeometry.cornerY(forward, startY, this.viewportHeight);
+    this.curlCornerY = this.curlCornerYFor(forward, startY);
     this.curlTouchX = startX;
     this.curlTouchY = startY;
     this.curlActive = true;
@@ -391,8 +411,7 @@ export struct ReaderPage {
       }
     }, () => {
       this.curlTouchX = target;
-      this.curlTouchY = PageCurlGeometry.cornerY(this.curlForward, this.curlCornerY,
-        this.viewportHeight);
+      this.curlTouchY = this.curlCornerY;
     });
   }
 
@@ -494,9 +513,9 @@ export struct ReaderPage {
       this.turnToOffset = target;
       this.turnProgress = 1;
       const startX: number = PageCurlGeometry.programmaticX(forward, this.viewportWidth);
-      const startY: number = forward
-        ? PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight)
-        : this.viewportHeight;
+      const startY: number = this.pageFlip === PageFlipMode.IOS_CURL ? this.viewportHeight
+        : (this.pageFlip === PageFlipMode.GOOGLE_CURL ? 0
+          : PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight));
       this.beginCurl(forward, startX, startY);
       setTimeout((): void => {
         this.settleCurl(true);
@@ -682,6 +701,12 @@ export struct ReaderPage {
     if (mode === PageFlipMode.SIMULATION) {
       return '仿真';
     }
+    if (mode === PageFlipMode.IOS_CURL) {
+      return 'iOS 卷曲';
+    }
+    if (mode === PageFlipMode.GOOGLE_CURL) {
+      return '谷歌卷曲';
+    }
     if (mode === PageFlipMode.NONE) {
       return '无动画';
     }
@@ -690,7 +715,7 @@ export struct ReaderPage {
 
   /** 点一下切到下一档（0→1→2→3→4→0），并落盘 */
   private cyclePageFlip(): void {
-    const next: number = (this.pageFlip + 1) % 6;
+    const next: number = (this.pageFlip + 1) % 8;
     this.pageFlip = next;
     AppStorage.setOrCreate('readerPageFlipMode', next);
     // 写进设置本体（SettingsViewModel + 落盘 store），与设置页共用同一份配置
@@ -1293,7 +1318,7 @@ export struct ReaderPage {
           .backgroundColor(this.vm.backgroundColor())
         }
         // 仿真档往回翻：上一页垫在下面（折页折起来才看得到它）
-        if (this.pageFlip === PageFlipMode.SIMULATION && this.turnDir < 0
+        if (this.isCurlMode() && this.turnDir < 0
           && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
@@ -1401,7 +1426,7 @@ export struct ReaderPage {
         }
         // 上一页盖在当前页上面（从左侧滑入）
         if (this.turnDir !== 0 && (this.turnDir < 0 || this.pageFlip === PageFlipMode.FADE)
-          && this.pageFlip !== PageFlipMode.SCROLL && this.pageFlip !== PageFlipMode.SIMULATION
+          && this.pageFlip !== PageFlipMode.SCROLL && !this.isCurlMode()
           && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
@@ -1450,7 +1475,7 @@ export struct ReaderPage {
       )
 
       // ②.5 仿真折页层：盖在正文上，只画「被折起来的那部分」，其余透明露出邻页
-      if (this.pageFlip === PageFlipMode.SIMULATION) {
+      if (this.isCurlMode()) {
         PageCurlOverlay({
           snapshot: this.curlSnapshot,
           snapshotRev: this.curlSnapshotRev,

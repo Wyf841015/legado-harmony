@@ -808,7 +808,9 @@ struct SettingsPage {
             { value: PAGE_FLIP_LABELS[2] },
             { value: PAGE_FLIP_LABELS[3] },
             { value: PAGE_FLIP_LABELS[4] },
-            { value: PAGE_FLIP_LABELS[5] }
+            { value: PAGE_FLIP_LABELS[5] },
+            { value: PAGE_FLIP_LABELS[6] },
+            { value: PAGE_FLIP_LABELS[7] }
           ])
             .selected(this.pageFlipIndex)
             .value(this.vm.pageFlipLabel())

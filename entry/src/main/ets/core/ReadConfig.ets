@@ -119,4 +119,6 @@ export const PAGE_ANIM_SLIDE: number = 2;
 export const PAGE_ANIM_SIMULATION: number = 3;
 export const PAGE_ANIM_SCROLL: number = 4;
 export const PAGE_ANIM_FADE: number = 5;
+export const PAGE_ANIM_IOS_CURL: number = 6;
+export const PAGE_ANIM_GOOGLE_CURL: number = 7;
 export const PAGE_ANIM_PARALLAX: number = 6;

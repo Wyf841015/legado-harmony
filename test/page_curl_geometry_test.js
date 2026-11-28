@@ -156,5 +156,34 @@ console.log('\n== 7. 阴影常量 ==');
   ok('前侧阴影 0x4D111111', CURL_FRONT_SHADOW_ARGB === 0x4D111111);
 }
 
+
+console.log('\n== 8. 档位表一致性（静态读源码，避免加载 @kit.* 依赖）==');
+{
+  const vmSrc = fs.readFileSync(path.join(ETS, 'viewmodel/SettingsViewModel.ets'), 'utf8');
+  const labelsMatch = vmSrc.match(/PAGE_FLIP_LABELS: string\[\] = \[([^\]]+)\]/);
+  const labels = labelsMatch === null ? [] : labelsMatch[1].split(',').map((x) => x.trim().replace(/^'|'$/g, ''));
+  ok('标签 8 档', labels.length === 8, labels.join('|'));
+  const expectOrder = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真', 'iOS 卷曲', '谷歌卷曲'];
+  ok('标签顺序与设计一致', JSON.stringify(labels) === JSON.stringify(expectOrder), labels.join('|'));
+  const enumOf = (name) => {
+    const m = vmSrc.match(new RegExp(name + '\\s*=\\s*(\\d+)'));
+    return m === null ? null : Number(m[1]);
+  };
+  ok('COVER=0', enumOf('COVER') === 0, enumOf('COVER'));
+  ok('SLIDE=1', enumOf('SLIDE') === 1, enumOf('SLIDE'));
+  ok('PARALLAX=2', enumOf('PARALLAX') === 2, enumOf('PARALLAX'));
+  ok('FADE=3', enumOf('FADE') === 3, enumOf('FADE'));
+  ok('SCROLL=4', enumOf('SCROLL') === 4, enumOf('SCROLL'));
+  ok('SIMULATION=6', enumOf('SIMULATION') === 6, enumOf('SIMULATION'));
+  ok('IOS_CURL=7', enumOf('IOS_CURL') === 7, enumOf('IOS_CURL'));
+  ok('GOOGLE_CURL=8', enumOf('GOOGLE_CURL') === 8, enumOf('GOOGLE_CURL'));
+  const rcSrc = fs.readFileSync(path.join(ETS, 'core/ReadConfig.ets'), 'utf8');
+  ok('ReadConfig 有 PAGE_ANIM_IOS_CURL=6', /PAGE_ANIM_IOS_CURL:\s*number\s*=\s*6/.test(rcSrc));
+  ok('ReadConfig 有 PAGE_ANIM_GOOGLE_CURL=7', /PAGE_ANIM_GOOGLE_CURL:\s*number\s*=\s*7/.test(rcSrc));
+  const readerSrc = fs.readFileSync(path.join(ETS, 'pages/ReaderPage.ets'), 'utf8');
+  ok('阅读页循环切换覆盖 8 档', /\(this\.pageFlip \+ 1\) % 8/.test(readerSrc));
+  ok('卷曲族判定含三档', /PageFlipMode\.SIMULATION[\s\S]{0,120}PageFlipMode\.IOS_CURL[\s\S]{0,120}PageFlipMode\.GOOGLE_CURL/.test(readerSrc));
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
