@@ -408,6 +408,59 @@ struct SettingsPage {
 
   /* ── 顶部标题栏 ── */
   @Builder
+  navTitle() {
+    Row({ space: 4 }) {
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+      }
+      .width(MD3_TOUCH_TARGET_MIN)
+      .height(MD3_TOUCH_TARGET_MIN)
+      .backgroundColor(Color.Transparent)
+      .accessibilityDescription('返回')
+      .onClick((): void => {
+        router.back();
+      })
+
+      Column() {
+      Text('设置')
+        .fontSize(PAGE_TITLE_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .fontWeight(FontWeight.Medium)
+      Text(this.vm.saveStateText())
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+      }
+      .alignItems(HorizontalAlign.Start)
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4 })
+  }
+
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(MD3_TOUCH_TARGET_MIN)
+      .height(MD3_TOUCH_TARGET_MIN)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .accessibilityDescription('搜索设置')
+      .onClick((): void => {
+        router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
+      })
+
+      Text(this.vm.colorSchemeDisplayName())
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+        .borderRadius(MD3_RADIUS_FULL)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.secondaryContainer, 0.6))
+    }
+    .padding({ right: 8 })
+  }
+
+  @Builder
   headerBar() {
     Row() {
       Column() {
@@ -1210,9 +1263,9 @@ struct SettingsPage {
   }
 
   build() {
+    Navigation() {
     Stack() {
       Column() {
-        this.headerBar()
 
         Scroll() {
           Column() {
@@ -1241,5 +1294,14 @@ struct SettingsPage {
     }
     .width('100%')
     .height('100%')
+
+    }
+    .hideTitleBar(false)
+    .hideBackButton(true)
+    .title(this.navTitle)
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }
