@@ -50,7 +50,13 @@ import {
   ReadAloudText,
 } from '../playback/ReadAloudWiring';
 import { common } from '@kit.AbilityKit';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
 import { CastSyntaxConfig, decodeCastSyntax } from '../core/CastSyntax';
+import { CastVoiceBinding } from '../core/CastMarkup';
+import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
+import { CastCharacterDao, ChapterRoleAssignmentDao } from '../data/dao/CastDao';
+import { CastCharacter } from '../core/CastCharacter';
 import { AppPrefs } from '../utils/AppPrefs';
 
 /** 全局色板缓存键（P4 主题服务写这里） */
@@ -245,6 +251,7 @@ export struct ReadAloudPage {
       const config: CastSyntaxConfig = decodeCastSyntax(text);
       session.setCastSyntax(config);
     }).catch((): void => {});
+    this.loadCastBindings(session);
     const opened: boolean = await session.openBook(this.bookUrl);
     if (!opened) {
       this.failBoot(session.lastError());
@@ -384,6 +391,38 @@ export struct ReadAloudPage {
   }
 
   /** 当前引擎（没有引擎时 null） */
+  /**
+   * 多角色配音：读本书的角色→音色绑定，并把「哪句归谁」的读取器交给朗读会话。
+   *
+   * 两件事都失败不要紧 —— 朗读继续，只是没有多角色区分（不影响基础功能）。
+   */
+  private loadCastBindings(session: ReadAloudSession): void {
+    if (this.bookUrl.length === 0) {
+      return;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      const charDao: CastCharacterDao = new CastCharacterDao(store);
+      const assignDao: ChapterRoleAssignmentDao = new ChapterRoleAssignmentDao(store);
+      const bookUrl: string = this.bookUrl;
+      session.setCastAssignmentLoader((chapterIndex: number): Promise<ChapterRoleAssignment[]> => {
+        return assignDao.byChapter(bookUrl, chapterIndex);
+      });
+      return charDao.byBook(bookUrl).then((rows: CastCharacter[]) => {
+        const bindings: CastVoiceBinding[] = [];
+        for (let i = 0; i < rows.length; i++) {
+          const c: CastCharacter = rows[i];
+          if (!c.hasVoice()) {
+            continue;
+          }
+          bindings.push(new CastVoiceBinding(c.name, c.poolLabel, c.voiceId, c.voiceEffect));
+        }
+        session.setCastBindings(bindings);
+      });
+    }).catch((e: Error) => {
+      console.warn('[ReadAloud] 读多角色配置失败: ' + e.message);
+    });
+  }
+
   private currentEngine(): TtsEngineConfig | null {
     if (this.engines.length === 0) {
       return null;

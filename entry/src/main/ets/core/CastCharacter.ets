@@ -30,13 +30,13 @@ export const CAST_SORT_ORDER_UNSET: number = 0;
 
 /** 取字符串字段；缺失/类型不符 → def */
 function readStr(o: Record<string, ESObject>, key: string, def: string): string {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'string' ? v as string : def;
 }
 
 /** 取数值字段（Int / Long）；缺失/类型不符 → def */
 function readNum(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? Math.round(v as number) : def;
 }
 
@@ -119,7 +119,7 @@ export class CastCharacter {
       }
       const keys: string[] = Object.keys(o);
       for (let i: number = 0; i < keys.length; i++) {
-        const v = o[keys[i]];
+        const v: ESObject = o[keys[i]];
         if (v !== null && v !== undefined && typeof v !== 'function') {
           out.push(keys[i]);
         }

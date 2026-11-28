@@ -32,7 +32,11 @@ import { SpeechCache } from '../readaloud/SpeechCache';
 import { createFileSpeechCache } from '../readaloud/FileSpeechCacheStore';
 import { TtsEngineStore } from './TtsEngineStore';
 import { TtsEngineConfig } from './TtsEngineStore';
-import { CastSyntaxConfig, speakTextOf } from '../core/CastSyntax';
+import { CastSyntaxConfig, speakTextOf, speakPlanOf } from '../core/CastSyntax';
+import {
+  CastVoiceBinding, resolveCastVoice, injectRoleMarkers, CastInjectResult
+} from '../core/CastMarkup';
+import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { AvPlayerSink } from './AvPlayerSink';
 
 /* ══════════════════════════ 路由参数 ══════════════════════════ */
@@ -96,9 +100,20 @@ export class ReadAloudRouteParams {
  */
 export class ReaderChapterSource implements ReadAloudChapterSource {
   private vm: ReadBookViewModel;
+  /** 多角色符号配置（null = 不注入） */
+  private castSyntax: CastSyntaxConfig | null = null;
+  /** 取某一章的「哪句归谁」；null = 没有分配表可读 */
+  private assignmentLoader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null = null;
 
   constructor(vm: ReadBookViewModel) {
     this.vm = vm;
+  }
+
+  /** 注入多角色所需的两样东西（符号配置 + 分配来源） */
+  setCastInjection(config: CastSyntaxConfig | null,
+    loader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null): void {
+    this.castSyntax = config;
+    this.assignmentLoader = loader;
   }
 
   /** 章节总数（0 = 书还没打开/目录为空） */
@@ -123,6 +138,22 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
     const content: string = await this.vm.loadRawContent(chapter);
     if (content === null || content === undefined || content.trim().length === 0) {
       return null;
+    }
+    // 多角色：把「哪句归谁」注入成正文标记（读不到分配就原样朗读）
+    const config: CastSyntaxConfig | null = this.castSyntax;
+    const loader = this.assignmentLoader;
+    if (config !== null && loader !== null) {
+      try {
+        const rows: ChapterRoleAssignment[] = await loader(chapterIndex);
+        if (rows.length > 0) {
+          const injected: CastInjectResult = injectRoleMarkers(content, rows, config);
+          if (injected.injected > 0) {
+            return new ReadAloudChapter(chapterIndex, this.displayTitle(chapter), injected.text);
+          }
+        }
+      } catch (e) {
+        console.warn('[ReadAloud] 注入角色标记失败: ' + `${e}`);
+      }
     }
     return new ReadAloudChapter(chapterIndex, this.displayTitle(chapter), content);
   }
@@ -254,6 +285,10 @@ export class ReadAloudSession {
   private cache: SpeechCache | null = null;
   /** 多角色识别符号配置（null = 无配置，原样朗读） */
   private castSyntax: CastSyntaxConfig | null = null;
+  /** 角色 → 音色 绑定（来自 cast_characters；空 = 全部用配置音色） */
+  private castBindings: CastVoiceBinding[] = [];
+  /** 分配来源（与 setCastSyntax 的先后顺序无关，两个都齐了才注入） */
+  private pendingAssignmentLoader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null = null;
 
   private bookUrl: string = '';
   private engine: TtsEngineConfig | null = null;
@@ -630,6 +665,8 @@ export class ReadAloudSession {
     }));
     // 正文里的角色标记（默认 <<张三（男青年）>>）不念出来：剥掉再送 TTS
     ctrl.setSpeakText((raw: string): string => this.speakText(raw));
+    // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）
+    ctrl.setSpeakVoice((raw: string): string => this.voiceFor(raw));
     this.controller = ctrl;
     return ctrl;
   }
@@ -643,9 +680,38 @@ export class ReadAloudSession {
     return config === null ? raw : speakTextOf(config, raw);
   }
 
+  /**
+   * 按段取音色：解析标记里的角色/声音池，查绑定表。
+   * 没有标记或没绑定 → 返回空串（控制器回落到配置音色）。
+   */
+  private voiceFor(raw: string): string {
+    const config: CastSyntaxConfig | null = this.castSyntax;
+    if (config === null || this.castBindings.length === 0) {
+      return '';
+    }
+    const plan = speakPlanOf(config, raw);
+    if (plan.role.length === 0) {
+      return '';
+    }
+    const pick = resolveCastVoice(this.castBindings, plan.role, plan.pool, '');
+    return pick.voiceId;
+  }
+
+  /** 注入「哪句归谁」的来源（页面用 DAO 提供） */
+  setCastAssignmentLoader(loader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null): void {
+    this.pendingAssignmentLoader = loader;
+    this.chapterSource.setCastInjection(this.castSyntax, loader);
+  }
+
+  /** 注入角色→音色绑定（空数组 = 关闭多角色配音） */
+  setCastBindings(bindings: CastVoiceBinding[]): void {
+    this.castBindings = bindings === null || bindings === undefined ? [] : bindings;
+  }
+
   /** 注入符号配置（null = 不去标记） */
   setCastSyntax(config: CastSyntaxConfig | null): void {
     this.castSyntax = config;
+    this.chapterSource.setCastInjection(config, this.pendingAssignmentLoader);
   }
 
   /** 控制器配置：bookUrl / engineKey / voice / speed 是缓存 key 的四个必填维度 */

@@ -202,6 +202,11 @@ export class ReadAloudController {
    * 放在这里而不是直接读 prefs：控制器保持纯函数可测，prefs 由页面/装配层负责。
    */
   private speakText: (raw: string) => string = (raw: string): string => raw;
+  /**
+   * 「这段用哪个音色」的钩子。默认返回配置音色（等于多角色关闭）。
+   * 接线后按角色/声音池取音色，多角色朗读才有区分度。
+   */
+  private speakVoice: (raw: string) => string = (raw: string): string => '';
   private config: ReadAloudControllerConfig;
   private listener: ReadAloudListener = new NoopReadAloudListener();
 
@@ -250,6 +255,17 @@ export class ReadAloudController {
     this.engine = engine;
     // 换引擎 = 换音色来源，预取结果作废
     this.clearPrefetch();
+  }
+
+  /** 注入「按段取音色」钩子（传 null = 全部用配置音色） */
+  setSpeakVoice(hook: ((raw: string) => string) | null): void {
+    this.speakVoice = hook === null ? (raw: string): string => '' : hook;
+  }
+
+  /** 当前这段实际使用的音色（钩子为空则用配置音色） */
+  private voiceOf(unit: ReadAloudUnit): string {
+    const picked: string = this.speakVoice(unit.segment.text);
+    return picked.length > 0 ? picked : this.config.voice;
   }
 
   /** 注入「去标记后的朗读文本」钩子（传 null 恢复恒等） */
@@ -606,7 +622,7 @@ export class ReadAloudController {
     }
     try {
       const audio: ArrayBuffer = await this.engine.synthesize(this.speakText(unit.segment.text),
-        this.config.voice, this.config.speed);
+        this.voiceOf(unit), this.config.speed);
       this.synthesizedCount++;
       if (audio.byteLength === 0) {
         if (reportError) {
@@ -777,7 +793,8 @@ export class ReadAloudController {
       unit.chapter.index,
       unit.segmentIndex,
       this.config.engineKey,
-      this.config.voice,
+      // 用「这段实际用的音色」而不是全局音色：多角色时不同角色不共用缓存
+      this.voiceOf(unit),
       SpeechCacheKeySpec.percentOf(this.config.speed),
       // 去标记后的文本才算缓存 key：改符号配置后不会拿到旧音频
       headSignatureOf(this.speakText(unit.segment.text)),
