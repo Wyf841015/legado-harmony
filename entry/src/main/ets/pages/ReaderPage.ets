@@ -281,7 +281,7 @@ export struct ReaderPage {
     if (this.showError()) {
       return this.vm.chapterCount === 0 ? '目录为空：本地文件未解析或书源目录规则失效' : '本书没有可阅读的正文：本地文件缺失或章节区间无效';
     }
-    return '正在加载正文…';
+    return '正在加载正文… [' + this.vm.debugStage + ']';
   }
 
   /** 底部进度条当前值（0..100，按全书进度） */
