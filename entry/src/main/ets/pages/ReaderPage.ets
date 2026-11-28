@@ -507,21 +507,30 @@ export struct ReaderPage {
     }
     console.info('[TURN] start forward=' + forward + ' from=' + Math.round(from) +
       ' target=' + Math.round(target) + ' dur=' + this.turnDuration(this.viewportWidth));
-    this.turnDir = forward ? 1 : -1;
-    // 仿真档：不开属性动画，走折页（先摆到起点，下一帧再收尾）
+    // 卷曲族：先把快照抓下来（此时邻页还没显示，快照才是「干净」的当前页），
+    // 再置 turnDir 让邻页出现在底下，最后收尾折出去
     if (this.isCurlMode()) {
+      this.curlSnapshot = null;
+      this.capturePageSnapshot();
       this.turnToOffset = target;
       this.turnProgress = 1;
       const startX: number = PageCurlGeometry.programmaticX(forward, this.viewportWidth);
       const startY: number = this.pageFlip === PageFlipMode.IOS_CURL ? this.viewportHeight
         : (this.pageFlip === PageFlipMode.GOOGLE_CURL ? 0
           : PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight));
-      this.beginCurl(forward, startX, startY);
+      this.curlForward = forward;
+      this.curlCornerX = forward ? this.viewportWidth : 0;
+      this.curlCornerY = this.curlCornerYFor(forward, startY);
+      this.curlTouchX = startX;
+      this.curlTouchY = startY;
+      this.curlActive = true;
+      this.turnDir = forward ? 1 : -1;
       setTimeout((): void => {
         this.settleCurl(true);
-      }, 16);
+      }, 24);
       return true;
     }
+    this.turnDir = forward ? 1 : -1;
     this.turnToOffset = target;
     this.turnProgress = 0;
     const duration: number = this.pageFlip === PageFlipMode.NONE ? 0 : this.turnDuration(this.viewportWidth);
@@ -1451,6 +1460,11 @@ export struct ReaderPage {
             const y: number = this.fingerY(event);
             this.curlStartX = x;
             this.curlStartY = y;
+            // 卷曲族：趁邻页还没显示先抓好快照，避免快照把邻页也拍进去
+            if (this.isCurlMode()) {
+              this.curlSnapshot = null;
+              this.capturePageSnapshot();
+            }
           })
           .onActionUpdate((event: GestureEvent) => {
             if (this.isCurlMode()) {
