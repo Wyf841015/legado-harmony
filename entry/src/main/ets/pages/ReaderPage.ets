@@ -46,7 +46,7 @@ const FALLBACK_VIEWPORT_WIDTH: number = 360;
 /** 顶栏点击带的纵向范围（vp）：菜单可见时该带内按横向比例分发 */
 const TOP_BAR_HIT_BAND: number = 500;
 /** 顶栏避让窗口顶部触摸死区的下移量（vp） */
-const TOP_BAR_SAFE_TOP: number = 104;
+const TOP_BAR_SAFE_TOP: number = 56;
 
 /** 矩形区域（窗口坐标，vp）：用于绕开命中测试的点击分发 */
 class HitRect {
@@ -232,9 +232,9 @@ export struct ReaderPage {
       const win: window.Window = await window.getLastWindow(getContext(this));
       const area: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
       const px: number = area.topRect.height;
-      this.touchOffsetY = px > 0 ? px2vp(px) : 40;
+      this.touchOffsetY = px > 0 ? px2vp(px) : 38;
     } catch (e) {
-      this.touchOffsetY = 40;
+      this.touchOffsetY = 38;
     }
   }
 
@@ -251,7 +251,8 @@ export struct ReaderPage {
     if (!this.menuVisible || y < 0) {
       return false;
     }
-    // 触摸报的是窗口坐标，按钮矩形是屏幕坐标 → 补偿状态栏高度
+    // 实测坐标系：onAreaChange 的 globalPosition 是屏幕 vp（含状态栏），
+    // 触摸事件是窗口 vp（不含状态栏）→ 必须补一个状态栏高度
     const sy: number = y + this.touchOffsetY;
     if (this.hitBack.contains(x, sy)) {
       console.info('[TOP] hit back(rect) sy=' + Math.round(sy));
@@ -273,15 +274,15 @@ export struct ReaderPage {
     }
     const ratio: number = x / (width > 0 ? width : FALLBACK_VIEWPORT_WIDTH);
     console.info('[TOP] band sy=' + Math.round(sy) + ' ratio=' + ratio.toFixed(2));
-    if (ratio < 0.30) {
+    if (ratio < 0.18) {
       this.persistAndLeave();
       return true;
     }
-    if (ratio > 0.78) {
+    if (ratio > 0.86) {
       this.settingsVisible = true;
       return true;
     }
-    if (ratio > 0.52) {
+    if (ratio > 0.62) {
       this.tocVisible = true;
       return true;
     }
