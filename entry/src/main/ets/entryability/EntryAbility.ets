@@ -19,6 +19,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { FileUtils } from '../utils/FileUtils';
+import { CookieStore } from '../net/CookieStore';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -54,6 +55,15 @@ export default class EntryAbility extends UIAbility {
     // 之前只在 BookInfoPage/FileManagePage 各自兜底，ImportLocalPage 漏掉后
     // filesDir() 返回空串 → mkdirSync('/books') → 选择文件失败：Permission denied。
     FileUtils.initWithContext(this.context);
+
+    // CookieStore 必须在任何网络请求（目录/正文/搜索）之前初始化：
+    // 未初始化时请求不带 cookie，需 cookie 的站点返回错误页 → 目录解析为空。
+    // 实测日志：「CookieStore 未初始化：请先调用 CookieStore.init(context)」。
+    try {
+      CookieStore.init(this.context);
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'CookieStore init failed: %{public}s', `${e}`);
+    }
 
     // 数据库初始化放在这里（不是 onWindowStageCreate）：
     // 页面 build 期间就要查书架，早一点开始能少一次等待
