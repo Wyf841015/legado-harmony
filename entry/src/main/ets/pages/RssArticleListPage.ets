@@ -11,6 +11,11 @@
  */
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
+import { BottomSheet } from '../ui/BottomSheet';
+import { RssReadRecordDao, formatReadTime } from '../data/dao/RssReadRecordDao';
+import { RssReadRecord } from '../core/RssReadRecord';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
 import { HIcon } from '../ui/HarmonyIcon';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_M,
@@ -47,6 +52,10 @@ struct RssArticleListPage {
 
   @State private vm: RssArticleListViewModel = new RssArticleListViewModel();
   @State private ready: boolean = false;
+  /** 「阅读记录」抽屉 */
+  @State private showHistory: boolean = false;
+  @State private historyRows: RssReadRecord[] = [];
+  @State private historyTotal: number = 0;
 
   aboutToAppear(): void {
     const params: ESObject = router.getParams();
@@ -90,6 +99,9 @@ struct RssArticleListPage {
   private openArticle(article: RssArticle): void {
     this.vm.markRead(article).catch((): void => {
     });
+    // 落阅读记录（「最近阅读」抽屉用）。失败不影响打开文章
+    this.recordRead(article).catch((): void => {
+    });
     const params: Record<string, ESObject> = {
       'origin': article.origin,
       'link': article.link,
@@ -99,6 +111,136 @@ struct RssArticleListPage {
     router.pushUrl(options).catch((raw: ESObject): void => {
       ToastHelper.short('打开文章失败：' + `${raw}`);
     });
+  }
+
+  /**
+   * 写一条阅读记录。
+   *
+   * 用 RssArticle.toRecordData() 而不是自己拼字段：记录表比文章表少 4 列
+   * （description/content/group/variable），转换口径在实体侧已经对齐过。
+   */
+  private async recordRead(article: RssArticle): Promise<void> {
+    const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+    const dao: RssReadRecordDao = new RssReadRecordDao(store);
+    await dao.insertRecord(RssReadRecord.fromData(article.toRecordData(Date.now())));
+  }
+
+  /** 打开「阅读记录」抽屉（同时刷新列表与总数） */
+  private async openHistory(): Promise<void> {
+    this.showHistory = true;
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: RssReadRecordDao = new RssReadRecordDao(store);
+      this.historyRows = await dao.getRecords();
+      this.historyTotal = await dao.countRecords();
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`读取记录失败：${err.message}`);
+      this.historyRows = [];
+      this.historyTotal = 0;
+    }
+  }
+
+  private async clearHistory(): Promise<void> {
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: RssReadRecordDao = new RssReadRecordDao(store);
+      await dao.deleteAllRecord();
+      this.historyRows = [];
+      this.historyTotal = 0;
+      ToastHelper.short('已清空阅读记录');
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`清空失败：${err.message}`);
+    }
+  }
+
+  /** 从记录里打开文章（记录只存了 link/title，其余靠 RssReadPage 自己去取） */
+  private openHistoryRow(row: RssReadRecord): void {
+    this.showHistory = false;
+    const params: Record<string, ESObject> = {
+      'origin': row.origin,
+      'link': row.record,
+      'title': row.title
+    };
+    const options: router.RouterOptions = { url: RSS_READ_PAGE_URL, params: params };
+    router.pushUrl(options).catch((raw: ESObject): void => {
+      ToastHelper.short('打开文章失败：' + `${raw}`);
+    });
+  }
+
+  /** 阅读记录抽屉内容 */
+  @Builder
+  historySheetContent() {
+    Column() {
+      Row() {
+        Text(`共 ${this.historyTotal} 篇`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .layoutWeight(1)
+        if (this.historyRows.length > 0) {
+          Text('清空')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.error)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .padding({ left: 8, right: 8 })
+            .onClick((): void => {
+              this.clearHistory();
+            })
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+
+      if (this.historyRows.length === 0) {
+        Text('还没有阅读记录。打开任意一篇文章后会出现在这里。')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .padding(HMOS_MARGIN_SIDE)
+          .lineHeight(19)
+      } else {
+        Scroll() {
+          Column() {
+            ForEach(this.historyRows, (row: RssReadRecord, i: number) => {
+              Row() {
+                Column() {
+                  Text(row.title.length > 0 ? row.title : row.record)
+                    .fontSize(HMOS_FONT_BODY_L)
+                    .fontColor(this.colors.onSurface)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                  Text(formatReadTime(row.readTime, Date.now()))
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .width('100%')
+                    .margin({ top: 2 })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+              }
+              .width('100%')
+              .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE,
+                top: 10, bottom: 10 })
+              .alignItems(VerticalAlign.Center)
+              .onClick((): void => {
+                this.openHistoryRow(row);
+              })
+            }, (row: RssReadRecord, i: number) => `hist-${row.record}-${i}`)
+          }
+          .width('100%')
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   private toggleStar(article: RssArticle): void {
@@ -149,6 +291,18 @@ struct RssArticleListPage {
             this.doMarkAllRead();
           })
       }
+
+      Stack() {
+        HIcon({ name: 'time', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(HMOS_TOUCH_TARGET_MIN)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .margin({ left: 4 })
+      .accessibilityDescription('阅读记录')
+      .onClick((): void => {
+        this.openHistory();
+      })
 
       Stack() {
         if (this.vm.refreshing) {
@@ -281,8 +435,9 @@ struct RssArticleListPage {
   }
 
   build() {
-    Column() {
-      this.headerBar()
+    Stack() {
+      Column() {
+        this.headerBar()
 
       if (this.vm.status === RssArticleStatus.READY) {
         List() {
@@ -303,9 +458,26 @@ struct RssArticleListPage {
         .width('100%')
         .layoutWeight(1)
       }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.surface)
+
+      // 阅读记录抽屉（用已有 BottomSheet 承载，不用自定义浮层）
+      BottomSheet({
+        show: this.showHistory,
+        title: '阅读记录',
+        sheetHeight: 420,
+        showClose: true,
+        colors: this.colors,
+        onClose: (): void => {
+          this.showHistory = false;
+        }
+      }) {
+        this.historySheetContent()
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.colors.surface)
   }
 }
