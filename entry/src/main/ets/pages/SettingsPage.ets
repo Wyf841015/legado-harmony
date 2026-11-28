@@ -839,7 +839,7 @@ struct SettingsPage {
             { value: PAGE_FLIP_LABELS[6] },
             { value: PAGE_FLIP_LABELS[7] }
           ])
-            .selected(this.pageFlipIndex)
+            .selected(this.vm.pageFlipOptionIndex())
             .value(this.vm.pageFlipLabel())
             .font({ size: 15 })
             .fontColor(this.colors.primary)

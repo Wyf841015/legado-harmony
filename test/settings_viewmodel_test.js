@@ -177,7 +177,7 @@ function makeVm(withPublisher) {
   check(G, 'backgroundImageUri', d.backgroundImageUri, '');
 
   check(G, 'DARK_MODE_LABELS 条数', VM.DARK_MODE_LABELS.length, 3);
-  check(G, 'PAGE_FLIP_LABELS 条数', VM.PAGE_FLIP_LABELS.length, 4);
+  check(G, 'PAGE_FLIP_LABELS 条数', VM.PAGE_FLIP_LABELS.length, 8);
   check(G, 'CHINESE_CONVERT_LABELS 条数', VM.SETTINGS_CHINESE_CONVERT_LABELS.length, 3);
   check(G, 'BACKGROUND_LABELS 条数', VM.SETTINGS_BACKGROUND_LABELS.length, 6);
   check(G, 'FONT_CHOICES 条数', VM.SETTINGS_FONT_CHOICES.length, 4);
@@ -635,11 +635,33 @@ function makeVm(withPublisher) {
   vm.setPageFlipAt(1);
   check(G, '滑动 → PAGE_ANIM_SLIDE', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_SLIDE);
   check(G, '滑动文案', vm.pageFlipLabel(), '滑动');
+  // 档位顺序 = PageFlipMode 枚举（COVER/SLIDE/PARALLAX/FADE/SCROLL/SIMULATION/IOS_CURL/GOOGLE_CURL）
   vm.setPageFlipAt(2);
-  check(G, '无动画 → PAGE_ANIM_NONE', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_NONE);
+  check(G, '视差 → PAGE_ANIM_PARALLAX', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_PARALLAX);
+  check(G, '视差文案', vm.pageFlipLabel(), '视差');
   vm.setPageFlipAt(3);
+  check(G, '淡入淡出 → PAGE_ANIM_FADE', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_FADE);
+  check(G, '淡入淡出文案', vm.pageFlipLabel(), '淡入淡出');
+  vm.setPageFlipAt(4);
   check(G, '滚动 → PAGE_ANIM_SCROLL', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_SCROLL);
   check(G, '滚动文案', vm.pageFlipLabel(), '滚动');
+  vm.setPageFlipAt(5);
+  check(G, '仿真 → PAGE_ANIM_SIMULATION', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_SIMULATION);
+  check(G, '仿真文案（枚举值 6 ≠ 下标 5，别混用）', vm.pageFlipLabel(), '仿真');
+  vm.setPageFlipAt(6);
+  check(G, 'iOS 卷曲 → PAGE_ANIM_IOS_CURL', vm.pageAnimValue(), ReadConfigMod.PAGE_ANIM_IOS_CURL);
+  check(G, 'iOS 卷曲文案', vm.pageFlipLabel(), 'iOS 卷曲');
+  vm.setPageFlipAt(7);
+  check(G, '谷歌卷曲 → PAGE_ANIM_GOOGLE_CURL', vm.pageAnimValue(),
+    ReadConfigMod.PAGE_ANIM_GOOGLE_CURL);
+  check(G, '谷歌卷曲文案', vm.pageFlipLabel(), '谷歌卷曲');
+  check(G, '选项表与文案表等长', VM.PAGE_FLIP_MODES.length, VM.PAGE_FLIP_LABELS.length);
+  // 双接口口径：给 AppStorage/ReaderPage 的必须是枚举值，给 Select 的必须是下标
+  check(G, 'pageFlipIndex 给枚举值(谷歌卷曲=8)', vm.pageFlipIndex(), VM.PageFlipMode.GOOGLE_CURL);
+  check(G, 'pageFlipOptionIndex 给下标(谷歌卷曲=7)', vm.pageFlipOptionIndex(), 7);
+  vm.setPageFlipAt(5);
+  check(G, '仿真的枚举值 = 6', vm.pageFlipIndex(), VM.PageFlipMode.SIMULATION);
+  check(G, '仿真的选项下标 = 5', vm.pageFlipOptionIndex(), 5);
   vm.setPageFlipAt(99);
   check(G, '下标越界回落覆盖', vm.pageFlipMode, VM.PageFlipMode.COVER);
   check(G, 'normalizePageFlipMode', VM.normalizePageFlipMode(-1), VM.PageFlipMode.COVER);
@@ -649,8 +671,33 @@ function makeVm(withPublisher) {
     VM.PageFlipMode.SLIDE);
   check(G, '反解 SCROLL', VM.SettingsViewModel.pageFlipFromPageAnim(ReadConfigMod.PAGE_ANIM_SCROLL),
     VM.PageFlipMode.SCROLL);
-  check(G, '反解未知(3 仿真) → 覆盖',
-    VM.SettingsViewModel.pageFlipFromPageAnim(ReadConfigMod.PAGE_ANIM_SIMULATION), VM.PageFlipMode.COVER);
+  check(G, '反解 SIMULATION', VM.SettingsViewModel.pageFlipFromPageAnim(
+    ReadConfigMod.PAGE_ANIM_SIMULATION), VM.PageFlipMode.SIMULATION);
+  // 「无动画」已从设置页撤档，历史配置统一落到滚动（观感最接近）
+  check(G, '反解历史 NONE → 滚动', VM.SettingsViewModel.pageFlipFromPageAnim(
+    ReadConfigMod.PAGE_ANIM_NONE), VM.PageFlipMode.SCROLL);
+  check(G, '反解 IOS_CURL', VM.SettingsViewModel.pageFlipFromPageAnim(
+    ReadConfigMod.PAGE_ANIM_IOS_CURL), VM.PageFlipMode.IOS_CURL);
+  check(G, '反解 GOOGLE_CURL', VM.SettingsViewModel.pageFlipFromPageAnim(
+    ReadConfigMod.PAGE_ANIM_GOOGLE_CURL), VM.PageFlipMode.GOOGLE_CURL);
+  check(G, '反解 PARALLAX', VM.SettingsViewModel.pageFlipFromPageAnim(
+    ReadConfigMod.PAGE_ANIM_PARALLAX), VM.PageFlipMode.PARALLAX);
+  check(G, '反解未知值(99) → 覆盖',
+    VM.SettingsViewModel.pageFlipFromPageAnim(99), VM.PageFlipMode.COVER);
+
+  // 上游 PageAnim.kt 的数值必须逐字对上，且 9 个值互不相同
+  check(G, 'PAGE_ANIM_COVER = 0（上游 coverPageAnim）', ReadConfigMod.PAGE_ANIM_COVER, 0);
+  check(G, 'PAGE_ANIM_SLIDE = 1', ReadConfigMod.PAGE_ANIM_SLIDE, 1);
+  check(G, 'PAGE_ANIM_SIMULATION = 2', ReadConfigMod.PAGE_ANIM_SIMULATION, 2);
+  check(G, 'PAGE_ANIM_SCROLL = 3', ReadConfigMod.PAGE_ANIM_SCROLL, 3);
+  check(G, 'PAGE_ANIM_FADE = 4', ReadConfigMod.PAGE_ANIM_FADE, 4);
+  check(G, 'PAGE_ANIM_NONE = 5', ReadConfigMod.PAGE_ANIM_NONE, 5);
+  check(G, 'PAGE_ANIM_IOS_CURL = 6', ReadConfigMod.PAGE_ANIM_IOS_CURL, 6);
+  check(G, 'PAGE_ANIM_GOOGLE_CURL = 7', ReadConfigMod.PAGE_ANIM_GOOGLE_CURL, 7);
+  check(G, 'PAGE_ANIM_PARALLAX = 8（不能与 IOS_CURL 撞值）',
+    ReadConfigMod.PAGE_ANIM_PARALLAX, 8);
+  check(G, '9 个翻页值互不相同',
+    new Set(ReadConfigMod.ALL_PAGE_ANIMS).size, ReadConfigMod.ALL_PAGE_ANIMS.length);
   // 写进某本书的 ReadConfig（入参不被改）
   const cfg = new ReadConfigMod.ReadConfig();
   const before = cfg.pageAnim;

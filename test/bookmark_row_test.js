@@ -15,7 +15,10 @@ const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos
 const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
 
 function transpile(file) {
-  return ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+  // @Observed/@Entry 这类装饰器在纯 transpileModule 下没有定义（没有 ArkTS 运行时），
+  // 这里把「装饰器独占一行」的写法剥掉 —— 本测试只关心字段映射，不需要状态观察
+  const src = fs.readFileSync(file, 'utf8').replace(/^\s*@\w+(\([^)]*\))?\s*$/gm, '');
+  return ts.transpileModule(src, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
   }).outputText;
 }

@@ -112,13 +112,28 @@ export const PLAY_MODE_ORDER: number = 0;
 export const PLAY_MODE_RANDOM: number = 1;
 export const PLAY_MODE_SINGLE: number = 2;
 
-/** 翻页动画（对应 legado constant/PageAnim） */
-export const PAGE_ANIM_NONE: number = 0;
-export const PAGE_ANIM_COVER: number = 1;
-export const PAGE_ANIM_SLIDE: number = 2;
-export const PAGE_ANIM_SIMULATION: number = 3;
-export const PAGE_ANIM_SCROLL: number = 4;
-export const PAGE_ANIM_FADE: number = 5;
+/**
+ * 翻页动画（对应 legado constant/PageAnim.kt，**数值必须与上游逐字一致**）。
+ *
+ * ⚠ 这里踩过一次：原先自己排了一套 0..7 且 PARALLAX 与 IOS_CURL 都写成 6 ——
+ *   · 存「iOS 卷曲」读回来变成「视差」（反查先命中 PARALLAX 那个 case）
+ *   · 和 legado 备份里的 pageAnim 值对不上，导入别人的备份会全档错位
+ * 上游真值（PageAnim.kt）：cover=0 slide=1 simulation=2 scroll=3 fade=4
+ *                            noAnim=5 iosCurl=6 googleCurl=7 parallax=8
+ */
+export const PAGE_ANIM_COVER: number = 0;
+export const PAGE_ANIM_SLIDE: number = 1;
+export const PAGE_ANIM_SIMULATION: number = 2;
+export const PAGE_ANIM_SCROLL: number = 3;
+export const PAGE_ANIM_FADE: number = 4;
+export const PAGE_ANIM_NONE: number = 5;
 export const PAGE_ANIM_IOS_CURL: number = 6;
 export const PAGE_ANIM_GOOGLE_CURL: number = 7;
-export const PAGE_ANIM_PARALLAX: number = 6;
+export const PAGE_ANIM_PARALLAX: number = 8;
+
+/** 全部合法值（校验 / 单测用；新增档位要同时加进来） */
+export const ALL_PAGE_ANIMS: number[] = [
+  PAGE_ANIM_COVER, PAGE_ANIM_SLIDE, PAGE_ANIM_SIMULATION, PAGE_ANIM_SCROLL,
+  PAGE_ANIM_FADE, PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL,
+  PAGE_ANIM_PARALLAX
+];

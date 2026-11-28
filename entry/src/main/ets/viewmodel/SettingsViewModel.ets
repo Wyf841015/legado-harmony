@@ -164,6 +164,19 @@ export enum PageFlipMode {
 export const DARK_MODE_LABELS: string[] = ['跟随系统', '强制浅色', '强制深色'];
 /** 翻页方式文案（顺序 = PageFlipMode） */
 export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真', 'iOS 卷曲', '谷歌卷曲'];
+
+/**
+ * 选项顺序表：下标 = UI 选项顺序，值 = PageFlipMode 枚举值。
+ *
+ * ⚠ 必须用它做「下标 ↔ 枚举值」转换，**不能**拿枚举值直接当数组下标：
+ * PageFlipMode 里 SIMULATION=6、IOS_CURL=7、GOOGLE_CURL=8，而 NONE=5 已下线，
+ * 所以枚举值和选项下标从第 6 项起就错开一位 —— 之前直接混用导致
+ * 设置页点「仿真」实际落成「覆盖」、选「谷歌卷曲」显示成「覆盖」。
+ */
+export const PAGE_FLIP_MODES: number[] = [
+  PageFlipMode.COVER, PageFlipMode.SLIDE, PageFlipMode.PARALLAX, PageFlipMode.FADE,
+  PageFlipMode.SCROLL, PageFlipMode.SIMULATION, PageFlipMode.IOS_CURL, PageFlipMode.GOOGLE_CURL
+];
 /** 繁简转换文案（顺序 = core/BookChapter 的 CHINESE_CONVERT_*） */
 export const SETTINGS_CHINESE_CONVERT_LABELS: string[] = ['不转换', '繁转简', '简转繁'];
 /** 阅读背景预设名（顺序 = backgroundPalette()） */
@@ -1118,8 +1131,14 @@ export class SettingsViewModel {
   }
 
   /** 按下标切翻页方式（分段控件回调用） */
+  /** 按**选项下标**切翻页方式（Select 回调用；下标经 PAGE_FLIP_MODES 转成枚举值） */
   setPageFlipAt(index: number): void {
-    this.setPageFlipMode(index);
+    const at: number = Math.round(index);
+    if (at < 0 || at >= PAGE_FLIP_MODES.length) {
+      this.setPageFlipMode(PageFlipMode.COVER);
+      return;
+    }
+    this.setPageFlipMode(PAGE_FLIP_MODES[at]);
   }
 
   /**
@@ -1411,16 +1430,28 @@ export class SettingsViewModel {
   }
 
   /** 翻页方式下标 */
+  /**
+   * 当前翻页方式的**枚举值**（写 AppStorage('readerPageFlipMode') 与 preferences 用）。
+   *
+   * 注意别和下面那个下标混：ReaderPage 是直接拿这个值跟 PageFlipMode.* 比较的
+   * （判断淡入/滚动/卷曲分支），这里必须给枚举值，给下标会让第 6 项起全部错位。
+   */
   pageFlipIndex(): number {
     return normalizePageFlipMode(this.pageFlipMode);
   }
 
+  /** 当前翻页方式在**选项表里的下标**（只给 Select 的 selected 用） */
+  pageFlipOptionIndex(): number {
+    const mode: number = normalizePageFlipMode(this.pageFlipMode);
+    const at: number = PAGE_FLIP_MODES.indexOf(mode);
+    return at >= 0 ? at : 0;
+  }
+
   /** 翻页方式文案 */
   pageFlipLabel(): string {
-    const idx: number = this.pageFlipIndex();
-    // 越界保护：历史配置可能落在已下线的档位（如「无动画」），不能让 UI 渲染出 undefined
+    const idx: number = this.pageFlipOptionIndex();
     if (idx < 0 || idx >= PAGE_FLIP_LABELS.length) {
-      return PAGE_FLIP_LABELS[PageFlipMode.COVER];
+      return PAGE_FLIP_LABELS[0];
     }
     return PAGE_FLIP_LABELS[idx];
   }
