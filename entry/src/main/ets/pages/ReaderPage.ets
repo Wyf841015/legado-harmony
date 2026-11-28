@@ -498,6 +498,16 @@ export struct ReaderPage {
               .fontSize(12)
               .fontColor(this.vm.secondaryColor())
             Blank()
+            Text('刷新目录')
+              .fontSize(13)
+              .fontColor(this.vm.accentColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.vm.refreshTocFromSource().catch((raw: ESObject): void => {
+                  console.error('[ReaderPage] 刷新目录失败: ' + `${raw}`);
+                });
+              })
             Text(this.vm.contentSourceText())
               .fontSize(12)
               .fontColor(this.vm.secondaryColor())

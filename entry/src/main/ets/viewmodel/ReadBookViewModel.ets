@@ -33,6 +33,7 @@ import { BookSource } from '../core/BookSource';
 import { BookRepository } from '../data/repository/BookRepository';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookInfoViewModel } from './BookInfoViewModel';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
@@ -646,6 +647,46 @@ export class ReadBookViewModel {
     this.processedCache.clear();
     await this.loadChapter(this.chapterIndex, true);
     return this.errorText.length === 0;
+  }
+
+  /**
+   * 刷新目录（阅读页「更新目录」）：用书源规则重新解析，触发 webView:true 的
+   * ArkWeb 渲染（Nuxt/Vue SPA 站点静态 HTML 里没有章节链接）。
+   * 成功后替换 chapters 并重载当前章。
+   */
+  async refreshTocFromSource(): Promise<boolean> {
+    if (this.bookUrl.length === 0 || this.bookRepo === null || this.chapterRepo === null
+      || this.sourceRepo === null) {
+      this.errorText = '刷新目录失败：仓储未就绪';
+      return false;
+    }
+    const before: number = this.chapters.length;
+    this.debugStage = '刷新目录中';
+    try {
+      const info: BookInfoViewModel = new BookInfoViewModel();
+      info.attachRepositories(this.bookRepo, this.chapterRepo, this.sourceRepo);
+      const opened: boolean = await info.openBook(this.bookUrl);
+      if (!opened) {
+        this.errorText = '刷新目录失败：' + info.loadError;
+        return false;
+      }
+      const fresh: BookChapter[] = info.getChapters();
+      if (fresh.length === 0) {
+        this.errorText = '刷新目录失败：书源规则解析不出章节';
+        return false;
+      }
+      this.chapters = fresh;
+      this.chapterCount = fresh.length;
+      this.processedCache.clear();
+      // 尽量保持当前章序号
+      this.chapterIndex = Math.min(this.chapterIndex, fresh.length - 1);
+      await this.loadChapter(this.chapterIndex, true);
+      this.debugStage = `目录已刷新:${before}->${fresh.length}`;
+      return true;
+    } catch (raw) {
+      this.errorText = '刷新目录失败：' + reasonOf(raw);
+      return false;
+    }
   }
 
   /** 清空状态（重开前的复位） */

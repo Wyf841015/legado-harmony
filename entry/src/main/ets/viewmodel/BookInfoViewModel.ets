@@ -374,6 +374,11 @@ export class BookInfoViewModel {
     this.fetcher = fetcher;
   }
 
+  /** 供阅读页「刷新目录」读取解析结果 */
+  getChapters(): BookChapter[] {
+    return this.chapters.slice();
+  }
+
   hasChapterRepository(): boolean {
     return this.chapterRepo !== null;
   }
