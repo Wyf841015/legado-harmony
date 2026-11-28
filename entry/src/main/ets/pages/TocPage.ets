@@ -11,8 +11,10 @@
  *   · 点击章节 → 直接跳到阅读页对应章节
  *   · 顶部显示章节数与卷数（getChapterCount / getVolumeCount）
  *
- * 未覆盖（如实标注，不做假入口）：批量选择下载、章节缓存角标（cacheInfo 已有 DAO 方法，
- * 但需要与缓存服务联动才有意义）、章节规则编辑（属书源调试范畴）。
+ * 已覆盖：章节缓存角标（读 ChapterCache 磁盘缓存）+ 长按进多选 + 批量下载选中章节
+ * （走 service/BookDownloader：并发/重试/跳过已缓存都在服务层）。
+ *
+ * 未覆盖（如实标注，不做假入口）：章节规则编辑（属书源调试范畴）。
  *
  * 数据：data/dao/BookChapterDao.ets（既有，本次只接线）
  */
@@ -21,6 +23,10 @@ import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
+import { ChapterCache } from '../service/ChapterCache';
+import {
+  BookDownloader, ChapterRef, HttpChapterContentProvider, DownloadOptions, DownloadProgressSink
+} from '../service/BookDownloader';
 import { BookDao } from '../data/dao/BookDao';
 import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
@@ -35,6 +41,26 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/** 下载进度回调（ArkTS 不允许匿名对象字面量，显式实现 DownloadProgressSink） */
+class TocProgressSink implements DownloadProgressSink {
+  private cb: (done: number, total: number, failed: number) => void;
+
+  constructor(cb: (done: number, total: number, failed: number) => void) {
+    this.cb = cb;
+  }
+
+  onProgress(done: number, total: number, failed: number): void {
+    this.cb(done, total, failed);
+  }
+}
+
+/** 下载用的章节引用（ArkTS 不允许匿名对象字面量，显式实现 ChapterRef） */
+class TocChapterRef implements ChapterRef {
+  index: number = 0;
+  title: string = '';
+  url: string = '';
+}
 const CIRCLE_BTN_SIZE: number = 36;
 
 function resolveColors(): Md3ColorScheme {
@@ -69,8 +95,17 @@ struct TocPage {
   /** 书籍类型（决定点章节后去哪个阅读器） */
   @State private bookType: number = 0;
 
+  /** 已缓存章节序号（ChapterCache 磁盘缓存；下载完成后刷新） */
+  @State private cachedIndices: number[] = [];
+  /** 多选下载 */
+  @State private selecting: boolean = false;
+  @State private selectedIndices: number[] = [];
+  @State private downloading: boolean = false;
+  @State private downloadTip: string = '';
+
   private dao: BookChapterDao | null = null;
   private bookDao: BookDao | null = null;
+  private downloader: BookDownloader | null = null;
 
   aboutToAppear(): void {
     const params = router.getParams() as TocParams;
@@ -101,9 +136,96 @@ struct TocPage {
         }
         return Promise.resolve();
       });
+    }).then((): Promise<void> => {
+      return this.loadCacheBadges();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
+  }
+
+  /**
+   * 读已缓存**章节序号**（ChapterCache 的磁盘缓存，不是 chapters 表的目录记录）。
+   *
+   * ⚠ 这里踩过一次坑：`BookChapterDao.getChapterCacheInfoList` 名字很像「章节缓存」，
+   * 实际是「目录元数据列表」（返回全部章节的 url/title/index），拿它做角标会把每一章
+   * 都标成已缓存。真正的已缓存判断走 ChapterCache.listCachedIndices。
+   */
+  private async loadCacheBadges(): Promise<void> {
+    try {
+      const indices: number[] = await ChapterCache.listCachedIndices(this.bookUrl);
+      this.cachedIndices = indices.slice(0);
+    } catch (e) {
+      this.cachedIndices = [];
+    }
+  }
+
+  private isCached(index: number): boolean {
+    return this.cachedIndices.indexOf(index) >= 0;
+  }
+
+  private toggleSelect(index: number): void {
+    const at: number = this.selectedIndices.indexOf(index);
+    const next: number[] = this.selectedIndices.slice(0);
+    if (at >= 0) {
+      next.splice(at, 1);
+    } else {
+      next.push(index);
+    }
+    this.selectedIndices = next;
+  }
+
+  /**
+   * 下载选中的章节。
+   *
+   * 用 service/BookDownloader（并发 + 重试 + 跳过已缓存都在里面），
+   * 这里只负责把目录项转成 ChapterRef 并订阅进度。卷名/空地址章直接跳过。
+   */
+  private async downloadSelected(): Promise<void> {
+    if (this.downloading) {
+      return;
+    }
+    const refs: ChapterRef[] = [];
+    for (let i = 0; i < this.chapters.length; i++) {
+      const c: BookChapter = this.chapters[i];
+      if (c.url.length === 0 || c.isVolume) {
+        continue;
+      }
+      if (this.selectedIndices.indexOf(c.index) < 0) {
+        continue;
+      }
+      const ref: TocChapterRef = new TocChapterRef();
+      ref.index = c.index;
+      ref.title = c.title;
+      ref.url = c.url;
+      refs.push(ref);
+    }
+    if (refs.length === 0) {
+      ToastHelper.short('选中的章节里没有可下载内容');
+      return;
+    }
+    this.downloading = true;
+    this.downloadTip = `准备下载 0/${refs.length}`;
+    try {
+      if (this.downloader === null) {
+        this.downloader = new BookDownloader(new HttpChapterContentProvider(), new DownloadOptions());
+      }
+      const sink: TocProgressSink = new TocProgressSink((done: number, total: number,
+        failed: number): void => {
+        this.downloadTip = failed > 0
+          ? `已处理 ${done}/${total}（失败 ${failed}）`
+          : `已处理 ${done}/${total}`;
+      });
+      await this.downloader.start(this.bookUrl, refs, sink);
+      await this.loadCacheBadges();
+      ToastHelper.long(`已下载 ${refs.length} 章`);
+      this.selecting = false;
+      this.selectedIndices = [];
+    } catch (raw) {
+      ToastHelper.long(`下载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    } finally {
+      this.downloading = false;
+      this.downloadTip = '';
+    }
   }
 
   private async load(): Promise<void> {
@@ -205,10 +327,83 @@ struct TocPage {
       .width('100%')
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
+
+      if (this.selecting) {
+        this.selectionBar()
+      }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+  }
+
+  /** 多选下载操作条 */
+  @Builder
+  selectionBar() {
+    Column() {
+      Divider().color(this.colors.outlineVariant)
+      if (this.downloadTip.length > 0) {
+        Text(this.downloadTip)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6 })
+      }
+      Row() {
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .onClick((): void => {
+            this.selecting = false;
+            this.selectedIndices = [];
+          })
+        Text('全选未缓存')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .onClick((): void => {
+            const picked: number[] = [];
+            for (let i = 0; i < this.chapters.length; i++) {
+              const c: BookChapter = this.chapters[i];
+              if (c.url.length === 0 || c.isVolume || this.isCached(c.index)) {
+                continue;
+              }
+              picked.push(c.index);
+            }
+            this.selectedIndices = picked;
+            ToastHelper.short(`已选 ${picked.length} 章未缓存`);
+          })
+        Text(this.downloading
+          ? '下载中…'
+          : `下载选中 ${this.selectedIndices.length}`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.selectedIndices.length > 0
+            ? this.colors.onPrimary
+            : Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.4))
+          .layoutWeight(1.4)
+          .textAlign(TextAlign.Center)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.selectedIndices.length > 0
+            ? this.colors.primary : this.colors.surfaceContainerHigh)
+          .margin({ left: 6, right: 6 })
+          .onClick((): void => {
+            if (this.selectedIndices.length > 0 && !this.downloading) {
+              this.downloadSelected();
+            }
+          })
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8, bottom: 8 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .backgroundColor(this.colors.surface)
   }
 
   @Builder
@@ -335,6 +530,7 @@ struct TocPage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
             .margin({ left: 6 })
         }
+        this.rowBadge(c)
       }
       .width('100%')
       .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
@@ -342,7 +538,50 @@ struct TocPage {
     }
     .width('100%')
     .onClick((): void => {
+      if (this.selecting) {
+        if (!c.isVolume && c.url.length > 0) {
+          this.toggleSelect(c.index);
+        }
+        return;
+      }
       this.openChapter(c);
     })
+    .gesture(
+      LongPressGesture({ repeat: false, duration: 500 }).onAction((): void => {
+        // 长按进多选（卷名/无地址章不参与）
+        if (!this.selecting && !c.isVolume && c.url.length > 0) {
+          this.selecting = true;
+          this.selectedIndices = [c.index];
+        }
+      })
+    )
+  }
+
+  /** 章节行右侧的缓存/勾选角标 */
+  @Builder
+  rowBadge(c: BookChapter) {
+    if (this.selecting) {
+      Text(this.selectedIndices.indexOf(c.index) >= 0 ? '✓' : '')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onPrimary)
+        .width(20)
+        .height(20)
+        .textAlign(TextAlign.Center)
+        .borderRadius(10)
+        .borderWidth(this.selectedIndices.indexOf(c.index) >= 0 ? 0 : 1)
+        .borderColor(this.colors.outline)
+        .backgroundColor(this.selectedIndices.indexOf(c.index) >= 0
+          ? this.colors.primary : Color.Transparent)
+        .margin({ left: 6 })
+    } else if (this.isCached(c.index)) {
+      Text('已缓存')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(20)
+        .padding({ left: 6, right: 6 })
+        .borderRadius(HMOS_RADIUS_TAG)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ left: 6 })
+    }
   }
 }
