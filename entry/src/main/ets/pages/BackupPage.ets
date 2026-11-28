@@ -11,7 +11,8 @@
  *         → 二次确认 → 落库（书源三种合并模式 / 书籍覆盖 bookUrl / 规则按 id）
  *
  * 危险操作约定：恢复落库必须二次确认（Stack 遮罩 @Builder，同 BookshelfPage 模式）。
- * 范围约定：WebDAV 配置 UI 一期不做（服务层已有类型，接入时只加一块卡片）。
+ * WebDAV 云备份：本页已含「WebDAV 云备份」卡片（连接检查 / 上传快照 / 远端列表 /
+ * 拉取恢复），端口在 aboutToAppear 里注入 DefaultWebDavPort。凭据只存在本进程内。
  */
 
 import { HIcon } from '../ui/HarmonyIcon';

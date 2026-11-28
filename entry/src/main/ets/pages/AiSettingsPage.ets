@@ -9,9 +9,9 @@
  *   · 服务商列表 + 新增/编辑/删除/启停（baseUrl / apiKey / 认证方式 / 对话路径）
  *   · 默认模型名（与「AI 对话」页共用 preferences 键 PREF_AI_CHAT_MODEL）
  *
- * **诚实边界**：模型档案（ai_model_profiles）、提示词预设（ai_prompt_presets）、
- * 摘要任务（ai_task_presets）三张表本工程尚未接入 UI，本页在底部如实说明，
- * 不做「点了没反应」的假入口。
+ * **边界**：模型档案 / 提示词预设 / 摘要任务三张表的编辑 UI 在 pages/AiProfilesPage
+ * （三个页签），本页底部那张卡是它的入口，点进去就是真页面（此前注释说「尚未接入 UI」
+ * 是过期的，已更正）。
  *
  * 数据：data/dao/AiChatDao.ets → ProviderProfileDao（本次补齐 CRUD）
  */
@@ -357,7 +357,7 @@ struct AiSettingsPage {
     .backgroundColor(this.colors.surfaceContainerLow)
   }
 
-  /* ─────────── 未移植说明 ─────────── */
+  /* ─────────── 模型档案 / 提示词 / 摘要任务入口 ─────────── */
 
   @Builder
   limitsCard() {
