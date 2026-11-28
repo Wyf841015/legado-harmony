@@ -256,9 +256,16 @@ struct BookmarkPage {
     .margin({ bottom: 8 })
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
+    // 点书签直接回到书里的那一处（上游 ReadBookmarkNavigateDelegate 的语义）。
+    // 之前是跳书详情页 —— 用户还得自己找章节、自己翻到位置，书签等于没用。
     .onClick((): void => {
       if (row.bookUrl.length > 0) {
-        router.pushUrl({ url: 'pages/BookInfoPage', params: { bookUrl: row.bookUrl } })
+        const params: Record<string, ESObject> = {
+          'bookUrl': row.bookUrl,
+          'chapterIndex': row.chapterIndex,
+          'chapterPos': row.chapterPos
+        };
+        router.pushUrl({ url: 'pages/ReaderPage', params: params })
           .catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });

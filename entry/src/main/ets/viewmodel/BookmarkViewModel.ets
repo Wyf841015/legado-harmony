@@ -22,6 +22,8 @@ export class BookmarkRow {
   bookAuthor: string = '';
   bookUrl: string = '';
   chapterIndex: number = 0;
+  /** 章内字符位置（书签跳转要落回原处，不能只靠章序号） */
+  chapterPos: number = 0;
   chapterName: string = '';
   /** 书签备注（用户写的） */
   content: string = '';
@@ -31,7 +33,8 @@ export class BookmarkRow {
   timeText: string = '';
 
   constructor(time: number, bookName: string, bookAuthor: string, bookUrl: string,
-    chapterIndex: number, chapterName: string, content: string, excerpt: string, timeText: string) {
+    chapterIndex: number, chapterName: string, content: string, excerpt: string,
+    timeText: string, chapterPos: number = 0) {
     this.time = time;
     this.bookName = bookName;
     this.bookAuthor = bookAuthor;
@@ -41,6 +44,7 @@ export class BookmarkRow {
     this.content = content;
     this.excerpt = excerpt;
     this.timeText = timeText;
+    this.chapterPos = chapterPos;
   }
 }
 
@@ -145,7 +149,7 @@ export class BookmarkViewModel {
       const excerpt: string = flat.length > 80 ? `${flat.substring(0, 80)}…` : flat;
       rows.push(new BookmarkRow(
         b.time, b.bookName, b.bookAuthor, b.bookUrl, b.chapterIndex,
-        b.chapterName, b.content, excerpt, timeTextOf(b.time)));
+        b.chapterName, b.content, excerpt, timeTextOf(b.time), b.chapterPos));
     }
     this.rows = rows;
     this.totalCount = rows.length;

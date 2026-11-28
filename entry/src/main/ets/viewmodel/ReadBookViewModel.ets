@@ -1113,6 +1113,31 @@ export class ReadBookViewModel {
   }
 
   /** 目录点击跳章 */
+  /**
+   * 跳到某章的某个字符位置（书签跳转用）。
+   *
+   * 只是 jumpToChapter 的定位版：先把目标位置塞进 pendingRestorePos，
+   * 再走 loadChapter(index, true) —— 那条路径本来就会把 pendingRestorePos
+   * 落成 durChapterPos 并算好章内比例，Scroll 重建时 initialOffset 就落在该处。
+   * （直接改 durChapterPos 再跳章是不行的：loadChapter(idx, false) 会按"从章首开始"覆盖）
+   */
+  async jumpToChapterPos(index: number, chapterPos: number): Promise<boolean> {
+    if (index < 0 || index >= this.chapters.length) {
+      return false;
+    }
+    this.pendingRestorePos = chapterPos >= 0 ? chapterPos : 0;
+    if (index === this.chapterIndex && this.paragraphs.length > 0) {
+      // 同章：直接把位置落下去，交给下一次渲染的 initialOffset
+      const pos: number = this.pendingRestorePos;
+      this.pendingRestorePos = -1;
+      this.durChapterPos = clampNumber(pos, 0, Math.max(0, this.chapterCharCount));
+      return true;
+    }
+    await this.loadChapter(index, true);
+    this.prefetchNeighbors();
+    return this.errorText.length === 0;
+  }
+
   async jumpToChapter(index: number): Promise<boolean> {
     if (index < 0 || index >= this.chapters.length) {
       return false;

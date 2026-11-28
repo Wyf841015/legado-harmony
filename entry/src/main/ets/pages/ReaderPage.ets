@@ -21,6 +21,10 @@ import { common } from '@kit.AbilityKit';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
+import { BookmarkDao } from '../data/dao/BookmarkDao';
+import { Bookmark } from '../core/Bookmark';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
 import {
   AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
   AUTO_TURN_INTERVAL_OPTIONS
@@ -105,6 +109,9 @@ export struct ReaderPage {
   /** 书地址。@Entry 根组件没有父级，@Prop 恒为 '' 且触发编译 WARN；
    * 改为普通字段，统一由 router.getParams() 提供（P1） */
   private bookUrl: string = '';
+  /** 路由参数里的定位目标（书签跳转用；-1 = 没指定，按上次阅读进度恢复） */
+  private targetChapterIndex: number = -1;
+  private targetChapterPos: number = -1;
 
   /** 全部阅读状态 */
   @State vm: ReadBookViewModel = new ReadBookViewModel();
@@ -197,6 +204,7 @@ export struct ReaderPage {
     this.bootStarted = true;
     this.dbgStage = 'boot:enter';
     this.vm.debugStage = 'boot:enter';
+    this.resolveTargetPosition();
     const url: string = this.resolveBookUrl();
     if (url.length === 0) {
       this.dbgStage = 'boot:no-url';
@@ -213,9 +221,36 @@ export struct ReaderPage {
     }, 15000);
     const ok: boolean = await this.vm.openBook(url);
     clearTimeout(timerId);
+    // 书签跳转：openBook 会按"上次阅读进度"恢复，这里再覆盖成书签指定的章与位置
+    if (ok && this.targetChapterIndex >= 0) {
+      const jumped: boolean = await this.vm.jumpToChapterPos(this.targetChapterIndex,
+        this.targetChapterPos >= 0 ? this.targetChapterPos : 0);
+      if (!jumped) {
+        ToastHelper.short('书签位置已失效，已停在上次阅读处');
+      }
+      this.targetChapterIndex = -1;
+      this.targetChapterPos = -1;
+    }
     this.statusText = this.vm.errorText;
     this.dbgStage = 'open:' + (ok ? 'ok' : 'fail') + ' ch=' + this.vm.chapterCount
       + ' p=' + this.vm.paragraphs.length + ' err=' + this.vm.errorText.substring(0, 30);
+  }
+
+  /** 读路由参数里的定位目标（书签跳转：chapterIndex + chapterPos） */
+  private resolveTargetPosition(): void {
+    const params = router.getParams();
+    if (params === undefined || params === null) {
+      return;
+    }
+    const record = params as Record<string, ESObject>;
+    const idx: ESObject = record['chapterIndex'];
+    if (typeof idx === 'number') {
+      this.targetChapterIndex = Math.round(idx as number);
+    }
+    const pos: ESObject = record['chapterPos'];
+    if (typeof pos === 'number') {
+      this.targetChapterPos = Math.round(pos as number);
+    }
   }
 
   /** 书地址来源：预留字段优先，其次路由参数 */
@@ -988,6 +1023,59 @@ export struct ReaderPage {
    * 朗读链路（切句 / 预取 / 跨章衔接 / TTS 引擎）在 readaloud + playback 里早已完备，
    * 缺的只是这个入口 —— 带当前书地址与章节过去即可。
    */
+  /**
+   * 给当前章加书签。
+   *
+   * 书签列表页（pages/BookmarkPage）本来就有、BookmarkDao 也齐，唯独"在阅读中
+   * 随手标记""这个动作没有入口 —— 之前只能退出阅读器去书签页，而书签页只能看不能建。
+   *
+   * 位置用 vm.durChapterPos（阅读器里唯一的章内进度口径，与续读定位同一个值）。
+   */
+  private async addBookmarkHere(): Promise<void> {
+    if (this.vm.bookUrl.length === 0) {
+      ToastHelper.short('书籍信息还没加载好，稍后再试');
+      return;
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: BookmarkDao = new BookmarkDao(store);
+      const mark: Bookmark = new Bookmark();
+      mark.time = Date.now();
+      mark.bookName = this.vm.bookName;
+      mark.bookAuthor = this.vm.bookAuthor;
+      mark.bookUrl = this.vm.bookUrl;
+      mark.chapterIndex = this.vm.chapterIndex;
+      mark.chapterPos = this.vm.durChapterPos;
+      mark.chapterName = this.vm.chapterTitle;
+      // 书签正文摘要：取章首一段，方便在书签列表里认出是哪一处
+      mark.bookText = this.vm.paragraphs.length > 0
+        ? this.vm.paragraphs[0].substring(0, 60) : '';
+      mark.content = '';
+      await dao.insert(mark);
+      ToastHelper.short(`已加书签：${this.vm.chapterTitle}`);
+      this.menuVisible = false;
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`加书签失败：${err.message}`);
+    }
+  }
+
+  /** 打开正文搜索（带上当前书，SearchContentPage 只认 bookUrl/bookName） */
+  private openSearchContent(): void {
+    if (this.vm.bookUrl.length === 0) {
+      ToastHelper.short('书籍信息还没加载好，稍后再试');
+      return;
+    }
+    const params: Record<string, ESObject> = {
+      'bookUrl': this.vm.bookUrl,
+      'bookName': this.vm.bookName
+    };
+    const options: router.RouterOptions = { url: 'pages/SearchContentPage', params: params };
+    router.pushUrl(options).catch((raw: ESObject): void => {
+      ToastHelper.short('打开搜索失败：' + `${raw}`);
+    });
+  }
+
   private openReadAloud(): void {
     if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('书籍信息还没加载好，稍后再试');
@@ -1776,6 +1864,22 @@ export struct ReaderPage {
                 .padding({ left: 4, right: 4 })
                 .onClick(() => {
                   this.openToc();
+                })
+              Text('书签')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.addBookmarkHere();
+                })
+              Text('搜正文')
+                .fontSize(14)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 4, right: 4 })
+                .onClick(() => {
+                  this.openSearchContent();
                 })
               Text('Aa 字号')
                 .fontSize(14)
