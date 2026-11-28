@@ -51,6 +51,7 @@ import {
   RequestMethod,
   StrResponse
 } from '../../net/HttpClient';
+import { WebViewFetcher, WebViewFetchResult } from '../../net/WebViewFetcher';
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -623,9 +624,6 @@ export class AnalyzeUrl {
     if (option.proxy.length > 0) {
       this.warn('选项/头部代理不受支持（HttpClient 无代理开关），已忽略：' + option.proxy);
     }
-    if (this.useWebView) {
-      this.warn('选项 webView 不受支持（需上层 ArkWeb），已按普通请求处理');
-    }
     if (this.dnsIp.length > 0) {
       this.warn('选项 dnsIp 不受支持（@ohos.net.http 无自定义 DNS），已忽略：' + this.dnsIp);
     }
@@ -782,7 +780,31 @@ export class AnalyzeUrl {
         'NOT_IMPLEMENTED: type=' + this.type + '（二进制响应）。HttpClient 只返回解码后的文本，' +
         '需要原始字节请另走 @ohos.net.http 的 ARRAY_BUFFER 通道');
     }
-    const resp: StrResponse = await HttpClient.request(this.toRequest());
+    let resp: StrResponse;
+    if (this.useWebView) {
+      // webView:true：目录/正文页靠 JS 动态渲染（Nuxt/Vue SPA），静态 HTML 里
+      // 章节容器是空的，必须用 ArkWeb 渲染后取 DOM。宿主未就绪时降级普通请求并
+      // 在 warning 里说明，绝不假装成功。
+      const wf = await WebViewFetcher.instance().fetch(this.url, this.headerMap);
+      if (wf.ok) {
+        resp = {
+          ok: true,
+          code: 200,
+          body: wf.html,
+          headers: new Map<string, string>(),
+          finalUrl: wf.finalUrl.length > 0 ? wf.finalUrl : this.url,
+          error: '',
+          cookies: '',
+          charset: '',
+          callTime: 0
+        };
+      } else {
+        this.warn('WebView 渲染失败，降级普通请求：' + wf.error);
+        resp = await HttpClient.request(this.toRequest());
+      }
+    } else {
+      resp = await HttpClient.request(this.toRequest());
+    }
     if (resp.ok && this.bodyJs.length > 0) {
       const processed: string | null = this.evalScript(AnalyzeUrl.stripJsWrapper(this.bodyJs), resp.body);
       if (processed !== null) {

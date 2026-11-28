@@ -26,6 +26,7 @@ import { BookChapter } from '../core/BookChapter';
 import { ReaderTheme, ReaderThemeMode } from '../theme/ReaderTheme';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet } from '../ui/BottomSheet';
+import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -472,6 +473,8 @@ export struct ReaderPage {
         .width('100%')
         .height('100%')
       }
+      // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
+      HiddenWebViewHost()
 
       // ④ 目录弹层（已有组件 BottomSheet 承载）
       BottomSheet({

@@ -42,6 +42,7 @@ import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
 import { sharedDownloader, ChapterRef } from '../viewmodel/DownloadViewModel';
+import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -533,6 +534,8 @@ export struct BookInfoPage {
       }) {
         this.sourceSheetContent()
       }
+      // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 目录）
+      HiddenWebViewHost()
     }
     .width('100%')
     .height('100%')
