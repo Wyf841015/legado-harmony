@@ -14,11 +14,14 @@
  *   · 书名与作者是主数据，改动会直接反映到书架与阅读页
  *   · 保存走 BookDao.update([book])，整实体落库（该方法是全字段 UPDATE）
  *
- * 未覆盖（如实标注）：封面图片选择器、分组迁移、书源切换、字数/目录计数编辑 ——
- * 这些在上游分属不同页面（封面属 SettingsCover、换源属 BookSourceDebug），本页不掺进来。
+ * 已覆盖：书名/作者/自定义标签/自定义封面（含从相册选图 + 清除）/自定义简介/能否更新。
+ * 未覆盖（如实标注）：分组迁移（属书架管理）、书源切换（属 BookSourceDebug）、
+ *   字数/目录计数编辑（书源刷新时自动回填，手改会被覆盖）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -97,6 +100,40 @@ struct BookInfoEditPage {
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
+  }
+
+  /**
+   * 从相册选一张封面。
+   *
+   * 上游封面走「设置 → 封面 → 相册」，本页直接把选图放在自定义封面字段旁边 ——
+   * 改封面时用户就在这一页，跳出去再选反而绕。
+   * 选中后写进 customCoverUrl（file:// 形式的相册 URI），由 Book 的自定义封面字段持久化。
+   */
+  private async pickCoverFromAlbum(): Promise<void> {
+    try {
+      const options: photoAccessHelper.PhotoSelectOptions = new photoAccessHelper.PhotoSelectOptions();
+      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+      options.maxSelectNumber = 1;
+      const picker: photoAccessHelper.PhotoViewPicker = new photoAccessHelper.PhotoViewPicker();
+      const result: photoAccessHelper.PhotoSelectResult = await picker.select(options);
+      if (result.photoUris.length === 0) {
+        return;
+      }
+      this.fCustomCover = result.photoUris[0];
+      ToastHelper.short('已选择封面，记得保存');
+    } catch (raw) {
+      const err = raw as BusinessError;
+      const message: string = (err !== null && err !== undefined && err.message !== undefined)
+        ? err.message : `${raw}`;
+      console.warn('[BookInfoEdit] 选封面失败: ' + message);
+      ToastHelper.short('未选择图片');
+    }
+  }
+
+  /** 清除自定义封面（回到书源封面） */
+  private clearCustomCover(): void {
+    this.fCustomCover = '';
+    ToastHelper.short('已清除自定义封面，保存后生效');
   }
 
   private save(): void {
@@ -232,6 +269,36 @@ struct BookInfoEditPage {
         ? `留空则用书源封面：${this.origCover}` : '留空则用书源封面', (v: string): void => {
         this.fCustomCover = v;
       })
+
+      // 相册选图（等价上游「设置 → 封面 → 从相册选择」），选完立即预览
+      Row() {
+        Button('从相册选封面')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .height(38)
+          .layoutWeight(1)
+          .onClick((): void => {
+            this.pickCoverFromAlbum();
+          })
+        Button('清除')
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .height(38)
+          .margin({ left: 8 })
+          .onClick((): void => {
+            this.clearCustomCover();
+          })
+        if (this.fCustomCover.length > 0) {
+          Image(this.fCustomCover)
+            .width(40)
+            .height(56)
+            .borderRadius(4)
+            .objectFit(ImageFit.Cover)
+            .margin({ left: 8 })
+            .alt($r('app.media.app_icon'))
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 8, bottom: 10 })
 
       Text('自定义简介')
         .fontSize(HMOS_FONT_CAPTION_M)

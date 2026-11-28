@@ -8,7 +8,9 @@
  * 章节 url 直接是媒体地址时播放；若是网页地址（需从页面里抽流地址），
  * 本页明确提示并给出地址，不做「黑屏转圈」的假播放。
  *
- * 未覆盖（如实标注）：播放进度记忆、倍速、字幕、WebView 抽流。
+ * 已覆盖：媒体地址直播、从播放页 HTML 抽地址（net/MediaUrlExtractor）、
+ *   进度记忆（VideoPlaybackPrefs）、倍速 0.75~2x、失败时用浏览器打开。
+ * 未覆盖（如实标注）：字幕（上游从视频书源的 subtitle 规则取，需要 JS 规则求值）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { HttpClient, StrResponse } from '../net/HttpClient';

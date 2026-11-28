@@ -114,6 +114,8 @@ export struct MyPage {
   private otherItems(): MenuItem[] {
     return [
       this.mk('AI 对话', '', 'ai', 'pages/AiChatPage', true, true),
+      this.mk('AI 服务商', '配置服务商与默认模型', 'ai', 'pages/AiProfilesPage', true, true),
+      this.mk('AI 设置', '服务商连接、模型名、提示词', 'settings', 'pages/AiSettingsPage', true, true),
       this.mk('设置', '', 'settings', 'pages/SettingsPage', true, true),
       this.mk('书签', '', 'bookmark', 'pages/BookmarkPage', true, true),
       this.mk('阅读记录', '', 'history', 'pages/ReadRecordPage', true, true),

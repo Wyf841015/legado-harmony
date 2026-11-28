@@ -10,7 +10,7 @@
  *   · 发送走 ai/AiProvider 的 OpenAI 兼容链路（非流式完整回复）
  *   · 需要两个前提：ai_provider_profiles 里有一条启用配置 + 已填模型名；
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
- *   · 「设置 → AI」配置界面尚未移植，所以服务商需要由别处写入（或后续补 UI）
+ *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -132,6 +132,19 @@ struct AiChatPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
+      Text('服务商')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 10, right: 6 })
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/AiProfilesPage' }).then((): void => {
+            // 回来时重读一次配置（可能刚启用/停用了某条）
+            this.vm.reloadProviders().catch((): void => {});
+          }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
       Text('模型')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -174,7 +187,7 @@ struct AiChatPage {
       Column() {
         Text(this.vm.hasProvider
           ? '尚未设置模型名：点右上「模型」填写（如 deepseek-chat）'
-          : '尚未配置 AI 服务商：ai_provider_profiles 表里需要一条启用的配置')
+          : '尚未配置 AI 服务商：点右上「服务商」添加一条并启用')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onTertiaryContainer)
           .width('100%')

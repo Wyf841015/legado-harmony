@@ -150,6 +150,21 @@ export class AiChatViewModel {
 
   /* ── 初始化 ── */
 
+  /**
+   * 重新读一次「有没有启用的服务商」。
+   * 从服务商配置页返回时调用：用户可能刚启用/停用了某条配置。
+   */
+  async reloadProviders(): Promise<void> {
+    if (this.providerDao === null) {
+      return;
+    }
+    try {
+      this.hasProvider = (await this.providerDao.count()) > 0;
+    } catch (e) {
+      console.warn('[AiChat] reloadProviders 失败: ' + `${e}`);
+    }
+  }
+
   async loadConversations(ctx: common.Context): Promise<void> {
     this.isLoading = true;
     this.loadError = '';

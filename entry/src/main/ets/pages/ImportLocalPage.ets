@@ -15,7 +15,8 @@
  * 解析：book/LocalBookLoader.loadToc（txt/epub/mobi/pdf/umd 五种格式，统一返回 BookChapter[]）
  * 入库：data/repository/BookRepository.addBook（书籍 + 目录一次写入）
  *
- * 未覆盖（如实标注）：批量多选导入（上游支持一次选多个）、导入后自动分组的规则。
+ * 已覆盖：单本导入（可编辑书名/作者）、批量多选导入（一次最多 20 个文件）、从 WebDAV 导入。
+ * 未覆盖（如实标注）：导入后自动分组的规则（上游按书名关键字分组）。
  */
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
