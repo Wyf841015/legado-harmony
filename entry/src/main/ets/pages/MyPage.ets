@@ -69,7 +69,7 @@ class MenuItem {
 export struct MyPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
-  /** Web 服务开关（本工程未实现内嵌 HTTP 服务，先占位、不落假状态） */
+  /** Web 服务状态（真实开关在 WebServicePage 里，本页只做入口） */
   @State private webServiceOn: boolean = false;
   /** 退出二次确认 */
   @State private showExitConfirm: boolean = false;
@@ -142,11 +142,8 @@ export struct MyPage {
                 iconText: '\u2318',
                 showDivider: false,
                 colors: this.colors,
-                // 未实现服务端：点击明确提示，不落假开关状态
                 onItemClick: (): void => {
-                  this.webServiceOn = !this.webServiceOn;
-                  notPorted('Web 服务');
-                  this.webServiceOn = false;
+                  this.go('pages/WebServicePage');
                 }
               })
             }

@@ -22,6 +22,7 @@
     "pages/HighlightTagRulePage",
     "pages/HighlightGroupRulePage",
     "pages/BookGroupPage",
+    "pages/WebServicePage",
     "pages/FileManagePage",
     "pages/AiChatPage",
     "pages/RssSourceManagePage",
