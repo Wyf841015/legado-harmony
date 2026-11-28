@@ -389,6 +389,28 @@ struct BookshelfPage {
   }
 
   /** 确认删除（批量 / 单本都走这里） */
+  /** 删除确认：系统 AlertDialog（替代自绘遮罩浮层） */
+  private showDeleteConfirmDialog(): void {
+    AlertDialog.show({
+      title: '删除书籍',
+      message: `确定删除选中的 ${this.vm.selectedCount} 本？目录与阅读进度一并删除。`,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '删除',
+        fontColor: this.colors.error,
+        action: () => {
+          this.confirmDelete();
+        }
+      }
+    });
+  }
+
   private confirmDelete(): void {
     const task: Promise<number> = this.vm.deleteSelected();
     task.then((removed: number): void => {
@@ -552,7 +574,7 @@ struct BookshelfPage {
       if (this.showSortPanel) {
         this.sortOverlay()
       }
-      if (this.showDeleteConfirm) {
+      if (false) {
         this.confirmOverlay()
       }
       if (this.showLayoutPanel) {
@@ -934,7 +956,7 @@ struct BookshelfPage {
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
-              this.showDeleteConfirm = true;
+              this.showDeleteConfirmDialog();
             }
           })
       }
