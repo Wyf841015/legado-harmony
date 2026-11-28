@@ -17,6 +17,7 @@
  * 因此本页**不使用 Scroller**：进度靠 ViewModel 累计 onScroll 的增量，
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
+import { HIcon } from '../ui/HarmonyIcon';
 import { router, window } from '@kit.ArkUI';
 import {
   ReadBookViewModel,
@@ -900,14 +901,17 @@ export struct ReaderPage {
           // 底栏面板：上面一行是常用入口，下面一行是章节进度
           Column() {
             Row({ space: 20 }) {
-              Text('← 返回')
-                .fontSize(14)
-                .fontColor(this.vm.panelForeground())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.persistAndLeave();
-                })
+              Row({ space: 4 }) {
+                HIcon({ name: 'back', iconSize: 16, color: this.vm.panelForeground() })
+                Text('返回')
+                  .fontSize(14)
+                  .fontColor(this.vm.panelForeground())
+              }
+              .height(TOUCH_TARGET)
+              .padding({ left: 4, right: 4 })
+              .onClick(() => {
+                this.persistAndLeave();
+              })
               Text('目录')
                 .fontSize(14)
                 .fontColor(this.vm.accentColor())

@@ -29,6 +29,7 @@
  *     })
  *   }
  */
+import { HIcon } from './HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { curves, display } from '@kit.ArkUI';
 import {
@@ -364,10 +365,7 @@ export struct BottomSheet {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
       if (this.showClose) {
-        Text('✕')
-          .fontSize(SHEET_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .textAlign(TextAlign.Center)
+        HIcon({ name: 'close', iconSize: SHEET_TITLE_FONT_SIZE, color: this.colors.onSurfaceVariant })
           .width(MD3_TOUCH_TARGET_MIN)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
