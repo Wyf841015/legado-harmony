@@ -506,14 +506,58 @@ export struct DropDownMenu {
       offsetY: MD3_ELEVATION_LEVEL3,
     })
   }
+  /** 系统菜单内容：分组 + 选项（选中项用勾号前缀表示） */
+  @Builder
+  systemMenu() {
+    Menu() {
+      ForEach(this.groups, (g: DropDownMenuGroup) => {
+        MenuItemGroup({ header: g.title }) {
+          ForEach(g.options, (o: DropDownOption) => {
+            MenuItem({
+              content: this.menuItemText(o)
+            })
+              .onClick(() => {
+                this.handleOptionTap(o);
+              })
+          }, (o: DropDownOption) => g.id + '|' + o.id)
+        }
+      }, (g: DropDownMenuGroup) => g.id)
+
+      if (this.showReset && this.hasSelection()) {
+        MenuItem({
+          content: this.resetText
+        })
+          .onClick(() => {
+            this.handleReset();
+          })
+      }
+    }
+  }
+
+  /** 菜单项文案：选中加勾号（系统 MenuItem 无独立选中态样式） */
+  private menuItemText(option: DropDownOption): string {
+    return this.isSelected(option.id) ? '✓ ' + option.title : option.title;
+  }
 
   build() {
     Column() {
-      this.triggerView()
-
-      if (this.expanded && this.hasGroups()) {
-        this.panelView()
-      } else if (!this.hasGroups()) {
+      if (this.hasGroups()) {
+        // 系统组件：Button + bindMenu（弹出层、遮罩、关闭、键盘可达性由框架实现）
+        Button(this.triggerText())
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .fontSize(DROP_DOWN_TRIGGER_FONT_SIZE)
+          .fontColor(this.triggerColor())
+          .backgroundColor(this.triggerBackground())
+          .borderRadius(MD3_RADIUS_FULL)
+          .border({ width: 1, color: this.triggerBorderColor() })
+          .enabled(this.isEnabled)
+          .bindMenu(this.systemMenu, {
+            onDisappear: () => {
+              this.setExpanded(false);
+            }
+          })
+      } else {
         Text(this.emptyText)
           .fontSize(DROP_DOWN_GROUP_TAB_FONT_SIZE)
           .fontColor(this.colors.onSurfaceVariant)

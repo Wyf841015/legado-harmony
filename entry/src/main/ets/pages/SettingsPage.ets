@@ -362,7 +362,7 @@ struct SettingsPage {
 
   /** 打开恢复默认的确认浮层 */
   private openResetConfirm(): void {
-    this.showResetConfirm = true;
+    this.systemResetConfirmDialog();
   }
 
   /** 关闭恢复默认的确认浮层 */
@@ -1140,6 +1140,22 @@ struct SettingsPage {
         })
       }
     }
+  }
+
+  /** 恢复默认确认：系统 AlertDialog（替代页面自绘遮罩） */
+  private systemResetConfirmDialog(): void {
+    AlertDialog.show({
+      title: '恢复默认设置',
+      message: '所有阅读与界面设置将恢复默认值。',
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: {
+        value: '恢复',
+        fontColor: Color.Red,
+        action: () => { this.confirmReset(); }
+      }
+    });
   }
 
   @Builder

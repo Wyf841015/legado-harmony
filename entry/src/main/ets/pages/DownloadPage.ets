@@ -149,7 +149,7 @@ struct DownloadPage {
               .fontColor($r('app.color.warn'))
               .enabled(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停')
               .opacity(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停' ? 1 : 0.4)
-              .onClick((): void => { this.showCancelConfirm = true; })
+              .onClick((): void => { this.systemConfirmDialog(); })
           }
           .width('100%').margin({ top: 12 })
 
@@ -219,6 +219,26 @@ struct DownloadPage {
   }
 
   /** 确认弹窗（页面内 Stack 遮罩；真机接 SDK 后可换 AppDialog） */
+  /** 二次确认：系统 AlertDialog（替代页面自绘遮罩） */
+  private systemConfirmDialog(): void {
+    AlertDialog.show({
+      title: '取消下载',
+      message: '将取消剩余章节的下载（已完成的章节缓存保留）。',
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: {
+        value: '取消下载',
+        fontColor: Color.Red,
+        action: () => {
+          this.vm.cancel();
+          ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '已取消');
+        }
+      }
+    });
+  }
+
+
   @Builder
   confirmCancelOverlay() {
     Column() {

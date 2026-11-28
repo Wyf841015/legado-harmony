@@ -56,6 +56,50 @@ export function iconPath(name: string): string {
   return p !== undefined ? p : '';
 }
 
+/** 图标名 → HarmonyOS 系统符号资源（sys.symbol.*） */
+const SYMBOL_MAP: Map<string, Resource> = new Map();
+SYMBOL_MAP.set('home', $r('sys.symbol.house'));
+SYMBOL_MAP.set('bookshelf', $r('sys.symbol.book'));
+SYMBOL_MAP.set('rss', $r('sys.symbol.dot_radiowaves_left_and_right'));
+SYMBOL_MAP.set('person', $r('sys.symbol.person'));
+SYMBOL_MAP.set('settings', $r('sys.symbol.gearshape'));
+SYMBOL_MAP.set('source', $r('sys.symbol.doc_text'));
+SYMBOL_MAP.set('filter', $r('sys.symbol.line_3_horizontal'));
+SYMBOL_MAP.set('list', $r('sys.symbol.list_bullet'));
+SYMBOL_MAP.set('dictionary', $r('sys.symbol.book_pages'));
+SYMBOL_MAP.set('tag', $r('sys.symbol.bookmark'));
+SYMBOL_MAP.set('ai', $r('sys.symbol.wand_and_stars'));
+SYMBOL_MAP.set('bookmark', $r('sys.symbol.bookmark'));
+SYMBOL_MAP.set('history', $r('sys.symbol.clock'));
+SYMBOL_MAP.set('storage', $r('sys.symbol.externaldrive'));
+SYMBOL_MAP.set('folder', $r('sys.symbol.folder'));
+SYMBOL_MAP.set('info', $r('sys.symbol.info_circle'));
+SYMBOL_MAP.set('search', $r('sys.symbol.magnifyingglass'));
+SYMBOL_MAP.set('back', $r('sys.symbol.arrow_left'));
+SYMBOL_MAP.set('refresh', $r('sys.symbol.arrow_clockwise'));
+SYMBOL_MAP.set('add', $r('sys.symbol.plus'));
+SYMBOL_MAP.set('close', $r('sys.symbol.xmark'));
+SYMBOL_MAP.set('more', $r('sys.symbol.ellipsis_circle'));
+SYMBOL_MAP.set('play', $r('sys.symbol.play_fill'));
+SYMBOL_MAP.set('pause', $r('sys.symbol.pause_fill'));
+SYMBOL_MAP.set('delete', $r('sys.symbol.trash'));
+SYMBOL_MAP.set('edit', $r('sys.symbol.square_and_pencil'));
+SYMBOL_MAP.set('check', $r('sys.symbol.checkmark'));
+SYMBOL_MAP.set('download', $r('sys.symbol.arrow_down_circle'));
+SYMBOL_MAP.set('audio', $r('sys.symbol.speaker_wave_2'));
+SYMBOL_MAP.set('image', $r('sys.symbol.ohos_photo'));
+
+/** 该图标是否有对应的系统符号（没有则退回矢量路径） */
+export function hasSymbol(name: string): boolean {
+  return SYMBOL_MAP.has(name);
+}
+
+/** 取系统符号资源；未映射返回 null 语义的占位（调用前先用 hasSymbol 判定） */
+function symbolOf(name: string): Resource {
+  const r: Resource | undefined = SYMBOL_MAP.get(name);
+  return r !== undefined ? r : $r('sys.symbol.info_circle');
+}
+
 /** 矢量图标组件：24×24 网格，按 size 缩放，单色 fill 跟随主题 */
 @Component
 export struct HIcon {
@@ -67,9 +111,19 @@ export struct HIcon {
   @Prop color: number = 0xFF000000;
 
   build() {
-    Path({ commands: iconPath(this.name) })
-      .width(this.iconSize)
-      .height(this.iconSize)
-      .fill(this.color)
+    // 系统组件：SymbolGlyph（HarmonyOS Symbol 图标，单色渲染跟随主题色）
+    if (hasSymbol(this.name)) {
+      SymbolGlyph(symbolOf(this.name))
+        .fontSize(this.iconSize)
+        .fontColor([this.color])
+        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        .accessibilityLevel('no')
+    } else {
+      // 兜底：未映射到系统符号的图标继续用 24×24 矢量路径
+      Path({ commands: iconPath(this.name) })
+        .width(this.iconSize)
+        .height(this.iconSize)
+        .fill(this.color)
+    }
   }
 }

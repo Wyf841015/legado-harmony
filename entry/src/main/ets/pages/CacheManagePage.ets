@@ -182,7 +182,7 @@ struct CacheManagePage {
                 .height(40).borderRadius(20)
                 .backgroundColor($r('app.color.warn_bg'))
                 .fontColor($r('app.color.warn'))
-                .onClick((): void => { this.showClearAllConfirm = true; })
+                .onClick((): void => { this.systemConfirmDialog(); })
             }.width('100%')
           }
           .width('100%').padding(16).margin({ top: 12 })
@@ -254,6 +254,23 @@ struct CacheManagePage {
   }
 
   /** 确认弹窗（页面内 Stack 遮罩；真机接 SDK 后可换 AppDialog） */
+  /** 二次确认：系统 AlertDialog（替代页面自绘遮罩） */
+  private systemConfirmDialog(): void {
+    AlertDialog.show({
+      title: '清理全部缓存',
+      message: `将删除 ${this.vm.rows.length} 本书未受保护的章节缓存，正文需重新联网获取。`,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: {
+        value: '清理',
+        fontColor: Color.Red,
+        action: () => { this.doClearAll(); }
+      }
+    });
+  }
+
+
   @Builder
   confirmClearAllOverlay() {
     Column() {
