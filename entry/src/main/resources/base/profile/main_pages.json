@@ -45,6 +45,7 @@
     "pages/AudioPlayPage",
     "pages/SearchContentPage",
     "pages/VoiceSettingsPage",
+    "pages/MultiRoleRecognitionPage",
     "pages/BookVoiceCastingPage",
     "pages/ImportLocalPage",
     "pages/RemoteBookPage",

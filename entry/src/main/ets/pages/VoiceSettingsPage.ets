@@ -17,7 +17,7 @@
  *   音效   — 预设（音高/语速/混响/金属度/内置标记）
  *
  * 未覆盖（如实标注）：MainRouteCastCapsuleStyle（角色胶囊样式）、
- * MainRouteMultiRoleRecognition（识别结果人工校正）—— 需要识别流水线先跑起来才有意义，
+ * MainRouteMultiRoleRecognition（多角色识别符号配置）—— 已落地为 MultiRoleRecognitionPage；
  * 本页底部列明，不做点了没反应的入口。
  *
  * 数据：data/dao/VoiceDao.ets（本次新建，5 个 DAO）
@@ -838,17 +838,34 @@ struct VoiceSettingsPage {
 
       Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
 
-      Text('尚未移植')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.tertiary)
-        .width('100%')
-        .margin({ top: 10, bottom: 4 })
-      Text('· 多角色识别结果校正（MainRouteMultiRoleRecognition）\n'
-        + '依赖识别流水线先产出结果，届时按同样模式补齐。')
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .width('100%')
-        .lineHeight(17)
+      Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+
+      Row() {
+        Column() {
+          Text('多角色识别符号')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .width('100%')
+          Text('正文里角色名/声音池用哪几个符号包裹（<<张三（男青年）>>）')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Text('\u203A')
+          .fontSize(16)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+      .padding({ top: 10, bottom: 4 })
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => {
+        router.pushUrl({ url: 'pages/MultiRoleRecognitionPage' }).catch((e: Error) => {
+          ToastHelper.short(`打开失败：${e.message}`);
+        });
+      })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
