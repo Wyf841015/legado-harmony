@@ -25,6 +25,10 @@ import { PageCurlGeometry } from '../core/PageCurlGeometry';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HighlightSpan } from '../core/HighlightSpans';
+import {
+  HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_STRIKE
+} from '../core/HighlightRule';
 import { PageFlipMode, SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { router, window } from '@kit.ArkUI';
 import {
@@ -1024,6 +1028,100 @@ export struct ReaderPage {
 
   /* ───────── 系统组件：Navigation 标题栏 + bindSheet 半模态 ───────── */
 
+  /**
+   * 一段正文。
+   *
+   * 没有高亮命中时走原来的纯 Text 快路径（整章几千段，建 Span 有明显开销）；
+   * 有命中才建 Text + Span。Span 只套「规则真的设了的东西」，
+   * 没设的属性不写，避免覆盖主题色。
+   */
+  @Builder
+  paragraphView(paragraph: string, isTitle: boolean, keyPrefix: string) {
+    Text() {
+      ForEach(this.vm.highlightSpansOf(paragraph, isTitle), (span: HighlightSpan, i: number) => {
+        if (span.plain()) {
+          Span(span.text)
+        } else {
+          Span(span.text)
+            .fontColor(this.highlightColorOf(span.ruleIndex, isTitle))
+            .fontWeight(this.highlightWeightOf(span.ruleIndex))
+            .fontStyle(this.highlightItalicOf(span.ruleIndex) ? FontStyle.Italic : FontStyle.Normal)
+            .decoration({
+              type: this.highlightDecorationOf(span.ruleIndex),
+              color: this.highlightColorOf(span.ruleIndex, isTitle)
+            })
+            .textBackgroundStyle({
+              color: this.highlightBgOf(span.ruleIndex),
+              radius: this.highlightRadiusOf(span.ruleIndex)
+            })
+        }
+      }, (span: HighlightSpan, i: number) => `${keyPrefix}-${i}-${span.ruleIndex}`)
+    }
+    .width('100%')
+    .fontSize(this.vm.bodyFontSize())
+    .lineHeight(this.vm.bodyLineHeight())
+    .letterSpacing(this.vm.bodyLetterSpacing())
+    .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
+    .fontFamily(this.vm.fontFamily)
+    .textAlign(TextAlign.Start)
+  }
+
+  /** 命中段的字色（未设为主题色，不能用透明） */
+  private highlightColorOf(ruleIndex: number, isTitle: boolean): ResourceColor {
+    const rules = this.vm.highlightRules;
+    if (ruleIndex < 0 || ruleIndex >= rules.length) {
+      return isTitle ? this.vm.titleColor() : this.vm.textColor();
+    }
+    const c: number | undefined = rules[ruleIndex].textColor;
+    return c === undefined ? (isTitle ? this.vm.titleColor() : this.vm.textColor()) : c;
+  }
+
+  private highlightWeightOf(ruleIndex: number): FontWeight {
+    const rules = this.vm.highlightRules;
+    if (ruleIndex < 0 || ruleIndex >= rules.length) {
+      return FontWeight.Normal;
+    }
+    const w: number = rules[ruleIndex].fontWeight;
+    return w >= 700 ? FontWeight.Bold : (w >= 500 ? FontWeight.Medium : FontWeight.Normal);
+  }
+
+  private highlightItalicOf(ruleIndex: number): boolean {
+    const rules = this.vm.highlightRules;
+    return ruleIndex >= 0 && ruleIndex < rules.length && rules[ruleIndex].isItalic;
+  }
+
+  /** 下划线样式映射（0 = 无） */
+  private highlightDecorationOf(ruleIndex: number): TextDecorationType {
+    const rules = this.vm.highlightRules;
+    if (ruleIndex < 0 || ruleIndex >= rules.length) {
+      return TextDecorationType.None;
+    }
+    const mode: number = rules[ruleIndex].underlineMode;
+    if (mode === HIGHLIGHT_UNDERLINE_STRIKE) {
+      return TextDecorationType.LineThrough;
+    }
+    // 实线/虚线/波浪/双线/SVG 统一落到 Underline（Span 不支持线型细分）
+    return mode === HIGHLIGHT_UNDERLINE_NONE ? TextDecorationType.None : TextDecorationType.Underline;
+  }
+
+  /** 命中段底色（未设为透明） */
+  private highlightBgOf(ruleIndex: number): ResourceColor {
+    const rules = this.vm.highlightRules;
+    if (ruleIndex < 0 || ruleIndex >= rules.length) {
+      return Color.Transparent;
+    }
+    const c: number | undefined = rules[ruleIndex].bgColor;
+    return c === undefined ? Color.Transparent : c;
+  }
+
+  private highlightRadiusOf(ruleIndex: number): number {
+    const rules = this.vm.highlightRules;
+    if (ruleIndex < 0 || ruleIndex >= rules.length) {
+      return 0;
+    }
+    return Math.max(0, Math.round(rules[ruleIndex].borderRadius));
+  }
+
   @Builder
   navTitle() {
     Column() {
@@ -1423,14 +1521,7 @@ export struct ReaderPage {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
                 ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
-                  Text(this.vm.paragraphText(paragraph, index === 0))
-                    .width('100%')
-                    .fontSize(this.vm.bodyFontSize())
-                    .lineHeight(this.vm.bodyLineHeight())
-                    .letterSpacing(this.vm.bodyLetterSpacing())
-                    .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
-                    .fontFamily(this.vm.fontFamily)
-                    .textAlign(TextAlign.Start)
+                  this.paragraphView(paragraph, index === 0, `${chapterIndex}`)
                 }, (paragraph: string, index: number) => `${chapterIndex}-${index}`)
               }
               .width('100%')

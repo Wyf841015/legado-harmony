@@ -20,6 +20,7 @@
     "pages/DictRulePage",
     "pages/TxtTocRulePage",
     "pages/HighlightTagRulePage",
+    "pages/HighlightGroupRulePage",
     "pages/FileManagePage",
     "pages/AiChatPage",
     "pages/RssSourceManagePage",

@@ -107,6 +107,7 @@ export struct MyPage {
       this.mk('TXT 目录规则', '', 'list', 'pages/TxtTocRulePage', true, true),
       this.mk('字典规则', '', 'dictionary', 'pages/DictRulePage', true, true),
       this.mk('标签规则', '', 'tag', 'pages/HighlightTagRulePage', true, false),
+      this.mk('高亮与自动分组', '正文高亮样式 / 按标签自动分组', 'tag', 'pages/HighlightGroupRulePage', true, false),
     ];
   }
 

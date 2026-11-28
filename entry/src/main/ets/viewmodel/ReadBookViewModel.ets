@@ -21,6 +21,9 @@
  * 所以凡是「会算错」的东西都在本文件里：三路章节加载链、进度换算、段落切分、
  * 替换净化、繁简转换、点击分区判定。ReaderPage 的 build() 只做绑定。
  */
+import { HighlightRule } from '../core/HighlightRule';
+import { HighlightSpan, splitByHighlightRules } from '../core/HighlightSpans';
+import { HighlightRuleDao } from '../data/dao/RuleStyleDao';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { SETTINGS_STORE_KEY, SettingsViewModel } from './SettingsViewModel';
 import { Book } from '../core/Book';
@@ -588,6 +591,33 @@ export class ReadBookViewModel {
    * 打开一本书：读设置 → 书信息 → 目录 → 定位到上次阅读章节并载入正文。
    * @return 是否成功（失败原因看在 errorText）
    */
+  /** 正文高亮规则（position 升序；空 = 没有规则，正文按纯文本渲染） */
+  highlightRules: HighlightRule[] = [];
+
+  /** 载入高亮规则（失败只降级：没有高亮，不影响阅读） */
+  async loadHighlightRules(): Promise<void> {
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: HighlightRuleDao = new HighlightRuleDao(store);
+      this.highlightRules = await dao.all();
+    } catch (e) {
+      this.highlightRules = [];
+      console.warn('[ReadBook] 载入高亮规则失败: ' + `${e}`);
+    }
+  }
+
+  /**
+   * 把一段正文切成带样式的片段（供阅读器用 Span 渲染）。
+   * 没有规则或没有命中时返回单段，调用方走原来的纯 Text 快路径。
+   */
+  highlightSpansOf(paragraph: string, isFirst: boolean): HighlightSpan[] {
+    if (this.highlightRules.length === 0) {
+      return [new HighlightSpan(paragraph, -1)];
+    }
+    return splitByHighlightRules(this.paragraphText(paragraph, isFirst),
+      this.highlightRules, isFirst);
+  }
+
   async openBook(bookUrl: string): Promise<boolean> {
     this.resetAll();
     if (bookUrl.length === 0) {

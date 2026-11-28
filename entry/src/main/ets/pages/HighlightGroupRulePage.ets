@@ -1,0 +1,762 @@
+/**
+ * 正文高亮规则 / 标签分组规则（对照上游 ui/book/highlightTagRule + 分组规则）。
+ *
+ * 与已有的「标签规则」页（pages/HighlightTagRulePage → highlightTagRules 表）**不是一回事**：
+ *   · 标签规则     = 给书打哪些标签（已实现）
+ *   · 本页高亮规则 = 正文里匹配到某段文字时用哪种样式显示（highlightRules 表，41 列）
+ *   · 本页分组规则 = 书带某类标签时自动归入哪个分组（tag_group_rules 表）
+ * 后两张表此前只有 DDL 与实体类，既没 DAO 也没页面，等于用户设不了。
+ *
+ * 诚实边界（上游有、本页没暴露）：SVG 下划线路径、九宫格手工切片、背景图、
+ * 夜间专用色。这些列在数据层是完整的（RuleStyleDao 逐列读写），只是没有可视化编辑器。
+ */
+import { HIcon } from '../ui/HarmonyIcon';
+import { router } from '@kit.ArkUI';
+import { relationalStore } from '@kit.ArkData';
+import { ToastHelper } from '../ui/ToastHelper';
+import { DbProvider } from '../data/db/DbProvider';
+import {
+  HighlightRuleDao, TagGroupRuleDao, groupNameOfTags, toTagRuleSpecs, TagRuleSpec
+} from '../data/dao/RuleStyleDao';
+import { HighlightRule, HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY,
+  HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_SOLID, HIGHLIGHT_UNDERLINE_DASHED,
+  HIGHLIGHT_UNDERLINE_WAVY, HIGHLIGHT_UNDERLINE_DOUBLE,
+  HIGHLIGHT_UNDERLINE_STRIKE } from '../core/HighlightRule';
+import { TagGroupRule } from '../core/TagGroupRule';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
+  HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
+} from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/** 常用文字色 / 底色候选（覆盖阅读场景即可，不做完整取色器） */
+const TEXT_COLORS: number[] = [0xFFD32F2F, 0xFF1976D2, 0xFF388E3C, 0xFFF57C00, 0xFF7B1FA2, 0xFF000000];
+const BG_COLORS: number[] = [0xFFFFF59D, 0xFFB2DFDB, 0xFFFFCCBC, 0xFFE1BEE7, 0xFFCFD8DC];
+
+const TARGET_LABELS: string[] = ['全部', '标题', '正文'];
+const TARGET_VALUES: number[] = [HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY];
+const UNDERLINE_LABELS: string[] = ['无', '实线', '虚线', '波浪', '双线', '删除线'];
+const UNDERLINE_VALUES: number[] = [HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_SOLID,
+  HIGHLIGHT_UNDERLINE_DASHED, HIGHLIGHT_UNDERLINE_WAVY, HIGHLIGHT_UNDERLINE_DOUBLE,
+  HIGHLIGHT_UNDERLINE_STRIKE];
+const WEIGHT_LABELS: string[] = ['常规', '中等', '加粗'];
+const WEIGHT_VALUES: number[] = [400, 500, 700];
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+struct HighlightGroupRulePage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** 0 = 标签分组规则，1 = 正文高亮规则 */
+  @State private tab: number = 0;
+
+  /* 标签分组规则 */
+  @State private tagRules: TagGroupRule[] = [];
+  @State private editingTagId: number = -1;
+  @State private tagPattern: string = '';
+  @State private tagGroup: string = '';
+  @State private tagOrder: string = '0';
+  @State private previewTags: string = '玄幻,连载中';
+
+  /* 高亮规则 */
+  @State private highlights: HighlightRule[] = [];
+  @State private editingHlId: string = '';
+  @State private hlName: string = '';
+  @State private hlPattern: string = '';
+  @State private hlSample: string = '';
+  @State private hlTarget: number = HIGHLIGHT_TARGET_ALL;
+  @State private hlUnderline: number = HIGHLIGHT_UNDERLINE_NONE;
+  @State private hlWeight: number = 400;
+  @State private hlItalic: boolean = false;
+  @State private hlFontDelta: string = '0';
+  @State private hlRadius: string = '4';
+  @State private hlTextColor: number = 0;
+  @State private hlBgColor: number = 0;
+
+  private hlDao: HighlightRuleDao | null = null;
+  private tagDao: TagGroupRuleDao | null = null;
+
+  aboutToAppear(): void {
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      this.hlDao = new HighlightRuleDao(store);
+      this.tagDao = new TagGroupRuleDao(store);
+      return this.reload();
+    }).catch((e: Error) => {
+      ToastHelper.short(`加载失败：${e.message}`);
+    });
+  }
+
+  private async reload(): Promise<void> {
+    if (this.tagDao !== null) {
+      this.tagRules = await this.tagDao.all();
+    }
+    if (this.hlDao !== null) {
+      this.highlights = await this.hlDao.all();
+    }
+  }
+
+  /* ── 标签分组规则 ── */
+
+  private resetTagForm(): void {
+    this.editingTagId = -1;
+    this.tagPattern = '';
+    this.tagGroup = '';
+    this.tagOrder = '0';
+  }
+
+  private async saveTagRule(): Promise<void> {
+    const dao: TagGroupRuleDao | null = this.tagDao;
+    if (dao === null) {
+      return;
+    }
+    if (this.tagPattern.trim().length === 0 || this.tagGroup.trim().length === 0) {
+      ToastHelper.short('匹配正则和分组名都不能为空');
+      return;
+    }
+    const orderValue: number = parseInt(this.tagOrder, 10);
+    const rule: TagGroupRule = new TagGroupRule();
+    rule.id = this.editingTagId > 0 ? this.editingTagId : 0;
+    rule.pattern = this.tagPattern.trim();
+    rule.groupName = this.tagGroup.trim();
+    rule.order = Number.isFinite(orderValue) ? orderValue : 0;
+    try {
+      await dao.upsert(rule);
+      await this.reload();
+      this.resetTagForm();
+      ToastHelper.short('已保存分组规则');
+    } catch (raw) {
+      ToastHelper.short(`保存失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  private async deleteTagRule(rule: TagGroupRule): Promise<void> {
+    const dao: TagGroupRuleDao | null = this.tagDao;
+    if (dao === null) {
+      return;
+    }
+    try {
+      await dao.deleteById(rule.id);
+      await this.reload();
+      ToastHelper.short('已删除');
+    } catch (raw) {
+      ToastHelper.short(`删除失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  /** 用当前输入的标签串试一下会分到哪个组 */
+  private previewGroup(): string {
+    const tags: string[] = this.previewTags.split(/[,，\s]+/)
+      .map((t: string): string => t.trim())
+      .filter((t: string): boolean => t.length > 0);
+    if (tags.length === 0) {
+      return '先输入几个标签';
+    }
+    const specs: TagRuleSpec[] = toTagRuleSpecs(this.tagRules);
+    const group: string = groupNameOfTags(tags, specs);
+    return group.length > 0 ? `会归入「${group}」` : '没有规则命中';
+  }
+
+  /* ── 高亮规则 ── */
+
+  private resetHlForm(): void {
+    this.editingHlId = '';
+    this.hlName = '';
+    this.hlPattern = '';
+    this.hlSample = '';
+    this.hlTarget = HIGHLIGHT_TARGET_ALL;
+    this.hlUnderline = HIGHLIGHT_UNDERLINE_NONE;
+    this.hlWeight = 400;
+    this.hlItalic = false;
+    this.hlFontDelta = '0';
+    this.hlRadius = '4';
+    this.hlTextColor = 0;
+    this.hlBgColor = 0;
+  }
+
+  private editHl(rule: HighlightRule): void {
+    this.editingHlId = rule.id;
+    this.hlName = rule.name;
+    this.hlPattern = rule.pattern;
+    this.hlSample = rule.sampleText;
+    this.hlTarget = rule.targetScope;
+    this.hlUnderline = rule.underlineMode;
+    this.hlWeight = rule.fontWeight;
+    this.hlItalic = rule.isItalic;
+    this.hlFontDelta = `${rule.fontSizeOffset}`;
+    this.hlRadius = `${Math.round(rule.borderRadius)}`;
+    this.hlTextColor = rule.textColor === undefined ? 0 : rule.textColor;
+    this.hlBgColor = rule.bgColor === undefined ? 0 : rule.bgColor;
+  }
+
+  private async saveHlRule(): Promise<void> {
+    const dao: HighlightRuleDao | null = this.hlDao;
+    if (dao === null) {
+      return;
+    }
+    if (this.hlName.trim().length === 0 || this.hlPattern.trim().length === 0) {
+      ToastHelper.short('名称和匹配内容都不能为空');
+      return;
+    }
+    // 编辑已有规则时保留本页未暴露的字段（SVG 路径、夜间色、九宫格等）
+    let rule: HighlightRule | null = null;
+    if (this.editingHlId.length > 0) {
+      rule = await dao.byId(this.editingHlId);
+    }
+    if (rule === null) {
+      rule = new HighlightRule();
+    }
+    rule.name = this.hlName.trim();
+    rule.pattern = this.hlPattern;
+    rule.sampleText = this.hlSample;
+    rule.targetScope = this.hlTarget;
+    rule.underlineMode = this.hlUnderline;
+    rule.fontWeight = this.hlWeight;
+    rule.isItalic = this.hlItalic;
+    const delta: number = parseInt(this.hlFontDelta, 10);
+    rule.fontSizeOffset = Number.isFinite(delta) ? delta : 0;
+    const radius: number = parseInt(this.hlRadius, 10);
+    rule.borderRadius = Number.isFinite(radius) ? radius : 4;
+    rule.textColor = this.hlTextColor === 0 ? undefined : this.hlTextColor;
+    rule.bgColor = this.hlBgColor === 0 ? undefined : this.hlBgColor;
+    if (rule.underlineColor === undefined) {
+      rule.underlineColor = rule.textColor;
+    }
+    try {
+      await dao.upsert(rule);
+      await this.reload();
+      this.resetHlForm();
+      ToastHelper.short('已保存高亮规则');
+    } catch (raw) {
+      ToastHelper.short(`保存失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  private async toggleHl(rule: HighlightRule): Promise<void> {
+    const dao: HighlightRuleDao | null = this.hlDao;
+    if (dao === null) {
+      return;
+    }
+    try {
+      await dao.setEnabled(rule.id, !rule.enabled);
+      await this.reload();
+    } catch (raw) {
+      ToastHelper.short(`操作失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  private async deleteHl(rule: HighlightRule): Promise<void> {
+    const dao: HighlightRuleDao | null = this.hlDao;
+    if (dao === null) {
+      return;
+    }
+    try {
+      await dao.deleteById(rule.id);
+      await this.reload();
+      ToastHelper.short('已删除');
+    } catch (raw) {
+      ToastHelper.short(`删除失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  /* ══════════════ UI ══════════════ */
+
+  @Builder
+  topBar() {
+    Row() {
+      Stack() {
+        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+      }
+      .width(HMOS_TOUCH_TARGET_MIN)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .onClick((): void => {
+        router.back();
+      })
+      Text('高亮与自动分组')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+        .margin({ left: 8 })
+    }
+    .width('100%')
+    .height(HMOS_TITLE_BAR_HEIGHT)
+    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  @Builder
+  tabBar() {
+    Row() {
+      this.tabItem('标签分组规则', 0)
+      this.tabItem('正文高亮规则', 1)
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8, bottom: 8 })
+  }
+
+  @Builder
+  tabItem(label: string, index: number) {
+    Text(label)
+      .fontSize(HMOS_FONT_BODY_S)
+      .fontColor(this.tab === index ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .layoutWeight(1)
+      .textAlign(TextAlign.Center)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .backgroundColor(this.tab === index ? this.colors.primary : this.colors.surfaceContainerHigh)
+      .margin({ right: index === 0 ? 8 : 0 })
+      .onClick((): void => {
+        this.tab = index;
+      })
+  }
+
+  @Builder
+  fieldBox(label: string, value: string, placeholder: string, multiline: boolean,
+    onChange: (v: string) => void) {
+    Column() {
+      Text(label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 4 })
+      if (multiline) {
+        TextArea({ text: value, placeholder: placeholder })
+          .height(72)
+          .fontSize(HMOS_FONT_BODY_S)
+          .onChange((v: string): void => {
+            onChange(v);
+          })
+      } else {
+        TextInput({ text: value, placeholder: placeholder })
+          .height(40)
+          .fontSize(HMOS_FONT_BODY_S)
+          .onChange((v: string): void => {
+            onChange(v);
+          })
+      }
+    }
+    .width('100%')
+    .margin({ bottom: 10 })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  chipRow(labels: string[], values: number[], current: number, onPick: (i: number) => void) {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(labels, (label: string, i: number) => {
+        Text(label)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(current === values[i] ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(current === values[i] ? this.colors.primary : this.colors.surfaceContainerHigh)
+          .margin({ right: 6, bottom: 6 })
+          .onClick((): void => {
+            onPick(i);
+          })
+      }, (label: string, i: number) => `${label}-${i}`)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  tagTab() {
+    Column() {
+      Column() {
+        Text(this.editingTagId > 0 ? '编辑分组规则' : '新增分组规则')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .width('100%')
+          .margin({ bottom: 8 })
+        this.fieldBox('分类名匹配正则', this.tagPattern, '如 玄幻|仙侠', false, (v: string): void => {
+          this.tagPattern = v;
+        })
+        this.fieldBox('归入分组', this.tagGroup, '如 玄幻小说', false, (v: string): void => {
+          this.tagGroup = v;
+        })
+        this.fieldBox('排序（小的在前）', this.tagOrder, '0', false, (v: string): void => {
+          this.tagOrder = v;
+        })
+        Row() {
+          Button(this.editingTagId > 0 ? '保存修改' : '添加')
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .height(38)
+            .layoutWeight(1)
+            .onClick((): void => {
+              this.saveTagRule();
+            })
+          if (this.editingTagId > 0) {
+            Button('取消')
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .height(38)
+              .margin({ left: 8 })
+              .onClick((): void => {
+                this.resetTagForm();
+              })
+          }
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(HMOS_GAP_CARD)
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerLow)
+      .alignItems(HorizontalAlign.Start)
+
+      Column() {
+        Text('用标签试一下')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .width('100%')
+          .margin({ bottom: 8 })
+        TextInput({ text: this.previewTags, placeholder: '逗号分隔，如 玄幻,连载中' })
+          .height(40)
+          .fontSize(HMOS_FONT_BODY_S)
+          .onChange((v: string): void => {
+            this.previewTags = v;
+          })
+        Text(this.previewGroup())
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .margin({ top: 8 })
+      }
+      .width('100%')
+      .padding(HMOS_GAP_CARD)
+      .margin({ top: HMOS_GAP_CARD })
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerLow)
+      .alignItems(HorizontalAlign.Start)
+
+      Column() {
+        Text(`已配置 ${this.tagRules.length} 条`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .width('100%')
+          .margin({ bottom: 6 })
+        if (this.tagRules.length === 0) {
+          Text('还没有分组规则。加一条之后，带对应标签的书会自动归入该分组。')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .lineHeight(18)
+        } else {
+          ForEach(this.tagRules, (rule: TagGroupRule) => {
+            Row() {
+              Column() {
+                Text(rule.groupName)
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .width('100%')
+                Text(`/${rule.pattern}/  排序 ${rule.order}`)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .width('100%')
+                  .margin({ top: 2 })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+              Text('编辑')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.primary)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+                .onClick((): void => {
+                  this.editingTagId = rule.id;
+                  this.tagPattern = rule.pattern;
+                  this.tagGroup = rule.groupName;
+                  this.tagOrder = `${rule.order}`;
+                })
+              Text('删除')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.error)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+                .margin({ left: 6 })
+                .onClick((): void => {
+                  this.deleteTagRule(rule);
+                })
+            }
+            .width('100%')
+            .padding({ top: 8, bottom: 8 })
+            .alignItems(VerticalAlign.Center)
+          }, (rule: TagGroupRule) => `${rule.id}-${rule.pattern}`)
+        }
+      }
+      .width('100%')
+      .padding(HMOS_GAP_CARD)
+      .margin({ top: HMOS_GAP_CARD })
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerLow)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  hlTab() {
+    Column() {
+      Column() {
+        Text(this.editingHlId.length > 0 ? '编辑高亮规则' : '新增高亮规则')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .width('100%')
+          .margin({ bottom: 8 })
+        this.fieldBox('名称', this.hlName, '如 人名高亮', false, (v: string): void => {
+          this.hlName = v;
+        })
+        this.fieldBox('匹配内容（正则）', this.hlPattern, '如 「[^」]{2,4}」', false, (v: string): void => {
+          this.hlPattern = v;
+        })
+        this.fieldBox('示例文本（备忘）', this.hlSample, '如 「张三」说道', true, (v: string): void => {
+          this.hlSample = v;
+        })
+
+        Text('作用范围')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 4 })
+        this.chipRow(TARGET_LABELS, TARGET_VALUES, this.hlTarget, (i: number): void => {
+          this.hlTarget = TARGET_VALUES[i];
+        })
+
+        Text('下划线样式')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 4, bottom: 4 })
+        this.chipRow(UNDERLINE_LABELS, UNDERLINE_VALUES, this.hlUnderline, (i: number): void => {
+          this.hlUnderline = UNDERLINE_VALUES[i];
+        })
+
+        Text('字重')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 4, bottom: 4 })
+        this.chipRow(WEIGHT_LABELS, WEIGHT_VALUES, this.hlWeight, (i: number): void => {
+          this.hlWeight = WEIGHT_VALUES[i];
+        })
+
+        Row() {
+          Text('斜体')
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.hlItalic })
+            .onChange((on: boolean): void => {
+              this.hlItalic = on;
+            })
+        }
+        .width('100%')
+        .margin({ top: 6, bottom: 6 })
+        .alignItems(VerticalAlign.Center)
+
+        this.fieldBox('字号偏移（相对正文，可负）', this.hlFontDelta, '0', false, (v: string): void => {
+          this.hlFontDelta = v;
+        })
+        this.fieldBox('圆角', this.hlRadius, '4', false, (v: string): void => {
+          this.hlRadius = v;
+        })
+
+        Text('文字颜色')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 4 })
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(TEXT_COLORS, (c: number, i: number) => {
+            Column()
+              .width(28)
+              .height(28)
+              .borderRadius(14)
+              .backgroundColor(c)
+              .borderWidth(this.hlTextColor === c ? 2 : 0)
+              .borderColor(this.colors.primary)
+              .margin({ right: 8, bottom: 6 })
+              .onClick((): void => {
+                this.hlTextColor = c;
+              })
+          }, (c: number, i: number) => `tc-${i}-${c}`)
+          Text('不设')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .onClick((): void => {
+              this.hlTextColor = 0;
+            })
+        }
+        .width('100%')
+
+        Text('背景颜色')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 8, bottom: 4 })
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(BG_COLORS, (c: number, i: number) => {
+            Column()
+              .width(28)
+              .height(28)
+              .borderRadius(14)
+              .backgroundColor(c)
+              .borderWidth(this.hlBgColor === c ? 2 : 0)
+              .borderColor(this.colors.primary)
+              .margin({ right: 8, bottom: 6 })
+              .onClick((): void => {
+                this.hlBgColor = c;
+              })
+          }, (c: number, i: number) => `bc-${i}-${c}`)
+          Text('不设')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .onClick((): void => {
+              this.hlBgColor = 0;
+            })
+        }
+        .width('100%')
+
+        Row() {
+          Button(this.editingHlId.length > 0 ? '保存修改' : '添加')
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .height(38)
+            .layoutWeight(1)
+            .onClick((): void => {
+              this.saveHlRule();
+            })
+          if (this.editingHlId.length > 0) {
+            Button('取消')
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .height(38)
+              .margin({ left: 8 })
+              .onClick((): void => {
+                this.resetHlForm();
+              })
+          }
+        }
+        .width('100%')
+        .margin({ top: 10 })
+      }
+      .width('100%')
+      .padding(HMOS_GAP_CARD)
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerLow)
+      .alignItems(HorizontalAlign.Start)
+
+      Column() {
+        Text(`已配置 ${this.highlights.length} 条`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .width('100%')
+          .margin({ bottom: 6 })
+        if (this.highlights.length === 0) {
+          Text('还没有高亮规则。加一条之后，正文里匹配到的内容会按这里设定的样式显示。')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .lineHeight(18)
+        } else {
+          ForEach(this.highlights, (rule: HighlightRule) => {
+            Row() {
+              Column() {
+                Text(rule.name)
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .width('100%')
+                Text(`/${rule.pattern}/`)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .width('100%')
+                  .margin({ top: 2 })
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+              Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
+                .onChange((): void => {
+                  this.toggleHl(rule);
+                })
+              Text('编辑')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.primary)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+                .margin({ left: 8 })
+                .onClick((): void => {
+                  this.editHl(rule);
+                })
+              Text('删除')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.error)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+                .margin({ left: 6 })
+                .onClick((): void => {
+                  this.deleteHl(rule);
+                })
+            }
+            .width('100%')
+            .padding({ top: 8, bottom: 8 })
+            .alignItems(VerticalAlign.Center)
+          }, (rule: HighlightRule) => `${rule.id}-${rule.name}`)
+        }
+      }
+      .width('100%')
+      .padding(HMOS_GAP_CARD)
+      .margin({ top: HMOS_GAP_CARD })
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerLow)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+      this.tabBar()
+      Scroll() {
+        Column() {
+          if (this.tab === 0) {
+            this.tagTab()
+          } else {
+            this.hlTab()
+          }
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Auto)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+}
