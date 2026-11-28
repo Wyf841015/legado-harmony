@@ -46,7 +46,7 @@ const FALLBACK_VIEWPORT_WIDTH: number = 360;
 /** 顶栏点击带的纵向范围（vp）：菜单可见时该带内按横向比例分发 */
 const TOP_BAR_HIT_BAND: number = 500;
 /** 顶栏避让窗口顶部触摸死区的下移量（vp） */
-const TOP_BAR_SAFE_TOP: number = 44;
+const TOP_BAR_SAFE_TOP: number = 104;
 
 /** 矩形区域（窗口坐标，vp）：用于绕开命中测试的点击分发 */
 class HitRect {
@@ -138,6 +138,7 @@ export struct ReaderPage {
     // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
     // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
     this.dbgStage = 'appear';
+    console.info('[LEGADO-BUILD] tag=topbar104');
     this.resolveTouchOffset();
     this.boot();
   }
@@ -226,9 +227,9 @@ export struct ReaderPage {
    * 返回 true 表示本次点击已被顶栏消费。
    */
   /** 取状态栏高度作为触摸坐标补偿量（失败则退化为 40vp） */
-  private resolveTouchOffset(): void {
+  private async resolveTouchOffset(): Promise<void> {
     try {
-      const win: window.Window = window.getLastWindow(getContext(this));
+      const win: window.Window = await window.getLastWindow(getContext(this));
       const area: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
       const px: number = area.topRect.height;
       this.touchOffsetY = px > 0 ? px2vp(px) : 40;
@@ -238,20 +239,32 @@ export struct ReaderPage {
   }
 
   private dispatchTopBar(x: number, y: number, width: number): boolean {
+    console.info('[TOP] enter x=' + Math.round(x) + ' y=' + Math.round(y) +
+      ' menu=' + this.menuVisible + ' off=' + Math.round(this.touchOffsetY) +
+      ' back=' + Math.round(this.hitBack.x) + ',' + Math.round(this.hitBack.y) + ',' +
+      Math.round(this.hitBack.w) + 'x' + Math.round(this.hitBack.h) +
+      ' toc=' + Math.round(this.hitToc.x) + ',' + Math.round(this.hitToc.y) + ',' +
+      Math.round(this.hitToc.w) + 'x' + Math.round(this.hitToc.h) +
+      ' font=' + Math.round(this.hitFont.x) + ',' + Math.round(this.hitFont.y) + ',' +
+      Math.round(this.hitFont.w) + 'x' + Math.round(this.hitFont.h) +
+      ' w=' + Math.round(width));
     if (!this.menuVisible || y < 0) {
       return false;
     }
     // 触摸报的是窗口坐标，按钮矩形是屏幕坐标 → 补偿状态栏高度
     const sy: number = y + this.touchOffsetY;
     if (this.hitBack.contains(x, sy)) {
+      console.info('[TOP] hit back(rect) sy=' + Math.round(sy));
       this.persistAndLeave();
       return true;
     }
     if (this.hitFont.contains(x, sy)) {
+      console.info('[TOP] hit font(rect) sy=' + Math.round(sy));
       this.settingsVisible = true;
       return true;
     }
     if (this.hitToc.contains(x, sy)) {
+      console.info('[TOP] hit toc(rect) sy=' + Math.round(sy));
       this.tocVisible = true;
       return true;
     }
@@ -259,15 +272,16 @@ export struct ReaderPage {
       return false;
     }
     const ratio: number = x / (width > 0 ? width : FALLBACK_VIEWPORT_WIDTH);
-    if (ratio < 0.22) {
+    console.info('[TOP] band sy=' + Math.round(sy) + ' ratio=' + ratio.toFixed(2));
+    if (ratio < 0.30) {
       this.persistAndLeave();
       return true;
     }
-    if (ratio > 0.86) {
+    if (ratio > 0.78) {
       this.settingsVisible = true;
       return true;
     }
-    if (ratio > 0.62) {
+    if (ratio > 0.52) {
       this.tocVisible = true;
       return true;
     }
@@ -275,6 +289,8 @@ export struct ReaderPage {
   }
 
   private handleContentTap(x: number, width: number, y: number = -1): void {
+    console.info('[TAP] content x=' + Math.round(x) + ' y=' + Math.round(y) +
+      ' w=' + Math.round(width));
     const safeWidth: number = width > 0 ? width : FALLBACK_VIEWPORT_WIDTH;
     if (this.dispatchTopBar(x, y, safeWidth)) {
       return;
