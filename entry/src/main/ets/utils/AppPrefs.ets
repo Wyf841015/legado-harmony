@@ -29,6 +29,14 @@ export const PREF_LAST_BACKUP_AT: string = 'lastBackupAt';
 /** 翻页动画档位（0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画） */
 export const PREF_PAGE_FLIP_MODE: string = 'readerPageFlipMode';
 
+/** 护眼（整屏滤光）：开关 / 强度 / 跟随深色 / 时段开关 / 起止时间 */
+export const PREF_EYE_ON: string = 'eyeProtectionOn';
+export const PREF_EYE_INTENSITY: string = 'eyeProtectionIntensity';
+export const PREF_EYE_AUTO_NIGHT: string = 'eyeProtectionAutoNight';
+export const PREF_EYE_SCHEDULE: string = 'eyeProtectionSchedule';
+export const PREF_EYE_START: string = 'eyeProtectionStart';
+export const PREF_EYE_END: string = 'eyeProtectionEnd';
+
 /** 默认阅读目标（分钟）—— 与上游 ReadingGoalCard 默认一致 */
 export const DEFAULT_READING_GOAL_MINUTES: number = 30;
 

@@ -22,6 +22,14 @@ import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
+import {
+  AppPrefs, PREF_EYE_ON, PREF_EYE_INTENSITY, PREF_EYE_AUTO_NIGHT, PREF_EYE_SCHEDULE,
+  PREF_EYE_START, PREF_EYE_END
+} from '../utils/AppPrefs';
+import {
+  isEyeProtectionActive, filterColorForIntensity, nowMinutesOf, clampIntensity,
+  EYE_DEFAULT_INTENSITY, EyeFilterColor
+} from '../core/EyeProtection';
 import { GoogleTranslateEngine, detectLanguage, TARGET_LANGUAGES } from '../translate/TranslateEngine';
 import { TranslateBatcher, BatchConfig, TranslateOutcome } from '../translate/TranslateBatcher';
 import { TranslateCache } from '../translate/TranslateCache';
@@ -160,6 +168,16 @@ export struct ReaderPage {
   @State private translateText: string = '';
   @State private translateTarget: number = TRANSLATE_TARGET_DEFAULT_INDEX;
   private translateCache: TranslateCache = new TranslateCache();
+  /* ─── 护眼（整屏滤光）─── */
+  @State private eyeOn: boolean = false;
+  @State private eyeIntensity: number = EYE_DEFAULT_INTENSITY;
+  @State private eyeAutoNight: boolean = false;
+  @State private eyeSchedule: boolean = false;
+  @State private eyeStart: string = '22:00';
+  @State private eyeEnd: string = '07:00';
+  /** 每分钟重算一次是否生效（时段边界要能实时切换） */
+  private eyeTimer: number = -1;
+  @State private eyeActive: boolean = false;
 
   /**
    * 顶栏按钮的命中矩形（窗口坐标，vp）。
@@ -186,6 +204,7 @@ export struct ReaderPage {
   aboutToDisappear(): void {
     this.autoTurnOn = false;
     this.stopAutoTurnTimer();
+    this.stopEyeTimer();
   }
 
   aboutToAppear(): void {
@@ -245,6 +264,7 @@ export struct ReaderPage {
       this.targetChapterIndex = -1;
       this.targetChapterPos = -1;
     }
+    await this.loadEyeSettings();
     this.statusText = this.vm.errorText;
     this.dbgStage = 'open:' + (ok ? 'ok' : 'fail') + ' ch=' + this.vm.chapterCount
       + ' p=' + this.vm.paragraphs.length + ' err=' + this.vm.errorText.substring(0, 30);
@@ -1037,6 +1057,108 @@ export struct ReaderPage {
    * 朗读链路（切句 / 预取 / 跨章衔接 / TTS 引擎）在 readaloud + playback 里早已完备，
    * 缺的只是这个入口 —— 带当前书地址与章节过去即可。
    */
+  /* ─────────── 护眼（整屏滤光）─────────── */
+
+  /**
+   * 重算护眼是否生效。
+   *
+   * 判定全在 core/EyeProtection.isEyeProtectionActive（57 条断言）：
+   * 手动开关 **或** 跟随深色，再叠加可选时段（支持跨零点）。
+   * 页面只负责"每分钟问一次"，不自己写时间比较。
+   */
+  private refreshEyeActive(): void {
+    this.eyeActive = isEyeProtectionActive(this.eyeOn, this.eyeAutoNight, this.isDarkTheme(),
+      this.eyeSchedule, this.eyeStart, this.eyeEnd, nowMinutesOf(new Date()));
+  }
+
+  /** 当前是否深色（阅读主题判定，跟随系统时看系统） */
+  private isDarkTheme(): boolean {
+    const mode: number = this.vm.themeMode !== undefined ? this.vm.themeMode : 0;
+    if (mode === 2) {
+      return true;
+    }
+    if (mode === 1) {
+      return false;
+    }
+    return false;
+  }
+
+  /** 当前叠加色（未生效时 alpha=0，等于不渲染） */
+  private eyeOverlayColor(): number {
+    if (!this.eyeActive) {
+      return 0x00000000;
+    }
+    const color: EyeFilterColor = filterColorForIntensity(this.eyeIntensity);
+    return color.toArgb();
+  }
+
+  private startEyeTimer(): void {
+    this.stopEyeTimer();
+    this.eyeTimer = setInterval((): void => {
+      this.refreshEyeActive();
+    }, 60000);
+  }
+
+  private stopEyeTimer(): void {
+    if (this.eyeTimer > 0) {
+      clearInterval(this.eyeTimer);
+      this.eyeTimer = -1;
+    }
+  }
+
+  /**
+   * 读回护眼设置。
+   *
+   * 用户设过的强度/时段必须跨重启保留 —— 每次进阅读器都退回默认，
+   * 等于每次都要重调一遍，跟"没做这个功能"体感一样。
+   */
+  private async loadEyeSettings(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.Context;
+      this.eyeOn = (await AppPrefs.getNumber(ctx, PREF_EYE_ON, 0)) === 1;
+      this.eyeIntensity = clampIntensity(await AppPrefs.getNumber(ctx, PREF_EYE_INTENSITY,
+        EYE_DEFAULT_INTENSITY));
+      this.eyeAutoNight = (await AppPrefs.getNumber(ctx, PREF_EYE_AUTO_NIGHT, 0)) === 1;
+      this.eyeSchedule = (await AppPrefs.getNumber(ctx, PREF_EYE_SCHEDULE, 0)) === 1;
+      this.eyeStart = await AppPrefs.getString(ctx, PREF_EYE_START, '22:00');
+      this.eyeEnd = await AppPrefs.getString(ctx, PREF_EYE_END, '07:00');
+      this.refreshEyeActive();
+      if (this.eyeOn) {
+        this.startEyeTimer();
+      }
+    } catch (raw) {
+      // 读不出来就用默认值，不影响阅读
+      console.warn('[EYE] 读取护眼设置失败: ' + `${raw}`);
+    }
+  }
+
+  /** 保存护眼设置（开关/强度/跟随深色/时段任一变化都落盘） */
+  private persistEye(): void {
+    const ctx = getContext(this) as common.Context;
+    AppPrefs.setNumber(ctx, PREF_EYE_ON, this.eyeOn ? 1 : 0).catch((): void => {
+    });
+    AppPrefs.setNumber(ctx, PREF_EYE_INTENSITY, this.eyeIntensity).catch((): void => {
+    });
+    AppPrefs.setNumber(ctx, PREF_EYE_AUTO_NIGHT, this.eyeAutoNight ? 1 : 0).catch((): void => {
+    });
+    AppPrefs.setNumber(ctx, PREF_EYE_SCHEDULE, this.eyeSchedule ? 1 : 0).catch((): void => {
+    });
+    AppPrefs.setString(ctx, PREF_EYE_START, this.eyeStart).catch((): void => {
+    });
+    AppPrefs.setString(ctx, PREF_EYE_END, this.eyeEnd).catch((): void => {
+    });
+  }
+
+  private toggleEye(on: boolean): void {
+    this.eyeOn = on;
+    this.refreshEyeActive();
+    if (on) {
+      this.startEyeTimer();
+    } else {
+      this.stopEyeTimer();
+    }
+  }
+
   /* ─────────── 翻译 ─────────── */
 
   /** 打开翻译面板（复用同一个 bindSheet，靠 sheetMode 切内容） */
@@ -1718,6 +1840,122 @@ export struct ReaderPage {
             }
             .width('100%')
 
+            // 护眼（整屏滤光）：开关 + 强度 + 跟随深色 + 时段
+            Column() {
+              Row() {
+                Text('护眼滤光')
+                  .fontSize(14)
+                  .fontColor(this.vm.textColor())
+                if (this.eyeActive) {
+                  Text('生效中')
+                    .fontSize(12)
+                    .fontColor(this.vm.accentColor())
+                    .margin({ left: 8 })
+                }
+                Blank()
+                Toggle({ type: ToggleType.Switch, isOn: this.eyeOn })
+                  .onChange((on: boolean): void => {
+                    this.toggleEye(on);
+                    this.persistEye();
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              if (this.eyeOn) {
+                Row() {
+                  Text('强度')
+                    .fontSize(13)
+                    .fontColor(this.vm.secondaryColor())
+                  Slider({ value: this.eyeIntensity, min: 0, max: 100, step: 5 })
+                    .layoutWeight(1)
+                    .margin({ left: 8 })
+                    .selectedColor(this.vm.accentColor())
+                    .onChange((value: number): void => {
+                      this.eyeIntensity = clampIntensity(value);
+                      this.refreshEyeActive();
+                      this.persistEye();
+                    })
+                  Text(`${this.eyeIntensity}`)
+                    .fontSize(12)
+                    .fontColor(this.vm.secondaryColor())
+                    .width(30)
+                    .textAlign(TextAlign.End)
+                }
+                .width('100%')
+                .margin({ top: 4 })
+                .alignItems(VerticalAlign.Center)
+
+                Row() {
+                  Text('跟随深色')
+                    .fontSize(13)
+                    .fontColor(this.vm.secondaryColor())
+                    .layoutWeight(1)
+                  Toggle({ type: ToggleType.Switch, isOn: this.eyeAutoNight })
+                    .onChange((on: boolean): void => {
+                      this.eyeAutoNight = on;
+                      this.refreshEyeActive();
+                      this.persistEye();
+                    })
+                }
+                .width('100%')
+                .margin({ top: 4 })
+                .alignItems(VerticalAlign.Center)
+
+                Row() {
+                  Text('限定时段')
+                    .fontSize(13)
+                    .fontColor(this.vm.secondaryColor())
+                    .layoutWeight(1)
+                  Toggle({ type: ToggleType.Switch, isOn: this.eyeSchedule })
+                    .onChange((on: boolean): void => {
+                      this.eyeSchedule = on;
+                      this.refreshEyeActive();
+                      this.persistEye();
+                    })
+                }
+                .width('100%')
+                .margin({ top: 4 })
+                .alignItems(VerticalAlign.Center)
+
+                if (this.eyeSchedule) {
+                  Row() {
+                    TextInput({ text: this.eyeStart, placeholder: '22:00' })
+                      .height(34)
+                      .fontSize(13)
+                      .layoutWeight(1)
+                      .onChange((v: string): void => {
+                        this.eyeStart = v;
+                        this.refreshEyeActive();
+                        this.persistEye();
+                      })
+                    Text('到')
+                      .fontSize(12)
+                      .fontColor(this.vm.secondaryColor())
+                      .margin({ left: 8, right: 8 })
+                    TextInput({ text: this.eyeEnd, placeholder: '07:00' })
+                      .height(34)
+                      .fontSize(13)
+                      .layoutWeight(1)
+                      .onChange((v: string): void => {
+                        this.eyeEnd = v;
+                        this.refreshEyeActive();
+                        this.persistEye();
+                      })
+                  }
+                  .width('100%')
+                  .margin({ top: 6 })
+                  .alignItems(VerticalAlign.Center)
+                  Text('支持跨零点（如 22:00 到 07:00）；时间写错时按「不限制时段」处理')
+                    .fontSize(11)
+                    .fontColor(this.vm.secondaryColor())
+                    .width('100%')
+                    .margin({ top: 4 })
+                }
+              }
+            }
+            .width('100%')
+
             // 自动翻页：开关 + 间隔（间隔用 Button 循环，同翻页动画的理由）
             Row() {
               Text('自动翻页')
@@ -1987,6 +2225,15 @@ export struct ReaderPage {
           pageHeight: this.viewportHeight,
           active: this.curlActive
         })
+      }
+
+      // ②' 护眼叠加层：盖在正文上、菜单下，且**不吃点击**（hitTest Transparent）
+      if (this.eyeActive) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.eyeOverlayColor())
+          .hitTestBehavior(HitTestMode.Transparent)
       }
 
       // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
