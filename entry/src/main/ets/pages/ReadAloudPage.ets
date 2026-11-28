@@ -54,7 +54,9 @@ import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { CastSyntaxConfig, decodeCastSyntax } from '../core/CastSyntax';
 import { CastVoiceBinding, CastRuleSpec } from '../core/CastMarkup';
-import { RegexCastRuleDao, VoicePoolDao } from '../data/dao/VoiceDao';
+import { RegexCastRuleDao, VoicePoolDao, VoiceBindingDao, VoiceBindingRow } from '../data/dao/VoiceDao';
+import { CharacterProfileDao } from '../data/dao/BookLoreDao';
+import { BookCharacterProfile } from '../core/BookKnowledge';
 import { RegexCastRule } from '../core/RegexCastRule';
 import { VoicePool } from '../core/VoicePoolEntities';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
@@ -443,6 +445,9 @@ export struct ReadAloudPage {
       }).catch((e: Error) => {
         console.warn('[ReadAloud] 读多角色规则失败: ' + e.message);
       });
+      // 两个来源：cast_characters（多角色页，带声音池）+ book_voice_bindings
+      // （书籍语音绑定页，按角色 id 绑音色）。前者优先，后者作为兜底 ——
+      // 这样用户在「语音旁白」页选过的音色也能在多角色朗读里生效。
       return charDao.byBook(bookUrl).then((rows: CastCharacter[]) => {
         const bindings: CastVoiceBinding[] = [];
         for (let i = 0; i < rows.length; i++) {
@@ -452,10 +457,59 @@ export struct ReadAloudPage {
           }
           bindings.push(new CastVoiceBinding(c.name, c.poolLabel, c.voiceId, c.voiceEffect));
         }
-        session.setCastBindings(bindings);
+        return this.mergeVoiceBindings(store, bookUrl, bindings);
+      }).then((merged: CastVoiceBinding[]) => {
+        session.setCastBindings(merged);
       });
     }).catch((e: Error) => {
       console.warn('[ReadAloud] 读多角色配置失败: ' + e.message);
+    });
+  }
+
+  /**
+   * 把 book_voice_bindings（角色 id → 音色）并进绑定表。
+   * 已有同名同池的条目优先（用户在多角色页显式绑的），其余按角色名补一条（池标签留空）。
+   */
+  private mergeVoiceBindings(store: relationalStore.RdbStore, bookUrl: string,
+    base: CastVoiceBinding[]): Promise<CastVoiceBinding[]> {
+    const bindingDao: VoiceBindingDao = new VoiceBindingDao(store);
+    const profileDao: CharacterProfileDao = new CharacterProfileDao(store);
+    return bindingDao.byBook(bookUrl).then((rows: VoiceBindingRow[]) => {
+      const charRows: VoiceBindingRow[] = [];
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].subjectType === 'character' && rows[i].voiceId.trim().length > 0) {
+          charRows.push(rows[i]);
+        }
+      }
+      if (charRows.length === 0) {
+        return base;
+      }
+      return profileDao.byBook(bookUrl, false).then((profiles: BookCharacterProfile[]) => {
+        const nameOf: Map<string, string> = new Map<string, string>();
+        for (let i = 0; i < profiles.length; i++) {
+          nameOf.set(profiles[i].id, profiles[i].name);
+        }
+        const out: CastVoiceBinding[] = base.slice(0);
+        for (let i = 0; i < charRows.length; i++) {
+          const row: VoiceBindingRow = charRows[i];
+          const name: string | undefined = nameOf.get(row.subjectId);
+          if (name === undefined || name.trim().length === 0) {
+            continue;
+          }
+          let duplicated: boolean = false;
+          for (let j = 0; j < out.length; j++) {
+            if (out[j].name === name) {
+              duplicated = true;
+              break;
+            }
+          }
+          if (duplicated) {
+            continue;
+          }
+          out.push(new CastVoiceBinding(name, '', row.voiceId, ''));
+        }
+        return out;
+      });
     });
   }
 
