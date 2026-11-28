@@ -293,6 +293,20 @@ struct SearchPage {
     ));
     this.loadHistory();
     this.syncResults();
+    // 书架搜索框「从书源搜索」带关键词跳转过来：直接开搜，不让用户再输一遍。
+    // 路由参数是普通对象，ArkTS 不允许裸对象字面量，用 Record 类型接。
+    try {
+      const params: Record<string, Object> = router.getParams() as Record<string, Object>;
+      if (params !== undefined && params !== null) {
+        const incoming: Object | undefined = params['keyword'];
+        if (typeof incoming === 'string' && (incoming as string).trim().length > 0) {
+          this.query = (incoming as string).trim();
+          this.doSearch(this.query);
+        }
+      }
+    } catch (e) {
+      console.error('[SearchPage] 读取路由参数失败: ' + `${e}`);
+    }
   }
 
   aboutToDisappear(): void {

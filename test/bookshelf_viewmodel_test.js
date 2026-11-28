@@ -56,6 +56,11 @@ function loadEts(file) {
   const code = transpile(file);
   const fn = new Function('exports', 'module', 'require', code);
   const req = (spec) => {
+    // 真机 kit 模块在 Node 里没有实体：统一返回空桩。
+    // BookInfoViewModel → HttpClient → @kit.NetworkKit 这类链式依赖不该让测试挂掉。
+    if (typeof spec === 'string' && spec.startsWith('@kit.')) {
+      return {};
+    }
     const target = resolveEts(file, spec);
     if (target === null) {
       return require(spec);

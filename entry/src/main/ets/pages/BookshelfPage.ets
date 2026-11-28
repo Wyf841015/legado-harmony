@@ -244,6 +244,45 @@ struct BookshelfPage {
     this.vm.setSearchMode(!this.vm.searchMode);
   }
 
+  /** 从书源网络搜索书籍：带当前关键词跳 SearchPage，由它并发请求各启用书源 */
+  private openSourceSearch(): void {
+    const params: Record<string, Object> = { 'keyword': this.vm.keyword.trim() };
+    router.pushUrl({ url: 'pages/SearchPage', params: params }).catch((e: Error) => {
+      ToastHelper.short(`打开书源搜索失败：${e.message}`);
+    });
+  }
+
+  /** 统一跳转，失败给明确提示 */
+  private navTo(url: string): void {
+    router.pushUrl({ url: url }).catch((e: Error) => {
+      ToastHelper.short(`打开失败：${e.message}`);
+    });
+  }
+
+  /** 更新目录：逐本触发目录刷新（上游 RefreshToc），失败书给出提示 */
+  private refreshToc(): void {
+    const books = this.vm.selectedBooks();
+    const targets = books.length > 0 ? books : this.vm.allVisibleBooksForToc();
+    if (targets.length === 0) {
+      ToastHelper.short('书架为空，无需更新目录');
+      return;
+    }
+    ToastHelper.short(`开始更新 ${targets.length} 本的目录`);
+    this.vm.refreshToc(targets.map((b) => b.bookUrl))
+      .then((n: number) => { ToastHelper.short(`已更新 ${n} 本目录`); })
+      .catch((raw: ESObject) => { this.reportError(raw); });
+  }
+
+  /** 导出书单：走已有备份页（导出书源同链路） */
+  private exportBookshelf(): void {
+    this.navTo('pages/BackupPage');
+  }
+
+  /** 导入书单：走已有备份页（导入书源同链路） */
+  private importBookshelf(): void {
+    this.navTo('pages/BackupPage');
+  }
+
   private toggleLayout(): void {
     this.vm.toggleLayout();
     this.vm.setViewportWidth(this.viewWidth);
@@ -473,41 +512,19 @@ struct BookshelfPage {
           .borderRadius(CIRCLE_BTN_SIZE / 2)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .accessibilityDescription('更多菜单')
+          // 对齐上游 legado BookshelfScreen.kt 的 moreActions（11 项，顺序一致）
           .bindMenu([
-            {
-              value: this.vm.layout === ShelfLayoutMode.GRID ? '切换为列表' : '切换为网格',
-              action: () => {
-                this.toggleLayout();
-              }
-            },
-            {
-              value: '排序',
-              action: () => {
-                this.showSortPanel = true;
-              }
-            },
-            {
-              value: '进入多选',
-              action: () => {
-                this.vm.enterEditMode();
-              }
-            },
-            {
-              value: '导入本地书籍',
-              action: () => {
-                router.pushUrl({ url: 'pages/ImportLocalPage' }).catch((e: Error) => {
-                  ToastHelper.short(`打开失败：${e.message}`);
-                });
-              }
-            },
-            {
-              value: '导入远程书籍',
-              action: () => {
-                router.pushUrl({ url: 'pages/ImportRemotePage' }).catch((e: Error) => {
-                  ToastHelper.short(`打开失败：${e.message}`);
-                });
-              }
-            }
+            { value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
+            { value: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
+            { value: '更新目录', action: () => { this.refreshToc(); } },
+            { value: '布局设置', action: () => { this.showSortPanel = true; } },
+            { value: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
+            { value: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
+            { value: '选择模式', action: () => { this.vm.enterEditMode(); } },
+            { value: '书架管理', action: () => { this.navTo('pages/CacheManagePage'); } },
+            { value: '导出书单', action: () => { this.exportBookshelf(); } },
+            { value: '导入书单', action: () => { this.importBookshelf(); } },
+            { value: '日志', action: () => { this.navTo('pages/ReadRecordPage'); } }
           ])
       }
     }
@@ -533,6 +550,17 @@ struct BookshelfPage {
         .layoutWeight(1)
         .onChange((value: string) => {
           this.vm.setKeyword(value);
+        })
+      // 上游 legado 搜索走「网络搜索页」：书架本地过滤之外，必须能从书源搜书。
+      // 之前 SearchPage 已实现却无任何入口（死页），这里补上唯一入口。
+      Text('书源搜索')
+        .fontSize(CELL_META_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 4 })
+        .accessibilityDescription('从书源网络搜索书籍')
+        .onClick(() => {
+          this.openSourceSearch();
         })
     }
     .width('100%')

@@ -50,6 +50,9 @@ import {
   BOOK_GROUP_ID_VIDEO,
 } from '../core/BookGroup';
 import { StringUtils } from '../utils/StringUtils';
+import { BookInfoViewModel } from './BookInfoViewModel';
+import { ChapterRepository } from '../data/repository/ChapterRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 
 /* ═══════════════════════ 常量 ═══════════════════════ */
 
@@ -876,6 +879,54 @@ export class BookshelfViewModel {
    * 批量删除：books 表整行删除（+ 目录）。
    * 返回删除本数；选中为空时是 0，不做任何 IO。
    */
+  /** 当前可见的全部书（更新目录用：没勾书就更新全部可见书） */
+  allVisibleBooksForToc(): BookShelfItem[] {
+    const cells: ShelfBookCell[] = this.dataSource.snapshot();
+    const out: BookShelfItem[] = [];
+    for (let i = 0; i < cells.length; i++) {
+      const item: BookShelfItem | null = this.findBook(cells[i].bookUrl);
+      if (item !== null && item.canUpdate) {
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 更新目录：逐本走 BookInfoViewModel.openBook + loadDetail(true) 真实重拉目录并入库。
+   * 本地书没有书源，canUpdate=false 跳过；返回成功本数。
+   */
+  async refreshToc(bookUrls: string[]): Promise<number> {
+    let ok: number = 0;
+    for (let i = 0; i < bookUrls.length; i++) {
+      const item: BookShelfItem | null = this.findBook(bookUrls[i]);
+      if (item === null || !item.canUpdate) {
+        continue;
+      }
+      try {
+        const vm: BookInfoViewModel = new BookInfoViewModel();
+        vm.attachRepositories(
+          BookRepository.fromProvider(),
+          ChapterRepository.fromProvider(),
+          BookSourceRepository.fromProvider()
+        );
+        const opened: boolean = await vm.openBook(item.bookUrl);
+        if (opened) {
+          const done: boolean = await vm.loadDetail(true);
+          if (done) {
+            ok++;
+          }
+        }
+      } catch (e) {
+        console.error('[BookshelfVM] 更新目录失败 ' + item.name + ': ' + `${e}`);
+      }
+    }
+    if (ok > 0) {
+      await this.loadBooks();
+    }
+    return ok;
+  }
+
   async deleteSelected(): Promise<number> {
     const urls: string[] = this.selectedUrls.slice();
     if (urls.length === 0) {

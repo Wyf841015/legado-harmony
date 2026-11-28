@@ -128,6 +128,11 @@ struct ImportLocalPage {
     this.toc = null;
     this.phase = ImportPhase.IDLE;
     try {
+      // 兜底：EntryAbility 没有统一注入 FileUtils 目录，这里不初始化的话
+      // filesDir() 返回空串 → mkdirSync('/books') → Permission denied（真机实测）。
+      if (!FileUtils.isInited()) {
+        FileUtils.initWithContext(getContext(this) as common.Context);
+      }
       const ctx = getContext(this) as common.UIAbilityContext;
       const options = new picker.DocumentSelectOptions();
       options.maxSelectNumber = 1;

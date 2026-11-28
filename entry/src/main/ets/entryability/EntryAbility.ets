@@ -18,6 +18,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
+import { FileUtils } from '../utils/FileUtils';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -48,6 +49,11 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate<Md3ColorScheme>(APP_COLOR_SCHEME_KEY,
       ColorSchemes.forDark(false, DEFAULT_COLOR_SCHEME_NAME));
     AppStorage.setOrCreate<string>(APP_COLOR_SCHEME_NAME_KEY, DEFAULT_COLOR_SCHEME_NAME);
+
+    // 沙箱目录必须在任何页面用 filesDir/cacheDir 之前注入（根治 Permission denied）：
+    // 之前只在 BookInfoPage/FileManagePage 各自兜底，ImportLocalPage 漏掉后
+    // filesDir() 返回空串 → mkdirSync('/books') → 选择文件失败：Permission denied。
+    FileUtils.initWithContext(this.context);
 
     // 数据库初始化放在这里（不是 onWindowStageCreate）：
     // 页面 build 期间就要查书架，早一点开始能少一次等待
