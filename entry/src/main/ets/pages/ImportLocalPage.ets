@@ -244,6 +244,134 @@ struct ImportLocalPage {
     });
   }
 
+  /**
+   * 批量导入：一次最多选 20 个文件，逐个「复制进沙箱 → 解析目录 → 入库」。
+   * 任一文件失败不影响其他文件，最后汇总成功/失败条数。
+   * 与单选流程的区别：不逐本编辑书名/作者，书名取解析结果或文件名，作者取解析结果。
+   */
+  private async batchImport(): Promise<void> {
+    if (this.repo === null) {
+      ToastHelper.short('数据库还没就绪');
+      return;
+    }
+    if (this.batching) {
+      return;
+    }
+    this.errorText = '';
+    this.batchResults = [];
+    this.batching = true;
+    try {
+      if (!FileUtils.isInited()) {
+        FileUtils.initWithContext(getContext(this) as common.Context);
+      }
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 20;
+      options.fileSuffixFilters = ['.txt', '.epub', '.mobi', '.pdf', '.umd', '.md'];
+      const documentPicker = new picker.DocumentViewPicker(ctx);
+      const selected: string[] = await documentPicker.select(options);
+      if (selected.length === 0) {
+        return;
+      }
+      let okCount: number = 0;
+      let failCount: number = 0;
+      for (let i = 0; i < selected.length; i++) {
+        const uri: string = selected[i];
+        const name: string = baseNameOf(uri);
+        try {
+          const target: string = this.copyIntoBox(uri, name);
+          const result: LocalBookTocResult = await LocalBookLoader.loadToc(target);
+          if (result.error.length > 0 || result.chapters.length === 0) {
+            failCount++;
+            this.batchResults = this.batchResults.concat(
+              [`✗ ${name}：${result.error.length > 0 ? result.error : '没有解析到章节'}`]);
+            continue;
+          }
+          const book: Book = new Book();
+          book.bookUrl = target;
+          const fallback: string = name.lastIndexOf('.') > 0 ? name.substring(0, name.lastIndexOf('.')) : name;
+          book.name = result.title.length > 0 ? result.title : fallback;
+          book.author = result.author;
+          book.origin = BOOK_LOCAL_TAG;
+          book.originName = '本地';
+          book.type = result.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT;
+          book.charset = result.charset;
+          book.intro = result.intro;
+          book.coverUrl = result.coverPath;
+          book.totalChapterNum = result.chapters.length;
+          book.latestChapterTitle = result.chapters[result.chapters.length - 1].title;
+          book.canUpdate = false;
+          book.latestChapterTime = Date.now();
+          book.order = 0;
+          await this.repo.addBook(book, result.chapters);
+          okCount++;
+          this.batchResults = this.batchResults.concat(
+            [`✓ ${book.name}（${result.chapters.length} 章）`]);
+        } catch (raw) {
+          failCount++;
+          this.batchResults = this.batchResults.concat(
+            [`✗ ${name}：${raw instanceof Error ? raw.message : String(raw)}`]);
+        }
+      }
+      ToastHelper.short(`批量导入完成：成功 ${okCount} 本，失败 ${failCount} 本`);
+    } catch (raw) {
+      this.errorText = `批量导入失败：${raw instanceof Error ? raw.message : String(raw)}`;
+    } finally {
+      this.batching = false;
+    }
+  }
+
+  @Builder
+  batchCard() {
+    Column() {
+      Row() {
+        Text('批量导入')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        if (this.batching) {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color(this.colors.primary)
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text('一次最多选 20 个文件；书名取解析结果或文件名，不逐本编辑')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 4, bottom: 10 })
+
+      Button(this.batching ? '正在导入…' : '选择多个文件')
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .width('100%')
+        .height(40)
+        .enabled(!this.batching)
+        .onClick((): void => {
+          this.batchImport();
+        })
+
+      if (this.batchResults.length > 0) {
+        ForEach(this.batchResults, (line: string) => {
+          Text(line)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(line.startsWith('✓') ? this.colors.onSurfaceVariant : this.colors.error)
+            .width('100%')
+            .margin({ top: 6 })
+        }, (line: string, idx: number) => `batch-${idx}-${line.length}`)
+      }
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
+  }
+
   build() {
     Column() {
       this.topBar()
@@ -251,6 +379,7 @@ struct ImportLocalPage {
       Scroll() {
         Column() {
           this.pickCard()
+          this.batchCard()
 
           if (this.phase === ImportPhase.PARSING) {
             this.hintCard('正在解析目录…', '大文件（几十 MB 的 TXT / EPUB）需要几秒')
@@ -509,6 +638,10 @@ struct ImportLocalPage {
     .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.08))
   }
 
+  /** 批量导入结果行 */
+  @State private batchResults: string[] = [];
+  @State private batching: boolean = false;
+
   @Builder
   formatsCard() {
     Column() {
@@ -520,7 +653,7 @@ struct ImportLocalPage {
       Text('· 选中的文件会被复制进应用目录，之后不再依赖原文件位置\n'
         + '· TXT 按「第X章 / 卷」等规则切分，规则可在 我的 → TXT 目录规则 调整\n'
         + '· PDF 按页切分并以图片方式阅读；EPUB 保留其自带目录\n'
-        + '· 批量多选导入尚未移植')
+        + '· 批量导入不提供逐本编辑，需要改书名请用上面的单本导入')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
