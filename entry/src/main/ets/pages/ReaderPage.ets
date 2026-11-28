@@ -30,6 +30,10 @@ import {
   isEyeProtectionActive, filterColorForIntensity, nowMinutesOf, clampIntensity,
   EYE_DEFAULT_INTENSITY, EyeFilterColor
 } from '../core/EyeProtection';
+import {
+  charsetLabel, nextCharset, canonicalCharset, shouldOfferCharset, looksGarbled,
+  charsetSwitchTip
+} from '../core/LocalCharset';
 import { GoogleTranslateEngine, detectLanguage, TARGET_LANGUAGES } from '../translate/TranslateEngine';
 import { TranslateBatcher, BatchConfig, TranslateOutcome } from '../translate/TranslateBatcher';
 import { TranslateCache } from '../translate/TranslateCache';
@@ -179,6 +183,9 @@ export struct ReaderPage {
   private eyeTimer: number = -1;
   @State private eyeActive: boolean = false;
   @State private refreshingChapter: boolean = false;
+  /** 本地书编码切换中的标记与提示 */
+  @State private charsetBusy: boolean = false;
+  @State private charsetTip: string = '';
   @State private refreshChapterTip: string = '';
 
   /**
@@ -1086,6 +1093,33 @@ export struct ReaderPage {
     }
   }
 
+  /* ─────────── 本地书编码 ─────────── */
+
+  /**
+   * 换一个编码重读当前章（本地 TXT 专用）。
+   *
+   * 本地书没有响应头可判编码，导入时猜错就整本乱码；上游把这个动作限定在 isLocalBook。
+   * 切换后落库 + 删本章缓存 + 重读，并用 looksGarbled 判断"这次像不像正常了"。
+   */
+  private async switchCharset(): Promise<void> {
+    if (this.charsetBusy || !shouldOfferCharset(this.vm.isLocalBook)) {
+      return;
+    }
+    this.charsetBusy = true;
+    const target: string = nextCharset(this.vm.bookCharset);
+    this.charsetTip = `正在按 ${charsetLabel(target)} 重新解码…`;
+    try {
+      const text: string = await this.vm.changeLocalCharset(target);
+      const garbled: boolean = looksGarbled(text);
+      this.charsetTip = charsetSwitchTip(target, garbled);
+    } catch (raw) {
+      const err = raw as Error;
+      this.charsetTip = `切换失败：${err.message}`;
+    } finally {
+      this.charsetBusy = false;
+    }
+  }
+
   /* ─────────── 护眼（整屏滤光）─────────── */
 
   /**
@@ -1889,6 +1923,39 @@ export struct ReaderPage {
               }, (type: number) => `convert-${type}`)
             }
             .width('100%')
+
+            // 本地书编码（网络书有响应头可判，只有本地 TXT 需要手动切）
+            if (shouldOfferCharset(this.vm.isLocalBook)) {
+              Row() {
+                Text('本地书编码')
+                  .fontSize(14)
+                  .fontColor(this.vm.textColor())
+                Blank()
+                Text(charsetLabel(this.vm.bookCharset))
+                  .fontSize(12)
+                  .fontColor(this.vm.accentColor())
+                  .margin({ right: 8 })
+                Button(this.charsetBusy ? '切换中…' : '换编码')
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .height(34)
+                  .fontSize(13)
+                  .fontColor(this.vm.accentColor())
+                  .enabled(!this.charsetBusy)
+                  .onClick((): void => {
+                    this.switchCharset();
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              if (this.charsetTip.length > 0) {
+                Text(this.charsetTip)
+                  .fontSize(11)
+                  .fontColor(this.vm.secondaryColor())
+                  .width('100%')
+                  .margin({ top: 2 })
+              }
+            }
 
             // 护眼（整屏滤光）：开关 + 强度 + 跟随深色 + 时段
             Column() {

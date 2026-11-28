@@ -720,6 +720,41 @@ export class ReadBookViewModel {
 
   /** 只重载当前章（正文拉取失败后的「重试」按钮） */
   /**
+   * 切换本地书编码并重读当前章（上游 read menu 的 `charset` 动作）。
+   *
+   * 本地 TXT 没有响应头/meta 可判编码，导入时猜错就整本乱码；
+   * 上游把这个动作限定在 isLocalBook。这里做三件事：
+   * ① 改 book.charset 并**落库**（否则下次打开又回到旧编码）
+   * ② 删本章磁盘缓存（缓存里存的是按旧编码解出的乱码文本）
+   * ③ 重读当前章，返回新正文供调用方判乱码
+   */
+  /** 当前本地书编码（页面显示用；未打开书时按 UTF-8） */
+  get bookCharset(): string {
+    const book = this.book;
+    if (book === null || book.charset.length === 0) {
+      return 'UTF-8';
+    }
+    return book.charset;
+  }
+
+  async changeLocalCharset(charset: string): Promise<string> {
+    const book = this.book;
+    if (book === null || !this.isLocalBook) {
+      return '';
+    }
+    book.charset = charset;
+    try {
+      await this.requireBookRepo().updateBook(book);
+    } catch (raw) {
+      console.warn('[CHARSET] 保存编码失败: ' + reasonOf(raw));
+    }
+    await ChapterCache.removeChapter(this.bookUrl, this.clampIndex(this.chapterIndex));
+    this.processedCache.clear();
+    await this.loadChapter(this.chapterIndex, true);
+    return this.paragraphs.join('\n');
+  }
+
+  /**
    * 重取当前章正文（上游 refresh_current）。
    *
    * 与 reloadChapter 的区别是**关键的那一步**：先把这一章的磁盘缓存删掉。
