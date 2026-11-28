@@ -139,6 +139,10 @@
     {
       "name": "divider",
       "value": "#33FFFFFF"
+    },
+    {
+      "name": "warning",
+      "value": "#FFB020"
     }
   ]
 }

@@ -170,7 +170,9 @@ export const SETTINGS_PRIVATE_GROUPS: SettingGroup[] = [
   new SettingGroup('数据保护', [
     sw('setting.private.hideRecent', '隐藏最近阅读', '首页不显示最近阅读卡片', false),
     sw('setting.private.maskTitles', '隐藏书名', '书架与列表里书名打码，需长按才显示', false),
-    sw('setting.private.disableCrashReport', '禁用崩溃上报', '关闭后崩溃信息只留在本机', false),
+    // 原文案写「禁用崩溃上报」但本应用从来没有上报，崩溃记录只写本机；
+    // 这个开关实际控制的是「要不要留本机记录」，所以文案照实写
+    sw('setting.private.disableCrashReport', '禁用崩溃记录', '关闭后崩溃不再写入本机记录（可在「关于 → 崩溃报告」查看已有记录）', false),
   ]),
   new SettingGroup('网络', [
     sw('setting.private.blockPrivateNet', '禁止访问局域网', '书源请求禁止指向 192.168/10.x 等私网地址', false),

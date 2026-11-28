@@ -142,6 +142,44 @@ struct AboutPage {
           // ── 第三方组件 ──
           this.card('开源与第三方组件', this.thirdParty())
 
+          // ── 诊断（崩溃报告入口）──
+          Column() {
+            Text('诊断')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 8 })
+            Row() {
+              Text('崩溃报告')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+              Text('查看')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.primary)
+              HIcon({ name: 'right', iconSize: 16, color: this.colors.onSurfaceVariant })
+                .margin({ left: 4 })
+            }
+            .width('100%')
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => {
+              router.pushUrl({ url: 'pages/CrashReportPage' }).catch((raw: Error): void => {
+                console.error('[AboutPage] 打开崩溃报告失败: ' + raw.message);
+              });
+            })
+            Text('崩溃时会在本机留一份记录，方便排查；只存本机，不上报')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ top: 2 })
+          }
+          .width('100%')
+          .padding(HMOS_GAP_CARD)
+          .margin({ top: HMOS_GAP_CARD })
+          .borderRadius(HMOS_RADIUS_CARD)
+          .backgroundColor(this.colors.surfaceContainerLow)
+
           // ── 致谢 ──
           Column() {
             Text('致谢')

@@ -15,7 +15,12 @@ import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { setSourceJsRuntime } from '../core/BaseSource';
 import { SOURCE_JS_RUNTIME } from '../rule/js/SourceJsRuntimeImpl';
-import { AbilityConstant, UIAbility, Want, common } from '@kit.AbilityKit';
+import {
+  installCrashHandler, setCrashContext, setCrashScene, loadSettingIntoFlag
+} from '../service/CrashRecorder';
+import { CrashContext } from '../core/CrashLog';
+import { AbilityConstant, UIAbility, Want, common, bundleManager } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -48,6 +53,23 @@ export default class EntryAbility extends UIAbility {
     // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
     // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
     setSourceJsRuntime(SOURCE_JS_RUNTIME);
+
+    // 崩溃捕获：捕获 JS 未捕获异常写本机记录（沙箱 filesDir/crashes/），不上报。
+    // 注册后崩溃不会自动退出应用，所以必须尽早装 —— 晚装就漏掉启动期崩溃。
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      setCrashContext(new CrashContext(info.versionName, deviceInfo.productModel,
+        `${deviceInfo.osFullName}`, ''));
+    } catch (raw) {
+      console.warn('[EntryAbility] 读取版本/设备信息失败（崩溃记录将缺少这些字段）: ' + raw);
+    }
+    setCrashScene('启动');
+    // 读「禁用崩溃记录」开关（默认开）。设置页切换时也会立即生效，不必重启。
+    loadSettingIntoFlag(this.context).catch((e: Error): void => {
+      console.warn('[EntryAbility] 读崩溃记录开关失败: ' + e.message);
+    });
+    installCrashHandler();
     // 翻页动画档位：preferences 落盘（AppStorage 只是进程内镜像）
     // 0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画
     AppStorage.setOrCreate('readerPageFlipMode', 0);

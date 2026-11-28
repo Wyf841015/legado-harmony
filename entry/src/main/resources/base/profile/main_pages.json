@@ -65,6 +65,7 @@
     "pages/CastCapsuleStylePage",
     "pages/SourceDebugPage",
     "pages/GroupManagePage",
-    "pages/AddBookUrlPage"
+    "pages/AddBookUrlPage",
+    "pages/CrashReportPage"
   ]
 }

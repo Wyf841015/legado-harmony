@@ -15,6 +15,7 @@ import { HIcon } from './HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from './ToastHelper';
+import { setCrashRecordingEnabled, SETTING_KEY_DISABLE_CRASH_REPORT } from '../service/CrashRecorder';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -158,6 +159,10 @@ export struct SettingsListShell {
     AppPrefs.setNumber(ctx, `${key}.b`, value ? 1 : 0).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });
+    // 少数开关需要**立即**影响运行时行为（不等下次启动）
+    if (key === SETTING_KEY_DISABLE_CRASH_REPORT) {
+      setCrashRecordingEnabled(!value);
+    }
   }
 
   /** 写文本并落盘 */
