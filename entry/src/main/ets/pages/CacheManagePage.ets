@@ -14,6 +14,13 @@
  */
 
 import { HIcon } from '../ui/HarmonyIcon';
+import {
+  OrphanCacheRow, OrphanScanResult, classifyCacheEntries, selectedUrls,
+  toggleRow, toggleAllRows, confirmText, deleteSummary, formatBytes
+} from '../core/CacheMaintenance';
+import { ChapterCache } from '../service/ChapterCache';
+import { BookDao } from '../data/dao/BookDao';
+import { DbProvider } from '../data/db/DbProvider';
 import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
   MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -34,6 +41,111 @@ struct CacheManagePage {
   @State private searchInput: string = '';
   /** 全部清理二次确认（Stack 遮罩自绘，见 BookshelfPage 同款模式） */
   @State private showClearAllConfirm: boolean = false;
+  /** 孤立缓存维护：扫描结果与忙碌态 */
+  @State private orphanScan: OrphanScanResult | null = null;
+  @State private orphanScanning: boolean = false;
+  @State private orphanDeleting: boolean = false;
+  @State private orphanTip: string = '';
+
+
+  /* ═══════════ 孤立缓存维护（上游 CacheMaintenanceScreen）═══════════ */
+
+  /**
+   * 扫描孤立缓存：磁盘上的章节缓存 vs 书架里的书。
+   *
+   * 删书不会自动删缓存，长期下来缓存目录里会留一堆「某书_ab12cd34」的目录，
+   * 而按书列表只显示书架里还在的书 —— 这些孤儿原来永远清不掉。
+   */
+  private async scanOrphans(): Promise<void> {
+    if (this.orphanScanning) {
+      return;
+    }
+    this.orphanScanning = true;
+    this.orphanTip = '正在扫描磁盘缓存…';
+    try {
+      const entries = await ChapterCache.bookEntries();
+      const store = await DbProvider.awaitStore();
+      const shelf = await new BookDao(store).getAll();
+      const urls: string[] = [];
+      for (let i = 0; i < shelf.length; i++) {
+        if (shelf[i].bookUrl.length > 0) {
+          urls.push(shelf[i].bookUrl);
+        }
+      }
+      const result: OrphanScanResult = classifyCacheEntries(entries, urls);
+      this.orphanScan = result;
+      this.orphanTip = result.summary();
+    } catch (raw) {
+      const err = raw as Error;
+      this.orphanTip = `扫描失败：${err.message}`;
+    } finally {
+      this.orphanScanning = false;
+    }
+  }
+
+  /** 删除前二次确认（删文件，必须让用户看清删多少） */
+  private confirmDeleteOrphans(): void {
+    const scan = this.orphanScan;
+    if (scan === null) {
+      return;
+    }
+    AlertDialog.show({
+      title: '清理孤立缓存',
+      message: confirmText(scan.orphans),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: { value: '取消', action: (): void => {} },
+      secondaryButton: {
+        value: '清理',
+        fontColor: Color.Red,
+        action: (): void => {
+          this.deleteSelectedOrphans();
+        }
+      }
+    });
+  }
+
+  /** 删除勾选的孤立缓存 */
+  private async deleteSelectedOrphans(): Promise<void> {
+    const scan = this.orphanScan;
+    if (scan === null || this.orphanDeleting) {
+      return;
+    }
+    const urls: string[] = selectedUrls(scan.orphans);
+    if (urls.length === 0) {
+      this.orphanTip = '还没有勾选任何书';
+      return;
+    }
+    this.orphanDeleting = true;
+    let done: number = 0;
+    let bytes: number = 0;
+    let failed: number = 0;
+    try {
+      for (let i = 0; i < scan.orphans.length; i++) {
+        const row: OrphanCacheRow = scan.orphans[i];
+        if (!row.selected || row.bookUrl.length === 0) {
+          continue;
+        }
+        try {
+          const ok: boolean = await ChapterCache.removeBook(row.bookUrl);
+          if (ok) {
+            done += 1;
+            bytes += row.bytes;
+          } else {
+            failed += 1;
+          }
+        } catch (raw) {
+          failed += 1;
+        }
+      }
+      this.orphanTip = deleteSummary(done, bytes, failed);
+    } finally {
+      this.orphanDeleting = false;
+      // 重新扫描：删完的要从列表里消失
+      this.orphanScan = null;
+      await this.scanOrphans();
+    }
+  }
 
   aboutToAppear(): void {
     this.ageInput = String(this.vm.ageDays);
@@ -141,6 +253,112 @@ struct CacheManagePage {
           .width('100%').padding(16)
           .backgroundColor($r('app.color.card_bg'))
           .borderRadius(16)
+
+          // ── 孤立缓存维护卡（删书不会删缓存，这些只能在这里清）──
+          Column() {
+            Row() {
+              Text('孤立缓存').fontSize(16).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text1'))
+              Blank()
+              Button(this.orphanScanning ? '扫描中…' : '扫描')
+                .height(36)
+                .enabled(!this.orphanScanning && !this.orphanDeleting)
+                .onClick((): void => {
+                  this.scanOrphans();
+                })
+            }
+            .width('100%')
+
+            Text(this.orphanTip.length > 0
+              ? this.orphanTip
+              : '已从书架删除的书，其章节缓存不会自动清理，长期占用空间')
+              .fontSize(12)
+              .fontColor($r('app.color.text3'))
+              .width('100%')
+              .margin({ top: 6 })
+
+            if (this.orphanScan !== null && this.orphanScan.hasOrphans()) {
+              Row() {
+                Text(`共 ${this.orphanScan.orphans.length} 本 · ${formatBytes(this.orphanScan.orphanBytes())}`)
+                  .fontSize(13)
+                  .fontColor($r('app.color.text2'))
+                Blank()
+                Text(selectedUrls(this.orphanScan.orphans).length === this.orphanScan.orphans.length
+                  ? '取消全选' : '全选')
+                  .fontSize(13)
+                  .fontColor($r('app.color.brand'))
+                  .height(32)
+                  .padding({ left: 8, right: 8 })
+                  .onClick((): void => {
+                    const scan = this.orphanScan;
+                    if (scan === null) {
+                      return;
+                    }
+                    const allSelected: boolean =
+                      selectedUrls(scan.orphans).length === scan.orphans.length;
+                    // 必须换成新对象：原地改字段 @State 不重渲染（见 core/CacheMaintenance 注释）
+                    this.orphanScan = toggleAllRows(scan, !allSelected);
+                  })
+              }
+              .width('100%')
+              .margin({ top: 8 })
+
+              ForEach(this.orphanScan.orphans, (row: OrphanCacheRow, index: number) => {
+                Row() {
+                  Checkbox()
+                    .select(row.selected)
+                    .onChange((checked: boolean): void => {
+                      const scan = this.orphanScan;
+                      if (scan === null) {
+                        return;
+                      }
+                      this.orphanScan = toggleRow(scan, index, checked);
+                    })
+                  Column() {
+                    Text(row.displayName())
+                      .fontSize(13)
+                      .fontColor($r('app.color.text1'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(`${row.chapterCount} 章 · ${formatBytes(row.bytes)}`)
+                      .fontSize(11)
+                      .fontColor($r('app.color.text3'))
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  .margin({ left: 6 })
+                }
+                .width('100%')
+                .padding({ top: 6, bottom: 6 })
+              }, (row: OrphanCacheRow, index: number) => `orphan-${index}-${row.dirName}`)
+
+              Button(this.orphanDeleting ? '清理中…' : '清理所选')
+                .height(38)
+                .width('100%')
+                .enabled(!this.orphanDeleting)
+                .margin({ top: 8 })
+                .onClick((): void => {
+                  if (selectedUrls(this.orphanScan === null ? [] : this.orphanScan.orphans).length === 0) {
+                    this.orphanTip = '还没有勾选任何书';
+                    return;
+                  }
+                  this.confirmDeleteOrphans();
+                })
+            }
+
+            // meta 缺失的目录：bookUrl 判断不出来，不擅自删
+            if (this.orphanScan !== null && this.orphanScan.unknown.length > 0) {
+              Text(`${this.orphanScan.unknown.length} 个缓存目录缺少元数据，无法判断属于哪本书，已跳过（不自动删除）`)
+                .fontSize(11)
+                .fontColor($r('app.color.text3'))
+                .width('100%')
+                .margin({ top: 8 })
+            }
+          }
+          .width('100%').padding(16)
+          .backgroundColor($r('app.color.card_bg'))
+          .borderRadius(16)
+          .margin({ top: 12 })
 
           // ── 清理设置卡 ──
           Column() {
