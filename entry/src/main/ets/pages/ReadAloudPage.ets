@@ -43,6 +43,7 @@ import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } 
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { SpeechSegment } from '../readaloud/SpeechSplitter';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
+import { AudioDownloadResult, ChapterAudioProgress } from '../data/dao/ReadAloudAudioDownloadDao';
 import {
   PageAloudListener,
   ReadAloudRouteParams,
@@ -123,6 +124,11 @@ export struct ReadAloudPage {
   /** 当前章标题 / 章序号文案 */
   @State private chapterTitle: string = '';
   @State private chapterNumber: string = '';
+  /** 当前章序号（下载音频用） */
+  @State private currentChapterIndex: number = 0;
+  /** 下载本章音频 */
+  @State private audioDownloading: boolean = false;
+  @State private audioTip: string = '';
   /** 当前段在章内的下标（0 基）与段总数 */
   @State private segmentIndex: number = -1;
   @State private segmentTotal: number = 0;
@@ -361,6 +367,9 @@ export struct ReadAloudPage {
 
   /** 位置 → 章信息 / 段下标 / 高亮行 / 进度 */
   private applyPosition(position: ReadAloudPosition): void {
+    if (position.chapterIndex >= 0) {
+      this.currentChapterIndex = position.chapterIndex;
+    }
     this.chapterTitle = ReadAloudText.chapterText(position);
     this.chapterNumber = ReadAloudText.chapterNumberText(position.chapterIndex);
     this.segmentIndex = position.isValid() ? position.segmentIndex : -1;
@@ -511,6 +520,82 @@ export struct ReadAloudPage {
         return out;
       });
     });
+  }
+
+  /**
+   * 下载本章音频：把这一章每句先合成落盘，之后断网也能听、且播放时直接命中缓存。
+   * 与播放共用同一套缓存 key（engineKey/voice/speed），不会重复合成。
+   */
+  private async downloadChapterAudio(): Promise<void> {
+    if (this.audioDownloading) {
+      return;
+    }
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      this.audioTip = '朗读会话还没初始化好，稍后再试';
+      return;
+    }
+    this.audioDownloading = true;
+    this.audioTip = '准备中…';
+    try {
+      const result: AudioDownloadResult | null = await session.downloadChapterAudio(
+        this.currentChapterIndex,
+        (p: ChapterAudioProgress): void => {
+          this.audioTip = `已合成 ${p.done}/${p.total}（${p.percent()}%）`;
+        });
+      if (result === null) {
+        this.audioTip = session.lastError().length > 0
+          ? session.lastError() : '下载失败';
+      } else if (result.total === 0) {
+        this.audioTip = '这一章没有可朗读的内容';
+      } else if (result.complete()) {
+        this.audioTip = `完成：${result.saved} 句已缓存`;
+      } else {
+        this.audioTip = `部分完成：${result.saved}/${result.total} 句`
+          + (result.lastError.length > 0 ? `，最近错误：${result.lastError}` : '');
+      }
+    } finally {
+      this.audioDownloading = false;
+    }
+  }
+
+  /** 「下载本章音频」卡片 */
+  @Builder
+  audioDownloadCard() {
+    Column() {
+      Row() {
+        Text('离线音频')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Button(this.audioDownloading ? '合成中…' : '下载本章')
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .height(34)
+          .enabled(!this.audioDownloading)
+          .onClick((): void => {
+            this.downloadChapterAudio();
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      Text('把这一章每一句先合成好存到本地：之后断网也能听，再听同一章不会重复合成。')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .width('100%')
+        .margin({ top: 6 })
+      if (this.audioTip.length > 0) {
+        Text(this.audioTip)
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .margin({ top: 6 })
+      }
+    }
+    .width('100%')
+    .padding(PAGE_PADDING)
+    .borderRadius(MD3_RADIUS_LARGE)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .alignItems(HorizontalAlign.Start)
   }
 
   private currentEngine(): TtsEngineConfig | null {
@@ -974,6 +1059,7 @@ export struct ReadAloudPage {
         this.progressSection()
         this.controlBar()
         this.speedVolumeSection()
+        this.audioDownloadCard()
         this.engineSection()
         if (this.errorText.length > 0) {
           this.errorBanner()

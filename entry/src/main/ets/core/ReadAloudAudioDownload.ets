@@ -41,13 +41,13 @@ export const READ_ALOUD_AUDIO_ROOT_DIR: string = 'readAloudAudio';
 
 /** 取字符串字段；缺失/类型不符 → def */
 function readStr(o: Record<string, ESObject>, key: string, def: string): string {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'string' ? v as string : def;
 }
 
 /** 取数值字段（Int 序号 / Long 毫秒）；缺失/类型不符 → def */
 function readNum(o: Record<string, ESObject>, key: string, def: number): number {
-  const v = o[key];
+  const v: ESObject = o[key];
   return typeof v === 'number' ? Math.round(v as number) : def;
 }
 

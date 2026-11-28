@@ -30,6 +30,11 @@ import {
 import { SpeechSegment } from '../readaloud/SpeechSplitter';
 import { SpeechCache } from '../readaloud/SpeechCache';
 import { createFileSpeechCache } from '../readaloud/FileSpeechCacheStore';
+import {
+  AudioDownloadService, AudioDownloadResult, ChapterAudioProgress, ReadAloudAudioDownloadDao
+} from '../data/dao/ReadAloudAudioDownloadDao';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
 import { TtsEngineStore } from './TtsEngineStore';
 import { TtsEngineConfig } from './TtsEngineStore';
 import { CastSyntaxConfig, speakTextOf, speakPlanOf } from '../core/CastSyntax';
@@ -732,6 +737,47 @@ export class ReadAloudSession {
   }
 
   /** 注入符号配置（null = 不去标记） */
+  /**
+   * 把当前章（或指定章）的每一句音频先合成落盘。
+   *
+   * 复用与播放同一条缓存路径（createFileSpeechCache + buildConfig 的
+   * engineKey/voice/speed 四个 key 维度），所以「下载过的章」播放时是真命中缓存。
+   * 引擎/缓存任一缺失就返回 null（调用方提示，不静默不动）。
+   */
+  async downloadChapterAudio(chapterIndex: number,
+    onProgress?: (p: ChapterAudioProgress) => void): Promise<AudioDownloadResult | null> {
+    const engine: TtsEngineConfig | null = this.engine;
+    if (engine === null) {
+      this.lastErrorText = '还没有选择朗读引擎';
+      return null;
+    }
+    const cache: SpeechCache | null = this.cache !== null ? this.cache : ReadAloudSession.createCache();
+    if (cache === null) {
+      this.lastErrorText = '音频缓存不可用（磁盘目录创建失败）';
+      return null;
+    }
+    this.cache = cache;
+    const chapter: ReadAloudChapter | null = await this.chapterSource.loadChapter(chapterIndex);
+    if (chapter === null) {
+      this.lastErrorText = this.chapterSource.errorText().length > 0
+        ? this.chapterSource.errorText() : '读不到这一章的正文';
+      return null;
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: ReadAloudAudioDownloadDao = new ReadAloudAudioDownloadDao(store);
+      const tts = TtsEngineStore.shared().createEngine(engine);
+      const service: AudioDownloadService = new AudioDownloadService(cache, tts, dao,
+        this.buildConfig(engine));
+      return await service.downloadChapter(this.bookUrl, chapter, true, onProgress);
+    } catch (raw) {
+      const err = raw as Error;
+      this.lastErrorText = err !== null && err !== undefined && err.message !== undefined
+        ? err.message : `${raw}`;
+      return null;
+    }
+  }
+
   setCastSyntax(config: CastSyntaxConfig | null): void {
     this.castSyntax = config;
     this.chapterSource.setCastInjection(config, this.pendingAssignmentLoader);
