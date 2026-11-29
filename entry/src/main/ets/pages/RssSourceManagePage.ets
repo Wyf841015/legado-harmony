@@ -18,7 +18,7 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
+  HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL, HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
@@ -49,6 +49,22 @@ struct RssSourceManagePage {
   /* 删除确认 */
   @State private deleteUrl: string = '';
   @State private deleteName: string = '';
+
+  /* ── 多选（上游 selectedIds / inSelectionMode） ── */
+  @State private selectedUrls: string[] = [];
+  /* ── 分组过滤（上游 groupFilter：全部/启用/禁用/需登录/无分组/具体分组） ── */
+  @State private groupFilter: string = '';
+  /** 分组过滤条选项（含特殊过滤项 + 实际分组名） */
+  @State private groupChips: string[] = [];
+  /* ── 分组管理 Sheet ── */
+  @State private showGroupSheet: boolean = false;
+  @State private groupOldName: string = '';
+  @State private groupNewName: string = '';
+  /* ── 批量加/移分组弹窗：'' 关闭 / 'add' / 'remove' ── */
+  @State private batchGroupAction: string = '';
+  @State private batchGroupDraft: string = '';
+  /* ── 批量删除确认 ── */
+  @State private confirmBatchDelete: boolean = false;
 
   aboutToAppear(): void {
     // 从书源页扫码过来时带 qrImport 参数：预填并打开导入弹窗，
@@ -82,7 +98,8 @@ struct RssSourceManagePage {
 
   /** 把 vm.rows 推进 LazyForEach 数据源（所有改动 rows 的路径都过 afterVm） */
   private syncRows(): void {
-    this.rowSource.setItems(this.vm.rows);
+    this.refreshGroupChips();
+    this.rowSource.setItems(this.filteredRows());
   }
 
   private afterVm(): void {
@@ -117,6 +134,9 @@ struct RssSourceManagePage {
       Column() {
         this.topBar()
         this.searchBar()
+        if (this.groupChips.length > 0) {
+          this.groupFilterRow()
+        }
 
         // 不能套 Scroll：LazyForEach 只有在可滚动容器自身里才按需创建，
         // 被 Scroll 包住时框架会把全部源一次性建出来（等于退回 ForEach）
@@ -142,6 +162,10 @@ struct RssSourceManagePage {
         .width('100%')
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
         .scrollBar(BarState.Off)
+
+        if (this.selectedUrls.length > 0) {
+          this.batchBar()
+        }
       }
       .width('100%')
       .height('100%')
@@ -151,6 +175,12 @@ struct RssSourceManagePage {
         this.importOverlay()
       } else if (this.deleteUrl.length > 0) {
         this.deleteOverlay()
+      } else if (this.confirmBatchDelete) {
+        this.batchDeleteOverlay()
+      } else if (this.batchGroupAction.length > 0) {
+        this.batchGroupOverlay()
+      } else if (this.showGroupSheet) {
+        this.groupManageOverlay()
       }
     }
     .width('100%')
@@ -190,6 +220,14 @@ struct RssSourceManagePage {
           }).catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });
+        })
+      Text(this.selectedUrls.length > 0 ? '取消' : '选择')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 6, right: 6 })
+        .onClick((): void => {
+          this.selectedUrls = this.selectedUrls.length > 0 ? [] : this.selectableUrls();
         })
       Text('导入')
         .fontSize(HMOS_FONT_CAPTION_L)
@@ -241,12 +279,528 @@ struct RssSourceManagePage {
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
   }
 
+  /* ═══════════ 分组过滤 / 多选 / 批量（对照上游 RssSourceScreen） ═══════════ */
+
+  /** 过滤条选项：固定 5 个特殊项 + 实际分组名（上游 groupFilter） */
+  private refreshGroupChips(): void {
+    const out: string[] = ['全部', '启用', '禁用', '需登录', '无分组'];
+    for (let i = 0; i < this.vm.groupOptions.length; i++) {
+      const g: string = this.vm.groupOptions[i].group;
+      if (g.length > 0 && out.indexOf(g) < 0) {
+        out.push(g);
+      }
+    }
+    this.groupChips = out;
+    if (this.groupFilter.length === 0) {
+      this.groupFilter = '全部';
+    }
+  }
+
+  /** 按 groupFilter 过滤后的行（列表与「全选」都用它） */
+  private filteredRows(): RssSourceRow[] {
+    const all: RssSourceRow[] = this.vm.rows;
+    const f: string = this.groupFilter;
+    if (f.length === 0 || f === '全部') {
+      return all;
+    }
+    const out: RssSourceRow[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const r: RssSourceRow = all[i];
+      let hit: boolean = false;
+      if (f === '启用') {
+        hit = r.enabled;
+      } else if (f === '禁用') {
+        hit = !r.enabled;
+      } else if (f === '需登录') {
+        hit = r.hasLogin;
+      } else if (f === '无分组') {
+        hit = r.group.trim().length === 0;
+      } else {
+        hit = RssViewModel.groupMembers(r.group).indexOf(f) >= 0;
+      }
+      if (hit) {
+        out.push(r);
+      }
+    }
+    return out;
+  }
+
+  private selectableUrls(): string[] {
+    const rows: RssSourceRow[] = this.filteredRows();
+    const out: string[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      out.push(rows[i].url);
+    }
+    return out;
+  }
+
+  private isSelected(url: string): boolean {
+    return this.selectedUrls.indexOf(url) >= 0;
+  }
+
+  private toggleSelect(url: string): void {
+    const next: string[] = this.selectedUrls.slice();
+    const at: number = next.indexOf(url);
+    if (at >= 0) {
+      next.splice(at, 1);
+    } else {
+      next.push(url);
+    }
+    this.selectedUrls = next;
+  }
+
+  /** 反选（上游 InvertSelection） */
+  private invertSelection(): void {
+    const all: string[] = this.selectableUrls();
+    const next: string[] = [];
+    for (let i = 0; i < all.length; i++) {
+      if (this.selectedUrls.indexOf(all[i]) < 0) {
+        next.push(all[i]);
+      }
+    }
+    this.selectedUrls = next;
+  }
+
+  private applyGroupFilter(name: string): void {
+    this.groupFilter = name;
+    this.rowSource.setItems(this.filteredRows());
+  }
+
+  /* ─────────── 分组过滤条 ─────────── */
+
+  @Builder
+  groupFilterRow() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.groupChips, (name: string): void => {
+          Text(name)
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.groupFilter === name ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+            .height(30)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(HMOS_RADIUS_FULL)
+            .backgroundColor(this.groupFilter === name ? this.colors.primary
+              : this.colors.surfaceContainerHigh)
+            .onClick((): void => {
+              this.applyGroupFilter(name);
+            })
+        }, (name: string): string => name)
+        Text('分组管理')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .height(30)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(HMOS_RADIUS_FULL)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+          .onClick((): void => {
+            this.groupOldName = '';
+            this.groupNewName = '';
+            this.showGroupSheet = true;
+          })
+      }
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .height(38)
+    .margin({ bottom: 4 })
+  }
+
+  /* ─────────── 批量操作栏 ─────────── */
+
+  @Builder
+  batchBar() {
+    Column() {
+      Row() {
+        Text(`已选 ${this.selectedUrls.length}`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text('全选')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8 })
+          .onClick((): void => {
+            this.selectedUrls = this.selectableUrls();
+          })
+        Text('反选')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8 })
+          .onClick((): void => {
+            this.invertSelection();
+          })
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6, bottom: 6 })
+
+      Scroll() {
+        Row({ space: 8 }) {
+          this.batchBtn('启用', (): void => { this.doBatchEnabled(true); })
+          this.batchBtn('禁用', (): void => { this.doBatchEnabled(false); })
+          this.batchBtn('加分组', (): void => {
+            this.batchGroupAction = 'add';
+            this.batchGroupDraft = '';
+          })
+          this.batchBtn('移出分组', (): void => {
+            this.batchGroupAction = 'remove';
+            this.batchGroupDraft = '';
+          })
+          this.batchBtn('删除', (): void => {
+            this.confirmBatchDelete = true;
+          })
+        }
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .height(40)
+    }
+    .width('100%')
+    .backgroundColor(this.colors.surfaceContainerHigh)
+  }
+
+  @Builder
+  batchBtn(label: string, action: () => void) {
+    Text(label)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(this.colors.primary)
+      .height(30)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+      .onClick(action)
+  }
+
+  private doBatchEnabled(enabled: boolean): void {
+    const urls: string[] = this.selectedUrls.slice();
+    if (urls.length === 0) {
+      return;
+    }
+    this.vm.setEnabledBatch(urls, enabled).then((n: number): void => {
+      this.selectedUrls = [];
+      ToastHelper.short(this.vm.lastMessage);
+    }).catch((e: Error) => {
+      ToastHelper.short(`操作失败：${e.message}`);
+    });
+  }
+
+  private doBatchGroup(): void {
+    const urls: string[] = this.selectedUrls.slice();
+    const name: string = this.batchGroupDraft.trim();
+    const isAdd: boolean = this.batchGroupAction === 'add';
+    this.batchGroupAction = '';
+    this.batchGroupDraft = '';
+    if (urls.length === 0) {
+      return;
+    }
+    const task: Promise<number> = isAdd ? this.vm.addGroupBatch(urls, name)
+      : this.vm.removeGroupBatch(urls, name);
+    task.then((n: number): void => {
+      this.selectedUrls = [];
+      ToastHelper.short(this.vm.lastMessage);
+    }).catch((e: Error) => {
+      ToastHelper.short(`操作失败：${e.message}`);
+    });
+  }
+
+  private doBatchDelete(): void {
+    const urls: string[] = this.selectedUrls.slice();
+    this.confirmBatchDelete = false;
+    if (urls.length === 0) {
+      return;
+    }
+    this.vm.deleteBatch(urls).then((n: number): void => {
+      this.selectedUrls = [];
+      ToastHelper.short(this.vm.lastMessage);
+    }).catch((e: Error) => {
+      ToastHelper.short(`删除失败：${e.message}`);
+    });
+  }
+
+  @Builder
+  batchDeleteOverlay() {
+    Column() {
+      Column() {
+        Text('批量删除')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`将删除 ${this.selectedUrls.length} 个订阅源及其文章与收藏，不可撤销。`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.confirmBatchDelete = false;
+            })
+          Text('删除')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.doBatchDelete();
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+
+  @Builder
+  batchGroupOverlay() {
+    Column() {
+      Column() {
+        Text(this.batchGroupAction === 'add' ? '加入分组' : '移出分组')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 4 })
+        Text(`作用于已选的 ${this.selectedUrls.length} 个订阅源`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 12 })
+        TextInput({ text: this.batchGroupDraft, placeholder: '输入分组名' })
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .onChange((v: string): void => {
+            this.batchGroupDraft = v;
+          })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.batchGroupAction = '';
+              this.batchGroupDraft = '';
+            })
+          Text('确定')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.doBatchGroup();
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+
+  /* ─────────── 分组管理（上游 GroupManageBottomSheet） ─────────── */
+
+  @Builder
+  groupManageOverlay() {
+    Column() {
+      Column() {
+        Text('分组管理')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+
+        Text('重命名 / 删除分组（对全部订阅源生效）')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: 8 })
+
+        List() {
+          ForEach(this.actualGroups(), (name: string): void => {
+            ListItem() {
+              Row() {
+                Text(name)
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('重命名')
+                  .fontSize(HMOS_FONT_CAPTION_L)
+                  .fontColor(this.colors.primary)
+                  .padding({ left: 8, right: 8 })
+                  .onClick((): void => {
+                    this.groupOldName = name;
+                    this.groupNewName = name;
+                  })
+                Text('删除')
+                  .fontSize(HMOS_FONT_CAPTION_L)
+                  .fontColor(this.colors.error)
+                  .padding({ left: 8, right: 8 })
+                  .onClick((): void => {
+                    this.vm.deleteGroup(name).then((): void => {
+                      ToastHelper.short(this.vm.lastMessage);
+                      this.refreshAfterGroupChange();
+                    }).catch((e: Error) => {
+                      ToastHelper.short(`删除失败：${e.message}`);
+                    });
+                  })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+            }
+          }, (name: string): string => name)
+        }
+        .constraintSize({ maxHeight: 260 })
+        .scrollBar(BarState.Off)
+
+        if (this.groupOldName.length > 0) {
+          Row() {
+            TextInput({ text: this.groupNewName, placeholder: '新的分组名' })
+              .layoutWeight(1)
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .backgroundColor(this.colors.surfaceContainer)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .onChange((v: string): void => {
+                this.groupNewName = v;
+              })
+            Text('保存')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.onPrimary)
+              .height(32)
+              .padding({ left: 12, right: 12 })
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(this.colors.primary)
+              .margin({ left: 8 })
+              .onClick((): void => {
+                const from: string = this.groupOldName;
+                const to: string = this.groupNewName.trim();
+                this.groupOldName = '';
+                if (to.length === 0 || to === from) {
+                  return;
+                }
+                this.vm.renameGroup(from, to).then((): void => {
+                  ToastHelper.short(this.vm.lastMessage);
+                  this.refreshAfterGroupChange();
+                }).catch((e: Error) => {
+                  ToastHelper.short(`重命名失败：${e.message}`);
+                });
+              })
+          }
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8 })
+        }
+
+        Text('关闭')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .margin({ top: 8 })
+          .onClick((): void => {
+            this.showGroupSheet = false;
+            this.groupOldName = '';
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.showGroupSheet = false;
+      this.groupOldName = '';
+    })
+  }
+
+  /** 实际分组名（排除 5 个固定过滤项） */
+  private actualGroups(): string[] {
+    const fixed: string[] = ['全部', '启用', '禁用', '需登录', '无分组'];
+    const out: string[] = [];
+    for (let i = 0; i < this.groupChips.length; i++) {
+      const g: string = this.groupChips[i];
+      if (fixed.indexOf(g) < 0) {
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
+  private refreshAfterGroupChange(): void {
+    this.refreshGroupChips();
+    if (this.groupChips.indexOf(this.groupFilter) < 0) {
+      this.groupFilter = '全部';
+    }
+    this.rowSource.setItems(this.filteredRows());
+  }
+
   /* ─────────── 订阅源卡 ─────────── */
 
   @Builder
   sourceCard(row: RssSourceRow) {
     Column() {
       Row() {
+        // 选择模式下的勾选圈（上游 SelectionItemCard）
+        if (this.selectedUrls.length > 0) {
+          Stack() {
+            if (this.isSelected(row.url)) {
+              HIcon({ name: 'check', iconSize: 16, color: this.colors.onPrimary })
+            }
+          }
+          .width(22)
+          .height(22)
+          .borderRadius(11)
+          .borderWidth(2)
+          .borderColor(this.isSelected(row.url) ? this.colors.primary : this.colors.outline)
+          .backgroundColor(this.isSelected(row.url) ? this.colors.primary : Color.Transparent)
+          .margin({ right: 8 })
+        }
         // 图标或首字占位
         if (row.icon.length > 0) {
           Image(row.icon)
@@ -322,11 +876,19 @@ struct RssSourceManagePage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
+      if (this.selectedUrls.length > 0) {
+        this.toggleSelect(row.url);
+        return;
+      }
       this.goEdit(row.url);
     })
     .gesture(LongPressGesture().onAction((): void => {
-      this.deleteUrl = row.url;
-      this.deleteName = row.name;
+      if (this.selectedUrls.length > 0) {
+        this.toggleSelect(row.url);
+        return;
+      }
+      // 长按进入选择模式并选中当前项（上游长按即多选入口）
+      this.selectedUrls = [row.url];
     }))
   }
 

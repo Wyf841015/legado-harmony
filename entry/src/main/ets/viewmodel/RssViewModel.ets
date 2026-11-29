@@ -374,6 +374,166 @@ export class RssViewModel {
     }
   }
 
+  /* ═══════════ 批量操作（对照上游 RssSourceViewModel 的 *Selection 系列） ═══════════ */
+
+  /** 批量启用/禁用 */
+  async setEnabledBatch(urls: string[], enabled: boolean): Promise<number> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let n: number = 0;
+      for (let i = 0; i < urls.length; i++) {
+        await dao.setEnabled(urls[i], enabled);
+        n += 1;
+      }
+      await this.loadSources();
+      this.lastMessage = enabled ? `已启用 ${n} 个` : `已禁用 ${n} 个`;
+      return n;
+    } catch (raw) {
+      this.lastMessage = `操作失败：${RssViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  /** 批量删除 */
+  async deleteBatch(urls: string[]): Promise<number> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let n: number = 0;
+      for (let i = 0; i < urls.length; i++) {
+        await dao.deleteByUrl(urls[i]);
+        n += 1;
+      }
+      await this.loadSources();
+      this.lastMessage = `已删除 ${n} 个`;
+      return n;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${RssViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  /** 批量加入分组（已在该组的不重复写） */
+  async addGroupBatch(urls: string[], group: string): Promise<number> {
+    const name: string = group.trim();
+    if (name.length === 0) {
+      this.lastMessage = '分组名不能为空';
+      return 0;
+    }
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let n: number = 0;
+      for (let i = 0; i < urls.length; i++) {
+        const src: RssSource | null = await dao.getByUrl(urls[i]);
+        if (src === null) {
+          continue;
+        }
+        const members: string[] = RssViewModel.groupMembers(src.sourceGroup);
+        if (members.indexOf(name) >= 0) {
+          continue;
+        }
+        src.sourceGroup = members.length === 0 ? name : `${src.sourceGroup},${name}`;
+        await dao.update(src);
+        n += 1;
+      }
+      await this.loadSources();
+      this.lastMessage = `已把 ${n} 个加入「${name}」`;
+      return n;
+    } catch (raw) {
+      this.lastMessage = `操作失败：${RssViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  /** 批量移出分组 */
+  async removeGroupBatch(urls: string[], group: string): Promise<number> {
+    const name: string = group.trim();
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      let n: number = 0;
+      for (let i = 0; i < urls.length; i++) {
+        const src: RssSource | null = await dao.getByUrl(urls[i]);
+        if (src === null) {
+          continue;
+        }
+        const members: string[] = RssViewModel.groupMembers(src.sourceGroup);
+        if (members.indexOf(name) < 0) {
+          continue;
+        }
+        const kept: string[] = members.filter((g: string): boolean => g !== name);
+        src.sourceGroup = kept.join(',');
+        await dao.update(src);
+        n += 1;
+      }
+      await this.loadSources();
+      this.lastMessage = `已把 ${n} 个移出「${name}」`;
+      return n;
+    } catch (raw) {
+      this.lastMessage = `操作失败：${RssViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  /** 重命名分组（逐条改写 sourceGroup 里的成员名） */
+  async renameGroup(oldName: string, newName: string): Promise<number> {
+    const from: string = oldName.trim();
+    const to: string = newName.trim();
+    if (from.length === 0 || to.length === 0 || from === to) {
+      return 0;
+    }
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      const all: RssSource[] = await dao.allSources();
+      let n: number = 0;
+      for (let i = 0; i < all.length; i++) {
+        const src: RssSource = all[i];
+        const members: string[] = RssViewModel.groupMembers(src.sourceGroup);
+        if (members.indexOf(from) < 0) {
+          continue;
+        }
+        const next: string[] = members.map((g: string): string => g === from ? to : g);
+        src.sourceGroup = next.join(',');
+        await dao.update(src);
+        n += 1;
+      }
+      await this.loadSources();
+      this.lastMessage = `已重命名为「${to}」`;
+      return n;
+    } catch (raw) {
+      this.lastMessage = `重命名失败：${RssViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  /** 删除分组（把该组从所有源的 sourceGroup 里摘掉） */
+  async deleteGroup(name: string): Promise<number> {
+    const target: string = name.trim();
+    if (target.length === 0) {
+      return 0;
+    }
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      const all: RssSource[] = await dao.allSources();
+      let n: number = 0;
+      for (let i = 0; i < all.length; i++) {
+        const src: RssSource = all[i];
+        const members: string[] = RssViewModel.groupMembers(src.sourceGroup);
+        if (members.indexOf(target) < 0) {
+          continue;
+        }
+        const kept: string[] = members.filter((g: string): boolean => g !== target);
+        src.sourceGroup = kept.join(',');
+        await dao.update(src);
+        n += 1;
+      }
+      await this.loadSources();
+      this.lastMessage = `已删除分组「${target}」`;
+      return n;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${RssViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
   /* ═══════════ 导入 / 导出 / 保存 ═══════════ */
 
   /**
