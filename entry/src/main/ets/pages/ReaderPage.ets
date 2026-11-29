@@ -297,6 +297,8 @@ export struct ReaderPage {
   /* ── 真分页（按官方「阅读器翻页」最佳实践：Stack 三层 + translate） ── */
   @State private pages: Pages = [];
   @State private pageIndex: number = 0;
+  /** 续读定位只做一次（视口就绪后触发） */
+  private progressRestored: boolean = false;
   /** 换章进行中（异步取内容期间挡住后续翻页，防止一次手势连跳多章） */
   private chapterTurning: boolean = false;
   /**
@@ -399,6 +401,14 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 兜底：切后台被回收、或从别的入口离页时不会走 onBackPress，
+    // 这里再存一次章内位置，否则这几条路径同样只记住章不记住页
+    if (this.pages.length > 0) {
+      this.syncProgressPos();
+      this.vm.saveProgress(true).catch((raw: ESObject): void => {
+        console.warn('[ReaderPage] 离页时进度保存失败: ' + `${raw}`);
+      });
+    }
     if (this.clockTimer >= 0) {
       clearInterval(this.clockTimer);
       this.clockTimer = -1;
@@ -429,7 +439,7 @@ export struct ReaderPage {
     this.dbgStage = this.dbgStage + '|show';
   }
 
-  /** 系统返回：先落盘进度再退出 */
+  /** 系统返回：先落盘进度再退出（返回 true 拦下这次返回，落盘完成后再 back） */
   onBackPress(): boolean {
     this.persistAndLeave();
     return true;
@@ -513,13 +523,35 @@ export struct ReaderPage {
     return '';
   }
 
-  /** 退出前保存进度 */
-  private persistAndLeave(): void {
-    // 先返回，进度异步保存：onBackPress 同步路径里若有 DB 写会卡住真机返回键。
-    router.back();
-    this.vm.saveProgress(true).catch((raw: ESObject): void => {
+  /**
+   * 把当前页位置同步进 vm.durChapterPos。
+   *
+   * vm.durChapterPos 只有滚动模式会按比例更新，翻页模式下页翻过去了它也停在旧值。
+   * 退出时 saveProgress 存的就是这个字段 —— 所以重进书只能回到章首，章内进度全丢。
+   * 任何要落盘的路径都得先调这个。
+   */
+  private syncProgressPos(): void {
+    if (this.pages.length === 0) {
+      return;
+    }
+    this.vm.durChapterPos = this.currentPageCharPos();
+  }
+
+  /**
+   * 退出前保存进度。
+   *
+   * 顺序不能反：原来先 router.back() 再异步 saveProgress，页面一销毁，
+   * 那个 await 链就被掐断，进度根本没写进库 —— 表现就是「只记住章、记不住章内位置」。
+   * 现在先等保存落盘（DB 写是毫秒级），再返回。
+   */
+  private async persistAndLeave(): Promise<void> {
+    this.syncProgressPos();
+    try {
+      await this.vm.saveProgress(true);
+    } catch (raw) {
       console.warn('[ReaderPage] 返回时进度保存失败: ' + `${raw}`);
-    });
+    }
+    router.back();
   }
 
   /** 重试（正文拉取失败时 LoadingView 的按钮） */
@@ -1256,6 +1288,15 @@ export struct ReaderPage {
     if (changed) {
       this.repaginate(true);
       this.contentHeight = this.totalPages() * this.viewportHeight;
+    }
+    // 视口就绪、分页出结果之后才能按字符位置定位页码。
+    // 只做一次：之后的重排是用户改字号/旋转等行为，页码该怎么保持由那边决定。
+    if (!this.progressRestored && this.pages.length > 0 && this.vm.paragraphs.length > 0) {
+      this.progressRestored = true;
+      // 书签进来时位置由 boot 里的 jumpToChapterPos 决定，别再被续读位置覆盖
+      if (this.targetChapterIndex < 0) {
+        this.restorePageFromPos();
+      }
     }
   }
 
@@ -2544,6 +2585,32 @@ export struct ReaderPage {
     this.contentHeight = this.totalPages() * this.viewportHeight;
     this.atChapterEnd = false;
     console.info('[PAGE] chapter loaded pages=' + this.totalPages());
+  }
+
+  /**
+   * 章节加载完后按 durChapterPos 定位到具体页（续读用）。
+   *
+   * repaginate 会把 pageIndex 重置成 0，所以必须排完版再定位。
+   * 之前完全没有这一步 —— durChapterPos 存对了也没人读，一进书永远停在第 1 页。
+   */
+  private restorePageFromPos(): void {
+    if (this.pages.length === 0) {
+      return;
+    }
+    const pos: number = this.vm.durChapterPos;
+    if (pos <= 0) {
+      this.pageIndex = 0;
+      return;
+    }
+    this.pageIndex = this.pageIndexAtCharPos(pos);
+    const targetOffset: number = this.pageIndex * this.viewportHeight;
+    setTimeout((): void => {
+      try {
+        this.pageScroller.scrollTo({ xOffset: 0, yOffset: targetOffset });
+      } catch (e) {
+      }
+    }, 60);
+    console.info('[PAGE] restore pos=' + pos + ' -> page=' + this.pageIndex);
   }
 
   /**
