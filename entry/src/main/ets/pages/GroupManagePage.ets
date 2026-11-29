@@ -23,6 +23,7 @@ import {
   HMOS_FONT_TITLE_S, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD
 } from '../theme/HmosTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -129,6 +130,8 @@ struct GroupManagePage {
       .width('100%')
       .height(HMOS_TITLE_BAR_HEIGHT)
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+      .backgroundColor(this.colors.surface)
+      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       // 新增分组
       Row() {

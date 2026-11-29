@@ -328,12 +328,20 @@ for (const f of componentFiles) {
 /* ─────────────── 8. 材质接线（P1）─────────────── */
 
 const allCode = componentFiles.map((f) => ({ f, code: stripCode(fs.readFileSync(f, 'utf8')) }));
-const withTopBar = allCode.filter((x) => /HMOS_TITLE_BAR_HEIGHT|\.title\(|titleBar/i.test(x.code));
-const withMaterial = allCode.filter((x) => /systemMaterial|ImmersiveMaterialConfig|materialFor/.test(x.code));
-if (withTopBar.length > 0 && withMaterial.length < withTopBar.length * 0.5) {
-  add('P1', 'material-wiring', ETS,
-    `带顶栏/标题栏的文件 ${withTopBar.length} 个，接了沉浸光感材质的 ${withMaterial.length} 个`,
-    'HarmonyOS 7 沉浸光感：顶栏 ULTRA_THIN、底栏 THIN、弹出 THICK、半模态 ULTRA_THICK');
+// 只统计**自绘**顶栏。用系统 Navigation 的页面不要求手动 systemMaterial ——
+// Navigation 的系统标题栏自带模糊/材质（HDS 默认行为），再叠一层 systemMaterial 反而多余。
+// 这 6 个页面（Bookshelf/Reader/Settings/BookSource/TtsEngine/ReadAloud）都已是 Navigation，
+// 早先判据把它们全报成"未接材质"，是误报。
+const withTopBar = allCode.filter((x) => /HMOS_TITLE_BAR_HEIGHT|\btopBar\(/.test(x.code));
+const withMaterial = allCode.filter((x) => /systemMaterial|materialFor\(/.test(x.code));
+const matMissing = withTopBar
+  .map((x) => path.relative(ROOT, x.f))
+  .filter((rel) => !withMaterial.some((y) => path.relative(ROOT, y.f) === rel));
+for (const rel of matMissing) {
+  add('P1', 'material-wiring', path.join(ROOT, rel),
+    '顶栏没接沉浸光感材质',
+    'HarmonyOS 7：顶栏 ULTRA_THIN / 底栏 THIN / 弹出 THICK / 半模态 ULTRA_THICK；'
+    + '同时保留 backgroundColor 作降级（材质生效时底色被忽略）');
 }
 
 /* ─────────────── 9. 长列表 LazyForEach（P2）─────────────── */
@@ -481,6 +489,7 @@ if (process.argv.includes('--json')) {
   console.log(`纯图标按钮无障碍：${iconButtonsDescribed}/${iconButtons}`);
   console.log(`可点按钮按压反馈：${buttonWithFeedback}/${buttonTotal}`);
   console.log(`LazyForEach 文件数：${componentFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('LazyForEach')).length}`);
+  console.log(`沉浸光感材质：带顶栏 ${withTopBar.length} 个页面，已接 ${withTopBar.length - matMissing.length} 个`);
   if (exemptColors.length > 0) {
     console.log(`调色板豁免（用户可选配色预设，非样式硬编码）：${exemptColors.join(' ')}`);
   }

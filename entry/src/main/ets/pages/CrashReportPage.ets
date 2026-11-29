@@ -22,6 +22,7 @@ import {
   HMOS_MARGIN_SIDE,
   HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 @Entry
 @Component
@@ -169,6 +170,7 @@ struct CrashReportPage {
       .width('100%').height(HMOS_TITLE_BAR_HEIGHT)
       .padding({ left: 8, right: HMOS_MARGIN_SIDE })
       .backgroundColor($r('app.color.comp_background_primary'))
+      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       if (!this.recordingEnabled) {
         Text('「禁用崩溃上报」已开启：新的崩溃不会被记录（已有记录仍可查看）')

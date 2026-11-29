@@ -22,6 +22,7 @@ import {
   HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
   HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { RssArticleListViewModel, RssArticleStatus } from '../viewmodel/RssArticleListViewModel';
 import { RssArticle } from '../core/RssArticle';
@@ -328,6 +329,7 @@ struct RssArticleListPage {
     .padding({ left: 8, right: HMOS_MARGIN_SIDE })
     .alignItems(VerticalAlign.Center)
     .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   /* ─────────── 文章行 ─────────── */

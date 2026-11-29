@@ -149,6 +149,34 @@ export const HMOS_ICON_SIZE_SMALL: number = 16;
 export const HMOS_ICON_SIZE_NORMAL: number = 24;
 export const HMOS_ICON_SIZE_LARGE: number = 32;
 
+/* ── 官方组件硬数值（2026-11 从 doccenter-ux-design 正文核对）── */
+
+/** 工具栏高度：官方「工具栏」页明确 52vp（不是 56，56 是标题栏） */
+export const HMOS_TOOLBAR_HEIGHT: number = 52;
+/** 菜单宽度：手机泛手机统一固定 224vp；电脑最小 224vp、不得低于 64vp */
+export const HMOS_MENU_WIDTH: number = 224;
+/** 即时反馈（Toast）文本上下左右安全距离 10vp，最多 3 行 */
+export const HMOS_TOAST_SAFE_PADDING: number = 10;
+export const HMOS_TOAST_MAX_LINES: number = 3;
+/** 即时操作（Snackbar）距底部导航条 92vp；有底部页签时距页签 16vp */
+export const HMOS_SNACKBAR_OFFSET_NAV_BAR: number = 92;
+export const HMOS_SNACKBAR_OFFSET_TAB_BAR: number = 16;
+/** 数据可视化条（占比数据条）圆角 4vp */
+export const HMOS_DATA_BAR_RADIUS: number = 4;
+/** 按钮/分段按钮在窗口化场景下的最大宽度（容器宽 − 两侧 16vp） */
+export const HMOS_BUTTON_MAX_WIDTH: number = 448;
+/** 对话框最大宽度（超过 400vp 不再跟随拉伸）与最大高度系数 */
+export const HMOS_DIALOG_MAX_WIDTH: number = 400;
+export const HMOS_DIALOG_MAX_HEIGHT_RATIO: number = 0.9;
+/** 底部页签高度：平铺式 48vp / 悬浮式 56vp（HarmonyOS 6.1 起两种形态） */
+export const HMOS_TAB_BAR_HEIGHT_PLAIN: number = 48;
+export const HMOS_TAB_BAR_HEIGHT_FLOATING: number = 56;
+/** 标题栏渐变模糊层比标题栏最底边高 32vp；底部页签渐变层比内容顶边高 16vp */
+export const HMOS_HEADER_FADE_EXTEND: number = 32;
+export const HMOS_TABBAR_FADE_EXTEND: number = 16;
+/** 系统导航条避让：底部提供 28vp 抬高 */
+export const HMOS_NAV_BAR_INSET: number = 28;
+
 /* ═══════════════════════ 六、动效（时长 ms / 曲线）═══════════════════════ */
 
 /** 简单动效（仅颜色变化） */
