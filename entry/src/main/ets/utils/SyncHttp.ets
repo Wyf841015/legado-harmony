@@ -1,0 +1,154 @@
+/**
+ * 同步 HTTP 的 ArkTS 门面。
+ *
+ * 底层是 entry/src/main/cpp 里的 N-API 实现（libentry.so）：
+ *   · 能 dlopen 到系统 libcurl → 走 curl_easy，HTTPS 原生支持
+ *   · 否则 → raw socket 手写 HTTP/1.1（只支持 http://）
+ *
+ * 为什么必须同步：@js 段夹在复合规则中间（`@css:.a@text@js:result.replace(...)`），
+ * 解释器是同步求值的。ArkTS 的 @ohos.net.http 只有 Promise 形态，没法在同步
+ * 调用链上等结果 —— 所以这一层下沉到 native 真阻塞。
+ *
+ * 书源 JS 里的 java.ajax(url) / java.post(url, body) / java.connect(url) 都走这里。
+ */
+import entry from 'libentry.so';
+
+/** 请求选项（字段名与 napi_init.cpp 里读取的键一一对应） */
+export interface SyncHttpOptions {
+  url: string;
+  method?: string;
+  body?: string;
+  userAgent?: string;
+  cookie?: string;
+  referer?: string;
+  headers?: string[];
+  timeoutMs?: number;
+}
+
+/**
+ * 传给 native 的载荷。字段名必须与 napi_init.cpp 里 GetStrProp/GetIntProp/GetStrArrayProp
+ * 读取的键一致（url / method / body / userAgent / cookie / referer / headers / timeoutMs）。
+ */
+interface SyncHttpPayload {
+  url: string;
+  method: string;
+  body: string;
+  userAgent: string;
+  cookie: string;
+  referer: string;
+  headers: string[];
+  timeoutMs: number;
+}
+
+/** 同步请求的结果 */
+export class SyncHttpResult {
+  ok: boolean = false;
+  text: string = '';
+  /** 失败原因（ok=false 时有值） */
+  error: string = '';
+
+  static success(text: string): SyncHttpResult {
+    const r: SyncHttpResult = new SyncHttpResult();
+    r.ok = true;
+    r.text = text;
+    return r;
+  }
+
+  static failure(error: string): SyncHttpResult {
+    const r: SyncHttpResult = new SyncHttpResult();
+    r.ok = false;
+    r.error = error;
+    return r;
+  }
+}
+
+/** 默认 UA：与内置 HttpClient 保持一致，避免部分站点按 UA 拒请求 */
+const DEFAULT_UA: string =
+  'Mozilla/5.0 (Linux; Android 12; HarmonyOS) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
+export class SyncHttp {
+  private static curlProbed: boolean = false;
+  private static curlOk: boolean = false;
+
+  /** 系统有没有可用的 libcurl（决定 https 能不能走） */
+  static isTlsAvailable(): boolean {
+    if (!SyncHttp.curlProbed) {
+      SyncHttp.curlProbed = true;
+      try {
+        SyncHttp.curlOk = entry.curlAvailable() === true;
+      } catch (e) {
+        SyncHttp.curlOk = false;
+      }
+    }
+    return SyncHttp.curlOk;
+  }
+
+  /** 探测系统库，返回多行报告（真机上用来确认走哪条路） */
+  static probe(): string {
+    try {
+      return `${entry.probeLibraries()}`;
+    } catch (e) {
+      const err = e as Error;
+      return `[synchttp] 探测失败：${err.message}`;
+    }
+  }
+
+  /**
+   * 同步执行一次请求。
+   *
+   * 失败返回 ok=false + error，不抛异常 —— 调用方（java.ajax）要能区分
+   * 「拿到空内容」和「请求失败」，否则书源会把错误串当正文吃进去。
+   */
+  static request(options: SyncHttpOptions): SyncHttpResult {
+    const url: string = (options.url ?? '').trim();
+    if (url.length === 0) {
+      return SyncHttpResult.failure('[synchttp] url 为空');
+    }
+    // https 且没有 TLS 库时直接给出可执行的提示，不做无谓的 raw socket 尝试
+    if (url.startsWith('https://') && !SyncHttp.isTlsAvailable()) {
+      return SyncHttpResult.failure(
+        '[synchttp] 当前设备无可用的 TLS 库，https 请求无法执行（java.ajax 需要 libcurl）');
+    }
+    const method: string = options.method ?? 'GET';
+    const body: string = options.body ?? '';
+    const ua: string = (options.userAgent ?? '').length > 0 ? (options.userAgent as string) : DEFAULT_UA;
+    const cookie: string = options.cookie ?? '';
+    const referer: string = options.referer ?? '';
+    const headers: string[] = options.headers ?? [];
+    const timeoutMs: number = options.timeoutMs ?? 15000;
+    const payload: SyncHttpPayload = {
+      url: url,
+      method: method,
+      body: body,
+      userAgent: ua,
+      cookie: cookie,
+      referer: referer,
+      headers: headers,
+      timeoutMs: timeoutMs
+    };
+    try {
+      const raw: string = `${entry.syncRequest(payload)}`;
+      // native 侧用 "[synchttp] " 前缀表示错误（与正常内容区分开）
+      if (raw.startsWith('[synchttp] ')) {
+        return SyncHttpResult.failure(raw);
+      }
+      return SyncHttpResult.success(raw);
+    } catch (e) {
+      const err = e as Error;
+      return SyncHttpResult.failure(`[synchttp] 调用失败：${err.message}`);
+    }
+  }
+
+  /** java.ajax / java.connect 的 GET 简写 */
+  static get(url: string, headers?: string[]): SyncHttpResult {
+    const opt: SyncHttpOptions = { url: url, method: 'GET', headers: headers ?? [] };
+    return SyncHttp.request(opt);
+  }
+
+  /** java.post 简写 */
+  static post(url: string, body: string, headers?: string[]): SyncHttpResult {
+    const opt: SyncHttpOptions = { url: url, method: 'POST', body: body, headers: headers ?? [] };
+    return SyncHttp.request(opt);
+  }
+}

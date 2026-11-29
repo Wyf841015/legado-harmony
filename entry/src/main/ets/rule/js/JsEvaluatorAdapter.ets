@@ -17,6 +17,9 @@
 import { JsEvaluator } from '../engine/AnalyzeUrl';
 import { JsBridgeLike } from '../engine/AnalyzeRule';
 import { evalJsSync } from './interp/JsInterp';
+import { RuleHost } from './interp/RuleHost';
+import { HttpProvider } from './interp/HttpProvider';
+import { SyncHttp, SyncHttpOptions, SyncHttpResult } from '../../utils/SyncHttp';
 
 /**
  * 同步 @js 求值器。
@@ -40,10 +43,11 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
    *   · throwOnError=false → 返回空串（阅读路径用，避免一条坏规则炸掉整章抓取）
    *   两种都不静默当成功：非抛错路径会打 console.warn，日志里能查到。
    */
-  evalJs(script: string, bindings: Map<string, string>): string {
+  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null): string {
     const prepared: Map<string, string> = this.withDefaults(bindings);
+    const ruleHost: RuleHost | null = (host === undefined) ? null : host;
     try {
-      return evalJsSync(script, prepared);
+      return evalJsSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER);
     } catch (raw) {
       const err = raw as Error;
       if (this.throwOnError) {
@@ -83,3 +87,44 @@ export const SHARED_JS_EVALUATOR: SyncJsEvaluator = new SyncJsEvaluator(false);
 
 /** 调试实例（书源调试页用：出错抛出，能看到具体错误） */
 export const DEBUG_JS_EVALUATOR: SyncJsEvaluator = new SyncJsEvaluator(true);
+
+
+/**
+ * 把 utils/SyncHttp（原生同步 HTTP）适配成解释器认的 HttpProvider。
+ *
+ * 放在这里而不是 interp 目录：native 依赖只允许出现在 App 运行时的这一侧，
+ * 解释器本身保持纯逻辑，这样 Node 单测能直接跑。
+ */
+export class SyncHttpProvider implements HttpProvider {
+  available(): boolean {
+    // https 需要 TLS 库；实测本机设备无 libcurl/libssl，此时仍可走明文 http
+    return true;
+  }
+
+  syncGet(url: string, headers: string[], timeoutMs: number): string {
+    const opt: SyncHttpOptions = {
+      url: url, method: 'GET', headers: headers, timeoutMs: timeoutMs
+    };
+    const r: SyncHttpResult = SyncHttp.request(opt);
+    if (!r.ok) {
+      console.warn(`[SyncHttpProvider] ${r.error}`);
+      return '';
+    }
+    return r.text;
+  }
+
+  syncPost(url: string, body: string, headers: string[], timeoutMs: number): string {
+    const opt: SyncHttpOptions = {
+      url: url, method: 'POST', body: body, headers: headers, timeoutMs: timeoutMs
+    };
+    const r: SyncHttpResult = SyncHttp.request(opt);
+    if (!r.ok) {
+      console.warn(`[SyncHttpProvider] ${r.error}`);
+      return '';
+    }
+    return r.text;
+  }
+}
+
+/** 共享实例 */
+export const SHARED_HTTP_PROVIDER: SyncHttpProvider = new SyncHttpProvider();

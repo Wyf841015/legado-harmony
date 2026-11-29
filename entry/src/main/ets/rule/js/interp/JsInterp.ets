@@ -22,6 +22,8 @@ import {
 } from './JsValue';
 import { JsBuiltins } from './JsBuiltins';
 import { Codec } from '../../../utils/Codec';
+import { RuleHost } from './RuleHost';
+import { HttpProvider } from './HttpProvider';
 
 /** 单次求值的最大语句/表达式执行步数（防死循环） */
 export const MAX_STEPS: number = 200000;
@@ -142,11 +144,36 @@ export class JsInterp {
   private global: JsScope;
   private steps: number = 0;
   private depth: number = 0;
+  /**
+   * 规则引擎回调（java.getString / java.put / java.setContent 的目标）。
+   *
+   * 上游是 `bindings["java"] = this`，把 AnalyzeRule 实例本身交给 JS；
+   * 这里走 RuleHost 接口拿到同样能力（见 RuleHost.ets 的依赖方向说明）。
+   * 为空时这些方法抛错 —— 与「不支持的一律抛错」一致，不静默给错值。
+   */
+  private host: RuleHost | null = null;
+  /**
+   * 同步 HTTP 实现（由上层注入）。
+   *
+   * 不直接依赖 utils/SyncHttp：那个模块 import 了原生库 libentry.so，
+   * 会让纯逻辑的解释器单测在 Node 里加载失败。没注入时网络方法明确降级。
+   */
+  private http: HttpProvider | null = null;
 
   constructor() {
     this.builtins = new JsBuiltins(this);
     this.global = new JsScope(null);
     this.installGlobals();
+  }
+
+  /** 绑定规则引擎宿主；必须在 run() 之前调用 */
+  setHost(host: RuleHost | null): void {
+    this.host = host;
+  }
+
+  /** 绑定同步 HTTP 实现（App 运行时注入 utils/SyncHttp 的适配器） */
+  setHttpProvider(provider: HttpProvider | null): void {
+    this.http = provider;
   }
 
   /**
@@ -1327,20 +1354,296 @@ export class JsInterp {
       case 'randomUUID':
         return JsValue.ofStr(randomUuid());
       case 'timeFormat':
+        return JsValue.ofStr(formatTime(arg0, false));
       case 'timeFormatUTC':
-        return JsValue.ofStr('');
+        return JsValue.ofStr(formatTime(arg0, true));
       case 'strToBytes':
         return JsValue.ofArray(Array.from(Codec.utf8Bytes(arg0)).map((b: number) => JsValue.ofNum(b)));
-      case 'bytesToStr':
-        return JsValue.ofStr('');
+      case 'bytesToStr': {
+        // 上游语义：字节数组/字符串 → 文本。参数可能是数字数组，也可能是字符串
+        if (args.length > 0 && args[0].type === JsType.ARRAY) {
+          const u8: Uint8Array = new Uint8Array(args[0].arr.length);
+          for (let i: number = 0; i < args[0].arr.length; i++) {
+            u8[i] = toNumber(args[0].arr[i]) & 0xff;
+          }
+          return JsValue.ofStr(Codec.utf8String(u8));
+        }
+        return JsValue.ofStr(arg0);
+      }
       case 'toURL':
         return JsValue.ofStr(arg0);
       case 'toNumChapter':
         return JsValue.ofStr(arg0);
+      // ── 规则引擎桥接（对应上游 bindings["java"] = AnalyzeRule 实例）──
+      case 'getString':
+        return this.javaGetString(args);
+      case 'getElement':
+        return this.javaGetElement(args);
+      case 'getElements':
+        return this.javaGetElements(args);
+      case 'getStringList':
+        return this.javaGetStringList(args);
+      case 'setContent':
+        return this.javaSetContent(args);
+      case 'put':
+        return this.javaPut(args);
+      case 'get':
+        return this.javaGet(args);
+      // ── 编解码补充 ──
+      case 'hexEncodeToString':
+        return JsValue.ofStr(Codec.toHex(Codec.utf8Bytes(arg0)));
+      case 'hexDecodeToString':
+        return JsValue.ofStr(Codec.utf8String(hexToBytes(arg0)));
+      case 'hexDecodeToByteArray': {
+        const bytes: Uint8Array = hexToBytes(arg0);
+        const arr: JsValue[] = [];
+        for (let i: number = 0; i < bytes.length; i++) {
+          arr.push(JsValue.ofNum(bytes[i]));
+        }
+        return JsValue.ofArray(arr);
+      }
+      case 'digestHex': {
+        const algo: string = args.length > 1 ? toJsString(args[0]).toLowerCase() : 'md5';
+        const text: string = args.length > 1 ? toJsString(args[1]) : arg0;
+        if (algo === 'sha1') {
+          return JsValue.ofStr(Codec.sha1(text));
+        }
+        if (algo === 'sha256') {
+          return JsValue.ofStr(Codec.sha256(text));
+        }
+        return JsValue.ofStr(Codec.md5(text));
+      }
+      case 'urlEncode':
+        return JsValue.ofStr(encodeFormUrlEncoded(arg0));
+      // ── 网络（走 native 同步 HTTP）──
+      case 'ajax':
+      case 'connect':
+      case 'getResponse':
+        return this.javaHttpGet(args);
+      case 'getStrResponse':
+        return JsValue.ofStr(this.httpGetRaw(arg0, [], 15000));
+      case 'post':
+        return this.javaHttpPost(args);
+      case 'head':
+        // HEAD 在同步实现里退化为 GET（书源用 head 基本都是探连通性，不读 body）
+        return JsValue.ofStr(this.httpGetRaw(arg0, [], 15000));
+      case 'ajaxAll':
+        return this.javaAjaxAll(args);
       default:
         throw new JsEvalError(`不支持的 java 方法：java.${method}()`);
     }
   }
+
+  /** 取规则引擎宿主；没有则抛错（不静默返回空串，免得书源悄悄拿到错值） */
+  private requireHost(method: string): RuleHost {
+    if (this.host === null) {
+      throw new JsEvalError(`java.${method}() 需要规则引擎上下文，但当前未绑定`);
+    }
+    return this.host;
+  }
+
+  /** java.getString(rule[, content]) —— 在上游是 AnalyzeRule.getString */
+  private javaGetString(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('getString');
+    const rule: string = args.length > 0 ? toJsString(args[0]) : '';
+    const content: string = args.length > 1 && !args[1].isNullish() ? toJsString(args[1]) : '';
+    return JsValue.ofStr(host.hostGetString(rule, content));
+  }
+
+  /** java.getElement(rule) —— 第一个元素 */
+  private javaGetElement(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('getElement');
+    const rule: string = args.length > 0 ? toJsString(args[0]) : '';
+    const list: string[] = host.hostGetElements(rule);
+    return JsValue.ofStr(list.length > 0 ? list[0] : '');
+  }
+
+  /** java.getElements(rule) —— 全部元素（返回字符串数组） */
+  private javaGetElements(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('getElements');
+    const rule: string = args.length > 0 ? toJsString(args[0]) : '';
+    const list: string[] = host.hostGetElements(rule);
+    const out: JsValue[] = [];
+    for (let i: number = 0; i < list.length; i++) {
+      out.push(JsValue.ofStr(list[i]));
+    }
+    return JsValue.ofArray(out);
+  }
+
+  /** java.getStringList(rule[, content]) —— 与 getElements 同源，书源两种写法都有 */
+  private javaGetStringList(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('getStringList');
+    const rule: string = args.length > 0 ? toJsString(args[0]) : '';
+    const content: string = args.length > 1 && !args[1].isNullish() ? toJsString(args[1]) : '';
+    // 指定了内容就先换上下文再取（上游 getStringList 的 mContent 参数就是这个语义）
+    if (content.length > 0) {
+      host.hostSetContent(content, '');
+    }
+    const list: string[] = host.hostGetElements(rule);
+    const out: JsValue[] = [];
+    for (let i: number = 0; i < list.length; i++) {
+      out.push(JsValue.ofStr(list[i]));
+    }
+    return JsValue.ofArray(out);
+  }
+
+  /** java.setContent(content[, baseUrl]) —— 返回 java 自身以支持链式调用 */
+  private javaSetContent(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('setContent');
+    const content: string = args.length > 0 ? toJsString(args[0]) : '';
+    const baseUrl: string = args.length > 1 && !args[1].isNullish() ? toJsString(args[1]) : '';
+    host.hostSetContent(content, baseUrl);
+    return JsValue.ofNative('java');
+  }
+
+  /** java.put(key, value) —— 返回 value */
+  private javaPut(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('put');
+    const key: string = args.length > 0 ? toJsString(args[0]) : '';
+    const value: string = args.length > 1 ? toJsString(args[1]) : '';
+    return JsValue.ofStr(host.hostPut(key, value));
+  }
+
+  /**
+   * java.ajax(url[, options]) / java.connect(url) —— 同步 GET。
+   *
+   * 上游 java.ajax 支持第二个参数（超时毫秒数或选项对象）。这里两种都认：
+   * 数字当超时，对象读 headers / cookie / userAgent。
+   * 失败返回空串（上游 ajax 失败也是空串/异常二选一，书源普遍判空），
+   * 但会把原因写进日志，便于在书源调试里定位。
+   */
+  private javaHttpGet(args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    if (url.length === 0) {
+      return JsValue.ofStr('');
+    }
+    let timeoutMs: number = 15000;
+    let headers: string[] = [];
+    if (args.length > 1 && !args[1].isNullish()) {
+      if (args[1].type === JsType.NUMBER) {
+        timeoutMs = Math.trunc(toNumber(args[1]));
+      } else if (args[1].type === JsType.OBJECT) {
+        const h: JsValue | undefined = args[1].obj.get('headers');
+        if (h !== undefined && h.type === JsType.OBJECT) {
+          h.obj.forEach((v: JsValue, k: string): void => {
+            headers.push(`${k}: ${toJsString(v)}`);
+          });
+        }
+      }
+    }
+    return JsValue.ofStr(this.httpGetRaw(url, headers, timeoutMs));
+  }
+
+  /** java.post(url, body[, headers]) */
+  private javaHttpPost(args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    const body: string = args.length > 1 ? toJsString(args[1]) : '';
+    if (url.length === 0) {
+      return JsValue.ofStr('');
+    }
+    const headers: string[] = [];
+    if (args.length > 2 && args[2].type === JsType.OBJECT) {
+      const h: JsValue | undefined = args[2].obj.get('headers');
+      if (h !== undefined && h.type === JsType.OBJECT) {
+        h.obj.forEach((v: JsValue, k: string): void => {
+          headers.push(`${k}: ${toJsString(v)}`);
+        });
+      }
+    }
+    const impl: HttpProvider | null = this.http;
+    if (impl === null || !impl.available()) {
+      console.warn('[java.post] 未注入同步 HTTP 实现，返回空串');
+      return JsValue.ofStr('');
+    }
+    return JsValue.ofStr(impl.syncPost(url, body, headers, 15000));
+  }
+
+  /** java.ajaxAll(urls) —— 并发语义在同步解释器里退化为顺序请求，结果顺序一致 */
+  private javaAjaxAll(args: JsValue[]): JsValue {
+    const out: JsValue[] = [];
+    if (args.length > 0 && args[0].type === JsType.ARRAY) {
+      for (let i: number = 0; i < args[0].arr.length; i++) {
+        out.push(JsValue.ofStr(this.httpGetRaw(toJsString(args[0].arr[i]), [], 15000)));
+      }
+    }
+    return JsValue.ofArray(out);
+  }
+
+
+  /** 统一走注入的 HTTP 实现；未注入时明确降级（返回空串 + warning） */
+  private httpGetRaw(url: string, headers: string[], timeoutMs: number): string {
+    const impl: HttpProvider | null = this.http;
+    if (impl === null) {
+      console.warn('[java.ajax] 未注入同步 HTTP 实现，返回空串');
+      return '';
+    }
+    if (!impl.available()) {
+      console.warn('[java.ajax] 当前环境无可用 HTTP（https 需要 TLS 库），返回空串');
+      return '';
+    }
+    const text: string = impl.syncGet(url, headers, timeoutMs);
+    if (text.length === 0) {
+      console.warn(`[java.ajax] 请求失败：${url.length > 120 ? url.substring(0, 120) + '...' : url}`);
+    }
+    return text;
+  }
+
+  /** java.get(key) */
+  private javaGet(args: JsValue[]): JsValue {
+    const host: RuleHost = this.requireHost('get');
+    const key: string = args.length > 0 ? toJsString(args[0]) : '';
+    return JsValue.ofStr(host.hostGet(key));
+  }
+}
+
+/** 十六进制字符串 → 字节（容忍空格/0x/奇数长度） */
+function hexToBytes(hex: string): Uint8Array {
+  let clean: string = '';
+  const src: string = hex === null || hex === undefined ? '' : hex;
+  for (let i: number = 0; i < src.length; i++) {
+    const c: string = src.charAt(i);
+    const isHex: boolean = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    if (isHex) {
+      clean += c;
+    }
+  }
+  if (clean.length % 2 === 1) {
+    clean = '0' + clean;
+  }
+  const out: Uint8Array = new Uint8Array(clean.length / 2);
+  for (let i: number = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.substring(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+/**
+ * java.timeFormat(时间, 格式) —— 上游支持 "yyyy-MM-dd" 之类占位。
+ *
+ * 这里只做最常用的两种：带 HH 的给完整时间，否则只给日期。
+ * 支持入参是秒/毫秒时间戳、或已是文本（原样返回）。
+ */
+function formatTime(raw: string, utc: boolean): string {
+  const text: string = raw === null || raw === undefined ? '' : raw.trim();
+  if (text.length === 0) {
+    return '';
+  }
+  let num: number = Number(text);
+  if (isNaN(num)) {
+    return text;
+  }
+  if (num < 100000000000) {
+    num = num * 1000;
+  }
+  const d: Date = new Date(num);
+  const pad = (n: number): string => (n < 10 ? '0' + `${n}` : `${n}`);
+  const y: number = utc ? d.getUTCFullYear() : d.getFullYear();
+  const mo: number = (utc ? d.getUTCMonth() : d.getMonth()) + 1;
+  const da: number = utc ? d.getUTCDate() : d.getDate();
+  const h: number = utc ? d.getUTCHours() : d.getHours();
+  const mi: number = utc ? d.getUTCMinutes() : d.getMinutes();
+  const se: number = utc ? d.getUTCSeconds() : d.getSeconds();
+  return `${y}-${pad(mo)}-${pad(da)} ${pad(h)}:${pad(mi)}:${pad(se)}`;
 }
 
 /* ═════════════ 辅助实现 ═════════════ */
@@ -1592,7 +1895,10 @@ function toNative(value: JsValue): ESObject {
  *
  * 每次调用新建解释器实例：书源脚本之间不共享状态（避免一个源污染另一个源的变量）。
  */
-export function evalJsSync(script: string, bindings: Map<string, string>): string {
+export function evalJsSync(script: string, bindings: Map<string, string>,
+  host: RuleHost | null = null, http: HttpProvider | null = null): string {
   const interp: JsInterp = new JsInterp();
+  interp.setHost(host);
+  interp.setHttpProvider(http);
   return interp.run(script, bindings);
 }

@@ -39,6 +39,7 @@
  *   if (resp.ok) { use(resp.body, resp.finalUrl); } else { use(resp.error); }
  */
 
+import { RuleHost } from '../js/interp/RuleHost';
 import { Codec } from '../../utils/Codec';
 import { JsonUtils } from '../../utils/JsonUtils';
 import { StringUtils } from '../../utils/StringUtils';
@@ -101,8 +102,11 @@ const MAX_WARNINGS: number = 64;
  * 其余来自调用方注入的变量表（variables 先放，固定名后放，固定名优先）。
  */
 export interface JsEvaluator {
-  /** 同步求值；返回值当作字符串拼进 URL。异常会被本文件捕获并降级 */
-  evalJs(script: string, bindings: Map<string, string>): string;
+  /**
+   * 同步求值；返回值当作字符串拼进 URL。异常会被本文件捕获并降级。
+   * URL 解析阶段没有 DOM 上下文，host 通常传 null。
+   */
+  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null): string;
 }
 
 /** AnalyzeUrl 的输入参数。全部可选：不传也能解析纯 URL 规则 */

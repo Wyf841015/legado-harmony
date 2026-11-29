@@ -61,6 +61,10 @@ function loadEts(file) {
     if (typeof spec === 'string' && spec.startsWith('@kit.')) {
       return {};
     }
+    // 非相对路径的裸模块名（如 'libentry.so' 原生库）也可能有 stub
+    if (STUBS[spec] !== undefined) {
+      return STUBS[spec];
+    }
     const target = resolveEts(file, spec);
     if (target === null) {
       return require(spec);
@@ -80,6 +84,15 @@ function loadEts(file) {
 /* ═══════════ 2. 真机专属依赖的 stub ═══════════ */
 
 const STUBS = {
+  // 原生同步 HTTP（utils/SyncHttp 通过 import entry from 'libentry.so' 引入）。
+  // 单测不需要真网络，给个空实现即可；java.ajax 在测试里会明确降级返回空串。
+  'libentry.so': {
+    default: {
+      probeLibraries() { return '[stub] no native'; },
+      curlAvailable() { return false; },
+      syncRequest() { return '[synchttp] 单测环境未启用'; }
+    }
+  },
   // @kit.ArkData：只有类型与 store 对象，静态方法用不到
   '@kit.ArkData': { relationalStore: {} },
   [path.join(ETS, 'data/db/DbProvider.ets')]: {

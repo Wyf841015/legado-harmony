@@ -81,6 +81,7 @@ import { HtmlParser, decodeHtmlEntities } from '../html/HtmlParser';
 import { XPath } from '../xpath/XPath';
 import { XPathNode } from '../xpath/XPath';
 import { JsonPath } from '../jsonpath/JsonPath';
+import { RuleHost } from '../js/interp/RuleHost';
 import { RegexReplaceRule, RegexOutcome, RegexRule, RegexRuleRunner } from '../RegexRule';
 
 // ───────────────────────── 常量 ─────────────────────────
@@ -242,8 +243,13 @@ export enum RuleMode {
  * 结构与 core/BaseSource.ets 的 `SourceJsRuntime` 一致，上层可以直接传同一个对象。
  */
 export interface JsBridgeLike {
-  /** 同步求值；返回值当作字符串参与规则拼接。异常由本文件捕获并降级 */
-  evalJs(script: string, bindings: Map<string, string>): string;
+  /**
+   * 同步求值；返回值当作字符串参与规则拼接。异常由本文件捕获并降级。
+   *
+   * @param host 本实例（规则引擎自己）。@js 里的 java.getString / java.put /
+   *             java.setContent 需要回到当前解析上下文，所以要把 this 传下去。
+   */
+  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null): string;
 }
 
 /**
@@ -935,7 +941,7 @@ export class ElementStep {
  *
  * 线程：全部同步。网络、IO、JS 求值都在注入的两侧完成，本类只做纯 CPU 调度。
  */
-export class AnalyzeRule implements SourceRuleHost {
+export class AnalyzeRule implements SourceRuleHost, RuleHost {
   // ── 内容与 URL ──
   private content: ESObject = null;
   private baseUrl: string = '';
@@ -1104,6 +1110,36 @@ export class AnalyzeRule implements SourceRuleHost {
    * legado 里 `bookName` / `title` 由 book/chapter 对象直供 —— 那属于上层上下文，
    * 这里约定由上层在 setContent 前后 `put('bookName', …)` 塞进来。
    */
+  // ═════════════ RuleHost 实现：把规则引擎能力暴露给 @js 解释器 ═════════════
+  // 上游是 bindings["java"] = this，JS 里 java.getString/java.put 直接调 AnalyzeRule 的方法。
+  // ArkTS 里不能反向 import，所以走 RuleHost 接口；这里做薄代理。
+
+  /** 对应 java.getString(rule[, content]) */
+  hostGetString(ruleStr: string, mContent: string): string {
+    const content: ESObject | null = mContent.length > 0 ? mContent : null;
+    return this.getString(ruleStr, content);
+  }
+
+  /** 对应 java.getElements(rule) / java.getStringList(rule) */
+  hostGetElements(ruleStr: string): string[] {
+    return this.getStringList(ruleStr);
+  }
+
+  /** 对应 java.setContent(content[, baseUrl]) */
+  hostSetContent(content: string, baseUrl: string): void {
+    this.setContent(content, baseUrl);
+  }
+
+  /** 对应 java.put(key, value)，返回 value */
+  hostPut(key: string, value: string): string {
+    return this.put(key, value);
+  }
+
+  /** 对应 java.get(key) */
+  hostGet(key: string): string {
+    return this.get(key);
+  }
+
   get(key: string): string {
     if (key === null || key === undefined || key.length === 0) {
       return '';
@@ -1190,7 +1226,7 @@ export class AnalyzeRule implements SourceRuleHost {
       return '';
     }
     try {
-      const value: string = bridge.evalJs(script, this.buildJsBindings(result));
+      const value: string = bridge.evalJs(script, this.buildJsBindings(result), this);
       return (value === null || value === undefined) ? '' : value;
     } catch (e) {
       const err: Error = e as Error;

@@ -1,0 +1,58 @@
+/**
+ * @js 解释器 → 规则引擎的回调接口。
+ *
+ * 上游 legado 是 `bindings["java"] = this`，也就是把 AnalyzeRule 实例本身塞给 JS：
+ * 书源里 `java.getString(".a@text")` / `java.put("k","v")` / `java.setContent(html)`
+ * 全都是在**当前解析上下文**（当前 baseUrl、当前 content）里求值。
+ *
+ * ArkTS 里不能让 interp 直接 import AnalyzeRule（AnalyzeRule 已经 import 了
+ * JsBridgeLike，反向 import 会成环），所以抽这个接口：AnalyzeRule 实现它，
+ * 解释器只依赖接口。依赖方向是单向的：
+ *
+ *     AnalyzeRule ──实现──> RuleHost <──依赖── JsInterp
+ *
+ * 约定：所有方法**同步**。规则引擎本身是同步求值的，JS 段又是同步执行的，
+ * 所以这条链上不能出现 Promise。
+ */
+export interface RuleHost {
+  /**
+   * 在宿主当前上下文里跑一条规则，取第一个结果（对应 java.getString）。
+   *
+   * @param ruleStr 规则字符串，与书源规则同语法（如 `.a@text`、`$.name`）
+   * @param mContent 可选的替换内容；空串表示用宿主当前 content
+   * @returns 解析结果；失败返回空串（与上游 getString 一致，不抛错）
+   */
+  hostGetString(ruleStr: string, mContent: string): string;
+
+  /**
+   * 在宿主当前上下文里跑一条规则，取全部结果（对应 java.getElements）。
+   *
+   * @returns 元素列表；元素是文本（ArkTS 侧不暴露 Node 对象给 JS）
+   */
+  hostGetElements(ruleStr: string): string[];
+
+  /**
+   * 换掉宿主的解析内容（对应 java.setContent）。
+   *
+   * @param content 新的正文/HTML/JSON 文本
+   * @param baseUrl 新的基址；空串表示沿用当前基址
+   */
+  hostSetContent(content: string, baseUrl: string): void;
+
+  /**
+   * 存变量（对应 java.put）。
+   *
+   * @returns 原样返回 value —— 上游就是这么做的，书源会写 `x = java.put('k','v')`
+   */
+  hostPut(key: string, value: string): string;
+
+  /**
+   * 取变量（对应 java.get）。
+   *
+   * 上游特判两个键：`bookName` → 当前书名，`title` → 当前章节名。
+   * 其余按 章节变量 → 书籍变量 → 规则变量 → 书源变量 的顺序回退。
+   *
+   * @returns 变量值；不存在返回空串
+   */
+  hostGet(key: string): string;
+}

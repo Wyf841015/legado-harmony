@@ -29,6 +29,7 @@ import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { FileUtils } from '../utils/FileUtils';
 import { CookieStore } from '../net/CookieStore';
+import { SyncHttp, SyncHttpResult } from '../utils/SyncHttp';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -74,6 +75,17 @@ export default class EntryAbility extends UIAbility {
     // 0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画
     AppStorage.setOrCreate('readerPageFlipMode', 0);
     hilog.info(DOMAIN, TAG, 'onCreate, launchReason=%{public}d', launchParam.launchReason);
+    // native 同步 HTTP 可用性探测：决定 java.ajax 能否走 https。
+    // 这条日志在真机上用于确认走了 libcurl 还是 raw socket 回退。
+    try {
+      hilog.info(DOMAIN, TAG, '[SYNCHTTP] tls=%{public}s', `${SyncHttp.isTlsAvailable()}`);
+      // 换行压成 | ，否则 hilog 只显示第一行，看不到后面的探测结果
+      const report: string = SyncHttp.probe().replace(/\n/g, ' | ');
+      hilog.info(DOMAIN, TAG, '[SYNCHTTP] probe=%{public}s', report);
+    } catch (e) {
+      const err = e as Error;
+      hilog.error(DOMAIN, TAG, '[SYNCHTTP] probe failed: %{public}s', err.message);
+    }
 
     // 主题缓存先写好默认值：组件在页面首帧就会读它，不能等到异步初始化完成。
     // appColorScheme 存 Md3ColorScheme **对象**（页面 @StorageLink 按此类型读），

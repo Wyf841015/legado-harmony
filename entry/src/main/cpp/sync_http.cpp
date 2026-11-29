@@ -1,0 +1,372 @@
+// 同步 HTTP(S)：给书源 JS 的 java.ajax() 用。
+//
+// 为什么必须同步：@js 段夹在复合规则中间（`@css:.a@text@js:result.replace(...)`），
+// 解释器是同步求值的，ArkTS 侧拿不到「同步等 Promise」的手段。C++ 可以真阻塞，
+// 所以这一层放 native。
+//
+// 实现策略（运行时择一，按可用性降级）：
+//   ① 能 dlopen 到系统 libcurl → 走 curl_easy，HTTPS 原生支持
+//   ② 否则 → raw socket 手写 HTTP/1.1（只支持 http://，https 直接返回明确错误）
+//
+// 不自己实现 TLS：写一套 TLS 栈既是巨大工程量，也是安全事故高发区，不做。
+#include <string>
+#include <vector>
+#include <map>
+
+#include <dlfcn.h>
+#include <sys/time.h>
+
+#include "sync_http.h"
+
+namespace legado {
+
+// ── curl 函数指针（dlopen 得到，避免编译期依赖）────────────────────────
+typedef void CURL;
+typedef int CURLcode;
+struct CurlApi {
+  void* handle = nullptr;
+  CURL* (*easy_init)() = nullptr;
+  CURLcode (*easy_setopt) (CURL*, int, ...) = nullptr;
+  CURLcode (*easy_perform)(CURL*) = nullptr;
+  void (*easy_cleanup)(CURL*) = nullptr;
+  const char* (*easy_strerror)(CURLcode) = nullptr;
+  // curl_easy_getinfo 是变参，单独取
+  CURLcode (*easy_getinfo)(CURL*, int, ...) = nullptr;
+};
+
+// curl_easy_setopt 的常用 option 号（libcurl 稳定 ABI）
+static const int CURLOPT_URL_ID = 10002;
+static const int CURLOPT_WRITEFUNCTION_ID = 20011;
+static const int CURLOPT_WRITEDATA_ID = 10001;
+static const int CURLOPT_TIMEOUT_MS_ID = 155;
+static const int CURLOPT_FOLLOWLOCATION_ID = 52;
+static const int CURLOPT_MAXREDIRS_ID = 68;
+static const int CURLOPT_SSL_VERIFYPEER_ID = 64;
+static const int CURLOPT_SSL_VERIFYHOST_ID = 81;
+static const int CURLOPT_USERAGENT_ID = 10018;
+static const int CURLOPT_HTTPHEADER_ID = 10023;
+static const int CURLOPT_ACCEPT_ENCODING_ID = 10102;  // "" = 自动解压 gzip/deflate
+static const int CURLOPT_ENCODING_COMPAT_ID = 10102;
+static const int CURLINFO_RESPONSE_CODE_ID = 0x200002;
+static const int CURLOPT_POSTFIELDS_ID = 10015;
+static const int CURLOPT_POST_ID = 47;
+static const int CURLOPT_NOBODY_ID = 44;
+static const int CURLOPT_COOKIE_ID = 10022;
+static const int CURLOPT_REFERER_ID = 10016;
+
+static CurlApi g_curl;
+static bool g_curlProbed = false;
+
+static size_t WriteToString(char* ptr, size_t size, size_t nmemb, void* userdata) {
+  const size_t total = size * nmemb;
+  std::string* out = static_cast<std::string*>(userdata);
+  out->append(ptr, total);
+  return total;
+}
+
+static void EnsureCurlProbed() {
+  if (g_curlProbed) {
+    return;
+  }
+  g_curlProbed = true;
+  const char* names[] = {"libcurl.so", "libcurl.so.4"};
+  for (int i = 0; i < 2; ++i) {
+    void* h = dlopen(names[i], RTLD_NOW);
+    if (h == nullptr) {
+      continue;
+    }
+    g_curl.handle = h;
+    g_curl.easy_init = (CURL * (*)()) dlsym(h, "curl_easy_init");
+    g_curl.easy_setopt = (CURLcode(*)(CURL*, int, ...)) dlsym(h, "curl_easy_setopt");
+    g_curl.easy_perform = (CURLcode(*)(CURL*)) dlsym(h, "curl_easy_perform");
+    g_curl.easy_cleanup = (void (*)(CURL*)) dlsym(h, "curl_easy_cleanup");
+    g_curl.easy_strerror = (const char* (*)(CURLcode)) dlsym(h, "curl_easy_strerror");
+    g_curl.easy_getinfo = (CURLcode(*)(CURL*, int, ...)) dlsym(h, "curl_easy_getinfo");
+    if (g_curl.easy_init == nullptr || g_curl.easy_setopt == nullptr ||
+        g_curl.easy_perform == nullptr) {
+      dlclose(h);
+      g_curl = CurlApi();
+      continue;
+    }
+    return;  // 成功
+  }
+}
+
+bool CurlAvailable() {
+  EnsureCurlProbed();
+  return g_curl.handle != nullptr && g_curl.easy_init != nullptr;
+}
+
+// ── raw socket 的 HTTP/1.1 回退（只支持明文 http://）────────────────────
+#include <sys/socket.h>
+#include <netdb.h>
+#include <unistd.h>
+#include <cstring>
+#include <cstdlib>
+#include <cstdio>
+
+struct ParsedUrl {
+  bool ok = false;
+  bool https = false;
+  std::string host;
+  std::string port;
+  std::string path;
+};
+
+static ParsedUrl ParseUrl(const std::string& url) {
+  ParsedUrl u;
+  size_t schemeEnd = url.find("://");
+  if (schemeEnd == std::string::npos) {
+    return u;
+  }
+  const std::string scheme = url.substr(0, schemeEnd);
+  u.https = (scheme == "https");
+  size_t hostStart = schemeEnd + 3;
+  size_t pathStart = url.find('/', hostStart);
+  std::string hostPort = (pathStart == std::string::npos)
+                             ? url.substr(hostStart)
+                             : url.substr(hostStart, pathStart - hostStart);
+  u.path = (pathStart == std::string::npos) ? "/" : url.substr(pathStart);
+  size_t colon = hostPort.find(':');
+  if (colon == std::string::npos) {
+    u.host = hostPort;
+    u.port = u.https ? "443" : "80";
+  } else {
+    u.host = hostPort.substr(0, colon);
+    u.port = hostPort.substr(colon + 1);
+  }
+  u.ok = !u.host.empty();
+  return u;
+}
+
+// 从响应头里取 Location（相对地址按当前 URL 补全）
+static std::string ExtractLocation(const std::string& head, const std::string& baseUrl) {
+  std::string lower = head;
+  for (size_t i = 0; i < lower.size(); ++i) {
+    if (lower[i] >= 'A' && lower[i] <= 'Z') {
+      lower[i] = static_cast<char>(lower[i] - 'A' + 'a');
+    }
+  }
+  size_t pos = lower.find("\nlocation:");
+  if (pos == std::string::npos) {
+    return "";
+  }
+  size_t start = pos + 10;
+  while (start < head.size() && (head[start] == ' ' || head[start] == '\t')) {
+    ++start;
+  }
+  size_t end = head.find_first_of("\r\n", start);
+  std::string loc = head.substr(start, end == std::string::npos ? std::string::npos : end - start);
+  if (loc.empty()) {
+    return "";
+  }
+  if (loc.rfind("http://", 0) == 0 || loc.rfind("https://", 0) == 0) {
+    return loc;
+  }
+  ParsedUrl u = ParseUrl(baseUrl);
+  if (!u.ok) {
+    return "";
+  }
+  std::string origin = std::string(u.https ? "https://" : "http://") + u.host +
+                       ((u.https && u.port == "443") || (!u.https && u.port == "80") ? "" : ":" + u.port);
+  if (!loc.empty() && loc[0] == '/') {
+    return origin + loc;
+  }
+  // 相对路径：拼到当前目录
+  size_t slash = u.path.rfind('/');
+  std::string dir = (slash == std::string::npos) ? "/" : u.path.substr(0, slash + 1);
+  return origin + dir + loc;
+}
+
+static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int timeoutMs);
+
+// 跟随最多 5 次重定向
+static std::string RawHttpGet(const std::string& url, const std::string& ua, int timeoutMs) {
+  std::string current = url;
+  for (int hop = 0; hop < 5; ++hop) {
+    std::string resp = RawHttpGetOnce(current, ua, timeoutMs);
+    if (resp.rfind("[synchttp]", 0) == 0) {
+      return resp;
+    }
+    size_t headEnd = resp.find("\r\n\r\n");
+    std::string head = (headEnd == std::string::npos) ? resp : resp.substr(0, headEnd);
+    // 只处理 3xx
+    if (head.rfind("HTTP/1.1 3", 0) != 0 && head.rfind("HTTP/1.0 3", 0) != 0) {
+      return resp;
+    }
+    std::string loc = ExtractLocation(head, current);
+    if (loc.empty()) {
+      return resp;
+    }
+    if (loc.rfind("https://", 0) == 0) {
+      return "[synchttp] 重定向到 https 但无 TLS 库：" + loc;
+    }
+    current = loc;
+  }
+  return "[synchttp] 重定向次数过多：" + url;
+}
+
+static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int timeoutMs) {
+  ParsedUrl u = ParseUrl(url);
+  if (!u.ok) {
+    return "[synchttp] URL 无法解析：" + url;
+  }
+  if (u.https) {
+    return "[synchttp] 无可用 TLS 库，https 不支持（设备上没有可 dlopen 的 libcurl/libssl）";
+  }
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  struct addrinfo* res = nullptr;
+  if (getaddrinfo(u.host.c_str(), u.port.c_str(), &hints, &res) != 0 || res == nullptr) {
+    return "[synchttp] DNS 解析失败：" + u.host;
+  }
+  int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+  if (fd < 0) {
+    freeaddrinfo(res);
+    return "[synchttp] socket 创建失败";
+  }
+  struct timeval tv;
+  tv.tv_sec = timeoutMs / 1000;
+  tv.tv_usec = (timeoutMs % 1000) * 1000;
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+  if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
+    close(fd);
+    freeaddrinfo(res);
+    return "[synchttp] 连接失败：" + u.host + ":" + u.port;
+  }
+  freeaddrinfo(res);
+
+  std::string req = "GET " + u.path + " HTTP/1.1\r\n";
+  req += "Host: " + u.host + "\r\n";
+  req += "User-Agent: " + (ua.empty() ? "Mozilla/5.0" : ua) + "\r\n";
+  req += "Accept: */*\r\n";
+  req += "Accept-Encoding: identity\r\n";  // 不请求压缩，省掉解压
+  req += "Connection: close\r\n\r\n";
+  if (send(fd, req.data(), req.size(), 0) < 0) {
+    close(fd);
+    return "[synchttp] 请求发送失败";
+  }
+  std::string resp;
+  char buf[8192];
+  while (true) {
+    ssize_t n = recv(fd, buf, sizeof(buf), 0);
+    if (n <= 0) {
+      break;
+    }
+    resp.append(buf, static_cast<size_t>(n));
+  }
+  close(fd);
+
+  // 处理 chunked
+  size_t headEnd = resp.find("\r\n\r\n");
+  if (headEnd == std::string::npos) {
+    return resp;
+  }
+  std::string head = resp.substr(0, headEnd);
+  std::string body = resp.substr(headEnd + 4);
+  bool chunked = head.find("Transfer-Encoding: chunked") != std::string::npos ||
+                 head.find("Transfer-Encoding: Chunked") != std::string::npos;
+  if (!chunked) {
+    return body;
+  }
+  std::string decoded;
+  size_t pos = 0;
+  while (pos < body.size()) {
+    size_t lineEnd = body.find("\r\n", pos);
+    if (lineEnd == std::string::npos) {
+      break;
+    }
+    std::string sizeLine = body.substr(pos, lineEnd - pos);
+    size_t semi = sizeLine.find(';');
+    if (semi != std::string::npos) {
+      sizeLine = sizeLine.substr(0, semi);
+    }
+    long len = strtol(sizeLine.c_str(), nullptr, 16);
+    if (len <= 0) {
+      break;
+    }
+    size_t dataStart = lineEnd + 2;
+    if (dataStart + static_cast<size_t>(len) > body.size()) {
+      decoded.append(body, dataStart, body.size() - dataStart);
+      break;
+    }
+    decoded.append(body, dataStart, static_cast<size_t>(len));
+    pos = dataStart + static_cast<size_t>(len) + 2;
+  }
+  return decoded;
+}
+
+std::string SyncRequest(const SyncRequestOptions& opt) {
+  EnsureCurlProbed();
+  if (CurlAvailable()) {
+    CURL* h = g_curl.easy_init();
+    if (h == nullptr) {
+      return "[synchttp] curl_easy_init 失败";
+    }
+    std::string body;
+    g_curl.easy_setopt(h, CURLOPT_URL_ID, opt.url.c_str());
+    g_curl.easy_setopt(h, CURLOPT_WRITEFUNCTION_ID, (void*) WriteToString);
+    g_curl.easy_setopt(h, CURLOPT_WRITEDATA_ID, (void*) &body);
+    g_curl.easy_setopt(h, CURLOPT_TIMEOUT_MS_ID, (long) opt.timeoutMs);
+    g_curl.easy_setopt(h, CURLOPT_FOLLOWLOCATION_ID, (long) 1);
+    g_curl.easy_setopt(h, CURLOPT_MAXREDIRS_ID, (long) 5);
+    g_curl.easy_setopt(h, CURLOPT_SSL_VERIFYPEER_ID, (long) 0);  // 书源站点证书参差不齐
+    g_curl.easy_setopt(h, CURLOPT_SSL_VERIFYHOST_ID, (long) 0);
+    g_curl.easy_setopt(h, CURLOPT_ACCEPT_ENCODING_ID, "");        // 自动解压
+    if (!opt.userAgent.empty()) {
+      g_curl.easy_setopt(h, CURLOPT_USERAGENT_ID, opt.userAgent.c_str());
+    }
+    if (!opt.cookie.empty()) {
+      g_curl.easy_setopt(h, CURLOPT_COOKIE_ID, opt.cookie.c_str());
+    }
+    if (!opt.referer.empty()) {
+      g_curl.easy_setopt(h, CURLOPT_REFERER_ID, opt.referer.c_str());
+    }
+    // curl_slist 是不透明链表，只通过 dlsym 拿到的函数操作，不自己定义结构
+    typedef void* (*SlistAppendFn)(void*, const char*);
+    void (*slistFreeAll)(void*) = (void (*)(void*)) dlsym(g_curl.handle, "curl_slist_free_all");
+    SlistAppendFn slistAppend = (SlistAppendFn) dlsym(g_curl.handle, "curl_slist_append");
+    void* hdrs = nullptr;
+    if (slistAppend != nullptr && !opt.headers.empty()) {
+      for (size_t i = 0; i < opt.headers.size(); ++i) {
+        hdrs = slistAppend(hdrs, opt.headers[i].c_str());
+      }
+      if (hdrs != nullptr) {
+        g_curl.easy_setopt(h, CURLOPT_HTTPHEADER_ID, hdrs);
+      }
+    }
+    if (!opt.body.empty()) {
+      g_curl.easy_setopt(h, CURLOPT_POSTFIELDS_ID, opt.body.c_str());
+    }
+    if (opt.method == "POST") {
+      g_curl.easy_setopt(h, CURLOPT_POST_ID, (long) 1);
+    } else if (opt.method == "HEAD") {
+      g_curl.easy_setopt(h, CURLOPT_NOBODY_ID, (long) 1);
+    }
+    CURLcode rc = g_curl.easy_perform(h);
+    std::string result;
+    if (rc != 0) {
+      const char* msg = (g_curl.easy_strerror != nullptr) ? g_curl.easy_strerror(rc) : "unknown";
+      result = std::string("[synchttp] curl 错误：") + msg;
+    } else {
+      result = body;
+    }
+    if (slistFreeAll != nullptr && hdrs != nullptr) {
+      slistFreeAll(hdrs);
+    }
+    if (g_curl.easy_cleanup != nullptr) {
+      g_curl.easy_cleanup(h);
+    }
+    return result;
+  }
+  // 回退：raw socket
+  if (opt.method == "POST" || !opt.body.empty()) {
+    return "[synchttp] 无 TLS 库且 raw socket 回退不支持 POST，请移植 mbedTLS 或改用预取模式";
+  }
+  return RawHttpGet(opt.url, opt.userAgent, opt.timeoutMs);
+}
+
+}  // namespace legado

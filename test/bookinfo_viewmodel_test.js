@@ -219,6 +219,15 @@ function makeStore() {
 }
 
 const STUBS = {
+  // 原生同步 HTTP（utils/SyncHttp 通过 import entry from 'libentry.so' 引入）。
+  // 单测不需要真网络，给个空实现即可；java.ajax 在测试里会明确降级返回空串。
+  'libentry.so': {
+    default: {
+      probeLibraries() { return '[stub] no native'; },
+      curlAvailable() { return false; },
+      syncRequest() { return '[synchttp] 单测环境未启用'; }
+    }
+  },
   '@kit.ArkData': { relationalStore: {} },
   '@kit.CoreFileKit': { fileIo: {} },
   '@kit.NetworkKit': { http: { createHttp: () => ({ request: async () => ({ responseCode: 200, result: new ArrayBuffer(0) }), destroy() {} }) } },
