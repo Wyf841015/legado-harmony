@@ -19,7 +19,7 @@
  */
 import { common } from '@kit.AbilityKit';
 import {
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M, HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
@@ -164,8 +164,8 @@ export struct ReaderPage {
   @State private statusText: string = '';
   @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
-  /** 默认可见：实测点屏幕中央唤不出菜单（正文点击被 PanGesture 吃掉），常驻才可用 */
-  @State menuVisible: boolean = true;
+  /** 菜单默认收起，靠独立悬浮按钮唤出（正文点击被 PanGesture 吃掉，见下方按钮注释） */
+  @State menuVisible: boolean = false;
   /** 目录弹层（保留原字段，实际由下面的系统半模态统一承载） */
   @State tocVisible: boolean = false;
   /** 设置弹层 */
@@ -2933,6 +2933,34 @@ export struct ReaderPage {
       }
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       HiddenWebViewHost()
+
+      // 独立悬浮按钮：无条件渲染（之前写成 `if (!menuVisible)` 那层没进组件树），
+      // 放在 Stack 最后一个子节点 → 在最上层，不受正文 PanGesture 影响。
+      // 位置固定在右侧中部：菜单展开时也不会压住底部那排工具按钮。
+      Column() {
+        HIcon({
+          name: this.menuVisible ? 'close' : 'more',
+          iconSize: 24,
+          color: this.vm.panelForeground()
+        })
+      }
+      .width(48)
+      .height(48)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.92))
+      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
+      .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
+      .shadow({ radius: 14, color: 0x2A000000, offsetX: 0, offsetY: 3 })
+      .justifyContent(FlexAlign.Center)
+      // 固定 vp 坐标；菜单展开时父容器基准会下移约 55vp，这里反向补偿，
+      // 让按钮在两个状态下停在同一个屏幕位置（不然点完会往上/下跳一截）
+      .position({ x: 300, y: this.menuVisible ? 325 : 380 })
+      .accessibilityDescription(this.menuVisible ? '收起阅读器菜单' : '唤出阅读器菜单')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick(() => {
+        // 显式 toggle：唤出和收起都靠它，不依赖正文点击
+        this.menuVisible = !this.menuVisible;
+      })
       }
       .width('100%')
       .height('100%')

@@ -70,8 +70,13 @@ ok(SRC.includes('accessibilityDescription(this.toolLabel(id))'), '每项有无�
 ok(/stateStyles\(\{\s*pressed:\s*\{\s*opacity:\s*0?\.6\s*\}/.test(SRC), '有按压反馈');
 ok(/\.height\(HMOS_TOUCH_TARGET_MIN\)/.test(SRC), '触控热区用 44vp token');
 
-console.log('\n【4b】点击唤出失效的兜底：菜单默认可见');
-ok(/@State menuVisible: boolean = true/.test(SRC), 'menuVisible 默认 true（实测点屏幕中央唤不出菜单）');
+console.log('\n【4b】独立悬浮按钮：点击唤出/收起（正文点击被 PanGesture 吃掉，走这条路）');
+ok(/@State menuVisible: boolean = false/.test(SRC), '菜单默认收起');
+ok(/HIcon\(\{[\s\S]{0,120}this\.menuVisible \? 'close' : 'more'/.test(SRC), '按钮图标随状态切换（more/close）');
+ok(/this\.menuVisible = !this\.menuVisible/.test(SRC), '点击是显式 toggle（双向）');
+ok(/'唤出阅读器菜单'/.test(SRC) && /'收起阅读器菜单'/.test(SRC), '两种状态都有无障碍描述');
+ok(/\.position\(\{ x: 300, y: this\.menuVisible \? 325 : 380 \}\)/.test(SRC),
+  '展开时补偿 55vp：实测按钮在两态停留同一屏幕位置（dump 相差 3px）');
 ok(/readerPageSurface/.test(SRC) && /\.onClick\(\(event: ClickEvent\) => \{[\s\S]{0,80}handleContentTap/.test(SRC),
   '正文层也保留 onClick（真机手点可能有效，作为附加路径）');
 
