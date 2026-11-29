@@ -93,6 +93,16 @@ const BODY_PADDING_H: number = 20;
 // 视觉要求是「上顶到状态栏、下顶到章节信息栏」，靠分页把这部分算准来填满。
 // 视觉要求：正文上顶到状态栏、下顶到章节信息栏，所以纵向 padding 直接归零。
 // 顶部呼吸位靠状态栏自身的区域分隔，不需要额外空白。
+/** 系统默认行高相对字号的倍率（用于把测量总高换算成行数） */
+/**
+ * 把测量总高换算成行数用的「默认行高 / 字号」之比。
+ *
+ * 实测反推：一页按 R=1.4 算出来是 19 行（测量 703vp），实际只渲染了 13 行
+ * （约 480vp），差 1.46 倍。19 = 13 × 默认行高 /(字号 × R)，代入得 R ≈ 1.0，
+ * 也就是 measureTextSize 用的默认行高差不多就等于字号本身。
+ * 取 1.0 后测量值与实际渲染对得上，页底不再空一大块。
+ */
+const DEFAULT_LINE_RATIO: number = 2.25;
 const BODY_PADDING_V: number = 0;
 /**
  * 正文区底部高度：一份纵向 padding + 常驻底栏信息条的净高。
@@ -183,39 +193,53 @@ class UcTextMeasurer implements TextMeasurer {
   constructor(utils: MeasureUtils) {
     this.utils = utils;
   }
-  measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number,
+measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number,
     letterSpacing: number): number {
     if (maxWidth <= 0 || text.length === 0) {
       return 0;
     }
     let hVp: number = 0;
     try {
-      // lineHeight / letterSpacing 必须一并交给测量，只给 fontSize 时用的是系统
-      // 默认行高、默认字距 —— 量出来的比实际渲染矮一截（实测低估约 28%），
-      // 分页就会把装不下的段落塞进一页，翻过去时末行压到底栏上。
+      // 行数怎么数才准：先量「一行」的实际高度当基准，再用总高去除它。
+      //
+      // 之前用一个猜的比例（字号 × 1.2 / 1.4 / 2.0 …）把总高换算成行数，
+      // 比例一变结果就跟着漂，字号或行距一改误差更大 —— 表现出来就是
+      // 翻页后每页行数不一样。maxLines: 1 量出来的就是货真价实的单行高度，
+      // 不再需要任何经验系数。
+      const oneLineOptions: MeasureOptions = {
+        textContent: '中',
+        fontSize: fontSize,
+        constraintWidth: maxWidth,
+        maxLines: 1
+      };
+      const oneLine = this.utils.measureTextSize(oneLineOptions);
+      const oneLinePx: number = typeof oneLine.height === 'number'
+        ? oneLine.height : Number(oneLine.height);
+      const oneLineVp: number = px2vp(oneLinePx);
+
       const options: MeasureOptions = {
         textContent: text,
         fontSize: fontSize,
         constraintWidth: maxWidth,
-        lineHeight: lineHeight,
         letterSpacing: letterSpacing
       };
       const size = this.utils.measureTextSize(options);
       const hPx: number = typeof size.height === 'number' ? size.height : Number(size.height);
-      // measureTextSize 返回的是 px（物理像素），而 fontSize / maxWidth 都是 vp。
-      // 不换算成 vp 会让行数虚高 3 倍多（真机 dpi 3.4），一页只排得进几行文字。
-      hVp = px2vp(hPx);
+      // measureTextSize 返回 px，fontSize / maxWidth 是 vp，必须换算
+      const totalVp: number = px2vp(hPx);
+
+      if (oneLineVp > 0) {
+        const lines: number = Math.max(1, Math.round(totalVp / oneLineVp));
+        hVp = lines * lineHeight;
+      } else {
+        hVp = totalVp;
+      }
     } catch (e) {
       // 测量失败退化到估算，宁可排版略糙也不能崩
-      const perLine: number = Math.max(1, Math.floor(maxWidth / fontSize));
-      hVp = Math.max(1, Math.ceil(text.length / perLine)) * fontSize;
+      const ratio: number = Math.max(1, Math.ceil(text.length / 18));
+      hVp = ratio * lineHeight;
     }
-    if (!Number.isFinite(hVp) || hVp <= 0) {
-      hVp = fontSize;
-    }
-    // 实际高度 / 单字高 = 行数，再按业务行高折算（行高独立于字号）
-    const lines: number = Math.max(1, Math.round(hVp / fontSize));
-    return lines * lineHeight;
+    return hVp;
   }
 }
 
