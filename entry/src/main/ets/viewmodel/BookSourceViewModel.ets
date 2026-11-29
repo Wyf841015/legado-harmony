@@ -1578,12 +1578,32 @@ export class BookSourceViewModel {
    * 落库只调 Repository 的公开方法（不写 SQL）。
    */
   async importFromFile(path: string, mode: BookSourceMergeMode): Promise<SourceImportOutcome> {
+    this.importPath = path;
+    return this.runImport(path, mode, true);
+  }
+
+  /**
+   * 直接从文本导入，不写 importPath。
+   *
+   * 给「选择本地文件」用：一个书源库可能有几 MB（实测 9.6MB / 1735 条），
+   * 塞进 importPath 就会被绑到 TextArea 上 —— 输入框扛不住这么大的文本，
+   * 内容被截断后 JSON.parse 失败，报「JSON 错误」。所以这条路径只把内容
+   * 直接交给解析器，不经过输入框。
+   */
+  async importFromText(text: string, mode: BookSourceMergeMode): Promise<SourceImportOutcome> {
+    return this.runImport(text, mode, false);
+  }
+
+  private async runImport(input: string, mode: BookSourceMergeMode,
+    setPath: boolean): Promise<SourceImportOutcome> {
     this.importVisible = true;
     this.importBusy = true;
     this.importMode = mode;
-    this.importPath = path;
+    if (setPath) {
+      this.importPath = input;
+    }
     try {
-      const target: string = StringUtils.trim(path);
+      const target: string = StringUtils.trim(input);
       if (target.length === 0) {
         const empty: SourceImportOutcome = SourceImportOutcome.failure('导入路径为空，请先选择书源文件');
         this.applyImportOutcome(empty);

@@ -137,6 +137,8 @@ struct BookSourcePage {
   /** 书源列表数据源：书源可达上千条，必须 LazyForEach（只建可视区 + 少量缓冲） */
   private rowSource: ArrayDataSource<SourceRow> = new ArrayDataSource<SourceRow>([], (): SourceRow => new SourceRow());
   @State private importDetailExpanded: boolean = false;
+  /** 选中的本地书源文件 URI（有值时导入走文件读取，不进输入框） */
+  @State private pickedSourceUri: string = '';
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
   /** SegmentedControl 的下标（@Link 双向绑定，变化时同步给 VM） */
@@ -614,26 +616,21 @@ struct BookSourcePage {
         return;
       }
       const uri: string = selected[0];
-      // picker 返回的是 file://docs/... 形态的 URI，直接喂 readTextSync 会报
-      // 「没有这个文件或目录」—— 它要的是普通路径。改成 openSync 拿 fd 再按 fd 读。
-      const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-      let text: string = '';
+      // 只记 URI，不在这里读内容 —— 书源库可能有几 MB（实测 9.6MB / 1735 条），
+      // 读出来塞进 importPath 会被 TextArea 截断，随后 JSON.parse 报错。
+      // 读取推迟到「导入」那一步，直接交给解析器。
+      this.pickedSourceUri = uri;
+      const slash: number = uri.lastIndexOf('/');
+      const rawName: string = slash >= 0 ? uri.substring(slash + 1) : uri;
+      let name: string = rawName;
       try {
-        const stat = fs.statSync(file.fd);
-        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
-        const readLen: number = fs.readSync(file.fd, buf);
-        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
-        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
-      } finally {
-        fs.closeSync(file);
+        name = decodeURIComponent(rawName);
+      } catch (e) {
+        name = rawName;
       }
-      if (text.trim().length === 0) {
-        ToastHelper.short('文件为空');
-        return;
-      }
-      this.vm.setImportPath(text);
-      ToastHelper.short(`已读取文件（${text.length} 字符），点「导入」开始`);
-      console.info('[BookSource] 已选择本地书源文件 chars=' + text.length);
+      this.vm.setImportPath('');
+      ToastHelper.short(`已选择 ${name}，点「导入」开始`);
+      console.info('[BookSource] 已选择本地书源文件: ' + name);
     } catch (raw) {
       ToastHelper.short('选择文件失败：' + `${raw}`);
       console.warn('[BookSource] 选择文件失败: ' + `${raw}`);
@@ -642,7 +639,32 @@ struct BookSourcePage {
 
   private doImport(): void {
     const mode: BookSourceMergeMode = this.vm.importMode;
-    const task: Promise<SourceImportOutcome> = this.vm.importFromFile(this.vm.importPath, mode);
+    let task: Promise<SourceImportOutcome>;
+    if (this.pickedSourceUri.length > 0) {
+      // 选中了本地文件：读内容直接喂解析器（不经过输入框，避免大文件被截断）
+      let text: string = '';
+      try {
+        const file = fs.openSync(this.pickedSourceUri, fs.OpenMode.READ_ONLY);
+        try {
+          const stat = fs.statSync(file.fd);
+          const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+          const readLen: number = fs.readSync(file.fd, buf);
+          const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+          text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+        } finally {
+          fs.closeSync(file);
+        }
+      } catch (raw) {
+        ToastHelper.short('读取文件失败：' + `${raw}`);
+        console.warn('[BookSource] 读取文件失败: ' + `${raw}`);
+        return;
+      }
+      console.info('[BookSource] 从文件导入 chars=' + text.length);
+      task = this.vm.importFromText(text, mode);
+      this.pickedSourceUri = '';
+    } else {
+      task = this.vm.importFromFile(this.vm.importPath, mode);
+    }
     task.then((outcome: SourceImportOutcome): void => {
       ToastHelper.long(outcome.summaryText());
     }).catch((raw: ESObject): void => {
