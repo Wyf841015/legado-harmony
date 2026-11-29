@@ -186,9 +186,9 @@ export class JsInterp {
    * @param bindings  预置变量（result / baseUrl / title / key / page / src …）
    * @returns 脚本完成值的字符串形式（null/undefined → 空串，便于拼接规则）
    */
-  run(script: string, bindings: Map<string, string>): string {
+  run(script: string, bindings: Map<string, string>, structured: boolean = false): string {
     const scope: JsScope = this.createScope();
-    return this.runInScope(script, bindings, scope);
+    return this.runInScope(script, bindings, scope, structured);
   }
 
   /** 新建一个挂在全局作用域下的子作用域（jsLib 共享作用域用） */
@@ -203,7 +203,8 @@ export class JsInterp {
    * —— 书源 jsLib（每源共享的 JS 库）就靠这个：先把 jsLib 跑进作用域，
    * 后续每条规则都在同一个作用域里求值，才能调用 jsLib 里定义的函数。
    */
-  runInScope(script: string, bindings: Map<string, string>, scope: JsScope): string {
+  runInScope(script: string, bindings: Map<string, string>, scope: JsScope,
+    structured: boolean = false): string {
     this.steps = 0;
     this.depth = 0;
     bindings.forEach((value: string, key: string): void => {
@@ -226,7 +227,7 @@ export class JsInterp {
         throw raw as Error;
       }
     }
-    return toResultString(last);
+    return structured ? toStructuredString(last) : toResultString(last);
   }
 
   /** 数字型绑定额外提供同名数值变量（page='2' 时 `page+1` 得 3 而不是 '21'） */
@@ -2341,6 +2342,35 @@ function fromNative(value: ESObject): JsValue {
   return JsValue.ofObject(map);
 }
 
+/**
+ * 结构化结果串：数组/对象输出 JSON 文本，其余同 toResultString。
+ *
+ * 为什么需要：按 JS 语义 `String([{a:1}])` 是 "[object Object]"，数据全丢。
+ * 规则引擎取列表时（bookList 常写成 `<js>...Json</js>` 返回数组）必须拿到结构，
+ * 所以这里对数组/对象走 JSON 序列化，让调用方能 JSON.parse 回来。
+ */
+function toStructuredString(v: JsValue): string {
+  if (v.type === JsType.ARRAY || v.type === JsType.OBJECT) {
+    // 数组里全是「单值」时仍按 JS 语义给拼接串（书源常用 <js> 拼行文本）
+    if (v.type === JsType.ARRAY && !arrayHasStructured(v.arr)) {
+      return toResultString(v);
+    }
+    return jsonStringify(v, 0);
+  }
+  return toResultString(v);
+}
+
+/** 数组里是否含对象/数组元素（含则必须 JSON 化，否则拼串会丢数据） */
+function arrayHasStructured(arr: JsValue[]): boolean {
+  for (let i = 0; i < arr.length; i++) {
+    const t: JsType = arr[i].type;
+    if (t === JsType.ARRAY || t === JsType.OBJECT) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** JsValue → JSON 文本 */
 export function jsonStringify(value: JsValue, indent: number): string {
   const built: ESObject = toNative(value);
@@ -2396,4 +2426,19 @@ export function evalJsSync(script: string, bindings: Map<string, string>,
   interp.setHost(host);
   interp.setHttpProvider(http);
   return interp.run(script, bindings);
+}
+
+/**
+ * 结构化求值：数组/对象结果以 JSON 文本返回。
+ *
+ * 规则引擎取「元素列表」时用这个 —— bookList 写成 `<js>...Json</js>` 返回数组时，
+ * 普通 evalJsSync 会把结果压成 "[object Object],[object Object]"（JS 语义如此），
+ * 元素信息就没了。
+ */
+export function evalJsStructuredSync(script: string, bindings: Map<string, string>,
+  host: RuleHost | null = null, http: HttpProvider | null = null): string {
+  const interp: JsInterp = new JsInterp();
+  interp.setHost(host);
+  interp.setHttpProvider(http);
+  return interp.run(script, bindings, true);
 }

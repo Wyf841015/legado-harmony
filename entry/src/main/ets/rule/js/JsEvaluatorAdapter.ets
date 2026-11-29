@@ -16,7 +16,7 @@
  */
 import { JsEvaluator } from '../engine/AnalyzeUrl';
 import { JsBridgeLike } from '../engine/AnalyzeRule';
-import { evalJsSync } from './interp/JsInterp';
+import { evalJsSync, evalJsStructuredSync } from './interp/JsInterp';
 import { RuleHost } from './interp/RuleHost';
 import { HttpProvider } from './interp/HttpProvider';
 import { SyncHttp, SyncHttpOptions, SyncHttpResult } from '../../utils/SyncHttp';
@@ -54,6 +54,28 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
         throw new Error(`@js 求值失败：${err.message}`);
       }
       console.warn(`[@js] 求值失败（返回空串）：${err.message} ｜ 脚本：${clip(script)}`);
+      return '';
+    }
+  }
+
+  /**
+   * 结构化求值：数组/对象结果以 JSON 文本返回（供规则引擎取元素列表用）。
+   *
+   * 与 evalJs 的区别只在返回值序列化方式：evalJs 遵循 JS 语义
+   * （对象数组 → "[object Object]"），这里对数组/对象走 JSON，能还原结构。
+   */
+  evalJsStructured(script: string, bindings: Map<string, string>,
+    host?: RuleHost | null): string {
+    const prepared: Map<string, string> = this.withDefaults(bindings);
+    const ruleHost: RuleHost | null = (host === undefined) ? null : host;
+    try {
+      return evalJsStructuredSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER);
+    } catch (raw) {
+      const err = raw as Error;
+      if (this.throwOnError) {
+        throw new Error(`@js 求值失败：${err.message}`);
+      }
+      console.warn(`[@js] 结构化求值失败（返回空串）：${err.message} ｜ 脚本：${clip(script)}`);
       return '';
     }
   }

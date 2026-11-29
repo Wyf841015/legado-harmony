@@ -244,6 +244,16 @@ export enum RuleMode {
  */
 export interface JsBridgeLike {
   /**
+   * 结构化求值：数组/对象结果以 JSON 文本返回。
+   *
+   * 取「元素列表」时必须用它 —— `<js>...Json</js>` 这类规则返回的是对象数组，
+   * 走普通 evalJs 会被按 JS 语义压成 "[object Object]"，元素全丢。
+   * 实现方拿不到结构时可以退化成调用 evalJs（但不推荐，等于放弃这类书源）。
+   */
+  evalJsStructured?(script: string, bindings: Map<string, string>,
+    host?: RuleHost | null): string;
+
+  /**
    * 同步求值；返回值当作字符串参与规则拼接。异常由本文件捕获并降级。
    *
    * @param host 本实例（规则引擎自己）。@js 里的 java.getString / java.put /
@@ -1347,6 +1357,28 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     }
   }
 
+  /**
+   * 结构化求值包装：桥接层支持时返回 JSON 文本，不支持返回 null（调用方退回普通求值）。
+   */
+  private evalJSStructured(jsStr: string, result: ESObject | null): string | null {
+    const script: string = (jsStr === null || jsStr === undefined) ? '' : jsStr.trim();
+    if (script.length === 0) {
+      return null;
+    }
+    const bridge: JsBridgeLike | null = this.jsBridge;
+    if (bridge === null || bridge.evalJsStructured === undefined) {
+      return null;
+    }
+    try {
+      const value: string = bridge.evalJsStructured(script, this.buildJsBindings(result), this);
+      return (value === null || value === undefined) ? null : value;
+    } catch (e) {
+      const err: Error = e as Error;
+      this.warn('JS 结构化求值异常（' + err.message + '）：' + clipText(script));
+      return null;
+    }
+  }
+
   /** JS 绑定：变量先放，固定名后放（固定名优先），与 AnalyzeUrl.buildBindings 同序 */
   private buildJsBindings(result: ESObject | null): Map<string, string> {
     const bindings: Map<string, string> = new Map<string, string>();
@@ -1806,6 +1838,28 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (mode === RuleMode.Js) {
+      // 优先走结构化通道：<js> 块常把列表重组成对象数组返回，
+      // 普通求值会按 JS 语义变成 "[object Object],[object Object]"（数据全丢）。
+      const structured: string | null = this.evalJSStructured(rule, content);
+      if (structured !== null) {
+        const trimmed: string = structured.trim();
+        if (trimmed.length > 1 && trimmed.charAt(0) === '[') {
+          try {
+            const parsed: ESObject = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) {
+              const arr: ESObject[] = parsed as ESObject[];
+              const out: ESObject[] = [];
+              for (let i = 0; i < arr.length; i++) {
+                out.push(arr[i]);
+              }
+              return out;
+            }
+          } catch (e) {
+            // 不是 JSON 数组，落到下面的行切分
+          }
+        }
+        return toEsList(AnalyzeRule.splitLines(structured));
+      }
       const value: string = this.evalJS(rule, content);
       return toEsList(AnalyzeRule.splitLines(value));
     }

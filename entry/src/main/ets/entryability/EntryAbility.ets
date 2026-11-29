@@ -25,6 +25,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DbProvider } from '../data/db/DbProvider';
+import { SourceSelfCheck } from '../service/SourceSelfCheck';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { FileUtils } from '../utils/FileUtils';
@@ -75,6 +76,13 @@ export default class EntryAbility extends UIAbility {
     // 0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画
     AppStorage.setOrCreate('readerPageFlipMode', 0);
     hilog.info(DOMAIN, TAG, 'onCreate, launchReason=%{public}d', launchParam.launchReason);
+
+    // ── 书源解析全链路自检（真机自动化测试入口）──
+    // 触发方式：
+    //   hdc shell aa start -b com.hermes.legado -a EntryAbility --ps selfcheck 40 --ps keyword 斗破
+    // 为什么走 want 参数而不是 UI 按钮：真机上的 hdc 点击注入会被前台应用抢走，
+    // 批量跑几十个源的链路只能这样从外部拉起来。
+    this.maybeStartSelfCheck(want);
     // native 同步 HTTP 可用性探测：决定 java.ajax 能否走 https。
     // 这条日志在真机上用于确认走了 libcurl 还是 raw socket 回退。
     try {
@@ -150,6 +158,69 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  /**
+   * 若 want 里带 selfcheck 参数，就后台跑一遍书源解析全链路自检。
+   *
+   * 参数：
+   *   selfcheck  要测的源数量（缺省 40；传 0 表示全部）
+   *   keyword    搜索关键词（缺省「斗破」）
+   *
+   * 刻意延后 3 秒启动：数据库初始化是异步的，且要给 UI 让出启动期的资源，
+   * 否则日志里会混进一堆启动阶段的其他输出，不好看结果。
+   */
+  private maybeStartSelfCheck(want: Want): void {
+    const params: Record<string, Object> | undefined = want.parameters;
+    if (params === undefined) {
+      return;
+    }
+    const flag: Object | undefined = params['selfcheck'];
+    if (flag === undefined) {
+      return;
+    }
+    let limit: number = 40;
+    const limitRaw: Object | undefined = params['selfcheck'];
+    if (limitRaw !== undefined) {
+      const parsed: number = parseInt(`${limitRaw}`, 10);
+      if (!isNaN(parsed) && parsed >= 0) {
+        limit = parsed;
+      }
+    }
+    const kwRaw: Object | undefined = params['keyword'];
+    const keyword: string = kwRaw === undefined ? '斗破' : `${kwRaw}`;
+    const seedRaw: Object | undefined = params['seed'];
+    const seedUrl: string = seedRaw === undefined ? '' : `${seedRaw}`;
+    hilog.info(DOMAIN, TAG, '[SELFCHECK] 收到自检请求 limit=%{public}d keyword=%{public}s', limit, keyword);
+    // onCreate 阶段 setTimeout 不保证执行（实测回调根本不跑），
+    // 所以这里只记参数，真正的启动放到 onWindowStageCreate 之后。
+    this.pendingSelfCheckLimit = limit;
+    this.pendingSelfCheckKeyword = keyword;
+    this.pendingSelfCheckSeed = seedUrl;
+  }
+
+  /** 待启动的自检参数（-1 = 没有） */
+  private pendingSelfCheckLimit: number = -1;
+  private pendingSelfCheckKeyword: string = '';
+  private pendingSelfCheckSeed: string = '';
+
+  /** 窗口就绪后再跑自检，确保 DB 已 init、UI 已挂载 */
+  private launchPendingSelfCheck(): void {
+    const limit: number = this.pendingSelfCheckLimit;
+    if (limit < 0) {
+      return;
+    }
+    const keyword: string = this.pendingSelfCheckKeyword;
+    this.pendingSelfCheckLimit = -1;
+    this.pendingSelfCheckKeyword = '';
+    hilog.info(DOMAIN, TAG, '[SELFCHECK] 开始执行 limit=%{public}d', limit);
+    const seed: string = this.pendingSelfCheckSeed;
+    this.pendingSelfCheckSeed = '';
+    SourceSelfCheck.run(limit, keyword, seed, this.context).then((sm) => {
+      hilog.info(DOMAIN, TAG, '[SELFCHECK] 完成：%{public}s', sm.line());
+    }).catch((e: Error): void => {
+      hilog.error(DOMAIN, TAG, '[SELFCHECK] 未捕获异常：%{public}s', e.message);
+    });
+  }
+
   onWindowStageCreate(windowStage: window.WindowStage): void {
     windowStage.loadContent(HOME_PAGE, (err: BusinessError) => {
       if (err.code) {
@@ -182,6 +253,8 @@ export default class EntryAbility extends UIAbility {
     }).catch((e: BusinessError) => {
       hilog.error(DOMAIN, TAG, 'getMainWindow failed: %{public}s', e.message);
     });
+    // 窗口已就绪 + DB 已 init，这时跑自检才可靠
+    this.launchPendingSelfCheck();
   }
 
   /** 当前是否深色（SettingsViewModel 写 appDarkMode；未初始化按浅色） */

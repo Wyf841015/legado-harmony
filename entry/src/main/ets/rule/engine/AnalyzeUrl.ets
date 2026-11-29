@@ -646,7 +646,15 @@ export class AnalyzeUrl {
   private mergeUrl(urlPart: string): string {
     const part: string = urlPart.trim();
     if (part.length === 0) {
-      this.warn('URL 规则前半段为空（ruleUrl=' + AnalyzeUrl.clip(this.ruleUrl) + '）');
+      // URL 段为空时回落到 baseUrl —— 这是上游 NetworkUtils.getAbsoluteURL(baseURL, "")
+      // 的语义（Java 里 new URL(base, "") 解析结果就是 base 本身）。
+      // 书源里 searchUrl / tocUrl 只写选项段（",{\"method\":\"POST\",...}"）时靠这条生效，
+      // 之前这里直接返回空串，导致这类源 100% 报「URL 规则解析结果为空」。
+      if (this.sourceBaseUrl.length > 0) {
+        return this.sourceBaseUrl;
+      }
+      this.warn('URL 规则前半段为空，且没有 baseUrl 可回退（ruleUrl=' +
+        AnalyzeUrl.clip(this.ruleUrl) + '）');
       return '';
     }
     const lower: string = part.toLowerCase();
