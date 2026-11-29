@@ -91,7 +91,9 @@ const BODY_PADDING_H: number = 20;
 /** 正文上下边距（vp） */
 // 正文上下只留一点点呼吸位：再大就是大片空白了。
 // 视觉要求是「上顶到状态栏、下顶到章节信息栏」，靠分页把这部分算准来填满。
-const BODY_PADDING_V: number = 8;
+// 视觉要求：正文上顶到状态栏、下顶到章节信息栏，所以纵向 padding 直接归零。
+// 顶部呼吸位靠状态栏自身的区域分隔，不需要额外空白。
+const BODY_PADDING_V: number = 0;
 /**
  * 正文区底部高度：一份纵向 padding + 常驻底栏信息条的净高。
  *
@@ -101,7 +103,7 @@ const BODY_PADDING_V: number = 8;
  * 分页和渲染必须引用同一个常量，数值一旦不一致，算出的页就会装不下、
  * 内容溢出后 Scroll 滚动起来，表现为首页顶格、末行被底栏切断。
  */
-const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 4;
+const BODY_PADDING_BOTTOM: number = BODY_PADDING_V;
 
 /**
  * 分页高度的安全余量。
@@ -3317,7 +3319,7 @@ export struct ReaderPage {
   build() {
     // 顶栏用系统 Navigation 标题栏（命中测试与安全区由框架负责），
     // 目录/设置用系统半模态 bindSheet，不再自定义浮层与坐标分发。
-    Navigation() {
+    Column() {
       Stack({ alignContent: Alignment.TopStart }) {
       // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
       Stack() {
@@ -3418,7 +3420,7 @@ export struct ReaderPage {
             // 当前页必须盖住下层邻页：缺这条底色，翻页中途两层文字会重影
             .backgroundColor(this.vm.backgroundColor())
             .scrollBar(BarState.Off)
-            .edgeEffect(EdgeEffect.Spring)
+            .edgeEffect(EdgeEffect.None)
             // 真分页下每页都从头显示，不再靠 initialOffset 恢复位置（位置由 pageIndex 决定）
             .initialOffset({ xOffset: 0, yOffset: 0 })
             .onScroll((xOffset: number, yOffset: number) => {
@@ -3704,16 +3706,12 @@ export struct ReaderPage {
       .height('100%')
       .backgroundColor(this.vm.backgroundColor())
     }
-    // 顶栏必须永久隐藏：跟着 menuVisible 显示/隐藏会改变 Navigation 内容区高度，
-    // 正文会跟着重排（用户实测「菜单弹出导致阅读页变化」）。朗读入口挪到底栏。
-    .hideTitleBar(true)
-    .title(this.navTitle)
-    .menus(this.navMenus)
-    .hideBackButton(false)
-    .titleMode(NavigationTitleMode.Mini)
-    .mode(NavigationMode.Stack)
-    .hideToolBar(true)
-    .navBarWidth('100%')
+    // 原来这层是 Navigation，靠 hideTitleBar(true) 藏标题栏。实测藏是藏了，
+    // 但内容区顶端仍然让出约一条标题栏的高度（1260×2844 上是 200 多 px），
+    // 正文永远顶不到状态栏。顶栏本来设计成永久隐藏，Navigation 在这里只剩下
+    // 占位这一个作用，换成普通 Column，正文才能真正上顶到状态栏。
+    .width('100%')
+    .height('100%')
     .bindSheet($$this.sheetVisible, this.sheetContent, {
       height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : (this.sheetMode === 4 ? 520 : 460)),
       dragBar: true,
