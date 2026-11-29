@@ -103,6 +103,11 @@ const BODY_PADDING_H: number = 20;
  * 取 1.0 后测量值与实际渲染对得上，页底不再空一大块。
  */
 const DEFAULT_LINE_RATIO: number = 2.25;
+/**
+ * 翻页后停手多久才自动写一次进度（毫秒）。
+ * 连续翻页会不断重置，只有停下来才落盘。
+ */
+const AUTO_SAVE_DEBOUNCE_MS: number = 2000;
 const BODY_PADDING_V: number = 0;
 /**
  * 正文区底部高度：一份纵向 padding + 常驻底栏信息条的净高。
@@ -299,6 +304,8 @@ export struct ReaderPage {
   @State private pageIndex: number = 0;
   /** 续读定位只做一次（视口就绪后触发） */
   private progressRestored: boolean = false;
+  /** 翻页后的自动保存定时器（-1 = 没排期） */
+  private autoSaveTimer: number = -1;
   /** 换章进行中（异步取内容期间挡住后续翻页，防止一次手势连跳多章） */
   private chapterTurning: boolean = false;
   /**
@@ -408,6 +415,10 @@ export struct ReaderPage {
       this.vm.saveProgress(true).catch((raw: ESObject): void => {
         console.warn('[ReaderPage] 离页时进度保存失败: ' + `${raw}`);
       });
+    }
+    if (this.autoSaveTimer >= 0) {
+      clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = -1;
     }
     if (this.clockTimer >= 0) {
       clearInterval(this.clockTimer);
@@ -535,6 +546,32 @@ export struct ReaderPage {
       return;
     }
     this.vm.durChapterPos = this.currentPageCharPos();
+  }
+
+  /**
+   * 翻页后排一次自动保存。
+   *
+   * 只在退出时保存的话，读到一半被系统回收 / 强杀进程，这一段进度就丢了。
+   * 这里做防抖：连续翻页时不断重置定时器，停手 2 秒才真正写库，
+   * 避免每翻一页都打一次 DB。写库本身的节流由 saveProgress 管。
+   */
+  private scheduleAutoSave(): void {
+    if (this.autoSaveTimer >= 0) {
+      clearTimeout(this.autoSaveTimer);
+    }
+    this.autoSaveTimer = setTimeout((): void => {
+      this.autoSaveTimer = -1;
+      if (this.pages.length === 0) {
+        console.info('[AUTOSAVE] skip pages=0');
+        return;
+      }
+      this.syncProgressPos();
+      console.info('[AUTOSAVE] fire ch=' + this.vm.chapterIndex + ' pos=' + this.vm.durChapterPos
+        + ' page=' + this.pageIndex);
+      this.vm.saveProgress(false).catch((raw: ESObject): void => {
+        console.warn('[ReaderPage] 自动保存进度失败: ' + `${raw}`);
+      });
+    }, AUTO_SAVE_DEBOUNCE_MS);
   }
 
   /**
@@ -953,6 +990,8 @@ export struct ReaderPage {
       }
     }, 16);
     this.atChapterEnd = false;
+    // 翻页后按防抖排一次自动保存：读到一半被强杀也不丢这一段的进度
+    this.scheduleAutoSave();
     // 滑动翻页到章末：必须主动换章（原来只清零 atChapterEnd，滑动永远不跳下一章）
     if (forward && this.isChapterEndTarget(target)) {
       this.goNext();
