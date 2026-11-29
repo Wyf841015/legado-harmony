@@ -23,3 +23,6 @@ oh_modules/
 
 # 阅读器 ViewModel 转译产物（node tools/reader-verify/build.js 生成）
 tools/reader-verify/out/
+
+# 提交信息临时文件（避免误提交）
+.commitmsg
