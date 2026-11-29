@@ -24,6 +24,7 @@
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT } from '../viewmodel/BookInfoViewModel';
 import { BookRepository } from '../data/repository/BookRepository';
@@ -72,6 +73,9 @@ const INTRO_MIN_HEIGHT: number = 64;
 /** 轮播/列表行高 */
 const CHAPTER_ROW_HEIGHT: number = 44;
 const CANDIDATE_ROW_HEIGHT: number = 64;
+/** 更多菜单弹层高度 */
+const MORE_SHEET_HEIGHT: number = 420;
+
 /** 换源弹层高度 */
 const SOURCE_SHEET_HEIGHT: number = 460;
 /** 封面占位字字号（fp） */
@@ -156,6 +160,9 @@ export struct BookInfoPage {
     new BookInfoViewModel(tryBookRepo(), tryChapterRepo(), trySourceRepo());
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
+  /** 更多菜单弹层（对照上游 BookInfoMenuAction） */
+  @State private showMoreMenu: boolean = false;
+
   /** 换源弹层是否展开 */
   @State private showSourceSheet: boolean = false;
   /** 候选补详情是否已经触发过（只在第一次打开弹层时补，避免反复爬站点） */
@@ -539,6 +546,20 @@ export struct BookInfoPage {
       }) {
         this.sourceSheetContent()
       }
+
+      // ③-b 更多菜单（对照上游 BookInfoMenuAction）
+      BottomSheet({
+        show: this.showMoreMenu,
+        title: '更多',
+        sheetHeight: MORE_SHEET_HEIGHT,
+        showClose: true,
+        colors: this.colors,
+        onClose: () => {
+          this.showMoreMenu = false;
+        },
+      }) {
+        this.moreMenuContent()
+      }
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 目录）
       HiddenWebViewHost()
     }
@@ -640,6 +661,17 @@ export struct BookInfoPage {
           if (!this.vm.isLoadingInfo) {
             this.reload();
           }
+        })
+
+      Text('\u22EF')
+        .fontSize(20)
+        .fontColor(this.colors.primary)
+        .width(MD3_TOUCH_TARGET_MIN)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .accessibilityDescription('更多')
+        .onClick(() => {
+          this.showMoreMenu = true;
         })
     }
     .width('100%')
@@ -913,6 +945,121 @@ export struct BookInfoPage {
   }
 
   /** 换源弹层内容：候选列表（评分/章节数/耗时都由 VM 算好） */
+  /* ═══════════ 更多菜单（对照上游 BookInfoMenuAction 20 项） ═══════════ */
+
+  @Builder
+  moreMenuContent() {
+    Scroll() {
+      Column() {
+        this.menuRow('复制书籍链接', '', (): void => {
+          this.copyText(this.vm.bookUrl, '书籍链接已复制');
+        })
+        this.menuRow('复制目录链接', '', (): void => {
+          const tocUrl: string = this.vm.tocUrlOf();
+          if (tocUrl.length === 0) {
+            ToastHelper.short('本书没有独立目录地址');
+            return;
+          }
+          this.copyText(tocUrl, '目录链接已复制');
+        })
+        this.menuRow('允许更新', this.vm.flagOf('canUpdate') ? '已开启' : '已关闭', (): void => {
+          this.toggleFlag('canUpdate');
+        })
+        this.menuRow('私密书籍', this.vm.flagOf('isPrivate') ? '已开启' : '已关闭', (): void => {
+          this.toggleFlag('isPrivate');
+        })
+        this.menuRow('禁用阅读记录', this.vm.flagOf('disableReadRecord') ? '已开启' : '已关闭', (): void => {
+          this.toggleFlag('disableReadRecord');
+        })
+        this.menuRow('阅读记录', '', (): void => {
+          this.showMoreMenu = false;
+          router.pushUrl({
+            url: 'pages/ReadRecordPage',
+            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+          });
+        })
+        this.menuRow('清空本书缓存', '', (): void => {
+          this.doClearCache();
+        })
+        if (this.vm.inBookshelf) {
+          this.menuRow('从书架移出', '', (): void => {
+            this.doRemoveFromShelf();
+          })
+        }
+      }
+      .width('100%')
+      .padding({ bottom: 12 })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .scrollBar(BarState.Off)
+  }
+
+  @Builder
+  menuRow(label: string, trailing: string, action: () => void) {
+    Row() {
+      Text(label)
+        .fontSize(BODY_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+      if (trailing.length > 0) {
+        Text(trailing)
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ right: 4 })
+      }
+    }
+    .width('100%')
+    .height(MD3_TOUCH_TARGET_MIN + 8)
+    .padding({ left: 16, right: 16 })
+    .onClick(action)
+  }
+
+  private copyText(text: string, hint: string): void {
+    if (text.length === 0) {
+      ToastHelper.short('内容为空');
+      return;
+    }
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))
+      .then((): void => {
+        ToastHelper.short(hint);
+      })
+      .catch((): void => {
+        ToastHelper.short('复制失败');
+      });
+  }
+
+  private toggleFlag(kind: string): void {
+    this.vm.toggleBookFlag(kind).then((msg: string): void => {
+      if (msg.length === 0) {
+        ToastHelper.short('操作失败（书籍可能不在书架）');
+        return;
+      }
+      ToastHelper.short(msg);
+    }).catch((e: Error) => {
+      ToastHelper.short(`操作失败：${e.message}`);
+    });
+  }
+
+  private doClearCache(): void {
+    this.showMoreMenu = false;
+    this.vm.clearBookCache().then((n: number): void => {
+      ToastHelper.short(n > 0 ? `已清空 ${n} 章缓存` : '没有可清空的缓存');
+    }).catch((e: Error) => {
+      ToastHelper.short(`清空失败：${e.message}`);
+    });
+  }
+
+  private doRemoveFromShelf(): void {
+    this.showMoreMenu = false;
+    this.vm.removeFromShelf().then((ok: boolean): void => {
+      ToastHelper.short(ok ? '已从书架移出' : '移出失败');
+    }).catch((e: Error) => {
+      ToastHelper.short(`移出失败：${e.message}`);
+    });
+  }
+
   @Builder
   sourceSheetContent() {
     Column() {

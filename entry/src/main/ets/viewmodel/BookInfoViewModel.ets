@@ -921,6 +921,97 @@ export class BookInfoViewModel {
    *   ② 目录随书同事务落库（BookRepository.addSearchBook）
    * @returns 是否成功（失败原因写进 loadError）
    */
+  /**
+   * 切换书籍级开关（对照上游 BookInfoMenuAction）：
+   *   canUpdate / disableReadRecord / isPrivate
+   * 返回提示文案；失败返回空串。
+   */
+  async toggleBookFlag(kind: string): Promise<string> {
+    const repo: BookRepository | null = this.bookRepo;
+    const book: Book | null = this.book;
+    if (repo === null || book === null) {
+      return '';
+    }
+    let label: string = '';
+    let on: boolean = false;
+    if (kind === 'canUpdate') {
+      book.canUpdate = !book.canUpdate;
+      label = '允许更新';
+      on = book.canUpdate;
+    } else if (kind === 'disableReadRecord') {
+      book.disableReadRecord = !book.disableReadRecord;
+      label = '禁用阅读记录';
+      on = book.disableReadRecord;
+    } else if (kind === 'isPrivate') {
+      book.isPrivate = !book.isPrivate;
+      label = '私密书籍';
+      on = book.isPrivate;
+    } else {
+      return '';
+    }
+    try {
+      await repo.updateBook(book);
+      return `${label}已${on ? '开启' : '关闭'}`;
+    } catch (raw) {
+      return '';
+    }
+  }
+
+  /** 当前书籍开关状态（kind 同 toggleBookFlag） */
+  flagOf(kind: string): boolean {
+    const book: Book | null = this.book;
+    if (book === null) {
+      return false;
+    }
+    if (kind === 'canUpdate') {
+      return book.canUpdate;
+    }
+    if (kind === 'disableReadRecord') {
+      return book.disableReadRecord;
+    }
+    if (kind === 'isPrivate') {
+      return book.isPrivate;
+    }
+    return false;
+  }
+
+  /** 从书架移出（上游 BookInfoSheet.ShelfDelete / delete_book） */
+  async removeFromShelf(): Promise<boolean> {
+    const repo: BookRepository | null = this.bookRepo;
+    const book: Book | null = this.book;
+    if (repo === null || book === null || !this.inBookshelf) {
+      return false;
+    }
+    try {
+      await repo.deleteBook(book);
+      this.inBookshelf = false;
+      return true;
+    } catch (raw) {
+      this.loadError = raw instanceof Error ? (raw as Error).message : `${raw}`;
+      return false;
+    }
+  }
+
+  /** 清空本书已缓存的章节（上游 clear_cache） */
+  async clearBookCache(): Promise<number> {
+    const chapterRepo: ChapterRepository | null = this.chapterRepo;
+    if (chapterRepo === null || this.bookUrl.length === 0) {
+      return 0;
+    }
+    try {
+      const before: number = this.chapters.length;
+      await chapterRepo.deleteChapterList(this.bookUrl);
+      return before;
+    } catch (raw) {
+      return 0;
+    }
+  }
+
+  /** 目录地址（上游 copy_toc_url） */
+  tocUrlOf(): string {
+    return this.bookTocUrl();
+  }
+
   async addToShelf(groupId: number = 0): Promise<boolean> {
     if (this.inBookshelf) {
       return true;
