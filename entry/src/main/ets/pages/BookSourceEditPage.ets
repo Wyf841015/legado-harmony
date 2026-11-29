@@ -474,6 +474,7 @@ struct BookSourceEditPage {
             .height(44)
             .enabled(!this.saving)
             .margin({ bottom: 24 })
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => {
               this.save();
             })

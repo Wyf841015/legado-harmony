@@ -277,6 +277,7 @@ struct BookInfoEditPage {
           .height(38)
           .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.pickCoverFromAlbum();
           })
@@ -285,6 +286,7 @@ struct BookInfoEditPage {
           .height(38)
           .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ left: 8 })
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.clearCustomCover();
           })

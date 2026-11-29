@@ -268,6 +268,7 @@ struct CacheManagePage {
                 .height(36)
                 .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .enabled(!this.orphanScanning && !this.orphanDeleting)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
                   this.scanOrphans();
                 })
@@ -344,6 +345,7 @@ struct CacheManagePage {
                 .width('100%')
                 .enabled(!this.orphanDeleting)
                 .margin({ top: 8 })
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
                   if (selectedUrls(this.orphanScan === null ? [] : this.orphanScan.orphans).length === 0) {
                     this.orphanTip = '还没有勾选任何书';
@@ -381,6 +383,7 @@ struct CacheManagePage {
               Button('清理').height(40)
               .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.brand'))
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.doClearByAge(); })
             }.width('100%').margin({ top: 8 })
 
@@ -397,6 +400,7 @@ struct CacheManagePage {
               Button('执行').height(40)
               .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.brand'))
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.doEnforceQuota(); })
             }.width('100%').margin({ top: 8 })
 
@@ -411,6 +415,7 @@ struct CacheManagePage {
                 .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.warn_bg'))
                 .fontColor($r('app.color.warn'))
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.systemConfirmDialog(); })
             }.width('100%')
           }
@@ -452,6 +457,7 @@ struct CacheManagePage {
                   .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.fill'))
                   .fontColor(row.protected ? $r('app.color.warn') : $r('app.color.text2'))
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.doToggleProtect(row); })
 
                 Button('清理')
@@ -459,6 +465,7 @@ struct CacheManagePage {
                   .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.danger'))
                   .opacity(row.protected ? 0.4 : 1)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.doClearBook(row); })
               }
               .width('100%').padding(12)

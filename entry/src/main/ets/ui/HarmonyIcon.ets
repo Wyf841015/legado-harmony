@@ -15,6 +15,8 @@
  * 图标源：Material Symbols 24×24 标准路径（Apache 2.0），仅保留几何数据，
  * 不含任何上游代码。未知 name 返回空 path —— Path 空 commands 不绘制且不会抛错。
  */
+import { HMOS_FONT_PRIMARY_LIGHT } from '../theme/HmosTokens';
+
 export const ICON_PATHS = new Map<string, string>();
 
 ICON_PATHS.set('home', 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z');
@@ -113,8 +115,11 @@ export struct HIcon {
   @Prop name: string = '';
   /** 视觉尺寸（vp），默认 24。不能叫 size —— 与 CustomComponent 基类属性冲突 */
   @Prop iconSize: number = 24;
-  /** 颜色（number，与 Md3ColorScheme 字段一致） */
-  @Prop color: ResourceColor = 0xFF000000;
+  /**
+   * 颜色（number，与 Md3ColorScheme 字段一致）。
+   * 默认取主题一级文本色，而不是写死 0xFF000000 —— 深色模式下纯黑图标会看不见。
+   */
+  @Prop color: ResourceColor = HMOS_FONT_PRIMARY_LIGHT;
 
   build() {
     // 系统组件：SymbolGlyph（HarmonyOS Symbol 图标，单色渲染跟随主题色）

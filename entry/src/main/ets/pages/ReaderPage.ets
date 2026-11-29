@@ -1504,7 +1504,7 @@ export struct ReaderPage {
                     .fontSize(14)
                     .fontColor(this.vm.textColor())
                     .width('100%')
-                    .margin({ top: 3 })
+                    .margin({ top: 4 })
                 }, (line: string, li: number) => `dict-${index}-${li}`)
               }
               .width('100%')
@@ -1590,6 +1590,7 @@ export struct ReaderPage {
         .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .margin({ top: 10 })
         .enabled(!this.translating)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           this.translateChapter();
         })
@@ -1945,6 +1946,7 @@ export struct ReaderPage {
         .fontSize(16)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.openToc();
         })
@@ -1953,6 +1955,7 @@ export struct ReaderPage {
         .fontSize(16)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.openReadAloud();
         })
@@ -1961,6 +1964,7 @@ export struct ReaderPage {
         .fontSize(16)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.openSettings();
         })
@@ -2240,6 +2244,7 @@ export struct ReaderPage {
                   .fontSize(14)
                   .fontColor(this.vm.accentColor())
                   .enabled(!this.charsetBusy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.switchCharset();
                   })
@@ -2391,6 +2396,7 @@ export struct ReaderPage {
                   .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .fontSize(14)
                   .fontColor(this.vm.accentColor())
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.cycleAutoTurnInterval();
                   })
@@ -2416,6 +2422,7 @@ export struct ReaderPage {
                 .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .fontSize(14)
                 .fontColor(this.vm.accentColor())
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
                   this.cyclePageFlip();
                 })
@@ -2519,6 +2526,7 @@ export struct ReaderPage {
                 Button('上一章')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .enabled(this.vm.chapterIndex > 0)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.showChapterLoadingHint(this.vm.chapterIndex - 1);
                     this.vm.loadChapter(this.vm.chapterIndex - 1, false)
@@ -2527,6 +2535,7 @@ export struct ReaderPage {
                 Button('下一章')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .enabled(this.vm.chapterIndex < this.vm.chapterCount - 1)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.showChapterLoadingHint(this.vm.chapterIndex + 1);
                     this.vm.loadChapter(this.vm.chapterIndex + 1, false)

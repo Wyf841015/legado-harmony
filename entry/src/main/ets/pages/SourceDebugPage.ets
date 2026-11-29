@@ -478,7 +478,7 @@ struct SourceDebugPage {
             .fontSize(HMOS_FONT_BODY_S)
             .fontColor(this.okColor(s.ok))
             .width('100%')
-            .margin({ top: 3, left: 18 })
+            .margin({ top: 4, left: 18 })
             .lineHeight(18)
           if (s.detail.length > 0) {
             Text(s.detail)
@@ -540,7 +540,7 @@ struct SourceDebugPage {
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.error)
                 .height(18)
-                .padding({ left: 5, right: 5 })
+                .padding({ left: 4, right: 4 })
                 .borderRadius(HMOS_RADIUS_TAG)
                 .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.12))
             } else if (o.isEmpty()) {
@@ -548,7 +548,7 @@ struct SourceDebugPage {
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.tertiary)
                 .height(18)
-                .padding({ left: 5, right: 5 })
+                .padding({ left: 4, right: 4 })
                 .borderRadius(HMOS_RADIUS_TAG)
                 .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
             } else {
@@ -556,7 +556,7 @@ struct SourceDebugPage {
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.primary)
                 .height(18)
-                .padding({ left: 5, right: 5 })
+                .padding({ left: 4, right: 4 })
                 .borderRadius(HMOS_RADIUS_TAG)
                 .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
             }
@@ -574,13 +574,13 @@ struct SourceDebugPage {
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.error)
               .width('100%')
-              .margin({ top: 3 })
+              .margin({ top: 4 })
           } else if (o.value.length > 0) {
             Text(o.value)
               .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.colors.onSurface)
               .width('100%')
-              .margin({ top: 3 })
+              .margin({ top: 4 })
               .padding(6)
               .borderRadius(HMOS_RADIUS_SMALL)
               .backgroundColor(this.colors.surfaceContainer)
@@ -588,7 +588,7 @@ struct SourceDebugPage {
           }
         }
         .width('100%')
-        .padding({ top: 7, bottom: 7 })
+        .padding({ top: 8, bottom: 8 })
         .alignItems(HorizontalAlign.Start)
         if (idx < this.report.outcomes.length - 1) {
           Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.06))
@@ -617,7 +617,7 @@ struct SourceDebugPage {
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
-          .margin({ bottom: 3 })
+          .margin({ bottom: 4 })
           .lineHeight(17)
       }, (w: string, idx: number) => `${idx}|${w.substring(0, 20)}`)
     }

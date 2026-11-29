@@ -281,7 +281,7 @@ struct WebServicePage {
       Text(this.running ? '运行中' : '已停止')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.running ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .borderRadius(HMOS_RADIUS_TAG)
         .backgroundColor(this.running ? this.colors.primary : this.colors.surfaceContainerHigh)
     }

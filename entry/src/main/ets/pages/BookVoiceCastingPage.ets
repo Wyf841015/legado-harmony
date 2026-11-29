@@ -439,7 +439,7 @@ struct BookVoiceCastingPage {
                   .fontSize(HMOS_FONT_CAPTION_L)
                   .fontColor(this.colors.tertiary)
                   .height(18)
-                  .padding({ left: 5, right: 5 })
+                  .padding({ left: 4, right: 4 })
                   .borderRadius(HMOS_RADIUS_TAG)
                   .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
                   .margin({ left: 6 })
@@ -542,7 +542,7 @@ struct BookVoiceCastingPage {
                   }
                 }
                 .width('100%')
-                .padding({ top: 7, bottom: 7, left: 8, right: 8 })
+                .padding({ top: 8, bottom: 8, left: 8, right: 8 })
                 .borderRadius(HMOS_RADIUS_TAG)
                 .backgroundColor(this.edVoiceId === v.speakerId
                   ? Md3ColorScheme.withAlpha(this.colors.primary, 0.10)

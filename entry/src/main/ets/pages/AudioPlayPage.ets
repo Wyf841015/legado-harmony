@@ -424,6 +424,7 @@ struct AudioPlayPage {
         Button('上一章')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .height(HMOS_TOUCH_TARGET_MIN)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.switchChapter(-1);
           })
@@ -446,6 +447,7 @@ struct AudioPlayPage {
         Button('下一章')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .height(HMOS_TOUCH_TARGET_MIN)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.switchChapter(1);
           })
@@ -462,7 +464,7 @@ struct AudioPlayPage {
           Text(`${rate}x`)
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.speed === rate ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
             .borderRadius(HMOS_RADIUS_TAG)
             .backgroundColor(this.speed === rate ? this.colors.primary
               : this.colors.surfaceContainerHigh)
@@ -514,6 +516,7 @@ struct AudioPlayPage {
               .height(40)
               .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ top: 12 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => {
                 router.pushUrl({
                   url: 'pages/WebViewPage',

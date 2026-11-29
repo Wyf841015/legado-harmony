@@ -377,7 +377,7 @@ struct CastCapsuleStylePage {
                 .borderRadius(8)
                 .backgroundColor(hexColor(c.value))
                 .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2) })
-                .margin({ right: 5 })
+                .margin({ right: 4 })
             }
             Text(c.label)
               .fontSize(HMOS_FONT_CAPTION_L)

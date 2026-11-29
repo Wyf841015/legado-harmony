@@ -536,6 +536,7 @@ export struct BookshelfPage {
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
         .backgroundColor(Color.Transparent)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.vm.exitEditMode();
         })
@@ -547,6 +548,7 @@ export struct BookshelfPage {
         .height(CIRCLE_BTN_SIZE)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('搜索')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.toggleSearch();
         })
@@ -877,7 +879,7 @@ export struct BookshelfPage {
             .backgroundColor($r('app.color.card_bg'))
             .height(BADGE_SIZE + 2)
             .constraintSize({ minWidth: BADGE_SIZE + 6 })
-            .padding({ left: 5, right: 5 })
+            .padding({ left: 4, right: 4 })
             .borderRadius(8)
             .textAlign(TextAlign.Center)
             .position({ x: '100%', y: 0 })

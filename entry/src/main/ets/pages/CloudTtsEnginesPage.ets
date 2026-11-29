@@ -492,7 +492,7 @@ struct CloudTtsEnginesPage {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
-              .margin({ top: 3 })
+              .margin({ top: 4 })
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)

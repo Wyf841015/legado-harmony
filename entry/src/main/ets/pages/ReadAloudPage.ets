@@ -574,6 +574,7 @@ export struct ReadAloudPage {
           .height(34)
           .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .enabled(!this.audioDownloading)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.downloadChapterAudio();
           })
@@ -930,6 +931,7 @@ export struct ReadAloudPage {
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(Color.Transparent)
       .accessibilityDescription('返回')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.shutdown();
         router.back();
@@ -963,6 +965,7 @@ export struct ReadAloudPage {
     .padding({ left: 12, right: 12 })
     .backgroundColor(this.pressedColor(this.colors.primary))
     .borderRadius(MD3_RADIUS_MEDIUM)
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
     .onClick((): void => {
       this.openEngineSettings();
     })
@@ -1306,7 +1309,7 @@ export struct ReadAloudPage {
                 .fontColor(index === this.voiceIndex ? this.colors.onSecondaryContainer : this.secondaryTextColor())
                 .backgroundColor(index === this.voiceIndex ? this.colors.secondaryContainer : this.colors.surfaceContainerHigh)
                 .borderRadius(CHIP_RADIUS)
-                .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 5, bottom: 5 })
+                .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 4, bottom: 4 })
                 .margin({ right: 6, top: 6 })
                 .onClick((): void => {
                   this.onPickVoice(index);

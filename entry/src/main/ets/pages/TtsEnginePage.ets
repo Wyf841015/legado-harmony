@@ -488,6 +488,7 @@ export struct TtsEnginePage {
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(Color.Transparent)
       .accessibilityDescription('返回')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         router.back();
       })
@@ -520,6 +521,7 @@ export struct TtsEnginePage {
     .padding({ left: 12, right: 12 })
     .backgroundColor(this.pressedColor(this.colors.primary))
     .borderRadius(MD3_RADIUS_MEDIUM)
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
     .onClick((): void => {
       this.openCreate();
     })
@@ -693,7 +695,7 @@ export struct TtsEnginePage {
               .fontColor(this.colors.onSecondaryContainer)
               .backgroundColor(this.colors.secondaryContainer)
               .borderRadius(CHIP_RADIUS)
-              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 1, bottom: 1 })
+              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 2, bottom: 2 })
             Text(config.speedRangeText() + (config.voices.length > 0 ? ' · ' + `${config.voices.length}` + ' 个音色' : ''))
               .fontSize(META_FONT_SIZE)
               .fontColor(this.secondaryTextColor())

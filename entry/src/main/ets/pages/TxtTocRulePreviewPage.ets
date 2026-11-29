@@ -402,7 +402,7 @@ struct TxtTocRulePreviewPage {
                   .fontSize(HMOS_FONT_CAPTION_L)
                   .fontColor(r.source === '用户' ? this.colors.secondary : this.colors.onSurfaceVariant)
                   .height(18)
-                  .padding({ left: 5, right: 5 })
+                  .padding({ left: 4, right: 4 })
                   .borderRadius(HMOS_RADIUS_TAG)
                   .backgroundColor(r.source === '用户'
                     ? Md3ColorScheme.withAlpha(this.colors.secondary, 0.12)
@@ -429,7 +429,7 @@ struct TxtTocRulePreviewPage {
             }
           }
           .width('100%')
-          .padding({ top: 7, bottom: 7 })
+          .padding({ top: 8, bottom: 8 })
           .alignItems(VerticalAlign.Center)
           .onClick((): void => {
             const picked: ParserTocRule | null = r.rule;
@@ -529,7 +529,7 @@ struct TxtTocRulePreviewPage {
             .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.onSurface)
             .width('100%')
-            .margin({ bottom: 3 })
+            .margin({ bottom: 4 })
         }, (t: string, i: number) => `c${i}|${t}`)
 
         if (this.matchCount > this.matchedTitles.length + this.matchedVolumes.length) {

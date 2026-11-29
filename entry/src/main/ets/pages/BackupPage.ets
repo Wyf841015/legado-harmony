@@ -133,6 +133,7 @@ struct BackupPage {
                 .fontColor($r('app.color.scrim'))
                 .margin({ top: 12 })
                 .enabled(!this.vm.busy)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.doBackup(); })
               if (this.vm.lastSavedName.length > 0) {
                 Text(`最近备份：${this.vm.lastSavedName}`).fontSize(12)
@@ -163,6 +164,7 @@ struct BackupPage {
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.brand'))
                   .enabled(this.backupPathInput.length > 0 && !this.vm.busy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.doPreview(); })
               }.width('100%').margin({ top: 12 })
 
@@ -202,6 +204,7 @@ struct BackupPage {
                       ? $r('app.color.brand') : $r('app.color.fill'))
                     .fontColor(index === this.mergeModeIndex
                       ? $r('app.color.scrim') : $r('app.color.text2'))
+                    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                     .onClick((): void => { this.doPickMode(index); })
                 }, (index: number): string => String(index))
               }.width('100%').margin({ top: 8 })
@@ -215,6 +218,7 @@ struct BackupPage {
                 .margin({ top: 12 })
                 .enabled(this.vm.canRestore() && !this.vm.busy)
                 .opacity(this.vm.canRestore() && !this.vm.busy ? 1 : 0.4)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.showRestoreConfirm = true; })
             }
             .width('100%').padding(16).margin({ top: 12 })
@@ -267,6 +271,7 @@ struct BackupPage {
                   .backgroundColor($r('app.color.fill'))
                   .fontColor($r('app.color.text1'))
                   .enabled(!this.vm.busy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.vm.webDavCheck();
                     ToastHelper.short(this.vm.wdCheckMessage.length > 0
@@ -278,6 +283,7 @@ struct BackupPage {
                   .backgroundColor($r('app.color.brand'))
                   .fontColor($r('app.color.scrim'))
                   .enabled(!this.vm.busy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.vm.webDavBackup(Date.now());
                     ToastHelper.short(this.vm.toastText.length > 0

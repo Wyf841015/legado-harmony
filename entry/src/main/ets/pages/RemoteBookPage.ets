@@ -397,6 +397,7 @@ struct RemoteBookPage {
         .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .margin({ top: 10 })
         .enabled(!this.loading)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           this.loadDir();
         })
@@ -415,6 +416,7 @@ struct RemoteBookPage {
           .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ left: 8 })
           .enabled(this.baseUrl.trim().length > 0)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.saveServer();
           })
@@ -437,7 +439,7 @@ struct RemoteBookPage {
         Text('\u2039 上一级')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
           .onClick((): void => {
@@ -488,7 +490,7 @@ struct RemoteBookPage {
         Text('导入')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
-          .padding({ left: 10, right: 10, top: 3, bottom: 3 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
       }

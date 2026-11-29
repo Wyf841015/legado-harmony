@@ -191,7 +191,7 @@ struct BookGroupPage {
       Text('标签规则')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
-        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .borderRadius(HMOS_RADIUS_TAG)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
@@ -237,7 +237,7 @@ struct BookGroupPage {
         Text('保存')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onPrimary)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(this.colors.primary)
           .onClick((): void => {
@@ -246,7 +246,7 @@ struct BookGroupPage {
         Text('取消')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .margin({ left: 6 })
@@ -258,7 +258,7 @@ struct BookGroupPage {
         Text('改名')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .onClick((): void => {
@@ -268,7 +268,7 @@ struct BookGroupPage {
         Text(group.show ? '隐藏' : '显示')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .margin({ left: 6 })
@@ -278,7 +278,7 @@ struct BookGroupPage {
         Text('删除')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.error)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .margin({ left: 6 })
@@ -317,6 +317,7 @@ struct BookGroupPage {
                 .height(38)
                 .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .margin({ left: 8 })
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
                   this.createGroup();
                 })
@@ -350,6 +351,7 @@ struct BookGroupPage {
               .width('100%')
               .margin({ top: 10 })
               .enabled(!this.busy)
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => {
                 this.applyTagRules();
               })

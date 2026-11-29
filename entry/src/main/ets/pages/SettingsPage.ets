@@ -481,6 +481,7 @@ struct SettingsPage {
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(Color.Transparent)
       .accessibilityDescription('返回')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         router.back();
       })
@@ -510,6 +511,7 @@ struct SettingsPage {
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .accessibilityDescription('搜索设置')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
       })

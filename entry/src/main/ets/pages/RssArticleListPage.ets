@@ -425,6 +425,7 @@ struct RssArticleListPage {
           .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ top: 12 })
           .enabled(!this.vm.refreshing)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.doRefresh();
           })

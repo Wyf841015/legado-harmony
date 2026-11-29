@@ -304,6 +304,7 @@ struct CustomThemePage {
           .height(40)
           .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.applyNow();
           })
@@ -313,6 +314,7 @@ struct CustomThemePage {
           .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .margin({ left: 10 })
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.applyNow();
             this.saveCurrent();

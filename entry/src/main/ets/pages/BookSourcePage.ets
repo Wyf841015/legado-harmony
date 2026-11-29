@@ -601,6 +601,7 @@ struct BookSourcePage {
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
         .backgroundColor(Color.Transparent)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.vm.exitEditMode();
         })
@@ -613,6 +614,7 @@ struct BookSourcePage {
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
         .backgroundColor(Color.Transparent)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           router.pushUrl({
             url: 'pages/SourceDebugPage',
@@ -943,7 +945,7 @@ struct BookSourcePage {
               .fontColor(this.colors.onSecondaryContainer)
               .backgroundColor(this.colors.secondaryContainer)
               .borderRadius(CHIP_RADIUS)
-              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 1, bottom: 1 })
+              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 2, bottom: 2 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: '70%' })
@@ -1402,7 +1404,7 @@ struct BookSourcePage {
                   .fontColor(this.colors.onSurfaceVariant)
                   .backgroundColor(this.colors.surfaceVariant)
                   .borderRadius(CHIP_RADIUS)
-                  .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 1, bottom: 1 })
+                  .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 2, bottom: 2 })
                   .maxLines(1)
                   .constraintSize({ maxWidth: '60%' })
                 Text(line.field.length > 0 ? line.field : '整体')

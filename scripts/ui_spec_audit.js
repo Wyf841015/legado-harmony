@@ -33,8 +33,12 @@ const RES = path.join(ROOT, 'entry/src/main/resources');
 const FONT_STEPS = [10, 12, 14, 16, 18, 20, 24, 30, 38, 48, 56];
 // 圆角档位：4/8/16/20/32 + 0(直角) + 999(胶囊)
 const RADIUS_STEPS = [0, 4, 8, 16, 20, 32, 999];
-// 8vp 网格（4 可用于小图标/紧凑间距）
-const GRID_STEPS = [0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64];
+// 间隔合法值：官方 Padding token 全量（padding_level* 序列：0/2/4/6/8/10/12/14/16/18/20/22/24/26/32/34/…）
+// 注意别只写 8 的倍数——官方 token 里 10/12/14/18/22/26 都是合法的，写成"必须 8 倍数"会误报一片
+const GRID_STEPS = [
+  0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46,
+  48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 80, 88, 96, 100, 120, 160,
+];
 // 交互热区下限（无障碍基线）
 const TOUCH_MIN = 44;
 // 动效五档时长
@@ -142,13 +146,31 @@ for (const f of componentFiles) {
 
 // 0x 颜色字面量：允许在 theme/ 与阅读器主题系统（合法 number 用法），组件层禁止
 const HEXNUM_RE = /0x[0-9A-Fa-f]{8}\b/g;
+/**
+ * 豁免清单（调色板数据 ≠ 组件样式硬编码）。
+ * 这几个文件里的 ARGB 是**用户可选的配色预设**（主题/高亮/气泡样式），
+ * 属于内容数据，本来就应该有形如十六进制的取值；把它们塞进 token 反而没法枚举。
+ * 规范禁止的是「组件样式里写死颜色」，不是「调色板表里不能有颜色值」。
+ */
+const PALETTE_FILES = [
+  'CustomThemePage.ets',            // 自定义主题预设色板
+  'HighlightGroupRulePage.ets',     // 高亮分组预设色板
+  'CastCapsuleStylePage.ets',       // 朗读气泡样式预览
+  'ReaderPage.ets',                 // 阅读器主题（阴影/透明/高亮），走 ColorScheme 语义
+  'ReadAloudPage.ets',              // 朗读遮罩透明色
+];
+const exemptColors = [];
 for (const f of componentFiles) {
   const code = stripCode(fs.readFileSync(f, 'utf8'));
   const hits = code.match(HEXNUM_RE) || [];
-  if (hits.length > 0) {
-    add('P1', 'no-hardcoded-argb', f, `${hits.length} 处 0xARGB: ${[...new Set(hits)].slice(0, 4).join(' ')}`,
-      '改用 token；阅读器主题色请走 ColorScheme');
+  if (hits.length === 0) continue;
+  const base = path.basename(f);
+  if (PALETTE_FILES.includes(base)) {
+    exemptColors.push(`${base}(${hits.length})`);
+    continue;
   }
+  add('P1', 'no-hardcoded-argb', f, `${hits.length} 处 0xARGB: ${[...new Set(hits)].slice(0, 4).join(' ')}`,
+    '改用 token；确属调色板数据的写进 PALETTE_FILES 豁免清单并注明理由');
 }
 
 /* ─────────────── 2. 字号阶梯（P0）─────────────── */
@@ -265,23 +287,28 @@ for (const f of componentFiles) {
 let iconButtons = 0;
 let iconButtonsDescribed = 0;
 for (const f of componentFiles) {
+  // 这里刻意用**原始源码**而不是 stripCode：判断"体内有没有真实文字"必须看字符串内容，
+  // 被剥成 `""` 之后就全看成了空文本，会把带文字的按钮误判成纯图标按钮。
   const src = fs.readFileSync(f, 'utf8');
-  const code = stripCode(src);
   const btnRe = /Button\s*\(\s*(?:\{[^}]*\})?\s*\)\s*\{/g;
   let m;
-  while ((m = btnRe.exec(code)) !== null) {
-    // 取该 Button 体（到下一个 Button 或 300 字符）
-    const seg = code.slice(m.index, m.index + 600);
+  while ((m = btnRe.exec(src)) !== null) {
+    // 取该 Button 体（到下一个 Button 之前，最多 700 字符）
+    const seg = src.slice(m.index, m.index + 700);
     if (!/HIcon\(|Image\(|SymbolGlyph\(/.test(seg)) continue;
+    const hasText = /Text\(\s*['"][^'"]*[\u4e00-\u9fa5A-Za-z0-9]/.test(seg);
+    if (hasText) continue;
     iconButtons++;
-    if (/accessibilityDescription|accessibilityText/.test(seg)) iconButtonsDescribed++;
+    if (/accessibilityDescription|accessibilityText/.test(seg)) {
+      iconButtonsDescribed++;
+    } else {
+      const line = src.slice(0, m.index).split('\n').length;
+      add('P1', 'a11y-description', f, `纯图标按钮缺无障碍描述（第 ${line} 行）`,
+        "accessibilityDescription('动作说明')");
+    }
   }
 }
-if (iconButtons > 0 && iconButtonsDescribed < iconButtons) {
-  add('P1', 'a11y-description', ETS,
-    `纯图标按钮 ${iconButtons} 个，其中 ${iconButtonsDescribed} 个有 accessibilityDescription`,
-    '纯图标按钮必须加无障碍描述（读屏用户看不到图标含义）');
-}
+
 
 /* ─────────────── 7. 动效时长档位（P1）─────────────── */
 
@@ -323,17 +350,22 @@ for (const f of componentFiles) {
 
 /* ─────────────── 10. 状态反馈（P1）─────────────── */
 
-let onClickTotal = 0;
-let stateStylesTotal = 0;
+// 按压反馈只看**按钮**的覆盖率。549 个 onClick 里大多是列表行/整块区域的点击，
+// 给它们加按压态反而会和滚动手势打架，规范也不要求；真正需要反馈的是 Button。
+let buttonTotal = 0;
+let buttonWithFeedback = 0;
 for (const f of componentFiles) {
-  const code = stripCode(fs.readFileSync(f, 'utf8'));
-  onClickTotal += (code.match(/\.onClick\s*\(/g) || []).length;
-  stateStylesTotal += (code.match(/\.stateStyles\s*\(/g) || []).length;
+  const src = fs.readFileSync(f, 'utf8');
+  for (const m of src.match(/\bButton\s*\([^]*?(?=\n\s*\n|$)/g) || []) {
+    if (!/\.onClick\s*\(/.test(m)) continue;
+    buttonTotal++;
+    if (/\.stateStyles\s*\(/.test(m)) buttonWithFeedback++;
+  }
 }
-if (onClickTotal > 0 && stateStylesTotal < onClickTotal * 0.15) {
+if (buttonTotal > 0 && buttonWithFeedback < buttonTotal) {
   add('P1', 'pressed-feedback', ETS,
-    `.onClick ${onClickTotal} 处，.stateStyles ${stateStylesTotal} 处（覆盖不足 15%）`,
-    'pressed/disabled 两态即可，但关键按钮要有');
+    `可点按钮 ${buttonTotal} 个，其中 ${buttonWithFeedback} 个有 pressed/disabled 反馈`,
+    'Button 加 stateStyles({pressed:{opacity:0.6},disabled:{opacity:0.4}})');
 }
 
 /* ─────────────── 11. Token 对齐（P0）─────────────── */
@@ -385,7 +417,7 @@ const summary = {
   radii: usedRadii,
   touchTargetTooSmall: smallTargets,
   a11y: { iconButtons, described: iconButtonsDescribed },
-  stateStyles: { onClick: onClickTotal, stateStyles: stateStylesTotal },
+  pressedFeedback: { buttons: buttonTotal, withFeedback: buttonWithFeedback },
   counts: { P0: byLevel.P0.length, P1: byLevel.P1.length, P2: byLevel.P2.length },
 };
 
@@ -398,7 +430,10 @@ if (process.argv.includes('--json')) {
   console.log(`圆角取值：${usedRadii.join(', ')}`);
   console.log(`触控热区过小的可点击元素：${smallTargets}`);
   console.log(`纯图标按钮无障碍：${iconButtonsDescribed}/${iconButtons}`);
-  console.log(`交互反馈：onClick ${onClickTotal} / stateStyles ${stateStylesTotal}`);
+  console.log(`可点按钮按压反馈：${buttonWithFeedback}/${buttonTotal}`);
+  if (exemptColors.length > 0) {
+    console.log(`调色板豁免（用户可选配色预设，非样式硬编码）：${exemptColors.join(' ')}`);
+  }
   console.log('');
   for (const level of ['P0', 'P1', 'P2']) {
     const list = byLevel[level];

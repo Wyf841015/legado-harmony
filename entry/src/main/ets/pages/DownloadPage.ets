@@ -140,6 +140,7 @@ struct DownloadPage {
               .height(44).layoutWeight(1).borderRadius(20)
               .backgroundColor($r('app.color.fill'))
               .fontColor($r('app.color.text1'))
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => { this.doTogglePause(); })
             Button('续传失败', { type: ButtonType.Normal })
               .height(44).layoutWeight(1).borderRadius(20)
@@ -147,6 +148,7 @@ struct DownloadPage {
               .fontColor($r('app.color.text1'))
               .enabled(this.vm.failedIndices.length > 0 || this.vm.failed > 0)
               .opacity(this.vm.failedIndices.length > 0 || this.vm.failed > 0 ? 1 : 0.4)
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => { this.doResumeFailed(); })
             Button('取消下载', { type: ButtonType.Normal })
               .height(44).layoutWeight(1).borderRadius(20)
@@ -154,6 +156,7 @@ struct DownloadPage {
               .fontColor($r('app.color.warn'))
               .enabled(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停')
               .opacity(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停' ? 1 : 0.4)
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => { this.systemConfirmDialog(); })
           }
           .width('100%').margin({ top: 12 })
@@ -168,6 +171,7 @@ struct DownloadPage {
               .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.fill'))
                 .fontColor($r('app.color.text2'))
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
                   this.vm.clearFailed(this.vm.bookUrl);
                   ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '已清除');

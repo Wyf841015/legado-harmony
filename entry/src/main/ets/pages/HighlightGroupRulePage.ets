@@ -290,7 +290,7 @@ struct HighlightGroupRulePage {
       Text('分组管理')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
-        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .borderRadius(HMOS_RADIUS_TAG)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
@@ -368,7 +368,7 @@ struct HighlightGroupRulePage {
         Text(label)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(current === values[i] ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(current === values[i] ? this.colors.primary : this.colors.surfaceContainerHigh)
           .margin({ right: 6, bottom: 6 })
@@ -404,6 +404,7 @@ struct HighlightGroupRulePage {
             .height(38)
             .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => {
               this.saveTagRule();
             })
@@ -413,6 +414,7 @@ struct HighlightGroupRulePage {
               .height(38)
               .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ left: 8 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => {
                 this.resetTagForm();
               })
@@ -655,6 +657,7 @@ struct HighlightGroupRulePage {
             .height(38)
             .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => {
               this.saveHlRule();
             })
@@ -664,6 +667,7 @@ struct HighlightGroupRulePage {
               .height(38)
               .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ left: 8 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => {
                 this.resetHlForm();
               })

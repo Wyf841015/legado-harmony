@@ -297,6 +297,7 @@ struct ExploreBooksPage {
           .height(36)
           .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ top: 12 })
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.vm.retry().catch((e: Error) => {
               ToastHelper.short(`重试失败：${e.message}`);
@@ -330,6 +331,7 @@ struct ExploreBooksPage {
             .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .width('100%')
             .enabled(!this.vm.loadingMore)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => {
               this.vm.loadMore().catch((e: Error) => {
                 ToastHelper.short(`加载失败：${e.message}`);
