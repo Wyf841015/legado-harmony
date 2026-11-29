@@ -12,10 +12,14 @@
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReadRecordDao } from '../data/dao/ReadRecordDao';
+import { ReadRecordRepository, ReadRecordSummary, DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
 
 /** 空列表文案 */
-export const READ_RECORD_EMPTY_TEXT: string = '还没有阅读记录\n打开一本书读一会儿就会出现在这里';
+export /** 概览页统计最近多少天 */
+const OVERVIEW_DAILY_DAYS: number = 30;
+
+const READ_RECORD_EMPTY_TEXT: string = '还没有阅读记录\n打开一本书读一会儿就会出现在这里';
 
 /** 一条记录 + 派生展示字段（@Observed 只观察顶层，故扁平化） */
 export class ReadRecordRow {
@@ -163,6 +167,41 @@ export class ReadRecordViewModel {
 
   async refresh(): Promise<void> {
     await this.load();
+  }
+
+  /* ═══════════ 阅读概览（对照上游 ReadRecordOverviewScreen） ═══════════ */
+
+  /** 汇总卡数据 */
+  summary: ReadRecordSummary = new ReadRecordSummary();
+  /** 最近 N 天每日合计（新→旧） */
+  dailies: DailyReadTotal[] = [];
+  /** 有阅读记录的日期集合（YYYY-MM-DD），用于日历热力图 */
+  readDates: string[] = [];
+  /** 概览加载中 */
+  overviewLoading: boolean = false;
+  /** 概览口径的排行（按累计时长降序） */
+  ranking: ReadRecord[] = [];
+
+  /**
+   * 加载概览数据。
+   * 单设备场景 deviceId 恒为空串（与 ReaderPage 写 session 时一致），
+   * 所以聚合方法直接传 ''。
+   */
+  async loadOverview(): Promise<void> {
+    this.overviewLoading = true;
+    try {
+      // 聚合口径在 ReadRecordRepository（ReadRecordDao 只有明细读写）
+      const repo: ReadRecordRepository = ReadRecordRepository.fromProvider();
+      this.summary = await repo.getSummary('');
+      this.dailies = await repo.getDailyTotals('', OVERVIEW_DAILY_DAYS);
+      this.readDates = await repo.getReadDates('');
+      const all: ReadRecord[] = await this.requireDao().getReadRecordsSortedByLastRead();
+      const sorted: ReadRecord[] = all.slice();
+      sorted.sort((a: ReadRecord, b: ReadRecord): number => b.readTime - a.readTime);
+      this.ranking = sorted;
+    } finally {
+      this.overviewLoading = false;
+    }
   }
 
   setKeyword(kw: string): void {

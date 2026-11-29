@@ -17,6 +17,7 @@
     "pages/ReplaceRulePage",
     "pages/AboutPage",
     "pages/ReadRecordPage",
+    "pages/ReadRecordOverviewPage",
     "pages/BookmarkPage",
     "pages/DictRulePage",
     "pages/TxtTocRulePage",

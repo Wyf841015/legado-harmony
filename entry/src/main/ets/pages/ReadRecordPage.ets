@@ -168,6 +168,11 @@ struct ReadRecordPage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
         .bindMenu([
+          { value: '阅读概览', action: () => {
+            router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
+              ToastHelper.short(`打开失败：${e.message}`);
+            });
+          } },
           { value: '刷新', action: () => {
             this.vm.refresh().then((): void => {
               this.afterVm();
