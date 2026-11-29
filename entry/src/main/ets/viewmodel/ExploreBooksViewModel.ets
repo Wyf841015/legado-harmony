@@ -94,11 +94,61 @@ export class ExploreBooksViewModel {
   }
 
   /** 当前要请求的规则地址 */
-  private ruleUrl(): string {
-    if (this.kindUrl.length > 0) {
-      return this.kindUrl;
+  /**
+   * 分类地址里有没有页码占位（{{page}} / JS / <...> 等）。
+   * 对齐上游 String.supportsParamPagination()：没有占位才需要 pageParam 兜底。
+   */
+  private supportsParamPagination(url: string): boolean {
+    if (url.trim().length === 0) {
+      return false;
     }
-    return this.source !== null ? this.source.exploreUrl : '';
+    if (url.indexOf('{{') >= 0 || url.indexOf('}}') >= 0) {
+      return false;
+    }
+    if (url.indexOf('<') >= 0 || url.startsWith('@js') || url.toLowerCase().startsWith('js:')) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * 给没有页码占位的分类地址补上页码查询参数。
+   *
+   * 上游 ExploreRule.pageParam 的语义：分类 URL 不含 {{page}} 时，
+   * 用它作为查询参数名（缺省 "page"）追加 &page=N。没有这一步，
+   * 这类源的「加载更多」永远在请求第 1 页 —— 翻页点了没反应。
+   * 已带 #fragment 的要把 fragment 挪到最后，否则参数会拼进锚点里。
+   */
+  private withPageParam(url: string, page: number, param: string): string {
+    if (page <= 1 || !this.supportsParamPagination(url)) {
+      return url;
+    }
+    const hashIndex: number = url.indexOf('#');
+    const base: string = hashIndex >= 0 ? url.substring(0, hashIndex) : url;
+    const fragment: string = hashIndex >= 0 ? url.substring(hashIndex) : '';
+    const re: RegExp = new RegExp('([?&])' + param + '=\\d+');
+    let withPage: string = base;
+    if (re.test(base)) {
+      withPage = base.replace(re, (m: string, sep: string): string => `${sep}${param}=${page}`);
+    } else {
+      withPage = base + (base.indexOf('?') >= 0 ? '&' : '?') + `${param}=${page}`;
+    }
+    return withPage + fragment;
+  }
+
+  private ruleUrl(page: number): string {
+    const raw: string = this.kindUrl.length > 0
+      ? this.kindUrl
+      : (this.source !== null ? this.source.exploreUrl : '');
+    // pageParam 缺省为 "page"
+    let param: string = 'page';
+    if (this.source !== null) {
+      const configured: string = this.source.ruleExplore.pageParam.trim();
+      if (configured.length > 0) {
+        param = configured;
+      }
+    }
+    return this.withPageParam(raw, page, param);
   }
 
   /** 打开（首屏） */
@@ -154,7 +204,10 @@ export class ExploreBooksViewModel {
       this.error = '该源的发现分类由 JS 规则生成（本工程暂未移植 JS 求值），无法列出分类';
       return;
     }
-    if (this.ruleUrl().trim().length === 0) {
+    const rawUrl: string = this.kindUrl.length > 0
+      ? this.kindUrl
+      : (this.source !== null ? this.source.exploreUrl : '');
+    if (rawUrl.trim().length === 0) {
       this.status = ExploreBooksStatus.FAILED;
       this.error = '该源未配置发现规则（exploreUrl 为空）';
       return;
@@ -250,7 +303,7 @@ export class ExploreBooksViewModel {
   /** 组装请求（规则地址 + 源级请求头/变量） */
   private buildRequest(source: BookSource, page: number): SearchRequest {
     const request: SearchRequest = new SearchRequest();
-    request.ruleUrl = this.ruleUrl();
+    request.ruleUrl = this.ruleUrl(page);
     request.sourceUrl = source.bookSourceUrl;
     request.sourceName = source.bookSourceName;
     request.page = page;
