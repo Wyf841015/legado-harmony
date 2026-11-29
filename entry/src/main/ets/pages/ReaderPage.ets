@@ -95,7 +95,9 @@ const PARAGRAPH_MIN_GAP: number = 4;
 /** 搜索结果/目录里当前章的高亮底色不透明度 */
 const TOC_ACTIVE_OPACITY: number = 0.12;
 /** 目录窗口半径：只渲染当前章前后各 100 章（一期用普通 ForEach，见 vm.tocWindow 注释） */
-const TOC_WINDOW_HALF: number = 100;
+// 目录只渲染当前章附近的条目。原来取 100，在 200+ 章的书里等价于「全渲染」，
+// 而且窗口起点恒为 0 —— 打开目录永远从第 1 章开始，看不到正在读的那章。
+const TOC_WINDOW_HALF: number = 20;
 /** 取不到布局尺寸时的兜底（vp） */
 const FALLBACK_VIEWPORT_WIDTH: number = 360;
 /** 顶栏点击带的纵向范围（vp）：菜单可见时该带内按横向比例分发 */
@@ -1482,6 +1484,28 @@ export struct ReaderPage {
     }
   }
 
+  /** 重新启用当前书源 */
+  private async enableCurrentSource(): Promise<void> {
+    if (this.disablingSource || this.vm.isLocalBook) {
+      return;
+    }
+    this.disablingSource = true;
+    try {
+      const done: boolean = await this.vm.enableCurrentSource();
+      if (done) {
+        this.sourceEnabled = true;
+        ToastHelper.short('已重新启用当前书源');
+      } else {
+        ToastHelper.short('启用失败：找不到当前书源');
+      }
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`启用失败：${err.message}`);
+    } finally {
+      this.disablingSource = false;
+    }
+  }
+
   /* ─────────── 本地书编码 ─────────── */
 
   /**
@@ -2655,7 +2679,9 @@ export struct ReaderPage {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             if (!this.vm.isLocalBook) {
-              Text(this.sourceEnabled ? '禁用书源' : '已禁用')
+              // 之前只有「禁用书源」一条路，点了就回不来 —— 按钮文案变成「已禁用」
+              // 并且点不动，用户只能去书源管理里手动开回来。这里做成双向开关。
+              Text(this.sourceEnabled ? '禁用书源' : '启用书源')
                 .fontSize(14)
                 .fontColor(this.sourceEnabled ? this.vm.secondaryColor() : this.vm.accentColor())
                 .height(TOUCH_TARGET)
@@ -2663,6 +2689,8 @@ export struct ReaderPage {
                 .onClick(() => {
                   if (this.sourceEnabled) {
                     this.disableCurrentSource();
+                  } else {
+                    this.enableCurrentSource();
                   }
                 })
             }
@@ -2679,7 +2707,7 @@ export struct ReaderPage {
           .padding({ left: 16, right: 16, bottom: 8 })
           .alignItems(VerticalAlign.Center)
 
-          List() {
+          List({ initialIndex: Math.max(0, this.currentChapterIndex() - this.vm.tocWindowStart(TOC_WINDOW_HALF)) }) {
             ForEach(this.vm.tocWindow(TOC_WINDOW_HALF), (chapter: BookChapter, index: number) => {
               ListItem() {
                 Row() {
@@ -2707,10 +2735,12 @@ export struct ReaderPage {
           .width('100%')
           .layoutWeight(1)
           .scrollBar(BarState.Auto)
+          .backgroundColor(this.vm.panelColor())
           }
         }
         .width('100%')
         .height('100%')
+        .backgroundColor(this.vm.panelColor())
   }
 
   /** 目录弹窗的「书签」页签：本书书签列表，点一下跳过去 */
@@ -2730,6 +2760,7 @@ export struct ReaderPage {
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.vm.panelColor())
     } else {
       List() {
         ForEach(this.bookMarks, (mark: Bookmark) => {
@@ -2769,6 +2800,7 @@ export struct ReaderPage {
       .width('100%')
       .layoutWeight(1)
       .scrollBar(BarState.Auto)
+      .backgroundColor(this.vm.panelColor())
     }
   }
 

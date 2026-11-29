@@ -771,6 +771,30 @@ export class ReadBookViewModel {
     return true;
   }
 
+  /**
+   * 重新启用当前书源（disableCurrentSource 的反向操作）。
+   *
+   * 之前只有禁用没有启用：误点一下按钮就变成「已禁用」且再也点不动，
+   * 只能退出阅读器去书源管理里手动开回来。
+   */
+  async enableCurrentSource(): Promise<boolean> {
+    if (this.isLocalBook || this.bookOrigin.length === 0) {
+      return false;
+    }
+    const repo: BookSourceRepository = this.requireSourceRepo();
+    const source: BookSource | null = await repo.getSource(this.bookOrigin);
+    if (source === null) {
+      return false;
+    }
+    if (source.enabled) {
+      return true; // 已经是启用状态，幂等返回
+    }
+    source.enabled = true;
+    source.lastUpdateTime = Date.now();
+    await repo.updateSource(source);
+    return true;
+  }
+
   /** 当前书源是否已禁用（页面据此显示「已禁用」而不是再点一次） */
   async isCurrentSourceEnabled(): Promise<boolean> {
     if (this.isLocalBook || this.bookOrigin.length === 0) {
