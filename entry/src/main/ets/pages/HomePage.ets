@@ -52,11 +52,27 @@ function resolveColors(): Md3ColorScheme {
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
 }
 
+interface StatCardParams {
+  glyph: string;
+  label: string;
+  value: string;
+  unit: string;
+}
+
 @Component
 export struct HomePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: HomeViewModel = new HomeViewModel(null);
+  // ArkUI 规则：@State 持有 @Observed 对象时，只有整体替换才触发刷新，
+  // 对象内部属性变化感知不到（要 @ObjectLink，但那边得是子组件）。
+  // 所以统计值在这里镜像一份自己的 @State，loadDashboard 之后同步过来。
+  @State private stBooks: number = 0;
+  @State private stTimeValue: string = '0';
+  @State private stTimeUnit: string = '分钟';
+  @State private stTodayMin: number = 0;
+  @State private stGoalRatio: number = 0;
+  @State private stRecent: HomeRecentBookRow[] = [];
   /** 阅读目标编辑弹窗 */
   @State private showGoalEditor: boolean = false;
   /** 首页卡片布局（顺序 + 显隐） */
@@ -82,10 +98,24 @@ export struct HomePage {
   onPageShow(): void {
     if (this.vm.loadedOnce) {
       const ctx = getContext(this) as common.UIAbilityContext;
-      this.vm.loadPrefs(ctx).then(() => this.vm.refresh()).catch((e: Error) => {
+      this.vm.loadPrefs(ctx).then(() => this.vm.refresh()).then(() => {
+        this.syncStats();
+      }).catch((e: Error) => {
         ToastHelper.short(`刷新失败：${e.message}`);
       });
     }
+  }
+
+  /** 把 vm 里的统计值搬到页面 @State，否则界面读不到变化 */
+  private syncStats(): void {
+    this.stBooks = this.vm.totalReadBooks;
+    this.stTimeValue = this.vm.totalTimeValue();
+    this.stTimeUnit = this.vm.totalTimeUnit();
+    this.stTodayMin = this.vm.todayMinutes();
+    this.stGoalRatio = this.vm.goalRatio();
+    this.stRecent = this.vm.recentBooks.slice();
+    console.info('[HOMEST] sync books=' + this.stBooks + ' time=' + this.stTimeValue + this.stTimeUnit
+      + ' today=' + this.stTodayMin + ' ratio=' + this.stGoalRatio);
   }
 
   private boot(): void {
@@ -95,6 +125,8 @@ export struct HomePage {
       return vm.loadPrefs(ctx);
     }).then(() => {
       return this.vm.loadDashboard();
+    }).then(() => {
+      this.syncStats();
     }).catch((e: Error) => {
       ToastHelper.short(`首页数据加载失败：${e.message}`);
     });
@@ -146,9 +178,9 @@ export struct HomePage {
                   this.recentCard()
                 } else if (cardId === HomeCardId.STATS) {
                   Row() {
-                    this.statCard('\u25A5', '累计阅读', `${this.vm.totalReadBooks}`, '本')
+                    this.statCard({ glyph: '\u25A5', label: '累计阅读', value: `${this.stBooks}`, unit: '本' })
                     Blank().width(HMOS_GAP_CARD)
-                    this.statCard('\u25F4', '阅读时长', this.vm.totalHoursText(), '小时')
+                    this.statCard({ glyph: '\u25F4', label: '阅读时长', value: this.stTimeValue, unit: this.stTimeUnit })
                   }
                   .width('100%')
                   .margin({ top: HMOS_GAP_CARD })
@@ -387,13 +419,13 @@ export struct HomePage {
       .width('100%')
       .padding({ bottom: 10 })
 
-      if (this.vm.hasRecent()) {
+      if (this.stRecent.length > 0) {
         // 第一本用大行展示（封面 + 大书名 + 作者）
-        this.recentPrimary(this.vm.recentBooks[0])
+        this.recentPrimary(this.stRecent[0])
         // 其余本用小封面横排（对齐截图统计卡上方的封面缩略图区）
-        if (this.vm.recentBooks.length > 1) {
+        if (this.stRecent.length > 1) {
           Row() {
-            ForEach(this.vm.recentBooks.slice(1, 5), (row: HomeRecentBookRow) => {
+            ForEach(this.stRecent.slice(1, 5), (row: HomeRecentBookRow) => {
               this.recentThumb(row)
             }, (row: HomeRecentBookRow) => `${row.recordName}-${row.recordAuthor}`)
             Blank()
@@ -507,26 +539,29 @@ export struct HomePage {
 
   /* ─────────── 统计卡片（左图标 + 标签 + 大数字 + 单位） ─────────── */
 
+  // 参数必须是单个对象：@Builder 传多个值参数时是按值传递，参数变了
+  // @Builder 内部不会重建 —— 首页统计会永远停在首帧的值。
+  // 单参数传对象字面量才走按引用传递，才能跟着 @State 一起刷新。
   @Builder
-  statCard(glyph: string, label: string, value: string, unit: string) {
+  statCard($$: StatCardParams) {
     Row() {
-      Text(glyph)
+      Text($$.glyph)
         .fontSize(20)
         .fontColor(this.colors.primary)
         .width(28)
         .textAlign(TextAlign.Center)
         .margin({ right: 8 })
       Column() {
-        Text(label)
+        Text($$.label)
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
         Row() {
-          Text(value)
+          Text($$.value)
             .fontSize(HMOS_FONT_DISPLAY_S)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.colors.onSurface)
-          Text(unit)
+          Text($$.unit)
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ left: 4, bottom: 4 })
@@ -578,7 +613,7 @@ export struct HomePage {
 
       // 环形进度（Ring 全环；环内「已读 / 目标」+「分钟」）
       Stack() {
-        Progress({ value: this.vm.goalRatio(), total: 100, type: ProgressType.Ring })
+        Progress({ value: this.stGoalRatio, total: 100, type: ProgressType.Ring })
           .width(RING_SIZE)
           .height(RING_SIZE)
           .color(this.colors.primary)

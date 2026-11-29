@@ -30,6 +30,9 @@ import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
+import { DbProvider } from '../data/db/DbProvider';
+import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
+import { ReadRecordSession } from '../core/ReadRecordSession';
 import {
   AppPrefs, PREF_EYE_ON, PREF_EYE_INTENSITY, PREF_EYE_AUTO_NIGHT, PREF_EYE_SCHEDULE,
   PREF_EYE_START, PREF_EYE_END
@@ -58,7 +61,6 @@ import {
 } from '../core/TranslatePanel';
 import { Bookmark } from '../core/Bookmark';
 import { relationalStore } from '@kit.ArkData';
-import { DbProvider } from '../data/db/DbProvider';
 import {
   AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
   AUTO_TURN_INTERVAL_OPTIONS
@@ -103,6 +105,15 @@ const BODY_PADDING_H: number = 20;
  * 取 1.0 后测量值与实际渲染对得上，页底不再空一大块。
  */
 const DEFAULT_LINE_RATIO: number = 2.25;
+/**
+ * 一段阅读会话的最小时长（毫秒）。上游 MIN_READ_DURATION = 10s：
+ * 太短的停留（翻一下就退）不入库，否则首页时长统计会被碎片记录灌水。
+ */
+const MIN_READ_SESSION_MS: number = 10 * 1000;
+
+/** 阅读会话自动提交间隔（毫秒）。上游 AUTO_SAVE_INTERVAL = 120s */
+const READ_SESSION_AUTO_COMMIT_MS: number = 120 * 1000;
+
 /**
  * 翻页后停手多久才自动写一次进度（毫秒）。
  * 连续翻页会不断重置，只有停下来才落盘。
@@ -306,6 +317,12 @@ export struct ReaderPage {
   private progressRestored: boolean = false;
   /** 翻页后的自动保存定时器（-1 = 没排期） */
   private autoSaveTimer: number = -1;
+  /** 阅读时长仓库（首次 flush 时懒加载） */
+  private recordRepo: ReadRecordRepository | null = null;
+  /** 当前这段阅读会话的起点（毫秒，0 = 当前没有进行中的会话） */
+  private sessionStartTime: number = 0;
+  /** 阅读会话自动提交定时器 */
+  private sessionTimer: number = -1;
   /** 换章进行中（异步取内容期间挡住后续翻页，防止一次手势连跳多章） */
   private chapterTurning: boolean = false;
   /**
@@ -416,6 +433,12 @@ export struct ReaderPage {
         console.warn('[ReaderPage] 离页时进度保存失败: ' + `${raw}`);
       });
     }
+    // 离页把最后一段阅读时长落盘（不足 10 秒的会被 flushReadSession 自己丢掉）
+    this.flushReadSession();
+    if (this.sessionTimer >= 0) {
+      clearInterval(this.sessionTimer);
+      this.sessionTimer = -1;
+    }
     if (this.autoSaveTimer >= 0) {
       clearTimeout(this.autoSaveTimer);
       this.autoSaveTimer = -1;
@@ -443,6 +466,14 @@ export struct ReaderPage {
     // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
     this.dbgStage = 'appear';
     this.resolveTouchOffset();
+    // 开始记录阅读时长：进页面即起一段会话，之后每 2 分钟自动提交一次，
+    // 这样长时间阅读中途被回收也只丢最后一个周期的时长
+    this.startReadSession();
+    if (this.sessionTimer < 0) {
+      this.sessionTimer = setInterval((): void => {
+        this.flushReadSession();
+      }, READ_SESSION_AUTO_COMMIT_MS);
+    }
     this.boot();
   }
 
@@ -548,6 +579,78 @@ export struct ReaderPage {
     this.vm.durChapterPos = this.currentPageCharPos();
   }
 
+  /* ═════════════════ 阅读时长统计 ═════════════════ */
+
+  /**
+   * 开始一段阅读会话。
+   *
+   * 上游 ReadBook.initReadTime / upReadTime 的口径：会话是一段 [startTime, endTime]
+   * 区间，落盘后把起点推到 endTime 接着记下一段，而不是整场阅读一记到底 ——
+   * 这样中途退出、被系统回收都不会把时长算重。
+   */
+  private startReadSession(): void {
+    if (this.sessionStartTime <= 0) {
+      this.sessionStartTime = Date.now();
+    }
+  }
+
+  private async ensureRecordRepo(): Promise<ReadRecordRepository | null> {
+    if (this.recordRepo !== null) {
+      return this.recordRepo;
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      this.recordRepo = new ReadRecordRepository(store);
+      return this.recordRepo;
+    } catch (raw) {
+      console.warn('[READTIME] 拿不到数据库: ' + `${raw}`);
+      return null;
+    }
+  }
+
+  /**
+   * 把当前这段会话落盘，并把起点推到此刻。
+   *
+   * 不足 10 秒的停留直接丢弃（上游 MIN_READ_DURATION），否则翻一下就退的
+   * 碎片停留会把首页「今日阅读时长」灌成虚高。
+   */
+  private async flushReadSession(): Promise<void> {
+    const start: number = this.sessionStartTime;
+    if (start <= 0) {
+      return;
+    }
+    const end: number = Date.now();
+    const duration: number = end - start;
+    if (duration < MIN_READ_SESSION_MS) {
+      // 不满一段就先攒着，起点不动，等下次连上一起算
+      console.info('[READTIME] 会话过短，跳过 duration=' + duration);
+      return;
+    }
+    // 先推进起点，避免保存失败导致同一段被重复累加
+    this.sessionStartTime = end;
+    const repo: ReadRecordRepository | null = await this.ensureRecordRepo();
+    if (repo === null) {
+      return;
+    }
+    const session: ReadRecordSession = new ReadRecordSession();
+    // 单设备场景设备标识留空，与上游 initReadTime 一致（deviceId = ""）
+    session.deviceId = '';
+    session.bookName = this.vm.bookName;
+    session.bookAuthor = this.vm.bookAuthor;
+    session.bookUrl = this.vm.bookUrl;
+    session.startTime = start;
+    session.endTime = end;
+    // 字段名是 words，但上游存的是「结束时所在章节序号」，不是字数
+    session.words = this.vm.chapterIndex;
+    try {
+      const saved: boolean = await repo.saveSession(session);
+      console.info('[READTIME] 落盘 duration=' + duration + 'ms saved=' + saved
+        + ' ch=' + this.vm.chapterIndex + ' book=' + this.vm.bookName);
+    } catch (raw) {
+      console.warn('[READTIME] 保存失败: ' + `${raw}`);
+    }
+  }
+
   /**
    * 翻页后排一次自动保存。
    *
@@ -587,6 +690,12 @@ export struct ReaderPage {
       await this.vm.saveProgress(true);
     } catch (raw) {
       console.warn('[ReaderPage] 返回时进度保存失败: ' + `${raw}`);
+    }
+    // 阅读时长也要在离页前落盘，否则返回键这一趟的时长就丢了
+    try {
+      await this.flushReadSession();
+    } catch (raw) {
+      console.warn('[ReaderPage] 返回时阅读时长保存失败: ' + `${raw}`);
     }
     router.back();
   }

@@ -134,8 +134,12 @@ export class HomeViewModel {
       this.recentBooks = await dao.observeRecentHomeBooks(RECENT_LIMIT);
       this.loadedOnce = true;
       this.lastMessage = '';
+      console.info('[HOME] 统计 books=' + this.totalReadBooks + ' total=' + this.totalReadTimeMs
+        + 'ms today=' + this.todayReadTimeMs + 'ms date=' + todayText()
+        + ' recent=' + this.recentBooks.length);
     } catch (raw) {
       this.loadError = HomeViewModel.reasonOf(raw);
+      console.warn('[HOME] 统计加载失败: ' + this.loadError);
       this.totalReadBooks = 0;
       this.totalReadTimeMs = 0;
       this.todayReadTimeMs = 0;
@@ -200,6 +204,25 @@ export class HomeViewModel {
   /** 累计阅读时长（小时，1 位小数） */
   totalHoursText(): string {
     return msToHours(this.totalReadTimeMs).toFixed(1);
+  }
+
+  /**
+   * 累计阅读时长的展示值。
+   *
+   * 不足 1 小时按分钟显示：读了几分钟却显示「0.0 小时」等于没显示。
+   * 到 1 小时以上再切回小时（保留一位小数）。
+   */
+  totalTimeValue(): string {
+    const minutes: number = msToMinutes(this.totalReadTimeMs);
+    if (minutes >= 60) {
+      return msToHours(this.totalReadTimeMs).toFixed(1);
+    }
+    return `${minutes}`;
+  }
+
+  /** 累计阅读时长的单位，与 totalTimeValue 成对使用 */
+  totalTimeUnit(): string {
+    return msToMinutes(this.totalReadTimeMs) >= 60 ? '小时' : '分钟';
   }
 
   /** 今日阅读（分钟） */
