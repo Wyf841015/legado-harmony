@@ -213,6 +213,8 @@ export struct ReaderPage {
   /* ── 真分页（按官方「阅读器翻页」最佳实践：Stack 三层 + translate） ── */
   @State private pages: Pages = [];
   @State private pageIndex: number = 0;
+  /** 换章进行中（异步取内容期间挡住后续翻页，防止一次手势连跳多章） */
+  private chapterTurning: boolean = false;
   @State private clockText: string = '';
   @State private batteryPct: number = -1;
   private clockTimer: number = -1;
@@ -764,9 +766,18 @@ export struct ReaderPage {
    * 不能只靠 Scroll.onReachEnd：翻页动画里 scrollTo 到末尾时它不一定回调，
    * 而且 commitTurn 会把 atChapterEnd 清零，章末就永远换不了章。
    */
+  /**
+   * target 折算出的页号是否已经到本章最后一页。
+   *
+   * 不能再用 contentHeight 比对：contentHeight 是渲染后回填的，
+   * 换章瞬间它还停在上一章的值，判定会把中途任意一页都当成章末。
+   */
   private isChapterEndTarget(target: number): boolean {
-    return this.contentHeight > 0
-      && target >= this.contentHeight - this.viewportHeight - 8;
+    if (this.pages.length === 0 || this.viewportHeight <= 0) {
+      return false;
+    }
+    const idx: number = Math.round(target / this.viewportHeight);
+    return idx >= this.pages.length - 1;
   }
 
   private commitTurn(): void {
@@ -1100,17 +1111,25 @@ export struct ReaderPage {
   }
 
   private async goPrev(): Promise<void> {
-    this.showChapterLoadingHint(this.vm.chapterIndex - 1);
-    this.atChapterEnd = false;
-    await this.vm.prevChapter();
-    this.afterChapterLoaded();
-    this.statusText = this.vm.errorText;
-    this.menuVisible = false;
+    if (this.chapterTurning) {
+      return;
+    }
+    this.chapterTurning = true;
+    try {
+      this.showChapterLoadingHint(this.vm.chapterIndex - 1);
+      this.atChapterEnd = false;
+      await this.vm.prevChapter();
+      this.afterChapterLoaded();
+      this.statusText = this.vm.errorText;
+      this.menuVisible = false;
+    } finally {
+      this.chapterTurning = false;
+    }
     // 回上一章时落在章末（legado 语义）：否则新章停在章首，
     // 再点左侧会立刻退回更前面一章，连续左翻会一路倒章
     if (this.vm.errorText.length === 0) {
       try {
-        this.pageScroller.scrollEdge(Edge.Bottom);
+        this.pageIndex = Math.max(0, this.totalPages() - 1);
       } catch (e) {
         // Scroll 尚未重建完成时忽略，下一次左翻会继续按章首逻辑处理
       }
@@ -1197,12 +1216,22 @@ export struct ReaderPage {
 
   /** 下一章 */
   private async goNext(): Promise<void> {
-    this.showChapterLoadingHint(this.vm.chapterIndex + 1);
-    this.atChapterEnd = false;
-    await this.vm.nextChapter();
-    this.afterChapterLoaded();
-    this.statusText = this.vm.errorText;
-    this.menuVisible = false;
+    // 换章是异步的（要取内容）。没这个闸，快速连滑会在 nextChapter 还没返回时
+    // 反复触发，一次手势能连跳好几章 —— 真机上滑 14 次跑到第 16 章就是这么来的。
+    if (this.chapterTurning) {
+      return;
+    }
+    this.chapterTurning = true;
+    try {
+      this.showChapterLoadingHint(this.vm.chapterIndex + 1);
+      this.atChapterEnd = false;
+      await this.vm.nextChapter();
+      this.afterChapterLoaded();
+      this.statusText = this.vm.errorText;
+      this.menuVisible = false;
+    } finally {
+      this.chapterTurning = false;
+    }
   }
 
   /** 底部章节进度条拖动：按百分比跳章（滚动态下没有页号，用章序号定位） */

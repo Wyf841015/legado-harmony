@@ -20,8 +20,13 @@ function ok(cond, name) {
 
 console.log('【1】统一章末判定函数');
 ok(/private isChapterEndTarget\(target: number\): boolean \{/.test(SRC), 'isChapterEndTarget 已抽出');
-ok(/this\.contentHeight > 0\s*&&\s*target >= this\.contentHeight - this\.viewportHeight - 8/.test(SRC),
-  '用 contentHeight - viewportHeight - 8 判末尾（8vp 容差）');
+ok(/const idx: number = Math\.round\(target \/ this\.viewportHeight\);/.test(SRC),
+  '章末判定按页号折算（不再依赖渲染后回填的 contentHeight）');
+ok(/return idx >= this\.pages\.length - 1;/.test(SRC),
+  '页号 >= 最后一页即章末');
+ok(/if \(this\.chapterTurning\) \{\s*\n\s*return;/.test(SRC), 'goNext/goPrev 都有换章防重入闸');
+ok(/this\.chapterTurning = true;/.test(SRC), '进入换章前置位');
+ok(/this\.chapterTurning = false;/.test(SRC), '换章结束（含异常）复位');
 
 console.log('\n【2】三条翻页路径都接了章末判定');
 const commitFn = SRC.slice(SRC.indexOf('private commitTurn()'), SRC.indexOf('private commitTurn()') + 900);
