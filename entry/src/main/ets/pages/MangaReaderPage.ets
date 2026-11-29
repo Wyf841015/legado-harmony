@@ -55,6 +55,9 @@ class MangaParams {
   chapterTitle: string = '';
 }
 
+/** 最大缩放倍数（上游 MangaReaderScreen 同量级） */
+const MAX_ZOOM: number = 4;
+
 @Entry
 @Component
 struct MangaReaderPage {
@@ -72,6 +75,17 @@ struct MangaReaderPage {
   private chapterDao: BookChapterDao | null = null;
   /** 页序号 → 本地缓存文件路径（下载落盘后可离线看，页与页之间不再重复请求） */
   @State private localPaths: Map<number, string> = new Map<number, string>();
+
+  /* ── 缩放/拖拽（对照上游 MangaReaderScreen 的双指缩放与双击） ── */
+  /** 当前被缩放的页序号（-1 = 没有页处于缩放态） */
+  @State private zoomPageIndex: number = -1;
+  /** 缩放倍数 */
+  @State private zoomScale: number = 1;
+  /** 捏合开始时的基准倍数（ArkUI 的 e.scale 是相对手势起点的累积值） */
+  private zoomBaseScale: number = 1;
+  /** 缩放后的平移量 */
+  @State private zoomDx: number = 0;
+  @State private zoomDy: number = 0;
   /** 加载器（磁盘缓存 + 并发限制 + 前后预取） */
   private loader: MangaLoader | null = null;
   private prefetching: boolean = false;
@@ -238,6 +252,19 @@ struct MangaReaderPage {
     }
   }
 
+  /** 该页是否处于缩放态 */
+  private isZoomed(pageIndex: number): boolean {
+    return this.zoomPageIndex === pageIndex;
+  }
+
+  /** 还原缩放与平移 */
+  private resetZoom(): void {
+    this.zoomPageIndex = -1;
+    this.zoomScale = 1;
+    this.zoomDx = 0;
+    this.zoomDy = 0;
+  }
+
   /** 本章缓存进度文案（如「已缓存 8/20 页」） */
   private cacheText(): string {
     return `已缓存 ${this.localPaths.size}/${this.pages.length} 页`;
@@ -300,6 +327,54 @@ struct MangaReaderPage {
                   .objectFit(ImageFit.Contain)
                   .alt($r('app.media.app_icon'))
                   .borderRadius(4)
+                  // 双指缩放 + 缩放后拖拽 + 双击放大/还原（上游 MangaReaderScreen 手势链）
+                  .scale({
+                    x: this.isZoomed(p.index) ? this.zoomScale : 1,
+                    y: this.isZoomed(p.index) ? this.zoomScale : 1
+                  })
+                  .translate({
+                    x: this.isZoomed(p.index) ? this.zoomDx : 0,
+                    y: this.isZoomed(p.index) ? this.zoomDy : 0
+                  })
+                  .gesture(
+                    GestureGroup(GestureMode.Parallel,
+                      PinchGesture({ fingers: 2 })
+                        .onActionStart((): void => {
+                          this.zoomPageIndex = p.index;
+                          this.zoomBaseScale = this.zoomScale;
+                        })
+                        .onActionUpdate((e: GestureEvent): void => {
+                          const next: number = this.zoomBaseScale * e.scale;
+                          this.zoomScale = next < 1 ? 1 : (next > MAX_ZOOM ? MAX_ZOOM : next);
+                        })
+                        .onActionEnd((): void => {
+                          // 缩回 1 倍就顺手把平移也归零，避免图留在屏幕外
+                          if (this.zoomScale <= 1.01) {
+                            this.resetZoom();
+                          }
+                        }),
+                      PanGesture({ fingers: 1 })
+                        .onActionUpdate((e: GestureEvent): void => {
+                          // 只有放大状态下才让单指拖拽平移，否则会和列表滚动抢手势
+                          if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
+                            return;
+                          }
+                          this.zoomDx += e.offsetX;
+                          this.zoomDy += e.offsetY;
+                        }),
+                      TapGesture({ count: 2 })
+                        .onAction((): void => {
+                          if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
+                            this.resetZoom();
+                          } else {
+                            this.zoomPageIndex = p.index;
+                            this.zoomScale = 2;
+                            this.zoomDx = 0;
+                            this.zoomDy = 0;
+                          }
+                        })
+                    )
+                  )
                   .onComplete((): void => {
                     // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
                     if (p.index >= this.seenIndex) {
