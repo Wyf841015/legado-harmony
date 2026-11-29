@@ -75,7 +75,7 @@ export class PageCurlFrame {
 }
 
 /** 折页三档阴影（参考项目 ReaderCurlVisualPolicy 的取值） */
-export const CURL_BACK_SHADOW_ARGB: number = 0x3D111111;
+export const CURL_BACK_SHADOW_ARGB: number = 0x29111111;
 export const CURL_FRONT_SHADOW_ARGB: number = 0x4D111111;
 export const CURL_FOLDER_SHADOW_ARGB: number = 0x73333333;
 
@@ -278,12 +278,18 @@ export class PageCurlGeometry {
     return Math.min(Math.max(rawX, inset), pageWidth);
   }
 
-  /** 收尾终点：提交则送出另一侧，取消则回原位 */
+  /**
+   * 收尾终点：提交则折到对侧边缘，取消则回原位。
+   *
+   * 这里**不能**返回 ±pageWidth：折出屏幕外时折起多边形已经覆盖整页，
+   * 那一帧画出来就是「整页纸背 + 阴影」，视觉上是一屏灰。
+   * 官方 PageFlip 示例同样在绘制区域离开窗口时立刻停止绘制。
+   */
   static settledX(forward: boolean, committed: boolean, pageWidth: number): number {
     if (forward) {
-      return committed ? -pageWidth : pageWidth;
+      return committed ? 0 : pageWidth;
     }
-    return committed ? pageWidth : -pageWidth;
+    return committed ? pageWidth : 0;
   }
 
   /** 锁定的页角 y（向后翻按触点上下半屏决定，向前翻固定底角） */

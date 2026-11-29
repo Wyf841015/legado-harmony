@@ -87,6 +87,12 @@ export struct PageCurlOverlay {
     if (!this.active || this.snapshot === null || w <= 0 || h <= 0) {
       return;
     }
+    // 折起区已经盖满整页（触点到了对侧边缘）就停止绘制：
+    // 这一帧画下去是「整页纸背 + 阴影」，看着就是一屏灰。
+    // 直接留空让下层的真实邻页露出来 —— 官方 PageFlip 示例同样在绘制区域出窗口时停手。
+    if (Math.abs(this.touchX - this.cornerX) >= w - 2) {
+      return;
+    }
     const frame: PageCurlFrame | null = PageCurlGeometry.calculate(
       w, h, this.touchX, this.touchY, new CurlPoint(this.cornerX, this.cornerY));
     if (frame === null) {
@@ -113,7 +119,8 @@ export struct PageCurlOverlay {
     ctx.fillRect(0, 0, w, h);
     ctx.transform(frame.mirror.scaleX, frame.mirror.skewX, frame.mirror.skewY,
       frame.mirror.scaleY, frame.mirror.translateX, frame.mirror.translateY);
-    ctx.globalAlpha = 0.45;
+    // 反字要看得清：太透明就成了纯色块，用户看到的是「一片灰」
+    ctx.globalAlpha = 0.72;
     ctx.drawImage(pm, 0, 0, w, h);
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -124,10 +131,25 @@ export struct PageCurlOverlay {
     ctx.clip();
     const backGrad: CanvasGradient = ctx.createLinearGradient(
       frame.start1.x, frame.start1.y, frame.touch.x, frame.touch.y);
-    backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 1));
-    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.45));
-    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.1));
+    backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.9));
+    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.32));
+    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.05));
     ctx.fillStyle = backGrad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+
+    // ── B 的卷曲明暗带：纸张卷起来是柱面，靠近折缝一侧迎光、靠近触点一侧背光 ──
+    // 少了这一层，折起区就是一个平的色块（用户说的「全灰」）
+    ctx.save();
+    tracePeeledPath(ctx, frame, w, h);
+    ctx.clip();
+    const curlGrad: CanvasGradient = ctx.createLinearGradient(
+      frame.start1.x, frame.start1.y, frame.touch.x, frame.touch.y);
+    curlGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+    curlGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.04)');
+    curlGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0.05)');
+    curlGrad.addColorStop(1, 'rgba(0, 0, 0, 0.13)');
+    ctx.fillStyle = curlGrad;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
 

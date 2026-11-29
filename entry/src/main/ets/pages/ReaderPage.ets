@@ -954,7 +954,8 @@ export struct ReaderPage {
     const r0: number = (bg >>> 16) & 0xFF;
     const g0: number = (bg >>> 8) & 0xFF;
     const b0: number = bg & 0xFF;
-    const lift = (v: number): number => Math.min(255, Math.round(v + (255 - v) * 0.35));
+    // 提亮 72%：纸背接近白。只提 35% 时折起区还是米灰，整片看过去像蒙了层灰
+    const lift = (v: number): number => Math.min(255, Math.round(v + (255 - v) * 0.72));
     return `rgba(${lift(r0)}, ${lift(g0)}, ${lift(b0)}, 1)`;
   }
 

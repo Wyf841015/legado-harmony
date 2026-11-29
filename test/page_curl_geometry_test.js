@@ -104,10 +104,11 @@ console.log('\n== 2. 起点收口在页内 ==');
 
 console.log('\n== 3. 收尾终点 ==');
 {
-  ok('向后翻·提交 → 送出左侧', PageCurlGeometry.settledX(true, true, W) === -W);
+  // 折到对侧边缘（0）即止：折出屏幕外时折起区盖满整页，那一帧就是一屏灰
+  ok('向后翻·提交 → 折到左边缘', PageCurlGeometry.settledX(true, true, W) === 0);
   ok('向后翻·取消 → 回右侧', PageCurlGeometry.settledX(true, false, W) === W);
   ok('向前翻·提交 → 送出右侧', PageCurlGeometry.settledX(false, true, W) === W);
-  ok('向前翻·取消 → 回左侧', PageCurlGeometry.settledX(false, false, W) === -W);
+  ok('向前翻·取消 → 回左边缘', PageCurlGeometry.settledX(false, false, W) === 0);
 }
 
 console.log('\n== 4. 收尾时长 ==');
@@ -152,8 +153,8 @@ console.log('\n== 6. 拖拽/页角策略 ==');
 
 console.log('\n== 7. 阴影常量 ==');
 {
-  // 背面压暗从 0x99(60%) 降到 0x3D(24%)：60% 会让整片折起区变成一块灰，反字都看不清
-  ok('背面阴影 0x3D111111', CURL_BACK_SHADOW_ARGB === 0x3D111111);
+  // 背面压暗 0x99(60%) → 0x3D(24%) → 0x29(16%)：压太重整片折起区就是一块灰
+  ok('背面阴影 0x29111111', CURL_BACK_SHADOW_ARGB === 0x29111111);
   ok('前侧阴影 0x4D111111', CURL_FRONT_SHADOW_ARGB === 0x4D111111);
 }
 
