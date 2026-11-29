@@ -25,7 +25,7 @@ import { HighlightRule } from '../core/HighlightRule';
 import { HighlightSpan, splitByHighlightRules } from '../core/HighlightSpans';
 import { HighlightRuleDao } from '../data/dao/RuleStyleDao';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
-import { SETTINGS_STORE_KEY, SettingsViewModel } from './SettingsViewModel';
+import { fontFamilyOf, fontIdOfFamily, PageFlipMode, SETTINGS_STORE_KEY, SettingsViewModel } from './SettingsViewModel';
 import { Book } from '../core/Book';
 import {
   BookChapter,
@@ -297,6 +297,8 @@ export class ReaderSettings {
   pagePadding: number = 20;
   /** 首行缩进字符数：设置页 firstLineIndent 同名字段 */
   firstLineIndent: number = 2;
+  /** 翻页档位。加进来是为了 toJson 别把它写丢（设置本体认这个字段名） */
+  pageFlipMode: number = PageFlipMode.COVER;
 
   constructor(src?: ReaderSettings) {
     if (src !== undefined) {
@@ -328,7 +330,17 @@ export class ReaderSettings {
   }
 
   toJson(): string {
-    return JSON.stringify(this);
+    const text: string = JSON.stringify(this);
+    // 同一个存储键被两套模型共用：ReaderSettings 认 fontFamily、设置本体 AppSettings 认 fontId。
+    // 只写 fontFamily 的话，设置页那侧永远读不到字体（每次都回 system）。
+    if (text.length < 2) {
+      return text;
+    }
+    const id: string = fontIdOfFamily(this.fontFamily);
+    // 同理：背景色在设置本体里叫 readerThemeMode，这里叫 themeMode
+    return text.substring(0, text.length - 1)
+      + ',"fontId":"' + id + '"'
+      + ',"readerThemeMode":' + this.themeMode + '}';
   }
 
   /** 解析失败返回默认实例（设置文件可能是旧版本/半截 JSON） */
@@ -351,10 +363,15 @@ export class ReaderSettings {
       if (typeof o.paragraphSpacing === 'number') {
         s.paragraphSpacing = o.paragraphSpacing as number;
       }
-      if (typeof o.fontFamily === 'string') {
+      // fontId 优先：设置本体写的是 id，直接拿 family 比对是读不到的
+      if (typeof o.fontId === 'string') {
+        s.fontFamily = fontFamilyOf(o.fontId as string);
+      } else if (typeof o.fontFamily === 'string') {
         s.fontFamily = o.fontFamily as string;
       }
-      if (typeof o.themeMode === 'number') {
+      if (typeof o.readerThemeMode === 'number') {
+        s.themeMode = o.readerThemeMode as number;
+      } else if (typeof o.themeMode === 'number') {
         s.themeMode = o.themeMode as number;
       }
       if (typeof o.chineseConvert === 'number') {
@@ -1841,6 +1858,12 @@ export class ReadBookViewModel {
     try {
       const svm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
       svm.load();
+      // load 没读到已有配置时不能 save：那样会把其余没显式 set 的字段
+      // （配色方案、深色模式、自定义背景等）统统写回默认值。
+      if (svm.storeIsEmpty()) {
+        console.warn('[SETTINGS] store empty on load, skip save to avoid wiping other fields');
+        return;
+      }
       svm.setFontSize(this.fontSize);
       svm.setLineSpacing(this.lineSpacing);
       svm.setParagraphSpacing(this.paragraphSpacing);
@@ -1850,7 +1873,7 @@ export class ReadBookViewModel {
       svm.setChineseConvert(this.chineseConvert);
       // 字体和背景色原来漏写 —— save() 会把 load() 读到的旧值原样写回，
       // 于是字体、颜色怎么改都不落盘（字号/行距那些能存纯粹是因为这里列了）。
-      svm.setFontId(this.fontFamily);
+      svm.setFontId(fontIdOfFamily(this.fontFamily));
       svm.setReaderThemeMode(this.themeMode);
       svm.save();
       console.info('[SETTINGS] saved fs=' + this.fontSize + ' ls=' + this.lineSpacing +

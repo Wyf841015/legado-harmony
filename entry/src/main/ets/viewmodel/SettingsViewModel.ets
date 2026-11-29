@@ -256,6 +256,24 @@ export function fontLabelOf(fontId: string): string {
   return SETTINGS_FONT_CHOICES[fontIndexOf(fontId)].label;
 }
 
+/**
+ * 字体家族名 → 字体 id。
+ *
+ * 阅读页的 ReadBookViewModel 存的是 family（''/HarmonyOS Sans/serif/cursive），
+ * 而设置本体存的是 id（system/sans/serif/kai）。直接拿 family 当 id 去查，
+ * 只有「宋体」这种 id 和 family 恰好同名的能对上，黑体会一路落回 system ——
+ * 表现就是字体怎么选都存不住。
+ */
+export function fontIdOfFamily(family: string): string {
+  const trimmed: string = family.trim();
+  for (let i = 0; i < SETTINGS_FONT_CHOICES.length; i++) {
+    if (SETTINGS_FONT_CHOICES[i].family === trimmed) {
+      return SETTINGS_FONT_CHOICES[i].id;
+    }
+  }
+  return SETTINGS_FONT_CHOICES[0].id;
+}
+
 /** 下标 → 合法字体 id（越界夹到 0..len-1） */
 export function fontIdAt(index: number): string {
   const i: number = Math.round(clampNumber(index, 0, SETTINGS_FONT_CHOICES.length - 1));
@@ -645,6 +663,8 @@ export class AppSettings {
  */
 @Observed
 export class SettingsViewModel {
+  /** load() 读到的原始文本（空 = 没存过） */
+  private lastLoadedText: string = '';
 
   /* ── 阅读排版（@Observed 观察的顶层字段，保持扁平） ── */
   /** 正文字号（fp） */
@@ -707,6 +727,7 @@ export class SettingsViewModel {
   /** 从 store 读一次（没有存量就用出厂默认）。同步：设置页首帧就要拿到值 */
   load(): void {
     const text: string = this.store.readString(SETTINGS_STORE_KEY);
+    this.lastLoadedText = text;
     const settings: AppSettings = AppSettings.fromJson(text);
     this.loadFromSettings(settings);
     this.loaded = true;
@@ -722,6 +743,14 @@ export class SettingsViewModel {
   }
 
   /** 落盘：字段 → 快照 → normalize → 回写字段 → store；并触发一次全应用换肤 */
+  /**
+   * 本次 load() 是否没读到任何已存配置。
+   * 调用方据此避免「load 失败 → save 把默认值写回，冲掉用户其余设置」。
+   */
+  storeIsEmpty(): boolean {
+    return this.lastLoadedText.length === 0;
+  }
+
   save(): void {
     const settings: AppSettings = this.snapshot();
     settings.normalize();
