@@ -70,6 +70,11 @@ ok(SRC.includes('accessibilityDescription(this.toolLabel(id))'), '每项有无�
 ok(/stateStyles\(\{\s*pressed:\s*\{\s*opacity:\s*0?\.6\s*\}/.test(SRC), '有按压反馈');
 ok(/\.height\(HMOS_TOUCH_TARGET_MIN\)/.test(SRC), '触控热区用 44vp token');
 
+console.log('\n【4b】点击唤出失效的兜底：菜单默认可见');
+ok(/@State menuVisible: boolean = true/.test(SRC), 'menuVisible 默认 true（实测点屏幕中央唤不出菜单）');
+ok(/readerPageSurface/.test(SRC) && /\.onClick\(\(event: ClickEvent\) => \{[\s\S]{0,80}handleContentTap/.test(SRC),
+  '正文层也保留 onClick（真机手点可能有效，作为附加路径）');
+
 console.log('\n【5】没有为了改样式把原有功能弄丢');
 for (const m of ['openToc()', 'openTranslate()', 'addBookmarkHere()', 'openSearchContent()', 'openSettings()', 'persistAndLeave()']) {
   const def = new RegExp(`private (async )?${m.replace('()', '\\(')}`).test(SRC)

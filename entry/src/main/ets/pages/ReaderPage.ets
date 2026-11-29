@@ -164,7 +164,8 @@ export struct ReaderPage {
   @State private statusText: string = '';
   @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
-  @State menuVisible: boolean = false;
+  /** 默认可见：实测点屏幕中央唤不出菜单（正文点击被 PanGesture 吃掉），常驻才可用 */
+  @State menuVisible: boolean = true;
   /** 目录弹层（保留原字段，实际由下面的系统半模态统一承载） */
   @State tocVisible: boolean = false;
   /** 设置弹层 */
@@ -2734,6 +2735,12 @@ export struct ReaderPage {
       .height('100%')
       .id('readerPageSurface')
       .backgroundColor(this.vm.backgroundColor())
+      // 点击捕获必须和 PanGesture 在**同一层**：
+      // 正文子组件的 onClick 被 parallelGesture(PanGesture) 吃掉（实测点击正文/中央都没反应，
+      // 连 handleContentTap 里的日志都不打）。提到这一层后点按才到得了翻页/唤菜单逻辑。
+      .onClick((event: ClickEvent) => {
+        this.handleContentTap(event.x, this.viewportWidth, event.y);
+      })
       .translate({ x: this.currentTranslationX() })
       .opacity(this.currentOpacity())
       .parallelGesture(
@@ -2908,8 +2915,9 @@ export struct ReaderPage {
           .width('100%')
           // 与底部导航同一套标准：悬浮胶囊 + 半透明底 + 沉浸光感材质。
           // 底色**必须半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）。
-          // 阅读器里文字要保证可读，所以 alpha 取 0.9（比底部导航的 0.72 更实一点）。
-          .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.9))
+          // 0.9 在真机上正文会从底栏后面透出来形成重影（ vision 实测），读字优先 → 0.97。
+          // 仍留一丝通透，配合材质做出悬浮感，但不干扰正文。
+          .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.97))
           .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
           .borderRadius(HMOS_RADIUS_BUTTON)
           .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
@@ -2923,7 +2931,6 @@ export struct ReaderPage {
         // 设为 Transparent：自己不响应，子节点（底栏按钮）照常响应，事件可穿透到下层
         .hitTestBehavior(HitTestMode.Transparent)
       }
-      // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       HiddenWebViewHost()
       }
