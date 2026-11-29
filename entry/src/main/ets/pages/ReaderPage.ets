@@ -651,7 +651,7 @@ export struct ReaderPage {
     if (this.pageFlip === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? -w * p : w * p;
     }
-    // 视差：上层只走 22%（下层同步跟进，视觉上像两层错开）
+    // 视差：上层走得快、下层走得慢，两层错开才是视差
     if (this.pageFlip === PageFlipMode.PARALLAX) {
       return this.turnDir > 0 ? -w * p : w * p;
     }
@@ -672,17 +672,26 @@ export struct ReaderPage {
     if (this.pageFlip === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? w * (1 - p) : -w * (1 - p);
     }
-    // 视差：下层按 22% 跟随（上游 ReaderParallaxPolicy.movementFraction）
+    // 视差：两层同向走，下层只走 22%（上游 ReaderParallaxPolicy.movementFraction）。
+    // 之前写成 `w * (1 - p) * 0.22`，那是「从另一侧滑入」，属于滑动档的做法，
+    // 视差要的是两页朝同一方向、一快一慢地错开。
     if (this.pageFlip === PageFlipMode.PARALLAX) {
-      return this.turnDir > 0 ? w * (1 - p) * 0.22 : -w * (1 - p) * 0.22;
+      return this.turnDir > 0 ? -w * p * 0.22 : w * p * 0.22;
     }
     return 0;
   }
 
-  /** 无动画档：翻转瞬间直接切页，当前页让位 */
+  /** 当前页透明度：无动画档直接让位，淡入淡出档与邻页反向同步淡出 */
   private currentOpacity(): number {
-    if (this.pageFlip === PageFlipMode.NONE && this.turnDir !== 0) {
+    if (this.turnDir === 0) {
+      return 1;
+    }
+    if (this.pageFlip === PageFlipMode.NONE) {
       return 0;
+    }
+    if (this.pageFlip === PageFlipMode.FADE) {
+      // 原来只让邻页淡入、当前页不动，等于「叠一层再硬切」，不是淡入淡出
+      return 1 - this.turnProgress;
     }
     return 1;
   }
