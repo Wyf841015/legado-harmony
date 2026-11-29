@@ -9,6 +9,8 @@
  * 路由参数：origin / link / title
  */
 import { router } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
+import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -57,10 +59,90 @@ struct RssReadPage {
   @State private starred: boolean = false;
   @State private loading: boolean = true;
   @State private error: string = '';
+  /** WebView 渲染（上游是 WebView 阅读器，我们此前是纯文本 Text） */
+  @State private progress: number = 0;
+  /** Web 渲染失败时回退纯文本 */
+  @State private useWeb: boolean = true;
+  private controller: webview.WebviewController = new webview.WebviewController();
+  /** 包好样式的完整 HTML 文档 */
+  private htmlDoc: string = '';
 
   private article: RssArticle | null = null;
   private articleDao: RssArticleDao | null = null;
   private starDao: RssStarDao | null = null;
+
+  /**
+   * 返回键多级回退（上游 copyBackForwardList + BackHandler）：
+   * WebView 里点过链接后，返回应先回退历史，退到底才关页面。
+   */
+  onBackPress(): boolean {
+    if (this.useWeb && this.htmlDoc.length > 0) {
+      try {
+        if (this.controller.accessBackward()) {
+          this.controller.backward();
+          return true;
+        }
+      } catch (raw) {
+        // 尚未加载完成时 accessBackward 会抛错，忽略即可
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 把订阅源给的文章片段包成可读的完整文档。
+   * 上游用 loadDataWithBaseURL(url, html, "text/html", "utf-8", url) 渲染，
+   * 这里同样以 UTF-8 载入，并注入自适应深浅色的排版样式。
+   */
+  private static wrapHtml(fragment: string): string {
+    const css: string = 'body{margin:0;padding:16px 16px 32px;font-size:17px;line-height:1.8;'
+      + 'font-family:system-ui,-apple-system,"HarmonyOS Sans",sans-serif;'
+      + 'color:#1c1b1f;background:#fffdf7;word-wrap:break-word;overflow-wrap:break-word}'
+      + 'img,video,iframe{max-width:100%;height:auto}'
+      + 'a{color:#1a73e8;text-decoration:none}'
+      + 'pre{overflow-x:auto;padding:8px;border-radius:8px;background:rgba(0,0,0,0.05)}'
+      + 'table{width:100%;border-collapse:collapse}'
+      + 'td,th{border:1px solid rgba(0,0,0,0.12);padding:4px 8px}'
+      + '@media (prefers-color-scheme: dark){'
+      + 'body{color:#e6e1e5;background:#141218}'
+      + 'a{color:#a8c7fa}'
+      + 'td,th{border-color:rgba(255,255,255,0.16)}'
+      + 'pre{background:rgba(255,255,255,0.08)}}';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+      + '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3">'
+      + '<style>' + css + '</style></head><body>' + fragment + '</body></html>';
+  }
+
+  /** 用系统浏览器打开原文（上游 open_in_browser） */
+  private openInBrowser(): void {
+    if (this.link.length === 0) {
+      ToastHelper.short('没有可打开的链接');
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: this.link
+    }).catch((e: Error) => {
+      ToastHelper.short(`打开浏览器失败：${e.message}`);
+    });
+  }
+
+  /** 刷新（上游 Refresh：重新解析/重载当前文章） */
+  private doRefresh(): void {
+    if (this.useWeb && this.htmlDoc.length > 0) {
+      this.progress = 0;
+      this.controller.loadData(this.htmlDoc, 'text/html', 'utf-8');
+      ToastHelper.short('已刷新');
+      return;
+    }
+    this.loading = true;
+    this.error = '';
+    this.load().catch((e: Error) => {
+      ToastHelper.short(`刷新失败：${e.message}`);
+    });
+  }
 
   aboutToAppear(): void {
     const params: ESObject = router.getParams();
@@ -113,6 +195,8 @@ struct RssReadPage {
       // content 优先，没有就退回 description；两者都是 HTML 片段
       const raw: string = found.content.length > 0 ? found.content : found.description;
       this.body = raw.length > 0 ? RssContentExtractor.htmlToText(raw, found.link) : '（该文章没有正文）';
+      // 有 HTML 就交给 WebView 渲染（保留图片/链接/排版），没有才退回纯文本
+      this.htmlDoc = raw.trim().length > 0 ? RssReadPage.wrapHtml(raw) : '';
       const stars: RssStar[] = this.starDao === null ? [] : await this.starDao.all();
       for (let i = 0; i < stars.length; i++) {
         if (stars[i].origin === this.origin && stars[i].link === this.link) {
@@ -211,6 +295,28 @@ struct RssReadPage {
       })
 
       Stack() {
+        HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(HMOS_TOUCH_TARGET_MIN)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .accessibilityDescription('刷新')
+      .onClick((): void => {
+        this.doRefresh();
+      })
+
+      Stack() {
+        HIcon({ name: 'open_in_new', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(HMOS_TOUCH_TARGET_MIN)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .accessibilityDescription('在浏览器打开')
+      .onClick((): void => {
+        this.openInBrowser();
+      })
+
+      Stack() {
         HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
@@ -254,6 +360,49 @@ struct RssReadPage {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+      } else if (this.useWeb && this.htmlDoc.length > 0) {
+        Column() {
+          Text(this.title)
+            .width('100%')
+            .fontSize(20)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.colors.onSurface)
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8 })
+          if (this.pubDate.length > 0) {
+            Text(this.pubDate)
+              .width('100%')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 4, bottom: 4 })
+          }
+          if (this.progress < 100) {
+            Progress({ value: this.progress, total: 100, type: ProgressType.Linear })
+              .width('100%')
+              .height(2)
+              .color(this.colors.primary)
+          }
+          // 上游用 WebView 渲染原文（loadDataWithBaseURL），这里用 ArkWeb 载入同一份 HTML
+          Web({ src: 'about:blank', controller: this.controller })
+            .width('100%')
+            .layoutWeight(1)
+            .javaScriptAccess(false)
+            .domStorageAccess(false)
+            .fileAccess(false)
+            .imageAccess(true)
+            .mixedMode(MixedMode.Compatible)
+            .onControllerAttached(() => {
+              this.controller.loadData(this.htmlDoc, 'text/html', 'utf-8');
+            })
+            .onProgressChange((e) => {
+              this.progress = e.newProgress;
+            })
+            .onErrorReceive(() => {
+              // Web 引擎异常时退回纯文本，别让用户面对白屏
+              this.useWeb = false;
+            })
+        }
+        .width('100%')
+        .layoutWeight(1)
       } else {
         Scroll() {
           Column() {
@@ -269,12 +418,14 @@ struct RssReadPage {
                 .fontColor(this.colors.onSurfaceVariant)
                 .margin({ top: 6, bottom: 12 })
             }
-            Text(this.body)
-              .width('100%')
-              .fontSize(16)
-              .lineHeight(28)
-              .fontColor(this.colors.onSurface)
-              .textAlign(TextAlign.Start)
+            if (!this.useWeb || this.htmlDoc.length === 0) {
+              Text(this.body)
+                .width('100%')
+                .fontSize(16)
+                .lineHeight(28)
+                .fontColor(this.colors.onSurface)
+                .textAlign(TextAlign.Start)
+            }
           }
           .width('100%')
           .padding(HMOS_MARGIN_SIDE)
