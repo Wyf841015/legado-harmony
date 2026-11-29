@@ -38,6 +38,9 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
+/** 定时关闭可选分钟数（0 = 关闭） */
+const SLEEP_OPTIONS: number[] = [0, 15, 30, 60];
+
 /** 支持的倍速 */
 const SPEEDS: number[] = [0.75, 1, 1.25, 1.5, 2];
 
@@ -74,6 +77,13 @@ struct AudioPlayPage {
   @State private seeking: number = 0;
   @State private dragging: boolean = false;
 
+  /* ── 定时关闭（睡眠定时；上游音频播放器的定时停止） ── */
+  /** 选定的定时分钟数（0 = 未开启） */
+  @State private sleepMinutes: number = 0;
+  /** 剩余秒数（0 = 未开启） */
+  @State private sleepRemain: number = 0;
+  private sleepTimer: number = -1;
+
   private player: media.AVPlayer | null = null;
   private chapterDao: BookChapterDao | null = null;
   private lastSavedSecond: number = -1;
@@ -92,6 +102,7 @@ struct AudioPlayPage {
   }
 
   aboutToDisappear(): void {
+    this.cancelSleepTimer();
     this.persistPosition(true);
     this.releasePlayer();
   }
@@ -481,12 +492,76 @@ struct AudioPlayPage {
       .width('100%')
       .alignItems(VerticalAlign.Center)
       .margin({ top: 12 })
+
+      // 定时关闭：点选分钟后倒计时，到点暂停播放
+      Row() {
+        Text('定时关闭')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        ForEach(SLEEP_OPTIONS, (mins: number) => {
+          Text(mins === 0 ? '关' : `${mins}分`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.sleepMinutes === mins ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(this.sleepMinutes === mins ? this.colors.primary
+              : this.colors.surfaceContainerHigh)
+            .margin({ left: 6 })
+            .onClick((): void => {
+              this.setSleepTimer(mins);
+            })
+        }, (mins: number) => `sleep-${mins}`)
+        if (this.sleepRemain > 0) {
+          Blank()
+          Text(formatClock(this.sleepRemain))
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 12 })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
     .margin({ top: HMOS_GAP_CARD })
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  /** 设置 / 取消定时关闭（mins = 0 表示关闭） */
+  private setSleepTimer(mins: number): void {
+    this.cancelSleepTimer();
+    if (mins <= 0) {
+      this.sleepMinutes = 0;
+      this.sleepRemain = 0;
+      ToastHelper.short('已关闭定时');
+      return;
+    }
+    this.sleepMinutes = mins;
+    this.sleepRemain = mins * 60;
+    this.sleepTimer = setInterval((): void => {
+      if (this.sleepRemain <= 1) {
+        this.cancelSleepTimer();
+        this.sleepMinutes = 0;
+        this.sleepRemain = 0;
+        const p: media.AVPlayer | null = this.player;
+        if (p !== null) {
+          p.pause();
+        }
+        this.playing = false;
+        ToastHelper.short('定时到，已暂停');
+        return;
+      }
+      this.sleepRemain = this.sleepRemain - 1;
+    }, 1000);
+  }
+
+  private cancelSleepTimer(): void {
+    if (this.sleepTimer >= 0) {
+      clearInterval(this.sleepTimer);
+      this.sleepTimer = -1;
+    }
   }
 
   build() {

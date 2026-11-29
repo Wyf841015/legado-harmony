@@ -15,9 +15,10 @@
 import { HIcon } from '../ui/HarmonyIcon';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates } from '../net/MediaUrlExtractor';
-import { common } from '@kit.AbilityKit';
 import { positionOf, savePosition, formatClock } from '../viewmodel/VideoPlaybackPrefs';
 import { router } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -275,6 +276,70 @@ struct VideoPlayPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** 动作小胶囊（本页多处复用） */
+  @Builder
+  actionChip(label: string, action: () => void) {
+    Text(label)
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.primary)
+      .height(30)
+      .padding({ left: 10, right: 10 })
+      .borderRadius(HMOS_RADIUS_TAG)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+      .margin({ right: 8 })
+      .onClick(action)
+  }
+
+  /** 复制播放地址（上游 copy_play_url） */
+  private copyPlayUrl(): void {
+    if (this.mediaUrl.length === 0) {
+      ToastHelper.short('还没有播放地址');
+      return;
+    }
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.mediaUrl))
+      .then((): void => {
+        ToastHelper.short('播放地址已复制');
+      })
+      .catch((): void => {
+        ToastHelper.short('复制失败');
+      });
+  }
+
+  /** 交给系统其他播放器（上游 open_other_video_player） */
+  private openWithExternalPlayer(): void {
+    if (this.mediaUrl.length === 0) {
+      ToastHelper.short('还没有播放地址');
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: this.mediaUrl
+    }).catch((e: Error) => {
+      ToastHelper.short(`打开失败：${e.message}`);
+    });
+  }
+
+  /**
+   * 上一章 / 下一章（上游 next_chapter / previous_chapter）。
+   * 用 replaceUrl 换到同页的新章节，避免返回栈里堆一串播放页。
+   */
+  private jumpChapter(delta: number): void {
+    const target: number = this.chapterIndex + delta;
+    if (target < 0) {
+      ToastHelper.short('已经是第一章');
+      return;
+    }
+    router.replaceUrl({
+      url: 'pages/VideoPlayPage',
+      params: { bookUrl: this.bookUrl, chapterIndex: target, chapterTitle: '' }
+    }).catch((e: Error) => {
+      ToastHelper.short(`切换章节失败：${e.message}`);
+    });
+  }
+
   /** 播放页抽取入口 */
   @Builder
   extractCard() {
@@ -407,6 +472,24 @@ struct VideoPlayPage {
           }
           .width('100%')
           .alignItems(VerticalAlign.Center)
+          .margin({ top: 8 })
+
+          // 播放地址相关动作（对照上游 copy_play_url / open_other_video_player）
+          Row() {
+            this.actionChip('复制地址', (): void => {
+              this.copyPlayUrl();
+            })
+            this.actionChip('其他播放器', (): void => {
+              this.openWithExternalPlayer();
+            })
+            this.actionChip('上一章', (): void => {
+              this.jumpChapter(-1);
+            })
+            this.actionChip('下一章', (): void => {
+              this.jumpChapter(1);
+            })
+          }
+          .width('100%')
           .margin({ top: 8 })
 
           Text(this.mediaUrl)
