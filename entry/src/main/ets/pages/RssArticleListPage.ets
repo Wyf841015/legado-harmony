@@ -70,7 +70,17 @@ struct RssArticleListPage {
     RssArticleListViewModel.create().then((vm: RssArticleListViewModel) => {
       this.vm = vm;
       this.ready = true;
-      return vm.load(sourceUrl);
+      // 上游点订阅源就走 Rss.getArticles() 联网抓；我们原来只读本地库，
+      // 首次点开必然是空的（要手动点刷新），这就是「页面打不开」的根因。
+      // 先读库显示已有内容，再后台抓取，成功后刷新列表。
+      return vm.load(sourceUrl).then((): Promise<void> => {
+        return vm.refresh();
+      });
+    }).then((): void => {
+      const msg: string = this.vm.refreshMessage;
+      if (msg.length > 0 && msg !== '已是最新' && !msg.startsWith('已更新')) {
+        ToastHelper.short(`抓取失败：${msg}`);
+      }
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });

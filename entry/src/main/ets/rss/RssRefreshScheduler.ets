@@ -461,7 +461,7 @@ export class RssRefreshScheduler {
   /** 真正干活：取 → 解析 → 增量过滤 → 去重合并 → 推进水位 */
   private async refreshOne(source: RssSource, opts: RssRefreshOptions,
     outcome: RssSourceOutcome, token: RssRefreshToken): Promise<void> {
-    const sortName: string = source.sourceName;
+    const sortName: string = RssRefreshScheduler.sortNameOf(source);
     const listUrl: string = RssRefreshScheduler.listUrlOf(source);
     if (listUrl.length === 0) {
       outcome.error = '源地址与分类地址都为空';
@@ -565,13 +565,27 @@ export class RssRefreshScheduler {
 
   // ── 内部：静态工具 ──
 
-  /** 列表页地址：`sortUrl` 优先（多分类源），否则源地址本身 */
+  /**
+   * 列表页地址：`sortUrl` 优先（多分类源），否则源地址本身。
+   *
+   * 上游 sortUrl 是「分类名::URL」格式（如「首页::https://legado.aoaostar.com」），
+   * 拆分由 UI 层做完再把纯 URL 传给 Rss.getArticles()。我们这里直接在取数层拆，
+   * 否则会把「首页::https://...」整串当 URL 发出去 —— 源页面打不开就是这个原因。
+   */
   static listUrlOf(source: RssSource): string {
-    const sortUrl: string = source.sortUrl.trim();
-    if (sortUrl.length > 0) {
-      return sortUrl;
+    const raw: string = source.sortUrl.trim();
+    if (raw.length === 0) {
+      return source.sourceUrl.trim();
     }
-    return source.sourceUrl.trim();
+    const sep: number = raw.indexOf('::');
+    return sep >= 0 ? raw.substring(sep + 2).trim() : raw;
+  }
+
+  /** 分类名：sortUrl 里 `::` 前的部分；没写就用源名（上游 sortName） */
+  static sortNameOf(source: RssSource): string {
+    const raw: string = source.sortUrl.trim();
+    const sep: number = raw.indexOf('::');
+    return sep >= 0 ? raw.substring(0, sep).trim() : source.sourceName;
   }
 
   /** 并发收敛到 1 ~ RSS_REFRESH_MAX_CONCURRENCY */
