@@ -44,6 +44,12 @@ import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
+/* 单本书长按菜单的动作序号（@Builder 不能收函数，靠序号分派） */
+const BOOK_ACT_PIN: number = 0;
+const BOOK_ACT_HIDE: number = 1;
+const BOOK_ACT_INFO: number = 2;
+const BOOK_ACT_DELETE: number = 3;
+
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 封面宽高比（封面高 = 宽 / 0.72） */
@@ -112,6 +118,10 @@ export struct BookshelfPage {
   @State private bookImportInfo: string = '';
   /** 删除确认浮层是否展开 */
   @State private showDeleteConfirm: boolean = false;
+  /* 长按单本书弹出的操作菜单（viewmodel 里 deleteBook/pinBook/hideBook 早就有，之前一直没接） */
+  @State private showBookActions: boolean = false;
+  @State private actionBookUrl: string = '';
+  @State private actionBookName: string = '';
 
   /* ═══════════ 生命周期 ═══════════ */
 
@@ -297,21 +307,76 @@ export struct BookshelfPage {
     this.openBook(cell);
   }
 
-  /** 长按：进多选并选中当前这本 */
+  /**
+   * 长按：编辑态切换选中；普通态弹单本操作菜单。
+   *
+   * 以前普通态长按直接进详情，「删除」只能走「更多 → 选择模式 → 勾选 → 底部条 → 删除」，
+   * 五步才能删一本书，用起来像没有删除功能。改成菜单后长按即见删除。
+   * 详情入口收进菜单，能力不丢。
+   */
   private onCellLongPress(cell: ShelfBookCell): void {
     if (this.vm.isEditMode) {
       this.vm.toggleSelect(cell.bookUrl);
       return;
     }
-    // 对齐上游：普通态长按进书籍详情（不是进多选）。多选从「选择模式」菜单进入。
-    const params: Record<string, Object> = {
-      'bookUrl': cell.bookUrl,
-      'name': cell.name,
-      'author': cell.author,
-      'originName': cell.originName
-    };
-    router.pushUrl({ url: 'pages/BookInfoPage', params: params }).catch((e: Error): void => {
-      ToastHelper.long(`打开书籍详情失败：${e.message}`);
+    this.actionBookUrl = cell.bookUrl;
+    this.actionBookName = cell.name;
+    this.showBookActions = true;
+  }
+
+  /** 单本：置顶 */
+  private pinOne(bookUrl: string): void {
+    this.showBookActions = false;
+    this.vm.pinBook(bookUrl).then((): void => {
+      ToastHelper.short('已置顶');
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 单本：隐藏（进私密书架） */
+  private hideOne(bookUrl: string): void {
+    this.showBookActions = false;
+    this.vm.hideBook(bookUrl, true).then((): void => {
+      ToastHelper.short('已隐藏，可在「书架管理」里找回');
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 单本：进书籍详情 */
+  private openBookInfoOf(url: string, name: string): void {
+    this.showBookActions = false;
+    const params: Record<string, Object> = { 'bookUrl': url, 'name': name };
+    router.pushUrl({ url: 'pages/BookInfoPage', params: params }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 单本删除确认 */
+  private showDeleteOneDialog(bookUrl: string, name: string): void {
+    this.showBookActions = false;
+    AlertDialog.show({
+      title: '删除书籍',
+      message: `确定从书架删除《${name}》？该书的目录与阅读进度一并删除，本地文件不受影响。`,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '删除',
+        fontColor: this.colors.error,
+        action: () => {
+          this.vm.deleteBook(bookUrl).then((removed: number): void => {
+            ToastHelper.short(removed > 0 ? '已删除' : '这本书已不在书架');
+          }).catch((raw: ESObject): void => {
+            this.reportError(raw);
+          });
+        }
+      }
     });
   }
 
@@ -684,6 +749,9 @@ export struct BookshelfPage {
       if (this.showLayoutPanel) {
         this.layoutOverlay()
       }
+      if (this.showBookActions) {
+        this.bookActionsOverlay()
+      }
       if (this.showBookListExport) {
         this.bookListExportOverlay()
       }
@@ -1032,6 +1100,93 @@ export struct BookshelfPage {
     }
     .width('100%')
     .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  /* ── 单本书长按操作菜单 ── */
+  @Builder
+  bookActionsOverlay() {
+    Column() {
+      Column() {
+        Text(this.actionBookName)
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ bottom: 12 })
+
+        this.actionRow(BOOK_ACT_PIN)
+        this.actionRow(BOOK_ACT_HIDE)
+        this.actionRow(BOOK_ACT_INFO)
+        this.actionRow(BOOK_ACT_DELETE)
+        Text('取消')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .height(MD3_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .margin({ top: 8 })
+          .onClick(() => {
+            this.showBookActions = false;
+          })
+      }
+      .width('100%')
+      .padding(16)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.4))
+    .onClick(() => {
+      this.showBookActions = false;
+    })
+  }
+
+  /**
+   * 操作菜单里的一行。参数用序号而不是回调 ——
+   * ArkTS 的 @Builder 不能收函数类型参数（CONVENTIONS §0），点击后按序号分派。
+   */
+  @Builder
+  actionRow(id: number) {
+    Text(this.bookActionLabel(id))
+      .fontSize(CELL_TITLE_FONT_SIZE)
+      .fontColor(id === BOOK_ACT_DELETE ? this.colors.error : this.colors.onSurface)
+      .width('100%')
+      .height(MD3_TOUCH_TARGET_MIN)
+      .textAlign(TextAlign.Center)
+      .accessibilityDescription(this.bookActionLabel(id))
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick(() => {
+        this.onBookAction(id);
+      })
+  }
+
+  private bookActionLabel(id: number): string {
+    if (id === BOOK_ACT_PIN) {
+      return '置顶';
+    }
+    if (id === BOOK_ACT_HIDE) {
+      return '隐藏到私密书架';
+    }
+    if (id === BOOK_ACT_INFO) {
+      return '书籍详情';
+    }
+    return '删除';
+  }
+
+  private onBookAction(id: number): void {
+    if (id === BOOK_ACT_PIN) {
+      this.pinOne(this.actionBookUrl);
+    } else if (id === BOOK_ACT_HIDE) {
+      this.hideOne(this.actionBookUrl);
+    } else if (id === BOOK_ACT_INFO) {
+      this.openBookInfoOf(this.actionBookUrl, this.actionBookName);
+    } else {
+      this.showDeleteOneDialog(this.actionBookUrl, this.actionBookName);
+    }
   }
 
   /* ── 布局设置浮层（上游 ConfigSheet） ── */
