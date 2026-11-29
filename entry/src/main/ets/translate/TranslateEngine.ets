@@ -45,6 +45,30 @@ export const CAIYUN_ENDPOINT: string = 'https://api.interpreter.caiyunai.com/v1/
  */
 export const GOOGLE_MAX_CHARS_PER_REQUEST: number = 1800;
 
+/**
+ * MyMemory（https://mymemory.translated.net）—— 免 key、国内可直连。
+ *
+ * 加它是因为 Google gtx 在国内连不通：实测 `translate.googleapis.com` 直接超时，
+ * 而整条调用链又没有超时保护，点「翻译本章」就永远停在「翻译中…」。
+ * 这个接口返回 {"responseData":{"translatedText":"..."},...}，
+ * 单次免费额度很小，所以 maxCharsPerRequest 压到 400（由 Batcher 切块兜住）。
+ */
+export const TRANSLATE_ENGINE_MYMEMORY: string = 'mymemory';
+export const MYMEMORY_ENDPOINT: string = 'https://api.mymemory.translated.net/get';
+export const MYMEMORY_MAX_CHARS_PER_REQUEST: number = 400;
+
+/**
+ * 有道翻译开放 demo 接口（免 key、国内直连、能吃长文本）—— 默认引擎。
+ *
+ * 为什么不用 Google：gtx 国内连不通，且调用链无超时，点翻译会永远停在「翻译中」。
+ * 为什么不用 MyMemory：实测长文本会被截断（300 字的输入只回了开头几个词），
+ * 翻整章等于丢内容。有道这个 demo 接口整段都能翻出来，返回结构也简单：
+ * {"errorCode":0,"translation":["译文"],...}，语言码要 zh-CHS 而不是 zh。
+ */
+export const TRANSLATE_ENGINE_YOUDAO: string = 'youdao';
+export const YOUDAO_ENDPOINT: string = 'https://aidemo.youdao.com/trans';
+export const YOUDAO_MAX_CHARS_PER_REQUEST: number = 1500;
+
 /** 彩云小译上限（官方文档 5000 字以内；取 4500 留余量） */
 export const CAIYUN_MAX_CHARS_PER_REQUEST: number = 4500;
 
@@ -518,4 +542,153 @@ export function describeError(e: ESObject): string {
   }
   const name: string = err.name;
   return name !== undefined && name !== null && name.length > 0 ? name : '未知错误';
+}
+
+/**
+ * MyMemory 翻译引擎（免 key，国内可直连，作为默认引擎）。
+ *
+ * 与 Google 的差别：
+ *   · 语言对是 `langpair=zh|en` 一个参数，不是分开的 sl/tl
+ *   · 成功时要看 responseStatus，200 之外的错误信息在 responseDetails 里
+ *   · 单次请求字符数很小（免费额度按字节算），超限必须由 TranslateBatcher 切块
+ */
+export class MyMemoryTranslateEngine implements TranslateEngine {
+  name: string = TRANSLATE_ENGINE_MYMEMORY;
+  maxCharsPerRequest: number = MYMEMORY_MAX_CHARS_PER_REQUEST;
+  private endpoint: string;
+
+  constructor(endpoint: string = MYMEMORY_ENDPOINT) {
+    this.endpoint = endpoint.length > 0 ? endpoint : MYMEMORY_ENDPOINT;
+  }
+
+  async translate(text: string, from: string, to: string): Promise<string> {
+    const body: string = text.trim();
+    if (body.length === 0) {
+      return '';
+    }
+    if (body.length > this.maxCharsPerRequest) {
+      throw new Error('MyMemory 单次请求超限：' + body.length + ' > ' + this.maxCharsPerRequest
+        + '（应由 TranslateBatcher 切块）');
+    }
+    const url: string = MyMemoryTranslateEngine.buildUrl(body, from, to, this.endpoint);
+    const resp: StrResponse = await HttpClient.get(url);
+    if (!resp.ok) {
+      throw new Error('MyMemory 翻译请求失败：HTTP ' + resp.code
+        + (resp.error.length > 0 ? ' ' + resp.error : ''));
+    }
+    const translated: string = MyMemoryTranslateEngine.parseResponse(resp.body);
+    if (translated.length === 0) {
+      throw new Error('MyMemory 翻译返回空结果');
+    }
+    return translated;
+  }
+
+  /** 组请求 URL（纯函数，便于断言编码） */
+  static buildUrl(text: string, from: string, to: string, endpoint: string = MYMEMORY_ENDPOINT): string {
+    const base: string = endpoint.length > 0 ? endpoint : MYMEMORY_ENDPOINT;
+    const sl: string = normalizeFromLang(from);
+    const tl: string = normalizeToLang(to);
+    return base + '?q=' + encodeURIComponent(text)
+      + '&langpair=' + encodeURIComponent(sl + '|' + tl);
+  }
+
+  /**
+   * 解析响应。成功返回译文，失败返回空串（由调用方按「返回空结果」报错）。
+   * responseStatus 非 200 时把 responseDetails 一起抛出来，便于定位配额/语言对问题。
+   */
+  static parseResponse(body: string): string {
+    const root: Record<string, ESObject> | null = JsonUtils.parseObject(body);
+    if (root === null) {
+      return '';
+    }
+    const status: number = JsonUtils.getIntAt(root, 'responseStatus', 200);
+    if (status !== 200) {
+      const detail: string = JsonUtils.getStringAt(root, 'responseDetails', `${status}`);
+      throw new Error('MyMemory 拒绝请求：' + detail);
+    }
+    return JsonUtils.getStringAt(root, 'responseData.translatedText', '').trim();
+  }
+}
+
+/**
+ * 有道翻译引擎（默认）。
+ *
+ * 语言码有一处坑：简体中文要写 `zh-CHS`，传 `zh` 会翻不出东西；
+ * 其余 en/ja/ko/ru 与项目内部的代码一致。
+ */
+export class YoudaoTranslateEngine implements TranslateEngine {
+  name: string = TRANSLATE_ENGINE_YOUDAO;
+  maxCharsPerRequest: number = YOUDAO_MAX_CHARS_PER_REQUEST;
+  private endpoint: string;
+
+  constructor(endpoint: string = YOUDAO_ENDPOINT) {
+    this.endpoint = endpoint.length > 0 ? endpoint : YOUDAO_ENDPOINT;
+  }
+
+  async translate(text: string, from: string, to: string): Promise<string> {
+    const body: string = text.trim();
+    if (body.length === 0) {
+      return '';
+    }
+    if (body.length > this.maxCharsPerRequest) {
+      throw new Error('有道单次请求超限：' + body.length + ' > ' + this.maxCharsPerRequest
+        + '（应由 TranslateBatcher 切块）');
+    }
+    const url: string = YoudaoTranslateEngine.buildUrl(body, from, to, this.endpoint);
+    const resp: StrResponse = await HttpClient.get(url);
+    if (!resp.ok) {
+      throw new Error('有道翻译请求失败：HTTP ' + resp.code
+        + (resp.error.length > 0 ? ' ' + resp.error : ''));
+    }
+    const translated: string = YoudaoTranslateEngine.parseResponse(resp.body);
+    if (translated.length === 0) {
+      throw new Error('有道翻译返回空结果');
+    }
+    return translated;
+  }
+
+  /** 组请求 URL（纯函数，便于断言语言码映射） */
+  static buildUrl(text: string, from: string, to: string, endpoint: string = YOUDAO_ENDPOINT): string {
+    const base: string = endpoint.length > 0 ? endpoint : YOUDAO_ENDPOINT;
+    return base + '?q=' + encodeURIComponent(text)
+      + '&from=' + encodeURIComponent(YoudaoTranslateEngine.langCode(from))
+      + '&to=' + encodeURIComponent(YoudaoTranslateEngine.langCode(to));
+  }
+
+  /** 项目内部语言码 → 有道语言码（zh 必须写成 zh-CHS） */
+  static langCode(code: string): string {
+    const c: string = code.trim().toLowerCase();
+    if (c === 'zh' || c === 'zh-cn' || c === 'zh-chs' || c === 'chinese') {
+      return 'zh-CHS';
+    }
+    if (c === 'zh-tw' || c === 'zh-cht') {
+      return 'zh-CHT';
+    }
+    if (c.length === 0 || c === 'auto' || c === 'unknown') {
+      // 有道没有 auto，给个保守默认
+      return 'zh-CHS';
+    }
+    return c;
+  }
+
+  /** 解析响应：errorCode 非 0 抛错，成功把 translation 数组合并成一行一段 */
+  static parseResponse(body: string): string {
+    const root: Record<string, ESObject> | null = JsonUtils.parseObject(body);
+    if (root === null) {
+      return '';
+    }
+    const code: number = JsonUtils.getIntAt(root, 'errorCode', -1);
+    if (code !== 0) {
+      throw new Error('有道翻译返回错误码：' + code);
+    }
+    const list: ESObject[] = JsonUtils.getArray(root, 'translation') ?? [];
+    const parts: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const item: ESObject = list[i];
+      if (typeof item === 'string') {
+        parts.push(item as string);
+      }
+    }
+    return parts.join('\n').trim();
+  }
 }

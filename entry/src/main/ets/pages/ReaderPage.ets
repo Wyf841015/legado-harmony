@@ -49,12 +49,12 @@ import { DictLookup, DictResult } from '../translate/DictLookup';
 import { RuleDictQuery } from '../translate/RuleDictQuery';
 import { DictRule } from '../core/DictRule';
 import { DictRuleDao } from '../data/dao/SmallRuleDaos';
-import { GoogleTranslateEngine, detectLanguage, TARGET_LANGUAGES } from '../translate/TranslateEngine';
+import { detectLanguage, LANG_EN, LANG_ZH, TARGET_LANGUAGES, YoudaoTranslateEngine } from '../translate/TranslateEngine';
 import { TranslateBatcher, BatchConfig, TranslateOutcome } from '../translate/TranslateBatcher';
 import { TranslateCache } from '../translate/TranslateCache';
 import {
   paragraphsToSource, sourceCharCount, shouldTranslate, isSameLanguage, translateResultText,
-  splitTranslatedLines, targetCodeAt, targetLabelAt, clampTargetIndex, TRANSLATE_TARGET_DEFAULT_INDEX
+  splitTranslatedLines, targetCodeAt, targetIndexOfCode, targetLabelAt, clampTargetIndex, TRANSLATE_TARGET_DEFAULT_INDEX
 } from '../core/TranslatePanel';
 import { Bookmark } from '../core/Bookmark';
 import { relationalStore } from '@kit.ArkData';
@@ -186,6 +186,19 @@ class UcTextMeasurer implements TextMeasurer {
   }
 }
 
+/**
+ * 书签时间戳的短格式（月-日 时:分）。
+ * 模块级函数，不能写进 build()。
+ */
+function formatBookmarkTime(ms: number): string {
+  const d: Date = new Date(ms);
+  const mm: string = `${d.getMonth() + 1}`.padStart(2, '0');
+  const dd: string = `${d.getDate()}`.padStart(2, '0');
+  const hh: string = `${d.getHours()}`.padStart(2, '0');
+  const mi: string = `${d.getMinutes()}`.padStart(2, '0');
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+
 @Entry
 @Component
 export struct ReaderPage {
@@ -216,6 +229,15 @@ export struct ReaderPage {
   @State private pageIndex: number = 0;
   /** 换章进行中（异步取内容期间挡住后续翻页，防止一次手势连跳多章） */
   private chapterTurning: boolean = false;
+  /**
+   * 正文重建计数器。
+   *
+   * 主层 ForEach 的 key 用的是 vm.chapterIndex，但 vm 是 @State 而 chapterIndex 是它的
+   * 内部字段 —— 内部字段变了不会让组件重建，ForEach 也就不会重新求值。
+   * 目录跳转能刷新是撞上了 repaginate 里 pages 重新赋值，书签跳转就露馅了
+   * （章号变了、正文还是上一章）。跳转后手动递增这个值强制重建。
+   */
+  @State private contentTick: number = 0;
   /** 节流重排的定时器句柄（-1 = 没有待执行的） */
   private repaginateTimer: number = -1;
   @State private clockText: string = '';
@@ -247,6 +269,10 @@ export struct ReaderPage {
   @State private translateTip: string = '';
   @State private translateText: string = '';
   @State private translateTarget: number = TRANSLATE_TARGET_DEFAULT_INDEX;
+  /** 目录弹窗的页签：0 = 目录、1 = 书签 */
+  @State private tocTab: number = 0;
+  /** 本书书签（按时间倒序） */
+  @State private bookMarks: Bookmark[] = [];
   private translateCache: TranslateCache = new TranslateCache();
   /* ─── 护眼（整屏滤光）─── */
   @State private eyeOn: boolean = false;
@@ -1592,6 +1618,15 @@ export struct ReaderPage {
     this.translateVisible = true;
     this.translateTip = '';
     this.translateText = '';
+    // 目标语言原来恒为简体中文，中文书一进来就被「同语种」拦下，
+    // 表现就是点了翻译毫无反应。这里按正文语言挑一个不同的目标：
+    // 中文正文 → 英文，其余 → 简体中文（用户仍可在面板里改）。
+    const paragraphs: string[] = this.vm.paragraphs;
+    if (paragraphs.length > 0) {
+      const detected: string = detectLanguage(paragraphsToSource(paragraphs));
+      this.translateTarget = isSameLanguage(detected, LANG_ZH)
+        ? targetIndexOfCode(LANG_EN) : targetIndexOfCode(LANG_ZH);
+    }
     this.sheetMode = 3;
     this.sheetVisible = true;
   }
@@ -1623,10 +1658,23 @@ export struct ReaderPage {
     this.translateText = '';
     this.translateTip = `翻译中（${sourceCharCount(paragraphs)} 字）…`;
     try {
-      const engine: GoogleTranslateEngine = new GoogleTranslateEngine();
+      // 有道而不是 Google：gtx 国内连不通且无超时，会永远挂在「翻译中」；
+      // 也不用 MyMemory —— 它会把长文本截断，整章翻下来等于丢内容。
+      const engine: YoudaoTranslateEngine = new YoudaoTranslateEngine();
       const config: BatchConfig = new BatchConfig();
+      // 有道 demo 接口限流很严：并发请求会直接 411「请求频率过快」，
+      // 整章按 1200 字切块 + 并发 2 发出去，43 段全灭。改成串行、
+      // 块开大一点（少发几次）、失败后退避久一点。
+      config.concurrency = 1;
+      config.maxCharsPerChunk = 1400;
+      config.maxRetries = 2;
+      config.retryBaseDelayMs = 1500;
+      config.retryMaxDelayMs = 6000;
       const batcher: TranslateBatcher = new TranslateBatcher(engine, this.translateCache, config);
-      const outcome: TranslateOutcome = await batcher.translateText(source, 'auto', target);
+      // 源语言不能传 'auto'：MyMemory 会直接退
+      // 「'AUTO' IS AN INVALID SOURCE LANGUAGE」，等于整章翻不出来。
+      // detected 上面已经算过了，直接用实际语种。
+      const outcome: TranslateOutcome = await batcher.translateText(source, detected, target);
       this.translateText = outcome.text;
       this.translateTip = translateResultText(outcome.partial, outcome.failedChunks,
         outcome.cacheHits, outcome.requestCount);
@@ -1865,7 +1913,11 @@ export struct ReaderPage {
       mark.bookAuthor = this.vm.bookAuthor;
       mark.bookUrl = this.vm.bookUrl;
       mark.chapterIndex = this.vm.chapterIndex;
-      mark.chapterPos = this.vm.durChapterPos;
+      // 存当前页的起始字符位置（不是 durChapterPos，翻页模式下它不更新）
+      mark.chapterPos = this.currentPageCharPos();
+      console.info('[BOOKMARK] save ch=' + this.vm.chapterIndex + ' page=' + this.pageIndex
+        + ' pages=' + this.pages.length + ' pos=' + mark.chapterPos
+        + ' durPos=' + this.vm.durChapterPos);
       mark.chapterName = this.vm.chapterTitle;
       // 书签正文摘要：取章首一段，方便在书签列表里认出是哪一处
       mark.bookText = this.vm.paragraphs.length > 0
@@ -1917,6 +1969,65 @@ export struct ReaderPage {
     this.sheetMode = 1;
     this.sheetVisible = true;
     this.refreshSourceEnabled();
+    this.loadBookMarks();
+  }
+
+  /**
+   * 载入本书书签。
+   *
+   * 之前书签只能加不能看 —— 检查过 pages/BookmarkPage 和 BookmarkDao 都在，
+   * 少的是「在阅读中就地翻书签」这条入口，只能退出阅读器去书签页。
+   * 这里挂到目录弹窗的第二个页签上，与上游把书签放在目录里的做法一致。
+   */
+  private loadBookMarks(): void {
+    if (this.vm.bookUrl.length === 0) {
+      return;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore): void => {
+      const dao: BookmarkDao = new BookmarkDao(store);
+      dao.byBook(this.vm.bookName, this.vm.bookAuthor).then((list: Bookmark[]): void => {
+        this.bookMarks = list;
+      }).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 读取书签失败: ' + `${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开书签库失败: ' + `${raw}`);
+    });
+  }
+
+  /** 跳到书签所在位置 */
+  private jumpToBookmark(mark: Bookmark): void {
+    console.info('[BOOKMARK] tap ch=' + mark.chapterIndex + ' pos=' + mark.chapterPos
+      + ' cur=' + this.vm.chapterIndex + ' chapters=' + this.vm.chapterCount);
+    this.sheetVisible = false;
+    this.menuVisible = false;
+    this.vm.jumpToChapterPos(mark.chapterIndex, mark.chapterPos)
+      .then((ok: boolean): void => {
+        console.info('[BOOKMARK] jump result=' + ok + ' now=' + this.vm.chapterIndex
+          + ' err=' + this.vm.errorText);
+        // 必须重排：jumpToChapterPos 只换数据，不重新分页也不更新 contentHeight，
+        // 漏了这一步就是「章号变了但页面还是原来那屏」。
+        // 目录点击跳转的 pickChapter 一直有这一步，书签这边先前漏掉了。
+        this.afterChapterLoaded();
+        // 按书签的字符位置落到具体页。jumpToChapterPos 只把位置写进 durChapterPos，
+        // 页号得自己换算 —— 少了这一步，书签一律显示成章首第 1 页。
+        this.pageIndex = this.pageIndexAtCharPos(mark.chapterPos);
+        // 再显式踢一次重建：主层 ForEach 认的是 vm 的内部字段，不会自动响应
+        this.contentTick++;
+        // 重建后 Scroll 是新的实例，等它挂上去再滚到目标页
+        const targetOffset: number = this.pageIndex * this.viewportHeight;
+        setTimeout((): void => {
+          this.pageScroller.scrollTo({ xOffset: 0, yOffset: targetOffset });
+        }, 60);
+        this.statusText = this.vm.errorText;
+        if (!ok) {
+          ToastHelper.short('书签位置已失效，已停在本章开头');
+        }
+      })
+      .catch((raw: ESObject): void => {
+        console.error('[BOOKMARK] jump failed: ' + `${raw}`);
+        ToastHelper.short('跳转失败：' + `${raw}`);
+      });
   }
 
   /** 打开阅读设置（系统半模态） */
@@ -2324,6 +2435,46 @@ export struct ReaderPage {
     console.info('[PAGE] chapter loaded pages=' + this.totalPages());
   }
 
+  /**
+   * 当前页在章内的起始字符位置。
+   *
+   * 书签原来直接存 vm.durChapterPos，但那个值只有滚动模式会按比例更新，
+   * 翻页模式下页翻过去了它还是旧值（实测书签全存成 0），于是书签只能跳章首。
+   * 这里按分页结果把前面所有页的字符数累加起来，才是「这一页从第几个字开始」。
+   */
+  private currentPageCharPos(): number {
+    let acc: number = 0;
+    const upto: number = Math.min(this.pageIndex, this.pages.length);
+    for (let i = 0; i < upto; i++) {
+      const page: string[] = this.pages[i];
+      for (let j = 0; j < page.length; j++) {
+        // 与 chapterCharCount 的口径一致：段末补一个换行符
+        acc += page[j].length + 1;
+      }
+    }
+    return acc;
+  }
+
+  /** 字符位置落在第几页（与 currentPageCharPos 互逆） */
+  private pageIndexAtCharPos(charPos: number): number {
+    if (this.pages.length === 0) {
+      return 0;
+    }
+    let acc: number = 0;
+    for (let i = 0; i < this.pages.length; i++) {
+      const page: string[] = this.pages[i];
+      let pageLen: number = 0;
+      for (let j = 0; j < page.length; j++) {
+        pageLen += page[j].length + 1;
+      }
+      if (charPos < acc + pageLen) {
+        return i;
+      }
+      acc += pageLen;
+    }
+    return this.pages.length - 1;
+  }
+
   /** 本章总页数 */
   private totalPages(): number {
     return this.pages.length > 0 ? this.pages.length : 1;
@@ -2444,6 +2595,35 @@ export struct ReaderPage {
   @Builder
   tocSheet() {
         Column() {
+          // 目录 / 书签 两个页签。书签以前只能加、看不到，浏览入口缺失
+          Row() {
+            Text('目录')
+              .fontSize(15)
+              .fontColor(this.tocTab === 0 ? this.vm.accentColor() : this.vm.secondaryColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 16, right: 16 })
+              .onClick(() => {
+                this.tocTab = 0;
+              })
+            Text(`书签（${this.bookMarks.length}）`)
+              .fontSize(15)
+              .fontColor(this.tocTab === 1 ? this.vm.accentColor() : this.vm.secondaryColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 16, right: 16 })
+              .onClick(() => {
+                this.tocTab = 1;
+                this.loadBookMarks();
+              })
+            Blank()
+          }
+          .width('100%')
+          .padding({ bottom: 4 })
+
+          if (this.tocTab === 1) {
+            this.bookmarkSheetList()
+          }
+
+          if (this.tocTab === 0) {
           Row() {
             Text(this.vm.chapterPositionText())
               .fontSize(12)
@@ -2527,9 +2707,69 @@ export struct ReaderPage {
           .width('100%')
           .layoutWeight(1)
           .scrollBar(BarState.Auto)
+          }
         }
         .width('100%')
         .height('100%')
+  }
+
+  /** 目录弹窗的「书签」页签：本书书签列表，点一下跳过去 */
+  @Builder
+  bookmarkSheetList() {
+    if (this.bookMarks.length === 0) {
+      Column() {
+        Text('还没有书签')
+          .fontSize(14)
+          .fontColor(this.vm.secondaryColor())
+        Text('在阅读页菜单点「书签」即可给当前位置做标记')
+          .fontSize(12)
+          .fontColor(this.vm.secondaryColor())
+          .margin({ top: 8 })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+    } else {
+      List() {
+        ForEach(this.bookMarks, (mark: Bookmark) => {
+          ListItem() {
+            Column({ space: 4 }) {
+              Row() {
+                Text(mark.chapterName.length > 0 ? mark.chapterName : '未命名章节')
+                  .fontSize(15)
+                  .fontColor(mark.chapterIndex === this.currentChapterIndex()
+                    ? this.vm.accentColor() : this.vm.textColor())
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                Text(formatBookmarkTime(mark.time))
+                  .fontSize(12)
+                  .fontColor(this.vm.secondaryColor())
+              }
+              .width('100%')
+              if (mark.bookText.length > 0) {
+                Text(mark.bookText.replace(/\s+/g, ' '))
+                  .fontSize(12)
+                  .fontColor(this.vm.secondaryColor())
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .alignItems(HorizontalAlign.Start)
+            .onClick(() => {
+              this.jumpToBookmark(mark);
+            })
+          }
+        }, (mark: Bookmark) => `bm-${mark.time}`)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Auto)
+    }
   }
 
   @Builder
@@ -3017,7 +3257,7 @@ export struct ReaderPage {
           // 早先 key 里带了 pageIndex，每次翻页都把 Scroll 整体销毁重建 ——
           // 重建那一帧 Scroll 连同它的 backgroundColor 一起没了，露出 Stack 底色，
           // 视觉上就是「翻完页先闪一个灰色页面」（用户实测）。
-          ForEach([this.vm.chapterIndex], (chapterKey: number) => {
+          ForEach([this.vm.chapterIndex * 1000 + this.contentTick], (chapterKey: number) => {
             Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {

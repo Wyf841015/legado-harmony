@@ -29,6 +29,16 @@ export function clampTargetIndex(index: number): number {
 }
 
 /** 下标 → 语言代码 */
+/** 语种代码 → 目标语言下拉下标（找不到回落默认） */
+export function targetIndexOfCode(code: string): number {
+  for (let i = 0; i < TRANSLATE_TARGET_CODES.length; i++) {
+    if (TRANSLATE_TARGET_CODES[i] === code) {
+      return i;
+    }
+  }
+  return TRANSLATE_TARGET_DEFAULT_INDEX;
+}
+
 export function targetCodeAt(index: number): string {
   return TRANSLATE_TARGET_CODES[clampTargetIndex(index)];
 }
