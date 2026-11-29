@@ -93,6 +93,9 @@ struct TocPage {
    * 现在改成 List + LazyForEach，visible() 只在数据/顺序/关键词变化时算一次。
    */
   private chapterSource: ArrayDataSource<BookChapter> = new ArrayDataSource<BookChapter>([], (): BookChapter => new BookChapter());
+
+  /** 目录列表滚动控制器（「定位当前阅读」用） */
+  private listScroller: Scroller = new Scroller();
   @State private keyword: string = '';
   @State private reversed: boolean = false;
   @State private isLoading: boolean = false;
@@ -113,6 +116,11 @@ struct TocPage {
   @State private selectedIndices: number[] = [];
   @State private downloading: boolean = false;
   @State private downloadTip: string = '';
+
+  /* ── 更多菜单（对照上游 TocMenuAction 10 项） ── */
+  @State private showMore: boolean = false;
+  /** 章节行显示字数（上游 show_word_count） */
+  @State private showWordCount: boolean = false;
 
   private dao: BookChapterDao | null = null;
   private bookDao: BookDao | null = null;
@@ -195,6 +203,56 @@ struct TocPage {
         return;
       }
     }
+  }
+
+  /** 反选（上游 InvertSelection）：在可见章节范围内取反 */
+  private invertSelection(): void {
+    const vis: BookChapter[] = this.visible();
+    const next: number[] = [];
+    for (let i = 0; i < vis.length; i++) {
+      const c: BookChapter = vis[i];
+      if (c.url.length === 0 || c.isVolume) {
+        continue;
+      }
+      if (this.selectedIndices.indexOf(c.index) < 0) {
+        next.push(c.index);
+      }
+    }
+    this.selectedIndices = next;
+    this.chapterSource.reload();
+  }
+
+  /**
+   * 从当前阅读章节选到末尾（上游 SelectFromLast）：
+   * 没有阅读进度时退化为「从最后一个已选章往后全选」，都没有就从头选。
+   */
+  private selectToEnd(): void {
+    const vis: BookChapter[] = this.visible();
+    if (vis.length === 0) {
+      return;
+    }
+    let startAt: number = -1;
+    for (let i = 0; i < vis.length; i++) {
+      if (vis[i].index === this.currentIndex) {
+        startAt = i;
+        break;
+      }
+    }
+    if (startAt < 0) {
+      startAt = 0;
+    }
+    const next: number[] = this.selectedIndices.slice();
+    for (let i = startAt; i < vis.length; i++) {
+      const c: BookChapter = vis[i];
+      if (c.url.length === 0 || c.isVolume) {
+        continue;
+      }
+      if (next.indexOf(c.index) < 0) {
+        next.push(c.index);
+      }
+    }
+    this.selectedIndices = next;
+    this.chapterSource.reload();
   }
 
   private toggleSelect(index: number): void {
@@ -329,6 +387,7 @@ struct TocPage {
   }
 
   build() {
+    Stack() {
     Column() {
       this.topBar()
       this.searchBar()
@@ -352,7 +411,7 @@ struct TocPage {
         .padding({ top: 96 })
         .alignItems(HorizontalAlign.Center)
       } else {
-        List() {
+        List({ scroller: this.listScroller }) {
           LazyForEach(this.chapterSource, (c: BookChapter) => {
             ListItem() {
               this.chapterRow(c)
@@ -376,9 +435,121 @@ struct TocPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+
+      // 更多菜单（底部弹出）
+      if (this.showMore) {
+        Column() {
+          Blank()
+          this.moreSheet()
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.scrim'))
+        .onClick((): void => {
+          this.showMore = false;
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   /** 多选下载操作条 */
+  /* ═══════════ 更多菜单（对照上游 TocMenuAction） ═══════════ */
+
+  @Builder
+  moreSheet() {
+    Column() {
+      Divider().color(this.colors.outlineVariant)
+      Scroll() {
+        Column() {
+          this.menuRow('显示字数', this.showWordCount ? '已开启' : '已关闭', (): void => {
+            this.showWordCount = !this.showWordCount;
+            this.chapterSource.reload();
+            this.showMore = false;
+          })
+          this.menuRow('正序 / 倒序', this.reversed ? '当前倒序' : '当前正序', (): void => {
+            this.reversed = !this.reversed;
+            this.syncVisible();
+            this.showMore = false;
+          })
+          this.menuRow('定位当前阅读', this.currentIndex >= 0 ? `第 ${this.currentIndex + 1} 章` : '无进度',
+            (): void => {
+              this.showMore = false;
+              this.locateCurrent();
+            })
+          this.menuRow('更新目录', '', (): void => {
+            this.showMore = false;
+            this.isLoading = true;
+            this.load().then((): void => {
+              ToastHelper.short('目录已更新');
+            }).catch((e: Error) => {
+              ToastHelper.short(`更新失败：${e.message}`);
+            });
+          })
+          this.menuRow('替换规则', '', (): void => {
+            this.showMore = false;
+            router.pushUrl({ url: 'pages/ReplaceRulePage' });
+          })
+          this.menuRow('书签管理', '', (): void => {
+            this.showMore = false;
+            router.pushUrl({
+              url: 'pages/BookmarkPage',
+              params: { bookName: this.bookName, bookUrl: this.bookUrl }
+            });
+          })
+          this.menuRow('关闭', '', (): void => {
+            this.showMore = false;
+          })
+        }
+        .width('100%')
+        .padding({ bottom: 12 })
+      }
+      .constraintSize({ maxHeight: 420 })
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .borderRadius({ topLeft: HMOS_RADIUS_CARD, topRight: HMOS_RADIUS_CARD })
+  }
+
+  @Builder
+  menuRow(label: string, trailing: string, action: () => void) {
+    Row() {
+      Text(label)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+      if (trailing.length > 0) {
+        Text(trailing)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ right: 4 })
+      }
+    }
+    .width('100%')
+    .height(HMOS_TOUCH_TARGET_MIN + 8)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .onClick(action)
+  }
+
+  /** 滚到当前阅读章节（上游 locate_current_reading） */
+  private locateCurrent(): void {
+    if (this.currentIndex < 0) {
+      ToastHelper.short('还没有阅读进度');
+      return;
+    }
+    const vis: BookChapter[] = this.visible();
+    for (let i = 0; i < vis.length; i++) {
+      if (vis[i].index === this.currentIndex) {
+        if (this.listScroller !== null) {
+          this.listScroller.scrollToIndex(i);
+        }
+        return;
+      }
+    }
+  }
+
   @Builder
   selectionBar() {
     Column() {
@@ -401,6 +572,24 @@ struct TocPage {
             this.selecting = false;
             this.selectedIndices = [];
             this.chapterSource.reload();
+          })
+        Text('反选')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .onClick((): void => {
+            this.invertSelection();
+          })
+        Text('选到末尾')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .onClick((): void => {
+            this.selectToEnd();
           })
         Text('全选未缓存')
           .fontSize(HMOS_FONT_BODY_M)
@@ -494,6 +683,17 @@ struct TocPage {
         })
 
       Stack() {
+        HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(CIRCLE_BTN_SIZE)
+      .height(CIRCLE_BTN_SIZE)
+      .borderRadius(CIRCLE_BTN_SIZE / 2)
+      .accessibilityDescription('更多')
+      .onClick((): void => {
+        this.showMore = true;
+      })
+
+      Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -554,6 +754,14 @@ struct TocPage {
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+        // 显示字数（上游 show_word_count）：有 wordCount 才显示，避免空标签
+        if (this.showWordCount && c.wordCount.length > 0) {
+          Text(c.wordCount)
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .maxLines(1)
+            .margin({ left: 6 })
+        }
         if (c.index === this.currentIndex) {
           Text('在读')
             .fontSize(HMOS_FONT_CAPTION_L)
