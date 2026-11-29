@@ -18,6 +18,7 @@
     "pages/AboutPage",
     "pages/ReadRecordPage",
     "pages/ReadRecordOverviewPage",
+    "pages/BookReadConfigPage",
     "pages/BookmarkPage",
     "pages/DictRulePage",
     "pages/TxtTocRulePage",

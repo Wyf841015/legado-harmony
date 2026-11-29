@@ -971,6 +971,15 @@ export struct BookInfoPage {
         this.menuRow('禁用阅读记录', this.vm.flagOf('disableReadRecord') ? '已开启' : '已关闭', (): void => {
           this.toggleFlag('disableReadRecord');
         })
+        this.menuRow('阅读设置…', '', (): void => {
+          this.showMoreMenu = false;
+          router.pushUrl({
+            url: 'pages/BookReadConfigPage',
+            params: { 'bookUrl': this.bookUrl }
+          }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
         this.menuRow('阅读记录', '', (): void => {
           this.showMoreMenu = false;
           router.pushUrl({

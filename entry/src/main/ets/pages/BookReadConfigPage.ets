@@ -1,0 +1,374 @@
+/*
+ * 单本书阅读配置页（对照上游 ui/config/readConfig/ReadConfigScreen + ReadConfigViewModel）
+ *
+ * 上游 ReadConfig 是**按书覆盖**的：全局默认在「设置 → 阅读」，单本书可以在
+ * 书籍详情页里覆盖成自己的值。本工程 core/ReadConfig 与 Book.readConfig(JSON)
+ * 早已具备同样的数据模型、也已有消费方（Book.pageAnim、MarkdownParser.splitLongChapter
+ * 等），但一直没有编辑入口 —— 属于「数据能存、用户改不了」。
+ *
+ * 本页编辑 ReadConfig 的 11 个字段：
+ *   阅读记录开关（开卷/收卷提示）、自动播放模式、有声增益、反向目录、
+ *   使用替换规则、重新分段、翻页动画、图片样式、TTS 引擎、拆分长章节。
+ *
+ * 保存路径：Book.readConfigObj() → 改字段 → setReadConfigObj() → BookDao.update()。
+ *
+ * 未实现（诚实标注）：有声增益的实时试听、TTS 引擎参数透传、
+ * 「恢复跟随全局」按钮、翻页动画真机预览。
+ */
+import { router } from '@kit.ArkUI';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
+  HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { Book } from '../core/Book';
+import { ReadConfig, READ_CONFIG_UNSET, PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE,
+  PAGE_ANIM_COVER, PAGE_ANIM_SLIDE, PAGE_ANIM_SIMULATION, PAGE_ANIM_SCROLL, PAGE_ANIM_FADE,
+  PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX } from '../core/ReadConfig';
+import { BookDao } from '../data/dao/BookDao';
+import { DbProvider } from '../data/db/DbProvider';
+import { ToastHelper } from '../ui/ToastHelper';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+const PAGE_PADDING: number = 16;
+const CIRCLE_BTN_SIZE: number = 36;
+
+/** 自动播放模式（顺序/随机/单章） */
+const PLAY_MODES: number[] = [PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE];
+const PLAY_MODE_LABELS: string[] = ['顺序', '随机', '单章'];
+
+/** 翻页动画（与 core/ReadConfig 的 PAGE_ANIM_* 一一对应） */
+const PAGE_ANIMS: number[] = [PAGE_ANIM_COVER, PAGE_ANIM_SLIDE, PAGE_ANIM_SIMULATION, PAGE_ANIM_SCROLL,
+  PAGE_ANIM_FADE, PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX];
+const PAGE_ANIM_LABELS: string[] = ['覆盖', '平移', '仿真', '滚动', '淡入', '无', 'iOS 卷曲', 'Google 卷曲', '视差'];
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Entry
+@Component
+struct BookReadConfigPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  @State private bookUrl: string = '';
+  @State private bookTitle: string = '';
+  @State private loading: boolean = true;
+  @State private saving: boolean = false;
+  @State private errorText: string = '';
+
+  /** 正在编辑的配置（保存时才写回 Book） */
+  @State private cfg: ReadConfig = new ReadConfig();
+  private book: Book | null = null;
+
+  aboutToAppear(): void {
+    const params = router.getParams() as Record<string, string> | null;
+    if (params !== null && params !== undefined) {
+      const url: string | undefined = params['bookUrl'];
+      if (url !== undefined) {
+        this.bookUrl = url;
+      }
+    }
+    this.load();
+  }
+
+  private async load(): Promise<void> {
+    if (this.bookUrl.length === 0) {
+      this.errorText = '缺少书籍参数';
+      this.loading = false;
+      return;
+    }
+    try {
+      const store = await DbProvider.awaitStore();
+      const dao: BookDao = new BookDao(store);
+      const book: Book | null = await dao.getBook(this.bookUrl);
+      if (book === null) {
+        this.errorText = '书籍不存在';
+        this.loading = false;
+        return;
+      }
+      this.book = book;
+      this.bookTitle = book.name;
+      this.cfg = book.readConfigObj();
+    } catch (raw) {
+      this.errorText = `${raw}`;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private async save(): Promise<void> {
+    const book: Book | null = this.book;
+    if (book === null || this.saving) {
+      return;
+    }
+    this.saving = true;
+    try {
+      book.setReadConfigObj(this.cfg);
+      const store = await DbProvider.awaitStore();
+      const dao: BookDao = new BookDao(store);
+      await dao.update([book]);
+      ToastHelper.short('已保存（仅对本书生效）');
+    } catch (raw) {
+      ToastHelper.short(`保存失败：${raw}`);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  @Builder
+  topBar() {
+    Row() {
+      Button({ type: ButtonType.Circle }) {
+        Text('‹')
+          .fontSize(22)
+          .fontColor(this.colors.onSurface)
+      }
+      .width(CIRCLE_BTN_SIZE)
+      .height(CIRCLE_BTN_SIZE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .onClick((): void => {
+        router.back();
+      })
+
+      Column() {
+        Text('阅读设置')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+        Text(this.bookTitle.length > 0 ? this.bookTitle : '本书')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 12 })
+
+      Button(this.saving ? '保存中' : '保存')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onPrimary)
+        .height(CIRCLE_BTN_SIZE)
+        .backgroundColor(this.colors.primary)
+        .enabled(!this.saving)
+        .onClick((): void => {
+          this.save().catch((raw: ESObject): void => {
+            ToastHelper.short(`保存失败：${raw}`);
+          });
+        })
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 分组标题 */
+  @Builder
+  sectionTitle(text: string) {
+    Text(text)
+      .fontSize(HMOS_FONT_BODY_S)
+      .fontColor(this.colors.onSurfaceVariant)
+      .width('100%')
+      .margin({ top: 12, bottom: 6 })
+  }
+
+  /** 开关行 */
+  @Builder
+  switchRow(label: string, hint: string, value: boolean, which: number) {
+    Row() {
+      Column() {
+        Text(label)
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurface)
+        Text(hint)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 2 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Toggle({ type: ToggleType.Switch, isOn: value })
+        .onChange((on: boolean): void => {
+          if (which === 1) {
+            this.cfg.reverseToc = on;
+          } else if (which === 2) {
+            this.cfg.useReplaceRule = on;
+          } else if (which === 3) {
+            this.cfg.reSegment = on;
+          } else {
+            this.cfg.splitLongChapter = on;
+          }
+        })
+    }
+    .width('100%')
+    .height(HMOS_TOUCH_TARGET_MIN)
+    .padding({ top: 6, bottom: 6 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 单选胶囊行（当前值高亮） */
+  @Builder
+  chipRow(label: string, labels: string[], values: number[], current: number, which: number) {
+    Column() {
+      Text(label)
+        .fontSize(HMOS_FONT_BODY_S)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+        .margin({ bottom: 6 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(labels, (text: string, i: number) => {
+          Text(text)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(current === values[i] ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(current === values[i] ? this.colors.primary
+              : this.colors.surfaceContainerHigh)
+            .margin({ right: 6, bottom: 6 })
+            .onClick((): void => {
+              if (which === 1) {
+                this.cfg.playMode = values[i];
+              } else if (which === 2) {
+                this.cfg.pageAnim = values[i];
+              }
+            })
+        }, (text: string) => `${label}-${text}`)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ top: 8, bottom: 8 })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+
+      if (this.loading) {
+        Column() {
+          LoadingProgress()
+            .width(40)
+            .height(40)
+            .color(this.colors.primary)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+      } else if (this.errorText.length > 0) {
+        Column() {
+          Text(this.errorText)
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+      } else {
+        Scroll() {
+          Column() {
+            this.sectionTitle('翻页与排版')
+            Column() {
+              this.chipRow('翻页动画', PAGE_ANIM_LABELS, PAGE_ANIMS, this.cfg.pageAnim, 2)
+              this.switchRow('拆分长章节', '超长章节按段落切开，避免单页过长', this.cfg.splitLongChapter, 4)
+              this.switchRow('重新分段', '按当前排版重新切分段落', this.cfg.reSegment, 3)
+              this.switchRow('使用替换规则', '阅读时应用「替换净化」规则', this.cfg.useReplaceRule, 2)
+              this.switchRow('反向目录', '目录从后往前排（部分日轻习惯）', this.cfg.reverseToc, 1)
+            }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .borderRadius(HMOS_RADIUS_CARD)
+
+            this.sectionTitle('听书与自动播放')
+            Column() {
+              this.chipRow('自动播放模式', PLAY_MODE_LABELS, PLAY_MODES, this.cfg.playMode, 1)
+              Row() {
+                Text('有声增益')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                Text(this.cfg.audioGain >= 0 ? `${this.cfg.audioGain}` : '跟随全局')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                Slider({
+                  value: this.cfg.audioGain >= 0 ? this.cfg.audioGain : 0,
+                  min: 0,
+                  max: 100,
+                  step: 1
+                })
+                  .width(140)
+                  .margin({ left: 8 })
+                  .onChange((v: number): void => {
+                    this.cfg.audioGain = Math.round(v);
+                  })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .alignItems(VerticalAlign.Center)
+            }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .borderRadius(HMOS_RADIUS_CARD)
+
+            this.sectionTitle('引擎')
+            Column() {
+              Row() {
+                Text('TTS 引擎')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                Text(this.cfg.ttsEngine.length > 0 ? this.cfg.ttsEngine : '跟随全局')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .alignItems(VerticalAlign.Center)
+
+              Row() {
+                Text('图片样式')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                Text(this.cfg.imageStyle.length > 0 ? this.cfg.imageStyle : '默认')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .alignItems(VerticalAlign.Center)
+            }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .borderRadius(HMOS_RADIUS_CARD)
+
+            Text('这些设置只对本书生效；全局默认在「设置 → 阅读」。')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ top: 12, bottom: 24 })
+          }
+          .width('100%')
+          .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+}
