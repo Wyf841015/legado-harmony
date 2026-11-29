@@ -112,7 +112,9 @@ const BODY_PADDING_BOTTOM: number = BODY_PADDING_V;
  * 却渲染到 2750px，直接压到状态栏上）。这点偏差在段落边界上会被放大成「最后一页
  * 装不下」，与其去追测量口径，不如留一档余量吸收掉 —— 代价只是每页少排半行。
  */
-const PAGE_HEIGHT_SAFETY: number = 10;
+// 测量口径已经补上 lineHeight / letterSpacing，不再需要额外余量。
+// 留着反而让每页底部固定空出一条，视觉上就是「下面还有一大块空白」。
+const PAGE_HEIGHT_SAFETY: number = 0;
 /** 段落间距的额外行距补偿（vp）：段距由 VM 给出，这里只补一个最小值避免段落粘在一起 */
 const PARAGRAPH_MIN_GAP: number = 4;
 /** 搜索结果/目录里当前章的高亮底色不透明度 */
@@ -3405,6 +3407,10 @@ export struct ReaderPage {
                 }, (paragraph: string, index: number) => `${chapterKey}-${this.pageIndex}-${index}`)
               }
               .width('100%')
+              // 内容比一屏短时，Column 默认会把子元素在主轴居中 ——
+              // 正文就浮在屏幕中间、上下各留一大块空白。显式钉到顶部。
+              .justifyContent(FlexAlign.Start)
+              .alignItems(HorizontalAlign.Start)
               .padding({
                 left: this.vm.bodyPaddingH(),
                 right: this.vm.bodyPaddingH(),
@@ -3421,6 +3427,7 @@ export struct ReaderPage {
             .backgroundColor(this.vm.backgroundColor())
             .scrollBar(BarState.Off)
             .edgeEffect(EdgeEffect.None)
+            .align(Alignment.Top)
             // 真分页下每页都从头显示，不再靠 initialOffset 恢复位置（位置由 pageIndex 决定）
             .initialOffset({ xOffset: 0, yOffset: 0 })
             .onScroll((xOffset: number, yOffset: number) => {
