@@ -523,6 +523,7 @@ struct BookSourcePage {
     if (decision.supported && decision.intent.kind === KIND_BOOK_SOURCE) {
       // JSON 直接给原文；URL 给解析出的地址（scheme 里的 src 已解码）
       this.vm.importPath = decision.action === ACTION_IMPORT_JSON ? outcome.text : decision.intent.srcUrl;
+      this.pickedSourceUri = '';
       this.vm.openImportPanel();
       ToastHelper.short(decision.hint);
       return;
@@ -628,7 +629,8 @@ struct BookSourcePage {
       } catch (e) {
         name = rawName;
       }
-      this.vm.setImportPath('');
+      // 文件名要显示出来 —— 之前清空输入框，选完文件看着像什么都没选
+      this.vm.setImportPath(name);
       ToastHelper.short(`已选择 ${name}，点「导入」开始`);
       console.info('[BookSource] 已选择本地书源文件: ' + name);
     } catch (raw) {
@@ -767,6 +769,7 @@ struct BookSourcePage {
           {
             value: '导入',
             action: () => {
+              this.pickedSourceUri = '';
               this.vm.openImportPanel();
             }
           },
@@ -1565,6 +1568,10 @@ struct BookSourcePage {
           .placeholderColor(this.secondaryTextColor())
           .borderRadius(MD3_RADIUS_MEDIUM)
           .onChange((value: string) => {
+            // 手改了输入框就不再按「已选文件」处理，否则导入的还是旧文件内容
+            if (this.pickedSourceUri.length > 0) {
+              this.pickedSourceUri = '';
+            }
             this.vm.setImportPath(value);
           })
 
