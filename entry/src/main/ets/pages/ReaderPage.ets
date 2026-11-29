@@ -141,6 +141,7 @@ const TOOL_TRANSLATE: number = 2;
 const TOOL_BOOKMARK: number = 3;
 const TOOL_SEARCH: number = 4;
 const TOOL_FONT: number = 5;
+const TOOL_READALOUD: number = 6;
 
 @Entry
 @Component
@@ -1990,7 +1991,10 @@ export struct ReaderPage {
     if (id === TOOL_SEARCH) {
       return '搜正文';
     }
-    return '字号';
+    if (id === TOOL_FONT) {
+      return '字号';
+    }
+    return '朗读';
   }
 
   private toolIcon(id: number): string {
@@ -2008,6 +2012,9 @@ export struct ReaderPage {
     }
     if (id === TOOL_SEARCH) {
       return 'search';
+    }
+    if (id === TOOL_READALOUD) {
+      return 'audio';
     }
     return '';
   }
@@ -2029,8 +2036,10 @@ export struct ReaderPage {
       this.addBookmarkHere();
     } else if (id === TOOL_SEARCH) {
       this.openSearchContent();
-    } else {
+    } else if (id === TOOL_FONT) {
       this.openSettings();
+    } else {
+      this.openReadAloud();
     }
   }
 
@@ -2744,7 +2753,14 @@ export struct ReaderPage {
       .translate({ x: this.currentTranslationX() })
       .opacity(this.currentOpacity())
       .parallelGesture(
-        PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
+        // onClick 在这层实测不触发（PanGesture 抢走了触摸），显式加一个 TapGesture
+        // 和 PanGesture 并行识别：纯点按由 Tap 处理，滑动仍走 Pan 翻页，互不干扰。
+        GestureGroup(GestureMode.Parallel,
+          TapGesture({ count: 1 })
+            .onAction((event: GestureEvent) => {
+              this.handleContentTap(this.fingerX(event), this.viewportWidth, this.fingerY(event));
+            }),
+          PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
           .onActionStart((event: GestureEvent) => {
             const x: number = this.fingerX(event);
             const y: number = this.fingerY(event);
@@ -2776,6 +2792,7 @@ export struct ReaderPage {
             this.turnProgress = 0;
             this.curlActive = false;
           })
+        )
       )
 
       // ②.5 仿真折页层：盖在正文上，只画「被折起来的那部分」，其余透明露出邻页
@@ -2852,6 +2869,7 @@ export struct ReaderPage {
               this.readerTool(TOOL_BOOKMARK)
               this.readerTool(TOOL_SEARCH)
               this.readerTool(TOOL_FONT)
+              this.readerTool(TOOL_READALOUD)
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -2952,9 +2970,9 @@ export struct ReaderPage {
       .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
       .shadow({ radius: 14, color: 0x2A000000, offsetX: 0, offsetY: 3 })
       .justifyContent(FlexAlign.Center)
-      // 固定 vp 坐标；菜单展开时父容器基准会下移约 55vp，这里反向补偿，
-      // 让按钮在两个状态下停在同一个屏幕位置（不然点完会往上/下跳一截）
-      .position({ x: 300, y: this.menuVisible ? 325 : 380 })
+      // 固定 vp 坐标。实测标定：y=380 时展开/收起两态都落在屏幕 y≈1411，
+      // 按钮不跳（早期写条件补偿反而是错的：325→1225、435→1596）
+      .position({ x: 300, y: 380 })
       .accessibilityDescription(this.menuVisible ? '收起阅读器菜单' : '唤出阅读器菜单')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick(() => {
@@ -2966,7 +2984,9 @@ export struct ReaderPage {
       .height('100%')
       .backgroundColor(this.vm.backgroundColor())
     }
-    .hideTitleBar(!this.menuVisible)
+    // 顶栏必须永久隐藏：跟着 menuVisible 显示/隐藏会改变 Navigation 内容区高度，
+    // 正文会跟着重排（用户实测「菜单弹出导致阅读页变化」）。朗读入口挪到底栏。
+    .hideTitleBar(true)
     .title(this.navTitle)
     .menus(this.navMenus)
     .hideBackButton(false)

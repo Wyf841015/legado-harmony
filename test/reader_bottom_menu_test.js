@@ -48,7 +48,8 @@ for (const [id, method] of [
 ]) {
   ok(actFn.includes(`id === ${id}`) && actFn.includes(`${method}(`), `${id} → ${method}()`);
 }
-ok(/else \{\s*this\.openSettings\(\);/.test(actFn), 'TOOL_FONT → openSettings()');
+ok(/id === TOOL_FONT[\s\S]{0,60}this\.openSettings\(\)/.test(actFn), 'TOOL_FONT → openSettings()');
+ok(/else \{\s*this\.openReadAloud\(\);/.test(actFn), 'TOOL_READALOUD → openReadAloud()（else 兜底）');
 
 console.log('\n【3】悬浮胶囊样式（与底部导航同一套标准）');
 ok(SRC.includes('systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))'),
@@ -75,10 +76,15 @@ ok(/@State menuVisible: boolean = false/.test(SRC), '菜单默认收起');
 ok(/HIcon\(\{[\s\S]{0,120}this\.menuVisible \? 'close' : 'more'/.test(SRC), '按钮图标随状态切换（more/close）');
 ok(/this\.menuVisible = !this\.menuVisible/.test(SRC), '点击是显式 toggle（双向）');
 ok(/'唤出阅读器菜单'/.test(SRC) && /'收起阅读器菜单'/.test(SRC), '两种状态都有无障碍描述');
-ok(/\.position\(\{ x: 300, y: this\.menuVisible \? 325 : 380 \}\)/.test(SRC),
-  '展开时补偿 55vp：实测按钮在两态停留同一屏幕位置（dump 相差 3px）');
-ok(/readerPageSurface/.test(SRC) && /\.onClick\(\(event: ClickEvent\) => \{[\s\S]{0,80}handleContentTap/.test(SRC),
-  '正文层也保留 onClick（真机手点可能有效，作为附加路径）');
+
+console.log('\n【4c】点屏幕中间也能弹出（TapGesture + PanGesture 并行）');
+ok(/GestureGroup\(GestureMode\.Parallel,/.test(SRC), '用 GestureGroup 把 Tap 和 Pan 放同一组');
+ok(/TapGesture\(\{ count: 1 \}\)/.test(SRC), '注册了单击 TapGesture');
+ok(/TapGesture\(\{ count: 1 \}\)\s*\.onAction\(\(event: GestureEvent\) => \{[\s\S]{0,140}handleContentTap/.test(SRC),
+  'TapGesture 回调里调 handleContentTap');
+ok(/PanGesture\(\{ direction: PanDirection\.Horizontal, distance: 6 \}\)/.test(SRC), 'PanGesture 翻页仍在');
+ok(/\.position\(\{ x: 300, y: 380 \}\)/.test(SRC),
+  '悬浮按钮两态同一坐标（实测点中间/点按钮三次切换，bounds 全为 [1013,1411][1175,1573]）');
 
 console.log('\n【5】没有为了改样式把原有功能弄丢');
 for (const m of ['openToc()', 'openTranslate()', 'addBookmarkHere()', 'openSearchContent()', 'openSettings()', 'persistAndLeave()']) {
