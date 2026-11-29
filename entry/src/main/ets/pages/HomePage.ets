@@ -21,6 +21,8 @@
  * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 36vp。
  */
 import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -37,6 +39,10 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HomeViewModel } from '../viewmodel/HomeViewModel';
+import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
+  DefaultWebDavPort } from '../viewmodel/BackupViewModel';
+import { BookSourceMergeMode } from '../backup/BookSourceIO';
+import { WebDavEntry } from '../backup/BackupManager';
 import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -57,6 +63,8 @@ interface StatCardParams {
   label: string;
   value: string;
   unit: string;
+  /** 点击跳转目标（上游：书籍数→阅读记录，时长→阅读时长概览） */
+  route: string;
 }
 
 @Component
@@ -83,7 +91,26 @@ export struct HomePage {
   @State private draft: HomeCardLayout = defaultHomeLayout();
   @State private goalInput: string = '';
 
+  /* ── 备份卡（对齐上游 WebDavBackupCard） ── */
+  @State private bvm: BackupViewModel =
+    new BackupViewModel(new DefaultBackupDataPort(), new MemoryBackupFilePort());
+  /** 备份/恢复进行中 */
+  @State private backupBusy: boolean = false;
+  /** 备份目的地选择 Sheet */
+  @State private showBackupSheet: boolean = false;
+  /** 恢复来源选择 Sheet */
+  @State private showRestoreSheet: boolean = false;
+  /** 恢复二次确认（存待恢复的显示名） */
+  @State private restoreConfirmName: string = '';
+  /** 错误详情对话框文本（'' = 关闭） */
+  @State private errorDetail: string = '';
+  /** WebDAV 远端备份列表 */
+  @State private wdList: string[] = [];
+
   aboutToAppear(): void {
+    this.bvm.setSourceMergeMode(BookSourceMergeMode.OVERWRITE);
+    this.bvm.setPrefsContext(getContext(this) as common.UIAbilityContext);
+    this.bvm.setWebDavPort(new DefaultWebDavPort());
     this.boot();
     const ctx = getContext(this) as common.UIAbilityContext;
     loadHomeLayout(ctx).then((l: HomeCardLayout) => {
@@ -178,9 +205,11 @@ export struct HomePage {
                   this.recentCard()
                 } else if (cardId === HomeCardId.STATS) {
                   Row() {
-                    this.statCard({ glyph: '\u25A5', label: '累计阅读', value: `${this.stBooks}`, unit: '本' })
+                    this.statCard({ glyph: '\u25A5', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
+                      route: 'pages/ReadRecordPage' })
                     Blank().width(HMOS_GAP_CARD)
-                    this.statCard({ glyph: '\u25F4', label: '阅读时长', value: this.stTimeValue, unit: this.stTimeUnit })
+                    this.statCard({ glyph: '\u25F4', label: '阅读时长', value: this.stTimeValue,
+                      unit: this.stTimeUnit, route: 'pages/ReadRecordPage' })
                   }
                   .width('100%')
                   .margin({ top: HMOS_GAP_CARD })
@@ -213,6 +242,18 @@ export struct HomePage {
 
       if (this.showLayoutSheet) {
         this.layoutSheet()
+      }
+
+      if (this.errorDetail.length > 0) {
+        this.errorDetailOverlay()
+      } else if (this.restoreConfirmName.length > 0) {
+        this.restoreConfirmOverlay()
+      } else if (this.wdList.length > 0) {
+        this.webDavListOverlay()
+      } else if (this.showBackupSheet) {
+        this.backupOptionSheet()
+      } else if (this.showRestoreSheet) {
+        this.restoreOptionSheet()
       }
     }
     .width('100%')
@@ -578,6 +619,12 @@ export struct HomePage {
     .padding(HMOS_GAP_CARD)
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
+    .onClick((): void => {
+      // 上游两张统计卡都可点：书籍数→阅读记录，时长→阅读时长概览
+      if ($$.route.length > 0) {
+        this.go($$.route);
+      }
+    })
   }
 
   /* ─────────── 今日阅读目标（环形进度 + 铅笔） ─────────── */
@@ -644,43 +691,509 @@ export struct HomePage {
 
   /* ─────────── WebDAV 备份（显示最近备份时间） ─────────── */
 
+  /**
+   * WebDAV 备份卡 —— 对齐上游 WebDavBackupCard：
+   * 显示最近备份时间 / 加载态 / 失败可重试，并给「备份」「恢复」两个动作入口
+   * （上游点击后弹 BackupOptionSheet / RestoreOptionSheet 选目的地与来源）。
+   */
   @Builder
   backupCard() {
-    Row() {
-      Text('\u2601')
-        .fontSize(20)
-        .fontColor(this.colors.primary)
-        .width(28)
-        .textAlign(TextAlign.Center)
-      Column() {
-        Text('WebDAV 备份')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-        Text(this.vm.backupText())
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .margin({ top: 2 })
+    Column() {
+      Row() {
+        Text('\u2601')
+          .fontSize(20)
+          .fontColor(this.colors.primary)
+          .width(28)
+          .textAlign(TextAlign.Center)
+        Column() {
+          Text('WebDAV 备份')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onSurface)
+            .width('100%')
+          Text(this.backupStatusText())
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.vm.lastBackupAtMs > 0 ? this.colors.onSurfaceVariant : this.colors.error)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ left: 8 })
+        if (this.backupBusy) {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color(this.colors.primary)
+        } else {
+          Text('\u203A')
+            .fontSize(18)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 8 })
-      Text('\u203A')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN + 8)
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => {
+        this.go('pages/BackupPage');
+      })
+
+      // 动作行：备份 / 恢复（上游 HomeIntent.BackupClick / RestoreClick）
+      Row() {
+        Text('立即备份')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .height(32)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+          .enabled(!this.backupBusy)
+          .onClick((): void => {
+            this.showBackupSheet = true;
+          })
+        Text('恢复')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .height(32)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+          .margin({ left: 8 })
+          .enabled(!this.backupBusy)
+          .onClick((): void => {
+            this.showRestoreSheet = true;
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 10 })
     }
     .width('100%')
-    .height(HMOS_TOUCH_TARGET_MIN + 16)
-    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8 })
     .margin({ top: HMOS_GAP_CARD })
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
-    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 备份卡副标题：正常显示最近备份时间，失败时显示错误摘要（可点开详情） */
+  private backupStatusText(): string {
+    if (this.bvm.errorText.length > 0) {
+      return '备份出错，点此查看详情';
+    }
+    return this.vm.backupText();
+  }
+
+  /* ─────────── 备份目的地 / 恢复来源 Sheet ─────────── */
+
+  @Builder
+  backupOptionSheet() {
+    Column() {
+      Column() {
+        Text('备份到')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+        this.sheetRow('本地存储', '备份到应用私有目录', (): void => {
+          this.doLocalBackup();
+        })
+        this.sheetRow('WebDAV', '上传到已配置的 WebDAV 服务器', (): void => {
+          this.doWebDavBackup();
+        })
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.showBackupSheet = false;
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
     .onClick((): void => {
-      this.go('pages/BackupPage');
+      this.showBackupSheet = false;
+    })
+  }
+
+  @Builder
+  restoreOptionSheet() {
+    Column() {
+      Column() {
+        Text('恢复来源')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+        this.sheetRow('本地备份文件', '选择设备上的备份 JSON', (): void => {
+          this.showRestoreSheet = false;
+          this.pickLocalBackup();
+        })
+        this.sheetRow('WebDAV 上的备份', '从远端列表中选择', (): void => {
+          this.showRestoreSheet = false;
+          this.loadWebDavList();
+        })
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.showRestoreSheet = false;
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.showRestoreSheet = false;
+    })
+  }
+
+  @Builder
+  sheetRow(label: string, subtitle: string, action: () => void) {
+    Column() {
+      Text(label)
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      Text(subtitle)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 2 })
+    }
+    .width('100%')
+    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
+    .onClick(action)
+  }
+
+  /* ─────────── 备份 / 恢复动作 ─────────── */
+
+  private doLocalBackup(): void {
+    this.showBackupSheet = false;
+    this.backupBusy = true;
+    this.bvm.createBackup(Date.now()).then((): void => {
+      this.backupBusy = false;
+      if (this.bvm.errorText.length > 0) {
+        this.errorDetail = this.bvm.errorText;
+        return;
+      }
+      ToastHelper.short(this.bvm.toastText.length > 0 ? this.bvm.toastText : '备份完成');
+      this.reloadBackupTime();
+    }).catch((raw: ESObject): void => {
+      this.backupBusy = false;
+      this.errorDetail = '本地备份失败：' + `${raw}`;
+    });
+  }
+
+  private doWebDavBackup(): void {
+    this.showBackupSheet = false;
+    this.backupBusy = true;
+    this.bvm.webDavBackup(Date.now()).then((): void => {
+      this.backupBusy = false;
+      if (this.bvm.errorText.length > 0) {
+        this.errorDetail = this.bvm.errorText;
+        return;
+      }
+      ToastHelper.short(this.bvm.toastText.length > 0 ? this.bvm.toastText : 'WebDAV 备份完成');
+      this.reloadBackupTime();
+    }).catch((raw: ESObject): void => {
+      this.backupBusy = false;
+      this.errorDetail = 'WebDAV 备份失败：' + `${raw}`;
+    });
+  }
+
+  /** 选本地备份文件 → 预览 → 二次确认 → 恢复 */
+  private pickLocalBackup(): void {
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
+    const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    options.maxSelectNumber = 1;
+    options.fileSuffixFilters = ['备份文件|.json'];
+    documentPicker.select(options).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      this.backupBusy = true;
+      this.bvm.previewBackup(uris[0]).then((): void => {
+        this.backupBusy = false;
+        if (!this.bvm.previewOk) {
+          this.errorDetail = this.bvm.previewError.length > 0 ? this.bvm.previewError : '备份文件解析失败';
+          return;
+        }
+        this.restoreConfirmName = this.bvm.previewDescribe;
+      }).catch((raw: ESObject): void => {
+        this.backupBusy = false;
+        this.errorDetail = '读取备份失败：' + `${raw}`;
+      });
+    }).catch((raw: ESObject): void => {
+      this.errorDetail = '打开文件选择器失败：' + `${raw}`;
+    });
+  }
+
+  /** 拉取 WebDAV 远端备份列表供选择 */
+  private loadWebDavList(): void {
+    this.backupBusy = true;
+    this.bvm.webDavCheck().then((): void => {
+      this.backupBusy = false;
+      if (this.bvm.errorText.length > 0) {
+        this.errorDetail = this.bvm.errorText;
+        return;
+      }
+      const names: string[] = [];
+      const entries: WebDavEntry[] = this.bvm.wdBackups;
+      for (let i = 0; i < entries.length; i++) {
+        names.push(entries[i].name);
+      }
+      this.wdList = names;
+      if (names.length === 0) {
+        ToastHelper.short('远端没有备份文件');
+      }
+    }).catch((raw: ESObject): void => {
+      this.backupBusy = false;
+      this.errorDetail = '连接 WebDAV 失败：' + `${raw}`;
+    });
+  }
+
+  private pickWebDavBackup(fileName: string): void {
+    this.backupBusy = true;
+    this.bvm.webDavPullPreview(fileName).then((): void => {
+      this.backupBusy = false;
+      if (!this.bvm.previewOk) {
+        this.errorDetail = this.bvm.previewError.length > 0 ? this.bvm.previewError : '远端备份解析失败';
+        return;
+      }
+      this.restoreConfirmName = this.bvm.previewDescribe;
+      this.wdList = [];
+    }).catch((raw: ESObject): void => {
+      this.backupBusy = false;
+      this.errorDetail = '下载备份失败：' + `${raw}`;
+    });
+  }
+
+  private doRestore(): void {
+    this.restoreConfirmName = '';
+    this.backupBusy = true;
+    this.bvm.restore().then((): void => {
+      this.backupBusy = false;
+      if (this.bvm.errorText.length > 0) {
+        this.errorDetail = this.bvm.errorText;
+        return;
+      }
+      ToastHelper.short(this.bvm.toastText.length > 0 ? this.bvm.toastText : '恢复完成');
+      this.vm.loadPrefs(getContext(this) as common.UIAbilityContext)
+        .then(() => this.vm.refresh()).then(() => this.syncStats()).catch((): void => {});
+    }).catch((raw: ESObject): void => {
+      this.backupBusy = false;
+      this.errorDetail = '恢复失败：' + `${raw}`;
+    });
+  }
+
+  private reloadBackupTime(): void {
+    this.vm.loadPrefs(getContext(this) as common.UIAbilityContext).then((): void => {
+      this.vm.refresh().then(() => this.syncStats()).catch((): void => {});
+    }).catch((): void => {});
+  }
+
+  /* ─────────── 恢复确认 / WebDAV 列表 / 错误详情 ─────────── */
+
+  @Builder
+  restoreConfirmOverlay() {
+    Column() {
+      Column() {
+        Text('确认恢复')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(this.restoreConfirmName)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 4 })
+        Text('恢复会按「覆盖」策略合并书源，书籍与替换规则一并写入。确定继续？')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.restoreConfirmName = '';
+            })
+          Text('恢复')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.doRestore();
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.restoreConfirmName = '';
+    })
+  }
+
+  @Builder
+  webDavListOverlay() {
+    Column() {
+      Column() {
+        Text('选择远端备份')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+        List() {
+          ForEach(this.wdList, (name: string): void => {
+            ListItem() {
+              Row() {
+                Text(name)
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('\u203A')
+                  .fontSize(16)
+                  .fontColor(this.colors.onSurfaceVariant)
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+              .onClick((): void => {
+                this.pickWebDavBackup(name);
+              })
+            }
+          }, (name: string): string => name)
+        }
+        .constraintSize({ maxHeight: 320 })
+        .scrollBar(BarState.Off)
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.wdList = [];
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.wdList = [];
+    })
+  }
+
+  @Builder
+  errorDetailOverlay() {
+    Column() {
+      Column() {
+        Text('错误详情')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Scroll() {
+          Text(this.errorDetail)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+        }
+        .constraintSize({ maxHeight: 240 })
+        .width('100%')
+        .margin({ bottom: 16 })
+        Row() {
+          Text('关闭')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => {
+              this.errorDetail = '';
+              this.bvm.errorText = '';
+            })
+          Text('复制')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
+                this.errorDetail)).then((): void => {
+                ToastHelper.short('已复制');
+              }).catch((): void => {
+                ToastHelper.short('复制失败');
+              });
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.errorDetail = '';
+      this.bvm.errorText = '';
     })
   }
 
