@@ -89,7 +89,9 @@ const BOTTOM_BAR_HEIGHT: number = 72;
 /** 正文左右边距（vp） */
 const BODY_PADDING_H: number = 20;
 /** 正文上下边距（vp） */
-const BODY_PADDING_V: number = 12;
+// 正文上下只留一点点呼吸位：再大就是大片空白了。
+// 视觉要求是「上顶到状态栏、下顶到章节信息栏」，靠分页把这部分算准来填满。
+const BODY_PADDING_V: number = 8;
 /**
  * 正文区底部高度：一份纵向 padding + 常驻底栏信息条的净高。
  *
@@ -99,7 +101,7 @@ const BODY_PADDING_V: number = 12;
  * 分页和渲染必须引用同一个常量，数值一旦不一致，算出的页就会装不下、
  * 内容溢出后 Scroll 滚动起来，表现为首页顶格、末行被底栏切断。
  */
-const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 8;
+const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 4;
 
 /**
  * 分页高度的安全余量。
@@ -108,7 +110,7 @@ const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 8;
  * 却渲染到 2750px，直接压到状态栏上）。这点偏差在段落边界上会被放大成「最后一页
  * 装不下」，与其去追测量口径，不如留一档余量吸收掉 —— 代价只是每页少排半行。
  */
-const PAGE_HEIGHT_SAFETY: number = 30;
+const PAGE_HEIGHT_SAFETY: number = 10;
 /** 段落间距的额外行距补偿（vp）：段距由 VM 给出，这里只补一个最小值避免段落粘在一起 */
 const PARAGRAPH_MIN_GAP: number = 4;
 /** 搜索结果/目录里当前章的高亮底色不透明度 */
@@ -876,11 +878,20 @@ export struct ReaderPage {
     this.turnProgress = 0;
     this.turnDir = 0;
     this.gotoPageOffset(target);
-    // 每页都是独立内容，翻到新页要从顶部看起
+    // 每页都是独立内容，翻到新页要从顶部看起。
+    // 立即调 scrollTo 作用在旧内容上（此时新页还没重建），实测不生效，
+    // 于是新页首行会停在上一页的滚动位置 —— 看起来就是顶部空一大块。
+    // 等一帧让新页挂上去再归零。
     try {
       this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
     } catch (e) {
     }
+    setTimeout((): void => {
+      try {
+        this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+      } catch (e) {
+      }
+    }, 16);
     this.atChapterEnd = false;
     // 滑动翻页到章末：必须主动换章（原来只清零 atChapterEnd，滑动永远不跳下一章）
     if (forward && this.isChapterEndTarget(target)) {
