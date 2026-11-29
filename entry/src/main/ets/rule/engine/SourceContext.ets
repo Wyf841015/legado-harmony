@@ -34,6 +34,14 @@ export const DEFAULT_SOURCE_UA: string =
  */
 export function injectSourceContext(rule: AnalyzeRule, source: BaseSource,
   userAgent: string = '', deviceId: string = ''): void {
+  // 共享变量表按书源地址分组：让 searchUrl 段的 java.put 与 bookList 段的 java.get 能互通。
+  // key 必须和 AnalyzeUrl 用的 baseUrl 一致（业务层传的就是 bookSourceUrl）。
+  // getKey() 在 BookSource 上返回 bookSourceUrl，但测试里的桩对象不一定实现了它。
+  try {
+    rule.setSourceVarKey(source.getKey());
+  } catch (e) {
+    rule.setSourceVarKey('');
+  }
   let cookie: string = '';
   let headers: Map<string, string> = new Map<string, string>();
   try {

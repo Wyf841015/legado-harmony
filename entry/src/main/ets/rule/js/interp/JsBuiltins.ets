@@ -113,6 +113,38 @@ export class JsBuiltins {
       }
       return null;
     }
+    // 正则对象：书源里 /pattern/.test(str) 极常见（统计 110 个源用到）。
+    // flags 里的 g 去掉 —— test/exec 每次都从字符串开头匹配，
+    // 上游 Rhino 会维护 lastIndex，但书源几乎都是一次性判断，去掉 g 行为一致。
+    if (receiver.type === JsType.REGEX) {
+      const source: string = receiver.regexSource;
+      const flags: string = receiver.regexFlags.replace(/g/g, '');
+      const input: string = args.length > 0 ? toJsString(args[0]) : '';
+      let re: RegExp;
+      try {
+        re = new RegExp(source, flags);
+      } catch (e) {
+        return null;
+      }
+      if (method === 'test') {
+        return JsValue.ofBool(re.test(input));
+      }
+      if (method === 'exec') {
+        const m: RegExpExecArray | null = re.exec(input);
+        if (m === null) {
+          return JsValue.null();
+        }
+        const out: JsValue[] = [];
+        for (let i = 0; i < m.length; i++) {
+          out.push(JsValue.ofStr(m[i] === undefined ? '' : m[i]));
+        }
+        if (m.index !== undefined) {
+          out.push(JsValue.ofNum(m.index));
+        }
+        return JsValue.ofArray(out);
+      }
+      return null;
+    }
     // 数字/布尔的方法：只支持 toString/valueOf
     if ((receiver.type === JsType.NUMBER || receiver.type === JsType.BOOLEAN)
       && (method === 'toString' || method === 'valueOf')) {

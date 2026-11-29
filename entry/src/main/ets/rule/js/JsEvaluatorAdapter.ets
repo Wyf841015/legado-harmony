@@ -43,11 +43,13 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
    *   · throwOnError=false → 返回空串（阅读路径用，避免一条坏规则炸掉整章抓取）
    *   两种都不静默当成功：非抛错路径会打 console.warn，日志里能查到。
    */
-  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null): string {
+  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null,
+    sharedVars?: Map<string, string> | null): string {
     const prepared: Map<string, string> = this.withDefaults(bindings);
     const ruleHost: RuleHost | null = (host === undefined) ? null : host;
+    const vars: Map<string, string> | null = (sharedVars === undefined) ? null : sharedVars;
     try {
-      return evalJsSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER);
+      return evalJsSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER, vars);
     } catch (raw) {
       const err = raw as Error;
       if (this.throwOnError) {
@@ -65,11 +67,12 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
    * （对象数组 → "[object Object]"），这里对数组/对象走 JSON，能还原结构。
    */
   evalJsStructured(script: string, bindings: Map<string, string>,
-    host?: RuleHost | null): string {
+    host?: RuleHost | null, sharedVars?: Map<string, string> | null): string {
     const prepared: Map<string, string> = this.withDefaults(bindings);
     const ruleHost: RuleHost | null = (host === undefined) ? null : host;
     try {
-      return evalJsStructuredSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER);
+      return evalJsStructuredSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER,
+        (sharedVars === undefined) ? null : sharedVars);
     } catch (raw) {
       const err = raw as Error;
       if (this.throwOnError) {

@@ -83,6 +83,7 @@ import { XPathNode } from '../xpath/XPath';
 import { JsonPath } from '../jsonpath/JsonPath';
 import { RuleHost } from '../js/interp/RuleHost';
 import { RegexReplaceRule, RegexOutcome, RegexRule, RegexRuleRunner } from '../RegexRule';
+import { SourceVariableStore } from './SourceVariableStore';
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -251,7 +252,7 @@ export interface JsBridgeLike {
    * 实现方拿不到结构时可以退化成调用 evalJs（但不推荐，等于放弃这类书源）。
    */
   evalJsStructured?(script: string, bindings: Map<string, string>,
-    host?: RuleHost | null): string;
+    host?: RuleHost | null, sharedVars?: Map<string, string> | null): string;
 
   /**
    * 同步求值；返回值当作字符串参与规则拼接。异常由本文件捕获并降级。
@@ -259,7 +260,8 @@ export interface JsBridgeLike {
    * @param host 本实例（规则引擎自己）。@js 里的 java.getString / java.put /
    *             java.setContent 需要回到当前解析上下文，所以要把 this 传下去。
    */
-  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null): string;
+  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null,
+    sharedVars?: Map<string, string> | null): string;
 }
 
 /**
@@ -1173,13 +1175,38 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   }
 
   /** 对应 java.put(key, value)，返回 value */
+  /**
+   * 对应 java.put(key, value)。
+   *
+   * 同时写本实例变量表和书源共享表：本实例表管同一次解析内的 @put/@get，
+   * 共享表管「searchUrl 段 put → bookList 段 get」这类跨实例的值。
+   */
   hostPut(key: string, value: string): string {
-    return this.put(key, value);
+    const result: string = this.put(key, value);
+    if (this.sourceVarKey.length > 0) {
+      SourceVariableStore.of(this.sourceVarKey).set(key, value);
+    }
+    return result;
   }
 
-  /** 对应 java.get(key) */
+  /**
+   * 对应 java.get(key)。
+   *
+   * 先查本实例（同一次解析里 put 的值优先），查不到再查书源共享表 ——
+   * 只查本实例的话，searchUrl 段 put 的值在 bookList 段永远取不到。
+   */
   hostGet(key: string): string {
-    return this.get(key);
+    const local: string = this.get(key);
+    if (local.length > 0) {
+      return local;
+    }
+    if (this.sourceVarKey.length > 0) {
+      const shared: string | undefined = SourceVariableStore.of(this.sourceVarKey).get(key);
+      if (shared !== undefined) {
+        return shared;
+      }
+    }
+    return local;
   }
 
   // ── 其余 java.* 的宿主实现 ──
@@ -1348,7 +1375,8 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return '';
     }
     try {
-      const value: string = bridge.evalJs(script, this.buildJsBindings(result), this);
+      const store: Map<string, string> = SourceVariableStore.of(this.sourceVarKey);
+      const value: string = bridge.evalJs(script, this.buildJsBindings(result), this, store);
       return (value === null || value === undefined) ? '' : value;
     } catch (e) {
       const err: Error = e as Error;
@@ -1370,13 +1398,49 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return null;
     }
     try {
-      const value: string = bridge.evalJsStructured(script, this.buildJsBindings(result), this);
+      const store: Map<string, string> = SourceVariableStore.of(this.sourceVarKey);
+      const value: string = bridge.evalJsStructured(script, this.buildJsBindings(result), this, store);
       return (value === null || value === undefined) ? null : value;
     } catch (e) {
       const err: Error = e as Error;
       this.warn('JS 结构化求值异常（' + err.message + '）：' + clipText(script));
       return null;
     }
+  }
+
+  /** 书源地址（作共享变量表的 key），由 injectSourceContext 设置 */
+  private sourceVarKey: string = '';
+
+  /**
+   * JS 作用域里的对象绑定（上游是 Kotlin 对象，这里用 JSON 文本承载）。
+   * 缺省给空对象 —— 书源写 `book.kind` 时至少不会因 book 未定义而整段抛错。
+   */
+  private jsSourceJson: string = '{}';
+  private jsBookJson: string = '{}';
+  private jsChapterJson: string = '{}';
+
+  /** 由业务层或自检注入书源/书籍/章节上下文 */
+  setJsObjects(sourceJson: string, bookJson: string, chapterJson: string): void {
+    this.jsSourceJson = (sourceJson === null || sourceJson === undefined || sourceJson.length === 0)
+      ? '{}' : sourceJson;
+    this.jsBookJson = (bookJson === null || bookJson === undefined || bookJson.length === 0)
+      ? '{}' : bookJson;
+    this.jsChapterJson = (chapterJson === null || chapterJson === undefined || chapterJson.length === 0)
+      ? '{}' : chapterJson;
+    // source.getKey() 靠这个取书源地址
+    if (this.sourceVarKey.length > 0) {
+      SourceVariableStore.of(this.sourceVarKey).set('@sourceKey', this.sourceVarKey);
+    }
+  }
+
+  /**
+   * 登记书源地址 —— 共享变量表按它分组。
+   *
+   * 必须和 AnalyzeUrl 用同一个 key：书源常在 searchUrl 段 put、在 bookList 段 get，
+   * 两段分别由 AnalyzeUrl / AnalyzeRule 执行，key 不一致就永远取不到。
+   */
+  setSourceVarKey(url: string): void {
+    this.sourceVarKey = (url === null || url === undefined) ? '' : url.trim();
   }
 
   /** JS 绑定：变量先放，固定名后放（固定名优先），与 AnalyzeUrl.buildBindings 同序 */
@@ -1389,6 +1453,11 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     bindings.set('ruleName', this.ruleName);
     bindings.set('result', esText(result));
     bindings.set('src', esText(this.content));
+    // 上游 evalJS 的 bindings 里 source/book/chapter 是对象，
+    // 书源直接写 source.bookSourceName / book.kind / chapter.title
+    bindings.set('source', this.jsSourceJson);
+    bindings.set('book', this.jsBookJson);
+    bindings.set('chapter', this.jsChapterJson);
     return bindings;
   }
 

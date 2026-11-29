@@ -153,6 +153,8 @@ export class JsInterp {
    * 为空时这些方法抛错 —— 与「不支持的一律抛错」一致，不静默给错值。
    */
   private host: RuleHost | null = null;
+  /** 书源级共享变量（host 不可用时的 put/get 兜底，也是跨实例唯一的通路） */
+  private sharedVars: Map<string, string> | null = null;
   /**
    * 同步 HTTP 实现（由上层注入）。
    *
@@ -172,6 +174,17 @@ export class JsInterp {
   /** 绑定规则引擎宿主；必须在 run() 之前调用 */
   setHost(host: RuleHost | null): void {
     this.host = host;
+  }
+
+  /**
+   * 注入书源级共享变量表（searchUrl 段 put、bookList 段 get 靠它互通）。
+   *
+   * 没有 host 时 java.put/java.get 也能工作 —— 否则像长佩文学这类
+   * 「searchUrl 里 put、bookList 里 get」的源，bookList 的 JS 会因
+   * java.get 抛错整段失败，列表直接变 0 条。
+   */
+  setSharedVars(vars: Map<string, string> | null): void {
+    this.sharedVars = vars;
   }
 
   /** 绑定同步 HTTP 实现（App 运行时注入 utils/SyncHttp 的适配器） */
@@ -208,6 +221,29 @@ export class JsInterp {
     this.steps = 0;
     this.depth = 0;
     bindings.forEach((value: string, key: string): void => {
+      // source / book / chapter 这类是对象绑定（书源里直接写 source.bookSourceName、
+      // book.kind、chapter.title），不能当字符串塞进去。上游是把 Kotlin 对象直接
+      // 挂到 Rhino 作用域，这里用 JSON 承载、在声明时还原成对象。
+      // 其余 key 一律保持字符串语义（result 必须保持字符串 —— 书源常写 JSON.parse(result)）。
+      if (OBJECT_BINDING_KEYS.indexOf(key) >= 0 && isJsonObjectText(value)) {
+        try {
+          const obj: JsValue = fromNative(JSON.parse(value) as ESObject);
+          if (key === 'source' && obj.type === JsType.OBJECT) {
+            // 上游 source 是 BookSource 对象，书源会直接调它的方法。
+            // 这里把常用方法挂成 native 函数，调用走 callSource → 共享变量表。
+            const methods: string[] = [
+              'getKey', 'put', 'get', 'getVariable', 'setVariable', 'getString'
+            ];
+            for (let i = 0; i < methods.length; i++) {
+              obj.obj.set(methods[i], JsValue.ofNative('source.' + methods[i]));
+            }
+          }
+          scope.declare(key, obj);
+          return;
+        } catch (e) {
+          // 解析失败就退回字符串
+        }
+      }
       scope.declare(key, JsValue.ofStr(value));
     });
     // 额外注入：page/key 之类也允许按数字用（书源常写 page + 1）
@@ -1487,7 +1523,41 @@ export class JsInterp {
     if (name.indexOf('java.') === 0) {
       return this.callJava(name.substring(5), args);
     }
+    if (name.indexOf('source.') === 0) {
+      return this.callSource(name.substring(7), args);
+    }
     throw new JsEvalError(`不支持的内置函数：${name}`);
+  }
+
+  /**
+   * source 对象的方法调用（上游 BookSource 的成员）。
+   *
+   * 只依赖 sharedVars：source.getKey() 取 @sourceKey，
+   * put/get/getVariable/setVariable 读写书源级变量表 —— 与 java.put/java.get 同一份，
+   * 这样 searchUrl 段的 `source.put(...)` 到了 bookList 段也能 get 到。
+   */
+  private callSource(method: string, args: JsValue[]): JsValue {
+    const key: string = args.length > 0 ? toJsString(args[0]) : '';
+    const vars: Map<string, string> | null = this.sharedVars;
+    switch (method) {
+      case 'getKey':
+        return JsValue.ofStr(vars === null ? '' : (vars.get('@sourceKey') || ''));
+      case 'get':
+      case 'getVariable':
+        return JsValue.ofStr(vars === null ? '' : (vars.get(key) || ''));
+      case 'put':
+      case 'setVariable': {
+        const value: string = args.length > 1 ? toJsString(args[1]) : '';
+        if (vars !== null) {
+          vars.set(key, value);
+        }
+        return JsValue.ofStr(value);
+      }
+      case 'getString':
+        return JsValue.ofStr(vars === null ? '' : (vars.get(key) || ''));
+      default:
+        return JsValue.ofStr('');
+    }
   }
 
   /** JSON.parse / stringify */
@@ -1852,12 +1922,23 @@ export class JsInterp {
     return JsValue.ofNative('java');
   }
 
-  /** java.put(key, value) —— 返回 value */
+  /**
+   * java.put(key, value) —— 返回 value。
+   *
+   * 存不下不算错：上游 AnalyzeUrl.put 在搜索场景（无 book/chapter）本来就什么都不做，
+   * 但照样返回 value。所以这里 host 缺失时退到共享表，再不行就静默返回，
+   * 绝不抛错 —— 抛错会把整段书源 JS 打成空结果。
+   */
   private javaPut(args: JsValue[]): JsValue {
-    const host: RuleHost = this.requireHost('put');
     const key: string = args.length > 0 ? toJsString(args[0]) : '';
     const value: string = args.length > 1 ? toJsString(args[1]) : '';
-    return JsValue.ofStr(host.hostPut(key, value));
+    if (this.host !== null) {
+      return JsValue.ofStr(this.host.hostPut(key, value));
+    }
+    if (this.sharedVars !== null) {
+      this.sharedVars.set(key, value);
+    }
+    return JsValue.ofStr(value);
   }
 
   /**
@@ -2066,11 +2147,22 @@ export class JsInterp {
     throw new JsEvalError(`Sign 不支持的方法：${method}()`);
   }
 
-  /** java.get(key) */
+  /**
+   * java.get(key) —— 取不到返回空串（上游 `?: ""`）。
+   *
+   * 不抛错的原因同上：书源里 java.get 常出现在过滤条件里，
+   * 抛错会让整个 bookList 求值失败；返回空串至少语义与上游一致。
+   */
   private javaGet(args: JsValue[]): JsValue {
-    const host: RuleHost = this.requireHost('get');
     const key: string = args.length > 0 ? toJsString(args[0]) : '';
-    return JsValue.ofStr(host.hostGet(key));
+    if (this.host !== null) {
+      return JsValue.ofStr(this.host.hostGet(key));
+    }
+    if (this.sharedVars !== null) {
+      const v: string | undefined = this.sharedVars.get(key);
+      return JsValue.ofStr(v === undefined ? '' : v);
+    }
+    return JsValue.ofStr('');
   }
 }
 
@@ -2420,11 +2512,37 @@ function toNative(value: JsValue): ESObject {
  *
  * 每次调用新建解释器实例：书源脚本之间不共享状态（避免一个源污染另一个源的变量）。
  */
+/**
+ * 需要按「对象」而不是「字符串」注入作用域的绑定名。
+ *
+ * 依据上游 AnalyzeRule.evalJS 的 bindings：source / book / chapter 都是对象，
+ * title / nextChapterUrl 之类仍是字符串，所以不在此列。
+ */
+const OBJECT_BINDING_KEYS: string[] = ['source', 'book', 'chapter', 'rssArticle'];
+
+/** 文本是否形如 JSON 对象/数组（用于决定要不要还原成对象） */
+function isJsonObjectText(text: string): boolean {
+  if (text === null || text === undefined) {
+    return false;
+  }
+  const t: string = text.trim();
+  if (t.length < 2) {
+    return false;
+  }
+  const first: string = t.charAt(0);
+  if (first !== '{' && first !== '[') {
+    return false;
+  }
+  return t.charAt(t.length - 1) === '}' || t.charAt(t.length - 1) === ']';
+}
+
 export function evalJsSync(script: string, bindings: Map<string, string>,
-  host: RuleHost | null = null, http: HttpProvider | null = null): string {
+  host: RuleHost | null = null, http: HttpProvider | null = null,
+  sharedVars: Map<string, string> | null = null): string {
   const interp: JsInterp = new JsInterp();
   interp.setHost(host);
   interp.setHttpProvider(http);
+  interp.setSharedVars(sharedVars);
   return interp.run(script, bindings);
 }
 
@@ -2436,9 +2554,11 @@ export function evalJsSync(script: string, bindings: Map<string, string>,
  * 元素信息就没了。
  */
 export function evalJsStructuredSync(script: string, bindings: Map<string, string>,
-  host: RuleHost | null = null, http: HttpProvider | null = null): string {
+  host: RuleHost | null = null, http: HttpProvider | null = null,
+  sharedVars: Map<string, string> | null = null): string {
   const interp: JsInterp = new JsInterp();
   interp.setHost(host);
   interp.setHttpProvider(http);
+  interp.setSharedVars(sharedVars);
   return interp.run(script, bindings, true);
 }

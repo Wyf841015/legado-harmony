@@ -53,6 +53,7 @@ import {
   StrResponse
 } from '../../net/HttpClient';
 import { WebViewFetcher, WebViewFetchResult } from '../../net/WebViewFetcher';
+import { SourceVariableStore } from './SourceVariableStore';
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -106,7 +107,12 @@ export interface JsEvaluator {
    * 同步求值；返回值当作字符串拼进 URL。异常会被本文件捕获并降级。
    * URL 解析阶段没有 DOM 上下文，host 通常传 null。
    */
-  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null): string;
+  /**
+   * @param sharedVars 书源级共享变量表：searchUrl 段的 java.put 与 bookList 段的
+   *                   java.get 靠它互通（两段由不同实例执行，各自变量表不通）
+   */
+  evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null,
+    sharedVars?: Map<string, string> | null): string;
 }
 
 /** AnalyzeUrl 的输入参数。全部可选：不传也能解析纯 URL 规则 */
@@ -123,6 +129,8 @@ export interface AnalyzeUrlParams {
   variables?: Map<string, string>;
   /** JS 求值器。不注入则所有 JS 段跳过（记 warning，规则原样保留） */
   jsEvaluator?: JsEvaluator;
+  /** 书源对象 JSON（供 @js 段的 source.bookSourceName / source.getKey() 使用） */
+  sourceJson?: string;
   /** 显式 Referer；空则按 autoReferer 用 baseUrl 的 origin 兜底 */
   referer?: string;
   /** 没显式 Referer 时是否用 baseUrl 的 origin 兜底。默认 true */
@@ -294,6 +302,8 @@ export class AnalyzeUrl {
   encodedQuery: string = '';
   /** 最终请求头（源级 header + 选项段 header + UA/Referer 兜底） */
   headerMap: Map<string, string> = new Map<string, string>();
+  /** 书源对象 JSON，@js 段注入为 source 对象 */
+  private sourceJson: string = '{}';
 
   constructor(ruleUrl: string, params?: AnalyzeUrlParams) {
     this.mUrl = ruleUrl;
@@ -303,6 +313,7 @@ export class AnalyzeUrl {
       this.sourceBaseUrl = AnalyzeUrl.stripOptionPart(AnalyzeUrl.pickString(params.baseUrl, '')).trim();
       this.baseUrl = this.sourceBaseUrl;
       this.sourceOrigin = AnalyzeUrl.originOf(this.sourceBaseUrl);
+      this.sourceJson = AnalyzeUrl.pickString(params.sourceJson, '{}');
       if (params.headerMap !== undefined) {
         params.headerMap.forEach((value: string, name: string) => {
           this.sourceHeader.set(name, value);
@@ -846,7 +857,10 @@ export class AnalyzeUrl {
       return '';
     }
     try {
-      const value: string = evaluator.evalJs(body, this.buildBindings(result));
+      // 传共享变量表：searchUrl 的 `@js:java.put('key',key)` 要能被后续
+      // bookList 的 `java.get('key')` 读到（两段分别归 AnalyzeUrl / AnalyzeRule）
+      const store: Map<string, string> = SourceVariableStore.of(this.sourceBaseUrl);
+      const value: string = evaluator.evalJs(body, this.buildBindings(result), null, store);
       return value === undefined || value === null ? '' : value;
     } catch (e) {
       const message: string = e instanceof Error ? e.message : '未知错误';
@@ -868,6 +882,7 @@ export class AnalyzeUrl {
     bindings.set('searchPage', pageText);
     bindings.set('baseUrl', this.baseUrl);
     bindings.set('result', result);
+    bindings.set('source', this.sourceJson);
     return bindings;
   }
 
