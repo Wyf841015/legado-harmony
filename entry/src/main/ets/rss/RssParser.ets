@@ -975,18 +975,77 @@ export class RssParser {
   }
 
   /** 单字段求值；规则为空直接 ''（不给 AnalyzeRule 白跑一遍） */
+  /**
+   * 上游 AnalyzeRule.splitSourceRule：把一条字段规则按 `||` 拆成多条，
+   * 依次求值、取第一个非空结果（站点改版后旧规则失效、新规则兜底）。
+   *
+   * 拆的时候必须跳过 JS 段里的 `||` —— 书源的 `<js>...</js>` 和 `@js:`
+   * 里 `||` 是 JS 逻辑或，不是规则分隔符（上游用 JS_PATTERN 先定位再分段）。
+   */
+  private static splitSourceRules(rule: string): string[] {
+    if (rule.length === 0) {
+      return [];
+    }
+    const out: string[] = [];
+    let start: number = 0;
+    let i: number = 0;
+    let inBlock: boolean = false;
+    let inPrefix: boolean = false;
+    while (i < rule.length) {
+      if (rule.startsWith('<js>', i)) {
+        inBlock = true;
+        i += 4;
+        continue;
+      }
+      if (inBlock && rule.startsWith('</js>', i)) {
+        inBlock = false;
+        i += 5;
+        continue;
+      }
+      if (!inBlock && rule.startsWith('@js:', i)) {
+        inPrefix = true;
+        i += 4;
+        continue;
+      }
+      if (inPrefix && rule.charAt(i) === '@' && !rule.startsWith('@js:', i)) {
+        inPrefix = false;
+      }
+      if (!inBlock && !inPrefix && rule.startsWith('||', i)) {
+        const part: string = rule.substring(start, i).trim();
+        if (part.length > 0) {
+          out.push(part);
+        }
+        start = i + 2;
+        i += 2;
+        continue;
+      }
+      i += 1;
+    }
+    const tail: string = rule.substring(start).trim();
+    if (tail.length > 0) {
+      out.push(tail);
+    }
+    return out;
+  }
+
   private static pickString(analyze: AnalyzeRule, rule: string, element: ESObject,
     result: RssParseResult): string {
-    const trimmed: string = rule.trim();
-    if (trimmed.length === 0) {
+    const rules: string[] = RssParser.splitSourceRules(rule.trim());
+    if (rules.length === 0) {
       return '';
     }
-    try {
-      return analyze.getString(trimmed, element).trim();
-    } catch (e) {
-      result.warnings.push(`规则(${trimmed})求值失败: ` + rssErrorText(e));
-      return '';
+    for (let i = 0; i < rules.length; i++) {
+      const one: string = rules[i];
+      try {
+        const value: string = analyze.getString(one, element).trim();
+        if (value.length > 0) {
+          return value;
+        }
+      } catch (e) {
+        result.warnings.push(`规则(${one})求值失败: ` + rssErrorText(e));
+      }
     }
+    return '';
   }
 
   // ── 结果 → 实体 ──

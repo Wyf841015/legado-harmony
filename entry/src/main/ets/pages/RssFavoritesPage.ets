@@ -61,6 +61,15 @@ struct RssFavoritesPage {
   @State private deleteTitle: string = '';
   @State private showClearConfirm: boolean = false;
 
+  /* 长按操作菜单（上游 RssFavoritesScreen 的 change_group / delete） */
+  @State private menuOrigin: string = '';
+  @State private menuLink: string = '';
+  @State private menuTitle: string = '';
+
+  /* 分组名输入：'' = 不显示，'add' / 'remove' / 'change' */
+  @State private groupAction: string = '';
+  @State private groupDraft: string = '';
+
   private dao: RssStarDao | null = null;
 
   aboutToAppear(): void {
@@ -123,6 +132,197 @@ struct RssFavoritesPage {
     });
   }
 
+  /**
+   * 执行分组操作。上游对应 RssFavoriteRepository 的 changeGroup / addGroup / removeGroup。
+   * add / remove 作用于当前筛选后的可见项，change 只作用于长按选中的那条。
+   */
+  private applyGroup(): void {
+    const action: string = this.groupAction;
+    const name: string = this.groupDraft.trim();
+    this.groupAction = '';
+    if (this.dao === null) {
+      return;
+    }
+    let task: Promise<void>;
+    if (action === 'change') {
+      const origin: string = this.menuOrigin;
+      const link: string = this.menuLink;
+      this.menuOrigin = '';
+      this.menuLink = '';
+      task = this.dao.setGroup(origin, link, name);
+    } else {
+      const list: RssStar[] = this.visible();
+      if (list.length === 0) {
+        ToastHelper.short('当前没有可操作的收藏');
+        return;
+      }
+      task = this.dao.setGroupFor(list, name, action === 'add');
+    }
+    const label: string = name.length === 0 ? '无分组' : `「${name}」`;
+    task.then((): Promise<void> => {
+      return this.load();
+    }).then((): void => {
+      ToastHelper.short(action === 'remove' ? `已移出${label}` : `已设为${label}`);
+    }).catch((e: Error) => {
+      ToastHelper.short(`分组操作失败：${e.message}`);
+    });
+  }
+
+  /** 单条长按菜单：上游 change_group / delete */
+  @Builder
+  itemMenuOverlay() {
+    Column() {
+      Column() {
+        Text(this.menuTitle.length > 0 ? this.menuTitle : '(无标题)')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+
+        Text('修改分组')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+          .onClick((): void => {
+            const origin: string = this.menuOrigin;
+            const link: string = this.menuLink;
+            const found: RssStar | undefined = this.stars.find((s: RssStar): boolean =>
+              s.origin === origin && s.link === link);
+            this.groupDraft = found === undefined ? '' : found.group;
+            this.groupAction = 'change';
+            this.menuOrigin = origin;
+            this.menuLink = link;
+            this.menuTitle = '';
+          })
+
+        Text('取消收藏')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.error)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+          .onClick((): void => {
+            this.deleteOrigin = this.menuOrigin;
+            this.deleteLink = this.menuLink;
+            this.deleteTitle = this.menuTitle;
+            this.menuOrigin = '';
+            this.menuLink = '';
+            this.menuTitle = '';
+          })
+
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.menuOrigin = '';
+            this.menuLink = '';
+            this.menuTitle = '';
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.menuOrigin = '';
+      this.menuLink = '';
+      this.menuTitle = '';
+    })
+  }
+
+  /** 分组名输入弹窗（加入 / 移出 / 修改共用） */
+  @Builder
+  groupInputOverlay() {
+    Column() {
+      Column() {
+        Text(this.groupAction === 'remove' ? '移出分组' :
+          (this.groupAction === 'change' ? '修改分组' : '加入分组'))
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 4 })
+        Text(this.groupAction === 'change'
+          ? '留空表示清除分组；多个分组用逗号分隔'
+          : (this.groupAction === 'add'
+            ? `将加入当前列表的 ${this.visible().length} 条收藏；多个分组用逗号分隔`
+            : `将从当前列表的 ${this.visible().length} 条收藏中移除`))
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 12 })
+
+        TextInput({ text: this.groupDraft, placeholder: '输入分组名' })
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .placeholderColor(this.colors.onSurfaceVariant)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .width('100%')
+          .onChange((v: string): void => {
+            this.groupDraft = v;
+          })
+
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.groupAction = '';
+              this.groupDraft = '';
+            })
+          Text('确定')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              if (this.groupAction === 'remove' && this.groupDraft.trim().length === 0) {
+                ToastHelper.short('请输入要移出的分组名');
+                return;
+              }
+              this.applyGroup();
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.groupAction = '';
+      this.groupDraft = '';
+    })
+  }
+
   build() {
     Stack() {
       Column() {
@@ -155,7 +355,11 @@ struct RssFavoritesPage {
       .height('100%')
       .backgroundColor(this.colors.background)
 
-      if (this.deleteLink.length > 0) {
+      if (this.groupAction.length > 0) {
+        this.groupInputOverlay()
+      } else if (this.menuLink.length > 0) {
+        this.itemMenuOverlay()
+      } else if (this.deleteLink.length > 0) {
         this.deleteOverlay()
       } else if (this.showClearConfirm) {
         this.clearOverlay()
@@ -195,6 +399,14 @@ struct RssFavoritesPage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
         .bindMenu([
+          { value: '加入分组…', action: () => {
+            this.groupAction = 'add';
+            this.groupDraft = '';
+          } },
+          { value: '移出分组…', action: () => {
+            this.groupAction = 'remove';
+            this.groupDraft = '';
+          } },
           { value: '刷新', action: () => {
             this.load().catch((e: Error) => {
               ToastHelper.short(`刷新失败：${e.message}`);
@@ -343,9 +555,9 @@ struct RssFavoritesPage {
       });
     })
     .gesture(LongPressGesture().onAction((): void => {
-      this.deleteOrigin = s.origin;
-      this.deleteLink = s.link;
-      this.deleteTitle = s.title;
+      this.menuOrigin = s.origin;
+      this.menuLink = s.link;
+      this.menuTitle = s.title;
     }))
   }
 

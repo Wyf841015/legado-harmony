@@ -154,6 +154,47 @@ export class RssStarDao {
     }
   }
 
+  /**
+   * 修改一条收藏的分组（上游 RssFavoriteRepository 的 changeGroup）。
+   * group 传空串 = 清掉分组，回到「全部」。
+   */
+  async setGroup(origin: string, link: string, group: string): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_RSS_STAR} set \`group\` = ? where origin = ? and link = ?`,
+      [group, origin, link]);
+  }
+
+  /** 批量给一组收藏加/去掉一个分组（上游 addGroup / removeGroup） */
+  async setGroupFor(stars: RssStar[], group: string, add: boolean): Promise<void> {
+    for (let i = 0; i < stars.length; i++) {
+      const s: RssStar = stars[i];
+      let next: string = group;
+      if (add) {
+        // 已在该组就跳过，避免重复写入
+        const parts: string[] = RssStarDao.splitGroups(s.group);
+        if (parts.indexOf(group) >= 0) {
+          continue;
+        }
+        next = parts.length === 0 ? group : `${s.group},${group}`;
+      } else {
+        const parts: string[] = RssStarDao.splitGroups(s.group);
+        const kept: string[] = parts.filter((g: string): boolean => g !== group);
+        next = kept.join(',');
+      }
+      await this.setGroup(s.origin, s.link, next);
+    }
+  }
+
+  /** 分组串拆分（上游 RssStar.splitGroupNames） */
+  static splitGroups(value: string): string[] {
+    if (value.length === 0) {
+      return [];
+    }
+    return value.split(/[,;，；]/)
+      .map((g: string): string => g.trim())
+      .filter((g: string): boolean => g.length > 0);
+  }
+
   /** 按联合主键删除一条 */
   async deleteOne(origin: string, link: string): Promise<void> {
     await this.store.executeSql(
