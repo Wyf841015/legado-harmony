@@ -40,6 +40,7 @@ import {
   SOURCE_WEIGHT_MIN,
 } from '../viewmodel/BookSourceViewModel';
 import { BookSource } from '../core/BookSource';
+import { ArrayDataSource } from '../ui/LazyData';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import {
@@ -130,6 +131,8 @@ function reasonOf(raw: ESObject): string {
 struct BookSourcePage {
   /** 全部派生状态都在这一组 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
   @State private vm: BookSourceViewModel = new BookSourceViewModel(tryRepository());
+  /** 书源列表数据源：书源可达上千条，必须 LazyForEach（只建可视区 + 少量缓冲） */
+  private rowSource: ArrayDataSource<SourceRow> = new ArrayDataSource<SourceRow>([], (): SourceRow => new SourceRow());
   @State private importDetailExpanded: boolean = false;
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
@@ -153,10 +156,36 @@ struct BookSourcePage {
 
   /* ═══════════ 非 build 逻辑（可被类型检查；只做取色与转发） ═══════════ */
 
+  /**
+   * 把 vm.rows 同步进 LazyForEach 数据源。
+   * 所有会改动 rows 的路径（加载/筛选/排序/增删/启用切换）都必须过这里，
+   * 否则列表数据和 vm 会脱节 —— LazyForEach 只认数据源，不会自己读 vm。
+   */
+  private syncRows(): void {
+    this.rowSource.setItems(this.vm.rows);
+  }
+
+  /**
+   * 行级状态变化后只刷该行。
+   *
+   * 不能走 syncRows()：勾选/启用/权重是**原地改 row 字段**，数组和元素引用都没变，
+   * setItems 的同值短路会判定"没变化"从而不派发 —— 表现就是点了多选/开关界面不动。
+   * 只有「数组本身被替换」（加载/筛选/排序/删除）才走整体重载。
+   */
+  private notifyRowChanged(bookSourceUrl: string): void {
+    for (let i = 0; i < this.vm.rows.length; i++) {
+      if (this.vm.rows[i].bookSourceUrl === bookSourceUrl) {
+        this.rowSource.notifyItemChanged(i);
+        return;
+      }
+    }
+  }
+
   /** 加载书源列表 */
   private reload(): void {
     const task: Promise<void> = this.vm.loadSources();
     task.then((): void => {
+      this.syncRows();
       if (this.vm.loadError.length > 0) {
         ToastHelper.long('书源加载失败：' + this.vm.loadError);
       }
@@ -175,6 +204,7 @@ struct BookSourcePage {
   /** 异步动作统一收尾：成功提示 + 失败 toast */
   private runAction(task: Promise<number>, successText: string): void {
     task.then((count: number): void => {
+      this.syncRows();
       ToastHelper.short(successText.length > 0 ? successText : `完成（${count} 项）`);
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -270,14 +300,17 @@ struct BookSourcePage {
     this.groupMenuExpanded = false;
     if (event.optionId === MENU_ID_ALL) {
       this.vm.setGroupFilter(SOURCE_GROUP_FILTER_ALL);
+      this.syncRows();
       return;
     }
     if (event.optionId === MENU_ID_UNGROUPED) {
       this.vm.setGroupFilter(SOURCE_GROUP_FILTER_UNGROUPED);
+      this.syncRows();
       return;
     }
     if (event.optionId.startsWith(MENU_ID_GROUP_PREFIX)) {
       this.vm.setGroupFilter(event.optionId.substring(MENU_ID_GROUP_PREFIX.length));
+      this.syncRows();
     }
   }
 
@@ -315,6 +348,7 @@ struct BookSourcePage {
     const mode: number = Number.parseInt(raw, 10);
     if (Number.isFinite(mode)) {
       this.vm.setSortMode(mode as SourceSortMode);
+      this.syncRows();
     }
   }
 
@@ -322,6 +356,7 @@ struct BookSourcePage {
   private onStateFilterChange(index: number): void {
     this.stateFilterIndex = index;
     this.vm.setStateFilterIndex(index);
+    this.syncRows();
   }
 
   /* ── 行交互 ── */
@@ -329,6 +364,7 @@ struct BookSourcePage {
   private onRowClick(row: SourceRow): void {
     if (this.vm.isEditMode) {
       this.vm.toggleSelect(row.bookSourceUrl);
+      this.notifyRowChanged(row.bookSourceUrl);
       return;
     }
     this.openActionSheet(row);
@@ -337,10 +373,12 @@ struct BookSourcePage {
   private onRowLongPress(row: SourceRow): void {
     if (this.vm.isEditMode) {
       this.vm.toggleSelect(row.bookSourceUrl);
+      this.notifyRowChanged(row.bookSourceUrl);
       return;
     }
     this.vm.enterEditMode();
     this.vm.toggleSelect(row.bookSourceUrl);
+    this.syncRows();
   }
 
   private openActionSheet(row: SourceRow): void {
@@ -359,6 +397,7 @@ struct BookSourcePage {
     const task: Promise<boolean> = this.vm.setEnabled(row.bookSourceUrl, enabled);
     task.then((ok: boolean): void => {
       if (ok) {
+        this.notifyRowChanged(row.bookSourceUrl);
         ToastHelper.short(enabled ? '已启用' : '已禁用');
       }
     }).catch((raw: ESObject): void => {
@@ -369,6 +408,7 @@ struct BookSourcePage {
   private changeWeight(url: string, up: boolean): void {
     const task: Promise<number> = up ? this.vm.increaseWeight(url) : this.vm.decreaseWeight(url);
     task.then((weight: number): void => {
+      this.notifyRowChanged(url);
       ToastHelper.short(`权重 ${weight}`);
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -899,7 +939,7 @@ struct BookSourcePage {
   @Builder
   listBody() {
     List({ space: 0 }) {
-      ForEach(this.vm.rows, (row: SourceRow) => {
+      LazyForEach(this.rowSource, (row: SourceRow) => {
         ListItem() {
           this.rowItem(row)
         }
