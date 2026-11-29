@@ -2034,7 +2034,7 @@ export struct ReaderPage {
       return '搜正文';
     }
     if (id === TOOL_FONT) {
-      return '字号';
+      return '设置';
     }
     return '朗读';
   }
@@ -2054,6 +2054,9 @@ export struct ReaderPage {
     }
     if (id === TOOL_SEARCH) {
       return 'search';
+    }
+    if (id === TOOL_FONT) {
+      return 'settings';
     }
     if (id === TOOL_READALOUD) {
       return 'audio';
@@ -2762,7 +2765,8 @@ export struct ReaderPage {
                 left: this.vm.bodyPaddingH(),
                 right: this.vm.bodyPaddingH(),
                 top: BODY_PADDING_V,
-                bottom: BODY_PADDING_V * 3
+                // 多留 28vp 给常驻底栏信息条，不然正文最后一行会被压住
+                bottom: BODY_PADDING_V * 3 + 28
               })
               .onAreaChange((oldValue: Area, newValue: Area) => {
                 this.onContentAreaChange(Number(newValue.height));
@@ -2917,7 +2921,39 @@ export struct ReaderPage {
         .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      // ③ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
+      // ③ 常驻底栏信息条：菜单收起时也显示（对齐微信读书，沉浸阅读不丢书名/时间/电量）
+      if (!this.menuVisible) {
+        Column() {
+          Blank()
+          Row() {
+            Text(this.vm.chapterPositionText() + ' · ' + this.vm.bookPercentText())
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.vm.secondaryColor())
+              .maxLines(1)
+            Blank()
+            Text(this.vm.bookName)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.vm.panelForeground())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: '40%' })
+            Blank()
+            Text(this.statusInfoText())
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.vm.secondaryColor())
+              .maxLines(1)
+          }
+          .width('100%')
+          // 自带一层页面底色（92%），正文不会从字缝里透出来；留一点通透感不显生硬
+          .backgroundColor(Md3ColorScheme.withAlpha(this.vm.backgroundColor(), 0.92))
+          .padding({ left: 20, right: 20, top: 6, bottom: 2 })
+        }
+        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      // ④ 底部进度条 + 上/下一章（用 Blank 顶到底部，避免依赖 position 百分比）
       if (this.menuVisible) {
         Column() {
           Blank()
