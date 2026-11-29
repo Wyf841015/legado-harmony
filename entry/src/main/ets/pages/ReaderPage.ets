@@ -18,7 +18,11 @@
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
 import { common } from '@kit.AbilityKit';
-import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import {
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M
+} from '../theme/HmosTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
@@ -129,6 +133,14 @@ const FONT_SIZE_STEP: number = 1;
 const PANEL_RADIUS: number = 16;
 /** 进度条高度（vp） */
 const PROGRESS_HEIGHT: number = 4;
+
+/* 阅读器底部工具栏的动作序号（@Builder 不能收函数，靠序号分派） */
+const TOOL_BACK: number = 0;
+const TOOL_TOC: number = 1;
+const TOOL_TRANSLATE: number = 2;
+const TOOL_BOOKMARK: number = 3;
+const TOOL_SEARCH: number = 4;
+const TOOL_FONT: number = 5;
 
 @Entry
 @Component
@@ -1922,6 +1934,111 @@ export struct ReaderPage {
     return Math.max(0, Math.round(rules[ruleIndex].borderRadius));
   }
 
+  /**
+   * 阅读器底部工具栏的一项：图标在上、文字在下、等宽平分。
+   * 与底部导航（ui/BottomNav）同一套视觉标准，只是尺寸小一号（这里要挤 6 项）。
+   *
+   * 参数用**序号**而不是回调：ArkTS 的 @Builder 不能收函数类型参数（CONVENTIONS §0），
+   * 点击后按序号分派到 onReaderTool。
+   */
+  @Builder
+  readerTool(id: number) {
+    Column({ space: 2 }) {
+      if (this.toolIcon(id).length > 0) {
+        HIcon({
+          name: this.toolIcon(id),
+          iconSize: 22,
+          color: this.toolAccent(id) ? this.vm.accentColor() : this.vm.panelForeground()
+        })
+      } else {
+        // Aa 没有系统 Symbol，直接用字形（上游 legado 也是文字 Aa）
+        Text('Aa')
+          .fontSize(20)
+          .fontWeight(FontWeight.Medium)
+          .height(22)
+          .fontColor(this.toolAccent(id) ? this.vm.accentColor() : this.vm.panelForeground())
+      }
+      Text(this.toolLabel(id))
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.toolAccent(id) ? this.vm.accentColor() : this.vm.secondaryColor())
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .height(HMOS_TOUCH_TARGET_MIN)
+    .justifyContent(FlexAlign.Center)
+    .accessibilityDescription(this.toolLabel(id))
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+    .onClick(() => {
+      this.onReaderTool(id);
+    })
+  }
+
+  private toolLabel(id: number): string {
+    if (id === TOOL_BACK) {
+      return '返回';
+    }
+    if (id === TOOL_TOC) {
+      return '目录';
+    }
+    if (id === TOOL_TRANSLATE) {
+      return '翻译';
+    }
+    if (id === TOOL_BOOKMARK) {
+      return '书签';
+    }
+    if (id === TOOL_SEARCH) {
+      return '搜正文';
+    }
+    return '字号';
+  }
+
+  private toolIcon(id: number): string {
+    if (id === TOOL_BACK) {
+      return 'back';
+    }
+    if (id === TOOL_TOC) {
+      return 'list';
+    }
+    if (id === TOOL_TRANSLATE) {
+      return 'dictionary';
+    }
+    if (id === TOOL_BOOKMARK) {
+      return 'bookmark';
+    }
+    if (id === TOOL_SEARCH) {
+      return 'search';
+    }
+    return '';
+  }
+
+  /** 「返回」是退出类动作，用前景色；其余是工具，用强调色 */
+  private toolAccent(id: number): boolean {
+    return id !== TOOL_BACK;
+  }
+
+  private onReaderTool(id: number): void {
+    if (id === TOOL_BACK) {
+      this.persistAndLeave();
+    } else if (id === TOOL_TOC) {
+      this.openToc();
+    } else if (id === TOOL_TRANSLATE) {
+      this.menuVisible = false;
+      this.openTranslate();
+    } else if (id === TOOL_BOOKMARK) {
+      this.addBookmarkHere();
+    } else if (id === TOOL_SEARCH) {
+      this.openSearchContent();
+    } else {
+      this.openSettings();
+    }
+  }
+
+  /** 底部安全区（vp）：悬浮面板要靠它避开手势条 */
+  private navInsetVp(): number {
+    const h: number = AppStorage.get<number>('navigationBarHeightVp') ?? 0;
+    return h > 0 ? Math.min(h, 8) : 6;
+  }
+
   @Builder
   navTitle() {
     Column() {
@@ -2721,63 +2838,17 @@ export struct ReaderPage {
           Blank()
           // 底栏面板：上面一行是常用入口，下面一行是章节进度
           Column() {
-            Row({ space: 20 }) {
-              Row({ space: 4 }) {
-                HIcon({ name: 'back', iconSize: 16, color: this.vm.panelForeground() })
-                Text('返回')
-                  .fontSize(14)
-                  .fontColor(this.vm.panelForeground())
-              }
-              .height(TOUCH_TARGET)
-              .padding({ left: 4, right: 4 })
-              .onClick(() => {
-                this.persistAndLeave();
-              })
-              Text('目录')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.openToc();
-                })
-              Text('翻译')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.menuVisible = false;
-                  this.openTranslate();
-                })
-              Text('书签')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.addBookmarkHere();
-                })
-              Text('搜正文')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.openSearchContent();
-                })
-              Text('Aa 字号')
-                .fontSize(14)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 4, right: 4 })
-                .onClick(() => {
-                  this.openSettings();
-                })
-              Blank()
+            Row() {
+              this.readerTool(TOOL_BACK)
+              this.readerTool(TOOL_TOC)
+              this.readerTool(TOOL_TRANSLATE)
+              this.readerTool(TOOL_BOOKMARK)
+              this.readerTool(TOOL_SEARCH)
+              this.readerTool(TOOL_FONT)
             }
             .width('100%')
-            .padding({ left: 8, right: 8, top: 4 })
+            .alignItems(VerticalAlign.Center)
+            .padding({ top: 6, bottom: 2 })
 
             Row() {
               Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
@@ -2835,9 +2906,16 @@ export struct ReaderPage {
           .padding({ left: 8, right: 8 })
           }
           .width('100%')
-          .backgroundColor(this.vm.panelColor())
-          .borderRadius({ topLeft: PANEL_RADIUS, topRight: PANEL_RADIUS })
-          .shadow({ radius: 6, color: 0x33000000, offsetY: -2 })
+          // 与底部导航同一套标准：悬浮胶囊 + 半透明底 + 沉浸光感材质。
+          // 底色**必须半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）。
+          // 阅读器里文字要保证可读，所以 alpha 取 0.9（比底部导航的 0.72 更实一点）。
+          .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.9))
+          .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
+          .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })
+          .clip(true)
+          .margin({ left: 16, right: 16, bottom: 12 + this.navInsetVp() })
         }
         .width('100%')
         .height('100%')
