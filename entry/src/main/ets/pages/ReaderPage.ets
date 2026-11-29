@@ -189,6 +189,19 @@ class UcTextMeasurer implements TextMeasurer {
 }
 
 /**
+ * 这个目录条目是不是真章节。
+ *
+ * 书源的目录里常混着「捧场名单」「活动汇总」这类公告条目，它们和章节用同一套
+ * 样式列出来，层级看不出来。这里按标题是否含「第 X 章」粗判，非章节条目压成次要色。
+ */
+function isChapterTitle(title: string): boolean {
+  if (title.length === 0) {
+    return false;
+  }
+  return /第\s*[0-9一二三四五六七八九十百千零〇两]+\s*[章节回卷]/.test(title);
+}
+
+/**
  * 书签时间戳的短格式（月-日 时:分）。
  * 模块级函数，不能写进 build()。
  */
@@ -2621,11 +2634,16 @@ export struct ReaderPage {
         Column() {
           // 目录 / 书签 两个页签。书签以前只能加、看不到，浏览入口缺失
           Row() {
+            // 选中态原来只靠颜色区分，太弱；给当前页签加一条下划线
             Text('目录')
               .fontSize(15)
               .fontColor(this.tocTab === 0 ? this.vm.accentColor() : this.vm.secondaryColor())
               .height(TOUCH_TARGET)
               .padding({ left: 16, right: 16 })
+              .border({
+                width: { bottom: this.tocTab === 0 ? 2 : 0 },
+                color: this.vm.accentColor()
+              })
               .onClick(() => {
                 this.tocTab = 0;
               })
@@ -2634,6 +2652,10 @@ export struct ReaderPage {
               .fontColor(this.tocTab === 1 ? this.vm.accentColor() : this.vm.secondaryColor())
               .height(TOUCH_TARGET)
               .padding({ left: 16, right: 16 })
+              .border({
+                width: { bottom: this.tocTab === 1 ? 2 : 0 },
+                color: this.vm.accentColor()
+              })
               .onClick(() => {
                 this.tocTab = 1;
                 this.loadBookMarks();
@@ -2663,7 +2685,8 @@ export struct ReaderPage {
                   console.error('[ReaderPage] 刷新目录失败: ' + `${raw}`);
                 });
               })
-            Text(this.vm.contentSourceText())
+            // 原来孤零零一个「缓存」，看不出是正文来源还是可点的动作
+            Text('正文：' + this.vm.contentSourceText())
               .fontSize(12)
               .fontColor(this.vm.secondaryColor())
           }
@@ -2714,7 +2737,9 @@ export struct ReaderPage {
                   Text(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
                     .fontSize(16)
                     .fontColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
-                      ? this.vm.accentColor() : this.vm.textColor())
+                      ? this.vm.accentColor()
+                      : (isChapterTitle(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
+                        ? this.vm.textColor() : this.vm.secondaryColor()))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
@@ -2723,7 +2748,7 @@ export struct ReaderPage {
                 .height(TOUCH_TARGET)
                 .padding({ left: 16, right: 16 })
                 .backgroundColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
-                  ? this.vm.accentColor() : 0x00000000)
+                  ? this.vm.accentColor() : (0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF)))
                 .opacity(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
                   ? TOC_ACTIVE_OPACITY : 1)
                 .onClick(() => {
@@ -2735,12 +2760,14 @@ export struct ReaderPage {
           .width('100%')
           .layoutWeight(1)
           .scrollBar(BarState.Auto)
-          .backgroundColor(this.vm.panelColor())
+          // 最后一条原来紧贴手势条，留出底部安全区
+          .padding({ bottom: 12 })
+          .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
           }
         }
         .width('100%')
         .height('100%')
-        .backgroundColor(this.vm.panelColor())
+        .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
   }
 
   /** 目录弹窗的「书签」页签：本书书签列表，点一下跳过去 */
@@ -2760,7 +2787,7 @@ export struct ReaderPage {
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
-      .backgroundColor(this.vm.panelColor())
+      .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
     } else {
       List() {
         ForEach(this.bookMarks, (mark: Bookmark) => {
@@ -2791,6 +2818,7 @@ export struct ReaderPage {
             .width('100%')
             .padding({ left: 16, right: 16, top: 10, bottom: 10 })
             .alignItems(HorizontalAlign.Start)
+            .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
             .onClick(() => {
               this.jumpToBookmark(mark);
             })
@@ -2800,7 +2828,7 @@ export struct ReaderPage {
       .width('100%')
       .layoutWeight(1)
       .scrollBar(BarState.Auto)
-      .backgroundColor(this.vm.panelColor())
+      .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
     }
   }
 
@@ -3616,6 +3644,12 @@ export struct ReaderPage {
       height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : (this.sheetMode === 4 ? 520 : 460)),
       dragBar: true,
       showClose: true,
+      // 半模态容器的底色由这里决定 —— 原来没设，吃系统默认，
+      // 浅色主题下弹出来就是一块黑底。内部 Column 的底色压不过它。
+      // panelBackground 带 85% 透明度（0xD9），铺在半模态容器上会透出正文文字，
+      // 这里把 alpha 顶到 FF 再用
+      backgroundColor: 0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF),
+      blurStyle: BlurStyle.NONE,
       title: {
         title: this.sheetMode === 1
           ? `目录（${this.vm.chapterCount}）`
