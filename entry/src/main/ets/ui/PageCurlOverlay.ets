@@ -41,8 +41,15 @@ function rgbaOf(argb: number, alphaScale: number): string {
 
 @Component
 export struct PageCurlOverlay {
-  /** 当前页快照；null = 还没抓到（此时整层不画，等于无效果） */
-  snapshot: image.PixelMap | null = null;
+  /**
+   * 当前页快照；null = 还没抓到（此时整层不画，等于无效果）。
+   *
+   * 必须走 @StorageLink 而不是普通成员：普通成员只在组件初次创建时赋值，
+   * 父组件的 @State 后来抓到了 PixelMap，这里读到的还是 null —— draw() 每帧
+   * 都在开头 return，折页自然一次都画不出来。PixelMap 也不能用 @Prop（会深拷贝）。
+   * 官方 PageFlip 示例同样用 @StorageLink('pagePixelMap') 传这个值。
+   */
+  @StorageLink('readerCurlSnapshot') snapshot: image.PixelMap | null = null;
   /** 快照版本号：变化时重绘 */
   @Prop @Watch('redraw') snapshotRev: number = 0;
   /** 触点（vp） */
@@ -84,6 +91,10 @@ export struct PageCurlOverlay {
     } catch (e) {
       return;
     }
+    // 诊断：确认 draw 是否被调用、贴图和触点是否就绪
+    console.info('[CURL] draw active=' + this.active + ' snap=' + (this.snapshot !== null) +
+      ' tx=' + Math.round(this.touchX) + ' cx=' + Math.round(this.cornerX) +
+      ' w=' + Math.round(w) + ' rev=' + this.snapshotRev);
     if (!this.active || this.snapshot === null || w <= 0 || h <= 0) {
       return;
     }
@@ -91,6 +102,7 @@ export struct PageCurlOverlay {
     // 这一帧画下去是「整页纸背 + 阴影」，看着就是一屏灰。
     // 直接留空让下层的真实邻页露出来 —— 官方 PageFlip 示例同样在绘制区域出窗口时停手。
     if (Math.abs(this.touchX - this.cornerX) >= w - 2) {
+      console.info('[CURL] guarded: span=' + Math.round(Math.abs(this.touchX - this.cornerX)) + ' w=' + Math.round(w));
       return;
     }
     const frame: PageCurlFrame | null = PageCurlGeometry.calculate(

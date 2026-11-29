@@ -45,8 +45,11 @@ export const READER_LINE_SPACING_MAX: number = 3.0;
 /** 行距默认倍数：指南「默认行高」S 级推荐 1.9 倍字号（范围 1.5~2.3） */
 export const READER_LINE_SPACING_DEFAULT: number = 1.9;
 
-/** 段距上下限（vp） */
-export const READER_PARAGRAPH_SPACING_MIN: number = 0;
+/**
+ * 段距上下限（vp）。
+ * 下限取 -1 是为了放过「跟随行高」哨兵值；真正参与布局的取值由 paragraphGap() 决定。
+ */
+export const READER_PARAGRAPH_SPACING_MIN: number = -1;
 export const READER_PARAGRAPH_SPACING_MAX: number = 32;
 /**
  * 段距默认值（vp）。-1 = 跟随行高（指南：段间距取行高的一半）。

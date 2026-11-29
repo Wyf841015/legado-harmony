@@ -1848,8 +1848,16 @@ export class ReadBookViewModel {
       svm.setPagePadding(this.pagePadding);
       svm.setFirstLineIndent(this.firstLineIndent);
       svm.setChineseConvert(this.chineseConvert);
+      // 字体和背景色原来漏写 —— save() 会把 load() 读到的旧值原样写回，
+      // 于是字体、颜色怎么改都不落盘（字号/行距那些能存纯粹是因为这里列了）。
+      svm.setFontId(this.fontFamily);
+      svm.setReaderThemeMode(this.themeMode);
       svm.save();
+      console.info('[SETTINGS] saved fs=' + this.fontSize + ' ls=' + this.lineSpacing +
+        ' ps=' + this.paragraphSpacing + ' pad=' + this.pagePadding +
+        ' indent=' + this.firstLineIndent + ' ready=' + PrefsSettingsStore.isReady());
     } catch (raw) {
+      console.error('[SETTINGS] save failed: ' + reasonOf(raw));
       this.noticeText = '设置保存失败：' + reasonOf(raw);
     }
   }

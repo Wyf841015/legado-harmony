@@ -216,6 +216,8 @@ export struct ReaderPage {
   @State private pageIndex: number = 0;
   /** 换章进行中（异步取内容期间挡住后续翻页，防止一次手势连跳多章） */
   private chapterTurning: boolean = false;
+  /** 节流重排的定时器句柄（-1 = 没有待执行的） */
+  private repaginateTimer: number = -1;
   @State private clockText: string = '';
   @State private batteryPct: number = -1;
   private clockTimer: number = -1;
@@ -562,7 +564,10 @@ export struct ReaderPage {
     componentSnapshot.get('readerPageSurface')
       .then((pm: image.PixelMap): void => {
         this.curlSnapshot = pm;
+        // 折页层通过 @StorageLink 拿这张图（普通成员传不过去，见 PageCurlOverlay 注释）
+        AppStorage.setOrCreate('readerCurlSnapshot', pm);
         this.curlSnapshotRev = this.curlSnapshotRev + 1;
+        console.info('[CURL] snapshot ok rev=' + this.curlSnapshotRev);
       })
       .catch((raw: ESObject): void => {
         console.warn('[TURN] snapshot failed: ' + `${raw}`);
@@ -1006,6 +1011,8 @@ export struct ReaderPage {
   private cyclePageFlip(): void {
     const next: number = (this.pageFlip + 1) % 8;
     this.pageFlip = next;
+    // 只写设置本体：以前这里还额外写了顶层的 readerPageFlipMode，两份会失步
+    // （实测 prefs 里顶层 6、readingSettings 里 7），重启后按哪个来全看加载顺序。
     AppStorage.setOrCreate('readerPageFlipMode', next);
     // 写进设置本体（SettingsViewModel + 落盘 store），与设置页共用同一份配置
     try {
@@ -1931,6 +1938,21 @@ export struct ReaderPage {
   }
 
   /** 字号 ± */
+  /**
+   * 节流重排：滑杆 onDrag 会连续回调，每次整章重新分页会卡顿，
+   * 停手 150ms 后统一排一次。
+   */
+  private repaginateDebounced(): void {
+    if (this.repaginateTimer !== -1) {
+      clearTimeout(this.repaginateTimer);
+    }
+    this.repaginateTimer = setTimeout((): void => {
+      this.repaginateTimer = -1;
+      this.repaginate(true);
+      this.contentHeight = this.totalPages() * this.viewportHeight;
+    }, 150);
+  }
+
   private changeFontSize(step: number): void {
     // 字号变了每页能放的字就变了，必须重排（保住百分比位置）
     this.vm.stepFontSize(step);
@@ -2559,7 +2581,10 @@ export struct ReaderPage {
                 .width('100%')
                 .selectedColor(this.vm.accentColor())
                 .onChange((value: number) => {
+                  // 行高变了每页能放的行数就变了，必须重排 —— 只存盘不重排的话
+                  // 正文不会有任何变化，看着就像设置既没生效也没保存
                   this.vm.setLineSpacing(value);
+                  this.repaginateDebounced();
                 })
             }
             .width('100%')
@@ -2581,6 +2606,7 @@ export struct ReaderPage {
                 .selectedColor(this.vm.accentColor())
                 .onChange((value: number) => {
                   this.vm.setParagraphSpacing(value);
+                  this.repaginateDebounced();
                 })
             }
             .width('100%')
@@ -3104,7 +3130,7 @@ export struct ReaderPage {
       // ②.5 仿真折页层：盖在正文上，只画「被折起来的那部分」，其余透明露出邻页
       if (this.isCurlMode()) {
         PageCurlOverlay({
-          snapshot: this.curlSnapshot,
+          // snapshot 走 @StorageLink，不能当构造参数传（ArkTS 禁止初始化 @StorageLink）
           snapshotRev: this.curlSnapshotRev,
           touchX: this.curlTouchX,
           touchY: this.curlTouchY,
