@@ -194,6 +194,9 @@ const PROGRESS_HEIGHT: number = 4;
 /* 阅读器底部工具栏的动作序号（@Builder 不能收函数，靠序号分派） */
 const TOOL_BACK: number = 0;
 const TOOL_TOC: number = 1;
+/** 进度条跳章跨度超过该值先确认（上游 confirm_skip_to_chapter） */
+const SKIP_CONFIRM_THRESHOLD: number = 10;
+
 const TOOL_TRANSLATE: number = 2;
 const TOOL_BOOKMARK: number = 3;
 const TOOL_SEARCH: number = 4;
@@ -361,6 +364,8 @@ export struct ReaderPage {
   private autoTurnTimer: number = -1;
   /** 翻译面板 */
   @State private translateVisible: boolean = false;
+  /** 待确认的跳章目标（-1 = 没有待确认跳转；上游 confirm_skip_to_chapter） */
+  @State private pendingJump: number = -1;
   @State private translating: boolean = false;
   @State private translateTip: string = '';
   @State private translateText: string = '';
@@ -1589,6 +1594,22 @@ export struct ReaderPage {
       return;
     }
     const target: number = Math.round((percent / 100) * (this.vm.chapterCount - 1));
+    // 跨度过大时先确认，避免拖进度条误触跳到几十章之外（上游 confirm_skip_to_chapter）
+    if (Math.abs(target - this.vm.chapterIndex) > SKIP_CONFIRM_THRESHOLD) {
+      this.pendingJump = target;
+      return;
+    }
+    await this.vm.jumpToChapter(target);
+    this.afterChapterLoaded();
+  }
+
+  /** 确认跳章（弹窗点「跳转」） */
+  private async confirmPendingJump(): Promise<void> {
+    const target: number = this.pendingJump;
+    this.pendingJump = -1;
+    if (target < 0) {
+      return;
+    }
     await this.vm.jumpToChapter(target);
     this.afterChapterLoaded();
   }
@@ -1979,6 +2000,37 @@ export struct ReaderPage {
     }
   }
 
+  /**
+   * 重新翻译本章（上游 retranslate_chapter + retranslate_confirm）。
+   * 先清掉翻译缓存，否则 Batcher 直接命中缓存，用户会觉得「点了没变化」。
+   */
+  private async retranslateChapter(): Promise<void> {
+    if (this.translating) {
+      return;
+    }
+    this.translateCache.clear();
+    this.translateText = '';
+    this.translateTip = '正在重新翻译…';
+    await this.translateChapter();
+  }
+
+  /** 用系统浏览器打开当前章节原文（上游 use_browser_open） */
+  private openChapterInBrowser(): void {
+    const url: string = this.vm.chapterUrlAt(this.vm.chapterIndex);
+    if (url.length === 0) {
+      ToastHelper.short('当前章节没有可打开的地址');
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: url
+    }).catch((e: Error) => {
+      ToastHelper.short(`打开浏览器失败：${e.message}`);
+    });
+  }
+
   /** 翻译面板内容 */
   @Builder
   dictSheetContent() {
@@ -2130,17 +2182,33 @@ export struct ReaderPage {
       .padding({ left: 16, right: 16 })
       .alignItems(VerticalAlign.Center)
 
-      Button(this.translating ? '翻译中…' : '翻译本章')
-        .buttonStyle(ButtonStyleMode.EMPHASIZED)
-        .width('90%')
-        .height(40)
-        .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .margin({ top: 10 })
-        .enabled(!this.translating)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => {
-          this.translateChapter();
-        })
+      Row() {
+        Button(this.translating ? '翻译中…' : '翻译本章')
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
+          .layoutWeight(1)
+          .height(40)
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .enabled(!this.translating)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .onClick((): void => {
+            this.translateChapter();
+          })
+        // 重新翻译（上游 retranslate_chapter）：清缓存后重跑，解决「结果没变化」
+        Button('重新翻译')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .layoutWeight(0.6)
+          .height(40)
+          .margin({ left: 10 })
+          .enabled(!this.translating)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .onClick((): void => {
+            this.retranslateChapter().catch((e: Error) => {
+              this.translateTip = `重新翻译失败：${e.message}`;
+            });
+          })
+      }
+      .width('90%')
+      .margin({ top: 10 })
 
       if (this.translateTip.length > 0) {
         Text(this.translateTip)
@@ -3055,6 +3123,15 @@ export struct ReaderPage {
                   }
                 })
             }
+            // 用浏览器打开当前章节（上游 use_browser_open）
+            Text('浏览器')
+              .fontSize(14)
+              .fontColor(this.vm.accentColor())
+              .height(TOUCH_TARGET)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.openChapterInBrowser();
+              })
             Text(this.refreshingChapter ? '重取中…' : '重取本章')
               .fontSize(14)
               .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())
@@ -3796,6 +3873,60 @@ export struct ReaderPage {
           edgeHighlightColor: this.edgeHighlightColor(),
           active: this.curlActive
         })
+      }
+
+      // ②' 跳章确认（上游 confirm_skip_to_chapter）：进度条拖动跨度过大时先问一句
+      if (this.pendingJump >= 0) {
+        Column() {
+          Column() {
+            Text('确认跳章')
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.vm.panelForeground())
+              .margin({ bottom: 10 })
+            Text(`从第 ${this.vm.chapterIndex + 1} 章跳到第 ${this.pendingJump + 1} 章，跨度 ${Math.abs(this.pendingJump - this.vm.chapterIndex)} 章。`)
+              .fontSize(13)
+              .fontColor(this.vm.secondaryColor())
+              .margin({ bottom: 18 })
+            Row() {
+              Text('取消')
+                .fontSize(15)
+                .fontColor(this.vm.panelForeground())
+                .height(TOUCH_TARGET)
+                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+                .borderRadius(HMOS_RADIUS_BUTTON)
+                .backgroundColor(this.vm.backgroundColor())
+                .onClick((): void => {
+                  this.pendingJump = -1;
+                })
+              Text('跳转')
+                .fontSize(15)
+                .fontColor(this.vm.accentColor())
+                .height(TOUCH_TARGET)
+                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+                .borderRadius(HMOS_RADIUS_BUTTON)
+                .backgroundColor(this.vm.backgroundColor())
+                .margin({ left: 12 })
+                .onClick((): void => {
+                  this.confirmPendingJump().catch((raw: ESObject): void => {
+                    console.error('[ReaderPage] 跳章失败: ' + `${raw}`);
+                  });
+                })
+            }
+            .width('100%')
+          }
+          .width('82%')
+          .padding(20)
+          .backgroundColor(this.vm.backgroundColor())
+          .borderRadius(PANEL_RADIUS)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Color.Black)
+        .opacity(0.92)
       }
 
       // ②' 护眼叠加层：盖在正文上、菜单下，且**不吃点击**（hitTest Transparent）
