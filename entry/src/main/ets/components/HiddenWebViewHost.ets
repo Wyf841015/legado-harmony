@@ -42,21 +42,43 @@ export struct HiddenWebViewHost {
         }
         // 上游 BackstageWebView 在 onPageEnd 后 postDelayed(1000 + delayTime) 再取 DOM，
         // Nuxt/Vue 的 hydration 是异步的，太早取还是空容器。这里固定 1200ms 兜底。
+        // 上游：postDelayed(1000 + webViewDelayTime) 后取 DOM。
+        // 书源给了 webViewDelayTime 就用它（下限仍兜到 1000ms，太快取到的是空容器）。
+        const wait: number = req.delayMs > 0 ? Math.max(1000, req.delayMs + 1000) : 1200;
         setTimeout((): void => {
           const pending = WebViewFetcher.instance().currentPendingRequest();
           if (pending === null || pending.requestId !== req.requestId) {
             return;
           }
-          this.controller.runJavaScript('document.documentElement.outerHTML',
-            (err: Error, html: string): void => {
-              if (err !== null && err !== undefined) {
-                WebViewFetcher.instance().resolveRender(req.requestId, '', '', err.message);
-              } else {
-                WebViewFetcher.instance().resolveRender(req.requestId, html,
-                  this.controller.getUrl(), '');
+          // webJs 优先：上游语义是「执行 webJs，结果是这一页的内容」，
+          // 书源常写 `document.querySelector('.x').innerHTML`，要的是脚本结果不是整页。
+          const script: string = req.js.trim().length > 0
+            ? req.js
+            : 'document.documentElement.outerHTML';
+          this.controller.runJavaScript(script, (err: Error, result: string): void => {
+            if (err !== null && err !== undefined) {
+              // webJs 出错时退回整页 DOM：至少书源还能按 CSS 规则自己取，
+              // 比直接失败要好；错误信息带回去让上层能看出发生了什么。
+              if (req.js.trim().length > 0) {
+                this.controller.runJavaScript('document.documentElement.outerHTML',
+                  (err2: Error, full: string): void => {
+                    const note: string = err2 !== null && err2 !== undefined
+                      ? `webJs 执行失败：${err.message}；整页取回也失败：${err2.message}`
+                      : `webJs 执行失败，已回退整页 DOM：${err.message}`;
+                    WebViewFetcher.instance().resolveRender(req.requestId,
+                      err2 !== null && err2 !== undefined ? '' : full,
+                      this.controller.getUrl(), note);
+                  });
+                return;
               }
-            });
-        }, 1200);
+              WebViewFetcher.instance().resolveRender(req.requestId, '', '', err.message);
+            } else {
+              WebViewFetcher.instance().resolveRender(req.requestId,
+                result === null || result === undefined ? '' : result,
+                this.controller.getUrl(), '');
+            }
+          });
+        }, wait);
       })
       .onErrorReceive((event: Object): void => {
         const req = WebViewFetcher.instance().currentPendingRequest();

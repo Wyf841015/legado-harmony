@@ -1727,12 +1727,13 @@ export class JsInterp {
       case 'openUrl':
       case 'open':
       case 'openWeb':
-      case 'showBrowser':
       case 'reLoginView':
       case 'reUiView':
       case 'upLoginData':
       case 'getVerificationCode':
       case 'getWebViewUA':
+        // 后台 WebView 的 UA：与请求 UA 保持一致即可（书源用它拼 header）
+        return JsValue.ofStr((this.host !== null) ? this.host.hostUserAgent() : '');
       case 'openVideoPlayer':
       case 'openBook':
       case 'searchBook':
@@ -1747,6 +1748,28 @@ export class JsInterp {
         throw new JsEvalError(`java.${method}() 尚未实现（涉及文件/渠道特定能力）`);
       case 'ajaxTestAll':
         return this.javaAjaxAll(args);
+      // ═════════ WebView 系 ═════════
+      //
+      // java.webView(html, url, js) 的语义是「把 html 塞进 WebView、执行 js、返回结果」。
+      // 同步求值器里做不到：ArkWeb 的 runJavaScript 只有回调形态，无法同步等结果，
+      // 而引擎这一层也没有 WebView 句柄。硬做只能返回错的空串，比抛错更难查。
+      //
+      // 但这条不完全是死路：书源里 webView 选项（{"url":..., "webView":true, "webJs":...}）
+      // 已经在 AnalyzeUrl.send() 里由 HiddenWebViewHost 真正渲染过了，webJs 也会执行，
+      // 所以大部分声明式用法不依赖这个 JS 方法。真正调用 java.webView() 的源
+      // （3 个源）会拿到明确错误。
+      case 'webView':
+        throw new JsEvalError(
+          'java.webView() 在同步规则求值里不可用（ArkWeb 只能异步执行 JS）。' +
+          '如果该源是为了渲染动态页面，用请求选项 {"webView":true,"webJs":"..."} 代替');
+      // java.startBrowserAwait(url, js) / startBrowser(url, js)：调起前台浏览器，
+      // 等用户操作完再执行 js 取结果。这需要真实 UI 交互，后台求值不可能完成。
+      case 'startBrowserAwait':
+      case 'startBrowser':
+      case 'showBrowser':
+        throw new JsEvalError(
+          `java.${method}() 需要用户在前台浏览器里手动操作，规则求值中无法完成。` +
+          '请改用网页登录（书源登录页）或 {\"webView\":true} 选项');
       // ── 网络（走 native 同步 HTTP）──
       case 'ajax':
       case 'connect':

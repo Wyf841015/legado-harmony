@@ -169,9 +169,9 @@ export class UrlOption {
   origin: string = '';
   /** 重试次数（额外次数） */
   retry: number = 0;
-  /** 是否走后置 WebView（鸿蒙侧不生效，仅保留） */
+  /** 是否走后置 WebView（由 HiddenWebViewHost 提供 ArkWeb 渲染能力） */
   webView: boolean = false;
-  /** WebView 里执行的 JS（不生效，仅保留） */
+  /** WebView 加载完后执行的 JS；结果替换 HTML（上游 webJs 语义） */
   webJs: string = '';
   /** 拿到响应后对 body 二次处理的 JS */
   bodyJs: string = '';
@@ -181,7 +181,7 @@ export class UrlOption {
   dnsIp: string = '';
   /** 服务器 ID（部分源用于登录域） */
   serverID: number = 0;
-  /** WebView 加载完成后的额外等待（ms，不生效） */
+  /** WebView 加载完成后的额外等待（ms，上游 webViewDelayTime） */
   webViewDelayTime: number = 0;
   /** 代理（书源 header 里的 proxy 键；HttpClient 不支持，仅保留） */
   proxy: string = '';
@@ -276,7 +276,7 @@ export class AnalyzeUrl {
   retry: number = 0;
   /** 是否走后置 WebView（不生效，仅保留） */
   useWebView: boolean = false;
-  /** WebView 里执行的 JS（不生效，仅保留） */
+  /** WebView 加载完后执行的 JS；结果替换 HTML（上游 webJs 语义） */
   webJs: string = '';
   /** 响应体二次处理 JS */
   bodyJs: string = '';
@@ -789,7 +789,8 @@ export class AnalyzeUrl {
       // webView:true：目录/正文页靠 JS 动态渲染（Nuxt/Vue SPA），静态 HTML 里
       // 章节容器是空的，必须用 ArkWeb 渲染后取 DOM。宿主未就绪时降级普通请求并
       // 在 warning 里说明，绝不假装成功。
-      const wf = await WebViewFetcher.instance().fetch(this.url, this.headerMap);
+      const wf = await WebViewFetcher.instance().fetch(this.url, this.headerMap,
+        this.webJs, this.webViewDelayTime);
       if (wf.ok) {
         resp = {
           ok: true,

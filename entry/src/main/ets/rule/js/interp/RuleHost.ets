@@ -77,6 +77,9 @@ export interface RuleHost {
   /** 当前书源配置的请求头，返回 "k: v" 行数组（对应 java.getHeaderMap） */
   hostGetHeaderMap(): string[];
 
+  /** 当前请求使用的 User-Agent（对应 java.getWebViewUA） */
+  hostUserAgent(): string;
+
   /** 重设当前解析用的 URL（对应 java.initUrl） */
   hostInitUrl(url: string): void;
 

@@ -1217,6 +1217,15 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     return this.deviceId;
   }
 
+  hostUserAgent(): string {
+    const ua: string | undefined = this.sourceHeaders.get('User-Agent');
+    if (ua !== undefined && ua.length > 0) {
+      return ua;
+    }
+    const uaLower: string | undefined = this.sourceHeaders.get('user-agent');
+    return uaLower !== undefined ? uaLower : '';
+  }
+
   hostGetHeaderMap(): string[] {
     const out: string[] = [];
     this.sourceHeaders.forEach((v: string, k: string): void => {

@@ -52,6 +52,7 @@ import {
 } from '../theme/ThemeTokens';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookRepository } from '../data/repository/BookRepository';
+import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 /** 书详情路由参数（ArkTS 要求对象字面量对应显式声明类型） */
@@ -870,6 +871,9 @@ struct SearchPage {
 
   build() {
     Column() {
+      // 后台 WebView 宿主：searchUrl 里带 webView:true 的书源需要它渲染动态页面，
+      // 没挂这个组件时 WebViewFetcher 拿不到渲染器，那些源只能降级成静态请求
+      HiddenWebViewHost()
       // ① 搜索条（防抖 / 清空 / 取消 / 历史下拉都由组件自带）
       Column() {
         SearchBar({

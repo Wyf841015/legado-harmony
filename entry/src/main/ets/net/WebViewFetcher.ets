@@ -19,11 +19,23 @@ export class WebViewRenderRequest {
   requestId: number = 0;
   url: string = '';
   headers: Map<string, string> = new Map<string, string>();
+  /**
+   * 渲染完成后要在 WebView 里执行的 JS（上游 webJs）。
+   * 执行结果**替换** HTML 交回调用方 —— 上游 BackstageWebView 就是这个语义：
+   * webJs 常常写成 `document.querySelector('.content').innerHTML`，
+   * 书源期望拿到的是脚本结果而不是整页 DOM。
+   */
+  js: string = '';
+  /** onPageEnd 之后额外等待（ms，上游 webViewDelayTime）；0 表示用默认 1200ms */
+  delayMs: number = 0;
 
-  constructor(requestId: number, url: string, headers: Map<string, string>) {
+  constructor(requestId: number, url: string, headers: Map<string, string>,
+    js: string = '', delayMs: number = 0) {
     this.requestId = requestId;
     this.url = url;
     this.headers = headers;
+    this.js = js;
+    this.delayMs = delayMs;
   }
 }
 
@@ -74,7 +86,8 @@ export class WebViewFetcher {
   }
 
   /** 请求渲染。返回 Promise，宿主 resolve 或超时后兑现。 */
-  fetch(url: string, headers: Map<string, string>): Promise<WebViewFetchResult> {
+  fetch(url: string, headers: Map<string, string>,
+    js: string = '', delayMs: number = 0): Promise<WebViewFetchResult> {
     return new Promise<WebViewFetchResult>((resolve): void => {
       const renderer: WebViewRenderer | null = this.renderer;
       if (renderer === null) {
@@ -93,7 +106,7 @@ export class WebViewFetcher {
       }, this.timeoutMs);
       this.pending.set(id, { resolve: resolve, timerId: timerId });
       // 先记当前请求，再交给宿主（宿主设 pageUrl 触发 onPageEnd 时会读它）
-      this.currentRequest = new WebViewRenderRequest(id, url, new Map<string, string>(headers));
+      this.currentRequest = new WebViewRenderRequest(id, url, new Map<string, string>(headers), js, delayMs);
       try {
         renderer(this.currentRequest);
       } catch (raw) {
@@ -109,7 +122,12 @@ export class WebViewFetcher {
   /** 宿主记录当前渲染请求（Web 组件 src 变化时调，onPageEnd 回调用） */
   setPendingRequest(reqId: number, url: string): void {
     const headers: Map<string, string> = new Map<string, string>();
-    this.currentRequest = new WebViewRenderRequest(reqId, url, headers);
+    // 保留原请求上的 js / delayMs：宿主重新设置 URL 只是为了触发重新加载，
+    // 不应该把 webJs 丢掉。
+    const prev: WebViewRenderRequest | null = this.currentRequest;
+    const js: string = (prev !== null && prev.requestId === reqId) ? prev.js : '';
+    const delay: number = (prev !== null && prev.requestId === reqId) ? prev.delayMs : 0;
+    this.currentRequest = new WebViewRenderRequest(reqId, url, headers, js, delay);
   }
 
   currentPendingRequest(): WebViewRenderRequest | null {

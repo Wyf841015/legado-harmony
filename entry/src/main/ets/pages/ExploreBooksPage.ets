@@ -25,6 +25,7 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { ExploreBooksViewModel, ExploreBookRow, ExploreBooksStatus } from '../viewmodel/ExploreBooksViewModel';
 import { ExploreKindRow, ExploreKindStatus } from '../viewmodel/ExploreViewModel';
 import { SearchBook } from '../core/SearchBook';
+import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const BOOK_INFO_PAGE_URL: string = 'pages/BookInfoPage';
@@ -368,6 +369,8 @@ struct ExploreBooksPage {
 
   build() {
     Column() {
+      // 后台 WebView 宿主：发现页的 exploreUrl 也可能带 webView:true
+      HiddenWebViewHost()
       this.headerBar()
       this.kindBar()
 
