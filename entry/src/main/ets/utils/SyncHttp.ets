@@ -76,7 +76,11 @@ export class SyncHttp {
     if (!SyncHttp.curlProbed) {
       SyncHttp.curlProbed = true;
       try {
-        SyncHttp.curlOk = entry.curlAvailable() === true;
+        // 先看自带 mbedTLS —— 设备上没有可 dlopen 的系统 TLS 库，
+        // 真正让 https 能用的是编译进来的 mbedTLS（静态链接在 libentry.so 里）。
+        const compiled: boolean = entry.tlsCompiledIn() === true;
+        const viaCurl: boolean = entry.curlAvailable() === true;
+        SyncHttp.curlOk = compiled || viaCurl;
       } catch (e) {
         SyncHttp.curlOk = false;
       }

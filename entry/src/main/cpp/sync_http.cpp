@@ -17,6 +17,7 @@
 #include <sys/time.h>
 
 #include "sync_http.h"
+#include "tls_http.h"
 
 namespace legado {
 
@@ -212,7 +213,15 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
     return "[synchttp] URL 无法解析：" + url;
   }
   if (u.https) {
-    return "[synchttp] 无可用 TLS 库，https 不支持（设备上没有可 dlopen 的 libcurl/libssl）";
+    // 走到这里说明调用方要求 raw socket 处理 https —— 用 mbedTLS 顶上
+    if (TlsCompiledIn()) {
+      SyncRequestOptions tlsOpt;
+      tlsOpt.url = url;
+      tlsOpt.userAgent = ua;
+      tlsOpt.timeoutMs = timeoutMs;
+      return HttpsRequest(tlsOpt);
+    }
+    return "[synchttp] 无可用 TLS 库，https 不支持";
   }
   struct addrinfo hints;
   memset(&hints, 0, sizeof(hints));
@@ -300,6 +309,36 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
 }
 
 std::string SyncRequest(const SyncRequestOptions& opt) {
+  // https 优先走自带的 mbedTLS（设备上没有可 dlopen 的系统 TLS 库）
+  if (opt.url.rfind("https://", 0) == 0) {
+    if (!TlsCompiledIn()) {
+      return "[synchttp] 构建未包含 mbedTLS，https 不可用：" + opt.url;
+    }
+    std::string current = opt.url;
+    for (int hop = 0; hop < 5; ++hop) {
+      SyncRequestOptions hopOpt = opt;
+      hopOpt.url = current;
+      std::string resp = HttpsRequest(hopOpt);
+      // 3xx：HttpsRequest 用 [redirect] 前缀回报 Location
+      if (resp.rfind("[redirect]", 0) == 0) {
+        std::string loc = resp.substr(10);
+        if (loc.empty()) {
+          return "";
+        }
+        if (loc.rfind("http://", 0) == 0) {
+          // 掉到明文，交给 raw socket
+          SyncRequestOptions plain = opt;
+          plain.url = loc;
+          return RawHttpGet(loc, opt.userAgent, opt.timeoutMs);
+        }
+        current = loc;
+        continue;
+      }
+      return resp;
+    }
+    return "[synchttp] https 重定向次数过多：" + opt.url;
+  }
+
   EnsureCurlProbed();
   if (CurlAvailable()) {
     CURL* h = g_curl.easy_init();

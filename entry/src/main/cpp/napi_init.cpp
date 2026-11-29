@@ -12,6 +12,7 @@
 #include "napi/native_api.h"
 #include "probe.h"
 #include "sync_http.h"
+#include "tls_http.h"
 
 namespace {
 
@@ -91,6 +92,13 @@ napi_value ProbeLibrariesNapi(napi_env env, napi_callback_info info) {
   return MakeString(env, legado::ProbeLibraries());
 }
 
+// tlsCompiledIn() —— mbedTLS 是否编进了本次构建
+napi_value TlsCompiledInNapi(napi_env env, napi_callback_info info) {
+  napi_value out = nullptr;
+  napi_get_boolean(env, legado::TlsCompiledIn(), &out);
+  return out;
+}
+
 // curlAvailable()
 napi_value CurlAvailableNapi(napi_env env, napi_callback_info info) {
   napi_value out = nullptr;
@@ -130,6 +138,7 @@ static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor desc[] = {
       {"probeLibraries", nullptr, ProbeLibrariesNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"curlAvailable", nullptr, CurlAvailableNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"tlsCompiledIn", nullptr, TlsCompiledInNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"syncRequest", nullptr, SyncRequestNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
