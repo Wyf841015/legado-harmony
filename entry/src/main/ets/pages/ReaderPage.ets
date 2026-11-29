@@ -2285,6 +2285,26 @@ export struct ReaderPage {
     });
   }
 
+  /**
+   * 删除一条书签。
+   *
+   * 阅读页的书签弹层原来只能看和跳，删不掉 —— 加错了书签只能去书签页处理。
+   * 这里按主键 time 删，删完立刻重载列表（弹层里的计数也跟着变）。
+   */
+  private deleteBookmark(mark: Bookmark): void {
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      const dao: BookmarkDao = new BookmarkDao(store);
+      return dao.deleteByTime(mark.time);
+    }).then((): void => {
+      this.loadBookMarks();
+      ToastHelper.short('已删除书签');
+      console.info('[BOOKMARK] delete ch=' + mark.chapterIndex + ' time=' + mark.time);
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('删除失败：' + `${raw}`);
+      console.warn('[BOOKMARK] 删除失败: ' + `${raw}`);
+    });
+  }
+
   /** 跳到书签所在位置 */
   private jumpToBookmark(mark: Bookmark): void {
     console.info('[BOOKMARK] tap ch=' + mark.chapterIndex + ' pos=' + mark.chapterPos
@@ -3122,6 +3142,15 @@ export struct ReaderPage {
                 Text(formatBookmarkTime(mark.time))
                   .fontSize(12)
                   .fontColor(this.vm.secondaryColor())
+                Text('\u2715')
+                  .fontSize(16)
+                  .fontColor(this.vm.secondaryColor())
+                  .width(TOUCH_TARGET)
+                  .height(TOUCH_TARGET)
+                  .textAlign(TextAlign.Center)
+                  .onClick(() => {
+                    this.deleteBookmark(mark);
+                  })
               }
               .width('100%')
               if (mark.bookText.length > 0) {

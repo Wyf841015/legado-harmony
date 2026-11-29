@@ -190,9 +190,17 @@ export class Book extends BaseBook {
    * 是否本地书。上游逻辑：type 为 0（老数据）时靠 origin 判定，
    * 否则看 local 位。
    */
+  /**
+   * 是否本地书。
+   *
+   * 先看 origin 标记：本地导入的书 origin 一定是 BOOK_LOCAL_TAG / webdav 前缀，
+   * 这个判据对历史数据也成立。早先只按 type 位判断，而导入时 type 只写了
+   * BOOK_TYPE_TEXT(8) 没或上 BOOK_TYPE_LOCAL(256)，导致本地书被判成网络书、
+   * 打开后一片空白。type 位判断保留作为兜底。
+   */
   isLocal(): boolean {
-    if (this.type === 0) {
-      return this.origin === BOOK_LOCAL_TAG || this.origin.startsWith(BOOK_WEBDAV_TAG);
+    if (this.origin === BOOK_LOCAL_TAG || this.origin.startsWith(BOOK_WEBDAV_TAG)) {
+      return true;
     }
     return this.isType(BOOK_TYPE_LOCAL);
   }

@@ -100,6 +100,9 @@ export class DbProvider {
       throw new Error(`DB_DOWNGRADE: 库版本 v${current} 高于应用支持版本 v${DB_VERSION}，`
         + '拒绝打开 —— 装回新版，或清数据（DbProvider.resetDatabase）');
     }
+    // 每次开库都过一遍（幂等，没有 % 的书名会被直接跳过）。
+    // 不能放进 createSchema —— 那只在全新建库时跑，老用户永远修不到。
+    await DbProvider.fixEncodedBookNames(store);
     return store;
   }
 
@@ -138,6 +141,42 @@ export class DbProvider {
   }
 
   /** 等 init 跑完再取库（仓储层并发初期用得到） */
+  /** 把历史上被百分号编码的书名解码回来（幂等） */
+  private static async fixEncodedBookNames(store: relationalStore.RdbStore): Promise<void> {
+    try {
+      const pred: relationalStore.RdbPredicates = new relationalStore.RdbPredicates('books');
+      const cols: Array<string> = ['bookUrl', 'name'];
+      const rs: relationalStore.ResultSet = await store.query(pred, cols);
+      const fixes: Array<string[]> = [];
+      while (rs.goToNextRow()) {
+        const url: string = rs.getString(rs.getColumnIndex('bookUrl'));
+        const name: string = rs.getString(rs.getColumnIndex('name'));
+        if (name.indexOf('%') < 0) {
+          continue;
+        }
+        let decoded: string = name;
+        try {
+          decoded = decodeURIComponent(name);
+        } catch (e) {
+          continue;
+        }
+        if (decoded !== name && decoded.length > 0) {
+          fixes.push([url, decoded]);
+        }
+      }
+      rs.close();
+      for (const pair of fixes) {
+        const upd: relationalStore.RdbPredicates = new relationalStore.RdbPredicates('books');
+        upd.equalTo('bookUrl', pair[0]);
+        const values: relationalStore.ValuesBucket = { 'name': pair[1] };
+        await store.update(values, upd);
+        console.info('[DB] 书名解码: ' + pair[0].substring(pair[0].length - 24) + ' -> ' + pair[1]);
+      }
+    } catch (raw) {
+      console.warn('[DB] 书名解码失败（忽略）: ' + `${raw}`);
+    }
+  }
+
   static async awaitStore(): Promise<relationalStore.RdbStore> {
     const inflight: Promise<relationalStore.RdbStore> | null = DbProvider.opening;
     if (inflight !== null) {

@@ -27,7 +27,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
 import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/LocalBookLoader';
-import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE } from '../core/Book';
+import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { FileUtils } from '../utils/FileUtils';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -81,7 +81,13 @@ function kindLabel(k: LocalBookKind): string {
   return '未知';
 }
 
-/** 取文件名（兼容 file:// URI 与普通路径） */
+/**
+ * 取文件名（兼容 file:// URI 与普通路径）。
+ *
+ * 文件选择器回来的 URI 是百分号编码的（file://.../盗墓笔记.txt 实际是
+ * %E7%9B%97%E5%A2%93...），不解码的话书架上就是一串 %XX —— 用户看到的
+ * 「文件名中文被编码了」就是这个。解码失败（非法转义）时退回原串，不能抛。
+ */
 function baseNameOf(path: string): string {
   let p: string = path;
   const q: number = p.indexOf('?');
@@ -89,7 +95,12 @@ function baseNameOf(path: string): string {
     p = p.substring(0, q);
   }
   const slash: number = p.lastIndexOf('/');
-  return slash >= 0 ? p.substring(slash + 1) : p;
+  const raw: string = slash >= 0 ? p.substring(slash + 1) : p;
+  try {
+    return decodeURIComponent(raw);
+  } catch (e) {
+    return raw;
+  }
 }
 
 @Entry
@@ -222,7 +233,10 @@ struct ImportLocalPage {
     book.author = this.editAuthor.trim();
     book.origin = BOOK_LOCAL_TAG;
     book.originName = '本地';
-    book.type = this.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT;
+    // 必须把 BOOK_TYPE_LOCAL 位或进去：上游是 `BookType.local or BookType.text`（264）。
+    // 只写 BOOK_TYPE_TEXT(8) 的话 isLocal() 里 (type & 256) == 0 判不出本地书，
+    // 阅读时就会拿书源去要正文 —— 本地书打开一片空白。
+    book.type = (this.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
     book.charset = this.toc.charset;
     book.intro = this.toc.intro;
     book.coverUrl = this.toc.coverPath;
@@ -295,7 +309,8 @@ struct ImportLocalPage {
           book.author = result.author;
           book.origin = BOOK_LOCAL_TAG;
           book.originName = '本地';
-          book.type = result.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT;
+          book.type = (result.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT)
+            | BOOK_TYPE_LOCAL;
           book.charset = result.charset;
           book.intro = result.intro;
           book.coverUrl = result.coverPath;

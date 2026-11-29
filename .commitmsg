@@ -1,0 +1,32 @@
+fix(reader): 书签可删除 + 本地书文件名解码 + 本地书无法阅读
+
+## 1. 书签缺少删除
+
+阅读页目录弹层的书签页签只能看和跳，删不掉 —— 加错了只能去独立书签页处理。
+每行补一个 ✕ 按钮，按主键 time 删，删完重载列表（页签计数跟着变）。
+
+## 2. 本地书文件名中文变成 %XX
+
+ImportLocalPage 的 baseNameOf 没做 URL 解码，而文件选择器返回的 URI 是
+百分号编码的，于是书名直接存成了 MTPhoto%E6%BF%80%E6%B4%BB%E7%A0%81。
+补 decodeURIComponent（非法转义时退回原串）。
+
+已导入的旧数据在 DbProvider.open 里做幂等修复（只处理还带 % 的书名）。
+放在 open 而不是 createSchema —— 后者只在全新建库时跑，老用户永远修不到。
+只改 name 不动 bookUrl：沙箱里文件的真实文件名就是编码后的那串。
+
+## 3. 本地书打开一片空白
+
+Book.isLocal() 原来只按 type 位判断，要求 (type & BOOK_TYPE_LOCAL) > 0。
+但导入时 type 只写了 BOOK_TYPE_TEXT(8) 没或上 local(256)，8 & 256 == 0，
+本地书被判成网络书 → 阅读时拿书源去要正文 → 一片空白。
+
+- 导入时补 local 位：上游 LocalBook.kt 是 BookType.local or BookType.text（264）
+- isLocal() 改为优先看 origin 标记（BOOK_LOCAL_TAG / webdav 前缀），
+  这样历史数据 type=8 也能正确识别，不用逼用户重导
+
+## 真机验证
+
+  库：MTPhoto%E6%BF%80%E6%B4%BB%E7%A0%81 → MTPhoto激活码（type=264）
+  打开本地书 fn_notify：[PAGE] repaginate pages=7 p0n=16，正文正常显示
+  测试：57 通过 / 0 失败
