@@ -2424,7 +2424,11 @@ export struct ReaderPage {
     const ratioBefore: number = this.totalPages() > 1
       ? this.pageIndex / (this.totalPages() - 1) : 0;
     const usableW: number = Math.max(80, this.viewportWidth - this.vm.bodyPaddingH() * 2);
-    const usableH: number = Math.max(80, this.viewportHeight - BODY_PADDING_V * 2);
+    // 每页顶部都留出标题那一行的高度：原来只有第 1 页因为 paragraphs[0] 是标题
+    // 而多占一行，第 2 页起没有，翻页时正文起始位置就从 y=364 跳到 y=267，
+    // 看起来像「翻页后上下空间变了」。统一预留后每页正文对齐。
+    const usableH: number = Math.max(80,
+      this.viewportHeight - BODY_PADDING_V * 2 - this.titleReservedHeight());
     const opt: PaginateOptions = {
       fontSize: this.vm.bodyFontSize(),
       lineHeight: this.vm.bodyLineHeight(),
@@ -2433,12 +2437,13 @@ export struct ReaderPage {
       paragraphGap: this.paragraphGap()
     };
     let measured: Pages = [];
+    const bodyParas: string[] = this.bodyParagraphs();
     try {
       const measurer: UcTextMeasurer = new UcTextMeasurer(this.getUIContext().getMeasureUtils());
-      measured = paginate(this.vm.paragraphs, measurer, opt);
+      measured = paginate(bodyParas, measurer, opt);
     } catch (e) {
       // 分页失败时退回「整章一页」，至少还能读
-      measured = [this.vm.paragraphs];
+      measured = [bodyParas];
     }
     this.pages = measured;
     const total: number = this.totalPages();
@@ -2490,6 +2495,29 @@ export struct ReaderPage {
       }
     }
     return acc;
+  }
+
+  /** 顶部给章节标题预留的高度（标题行 + 段距） */
+  private titleReservedHeight(): number {
+    return this.vm.bodyLineHeight() + this.paragraphGap();
+  }
+
+  /**
+   * 参与分页的正文段落（已剔掉开头那行章节标题）。
+   *
+   * 章节标题是 content processor 拼在 paragraphs[0] 的，如果让它跟着分页走，
+   * 就只有第 1 页会多占一行。标题改成固定渲染在顶部预留区，这里把它摘掉。
+   */
+  private bodyParagraphs(): string[] {
+    const all: string[] = this.vm.paragraphs;
+    if (all.length === 0) {
+      return all;
+    }
+    // 不再拿 vm.chapterTitle 去比对 all[0] —— 实测两者不完全相等（章节标题经过
+    // displayTitleOf 加工、段落里那份带着原始前后缀），比对不上就摘不掉，结果
+    // 预留区画一份标题、正文里又画一份。content processor 是无条件把标题拼在最前的，
+    // 这里直接跳过首段即可。
+    return all.length > 1 ? all.slice(1) : all;
   }
 
   /** 字符位置落在第几页（与 currentPageCharPos 互逆） */
@@ -3321,9 +3349,24 @@ export struct ReaderPage {
             Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
+                // 章节标题固定在预留区，只有第 1 页显示；其余页用同样高度占位。
+                // 不这样做的话第 1 页会因为标题多占一行，翻页时正文整体上跳一截。
+                if (this.vm.chapterTitle.length > 0) {
+                  Text(this.vm.chapterTitle)
+                    .width('100%')
+                    .height(this.titleReservedHeight())
+                    .fontSize(this.vm.bodyFontSize())
+                    .lineHeight(this.vm.bodyLineHeight())
+                    .letterSpacing(this.vm.bodyLetterSpacing())
+                    .fontFamily(this.vm.fontFamily)
+                    .fontColor(this.vm.titleColor())
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .visibility(this.pageIndex === 0 ? Visibility.Visible : Visibility.Hidden)
+                }
                 ForEach(this.currentPageParagraphs(), (paragraph: string, index: number) => {
-                  // 章标题只在该章第 1 页显示
-                  this.paragraphView(paragraph, this.pageIndex === 0 && index === 0,
+                  // 标题已在上面单独渲染，正文段落不再走标题样式
+                  this.paragraphView(paragraph, false,
                     `${chapterKey}-${this.pageIndex}`)
                 }, (paragraph: string, index: number) => `${chapterKey}-${this.pageIndex}-${index}`)
               }
