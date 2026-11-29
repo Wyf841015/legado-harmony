@@ -24,6 +24,7 @@ import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   BookSourceViewModel,
@@ -384,6 +385,55 @@ struct BookSourcePage {
     this.vm.enterEditMode();
     this.vm.toggleSelect(row.bookSourceUrl);
     this.syncRows();
+  }
+
+  /** 「允许发现 / 禁止发现」菜单文案（按当前状态取反） */
+  private exploreLabel(url: string): string {
+    const rows: SourceRow[] = this.vm.rows;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].bookSourceUrl === url) {
+        return rows[i].enabledExplore ? '禁止参与发现' : '允许参与发现';
+      }
+    }
+    return '切换发现状态';
+  }
+
+  /** 切换该源的发现开关 */
+  private toggleExplore(url: string): void {
+    let current: boolean = true;
+    const rows: SourceRow[] = this.vm.rows;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].bookSourceUrl === url) {
+        current = rows[i].enabledExplore;
+        break;
+      }
+    }
+    this.vm.setExploreEnabled(url, !current).then((ok: boolean): void => {
+      if (!ok) {
+        ToastHelper.short('切换失败（书源可能已删除）');
+        return;
+      }
+      this.notifyRowChanged(url);
+      ToastHelper.short(current ? '已禁止参与发现' : '已允许参与发现');
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 复制书源地址 */
+  private copySourceUrl(url: string): void {
+    if (url.length === 0) {
+      ToastHelper.short('地址为空');
+      return;
+    }
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url))
+      .then((): void => {
+        ToastHelper.short('书源地址已复制');
+      })
+      .catch((): void => {
+        ToastHelper.short('复制失败');
+      });
   }
 
   private openActionSheet(row: SourceRow): void {
@@ -1267,6 +1317,30 @@ struct BookSourcePage {
             }).catch((e: Error) => {
               ToastHelper.short(`打开失败：${e.message}`);
             });
+          },
+        })
+        // 允许 / 禁止参与发现（上游 enable_explore / disable_explore）
+        MdListItem({
+          title: this.exploreLabel(this.actionSheetUrl),
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            const url: string = this.actionSheetUrl;
+            this.closeActionSheet();
+            this.toggleExplore(url);
+          },
+        })
+        // 复制书源地址（导出/分享单条时最常用）
+        MdListItem({
+          title: '复制书源地址',
+          value: '',
+          showDivider: true,
+          colors: this.colors,
+          onItemClick: (): void => {
+            const url: string = this.actionSheetUrl;
+            this.closeActionSheet();
+            this.copySourceUrl(url);
           },
         })
         MdListItem({
