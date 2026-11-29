@@ -72,6 +72,16 @@ struct BookSourceEditPage {
   @State private contentMap: Map<string, string> = new Map<string, string>();
 
   /** 展开中的规则分组（0 基础 1 详情 2 目录 3 正文） */
+  /* ── 高级选项（对照上游 is_event_listener / custom_button / cookie / login） ── */
+  @State private eventListener: boolean = false;
+  @State private customButton: boolean = false;
+  /** 登录检查 JS（上游 login） */
+  @State private loginCheckJs: string = '';
+  /** 封面解析 JS */
+  @State private coverDecodeJs: string = '';
+  /** 书源变量说明（上游 set_source_variable 的备注部分） */
+  @State private variableComment: string = '';
+
   @State private openSection: number = 0;
   @State private saving: boolean = false;
   @State private loadError: string = '';
@@ -130,6 +140,11 @@ struct BookSourceEditPage {
       this.enabledExplore = source.enabledExplore;
       this.searchUrl = source.searchUrl;
       this.exploreUrl = source.exploreUrl;
+      this.eventListener = source.eventListener;
+      this.customButton = source.customButton;
+      this.loginCheckJs = source.loginCheckJs;
+      this.coverDecodeJs = source.coverDecodeJs;
+      this.variableComment = source.variableComment;
       this.searchMap = searchRuleToMap(source);
       this.bookInfoMap = bookInfoRuleToMap(source);
       this.tocMap = tocRuleToMap(source);
@@ -209,6 +224,11 @@ struct BookSourceEditPage {
       applyBookInfoRuleMap(target, this.bookInfoMap);
       applyTocRuleMap(target, this.tocMap);
       applyContentRuleMap(target, this.contentMap);
+      target.eventListener = this.eventListener;
+      target.customButton = this.customButton;
+      target.loginCheckJs = this.loginCheckJs.trim();
+      target.coverDecodeJs = this.coverDecodeJs.trim();
+      target.variableComment = this.variableComment.trim();
       target.lastUpdateTime = Date.now();
       if (this.isNew) {
         await dao.insert(target);
@@ -313,6 +333,37 @@ struct BookSourceEditPage {
     }
     .width('100%')
     .margin({ top: FIELD_GAP })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 高级区多行字段（JS / 说明类，按 which 分派回写，@Builder 不收函数） */
+  @Builder
+  advancedField(label: string, placeholder: string, value: string, which: number) {
+    Column() {
+      Text(label)
+        .fontSize(13)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+      TextArea({ text: value, placeholder: placeholder })
+        .width('100%')
+        .height(which === 3 ? 60 : 92)
+        .fontSize(13)
+        .fontColor(this.colors.onSurface)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(8)
+        .margin({ top: 4 })
+        .onChange((v: string): void => {
+          if (which === 6) {
+            this.loginCheckJs = v;
+          } else if (which === 8) {
+            this.coverDecodeJs = v;
+          } else {
+            this.variableComment = v;
+          }
+        })
+    }
+    .width('100%')
+    .margin({ top: 10 })
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -447,6 +498,61 @@ struct BookSourceEditPage {
             this.cardTitle('搜索与发现地址', '支持 {{key}} / {{page}} 等模板变量')
             this.basicField('搜索地址', 'https://example.com/search?q={{key}}', this.searchUrl, 4)
             this.basicField('发现地址', '可留空', this.exploreUrl, 5)
+          }
+          .width('100%')
+          .padding(12)
+          .backgroundColor(this.colors.surfaceContainerLow)
+          .borderRadius(CARD_RADIUS)
+          .margin({ bottom: SECTION_GAP })
+          .alignItems(HorizontalAlign.Start)
+
+          // 高级选项（对照上游 BookSourceEditScreen 的更多菜单项与开关）
+          Column() {
+            this.cardTitle('高级', '事件监听 / 自定义按钮 / 脚本')
+            Row() {
+              Column() {
+                Text('事件监听')
+                  .fontSize(14)
+                  .fontColor(this.colors.onSurface)
+                Text('书源需要接收事件回调时开启')
+                  .fontSize(12)
+                  .fontColor(this.colors.onSurfaceVariant)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+              Toggle({ type: ToggleType.Switch, isOn: this.eventListener })
+                .onChange((on: boolean): void => {
+                  this.eventListener = on;
+                })
+            }
+            .width('100%')
+            .margin({ top: 8 })
+
+            Row() {
+              Column() {
+                Text('自定义按钮')
+                  .fontSize(14)
+                  .fontColor(this.colors.onSurface)
+                Text('允许书源在详情页追加自定义操作')
+                  .fontSize(12)
+                  .fontColor(this.colors.onSurfaceVariant)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+              Toggle({ type: ToggleType.Switch, isOn: this.customButton })
+                .onChange((on: boolean): void => {
+                  this.customButton = on;
+                })
+            }
+            .width('100%')
+            .margin({ top: 8 })
+
+            this.advancedField('登录检查 JS', '留空表示书源不需要登录校验',
+              this.loginCheckJs, 6)
+            this.advancedField('封面解析 JS', '留空表示直接使用封面地址',
+              this.coverDecodeJs, 8)
+            this.advancedField('变量说明', '描述本源的 cookie / 自定义变量用途',
+              this.variableComment, 3)
           }
           .width('100%')
           .padding(12)
