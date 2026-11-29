@@ -292,12 +292,15 @@ export class PageCurlGeometry {
     return committed ? pageWidth : 0;
   }
 
-  /** 锁定的页角 y（向后翻按触点上下半屏决定，向前翻固定底角） */
+  /**
+   * 锁定的页角 y —— 两个方向都固定在**底角**。
+   *
+   * 真书和 legado 的仿真翻页都是捏住右下角往上掀（回翻则从底边把上一页带回来），
+   * 折角始终落在底边。之前向前翻按触点上下半屏决定顶角/底角，手指落在上半屏
+   * 就会从左下角起手，观感完全不对。capturedY 保留在签名里只为兼容调用方。
+   */
   static cornerY(forward: boolean, capturedY: number, pageHeight: number): number {
-    if (!forward) {
-      return pageHeight;
-    }
-    return capturedY <= pageHeight / 2 ? 0 : pageHeight;
+    return pageHeight;
   }
 
   /** 程序化翻页时的初始触点 x */

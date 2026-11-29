@@ -146,9 +146,10 @@ console.log('\n== 6. 拖拽/页角策略 ==');
     PageCurlGeometry.dragX(true, W, W) <= W - W * 0.04 + 1e-6);
   ok('向前翻拖拽 x 不小于 inset',
     PageCurlGeometry.dragX(false, 0, W) >= W * 0.04);
-  ok('向后翻页角跟触点上下半屏',
-    PageCurlGeometry.cornerY(true, 10, H) === 0 && PageCurlGeometry.cornerY(true, H - 10, H) === H);
-  ok('向前翻页角固定在底角', PageCurlGeometry.cornerY(false, 10, H) === H);
+  // 折角固定在底角：真书和 legado 都是捏右下角往上掀，触点在上半屏也不该跑到顶角
+  ok('向前翻页角固定在底角（触点在上半屏）', PageCurlGeometry.cornerY(true, 10, H) === H);
+  ok('向前翻页角固定在底角（触点在下半屏）', PageCurlGeometry.cornerY(true, H - 10, H) === H);
+  ok('向后翻页角固定在底角', PageCurlGeometry.cornerY(false, 10, H) === H);
 }
 
 console.log('\n== 7. 阴影常量 ==');

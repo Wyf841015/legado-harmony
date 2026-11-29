@@ -550,11 +550,14 @@ export struct ReaderPage {
    * 三个 renderer 但共用 PageCurlGeometry 的做法同构。
    */
   private curlCornerYFor(forward: boolean, capturedY: number): number {
+    // 顶角和底角原来写反了：注释写「iOS 卷曲固定底角、谷歌卷曲固定顶角」，
+    // 代码却是 iOS→0（顶角）、谷歌→viewportHeight（底角）。选 iOS 卷曲时
+    // 折角从右上角掀起来，观感完全不对。
     if (this.pageFlip === PageFlipMode.IOS_CURL) {
-      return 0;
+      return this.viewportHeight;
     }
     if (this.pageFlip === PageFlipMode.GOOGLE_CURL) {
-      return this.viewportHeight;
+      return 0;
     }
     return PageCurlGeometry.cornerY(forward, capturedY, this.viewportHeight);
   }
