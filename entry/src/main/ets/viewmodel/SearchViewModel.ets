@@ -454,6 +454,8 @@ export class SearchSourceRow {
 export class SearchResultCell {
   /** 书名 */
   name: string = '';
+  /** 书籍类型位标志（文本 8 / 有声 32 / 漫画 64，见 core/Book 的 BOOK_TYPE_*） */
+  bookType: number = 8;
   /** 作者 */
   author: string = '';
   /** 分类 */
@@ -1217,6 +1219,31 @@ export class SearchViewModel {
     return rule.getAbsoluteUrl(raw);
   }
 
+  /* ═══════════ 结果过滤（对照上游 SearchScreen 的类型筛选与精确搜索） ═══════════ */
+
+  /** 类型过滤：-1 全部 / 8 文本 / 32 有声 / 64 漫画 */
+  typeFilter: number = -1;
+
+  /** 精确搜索：书名必须完全等于关键词（忽略大小写与首尾空白） */
+  precisionSearch: boolean = false;
+
+  /** 按当前过滤条件筛过的结果 */
+  filteredResults(): SearchResultCell[] {
+    const out: SearchResultCell[] = [];
+    const key: string = this.keyword.trim().toLowerCase();
+    for (let i = 0; i < this.results.length; i++) {
+      const cell: SearchResultCell = this.results[i];
+      if (this.typeFilter > 0 && cell.bookType !== this.typeFilter) {
+        continue;
+      }
+      if (this.precisionSearch && key.length > 0 && cell.name.trim().toLowerCase() !== key) {
+        continue;
+      }
+      out.push(cell);
+    }
+    return out;
+  }
+
   /* ═══════════ 归并去重 ═══════════ */
 
   /**
@@ -1263,6 +1290,7 @@ export class SearchViewModel {
     cell.originOrder = book.originOrder;
     cell.time = book.time;
     cell.inShelf = this.isInShelf(book);
+    cell.bookType = book.type > 0 ? book.type : 8;
     return cell;
   }
 

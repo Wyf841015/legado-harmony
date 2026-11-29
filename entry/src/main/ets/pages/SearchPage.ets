@@ -266,6 +266,10 @@ class PageSearchListener implements SearchListener {
 
 /* ═══════════════════════ 页面 ═══════════════════════ */
 
+/** 类型过滤选项（值对齐 core/Book 的 BOOK_TYPE_*，-1 = 全部） */
+const FILTER_TYPES: string[] = ['全部', '小说', '有声', '漫画'];
+const FILTER_VALUES: number[] = [-1, 8, 32, 64];
+
 @Entry
 @Component
 struct SearchPage {
@@ -320,7 +324,7 @@ struct SearchPage {
 
   /** 把 ViewModel 的结果整体搬进数据源（唯一的数据通路，页面不自己拼数组） */
   private syncResults(): void {
-    this.resultSource.setCells(this.vm.results);
+    this.resultSource.setCells(this.vm.filteredResults());
   }
 
   /** 搜索收尾：刷新列表 + 收面板 + 一次汇总提示 */
@@ -609,6 +613,56 @@ struct SearchPage {
   /* ═══════════ UI 片段（纯声明，无逻辑） ═══════════ */
 
   /** 未搜索时的历史 / 热词面板 */
+  /**
+   * 结果过滤条（对照上游 SearchScreen）：
+   * 全部 / 小说 / 有声 / 漫画 类型筛选 + 精确搜索开关。
+   * 上游还有网格布局切换与内容质量检测，这里未实现（见 SKILL 待办）。
+   */
+  @Builder
+  filterBar() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(FILTER_TYPES, (label: string, i: number) => {
+          Text(label)
+            .fontSize(SUBTITLE_FONT_SIZE)
+            .fontColor(this.vm.typeFilter === FILTER_VALUES[i] ? this.colors.onPrimary
+              : this.colors.onSurfaceVariant)
+            .height(CHIP_HEIGHT)
+            .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
+            .borderRadius(MD3_RADIUS_FULL)
+            .backgroundColor(this.vm.typeFilter === FILTER_VALUES[i] ? this.colors.primary
+              : this.chipBackground())
+            .onClick((): void => {
+              this.vm.typeFilter = FILTER_VALUES[i];
+              this.refreshResultSource();
+            })
+        }, (label: string) => `f-${label}`)
+        Text(this.vm.precisionSearch ? '精确 ✓' : '精确')
+          .fontSize(SUBTITLE_FONT_SIZE)
+          .fontColor(this.vm.precisionSearch ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+          .height(CHIP_HEIGHT)
+          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
+          .borderRadius(MD3_RADIUS_FULL)
+          .backgroundColor(this.vm.precisionSearch ? this.colors.primary : this.chipBackground())
+          .onClick((): void => {
+            this.vm.precisionSearch = !this.vm.precisionSearch;
+            this.refreshResultSource();
+          })
+      }
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .height(CHIP_HEIGHT + 8)
+    .margin({ bottom: 4 })
+  }
+
+  /** 过滤条件变化后重建列表数据源 */
+  private refreshResultSource(): void {
+    this.resultSource.setCells(this.vm.filteredResults());
+  }
+
   @Builder
   suggestPanel() {
     Column() {
@@ -920,6 +974,11 @@ struct SearchPage {
       // ④ 每源状态面板（搜索中自动展开）
       if (this.sourcesVisible()) {
         this.sourcePanel()
+      }
+
+      // ④-b 结果过滤条（有结果才出现，避免空态页多一条无意义控件）
+      if (this.vm.results.length > 0) {
+        this.filterBar()
       }
 
       // ⑤ 主体：加载态 / 空态·错误态 / 结果列表
