@@ -168,6 +168,14 @@ export const HMOS_BUTTON_MAX_WIDTH: number = 448;
 /** 对话框最大宽度（超过 400vp 不再跟随拉伸）与最大高度系数 */
 export const HMOS_DIALOG_MAX_WIDTH: number = 400;
 export const HMOS_DIALOG_MAX_HEIGHT_RATIO: number = 0.9;
+/** 悬浮式底部页签：内容高 64vp、左右各留 16vp、距手势条 12vp、整条满圆角 */
+export const HMOS_NAV_FLOAT_HEIGHT: number = 64;
+export const HMOS_NAV_FLOAT_SIDE_MARGIN: number = 24;
+/** 底部间距：手势条本身有安全区，这里只补一点点，太大会显得整条飘在半空 */
+export const HMOS_NAV_FLOAT_BOTTOM_GAP: number = 10;
+/** 悬浮导航条占据的纵向空间（内容区末尾要留这么多，否则最后一项被压住） */
+export const HMOS_NAV_FLOAT_RESERVED: number = 76;
+
 /** 底部页签高度：平铺式 48vp / 悬浮式 56vp（HarmonyOS 6.1 起两种形态） */
 export const HMOS_TAB_BAR_HEIGHT_PLAIN: number = 48;
 export const HMOS_TAB_BAR_HEIGHT_FLOATING: number = 56;

@@ -16,8 +16,9 @@
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HIcon } from './HarmonyIcon';
 import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L,
-  HMOS_RADIUS_FULL, HMOS_DURATION_LOCAL
+  HMOS_TOUCH_TARGET_MIN, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_FULL, HMOS_DURATION_LOCAL,
+  HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN, HMOS_NAV_FLOAT_BOTTOM_GAP
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -43,15 +44,18 @@ class TabDef {
   tab: MainTab = MainTab.HOME;
   /** 旧字形字段，保留兼容 glyphOfTab() 的调用点 */
   glyph: string = '';
-  /** HarmonyOS 7 矢量图标名（ui/HarmonyIcon.ets） */
+  /** HarmonyOS 7 矢量图标名（ui/HarmonyIcon.ets），未选中用线性描边 */
   icon: string = '';
+  /** 选中态图标名（实心变体）；空串表示该图标没有实心版，退化为只变颜色 */
+  iconSelected: string = '';
   label: string = '';
   /** 目标路由（空串 = 尚未实现，点击给提示） */
   route: string = '';
 
-  constructor(tab: MainTab, icon: string, label: string, route: string) {
+  constructor(tab: MainTab, icon: string, iconSelected: string, label: string, route: string) {
     this.tab = tab;
     this.icon = icon;
+    this.iconSelected = iconSelected;
     this.glyph = icon;
     this.label = label;
     this.route = route;
@@ -64,11 +68,11 @@ class TabDef {
  */
 const TABS: TabDef[] = [
   // 路由为空串 = 该 tab 尚未移植，点击时给明确提示（不做无效跳转，避免白屏）
-  new TabDef(MainTab.HOME, 'home', '首页', 'pages/HomePage'),
-  new TabDef(MainTab.SHELF, 'bookshelf', '书架', 'pages/BookshelfPage'),
-  new TabDef(MainTab.DISCOVERY, 'discover', '发现', 'pages/DiscoveryPage'),
-  new TabDef(MainTab.RSS, 'rss', '订阅', 'pages/RssPage'),
-  new TabDef(MainTab.MINE, 'person', '我的', 'pages/MyPage'),
+  new TabDef(MainTab.HOME, 'home', 'homeSelected', '首页', 'pages/HomePage'),
+  new TabDef(MainTab.SHELF, 'bookshelf', 'bookshelfSelected', '书架', 'pages/BookshelfPage'),
+  new TabDef(MainTab.DISCOVERY, 'discover', 'discoverSelected', '发现', 'pages/DiscoveryPage'),
+  new TabDef(MainTab.RSS, 'rss', 'rssSelected', '订阅', 'pages/RssPage'),
+  new TabDef(MainTab.MINE, 'person', 'personSelected', '我的', 'pages/MyPage'),
 ];
 
 /** 按 tab 取目标路由（空串 = 尚未实现） */
@@ -112,41 +116,57 @@ export struct BottomNav {
   /** 底部安全区高度（vp） */
   @StorageLink('navigationBarHeightVp') private navInset: number = 0;
 
+  /**
+   * 底部额外避让：系统手势条已经由安全区占掉，这里只需要再补一点点。
+   * 全额用 navInset 会让整条飘到半空（真机实测离底 30+vp 很空），压到最多 8vp。
+   */
   private barHeight(): number {
-    return this.navInset > 0 ? this.navInset : 16;
+    return this.navInset > 0 ? Math.min(this.navInset, 8) : 6;
   }
 
   build() {
+    // 悬浮胶囊形态：整条不再贴边通栏，而是浮在内容之上 ——
+    // 左右各留 16vp、离手势条 12vp、满圆角，内容从下面透上来（毛玻璃负责柔化）。
+    // 因此调用方必须把它叠在内容上层（Stack），不能再当占位元素排在 Column 末尾。
     Row() {
       ForEach(TABS, (def: TabDef) => {
         this.tabItem(def)
       }, (def: TabDef) => def.tab.toString())
     }
     .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT + this.barHeight())
-    .padding({ bottom: this.barHeight() })
+    .height(HMOS_NAV_FLOAT_HEIGHT)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surfaceContainer)
-    // 底栏属「底部悬浮组件」→ 沉浸光感 THIN（规范）
+    .borderRadius(HMOS_RADIUS_FULL)
+    .clip(true)
+    // 底色**必须半透明**：不透明的 surfaceContainer 会把下面那层 systemMaterial 的
+    // 模糊完全盖住，真机上就是「一块实色贴纸」。72% 让内容透上来，材质失效时也够遮背景。
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer, 0.72))
+    // 底栏属「底部悬浮组件」→ 沉浸光感 THIN（规范）；
+    // 材质不可用时自动降级成上面那层 surfaceContainer 底色，不会变透明穿透
     .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOOKSHELF_BOTTOM_NAV))
+    .margin({
+      left: HMOS_NAV_FLOAT_SIDE_MARGIN,
+      right: HMOS_NAV_FLOAT_SIDE_MARGIN,
+      bottom: HMOS_NAV_FLOAT_BOTTOM_GAP + this.barHeight()
+    })
+    // 阴影 + 极细描边一起用：白底上单靠阴影几乎看不出来（7% 透明度在浅灰胶囊上完全糊掉），
+    // 一道 1vp 的 6% 描边能把轮廓立起来，阴影负责「浮起」的错觉
+    .border({ width: 1, color: '#1A000000' })
+    .shadow({ radius: 24, color: '#26000000', offsetX: 0, offsetY: 8 })
   }
 
   @Builder
   tabItem(def: TabDef) {
     // HarmonyOS 7 NavigationBar：5 项结构完全一致（图标胶囊 + 文字）。
     // 旧实现选中项塞「图标+文字」进胶囊、未选中只有图标 → 视觉重心忽左忽右，真机上很明显。
-    Column({ space: 2 }) {
-      Stack() {
-        HIcon({
-          name: def.icon,
-          iconSize: 20,
-          color: this.current === def.tab ? this.colors.primary : this.colors.onSurfaceVariant
-        })
-      }
-      .width(48)
-      .height(28)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.current === def.tab ? this.selectedPill() : Color.Transparent)
+    Column({ space: 3 }) {
+      // 选中态只靠「颜色 + 字重 + 实心图标」表达，不再给图标套胶囊底 ——
+      // 悬浮胶囊本身已经是视觉容器，里面再套一层小胶囊会显得脏
+      HIcon({
+        name: this.current === def.tab && def.iconSelected.length > 0 ? def.iconSelected : def.icon,
+        iconSize: 24,
+        color: this.current === def.tab ? this.colors.primary : this.colors.onSurfaceVariant
+      })
 
       Text(def.label)
         .fontSize(HMOS_FONT_CAPTION_M)
@@ -155,7 +175,7 @@ export struct BottomNav {
         .maxLines(1)
     }
     .layoutWeight(1)
-    .height(48)
+    .height(HMOS_NAV_FLOAT_HEIGHT)
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription(def.label)
     .stateStyles({
@@ -168,8 +188,4 @@ export struct BottomNav {
     })
   }
 
-  /** 选中胶囊底色：brand 12% 透明（鸿蒙 comp_background_emphasize 口径）。用 number 与项目其他组件一致 */
-  private selectedPill(): number {
-    return Md3ColorScheme.withAlpha(this.colors.primary, 0.12);
-  }
 }

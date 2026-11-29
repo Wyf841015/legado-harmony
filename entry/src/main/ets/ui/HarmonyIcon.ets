@@ -65,6 +65,14 @@ SYMBOL_MAP.set('bookshelf', $r('sys.symbol.book'));
 SYMBOL_MAP.set('discover', $r('sys.symbol.compass'));
 SYMBOL_MAP.set('rss', $r('sys.symbol.dot_radiowaves_left_and_right'));
 SYMBOL_MAP.set('person', $r('sys.symbol.person'));
+// 底部导航选中态用实心变体（未选中是上面的线性描边版）
+SYMBOL_MAP.set('homeSelected', $r('sys.symbol.house_fill'));
+SYMBOL_MAP.set('personSelected', $r('sys.symbol.person_fill'));
+// book_fill / compass_fill / dot_radiowaves_left_and_right_fill 在 HarmonyOS 7 里不存在，
+// 用 id_defined.json 里确实有的、语义最接近的实心变体
+SYMBOL_MAP.set('bookshelfSelected', $r('sys.symbol.book_pages_fill'));
+SYMBOL_MAP.set('discoverSelected', $r('sys.symbol.compass_circle_fill'));
+SYMBOL_MAP.set('rssSelected', $r('sys.symbol.dot_radiowaves_message_fill'));
 SYMBOL_MAP.set('settings', $r('sys.symbol.gearshape'));
 SYMBOL_MAP.set('source', $r('sys.symbol.doc_text'));
 SYMBOL_MAP.set('filter', $r('sys.symbol.line_3_horizontal'));
