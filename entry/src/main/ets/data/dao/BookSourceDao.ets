@@ -789,6 +789,13 @@ export class BookSourceDao {
     }
   }
 
+  /** 只改排序值（置顶用，避免整行 Object.assign —— ArkTS 禁标准库 Object.assign） */
+  async updateOrder(key: string, order: number): Promise<void> {
+    await this.exec(
+      `update ${BOOK_SOURCE_TABLE} set customOrder = ? where bookSourceUrl = ?`,
+      [order, key]);
+  }
+
   /** 按 url 删除单条 */
   async deleteByUrl(key: string): Promise<void> {
     await this.exec(`delete from ${BOOK_SOURCE_TABLE} where bookSourceUrl = ?`, [key]);

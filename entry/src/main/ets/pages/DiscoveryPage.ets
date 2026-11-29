@@ -26,9 +26,9 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import {
   ExploreViewModel, ExploreSourceRow, ExploreKindRow, ExploreGroupOption,
@@ -51,6 +51,13 @@ export struct DiscoveryPage {
   @State private showSearch: boolean = false;
   /** 搜索关键字（按书源名/分组本地过滤） */
   @State private keyword: string = '';
+  /** 长按菜单目标 */
+  @State private menuUrl: string = '';
+  @State private menuName: string = '';
+  @State private menuHasLogin: boolean = false;
+  /** 删除二次确认目标 */
+  @State private deleteUrl: string = '';
+  @State private deleteName: string = '';
 
   aboutToAppear(): void {
     this.boot();
@@ -93,6 +100,7 @@ export struct DiscoveryPage {
   }
 
   build() {
+    Stack() {
     Column() {
       this.topBar()
       this.groupBar()
@@ -129,6 +137,15 @@ export struct DiscoveryPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+
+      if (this.deleteUrl.length > 0) {
+        this.deleteConfirmOverlay()
+      } else if (this.menuUrl.length > 0) {
+        this.itemMenuOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   /* ─────────── 标题栏 ─────────── */
@@ -305,11 +322,14 @@ export struct DiscoveryPage {
 
   /* ─────────── 源卡片（可展开） ─────────── */
 
+  /**
+   * 上游 ExploreSourceHeader：点一下展开/收起该源的分类（ToggleExpand），
+   * 展开后显示 ExploreKindRow；点分类才进 ExploreShow 页面。
+   * 长按弹菜单（置顶/编辑/搜索/登录/刷新/删除）。
+   */
   @Builder
   sourceCard(row: ExploreSourceRow) {
     Column() {
-      // 头部：名称 + 右箭头（对齐上游未展开态：一行一个源名 + '>'，无副标题无徽章；
-      // 名称里的「18」「🍅」等是书源自己起的名字，原样显示不额外加工）
       Row() {
         Text(row.name)
           .fontSize(HMOS_FONT_BODY_L)
@@ -317,23 +337,228 @@ export struct DiscoveryPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text('\u203A')
-          .fontSize(18)
+        Text(row.expanded ? '\u23F7' : '\u203A')
+          .fontSize(16)
           .fontColor(this.colors.onSurfaceVariant)
+          .margin({ left: 8 })
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
       .alignItems(VerticalAlign.Center)
       .onClick((): void => {
-        this.openSource(row);
+        this.vm.toggleExpand(row.url);
       })
+      .gesture(LongPressGesture().onAction((): void => {
+        this.menuUrl = row.url;
+        this.menuName = row.name;
+        this.menuHasLogin = row.hasLogin;
+      }))
 
+      if (row.expanded) {
+        if (row.status === ExploreKindStatus.PARSED && row.kinds.length > 0) {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(row.kinds, (kind: ExploreKindRow): void => {
+              this.kindChip(row, kind)
+            }, (kind: ExploreKindRow): string => kind.url)
+          }
+          .width('100%')
+          .padding({ top: 4 })
+        } else if (row.status === ExploreKindStatus.JS_REQUIRED) {
+          Text('该源的分类需要 JS 引擎解析，暂不能展开')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .padding({ top: 6, bottom: 4 })
+        } else {
+          Text('该源没有配置发现分类')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .padding({ top: 6, bottom: 4 })
+        }
+      }
     }
     .width('100%')
     .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 4, bottom: 4 })
     .margin({ bottom: 8 })
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
+  }
+
+  @Builder
+  kindChip(row: ExploreSourceRow, kind: ExploreKindRow) {
+    Text(kind.name)
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.primary)
+      .height(32)
+      .padding({ left: 12, right: 12 })
+      .margin({ right: 8, bottom: 6 })
+      .borderRadius(HMOS_RADIUS_TAG)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+      .onClick((): void => {
+        this.openKind(row, kind);
+      })
+  }
+
+  /* ─────────── 长按菜单 ─────────── */
+
+  @Builder
+  itemMenuOverlay() {
+    Column() {
+      Column() {
+        Text(this.menuName)
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+
+        this.menuRow('置顶', false, (): void => { this.runMenuAction('top'); })
+        this.menuRow('编辑', false, (): void => { this.runMenuAction('edit'); })
+        this.menuRow('搜索', false, (): void => { this.runMenuAction('search'); })
+        if (this.menuHasLogin) {
+          this.menuRow('登录', false, (): void => { this.runMenuAction('login'); })
+        }
+        this.menuRow('刷新', false, (): void => { this.runMenuAction('refresh'); })
+        this.menuRow('删除', true, (): void => { this.runMenuAction('delete'); })
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => { this.menuUrl = ''; })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => { this.menuUrl = ''; })
+  }
+
+  @Builder
+  menuRow(label: string, destructive: boolean, action: () => void) {
+    Text(label)
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontColor(destructive ? this.colors.error : this.colors.onSurface)
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+      .onClick(action)
+  }
+
+  private runMenuAction(kind: string): void {
+    const url: string = this.menuUrl;
+    const name: string = this.menuName;
+    this.menuUrl = '';
+    if (url.length === 0) {
+      return;
+    }
+    if (kind === 'top') {
+      this.vm.setTop(url).then((): void => {
+        ToastHelper.short('已置顶');
+      }).catch((e: Error) => {
+        ToastHelper.short(`置顶失败：${e.message}`);
+      });
+    } else if (kind === 'edit') {
+      const options: router.RouterOptions = {
+        url: 'pages/BookSourceEditPage', params: { 'sourceUrl': url } as Record<string, ESObject>
+      };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开编辑失败：' + `${raw}`);
+      });
+    } else if (kind === 'search') {
+      const options: router.RouterOptions = {
+        url: 'pages/SearchPage', params: { 'sourceUrl': url } as Record<string, ESObject>
+      };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开搜索失败：' + `${raw}`);
+      });
+    } else if (kind === 'login') {
+      const options: router.RouterOptions = {
+        url: 'pages/SourceLoginPage', params: { 'type': 'book' } as Record<string, ESObject>
+      };
+      router.pushUrl(options).catch((raw: ESObject): void => {
+        ToastHelper.short('打开登录失败：' + `${raw}`);
+      });
+    } else if (kind === 'refresh') {
+      this.vm.refresh().catch((e: Error) => {
+        ToastHelper.short(`刷新失败：${e.message}`);
+      });
+    } else if (kind === 'delete') {
+      this.deleteUrl = url;
+      this.deleteName = name;
+    }
+  }
+
+  @Builder
+  deleteConfirmOverlay() {
+    Column() {
+      Column() {
+        Text('删除发现源')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text(`确定删除「${this.deleteName}」？`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.deleteUrl = '';
+              this.deleteName = '';
+            })
+          Text('删除')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onError)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.error)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              const url: string = this.deleteUrl;
+              this.deleteUrl = '';
+              this.deleteName = '';
+              this.vm.deleteSource(url).then((): void => {
+                ToastHelper.short('已删除');
+              }).catch((e: Error) => {
+                ToastHelper.short(`删除失败：${e.message}`);
+              });
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.deleteUrl = '';
+      this.deleteName = '';
+    })
   }
 
   /* ─────────── 空状态 ─────────── */

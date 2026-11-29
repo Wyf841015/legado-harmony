@@ -59,6 +59,8 @@ export class ExploreSourceRow {
   kinds: ExploreKindRow[] = [];
   /** 是否已展开 */
   expanded: boolean = false;
+  /** 是否配了登录地址（对应上游 ExploreSourceHeader 的 hasLogin） */
+  hasLogin: boolean = false;
 
   constructor(url: string, name: string, group: string) {
     this.url = url;
@@ -335,6 +337,7 @@ export class ExploreViewModel {
       const row: ExploreSourceRow = new ExploreSourceRow(s.bookSourceUrl, s.bookSourceName, s.bookSourceGroup);
       row.status = parsed.status;
       row.kinds = parsed.kinds;
+      row.hasLogin = s.loginUrl.length > 0;
       row.expanded = this.expandedUrl.length > 0 && this.expandedUrl === s.bookSourceUrl;
       rows.push(row);
     }
@@ -368,6 +371,33 @@ export class ExploreViewModel {
       options.push(new ExploreGroupOption(order[i], order[i], c === undefined ? 0 : c));
     }
     this.groupOptions = options;
+  }
+
+  /** 置顶一个发现源（上游 ExploreIntent.TopSource） */
+  async setTop(url: string): Promise<void> {
+    const dao: BookSourceDao = this.requireDao();
+    let target: BookSource | null = null;
+    let minOrder: number = 0;
+    for (let i = 0; i < this.sources.length; i++) {
+      const s: BookSource = this.sources[i];
+      if (s.bookSourceUrl === url) {
+        target = s;
+      }
+      if (i === 0 || s.customOrder < minOrder) {
+        minOrder = s.customOrder;
+      }
+    }
+    if (target === null) {
+      return;
+    }
+    await dao.updateOrder(url, minOrder - 1);
+    await this.loadSources();
+  }
+
+  /** 删除一个发现源（上游 ExploreIntent.DeleteSource） */
+  async deleteSource(url: string): Promise<void> {
+    await this.requireDao().deleteByUrl(url);
+    await this.loadSources();
   }
 
   /** 展开/收起某个源（一次只展开一个，对齐上游 expandedId） */
