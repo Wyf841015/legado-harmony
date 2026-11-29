@@ -315,6 +315,7 @@ export struct BookshelfPage {
    * 详情入口收进菜单，能力不丢。
    */
   private onCellLongPress(cell: ShelfBookCell): void {
+    console.info('[SHELF] longPress fired: ' + cell.name);
     if (this.vm.isEditMode) {
       this.vm.toggleSelect(cell.bookUrl);
       return;
@@ -864,7 +865,8 @@ export struct BookshelfPage {
         .onClick(() => {
           this.onCellClick(cell);
         })
-        .gesture(LongPressGesture().onAction(() => {
+        // duration 必须显式给：无参 LongPressGesture() 在 API 26 真机上不触发 onAction
+        .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction(() => {
           this.onCellLongPress(cell);
         }))
       }, (cell: ShelfBookCell) => `${cell.bookUrl}#${cell.isSelected ? 1 : 0}`)

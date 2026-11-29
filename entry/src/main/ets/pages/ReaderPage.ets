@@ -159,7 +159,7 @@ class UcTextMeasurer implements TextMeasurer {
     if (maxWidth <= 0 || text.length === 0) {
       return 0;
     }
-    let h: number = 0;
+    let hVp: number = 0;
     try {
       const options: MeasureOptions = {
         textContent: text,
@@ -167,17 +167,20 @@ class UcTextMeasurer implements TextMeasurer {
         constraintWidth: maxWidth
       };
       const size = this.utils.measureTextSize(options);
-      h = typeof size.height === 'number' ? size.height : Number(size.height);
+      const hPx: number = typeof size.height === 'number' ? size.height : Number(size.height);
+      // measureTextSize 返回的是 px（物理像素），而 fontSize / maxWidth 都是 vp。
+      // 不换算成 vp 会让行数虚高 3 倍多（真机 dpi 3.4），一页只排得进几行文字。
+      hVp = px2vp(hPx);
     } catch (e) {
       // 测量失败退化到估算，宁可排版略糙也不能崩
       const perLine: number = Math.max(1, Math.floor(maxWidth / fontSize));
-      h = Math.max(1, Math.ceil(text.length / perLine)) * fontSize;
+      hVp = Math.max(1, Math.ceil(text.length / perLine)) * fontSize;
     }
-    if (!Number.isFinite(h) || h <= 0) {
-      h = fontSize;
+    if (!Number.isFinite(hVp) || hVp <= 0) {
+      hVp = fontSize;
     }
     // 实际高度 / 单字高 = 行数，再按业务行高折算（行高独立于字号）
-    const lines: number = Math.max(1, Math.round(h / fontSize));
+    const lines: number = Math.max(1, Math.round(hVp / fontSize));
     return lines * lineHeight;
   }
 }
@@ -2197,7 +2200,21 @@ export struct ReaderPage {
     } else {
       this.pageIndex = 0;
     }
-    console.info('[PAGE] repaginate pages=' + total + ' idx=' + this.pageIndex);
+    // 诊断：把分页用的尺子和实际可用高度一起打出来，便于比对是否排满
+    let firstPageH: number = 0;
+    if (measured.length > 0) {
+      try {
+        const m: UcTextMeasurer = new UcTextMeasurer(this.getUIContext().getMeasureUtils());
+        for (let i = 0; i < measured[0].length; i++) {
+          firstPageH += m.measureHeight(measured[0][i], opt.fontSize, opt.lineHeight, opt.pageWidth);
+        }
+      } catch (e) {
+      }
+    }
+    console.info('[PAGE] repaginate pages=' + total + ' idx=' + this.pageIndex
+      + ' usableH=' + Math.round(usableH) + ' vh=' + Math.round(this.viewportHeight)
+      + ' w=' + Math.round(usableW) + ' fs=' + opt.fontSize + ' lh=' + opt.lineHeight
+      + ' p0h=' + Math.round(firstPageH) + ' p0n=' + (measured.length > 0 ? measured[0].length : 0));
   }
 
   /** 换章之后统一收尾：重新分页 + 回到第 1 页 + 同步虚拟内容高 */
