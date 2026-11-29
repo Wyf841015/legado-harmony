@@ -43,7 +43,7 @@ console.log('\n【3】没有破坏原有翻页语义');
 ok(/if \(this\.atChapterEnd\) \{[\s\S]{0,80}this\.goNext\(\);/.test(SRC), 'onReachEnd 那条路仍保留');
 ok(/private async goNext\(\): Promise<void>/.test(SRC), 'goNext 仍是 async 换章');
 ok(/this\.atChapterEnd = false;\s*await this\.vm\.nextChapter\(\)/.test(SRC), 'goNext 先清标志再换章');
-ok(/this\.pageScroller\.scrollTo\(\{ xOffset: 0, yOffset: target \}\)/.test(SRC), 'commitTurn 的 scrollTo 仍在');
+ok(/this\.gotoPageOffset\(target\);/.test(SRC), 'commitTurn 改走 gotoPageOffset（真分页后不再用 scrollTo）');
 ok(!/console\.info\('\[TURN\] after scroll/.test(SRC), '诊断日志已移除');
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);

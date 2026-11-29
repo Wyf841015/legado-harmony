@@ -19,6 +19,8 @@
  */
 import { common } from '@kit.AbilityKit';
 import { batteryInfo } from '@kit.BasicServicesKit';
+import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
+import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
 import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L
 } from '../theme/HmosTokens';
@@ -144,6 +146,42 @@ const TOOL_SEARCH: number = 4;
 const TOOL_FONT: number = 5;
 const TOOL_READALOUD: number = 6;
 
+/**
+ * 真分页用的测量器：拿 UIContext 的 measureTextSize 量真实文本高度。
+ * 等宽估算（ApproxMeasurer）在中英混排时会偏，正式渲染必须走这里。
+ */
+class UcTextMeasurer implements TextMeasurer {
+  private utils: MeasureUtils;
+  constructor(utils: MeasureUtils) {
+    this.utils = utils;
+  }
+  measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number): number {
+    if (maxWidth <= 0 || text.length === 0) {
+      return 0;
+    }
+    let h: number = 0;
+    try {
+      const options: MeasureOptions = {
+        textContent: text,
+        fontSize: fontSize,
+        constraintWidth: maxWidth
+      };
+      const size = this.utils.measureTextSize(options);
+      h = typeof size.height === 'number' ? size.height : Number(size.height);
+    } catch (e) {
+      // 测量失败退化到估算，宁可排版略糙也不能崩
+      const perLine: number = Math.max(1, Math.floor(maxWidth / fontSize));
+      h = Math.max(1, Math.ceil(text.length / perLine)) * fontSize;
+    }
+    if (!Number.isFinite(h) || h <= 0) {
+      h = fontSize;
+    }
+    // 实际高度 / 单字高 = 行数，再按业务行高折算（行高独立于字号）
+    const lines: number = Math.max(1, Math.round(h / fontSize));
+    return lines * lineHeight;
+  }
+}
+
 @Entry
 @Component
 export struct ReaderPage {
@@ -169,6 +207,9 @@ export struct ReaderPage {
   /** 菜单默认收起，点屏幕中央（TapGesture）即可唤出 */
   @State menuVisible: boolean = false;
   /* 沉浸阅读时顶栏永久隐藏，时间和电量只能靠底栏自己画（参考微信读书的底栏信息条） */
+  /* ── 真分页（按官方「阅读器翻页」最佳实践：Stack 三层 + translate） ── */
+  @State private pages: Pages = [];
+  @State private pageIndex: number = 0;
   @State private clockText: string = '';
   @State private batteryPct: number = -1;
   private clockTimer: number = -1;
@@ -571,12 +612,20 @@ export struct ReaderPage {
     });
   }
 
+  /**
+   * 当前「滚动位置」== 页号 × 视口高。
+   * 真分页之后不再有真实的 Scroll 偏移，但保留这个语义能让
+   * 章末判定（isChapterEndTarget）、进度百分比等一整套现有逻辑原样工作。
+   */
   private currentOffsetY(): number {
-    try {
-      return this.pageScroller.currentOffset().yOffset;
-    } catch (e) {
-      return 0;
-    }
+    return this.pageOffsetOf(this.pageIndex);
+  }
+
+  /** 跳到指定虚拟偏移对应的页（内部把 offset 折算成页号） */
+  private gotoPageOffset(offset: number): void {
+    const total: number = this.totalPages();
+    const idx: number = this.viewportHeight > 0 ? Math.round(offset / this.viewportHeight) : 0;
+    this.pageIndex = Math.max(0, Math.min(total - 1, idx));
   }
 
   /** 当前页位移：覆盖 = 整页左移；滑动 = 与邻页同步平移 */
@@ -723,11 +772,7 @@ export struct ReaderPage {
     console.info('[TURN] commit -> ' + Math.round(target));
     this.turnProgress = 0;
     this.turnDir = 0;
-    try {
-      this.pageScroller.scrollTo({ xOffset: 0, yOffset: target });
-    } catch (e) {
-      console.error('[TURN] scrollTo failed: ' + String(e));
-    }
+    this.gotoPageOffset(target);
     this.atChapterEnd = false;
     // 滑动翻页到章末：必须主动换章（原来只清零 atChapterEnd，滑动永远不跳下一章）
     if (forward && this.isChapterEndTarget(target)) {
@@ -914,13 +959,30 @@ export struct ReaderPage {
     }
   }
 
+  /**
+   * 相邻页索引：真分页之后不再靠 Scroll 偏移「滚一格」，直接渲染相邻那一页。
+   * 越界（章首往前 / 章末往后）返回 -1 —— 跨章直接切章，不做跟手动画。
+   */
+  private neighborPageIndex(): number {
+    let idx: number = -1;
+    if (this.turnDir > 0) {
+      idx = this.pageIndex + 1;
+    } else if (this.turnDir < 0) {
+      idx = this.pageIndex - 1;
+    }
+    if (idx < 0 || idx >= this.pages.length) {
+      return -1;
+    }
+    return idx;
+  }
+
   /** 邻页层：只渲染不接手势，避免抢走当前页的点击/滚动 */
   @Builder
   neighborLayer() {
-    ForEach([this.turnToOffset], (offset: number) => {
+    ForEach([this.neighborPageIndex()], (neighborIdx: number) => {
       Scroll(this.neighborScroller) {
         Column({ space: this.paragraphGap() }) {
-          ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
+          ForEach(this.pageParagraphsAt(neighborIdx), (paragraph: string, index: number) => {
             Text(this.vm.paragraphText(paragraph, index === 0))
               .width('100%')
               .fontSize(this.vm.bodyFontSize())
@@ -934,7 +996,7 @@ export struct ReaderPage {
               .onTextSelectionChange((start: number, end: number): void => {
                 this.onParagraphSelected(this.vm.paragraphText(paragraph, index === 0), start, end);
               })
-          }, (paragraph: string, index: number) => `nb-${offset}-${index}`)
+          }, (paragraph: string, index: number) => `nb-${neighborIdx}-${index}`)
         }
         .width('100%')
         .padding({
@@ -947,7 +1009,7 @@ export struct ReaderPage {
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Off)
-      .initialOffset({ xOffset: 0, yOffset: offset })
+      .initialOffset({ xOffset: 0, yOffset: 0 })
       .hitTestBehavior(HitTestMode.None)
     }, (offset: number) => `nb-${offset}`)
   }
@@ -966,7 +1028,7 @@ export struct ReaderPage {
     }
     let offsetY: number = 0;
     try {
-      offsetY = this.pageScroller.currentOffset().yOffset;
+      offsetY = this.currentOffsetY();
     } catch (e) {
       offsetY = 0;
     }
@@ -977,28 +1039,21 @@ export struct ReaderPage {
       this.goNext();
       return;
     }
-    try {
-      this.pageScroller.scrollTo({
-        xOffset: 0,
-        yOffset: target,
-        animation: { duration: 180 }
-      });
-    } catch (e) {
-    }
+    this.gotoPageOffset(target);
   }
 
   /** 章内上翻；章首再点左侧才回上一章 */
   private turnPageBackward(): void {
     let offsetY: number = 0;
     try {
-      offsetY = this.pageScroller.currentOffset().yOffset;
+      offsetY = this.currentOffsetY();
     } catch (e) {
       offsetY = 0;
     }
     if (offsetY > 8) {
       const target: number = Math.max(0, offsetY - this.viewportHeight);
       try {
-        this.pageScroller.scrollTo({ xOffset: 0, yOffset: target, animation: { duration: 180 } });
+        this.gotoPageOffset(target);
       } catch (e) {
       }
       return;
@@ -1013,13 +1068,21 @@ export struct ReaderPage {
 
   /** 正文内容尺寸变化（换章 / 换字号后会重新排版） */
   private onContentAreaChange(height: number): void {
-    this.contentHeight = height;
+    // 真分页下 contentHeight 不再是 Scroll 的实际内容高，而是「页数 × 页高」，
+    // 这样 isChapterEndTarget 的语义（最后一个页偏移）保持不变。
+    this.contentHeight = this.totalPages() * this.viewportHeight;
   }
 
   /** 视口尺寸变化 */
   private onViewportAreaChange(width: number, height: number): void {
+    const changed: boolean = Math.abs(width - this.viewportWidth) > 2
+      || Math.abs(height - this.viewportHeight) > 2;
     this.viewportWidth = width;
     this.viewportHeight = height;
+    if (changed) {
+      this.repaginate(true);
+      this.contentHeight = this.totalPages() * this.viewportHeight;
+    }
   }
 
   /** 上一章 */
@@ -1037,6 +1100,7 @@ export struct ReaderPage {
     this.showChapterLoadingHint(this.vm.chapterIndex - 1);
     this.atChapterEnd = false;
     await this.vm.prevChapter();
+    this.afterChapterLoaded();
     this.statusText = this.vm.errorText;
     this.menuVisible = false;
     // 回上一章时落在章末（legado 语义）：否则新章停在章首，
@@ -1133,6 +1197,7 @@ export struct ReaderPage {
     this.showChapterLoadingHint(this.vm.chapterIndex + 1);
     this.atChapterEnd = false;
     await this.vm.nextChapter();
+    this.afterChapterLoaded();
     this.statusText = this.vm.errorText;
     this.menuVisible = false;
   }
@@ -1144,6 +1209,7 @@ export struct ReaderPage {
     }
     const target: number = Math.round((percent / 100) * (this.vm.chapterCount - 1));
     await this.vm.jumpToChapter(target);
+    this.afterChapterLoaded();
   }
 
   /** 打开目录（系统半模态） */
@@ -1784,16 +1850,23 @@ export struct ReaderPage {
   private async pickChapter(index: number): Promise<void> {
     this.closeSheet();
     await this.vm.jumpToChapter(index);
+    this.afterChapterLoaded();
   }
 
   /** 字号 ± */
   private changeFontSize(step: number): void {
+    // 字号变了每页能放的字就变了，必须重排（保住百分比位置）
     this.vm.stepFontSize(step);
+    this.repaginate(true);
+    this.contentHeight = this.totalPages() * this.viewportHeight;
   }
 
   /** 繁简切换（VM 内部会重算段落，保持章节与位置） */
   private changeChineseConvert(type: number): void {
     this.vm.setChineseConvert(type);
+    // 繁简转换会改字数，分页要重算
+    this.repaginate(true);
+    this.contentHeight = this.totalPages() * this.viewportHeight;
   }
 
   /** 主题切换 */
@@ -2089,6 +2162,82 @@ export struct ReaderPage {
   }
 
   /** 底部安全区（vp）：悬浮面板要靠它避开手势条 */
+  /**
+   * 重新分页。换章 / 改字号 / 改行距 / 视口尺寸变化都要重算。
+   *
+   * @param keepRatio 是否按百分比保住当前阅读位置（换章时 false → 回第 1 页）
+   */
+  private repaginate(keepRatio: boolean): void {
+    if (this.viewportWidth <= 0 || this.viewportHeight <= 0) {
+      return;
+    }
+    const ratioBefore: number = this.totalPages() > 1
+      ? this.pageIndex / (this.totalPages() - 1) : 0;
+    const usableW: number = Math.max(80, this.viewportWidth - this.vm.bodyPaddingH() * 2);
+    const usableH: number = Math.max(80, this.viewportHeight - BODY_PADDING_V * 2);
+    const opt: PaginateOptions = {
+      fontSize: this.vm.bodyFontSize(),
+      lineHeight: this.vm.bodyLineHeight(),
+      pageWidth: usableW,
+      pageHeight: usableH,
+      paragraphGap: this.paragraphGap()
+    };
+    let measured: Pages = [];
+    try {
+      const measurer: UcTextMeasurer = new UcTextMeasurer(this.getUIContext().getMeasureUtils());
+      measured = paginate(this.vm.paragraphs, measurer, opt);
+    } catch (e) {
+      // 分页失败时退回「整章一页」，至少还能读
+      measured = [this.vm.paragraphs];
+    }
+    this.pages = measured;
+    const total: number = this.totalPages();
+    if (keepRatio && total > 1) {
+      this.pageIndex = Math.max(0, Math.min(total - 1, Math.round(ratioBefore * (total - 1))));
+    } else {
+      this.pageIndex = 0;
+    }
+    console.info('[PAGE] repaginate pages=' + total + ' idx=' + this.pageIndex);
+  }
+
+  /** 换章之后统一收尾：重新分页 + 回到第 1 页 + 同步虚拟内容高 */
+  private afterChapterLoaded(): void {
+    this.repaginate(false);
+    this.contentHeight = this.totalPages() * this.viewportHeight;
+    this.atChapterEnd = false;
+    console.info('[PAGE] chapter loaded pages=' + this.totalPages());
+  }
+
+  /** 本章总页数 */
+  private totalPages(): number {
+    return this.pages.length > 0 ? this.pages.length : 1;
+  }
+
+  /** 当前页的段落 */
+  private currentPageParagraphs(): string[] {
+    if (this.pages.length === 0) {
+      return this.vm.paragraphs;
+    }
+    const idx: number = Math.max(0, Math.min(this.pageIndex, this.pages.length - 1));
+    return this.pages[idx];
+  }
+
+  /** 指定页的段落（翻页动画渲染相邻页用） */
+  private pageParagraphsAt(index: number): string[] {
+    if (this.pages.length === 0) {
+      return this.vm.paragraphs;
+    }
+    if (index < 0 || index >= this.pages.length) {
+      return [];
+    }
+    return this.pages[index];
+  }
+
+  /** 虚拟页偏移：offset 语义保持不变，值 = 页号 × 视口高（老的章末判定/进度全兼容） */
+  private pageOffsetOf(index: number): number {
+    return index * this.viewportHeight;
+  }
+
   /** 刷新底栏右侧的「时间 · 电量」 */
   private refreshStatusInfo(): void {
     const d: Date = new Date();
@@ -2752,13 +2901,16 @@ export struct ReaderPage {
            * `initialOffset` 只在首次布局生效，重建才能让「开章定位到上次读完的位置」
            * 和「换章回到章首」这两个语义同时成立（一期不引 Scroller，见文件头说明）。
            */
-          ForEach([this.vm.chapterIndex], (chapterIndex: number) => {
+          // 真分页：key 用「章节 × 100000 + 页号」，换章或翻页都重建这一页的内容。
+          // 不再整章塞进一个 Scroll 里滚，而是一页一次布局。
+          ForEach([this.vm.chapterIndex * 100000 + this.pageIndex], (pageKey: number) => {
             Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
-                ForEach(this.vm.paragraphs, (paragraph: string, index: number) => {
-                  this.paragraphView(paragraph, index === 0, `${chapterIndex}`)
-                }, (paragraph: string, index: number) => `${chapterIndex}-${index}`)
+                ForEach(this.currentPageParagraphs(), (paragraph: string, index: number) => {
+                  // 章标题只在该章第 1 页显示
+                  this.paragraphView(paragraph, this.pageIndex === 0 && index === 0, `${pageKey}`)
+                }, (paragraph: string, index: number) => `${pageKey}-${index}`)
               }
               .width('100%')
               .padding({
@@ -2776,7 +2928,8 @@ export struct ReaderPage {
             .height('100%')
             .scrollBar(BarState.Off)
             .edgeEffect(EdgeEffect.Spring)
-            .initialOffset({ xOffset: 0, yOffset: this.vm.restoreOffsetPercent() })
+            // 真分页下每页都从头显示，不再靠 initialOffset 恢复位置（位置由 pageIndex 决定）
+            .initialOffset({ xOffset: 0, yOffset: 0 })
             .onScroll((xOffset: number, yOffset: number) => {
               this.onScrollDelta(yOffset);
             })
