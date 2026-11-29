@@ -21,6 +21,9 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   BookSourceViewModel,
@@ -591,6 +594,51 @@ struct BookSourcePage {
   }
 
   /* ── 导入 / 导出 ── */
+
+  /**
+   * 选本地书源文件并导入。
+   *
+   * 直接把文件内容读出来塞进 importPath（裸 JSON 会走 importBookSourcesFromInput
+   * 的 JSON 分支），比把 file:// URI 交给 FileUtils 更稳 —— picker 给的是
+   * docs:// 形态的 URI，走文件存在性判断不一定通。
+   */
+  private async pickSourceFile(): Promise<void> {
+    try {
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['书源文件|.json,.txt', '所有文件|.*'];
+      const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+      const selected: string[] = await pickerInst.select(options);
+      if (selected.length === 0) {
+        return;
+      }
+      const uri: string = selected[0];
+      // picker 返回的是 file://docs/... 形态的 URI，直接喂 readTextSync 会报
+      // 「没有这个文件或目录」—— 它要的是普通路径。改成 openSync 拿 fd 再按 fd 读。
+      const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+      let text: string = '';
+      try {
+        const stat = fs.statSync(file.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(file.fd, buf);
+        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+      } finally {
+        fs.closeSync(file);
+      }
+      if (text.trim().length === 0) {
+        ToastHelper.short('文件为空');
+        return;
+      }
+      this.vm.setImportPath(text);
+      ToastHelper.short(`已读取文件（${text.length} 字符），点「导入」开始`);
+      console.info('[BookSource] 已选择本地书源文件 chars=' + text.length);
+    } catch (raw) {
+      ToastHelper.short('选择文件失败：' + `${raw}`);
+      console.warn('[BookSource] 选择文件失败: ' + `${raw}`);
+    }
+  }
 
   private doImport(): void {
     const mode: BookSourceMergeMode = this.vm.importMode;
@@ -1485,15 +1533,29 @@ struct BookSourcePage {
           .width('100%')
           .margin({ bottom: 8 })
 
-        TextInput({ text: this.vm.importPath, placeholder: '书源 URL / JSON 文本 / 本地文件路径' })
+        // 原来这里是单行 TextInput：粘贴几千条书源的 JSON 只有一行高，
+        // 看着像被截断了（实际没截，但根本没法检查和编辑）。换成多行 TextArea。
+        TextArea({ text: this.vm.importPath, placeholder: '书源 URL / JSON 文本 / 本地文件路径' })
           .fontSize(ROW_META_FONT_SIZE)
-          .height(MD3_TOUCH_TARGET_MIN)
+          .constraintSize({ minHeight: 96, maxHeight: 200 })
           .backgroundColor(this.colors.surfaceVariant)
           .fontColor(this.colors.onSurface)
           .placeholderColor(this.secondaryTextColor())
           .borderRadius(MD3_RADIUS_MEDIUM)
           .onChange((value: string) => {
             this.vm.setImportPath(value);
+          })
+
+        // 本地文件选择：手机上粘贴大段 JSON 不现实，走系统文件选择器直接读
+        Button('选择本地文件')
+          .fontSize(ROW_META_FONT_SIZE)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .width('100%')
+          .margin({ top: 8 })
+          .backgroundColor(this.colors.surfaceVariant)
+          .fontColor(this.colors.primary)
+          .onClick(() => {
+            this.pickSourceFile();
           })
 
         Text('同源处理方式')

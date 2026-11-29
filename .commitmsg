@@ -1,33 +1,21 @@
-fix(explore): 发现页搜索点不动 + 旧式文本分类表解析不出来
+feat(source): 导入书源改多行输入 + 支持浏览选择本地文件
 
-## 1. 发现页搜索没反应
+## 1. 输入框太短
 
-searchBar() 定义了、showSearch 也在切换，但 build() 里从来没有按 showSearch
-渲染它 —— 点顶部搜索按钮只是把布尔翻来翻去，界面毫无变化。
-补上渲染分支后搜索框正常展开。
+导入弹窗原来用单行 TextInput，粘贴几千条书源的 JSON 只有一行高 ——
+内容其实没被截断，但根本没法检查和编辑，看着就像被限长了。
+换成 TextArea（minHeight 96 / maxHeight 200 可滚动）。
 
-顺带确认：上游 ExploreScreen 是 Compose 实现、本身没有搜索框，这个按源名
-本地筛选框是本项目自己加的，行为是「本地过滤书源名/分组」，不联网。
+## 2. 增加「选择本地文件」
 
-## 2. 点源进入后无分类 / 加载失败
+新增按钮走系统文件选择器（DocumentViewPicker，过滤 .json/.txt），
+选完直接把文件内容读出来塞进 importPath —— 裸 JSON 会走
+importBookSourcesFromInput 的 JSON 分支。
 
-parseKinds 只认 JSON 形态的 exploreUrl，而库里大量书源用的是旧式文本分类表：
+不用把 docs:// 形态的 URI 交给 FileUtils 判存在性，那条路在手机上不一定通；
+直接从 URI 读文本更稳。读取后用 toast 显示字符数，让用户确认读到了东西。
 
-    排行                    ::
-    玄幻.奇幻::/xuanhuan/shuku_1949_{{page}}.html
-    仙侠.武侠::/xianxia/shuku_3336_{{page}}.html
+注意 fs.readTextSync 收的是路径/URI 不是 fd，传 fd 会报
+"Argument of type 'number' is not assignable to parameter of type 'string'"。
 
-这种格式首字符不是 [ { http /，也不含 {{，直接掉进 UNKNOWN 分支 ——
-表现就是进入源没有分类，点进去也拿不到列表。
-
-补文本格式分支，对齐上游 BookSourceExtensions.exploreKinds 的二选一逻辑：
-  - isJsonArray() → GSON 解析
-  - 否则按 (&&|\n)+ 切段、每段按 :: 切成 [名称, URL]
-URL 留空的那行是分组标题（如「排行::」），点不出列表，跳过不显示。
-
-## 真机验证
-
-  搜索：点顶部搜索按钮 → dump 出现 [搜索框] 筛选发现源
-  分类：[阿玖·AJiu]云中书库.PC → 玄幻.奇幻 / 仙侠.武侠 / 都市.言情 /
-        穿越.历史 / 科幻.灵异 全部解析出来
-  列表：点分类后正常加载并进入书籍详情（快穿之桃花精能有什么坏心思呢）
+编译：ERROR 数 0
