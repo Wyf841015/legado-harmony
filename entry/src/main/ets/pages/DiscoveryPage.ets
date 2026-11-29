@@ -96,6 +96,15 @@ export struct DiscoveryPage {
     Column() {
       this.topBar()
       this.groupBar()
+      // showSearch 之前只有「切换」没有「渲染」—— searchBar() 定义了却从未被调用，
+      // 点顶部搜索按钮只是把布尔翻来翻去，界面毫无变化（就是「搜索没反应」）。
+      if (this.showSearch) {
+        Row() {
+          this.searchBar()
+        }
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+      }
 
       Scroll() {
         Column() {

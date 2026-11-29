@@ -240,9 +240,40 @@ export class ExploreViewModel {
       row.status = ExploreKindStatus.JS_REQUIRED;
       return row;
     }
-    // 既不是 JSON 也不是 JS 的，多半就是一条普通地址规则（含 {{page}} 占位）：
-    // 上游把这种 exploreUrl 当成「单分类」用源自己的地址取列表，这里按「全部」处理。
+    // 既不是 JSON 也不是 JS 的，分两种：
+    //   ① 旧式文本分类表：每行 `名称::URL`，URL 留空的那行是分组标题
+    //   ② 一条普通地址规则（含 {{page}} 占位）：上游当「单分类」，这里按「全部」处理
+    //
+    // 上游 BookSourceExtensions.exploreKinds 的写法就是二选一：
+    //   isJsonArray() → GSON 解析；否则按 (&&|\n)+ 切段、每段再按 :: 切。
+    // 早先只实现了 JSON 分支，库里大量旧式文本分类表全被判成 UNKNOWN ——
+    // 表现就是「进入发现源没有分类、点进去也加载不出来」。
     if (!raw.startsWith('[') && !raw.startsWith('{')) {
+      if (raw.indexOf('::') >= 0) {
+        const segs: string[] = raw.split(/\n+|&&+/);
+        const textKinds: ExploreKindRow[] = [];
+        for (let i = 0; i < segs.length; i++) {
+          const line: string = segs[i].trim();
+          if (line.length === 0) {
+            continue;
+          }
+          const parts: string[] = line.split('::');
+          const name: string = parts[0].trim();
+          const url: string = parts.length > 1 ? parts[1].trim() : '';
+          // URL 为空的是分组标题（如「排行::」），点不出列表，跳过
+          if (name.length === 0 || url.length === 0) {
+            continue;
+          }
+          textKinds.push(new ExploreKindRow(name, url));
+        }
+        if (textKinds.length > 0) {
+          row.kinds = textKinds;
+          row.status = ExploreKindStatus.PARSED;
+          return row;
+        }
+        row.status = ExploreKindStatus.NONE;
+        return row;
+      }
       if (lower.startsWith('http') || raw.indexOf('{{') >= 0 || raw.startsWith('/')) {
         row.kinds = [new ExploreKindRow('全部', raw)];
         row.status = ExploreKindStatus.PARSED;

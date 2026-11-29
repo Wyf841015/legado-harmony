@@ -1,32 +1,33 @@
-fix(reader): 书签可删除 + 本地书文件名解码 + 本地书无法阅读
+fix(explore): 发现页搜索点不动 + 旧式文本分类表解析不出来
 
-## 1. 书签缺少删除
+## 1. 发现页搜索没反应
 
-阅读页目录弹层的书签页签只能看和跳，删不掉 —— 加错了只能去独立书签页处理。
-每行补一个 ✕ 按钮，按主键 time 删，删完重载列表（页签计数跟着变）。
+searchBar() 定义了、showSearch 也在切换，但 build() 里从来没有按 showSearch
+渲染它 —— 点顶部搜索按钮只是把布尔翻来翻去，界面毫无变化。
+补上渲染分支后搜索框正常展开。
 
-## 2. 本地书文件名中文变成 %XX
+顺带确认：上游 ExploreScreen 是 Compose 实现、本身没有搜索框，这个按源名
+本地筛选框是本项目自己加的，行为是「本地过滤书源名/分组」，不联网。
 
-ImportLocalPage 的 baseNameOf 没做 URL 解码，而文件选择器返回的 URI 是
-百分号编码的，于是书名直接存成了 MTPhoto%E6%BF%80%E6%B4%BB%E7%A0%81。
-补 decodeURIComponent（非法转义时退回原串）。
+## 2. 点源进入后无分类 / 加载失败
 
-已导入的旧数据在 DbProvider.open 里做幂等修复（只处理还带 % 的书名）。
-放在 open 而不是 createSchema —— 后者只在全新建库时跑，老用户永远修不到。
-只改 name 不动 bookUrl：沙箱里文件的真实文件名就是编码后的那串。
+parseKinds 只认 JSON 形态的 exploreUrl，而库里大量书源用的是旧式文本分类表：
 
-## 3. 本地书打开一片空白
+    排行                    ::
+    玄幻.奇幻::/xuanhuan/shuku_1949_{{page}}.html
+    仙侠.武侠::/xianxia/shuku_3336_{{page}}.html
 
-Book.isLocal() 原来只按 type 位判断，要求 (type & BOOK_TYPE_LOCAL) > 0。
-但导入时 type 只写了 BOOK_TYPE_TEXT(8) 没或上 local(256)，8 & 256 == 0，
-本地书被判成网络书 → 阅读时拿书源去要正文 → 一片空白。
+这种格式首字符不是 [ { http /，也不含 {{，直接掉进 UNKNOWN 分支 ——
+表现就是进入源没有分类，点进去也拿不到列表。
 
-- 导入时补 local 位：上游 LocalBook.kt 是 BookType.local or BookType.text（264）
-- isLocal() 改为优先看 origin 标记（BOOK_LOCAL_TAG / webdav 前缀），
-  这样历史数据 type=8 也能正确识别，不用逼用户重导
+补文本格式分支，对齐上游 BookSourceExtensions.exploreKinds 的二选一逻辑：
+  - isJsonArray() → GSON 解析
+  - 否则按 (&&|\n)+ 切段、每段按 :: 切成 [名称, URL]
+URL 留空的那行是分组标题（如「排行::」），点不出列表，跳过不显示。
 
 ## 真机验证
 
-  库：MTPhoto%E6%BF%80%E6%B4%BB%E7%A0%81 → MTPhoto激活码（type=264）
-  打开本地书 fn_notify：[PAGE] repaginate pages=7 p0n=16，正文正常显示
-  测试：57 通过 / 0 失败
+  搜索：点顶部搜索按钮 → dump 出现 [搜索框] 筛选发现源
+  分类：[阿玖·AJiu]云中书库.PC → 玄幻.奇幻 / 仙侠.武侠 / 都市.言情 /
+        穿越.历史 / 科幻.灵异 全部解析出来
+  列表：点分类后正常加载并进入书籍详情（快穿之桃花精能有什么坏心思呢）
