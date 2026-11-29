@@ -63,6 +63,8 @@ export struct RssPage {
   @State private menuName: string = '';
   /** 菜单目标当前是否启用（决定显示「禁用源」还是「启用源」） */
   @State private menuEnabled: boolean = true;
+  /** 菜单目标是否配了 loginUrl（上游只在有登录地址时显示「登录」） */
+  @State private menuHasLogin: boolean = false;
   /** 删除二次确认目标 */
   @State private deleteUrl: string = '';
   @State private deleteName: string = '';
@@ -115,6 +117,8 @@ export struct RssPage {
 
         Scroll() {
           Column() {
+            // 上游快捷入口是 Grid 的固定 item，不随订阅源过滤结果消失
+            this.quickEntriesRow()
             if (this.vm.isEmpty) {
               this.emptyView()
             } else {
@@ -187,20 +191,7 @@ export struct RssPage {
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
         .accessibilityDescription('更多菜单')
-        .bindMenu([
-          { value: '订阅源管理', action: () => {
-            router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch((e: Error) => {
-              ToastHelper.short(`打开失败：${e.message}`);
-            });
-          } },
-          { value: '刷新', action: () => {
-            this.vm.refresh().then((): void => {
-              this.afterVmChange();
-            }).catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } }
-        ])
+        .bindMenu(this.moreMenu())
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)
@@ -210,7 +201,55 @@ export struct RssPage {
     .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
-  /* ─────────── 搜索栏 ─────────── */
+  /**
+   * 更多菜单，逐项对照上游 RssScreen.kt 的 rssMenuGroups：
+   *   group#1 rss_manage  → 订阅源管理
+   *   group#2 rss_groups  → 分组列表（全部 + 源里出现过的所有分组）
+   * 上游还有一个「刷新」在别处，这里一并保留，方便手动重新拉取。
+   */
+  @Builder
+  moreMenu() {
+    Menu() {
+      MenuItemGroup({ header: '管理' }) {
+        MenuItem() {
+          Text('订阅源管理')
+        }
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
+        MenuItem() {
+          Text('刷新')
+        }
+        .onClick((): void => {
+          this.vm.refresh().then((): void => {
+            this.afterVmChange();
+          }).catch((e: Error) => {
+            ToastHelper.short(`刷新失败：${e.message}`);
+          });
+        })
+      }
+      MenuItemGroup({ header: '分组' }) {
+        ForEach(this.vm.groupOptions, (opt: RssGroupOption): void => {
+          MenuItem() {
+            Text(this.currentGroupKey() === opt.group ? `✓ ${opt.label} (${opt.count})`
+              : `${opt.label} (${opt.count})`)
+          }
+          .onClick((): void => {
+            this.vm.setGroup(opt.group);
+            this.afterVmChange();
+          })
+        }, (opt: RssGroupOption): string => opt.group)
+      }
+    }
+  }
+
+  private currentGroupKey(): string {
+    return this.vm.groupFilter.length === 0 ? RSS_GROUP_FILTER_ALL : this.vm.groupFilter;
+  }
+
+    /* ─────────── 搜索栏 ─────────── */
 
   @Builder
   searchBar() {
@@ -252,18 +291,29 @@ export struct RssPage {
     .backgroundColor(this.colors.surfaceContainerHigh)
   }
 
+  /* ─────────── 快捷入口（规则 / 收藏） ─────────── */
+
+  /**
+   * 上游 RssScreen.kt 的 LazyVerticalGrid 里用 GridItemSpan(maxLineSpan) 放一整行
+   * 两个 GlassCard，各占一半。这里 GridItem 没有跨列属性，直接提到 Grid 上方
+   * 做独立 Row —— 视觉与交互完全一致。
+   */
+  @Builder
+  quickEntriesRow() {
+    Row({ space: HMOS_GAP_CARD }) {
+      ForEach(QUICK_ENTRIES, (q: QuickEntry): void => {
+        this.quickCell(q)
+      }, (q: QuickEntry): string => q.key)
+    }
+    .width('100%')
+    .margin({ top: HMOS_GAP_CARD })
+  }
+
   /* ─────────── 网格 ─────────── */
 
   @Builder
   grid() {
     Grid() {
-      // 快捷入口：规则 / 收藏（与上游前两项一致）
-      ForEach(QUICK_ENTRIES, (q: QuickEntry) => {
-        GridItem() {
-          this.quickCell(q)
-        }
-      }, (q: QuickEntry) => q.key)
-
       // 订阅源
       ForEach(this.vm.rows, (row: RssSourceRow) => {
         GridItem() {
@@ -283,9 +333,8 @@ export struct RssPage {
   quickCell(q: QuickEntry) {
     Column() {
       Column() {
-        Text(q.glyph)
-          .fontSize(24)
-          .fontColor(this.colors.primary)
+        HIcon({ name: q.key === 'rule' ? 'rss' : 'star', iconSize: 26,
+          color: this.colors.primary })
       }
       .width(52)
       .height(52)
@@ -302,7 +351,7 @@ export struct RssPage {
         .width('100%')
         .textAlign(TextAlign.Center)
     }
-    .width('100%')
+    .layoutWeight(1)
     .height(96)
     .justifyContent(FlexAlign.Center)
     .borderRadius(HMOS_RADIUS_CARD)
@@ -374,6 +423,7 @@ export struct RssPage {
       this.menuUrl = row.url;
       this.menuName = row.name;
       this.menuEnabled = row.enabled;
+      this.menuHasLogin = row.hasLogin;
     }))
   }
 
@@ -422,9 +472,13 @@ export struct RssPage {
         this.menuItem('编辑', false, (): void => {
           this.runMenuAction('edit');
         })
-        this.menuItem('登录', false, (): void => {
-          this.runMenuAction('login');
-        })
+        // 上游 rssSourceMenuGroups(hasLogin = !source.loginUrl.isNullOrBlank())：
+        // 没配 loginUrl 的源不显示「登录」
+        if (this.menuHasLogin) {
+          this.menuItem('登录', false, (): void => {
+            this.runMenuAction('login');
+          })
+        }
         this.menuItem(this.menuEnabled ? '禁用源' : '启用源', false, (): void => {
           this.runMenuAction('toggle');
         })
