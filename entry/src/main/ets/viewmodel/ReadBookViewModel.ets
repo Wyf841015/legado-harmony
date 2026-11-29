@@ -46,6 +46,7 @@ import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
+import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, DEFAULT_USER_AGENT } from '../net/HttpClient';
 import { WebViewFetcher } from '../net/WebViewFetcher';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
@@ -1134,6 +1135,7 @@ export class ReadBookViewModel {
       // 注入同步 @js 求值器：不注入时正文规则里的 @js 段会被整段跳过
       const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
       analyzer.setVariableStore(chapter as RuleVariableStore);
+      injectSourceContext(analyzer, source);
       analyzer.setContent(resp.body, url);
       text = analyzer.getString(rule);
     } catch (raw) {
@@ -1160,6 +1162,7 @@ export class ReadBookViewModel {
         try {
           const wa = new AnalyzeRule(SHARED_JS_EVALUATOR);
           wa.setVariableStore(chapter as RuleVariableStore);
+          injectSourceContext(wa, source);
           wa.setContent(wf.html, url);
           text = wa.getString(rule);
         } catch (raw) {
@@ -1394,6 +1397,7 @@ export class ReadBookViewModel {
     }
     const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
     analyzer.setVariableStore(chapter as RuleVariableStore);
+    injectSourceContext(analyzer, source);
     analyzer.setContent(resp.body, url);
     const text: string = analyzer.getString(source.ruleContent.content);
     return this.applyContentRulePreprocess(source, text);

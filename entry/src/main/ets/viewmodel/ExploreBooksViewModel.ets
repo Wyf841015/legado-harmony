@@ -17,6 +17,7 @@
 import { BookSource, ExploreRule } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
 import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import {
   SearchRequest, SearchResponse, SearchFetcher, AnalyzeUrlFetcher,
@@ -342,6 +343,7 @@ export class ExploreBooksViewModel {
     }
     const rule: AnalyzeRule = new AnalyzeRule(this.jsBridge);
     rule.setRuleName(source.bookSourceName);
+    injectSourceContext(rule, source);
     rule.setContent(resp.body, source.bookSourceUrl);
     if (resp.finalUrl.length > 0) {
       rule.setRedirectUrl(resp.finalUrl);

@@ -51,6 +51,7 @@ import { BookRepository } from '../data/repository/BookRepository';
 import { DbProvider } from '../data/db/DbProvider';
 import { TABLE_SEARCH_KEYWORD } from '../data/db/Schema';
 import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
@@ -1157,6 +1158,8 @@ export class SearchViewModel {
     }
     const rule = new AnalyzeRule(this.jsBridge);
     rule.setRuleName(source.bookSourceName);
+    // 注入源级 cookie / header：书源 @js 里的 java.getCookie()、java.getHeaderMap() 靠它
+    injectSourceContext(rule, source);
     rule.setContent(resp.body, source.bookSourceUrl);
     if (resp.finalUrl.length > 0) {
       rule.setRedirectUrl(resp.finalUrl);

@@ -59,6 +59,7 @@ import {
 } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { WebViewFetcher } from '../net/WebViewFetcher';
@@ -1808,6 +1809,8 @@ export class BookInfoViewModel {
     // 注入同步 @js 求值器：详情/目录规则里的 @js 段否则会被跳过
     const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
     if (source !== null) {
+      // 注入源级 cookie / header，供 @js 里的 java.getCookie() / java.getHeaderMap() 使用
+      injectSourceContext(analyzer, source);
       analyzer.setRuleName(source.bookSourceName);
       // 书源里的 {{cookie}} / {{bookName}} 一类占位从变量表取（JS 段未注入会原样保留）
       source.getHeaderMap(DEFAULT_USER_AGENT).forEach((value: string, key: string) => {
