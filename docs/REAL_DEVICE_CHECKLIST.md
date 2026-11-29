@@ -139,3 +139,27 @@ hdc file recv /data/local/tmp/s.jpeg ./s.jpeg
 ```
 
 一句话描述 + 上面任意一项，就够定位了。
+
+---
+
+## 装机（签名）环境
+
+`/vol2/1000/DevEco/scripts/rebuild-install.sh` = 编译 + 签名 + 装机一条龙。
+
+⚠️ **签名材料必须放在 /vol2，不能放 scratch**：scratch 目录 24 小时自动清理，
+之前 `debug_app_list/`（xiaobai.p12 + cer + p7b）就是这样丢的，导致装机失败。
+
+当前状态：**华为 AGC 调试证书缺失，真机拒绝自签链**
+（`bm install` 报 `fail to verify pkcs7 file` / code 9568257）。
+这台真机只信任华为官方签名的 profile，OpenHarmony 自签链（root CA → sub CA → app cert）
+签名能通过但设备不收。
+
+恢复方式（二选一）：
+1. DevEco Studio → File → Project Structure → Signing Configs
+   → 勾 **Automatically generate signature**（需登录华为账号）
+   生成后把 `.p12/.cer/.p7b` 放到 `/vol2/1000/DevEco/sign/` 并改脚本里的三个路径
+2. 在 AGC 建 API 客户端拿 client_id/client_secret，
+   用 `/vol2/1000/DevEco/agctool/node_modules/.bin/connect-api-cli` 自动申请：
+   `provision csr-generate` → `cert-create` → `device-add` → `profile-create`
+
+`/vol2/1000/DevEco/scripts/build-sign-chain.sh` 是自签链生成脚本（留着给开发版设备用）。
