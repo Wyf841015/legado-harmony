@@ -159,7 +159,7 @@ export struct BottomNav {
   tabItem(def: TabDef) {
     // HarmonyOS 7 NavigationBar：5 项结构完全一致（图标胶囊 + 文字）。
     // 旧实现选中项塞「图标+文字」进胶囊、未选中只有图标 → 视觉重心忽左忽右，真机上很明显。
-    Column({ space: 3 }) {
+    Column({ space: 4 }) {
       // 选中态只靠「颜色 + 字重 + 实心图标」表达，不再给图标套胶囊底 ——
       // 悬浮胶囊本身已经是视觉容器，里面再套一层小胶囊会显得脏
       HIcon({
