@@ -82,6 +82,21 @@ ok(/TapGesture\(\{ count: 1 \}\)\s*\.onAction\(\(event: GestureEvent\) => \{[\s\
   'TapGesture 回调里调 handleContentTap');
 ok(/PanGesture\(\{ direction: PanDirection\.Horizontal, distance: 6 \}\)/.test(SRC), 'PanGesture 翻页仍在');
 
+console.log('\n【4d】底栏信息行：章节/进度 · 书名 · 时间/电量');
+ok(/import \{ batteryInfo \} from '@kit\.BasicServicesKit'/.test(SRC), '引入 batteryInfo');
+ok(/private refreshStatusInfo\(\): void/.test(SRC), 'refreshStatusInfo 存在');
+ok(/batteryInfo\.batterySOC/.test(SRC), '读真实电量 batterySOC');
+ok(/private statusInfoText\(\): string/.test(SRC), 'statusInfoText 存在');
+ok(/this\.batteryPct >= 0 \? this\.clockText \+ ' · ' \+ this\.batteryPct \+ '%' : this\.clockText/.test(SRC),
+  '拿不到电量时只显示时间（不显示 -1%）');
+ok(/setInterval\(\(\) => \{[\s\S]{0,60}this\.refreshStatusInfo\(\)/.test(SRC), '时钟定时刷新');
+ok(/clearInterval\(this\.clockTimer\)/.test(SRC), 'aboutToDisappear 清理定时器（不泄漏）');
+ok(/this\.vm\.chapterPositionText\(\) \+ ' · ' \+ this\.vm\.bookPercentText\(\)/.test(SRC),
+  '左侧是「章节 · 百分比」');
+ok(/Text\(this\.vm\.bookName\)/.test(SRC), '中间是书名');
+ok(/Text\(this\.statusInfoText\(\)\)/.test(SRC), '右侧是时间·电量');
+ok(/maxWidth: '40%'/.test(SRC), '书名限宽，超长省略不挤掉两侧');
+
 console.log('\n【5】没有为了改样式把原有功能弄丢');
 for (const m of ['openToc()', 'openTranslate()', 'addBookmarkHere()', 'openSearchContent()', 'openSettings()', 'persistAndLeave()']) {
   const def = new RegExp(`private (async )?${m.replace('()', '\\(')}`).test(SRC)

@@ -18,8 +18,9 @@
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
 import { common } from '@kit.AbilityKit';
+import { batteryInfo } from '@kit.BasicServicesKit';
 import {
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L
 } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
@@ -167,6 +168,10 @@ export struct ReaderPage {
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   /** 菜单默认收起，点屏幕中央（TapGesture）即可唤出 */
   @State menuVisible: boolean = false;
+  /* 沉浸阅读时顶栏永久隐藏，时间和电量只能靠底栏自己画（参考微信读书的底栏信息条） */
+  @State private clockText: string = '';
+  @State private batteryPct: number = -1;
+  private clockTimer: number = -1;
   /** 目录弹层（保留原字段，实际由下面的系统半模态统一承载） */
   @State tocVisible: boolean = false;
   /** 设置弹层 */
@@ -249,12 +254,23 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    if (this.clockTimer >= 0) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = -1;
+    }
     this.autoTurnOn = false;
     this.stopAutoTurnTimer();
     this.stopEyeTimer();
   }
 
   aboutToAppear(): void {
+    // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
+    this.refreshStatusInfo();
+    if (this.clockTimer < 0) {
+      this.clockTimer = setInterval(() => {
+        this.refreshStatusInfo();
+      }, 30000);
+    }
     // 真机实测：aboutToAppear 里 setTimeout(100ms) 的回调不会触发（arkui 页面
     // 首次挂载后定时器被丢），导致 boot() 永不执行、一直停在「目录为空」。
     // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
@@ -2070,6 +2086,25 @@ export struct ReaderPage {
   }
 
   /** 底部安全区（vp）：悬浮面板要靠它避开手势条 */
+  /** 刷新底栏右侧的「时间 · 电量」 */
+  private refreshStatusInfo(): void {
+    const d: Date = new Date();
+    const hh: string = d.getHours() < 10 ? '0' + d.getHours() : `${d.getHours()}`;
+    const mm: string = d.getMinutes() < 10 ? '0' + d.getMinutes() : `${d.getMinutes()}`;
+    this.clockText = hh + ':' + mm;
+    try {
+      const soc: number = batteryInfo.batterySOC;
+      this.batteryPct = typeof soc === 'number' && soc >= 0 ? Math.round(soc) : -1;
+    } catch (e) {
+      this.batteryPct = -1;
+    }
+  }
+
+  /** 底栏右侧文案："11:09 · 89%"（拿不到电量就只显示时间） */
+  private statusInfoText(): string {
+    return this.batteryPct >= 0 ? this.clockText + ' · ' + this.batteryPct + '%' : this.clockText;
+  }
+
   private navInsetVp(): number {
     const h: number = AppStorage.get<number>('navigationBarHeightVp') ?? 0;
     return h > 0 ? Math.min(h, 8) : 6;
@@ -2901,61 +2936,66 @@ export struct ReaderPage {
             .alignItems(VerticalAlign.Center)
             .padding({ top: 6, bottom: 2 })
 
+            // 信息行：左侧章节/进度、中间书名、右侧时间·电量（对齐微信读书底栏信息条）
+            Row() {
+              Text(this.vm.chapterPositionText() + ' · ' + this.vm.bookPercentText())
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.vm.secondaryColor())
+                .maxLines(1)
+              Blank()
+              Text(this.vm.bookName)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.vm.panelForeground())
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: '40%' })
+              Blank()
+              Text(this.statusInfoText())
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.vm.secondaryColor())
+                .maxLines(1)
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 4 })
+
+            // 进度行：两端是上/下一章，中间可拖动的进度条
             Row() {
               Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
-              .fontSize(14)
-              .fontColor(this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
-                this.goPrev();
-              })
-            Column() {
-              Row() {
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 8, right: 8 })
+                .onClick(() => {
+                  this.goPrev();
+                })
+              Column() {
                 Progress({ value: this.progressValue(), total: 100, type: ProgressType.Linear })
                   .width('100%')
                   .height(PROGRESS_HEIGHT)
                   .color(this.vm.accentColor())
                   .backgroundColor(this.vm.dividerColor())
+                Slider({ value: this.progressValue(), min: 0, max: 100, step: 1 })
+                  .width('100%')
+                  .height(24)
+                  .selectedColor(this.vm.accentColor())
+                  .onChange((value: number) => {
+                    this.seekChapter(value);
+                  })
               }
               .layoutWeight(1)
-              .padding({ left: 8, right: 8 })
-
-              Slider({ value: this.progressValue(), min: 0, max: 100, step: 1 })
-                .width('100%')
-                .height(24)
-                .selectedColor(this.vm.accentColor())
-                .onChange((value: number) => {
-                  this.seekChapter(value);
+              .padding({ left: 4, right: 4 })
+              Text(this.vm.hasNextChapter() ? '下一章' : '已是末章')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.vm.hasNextChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
+                .height(TOUCH_TARGET)
+                .padding({ left: 8, right: 8 })
+                .onClick(() => {
+                  this.goNext();
                 })
-
-              Row() {
-                Text(this.vm.chapterPositionText())
-                  .fontSize(12)
-                  .fontColor(this.vm.secondaryColor())
-                Blank()
-                Text(this.vm.bookPercentText())
-                  .fontSize(12)
-                  .fontColor(this.vm.secondaryColor())
-              }
-              .width('100%')
-              .padding({ left: 8, right: 8 })
             }
-            .layoutWeight(1)
-
-            Text(this.vm.hasNextChapter() ? '下一章' : '已是末章')
-              .fontSize(14)
-              .fontColor(this.vm.hasNextChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
-                this.goNext();
-              })
-          }
-          .width('100%')
-          .height(BOTTOM_BAR_HEIGHT)
-          .padding({ left: 8, right: 8 })
-          }
+            .width('100%')
+            .height(BOTTOM_BAR_HEIGHT - 24)
+            .padding({ left: 4, right: 4, bottom: 4 })          }
           .width('100%')
           // 与底部导航同一套标准：悬浮胶囊 + 半透明底 + 沉浸光感材质。
           // 底色**必须半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）。
