@@ -11,6 +11,7 @@
  * 数据：viewmodel/ReadRecordViewModel.ets → data/dao/ReadRecordDao.ets
  */
 import { router } from '@kit.ArkUI';
+import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
@@ -41,6 +42,8 @@ struct ReadRecordPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: ReadRecordViewModel = new ReadRecordViewModel(null);
+  /** 阅读记录数据源：记录会越攒越多（每本读过的书一条），用 LazyForEach 只建可视区 */
+  private recordSource: ArrayDataSource<ReadRecordRow> = new ArrayDataSource<ReadRecordRow>([], (): ReadRecordRow => new ReadRecordRow('', '', 0, 0, '', ''));
   /** 待删除行（null 表示无） */
   @State private deleteName: string = '';
   @State private deleteAuthor: string = '';
@@ -51,12 +54,20 @@ struct ReadRecordPage {
     ReadRecordViewModel.create().then((vm: ReadRecordViewModel) => {
       this.vm = vm;
       return vm.load();
+    }).then((): void => {
+      this.syncRows();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
   }
 
+  /** 把 vm.rows 推进 LazyForEach 数据源（所有改动 rows 的路径都过 afterVm，这里统一同步） */
+  private syncRows(): void {
+    this.recordSource.setItems(this.vm.rows);
+  }
+
   private afterVm(): void {
+    this.syncRows();
     if (this.vm.lastMessage.length > 0) {
       ToastHelper.short(this.vm.lastMessage);
     }
@@ -71,27 +82,34 @@ struct ReadRecordPage {
           this.searchBar()
         }
 
-        Scroll() {
-          Column() {
-            // 总览卡
+        // 总览卡和记录放在同一个 List 里：
+        //   · 总览卡作为第一个 ListItem，仍随列表一起滚（视觉不变）
+        //   · 记录走 LazyForEach —— 不能套 Scroll，套了 LazyForEach 就失效（全量建节点）
+        List() {
+          ListItem() {
             this.summaryCard()
-
-            if (this.vm.isEmpty) {
-              this.emptyView()
-            } else {
-              ForEach(this.vm.rows, (row: ReadRecordRow) => {
-                this.recordCard(row)
-              }, (row: ReadRecordRow) => `${row.bookName}|${row.bookAuthor}`)
-            }
-            Blank().height(HMOS_GAP_SECTION)
           }
-          .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          if (this.vm.isEmpty) {
+            ListItem() {
+              this.emptyView()
+            }
+          } else {
+            LazyForEach(this.recordSource, (row: ReadRecordRow) => {
+              ListItem() {
+                this.recordCard(row)
+              }
+            }, (row: ReadRecordRow) => `${row.bookName}|${row.bookAuthor}|${row.lastReadMs}`)
+          }
+          ListItem() {
+            Column() {
+              Blank().height(HMOS_GAP_SECTION)
+            }
+          }
         }
         .layoutWeight(1)
         .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         .scrollBar(BarState.Off)
-        .align(Alignment.Top)
       }
       .width('100%')
       .height('100%')

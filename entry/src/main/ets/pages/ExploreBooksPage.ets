@@ -12,6 +12,7 @@
  *   kindUrl 为空时用书源自己的 exploreUrl。
  */
 import { router } from '@kit.ArkUI';
+import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
 import {
@@ -50,6 +51,8 @@ struct ExploreBooksPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: ExploreBooksViewModel = new ExploreBooksViewModel();
+  /** 发现页书籍列表数据源（探索结果可能上百条，用 LazyForEach 只建可视区） */
+  private rowSource: ArrayDataSource<ExploreBookRow> = new ArrayDataSource<ExploreBookRow>([], (): ExploreBookRow => new ExploreBookRow(new SearchBook(), ''));
   @State private sourceUrl: string = '';
   @State private sourceName: string = '';
   @State private kindUrl: string = '';
@@ -66,14 +69,23 @@ struct ExploreBooksPage {
     this.reload();
   }
 
+  /** 把 vm.rows 推进数据源（LazyForEach 只认数据源，不会自己读 vm） */
+  private syncRows(): void {
+    this.rowSource.setItems(this.vm.rows);
+  }
+
   private reload(): void {
     if (this.sourceUrl.length === 0) {
       ToastHelper.short('缺少书源参数');
       return;
     }
-    this.vm.open(this.sourceUrl, this.sourceName, this.kindUrl, this.kindName).catch((e: Error) => {
-      ToastHelper.short(`加载失败：${e.message}`);
-    });
+    this.vm.open(this.sourceUrl, this.sourceName, this.kindUrl, this.kindName)
+      .then((): void => {
+        this.syncRows();
+      })
+      .catch((e: Error): void => {
+        ToastHelper.short(`加载失败：${e.message}`);
+      });
   }
 
   private subtitle(): string {
@@ -333,9 +345,13 @@ struct ExploreBooksPage {
             .enabled(!this.vm.loadingMore)
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => {
-              this.vm.loadMore().catch((e: Error) => {
-                ToastHelper.short(`加载失败：${e.message}`);
-              });
+              this.vm.loadMore()
+                .then((): void => {
+                  this.syncRows();
+                })
+                .catch((e: Error): void => {
+                  ToastHelper.short(`加载失败：${e.message}`);
+                });
             })
         } else {
           Text('没有更多了')
@@ -355,11 +371,11 @@ struct ExploreBooksPage {
 
       List() {
         if (this.vm.status === ExploreBooksStatus.READY) {
-          ForEach(this.vm.rows, (row: ExploreBookRow, index: number) => {
+          LazyForEach(this.rowSource, (row: ExploreBookRow) => {
             ListItem() {
               this.bookRow(row)
             }
-          }, (row: ExploreBookRow, index: number) => `${row.book.origin}-${index}-${row.book.bookUrl}`)
+          }, (row: ExploreBookRow) => `${row.book.origin}-${row.book.bookUrl}`)
 
           ListItem() {
             this.footerView()

@@ -338,13 +338,62 @@ if (withTopBar.length > 0 && withMaterial.length < withTopBar.length * 0.5) {
 
 /* ─────────────── 9. 长列表 LazyForEach（P2）─────────────── */
 
+/**
+ * 只对**已知会长**的列表页要求 LazyForEach。
+ *
+ * 早先用「ForEach ≥3 且 LazyForEach 0」当判据，结果 15 个页面常年报红，
+ * 而其中多数渲染的是 tab 条、分组标签、十来个音色选项 —— 几十条根本不需要虚拟化，
+ * 硬改反而是给维护加成本。判据改成显式清单：这里列的都是数据量会随用户增长的表。
+ */
+const LONG_LIST_PAGES = [
+  'BookshelfPage.ets',        // 书架：上千本
+  'BookSourcePage.ets',       // 书源：上千个
+  'TocPage.ets',              // 目录：几千章
+  'SearchPage.ets',           // 搜索结果 + 历史
+  'ExploreBooksPage.ets',     // 发现页翻页结果
+  'ReadRecordPage.ets',       // 阅读记录：每本读过的书一条
+  'RssSourceManagePage.ets',  // 订阅源：可导入上千
+];
 for (const f of componentFiles) {
+  const base = path.basename(f);
+  if (!LONG_LIST_PAGES.includes(base)) continue;
   const code = stripCode(fs.readFileSync(f, 'utf8'));
-  const forEach = (code.match(/\bForEach\s*\(/g) || []).length;
-  const lazy = (code.match(/\bLazyForEach\s*\(/g) || []).length;
-  if (forEach >= 3 && lazy === 0) {
-    add('P2', 'lazy-list', f, `ForEach ${forEach} 处、LazyForEach 0 处`,
-      '可能承载长列表的页面应改 LazyForEach（一次性建节点会卡）');
+  if (!/\bLazyForEach\s*\(/.test(code)) {
+    const forEach = (code.match(/\bForEach\s*\(/g) || []).length;
+    add('P2', 'lazy-list', f, `长列表页仍在用 ForEach（${forEach} 处）、无 LazyForEach`,
+      '这些页的数据量随用户增长，必须 LazyForEach（一次性建节点会卡）');
+  }
+}
+
+/* ─────────────── 9b. LazyForEach 不能被 Scroll 包住（P1）─────────────── */
+/*
+ * LazyForEach 只在**可滚动容器自身**（List/Grid/Swiper/WaterFlow）里才按需创建节点；
+ * 一旦被外层 Scroll 包住，框架会把所有项一次性建出来 —— 等于退回 ForEach，
+ * 但代码上还写着 LazyForEach，看起来像是优化过，排查时最容易被骗过去。
+ */
+for (const f of componentFiles) {
+  const src = fs.readFileSync(f, 'utf8');
+  if (src.indexOf('LazyForEach') < 0) continue;
+  const lines = src.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].indexOf('LazyForEach') < 0) continue;
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith('*') || trimmed.startsWith('//')) continue;
+    const ind = lines[i].length - lines[i].trimStart().length;
+    for (let j = i - 1; j >= 0; j--) {
+      const l2 = lines[j];
+      if (l2.trim().length === 0) continue;
+      const ind2 = l2.length - l2.trimStart().length;
+      if (ind2 >= ind) continue;
+      if (/^\s*(Scroll|Column|Row)\s*\(/.test(l2)) {
+        if (/\bScroll\s*\(/.test(l2)) {
+          add('P1', 'lazy-in-scroll', f,
+            `LazyForEach 被外层 Scroll 包住（Scroll 在第 ${j + 1} 行，LazyForEach 在第 ${i + 1} 行）`,
+            '去掉外层 Scroll，让 List 自己滚动；否则 LazyForEach 失效、全部项一次性创建');
+        }
+        break;
+      }
+    }
   }
 }
 
@@ -431,6 +480,7 @@ if (process.argv.includes('--json')) {
   console.log(`触控热区过小的可点击元素：${smallTargets}`);
   console.log(`纯图标按钮无障碍：${iconButtonsDescribed}/${iconButtons}`);
   console.log(`可点按钮按压反馈：${buttonWithFeedback}/${buttonTotal}`);
+  console.log(`LazyForEach 文件数：${componentFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('LazyForEach')).length}`);
   if (exemptColors.length > 0) {
     console.log(`调色板豁免（用户可选配色预设，非样式硬编码）：${exemptColors.join(' ')}`);
   }

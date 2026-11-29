@@ -11,6 +11,7 @@
  * 数据：RssViewModel（← RssSourceDao）＋ backup/RssSourceIO.ets（本次新建的整源 JSON 解析）
  */
 import { router } from '@kit.ArkUI';
+import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -37,6 +38,8 @@ struct RssSourceManagePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: RssViewModel = new RssViewModel(null);
+  /** 订阅源数据源（可导入几百上千个源，用 LazyForEach 只建可视区） */
+  private rowSource: ArrayDataSource<RssSourceRow> = new ArrayDataSource<RssSourceRow>([], (): RssSourceRow => new RssSourceRow('', '', '', '', false, 0, false));
 
   /* 导入弹窗 */
   @State private showImport: boolean = false;
@@ -61,6 +64,8 @@ struct RssSourceManagePage {
     RssViewModel.create().then((vm: RssViewModel) => {
       this.vm = vm;
       return vm.loadSources();
+    }).then((): void => {
+      this.syncRows();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
@@ -75,7 +80,13 @@ struct RssSourceManagePage {
     }
   }
 
+  /** 把 vm.rows 推进 LazyForEach 数据源（所有改动 rows 的路径都过 afterVm） */
+  private syncRows(): void {
+    this.rowSource.setItems(this.vm.rows);
+  }
+
   private afterVm(): void {
+    this.syncRows();
     if (this.vm.lastMessage.length > 0) {
       ToastHelper.short(this.vm.lastMessage);
     }
@@ -107,24 +118,30 @@ struct RssSourceManagePage {
         this.topBar()
         this.searchBar()
 
-        Scroll() {
-          Column() {
-            if (this.vm.isEmpty) {
+        // 不能套 Scroll：LazyForEach 只有在可滚动容器自身里才按需创建，
+        // 被 Scroll 包住时框架会把全部源一次性建出来（等于退回 ForEach）
+        List() {
+          if (this.vm.isEmpty) {
+            ListItem() {
               this.emptyView()
-            } else {
-              ForEach(this.vm.rows, (row: RssSourceRow) => {
-                this.sourceCard(row)
-              }, (row: RssSourceRow) => row.url)
             }
-            Blank().height(HMOS_GAP_SECTION)
+          } else {
+            LazyForEach(this.rowSource, (row: RssSourceRow) => {
+              ListItem() {
+                this.sourceCard(row)
+              }
+            }, (row: RssSourceRow) => `${row.url}|${row.enabled}`)
           }
-          .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          ListItem() {
+            Column() {
+              Blank().height(HMOS_GAP_SECTION)
+            }
+          }
         }
         .layoutWeight(1)
         .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
         .scrollBar(BarState.Off)
-        .align(Alignment.Top)
       }
       .width('100%')
       .height('100%')

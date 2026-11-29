@@ -19,6 +19,7 @@
  * 数据：data/dao/BookChapterDao.ets（既有，本次只接线）
  */
 import { router } from '@kit.ArkUI';
+import { ArrayDataSource } from '../ui/LazyData';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -85,6 +86,13 @@ struct TocPage {
   @State private bookUrl: string = '';
   @State private bookName: string = '';
   @State private chapters: BookChapter[] = [];
+  /**
+   * 目录数据源。目录动辄几千章：
+   *   · Column + ForEach 会一次性把全部章节建成节点（首帧明显卡）
+   *   · 原来的 visible() 在倒序时**每次渲染都新建一个几千元素的数组**，滚动时反复拷贝
+   * 现在改成 List + LazyForEach，visible() 只在数据/顺序/关键词变化时算一次。
+   */
+  private chapterSource: ArrayDataSource<BookChapter> = new ArrayDataSource<BookChapter>([], (): BookChapter => new BookChapter());
   @State private keyword: string = '';
   @State private reversed: boolean = false;
   @State private isLoading: boolean = false;
@@ -178,6 +186,17 @@ struct TocPage {
     return this.cachedIndices.indexOf(index) >= 0;
   }
 
+  /** 勾选视觉变化只刷该行（整体 reload 会把几千章的滚动位置冲回顶部） */
+  private notifyChapterChanged(chapterIndex: number): void {
+    const rows: BookChapter[] = this.chapterSource.snapshot();
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].index === chapterIndex) {
+        this.chapterSource.notifyItemChanged(i);
+        return;
+      }
+    }
+  }
+
   private toggleSelect(index: number): void {
     const at: number = this.selectedIndices.indexOf(index);
     const next: number[] = this.selectedIndices.slice(0);
@@ -187,6 +206,7 @@ struct TocPage {
       next.push(index);
     }
     this.selectedIndices = next;
+    this.notifyChapterChanged(index);
   }
 
   /**
@@ -235,6 +255,7 @@ struct TocPage {
       ToastHelper.long(`已下载 ${refs.length} 章`);
       this.selecting = false;
       this.selectedIndices = [];
+      this.chapterSource.reload();
     } catch (raw) {
       ToastHelper.long(`下载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
     } finally {
@@ -264,6 +285,7 @@ struct TocPage {
       this.chapters = [];
     } finally {
       this.isLoading = false;
+      this.syncVisible();
     }
   }
 
@@ -277,6 +299,11 @@ struct TocPage {
       out.push(this.chapters[i]);
     }
     return out;
+  }
+
+  /** 把展示顺序算一次并推进数据源（不要在 build 里调 visible()） */
+  private syncVisible(): void {
+    this.chapterSource.setItems(this.visible());
   }
 
   private openChapter(c: BookChapter): void {
@@ -306,42 +333,41 @@ struct TocPage {
       this.topBar()
       this.searchBar()
 
-      Scroll() {
+      // 注意：这里**不能**再套一层 Scroll —— LazyForEach 只在可滚动容器自身
+      // （List/Grid/Swiper/WaterFlow）里才会按需创建节点，被外层 Scroll 包住时
+      // 框架会把所有项一次性建出来（等于退回 ForEach），几千章目录照样卡。
+      if (this.chapters.length === 0) {
         Column() {
-          if (this.chapters.length === 0) {
-            Column() {
-              HIcon({ name: 'list', iconSize: 24, color: $r('app.color.font_primary') })
-                .margin({ bottom: 12 })
-              Text(this.keyword.trim().length > 0
-                ? '没有匹配的章节'
-                : '还没有目录\n回到书籍详情刷新一次试试')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.colors.onSurfaceVariant)
-                .textAlign(TextAlign.Center)
-            }
-            .width('100%')
-            .padding({ top: 96 })
-            .alignItems(HorizontalAlign.Center)
-          } else {
-            Column() {
-              ForEach(this.visible(), (c: BookChapter) => {
-                this.chapterRow(c)
-              }, (c: BookChapter) => `${c.url}|${c.index}`)
-            }
-            .width('100%')
-            .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-            .borderRadius(HMOS_RADIUS_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-          }
-          Blank().height(HMOS_GAP_SECTION)
+          HIcon({ name: 'list', iconSize: 24, color: $r('app.color.font_primary') })
+            .margin({ bottom: 12 })
+          Text(this.keyword.trim().length > 0
+            ? '没有匹配的章节'
+            : '还没有目录\n回到书籍详情刷新一次试试')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .textAlign(TextAlign.Center)
         }
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .layoutWeight(1)
+        .padding({ top: 96 })
+        .alignItems(HorizontalAlign.Center)
+      } else {
+        List() {
+          LazyForEach(this.chapterSource, (c: BookChapter) => {
+            ListItem() {
+              this.chapterRow(c)
+            }
+          }, (c: BookChapter) => `${c.url}|${c.index}|${this.selectedIndices.indexOf(c.index)}`)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ left: HMOS_MARGIN_SIDE + HMOS_GAP_CARD, right: HMOS_MARGIN_SIDE + HMOS_GAP_CARD, top: HMOS_GAP_CARD })
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerLow)
+        .scrollBar(BarState.Auto)
+        .margin({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
       }
-      .layoutWeight(1)
-      .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      Blank().height(HMOS_GAP_SECTION)
 
       if (this.selecting) {
         this.selectionBar()
@@ -374,6 +400,7 @@ struct TocPage {
           .onClick((): void => {
             this.selecting = false;
             this.selectedIndices = [];
+            this.chapterSource.reload();
           })
         Text('全选未缓存')
           .fontSize(HMOS_FONT_BODY_M)
@@ -463,6 +490,7 @@ struct TocPage {
         .margin({ right: 6 })
         .onClick((): void => {
           this.reversed = !this.reversed;
+          this.syncVisible();
         })
 
       Stack() {
