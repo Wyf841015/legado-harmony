@@ -262,10 +262,22 @@ export struct SettingsListShell {
     Column() {
       Row() {
         Column() {
-          Text(it.label)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-            .width('100%')
+          Row() {
+            Text(it.label)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(it.implemented ? this.colors.onSurface
+                : Md3ColorScheme.withAlpha(this.colors.onSurface, 0.38))
+              .layoutWeight(1)
+            if (!it.implemented) {
+              Text('待实现')
+                .fontSize(10)
+                .fontColor(this.colors.onSurfaceVariant)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(4)
+                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+            }
+          }
+          .width('100%')
           if (it.subtitle.length > 0) {
             Text(it.subtitle)
               .fontSize(HMOS_FONT_CAPTION_M)
@@ -281,9 +293,15 @@ export struct SettingsListShell {
 
         // 右侧控件
         if (it.kind === SettingKind.SWITCH) {
+          // 待实现的项不给拨：拨了也不会生效，那才是假设置
           Toggle({ type: ToggleType.Switch, isOn: this.boolOf(it.key, it.defaultBool) })
             .selectedColor(this.colors.primary)
+            .enabled(it.implemented)
             .onChange((v: boolean): void => {
+              if (!it.implemented) {
+                ToastHelper.short('该设置项尚未实现');
+                return;
+              }
               this.setBool(it.key, v, it.defaultBool);
             })
         } else if (it.kind === SettingKind.NAV) {
@@ -311,6 +329,7 @@ export struct SettingsListShell {
       // 文本输入独占一行
       if (it.kind === SettingKind.TEXT) {
         TextInput({ text: this.textOf(it.key, it.defaultValue), placeholder: it.placeholder })
+          .enabled(it.implemented)
           .height(HMOS_TOUCH_TARGET_MIN)
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
@@ -320,6 +339,10 @@ export struct SettingsListShell {
           .width('100%')
           .margin({ bottom: 8 })
           .onChange((v: string): void => {
+            if (!it.implemented) {
+              ToastHelper.short('该设置项尚未实现');
+              return;
+            }
             this.setText(it.key, v);
           })
       }
