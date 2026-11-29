@@ -90,6 +90,16 @@ const BOTTOM_BAR_HEIGHT: number = 72;
 const BODY_PADDING_H: number = 20;
 /** 正文上下边距（vp） */
 const BODY_PADDING_V: number = 16;
+/**
+ * 正文区底部高度：一份纵向 padding + 常驻底栏信息条的净高。
+ *
+ * 原来写的是 3 倍 padding + 28（= 76vp），实测底栏在 1260×2844 的屏上只占 40px
+ * 左右，等于每页白留了 238px（约三行字）—— 翻到某页段落又刚好塞不下，
+ * 底部就空出一大块。这里按底栏实际高度给，留出的余量够用又不浪费版面。
+ * 分页和渲染必须引用同一个常量，数值一旦不一致，算出的页就会装不下、
+ * 内容溢出后 Scroll 滚动起来，表现为首页顶格、末行被底栏切断。
+ */
+const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 14;
 /** 段落间距的额外行距补偿（vp）：段距由 VM 给出，这里只补一个最小值避免段落粘在一起 */
 const PARAGRAPH_MIN_GAP: number = 4;
 /** 搜索结果/目录里当前章的高亮底色不透明度 */
@@ -1113,7 +1123,7 @@ export struct ReaderPage {
           left: this.vm.bodyPaddingH(),
           right: this.vm.bodyPaddingH(),
           top: BODY_PADDING_V,
-          bottom: BODY_PADDING_V * 3
+          bottom: BODY_PADDING_BOTTOM
         })
       }
       .width('100%')
@@ -2427,8 +2437,11 @@ export struct ReaderPage {
     // 每页顶部都留出标题那一行的高度：原来只有第 1 页因为 paragraphs[0] 是标题
     // 而多占一行，第 2 页起没有，翻页时正文起始位置就从 y=364 跳到 y=267，
     // 看起来像「翻页后上下空间变了」。统一预留后每页正文对齐。
+    // 扣的必须和渲染时的 padding 完全一致：上 1 份、下 BODY_PADDING_BOTTOM，
+    // 再减去标题预留。之前只扣了上下各一份（-32），实际底部占 76，
+    // 每页多算了 60px —— 内容溢出后滚动，首页正文被顶到状态栏、末行被底栏切掉。
     const usableH: number = Math.max(80,
-      this.viewportHeight - BODY_PADDING_V * 2 - this.titleReservedHeight());
+      this.viewportHeight - BODY_PADDING_V - BODY_PADDING_BOTTOM - this.titleReservedHeight());
     const opt: PaginateOptions = {
       fontSize: this.vm.bodyFontSize(),
       lineHeight: this.vm.bodyLineHeight(),
@@ -3375,8 +3388,7 @@ export struct ReaderPage {
                 left: this.vm.bodyPaddingH(),
                 right: this.vm.bodyPaddingH(),
                 top: BODY_PADDING_V,
-                // 多留 28vp 给常驻底栏信息条，不然正文最后一行会被压住
-                bottom: BODY_PADDING_V * 3 + 28
+                bottom: BODY_PADDING_BOTTOM
               })
               .onAreaChange((oldValue: Area, newValue: Area) => {
                 this.onContentAreaChange(Number(newValue.height));
