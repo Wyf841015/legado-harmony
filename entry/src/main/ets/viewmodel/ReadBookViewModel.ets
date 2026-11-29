@@ -2021,9 +2021,16 @@ export class ReadBookViewModel {
     return Math.round(this.fontSize * this.lineSpacing);
   }
 
-  /** 段间距（vp） */
+  /**
+   * 段间距（vp）。
+   * 华为指南「默认行高」：段间距跟随行高线性变化，取行高的一半。
+   * paragraphSpacing 为负表示用户没手动调过，此时按行高算。
+   */
   paragraphGap(): number {
-    return this.paragraphSpacing;
+    if (this.paragraphSpacing >= 0) {
+      return this.paragraphSpacing;
+    }
+    return Math.round(this.bodyLineHeight() / 2);
   }
 
   /** 正文左右页边距（vp）：设置页可调，限制在合理区间避免正文被挤成一条线 */

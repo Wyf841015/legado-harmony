@@ -128,6 +128,7 @@ class HitRect {
 const FALLBACK_VIEWPORT_HEIGHT: number = 640;
 /** 设置面板里主题色块的尺寸（vp） */
 const THEME_SWATCH_SIZE: number = 40;
+
 /** 触控目标最小边（vp），与 ThemeTokens.MD3_TOUCH_TARGET_MIN 同值 */
 const TOUCH_TARGET: number = 44;
 /** 字号步进 */
@@ -641,7 +642,8 @@ export struct ReaderPage {
     const w: number = this.viewportWidth;
     const p: number = this.turnProgress;
     if (this.pageFlip === PageFlipMode.COVER) {
-      return this.turnDir > 0 ? -w * p : 0;
+      // 覆盖：当前页整页移走，露出下层那一页（前进往左、回翻往右）
+      return this.turnDir > 0 ? -w * p : w * p;
     }
     if (this.pageFlip === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? -w * p : w * p;
@@ -661,7 +663,8 @@ export struct ReaderPage {
     const w: number = this.viewportWidth;
     const p: number = this.turnProgress;
     if (this.pageFlip === PageFlipMode.COVER) {
-      return this.turnDir > 0 ? 0 : -w * (1 - p);
+      // 覆盖：下层页原地不动，等当前页移开
+      return 0;
     }
     if (this.pageFlip === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? w * (1 - p) : -w * (1 - p);
@@ -696,7 +699,7 @@ export struct ReaderPage {
       return 240;
     }
     const ratio: number = Math.min(1, remaining / page);
-    return Math.max(80, Math.round(260 * ratio));
+    return Math.max(120, Math.round(320 * ratio));
   }
 
   /**
@@ -2873,7 +2876,9 @@ export struct ReaderPage {
       // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
       Stack() {
         // 下一页垫在当前页下面（覆盖效果要能露出它）
-        if (this.turnDir > 0 && this.pageFlip !== PageFlipMode.SCROLL
+        // 前进/回翻都要垫一层邻页：Cover 的「当前页移走露出下一层」全靠它。
+        // 原来只在 turnDir > 0 时画，回翻就成了一片空白（用户看到「回翻没动画」）。
+        if (this.turnDir !== 0 && this.pageFlip !== PageFlipMode.SCROLL
           && this.pageFlip !== PageFlipMode.FADE && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
@@ -2881,16 +2886,6 @@ export struct ReaderPage {
           .width('100%')
           .height('100%')
           .translate({ x: this.neighborTranslationX() })
-          .backgroundColor(this.vm.backgroundColor())
-        }
-        // 仿真档往回翻：上一页垫在下面（折页折起来才看得到它）
-        if (this.isCurlMode() && this.turnDir < 0
-          && this.vm.paragraphs.length > 0) {
-          Column() {
-            this.neighborLayer()
-          }
-          .width('100%')
-          .height('100%')
           .backgroundColor(this.vm.backgroundColor())
         }
         if (this.vm.paragraphs.length === 0) {
@@ -2972,6 +2967,8 @@ export struct ReaderPage {
             }
             .width('100%')
             .height('100%')
+            // 当前页必须盖住下层邻页：缺这条底色，翻页中途两层文字会重影
+            .backgroundColor(this.vm.backgroundColor())
             .scrollBar(BarState.Off)
             .edgeEffect(EdgeEffect.Spring)
             // 真分页下每页都从头显示，不再靠 initialOffset 恢复位置（位置由 pageIndex 决定）
@@ -2990,9 +2987,9 @@ export struct ReaderPage {
             })
           }, (chapterIndex: number) => `body-${chapterIndex}`)
         }
-        // 上一页盖在当前页上面（从左侧滑入）
-        if (this.turnDir !== 0 && (this.turnDir < 0 || this.pageFlip === PageFlipMode.FADE)
-          && this.pageFlip !== PageFlipMode.SCROLL && !this.isCurlMode()
+        // 只有淡入淡出档需要把邻页盖在当前页上面；
+        // 覆盖/滑动/视差都由下面那层统一渲染，这里再画一层就是三重重影
+        if (this.turnDir !== 0 && this.pageFlip === PageFlipMode.FADE
           && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()

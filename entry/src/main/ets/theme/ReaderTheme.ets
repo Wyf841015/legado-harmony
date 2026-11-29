@@ -32,20 +32,27 @@ export enum ReaderThemeMode {
 /** 字号上下限（fp）—— 阅读菜单字号滑杆的边界 */
 export const READER_FONT_SIZE_MIN: number = 12;
 export const READER_FONT_SIZE_MAX: number = 40;
-/** 正文字号默认值（fp） */
-export const READER_FONT_SIZE_DEFAULT: number = 20;
+/**
+ * 正文字号默认值（fp）。
+ * 华为响应式设计指南「阅读器 - 默认字号」：
+ * 屏幕双边宽 < 1140vp 时 S 级推荐 22fp（建议 18~24fp）。
+ */
+export const READER_FONT_SIZE_DEFAULT: number = 22;
 
 /** 行距倍数上下限（1.0 = 无额外行高，3.0 = 三倍行距） */
 export const READER_LINE_SPACING_MIN: number = 1.0;
 export const READER_LINE_SPACING_MAX: number = 3.0;
-/** 行距默认倍数 */
-export const READER_LINE_SPACING_DEFAULT: number = 1.5;
+/** 行距默认倍数：指南「默认行高」S 级推荐 1.9 倍字号（范围 1.5~2.3） */
+export const READER_LINE_SPACING_DEFAULT: number = 1.9;
 
 /** 段距上下限（vp） */
 export const READER_PARAGRAPH_SPACING_MIN: number = 0;
 export const READER_PARAGRAPH_SPACING_MAX: number = 32;
-/** 段距默认值（vp） */
-export const READER_PARAGRAPH_SPACING_DEFAULT: number = 8;
+/**
+ * 段距默认值（vp）。-1 = 跟随行高（指南：段间距取行高的一半）。
+ * 用户手动拖过段距滑杆后才会写入具体值。
+ */
+export const READER_PARAGRAPH_SPACING_DEFAULT: number = -1;
 
 /** 左右页边距上下限（vp） */
 export const READER_PAGE_PADDING_MIN: number = 8;
