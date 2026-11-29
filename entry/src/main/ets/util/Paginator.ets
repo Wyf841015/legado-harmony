@@ -17,7 +17,8 @@
 
 /** 文本测量器：返回给定文本在指定宽度下占多高 */
 export interface TextMeasurer {
-  measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number): number;
+  measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number,
+    letterSpacing: number): number;
 }
 
 /** 分页参数 */
@@ -30,6 +31,8 @@ export interface PaginateOptions {
   pageHeight: number;
   /** 段落之间的额外间距 */
   paragraphGap: number;
+  /** 字间距（必须和渲染一致，否则行数会算少、页装不下） */
+  letterSpacing: number;
 }
 
 /** 分页结果：pages[i] 是第 i 页的段落数组 */
@@ -54,7 +57,8 @@ function splitParagraph(
   if (height <= 0 || text.length === 0) {
     return ['', text];
   }
-  if (measurer.measureHeight(text, opt.fontSize, opt.lineHeight, opt.pageWidth) <= height) {
+  if (measurer.measureHeight(text, opt.fontSize, opt.lineHeight, opt.pageWidth,
+    opt.letterSpacing) <= height) {
     return [text, ''];
   }
   // 二分找最长可放下前缀
@@ -63,7 +67,8 @@ function splitParagraph(
   let best: number = 0;
   while (lo < hi) {
     const mid: number = Math.floor((lo + hi + 1) / 2);
-    const h: number = measurer.measureHeight(text.substring(0, mid), opt.fontSize, opt.lineHeight, opt.pageWidth);
+    const h: number = measurer.measureHeight(text.substring(0, mid), opt.fontSize,
+      opt.lineHeight, opt.pageWidth, opt.letterSpacing);
     if (h <= height) {
       best = mid;
       lo = mid;
@@ -95,7 +100,8 @@ export function paginate(
   let used: number = 0;
 
   const heightOf = (text: string): number =>
-  measurer.measureHeight(text, opt.fontSize, opt.lineHeight, opt.pageWidth);
+    measurer.measureHeight(text, opt.fontSize, opt.lineHeight, opt.pageWidth,
+      opt.letterSpacing);
 
   const flush = (): void => {
     if (current.length > 0) {

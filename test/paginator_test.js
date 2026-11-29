@@ -27,7 +27,7 @@ const MAX_LOOP = 500;
 
 class ApproxMeasurer {
   constructor(widthRatio = 0.98) { this.widthRatio = widthRatio; }
-  measureHeight(text, fontSize, lineHeight, maxWidth) {
+  measureHeight(text, fontSize, lineHeight, maxWidth, letterSpacing) {
     if (maxWidth <= 0 || lineHeight <= 0) return 0;
     const perLine = Math.max(1, Math.floor(maxWidth / (fontSize * this.widthRatio)));
     const lines = Math.max(1, Math.ceil(text.length / perLine));

@@ -89,7 +89,7 @@ const BOTTOM_BAR_HEIGHT: number = 72;
 /** 正文左右边距（vp） */
 const BODY_PADDING_H: number = 20;
 /** 正文上下边距（vp） */
-const BODY_PADDING_V: number = 16;
+const BODY_PADDING_V: number = 12;
 /**
  * 正文区底部高度：一份纵向 padding + 常驻底栏信息条的净高。
  *
@@ -99,7 +99,16 @@ const BODY_PADDING_V: number = 16;
  * 分页和渲染必须引用同一个常量，数值一旦不一致，算出的页就会装不下、
  * 内容溢出后 Scroll 滚动起来，表现为首页顶格、末行被底栏切断。
  */
-const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 14;
+const BODY_PADDING_BOTTOM: number = BODY_PADDING_V + 8;
+
+/**
+ * 分页高度的安全余量。
+ *
+ * measureHeight 量出来的比 Text 实际渲染的高度偏小（实测同一页按测量值排了 580
+ * 却渲染到 2750px，直接压到状态栏上）。这点偏差在段落边界上会被放大成「最后一页
+ * 装不下」，与其去追测量口径，不如留一档余量吸收掉 —— 代价只是每页少排半行。
+ */
+const PAGE_HEIGHT_SAFETY: number = 30;
 /** 段落间距的额外行距补偿（vp）：段距由 VM 给出，这里只补一个最小值避免段落粘在一起 */
 const PARAGRAPH_MIN_GAP: number = 4;
 /** 搜索结果/目录里当前章的高亮底色不透明度 */
@@ -168,16 +177,22 @@ class UcTextMeasurer implements TextMeasurer {
   constructor(utils: MeasureUtils) {
     this.utils = utils;
   }
-  measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number): number {
+  measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number,
+    letterSpacing: number): number {
     if (maxWidth <= 0 || text.length === 0) {
       return 0;
     }
     let hVp: number = 0;
     try {
+      // lineHeight / letterSpacing 必须一并交给测量，只给 fontSize 时用的是系统
+      // 默认行高、默认字距 —— 量出来的比实际渲染矮一截（实测低估约 28%），
+      // 分页就会把装不下的段落塞进一页，翻过去时末行压到底栏上。
       const options: MeasureOptions = {
         textContent: text,
         fontSize: fontSize,
-        constraintWidth: maxWidth
+        constraintWidth: maxWidth,
+        lineHeight: lineHeight,
+        letterSpacing: letterSpacing
       };
       const size = this.utils.measureTextSize(options);
       const hPx: number = typeof size.height === 'number' ? size.height : Number(size.height);
@@ -2440,14 +2455,15 @@ export struct ReaderPage {
     // 扣的必须和渲染时的 padding 完全一致：上 1 份、下 BODY_PADDING_BOTTOM，
     // 再减去标题预留。之前只扣了上下各一份（-32），实际底部占 76，
     // 每页多算了 60px —— 内容溢出后滚动，首页正文被顶到状态栏、末行被底栏切掉。
-    const usableH: number = Math.max(80,
-      this.viewportHeight - BODY_PADDING_V - BODY_PADDING_BOTTOM - this.titleReservedHeight());
+    const usableH: number = Math.max(80, this.viewportHeight - BODY_PADDING_V
+      - BODY_PADDING_BOTTOM - this.titleReservedHeight() - PAGE_HEIGHT_SAFETY);
     const opt: PaginateOptions = {
       fontSize: this.vm.bodyFontSize(),
       lineHeight: this.vm.bodyLineHeight(),
       pageWidth: usableW,
       pageHeight: usableH,
-      paragraphGap: this.paragraphGap()
+      paragraphGap: this.paragraphGap(),
+      letterSpacing: this.vm.bodyLetterSpacing()
     };
     let measured: Pages = [];
     const bodyParas: string[] = this.bodyParagraphs();
@@ -2471,7 +2487,8 @@ export struct ReaderPage {
       try {
         const m: UcTextMeasurer = new UcTextMeasurer(this.getUIContext().getMeasureUtils());
         for (let i = 0; i < measured[0].length; i++) {
-          firstPageH += m.measureHeight(measured[0][i], opt.fontSize, opt.lineHeight, opt.pageWidth);
+          firstPageH += m.measureHeight(measured[0][i], opt.fontSize, opt.lineHeight,
+            opt.pageWidth, opt.letterSpacing);
         }
       } catch (e) {
       }
@@ -2510,9 +2527,16 @@ export struct ReaderPage {
     return acc;
   }
 
-  /** 顶部给章节标题预留的高度（标题行 + 段距） */
+  /**
+   * 顶部给章节标题预留的高度。
+   *
+   * 现在是 0：曾经试过每页都预留一行标题的高度，好让各页正文起始位置一致，
+   * 但标题只在每章第 1 页有，其余页就是纯空白 —— 实测每页白占 54vp（约两行），
+   * 上下留白一眼可见地多。标题回归正文流（它是 paragraphs[0]），
+   * 各页高度一致靠分页把 padding 算准来保证，不靠预留空白。
+   */
   private titleReservedHeight(): number {
-    return this.vm.bodyLineHeight() + this.paragraphGap();
+    return 0;
   }
 
   /**
@@ -2526,11 +2550,10 @@ export struct ReaderPage {
     if (all.length === 0) {
       return all;
     }
-    // 不再拿 vm.chapterTitle 去比对 all[0] —— 实测两者不完全相等（章节标题经过
-    // displayTitleOf 加工、段落里那份带着原始前后缀），比对不上就摘不掉，结果
-    // 预留区画一份标题、正文里又画一份。content processor 是无条件把标题拼在最前的，
-    // 这里直接跳过首段即可。
-    return all.length > 1 ? all.slice(1) : all;
+    // 标题（paragraphs[0]）留在正文流里一起参与分页。
+    // 之前为配合顶部预留把它摘掉过，预留取消后必须原样还回来，
+    // 否则章节标题在正文里就彻底不见了。
+    return all;
   }
 
   /** 字符位置落在第几页（与 currentPageCharPos 互逆） */
@@ -3362,24 +3385,9 @@ export struct ReaderPage {
             Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
-                // 章节标题固定在预留区，只有第 1 页显示；其余页用同样高度占位。
-                // 不这样做的话第 1 页会因为标题多占一行，翻页时正文整体上跳一截。
-                if (this.vm.chapterTitle.length > 0) {
-                  Text(this.vm.chapterTitle)
-                    .width('100%')
-                    .height(this.titleReservedHeight())
-                    .fontSize(this.vm.bodyFontSize())
-                    .lineHeight(this.vm.bodyLineHeight())
-                    .letterSpacing(this.vm.bodyLetterSpacing())
-                    .fontFamily(this.vm.fontFamily)
-                    .fontColor(this.vm.titleColor())
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .visibility(this.pageIndex === 0 ? Visibility.Visible : Visibility.Hidden)
-                }
                 ForEach(this.currentPageParagraphs(), (paragraph: string, index: number) => {
-                  // 标题已在上面单独渲染，正文段落不再走标题样式
-                  this.paragraphView(paragraph, false,
+                  // 章标题只在该章第 1 页显示（它是 paragraphs[0]）
+                  this.paragraphView(paragraph, this.pageIndex === 0 && index === 0,
                     `${chapterKey}-${this.pageIndex}`)
                 }, (paragraph: string, index: number) => `${chapterKey}-${this.pageIndex}-${index}`)
               }
