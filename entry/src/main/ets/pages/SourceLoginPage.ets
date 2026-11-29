@@ -22,6 +22,8 @@
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
+import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
@@ -54,15 +56,22 @@ class LoginRow {
   enabled: boolean = true;
   hasCookie: boolean = false;
   cookieLength: number = 0;
+  /** 登录成功判定脚本（上游 loginCheckJs）；空串表示不校验 */
+  loginCheckJs: string = '';
+  /** 自定义登录表单描述（上游 loginUi），JSON 或 @js: 开头；空串表示走网页登录 */
+  loginUi: string = '';
 
   constructor(name: string, url: string, loginUrl: string, enabled: boolean,
-    hasCookie: boolean, cookieLength: number) {
+    hasCookie: boolean, cookieLength: number, loginCheckJs: string = '',
+    loginUi: string = '') {
     this.name = name;
     this.url = url;
     this.loginUrl = loginUrl;
     this.enabled = enabled;
     this.hasCookie = hasCookie;
     this.cookieLength = cookieLength;
+    this.loginCheckJs = loginCheckJs;
+    this.loginUi = loginUi;
   }
 }
 
@@ -84,6 +93,57 @@ struct SourceLoginPage {
   private rssDao: RssSourceDao | null = null;
   /** 登录对象类型：'book' = 书源（默认）/ 'rss' = 订阅源 */
   @State private loginType: string = 'book';
+
+  /** 刚打开过登录页、回来后需要跑 loginCheckJs 的源 URL */
+  private pendingCheckUrl: string = '';
+  private pendingCheckJs: string = '';
+  private pendingCheckName: string = '';
+
+  /**
+   * 从登录页返回时校验登录是否真的生效。
+   *
+   * 上游 loginCheckJs 的语义：登录动作完成后跑一段脚本，脚本里能读 cookie，
+   * 返回 "false"/空表示没登上。之前这里完全不校验，用户以为登上了实际没有，
+   * 之后所有请求都拿不到内容还查不出原因。
+   */
+  onPageShow(): void {
+    if (this.pendingCheckUrl.length === 0) {
+      return;
+    }
+    const url: string = this.pendingCheckUrl;
+    const js: string = this.pendingCheckJs;
+    const name: string = this.pendingCheckName;
+    this.pendingCheckUrl = '';
+    this.pendingCheckJs = '';
+    this.pendingCheckName = '';
+    if (js.trim().length === 0) {
+      return;
+    }
+    let cookie: string = '';
+    try {
+      cookie = CookieStore.getCookieSync(url);
+    } catch (e) {
+      cookie = '';
+    }
+    if (cookie.length === 0) {
+      ToastHelper.short(`${name}：没有拿到 cookie，登录可能未完成`);
+      return;
+    }
+    try {
+      const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
+      analyzer.setSourceContext(cookie, new Map<string, string>(), '');
+      const verdict: string = analyzer.evalJS(js, null).trim().toLowerCase();
+      if (verdict === 'false' || verdict === '0') {
+        ToastHelper.short(`${name}：登录校验未通过，请重试`);
+      } else {
+        ToastHelper.short(`${name}：登录已生效`);
+      }
+    } catch (e) {
+      const err = e as Error;
+      ToastHelper.short(`${name}：登录校验脚本出错（${err.message}）`);
+    }
+    this.load();
+  }
 
   aboutToAppear(): void {
     // 路由参数 type 区分书源登录 / 订阅源登录（上游 SourceLoginType 同一套）
@@ -134,7 +194,8 @@ struct SourceLoginPage {
         } catch (e) {
           has = false;
         }
-        rows.push(new LoginRow(s.bookSourceName, s.bookSourceUrl, loginUrl, s.enabled, has, len));
+        rows.push(new LoginRow(s.bookSourceName, s.bookSourceUrl, loginUrl, s.enabled, has, len,
+        s.loginCheckJs, s.loginUi));
       }
       this.rows = rows;
     } catch (raw) {
@@ -168,18 +229,42 @@ struct SourceLoginPage {
       } catch (e) {
         has = false;
       }
-      rows.push(new LoginRow(s.sourceName, s.sourceUrl, loginUrl, s.enabled, has, len));
+      rows.push(new LoginRow(s.sourceName, s.sourceUrl, loginUrl, s.enabled, has, len,
+        s.loginCheckJs, s.loginUi));
     }
     return rows;
   }
 
   /** 打开登录页：复用 WebView 的 cookieKey 模式 */
   private openLogin(row: LoginRow): void {
+    // 配了 loginUi 的源走自定义表单（上游 SourceLoginMode.Form），否则打开网页人工登录
+    if (row.loginUi.trim().length > 0) {
+      this.pendingCheckUrl = row.url;
+      this.pendingCheckJs = row.loginCheckJs;
+      this.pendingCheckName = row.name;
+      router.pushUrl({
+        url: 'pages/SourceLoginFormPage',
+        params: {
+          sourceName: row.name,
+          sourceUrl: row.url,
+          loginUrl: row.loginUrl.length > 0 ? row.loginUrl : row.url,
+          loginUi: row.loginUi,
+          loginCheckJs: row.loginCheckJs
+        }
+      }).catch((e: Error) => {
+        ToastHelper.short(`打开表单失败：${e.message}`);
+      });
+      return;
+    }
     if (row.loginUrl.length === 0) {
       ToastHelper.short(this.loginType === 'rss'
         ? '该订阅源没有配置登录地址（loginUrl）' : '该书源没有配置登录地址（loginUrl）');
       return;
     }
+    // 记下这台源的校验脚本，从 WebView 回来时（onPageShow）跑一次
+    this.pendingCheckUrl = row.url;
+    this.pendingCheckJs = row.loginCheckJs;
+    this.pendingCheckName = row.name;
     router.pushUrl({
       url: 'pages/WebViewPage',
       params: {

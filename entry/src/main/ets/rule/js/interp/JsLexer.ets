@@ -82,7 +82,7 @@ const KEYWORDS: string[] = [
   'var', 'let', 'const', 'function', 'return', 'if', 'else', 'for', 'while', 'do',
   'break', 'continue', 'new', 'typeof', 'instanceof', 'in', 'of', 'this',
   'true', 'false', 'null', 'undefined', 'void', 'delete', 'try', 'catch',
-  'finally', 'throw', 'switch', 'case', 'default'
+  'finally', 'throw', 'switch', 'case', 'class', 'default'
 ];
 
 /** 多字符运算符（**长的在前**，否则 `>` 会把 `>=` 切坏） */

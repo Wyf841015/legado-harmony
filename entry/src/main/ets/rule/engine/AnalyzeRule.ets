@@ -969,6 +969,16 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
 
   // ── 变量表与诊断 ──
   private variables: Map<string, string> = new Map<string, string>();
+  /** 当前书源 Cookie（java.getCookie/clearCookie/removeCookie 用） */
+  private sourceCookie: string = '';
+  /** 当前书源请求头（java.getHeaderMap 用） */
+  private sourceHeaders: Map<string, string> = new Map<string, string>();
+  /** 设备标识（java.deviceID 用） */
+  private deviceId: string = '';
+  /** cookie 清理回调（清 storage 用） */
+  private cookieClearCallback: (() => void) | null = null;
+  /** java.refreshXxx 记录下来的刷新请求，由上层消费 */
+  private pendingRefreshes: string[] = [];
   private warnings: string[] = [];
   private ruleName: string = '';
 
@@ -986,6 +996,28 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
    * 设置内容。字符串会顺便判定是否 JSON；DOM 节点与对象直接按对应模式处理。
    * @param baseUrl 相对 URL 的基准（搜索页 URL），空串表示不覆盖已有值
    */
+  /**
+   * 注入书源级上下文：Cookie / 请求头 / 设备 ID / cookie 清理回调。
+   *
+   * 供 @js 里的 java.getCookie()、java.getHeaderMap()、java.removeCookie() 使用。
+   * 阅读链路本来就要拼这些头发请求，顺手传下来即可，不需要额外查库。
+   */
+  setSourceContext(cookie: string, headers: Map<string, string>, deviceId: string,
+    onClearCookie: (() => void) | null = null): AnalyzeRule {
+    this.sourceCookie = cookie;
+    this.sourceHeaders = headers;
+    this.deviceId = deviceId;
+    this.cookieClearCallback = onClearCookie;
+    return this;
+  }
+
+  /** 取出被 java.refreshXxx 记录下来的刷新请求（取走即清空） */
+  takePendingRefreshes(): string[] {
+    const out: string[] = this.pendingRefreshes;
+    this.pendingRefreshes = [];
+    return out;
+  }
+
   setContent(content: ESObject, baseUrl: string = ''): AnalyzeRule {
     if (content === null || content === undefined) {
       // 上游是 AssertionError；这里抛普通 Error，调用方能直接看到书源名 + 规则名
@@ -1138,6 +1170,77 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   /** 对应 java.get(key) */
   hostGet(key: string): string {
     return this.get(key);
+  }
+
+  // ── 其余 java.* 的宿主实现 ──
+
+  /**
+   * 书源配置的请求头 + 运行时 Cookie。
+   *
+   * 上游 java.getCookie() 返回的是当前书源的 cookie 串。这里的 cookie 来源由
+   * 上层通过 setSourceContext 注入（阅读链路本来就要拼 header 发请求，顺手传下来）。
+   */
+  hostGetCookie(): string {
+    return this.sourceCookie;
+  }
+
+  hostClearCookie(): void {
+    this.sourceCookie = '';
+    const cb: (() => void) | null = this.cookieClearCallback;
+    if (cb !== null) {
+      cb();
+    }
+  }
+
+  hostRemoveCookie(name: string): void {
+    const target: string = name.trim();
+    if (target.length === 0) {
+      return;
+    }
+    const kept: string[] = [];
+    const items: string[] = this.sourceCookie.split(';');
+    for (let i: number = 0; i < items.length; i++) {
+      const item: string = items[i].trim();
+      if (item.length === 0) {
+        continue;
+      }
+      const eq: number = item.indexOf('=');
+      const key: string = eq >= 0 ? item.substring(0, eq).trim() : item;
+      if (key !== target) {
+        kept.push(item);
+      }
+    }
+    this.sourceCookie = kept.join('; ');
+  }
+
+  hostDeviceId(): string {
+    return this.deviceId;
+  }
+
+  hostGetHeaderMap(): string[] {
+    const out: string[] = [];
+    this.sourceHeaders.forEach((v: string, k: string): void => {
+      out.push(`${k}: ${v}`);
+    });
+    return out;
+  }
+
+  hostInitUrl(url: string): void {
+    const target: string = url.trim();
+    if (target.length > 0) {
+      this.baseUrl = target;
+    }
+  }
+
+  /**
+   * 刷新请求：同步 JS 里没法真的弹 UI，这里记录下来交给上层在下一次渲染时处理。
+   * 不抛错 —— 上游这些方法在无 UI 上下文时也只是无操作。
+   */
+  hostRequestRefresh(kind: string): string {
+    if (this.pendingRefreshes.indexOf(kind) < 0) {
+      this.pendingRefreshes.push(kind);
+    }
+    return '';
   }
 
   get(key: string): string {

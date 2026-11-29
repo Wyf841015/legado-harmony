@@ -22,6 +22,7 @@ import {
 } from './JsValue';
 import { JsBuiltins } from './JsBuiltins';
 import { Codec } from '../../../utils/Codec';
+import { Crypto } from '../../../utils/Crypto';
 import { RuleHost } from './RuleHost';
 import { HttpProvider } from './HttpProvider';
 
@@ -159,6 +160,8 @@ export class JsInterp {
    * 会让纯逻辑的解释器单测在 Node 里加载失败。没注入时网络方法明确降级。
    */
   private http: HttpProvider | null = null;
+  /** class 声明注册表：类名 → CLASS 节点（实例化与方法调用都从这里取 AST） */
+  private classes: Map<string, JsNode> = new Map<string, JsNode>();
 
   constructor() {
     this.builtins = new JsBuiltins(this);
@@ -264,11 +267,27 @@ export class JsInterp {
         }
         return last;
       }
+      case JsNodeType.CLASS: {
+        // 只登记声明，真正实例化在 new 时做
+        this.classes.set(node.text, node);
+        const ctor: JsValue = JsValue.ofNative(`@class|${node.text}`);
+        if (scope.vars.has(node.text)) {
+          scope.vars.set(node.text, ctor);
+        } else {
+          scope.declare(node.text, ctor);
+        }
+        return JsValue.undefined();
+      }
       case JsNodeType.VAR_DECL: {
         for (let i = 0; i < node.children.length; i++) {
           const nameNode: JsNode = node.children[i];
           const init: JsNode = node.parts[i];
           const value: JsValue = this.evalExpr(init, scope);
+          if (nameNode.type === JsNodeType.DESTRUCT) {
+            // const {a, b: c} = obj / const [x, y] = arr
+            this.bindDestruct(nameNode, value, scope);
+            continue;
+          }
           if (scope.vars.has(nameNode.text)) {
             scope.vars.set(nameNode.text, value);
           } else {
@@ -288,6 +307,73 @@ export class JsInterp {
           return this.execStatement(node.children[2], scope);
         }
         return JsValue.undefined();
+      }
+      case JsNodeType.DO_WHILE: {
+        // 与 while 的唯一区别：先执行一次循环体再判条件
+        let guards: number = 0;
+        let last: JsValue = JsValue.undefined();
+        while (true) {
+          this.tick();
+          try {
+            last = this.execStatement(node.children[0], scope);
+          } catch (e) {
+            if (e instanceof BreakSignal) {
+              break;
+            }
+            if (e instanceof ContinueSignal) {
+              // 继续到条件判断
+            } else {
+              throw e as Error;
+            }
+          }
+          if (!isTruthy(this.evalExpr(node.children[1], scope))) {
+            break;
+          }
+          guards += 1;
+          if (guards > MAX_STEPS) {
+            throw new JsEvalError('do-while 循环次数超过上限，疑似死循环');
+          }
+        }
+        return last;
+      }
+      case JsNodeType.SWITCH: {
+        // children[0] 是判别式，其余是各分支 BLOCK；parts 存 case 值；num 是 default 下标
+        const subject: JsValue = this.evalExpr(node.children[0], scope);
+        const defaultIndex: number = node.num;
+        let startIndex: number = -1;
+        for (let i = 1; i < node.children.length; i++) {
+          const caseValue: JsValue = this.evalExpr(node.parts[i], scope);
+          // switch 用严格相等（===），与 ES 语义一致
+          if (jsEquals(subject, caseValue, true)) {
+            startIndex = i;
+            break;
+          }
+        }
+        if (startIndex < 0) {
+          if (defaultIndex < 0) {
+            return JsValue.undefined();
+          }
+          startIndex = defaultIndex;
+        }
+        // 从命中的分支往后执行，遇 break 停止（实现 fallthrough 语义）
+        let last: JsValue = JsValue.undefined();
+        for (let i = startIndex; i < node.children.length; i++) {
+          const block: JsNode = node.children[i];
+          for (let j = 0; j < block.children.length; j++) {
+            try {
+              last = this.execStatement(block.children[j], scope);
+            } catch (e) {
+              if (e instanceof BreakSignal) {
+                return last;
+              }
+              if (e instanceof ContinueSignal) {
+                break;
+              }
+              throw e as Error;
+            }
+          }
+        }
+        return last;
       }
       case JsNodeType.WHILE: {
         let guards: number = 0;
@@ -500,8 +586,11 @@ export class JsInterp {
         return JsValue.ofStr(out);
       }
       case JsNodeType.IDENT: {
+        // this 从作用域取：函数调用/class 实例方法会在自己的 fnScope 里 declare('this', ...)。
+        // 此前这里硬编码返回 undefined，导致 class 方法里 this.x 永远读不到。
         if (node.text === 'this') {
-          return JsValue.undefined();
+          // 必须沿作用域链找：BLOCK 会新开一层作用域，this 声明在外层
+          return scope.get('this');
         }
         return scope.get(node.text);
       }
@@ -973,6 +1062,17 @@ export class JsInterp {
       // 内置命名空间调用：JSON.parse() / Math.floor() / java.md5Encode() / String.fromCharCode()
       if (receiver.type === JsType.FUNCTION && receiver.native.length > 0) {
         const ns: string = receiver.native;
+        // java.createSymmetricCrypto(...) 返回的句柄：参数编码在 native 串里，
+        // 形如 "@crypto|<transformation>|<key>|<iv>"，方法名在这里分派。
+        if (ns.startsWith('@crypto|')) {
+          return this.callCryptoHandle(ns, methodName, args);
+        }
+        if (ns.startsWith('@asym|')) {
+          return this.callAsymHandle(ns, methodName, args);
+        }
+        if (ns.startsWith('@sign|')) {
+          return this.callSignHandle(ns, methodName, args);
+        }
         const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number'];
         if (namespaces.indexOf(ns) >= 0) {
           return this.callNative(`${ns}.${methodName}`, args, receiver);
@@ -982,6 +1082,10 @@ export class JsInterp {
       if (receiver.type === JsType.OBJECT) {
         const own: JsValue | undefined = receiver.obj.get(methodName);
         if (own !== undefined && own.type === JsType.FUNCTION) {
+          // class 实例方法：@method|类名|方法名，执行时把 receiver 绑成 this
+          if (own.native.startsWith('@method|')) {
+            return this.callInstanceMethod(own.native, receiver, args, scope);
+          }
           return this.invokeFunction(own, args);
         }
       }
@@ -995,6 +1099,125 @@ export class JsInterp {
 
     const callee: JsValue = this.evalExpr(calleeNode, scope);
     return this.invokeFunction(callee, args);
+  }
+
+  /**
+   * 实例化一个 class。
+   *
+   * 语义按 ES 近似实现：
+   *   ① 建空对象；② 把方法挂成实例属性（这样 obj.m() 能拿到，不需要 prototype 链）；
+   *   ③ 以该对象为 this 执行 constructor。constructor 显式 return 对象时用它（少见）。
+   */
+  private instantiateClass(name: string, args: JsValue[], scope: JsScope): JsValue {
+    const cls: JsNode | undefined = this.classes.get(name);
+    const instance: JsValue = JsValue.ofObject(new Map<string, JsValue>());
+    if (cls === undefined) {
+      return instance;
+    }
+    // 挂方法
+    for (let i = 0; i < cls.keys.length; i++) {
+      instance.obj.set(cls.keys[i], JsValue.ofNative(`@method|${name}|${cls.keys[i]}`));
+    }
+    // 执行 constructor
+    const ctorBody: JsNode = cls.children[0];
+    if (ctorBody !== undefined && ctorBody.children.length > 0) {
+      const fnScope: JsScope = new JsScope(scope);
+      fnScope.declare('this', instance);
+      // 形参名存在 CLASS 节点的 keys 之前没用上，这里用程序节点的 children 承载
+      const params: JsNode[] = cls.parts.length > 0 ? cls.parts : [];
+      for (let i = 0; i < params.length; i++) {
+        fnScope.declare(params[i].text, i < args.length ? args[i] : JsValue.undefined());
+      }
+      fnScope.declare('arguments', JsValue.ofArray(args));
+      for (let i = 0; i < ctorBody.children.length; i++) {
+        this.execStatement(ctorBody.children[i], fnScope);
+      }
+    }
+    return instance;
+  }
+
+  /** 调用实例方法：以 receiver 为 this 执行类里登记的方法体 */
+  private callInstanceMethod(handle: string, receiver: JsValue, args: JsValue[], scope: JsScope): JsValue {
+    const parts: string[] = handle.split('|');
+    const className: string = parts.length > 1 ? parts[1] : '';
+    const methodName: string = parts.length > 2 ? parts[2] : '';
+    const cls: JsNode | undefined = this.classes.get(className);
+    if (cls === undefined) {
+      throw new JsEvalError(`未定义的类：${className}`);
+    }
+    let body: JsNode | null = null;
+    for (let i = 0; i < cls.keys.length; i++) {
+      if (cls.keys[i] === methodName) {
+        body = cls.children[i + 1];
+        break;
+      }
+    }
+    if (body === null) {
+      throw new JsEvalError(`类 ${className} 没有方法 ${methodName}`);
+    }
+    const fnScope: JsScope = new JsScope(scope);
+    fnScope.declare('this', receiver);
+    let last: JsValue = JsValue.undefined();
+    for (let i = 0; i < body.children.length; i++) {
+      try {
+        last = this.execStatement(body.children[i], fnScope);
+      } catch (e) {
+        if (e instanceof ReturnSignal) {
+          return e.value;
+        }
+        throw e as Error;
+      }
+    }
+    return last;
+  }
+
+  /**
+   * 把解构模式绑到实际值上。
+   *
+   * pattern.text 为 '[' 走数组解构（keys 是下标），'{' 走对象解构（keys 是属性名）。
+   * 支持嵌套（children 里再是 DESTRUCT）与默认值（parts 同下标非 UNDEFINED 时生效）。
+   */
+  private bindDestruct(pattern: JsNode, value: JsValue, scope: JsScope): void {
+    const isArrayPattern: boolean = pattern.text === '[';
+    for (let i = 0; i < pattern.children.length; i++) {
+      const target: JsNode = pattern.children[i];
+      const key: string = pattern.keys[i];
+      let field: JsValue = JsValue.undefined();
+      if (isArrayPattern) {
+        const idx: number = parseInt(key, 10);
+        if (value.type === JsType.ARRAY && idx >= 0 && idx < value.arr.length) {
+          field = value.arr[idx];
+        } else if (value.type === JsType.STRING && idx >= 0 && idx < value.str.length) {
+          field = JsValue.ofStr(value.str.charAt(idx));
+        }
+      } else {
+        if (value.type === JsType.OBJECT && key.length > 0) {
+          const got: JsValue | undefined = value.obj.get(key);
+          if (got !== undefined) {
+            field = got;
+          }
+        } else if (value.type === JsType.ARRAY && key.length > 0) {
+          // 对象解构用在数组上（书源偶尔这么写），按索引兜底
+          const idx: number = parseInt(key, 10);
+          if (!isNaN(idx) && idx >= 0 && idx < value.arr.length) {
+            field = value.arr[idx];
+          }
+        }
+      }
+      // 默认值：只有取不到（null/undefined）时才求值，与 ES 语义一致
+      if (field.isNullish() && pattern.parts[i].type !== JsNodeType.UNDEFINED) {
+        field = this.evalExpr(pattern.parts[i], scope);
+      }
+      if (target.type === JsNodeType.DESTRUCT) {
+        this.bindDestruct(target, field, scope);
+        continue;
+      }
+      if (scope.vars.has(target.text)) {
+        scope.vars.set(target.text, field);
+      } else {
+        scope.declare(target.text, field);
+      }
+    }
   }
 
   /** 调用一个函数值 */
@@ -1051,6 +1274,14 @@ export class JsInterp {
 
   private evalNew(node: JsNode, scope: JsScope): JsValue {
     const callee: JsValue = this.evalExpr(node.children[0], scope);
+    // class 实例化必须排在 native 内置之前判断：@class|A 也是个 native 函值
+    if (callee.type === JsType.FUNCTION && callee.native.startsWith('@class|')) {
+      const ctorArgs: JsValue[] = [];
+      for (let i = 1; i < node.children.length; i++) {
+        ctorArgs.push(this.evalExpr(node.children[i], scope));
+      }
+      return this.instantiateClass(callee.native.substring(7), ctorArgs, scope);
+    }
     // new RegExp / new Array / new Object / new String / new Number / new Date
     if (callee.type === JsType.FUNCTION && callee.native.length > 0) {
       const name: string = callee.native;
@@ -1415,6 +1646,107 @@ export class JsInterp {
       }
       case 'urlEncode':
         return JsValue.ofStr(encodeFormUrlEncoded(arg0));
+      case 'HMacHex': {
+        // 上游签名：HMacHex(algorithm, key, data[, upper])
+        const algo: string = args.length > 0 ? toJsString(args[0]) : 'HmacSHA256';
+        const key: string = args.length > 1 ? toJsString(args[1]) : '';
+        const data: string = args.length > 2 ? toJsString(args[2]) : '';
+        const upper: boolean = args.length > 3 ? (args[3].type === JsType.BOOLEAN && args[3].bool) : false;
+        try {
+          return JsValue.ofStr(Crypto.hmacHex(algo, key, data, upper));
+        } catch (e) {
+          throw new JsEvalError(`java.HMacHex 失败：${(e as Error).message}`);
+        }
+      }
+      case 'createSymmetricCrypto': {
+        // transformation 形如 "AES/ECB/PKCS5Padding"；key/iv 缺省空串
+        const transformation: string = args.length > 0 ? toJsString(args[0]) : 'AES';
+        const key: string = args.length > 1 ? toJsString(args[1]) : '';
+        const iv: string = args.length > 2 ? toJsString(args[2]) : '';
+        return JsValue.ofNative(`@crypto|${transformation}|${key}|${iv}`);
+      }
+      case 'createAsymmetricCrypto': {
+        const transformation: string = args.length > 0 ? toJsString(args[0]) : 'RSA';
+        return JsValue.ofNative(`@asym|${transformation}`);
+      }
+      case 'createSign': {
+        const algorithm: string = args.length > 0 ? toJsString(args[0]) : 'MD5';
+        return JsValue.ofNative(`@sign|${algorithm}`);
+      }
+      // ── 宿主上下文查询 ──
+      case 'getCookie':
+        return JsValue.ofStr((this.host !== null) ? this.host.hostGetCookie() : '');
+      case 'clearCookie': {
+        if (this.host !== null) {
+          this.host.hostClearCookie();
+        }
+        return JsValue.ofStr('');
+      }
+      case 'removeCookie': {
+        if (this.host !== null) {
+          this.host.hostRemoveCookie(arg0);
+        }
+        return JsValue.ofStr('');
+      }
+      case 'deviceID':
+        return JsValue.ofStr((this.host !== null) ? this.host.hostDeviceId() : '');
+      case 'getHeaderMap': {
+        const map: Map<string, JsValue> = new Map<string, JsValue>();
+        if (this.host !== null) {
+          const lines: string[] = this.host.hostGetHeaderMap();
+          for (let i: number = 0; i < lines.length; i++) {
+            const colon: number = lines[i].indexOf(':');
+            if (colon > 0) {
+              map.set(lines[i].substring(0, colon).trim(), JsValue.ofStr(lines[i].substring(colon + 1).trim()));
+            }
+          }
+        }
+        return JsValue.ofObject(map);
+      }
+      case 'initUrl': {
+        if (this.host !== null) {
+          this.host.hostInitUrl(arg0);
+        }
+        return JsValue.ofStr('');
+      }
+      // ── 书源请求刷新上层（无 UI 上下文时上游也是无操作，这里记录下来）──
+      case 'refreshExplore':
+        return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('explore') : '');
+      case 'refreshTocUrl':
+      case 'refreshBookToc':
+        return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('tocUrl') : '');
+      case 'refreshContent':
+        return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('content') : '');
+      case 'refreshBookInfo':
+        return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('bookInfo') : '');
+      case 'toString':
+        return JsValue.ofStr(toJsString(args.length > 0 ? args[0] : JsValue.undefined()));
+      case 'stoast':
+        return JsValue.ofStr('');
+      // ── UI 交互类：同步 JS 里没有 UI 线程可弹，明确降级为空（上游无 UI 时返回 null）──
+      case 'openUrl':
+      case 'open':
+      case 'openWeb':
+      case 'showBrowser':
+      case 'reLoginView':
+      case 'reUiView':
+      case 'upLoginData':
+      case 'getVerificationCode':
+      case 'getWebViewUA':
+      case 'openVideoPlayer':
+      case 'openBook':
+      case 'searchBook':
+      case 'reGetBook':
+      case 'refreshBookInfoAfterChange':
+        console.warn(`[java.${method}] 需要 UI 上下文，同步规则求值中跳过（返回空串）`);
+        return JsValue.ofStr('');
+      // ── 明确不支持：静默给错值比抛错更难查 ──
+      case 'downloadFile':
+      case 'readTxtFile':
+      case 'qread':
+        throw new JsEvalError(`java.${method}() 尚未实现（涉及文件/渠道特定能力）`);
+      case 'ajaxTestAll':
+        return this.javaAjaxAll(args);
       // ── 网络（走 native 同步 HTTP）──
       case 'ajax':
       case 'connect':
@@ -1588,12 +1920,152 @@ export class JsInterp {
     return text;
   }
 
+  // ═════════════ java.createSymmetricCrypto 返回的句柄 ═════════════
+
+  /** 解析 "@crypto|transformation|key|iv" */
+  private parseHandle(native: string): string[] {
+    const parts: string[] = native.split('|');
+    const out: string[] = [];
+    for (let i: number = 1; i < parts.length; i++) {
+      out.push(parts[i]);
+    }
+    return out;
+  }
+
+  /** 从 transformation（如 AES/CBC/PKCS5Padding）取出算法与模式 */
+  private splitTransformation(t: string): string[] {
+    const parts: string[] = t.split('/');
+    const algo: string = parts.length > 0 ? parts[0].toUpperCase() : 'AES';
+    const mode: string = parts.length > 1 ? parts[1].toUpperCase() : '';
+    const out: string[] = [];
+    out.push(algo);
+    out.push(mode);
+    return out;
+  }
+
+  /**
+   * 对称加解密的句柄方法：
+   *   decrypt(data) → 字节数组
+   *   decryptStr(data) → 文本
+   *   encrypt(data) → 字节数组
+   *   encryptBase64(data) / encryptHex(data) → 字符串
+   */
+  private callCryptoHandle(native: string, method: string, args: JsValue[]): JsValue {
+    const params: string[] = this.parseHandle(native);
+    const transformation: string = params.length > 0 ? params[0] : 'AES';
+    const key: string = params.length > 1 ? params[1] : '';
+    const iv: string = params.length > 2 ? params[2] : '';
+    const tm: string[] = this.splitTransformation(transformation);
+    const algo: string = tm[0];
+    const mode: string = tm[1];
+    const data: string = args.length > 0 ? toJsString(args[0]) : '';
+    const isDes: boolean = algo === 'DES' || algo === 'DESEDE' || algo === '3DES';
+
+    try {
+      if (method === 'decrypt' || method === 'decryptStr') {
+        const bytes: Uint8Array = isDes
+          ? Crypto.desDecryptBytes(hexOrBase64ToBytes(data), key, mode, iv)
+          : Crypto.aesDecryptToBytes(data, key, mode, iv);
+        if (method === 'decryptStr') {
+          return JsValue.ofStr(Codec.utf8String(bytes));
+        }
+        return bytesToJsArray(bytes);
+      }
+      if (method === 'encrypt') {
+        const bytes: Uint8Array = isDes
+          ? Crypto.desEncryptBytes(data, key, mode, iv)
+          : Crypto.aesEncryptBytes(data, key, mode, iv);
+        return bytesToJsArray(bytes);
+      }
+      if (method === 'encryptBase64') {
+        const bytes: Uint8Array = isDes
+          ? Crypto.desEncryptBytes(data, key, mode, iv)
+          : Crypto.aesEncryptBytes(data, key, mode, iv);
+        return JsValue.ofStr(Codec.base64EncodeBytes(bytes));
+      }
+      if (method === 'encryptHex') {
+        const bytes: Uint8Array = isDes
+          ? Crypto.desEncryptBytes(data, key, mode, iv)
+          : Crypto.aesEncryptBytes(data, key, mode, iv);
+        return JsValue.ofStr(Codec.toHex(bytes));
+      }
+      if (method === 'getSecretKey' || method === 'toString') {
+        return JsValue.ofStr(`SymmetricCrypto(${transformation})`);
+      }
+    } catch (e) {
+      throw new JsEvalError(`java.createSymmetricCrypto(...).${method}() 失败：${(e as Error).message}`);
+    }
+    throw new JsEvalError(`SymmetricCrypto 不支持的方法：${method}()`);
+  }
+
+  /** 非对称加密句柄（RSA）：公钥加密 / 私钥解密 */
+  private callAsymHandle(native: string, method: string, args: JsValue[]): JsValue {
+    const params: string[] = this.parseHandle(native);
+    const transformation: string = params.length > 0 ? params[0] : 'RSA';
+    const data: string = args.length > 0 ? toJsString(args[0]) : '';
+    const keyPem: string = args.length > 1 ? toJsString(args[1]) : '';
+    try {
+      if (method === 'decryptStr' || method === 'decrypt') {
+        const bytes: Uint8Array = Crypto.rsaDecryptBytes(hexOrBase64ToBytes(data), keyPem);
+        return method === 'decryptStr' ? JsValue.ofStr(Codec.utf8String(bytes)) : bytesToJsArray(bytes);
+      }
+      if (method === 'encrypt' || method === 'encryptBase64' || method === 'encryptHex') {
+        const bytes: Uint8Array = Crypto.rsaEncryptBytes(data, keyPem);
+        if (method === 'encryptBase64') {
+          return JsValue.ofStr(Codec.base64EncodeBytes(bytes));
+        }
+        if (method === 'encryptHex') {
+          return JsValue.ofStr(Codec.toHex(bytes));
+        }
+        return bytesToJsArray(bytes);
+      }
+    } catch (e) {
+      throw new JsEvalError(`java.createAsymmetricCrypto(${transformation}).${method}() 失败：${(e as Error).message}`);
+    }
+    throw new JsEvalError(`AsymmetricCrypto 不支持的方法：${method}()`);
+  }
+
+  /** 签名句柄（createSign）：digest / sign 系列 */
+  private callSignHandle(native: string, method: string, args: JsValue[]): JsValue {
+    const params: string[] = this.parseHandle(native);
+    const algorithm: string = params.length > 0 ? params[0] : 'MD5';
+    const data: string = args.length > 0 ? toJsString(args[0]) : '';
+    const upper: boolean = args.length > 1 && args[1].type === JsType.BOOLEAN && args[1].bool;
+    try {
+      if (method === 'digestHex' || method === 'digest') {
+        const hex: string = Crypto.digestHex(algorithm, data, upper);
+        return JsValue.ofStr(hex);
+      }
+    } catch (e) {
+      throw new JsEvalError(`java.createSign(${algorithm}).${method}() 失败：${(e as Error).message}`);
+    }
+    throw new JsEvalError(`Sign 不支持的方法：${method}()`);
+  }
+
   /** java.get(key) */
   private javaGet(args: JsValue[]): JsValue {
     const host: RuleHost = this.requireHost('get');
     const key: string = args.length > 0 ? toJsString(args[0]) : '';
     return JsValue.ofStr(host.hostGet(key));
   }
+}
+
+/** Uint8Array → JS 数组（对应上游返回 ByteArray） */
+function bytesToJsArray(bytes: Uint8Array): JsValue {
+  const arr: JsValue[] = [];
+  for (let i: number = 0; i < bytes.length; i++) {
+    arr.push(JsValue.ofNum(bytes[i]));
+  }
+  return JsValue.ofArray(arr);
+}
+
+/** 加解密入参可能是 hex 也可能是 base64，先按 hex 试，失败按 base64 */
+function hexOrBase64ToBytes(text: string): Uint8Array {
+  const t: string = text === null || text === undefined ? '' : text.trim();
+  if (t.length > 0 && t.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(t)) {
+    return hexToBytes(t);
+  }
+  return Codec.base64DecodeBytes(t);
 }
 
 /** 十六进制字符串 → 字节（容忍空格/0x/奇数长度） */

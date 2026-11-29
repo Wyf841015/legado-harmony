@@ -58,6 +58,7 @@
     "pages/WebViewPage",
     "pages/SettingsSearchPage",
     "pages/SourceLoginPage",
+    "pages/SourceLoginFormPage",
     "pages/AiProfilesPage",
     "pages/CloudTtsEnginesPage",
     "pages/TtsCachePage",

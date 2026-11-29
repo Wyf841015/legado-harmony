@@ -55,4 +55,36 @@ export interface RuleHost {
    * @returns 变量值；不存在返回空串
    */
   hostGet(key: string): string;
+
+  // ═════════════ 以下为对齐上游其余 java.* 方法 ═════════════
+
+  /**
+   * 当前书源的 Cookie（对应 java.getCookie）。
+   *
+   * 返回 "k=v; k2=v2" 形态；实现方从 CookieStore 按书源 key 取。
+   */
+  hostGetCookie(): string;
+
+  /** 清掉当前书源的 Cookie（对应 java.clearCookie） */
+  hostClearCookie(): void;
+
+  /** 删掉指定名字的 Cookie（对应 java.removeCookie） */
+  hostRemoveCookie(name: string): void;
+
+  /** 设备标识（对应 java.deviceID），用于个别源的设备绑定 */
+  hostDeviceId(): string;
+
+  /** 当前书源配置的请求头，返回 "k: v" 行数组（对应 java.getHeaderMap） */
+  hostGetHeaderMap(): string[];
+
+  /** 重设当前解析用的 URL（对应 java.initUrl） */
+  hostInitUrl(url: string): void;
+
+  /**
+   * 书源主动请求刷新上层界面（对应 java.refreshExplore / refreshTocUrl 等）。
+   *
+   * @param kind 刷新目标标识（explore / tocUrl / content / bookInfo / bookToc）
+   * @returns 恒为空串（上游这些方法也是 void）
+   */
+  hostRequestRefresh(kind: string): string;
 }
