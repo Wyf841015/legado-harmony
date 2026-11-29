@@ -54,8 +54,16 @@ export struct PageCurlOverlay {
   /** 页面尺寸（vp） */
   @Prop pageWidth: number = 0;
   @Prop pageHeight: number = 0;
-  /** 是否激活（false = 整层清空） */
-  @Prop active: boolean = false;
+  /** 纸背底色（rgba 字符串）—— 调用方按当前主题传入，折页区才不会和正文两个色 */
+  @Prop backPaperColor: string = 'rgba(250, 246, 238, 1)';
+  /** 纸背边缘高光（rgba 字符串）—— 模拟纸张那一两像素的厚度 */
+  @Prop edgeHighlightColor: string = 'rgba(255, 255, 255, 0.75)';
+  /**
+   * 是否激活（false = 整层清空）。
+   * 必须挂 @Watch：置 false 时不重绘，画布会留着「折出屏幕外」那一帧 ——
+   * 整页被压暗，翻完页屏幕就一直暗着（用户实测到的现象）。
+   */
+  @Prop @Watch('redraw') active: boolean = false;
 
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
@@ -95,25 +103,45 @@ export struct PageCurlOverlay {
     ctx.fill();
     ctx.restore();
 
-    // ── B：折起的背面（镜像 + 裁到折起多边形 + 压暗） ──
+    // ── B：折起的背面 ──
+    // 先铺纸张底色再叠镜像反字：只画镜像画布是透明的，反字会浮在邻页上，
+    // 看着就是「一块半透明贴图」而不是一页纸。底色取正文背景提亮一档。
     ctx.save();
     tracePeeledPath(ctx, frame, w, h);
     ctx.clip();
+    ctx.fillStyle = this.backPaperColor;
+    ctx.fillRect(0, 0, w, h);
     ctx.transform(frame.mirror.scaleX, frame.mirror.skewX, frame.mirror.skewY,
       frame.mirror.scaleY, frame.mirror.translateX, frame.mirror.translateY);
+    ctx.globalAlpha = 0.45;
     ctx.drawImage(pm, 0, 0, w, h);
+    ctx.globalAlpha = 1;
     ctx.restore();
 
-    // ── B 的背面阴影：折起区域内整片压暗，越靠折缝越淡 ──
+    // ── B 的背面阴影：从折缝往纸背渐暗（纸卷起来靠折缝那侧被压住，最暗） ──
     ctx.save();
     tracePeeledPath(ctx, frame, w, h);
     ctx.clip();
     const backGrad: CanvasGradient = ctx.createLinearGradient(
       frame.start1.x, frame.start1.y, frame.touch.x, frame.touch.y);
     backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 1));
-    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.35));
+    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.45));
+    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.1));
     ctx.fillStyle = backGrad;
     ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+
+    // ── B 的边缘高光：纸张厚度只有一两像素，加一道亮边才不像抠图 ──
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(frame.start1.x, frame.start1.y);
+    ctx.quadraticCurveTo(frame.control1.x, frame.control1.y, frame.end1.x, frame.end1.y);
+    ctx.lineTo(frame.touch.x, frame.touch.y);
+    ctx.lineTo(frame.end2.x, frame.end2.y);
+    ctx.quadraticCurveTo(frame.control2.x, frame.control2.y, frame.start2.x, frame.start2.y);
+    ctx.strokeStyle = this.edgeHighlightColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     ctx.restore();
 
     // ── 折缝前侧阴影：平铺部分贴着折线的一窄条 ──
@@ -125,7 +153,7 @@ export struct PageCurlOverlay {
     ctx.lineTo(frame.end2.x, frame.end2.y);
     ctx.quadraticCurveTo(frame.control2.x, frame.control2.y, frame.start2.x, frame.start2.y);
     ctx.strokeStyle = rgbaOf(CURL_FRONT_SHADOW_ARGB, 1);
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 3;
     ctx.stroke();
     ctx.restore();
   }

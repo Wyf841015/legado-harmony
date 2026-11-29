@@ -603,14 +603,17 @@ export struct ReaderPage {
       duration: duration,
       curve: Curve.FastOutSlowIn,
       onFinish: (): void => {
+        // 顺序很关键：必须先关特效层再切页。
+        // 反过来的话 commitTurn 触发的重绘里 curlActive 还是 true，
+        // 折起区已经折到屏幕外 → 整页被压暗，视觉上就是「翻完页屏幕变暗」。
+        this.curlActive = false;
+        this.curlSnapshotRev = this.curlSnapshotRev + 1;
         if (commit) {
           this.commitTurn();
         } else {
           this.turnDir = 0;
           this.turnProgress = 0;
         }
-        this.curlActive = false;
-        this.curlSnapshotRev = this.curlSnapshotRev + 1;
       }
     }, () => {
       this.curlTouchX = target;
@@ -790,6 +793,11 @@ export struct ReaderPage {
     this.turnProgress = 0;
     this.turnDir = 0;
     this.gotoPageOffset(target);
+    // 每页都是独立内容，翻到新页要从顶部看起
+    try {
+      this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    } catch (e) {
+    }
     this.atChapterEnd = false;
     // 滑动翻页到章末：必须主动换章（原来只清零 atChapterEnd，滑动永远不跳下一章）
     if (forward && this.isChapterEndTarget(target)) {
@@ -929,6 +937,30 @@ export struct ReaderPage {
     console.info('[TURN] curlEnd dir=' + this.turnDir + ' ratio=' + ratio.toFixed(2) +
       ' v=' + Math.round(event.velocityX) + ' commit=' + commit);
     this.settleCurl(commit);
+  }
+
+  /** ARGB 数字 → rgba() 字符串（折页层要 CSS 颜色） */
+  private argbToRgba(argb: number, alpha: number): string {
+    const a: number = Math.max(0, Math.min(1, alpha));
+    const red: number = (argb >>> 16) & 0xFF;
+    const green: number = (argb >>> 8) & 0xFF;
+    const blue: number = argb & 0xFF;
+    return `rgba(${red}, ${green}, ${blue}, ${a.toFixed(2)})`;
+  }
+
+  /** 纸背底色：正文背景提亮一档（卷起来那面比正面更亮） */
+  private backPaperColor(): string {
+    const bg: number = this.vm.backgroundColor();
+    const r0: number = (bg >>> 16) & 0xFF;
+    const g0: number = (bg >>> 8) & 0xFF;
+    const b0: number = bg & 0xFF;
+    const lift = (v: number): number => Math.min(255, Math.round(v + (255 - v) * 0.35));
+    return `rgba(${lift(r0)}, ${lift(g0)}, ${lift(b0)}, 1)`;
+  }
+
+  /** 纸背边缘高光：亮色主题用白，暗色主题用浅灰（纯白在暗色下像描边） */
+  private edgeHighlightColor(): string {
+    return this.vm.isDarkTheme() ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.80)';
   }
 
   /** 翻页档位文案 */
@@ -2942,16 +2974,19 @@ export struct ReaderPage {
            * `initialOffset` 只在首次布局生效，重建才能让「开章定位到上次读完的位置」
            * 和「换章回到章首」这两个语义同时成立（一期不引 Scroller，见文件头说明）。
            */
-          // 真分页：key 用「章节 × 100000 + 页号」，换章或翻页都重建这一页的内容。
-          // 不再整章塞进一个 Scroll 里滚，而是一页一次布局。
-          ForEach([this.vm.chapterIndex * 100000 + this.pageIndex], (pageKey: number) => {
+          // key 只跟章节走：翻页（pageIndex 变）时复用同一个 Scroll，只替换文字。
+          // 早先 key 里带了 pageIndex，每次翻页都把 Scroll 整体销毁重建 ——
+          // 重建那一帧 Scroll 连同它的 backgroundColor 一起没了，露出 Stack 底色，
+          // 视觉上就是「翻完页先闪一个灰色页面」（用户实测）。
+          ForEach([this.vm.chapterIndex], (chapterKey: number) => {
             Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
                 ForEach(this.currentPageParagraphs(), (paragraph: string, index: number) => {
                   // 章标题只在该章第 1 页显示
-                  this.paragraphView(paragraph, this.pageIndex === 0 && index === 0, `${pageKey}`)
-                }, (paragraph: string, index: number) => `${pageKey}-${index}`)
+                  this.paragraphView(paragraph, this.pageIndex === 0 && index === 0,
+                    `${chapterKey}-${this.pageIndex}`)
+                }, (paragraph: string, index: number) => `${chapterKey}-${this.pageIndex}-${index}`)
               }
               .width('100%')
               .padding({
@@ -3067,6 +3102,8 @@ export struct ReaderPage {
           cornerY: this.curlCornerY,
           pageWidth: this.viewportWidth,
           pageHeight: this.viewportHeight,
+          backPaperColor: this.backPaperColor(),
+          edgeHighlightColor: this.edgeHighlightColor(),
           active: this.curlActive
         })
       }

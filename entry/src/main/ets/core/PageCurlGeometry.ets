@@ -75,7 +75,7 @@ export class PageCurlFrame {
 }
 
 /** 折页三档阴影（参考项目 ReaderCurlVisualPolicy 的取值） */
-export const CURL_BACK_SHADOW_ARGB: number = 0x99111111;
+export const CURL_BACK_SHADOW_ARGB: number = 0x3D111111;
 export const CURL_FRONT_SHADOW_ARGB: number = 0x4D111111;
 export const CURL_FOLDER_SHADOW_ARGB: number = 0x73333333;
 

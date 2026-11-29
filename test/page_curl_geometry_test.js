@@ -152,7 +152,8 @@ console.log('\n== 6. 拖拽/页角策略 ==');
 
 console.log('\n== 7. 阴影常量 ==');
 {
-  ok('背面阴影 0x99111111', CURL_BACK_SHADOW_ARGB === 0x99111111);
+  // 背面压暗从 0x99(60%) 降到 0x3D(24%)：60% 会让整片折起区变成一块灰，反字都看不清
+  ok('背面阴影 0x3D111111', CURL_BACK_SHADOW_ARGB === 0x3D111111);
   ok('前侧阴影 0x4D111111', CURL_FRONT_SHADOW_ARGB === 0x4D111111);
 }
 
