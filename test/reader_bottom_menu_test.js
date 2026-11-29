@@ -71,11 +71,9 @@ ok(SRC.includes('accessibilityDescription(this.toolLabel(id))'), '每项有无�
 ok(/stateStyles\(\{\s*pressed:\s*\{\s*opacity:\s*0?\.6\s*\}/.test(SRC), '有按压反馈');
 ok(/\.height\(HMOS_TOUCH_TARGET_MIN\)/.test(SRC), '触控热区用 44vp token');
 
-console.log('\n【4b】独立悬浮按钮：点击唤出/收起（正文点击被 PanGesture 吃掉，走这条路）');
+console.log('\n【4b】菜单默认收起，由点按手势唤出（已去掉独立悬浮按钮）');
 ok(/@State menuVisible: boolean = false/.test(SRC), '菜单默认收起');
-ok(/HIcon\(\{[\s\S]{0,120}this\.menuVisible \? 'close' : 'more'/.test(SRC), '按钮图标随状态切换（more/close）');
 ok(/this\.menuVisible = !this\.menuVisible/.test(SRC), '点击是显式 toggle（双向）');
-ok(/'唤出阅读器菜单'/.test(SRC) && /'收起阅读器菜单'/.test(SRC), '两种状态都有无障碍描述');
 
 console.log('\n【4c】点屏幕中间也能弹出（TapGesture + PanGesture 并行）');
 ok(/GestureGroup\(GestureMode\.Parallel,/.test(SRC), '用 GestureGroup 把 Tap 和 Pan 放同一组');
@@ -83,8 +81,6 @@ ok(/TapGesture\(\{ count: 1 \}\)/.test(SRC), '注册了单击 TapGesture');
 ok(/TapGesture\(\{ count: 1 \}\)\s*\.onAction\(\(event: GestureEvent\) => \{[\s\S]{0,140}handleContentTap/.test(SRC),
   'TapGesture 回调里调 handleContentTap');
 ok(/PanGesture\(\{ direction: PanDirection\.Horizontal, distance: 6 \}\)/.test(SRC), 'PanGesture 翻页仍在');
-ok(/\.position\(\{ x: 300, y: 380 \}\)/.test(SRC),
-  '悬浮按钮两态同一坐标（实测点中间/点按钮三次切换，bounds 全为 [1013,1411][1175,1573]）');
 
 console.log('\n【5】没有为了改样式把原有功能弄丢');
 for (const m of ['openToc()', 'openTranslate()', 'addBookmarkHere()', 'openSearchContent()', 'openSettings()', 'persistAndLeave()']) {

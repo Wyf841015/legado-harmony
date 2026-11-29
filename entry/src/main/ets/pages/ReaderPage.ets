@@ -19,7 +19,7 @@
  */
 import { common } from '@kit.AbilityKit';
 import {
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M, HMOS_RADIUS_FULL
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M
 } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
@@ -165,7 +165,7 @@ export struct ReaderPage {
   @State private statusText: string = '';
   @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
-  /** 菜单默认收起，靠独立悬浮按钮唤出（正文点击被 PanGesture 吃掉，见下方按钮注释） */
+  /** 菜单默认收起，点屏幕中央（TapGesture）即可唤出 */
   @State menuVisible: boolean = false;
   /** 目录弹层（保留原字段，实际由下面的系统半模态统一承载） */
   @State tocVisible: boolean = false;
@@ -645,6 +645,10 @@ export struct ReaderPage {
     if (!forward && target >= from) {
       return false;
     }
+    if (forward && this.isChapterEndTarget(target)) {
+      // 章末不做章内动画，交给上层去 goNext（handleContentTap / onAutoTurnTick）
+      return false;
+    }
     console.info('[TURN] start forward=' + forward + ' from=' + Math.round(from) +
       ' target=' + Math.round(target) + ' dur=' + this.turnDuration(this.viewportWidth));
     // 卷曲族：先把快照抓下来（此时邻页还没显示，快照才是「干净」的当前页），
@@ -687,16 +691,32 @@ export struct ReaderPage {
   }
 
   /** 收尾：真实内容挪到目标页，再复位过渡状态（顺序不能反，否则会闪回） */
+  /**
+   * 目标滚动位置是否已经越过本章末尾。
+   * 不能只靠 Scroll.onReachEnd：翻页动画里 scrollTo 到末尾时它不一定回调，
+   * 而且 commitTurn 会把 atChapterEnd 清零，章末就永远换不了章。
+   */
+  private isChapterEndTarget(target: number): boolean {
+    return this.contentHeight > 0
+      && target >= this.contentHeight - this.viewportHeight - 8;
+  }
+
   private commitTurn(): void {
     const target: number = this.turnToOffset;
+    const forward: boolean = this.turnDir > 0;
     console.info('[TURN] commit -> ' + Math.round(target));
     this.turnProgress = 0;
     this.turnDir = 0;
     try {
       this.pageScroller.scrollTo({ xOffset: 0, yOffset: target });
     } catch (e) {
+      console.error('[TURN] scrollTo failed: ' + String(e));
     }
     this.atChapterEnd = false;
+    // 滑动翻页到章末：必须主动换章（原来只清零 atChapterEnd，滑动永远不跳下一章）
+    if (forward && this.isChapterEndTarget(target)) {
+      this.goNext();
+    }
   }
 
   /** 拖拽中：跟手更新进度（方向锁定后不再改向，等价上游 lockedDirection） */
@@ -935,10 +955,16 @@ export struct ReaderPage {
       offsetY = 0;
     }
     // 章内下翻一屏（不夹边界，避免误判成到底而卡住）
+    const target: number = offsetY + this.viewportHeight;
+    if (this.isChapterEndTarget(target)) {
+      this.atChapterEnd = false;
+      this.goNext();
+      return;
+    }
     try {
       this.pageScroller.scrollTo({
         xOffset: 0,
-        yOffset: offsetY + this.viewportHeight,
+        yOffset: target,
         animation: { duration: 180 }
       });
     } catch (e) {
@@ -2951,34 +2977,6 @@ export struct ReaderPage {
       }
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       HiddenWebViewHost()
-
-      // 独立悬浮按钮：无条件渲染（之前写成 `if (!menuVisible)` 那层没进组件树），
-      // 放在 Stack 最后一个子节点 → 在最上层，不受正文 PanGesture 影响。
-      // 位置固定在右侧中部：菜单展开时也不会压住底部那排工具按钮。
-      Column() {
-        HIcon({
-          name: this.menuVisible ? 'close' : 'more',
-          iconSize: 24,
-          color: this.vm.panelForeground()
-        })
-      }
-      .width(48)
-      .height(48)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.92))
-      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
-      .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
-      .shadow({ radius: 14, color: 0x2A000000, offsetX: 0, offsetY: 3 })
-      .justifyContent(FlexAlign.Center)
-      // 固定 vp 坐标。实测标定：y=380 时展开/收起两态都落在屏幕 y≈1411，
-      // 按钮不跳（早期写条件补偿反而是错的：325→1225、435→1596）
-      .position({ x: 300, y: 380 })
-      .accessibilityDescription(this.menuVisible ? '收起阅读器菜单' : '唤出阅读器菜单')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick(() => {
-        // 显式 toggle：唤出和收起都靠它，不依赖正文点击
-        this.menuVisible = !this.menuVisible;
-      })
       }
       .width('100%')
       .height('100%')
