@@ -73,3 +73,26 @@ export function moveKey(visibleKeys: string[], from: number, to: number): string
 export function rankOf(order: string[], key: string): number {
   return order.indexOf(key);
 }
+
+/**
+ * 分组串 → 分组数组。
+ *
+ * 分隔符与 core/ReplaceRule.REPLACE_RULE_LIST_SPLIT、core/BookSource.GROUP_SPLIT_REGEX
+ * 保持同一口径（, ， ; ；），否则「按分组筛选」和「编辑时保存的分组」会各算各的。
+ * 之所以单独放一份：ReplaceRuleRow 上没有 groupList()（那是实体 ReplaceRule 的方法），
+ * 而分隔符常量本身没 export，跨模块拿不到。
+ */
+export function splitGroupList(raw: string): string[] {
+  const out: string[] = [];
+  if (raw.length === 0) {
+    return out;
+  }
+  const parts: string[] = raw.split(/[,，;；]/);
+  for (let i = 0; i < parts.length; i++) {
+    const t: string = parts[i].trim();
+    if (t.length > 0) {
+      out.push(t);
+    }
+  }
+  return out;
+}

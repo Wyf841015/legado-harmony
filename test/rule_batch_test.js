@@ -9,7 +9,8 @@ const U = require('./ai_test_util');
 const { eq, ok, loadEts, ETS } = U;
 
 const RB = loadEts(path.join(ETS, 'viewmodel/RuleBatch.ets'));
-const { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys } = RB;
+const { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys,
+  splitGroupList } = RB;
 
 console.log('载入模块：RuleBatch ' + (typeof toggleKey === 'function' ? 'OK' : 'FAIL'));
 
@@ -62,6 +63,22 @@ console.log('\n[2] 重排');
   eq(moveToEdgeKeys(all, ['b', 'd'], false).join(','), 'a,c,b,d', '置底：未选中项相对顺序保持');
   eq(moveToEdgeKeys(all, [], true).join(','), 'a,b,c,d', '未选中时不变');
   eq(all.join(','), 'a,b,c,d', '置顶/置底：不改入参');
+}
+
+// ── 分组串切分（分组 Tab 聚合 / 筛选都靠它） ──
+{
+  eq(splitGroupList('').join('|'), '', '空串 → 空数组');
+  eq(splitGroupList('通用').join('|'), '通用', '单分组');
+  eq(splitGroupList('通用,净化').join('|'), '通用|净化', '英文逗号');
+  eq(splitGroupList('通用，净化').join('|'), '通用|净化', '中文逗号');
+  eq(splitGroupList('通用;净化').join('|'), '通用|净化', '英文分号');
+  eq(splitGroupList('通用；净化').join('|'), '通用|净化', '中文分号');
+  eq(splitGroupList(' 通用 , 净化 ').join('|'), '通用|净化', '去首尾空白');
+  eq(splitGroupList('通用,,净化').join('|'), '通用|净化', '跳过空项');
+  eq(splitGroupList('通用,').join('|'), '通用', '尾部逗号不产生空项');
+  eq(splitGroupList(',,,').join('|'), '', '全是分隔符 → 空数组');
+  // 与核心实体同口径：值里含分隔符等价字符不被当普通字符
+  eq(splitGroupList('未分组').join('|'), '未分组', '未分组是一个普通分组名');
 }
 
 U.finish();

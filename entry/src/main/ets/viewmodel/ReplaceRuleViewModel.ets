@@ -17,7 +17,8 @@
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
-import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys } from './RuleBatch';
+import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys,
+  splitGroupList } from './RuleBatch';
 
 /** 空列表文案 */
 export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
@@ -32,6 +33,10 @@ export class ReplaceRuleViewModel {
   rules: ReplaceRuleRow[] = [];
   /** 关键字过滤后的可见行（UI 绑这个） */
   rows: ReplaceRuleRow[] = [];
+  /** 当前分组筛选（'' = 全部），对应上游 ReplaceRuleScreen 的分组 Tab */
+  activeGroup: string = '';
+  /** 可选分组（从全部规则聚合，去重 + 排序） */
+  groupTabs: string[] = [];
 
   /* ── 查询态 ── */
 
@@ -119,6 +124,13 @@ export class ReplaceRuleViewModel {
   }
 
   private match(rule: ReplaceRuleRow): boolean {
+    // 分组筛选在前：它是显式的范围选择，命中与否不受关键词影响
+    if (this.activeGroup.length > 0) {
+      const groups: string[] = splitGroupList(rule.group);
+      if (groups.indexOf(this.activeGroup) < 0) {
+        return false;
+      }
+    }
     const kw: string = this.keyword.trim().toLowerCase();
     if (kw.length === 0) {
       return true;
@@ -131,15 +143,33 @@ export class ReplaceRuleViewModel {
 
   rebuildVisible(): void {
     const kept: ReplaceRuleRow[] = [];
+    const tabs: string[] = [];
     let enabled: number = 0;
     for (let i = 0; i < this.rules.length; i++) {
       const r: ReplaceRuleRow = this.rules[i];
       if (r.isEnabled) {
         enabled++;
       }
+      // 分组 Tab 从**全部规则**聚合，不是从筛选后的 kept ——
+      // 否则选中某个分组后，其它分组的 Tab 会消失，用户就切不回去了。
+      const groups: string[] = splitGroupList(r.group);
+      for (let j = 0; j < groups.length; j++) {
+        if (tabs.indexOf(groups[j]) < 0) {
+          tabs.push(groups[j]);
+        }
+      }
       if (this.match(r)) {
         kept.push(r);
       }
+    }
+    tabs.sort((a: string, b: string): number => a.localeCompare(b));
+    this.groupTabs = tabs;
+    // 分组被删空 / 改名的边界：当前选中项不在候选里就退回「全部」，
+    // 否则会停在一个空列表上，用户看不出是被筛空了
+    if (this.activeGroup.length > 0 && tabs.indexOf(this.activeGroup) < 0) {
+      this.activeGroup = '';
+      this.rebuildVisible();
+      return;
     }
     // 排序：sortOrder 升序 → 名称（与 DAO 的 order by 一致）
     kept.sort((a: ReplaceRuleRow, b: ReplaceRuleRow): number => {
@@ -248,6 +278,12 @@ export class ReplaceRuleViewModel {
 
   clearSelection(): void {
     this.selectedKeys = clearKeys();
+  }
+
+  /** 切换分组 Tab（'' = 全部） */
+  setActiveGroup(group: string): void {
+    this.activeGroup = group;
+    this.rebuildVisible();
   }
 
   /**

@@ -178,6 +178,11 @@ struct ReplaceRulePage {
         if (this.vm.isSearch) {
           this.searchBar()
         }
+        // 分组 Tab：只有真的存在分组时才出现。没建过分组的用户看到一条
+        // 只有一个「全部」的空条只会困惑。
+        if (this.vm.groupTabs.length > 0) {
+          this.groupTabsBar()
+        }
         if (this.vm.isMultiSelect) {
           this.batchBar()
         }
@@ -349,6 +354,40 @@ struct ReplaceRulePage {
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+  }
+
+  /** 分组 Tab 条：全部 + 各分组，横向滚动（分组多时不挤压） */
+  @Builder
+  groupTabsBar() {
+    Scroll() {
+      Row({ space: 8 }) {
+        this.groupTabItem('全部', '', this.vm.activeGroup.length === 0)
+        ForEach(this.vm.groupTabs, (g: string) => {
+          this.groupTabItem(g, g, this.vm.activeGroup === g)
+        }, (g: string) => g)
+      }
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .align(Alignment.Start)
+  }
+
+  /** 单个分组 Chip */
+  @Builder
+  groupTabItem(label: string, group: string, active: boolean) {
+    Text(label)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(active ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+      .height(30)
+      .padding({ left: 12, right: 12 })
+      .textAlign(TextAlign.Center)
+      .borderRadius(15)
+      .backgroundColor(active ? this.colors.primary : this.colors.surfaceContainerHigh)
+      .onClick((): void => {
+        this.vm.setActiveGroup(group);
+      })
   }
 
   /* ─────────── 规则卡 ─────────── */
