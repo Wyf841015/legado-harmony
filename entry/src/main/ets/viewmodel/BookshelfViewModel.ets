@@ -27,6 +27,9 @@
  *     折叠逻辑留给后续任务。
  */
 import { BookRepository, ShelfFilter, ShelfQuery, ShelfSort } from '../data/repository/BookRepository';
+import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
+import { ReadRecord } from '../core/ReadRecord';
+import { DateUtils } from '../utils/DateUtils';
 import { BookShelfItem, GroupBookCount } from '../data/dao/BookDao';
 import {
   Book,
@@ -179,6 +182,12 @@ export class ShelfBookCell {
   orderValue: number = 0;
   /** 最近阅读时间（毫秒） */
   durChapterTime: number = 0;
+  /**
+   * 本书累计阅读时长文案（如「3 小时 20 分」）；空串表示没读过或没取到。
+   * 口径来自 readRecord 表，而 readRecord 是「设备 × 书名+作者」一条、
+   * **没有 bookUrl**，所以只能按 书名+作者 去匹配，不是按书主键。
+   */
+  readTimeText: string = '';
   /** 最新章节时间（毫秒） */
   latestChapterTime: number = 0;
   /** 分组位掩码 */
@@ -427,6 +436,8 @@ export class BookshelfViewModel {
       const repo: BookRepository = this.requireRepository();
       const query: ShelfQuery = new ShelfQuery(this.groupId, '', this.filter);
       const items: BookShelfItem[] = await repo.queryShelf(query);
+      // 先拉累计阅读时长（失败不影响书架），再投影成 cell
+      await this.loadReadTimes();
       this.applyLoaded(items);
       this.loadedOnce = true;
     } catch (raw) {
@@ -436,6 +447,39 @@ export class BookshelfViewModel {
       this.rebuildVisible();
     } finally {
       this.isLoading = false;
+    }
+  }
+
+  /**
+   * 「书名#作者」→ 累计阅读时长（毫秒）。
+   * readRecord 是按书名+作者记的（没有 bookUrl），所以书架只能按同样口径匹配。
+   */
+  private readTimeMap: Map<string, number> = new Map<string, number>();
+
+  /** 本书累计阅读时长（毫秒），没记录返回 0 */
+  private readTimeOf(name: string, author: string): number {
+    const v: number | undefined = this.readTimeMap.get(`${name}#${author}`);
+    return v === undefined ? 0 : v;
+  }
+
+  /**
+   * 拉阅读记录并建索引。失败不抛 —— 阅读时长是附加信息，
+   * 拿不到就不显示，不该让整个书架加载失败。
+   */
+  async loadReadTimes(): Promise<void> {
+    try {
+      const repo: ReadRecordRepository = ReadRecordRepository.fromProvider();
+      const records: ReadRecord[] = await repo.getAllRecords();
+      const map: Map<string, number> = new Map<string, number>();
+      for (let i = 0; i < records.length; i++) {
+        const r: ReadRecord = records[i];
+        const key: string = `${r.bookName}#${r.bookAuthor}`;
+        const old: number | undefined = map.get(key);
+        map.set(key, (old === undefined ? 0 : old) + r.readTime);
+      }
+      this.readTimeMap = map;
+    } catch (raw) {
+      console.error('[BookshelfViewModel] 阅读时长加载失败: ' + `${raw}`);
     }
   }
 
@@ -491,7 +535,8 @@ export class BookshelfViewModel {
     this.pruneSelection(sorted);
     const cells: ShelfBookCell[] = [];
     for (const item of sorted) {
-      cells.push(BookshelfViewModel.cellOf(item, this.isSelected(item.bookUrl)));
+      cells.push(BookshelfViewModel.cellOf(item, this.isSelected(item.bookUrl),
+        this.readTimeOf(item.name, item.author)));
     }
     this.cells = cells;
     this.visibleCount = cells.length;
@@ -1242,7 +1287,7 @@ export class BookshelfViewModel {
   }
 
   /** 投影 → 单元格（唯一的 cell 构造出口） */
-  static cellOf(item: BookShelfItem, selected: boolean): ShelfBookCell {
+  static cellOf(item: BookShelfItem, selected: boolean, readTimeMs: number = 0): ShelfBookCell {
     const cell: ShelfBookCell = new ShelfBookCell();
     cell.bookUrl = item.bookUrl;
     cell.name = item.name.length > 0 ? item.name : '未命名';
@@ -1250,6 +1295,7 @@ export class BookshelfViewModel {
     cell.originName = item.originName;
     cell.coverUrl = BookshelfViewModel.displayCover(item);
     cell.originCoverUrl = item.coverUrl;
+    cell.readTimeText = readTimeMs > 0 ? DateUtils.formatReadDuration(readTimeMs) : '';
     cell.coverInitial = BookshelfViewModel.coverInitialOf(item.name);
     cell.coverTintIndex = BookshelfViewModel.coverTintIndexOf(item.bookUrl);
     cell.tagText = BookshelfViewModel.tagTextOf(item);

@@ -134,6 +134,8 @@ export struct BookshelfPage {
   @State private maskTitles: boolean = false;
   /** 优先自定义封面（对照上游 setting.cover.preferCustom），默认开 */
   @State private preferCustomCover: boolean = true;
+  /** 显示阅读时长（对照上游 setting.other.showReadTime），默认开 */
+  @State private showReadTime: boolean = true;
 
   aboutToAppear(): void {
     this.loadCompactPref();
@@ -148,6 +150,21 @@ export struct BookshelfPage {
       console.error('[BookshelfPage] DB 初始化失败: ' + `${raw}`);
       this.reload();
     });
+  }
+
+  /**
+   * 列表右侧取值：进度 + （可选）累计阅读时长。
+   * 时长并进同一行而不是新开一行，避免把列表撑高破坏紧凑模式的意义。
+   */
+  private valueLabelOf(cell: ShelfBookCell): string {
+    const parts: string[] = [];
+    if (cell.progressText.length > 0) {
+      parts.push(cell.progressText);
+    }
+    if (this.showReadTime && cell.readTimeText.length > 0) {
+      parts.push(cell.readTimeText);
+    }
+    return parts.join(' · ');
   }
 
   /**
@@ -175,6 +192,12 @@ export struct BookshelfPage {
 
   /** 读取紧凑列表开关 */
   private loadCompactPref(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.other.showReadTime.b', 1)
+      .then((v: number): void => {
+        this.showReadTime = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[BookshelfPage] 阅读时长开关读取失败: ' + `${raw}`);
+      });
     AppPrefs.getNumber(getContext(this), 'setting.cover.preferCustom.b', 1)
       .then((v: number): void => {
         this.preferCustomCover = v !== 0;
@@ -985,7 +1008,7 @@ export struct BookshelfPage {
             subtitle: cell.author.length > 0 ? cell.author : cell.originName,
             iconText: cell.coverInitial,
             iconColor: this.coverForeground(cell.coverTintIndex),
-            value: cell.progressText,
+            value: this.valueLabelOf(cell),
             showDivider: true,
             dense: this.compactList,
             colors: this.colors,

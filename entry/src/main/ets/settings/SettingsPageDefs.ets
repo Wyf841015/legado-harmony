@@ -118,7 +118,7 @@ function info(label: string, subtitle: string): SettingItem {
 export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
   new SettingGroup('界面', [
     sw('setting.other.showBookIntro', '书详情显示简介', '关闭后书详情页不显示简介区块', true),
-    sw('setting.other.showReadTime', '显示阅读时长', '任务列表与书架显示累计阅读时长', true).todo(),
+    sw('setting.other.showReadTime', '显示阅读时长', '任务列表与书架显示累计阅读时长', true),
     sw('setting.other.compactList', '紧凑列表', '列表项使用更小的行高，一屏显示更多', false),
   ]),
   new SettingGroup('行为', [
