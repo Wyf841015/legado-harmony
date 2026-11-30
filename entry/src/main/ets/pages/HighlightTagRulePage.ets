@@ -108,15 +108,18 @@ struct HighlightTagRulePage {
       Column() {
         this.topBar()
         this.searchBar()
+        if (this.vm.isMultiSelect) {
+          this.batchBar()
+        }
 
         Scroll() {
           Column() {
             if (this.vm.isEmpty) {
               this.emptyView()
             } else {
-              ForEach(this.vm.rows, (rule: HighlightTagRule) => {
-                this.ruleCard(rule)
-              }, (rule: HighlightTagRule) => `${rule.id}`)
+              ForEach(this.vm.rows, (rule: HighlightTagRule, index: number) => {
+                this.ruleCard(rule, index)
+              }, (rule: HighlightTagRule) => `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }
@@ -161,6 +164,16 @@ struct HighlightTagRulePage {
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
+      Text(this.vm.isMultiSelect ? '完成' : '多选')
+        .fontSize(14)
+        .fontColor(this.colors.primary)
+        .height(32)
+        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .padding({ left: 12, right: 12 })
+        .margin({ right: 8 })
+        .onClick((): void => {
+          this.vm.toggleMultiSelect();
+        })
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -203,9 +216,48 @@ struct HighlightTagRulePage {
   }
 
   @Builder
-  ruleCard(rule: HighlightTagRule) {
+  batchBar() {
+    Row() {
+      Text(`已选 ${this.vm.selectedCount()}`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+      Text('全选').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.selectAllVisible();
+        })
+      Text('取消').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.clearSelection();
+        })
+      Blank()
+      Text('启用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.batchSetEnabled(true).then((): void => this.afterVm());
+        })
+      Text('禁用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.batchSetEnabled(false).then((): void => this.afterVm());
+        })
+      Text('删除').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.error)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.batchDelete().then((): void => this.afterVm());
+        })
+    }
+    .width('100%').height(40)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  @Builder
+  ruleCard(rule: HighlightTagRule, index: number) {
     Column() {
       Row() {
+        if (this.vm.isMultiSelect) {
+          Checkbox({ name: `tag_${rule.id}` }).select(this.vm.isSelected(rule))
+            .onChange((_: boolean): void => {
+              this.vm.toggleSelected(rule);
+            }).margin({ right: 8 })
+        }
         Text(rule.title)
           .fontSize(HMOS_FONT_BODY_L)
           .fontWeight(FontWeight.Medium)
@@ -217,15 +269,17 @@ struct HighlightTagRulePage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ right: 8 })
-        Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
-          .selectedColor(this.colors.primary)
-          .onChange((_: boolean): void => {
-            this.vm.toggle(rule).then((): void => {
-              this.afterVm();
-            }).catch((e: Error) => {
-              ToastHelper.short(`操作失败：${e.message}`);
-            });
-          })
+        if (!this.vm.isMultiSelect) {
+          Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
+            .selectedColor(this.colors.primary)
+            .onChange((_: boolean): void => {
+              this.vm.toggle(rule).then((): void => {
+                this.afterVm();
+              }).catch((e: Error) => {
+                ToastHelper.short(`操作失败：${e.message}`);
+              });
+            })
+        }
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -237,6 +291,19 @@ struct HighlightTagRulePage {
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
+      Row() {
+        Text('↑ 上移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.vm.moveVisible(index, index - 1).then((): void => this.afterVm());
+          })
+        Text('↓ 下移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.vm.moveVisible(index, index + 1).then((): void => this.afterVm());
+          })
+      }
+      .width('100%')
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -244,11 +311,15 @@ struct HighlightTagRulePage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
-      this.openEdit(rule);
+      if (!this.vm.isMultiSelect) {
+        this.openEdit(rule);
+      }
     })
-    .gesture(LongPressGesture().onAction((): void => {
-      this.deleteId = rule.id;
-      this.deleteName = rule.title;
+    .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
+      if (!this.vm.isMultiSelect) {
+        this.deleteId = rule.id;
+        this.deleteName = rule.title;
+      }
     }))
   }
 

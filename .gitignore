@@ -30,3 +30,6 @@ tools/reader-verify/out/
 # 本地签名材料（含私钥，不入库）
 signing/
 com_hermes_legado.zip
+
+# WorkBuddy 本地会话/记忆数据，不入库
+.workbuddy/

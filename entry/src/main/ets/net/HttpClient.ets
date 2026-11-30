@@ -100,6 +100,49 @@ export enum RequestMethod {
  * 全部字段必有值：网络失败也是 StrResponse（ok=false, code=0, error=原因），
  * 调用方不需要 try/catch 包每一处请求。
  */
+/**
+ * 请求取消令牌（供 AI 对话「停止生成」等长时间请求用）。
+ *
+ * 鸿蒙 @ohos.net.http 没有 AbortController，取消只能靠 `HttpRequest.destroy()`。
+ * 令牌持有当前活跃请求句柄：cancel() 立即置位并 destroy()，让 perform() 的 await 抛错；
+ * 若取消发生在请求创建前，bind() 会立即销毁。默认构造的令牌不影响任何请求。
+ */
+export class RequestCancellation {
+  cancelled: boolean = false;
+  private handle: http.HttpRequest | null = null;
+
+  bind(request: http.HttpRequest): void {
+    this.handle = request;
+    if (this.cancelled) {
+      try {
+        request.destroy();
+      } catch (e) {
+        // 已销毁/未连接：忽略
+      }
+    }
+  }
+
+  unbind(): void {
+    this.handle = null;
+  }
+
+  cancel(): void {
+    this.cancelled = true;
+    const h: http.HttpRequest | null = this.handle;
+    if (h !== null) {
+      try {
+        h.destroy();
+      } catch (e) {
+        // 已销毁：忽略
+      }
+    }
+  }
+
+  static isCancelled(token: RequestCancellation | null): boolean {
+    return token !== null && token.cancelled;
+  }
+}
+
 export interface StrResponse {
   /** 是否成功（2xx），对齐 OkHttp Response.isSuccessful */
   ok: boolean;
@@ -107,6 +150,8 @@ export interface StrResponse {
   code: number;
   /** 解码后的响应正文（按响应字符集智能解码） */
   body: string;
+  /** 原始响应字节；仅二进制导入（阅读排版 zip）使用，文本请求为空数组 */
+  bytes?: Uint8Array;
   /** 响应头；key 统一小写，便于大小写无关查找 */
   headers: Map<string, string>;
   /** 最终得到的地址（见 resolveFinalUrl 的说明） */
@@ -163,6 +208,8 @@ export class HttpRequest {
   /** 允许访问私网/回环地址。默认 true：本地阅读器常用局域网自建书源；
    *  导入不可信第三方书源时可设 false 收紧（P0-3/P1） */
   allowPrivateNetwork: boolean = true;
+  /** 可选取消令牌：AI 对话「停止生成」用；null = 不可取消（默认，不影响现有调用） */
+  cancellation: RequestCancellation | null = null;
 
   constructor(url: string) {
     this.url = url;
@@ -337,10 +384,18 @@ export class HttpClient {
     const extraRetry = (idempotent && req.retry > 0) ? req.retry : 0;
     let attempt = 0;
     while (true) {
+      // 取消后不再重试（否则停止生成会被退避重试拖住）
+      if (RequestCancellation.isCancelled(req.cancellation)) {
+        return HttpClient.failedResponse(req, '已取消', 0);
+      }
       const resp = await HttpClient.limiter.run(bucketKey, (): Promise<StrResponse> => {
         return HttpClient.perform(req);
       });
       const lastAttempt = attempt >= extraRetry;
+      if (RequestCancellation.isCancelled(req.cancellation)) {
+        resp.error = '已取消';
+        return resp;
+      }
       if (lastAttempt || !HttpClient.shouldRetry(resp)) {
         return resp;
       }
@@ -354,6 +409,10 @@ export class HttpClient {
   private static async perform(req: HttpRequest): Promise<StrResponse> {
     const startedAt = Date.now();
     const request = http.createHttp();
+    const cancelToken: RequestCancellation | null = req.cancellation;
+    if (cancelToken !== null) {
+      cancelToken.bind(request);
+    }
     try {
       const headerRecord = await HttpClient.buildHeaders(req);
       const options: http.HttpRequestOptions = {
@@ -390,10 +449,16 @@ export class HttpClient {
       }
 
       const decoded = HttpClient.decodeResponse(raw, headers, req.charset);
+      let rawBytes: Uint8Array = new Uint8Array(0);
+      if (typeof raw.result !== 'string' && raw.resultType !== http.HttpDataType.OBJECT &&
+        raw.result !== undefined && raw.result !== null) {
+        rawBytes = new Uint8Array(raw.result as ArrayBuffer);
+      }
       const resp: StrResponse = {
         ok: code >= 200 && code < 300,
         code: code,
         body: decoded.text,
+        bytes: rawBytes,
         headers: headers,
         finalUrl: HttpClient.resolveFinalUrl(req.url, headers),
         error: '',
@@ -410,13 +475,17 @@ export class HttpClient {
         body: '',
         headers: new Map<string, string>(),
         finalUrl: req.url,
-        error: HttpClient.describeError(err),
+        // 主动取消（destroy）导致的异常不应显示成网络错误
+        error: RequestCancellation.isCancelled(cancelToken) ? '已取消' : HttpClient.describeError(err),
         cookies: '',
         charset: '',
         callTime: Date.now() - startedAt
       };
       return failed;
     } finally {
+      if (cancelToken !== null) {
+        cancelToken.unbind();
+      }
       // @ohos.net.http 要求用完 destroy()，否则连接句柄泄漏
       try {
         request.destroy();

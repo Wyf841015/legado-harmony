@@ -17,6 +17,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf } from './RuleBatch';
 
 /** 空列表文案 */
 export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
@@ -215,6 +216,107 @@ export class ReplaceRuleViewModel {
     }
   }
 
+  /* ═══════════ 多选 / 批量 / 重排（P2-10） ═══════════ */
+
+  selectedKeys: string[] = [];
+  isMultiSelect: boolean = false;
+
+  selectedCount(): number {
+    return this.selectedKeys.length;
+  }
+
+  isSelected(rule: ReplaceRuleRow): boolean {
+    return this.selectedKeys.indexOf(`${rule.id}`) >= 0;
+  }
+
+  toggleMultiSelect(): void {
+    this.isMultiSelect = !this.isMultiSelect;
+    this.selectedKeys = clearKeys();
+  }
+
+  toggleSelected(rule: ReplaceRuleRow): void {
+    this.selectedKeys = toggleKey(this.selectedKeys, `${rule.id}`);
+  }
+
+  selectAllVisible(): void {
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(`${this.rows[i].id}`);
+    }
+    this.selectedKeys = selectAllKeys(keys);
+  }
+
+  clearSelection(): void {
+    this.selectedKeys = clearKeys();
+  }
+
+  /** 批量启用/禁用，直接走 DAO 的事务式批量接口 */
+  async batchSetEnabled(enabled: boolean): Promise<number> {
+    if (this.selectedKeys.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    const ids: number[] = [];
+    for (let i = 0; i < this.selectedKeys.length; i++) {
+      ids.push(Number.parseInt(this.selectedKeys[i], 10));
+    }
+    try {
+      await this.requireDao().updateEnabledBatch(ids, enabled);
+      this.lastMessage = `已${enabled ? '启用' : '禁用'} ${ids.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return ids.length;
+    } catch (raw) {
+      this.lastMessage = `批量操作失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  async batchDelete(): Promise<number> {
+    if (this.selectedKeys.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    const ids: number[] = [];
+    for (let i = 0; i < this.selectedKeys.length; i++) {
+      ids.push(Number.parseInt(this.selectedKeys[i], 10));
+    }
+    const done: number = await this.deleteByIds(ids);
+    this.clearSelection();
+    return done;
+  }
+
+  /** 在可见列表内移动一条规则，并把新顺序写回 sortOrder（持久化，重进仍在） */
+  async moveVisible(from: number, to: number): Promise<boolean> {
+    if (from < 0 || to < 0 || from >= this.rows.length || to >= this.rows.length) {
+      return false;
+    }
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(`${this.rows[i].id}`);
+    }
+    const next: string[] = moveKey(keys, from, to);
+    const ordered: ReplaceRuleRow[] = [];
+    for (let i = 0; i < next.length; i++) {
+      const idx: number = rankOf(keys, next[i]);
+      if (idx >= 0) {
+        ordered.push(this.cloneOf(this.rows[idx]));
+      }
+    }
+    for (let i = 0; i < ordered.length; i++) {
+      ordered[i].sortOrder = i;
+    }
+    try {
+      await this.requireDao().updateAllOrders(ordered);
+      await this.load();
+      this.lastMessage = '顺序已保存';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `排序失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
   /** 批量删除已勾选的？—— 第一版只支持单条删除，这里留出按 id 删的入口 */
   async deleteByIds(ids: number[]): Promise<number> {
     let done: number = 0;
@@ -251,14 +353,21 @@ export class ReplaceRuleViewModel {
     const list: string[] = [];
     for (let i = 0; i < this.rules.length; i++) {
       const r: ReplaceRuleRow = this.rules[i];
+      // 与上游 ReplaceRule 实体字段对齐（含 id/order/作用域/超时），导出后原样导入不丢字段
       list.push(JSON.stringify({
+        'id': r.id,
         'name': r.name,
         'group': r.group,
         'pattern': r.pattern,
         'replacement': r.replacement,
         'scope': r.scope,
+        'scopeTitle': r.scopeTitle,
+        'scopeContent': r.scopeContent,
+        'excludeScope': r.excludeScope,
         'isRegex': r.isRegex,
         'isEnabled': r.isEnabled,
+        'timeoutMillisecond': r.timeoutMillisecond,
+        'order': r.sortOrder,
       }));
     }
     return `[\n${list.join(',\n')}\n]`;

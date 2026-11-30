@@ -14,16 +14,24 @@
  *   本页管「模型档案 / 提示词 / 任务预设」（能力与行为层）
  *   两者共用 ai_provider_profiles 的 id 作为外键，不重复。
  *
- * 未覆盖（如实标注）：这些预设目前只做「存」与「管」，AI 对话/摘要的调用侧
- *   仍用 AiSettingsPage 里的默认模型名 —— 要把预设接进调用链，需要在
- *   AiTaskRunner 侧按 taskType 选预设，属下一步。
+ * 模型档案现在会接入调用侧：AI 对话/书籍知识抽取按默认模型名匹配档案，
+ *   应用其 providerId、温度、topP、输出上限与推理档位（见 ProviderProfileDao.resolveForModel）。
+ * 未覆盖（如实标注）：任务预设按 taskType 自动选择、摘要输出上限/模板编辑。
  */
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { ModelProfileDao, PromptPresetDao, TaskPresetDao } from '../data/dao/AiProfileDao';
-import { AiModelProfile } from '../core/AiModelProfile';
+import { ProviderProfileDao } from '../data/dao/AiChatDao';
+import {
+  AiProviderConfig, AI_REASONING_AUTO, AI_REASONING_OFF,
+  AI_REASONING_LOW, AI_REASONING_MEDIUM, AI_REASONING_HIGH
+} from '../ai/AiProvider';
+import {
+  AiModelProfile, defaultAiModelParams, AI_CAPABILITY_CHAT, AI_CAPABILITY_REASONING,
+  AI_CAPABILITY_VISION, AI_CAPABILITY_TOOLS, AI_CAPABILITY_JSON
+} from '../core/AiModelProfile';
 import { AiPromptPreset } from '../core/AiPromptPreset';
 import { AiTaskPreset } from '../core/AiTaskPreset';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -63,6 +71,17 @@ const AI_TABS: AiTab[] = [
 /** 常用任务类型（提示词/任务预设用，与上游 taskType 取值对齐） */
 const TASK_TYPES: string[] = ['summary', 'translate', 'character', 'knowledge', 'chat'];
 
+/** 模型能力位（对齐上游 AiCapability 中文本层支持的 5 项） */
+const CAPABILITIES: string[] = [
+  AI_CAPABILITY_CHAT, AI_CAPABILITY_REASONING, AI_CAPABILITY_VISION,
+  AI_CAPABILITY_TOOLS, AI_CAPABILITY_JSON
+];
+
+/** 推理档位：off/auto 不发参数，low/medium/high 按厂商映射 */
+const REASONING_LEVELS: string[] = [
+  AI_REASONING_OFF, AI_REASONING_AUTO, AI_REASONING_LOW, AI_REASONING_MEDIUM, AI_REASONING_HIGH
+];
+
 class AiParams {
   tab: string = 'model';
 }
@@ -91,6 +110,11 @@ struct AiProfilesPage {
   @State private fModelId: string = '';
   @State private fContextWindow: string = '8192';
   @State private fMaxOutput: string = '2048';
+  @State private fProviderId: string = '';
+  @State private fTemperature: string = '';
+  @State private fTopP: string = '';
+  @State private fReasoning: string = AI_REASONING_AUTO;
+  @State private fCapabilities: string[] = [AI_CAPABILITY_CHAT];
   // 提示词 / 任务
   @State private fInstruction: string = '';
   @State private fModelProfileId: string = '';
@@ -98,6 +122,8 @@ struct AiProfilesPage {
   /* 删除确认 */
   @State private deleteId: string = '';
   @State private deleteName: string = '';
+
+  @State private providers: AiProviderConfig[] = [];
 
   private modelDao: ModelProfileDao | null = null;
   private promptDao: PromptPresetDao | null = null;
@@ -112,7 +138,10 @@ struct AiProfilesPage {
       this.modelDao = new ModelProfileDao(store);
       this.promptDao = new PromptPresetDao(store);
       this.taskDao = new TaskPresetDao(store);
-      return this.loadAll();
+      return new ProviderProfileDao(store).all().then((list: AiProviderConfig[]): Promise<void> => {
+        this.providers = list;
+        return this.loadAll();
+      });
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
@@ -136,6 +165,18 @@ struct AiProfilesPage {
     } finally {
       this.isLoading = false;
     }
+  }
+
+  /** @State 数组元素变化不触发刷新，必须整数组替换（与交接手册 ForEach 教训一致） */
+  private toggleCapability(cap: string): void {
+    const idx: number = this.fCapabilities.indexOf(cap);
+    const next: string[] = this.fCapabilities.slice();
+    if (idx >= 0) {
+      next.splice(idx, 1);
+    } else {
+      next.push(cap);
+    }
+    this.fCapabilities = next;
   }
 
   private countOf(key: string): number {
@@ -166,6 +207,11 @@ struct AiProfilesPage {
     this.fModelId = '';
     this.fContextWindow = '8192';
     this.fMaxOutput = '2048';
+    this.fProviderId = this.providers.length > 0 ? this.providers[0].id : '';
+    this.fTemperature = '';
+    this.fTopP = '';
+    this.fReasoning = AI_REASONING_AUTO;
+    this.fCapabilities = [AI_CAPABILITY_CHAT];
     this.fInstruction = '';
     this.fModelProfileId = '';
     this.showEditor = true;
@@ -178,6 +224,12 @@ struct AiProfilesPage {
     this.fModelId = m.modelId;
     this.fContextWindow = `${m.contextWindow}`;
     this.fMaxOutput = `${m.maxOutputTokens}`;
+    this.fProviderId = m.providerId;
+    const p = m.paramsOrDefaults();
+    this.fTemperature = p.temperature >= 0 ? `${p.temperature}` : '';
+    this.fTopP = p.topP >= 0 ? `${p.topP}` : '';
+    this.fReasoning = p.reasoningLevel;
+    this.fCapabilities = m.capabilityList();
     this.showEditor = true;
   }
 
@@ -227,6 +279,31 @@ struct AiProfilesPage {
       const mo: number = parseInt(this.fMaxOutput);
       m.contextWindow = isNaN(cw) || cw <= 0 ? 8192 : cw;
       m.maxOutputTokens = isNaN(mo) || mo <= 0 ? 2048 : mo;
+      m.providerId = this.fProviderId.trim();
+      if (m.providerId.length === 0) {
+        ToastHelper.short('请选择所属服务商（模型要挂到服务商才能发起请求）');
+        return;
+      }
+      const params = defaultAiModelParams();
+      if (this.fTemperature.trim().length > 0) {
+        const t: number = Number.parseFloat(this.fTemperature);
+        if (Number.isNaN(t) || t < 0 || t > 2) {
+          ToastHelper.short('温度需在 0~2 之间');
+          return;
+        }
+        params.temperature = t;
+      }
+      if (this.fTopP.trim().length > 0) {
+        const tp: number = Number.parseFloat(this.fTopP);
+        if (Number.isNaN(tp) || tp < 0 || tp > 1) {
+          ToastHelper.short('top_p 需在 0~1 之间');
+          return;
+        }
+        params.topP = tp;
+      }
+      params.reasoningLevel = this.fReasoning;
+      m.setParams(params);
+      m.setCapabilities(this.fCapabilities);
       m.enabled = true;
       m.sortNumber = this.models.length;
       m.createdAt = now;
@@ -457,10 +534,14 @@ struct AiProfilesPage {
           }
           .width('100%')
           Row() {
-            Text(`上下文 ${m.contextWindow} · 输出上限 ${m.maxOutputTokens}`)
+            Text(`上下文 ${m.contextWindow} · 输出 ${m.maxOutputTokens} · 温度 ${
+              m.paramsOrDefaults().temperature >= 0 ? m.paramsOrDefaults().temperature : '默认'
+            } · ${m.capabilityList().join('/')}`)
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.onSurfaceVariant)
               .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('删除')
               .fontSize(HMOS_FONT_CAPTION_L)
               .fontColor(this.colors.error)
@@ -682,8 +763,8 @@ struct AiProfilesPage {
         .fontColor(this.colors.tertiary)
         .width('100%')
         .margin({ bottom: 4 })
-      Text('· 三张表当前只做「存与管理」，AI 对话/摘要的调用侧仍用 AI 设置里的默认模型名\n'
-        + '· 把它们接进调用链需要在 AiTaskRunner 侧按 taskType 选预设，属下一步\n'
+      Text('· 模型档案已接入调用侧：AI 对话/知识抽取按默认模型名匹配档案，应用服务商、温度、top_p、输出上限与推理档位\n'
+        + '· 任务预设按 taskType 自动选择尚未接入；摘要输出上限/模板编辑待做\n'
         + '· 内置提示词不可编辑/删除（防止误改默认行为）')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -717,6 +798,35 @@ struct AiProfilesPage {
             })
 
             if (this.activeTab === 'model') {
+              Text('所属服务商')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ bottom: 6 })
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.providers, (p: AiProviderConfig): void => {
+                  Text(p.name.length > 0 ? p.name : p.id)
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.fProviderId === p.id ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+                    .height(28)
+                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                    .padding({ left: 10, right: 10 })
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    .backgroundColor(this.fProviderId === p.id ? this.colors.primary : this.colors.surfaceContainer)
+                    .margin({ right: 6, bottom: 6 })
+                    .onClick((): void => {
+                      this.fProviderId = p.id;
+                    })
+                }, (p: AiProviderConfig): string => p.id)
+              }
+              .width('100%')
+              if (this.providers.length === 0) {
+                Text('还没有服务商，请先在「AI 设置」里新增')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.error)
+                  .width('100%')
+                  .margin({ bottom: 6 })
+              }
               this.field('模型标识', this.fModelId, 'deepseek-chat', (v: string): void => {
                 this.fModelId = v;
               })
@@ -727,6 +837,56 @@ struct AiProfilesPage {
               this.field('输出上限（token）', this.fMaxOutput, '2048', (v: string): void => {
                 this.fMaxOutput = v;
               })
+              this.field('温度（0~2，留空用服务商默认）', this.fTemperature, '0.7', (v: string): void => {
+                this.fTemperature = v;
+              })
+              this.field('top_p（0~1，留空不发）', this.fTopP, '0.9', (v: string): void => {
+                this.fTopP = v;
+              })
+              Text('能力位')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ bottom: 6 })
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(CAPABILITIES, (cap: string): void => {
+                  Text(cap)
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.fCapabilities.indexOf(cap) >= 0 ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+                    .height(28)
+                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                    .padding({ left: 10, right: 10 })
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    .backgroundColor(this.fCapabilities.indexOf(cap) >= 0 ? this.colors.primary : this.colors.surfaceContainer)
+                    .margin({ right: 6, bottom: 6 })
+                    .onClick((): void => {
+                      this.toggleCapability(cap);
+                    })
+                }, (cap: string): string => cap)
+              }
+              .width('100%')
+              Text('推理档位（off/auto 不发参数）')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ bottom: 6 })
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(REASONING_LEVELS, (level: string): void => {
+                  Text(level)
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.fReasoning === level ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+                    .height(28)
+                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                    .padding({ left: 10, right: 10 })
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    .backgroundColor(this.fReasoning === level ? this.colors.primary : this.colors.surfaceContainer)
+                    .margin({ right: 6, bottom: 6 })
+                    .onClick((): void => {
+                      this.fReasoning = level;
+                    })
+                }, (level: string): string => level)
+              }
+              .width('100%')
             } else {
               Text('任务类型')
                 .fontSize(HMOS_FONT_CAPTION_M)
@@ -778,7 +938,7 @@ struct AiProfilesPage {
           }
           .width('100%')
         }
-        .constraintSize({ maxHeight: 380 })
+        .constraintSize({ maxHeight: 460 })
         .scrollBar(BarState.Off)
 
         Row() {

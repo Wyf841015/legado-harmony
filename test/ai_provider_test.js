@@ -23,6 +23,8 @@ const {
   HttpClientTransport,
   maskSecret, redactSecrets, errorSnippet, resolveEndpoint, authTypeFrom,
   AI_PROTOCOL_OPENAI_CHAT, DEFAULT_CHAT_PATH, REDACTED, ERROR_SNIPPET_MAX,
+  AI_PROTOCOL_OPENAI_IMAGES, AI_REASONING_HIGH, AI_SERVICE_TYPE_IMAGE,
+  AI_PROVIDER_PRESETS, applyAiProviderPreset,
 } = AP;
 const { PromptMessage, ChatRole } = PB;
 
@@ -622,6 +624,120 @@ console.log('\n[17] AiProviderFactory.create');
   eq(cfg.name, '测试提供方', 'getConfig 返回配置');
   cfg.name = 'changed';
   eq(p.getConfig().name, '测试提供方', 'getConfig 返回副本');
+}
+
+/* ═══════════════════════ 18. 模型列表 / 测试连接（P1-9） ═══════════════════════ */
+console.log('\n[18] fetchModels / testConnection / 预设');
+{
+  const body = JSON.stringify({
+    data: [
+      { id: 'deepseek-chat', display_name: 'DeepSeek Chat', context_window: 65536, max_tokens: 8192 },
+      { id: 'deepseek-reasoner', name: 'R1' },
+      { id: '' },
+      'plain-model',
+    ],
+  });
+  const models = OpenAiCompatProvider.parseModelsResponse(body, FAKE_KEY);
+  eq(models.length, 3, '脏项被跳过');
+  eq(models[0].name, 'DeepSeek Chat', 'display_name 优先');
+  eq(models[0].contextWindow, 65536, 'context_window 解析');
+  eq(models[0].maxOutputTokens, 8192, 'max_tokens 解析');
+  eq(models[2].id, 'plain-model', '字符串数组项兼容');
+  ok(JSON.stringify(models).indexOf(FAKE_KEY) < 0, '解析结果不含密钥');
+
+  const cfg = makeConfig({ name: 'DeepSeek', modelsUrl: 'https://api.deepseek.com/models' });
+  eq(OpenAiCompatProvider.resolveModelsUrl(cfg), 'https://api.deepseek.com/models', '默认 modelsPath 不盖掉 modelsUrl');
+  cfg.modelsPath = '/v1/list';
+  eq(OpenAiCompatProvider.resolveModelsUrl(cfg), 'https://api.example.com/v1/v1/list', '自定义 modelsPath 优先');
+
+  const calls = [];
+  const transport = {
+    async postJson() { throw new Error('不该走 postJson'); },
+    async getJson(url, headers) {
+      calls.push({ url, headers });
+      return okResult(200, body);
+    },
+  };
+  const provider = new OpenAiCompatProvider(makeConfig({ modelsPath: '' }), transport);
+  const fetched = await provider.fetchModels();
+  eq(fetched.length, 3, 'fetchModels 拿到 3 条');
+  eq(calls[0].url, 'https://api.example.com/v1/models', 'GET 默认 /models');
+  eq(calls[0].headers.get('authorization'), 'Bearer ' + FAKE_KEY, 'GET 带认证头');
+  const tested = await provider.testConnection();
+  eq(tested.ok, true, 'testConnection 成功');
+  eq(tested.modelCount, 3, 'testConnection 报模型数');
+  ok(tested.message.indexOf('共找到 3 个模型') >= 0, '成功文案与上游一致');
+
+  const failing = await new OpenAiCompatProvider(makeConfig(), {
+    async postJson() { throw new Error('no'); },
+    async getJson() { return { ok: false, code: 401, body: '{"error":{"message":"bad key"}}', error: '' }; },
+  }).testConnection();
+  eq(failing.ok, false, '401 判失败');
+  ok(failing.message.indexOf('AI 连接测试失败') === 0, '失败文案前缀');
+  ok(failing.message.indexOf(FAKE_KEY) < 0, '失败文案不含密钥');
+
+  const presetCfg = new AiProviderConfig();
+  eq(applyAiProviderPreset(presetCfg, 'deepseek'), true, 'DeepSeek 预设存在');
+  eq(presetCfg.baseUrl, 'https://api.deepseek.com', '预设填 baseUrl');
+  eq(presetCfg.modelsUrl, 'https://api.deepseek.com/models', '预设填 modelsUrl');
+  eq(applyAiProviderPreset(presetCfg, 'not_exist'), false, '未知预设拒绝');
+
+  const imageCfg = makeConfig({ serviceType: AI_SERVICE_TYPE_IMAGE, protocol: AI_PROTOCOL_OPENAI_IMAGES });
+  ok(imageCfg.validate().indexOf('图像生成') >= 0, '图像服务商明确拒绝文本调用');
+}
+
+/* ═══════════════════════ 19. 推理参数与自定义头（P1-9） ═══════════════════════ */
+console.log('\n[19] 推理参数 / 自定义头');
+{
+  const cfg = makeConfig({ reasoningLevel: AI_REASONING_HIGH, topP: 0.9 });
+  cfg.extraHeaders.set('HTTP-Referer', 'https://example.com');
+  const body = JSON.parse(OpenAiCompatProvider.composeChatRequestBody(
+    Object.assign(new AP.ChatRequest(), { messages: [new PromptMessage(ChatRole.USER, 'hi')] }),
+    cfg, false, 'test-model'));
+  eq(body.reasoning_effort, 'high', '推理档位进请求体');
+  eq(body.top_p, 0.9, '配置级 top_p 生效');
+  const headers = OpenAiCompatProvider.composeHeaders(cfg);
+  eq(headers.get('HTTP-Referer'), 'https://example.com', '自定义头透传');
+  const mimo = makeConfig({ id: 'mimo-provider', reasoningLevel: AI_REASONING_HIGH });
+  const mimoBody = JSON.parse(OpenAiCompatProvider.composeChatRequestBody(
+    Object.assign(new AP.ChatRequest(), { messages: [new PromptMessage(ChatRole.USER, 'hi')] }),
+    mimo, false, 'test-model'));
+  eq(mimoBody.reasoning_effort, undefined, 'MiMo 不发 reasoning_effort');
+}
+
+/* ═══════════ 20. P2-12 消息操作 / 关于保存日志（源码接线 + 解析） ═══════════ */
+console.log('\n[20] P2-12 AI 消息与关于页');
+{
+  const fs = require('fs');
+  const vmSrc = fs.readFileSync(path.join(ETS, 'viewmodel/AiChatViewModel.ets'), 'utf8');
+  const pageSrc = fs.readFileSync(path.join(ETS, 'pages/AiChatPage.ets'), 'utf8');
+  const aboutSrc = fs.readFileSync(path.join(ETS, 'pages/AboutPage.ets'), 'utf8');
+  const daoSrc = fs.readFileSync(path.join(ETS, 'data/dao/AiChatDao.ets'), 'utf8');
+
+  ok(vmSrc.indexOf('reasoningOfParts(') > 0, 'VM 解析 reasoning 分段');
+  ok(vmSrc.indexOf('export async function regenerateMessage') < 0
+    && vmSrc.indexOf('async regenerateMessage(') > 0, 'VM 有重新生成方法');
+  ok(vmSrc.indexOf('unselectBranches(parent.id)') > 0, '重新生成保留旧分支');
+  ok(vmSrc.indexOf('async renameConversation(') > 0, 'VM 有重命名方法');
+  ok(vmSrc.indexOf('visibleConversations()') > 0, 'VM 有会话搜索过滤');
+  ok(daoSrc.indexOf('byConversationSelected(') > 0, 'DAO 只加载选中分支');
+
+  ok(pageSrc.indexOf('this.copyText(b.text)') > 0, '消息气泡有复制入口');
+  ok(pageSrc.indexOf('this.vm.regenerateMessage(b.id)') > 0, '消息气泡有重新生成入口');
+  ok(pageSrc.indexOf('展开思考过程') > 0, '思考过程可展开');
+  ok(pageSrc.indexOf('conversationSearchBar()') > 0, '会话列表有搜索框');
+  ok(pageSrc.indexOf('this.vm.renameConversation(id, title)') > 0, '会话可重命名');
+
+  ok(aboutSrc.indexOf('private async saveLog()') > 0, '关于页有保存日志方法');
+  ok(aboutSrc.indexOf('DocumentViewPicker') > 0, '日志走文档选择器落盘');
+  ok(aboutSrc.indexOf("'保存日志'") > 0, '关于页有保存日志入口');
+
+  // reasoning_content 必须能从 OpenAI 兼容响应里解析出来（上游 reasoning 轨迹的数据源）
+  const withReasoning = OpenAiCompatProvider.parseChatResponse(JSON.stringify({
+    choices: [{ message: { role: 'assistant', content: '答案', reasoning_content: '先想一步' } }]
+  }), 'test', FAKE_KEY);
+  eq(withReasoning.text, '答案', '正文解析');
+  eq(withReasoning.reasoning, '先想一步', '思考内容解析');
 }
 
 }

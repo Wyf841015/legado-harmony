@@ -223,6 +223,25 @@ export class BookmarkViewModel {
     return out.join('\n');
   }
 
+  /** 修改书签备注（上游 BookmarkEditContent 的 note 编辑） */
+  async updateNote(time: number, note: string): Promise<boolean> {
+    const mark: Bookmark | null = this.marks.find((m: Bookmark): boolean => m.time === time) ?? null;
+    if (mark === null) {
+      this.lastMessage = '书签已不存在';
+      return false;
+    }
+    mark.content = note.trim();
+    try {
+      await this.requireDao().update(mark);
+      await this.load();
+      this.lastMessage = '备注已保存';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `保存备注失败：${BookmarkViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
   async deleteOne(time: number): Promise<boolean> {
     try {
       await this.requireDao().deleteByTime(time);

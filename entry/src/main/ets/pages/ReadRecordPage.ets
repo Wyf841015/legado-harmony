@@ -89,6 +89,40 @@ struct ReadRecordPage {
           ListItem() {
             this.summaryCard()
           }
+          if (this.vm.isMultiSelect) {
+            ListItem() {
+              Row() {
+                Text(`已选 ${this.vm.selectedCount()} 条`)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .layoutWeight(1)
+                Text('全选')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.primary)
+                  .padding({ left: 8, right: 8 })
+                  .onClick(() => this.vm.selectAll())
+                Text('取消')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.primary)
+                  .padding({ left: 8, right: 8 })
+                  .onClick(() => this.vm.clearSelection())
+                Text('删除')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.vm.selectedCount() > 0 ? this.colors.error
+                    : this.colors.onSurfaceVariant)
+                  .padding({ left: 8 })
+                  .onClick(() => {
+                    if (this.vm.selectedCount() > 0) {
+                      this.vm.deleteSelected().then((): void => {
+                        this.afterVm();
+                      });
+                    }
+                  })
+              }
+              .width('100%')
+              .padding({ top: 8, bottom: 8 })
+            }
+          }
           if (this.vm.isEmpty) {
             ListItem() {
               this.emptyView()
@@ -143,6 +177,14 @@ struct ReadRecordPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
+      Text(this.vm.isMultiSelect ? '完成' : '多选')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.toggleMultiSelect();
+          this.afterVm();
+        })
       Stack() {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -263,6 +305,18 @@ struct ReadRecordPage {
   @Builder
   recordCard(row: ReadRecordRow) {
     Row() {
+      if (this.vm.isMultiSelect) {
+        Checkbox({ name: `record-${row.key}` })
+          .select(this.vm.isSelected(row.key))
+          .selectedColor(this.colors.primary)
+          .margin({ right: 8 })
+          .onTouch((event: TouchEvent): void => {
+            event.stopPropagation();
+          })
+          .onChange((value: boolean): void => {
+            this.vm.toggleSelect(row.key);
+          })
+      }
       // 封面占位（阅读记录无封面字段，用首字）
       Column() {
         Text(row.bookName.length > 0 ? row.bookName.substring(0, 1) : '?')
@@ -314,7 +368,11 @@ struct ReadRecordPage {
     .backgroundColor(this.colors.surfaceContainerLow)
     .alignItems(VerticalAlign.Top)
     .onClick((): void => {
-      this.openBookRecord(row);
+      if (this.vm.isMultiSelect) {
+        this.vm.toggleSelect(row.key);
+      } else {
+        this.openBookRecord(row);
+      }
     })
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteName = row.bookName;

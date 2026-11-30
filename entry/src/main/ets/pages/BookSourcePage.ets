@@ -33,6 +33,7 @@ import {
   SourceGroupDialogAction,
   SourceGroupCleanOutcome,
   SourceImportOutcome,
+  SourceImportItem,
   SourceExportOutcome,
   SourceIssueLine,
   SourceSortMode,
@@ -86,7 +87,8 @@ const CHIP_FONT_SIZE: number = 11;
 const PAGE_PADDING: number = 16;
 const HEADER_HEIGHT: number = 56;
 const ROW_MIN_HEIGHT: number = 64;
-const SELECTION_BAR_HEIGHT: number = 60;
+// 两行批量操作栏：每行 48vp（触控底线 44vp + 余量）
+const SELECTION_BAR_HEIGHT: number = 96;
 const CONTROL_HEIGHT: number = 32;
 const CHIP_RADIUS: number = 6;
 const CHIP_PADDING_H: number = 8;
@@ -157,6 +159,23 @@ struct BookSourcePage {
   /* ═══════════ 生命周期 ═══════════ */
 
   aboutToAppear(): void {
+    // 订阅页「一键导入」链接 / 扫码深链带 qrImport 进来：预填地址并打开导入面板，
+    // 让用户自行选覆盖策略（与上游 OnLineImportActivity → BookSourceManage 一致）。
+    const params: ESObject = router.getParams();
+    const record: Record<string, ESObject> | null =
+      (params === undefined || params === null) ? null : params as Record<string, ESObject>;
+    const incoming: string = record === null || record['qrImport'] === undefined
+      ? '' : `${record['qrImport']}`;
+    if (incoming.length > 0) {
+      this.vm.setImportPath(incoming);
+      this.vm.openImportPanel();
+    }
+    // legado://import/addToBookshelf?src=<书籍链接>：书源加载完成后按域名/规则匹配并打开详情
+    const bookUrlParam: string = record === null || record['openBookUrl'] === undefined
+      ? '' : `${record['openBookUrl']}`;
+    if (bookUrlParam.length > 0) {
+      this.pendingBookUrl = bookUrlParam;
+    }
     this.reload();
   }
 
@@ -188,12 +207,19 @@ struct BookSourcePage {
   }
 
   /** 加载书源列表 */
+  private pendingBookUrl: string = '';
+
   private reload(): void {
     const task: Promise<void> = this.vm.loadSources();
     task.then((): void => {
       this.syncRows();
       if (this.vm.loadError.length > 0) {
         ToastHelper.long('书源加载失败：' + this.vm.loadError);
+      }
+      if (this.pendingBookUrl.length > 0) {
+        const url: string = this.pendingBookUrl;
+        this.pendingBookUrl = '';
+        this.openBookByUrl(url);
       }
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -521,6 +547,22 @@ struct BookSourcePage {
     this.runAction(this.vm.setSelectedEnabled(enabled), enabled ? '已批量启用' : '已批量禁用');
   }
 
+  /** 批量允许/禁止参与发现（上游 SetExploreEnabled） */
+  private setSelectedExplore(enabled: boolean): void {
+    this.runAction(this.vm.setSelectedExploreEnabled(enabled),
+      enabled ? '已允许参与发现' : '已禁止参与发现');
+  }
+
+  /** 间隔体检：先把选中项所在区间全选，再打开离线体检面板 */
+  private selectIntervalAndCheck(): void {
+    const count: number = this.vm.selectInterval();
+    if (count === 0) {
+      ToastHelper.short('请先选中至少一个书源');
+      return;
+    }
+    this.vm.runCheck(true);
+  }
+
   private cleanGroups(): void {
     const task: Promise<SourceGroupCleanOutcome> = this.vm.cleanDirtyGroups();
     task.then((outcome: SourceGroupCleanOutcome): void => {
@@ -557,8 +599,8 @@ struct BookSourcePage {
    * 解析出三种结果，分别处理：
    *   · 书源 → 预填导入框并打开导入面板（让用户看到内容、选覆盖策略，不静默写库）
    *   · 订阅源 → 带着内容跳到订阅页（那边 importJson 本来就支持 URL 与 JSON）
-   *   · 本应用没有入口的类型（替换规则/字典/主题/TTS…）→ 如实提示去哪儿导，
-   *     **不假装导入成功** —— 扫完什么都不发生比给个假成功更糟
+   *   · 其它已知类型（规则/主题/排版/TTS/嗅探）→ 统一在线导入页，
+   *     与网页「一键导入」共用拉取、预览、落库链路
    */
   private async scanImport(): Promise<void> {
     const ctx = getContext(this) as common.UIAbilityContext;
@@ -588,6 +630,27 @@ struct BookSourcePage {
         params: { qrImport: decision.intent.srcUrl }
       }).catch((e: Error): void => {
         ToastHelper.short(`打开订阅页失败：${e.message}`);
+      });
+      return;
+    }
+    // 已知类型但书源页没有导入入口（规则/主题/排版/TTS/嗅探）：
+    // 交给统一的在线导入页，与网页「一键导入」走同一条链路。
+    // scheme 带原始深链；裸 JSON 带原文与嗅探出的 kind，避免二次猜测。
+    if (decision.intent.fromScheme && decision.intent.srcUrl.length > 0) {
+      router.pushUrl({
+        url: 'pages/OnlineImportPage',
+        params: { url: decision.intent.raw }
+      }).catch((e: Error): void => {
+        ToastHelper.short(`打开导入页失败：${e.message}`);
+      });
+      return;
+    }
+    if (decision.action === ACTION_IMPORT_JSON && decision.supported) {
+      router.pushUrl({
+        url: 'pages/OnlineImportPage',
+        params: { text: outcome.text, kind: decision.intent.kind }
+      }).catch((e: Error): void => {
+        ToastHelper.short(`打开导入页失败：${e.message}`);
       });
       return;
     }
@@ -687,6 +750,45 @@ struct BookSourcePage {
       ToastHelper.short('选择文件失败：' + `${raw}`);
       console.warn('[BookSource] 选择文件失败: ' + `${raw}`);
     }
+  }
+
+  /** 第一步：解析输入并生成逐条勾选预览（不写库） */
+  private prepareImport(): void {
+    let input: string = this.vm.importPath;
+    if (this.pickedSourceUri.length > 0) {
+      try {
+        const file = fs.openSync(this.pickedSourceUri, fs.OpenMode.READ_ONLY);
+        try {
+          const stat = fs.statSync(file.fd);
+          const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+          const readLen: number = fs.readSync(file.fd, buf);
+          const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+          input = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+        } finally {
+          fs.closeSync(file);
+        }
+      } catch (raw) {
+        ToastHelper.short('读取文件失败：' + `${raw}`);
+        return;
+      }
+      this.pickedSourceUri = '';
+    }
+    this.vm.prepareImportPreview(input, false).then((count: number): void => {
+      if (count === 0 && this.vm.importSummaryText.length > 0) {
+        ToastHelper.short(this.vm.importSummaryText);
+      }
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 第二步：只导入勾选的条目 */
+  private confirmImportPreview(): void {
+    this.vm.confirmImportPreview().then((outcome: SourceImportOutcome): void => {
+      ToastHelper.long(outcome.summaryText());
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
   }
 
   private doImport(): void {
@@ -971,8 +1073,6 @@ struct BookSourcePage {
     .navBarWidth('100%')
   }
 
-  /* ── 顶部标题栏 ── */
-  @Builder
   /* ── 搜索 + 状态分段 + 分组下拉 + 排序菜单 ── */
   @Builder
   filterBar() {
@@ -1284,7 +1384,49 @@ struct BookSourcePage {
           })
       }
       .width('100%')
-      .height(SELECTION_BAR_HEIGHT)
+      .height(SELECTION_BAR_HEIGHT / 2)
+
+      // 第二行：上游批量发现 / 间隔体检（仅多选时可见，避免挤占正常阅读空间）
+      Row() {
+        Text('允许发现')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : this.disabledColor(this.colors.onSurface))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(SELECTION_BAR_HEIGHT / 2)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.setSelectedExplore(true);
+            }
+          })
+        Text('禁止发现')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : this.disabledColor(this.colors.onSurface))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(SELECTION_BAR_HEIGHT / 2)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.setSelectedExplore(false);
+            }
+          })
+        Text('间隔体检')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : this.disabledColor(this.colors.onSurface))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(SELECTION_BAR_HEIGHT / 2)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              this.selectIntervalAndCheck();
+            }
+          })
+      }
+      .width('100%')
+      .height(SELECTION_BAR_HEIGHT / 2)
     }
     .width('100%')
     .backgroundColor(this.colors.surfaceContainer)
@@ -1712,6 +1854,83 @@ struct BookSourcePage {
             })
         }
 
+        // 逐条勾选预览（对齐上游 BatchImportDialog）：解析后先列出，默认只勾新增+更新
+        if (this.vm.importPreviewItems.length > 0) {
+          Column() {
+            Row() {
+              Text(`待导入 ${this.vm.importPreviewItems.length} 条 · 已选 ${this.vm.selectedImportCount()} 条`)
+                .fontSize(ROW_META_FONT_SIZE)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+              Text('全选')
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.colors.primary)
+                .padding({ left: 6, right: 6 })
+                .onClick(() => this.vm.selectAllImportItems(true))
+              Text('全不选')
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.colors.primary)
+                .padding({ left: 6, right: 6 })
+                .onClick(() => this.vm.selectAllImportItems(false))
+            }
+            .width('100%')
+            .margin({ top: 8, bottom: 4 })
+
+            Scroll() {
+              Column() {
+                ForEach(this.vm.importPreviewItems, (item: SourceImportItem, index: number) => {
+                  Row() {
+                    Checkbox({ name: `import-${index}` })
+                      .select(item.selected)
+                      .selectedColor(this.colors.primary)
+                      .onChange((value: boolean): void => {
+                        this.vm.toggleImportItem(index);
+                      })
+                    Column() {
+                      Text(item.name)
+                        .fontSize(CHIP_FONT_SIZE)
+                        .fontColor(this.colors.onSurface)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%')
+                      Text(`${item.status} · ${item.url}`)
+                        .fontSize(CHIP_FONT_SIZE - 1)
+                        .fontColor(item.status === '新增' ? this.colors.primary
+                          : item.status === '更新' ? this.colors.tertiary : this.secondaryTextColor())
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%')
+                    }
+                    .layoutWeight(1)
+                    .margin({ left: 8 })
+                    .alignItems(HorizontalAlign.Start)
+                  }
+                  .width('100%')
+                  .padding({ top: 4, bottom: 4 })
+                }, (item: SourceImportItem, index: number): string =>
+                  `${item.url}|${item.status}|${item.selected ? 1 : 0}|${index}`)
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .constraintSize({ maxHeight: 200 })
+
+            Row() {
+              Text('保留原名')
+                .fontSize(ROW_META_FONT_SIZE)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.vm.importKeepName })
+                .onChange((on: boolean): void => {
+                  this.vm.setImportKeepName(on);
+                })
+            }
+            .width('100%')
+            .margin({ top: 4 })
+          }
+          .width('100%')
+        }
+
         Row() {
           Text('取消')
             .fontSize(SECTION_FONT_SIZE)
@@ -1724,7 +1943,9 @@ struct BookSourcePage {
             .onClick(() => {
               this.vm.closeImportPanel();
             })
-          Text(this.vm.importBusy ? '导入中…' : '开始导入')
+          Text(this.vm.importBusy ? '处理中…'
+            : this.vm.importPreviewItems.length > 0 ? `确认导入 ${this.vm.selectedImportCount()} 条`
+              : '解析并预览')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onPrimary)
             .height(MD3_TOUCH_TARGET_MIN)
@@ -1736,7 +1957,11 @@ struct BookSourcePage {
             .margin({ left: 12 })
             .onClick(() => {
               if (!this.vm.importBusy) {
-                this.doImport();
+                if (this.vm.importPreviewItems.length > 0) {
+                  this.confirmImportPreview();
+                } else {
+                  this.prepareImport();
+                }
               }
             })
         }

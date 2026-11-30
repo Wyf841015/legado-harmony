@@ -27,6 +27,7 @@ import { RssStarDao } from '../data/dao/RssExtraDaos';
 import { RssArticle } from '../core/RssArticle';
 import { RssStar } from '../core/RssStar';
 import { RssContentExtractor } from '../rss/RssContentExtractor';
+import { parseImportUri } from '../core/QrImport';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -94,6 +95,25 @@ struct RssReadPage {
       }
     }
     return false;
+  }
+
+  /**
+   * 网页里的「一键导入」链接拦截（对齐上游 RssReadWebController.handleCustomScheme）：
+   * legado://import/{type}?src=... 与旧协议 yuedu:// 都转给在线导入页，
+   * 由它分流到书源/订阅源/规则导入界面；其它链接交回 Web 自己处理。
+   */
+  private handleLink(url: string): boolean {
+    const intent = parseImportUri(url);
+    if (!intent.fromScheme) {
+      return false;
+    }
+    router.pushUrl({
+      url: 'pages/OnlineImportPage',
+      params: { url: url }
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开导入页失败：${e.message}`);
+    });
+    return true;
   }
 
   /**
@@ -410,6 +430,9 @@ struct RssReadPage {
             .domStorageAccess(true)
             .imageAccess(true)
             .mixedMode(MixedMode.Compatible)
+            .onLoadIntercept((event) => {
+              return this.handleLink(event.data.getRequestUrl());
+            })
             .onProgressChange((e) => {
               this.progress = e.newProgress;
             })
@@ -448,6 +471,9 @@ struct RssReadPage {
             .mixedMode(MixedMode.Compatible)
             .onControllerAttached(() => {
               this.controller.loadData(this.htmlDoc, 'text/html', 'utf-8');
+            })
+            .onLoadIntercept((event) => {
+              return this.handleLink(event.data.getRequestUrl());
             })
             .onProgressChange((e) => {
               this.progress = e.newProgress;

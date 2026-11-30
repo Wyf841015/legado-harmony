@@ -16,6 +16,7 @@ import { DictRuleDao, TxtTocRuleDao, HighlightTagRuleDao } from '../data/dao/Sma
 import { DictRule } from '../core/DictRule';
 import { TxtTocRule } from '../core/TxtTocRule';
 import { HighlightTagRule } from '../core/HighlightTagRule';
+import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf } from './RuleBatch';
 
 /** 字典规则空态 */
 export const DICT_EMPTY_TEXT: string = '还没有字典规则\n字典规则用于在阅读时查词/查百科';
@@ -109,7 +110,7 @@ export class DictRuleViewModel {
     this.isEmpty = kept.length === 0;
   }
 
-  async save(rule: DictRule, isNew: boolean): Promise<boolean> {
+  async save(rule: DictRule, isNew: boolean, oldName: string = ''): Promise<boolean> {
     if (rule.name.trim().length === 0) {
       this.lastMessage = '规则名不能为空';
       return false;
@@ -120,9 +121,14 @@ export class DictRuleViewModel {
     }
     try {
       const dao: DictRuleDao = this.requireDao();
-      if (isNew) {
+      // name 是主键：改名必须删旧插新，直接 update 会以新名为 WHERE 条件改不到旧记录
+      const renamed: boolean = !isNew && oldName.length > 0 && oldName !== rule.name;
+      if (isNew || renamed) {
+        if (renamed) {
+          await dao.deleteByName(oldName);
+        }
         await dao.insert(rule);
-        this.lastMessage = '已新建字典规则';
+        this.lastMessage = renamed ? '已改名并保存' : '已新建字典规则';
       } else {
         await dao.update(rule);
         this.lastMessage = '已保存修改';
@@ -156,6 +162,116 @@ export class DictRuleViewModel {
       return true;
     } catch (raw) {
       this.lastMessage = `删除失败：${DictRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /* ── 多选 / 批量 / 重排（P2-10） ── */
+  selectedKeys: string[] = [];
+  isMultiSelect: boolean = false;
+
+  selectedCount(): number {
+    return this.selectedKeys.length;
+  }
+
+  isSelected(rule: DictRule): boolean {
+    return this.selectedKeys.indexOf(rule.name) >= 0;
+  }
+
+  toggleMultiSelect(): void {
+    this.isMultiSelect = !this.isMultiSelect;
+    this.selectedKeys = clearKeys();
+  }
+
+  toggleSelected(rule: DictRule): void {
+    this.selectedKeys = toggleKey(this.selectedKeys, rule.name);
+  }
+
+  selectAllVisible(): void {
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(this.rows[i].name);
+    }
+    this.selectedKeys = selectAllKeys(keys);
+  }
+
+  clearSelection(): void {
+    this.selectedKeys = clearKeys();
+  }
+
+  private selectedRules(): DictRule[] {
+    const out: DictRule[] = [];
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.selectedKeys.indexOf(this.rules[i].name) >= 0) {
+        out.push(this.rules[i]);
+      }
+    }
+    return out;
+  }
+
+  async batchSetEnabled(enabled: boolean): Promise<number> {
+    const targets: DictRule[] = this.selectedRules();
+    if (targets.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        await this.requireDao().setEnabled(targets[i].name, enabled);
+      }
+      this.lastMessage = `已${enabled ? '启用' : '禁用'} ${targets.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return targets.length;
+    } catch (raw) {
+      this.lastMessage = `批量操作失败：${DictRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  async batchDelete(): Promise<number> {
+    const targets: DictRule[] = this.selectedRules();
+    if (targets.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    try {
+      await this.requireDao().delete(...targets);
+      this.lastMessage = `已删除 ${targets.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return targets.length;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${DictRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  async moveVisible(from: number, to: number): Promise<boolean> {
+    if (from < 0 || to < 0 || from >= this.rows.length || to >= this.rows.length) {
+      return false;
+    }
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(this.rows[i].name);
+    }
+    const next: string[] = moveKey(keys, from, to);
+    const ordered: DictRule[] = [];
+    for (let i = 0; i < next.length; i++) {
+      const idx: number = rankOf(keys, next[i]);
+      if (idx >= 0) {
+        const clone: DictRule = this.rows[idx].clone();
+        clone.sortNumber = i + 1;
+        ordered.push(clone);
+      }
+    }
+    try {
+      await this.requireDao().update(...ordered);
+      await this.load();
+      this.lastMessage = '顺序已保存';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `排序失败：${DictRuleViewModel.reasonOf(raw)}`;
       return false;
     }
   }
@@ -310,6 +426,117 @@ export class TxtTocRuleViewModel {
     }
   }
 
+  /* ── 多选 / 批量 / 重排（P2-10） ── */
+  selectedKeys: string[] = [];
+  isMultiSelect: boolean = false;
+
+  selectedCount(): number {
+    return this.selectedKeys.length;
+  }
+
+  isSelected(rule: TxtTocRule): boolean {
+    return this.selectedKeys.indexOf(`${rule.id}`) >= 0;
+  }
+
+  toggleMultiSelect(): void {
+    this.isMultiSelect = !this.isMultiSelect;
+    this.selectedKeys = clearKeys();
+  }
+
+  toggleSelected(rule: TxtTocRule): void {
+    this.selectedKeys = toggleKey(this.selectedKeys, `${rule.id}`);
+  }
+
+  selectAllVisible(): void {
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(`${this.rows[i].id}`);
+    }
+    this.selectedKeys = selectAllKeys(keys);
+  }
+
+  clearSelection(): void {
+    this.selectedKeys = clearKeys();
+  }
+
+  private selectedRules(): TxtTocRule[] {
+    const out: TxtTocRule[] = [];
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.selectedKeys.indexOf(`${this.rules[i].id}`) >= 0) {
+        out.push(this.rules[i]);
+      }
+    }
+    return out;
+  }
+
+  async batchSetEnabled(enabled: boolean): Promise<number> {
+    const targets: TxtTocRule[] = this.selectedRules();
+    if (targets.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        await this.requireDao().setEnabled(targets[i].id, enabled);
+      }
+      this.lastMessage = `已${enabled ? '启用' : '禁用'} ${targets.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return targets.length;
+    } catch (raw) {
+      this.lastMessage = `批量操作失败：${TxtTocRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  async batchDelete(): Promise<number> {
+    const targets: TxtTocRule[] = this.selectedRules();
+    if (targets.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    try {
+      await this.requireDao().delete(...targets);
+      this.lastMessage = `已删除 ${targets.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return targets.length;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${TxtTocRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  /** serialNumber 是本表上游的排序字段（不是章节序号），按可见顺序写回 */
+  async moveVisible(from: number, to: number): Promise<boolean> {
+    if (from < 0 || to < 0 || from >= this.rows.length || to >= this.rows.length) {
+      return false;
+    }
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(`${this.rows[i].id}`);
+    }
+    const next: string[] = moveKey(keys, from, to);
+    const ordered: TxtTocRule[] = [];
+    for (let i = 0; i < next.length; i++) {
+      const idx: number = rankOf(keys, next[i]);
+      if (idx >= 0) {
+        const clone: TxtTocRule = this.rows[idx].clone();
+        clone.serialNumber = i + 1;
+        ordered.push(clone);
+      }
+    }
+    try {
+      await this.requireDao().update(...ordered);
+      await this.load();
+      this.lastMessage = '顺序已保存';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `排序失败：${TxtTocRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
   blank(): TxtTocRule {
     const t: TxtTocRule = new TxtTocRule();
     let maxSerial: number = 0;
@@ -456,6 +683,120 @@ export class HighlightTagRuleViewModel {
       return true;
     } catch (raw) {
       this.lastMessage = `删除失败：${HighlightTagRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
+  }
+
+  /* ── 多选 / 批量 / 重排（P2-10） ── */
+  selectedKeys: string[] = [];
+  isMultiSelect: boolean = false;
+
+  selectedCount(): number {
+    return this.selectedKeys.length;
+  }
+
+  isSelected(rule: HighlightTagRule): boolean {
+    return this.selectedKeys.indexOf(`${rule.id}`) >= 0;
+  }
+
+  toggleMultiSelect(): void {
+    this.isMultiSelect = !this.isMultiSelect;
+    this.selectedKeys = clearKeys();
+  }
+
+  toggleSelected(rule: HighlightTagRule): void {
+    this.selectedKeys = toggleKey(this.selectedKeys, `${rule.id}`);
+  }
+
+  selectAllVisible(): void {
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(`${this.rows[i].id}`);
+    }
+    this.selectedKeys = selectAllKeys(keys);
+  }
+
+  clearSelection(): void {
+    this.selectedKeys = clearKeys();
+  }
+
+  private selectedRules(): HighlightTagRule[] {
+    const out: HighlightTagRule[] = [];
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.selectedKeys.indexOf(`${this.rules[i].id}`) >= 0) {
+        out.push(this.rules[i]);
+      }
+    }
+    return out;
+  }
+
+  async batchSetEnabled(enabled: boolean): Promise<number> {
+    const targets: HighlightTagRule[] = this.selectedRules();
+    if (targets.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        await this.requireDao().setEnabled(targets[i].id, enabled);
+      }
+      this.lastMessage = `已${enabled ? '启用' : '禁用'} ${targets.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return targets.length;
+    } catch (raw) {
+      this.lastMessage = `批量操作失败：${HighlightTagRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  async batchDelete(): Promise<number> {
+    const targets: HighlightTagRule[] = this.selectedRules();
+    if (targets.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return 0;
+    }
+    try {
+      await this.requireDao().delete(...targets);
+      this.lastMessage = `已删除 ${targets.length} 条`;
+      this.clearSelection();
+      await this.load();
+      return targets.length;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${HighlightTagRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
+  }
+
+  async moveVisible(from: number, to: number): Promise<boolean> {
+    if (from < 0 || to < 0 || from >= this.rows.length || to >= this.rows.length) {
+      return false;
+    }
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(`${this.rows[i].id}`);
+    }
+    const next: string[] = moveKey(keys, from, to);
+    const ordered: HighlightTagRule[] = [];
+    for (let i = 0; i < next.length; i++) {
+      const idx: number = rankOf(keys, next[i]);
+      if (idx >= 0) {
+        const clone: HighlightTagRule = new HighlightTagRule();
+        clone.id = this.rows[idx].id;
+        clone.title = this.rows[idx].title;
+        clone.pattern = this.rows[idx].pattern;
+        clone.enabled = this.rows[idx].enabled;
+        clone.order = i + 1;
+        ordered.push(clone);
+      }
+    }
+    try {
+      await this.requireDao().update(...ordered);
+      await this.load();
+      this.lastMessage = '顺序已保存';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `排序失败：${HighlightTagRuleViewModel.reasonOf(raw)}`;
       return false;
     }
   }

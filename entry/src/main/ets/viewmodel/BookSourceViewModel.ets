@@ -249,6 +249,29 @@ export class SourceMenuOption {
  * 一次导入的结果明细。
  * 「计划值 fromPlan → 逐条落库时按实际结果增减」，所以 UI 看到的就是真落库的数量。
  */
+/**
+ * 导入预览的一条（对齐上游 importSources 的 New/Update/Existing 分类）。
+ * status: '新增' | '更新' | '已存在'；默认选新增+更新，不选已存在。
+ */
+export class SourceImportItem {
+  source: BookSource;
+  name: string = '';
+  url: string = '';
+  status: string = '';
+  selected: boolean = false;
+  /** 库里已有的旧名字（保留原名时用） */
+  oldName: string = '';
+
+  constructor(source: BookSource, oldName: string, status: string) {
+    this.source = source;
+    this.name = source.bookSourceName.length > 0 ? source.bookSourceName : source.bookSourceUrl;
+    this.url = source.bookSourceUrl;
+    this.oldName = oldName;
+    this.status = status;
+    this.selected = status !== '已存在';
+  }
+}
+
 export class SourceImportOutcome {
   /** 合并模式 */
   mode: BookSourceMergeMode = BookSourceMergeMode.OVERWRITE;
@@ -570,6 +593,10 @@ export class BookSourceViewModel {
   importMode: BookSourceMergeMode = BookSourceMergeMode.OVERWRITE;
   importSummaryText: string = '';
   importDetailLines: string[] = [];
+  /** 逐条导入预览（空数组 = 未进入预览阶段） */
+  importPreviewItems: SourceImportItem[] = [];
+  /** 保留库里已有书源的原名（上游 keepOriginalName） */
+  importKeepName: boolean = false;
 
   /* ── 导出 ── */
 
@@ -1594,6 +1621,138 @@ export class BookSourceViewModel {
     return this.runImport(text, mode, false);
   }
 
+  /* ── 导入逐条勾选（上游 importSources / saveImportedSources） ── */
+
+  /**
+   * 解析输入并与库内比对，生成待导入列表（不落库）。
+   * 比对规则按 bookSourceUrl：无旧源=新增；新源 lastUpdateTime 更新=更新；否则=已存在。
+   * 默认勾选新增+更新，不勾已存在（对齐上游 comparisonSource）。
+   */
+  async prepareImportPreview(input: string, setPath: boolean): Promise<number> {
+    this.importBusy = true;
+    this.importPreviewItems = [];
+    this.importSummaryText = '';
+    this.importDetailLines = [];
+    if (setPath) {
+      this.importPath = input;
+    }
+    try {
+      const target: string = StringUtils.trim(input);
+      if (target.length === 0) {
+        this.importSummaryText = '导入路径为空，请先选择书源文件';
+        return 0;
+      }
+      const parsed: BookSourceParseResult = await importBookSourcesFromInput(target);
+      if (parsed.sources.length === 0) {
+        this.importSummaryText = '文件里没有可导入的书源';
+        return 0;
+      }
+      const existing: BookSource[] = await this.requireRepository().getAllSources();
+      const items: SourceImportItem[] = [];
+      for (let i = 0; i < parsed.sources.length; i++) {
+        const src: BookSource = parsed.sources[i];
+        let old: BookSource | null = null;
+        for (let j = 0; j < existing.length; j++) {
+          if (existing[j].bookSourceUrl === src.bookSourceUrl) {
+            old = existing[j];
+            break;
+          }
+        }
+        let status: string = '新增';
+        if (old !== null) {
+          status = src.lastUpdateTime > old.lastUpdateTime ? '更新' : '已存在';
+        }
+        items.push(new SourceImportItem(src, old === null ? '' : old.bookSourceName, status));
+      }
+      this.importPreviewItems = items;
+      this.importSummaryText = `共 ${items.length} 条，默认勾选新增与更新；可逐条调整后导入`;
+      return items.length;
+    } catch (raw) {
+      this.importSummaryText = '解析失败：' + BookSourceViewModel.reasonOf(raw);
+      return 0;
+    } finally {
+      this.importBusy = false;
+    }
+  }
+
+  /** 切换单条勾选（整体替换数组，保证 @Observed 感知） */
+  toggleImportItem(index: number): void {
+    if (index < 0 || index >= this.importPreviewItems.length) {
+      return;
+    }
+    const items: SourceImportItem[] = this.importPreviewItems.slice();
+    const item: SourceImportItem = items[index];
+    item.selected = !item.selected;
+    this.importPreviewItems = items;
+  }
+
+  /** 全选 / 全不选 */
+  selectAllImportItems(selected: boolean): void {
+    const items: SourceImportItem[] = this.importPreviewItems.slice();
+    for (let i = 0; i < items.length; i++) {
+      items[i].selected = selected;
+    }
+    this.importPreviewItems = items;
+  }
+
+  /** 当前勾选数 */
+  selectedImportCount(): number {
+    let n: number = 0;
+    for (let i = 0; i < this.importPreviewItems.length; i++) {
+      if (this.importPreviewItems[i].selected) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  setImportKeepName(value: boolean): void {
+    this.importKeepName = value;
+  }
+
+  /**
+   * 确认导入：只把勾选的条目按当前合并模式落库。
+   * 保留原名：覆盖已有源时沿用库里的 bookSourceName（上游 keepOriginalName）。
+   */
+  async confirmImportPreview(): Promise<SourceImportOutcome> {
+    const chosen: BookSource[] = [];
+    for (let i = 0; i < this.importPreviewItems.length; i++) {
+      const item: SourceImportItem = this.importPreviewItems[i];
+      if (!item.selected) {
+        continue;
+      }
+      if (this.importKeepName && item.status !== '新增' && item.oldName.length > 0) {
+        item.source.bookSourceName = item.oldName;
+      }
+      chosen.push(item.source);
+    }
+    if (chosen.length === 0) {
+      const none: SourceImportOutcome = SourceImportOutcome.failure('没有勾选任何书源');
+      this.applyImportOutcome(none);
+      return none;
+    }
+    this.importBusy = true;
+    try {
+      const existing: BookSource[] = await this.requireRepository().getAllSources();
+      const plan: BookSourceMergePlan = planMerge(existing, chosen, this.importMode);
+      const outcome: SourceImportOutcome = SourceImportOutcome.fromPlan(plan, [], this.importMode);
+      await this.persistImportPlan(plan, outcome);
+      if (outcome.hasChanges()) {
+        await this.loadSources();
+      }
+      this.importPreviewItems = [];
+      this.applyImportOutcome(outcome);
+      return outcome;
+    } catch (raw) {
+      const failed: SourceImportOutcome = SourceImportOutcome.failure(
+        '导入失败：' + BookSourceViewModel.reasonOf(raw));
+      this.applyImportOutcome(failed);
+      return failed;
+    } finally {
+      this.importBusy = false;
+    }
+  }
+
   private async runImport(input: string, mode: BookSourceMergeMode,
     setPath: boolean): Promise<SourceImportOutcome> {
     this.importVisible = true;
@@ -1929,6 +2088,64 @@ export class BookSourceViewModel {
     this.isEditMode = false;
     this.rebuildVisible();
     return targets.length;
+  }
+
+  /**
+   * 批量启用 / 禁用「参与发现」（上游 SetExploreEnabled(ids, bool)）。
+   * 复用单条 setExploreEnabled 的仓库调用与行刷新，避免另写一套。
+   */
+  async setSelectedExploreEnabled(enabled: boolean): Promise<number> {
+    const urls: string[] = this.selectedUrls.slice();
+    if (urls.length === 0) {
+      return 0;
+    }
+    let changed: number = 0;
+    for (let i = 0; i < urls.length; i++) {
+      if (await this.setExploreEnabled(urls[i], enabled)) {
+        changed++;
+      }
+    }
+    this.lastMessage = `已${enabled ? '允许' : '禁止'} ${changed} 个书源参与发现`;
+    return changed;
+  }
+
+  /**
+   * 间隔体检选中：取选中项在当前可见列表中的最小到最大下标区间，
+   * 把区间内全部书源设为选中（上游 checkInterval()）。返回区间大小。
+   * 纯逻辑（只改选中态），便于单测。
+   */
+  selectInterval(): number {
+    if (this.selectedUrls.length === 0) {
+      return 0;
+    }
+    let min: number = -1;
+    let max: number = -1;
+    for (let i = 0; i < this.rows.length; i++) {
+      if (this.isSelected(this.rows[i].bookSourceUrl)) {
+        if (min < 0) {
+          min = i;
+        }
+        max = i;
+      }
+    }
+    if (min < 0) {
+      return 0;
+    }
+    const interval: string[] = [];
+    for (let i = min; i <= max; i++) {
+      interval.push(this.rows[i].bookSourceUrl);
+    }
+    this.selectedUrls = interval;
+    this.selectedCount = interval.length;
+    this.isAllSelected = this.rows.length > 0 && interval.length === this.rows.length;
+    this.isEditMode = true;
+    for (let i = min; i <= max; i++) {
+      const row: SourceRow = this.rows[i].copy();
+      row.isSelected = true;
+      this.replaceRowAt(i, row);
+    }
+    this.lastMessage = `已选中区间 ${interval.length} 个书源，可继续体检`;
+    return interval.length;
   }
 
   /** 本地移除（不写库）：批量删除成功后立即生效 */

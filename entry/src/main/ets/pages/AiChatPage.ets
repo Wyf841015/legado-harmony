@@ -7,13 +7,18 @@
  *
  * 本工程当前能力（诚实标注，不假装）：
  *   · 会话与消息**真实落库**（ai_chat_conversations / ai_chat_messages）
- *   · 发送走 ai/AiProvider 的 OpenAI 兼容链路（非流式完整回复）
+ *   · 发送走 ai/AiProvider 的 OpenAI 兼容链路（非流式完整回复，界面如实标注）
+ *   · 生成中可点「■ 停止生成」中断底层 HTTP 请求（对齐上游 StopGenerating）
+ *   · 消息可复制；助手回复可重新生成（新分支落库，旧分支保留）；模型返回的
+ *     reasoning_content 作为「思考过程」折叠展示（对齐上游 AiMessagePart.Reasoning）
+ *   · 会话列表可搜索标题、当前会话可重命名（对齐上游 Search / RenameConversation）
  *   · 需要两个前提：ai_provider_profiles 里有一条启用配置 + 已填模型名；
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
  *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -63,6 +68,13 @@ struct AiChatPage {
   /** 待删会话 */
   @State private deleteId: string = '';
   @State private deleteTitle: string = '';
+  /** 会话搜索（对齐上游 AiChatScreen 的 Search 按钮） */
+  @State private showConversationSearch: boolean = false;
+  /** 重命名会话弹窗 */
+  @State private renameId: string = '';
+  @State private renameTitle: string = '';
+  /** 展开思考过程的消息 id */
+  @State private expandedReasoningIds: string[] = [];
   /** 模型名设置弹窗 */
   @State private showModelEditor: boolean = false;
   @State private modelInput: string = '';
@@ -87,12 +99,49 @@ struct AiChatPage {
     return getContext(this) as common.UIAbilityContext;
   }
 
+  /** 复制单条消息（对齐上游 MessageAction.Copy） */
+  private copyText(text: string): void {
+    if (text.length === 0) {
+      ToastHelper.short('没有可复制的内容');
+      return;
+    }
+    try {
+      const data: pasteboard.PasteData =
+        pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      pasteboard.getSystemPasteboard().setData(data).then((): void => {
+        ToastHelper.short('已复制');
+      }).catch((): void => {
+        ToastHelper.short('复制失败');
+      });
+    } catch (raw) {
+      ToastHelper.short('复制失败');
+    }
+  }
+
+  private reasoningExpanded(id: string): boolean {
+    return this.expandedReasoningIds.indexOf(id) >= 0;
+  }
+
+  private toggleReasoning(id: string): void {
+    const next: string[] = this.expandedReasoningIds.slice();
+    const idx: number = next.indexOf(id);
+    if (idx >= 0) {
+      next.splice(idx, 1);
+    } else {
+      next.push(id);
+    }
+    this.expandedReasoningIds = next;
+  }
+
   build() {
     Stack() {
       Column() {
         if (this.vm.activeId.length === 0) {
           this.listTopBar()
           this.providerBanner()
+          if (this.showConversationSearch) {
+            this.conversationSearchBar()
+          }
           this.conversationList()
         } else {
           this.chatTopBar()
@@ -106,6 +155,8 @@ struct AiChatPage {
 
       if (this.deleteId.length > 0) {
         this.deleteOverlay()
+      } else if (this.renameId.length > 0) {
+        this.renameOverlay()
       } else if (this.showModelEditor) {
         this.modelEditorOverlay()
       }
@@ -132,6 +183,16 @@ struct AiChatPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
+      HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .accessibilityDescription('搜索会话')
+        .onClick((): void => {
+          this.showConversationSearch = !this.showConversationSearch;
+          if (!this.showConversationSearch) {
+            this.vm.conversationSearch = '';
+          }
+        })
       Text('服务商')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -201,6 +262,32 @@ struct AiChatPage {
   }
 
   @Builder
+  conversationSearchBar() {
+    Row() {
+      TextInput({ placeholder: '搜索会话标题', text: this.vm.conversationSearch })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .layoutWeight(1)
+        .onChange((value: string): void => {
+          this.vm.conversationSearch = value;
+        })
+      Text('清除')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8 })
+        .onClick((): void => {
+          this.vm.conversationSearch = '';
+        })
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+  }
+
+  @Builder
   conversationList() {
     Scroll() {
       Column() {
@@ -218,8 +305,15 @@ struct AiChatPage {
           .width('100%')
           .padding({ top: 96 })
           .alignItems(HorizontalAlign.Center)
+        } else if (this.vm.visibleConversations().length === 0) {
+          Text('没有匹配的会话')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 48 })
         } else {
-          ForEach(this.vm.conversations, (c: AiChatConversation) => {
+          ForEach(this.vm.visibleConversations(), (c: AiChatConversation) => {
             this.conversationRow(c)
           }, (c: AiChatConversation) => c.id)
         }
@@ -309,8 +403,16 @@ struct AiChatPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
         .margin({ left: 4 })
+      Text('重命名')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .padding({ left: 6, right: 6 })
+        .onClick((): void => {
+          this.renameId = this.vm.activeId;
+          this.renameTitle = this.vm.activeTitle;
+        })
       if (this.vm.isSending) {
-        Text('回复中…')
+        Text(this.vm.isStreaming ? '流式生成中…' : '生成中…（非流式）')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
       }
@@ -332,7 +434,13 @@ struct AiChatPage {
         ListItem() {
           this.bubble(b)
         }
-      }, (b: ChatBubble) => b.id)
+      }, (b: ChatBubble) => `${b.id}#${this.reasoningExpanded(b.id) ? 1 : 0}`)
+      // 上游 setStreamingPlaceholder：等待回复时显示进度气泡（本工程非流式，整段一次到达）
+      if (this.vm.isAwaitingReply()) {
+        ListItem() {
+          this.pendingBubble()
+        }
+      }
     }
     .layoutWeight(1)
     .width('100%')
@@ -359,6 +467,58 @@ struct AiChatPage {
           .width('100%')
           .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
           .margin({ top: 4 })
+        // 推理轨迹：上游 AiMessagePart.Reasoning，本工程按同一 partsJson 分段落库
+        if (b.reasoning.length > 0) {
+          Text(this.reasoningExpanded(b.id) ? b.reasoning : b.reasoning.substring(0, 80) + '…')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(b.isMine
+              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
+              : this.colors.onSurfaceVariant)
+            .width('100%')
+            .maxLines(this.reasoningExpanded(b.id) ? 20 : 2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 6 })
+          Text(this.reasoningExpanded(b.id) ? '收起思考过程' : '展开思考过程')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+            .margin({ top: 2 })
+            .onClick((): void => {
+              this.toggleReasoning(b.id);
+            })
+        }
+        Row() {
+          Text('复制')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(b.isMine
+              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
+              : this.colors.primary)
+            .padding({ right: 12 })
+            .onClick((): void => {
+              this.copyText(b.text);
+            })
+          if (!b.isMine && b.parentMessageId.length > 0) {
+            Text('重新生成')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .padding({ right: 12 })
+              .onClick((): void => {
+                this.vm.regenerateMessage(b.id).then((): void => {
+                  this.afterVm();
+                }).catch((e: Error): void => {
+                  ToastHelper.short(`重新生成失败：${e.message}`);
+                });
+              })
+          }
+          if (b.branchIndex > 0) {
+            Text(`第 ${b.branchIndex + 1} 版`)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(b.isMine
+                ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
+                : this.colors.onSurfaceVariant)
+          }
+        }
+        .width('100%')
+        .margin({ top: 6 })
       }
       .constraintSize({ maxWidth: '76%' })
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
@@ -367,6 +527,35 @@ struct AiChatPage {
       if (!b.isMine) {
         Blank()
       }
+    }
+    .width('100%')
+    .padding({ bottom: 10 })
+  }
+
+  /** 生成中占位气泡（对齐上游 setStreamingPlaceholder，明确非流式） */
+  @Builder
+  pendingBubble() {
+    Row() {
+      Column() {
+        Row() {
+          Text('● ● ●')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.primary)
+            .margin({ right: 8 })
+          Text('正在生成回复…')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
+        Text(this.vm.isStreaming ? '流式接收中，可随时停止' : '非流式：回复生成完成后一次显示，可点右侧「停止」中断')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 4 })
+      }
+      .constraintSize({ maxWidth: '76%' })
+      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      Blank()
     }
     .width('100%')
     .padding({ bottom: 10 })
@@ -388,22 +577,29 @@ struct AiChatPage {
         .onChange((v: string): void => {
           this.vm.draft = v;
         })
-      Text(this.vm.isSending ? '\u22EF' : '\u27A4')
-        .fontSize(18)
-        .fontColor(this.colors.onPrimary)
+      // 上游 AiChatScreen 的 Send/Stop 按钮：生成中改为「停止生成」（Icons.Default.Stop）
+      Text(this.vm.isSending ? '\u25A0' : '\u27A4')
+        .fontSize(this.vm.isSending ? 14 : 18)
+        .fontColor(this.vm.isSending ? this.colors.onError : this.colors.onPrimary)
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.vm.isSending ? this.colors.surfaceVariant : this.colors.primary)
+        .backgroundColor(this.vm.isSending ? this.colors.error : this.colors.primary)
         .margin({ left: 8 })
-        .accessibilityDescription('发送')
+        .accessibilityDescription(this.vm.isSending ? '停止生成' : '发送')
         .onClick((): void => {
-          this.vm.send().then((): void => {
+          if (this.vm.isSending) {
+            // 停止生成：取消底层请求，保留已发的用户消息
+            this.vm.stopGenerating();
             this.afterVm();
-          }).catch((e: Error) => {
-            ToastHelper.short(`发送失败：${e.message}`);
-          });
+          } else {
+            this.vm.send().then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`发送失败：${e.message}`);
+            });
+          }
         })
     }
     .width('100%')
@@ -470,6 +666,75 @@ struct AiChatPage {
         .margin({ top: 16 })
       }
       .width('86%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
+
+  /* ─────────── 重命名会话 ─────────── */
+
+  @Builder
+  renameOverlay() {
+    Column() {
+      Column() {
+        Text('重命名对话')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        TextInput({ text: this.renameTitle, placeholder: '给这段对话起个名字' })
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .onChange((value: string): void => {
+            this.renameTitle = value;
+          })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.renameId = '';
+              this.renameTitle = '';
+            })
+          Text('保存')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              const id: string = this.renameId;
+              const title: string = this.renameTitle;
+              this.renameId = '';
+              this.renameTitle = '';
+              this.vm.renameConversation(id, title).then((): void => {
+                this.afterVm();
+              }).catch((e: Error): void => {
+                ToastHelper.short(`重命名失败：${e.message}`);
+              });
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('82%')
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)

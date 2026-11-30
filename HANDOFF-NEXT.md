@@ -10,17 +10,19 @@
 | 项目 | 路径 |
 |---|---|
 | 工程根 | `D:\HarmonyOS\Workspace\legado-harmony` |
-| 上游参考（Kotlin，语义对照用） | `D:\HarmonyOS\Workspace\legado-ref` |
+| 上游参考（Kotlin，语义对照用） | `D:\HarmonyOS\Workspace\legado-harmony\.reference\legado-with-MD3`（稀疏检出，用 `git show HEAD:<path>` 读） |
 | 主交接文档（历史） | `HANDOFF.md` |
 | 本文 | `HANDOFF-NEXT.md` |
+| **最新接手入口** | **`HANDOFF-PAGES.md`（2026-11-30 晚：74 页逐页核对 + 下一步优先级计划，P1-9~P2-12 完成记录仍在本文 §13.5）** |
 
-**当前状态一句话**：27 项 `.todo()` 已全部实现归零，**hvigor 真编译 BUILD SUCCESSFUL**，签名 HAP 已生成；
-**唯一阻塞是真机离线**，所有功能都还没上机验收。
+**当前状态一句话**：P1-9 / P2-10 / P2-11 / P2-12 已全部完成（构建 + 本地测试通过，未提交、真机离线）；
+74 页逐页核对已完成，结果与下一步计划见 **`HANDOFF-PAGES.md`**。
 
-**接手第一件事**：确认设备在线（§1），装 §2 的包，按 §4 清单验收。
+**接手第一件事**：读 `HANDOFF-PAGES.md` §0 与 §6 → 先 commit 当前 35 文件改动 →
+修 P0 三件小事（pendingOpenBookUrl 死链、AboutPage 主页 URL）→ 设备在线后按 P1 验收上轮四项。
 
-**绝对不要做的事**：不要因为「代码写完了」就认为功能可用。本轮 26 项全部**没有真机验证过**，
-布局类（漫画裁边/双页、段评气泡、性能浮层）风险最高——它们只在 compiler 层通过，没有任何视觉确认。
+**绝对不要做的事**：不要因为「代码写完了」就认为功能可用。新增的一键导入类型只在构建/单测层通过；
+布局类（漫画裁边/双页、段评气泡、性能浮层）虽已真机验过，但修改通用组件后必须重新上机。
 
 ---
 
@@ -146,7 +148,7 @@ done
 echo "测试：$ok 通过 / 失败项:$bad"
 ```
 
-**当前基线：59 / 62**。3 个失败**不是回归**，是 Windows 环境差异：
+**当前基线：60 / 63**（新增 `test/rule_batch_test.js` 14 项断言）。3 个失败**不是回归**，是 Windows 环境差异：
 
 | 失败项 | 原因 |
 |---|---|
@@ -496,3 +498,347 @@ echo "测试：$ok 通过 / 失败项:$bad"
 - hvigor `BUILD SUCCESSFUL`。
 
 *本文与 `HANDOFF.md` §19–§21 内容对应。若发现本文与代码不符，以代码为准，并回改本文。*
+
+---
+
+## §13 订阅页一键导入 + 「我的」页逐项核对与移交计划（2026-11-30 17:30）
+
+> 本节是下一任 agent 的**接手入口**。先读 §3（构建/签名）、§6（踩坑）、§7（纪律），再读本节。
+
+### 13.1 本轮已完成：订阅页「一键导入」链接
+
+**参考项目实现（已核对源码）**
+- `app/src/main/java/io/legado/app/ui/rss/read/RssReadWebController.kt`
+  `shouldOverrideUrlLoading()` → `handleCustomScheme()`：遇 `legado://` / `yuedu://` 直接
+  `startActivity<OnLineImportActivity> { data = url }`。
+- `app/src/main/java/io/legado/app/ui/association/OnLineImportActivity.kt`
+  解析 `legado://import/{path}?src={url}`，按 path 分流：
+  `bookSource` → 书源管理导入；`rssSource` → 订阅源导入；`replaceRule`/`textTocRule`/
+  `httpTTS`/`dictRule`/`theme` → 各自 ImportDialog；`readConfig` → zip 导入；
+  `importonline` → host 分流或 `determineType()` 内容嗅探。
+- 实测订阅源 `https://legado.aoaostar.com` 页面确实含 6 类链接：书源、订阅源、净化规则、
+  阅读排版(readConfig)、主题、httpTTS，格式与上述一致。
+
+**本工程落地（代码已写完，编译通过）**
+| 文件 | 改动 |
+|---|---|
+| `entry/src/main/ets/pages/OnlineImportPage.ets`（新增） | 统一在线导入页：解析 scheme → 分流；书源/订阅源跳已有导入面板；规则/主题走拉取 + 预览勾选；readConfig 解 zip 映射 ReaderSettings；addToBookshelf 跳书源匹配；未知 path 做 `determineType()` 嗅探；httpTTS 并入 `TtsEngineStore` |
+| `entry/src/main/resources/base/profile/main_pages.json` | 注册 `pages/OnlineImportPage` |
+| `entry/src/main/ets/pages/RssReadPage.ets` | 两个 `Web` 组件都加 `.onLoadIntercept()`，拦截 `legado://` / `yuedu://` → 在线导入页；普通 http 链接照常加载 |
+| `entry/src/main/ets/pages/WebViewPage.ets` | 同样加 `.onLoadIntercept()`，通用网页容器也支持一键导入 |
+| `entry/src/main/ets/pages/BookSourcePage.ets` | `aboutToAppear()` 读 `qrImport` 预填并打开导入面板；扫码遇已识别但无入口的类型也跳在线导入页 |
+| `RssSourceManagePage.ets` | 原有 `qrImport` 参数支持，无需改动 |
+
+**验证状态**：`BUILD SUCCESSFUL`；`entry-default-signed.hap` 已生成。
+**未验证**：真机离线（`hdc list targets` 无设备），未安装、未点击实测。设备恢复后按 §3.3 签名安装，
+重点验：订阅页点「一键导入」→ 书源页导入面板预填 URL；点净化规则链接 → 拉取 `3f067eb2.json`
+（20 条）预览勾选后落库；主题链接 → 预览勾选后存为自定义主题并换肤；排版链接 → 解 zip 写
+`reader_settings.json`；addToBookshelf → 匹配书源后打开书籍详情。
+
+**已知边界（不是 bug，是最小等价实现）**：上游 `determineType()` 已按 Content-Type /
+JSON key 实现；readConfig 只映射双方共有排版字段，不导入字体/背景图/高亮规则二进制。
+规则类导入**已加勾选预览**（见 §13.5 P0-2）：拉取后列出全部条目、比对数据库标记「新增/已存在」、
+默认只勾选新增，可全选/取消、设置导入分组，确认后只导入选中项。
+
+### 13.2 「我的」页逐项核对（基准：上游 `ui/main/my/MyScreen.kt`）
+
+图例：**已对齐**＝功能主体具备；**部分**＝有入口/基础能力但缺关键子功能；**缺失**＝仅入口或占位；
+**扩展**＝本工程多出的菜单，上游无此项。
+
+| 菜单入口 | 上游实现 | 当前状态 | 主要缺口（优先级） |
+|---|---|---|---|
+| Web 服务 | `SwitchSettingItem` + 运行时地址副标题 + 复制地址/浏览器打开 | **已对齐（2026-11-30）** | 见 §13.5 P0-1；进程级单例、真实 IP、复制/浏览器打开均已落地，离页不 stop |
+| 书源管理 | `OpenBookSourceManage` | **已对齐主体** | 批量发现/加移组/间隔体检、导入逐条勾选+保留原名已补（2026-11-30，见 §13.5 P1-4）；体检为离线静态校验（上游是网络探测，配置不可套用，见 §13.5）；导出上传书源服务器依赖上游 DirectLinkUpload 规则体系（本工程无，独立专项）；排序拖拽/需登录筛选（P2） |
+| 替换净化 | `OpenReplaceRules` | **部分** | 列表/搜索/CRUD/开关/导出已有；深链导入预览+勾选、scope/excludeScope/timeout 编辑+正则校验、导出 JSON 补全字段均已补（2026-11-30，见 §13.5 P0-2/P1-5）；页内「导入」按钮与分组筛选仍缺（P1）；批量/拖拽（P2） |
+| TXT 目录规则 | `OpenTxtTocRule` | **部分** | 字段/CRUD/搜索/开关/预览页已对齐；深链导入预览已补（2026-11-30），页内导入按钮仍缺（P1）；批量与拖拽排序（P2） |
+| 字典规则 | `OpenDictRule` | **部分** | 5 字段 CRUD/开关/搜索已对齐；深链导入预览、改名能力（主键 name 改名需删旧插新）已补（2026-11-30，见 §13.5 P1-5）；页内导入按钮仍缺（P1）；批量与拖拽（P2） |
+| 标签规则 | `OpenHighlightTagRule` | **已对齐主体** | 批量启用/禁用/删除已补（2026-11-30，见 §13.5 P2-10）；排序改为 ↑/↓ 按钮持久化，未做手势拖拽；替换/TXT目录/字典三页同步补齐 |
+| 高亮与自动分组 | 上游 MyScreen 无此菜单 | **扩展/已对齐主体** | 复核上游 `TagGroupRule.kt` 只有 pattern/groupName/order 三字段、**无样式字段**；原「缺样式」是误记。样式属于 `HighlightRule`，其 SVG 下划线/背景图/九宫格/夜间色已在高级样式折叠区暴露（2026-11-30，见 §13.5 P2-10）；剩余未暴露：字体路径、段落间距、命中段长度偏移 |
+| AI 对话 | `onNavigateToChat` | **已对齐主体** | 会话 CRUD/发送、停止生成（非流式如实标识）、消息复制、助手回复重新生成（旧分支保留）、reasoning 轨迹折叠、会话搜索与重命名均已补（2026-11-30，见 §13.5 P0-3/P2-12）；无工具调用轨迹/分支切换 UI/多模态消息 |
+| AI 服务商 | 上游在设置里的 AiConfig | **已对齐主体** | 服务商 CRUD + 测试连接（拉 /models）+ 拉取模型落档案 + 4 个可用协议预设 + 自定义 Headers + text/image 标记均已补（2026-11-30，见 §13.5 P1-9）；Responses/Anthropic/images 协议无 Handler，如实不列出；自定义头优先级为本层差异 |
+| AI 设置 | 上游 AiConfig 子页 | **已对齐主体** | 模型/提示词/摘要三 tab CRUD 已对齐；模型档案补服务商归属、能力位、温度/topP、推理档位，并接入 AI 对话/知识抽取调用侧（2026-11-30，见 §13.5 P1-9）；缺视觉/图像生成调用、提示词单项重置、摘要输出上限与模板编辑（P2） |
+| 设置 | `onOpenSettings` | **已对齐主体** | 原记录的两项缺口经复核为**误报，无需实现**（2026-11-30，见 §13.5 P1-6）：多角色规则入口已整合在 VoiceSettingsPage；上游无「启用阅读记录」开关 |
+| 书签 | `OpenAllBookmark` | **已对齐主体** | 备注编辑已补（2026-11-30，见 §13.5 P1-7）；书签/笔记双 tab 与笔记搜索依赖本工程缺失的划线数据链路（独立专项）；按书导出（P2） |
+| 阅读记录 | `OpenReadRecord` | **已对齐主体** | 多选删除已补（2026-11-30，见 §13.5 P1-7）；三视图/同名合并/修复报告待做（数据层就绪，独立专项）；删除可恢复/日历翻月为误报，撤销 |
+| 缓存管理 | `OpenBookCacheManage` | **已对齐主体** | 缺章节级下载/暂停/恢复/进度、书级下载控制、字数重统计 tab（P1）；书架/非书架分区/分组/排序（P2） |
+| 文件管理 | `StartActivity(FileManageActivity)` | **部分** | 搜索与面包屑点击已补（2026-11-30，见 §13.5 P1-8）；「分享」为误报（上游无）；点文件打开需真机文件预览能力（独立专项） |
+| 关于 | `OpenAbout` | **已对齐主体** | 项目主页/开源许可链接、崩溃报告入口、保存日志（DocumentViewPicker 导出 app.log + 轮转文件）均已补（2026-11-30，见 §13.5 P1-8/P2-12）；检查更新（GitHub Release + 下载安装）需网络/真机，转专项；「贡献者详情」误报（上游是浏览器开项目页）；隐私政策/许可内置 md 未做 |
+| 退出 | `PrefClickEvent.ExitApp`（上游 `finish()`） | **有差异，建议保留** | 当前二次确认 + `terminateSelf()`，符合 HarmonyOS 破坏性操作规范；仅记录差异，不视为缺陷 |
+
+**上游额外细节**：`MyViewModel` 通过事件总线监听 Web 服务状态；Android 17 起需申请本地网络权限。
+HarmonyOS 侧无等价权限申请，改由 WebServicePage 内部管理，这是平台差异，不必硬对齐。
+
+### 13.3 完善工作计划（按接手顺序）
+
+**P0 — 先补"真断功能"（建议第一批做完再交验收）**
+1. ~~**Web 服务状态对齐**~~ ✅ **已完成 2026-11-30**（见 §13.5；真机待验）。
+   原计划：`MyPage.ets` + `WebServicePage.ets` + `service/WebServiceServer.ets`，
+   建立进程级状态、MyPage 开关 + 地址副标题 + 复制/浏览器打开、离页不 stop。
+   上游参考：`ui/main/my/MyViewModel.kt`、`MyScreen.kt` 的 `WebServiceSettingBlock`。
+   验收（待真机）：开服务后返回「我的」，开关为开且副标题显示可访问地址；复制按钮写入剪贴板。
+2. ~~**规则导入预览与勾选**~~ ✅ **已完成 2026-11-30**（见 §13.5；真机待验）。
+   原计划：`OnlineImportPage.ets` 把"拉取即写库"改为解析 → 列表勾选（新增/已存在标记）→
+   分组选择 → 确认导入。上游参考：`ui/association/ImportReplaceRuleDialog.kt`、
+   `ImportTxtTocRuleDialog.kt`、`ImportDictRuleDialog.kt` 及各自 ViewModel。
+   验收（待真机）：点净化规则一键导入，显示 20 条待选、默认只勾新增、可全选/取消、
+   可设分组，确认后只落勾选项并可跳转规则页。
+   注：三个规则**页内**的「导入」按钮/改名仍列在 P1 第 5 项，本项只覆盖深链导入链路。
+3. ~~**AI 对话流式与停止**~~ ✅ **已完成 2026-11-30**（见 §13.5；真机待验，流式按降级路径处理）。
+   对齐上游 `ui/ai/chat/AiChatScreen.kt` 的"停止生成"；流式因底层 `@ohos.net.http` 一次返回
+   完整 body（无增量回调），按交接手册降级为**明确"非流式"标识 + 可停止**，不伪装。
+   验收（待真机）：发送中按钮变「■ 停止」，点击中断请求且不落半截回复；顶栏/气泡标注非流式。
+
+**P1 — 补齐主要子功能**
+4. 书源管理四项：~~批量发现/加移组、导入逐条勾选+保留原名~~ ✅ **已完成 2026-11-30**（见 §13.5 P1-4）；
+   ~~体检配置面板~~ / ~~导出上传~~ → **不适配，转独立专项**（见 §13.5 P1-4 说明）。
+   文件：`BookSourcePage.ets`、`BookSourceViewModel.ets`。
+   验收（待真机）：多选栏第二行「允许发现/禁止发现/间隔体检」；导入「解析并预览」列出 New/Update/Existing
+   默认勾新增+更新、可全选、保留原名开关、确认只导勾选。
+5. ~~规则类补字段与校验~~ ✅ **已完成 2026-11-30**（见 §13.5；真机待验）：替换规则暴露
+   `scope`/`excludeScope`/`timeoutMillisecond` + 正则编译校验 + 导出 JSON 补全；字典规则改名。
+   页内「导入」按钮仍缺（随 P1 其它项）。
+6. ~~设置缺项：多角色规则入口、启用阅读记录开关~~ ⚪ **复核为误报，撤销**（2026-11-30，见 §13.5 P1-6）：
+   多角色入口已在 VoiceSettingsPage；上游不存在「启用阅读记录」开关。不做假开关。
+7. 书签/阅读记录/缓存：~~备注编辑、多选删除~~ ✅ **已完成 2026-11-30**（见 §13.5 P1-7）；
+   其余经复核拆分：三视图/同名合并/修复报告/章节下载等数据层就绪或需网络，转独立专项（见 §13.5）；
+   笔记双 tab 缺数据链路、删除可恢复/日历翻月为误报。
+8. 文件管理搜索/面包屑、关于项目主页链接 ✅ **已完成 2026-11-30**（见 §13.5 P1-8）；
+   「文件打开」「检查更新/下载安装」需真机能力、「分享」为误报，转专项/撤销。
+9. ~~AI 配置补测试连接/拉模型/能力参数，并接入实际调用侧~~ ✅ **已完成 2026-11-30**（见 §13.5 P1-9；真机待验）。
+   文件：`AiSettingsPage.ets`、`AiProfilesPage.ets`、`AiProvider.ets`、`AiChatDao.ets`、`AiProfileDao.ets`、
+   `AiModelProfile.ets`、`AiChatViewModel.ets`、`BookLorePage.ets`。
+
+**P2 — 体验与扩展**
+10. ~~各规则页批量启用/删除、拖拽重排；高亮分组页按上游 `ui/tagGroupRule/*` 补样式项~~ ✅ **已完成 2026-11-30**（见 §13.5 P2-10；真机待验）。
+    复核纠正：样式项属于 `HighlightRule`（`TagGroupRule` 上游只有 3 字段，本就无样式）；
+    重排采用 ↑/↓ 按钮写回排序字段，手势拖拽未做（诚实降级）。
+11. ~~本轮不支持的一键导入类型：`theme` / `readConfig` / `addToBookshelf`，以及 `determineType()` 嗅探~~
+    ✅ **已完成 2026-11-30**（见 §13.5 P2-11；真机待验）。主题走预览勾选后存自定义主题并换肤；
+    readConfig 解 zip 映射共有排版字段；addToBookshelf 复用书源匹配 + 书籍详情；
+    未知 path 按 Content-Type / JSON key 嗅探。
+12. ~~AI 消息复制/重生成/推理轨迹、会话搜索重命名；关于保存日志/项目主页~~
+    ✅ **已完成 2026-11-30**（见 §13.5 P2-12；真机待验）。项目主页已在 P1-8 完成；
+    保存日志走文档选择器导出，未做隐私政策/许可内置 md 与检查更新（需真机/网络）。
+
+**每项的完成标准**：功能可在真机点通 → 对应本地单测或纯逻辑测试通过（如适用）→
+`BUILD SUCCESSFUL` → 回写本文档对应行（把"部分/缺失"改为"已对齐"并注明日期）。
+
+### 13.4 接手纪律（避免重复踩坑）
+
+- **构建只认 DevEco SDK 26**：先设 `DEVECO_SDK_HOME=D:\HarmonyOS\DevEcoStudio\sdk` 等环境变量，
+  命令见 §3.1；用 `D:\HarmonyOS\command-line-tools`（API 22）会报 00306042。
+- **签名 HAP 必须手动做**（§3.2），`assembleHap` 只产出 unsigned。
+- **当前真机离线**：不要浪费时间反复 `hdc list targets`；先做静态实现与单测，设备恢复后统一验收。
+- **不要全局改 `HIcon` 加 100% 容器**（§12 会导致「我的」页文字消失）；要居中就在调用处包 `Stack`。
+- 上游参考库是**稀疏检出**，很多 Kotlin 文件工作区不存在，必须用
+  `git -C .reference/legado-with-MD3 show HEAD:<path>` 读取；不要因 `ls` 看不到就断言上游没实现。
+- 本地测试基线 60/63（3 个 Windows 环境差异失败，见 §3.4），新增测试沿用 `__ROOT` 动态路径。
+- 每次实质改动后：更新本文档 + 追加 `.workbuddy/memory/YYYY-MM-DD.md`（append-only）。
+
+### 13.5 逐项完成记录（一项一更新，接手从这里往后做）
+
+> 纪律：每完成 §13.3 的一项，先在本节追加记录、回改 §13.2 对应行，再开始下一项。
+
+#### P0-1 Web 服务状态对齐 ✅ 2026-11-30（BUILD SUCCESSFUL，真机待验）
+
+| 文件 | 改动 |
+|---|---|
+| `service/WebServiceManager.ets`（新增） | 进程级单例：持有 server/provider/端口；懒初始化 DB；`isRunning()/address()/start()/stop()`；用 `connection.getDefaultNetSync()` + `getConnectionPropertiesSync()` 取真实 IPv4（过滤 0.0.0.0/127.0.0.1/IPv6，拿不到回退 `<本机IP>`）；运行时每次读地址，WiFi 切换不用重启 |
+| `pages/WebServicePage.ets` | 改纯 UI：删除原页面内 `AppContentProvider` 与 server 字段；`aboutToAppear` 从单例回填状态；`aboutToDisappear` 只停日志轮询、不再 stop 服务；文案改「离开本页服务仍会继续运行」 |
+| `pages/MyPage.ets` | Web 服务卡片对齐上游 `WebServiceSettingBlock`：右侧 Toggle + 运行时地址副标题 + 「复制地址」「浏览器打开」两按钮；`aboutToAppear` 同步单例状态；折叠时显示"用浏览器写源或看书" |
+
+**踩坑**：`ClickEvent` 无 `stopPropagation()`，Toggle 放在 `AppListItem.trailingSlot` 里要用
+`Row().onTouch((e: TouchEvent) => e.stopPropagation())` 拦冒泡，否则切开关会同时跳进 WebServicePage。
+**验收（待真机）**：开服务 → 返回「我的」开关仍开、副标题为 `http://192.168.x.x:1122/`；
+复制按钮写剪贴板；浏览器打开按钮拉起系统浏览器；离页后服务仍在（WebServicePage 日志持续增长）。
+
+#### P0-2 规则导入预览与勾选 ✅ 2026-11-30（BUILD SUCCESSFUL，真机待验）
+
+| 文件 | 改动 |
+|---|---|
+| `pages/OnlineImportPage.ets` | `doImport()`（拉取即写库）拆成 `preparePreview()`（拉取 + 解析 + 比对）与 `confirmImport()`（只导入勾选）；新增 `ImportPreviewRow`（title/summary/exists/selected，默认 `selected = !exists`，对齐上游 `comparisonSource()`）；四类规则（替换/TXT目录/字典/httpTTS）解析成强类型数组按下标比对数据库（`findById` / `all()` id 集 / `getByName` / TTS `list()` 按 name）；预览列表用 `Checkbox({name}).select(row.selected)` + ForEach key 含 selected 保证刷新；全选/全不选；替换规则支持「设分组 / 追加到原分组」（去重合并）；确认后 `insert(...chosen)`，httpTTS 并入 `TtsEngineStore` |
+
+**踩坑**：① ArkTS `CheckboxOptions` 无 `select` 字段，须用 `.select(bool)` 属性；
+② 改 `@State` 数组元素属性不会触发刷新，`setRowSelected/selectAllRows` 末尾要 `previewRows = previewRows.slice()`；
+③ ForEach key 必须含 `selected`（否则勾选后 UI 不更新，与 §发现页 ForEach 同一教训）。
+**验收（待真机）**：订阅页点「净化规则」一键导入 → 拉取 `3f067eb2.json` → 显示 20 条、
+新增默认勾选/已存在不勾 → 全选/取消生效 → 设分组 → 确认只导勾选项 → 跳规则页可见。
+**边界**：规则页内「导入」按钮仍缺（P1-5）；本项只覆盖深链导入链路。
+
+#### P1-4 书源管理：批量发现 / 间隔体检 / 导入逐条勾选 ✅ 2026-11-30（BUILD SUCCESSFUL，真机待验）
+
+| 文件 | 改动 |
+|---|---|
+| `viewmodel/BookSourceViewModel.ets` | 新增 `setSelectedExploreEnabled(bool)`（复用单条仓库调用批量改发现开关）、`selectInterval()`（取选中项在当前可见列表最小~最大下标全选区间，纯逻辑可单测）；导入预览：`SourceImportItem` 类（name/url/status/oldName/selected）、`prepareImportPreview()`（解析+按 url 比对 existing，无旧=新增、lastUpdateTime 更大=更新、否则已存在，默认勾新增+更新）、`toggleImportItem`/`selectAllImportItems`/`selectedImportCount`/`setImportKeepName`、`confirmImportPreview()`（只导勾选，保留原名沿用库名） |
+| `pages/BookSourcePage.ets` | 多选栏改两行（高度 60→96，每行 48vp）：第二行「允许发现/禁止发现/间隔体检」；`selectIntervalAndCheck()`；导入弹窗加逐条勾选列表（Checkbox + 全选/全不选 + 状态标签）+「保留原名」开关，按钮改「解析并预览 / 确认导入 N 条」 |
+
+**未做（如实说明，非遗漏）**：
+- **体检配置面板**：上游 `CheckSourceBottomSheet` 配置的是**网络体检**（超时/线程/域名/搜索/发现/详情/目录/正文探测 + 进度取消）；
+  本工程 `BookSourceChecker` 是**离线静态字段校验**（文件头已声明），两者语义不通。强行加面板会造出"改了没反应的假开关"，
+  故不做。若要真对齐需重写网络体检层（`requestInStream`/并发/取消），属独立专项。
+- **导出上传书源服务器**：上游靠 `DirectLinkUpload` 规则 + `rule.uploadUrl` + multipart POST；
+  本工程无任何上传地址配置体系，需新建配置+上传封装，且必须真机验网络。属独立专项。
+- **加移组**已具备（`openGroupDialog` / `addGroupToUrls` / `removeGroupFromUrls`），无需新增。
+
+**验收（待真机）**：多选栏第二行三按钮；导入「解析并预览」列出 New/Update/Existing，默认勾新增+更新，
+全选/全不选生效，保留原名开关，确认只导勾选项。
+**单测**：`book_source_viewmodel_test.js` 409/410（唯一失败「名称按拼音序」是 Node 无中文 ICU 的环境差异，与本项无关）。
+
+#### P1-5 规则类补字段与校验 ✅ 2026-11-30（BUILD SUCCESSFUL + dict_panel 测试通过，真机待验）
+
+| 文件 | 改动 |
+|---|---|
+| `pages/ReplaceRulePage.ets` | 编辑弹窗新增「作用范围 / 排除范围 / 规则超时（毫秒）」三个输入；`submitEditor()` 加正则编译校验（`new RegExp(pattern)` 失败即拒绝并提示原因）+ 超时数字校验；新增 `editError` 错误条 |
+| `viewmodel/ReplaceRuleViewModel.ets` | `exportJson()` 从 7 字段补全到 13 字段（id/name/group/pattern/replacement/scope/scopeTitle/scopeContent/excludeScope/isRegex/isEnabled/timeoutMillisecond/order），导出再导入不丢字段 |
+| `viewmodel/SmallRuleViewModels.ets` | `DictRuleViewModel.save()` 加可选 `oldName` 参数：改 name（主键）时先 `deleteByName(old)` 再 `insert(new)`，修复直接 `update` 改不到旧记录的 bug |
+| `pages/DictRulePage.ets` | 编辑时记住 `fOldName`，提交时传给 `save()` |
+
+**验收（待真机）**：替换规则编辑填非法正则（如 `[` ）保存被拒并看到原因；scope/排除/超时保存后列表与再编辑一致；导出 JSON 含全部 13 字段；字典规则改名后旧名消失、新名保留其余字段。
+
+#### P1-6 设置缺项 → ⚪ 复核为误报，撤销（2026-11-30）
+
+逐项复核后发现原核对结论不成立，**不造功能/假开关**：
+- **「多角色规则」入口**：上游 `MultiRoleRuleRouteScreen` 实际是「朗读设置 hub」（只做菜单跳转：
+  声音池 / BGM池 / 变声器 / 胶囊 / TTS 引擎 / 多角色识别 / 正则以角色，见上游 Screen 全文 114 行）。
+  本工程 `VoiceSettingsPage` 已把这些入口整合齐全（云引擎 414、BGM 586、以角色正则 689、胶囊 818、
+  多角色识别 851），`SettingsPage` 的「语音设置」入口指向它。无需再加。
+- **「启用阅读记录」开关**：上游不存在该开关。`PreferKey` 只有 `readRecordDisplayMode`（显示模式），
+  设置页 `ConfigNavScreen` 也无此条目。原结论系子代理推断，撤销。
+**结论**：设置页 §13.2「已对齐主体」维持不变；本项无代码改动。
+
+#### P1-7 书签备注编辑 / 阅读记录多选删除 ✅ 2026-11-30（BUILD SUCCESSFUL，真机待验）
+
+先用只读子代理逐项复核上游源码（避免 P1-6 那种误报），把原缺口清单分成三类：
+- **本轮已落地（数据层就绪、纯静态）**：
+  | 文件 | 改动 |
+  |---|---|
+  | `viewmodel/BookmarkViewModel.ets` | `updateNote(time, note)`：按 time 找 mark，改 content，调 `BookmarkDao.update` 后重载 |
+  | `pages/BookmarkPage.ets` | 卡片加「添加/编辑备注」按钮（`onTouch stopPropagation` 防误触跳转）；`noteEditorOverlay()` TextArea 编辑弹窗 |
+  | `viewmodel/ReadRecordViewModel.ets` | `ReadRecordRow.key`（书名|作者|lastRead）；`selectedKeys/isMultiSelect`、`toggleSelect/selectAll/clearSelection/toggleMultiSelect/selectedCount`、`deleteSelected()`（按 key 匹配 entity 走 `dao.delete(...)`） |
+  | `pages/ReadRecordPage.ets` | 顶栏「多选/完成」；列表多选操作栏（已选数/全选/取消/删除）；卡片 Checkbox + 多选模式下点击切换勾选而非跳书 |
+- **转独立专项（真实缺口但工作量大/需网络）**：阅读记录 latest/aggregate/timeline 三视图、同名合并（DAO 已就绪）、修复报告（需新扫描逻辑）；缓存章节级下载/暂停/进度、书级下载控制（底层 `BookDownloader` 单任务，需多任务管理 + 真机联网）；字数重统计 tab。
+- **缺数据链路（独立专项）**：书签/笔记双 tab + 笔记搜索——上游 `book_marks` 表本工程只在 Schema 建表，无 DAO 与划线写入路径，需新建。
+- **复核为误报（撤销，不做假交互）**：「删除可恢复」上游只是"恢复删除确认提示"开关，非撤销已删记录；「日历翻月」上游热力图按数据范围渲染跨月网格，无翻月交互（上游有的是"点日期筛选"，可作新需求）。
+
+**验收（待真机）**：书签卡片「添加备注」输入保存后显示；阅读记录顶栏「多选」→ 勾选 → 全选/取消 → 删除，记录真的减少。
+
+#### P1-8 文件管理搜索/面包屑 + 关于链接 ✅ 2026-11-30（BUILD SUCCESSFUL，真机待验）
+
+先复核上游（避免误报）后落地：
+| 文件 | 改动 |
+|---|---|
+| `viewmodel/FileManageViewModel.ets` | `BreadcrumbItem` 类；`keyword` + `setKeyword` + `visibleRows()`（文件名 contains 过滤，对齐上游 SearchView）；`breadcrumbs()`（基于最长匹配分组根拆层级，根用分组标签，点任意级直达） |
+| `pages/FileManagePage.ets` | 新增 `searchBar()`（输入/清除）与 `breadcrumbBar()`（横向滚动、当前级高亮、点击 `vm.enter()`）；文件列表改 `vm.visibleRows()` |
+| `pages/AboutPage.ets` | 致谢区加「项目主页 legado」「开源许可 GPL-3.0」两个链接，`openUrl()` 走 `startAbility(viewData + browsable)` |
+
+**复核结论**：
+- 「文件分享」**误报**：上游 `file_long_click.xml` 只有删除，无分享。
+- 「贡献者详情」**误读**：上游 contributors 项是浏览器开 GitHub 项目页，无应用内列表。
+- **转专项**：点文件打开（上游 ACTION_VIEW + FileProvider，HarmonyOS 需沙箱 fileUri 授权，真机验）；
+  检查更新（上游 `AppUpdateGitHub` 查 `api.github.com/repos/HapeLee/legado-with-MD3/releases` +
+  自研 DownloadService + Android DownloadManager 装 apk；本工程需 `@kit.Request` 下载 + 拉起安装，真机验）；
+  隐私政策/许可内置 md 展示、保存日志（本工程无 backupPath 配置，宜降级为本机日志导出）。
+**验收（待真机）**：文件管理输入文件名过滤、面包屑点任意级跳转；关于页两个链接拉起浏览器。
+
+#### P0-3 AI 对话「停止生成」+ 非流式标识 ✅ 2026-11-30（BUILD SUCCESSFUL + AI 测试通过，真机待验）
+
+| 文件 | 改动 |
+|---|---|
+| `net/HttpClient.ets` | 新增 `RequestCancellation` 令牌（`cancel()` → `http.HttpRequest.destroy()`，bind/unbind 管句柄，默认 null 不影响现有调用）；`HttpRequest.cancellation` 字段；`request()` 循环取消后不重试、直接返回 error='已取消'；`perform()` 绑定令牌、catch 把 destroy 异常识别为「已取消」、finally 解绑 |
+| `ai/AiProvider.ets` | `ChatRequest.cancellation` 字段；`AiHttpTransport.postJson` 加可选 cancellation 参数并透传给 `HttpRequest`；`OpenAiCompatProvider.execute()` 传递 req.cancellation |
+| `viewmodel/AiChatViewModel.ets` | `stopGenerating()`（对齐上游 `streamingJob.cancel()`）；`send()` 创建令牌挂 req，取消时不落半截助手消息、不改标题；`wasStopped`/`isStreaming=false`/`isAwaitingReply()`；切会话 `openConversation()` 与 `backToList()` 自动停止 |
+| `pages/AiChatPage.ets` | 发送按钮生成中切「■ 停止生成」（error 色）；顶栏「生成中…（非流式）」；新增 `pendingBubble()` 进度气泡说明非流式与可停止 |
+
+**边界（诚实标注）**：底层 `@ohos.net.http` 一次返回完整 body，无 SSE 增量回调，
+故**未做真流式渲染**（上游是 OkHttp BufferedSource 真流式）。本项按交接手册降级路径交付：
+明确非流式标识 + 真正可中断的停止生成。真流式需换 `requestInStream` + SSE 分帧解析，列入后续。
+**验收（待真机）**：发送中按钮变红「■」→ 点击后请求中断、无半截回复、Toast「已停止生成」；
+切会话/返回自动停止；顶栏与进度气泡均标注「非流式」；AI 层 `run_ai_tests.sh` 全绿。
+
+#### P1-9 AI 配置：测试连接 / 拉模型 / 能力参数 / 接入调用侧 ✅ 2026-11-30（BUILD SUCCESSFUL + AI 测试通过 + 本地基线 59/62，真机待验）
+
+| 文件 | 改动 |
+|---|---|
+| `ai/AiProvider.ets` | `AiProviderConfig` 增 `modelsUrl/serviceType/topP/reasoningLevel`；`AiHttpTransport.getJson?()` + `HttpClientTransport.getJson`；`fetchModels()`/`testConnection()`（测试=拉 /models，文案对齐上游）；`AiAvailableModel.parseModelsResponse`（认 display_name/context_window 等）；`AI_PROVIDER_PRESETS`（OpenAI/DeepSeek/MiMo/OpenCode Go 四个可落地项）+ `applyAiProviderPreset()`；请求体支持配置级 topP 与 reasoning_effort（MiMo 不发、GLM 用 thinking 对象）、OpenCode 自动加 `x-opencode-session`；工厂返回具体类型以便配置页调 fetch/test |
+| `core/AiModelProfile.ets` | `AiModelParams` 增 `reasoningLevel`；`setParams/paramsOrDefaults` 读写；`applyTo()` 把 topP/推理档位盖进 AiProviderConfig |
+| `data/dao/AiChatDao.ets` | `ProviderProfileDao` 读全 `modelsUrl/modelsPath/headersJson/customHeadersJson` → `extraHeaders`，写回这些列；新增 `byId()`、`resolveForModel(modelName)`——按模型名匹配档案（modelId/displayName），用档案 providerId 选服务商并应用模型参数，找不到退回 firstEnabled |
+| `data/dao/AiProfileDao.ets` | `ModelProfileDao.importModels()`：/models 拉取结果 upsert 成模型档案，按模型名保守推断能力位，不删除手工档案 |
+| `pages/AiSettingsPage.ets` | 编辑弹窗补预设 chips、text/image 类型（`图像·未移植` 明确标识）、模型列表地址、自定义 Headers JSON、测试连接 / 拉取模型并保存按钮 + 结果状态；表单组装与落库共用 `buildConfig()`；顺手去掉右上「+」的 `.animation()`（§10 同款 API 26 点击失效隐患） |
+| `pages/AiProfilesPage.ets` | 模型档案补服务商选择、能力位 chip（chat/reasoning/vision/tools/json）、温度/topP 校验、推理档位 chip；列表展示参数；说明卡改为「已接入调用侧」 |
+| `viewmodel/AiChatViewModel.ets`、`pages/BookLorePage.ets` | 两条调用链都改走 `resolveForModel()`，请求 model 用解析后的 `cfg.model` |
+
+**踩坑**：① ArkTS 的 try/catch 变量不能写类型注解，沿用项目惯例 `catch (e)` + `(e as Error).message`；
+② `AiProviderFactory.create` 原来返回接口 `AiProvider`，配置页要调 `fetchModels/testConnection` 必须返回具体类；
+③ 能力位常量在 `core/AiModelProfile`，不在 `ai/AiProvider`（首轮 import 错）。
+**边界（诚实标注）**：Responses / Anthropic Messages / 各家 images 协议本层没有 Handler，只把 images 作为「已记录但不可调用」标记；
+自定义头优先级是「本层 extraHeaders 覆盖内建头」，上游是协议头最高，属行为差异；图像生成、真流式、任务预设按 taskType 自动选择仍未做。
+**验收（待真机）**：AI 设置新增 DeepSeek 预设 → 填 key → 测试连接显示模型数 → 拉取模型后「模型档案」页出现对应条目 →
+改温度/推理档位 → AI 对话发送，请求体带对应参数；填非法 Headers JSON 被拒；图像类型保存后标注未移植、不发起请求。
+
+#### P2-10 四页批量操作 + 排序持久化 + 高亮高级样式 ✅ 2026-11-30（BUILD SUCCESSFUL + rule_batch 14/14 + 基线 60/63，真机待验）
+
+**先复核上游再落地**：`TagGroupRule.kt` 只有 `pattern/groupName/order`（无 enabled、无样式字段），
+原交接文档「高亮分组页缺 SVG 下划线/九宫格/背景图/夜间色」是**误记** —— 这些字段属于 `HighlightRule.kt`（40 列），
+本工程实体与 DAO 早已逐列齐备，缺的只是编辑 UI。
+
+| 文件 | 改动 |
+|---|---|
+| `viewmodel/RuleBatch.ets`（新增） | 纯逻辑：`toggleKey/selectAllKeys/clearKeys/moveKey/rankOf`，全部返回新数组（@Observed 只认字段重赋值） |
+| `viewmodel/ReplaceRuleViewModel.ets` | 多选态 + `batchSetEnabled`（走 DAO `updateEnabledBatch`）+ `batchDelete` + `moveVisible`（按 sortOrder 写回，重进仍在） |
+| `viewmodel/SmallRuleViewModels.ets` | Dict/TxtToc/HighlightTag 三个 VM 同构补齐：勾选、全选/取消、批量启用/禁用/删除、moveVisible（分别写回 `sortNumber`/`serialNumber`/`order`；TXT 的 serialNumber 是上游排序字段，非章节序号） |
+| `pages/ReplaceRulePage.ets`、`TxtTocRulePage.ets`、`DictRulePage.ets`、`HighlightTagRulePage.ets` | 顶栏「多选/完成」、批量操作条（已选数/全选/取消/启用/禁用/删除）、卡片 Checkbox、多选态屏蔽单击编辑与长按删除、↑/↓ 重排按钮；ForEach key 含选中态；长按统一改 `{repeat:false,duration:450}`（§10 API 26 教训） |
+| `pages/HighlightGroupRulePage.ets` | 高亮编辑页加「高级样式」折叠区：SVG 下划线路径、下划线色/粗细/偏移、背景图路径/铺法（平铺/拉伸/裁剪/九宫格）/缩放、九宫格四边边距与手工开关、中间格左右偏移、边框色/粗细、四种夜间色；编辑时回填、保存时写回原列；未暴露的字体路径/段落间距仍保留原值 |
+
+**边界（诚实标注）**：排序用 ↑/↓ 按钮持久化，未做列表拖拽手势（四页均是 `Scroll + Column + ForEach`，
+改 List 拖拽会与长按删除/搜索态冲突，且当前真机离线无法验证手势）；不做假拖拽。
+**验收（待真机）**：任一规则页点「多选」→ 勾选 2 条 → 全选/取消 → 批量禁用 → 列表开关同步变关 →
+再批量删除条数减少；↑/↓ 后重进页面顺序保持；高亮规则编辑展开高级样式，填 SVG 路径与夜间色保存后再编辑仍回填。
+
+#### P2-11 一键导入剩余类型 + determineType 嗅探 ✅ 2026-11-30（BUILD SUCCESSFUL + qr_import 118/118 + 基线 60/63，真机待验）
+
+**先复核上游再落地**：`OnLineImportActivity.kt` 的 `else` 分支与 `importonline` 无 host 都走
+`OnLineImportViewModel.determineType()`：Content-Type 为 `application/zip` / `application/octet-stream`
+→ 按 readConfig zip 导入；其它 → 落临时 JSON 后 `BaseAssociationViewModel.importJson()` 按
+`bookSourceUrl → sourceUrl → pattern → themeName → showRule → name+rule → name+url` 顺序嗅探。
+`ReadBookConfig.configFileName` 是 **`readConfig.json`**（不是 `config.json`），已按此修正。
+
+| 文件 | 改动 |
+|---|---|
+| `core/QrImport.ets` | 新增 `KIND_DETERMINE`；`isKindSupported()` 覆盖全部已接线类型；`kindOfPath()` 未知 path 与 `importonline` 无 host 都返回 `KIND_DETERMINE`；`kindOfJsonContent()` 严格按上游 key 顺序（数组只取 `$[0]`，不匹配返回 unknown）；裸 JSON 扫码按嗅探结果分类型 |
+| `net/HttpClient.ets` | `StrResponse.bytes?: Uint8Array`；`perform()` 保存 ArrayBuffer 原始字节，供 readConfig zip 使用；文本请求行为不变 |
+| `pages/OnlineImportPage.ets` | 进入页面即自动下载/解析；新增 `themeConfigsFromJson()`（上游 `ThemeConfigStore.Config` 的 `themeName` + `primaryColor` → 种子色）、主题预览勾选与保存/换肤、readConfig zip 解压 + `readConfig.json` → `ReaderSettings` 落盘、addToBookshelf 跳书源匹配、`determineImportKind()` 嗅探；`#requestWithoutUA` 现在真的带 `User-Agent: null`；保留「重新导入」按钮 |
+| `pages/BookSourcePage.ets` | `aboutToAppear()` 读 `openBookUrl` 深链，书源加载完自动 `openBookByUrl()`；扫码裸 JSON 以 `{text, kind}` 转给在线导入页；顺手清掉一处重复 `@Builder` |
+| `test/qr_import_test.js` | 新增 §11：Content-Type、7 种 JSON key 嗅探顺序、数组首元素、页面源码接线断言；原 §3/§4/§8 更新为「全部已接线类型都支持」 |
+
+**边界（诚实标注）**：readConfig 只映射字号/行距(/行距增量换算)/段距/字距/页边距/首行缩进/背景档位；
+上游字体文件、背景图、高亮规则资源不导入；主题只取一个主色种子生成 `CUSTOM#` 配色，
+不导入上游 `ThemeExportData` 的整包视觉参数；批量 zip（外层套多个单样式 zip）只处理顶层 `readConfig.json`。
+**踩坑**：① 上游配置文件名是 `readConfig.json`，`config.json` 会解包失败；
+② `BookSourcePage.ets` 有一处残留的重复 `@Builder`，补深链后才暴露，已删；
+③ 重试按钮原调用旧方法 `preparePreview()`，重构成 `prepareImport()` 后 ArkTS 直接报属性不存在，已统一。
+**验收（待真机）**：订阅页点主题链接 → 预览主题列表 → 勾选后自定义主题页出现该配色并即时换肤；
+点 readConfig → 显示「已导入阅读排版配置」，进阅读设置字号/行距已变；点 addToBookshelf →
+匹配到书源后打开书籍详情；造一个 `importonline` 无 host 的链接 → 按响应 Content-Type 自动走排版或 JSON 导入。
+
+#### P2-12 AI 消息操作 + 关于保存日志 ✅ 2026-11-30（BUILD SUCCESSFUL + AI 测试 246/246 + 基线 60/63，真机待验）
+
+**先复核上游再落地**：`AiChatContract.kt` 的 `AiChatIntent` 明确有 `RegenerateMessage` /
+`RenameConversation`；`AiChatViewModel.regenerateMessage()` 用 `parentMessageId` 找父提问、
+`historyBeforeParent` 组历史、`saveRegeneratedMessage()` 落新分支，UI 只观察 `isSelected=1` 的消息。
+`AiChatMessageUi.reasoning` 来自 `parts.reasoningContent()`；`AboutIntent.SaveLog` 导出日志文件。
+
+| 文件 | 改动 |
+|---|---|
+| `data/dao/AiChatDao.ets` | `byConversationSelected()`（只取 isSelected=1）、`unselectBranches(parentMessageId)`、`setSelected(id, bool)`；复用已有 9 列分支字段，不改表结构 |
+| `viewmodel/AiChatViewModel.ets` | `ChatBubble` 补 reasoning/parentMessageId/branchIndex；`reasoningOfParts()` + `partsOfMessage()`（reasoning 分段不污染正文）；`regenerateMessage()` 按父提问组历史、旧分支取消选中、新分支落库；`renameConversation()`、`visibleConversations()` 搜索过滤；发送时写入 parentMessageId 与 reasoning |
+| `pages/AiChatPage.ets` | 气泡内「复制」+「重新生成」+「展开/收起思考过程」+「第 N 版」；会话列表搜索框（VM 纯过滤）；当前会话「重命名」弹窗；复制走 pasteboard，不假装有工具轨迹 |
+| `pages/AboutPage.ets` | 诊断卡新增「保存日志」：`flush()` 后汇总 app.log + app.1~3.log，经 `DocumentViewPicker.save` 由用户选落点；没有日志时如实提示需先开「详细日志」 |
+| `test/ai_provider_test.js` | 新增 §20：源码接线断言 + `parseChatResponse()` 的 reasoning_content 解析 |
+
+**边界（诚实标注）**：重新生成只做新分支落库 + 默认选中，不做上游的分支切换 UI（`<n/m>` 翻页）；
+思考过程是非流式响应里一次性返回的 `reasoning_content`，不是真流式 token；工具调用轨迹
+（toolTrace）本工程 provider 没有 Handler，不伪造；保存日志只导文本日志，不做 heap dump。
+**踩坑**：ArkTS 禁止无类型对象字面量，`partsOfMessage()` 里的分段必须显式声明 `ChatMessagePart` 类。
+**验收（待真机）**：进 AI 对话 → 发一条含思考的模型回复 → 气泡出现「展开思考过程」且正文不含思考文本；
+点「复制」粘贴得到正文；点「重新生成」→ 显示「第 2 版」且正文更新；会话列表搜索标题能过滤；
+当前会话点「重命名」保存后列表标题变化；关于页点「保存日志」选择位置后得到 txt 文件。

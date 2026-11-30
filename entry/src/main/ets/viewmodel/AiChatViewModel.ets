@@ -7,10 +7,14 @@
  * 能力边界（诚实标注）：
  *   · 会话与消息读写真实表（ai_chat_conversations / ai_chat_messages）
  *   · 发送消息走 ai/AiProvider 的 OpenAI 兼容链路（AiProviderFactory → provider.chat）
- *   · **服务商配置来自 ai_provider_profiles 表**；本工程暂未做「设置 → AI」配置界面，
- *     所以首次使用会提示「尚未配置服务商」而不是静默失败或假装回复
- *   · 模型名存 preferences（PREF_AI_CHAT_MODEL），因为上游的 model 来自 ai_model_profiles，
- *     本工程该表的 UI 也未做，先用一个可填的模型名把链路打通
+ *   · **服务商配置来自 ai_provider_profiles 表**；未配置时提示「尚未配置服务商」而不是静默失败
+ *   · 默认模型名存 preferences（PREF_AI_CHAT_MODEL）；发消息时按这个名字匹配
+ *     ai_model_profiles 档案（modelId 或 displayName），应用其服务商 / 温度 / topP /
+ *     输出上限 / 推理档位（ProviderProfileDao.resolveForModel）。档案不存在时退回旧行为。
+ *
+ * P2-12 补齐：reasoning_content 作为 partsJson 的 reasoning 分段落库并展示；
+ * 重新生成按上游 parentMessageId / branchIndex / isSelected 落新分支（不删旧版），
+ * UI 只加载 isSelected=1 的消息；会话列表搜索与重命名均为纯 UI 状态 + DAO updateTitle。
  *
  * 为什么不在 VM 里拼 SSE 流式：provider.chat() 是非流式完整回复，先保证可用与可测；
  * 流式需要与 UI 增量刷新配合，属于下一步。
@@ -23,6 +27,7 @@ import { AiChatConversation } from '../core/AiChatConversation';
 import { AiChatMessage } from '../core/AiChatMessage';
 import { AiProviderConfig, AiProviderFactory, ChatRequest, ChatResponse } from '../ai/AiProvider';
 import { ChatRole, PromptMessage } from '../ai/PromptBuilder';
+import { RequestCancellation } from '../net/HttpClient';
 import { AppPrefs } from '../utils/AppPrefs';
 
 /** 模型名在 preferences 里的键 */
@@ -36,17 +41,27 @@ export class ChatBubble {
   /** 'user' / 'assistant' */
   role: string = '';
   text: string = '';
+  /** 模型返回的思考过程（DeepSeek-R1 / GLM reasoning_content），可能为空 */
+  reasoning: string = '';
   /** 时间展示（HH:mm） */
   timeText: string = '';
   /** 是否是我方 */
   isMine: boolean = false;
+  /** 父用户消息 id（重新生成分支用） */
+  parentMessageId: string = '';
+  /** 第几版回答（0 = 首版） */
+  branchIndex: number = 0;
 
-  constructor(id: string, role: string, text: string, timeText: string, isMine: boolean) {
+  constructor(id: string, role: string, text: string, timeText: string, isMine: boolean,
+    reasoning: string = '', parentMessageId: string = '', branchIndex: number = 0) {
     this.id = id;
     this.role = role;
     this.text = text;
     this.timeText = timeText;
     this.isMine = isMine;
+    this.reasoning = reasoning;
+    this.parentMessageId = parentMessageId;
+    this.branchIndex = branchIndex;
   }
 }
 
@@ -59,6 +74,10 @@ function textOfParts(partsJson: string): string {
     const arr: Record<string, ESObject>[] = JSON.parse(partsJson) as Record<string, ESObject>[];
     const buf: string[] = [];
     for (let i = 0; i < arr.length; i++) {
+      const kind: ESObject = arr[i]['type'];
+      if (kind !== undefined && kind !== 'text') {
+        continue;
+      }
       const t: ESObject = arr[i]['text'];
       if (typeof t === 'string') {
         buf.push(t as string);
@@ -71,9 +90,49 @@ function textOfParts(partsJson: string): string {
   }
 }
 
-/** 纯文本 → partsJson */
-function partsOfText(text: string): string {
-  return JSON.stringify([{ type: 'text', text: text }]);
+/** partsJson 里的 reasoning 分段 → 纯文本（本工程新增，上游是 AiMessagePart.Reasoning） */
+export function reasoningOfParts(partsJson: string): string {
+  if (partsJson.length === 0 || partsJson === '[]') {
+    return '';
+  }
+  try {
+    const arr: Record<string, ESObject>[] = JSON.parse(partsJson) as Record<string, ESObject>[];
+    const buf: string[] = [];
+    for (let i = 0; i < arr.length; i++) {
+      const kind: ESObject = arr[i]['type'];
+      if (kind !== 'reasoning') {
+        continue;
+      }
+      const t: ESObject = arr[i]['text'];
+      if (typeof t === 'string') {
+        buf.push(t as string);
+      }
+    }
+    return buf.join('\n');
+  } catch (e) {
+    return '';
+  }
+}
+
+/** partsJson 的一个分段（ArkTS 不允许无类型对象字面量，显式声明） */
+class ChatMessagePart {
+  type: string = '';
+  text: string = '';
+
+  constructor(type: string, text: string) {
+    this.type = type;
+    this.text = text;
+  }
+}
+
+/** 正文 + 思考过程 → partsJson（reasoning 段不参与 textOfParts，正文展示不受影响） */
+export function partsOfMessage(text: string, reasoning: string): string {
+  const parts: ChatMessagePart[] = [];
+  parts.push(new ChatMessagePart('text', text));
+  if (reasoning.length > 0) {
+    parts.push(new ChatMessagePart('reasoning', reasoning));
+  }
+  return JSON.stringify(parts);
 }
 
 function hhmm(ms: number): string {
@@ -92,6 +151,8 @@ export class AiChatViewModel {
   /* ── 数据 ── */
 
   conversations: AiChatConversation[] = [];
+  /** 会话列表搜索词（只按标题过滤，不落库） */
+  conversationSearch: string = '';
   bubbles: ChatBubble[] = [];
 
   /** 当前打开的会话 id（'' = 停在会话列表） */
@@ -105,6 +166,21 @@ export class AiChatViewModel {
 
   isLoading: boolean = false;
   isSending: boolean = false;
+  /** 当前生成的取消令牌（null = 没在生成），对齐上游 streamingJob?.cancel() */
+  private cancellation: RequestCancellation | null = null;
+  /** 是否以「停止生成」结束（UI 据此提示，不伪装成正常回复） */
+  wasStopped: boolean = false;
+  /** 底层为非流式（一次返回完整 body），如实告知 UI */
+  isStreaming: boolean = false;
+
+  /** 正在生成且最后一条是我方消息 → UI 显示「生成中」占位气泡 */
+  isAwaitingReply(): boolean {
+    if (!this.isSending || this.wasStopped || this.bubbles.length === 0) {
+      return false;
+    }
+    return this.bubbles[this.bubbles.length - 1].isMine;
+  }
+
   loadError: string = '';
   loadedOnce: boolean = false;
   lastMessage: string = '';
@@ -146,6 +222,49 @@ export class AiChatViewModel {
 
   static reasonOf(raw: Object): string {
     return raw instanceof Error ? raw.message : String(raw);
+  }
+
+  /** 会话列表搜索：标题包含即可（大小写不敏感），空词返回全部 */
+  visibleConversations(): AiChatConversation[] {
+    const key: string = this.conversationSearch.trim().toLowerCase();
+    if (key.length === 0) {
+      return this.conversations;
+    }
+    const out: AiChatConversation[] = [];
+    for (let i = 0; i < this.conversations.length; i++) {
+      const c: AiChatConversation = this.conversations[i];
+      if (c.title.toLowerCase().indexOf(key) >= 0) {
+        out.push(c);
+      }
+    }
+    return out;
+  }
+
+  /** 重新读取当前会话选中的消息分支（上游 observeSelectedMessages 的等价） */
+  private async reloadActiveMessages(): Promise<void> {
+    const list: AiChatMessage[] = await this.requireMsg().byConversationSelected(this.activeId);
+    const bubbles: ChatBubble[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const m: AiChatMessage = list[i];
+      const isMine: boolean = m.role === 'user';
+      bubbles.push(new ChatBubble(m.id, m.role, textOfParts(m.partsJson), hhmm(m.createdAt),
+        isMine, reasoningOfParts(m.partsJson), m.parentMessageId, m.branchIndex));
+    }
+    this.bubbles = bubbles;
+  }
+
+  /**
+   * 停止生成（对齐上游 AiChatIntent.StopGenerating → streamingJob?.cancel()）。
+   * 取消底层 HTTP 请求；已落库的用户消息保留，不落半截助手消息（非流式拿不到部分文本）。
+   */
+  stopGenerating(): void {
+    const token: RequestCancellation | null = this.cancellation;
+    if (token === null || !this.isSending) {
+      return;
+    }
+    token.cancel();
+    this.wasStopped = true;
+    this.lastMessage = '已停止生成';
   }
 
   /* ── 初始化 ── */
@@ -214,18 +333,14 @@ export class AiChatViewModel {
 
   /** 打开会话，加载消息 */
   async openConversation(id: string, title: string): Promise<void> {
+    // 上游 selectConversation 会 cancel streamingJob：切走就别让旧回复写进新会话
+    if (this.isSending) {
+      this.stopGenerating();
+    }
     this.activeId = id;
     this.activeTitle = title;
     try {
-      const list: AiChatMessage[] = await this.requireMsg().byConversation(id);
-      const bubbles: ChatBubble[] = [];
-      for (let i = 0; i < list.length; i++) {
-        const m: AiChatMessage = list[i];
-        const isMine: boolean = m.role === 'user';
-        bubbles.push(new ChatBubble(m.id, m.role, textOfParts(m.partsJson),
-          hhmm(m.createdAt), isMine));
-      }
-      this.bubbles = bubbles;
+      await this.reloadActiveMessages();
     } catch (raw) {
       this.lastMessage = `加载消息失败：${AiChatViewModel.reasonOf(raw)}`;
     }
@@ -233,10 +348,34 @@ export class AiChatViewModel {
 
   /** 返回会话列表 */
   backToList(): void {
+    if (this.isSending) {
+      this.stopGenerating();
+    }
     this.activeId = '';
     this.activeTitle = '';
     this.bubbles = [];
     this.draft = '';
+  }
+
+  /** 重命名会话（对齐上游 RenameConversation） */
+  async renameConversation(id: string, title: string): Promise<boolean> {
+    const next: string = title.trim();
+    if (id.length === 0 || next.length === 0) {
+      this.lastMessage = '标题不能为空';
+      return false;
+    }
+    try {
+      await this.requireConv().updateTitle(id, next, Date.now());
+      this.conversations = await this.requireConv().all();
+      if (this.activeId === id) {
+        this.activeTitle = next;
+      }
+      this.lastMessage = '已重命名';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `重命名失败：${AiChatViewModel.reasonOf(raw)}`;
+      return false;
+    }
   }
 
   async deleteConversation(id: string): Promise<boolean> {
@@ -281,7 +420,7 @@ export class AiChatViewModel {
 
     let cfg: AiProviderConfig | null = null;
     try {
-      cfg = await this.providerDao.firstEnabled();
+      cfg = await this.providerDao.resolveForModel(this.modelName);
     } catch (raw) {
       this.lastMessage = `读取服务商配置失败：${AiChatViewModel.reasonOf(raw)}`;
       return false;
@@ -296,6 +435,10 @@ export class AiChatViewModel {
     }
 
     this.isSending = true;
+    this.wasStopped = false;
+    this.lastMessage = '';
+    const token: RequestCancellation = new RequestCancellation();
+    this.cancellation = token;
     const now: number = Date.now();
     try {
       // 1. 落库用户消息
@@ -303,7 +446,7 @@ export class AiChatViewModel {
       userMsg.id = `m_${now}_u`;
       userMsg.conversationId = this.activeId;
       userMsg.role = 'user';
-      userMsg.partsJson = partsOfText(text);
+      userMsg.partsJson = partsOfMessage(text, '');
       userMsg.createdAt = now;
       await this.requireMsg().insert(userMsg);
       this.bubbles = this.bubbles.concat([new ChatBubble(userMsg.id, 'user', text, hhmm(now), true)]);
@@ -311,7 +454,8 @@ export class AiChatViewModel {
 
       // 2. 组装历史（含刚发的一条）
       const req: ChatRequest = new ChatRequest();
-      req.model = this.modelName;
+      req.model = cfg.model.length > 0 ? cfg.model : this.modelName;
+      req.cancellation = token;
       const msgs: PromptMessage[] = [];
       for (let i = 0; i < this.bubbles.length; i++) {
         const b: ChatBubble = this.bubbles[i];
@@ -320,9 +464,14 @@ export class AiChatViewModel {
       }
       req.messages = msgs;
 
-      // 3. 调用
+      // 3. 调用（非流式：一次拿完整回复；令牌让「停止生成」能中断底层请求）
       const provider = AiProviderFactory.create(cfg);
       const resp: ChatResponse = await provider.chat(req);
+      if (token.cancelled || this.wasStopped) {
+        // 停止生成：用户消息已落库，但不落半截助手消息，也不改会话标题
+        this.lastMessage = '已停止生成';
+        return false;
+      }
       const replyText: string = resp.hasText() ? resp.text : '(模型返回空内容)';
       const replyAt: number = Date.now();
 
@@ -331,13 +480,16 @@ export class AiChatViewModel {
       botMsg.id = `m_${replyAt}_a`;
       botMsg.conversationId = this.activeId;
       botMsg.role = 'assistant';
-      botMsg.partsJson = partsOfText(replyText);
+      botMsg.partsJson = partsOfMessage(replyText, resp.reasoning);
       botMsg.createdAt = replyAt;
       botMsg.thinkingDuration = replyAt - now;
+      botMsg.parentMessageId = userMsg.id;
+      botMsg.branchIndex = 0;
       await this.requireMsg().insert(botMsg);
 
       this.bubbles = this.bubbles.concat([
-        new ChatBubble(botMsg.id, 'assistant', replyText, hhmm(replyAt), false)
+        new ChatBubble(botMsg.id, 'assistant', replyText, hhmm(replyAt), false,
+          resp.reasoning, userMsg.id, 0)
       ]);
 
       // 5. 首条消息把会话名改成提问摘要
@@ -352,10 +504,135 @@ export class AiChatViewModel {
       this.lastMessage = '';
       return true;
     } catch (raw) {
-      this.lastMessage = `发送失败：${AiChatViewModel.reasonOf(raw)}`;
+      if (token.cancelled || this.wasStopped) {
+        this.lastMessage = '已停止生成';
+      } else {
+        this.lastMessage = `发送失败：${AiChatViewModel.reasonOf(raw)}`;
+      }
       return false;
     } finally {
       this.isSending = false;
+      if (this.cancellation === token) {
+        this.cancellation = null;
+      }
+    }
+  }
+
+  /**
+   * 重新生成一条助手回复（对齐上游 RegenerateMessage）。
+   * 不删除旧版本：旧分支置为未选中，新分支作为同一父消息下的下一版落库。
+   * 历史只包含父用户消息之前的内容，语义与上游 historyBeforeParent 一致。
+   */
+  async regenerateMessage(messageId: string): Promise<boolean> {
+    if (this.isSending) {
+      this.lastMessage = '正在生成中，请先停止';
+      return false;
+    }
+    let targetIndex: number = -1;
+    for (let i = 0; i < this.bubbles.length; i++) {
+      if (this.bubbles[i].id === messageId) {
+        targetIndex = i;
+        break;
+      }
+    }
+    if (targetIndex < 0 || this.bubbles[targetIndex].role !== 'assistant') {
+      this.lastMessage = '只能重新生成助手的回复';
+      return false;
+    }
+    const old: ChatBubble = this.bubbles[targetIndex];
+    let parentIndex: number = -1;
+    for (let i = 0; i < this.bubbles.length; i++) {
+      if (this.bubbles[i].id === old.parentMessageId) {
+        parentIndex = i;
+        break;
+      }
+    }
+    if (parentIndex < 0) {
+      // 老数据没有 parentMessageId：向前找最近一条用户消息
+      for (let i = targetIndex - 1; i >= 0; i--) {
+        if (this.bubbles[i].role === 'user') {
+          parentIndex = i;
+          break;
+        }
+      }
+    }
+    if (parentIndex < 0 || this.bubbles[parentIndex].role !== 'user') {
+      this.lastMessage = '找不到这条回复对应的提问';
+      return false;
+    }
+    if (this.providerDao === null) {
+      this.lastMessage = 'AI 数据层未就绪';
+      return false;
+    }
+    let cfg: AiProviderConfig | null = null;
+    try {
+      cfg = await this.providerDao.resolveForModel(this.modelName);
+    } catch (raw) {
+      this.lastMessage = `读取服务商配置失败：${AiChatViewModel.reasonOf(raw)}`;
+      return false;
+    }
+    if (cfg === null || this.modelName.length === 0) {
+      this.lastMessage = '尚未配置 AI 服务商或模型名';
+      return false;
+    }
+
+    const parent: ChatBubble = this.bubbles[parentIndex];
+    const msgs: PromptMessage[] = [];
+    for (let i = 0; i < parentIndex; i++) {
+      const b: ChatBubble = this.bubbles[i];
+      const role: ChatRole = b.role === 'user' ? ChatRole.USER : ChatRole.ASSISTANT;
+      msgs.push(new PromptMessage(role, b.text));
+    }
+    msgs.push(new PromptMessage(ChatRole.USER, parent.text));
+
+    this.isSending = true;
+    this.wasStopped = false;
+    this.lastMessage = '';
+    const token: RequestCancellation = new RequestCancellation();
+    this.cancellation = token;
+    const startedAt: number = Date.now();
+    try {
+      const req: ChatRequest = new ChatRequest();
+      req.model = cfg.model.length > 0 ? cfg.model : this.modelName;
+      req.messages = msgs;
+      req.cancellation = token;
+      const resp: ChatResponse = await AiProviderFactory.create(cfg).chat(req);
+      if (token.cancelled || this.wasStopped) {
+        this.lastMessage = '已停止生成';
+        return false;
+      }
+      const replyText: string = resp.hasText() ? resp.text : '(模型返回空内容)';
+      const replyAt: number = Date.now();
+      const branch: number = old.branchIndex + 1;
+      const botMsg: AiChatMessage = new AiChatMessage();
+      botMsg.id = `m_${replyAt}_a_r${branch}`;
+      botMsg.conversationId = this.activeId;
+      botMsg.role = 'assistant';
+      botMsg.partsJson = partsOfMessage(replyText, resp.reasoning);
+      botMsg.createdAt = replyAt;
+      botMsg.thinkingDuration = replyAt - startedAt;
+      botMsg.parentMessageId = parent.id;
+      botMsg.branchIndex = branch;
+      botMsg.isSelected = true;
+      await this.requireMsg().unselectBranches(parent.id);
+      await this.requireMsg().insert(botMsg);
+      await this.reloadActiveMessages();
+      await this.requireConv().touch(this.activeId, replyAt);
+      this.conversations = await this.requireConv().all();
+      this.lastMessage = `已重新生成（第 ${branch + 1} 版）`;
+      return true;
+    } catch (raw) {
+      if (token.cancelled || this.wasStopped) {
+        this.lastMessage = '已停止生成';
+      } else {
+        this.lastMessage = `重新生成失败：${AiChatViewModel.reasonOf(raw)}`;
+      }
+      return false;
+    } finally {
+      this.isSending = false;
+      if (this.cancellation === token) {
+        this.cancellation = null;
+      }
     }
   }
 }

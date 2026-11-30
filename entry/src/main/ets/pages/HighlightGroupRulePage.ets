@@ -7,8 +7,8 @@
  *   · 本页分组规则 = 书带某类标签时自动归入哪个分组（tag_group_rules 表）
  * 后两张表此前只有 DDL 与实体类，既没 DAO 也没页面，等于用户设不了。
  *
- * 诚实边界（上游有、本页没暴露）：SVG 下划线路径、九宫格手工切片、背景图、
- * 夜间专用色。这些列在数据层是完整的（RuleStyleDao 逐列读写），只是没有可视化编辑器。
+ * 高级样式（SVG 下划线、背景图/九宫格、夜间色）在数据层完整，本页「高级样式」折叠区已逐项暴露；
+ * 未在 UI 暴露的剩余列：自定义字体路径、段落间距、命中段长度偏移（可后续按同一折叠区扩展）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
@@ -20,8 +20,10 @@ import {
 } from '../data/dao/RuleStyleDao';
 import { HighlightRule, HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY,
   HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_SOLID, HIGHLIGHT_UNDERLINE_DASHED,
-  HIGHLIGHT_UNDERLINE_WAVY, HIGHLIGHT_UNDERLINE_DOUBLE,
-  HIGHLIGHT_UNDERLINE_STRIKE } from '../core/HighlightRule';
+  HIGHLIGHT_UNDERLINE_WAVY, HIGHLIGHT_UNDERLINE_DOUBLE, HIGHLIGHT_UNDERLINE_SVG,
+  HIGHLIGHT_UNDERLINE_STRIKE, HIGHLIGHT_UNDERLINE_GLOW,
+  HIGHLIGHT_BG_FIT_TILE, HIGHLIGHT_BG_FIT_STRETCH, HIGHLIGHT_BG_FIT_CROP,
+  HIGHLIGHT_BG_FIT_NINE_SLICE } from '../core/HighlightRule';
 import { TagGroupRule } from '../core/TagGroupRule';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -40,12 +42,21 @@ const BG_COLORS: number[] = [0xFFFFF59D, 0xFFB2DFDB, 0xFFFFCCBC, 0xFFE1BEE7, 0xF
 
 const TARGET_LABELS: string[] = ['全部', '标题', '正文'];
 const TARGET_VALUES: number[] = [HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY];
-const UNDERLINE_LABELS: string[] = ['无', '实线', '虚线', '波浪', '双线', '删除线'];
+const UNDERLINE_LABELS: string[] = ['无', '实线', '虚线', '波浪', '双线', 'SVG', '删除线', '发光'];
 const UNDERLINE_VALUES: number[] = [HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_SOLID,
   HIGHLIGHT_UNDERLINE_DASHED, HIGHLIGHT_UNDERLINE_WAVY, HIGHLIGHT_UNDERLINE_DOUBLE,
-  HIGHLIGHT_UNDERLINE_STRIKE];
+  HIGHLIGHT_UNDERLINE_SVG, HIGHLIGHT_UNDERLINE_STRIKE, HIGHLIGHT_UNDERLINE_GLOW];
+const BG_FIT_LABELS: string[] = ['平铺', '拉伸', '裁剪', '九宫格'];
+const BG_FIT_VALUES: number[] = [HIGHLIGHT_BG_FIT_TILE, HIGHLIGHT_BG_FIT_STRETCH,
+  HIGHLIGHT_BG_FIT_CROP, HIGHLIGHT_BG_FIT_NINE_SLICE];
 const WEIGHT_LABELS: string[] = ['常规', '中等', '加粗'];
 const WEIGHT_VALUES: number[] = [400, 500, 700];
+
+/** 宽松数字输入：空/非法值回退默认，避免样式字段把整条规则存坏 */
+function numberOf(text: string, fallback: number): number {
+  const n: number = Number.parseFloat(text.trim());
+  return Number.isFinite(n) ? n : fallback;
+}
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -82,6 +93,28 @@ struct HighlightGroupRulePage {
   @State private hlRadius: string = '4';
   @State private hlTextColor: number = 0;
   @State private hlBgColor: number = 0;
+  /* 高级样式（折叠区） */
+  @State private showAdvanced: boolean = false;
+  @State private hlUnderlineSvg: string = '';
+  @State private hlUnderlineColor: number = 0;
+  @State private hlUnderlineWidth: string = '1';
+  @State private hlUnderlineOffset: string = '2';
+  @State private hlBgImage: string = '';
+  @State private hlBgFit: number = HIGHLIGHT_BG_FIT_TILE;
+  @State private hlBgScale: string = '1';
+  @State private hlNpLeft: string = '0.1';
+  @State private hlNpRight: string = '0.1';
+  @State private hlNpTop: string = '0.1';
+  @State private hlNpBottom: string = '0.1';
+  @State private hlNpManual: boolean = true;
+  @State private hlBgLenLeft: string = '0';
+  @State private hlBgLenRight: string = '0';
+  @State private hlBorderColor: number = 0;
+  @State private hlBorderWidth: string = '1';
+  @State private hlTextNight: number = 0;
+  @State private hlBgNight: number = 0;
+  @State private hlBorderNight: number = 0;
+  @State private hlUnderlineNight: number = 0;
 
   private hlDao: HighlightRuleDao | null = null;
   private tagDao: TagGroupRuleDao | null = null;
@@ -181,6 +214,26 @@ struct HighlightGroupRulePage {
     this.hlRadius = '4';
     this.hlTextColor = 0;
     this.hlBgColor = 0;
+    this.hlUnderlineSvg = '';
+    this.hlUnderlineColor = 0;
+    this.hlUnderlineWidth = '1';
+    this.hlUnderlineOffset = '2';
+    this.hlBgImage = '';
+    this.hlBgFit = HIGHLIGHT_BG_FIT_TILE;
+    this.hlBgScale = '1';
+    this.hlNpLeft = '0.1';
+    this.hlNpRight = '0.1';
+    this.hlNpTop = '0.1';
+    this.hlNpBottom = '0.1';
+    this.hlNpManual = true;
+    this.hlBgLenLeft = '0';
+    this.hlBgLenRight = '0';
+    this.hlBorderColor = 0;
+    this.hlBorderWidth = '1';
+    this.hlTextNight = 0;
+    this.hlBgNight = 0;
+    this.hlBorderNight = 0;
+    this.hlUnderlineNight = 0;
   }
 
   private editHl(rule: HighlightRule): void {
@@ -196,6 +249,27 @@ struct HighlightGroupRulePage {
     this.hlRadius = `${Math.round(rule.borderRadius)}`;
     this.hlTextColor = rule.textColor === undefined ? 0 : rule.textColor;
     this.hlBgColor = rule.bgColor === undefined ? 0 : rule.bgColor;
+    this.hlUnderlineSvg = rule.underlineSvgPath;
+    this.hlUnderlineColor = rule.underlineColor === undefined ? 0 : rule.underlineColor;
+    this.hlUnderlineWidth = `${rule.underlineWidth}`;
+    this.hlUnderlineOffset = `${rule.underlineOffset}`;
+    this.hlBgImage = rule.bgImage;
+    this.hlBgFit = rule.bgImageFit;
+    this.hlBgScale = `${rule.bgImageScale}`;
+    this.hlNpLeft = `${rule.npLeft}`;
+    this.hlNpRight = `${rule.npRight}`;
+    this.hlNpTop = `${rule.npTop}`;
+    this.hlNpBottom = `${rule.npBottom}`;
+    this.hlNpManual = rule.manualNineSlice;
+    this.hlBgLenLeft = `${rule.bgLengthOffsetLeft}`;
+    this.hlBgLenRight = `${rule.bgLengthOffsetRight}`;
+    this.hlBorderColor = rule.borderColor === undefined ? 0 : rule.borderColor;
+    this.hlBorderWidth = `${rule.borderWidth}`;
+    this.hlTextNight = rule.textColorNight === undefined ? 0 : rule.textColorNight;
+    this.hlBgNight = rule.bgColorNight === undefined ? 0 : rule.bgColorNight;
+    this.hlBorderNight = rule.borderColorNight === undefined ? 0 : rule.borderColorNight;
+    this.hlUnderlineNight = rule.underlineColorNight === undefined ? 0 : rule.underlineColorNight;
+    this.showAdvanced = true;
   }
 
   private async saveHlRule(): Promise<void> {
@@ -207,7 +281,7 @@ struct HighlightGroupRulePage {
       ToastHelper.short('名称和匹配内容都不能为空');
       return;
     }
-    // 编辑已有规则时保留本页未暴露的字段（SVG 路径、夜间色、九宫格等）
+    // 编辑已有规则时保留本页未暴露的字段（字体路径 / 段落间距等）
     let rule: HighlightRule | null = null;
     if (this.editingHlId.length > 0) {
       rule = await dao.byId(this.editingHlId);
@@ -228,9 +302,26 @@ struct HighlightGroupRulePage {
     rule.borderRadius = Number.isFinite(radius) ? radius : 4;
     rule.textColor = this.hlTextColor === 0 ? undefined : this.hlTextColor;
     rule.bgColor = this.hlBgColor === 0 ? undefined : this.hlBgColor;
-    if (rule.underlineColor === undefined) {
-      rule.underlineColor = rule.textColor;
-    }
+    rule.underlineSvgPath = this.hlUnderlineSvg.trim();
+    rule.underlineColor = this.hlUnderlineColor === 0 ? undefined : this.hlUnderlineColor;
+    rule.underlineWidth = numberOf(this.hlUnderlineWidth, 1);
+    rule.underlineOffset = numberOf(this.hlUnderlineOffset, 2);
+    rule.bgImage = this.hlBgImage.trim();
+    rule.bgImageFit = this.hlBgFit;
+    rule.bgImageScale = numberOf(this.hlBgScale, 1);
+    rule.npLeft = numberOf(this.hlNpLeft, 0.1);
+    rule.npRight = numberOf(this.hlNpRight, 0.1);
+    rule.npTop = numberOf(this.hlNpTop, 0.1);
+    rule.npBottom = numberOf(this.hlNpBottom, 0.1);
+    rule.manualNineSlice = this.hlNpManual;
+    rule.bgLengthOffsetLeft = numberOf(this.hlBgLenLeft, 0);
+    rule.bgLengthOffsetRight = numberOf(this.hlBgLenRight, 0);
+    rule.borderColor = this.hlBorderColor === 0 ? undefined : this.hlBorderColor;
+    rule.borderWidth = numberOf(this.hlBorderWidth, 1);
+    rule.textColorNight = this.hlTextNight === 0 ? undefined : this.hlTextNight;
+    rule.bgColorNight = this.hlBgNight === 0 ? undefined : this.hlBgNight;
+    rule.borderColorNight = this.hlBorderNight === 0 ? undefined : this.hlBorderNight;
+    rule.underlineColorNight = this.hlUnderlineNight === 0 ? undefined : this.hlUnderlineNight;
     try {
       await dao.upsert(rule);
       await this.reload();
@@ -378,6 +469,154 @@ struct HighlightGroupRulePage {
       }, (label: string, i: number) => `${label}-${i}`)
     }
     .width('100%')
+  }
+
+  /** 颜色候选行：0 表示「不设置」（夜间色 undefined ≡ 跟随浅色） */
+  @Builder
+  colorRow(label: string, current: number, onPick: (c: number) => void) {
+    Column() {
+      Text(label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 4 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(TEXT_COLORS, (c: number, i: number) => {
+          Column()
+            .width(24)
+            .height(24)
+            .responseRegion({ x: 0, y: -10, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+            .borderRadius(12)
+            .backgroundColor(c)
+            .borderWidth(current === c ? 2 : 0)
+            .borderColor(this.colors.primary)
+            .margin({ right: 6, bottom: 6 })
+            .onClick((): void => {
+              onPick(c);
+            })
+        }, (c: number, i: number) => `${label}-${i}`)
+        Text('不设')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .onClick((): void => {
+            onPick(0);
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .margin({ top: 8 })
+  }
+
+  @Builder
+  advancedStyles() {
+    Column() {
+      Row() {
+        Text(this.showAdvanced ? '高级样式 ▴' : '高级样式 ▾（SVG / 背景图 / 九宫格 / 夜间色）')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.tertiary)
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .onClick((): void => {
+        this.showAdvanced = !this.showAdvanced;
+      })
+
+      if (this.showAdvanced) {
+        this.fieldBox('SVG 下划线路径（下划线选 SVG 时生效）', this.hlUnderlineSvg, 'M 0 0 L 10 4', true,
+          (v: string): void => {
+            this.hlUnderlineSvg = v;
+          })
+        this.colorRow('下划线颜色', this.hlUnderlineColor, (c: number): void => {
+          this.hlUnderlineColor = c;
+        })
+        this.fieldBox('下划线粗细', this.hlUnderlineWidth, '1', false, (v: string): void => {
+          this.hlUnderlineWidth = v;
+        })
+        this.fieldBox('下划线偏移', this.hlUnderlineOffset, '2', false, (v: string): void => {
+          this.hlUnderlineOffset = v;
+        })
+
+        this.fieldBox('背景图路径/URL', this.hlBgImage, '/data/.../bg.png', false, (v: string): void => {
+          this.hlBgImage = v;
+        })
+        Text('背景图铺法')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 6, bottom: 4 })
+        this.chipRow(BG_FIT_LABELS, BG_FIT_VALUES, this.hlBgFit, (i: number): void => {
+          this.hlBgFit = BG_FIT_VALUES[i];
+        })
+        this.fieldBox('背景图缩放', this.hlBgScale, '1', false, (v: string): void => {
+          this.hlBgScale = v;
+        })
+        Row() {
+          Text('手工九宫格边距')
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.hlNpManual })
+            .onChange((on: boolean): void => {
+              this.hlNpManual = on;
+            })
+        }
+        .width('100%')
+        .margin({ top: 6, bottom: 6 })
+        .alignItems(VerticalAlign.Center)
+        Row() {
+          this.fieldBox('左', this.hlNpLeft, '0.1', false, (v: string): void => {
+            this.hlNpLeft = v;
+          })
+          this.fieldBox('右', this.hlNpRight, '0.1', false, (v: string): void => {
+            this.hlNpRight = v;
+          })
+        }
+        .width('100%')
+        Row() {
+          this.fieldBox('上', this.hlNpTop, '0.1', false, (v: string): void => {
+            this.hlNpTop = v;
+          })
+          this.fieldBox('下', this.hlNpBottom, '0.1', false, (v: string): void => {
+            this.hlNpBottom = v;
+          })
+        }
+        .width('100%')
+        Row() {
+          this.fieldBox('中间格左偏移', this.hlBgLenLeft, '0', false, (v: string): void => {
+            this.hlBgLenLeft = v;
+          })
+          this.fieldBox('中间格右偏移', this.hlBgLenRight, '0', false, (v: string): void => {
+            this.hlBgLenRight = v;
+          })
+        }
+        .width('100%')
+
+        this.colorRow('边框颜色', this.hlBorderColor, (c: number): void => {
+          this.hlBorderColor = c;
+        })
+        this.fieldBox('边框粗细', this.hlBorderWidth, '1', false, (v: string): void => {
+          this.hlBorderWidth = v;
+        })
+        this.colorRow('夜间文字色（不设=跟随浅色）', this.hlTextNight, (c: number): void => {
+          this.hlTextNight = c;
+        })
+        this.colorRow('夜间背景色', this.hlBgNight, (c: number): void => {
+          this.hlBgNight = c;
+        })
+        this.colorRow('夜间边框色', this.hlBorderNight, (c: number): void => {
+          this.hlBorderNight = c;
+        })
+        this.colorRow('夜间下划线色', this.hlUnderlineNight, (c: number): void => {
+          this.hlUnderlineNight = c;
+        })
+      }
+    }
+    .width('100%')
+    .margin({ top: 10 })
   }
 
   @Builder
@@ -650,6 +889,8 @@ struct HighlightGroupRulePage {
             })
         }
         .width('100%')
+
+        this.advancedStyles()
 
         Row() {
           Button(this.editingHlId.length > 0 ? '保存修改' : '添加')

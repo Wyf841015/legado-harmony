@@ -20,7 +20,7 @@ import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
-import { FileManageViewModel, FileRow, FileGroup } from '../viewmodel/FileManageViewModel';
+import { FileManageViewModel, FileRow, FileGroup, BreadcrumbItem } from '../viewmodel/FileManageViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -66,6 +66,8 @@ struct FileManagePage {
       Column() {
         this.topBar()
         this.groupBar()
+        this.searchBar()
+        this.breadcrumbBar()
 
         Scroll() {
           Column() {
@@ -74,7 +76,7 @@ struct FileManagePage {
             if (this.vm.isEmpty) {
               this.emptyView()
             } else {
-              ForEach(this.vm.rows, (row: FileRow) => {
+              ForEach(this.vm.visibleRows(), (row: FileRow) => {
                 this.fileCard(row)
               }, (row: FileRow) => row.fullPath)
             }
@@ -177,6 +179,73 @@ struct FileManagePage {
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
     .padding({ top: 8, bottom: 8 })
+  }
+
+  /* ─────────── 文件名搜索（上游 SearchView） ─────────── */
+
+  @Builder
+  searchBar() {
+    Row() {
+      TextInput({ text: this.vm.keyword, placeholder: '搜索当前目录的文件名' })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurface)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .layoutWeight(1)
+        .onChange((v: string): void => {
+          this.vm.setKeyword(v);
+        })
+      if (this.vm.keyword.length > 0) {
+        Text('清除')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8 })
+          .onClick((): void => {
+            this.vm.setKeyword('');
+          })
+      }
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6 })
+  }
+
+  /* ─────────── 面包屑（上游 PathAdapter，点任意级直达） ─────────── */
+
+  @Builder
+  breadcrumbBar() {
+    if (this.vm.breadcrumbs().length > 1) {
+      Scroll() {
+        Row() {
+          ForEach(this.vm.breadcrumbs(), (crumb: BreadcrumbItem, i: number) => {
+            Row() {
+              if (i > 0) {
+                Text('/')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .margin({ left: 4, right: 4 })
+              }
+              Text(crumb.name)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(i === this.vm.breadcrumbs().length - 1
+                  ? this.colors.primary : this.colors.onSurfaceVariant)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .onClick((): void => {
+                  if (crumb.path !== this.vm.currentPath) {
+                    this.vm.enter(crumb.path);
+                    this.afterVm();
+                  }
+                })
+            }
+          }, (crumb: BreadcrumbItem, i: number): string => `${crumb.path}|${i}`)
+        }
+        .width('100%')
+      }
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 4 })
+    }
   }
 
   /* ─────────── 汇总卡 ─────────── */

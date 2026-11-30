@@ -93,7 +93,7 @@ console.log('\n== 2. 老 yuedu:// scheme ==');
   ok('三斜杠兼容', d3.intent.kind === Q.KIND_BOOK_SOURCE, d3.intent.kind);
 }
 
-console.log('\n== 3. 本应用没有入口的类型要如实说 ==');
+console.log('\n== 3. 已知类型统一走在线导入页 ==');
 {
   const cases = [
     ['replaceRule', Q.KIND_REPLACE_RULE, '替换规则'],
@@ -106,12 +106,12 @@ console.log('\n== 3. 本应用没有入口的类型要如实说 ==');
   for (const [p, kind, label] of cases) {
     const d = Q.classifyScanText(`legado://import/${p}?src=${enc('https://x.com/a.json')}`);
     ok(`${p}: kind 正确`, d.intent.kind === kind, d.intent.kind);
-    ok(`${p}: 不支持直接导（不假装）`, d.supported === false, d.supported);
-    ok(`${p}: action=unsupported`, d.action === Q.ACTION_UNSUPPORTED_KIND, d.action);
+    ok(`${p}: 现在支持`, d.supported === true, d.supported);
+    ok(`${p}: action=import-url`, d.action === Q.ACTION_IMPORT_URL, d.action);
     ok(`${p}: 文案含类型名 ${label}`, d.hint.indexOf(label) >= 0, d.hint);
   }
 
-  // addToBookshelf 是例外：现在真能落地（按 bookUrl 匹配书源 → 打开详情加书架）
+  // addToBookshelf：按 bookUrl 匹配书源 → 打开详情加书架
   const shelf = Q.classifyScanText(`legado://import/addToBookshelf?src=${enc('https://x.com/book/1')}`);
   ok('addToBookshelf: kind 正确', shelf.intent.kind === Q.KIND_ADD_TO_SHELF, shelf.intent.kind);
   ok('addToBookshelf: 现在支持', shelf.supported === true, shelf.supported);
@@ -133,8 +133,10 @@ console.log('\n== 4. importonline 的 host 分支 ==');
   ok('host=bubble → 识别为气泡包', bub.intent.kindLabel === '段评气泡包', bub.intent.kindLabel);
   ok('气泡包不支持', bub.supported === false);
   const noHost = Q.classifyScanText(`legado://import/importonline?src=${enc(u)}`);
-  ok('无 host 时不瞎猜类型', noHost.intent.kind === Q.KIND_UNKNOWN, noHost.intent.kind);
-  ok('无 host 时不假装支持', noHost.supported === false);
+  ok('无 host → determineType 嗅探', noHost.intent.kind === Q.KIND_DETERMINE, noHost.intent.kind);
+  ok('无 host 仍可导入', noHost.supported === true && noHost.action === Q.ACTION_IMPORT_URL);
+  const odd = Q.classifyScanText(`legado://import/someNewType?src=${enc(u)}`);
+  ok('未知 path 也走嗅探', odd.intent.kind === Q.KIND_DETERMINE && odd.supported === true, odd.intent.kind);
 }
 
 console.log('\n== 5. 缺 src 参数 ==');
@@ -188,9 +190,12 @@ console.log('\n== 8. 清洗与工具函数 ==');
   ok('looksLikeHttpUrl https', Q.looksLikeHttpUrl('HTTPS://a.com') === true);
   ok('looksLikeHttpUrl 非网址', Q.looksLikeHttpUrl('abc') === false);
   ok('kindLabelOf 未知', Q.kindLabelOf('xx') === '未知类型');
-  ok('isKindSupported 认三种',
-    Q.isKindSupported(Q.KIND_BOOK_SOURCE) && Q.isKindSupported(Q.KIND_RSS_SOURCE)
-    && Q.isKindSupported(Q.KIND_ADD_TO_SHELF) && !Q.isKindSupported(Q.KIND_THEME));
+  ok('isKindSupported 认全部已接线的类型',
+    [Q.KIND_BOOK_SOURCE, Q.KIND_RSS_SOURCE, Q.KIND_ADD_TO_SHELF,
+      Q.KIND_REPLACE_RULE, Q.KIND_TEXT_TOC_RULE, Q.KIND_HTTP_TTS, Q.KIND_DICT_RULE,
+      Q.KIND_THEME, Q.KIND_READ_CONFIG, Q.KIND_DETERMINE]
+      .every((k) => Q.isKindSupported(k) === true));
+  ok('气泡包/未知类型不支持', !Q.isKindSupported(Q.KIND_UNKNOWN));
 }
 
 console.log('\n== 9. 前后空格/换行的扫码结果 ==');
@@ -227,6 +232,51 @@ console.log('\n== 10. 页面接线（源码级断言，防"写了方法没接入
   ok('书源页跳详情页带 origin', page.indexOf('origin: source.bookSourceUrl') >= 0);
   ok('书源页跳详情用剥了后缀的地址', page.indexOf('bookUrl: matched.realBookUrl') >= 0);
   ok('匹配不到时如实提示', page.indexOf('先导入对应网站的书源再试') >= 0);
+}
+
+console.log('\n== 11. determineType 嗅探与剩余导入类型 ==');
+{
+  ok('zip → readConfig', Q.kindOfContentType('application/zip; charset=binary') === Q.KIND_READ_CONFIG);
+  ok('octet-stream → readConfig', Q.kindOfContentType('APPLICATION/OCTET-STREAM') === Q.KIND_READ_CONFIG);
+  ok('application/json → 继续嗅探', Q.kindOfContentType('application/json') === '');
+
+  // 严格按上游 BaseAssociationViewModel.importJson 的 key 顺序
+  const cases = [
+    [{ bookSourceUrl: 'u' }, Q.KIND_BOOK_SOURCE],
+    [{ sourceUrl: 'u' }, Q.KIND_RSS_SOURCE],
+    [{ pattern: 'p' }, Q.KIND_REPLACE_RULE],
+    [{ themeName: 't' }, Q.KIND_THEME],
+    [{ showRule: 's' }, Q.KIND_DICT_RULE],
+    [{ name: 'n', rule: 'r' }, Q.KIND_TEXT_TOC_RULE],
+    [{ name: 'n', url: 'u' }, Q.KIND_HTTP_TTS],
+    [{ foo: 'x' }, Q.KIND_UNKNOWN],
+  ];
+  for (const [obj, kind] of cases) {
+    ok(`JSON key ${Object.keys(obj).join('+')} → ${kind}`,
+      Q.kindOfJsonContent(JSON.stringify([obj])) === kind,
+      Q.kindOfJsonContent(JSON.stringify([obj])));
+  }
+  ok('数组只看 $[0]',
+    Q.kindOfJsonContent(JSON.stringify([{ themeName: 't' }, { bookSourceUrl: 'u' }])) === Q.KIND_THEME);
+  ok('Content-Type 优先于 JSON',
+    Q.determineImportKind('application/zip', '{"bookSourceUrl":"u"}') === Q.KIND_READ_CONFIG);
+  ok('非 zip 按 JSON 嗅探',
+    Q.determineImportKind('text/plain', '{"themeName":"t"}') === Q.KIND_THEME);
+
+  const fs2 = require('fs');
+  const page = fs2.readFileSync(path.join(ETS, 'pages/BookSourcePage.ets'), 'utf8');
+  const online = fs2.readFileSync(path.join(ETS, 'pages/OnlineImportPage.ets'), 'utf8');
+  ok('书源页把裸 JSON 转给在线导入页',
+    page.indexOf('params: { text: outcome.text, kind: decision.intent.kind }') >= 0);
+  ok('书源页读 openBookUrl 深链', page.indexOf("record['openBookUrl']") >= 0);
+  ok('在线导入页接 addToBookshelf', online.indexOf('openBookUrl: this.srcUrl') >= 0);
+  ok('在线导入页做 determineType', online.indexOf('determineImportKind(contentType, text)') >= 0);
+  ok('在线导入页读原始字节', online.indexOf('resp.bytes as Uint8Array') >= 0);
+  ok('在线导入页解 zip', online.indexOf('zlib.decompressFile(zipPath, destDir, options)') >= 0);
+  ok('排版配置名是 readConfig.json',
+    online.indexOf("READ_CONFIG_FILE_NAME: string = 'readConfig.json'") >= 0);
+  ok('在线导入页做主题预览', online.indexOf('themeConfigsFromJson(text)') >= 0);
+  ok('在线导入页保存主题', online.indexOf('saveCustomTheme(ctx, chosen[i].name') >= 0);
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);

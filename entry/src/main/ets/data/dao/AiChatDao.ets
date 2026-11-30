@@ -15,11 +15,15 @@
 import { relationalStore } from '@kit.ArkData';
 import { AiChatConversation } from '../../core/AiChatConversation';
 import { AiChatMessage } from '../../core/AiChatMessage';
-import { AiProviderConfig, AiAuthType } from '../../ai/AiProvider';
+import {
+  AiProviderConfig, AiAuthType, AI_SERVICE_TYPE_IMAGE, AI_SERVICE_TYPE_TEXT
+} from '../../ai/AiProvider';
+import { AiModelProfile } from '../../core/AiModelProfile';
 import { TABLE_AI_CHAT_CONVERSATION, TABLE_AI_CHAT_MESSAGE } from '../db/Schema';
 
 /** ai_provider_profiles 表名（Schema 里有常量，这里备用一份避免漏 import 时崩） */
 const TABLE_PROVIDER: string = 'ai_provider_profiles';
+const TABLE_MODEL: string = 'ai_model_profiles';
 
 function buildColumnIndex(rs: relationalStore.ResultSet): Map<string, number> {
   const names: Array<string> = rs.getColumnNames();
@@ -56,6 +60,46 @@ function readBoolOr(rs: relationalStore.ResultSet, idx: Map<string, number>, nam
 
 function boolValue(v: boolean): number {
   return v ? 1 : 0;
+}
+
+/** headersJson / customHeadersJson → Map；脏 JSON 不炸，按空处理（与 core/AiProviderProfile 同策略） */
+function headerMap(json: string): Map<string, string> {
+  const out = new Map<string, string>();
+  if (json.trim().length === 0) {
+    return out;
+  }
+  try {
+    const obj = JSON.parse(json) as Record<string, ESObject>;
+    if (obj !== null && obj !== undefined) {
+      Object.keys(obj).forEach((key: string): void => {
+        const value: ESObject = obj[key];
+        if (typeof value === 'string') {
+          out.set(key, value as string);
+        } else if (typeof value === 'number' || typeof value === 'boolean') {
+          out.set(key, String(value));
+        }
+      });
+    }
+  } catch (e) {
+    // 宽松：脏头配置不阻断读取
+  }
+  return out;
+}
+
+function headerJson(map: Map<string, string>): string {
+  if (map.size === 0) {
+    return '';
+  }
+  const parts: string[] = [];
+  map.forEach((value: string, key: string): void => {
+    parts.push(JSON.stringify(key) + ':' + JSON.stringify(value));
+  });
+  return '{' + parts.join(',') + '}';
+}
+
+/** 协议列 → 服务类型（图像协议只做标记，调用侧会明确拒绝） */
+function serviceTypeOf(protocol: string): string {
+  return protocol.indexOf('image') >= 0 ? AI_SERVICE_TYPE_IMAGE : AI_SERVICE_TYPE_TEXT;
 }
 
 // ═══════════════════════════ 会话 ═══════════════════════════
@@ -161,9 +205,19 @@ export class ChatMessageDao {
 
   /** 某会话的全部消息，按创建时间升序（对话顺序） */
   async byConversation(conversationId: string): Promise<AiChatMessage[]> {
-    const rs = await this.store.querySql(
-      `select * from ${TABLE_AI_CHAT_MESSAGE} where conversationId = ? order by createdAt asc`,
-      [conversationId]);
+    return await this.queryMessages(conversationId, false);
+  }
+
+  /** 只取当前选中的分支（上游 observeSelectedMessages 的等价） */
+  async byConversationSelected(conversationId: string): Promise<AiChatMessage[]> {
+    return await this.queryMessages(conversationId, true);
+  }
+
+  private async queryMessages(conversationId: string, selectedOnly: boolean): Promise<AiChatMessage[]> {
+    const sql: string = selectedOnly
+      ? `select * from ${TABLE_AI_CHAT_MESSAGE} where conversationId = ? and isSelected = 1 order by createdAt asc`
+      : `select * from ${TABLE_AI_CHAT_MESSAGE} where conversationId = ? order by createdAt asc`;
+    const rs = await this.store.querySql(sql, [conversationId]);
     const out: AiChatMessage[] = [];
     try {
       const idx = buildColumnIndex(rs);
@@ -187,6 +241,22 @@ export class ChatMessageDao {
 
   async deleteById(id: string): Promise<void> {
     await this.store.executeSql(`delete from ${TABLE_AI_CHAT_MESSAGE} where id = ?`, [id]);
+  }
+
+  /** 重新生成时把同一父消息下的旧分支取消选中（新分支落库前调用） */
+  async unselectBranches(parentMessageId: string): Promise<void> {
+    if (parentMessageId.length === 0) {
+      return;
+    }
+    await this.store.executeSql(
+      `update ${TABLE_AI_CHAT_MESSAGE} set isSelected = 0 where parentMessageId = ?`,
+      [parentMessageId]);
+  }
+
+  async setSelected(id: string, selected: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_AI_CHAT_MESSAGE} set isSelected = ? where id = ?`,
+      [boolValue(selected), id]);
   }
 }
 
@@ -255,6 +325,71 @@ export class ProviderProfileDao {
     } else {
       cfg.authType = AiAuthType.BEARER;
     }
+    cfg.modelsUrl = readStr(rs, idx, 'modelsUrl');
+    cfg.modelsPath = readStr(rs, idx, 'modelsPath').length > 0
+      ? readStr(rs, idx, 'modelsPath') : cfg.modelsPath;
+    cfg.serviceType = serviceTypeOf(cfg.protocol);
+    const merged = headerMap(readStr(rs, idx, 'headersJson'));
+    headerMap(readStr(rs, idx, 'customHeadersJson')).forEach((value: string, key: string): void => {
+      merged.set(key, value);
+    });
+    merged.forEach((value: string, key: string): void => {
+      cfg.extraHeaders.set(key, value);
+    });
+    return cfg;
+  }
+
+  async byId(id: string): Promise<AiProviderConfig | null> {
+    const rs = await this.store.querySql(
+      `select * from ${TABLE_PROVIDER} where enabled = 1 and id = ?`, [id]);
+    try {
+      if (!rs.goToFirstRow()) {
+        return null;
+      }
+      return this.readConfig(rs, buildColumnIndex(rs));
+    } finally {
+      rs.close();
+    }
+  }
+
+  /**
+   * 调用侧统一入口：按默认模型名找到模型档案（modelId / displayName 都认），
+   * 用它的 providerId 选服务商，并把模型的 temperature/topP/maxTokens/推理档位盖进配置。
+   * 找不到档案时退回第一个启用的服务商（旧行为），不让升级后出现「AI 对话突然不能用」。
+   */
+  async resolveForModel(modelName: string): Promise<AiProviderConfig | null> {
+    let model: AiModelProfile | null = null;
+    if (modelName.trim().length > 0) {
+      const rs = await this.store.querySql(
+        `select * from ${TABLE_MODEL} where enabled = 1 and (modelId = ? or displayName = ?) ` +
+        `order by sortNumber asc limit 1`, [modelName.trim(), modelName.trim()]);
+      try {
+        if (rs.goToFirstRow()) {
+          model = new AiModelProfile();
+          const idx = buildColumnIndex(rs);
+          model.id = readStr(rs, idx, 'id');
+          model.providerId = readStr(rs, idx, 'providerId');
+          model.displayName = readStr(rs, idx, 'displayName');
+          model.modelId = readStr(rs, idx, 'modelId');
+          model.contextWindow = readNum(rs, idx, 'contextWindow');
+          model.maxOutputTokens = readNum(rs, idx, 'maxOutputTokens');
+          model.capabilities = readStr(rs, idx, 'capabilities');
+          model.defaultParamsJson = readStr(rs, idx, 'defaultParamsJson');
+          model.enabled = readBoolOr(rs, idx, 'enabled', true);
+          model.sortNumber = readNum(rs, idx, 'sortNumber');
+        }
+      } finally {
+        rs.close();
+      }
+    }
+    let cfg: AiProviderConfig | null = model !== null && model.providerId.length > 0
+      ? await this.byId(model.providerId) : null;
+    if (cfg === null) {
+      cfg = await this.firstEnabled();
+    }
+    if (cfg !== null && model !== null) {
+      model.applyTo(cfg);
+    }
     return cfg;
   }
 
@@ -265,16 +400,19 @@ export class ProviderProfileDao {
       `(id, name, protocol, baseUrl, modelsUrl, apiKey, authType, secretRef, headersJson, ` +
       `chatPath, responsesPath, messagesPath, modelsPath, customHeadersJson, enabled, createdAt, updatedAt) ` +
       `values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [cfg.id, cfg.name, cfg.protocol, cfg.baseUrl, '', cfg.apiKey, cfg.authType, '', '',
-        cfg.chatPath, '', '', cfg.modelsPath, '', enabled ? 1 : 0, nowMs, nowMs]);
+      [cfg.id, cfg.name, cfg.protocol, cfg.baseUrl, cfg.modelsUrl, cfg.apiKey, cfg.authType, '',
+        headerJson(cfg.extraHeaders), cfg.chatPath, '', '', cfg.modelsPath, '',
+        enabled ? 1 : 0, nowMs, nowMs]);
   }
 
   async update(cfg: AiProviderConfig, enabled: boolean, nowMs: number): Promise<void> {
     await this.store.executeSql(
-      `update ${TABLE_PROVIDER} set name = ?, protocol = ?, baseUrl = ?, apiKey = ?, authType = ?, ` +
-      `chatPath = ?, modelsPath = ?, enabled = ?, updatedAt = ? where id = ?`,
-      [cfg.name, cfg.protocol, cfg.baseUrl, cfg.apiKey, cfg.authType,
-        cfg.chatPath, cfg.modelsPath, enabled ? 1 : 0, nowMs, cfg.id]);
+      `update ${TABLE_PROVIDER} set name = ?, protocol = ?, baseUrl = ?, modelsUrl = ?, apiKey = ?, ` +
+      `authType = ?, headersJson = ?, customHeadersJson = ?, chatPath = ?, modelsPath = ?, ` +
+      `enabled = ?, updatedAt = ? where id = ?`,
+      [cfg.name, cfg.protocol, cfg.baseUrl, cfg.modelsUrl, cfg.apiKey, cfg.authType,
+        headerJson(cfg.extraHeaders), '', cfg.chatPath, cfg.modelsPath,
+        enabled ? 1 : 0, nowMs, cfg.id]);
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<void> {

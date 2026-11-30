@@ -23,7 +23,9 @@
  *     model.applyTo(cfg);
  *     const provider = AiProviderFactory.create(cfg);
  */
-import { AiProviderConfig } from '../ai/AiProvider';
+import {
+  AiProviderConfig, AI_REASONING_AUTO, AI_REASONING_OFF
+} from '../ai/AiProvider';
 
 /** 表名。与 legado Room @Entity(tableName = "ai_model_profiles") 一致 */
 export const AI_MODEL_PROFILE_TABLE: string = 'ai_model_profiles';
@@ -50,11 +52,15 @@ export interface AiModelParams {
   topP: number;
   /** 输出上限；≤ 0 表示不发 max_tokens */
   maxOutputTokens: number;
+  /** 推理强度；off/auto 不发参数，其余按厂商映射（对齐上游 AiGenerationParams.reasoningLevel） */
+  reasoningLevel: string;
 }
 
 /** 全默认参数（取值为哨兵，等价于上游 null params） */
 export function defaultAiModelParams(): AiModelParams {
-  const out: AiModelParams = { temperature: -1, topP: -1, maxOutputTokens: 0 };
+  const out: AiModelParams = {
+    temperature: -1, topP: -1, maxOutputTokens: 0, reasoningLevel: AI_REASONING_AUTO
+  };
   return out;
 }
 
@@ -143,16 +149,15 @@ export class AiModelProfile {
       out.maxOutputTokens = AiModelProfile.readNumber(obj, 'max_tokens',
         AiModelProfile.readNumber(obj, 'maxTokens', 0));
     }
+    const rawLevel: ESObject = obj['reasoningLevel'];
+    if (typeof rawLevel === 'string' && (rawLevel as string).trim().length > 0) {
+      out.reasoningLevel = (rawLevel as string).trim().toLowerCase();
+    }
     return out;
   }
 
   /** 写回默认参数（序列化成 JSON 列；全哨兵值时写成 ''，保持「没配」的语义） */
   setParams(params: AiModelParams): void {
-    if (params.temperature < 0 && params.topP < 0 && params.maxOutputTokens <= 0) {
-      this.defaultParamsJson = '';
-      return;
-    }
-    let out: string = '{';
     const parts: string[] = [];
     if (params.temperature >= 0) {
       parts.push('"temperature":' + AiModelProfile.jsonNumber(params.temperature));
@@ -163,8 +168,10 @@ export class AiModelProfile {
     if (params.maxOutputTokens > 0) {
       parts.push('"maxOutputTokens":' + Math.trunc(params.maxOutputTokens).toString());
     }
-    out += parts.join(',') + '}';
-    this.defaultParamsJson = parts.length > 0 ? out : '';
+    if (params.reasoningLevel !== AI_REASONING_AUTO && params.reasoningLevel !== AI_REASONING_OFF) {
+      parts.push('"reasoningLevel":' + JSON.stringify(params.reasoningLevel));
+    }
+    this.defaultParamsJson = parts.length > 0 ? '{' + parts.join(',') + '}' : '';
   }
 
   /** 能力位列表（JSON 数组优先，退回逗号分隔；去空、去重、保留原大小写顺序） */
@@ -318,6 +325,10 @@ export class AiModelProfile {
     if (params.temperature >= 0) {
       config.temperature = params.temperature;
     }
+    if (params.topP >= 0) {
+      config.topP = params.topP;
+    }
+    config.reasoningLevel = params.reasoningLevel;
     return config;
   }
 

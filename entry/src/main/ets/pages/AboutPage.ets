@@ -13,9 +13,12 @@
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
-import { bundleManager } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
+import { FileUtils } from '../utils/FileUtils';
+import { flush, logDir } from '../service/AppLogger';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -103,6 +106,61 @@ struct AboutPage {
       + '请勿用于侵犯著作权或传播违法内容的用途。';
   }
 
+  /** 浏览器打开链接（对齐上游 OpenUrl） */
+  private openUrl(url: string): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: url
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开浏览器失败：${e.message}`);
+    });
+  }
+
+  /**
+   * 保存应用日志（对齐上游 AboutIntent.SaveLog）。
+   * 走 DocumentViewPicker 让用户自己选落点；日志本体在 filesDir/logs，
+   * 详细日志默认关闭，没开过时如实提示而不是给一个空文件。
+   */
+  private async saveLog(): Promise<void> {
+    try {
+      await flush();
+      const dir: string = logDir();
+      if (dir.length === 0) {
+        ToastHelper.short('日志目录不可用');
+        return;
+      }
+      const names: string[] = ['app.log', 'app.1.log', 'app.2.log', 'app.3.log'];
+      const chunks: string[] = [];
+      for (let i = 0; i < names.length; i++) {
+        const path: string = FileUtils.getPath(dir, [names[i]]);
+        if (!await FileUtils.exist(path)) {
+          continue;
+        }
+        chunks.push(`===== ${names[i]} =====\n${await FileUtils.readText(path, 'utf-8')}`);
+      }
+      if (chunks.length === 0) {
+        ToastHelper.short('还没有日志：请先在设置里打开「详细日志」');
+        return;
+      }
+      const opts = new picker.DocumentSaveOptions();
+      opts.newFileNames = [`legado_log_${Date.now()}.txt`];
+      const pickerView = new picker.DocumentViewPicker(getContext(this));
+      const uris: string[] = await pickerView.save(opts);
+      if (uris.length === 0) {
+        return;
+      }
+      const file = fs.openSync(uris[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      fs.writeSync(file.fd, chunks.join('\n\n'));
+      fs.closeSync(file);
+      ToastHelper.short('日志已保存');
+    } catch (raw) {
+      ToastHelper.short(`保存日志失败：${raw instanceof Error ? raw.message : `${raw}`}`);
+    }
+  }
+
   build() {
     Column() {
       this.topBar()
@@ -173,6 +231,31 @@ struct AboutPage {
               .fontColor(this.colors.onSurfaceVariant)
               .width('100%')
               .margin({ top: 2 })
+            Row() {
+              Text('保存日志')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+              Text('导出')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.primary)
+              HIcon({ name: 'right', iconSize: 16, color: this.colors.onSurfaceVariant })
+                .margin({ left: 4 })
+            }
+            .width('100%')
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 4 })
+            .onClick((): void => {
+              this.saveLog().catch((): void => {
+                ToastHelper.short('保存日志失败');
+              });
+            })
+            Text('把应用日志导出到你选择的位置；详细日志需在设置里开启')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ top: 2 })
           }
           .width('100%')
           .padding(HMOS_GAP_CARD)
@@ -193,6 +276,23 @@ struct AboutPage {
               .fontColor(this.colors.onSurfaceVariant)
               .width('100%')
               .lineHeight(20)
+            // 上游 AboutScreen 的 OpenUrl 入口：项目主页 / GPL 许可（浏览器打开）
+            Text('项目主页 · legado')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .width('100%')
+              .margin({ top: 10 })
+              .onClick((): void => {
+                this.openUrl('https://github.com/gedoor/legado');
+              })
+            Text('开源许可 · GPL-3.0')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .width('100%')
+              .margin({ top: 6 })
+              .onClick((): void => {
+                this.openUrl('https://www.gnu.org/licenses/gpl-3.0.html');
+              })
           }
           .width('100%')
           .padding(HMOS_GAP_CARD)

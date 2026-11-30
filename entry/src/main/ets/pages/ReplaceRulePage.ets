@@ -24,7 +24,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
-import { ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
+import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -53,6 +53,14 @@ struct ReplaceRulePage {
   @State private editScopeTitle: boolean = false;
   @State private editScopeContent: boolean = true;
   @State private editEnabled: boolean = true;
+  /** 作用范围（书名/书源名，逗号分隔；空 = 全部） */
+  @State private editScope: string = '';
+  /** 排除范围（命中则不应用） */
+  @State private editExcludeScope: string = '';
+  /** JS 规则超时（毫秒） */
+  @State private editTimeout: string = '5000';
+  /** 正则校验错误（非空时阻止保存） */
+  @State private editError: string = '';
 
   /* 删除确认 */
   @State private deleteId: number = 0;
@@ -86,6 +94,10 @@ struct ReplaceRulePage {
     this.editScopeTitle = blank.scopeTitle;
     this.editScopeContent = blank.scopeContent;
     this.editEnabled = blank.isEnabled;
+    this.editScope = blank.scope;
+    this.editExcludeScope = blank.excludeScope;
+    this.editTimeout = `${blank.timeoutMillisecond}`;
+    this.editError = '';
     this.showEditor = true;
   }
 
@@ -99,10 +111,29 @@ struct ReplaceRulePage {
     this.editScopeTitle = rule.scopeTitle;
     this.editScopeContent = rule.scopeContent;
     this.editEnabled = rule.isEnabled;
+    this.editScope = rule.scope;
+    this.editExcludeScope = rule.excludeScope;
+    this.editTimeout = `${rule.timeoutMillisecond}`;
+    this.editError = '';
     this.showEditor = true;
   }
 
   private submitEditor(): void {
+    // 正则编译校验：无效正则直接拒绝保存并给出原因（对齐上游编辑校验）
+    if (this.editRegex && this.editPattern.length > 0) {
+      try {
+        new RegExp(this.editPattern);
+      } catch (raw) {
+        this.editError = `正则表达式无效：${(raw as Error).message}`;
+        return;
+      }
+    }
+    const timeout: number = Number(this.editTimeout);
+    if (!Number.isFinite(timeout) || timeout < 0) {
+      this.editError = '超时必须是非负数字（毫秒，0 表示用默认值）';
+      return;
+    }
+    this.editError = '';
     const rule: ReplaceRuleRow = new ReplaceRuleRow();
     rule.id = this.editId;
     rule.name = this.editName.trim();
@@ -113,6 +144,9 @@ struct ReplaceRulePage {
     rule.scopeTitle = this.editScopeTitle;
     rule.scopeContent = this.editScopeContent;
     rule.isEnabled = this.editEnabled;
+    rule.scope = this.editScope.trim();
+    rule.excludeScope = this.editExcludeScope.trim();
+    rule.timeoutMillisecond = timeout > 0 ? timeout : REPLACE_RULE_DEFAULT_TIMEOUT;
     // 编辑已有规则时保留原排序；新建时用 blankRule 的最小序
     if (this.editId !== 0) {
       let keepOrder: number = 0;
@@ -144,15 +178,18 @@ struct ReplaceRulePage {
         if (this.vm.isSearch) {
           this.searchBar()
         }
+        if (this.vm.isMultiSelect) {
+          this.batchBar()
+        }
 
         Scroll() {
           Column() {
             if (this.vm.isEmpty) {
               this.emptyView()
             } else {
-              ForEach(this.vm.rows, (rule: ReplaceRuleRow) => {
-                this.ruleCard(rule)
-              }, (rule: ReplaceRuleRow) => `${rule.id}`)
+              ForEach(this.vm.rows, (rule: ReplaceRuleRow, index: number) => {
+                this.ruleCard(rule, index)
+              }, (rule: ReplaceRuleRow) => `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }
@@ -223,6 +260,9 @@ struct ReplaceRulePage {
         .margin({ right: 8 })
         .accessibilityDescription('更多菜单')
         .bindMenu([
+          { value: this.vm.isMultiSelect ? '完成多选' : '多选', action: () => {
+            this.vm.toggleMultiSelect();
+          } },
           { value: '导出 JSON', action: () => {
             this.exportRules();
           } },
@@ -314,9 +354,65 @@ struct ReplaceRulePage {
   /* ─────────── 规则卡 ─────────── */
 
   @Builder
-  ruleCard(rule: ReplaceRuleRow) {
+  batchBar() {
+    Row() {
+      Text(`已选 ${this.vm.selectedCount()}`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+      Text('全选')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.selectAllVisible();
+        })
+      Text('取消')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.clearSelection();
+        })
+      Blank()
+      Text('启用')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.batchSetEnabled(true).then((): void => this.afterVm());
+        })
+      Text('禁用')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.batchSetEnabled(false).then((): void => this.afterVm());
+        })
+      Text('删除')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.error)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.batchDelete().then((): void => this.afterVm());
+        })
+    }
+    .width('100%')
+    .height(40)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  @Builder
+  ruleCard(rule: ReplaceRuleRow, index: number) {
     Column() {
       Row() {
+        if (this.vm.isMultiSelect) {
+          Checkbox({ name: `rule_${rule.id}` }).select(this.vm.isSelected(rule))
+            .onChange((_: boolean): void => {
+              this.vm.toggleSelected(rule);
+            })
+            .margin({ right: 8 })
+        }
         Text(rule.name.length > 0 ? rule.name : '(未命名)')
           .fontSize(HMOS_FONT_BODY_L)
           .fontWeight(FontWeight.Medium)
@@ -324,15 +420,17 @@ struct ReplaceRulePage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: rule.isEnabled })
-          .selectedColor(this.colors.primary)
-          .onChange((_: boolean): void => {
-            this.vm.toggleEnabled(rule).then((): void => {
-              this.afterVm();
-            }).catch((e: Error) => {
-              ToastHelper.short(`操作失败：${e.message}`);
-            });
-          })
+        if (!this.vm.isMultiSelect) {
+          Toggle({ type: ToggleType.Switch, isOn: rule.isEnabled })
+            .selectedColor(this.colors.primary)
+            .onChange((_: boolean): void => {
+              this.vm.toggleEnabled(rule).then((): void => {
+                this.afterVm();
+              }).catch((e: Error) => {
+                ToastHelper.short(`操作失败：${e.message}`);
+              });
+            })
+        }
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -362,6 +460,25 @@ struct ReplaceRulePage {
       }
       .width('100%')
       .margin({ bottom: 4 })
+
+      Row() {
+        Text('↑ 上移')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.vm.moveVisible(index, index - 1).then((): void => this.afterVm());
+          })
+        Text('↓ 下移')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.vm.moveVisible(index, index + 1).then((): void => this.afterVm());
+          })
+        Blank()
+      }
+      .width('100%')
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -369,11 +486,15 @@ struct ReplaceRulePage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
-      this.openEdit(rule);
+      if (!this.vm.isMultiSelect) {
+        this.openEdit(rule);
+      }
     })
-    .gesture(LongPressGesture().onAction((): void => {
-      this.deleteId = rule.id;
-      this.deleteName = rule.name;
+    .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
+      if (!this.vm.isMultiSelect) {
+        this.deleteId = rule.id;
+        this.deleteName = rule.name;
+      }
     }))
   }
 
@@ -437,6 +558,16 @@ struct ReplaceRulePage {
               this.editReplacement = v;
             })
 
+            this.field('作用范围', this.editScope, '书名/书源名，逗号分隔；空 = 全部', (v: string): void => {
+              this.editScope = v;
+            })
+            this.field('排除范围', this.editExcludeScope, '命中这些书名/书源名时不应用', (v: string): void => {
+              this.editExcludeScope = v;
+            })
+            this.field('规则超时（毫秒）', this.editTimeout, '0 = 默认 5000', (v: string): void => {
+              this.editTimeout = v;
+            })
+
             this.switchRow('按正则匹配', this.editRegex, (v: boolean): void => {
               this.editRegex = v;
             })
@@ -454,6 +585,14 @@ struct ReplaceRulePage {
         }
         .constraintSize({ maxHeight: 380 })
         .scrollBar(BarState.Off)
+
+        if (this.editError.length > 0) {
+          Text(this.editError)
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.error)
+            .width('100%')
+            .margin({ top: 8 })
+        }
 
         Row() {
           Text('取消')

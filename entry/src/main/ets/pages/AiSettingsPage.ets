@@ -21,7 +21,13 @@ import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { ProviderProfileDao } from '../data/dao/AiChatDao';
-import { AiProviderConfig, AiAuthType } from '../ai/AiProvider';
+import { ModelProfileDao } from '../data/dao/AiProfileDao';
+import {
+  AiProviderConfig, AiAuthType, AiProviderFactory, AiProviderPreset, AI_PROVIDER_PRESETS,
+  applyAiProviderPreset, AI_SERVICE_TYPE_IMAGE,
+  AI_SERVICE_TYPE_TEXT, AI_PROTOCOL_OPENAI_IMAGES, AI_PROTOCOL_OPENAI_CHAT,
+  AiAvailableModel
+} from '../ai/AiProvider';
 import { AppPrefs } from '../utils/AppPrefs';
 import { PREF_AI_CHAT_MODEL } from '../viewmodel/AiChatViewModel';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -71,17 +77,25 @@ struct AiSettingsPage {
   @State private fApiKey: string = '';
   @State private fAuthType: string = 'bearer';
   @State private fChatPath: string = '/chat/completions';
+  @State private fModelsUrl: string = '';
+  @State private fHeaders: string = '';
+  @State private fServiceType: string = AI_SERVICE_TYPE_TEXT;
+  @State private testStatus: string = '';
+  @State private isTesting: boolean = false;
+  @State private fetchedModels: AiAvailableModel[] = [];
 
   /* 删除确认 */
   @State private deleteId: string = '';
   @State private deleteName: string = '';
 
   private dao: ProviderProfileDao | null = null;
+  private modelDao: ModelProfileDao | null = null;
 
   aboutToAppear(): void {
     const ctx = getContext(this) as common.UIAbilityContext;
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new ProviderProfileDao(store);
+      this.modelDao = new ModelProfileDao(store);
       return this.load();
     }).then((): Promise<void> => {
       return AppPrefs.getString(ctx, PREF_AI_CHAT_MODEL, '').then((m: string): Promise<void> => {
@@ -108,35 +122,95 @@ struct AiSettingsPage {
     }
   }
 
-  private openNew(): void {
-    this.isNew = true;
+  private resetEditor(): void {
     this.fId = `p_${Date.now()}`;
     this.fName = '';
     this.fBaseUrl = '';
     this.fApiKey = '';
     this.fAuthType = 'bearer';
     this.fChatPath = '/chat/completions';
+    this.fModelsUrl = '';
+    this.fHeaders = '';
+    this.fServiceType = AI_SERVICE_TYPE_TEXT;
+    this.testStatus = '';
+    this.fetchedModels = [];
+  }
+
+  private openNew(): void {
+    this.isNew = true;
+    this.resetEditor();
     this.showEditor = true;
   }
 
   private openEdit(c: AiProviderConfig): void {
     this.isNew = false;
+    this.resetEditor();
     this.fId = c.id;
     this.fName = c.name;
     this.fBaseUrl = c.baseUrl;
     this.fApiKey = c.apiKey;
-    this.fAuthType = c.authType;
+    this.fAuthType = c.authType as string;
     this.fChatPath = c.chatPath;
+    this.fModelsUrl = c.modelsUrl;
+    this.fServiceType = c.serviceType;
+    const headers: string[] = [];
+    c.extraHeaders.forEach((value: string, key: string): void => {
+      headers.push(JSON.stringify(key) + ': ' + JSON.stringify(value));
+    });
+    this.fHeaders = headers.length > 0 ? '{\n  ' + headers.join(',\n  ') + '\n}' : '';
     this.showEditor = true;
   }
 
-  private submit(): void {
-    if (this.dao === null) {
+  private applyPreset(presetId: string): void {
+    const cfg = new AiProviderConfig();
+    if (!applyAiProviderPreset(cfg, presetId)) {
       return;
     }
+    this.fName = cfg.name;
+    this.fBaseUrl = cfg.baseUrl;
+    this.fModelsUrl = cfg.modelsUrl;
+    this.fChatPath = cfg.chatPath;
+    this.fServiceType = cfg.serviceType;
+    this.testStatus = '已填入预设，模型名可在「模型档案」页新增';
+  }
+
+  /** 解析自定义头；返回 null 表示 JSON 不合法（不静默吞掉用户配置） */
+  private parseHeaders(): Map<string, string> | null {
+    const out = new Map<string, string>();
+    if (this.fHeaders.trim().length === 0) {
+      return out;
+    }
+    try {
+      const obj = JSON.parse(this.fHeaders) as Record<string, ESObject>;
+      if (obj === null || obj === undefined || typeof obj !== 'object' || Array.isArray(obj)) {
+        return null;
+      }
+      Object.keys(obj).forEach((key: string): void => {
+        const value: ESObject = obj[key];
+        if (typeof value === 'string') {
+          out.set(key, value as string);
+        } else if (typeof value === 'number' || typeof value === 'boolean') {
+          out.set(key, String(value));
+        } else {
+          out.set(key, JSON.stringify(value));
+        }
+      });
+      return out;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 用当前表单造配置（不落库），测试连接与保存共用同一份组装逻辑 */
+  private buildConfig(): AiProviderConfig | null {
     if (this.fName.trim().length === 0) {
       ToastHelper.short('名称不能为空');
-      return;
+      return null;
+    }
+    const headers: Map<string, string> | null = this.parseHeaders();
+    if (headers === null) {
+      ToastHelper.short('自定义头不是合法的 JSON 对象');
+      return null;
     }
     const cfg = new AiProviderConfig();
     cfg.id = this.fId;
@@ -144,25 +218,103 @@ struct AiSettingsPage {
     cfg.baseUrl = this.fBaseUrl.trim();
     cfg.apiKey = this.fApiKey.trim();
     cfg.authType = this.fAuthType as AiAuthType;
-    cfg.chatPath = this.fChatPath.trim();
-    // 用配置自带的校验给出明确原因，而不是等发送时才炸
-    const invalid: string = cfg.validate();
-    if (invalid.length > 0) {
-      ToastHelper.short(invalid);
-      return;
+    cfg.chatPath = this.fChatPath.trim().length > 0 ? this.fChatPath.trim() : '/chat/completions';
+    cfg.modelsUrl = this.fModelsUrl.trim();
+    cfg.serviceType = this.fServiceType;
+    cfg.protocol = this.fServiceType === AI_SERVICE_TYPE_IMAGE
+      ? AI_PROTOCOL_OPENAI_IMAGES : AI_PROTOCOL_OPENAI_CHAT;
+    headers.forEach((value: string, key: string): void => {
+      cfg.extraHeaders.set(key, value);
+    });
+    if (!AiProviderConfig.isHttpUrl(cfg.baseUrl)) {
+      ToastHelper.short('接口地址必须以 http:// 或 https:// 开头');
+      return null;
+    }
+    return cfg;
+  }
+
+  /** 保存配置。图像服务商允许落库（如实标注未移植），但文本校验只对文本配置生效 */
+  private persist(cfg: AiProviderConfig): Promise<void> {
+    if (this.dao === null) {
+      return Promise.reject(new Error('AI 数据层未就绪'));
     }
     const now: number = Date.now();
     const op: Promise<void> = this.isNew
       ? this.dao.insert(cfg, true, now)
       : this.dao.update(cfg, true, now);
-    op.then((): Promise<void> => {
+    return op.then((): Promise<void> => this.load());
+  }
+
+  private submit(): void {
+    const cfg: AiProviderConfig | null = this.buildConfig();
+    if (cfg === null) {
+      return;
+    }
+    if (cfg.serviceType === AI_SERVICE_TYPE_TEXT) {
+      const invalid: string = cfg.validate();
+      if (invalid.length > 0) {
+        ToastHelper.short(invalid);
+        return;
+      }
+    }
+    this.persist(cfg).then((): void => {
       this.showEditor = false;
-      return this.load();
-    }).then((): void => {
-      ToastHelper.short(this.isNew ? '已新增服务商' : '已保存修改');
+      ToastHelper.short(cfg.serviceType === AI_SERVICE_TYPE_IMAGE
+        ? '已保存（图像生成未移植，无法调用）'
+        : (this.isNew ? '已新增服务商' : '已保存修改'));
     }).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });
+  }
+
+  /** 测试连接 = 拉一次 /models，与上游 AiProviderEditIntent.TestConnection 对齐 */
+  private async testConnection(): Promise<void> {
+    if (this.isTesting) {
+      return;
+    }
+    const cfg: AiProviderConfig | null = this.buildConfig();
+    if (cfg === null) {
+      return;
+    }
+    this.isTesting = true;
+    this.testStatus = '正在测试连接…';
+    try {
+      const result = await AiProviderFactory.create(cfg).testConnection();
+      this.testStatus = result.message;
+    } catch (e) {
+      this.testStatus = 'AI 连接测试失败: ' + (e as Error).message;
+    } finally {
+      this.isTesting = false;
+    }
+  }
+
+  /** 保存 + 拉取模型列表 + 落模型档案（上游 saveProvider + syncModels 的等价链路） */
+  private async syncModels(): Promise<void> {
+    const cfg: AiProviderConfig | null = this.buildConfig();
+    if (cfg === null) {
+      return;
+    }
+    if (cfg.serviceType === AI_SERVICE_TYPE_IMAGE) {
+      ToastHelper.short('图像服务商不支持拉取文本模型');
+      return;
+    }
+    this.testStatus = '正在保存服务商…';
+    try {
+      await this.persist(cfg);
+      this.isNew = false;
+      this.testStatus = '正在拉取模型列表…';
+      const models: AiAvailableModel[] = await AiProviderFactory.create(cfg).fetchModels();
+      if (this.modelDao === null) {
+        throw new Error('模型档案数据层未就绪');
+      }
+      const count: number = await this.modelDao.importModels(cfg.id, models);
+      this.fetchedModels = models;
+      this.testStatus = `已拉取并保存 ${count} 个模型，可在「模型档案」页查看`;
+      ToastHelper.short(this.testStatus);
+    } catch (e) {
+      this.testStatus = '拉取失败：' + (e as Error).message;
+      ToastHelper.short(this.testStatus);
+    }
   }
 
   build() {
@@ -219,7 +371,6 @@ struct AiSettingsPage {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
         }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
@@ -276,7 +427,7 @@ struct AiSettingsPage {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Text(authLabel(c.authType))
+              Text(c.serviceType === AI_SERVICE_TYPE_IMAGE ? '图像·未移植' : authLabel(c.authType))
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.secondary)
                 .height(22)
@@ -409,6 +560,34 @@ struct AiSettingsPage {
 
         Scroll() {
           Column() {
+            Text('服务商预设')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 6 })
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(AI_PROVIDER_PRESETS, (p: AiProviderPreset): void => {
+                Text(p.name)
+                  .fontSize(HMOS_FONT_CAPTION_L)
+                  .fontColor(this.fName === p.name ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+                  .height(28)
+                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                  .padding({ left: 10, right: 10 })
+                  .borderRadius(HMOS_RADIUS_TAG)
+                  .backgroundColor(this.fName === p.name ? this.colors.primary : this.colors.surfaceContainer)
+                  .margin({ right: 6, bottom: 6 })
+                  .onClick((): void => {
+                    this.applyPreset(p.id);
+                  })
+              }, (p: AiProviderPreset): string => p.id)
+            }
+            .width('100%')
+            Text('上游还有 Responses / Anthropic / 图像生成预设，本工程未实现对应 Handler，不列为可选项。')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 8 })
+
             this.field('名称', this.fName, 'openai / deepseek / 本地 ollama', (v: string): void => {
               this.fName = v;
             })
@@ -421,6 +600,21 @@ struct AiSettingsPage {
             this.field('对话路径', this.fChatPath, '/chat/completions', (v: string): void => {
               this.fChatPath = v;
             })
+            this.field('模型列表地址（可选）', this.fModelsUrl, 'https://api.deepseek.com/models', (v: string): void => {
+              this.fModelsUrl = v;
+            })
+
+            Text('服务类型')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 6 })
+            Row() {
+              this.serviceChip(AI_SERVICE_TYPE_TEXT, '文本对话')
+              this.serviceChip(AI_SERVICE_TYPE_IMAGE, '图像（未移植）')
+            }
+            .width('100%')
+            .margin({ bottom: 8 })
 
             Text('认证方式')
               .fontSize(HMOS_FONT_CAPTION_M)
@@ -434,10 +628,70 @@ struct AiSettingsPage {
             }
             .width('100%')
             .margin({ bottom: 8 })
+
+            Text('自定义请求头（JSON 对象，值为 {{apiKey}} 时由 API Key 填充头值）')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 4 })
+            TextArea({ text: this.fHeaders, placeholder: '{"HTTP-Referer":"https://example.com"}' })
+              .height(64)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .placeholderColor(this.colors.onSurfaceVariant)
+              .backgroundColor(this.colors.surfaceContainer)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .width('100%')
+              .onChange((v: string): void => {
+                this.fHeaders = v;
+              })
+              .margin({ bottom: 8 })
+
+            Row() {
+              Text(this.isTesting ? '测试中…' : '测试连接')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.primary)
+                .layoutWeight(1)
+                .height(36)
+                .textAlign(TextAlign.Center)
+                .borderRadius(HMOS_RADIUS_BUTTON)
+                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+                .onClick((): void => {
+                  this.testConnection();
+                })
+              Text('拉取模型并保存')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onPrimary)
+                .layoutWeight(1)
+                .height(36)
+                .textAlign(TextAlign.Center)
+                .borderRadius(HMOS_RADIUS_BUTTON)
+                .backgroundColor(this.colors.primary)
+                .margin({ left: 8 })
+                .onClick((): void => {
+                  this.syncModels();
+                })
+            }
+            .width('100%')
+            if (this.testStatus.length > 0) {
+              Text(this.testStatus)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.tertiary)
+                .width('100%')
+                .margin({ top: 6 })
+            }
+            if (this.fetchedModels.length > 0) {
+              Text('发现模型：' + this.fetchedModels.slice(0, 5).map((m: AiAvailableModel): string => m.id).join('、') +
+                (this.fetchedModels.length > 5 ? ` 等 ${this.fetchedModels.length} 个` : ''))
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ top: 4 })
+            }
           }
           .width('100%')
         }
-        .constraintSize({ maxHeight: 360 })
+        .constraintSize({ maxHeight: 420 })
         .scrollBar(BarState.Off)
 
         Row() {
@@ -492,6 +746,22 @@ struct AiSettingsPage {
       .margin({ right: 8 })
       .onClick((): void => {
         this.fAuthType = value;
+      })
+  }
+
+  @Builder
+  serviceChip(value: string, label: string) {
+    Text(label)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(this.fServiceType === value ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+      .height(30)
+      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .padding({ left: 12, right: 12 })
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.fServiceType === value ? this.colors.primary : this.colors.surfaceContainer)
+      .margin({ right: 8 })
+      .onClick((): void => {
+        this.fServiceType = value;
       })
   }
 

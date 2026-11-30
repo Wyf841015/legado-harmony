@@ -26,6 +26,17 @@ export class FileGroup {
   }
 }
 
+/** 面包屑的一级（name = 显示文案，path = 该级完整目录） */
+export class BreadcrumbItem {
+  name: string = '';
+  path: string = '';
+
+  constructor(name: string, path: string) {
+    this.name = name;
+    this.path = path;
+  }
+}
+
 /** 一个文件/目录行 */
 export class FileRow {
   name: string = '';
@@ -91,6 +102,8 @@ export class FileManageViewModel {
   /** 上级路径（'' = 已是根） */
   parentPath: string = '';
   rows: FileRow[] = [];
+  /** 文件名搜索词（上游 SearchView：name.contains(query)） */
+  keyword: string = '';
 
   /* ── 状态 ── */
 
@@ -204,6 +217,62 @@ export class FileManageViewModel {
       return;
     }
     this.enter(this.parentPath);
+  }
+
+  /** 当前目录下的可见行（按文件名过滤，大小写不敏感） */
+  visibleRows(): FileRow[] {
+    const q: string = this.keyword.trim().toLowerCase();
+    if (q.length === 0) {
+      return this.rows;
+    }
+    const out: FileRow[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      if (this.rows[i].name.toLowerCase().includes(q)) {
+        out.push(this.rows[i]);
+      }
+    }
+    return out;
+  }
+
+  setKeyword(value: string): void {
+    this.keyword = value;
+  }
+
+  /**
+   * 面包屑：把 currentPath 拆成可点击的层级（对齐上游 PathAdapter）。
+   * 每项 { name, path }，path 为该级对应的完整目录，点任意级直接跳过去。
+   */
+  breadcrumbs(): BreadcrumbItem[] {
+    const out: BreadcrumbItem[] = [];
+    const path: string = this.currentPath;
+    if (path.length === 0) {
+      return out;
+    }
+    // 找最长匹配的分组根：面包屑只展示沙箱根以下的层级，根本身用分组标签
+    let rootPath: string = '';
+    let rootLabel: string = '/';
+    for (let i = 0; i < this.groups.length; i++) {
+      const g: FileGroup = this.groups[i];
+      if ((path === g.path || path.startsWith(`${g.path}/`)) && g.path.length > rootPath.length) {
+        rootPath = g.path;
+        rootLabel = g.label;
+      }
+    }
+    if (rootPath.length === 0) {
+      return out;
+    }
+    out.push(new BreadcrumbItem(rootLabel, rootPath));
+    if (path === rootPath) {
+      return out;
+    }
+    const rest: string = path.substring(rootPath.length + 1);
+    const segments: string[] = rest.split('/').filter((s: string): boolean => s.length > 0);
+    let acc: string = rootPath;
+    for (let i = 0; i < segments.length; i++) {
+      acc += `/${segments[i]}`;
+      out.push(new BreadcrumbItem(segments[i], acc));
+    }
+    return out;
   }
 
   static reasonOf(raw: Object): string {

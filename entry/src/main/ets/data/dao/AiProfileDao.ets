@@ -14,6 +14,7 @@
  */
 import { relationalStore } from '@kit.ArkData';
 import { AiModelProfile } from '../../core/AiModelProfile';
+import { AiAvailableModel } from '../../ai/AiProvider';
 import { AiPromptPreset } from '../../core/AiPromptPreset';
 import { AiTaskPreset } from '../../core/AiTaskPreset';
 import {
@@ -130,6 +131,48 @@ export class ModelProfileDao {
 
   async deleteById(id: string): Promise<void> {
     await this.store.executeSql(`delete from ${TABLE_AI_MODEL_PROFILE} where id = ?`, [id]);
+  }
+
+  /**
+   * 把 /models 拉到的模型导入为档案（上游 importProviderModels 的等价实现）。
+   * 只 upsert 不删除：手工添加的模型不会被同步误删。
+   * 能力位按模型名做保守推断（与上游 AiModelRegistry.inferCapabilities 同类思路），
+   * 用户可在编辑页改。
+   */
+  async importModels(providerId: string, models: AiAvailableModel[]): Promise<number> {
+    const now: number = Date.now();
+    const all: AiModelProfile[] = await this.all();
+    let order: number = all.length;
+    for (let i = 0; i < models.length; i++) {
+      const fetched: AiAvailableModel = models[i];
+      if (fetched.id.trim().length === 0) {
+        continue;
+      }
+      const m = new AiModelProfile();
+      m.id = `mp_${providerId}_${fetched.id}`.replace(/[^A-Za-z0-9_\-]/g, '_');
+      m.providerId = providerId;
+      m.displayName = fetched.name.length > 0 ? fetched.name : fetched.id;
+      m.modelId = fetched.id;
+      m.contextWindow = fetched.contextWindow;
+      m.maxOutputTokens = fetched.maxOutputTokens;
+      const lower: string = fetched.id.toLowerCase();
+      const caps: string[] = ['chat'];
+      if (lower.indexOf('vision') >= 0 || lower.indexOf('gpt-4o') >= 0 ||
+        lower.indexOf('gemini') >= 0 || lower.indexOf('claude') >= 0) {
+        caps.push('vision');
+      }
+      if (lower.indexOf('r1') >= 0 || lower.indexOf('reasoning') >= 0 ||
+        lower.indexOf('o1') >= 0 || lower.indexOf('o3') >= 0) {
+        caps.push('reasoning');
+      }
+      m.setCapabilities(caps);
+      m.enabled = true;
+      m.sortNumber = order++;
+      m.createdAt = now;
+      m.updatedAt = now;
+      await this.upsert(m);
+    }
+    return models.length;
   }
 }
 

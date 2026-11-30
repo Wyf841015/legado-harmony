@@ -31,6 +31,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { parseImportUri } from '../core/QrImport';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -83,6 +84,23 @@ struct WebViewPage {
       return;
     }
     this.currentUrl = this.targetUrl;
+  }
+
+  /**
+   * 拦截网页里的 legado:// / yuedu:// 一键导入链接（与订阅阅读页一致）。
+   * 其余链接照常由 Web 容器加载。
+   */
+  private handleLink(url: string): boolean {
+    if (!parseImportUri(url).fromScheme) {
+      return false;
+    }
+    router.pushUrl({
+      url: 'pages/OnlineImportPage',
+      params: { url: url }
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开导入页失败：${e.message}`);
+    });
+    return true;
   }
 
   /** 把当前页面 cookie 存进 CookieStore（供书源请求复用） */
@@ -210,6 +228,9 @@ struct WebViewPage {
           .fileAccess(false)
           .imageAccess(true)
           .mixedMode(MixedMode.Compatible)
+          .onLoadIntercept((event) => {
+            return this.handleLink(event.data.getRequestUrl());
+          })
           .onProgressChange((e) => {
             this.progress = e.newProgress;
           })

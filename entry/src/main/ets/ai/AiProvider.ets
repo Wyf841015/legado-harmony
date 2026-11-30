@@ -29,7 +29,7 @@
  * 由调用方把实体字段搬进 AiProviderConfig 即可（字段名一致，逐字段赋值即可）。
  */
 
-import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/HttpClient';
+import { HttpClient, HttpRequest, RequestMethod, StrResponse, RequestCancellation } from '../net/HttpClient';
 import { JsonUtils } from '../utils/JsonUtils';
 import { ChatRole, PromptMessage } from './PromptBuilder';
 
@@ -37,6 +37,31 @@ import { ChatRole, PromptMessage } from './PromptBuilder';
 
 /** 协议标识（持久化里存字符串，对齐上游 AiProtocol） */
 export const AI_PROTOCOL_OPENAI_CHAT: string = 'openai_chat';
+
+/** 上游也有这个协议值（AiProtocol.OPENAI_CHAT_COMPLETIONS），读旧配置时兼容 */
+export const AI_PROTOCOL_OPENAI_CHAT_COMPLETIONS: string = 'openai_chat_completions';
+
+/**
+ * 图像生成协议标记。上游有一整套 images 协议，本工程**只实现文本对话**：
+ * 选它只表示「这条配置是图像服务商」，调用侧会明确拒绝，不会假装能画图。
+ */
+export const AI_PROTOCOL_OPENAI_IMAGES: string = 'openai_images';
+export const AI_SERVICE_TYPE_TEXT: string = 'text';
+export const AI_SERVICE_TYPE_IMAGE: string = 'image';
+
+/** 推理强度（对齐上游 AiReasoningLevel 的 storageValue） */
+export const AI_REASONING_OFF: string = 'off';
+export const AI_REASONING_AUTO: string = 'auto';
+export const AI_REASONING_LOW: string = 'low';
+export const AI_REASONING_MEDIUM: string = 'medium';
+export const AI_REASONING_HIGH: string = 'high';
+export const AI_REASONING_XHIGH: string = 'xhigh';
+export const AI_REASONING_MAX: string = 'max';
+
+/** 可发给服务端的推理档位（off/auto 不发参数） */
+export const AI_REASONING_SENDABLE: string[] = [
+  AI_REASONING_LOW, AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX
+];
 
 /** 默认 chat 路径（OpenAI 官方与绝大多数兼容实现一致） */
 export const DEFAULT_CHAT_PATH: string = '/chat/completions';
@@ -164,6 +189,17 @@ export class AiProviderError extends Error {
   }
 }
 
+/** 统一的错误信息提取（AI 错误已脱敏，其它异常也先截断，避免把请求体整段抛给用户） */
+export class AiChatErrorText {
+  static of(raw: Object): string {
+    if (raw instanceof Error) {
+      return raw.message.length > 0 ? raw.message : raw.name;
+    }
+    const text: string = String(raw);
+    return text.length > ERROR_SNIPPET_MAX ? text.substring(0, ERROR_SNIPPET_MAX) + '…' : text;
+  }
+}
+
 // ───────────────────────── 配置 ─────────────────────────
 
 /**
@@ -183,6 +219,10 @@ export class AiProviderConfig {
   chatPath: string = DEFAULT_CHAT_PATH;
   /** 模型列表路径 */
   modelsPath: string = DEFAULT_MODELS_PATH;
+  /** 模型列表完整地址（上游 AiProviderConfig.modelsUrl；'' → 用 baseUrl + modelsPath） */
+  modelsUrl: string = '';
+  /** 服务类型：text = 文本对话（本层唯一实现的），image = 仅作标记，调用侧拒绝 */
+  serviceType: string = AI_SERVICE_TYPE_TEXT;
   /** 密钥；只在内存里，绝不进日志 */
   apiKey: string = '';
   /** 认证方式 */
@@ -195,6 +235,10 @@ export class AiProviderConfig {
   temperature: number = 0.7;
   /** 默认输出上限；<=0 表示不发这个字段（用服务端默认） */
   maxTokens: number = 0;
+  /** 默认核采样；<0 表示不发（对齐上游 AiGenerationParams.topP） */
+  topP: number = -1;
+  /** 推理强度：off/auto 不发；low/medium/high/xhigh/max 按厂商映射到请求参数 */
+  reasoningLevel: string = AI_REASONING_AUTO;
   /** 上下文窗口（对齐 AiModelProfile.contextWindow），供 PromptBuilder 算预算 */
   contextWindow: number = 0;
   /** 单次请求超时（ms） */
@@ -206,6 +250,13 @@ export class AiProviderConfig {
 
   /** 配置自检；返回 '' 表示可用，否则返回中文原因（不含密钥） */
   validate(): string {
+    if (this.serviceType === AI_SERVICE_TYPE_IMAGE) {
+      return '图像生成服务商已记录，但本工程只实现文本对话，无法用它发起请求';
+    }
+    if (this.protocol.length > 0 && this.protocol !== AI_PROTOCOL_OPENAI_CHAT &&
+      this.protocol !== AI_PROTOCOL_OPENAI_CHAT_COMPLETIONS) {
+      return '协议 ' + this.protocol + ' 未实现（当前只支持 OpenAI Chat Completions）';
+    }
     if (this.baseUrl.length === 0) {
       return 'baseUrl 未配置';
     }
@@ -250,12 +301,16 @@ export class AiProviderConfig {
     out.baseUrl = this.baseUrl;
     out.chatPath = this.chatPath;
     out.modelsPath = this.modelsPath;
+    out.modelsUrl = this.modelsUrl;
+    out.serviceType = this.serviceType;
     out.apiKey = this.apiKey;
     out.authType = this.authType;
     out.apiKeyHeaderName = this.apiKeyHeaderName;
     out.model = this.model;
     out.temperature = this.temperature;
     out.maxTokens = this.maxTokens;
+    out.topP = this.topP;
+    out.reasoningLevel = this.reasoningLevel;
     out.contextWindow = this.contextWindow;
     out.timeoutMs = this.timeoutMs;
     out.retry = this.retry;
@@ -299,6 +354,8 @@ export class ChatRequest {
   topP: number = -1;
   /** true → 请求头 body 带 stream:true，响应按 SSE 累加 */
   stream: boolean = false;
+  /** 可选取消令牌：UI「停止生成」用；null = 不可取消 */
+  cancellation: RequestCancellation | null = null;
 }
 
 /** 一次 chat 调用的输出 */
@@ -364,13 +421,17 @@ export class AiHttpResult {
  */
 export interface AiHttpTransport {
   postJson(url: string, body: string, headers: Map<string, string>,
-    timeoutMs: number, retry: number): Promise<AiHttpResult>;
+    timeoutMs: number, retry: number, cancellation?: RequestCancellation | null): Promise<AiHttpResult>;
+  /** 可选：拉模型列表用 GET。老的单测假传输没实现时，调用方明确报「传输不支持」。 */
+  getJson?(url: string, headers: Map<string, string>,
+    timeoutMs: number, retry: number, cancellation?: RequestCancellation | null): Promise<AiHttpResult>;
 }
 
 /** 默认传输：走 net/HttpClient（带限流 + 指数退避重试 + 字符集智能解码） */
 export class HttpClientTransport implements AiHttpTransport {
   async postJson(url: string, body: string, headers: Map<string, string>,
-    timeoutMs: number, retry: number): Promise<AiHttpResult> {
+    timeoutMs: number, retry: number,
+    cancellation: RequestCancellation | null = null): Promise<AiHttpResult> {
     const startedAt: number = Date.now();
     const req = new HttpRequest(url);
     req.setMethod(RequestMethod.POST);
@@ -378,6 +439,33 @@ export class HttpClientTransport implements AiHttpTransport {
     req.useCookie = false; // 不污染书源的 cookie 域
     req.setTimeout(timeoutMs, timeoutMs);
     req.setRetry(retry);
+    if (cancellation !== null) {
+      req.cancellation = cancellation;
+    }
+    headers.forEach((value: string, key: string) => {
+      req.header(key, value);
+    });
+    const resp: StrResponse = await HttpClient.request(req);
+    const cost: number = resp.callTime > 0 ? resp.callTime : (Date.now() - startedAt);
+    if (resp.ok) {
+      return AiHttpResult.success(resp.code, resp.body, cost);
+    }
+    return AiHttpResult.failure(resp.code, resp.error.length > 0 ? resp.error : 'HTTP ' + resp.code, cost);
+  }
+
+  /** GET（拉 /models），复用同一套超时/重试/取消/解码逻辑 */
+  async getJson(url: string, headers: Map<string, string>,
+    timeoutMs: number, retry: number,
+    cancellation: RequestCancellation | null = null): Promise<AiHttpResult> {
+    const startedAt: number = Date.now();
+    const req = new HttpRequest(url);
+    req.setMethod(RequestMethod.GET);
+    req.useCookie = false;
+    req.setTimeout(timeoutMs, timeoutMs);
+    req.setRetry(retry);
+    if (cancellation !== null) {
+      req.cancellation = cancellation;
+    }
     headers.forEach((value: string, key: string) => {
       req.header(key, value);
     });
@@ -395,6 +483,32 @@ export class HttpClientTransport implements AiHttpTransport {
 /** 提供方抽象：只要能把消息发出去拿回一段文本 */
 export interface AiProvider {
   chat(req: ChatRequest): Promise<ChatResponse>;
+}
+
+// ───────────────────────── 模型列表 / 连接测试 ─────────────────────────
+
+/** 服务端 /models 返回的一条可用模型（对齐上游 AiAvailableModel） */
+export class AiAvailableModel {
+  id: string = '';
+  name: string = '';
+  contextWindow: number = 0;
+  maxOutputTokens: number = 0;
+
+  constructor(id: string, name: string, contextWindow: number = 0, maxOutputTokens: number = 0) {
+    this.id = id;
+    this.name = name;
+    this.contextWindow = contextWindow;
+    this.maxOutputTokens = maxOutputTokens;
+  }
+}
+
+/** 一次「测试连接」的结果。对齐上游：测试 = 拉一次模型列表，成功即连通。 */
+export class AiTestResult {
+  ok: boolean = false;
+  message: string = '';
+  modelCount: number = 0;
+  models: AiAvailableModel[] = [];
+  costMs: number = 0;
 }
 
 // ───────────────────────── OpenAI 兼容实现 ─────────────────────────
@@ -419,6 +533,61 @@ export class OpenAiCompatProvider implements AiProvider {
   /** 配置只读访问（返回副本，防止外部改到正在用的配置） */
   getConfig(): AiProviderConfig {
     return this.config.copy();
+  }
+
+  /**
+   * 拉取模型列表。URL 优先级与上游 OpenAiChatHandler 一致：
+   * modelsUrl（完整地址） > baseUrl + modelsPath > baseUrl + /models。
+   * 认证头与 chat 共用 composeHeaders（含自定义头），避免「测试能过、实际请求缺头」。
+   */
+  async fetchModels(cancellation: RequestCancellation | null = null): Promise<AiAvailableModel[]> {
+    const name: string = this.config.name.length > 0 ? this.config.name : this.config.id;
+    if (this.config.serviceType === AI_SERVICE_TYPE_IMAGE) {
+      throw new AiProviderError(name, '拉取模型', 0, '图像服务商未移植，无法调用');
+    }
+    if (this.config.baseUrl.length === 0 || !AiProviderConfig.isHttpUrl(this.config.baseUrl)) {
+      throw new AiProviderError(name, '拉取模型', 0, 'baseUrl 必须以 http:// 或 https:// 开头');
+    }
+    if (this.transport.getJson === undefined) {
+      throw new AiProviderError(name, '拉取模型', 0, '当前传输层不支持 GET');
+    }
+    const url: string = OpenAiCompatProvider.resolveModelsUrl(this.config);
+    let res: AiHttpResult;
+    try {
+      res = await this.transport.getJson!(url, OpenAiCompatProvider.composeHeaders(this.config),
+        this.config.timeoutMs, this.config.retry, cancellation);
+    } catch (e) {
+      const err = e as Error;
+      const msg: string = err !== undefined && err !== null && err.message !== undefined
+        ? err.message : '未知传输层异常';
+      throw new AiProviderError(name, '拉取模型', 0,
+        errorSnippet(msg, this.config.apiKey, ERROR_SNIPPET_MAX));
+    }
+    if (!res.ok) {
+      const raw: string = res.body.length > 0 ? res.body : res.error;
+      throw new AiProviderError(name, '拉取模型', res.code,
+        errorSnippet(raw, this.config.apiKey, ERROR_SNIPPET_MAX));
+    }
+    return OpenAiCompatProvider.parseModelsResponse(res.body, this.config.apiKey);
+  }
+
+  /** 测试连接 = 拉一次模型列表（上游 AiProviderEditViewModel.testConnection 同款） */
+  async testConnection(cancellation: RequestCancellation | null = null): Promise<AiTestResult> {
+    const out = new AiTestResult();
+    const startedAt: number = Date.now();
+    try {
+      const models: AiAvailableModel[] = await this.fetchModels(cancellation);
+      out.ok = true;
+      out.models = models;
+      out.modelCount = models.length;
+      out.message = models.length > 0
+        ? `AI 连接测试成功（共找到 ${models.length} 个模型）` : 'AI 连接测试成功，但未找到任何模型';
+    } catch (e) {
+      out.ok = false;
+      out.message = 'AI 连接测试失败: ' + AiChatErrorText.of(e);
+    }
+    out.costMs = Date.now() - startedAt;
+    return out;
   }
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
@@ -458,7 +627,8 @@ export class OpenAiCompatProvider implements AiProvider {
     // ④ 发请求；传输层异常也要变成带上下文的错（且已脱敏）
     let res: AiHttpResult;
     try {
-      res = await this.transport.postJson(url, body, headers, this.config.timeoutMs, this.config.retry);
+      res = await this.transport.postJson(url, body, headers, this.config.timeoutMs,
+        this.config.retry, req.cancellation);
     } catch (e) {
       const err = e as Error;
       const msg: string = err !== undefined && err !== null && err.message !== undefined
@@ -487,6 +657,79 @@ export class OpenAiCompatProvider implements AiProvider {
 
   // ── 纯函数部分（不碰网络，Node 里可直接断言） ──
 
+  /**
+   * 模型列表地址。上游优先级：modelsPath（非空且非默认）> modelsUrl > baseUrl + /models。
+   * 本工程 modelsPath 默认是 '/models'，此时不能盖掉预设填的 modelsUrl（如 DeepSeek 的独立域名）。
+   */
+  static resolveModelsUrl(config: AiProviderConfig): string {
+    const path: string = config.modelsPath.trim();
+    if (path.length > 0 && path !== DEFAULT_MODELS_PATH) {
+      return resolveEndpoint(config.baseUrl, path);
+    }
+    if (config.modelsUrl.trim().length > 0) {
+      return config.modelsUrl.trim();
+    }
+    return resolveEndpoint(config.baseUrl, DEFAULT_MODELS_PATH);
+  }
+
+  /**
+   * 解析 OpenAI 风格 {"data":[{"id":...,"display_name":...}]}。
+   * 兼容 displayName/name、context_window/contextWindow、max_tokens/maxTokens，
+   * 以及部分网关直接返回 id 字符串数组的形状。脏数据跳过，不让一条坏记录毁掉整批。
+   */
+  static parseModelsResponse(body: string, apiKey: string): AiAvailableModel[] {
+    const root: Record<string, ESObject> | null = JsonUtils.parseObject(body);
+    if (root === null) {
+      throw new AiProviderError('models', '响应解析', 0,
+        '模型列表不是合法 JSON：' + errorSnippet(body, apiKey, 120));
+    }
+    const apiError: string = OpenAiCompatProvider.extractApiError(root);
+    if (apiError.length > 0) {
+      throw new AiProviderError('models', '服务端报错', 0, errorSnippet(apiError, apiKey, ERROR_SNIPPET_MAX));
+    }
+    const rawItems: ESObject[] = JsonUtils.getArray(root, 'data') ?? [];
+    const out: AiAvailableModel[] = [];
+    for (let i = 0; i < rawItems.length; i++) {
+      const raw: ESObject = rawItems[i];
+      if (typeof raw === 'string') {
+        const id: string = (raw as string).trim();
+        if (id.length > 0) {
+          out.push(new AiAvailableModel(id, id));
+        }
+        continue;
+      }
+      const obj: Record<string, ESObject> | null = JsonUtils.parseObject(JsonUtils.stringify(raw));
+      if (obj === null) {
+        continue;
+      }
+      const id: string = JsonUtils.getString(obj, 'id', '').trim();
+      if (id.length === 0) {
+        continue;
+      }
+      const name: string = JsonUtils.getString(obj, 'display_name',
+        JsonUtils.getString(obj, 'displayName', JsonUtils.getString(obj, 'name', id)));
+      const window: number = OpenAiCompatProvider.readInt(obj, 'context_window',
+        OpenAiCompatProvider.readInt(obj, 'contextWindow', 0));
+      const maxTokens: number = OpenAiCompatProvider.readInt(obj, 'max_tokens',
+        OpenAiCompatProvider.readInt(obj, 'maxTokens', 0));
+      out.push(new AiAvailableModel(id, name.length > 0 ? name : id, window, maxTokens));
+    }
+    return out;
+  }
+
+  private static readInt(obj: Record<string, ESObject>, key: string, def: number): number {
+    const raw: ESObject = obj[key];
+    if (typeof raw === 'number') {
+      const n: number = raw as number;
+      return Number.isFinite(n) ? Math.trunc(n) : def;
+    }
+    if (typeof raw === 'string') {
+      const n: number = Number.parseInt(raw as string, 10);
+      return Number.isNaN(n) ? def : n;
+    }
+    return def;
+  }
+
   /** 组装请求头（内容里含 apiKey，**绝不可整体打日志**，要打就用 config.describe()） */
   static composeHeaders(config: AiProviderConfig): Map<string, string> {
     const headers = new Map<string, string>();
@@ -499,6 +742,11 @@ export class OpenAiCompatProvider implements AiProvider {
         ? config.apiKeyHeaderName : 'api-key';
       headers.set(headerName, config.apiKey);
     }
+    // 上游 AiProviderRegistry 给 OpenCode 会话注入 x-opencode-session；没有会话概念时用配置 id 稳定标识，
+    // 用户自定义头可覆盖（与上游 customHeaders 优先级一致）。
+    if ((config.id + ' ' + config.name + ' ' + config.baseUrl).toLowerCase().indexOf('opencode') >= 0) {
+      headers.set('x-opencode-session', config.id);
+    }
     config.extraHeaders.forEach((value: string, key: string) => {
       headers.set(key, value);
     });
@@ -510,6 +758,7 @@ export class OpenAiCompatProvider implements AiProvider {
     stream: boolean, model: string): string {
     const temperature: number = req.temperature >= 0 ? req.temperature : config.temperature;
     const maxTokens: number = req.maxTokens > 0 ? req.maxTokens : config.maxTokens;
+    const topP: number = req.topP >= 0 ? req.topP : config.topP;
 
     const parts: string[] = [];
     parts.push('"model":' + OpenAiCompatProvider.jsonString(model));
@@ -520,8 +769,23 @@ export class OpenAiCompatProvider implements AiProvider {
     if (maxTokens > 0) {
       parts.push('"max_tokens":' + Math.trunc(maxTokens).toString());
     }
-    if (req.topP >= 0) {
-      parts.push('"top_p":' + OpenAiCompatProvider.jsonNumber(req.topP));
+    if (topP >= 0) {
+      parts.push('"top_p":' + OpenAiCompatProvider.jsonNumber(topP));
+    }
+    const reasoning: string = AI_REASONING_SENDABLE.indexOf(config.reasoningLevel) >= 0
+      ? config.reasoningLevel : '';
+    if (reasoning.length > 0) {
+      const identity: string = (config.id + ' ' + config.name + ' ' + config.baseUrl).toLowerCase();
+      if (identity.indexOf('mimo') >= 0 || identity.indexOf('xiaomi') >= 0) {
+        // 上游 AiReasoningLevel.effortFor：MiMo 不认 reasoning_effort，发了会被忽略/报错
+      } else if (identity.indexOf('glm') >= 0 || identity.indexOf('zhipu') >= 0 ||
+        identity.indexOf('bigmodel') >= 0) {
+        // 上游 applyZhipuThinking：GLM 用 thinking 对象而不是 reasoning_effort
+        parts.push('"thinking":' +
+          '{"type":"enabled","output_config":{"effort":' + OpenAiCompatProvider.jsonString(reasoning) + '}}');
+      } else {
+        parts.push('"reasoning_effort":' + OpenAiCompatProvider.jsonString(reasoning));
+      }
     }
     if (stream) {
       parts.push('"stream":true');
@@ -809,6 +1073,73 @@ export class OpenAiCompatProvider implements AiProvider {
   }
 }
 
+// ───────────────────────── 服务商预设 ─────────────────────────
+
+/** 对齐上游 AiProviderPreset：只填服务商字段，模型字段由模型编辑器填 */
+export class AiProviderPreset {
+  id: string = '';
+  name: string = '';
+  protocol: string = AI_PROTOCOL_OPENAI_CHAT;
+  baseUrl: string = '';
+  modelsUrl: string = '';
+  modelName: string = '';
+  modelId: string = '';
+
+  constructor(id: string, name: string, baseUrl: string, modelsUrl: string,
+    modelName: string, modelId: string, protocol: string = AI_PROTOCOL_OPENAI_CHAT) {
+    this.id = id;
+    this.name = name;
+    this.baseUrl = baseUrl;
+    this.modelsUrl = modelsUrl;
+    this.modelName = modelName;
+    this.modelId = modelId;
+    this.protocol = protocol;
+  }
+}
+
+/**
+ * 上游 AiProviderPresets.items 中**本工程能落地**的 OpenAI Chat 协议项。
+ * Responses / Anthropic Messages / 各家 images 协议本层没有 Handler，列在 unsupportedPresets()
+ * 里让 UI 如实提示，不放进可选项造「选了没反应」的假开关。
+ */
+export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
+  new AiProviderPreset('openai_chat', 'OpenAI', 'https://api.openai.com/v1',
+    'https://api.openai.com/v1/models', 'GPT-4.1 mini', 'gpt-4.1-mini'),
+  new AiProviderPreset('deepseek', 'DeepSeek', 'https://api.deepseek.com',
+    'https://api.deepseek.com/models', 'DeepSeek Chat', 'deepseek-chat'),
+  new AiProviderPreset('xiaomi_mimo', 'Xiaomi MiMo', 'https://api.xiaomimimo.com/v1',
+    'https://api.xiaomimimo.com/v1/models', 'MiMo V2.5 Pro', 'mimo-v2.5-pro'),
+  new AiProviderPreset('opencode_go', 'OpenCode Go', 'https://opencode.ai/zen/go/v1',
+    'https://opencode.ai/zen/go/v1/models', 'DeepSeek V4.1 Flash', 'deepseek-v4-flash')
+];
+
+/** 上游有、本层无对应 Handler 的预设（UI 只展示名字，不让人误以为能用） */
+export const AI_UNSUPPORTED_PRESET_NAMES: string[] = [
+  'OpenAI Responses', 'Anthropic / DeepSeek Anthropic / MiMo Anthropic', '各家图像生成协议'
+];
+
+/** 把预设填进配置；模型名/模型 id 只作为「建议值」返回，是否落库由调用方决定 */
+export function applyAiProviderPreset(config: AiProviderConfig, presetId: string): boolean {
+  let found: AiProviderPreset | null = null;
+  for (let i = 0; i < AI_PROVIDER_PRESETS.length; i++) {
+    if (AI_PROVIDER_PRESETS[i].id === presetId) {
+      found = AI_PROVIDER_PRESETS[i];
+      break;
+    }
+  }
+  if (found === null) {
+    return false;
+  }
+  config.name = found.name;
+  config.protocol = found.protocol;
+  config.baseUrl = found.baseUrl;
+  config.modelsUrl = found.modelsUrl;
+  config.chatPath = DEFAULT_CHAT_PATH;
+  config.modelsPath = DEFAULT_MODELS_PATH;
+  config.serviceType = AI_SERVICE_TYPE_TEXT;
+  return true;
+}
+
 // ───────────────────────── 工厂 ─────────────────────────
 
 /**
@@ -816,7 +1147,8 @@ export class OpenAiCompatProvider implements AiProvider {
  * 将来加 Anthropic/Responses 时在这里分支，调用方不用改。
  */
 export class AiProviderFactory {
-  static create(config: AiProviderConfig, transport?: AiHttpTransport): AiProvider {
+  /** 返回具体类型（当前唯一实现），这样配置页能直接调 fetchModels/testConnection */
+  static create(config: AiProviderConfig, transport?: AiHttpTransport): OpenAiCompatProvider {
     return new OpenAiCompatProvider(config, transport);
   }
 }

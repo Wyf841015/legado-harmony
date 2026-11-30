@@ -32,6 +32,8 @@ export const KIND_DICT_RULE: string = 'dictRule';
 export const KIND_THEME: string = 'theme';
 export const KIND_READ_CONFIG: string = 'readConfig';
 export const KIND_ADD_TO_SHELF: string = 'addToBookshelf';
+/** 上游 OnLineImportActivity 的 else 分支：下载后按 Content-Type / JSON 字段嗅探 */
+export const KIND_DETERMINE: string = 'determine';
 export const KIND_UNKNOWN: string = 'unknown';
 
 /** 扫码后应采取的动作 */
@@ -87,6 +89,8 @@ export function kindLabelOf(kind: string): string {
       return '阅读排版配置';
     case KIND_ADD_TO_SHELF:
       return '书籍';
+    case KIND_DETERMINE:
+      return '待识别导入';
     default:
       return '未知类型';
   }
@@ -95,13 +99,26 @@ export function kindLabelOf(kind: string): string {
 /**
  * 本应用能不能直接导入这个类型。
  *
- * 目前只有书源与订阅源有导入入口（BookSourcePage / RssSourceManagePage 的导入弹窗）。
- * 其余类型**没有**导入界面 —— 如实返回 false 并告诉用户去哪个页面，不假装导入成功。
+ * 书源 / 订阅源走各自面板；addToBookshelf 走书源匹配 + 书籍详情；
+ * 其余已知类型统一走 OnlineImportPage（规则预览勾选、主题、排版、嗅探）。
+ * 只有气泡包和真正无法识别的类型才返回 false。
  */
 export function isKindSupported(kind: string): boolean {
-  // addToBookshelf 现在也能落地：按 bookUrl 在已启用书源里匹配（core/SourceMatcher），
-  // 匹配到就直接打开书籍详情让用户加书架。
-  return kind === KIND_BOOK_SOURCE || kind === KIND_RSS_SOURCE || kind === KIND_ADD_TO_SHELF;
+  switch (kind) {
+    case KIND_BOOK_SOURCE:
+    case KIND_RSS_SOURCE:
+    case KIND_ADD_TO_SHELF:
+    case KIND_REPLACE_RULE:
+    case KIND_TEXT_TOC_RULE:
+    case KIND_HTTP_TTS:
+    case KIND_DICT_RULE:
+    case KIND_THEME:
+    case KIND_READ_CONFIG:
+    case KIND_DETERMINE:
+      return true;
+    default:
+      return false;
+  }
 }
 
 /** 该类型应该去哪个页面导入（用于提示文案） */
@@ -153,7 +170,8 @@ function kindOfPath(path: string): string {
     case 'addtobookshelf':
       return KIND_ADD_TO_SHELF;
     default:
-      return KIND_UNKNOWN;
+      // 上游 else → determineType()：下载后再嗅探，不在这里判死
+      return KIND_DETERMINE;
   }
 }
 
@@ -275,8 +293,8 @@ export function parseImportUri(text: string): ImportIntent {
         intent.kindLabel = '段评气泡包';
         break;
       default:
-        // 上游这里会下载内容嗅探类型；本应用不做嗅探，交给调用方按「在线地址」处理
-        intent.kind = KIND_UNKNOWN;
+        // 上游 importonline 的 else → determineType()：下载后嗅探
+        intent.kind = KIND_DETERMINE;
         break;
     }
   } else {
@@ -284,6 +302,75 @@ export function parseImportUri(text: string): ImportIntent {
   }
   intent.kindLabel = intent.kindLabel.length > 0 ? intent.kindLabel : kindLabelOf(intent.kind);
   return intent;
+}
+
+// ─────────────── determineType：无 path 时的类型嗅探 ───────────────
+
+/**
+ * 上游 OnLineImportViewModel.determineType()：响应 Content-Type 为
+ * application/zip 或 application/octet-stream → 阅读排版配置（zip），
+ * 其它 → 按 JSON 内容猜类型后走对应导入器。
+ * 这里返回 KIND_*；'' 表示非 zip（继续走 JSON 嗅探）。
+ */
+export function kindOfContentType(contentType: string): string {
+  const lower: string = contentType.toLowerCase();
+  const semi: number = lower.indexOf(';');
+  const mime: string = (semi >= 0 ? lower.substring(0, semi) : lower).trim();
+  if (mime === 'application/zip' || mime === 'application/octet-stream') {
+    return KIND_READ_CONFIG;
+  }
+  return '';
+}
+
+/**
+ * 上游 BaseAssociationViewModel.importJson 的字段判定顺序（严格照抄，不要改成"近名字段"）：
+ *   bookSourceUrl → sourceUrl → pattern → themeName → showRule → name+rule → name+url
+ * 数组只取 `$[0]`（与上游 jsonPath 一致）；都不匹配就是"格式不对"。
+ */
+export function kindOfJsonContent(text: string): string {
+  const trimmed: string = cleanScanText(text);
+  if (trimmed.length < 2) {
+    return KIND_UNKNOWN;
+  }
+  try {
+    const parsed: ESObject = JSON.parse(trimmed) as ESObject;
+    const value: ESObject = Array.isArray(parsed)
+      ? (parsed as ESObject[])[0] : parsed;
+    if (value === null || value === undefined || typeof value !== 'object') {
+      return KIND_UNKNOWN;
+    }
+    const obj: Record<string, ESObject> = value as Record<string, ESObject>;
+    if (obj['bookSourceUrl'] !== undefined) {
+      return KIND_BOOK_SOURCE;
+    }
+    if (obj['sourceUrl'] !== undefined) {
+      return KIND_RSS_SOURCE;
+    }
+    if (obj['pattern'] !== undefined) {
+      return KIND_REPLACE_RULE;
+    }
+    if (obj['themeName'] !== undefined) {
+      return KIND_THEME;
+    }
+    if (obj['showRule'] !== undefined) {
+      return KIND_DICT_RULE;
+    }
+    if (obj['name'] !== undefined && obj['rule'] !== undefined) {
+      return KIND_TEXT_TOC_RULE;
+    }
+    if (obj['name'] !== undefined && obj['url'] !== undefined) {
+      return KIND_HTTP_TTS;
+    }
+  } catch (e) {
+    return KIND_UNKNOWN;
+  }
+  return KIND_UNKNOWN;
+}
+
+/** determineType 的纯逻辑入口：先看 Content-Type，非 zip 再看 JSON 内容 */
+export function determineImportKind(contentType: string, body: string): string {
+  const byType: string = kindOfContentType(contentType);
+  return byType.length > 0 ? byType : kindOfJsonContent(body);
 }
 
 /** 看着像不像 JSON（书源/规则导出的粘贴内容） */
@@ -354,7 +441,14 @@ export function classifyScanText(text: string): ScanDecision {
         : '无法识别这个二维码的导入类型';
       return decision;
     }
-    // 已知类型但本应用没有对应导入入口
+    if (isKindSupported(intent.kind)) {
+      decision.action = ACTION_IMPORT_URL;
+      decision.supported = true;
+      decision.hint = intent.kind === KIND_DETERMINE
+        ? '识别到在线导入地址，将下载后自动识别类型'
+        : `识别到${intent.kindLabel}地址，将在线导入`;
+      return decision;
+    }
     decision.action = ACTION_UNSUPPORTED_KIND;
     decision.supported = false;
     decision.hint = `这是${intent.kindLabel}二维码，本应用暂不支持直接导入；`
@@ -363,11 +457,17 @@ export function classifyScanText(text: string): ScanDecision {
   }
 
   if (looksLikeJson(raw)) {
+    const kind: string = kindOfJsonContent(raw);
+    if (!isKindSupported(kind)) {
+      decision.action = ACTION_UNRECOGNIZED;
+      decision.hint = 'JSON 格式不对：没有识别出书源 / 订阅 / 规则 / 主题';
+      return decision;
+    }
     decision.action = ACTION_IMPORT_JSON;
     decision.supported = true;
-    decision.intent.kind = KIND_BOOK_SOURCE;
-    decision.intent.kindLabel = kindLabelOf(KIND_BOOK_SOURCE);
-    decision.hint = '识别到 JSON 内容，将按书源导入';
+    decision.intent.kind = kind;
+    decision.intent.kindLabel = kindLabelOf(kind);
+    decision.hint = `识别到 JSON 内容，将按${decision.intent.kindLabel}导入`;
     return decision;
   }
 

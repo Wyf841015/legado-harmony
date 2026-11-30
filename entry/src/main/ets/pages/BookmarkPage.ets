@@ -45,6 +45,10 @@ struct BookmarkPage {
   @State private deleteChapter: string = '';
   /** 清空确认 */
   @State private showClearConfirm: boolean = false;
+  /** 备注编辑弹窗 */
+  @State private showNoteEditor: boolean = false;
+  @State private editTime: number = 0;
+  @State private editNote: string = '';
 
   aboutToAppear(): void {
     BookmarkViewModel.create().then((vm: BookmarkViewModel) => {
@@ -92,7 +96,9 @@ struct BookmarkPage {
       .height('100%')
       .backgroundColor(this.colors.background)
 
-      if (this.deleteTime !== 0) {
+      if (this.showNoteEditor) {
+        this.noteEditorOverlay()
+      } else if (this.deleteTime !== 0) {
         this.deleteConfirmOverlay()
       } else if (this.showClearConfirm) {
         this.clearConfirmOverlay()
@@ -263,7 +269,7 @@ struct BookmarkPage {
       .width('100%')
       .alignItems(VerticalAlign.Top)
 
-      // 用户备注
+      // 用户备注（上游 BookmarkEditContent：可编辑）
       if (row.content.length > 0) {
         Text(row.content)
           .fontSize(HMOS_FONT_BODY_M)
@@ -273,6 +279,18 @@ struct BookmarkPage {
           .width('100%')
           .padding({ top: 8 })
       }
+      Text(row.content.length > 0 ? '编辑备注' : '添加备注')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .padding({ top: 6 })
+        .onTouch((event: TouchEvent): void => {
+          event.stopPropagation();
+        })
+        .onClick((): void => {
+          this.editTime = row.time;
+          this.editNote = row.content;
+          this.showNoteEditor = true;
+        })
 
       // 正文摘录
       if (row.excerpt.length > 0) {
@@ -331,6 +349,68 @@ struct BookmarkPage {
     .width('100%')
     .padding({ top: 96 })
     .alignItems(HorizontalAlign.Center)
+  }
+
+  /* ─────────── 备注编辑（上游 BookmarkEditContent） ─────────── */
+
+  @Builder
+  noteEditorOverlay() {
+    Column() {
+      Column() {
+        Text('编辑书签备注')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 10 })
+        TextArea({ text: this.editNote, placeholder: '记下这一处的想法…' })
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceVariant)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .constraintSize({ minHeight: 80, maxHeight: 180 })
+          .onChange((v: string): void => {
+            this.editNote = v;
+          })
+        Row() {
+          Text('取消')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.primary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => {
+              this.showNoteEditor = false;
+            })
+          Text('保存')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              this.vm.updateNote(this.editTime, this.editNote).then((): void => {
+                this.showNoteEditor = false;
+                this.afterVm();
+              });
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+      }
+      .width('88%')
+      .padding(HMOS_GAP_CARD)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(HMOS_RADIUS_CARD)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
   }
 
   /* ─────────── 删除确认（单条 / 该书全部） ─────────── */

@@ -35,6 +35,8 @@ export class ReadRecordRow {
   durationText: string = '';
   /** 最后阅读展示：`今天 14:05` / `昨天 09:12` / `11月26日 20:31` */
   lastReadText: string = '';
+  /** 多选唯一键（书名+作者+最后阅读时间） */
+  key: string = '';
 
   constructor(bookName: string, bookAuthor: string, readTimeMs: number, lastReadMs: number,
     durationText: string, lastReadText: string) {
@@ -44,6 +46,7 @@ export class ReadRecordRow {
     this.lastReadMs = lastReadMs;
     this.durationText = durationText;
     this.lastReadText = lastReadText;
+    this.key = `${bookName}|${bookAuthor}|${lastReadMs}`;
   }
 }
 
@@ -99,6 +102,9 @@ export class ReadRecordViewModel {
 
   keyword: string = '';
   isSearch: boolean = false;
+  /** 多选集合（key = bookName|bookAuthor|lastRead，避免同名书混淆），对齐上游 selectedItemKeys */
+  selectedKeys: string[] = [];
+  isMultiSelect: boolean = false;
 
   /* ── 状态 ── */
 
@@ -232,6 +238,77 @@ export class ReadRecordViewModel {
     this.rows = rows;
     this.totalCount = rows.length;
     this.isEmpty = rows.length === 0;
+  }
+
+  /* ── 多选删除（对齐上游 selectedItemKeys / deleteSelectedReadRecords） ── */
+
+  isSelected(key: string): boolean {
+    return this.selectedKeys.indexOf(key) >= 0;
+  }
+
+  toggleSelect(key: string): void {
+    const i: number = this.selectedKeys.indexOf(key);
+    const next: string[] = this.selectedKeys.slice();
+    if (i >= 0) {
+      next.splice(i, 1);
+    } else {
+      next.push(key);
+    }
+    this.selectedKeys = next;
+  }
+
+  selectAll(): void {
+    const keys: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      keys.push(this.rows[i].key);
+    }
+    this.selectedKeys = keys;
+  }
+
+  clearSelection(): void {
+    this.selectedKeys = [];
+  }
+
+  toggleMultiSelect(): void {
+    this.isMultiSelect = !this.isMultiSelect;
+    if (!this.isMultiSelect) {
+      this.selectedKeys = [];
+    }
+  }
+
+  selectedCount(): number {
+    return this.selectedKeys.length;
+  }
+
+  /** 删除选中的记录（按 key 匹配原始 entity，走 DAO.delete 批量删） */
+  async deleteSelected(): Promise<boolean> {
+    if (this.selectedKeys.length === 0) {
+      this.lastMessage = '请先选择要删除的记录';
+      return false;
+    }
+    const targets: ReadRecord[] = [];
+    for (let i = 0; i < this.records.length; i++) {
+      const r: ReadRecord = this.records[i];
+      const key: string = `${r.bookName}|${r.bookAuthor}|${r.lastRead}`;
+      if (this.selectedKeys.indexOf(key) >= 0) {
+        targets.push(r);
+      }
+    }
+    if (targets.length === 0) {
+      this.lastMessage = '选中的记录已不存在';
+      return false;
+    }
+    try {
+      await this.requireDao().delete(...targets);
+      this.selectedKeys = [];
+      this.isMultiSelect = false;
+      await this.load();
+      this.lastMessage = `已删除 ${targets.length} 条记录`;
+      return true;
+    } catch (raw) {
+      this.lastMessage = `删除失败：${ReadRecordViewModel.reasonOf(raw)}`;
+      return false;
+    }
   }
 
   /* ── 删除 ── */

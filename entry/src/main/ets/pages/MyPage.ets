@@ -17,14 +17,16 @@
  */
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { AppListItem } from '../ui/ListItem';
 import { ToastHelper } from '../ui/ToastHelper';
+import { WebServiceManager } from '../service/WebServiceManager';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_GAP_TEXT_V, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_L,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_BODY_L
+  HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_BODY_L
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 
@@ -69,10 +71,74 @@ class MenuItem {
 export struct MyPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
-  /** Web 服务状态（真实开关在 WebServicePage 里，本页只做入口） */
+  /** Web 服务：与 WebServicePage 读同一份进程级状态 */
   @State private webServiceOn: boolean = false;
+  @State private webServiceAddress: string = '';
+  @State private webServiceBusy: boolean = false;
   /** 退出二次确认 */
   @State private showExitConfirm: boolean = false;
+
+  aboutToAppear(): void {
+    this.syncWebService();
+  }
+
+  private syncWebService(): void {
+    const mgr: WebServiceManager = WebServiceManager.get();
+    this.webServiceOn = mgr.isRunning();
+    this.webServiceAddress = mgr.address();
+  }
+
+  /** 上游 MyScreen 的 ToggleWebService：本页即可开关，不必进子页 */
+  private async toggleWebService(on: boolean): Promise<void> {
+    if (this.webServiceBusy) {
+      return;
+    }
+    this.webServiceBusy = true;
+    try {
+      const mgr: WebServiceManager = WebServiceManager.get();
+      if (on) {
+        const ok: boolean = await mgr.start(mgr.port());
+        if (!ok) {
+          ToastHelper.short(`Web 服务启动失败：${mgr.error()}`);
+        }
+      } else {
+        await mgr.stop();
+      }
+      this.syncWebService();
+      ToastHelper.short(on && this.webServiceOn ? 'Web 服务已启动' : 'Web 服务已停止');
+    } finally {
+      this.webServiceBusy = false;
+    }
+  }
+
+  private copyWebAddress(): void {
+    if (this.webServiceAddress.length === 0) {
+      ToastHelper.short('服务未启动，没有可复制的地址');
+      return;
+    }
+    const data: pasteboard.PasteData = pasteboard.createData(
+      pasteboard.MIMETYPE_TEXT_PLAIN, this.webServiceAddress);
+    pasteboard.getSystemPasteboard().setData(data).then((): void => {
+      ToastHelper.short('地址已复制');
+    }).catch((e: Error): void => {
+      ToastHelper.short(`复制失败：${e.message}`);
+    });
+  }
+
+  private openWebAddress(): void {
+    if (this.webServiceAddress.length === 0) {
+      ToastHelper.short('服务未启动，没有可打开的地址');
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: this.webServiceAddress
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开浏览器失败：${e.message}`);
+    });
+  }
 
   private go(route: string): void {
     if (route.length === 0) {
@@ -134,18 +200,52 @@ export struct MyPage {
 
         Scroll() {
           Column() {
-            // ── Web 服务卡片 ──
+            // ── Web 服务卡片（对齐上游 WebServiceSettingBlock） ──
             Column() {
               AppListItem({
                 title: 'Web 服务',
-                subtitle: '用浏览器写源或看书',
+                subtitle: this.webServiceOn && this.webServiceAddress.length > 0
+                  ? this.webServiceAddress : '用浏览器写源或看书',
                 iconText: '\u2318',
                 showDivider: false,
                 colors: this.colors,
                 onItemClick: (): void => {
                   this.go('pages/WebServicePage');
+                },
+                trailingSlot: (): void => {
+                  this.webToggle()
                 }
               })
+              // 上游 AnimatedVisibility(visible = isWebServiceRun)：开服务后才出现
+              if (this.webServiceOn) {
+                Row() {
+                  Text('复制地址')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.primary)
+                    .height(HMOS_TOUCH_TARGET_MIN)
+                    .layoutWeight(1)
+                    .textAlign(TextAlign.Center)
+                    .borderRadius(HMOS_RADIUS_BUTTON)
+                    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+                    .onClick((): void => {
+                      this.copyWebAddress();
+                    })
+                  Text('浏览器打开')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.primary)
+                    .height(HMOS_TOUCH_TARGET_MIN)
+                    .layoutWeight(1)
+                    .textAlign(TextAlign.Center)
+                    .borderRadius(HMOS_RADIUS_BUTTON)
+                    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+                    .margin({ left: 12 })
+                    .onClick((): void => {
+                      this.openWebAddress();
+                    })
+                }
+                .width('100%')
+                .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
+              }
             }
             .width('100%')
             .borderRadius(HMOS_RADIUS_CARD)
@@ -185,6 +285,21 @@ export struct MyPage {
   }
 
   /* ─────────── UI 片段 ─────────── */
+
+  /** 列表右侧开关：包一层 Row 拦掉触摸冒泡，否则切开关会同时跳进 WebServicePage */
+  @Builder
+  webToggle() {
+    Row() {
+      Toggle({ type: ToggleType.Switch, isOn: this.webServiceOn })
+        .enabled(!this.webServiceBusy)
+        .onChange((on: boolean): void => {
+          this.toggleWebService(on);
+        })
+    }
+    .onTouch((event: TouchEvent): void => {
+      event.stopPropagation();
+    })
+  }
 
   @Builder
   topBar() {

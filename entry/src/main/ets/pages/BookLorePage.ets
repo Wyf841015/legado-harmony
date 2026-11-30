@@ -737,7 +737,9 @@ struct BookLorePage {
     try {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       const providerDao: ProviderProfileDao = new ProviderProfileDao(store);
-      const cfg: AiProviderConfig | null = await providerDao.firstEnabled();
+      const modelNameForConfig: string = await AppPrefs.getString(
+        getContext(this) as common.UIAbilityContext, PREF_AI_CHAT_MODEL, '');
+      const cfg: AiProviderConfig | null = await providerDao.resolveForModel(modelNameForConfig);
       if (cfg === null) {
         this.extractMsg = '还没有配置 AI 服务商（我的 → AI 设置 里添加并启用一条）';
         return;
@@ -765,7 +767,7 @@ struct BookLorePage {
       const provider: AiProvider = AiProviderFactory.create(cfg);
       const aiCaller = async (prompt: string): Promise<string> => {
         const req: ChatRequest = new ChatRequest();
-        req.model = model;
+        req.model = cfg.model.length > 0 ? cfg.model : model;
         req.messages = [new PromptMessage(ChatRole.USER, prompt)];
         const resp: ChatResponse = await provider.chat(req);
         return resp.text;

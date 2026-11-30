@@ -42,6 +42,8 @@ struct DictRulePage {
   @State private showEditor: boolean = false;
   @State private isNew: boolean = true;
   @State private fName: string = '';
+  /** 编辑时记住原 name（主键），用于改名检测 */
+  @State private fOldName: string = '';
   @State private fUrlRule: string = '';
   @State private fShowRule: string = '';
   @State private fSort: string = '0';
@@ -68,6 +70,7 @@ struct DictRulePage {
   private openNew(): void {
     const b: DictRule = this.vm.blank();
     this.isNew = true;
+    this.fOldName = '';
     this.fName = '';
     this.fUrlRule = '';
     this.fShowRule = '';
@@ -78,6 +81,7 @@ struct DictRulePage {
 
   private openEdit(rule: DictRule): void {
     this.isNew = false;
+    this.fOldName = rule.name;
     this.fName = rule.name;
     this.fUrlRule = rule.urlRule;
     this.fShowRule = rule.showRule;
@@ -94,7 +98,7 @@ struct DictRulePage {
     const n: number = Number(this.fSort);
     r.sortNumber = Number.isFinite(n) ? n : 0;
     r.enabled = this.fEnabled;
-    this.vm.save(r, this.isNew).then((ok: boolean) => {
+    this.vm.save(r, this.isNew, this.fOldName).then((ok: boolean) => {
       if (ok) {
         this.showEditor = false;
       }
@@ -109,15 +113,18 @@ struct DictRulePage {
       Column() {
         this.topBar()
         this.searchBar()
+        if (this.vm.isMultiSelect) {
+          this.batchBar()
+        }
 
         Scroll() {
           Column() {
             if (this.vm.isEmpty) {
               this.emptyView()
             } else {
-              ForEach(this.vm.rows, (rule: DictRule) => {
-                this.ruleCard(rule)
-              }, (rule: DictRule) => rule.name)
+              ForEach(this.vm.rows, (rule: DictRule, index: number) => {
+                this.ruleCard(rule, index)
+              }, (rule: DictRule) => `${rule.name}-${this.vm.isSelected(rule) ? 1 : 0}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }
@@ -162,6 +169,16 @@ struct DictRulePage {
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
+      Text(this.vm.isMultiSelect ? '完成' : '多选')
+        .fontSize(14)
+        .fontColor(this.colors.primary)
+        .height(32)
+        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .padding({ left: 12, right: 12 })
+        .margin({ right: 8 })
+        .onClick((): void => {
+          this.vm.toggleMultiSelect();
+        })
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -204,9 +221,48 @@ struct DictRulePage {
   }
 
   @Builder
-  ruleCard(rule: DictRule) {
+  batchBar() {
+    Row() {
+      Text(`已选 ${this.vm.selectedCount()}`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+      Text('全选').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.selectAllVisible();
+        })
+      Text('取消').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.clearSelection();
+        })
+      Blank()
+      Text('启用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.batchSetEnabled(true).then((): void => this.afterVm());
+        })
+      Text('禁用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.batchSetEnabled(false).then((): void => this.afterVm());
+        })
+      Text('删除').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.error)
+        .padding({ left: 8, right: 8 }).onClick((): void => {
+          this.vm.batchDelete().then((): void => this.afterVm());
+        })
+    }
+    .width('100%').height(40)
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .backgroundColor(this.colors.surfaceContainer)
+  }
+
+  @Builder
+  ruleCard(rule: DictRule, index: number) {
     Column() {
       Row() {
+        if (this.vm.isMultiSelect) {
+          Checkbox({ name: `dict_${rule.name}` }).select(this.vm.isSelected(rule))
+            .onChange((_: boolean): void => {
+              this.vm.toggleSelected(rule);
+            }).margin({ right: 8 })
+        }
         Text(rule.name)
           .fontSize(HMOS_FONT_BODY_L)
           .fontWeight(FontWeight.Medium)
@@ -218,15 +274,17 @@ struct DictRulePage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ right: 8 })
-        Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
-          .selectedColor(this.colors.primary)
-          .onChange((_: boolean): void => {
-            this.vm.toggle(rule).then((): void => {
-              this.afterVm();
-            }).catch((e: Error) => {
-              ToastHelper.short(`操作失败：${e.message}`);
-            });
-          })
+        if (!this.vm.isMultiSelect) {
+          Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
+            .selectedColor(this.colors.primary)
+            .onChange((_: boolean): void => {
+              this.vm.toggle(rule).then((): void => {
+                this.afterVm();
+              }).catch((e: Error) => {
+                ToastHelper.short(`操作失败：${e.message}`);
+              });
+            })
+        }
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -245,6 +303,19 @@ struct DictRulePage {
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
+      Row() {
+        Text('↑ 上移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.vm.moveVisible(index, index - 1).then((): void => this.afterVm());
+          })
+        Text('↓ 下移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.vm.moveVisible(index, index + 1).then((): void => this.afterVm());
+          })
+      }
+      .width('100%')
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -252,10 +323,14 @@ struct DictRulePage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
-      this.openEdit(rule);
+      if (!this.vm.isMultiSelect) {
+        this.openEdit(rule);
+      }
     })
-    .gesture(LongPressGesture().onAction((): void => {
-      this.deleteName = rule.name;
+    .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
+      if (!this.vm.isMultiSelect) {
+        this.deleteName = rule.name;
+      }
     }))
   }
 
