@@ -498,13 +498,21 @@ export class BackupManager {
 
   // ── 文件 ──
 
-  /** 默认备份文件名：legado-backup-v1-20261127-153000.json */
-  static defaultFileName(at: number): string {
+  /**
+   * 默认备份文件名：legado-backup-v1-20261127-153000.json
+   * 带设备名时：legado-backup-手机A-v1-20261127-153000.json
+   *
+   * 设备名放在前缀之后而不是最前，是为了让远端的
+   * `startsWith(BACKUP_FILE_PREFIX)` 列表筛选继续命中（见 listRemote）。
+   */
+  static defaultFileName(at: number, deviceName: string = ''): string {
     const d = new Date(at > 0 ? at : Date.now());
     const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
     const stamp: string = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
       + `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-    return `${BACKUP_FILE_PREFIX}-v${BACKUP_VERSION}-${stamp}.json`;
+    const dev: string = deviceName.trim();
+    const mid: string = dev.length > 0 ? `-${dev}` : '';
+    return `${BACKUP_FILE_PREFIX}${mid}-v${BACKUP_VERSION}-${stamp}.json`;
   }
 
   /** 原子写到本地文件（先 .tmp 再 rename，写一半被杀不会毁掉旧备份） */
@@ -591,6 +599,22 @@ export class WebDavConfig {
 
   /** 备份文件所在远程目录（相对于 baseUrl），'' 表示根目录 */
   remoteDir: string = BACKUP_REMOTE_DIR;
+
+  /**
+   * 设备名：拼进备份文件名，用来区分多台设备传到同一 WebDAV 目录的备份。
+   * 空串则退回原来的 legado-backup-v1-时间戳.json 形态（向后兼容）。
+   * 只允许安全字符 —— 它会进 URL 路径，带 / 或 ? 会把远端目录结构弄坏。
+   */
+  deviceName: string = '';
+
+  /** 清洗后的设备名（空串表示不参与文件名） */
+  safeDeviceName(): string {
+    const raw: string = this.deviceName.trim();
+    if (raw.length === 0) {
+      return '';
+    }
+    return raw.replace(/[^A-Za-z0-9_\-\u4e00-\u9fa5]/g, '_').substring(0, 24);
+  }
 
   connectTimeout: number = WEBDAV_DEFAULT_CONNECT_TIMEOUT;
 

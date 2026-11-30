@@ -39,9 +39,26 @@ export interface BackupFilePort {
 }
 
 /** 备份文件名：legado_<UTC时间戳>.json（同 legado Backup.kt 的命名习惯） */
-export function backupFileName(nowMs: number): string {
+export function backupFileName(nowMs: number, deviceName: string = ''): string {
   const t: number = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : 0;
-  return `legado_backup_${t}.json`;
+  const dev: string = sanitizeDeviceName(deviceName);
+  // 设备名放末尾：前缀 legado_backup_ + 时间戳必须还在原位，
+  // 否则远端列表的时间排序和 backupFileTime 解析都会错位。
+  return dev.length > 0 ? `legado_backup_${t}_${dev}.json` : `legado_backup_${t}.json`;
+}
+
+/**
+ * 设备名清洗：只留字母数字下划线中文，其余换成下划线，最长 24。
+ *
+ * 它会被拼进文件名、再拼进 WebDAV 的 URL 路径 —— 带 / 或 ? 会直接
+ * 把远端目录结构弄坏，带空格在部分服务端会被转义成 %20 后对不上。
+ */
+export function sanitizeDeviceName(raw: string): string {
+  const t: string = raw.trim();
+  if (t.length === 0) {
+    return '';
+  }
+  return t.replace(/[^A-Za-z0-9_\u4e00-\u9fa5]/g, '_').substring(0, 24);
 }
 
 /** 备份文件名 → 时间戳（解析不出返回 0） */
@@ -52,7 +69,13 @@ export function backupFileTime(fileName: string): number {
     return 0;
   }
   const rest: string = fileName.substring(at + m.length).replace('.json', '');
-  const n: number = Number(rest);
+  // 只取开头的连续数字：文件名可能带设备名后缀（legado_backup_1234_手机A.json），
+  // 直接 Number() 会得到 NaN，那些备份在列表里就全变成「未知时间」了。
+  const digits: RegExpExecArray | null = /^[0-9]+/.exec(rest);
+  if (digits === null) {
+    return 0;
+  }
+  const n: number = Number(digits[0]);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
@@ -157,7 +180,7 @@ export class BackupViewModel {
         return;
       }
       const text: string = BackupManager.serialize(snap, true);
-      const name: string = backupFileName(nowMs);
+      const name: string = backupFileName(nowMs, this.wdDeviceName);
       const path: string = await this.filePort.saveText(name, text);
       this.lastSavedPath = path;
       this.lastSavedName = name;
@@ -282,6 +305,8 @@ export class BackupViewModel {
   wdUsername: string = '';
   wdPassword: string = '';
   wdRemoteDir: string = '';
+  /** 设备名（拼进远端备份文件名，用于多设备同目录区分） */
+  wdDeviceName: string = '';
 
   // WebDAV 状态
   wdChecked: boolean = false;
@@ -303,6 +328,7 @@ export class BackupViewModel {
     cfg.username = this.wdUsername.trim();
     cfg.password = this.wdPassword;
     cfg.remoteDir = this.wdRemoteDir.trim().length > 0 ? this.wdRemoteDir.trim() : cfg.remoteDir;
+    cfg.deviceName = this.wdDeviceName.trim();
     return cfg;
   }
 

@@ -40,6 +40,8 @@ struct BackupPage {
 
   @State private backupPathInput: string = '';
   @State private showRestoreConfirm: boolean = false;
+  /** WebDAV 密码是否明文显示（默认遮住） */
+  @State private wdPasswordVisible: boolean = false;
   /** 三个冲突策略的选中下标（0 覆盖 / 1 跳过 / 2 副本） */
   @State private mergeModeIndex: number = 0;
 
@@ -257,12 +259,24 @@ struct BackupPage {
                   .height(40).layoutWeight(1)
                   .onChange((value: string): void => { this.vm.wdUsername = value; })
                 TextInput({ text: this.vm.wdPassword, placeholder: '密码' })
-                  .type(InputType.Password).height(40).layoutWeight(1)
+                  .type(this.wdPasswordVisible ? InputType.Normal : InputType.Password)
+                  .height(40).layoutWeight(1)
                   .onChange((value: string): void => { this.vm.wdPassword = value; })
+                // 密码可见切换：坚果云等会生成一长串应用密码，看不见根本没法核对
+                Text(this.wdPasswordVisible ? '隐藏' : '显示')
+                  .fontSize(12)
+                  .fontColor($r('app.color.brand'))
+                  .height(40)
+                  .padding({ left: 10, right: 10 })
+                  .textAlign(TextAlign.Center)
+                  .onClick((): void => { this.wdPasswordVisible = !this.wdPasswordVisible; })
               }.width('100%').margin({ top: 8 })
               TextInput({ text: this.vm.wdRemoteDir, placeholder: '远端目录（默认 backup）' })
                 .height(40).margin({ top: 8 })
                 .onChange((value: string): void => { this.vm.wdRemoteDir = value; })
+              TextInput({ text: this.vm.wdDeviceName, placeholder: '设备名（可选，多设备同目录时区分）' })
+                .height(40).margin({ top: 8 })
+                .onChange((value: string): void => { this.vm.wdDeviceName = value; })
 
               Row({ space: 8 }) {
                 Button('测试连接', { type: ButtonType.Normal })

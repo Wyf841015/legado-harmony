@@ -238,6 +238,23 @@ check('backupFileName', 'NaN → 0', BVM.backupFileName(Number.NaN), 'legado_bac
 check('backupFileName', '负数 → 0', BVM.backupFileName(-5), 'legado_backup_0.json');
 
 check('backupFileTime', '回读时间戳', BVM.backupFileTime('legado_backup_1700000000000.json'), 1700000000000);
+
+// ── 设备名（P2-10）：拼进文件名但不能破坏时间解析 ──
+check('deviceName', '空串不加后缀', BVM.backupFileName(1700000000000, ''), 'legado_backup_1700000000000.json');
+check('deviceName', '正常设备名', BVM.backupFileName(1700000000000, '手机A'), 'legado_backup_1700000000000_手机A.json');
+check('deviceName', '首尾空白被 trim', BVM.backupFileName(1700000000000, '  手机A  '), 'legado_backup_1700000000000_手机A.json');
+// 会把远端目录结构弄坏的字符必须被清掉
+check('deviceName', '斜杠被清洗', BVM.backupFileName(1700000000000, 'a/b'), 'legado_backup_1700000000000_a_b.json');
+check('deviceName', '问号被清洗', BVM.backupFileName(1700000000000, 'a?b'), 'legado_backup_1700000000000_a_b.json');
+check('deviceName', '超长截断', BVM.sanitizeDeviceName('x'.repeat(40)).length, 24);
+check('deviceName', 'sanitizeDeviceName 空格转下划线', BVM.sanitizeDeviceName('a b'), 'a_b');
+
+// 带设备名的文件名必须还能解析出时间戳，否则远端列表全成「未知时间」
+check('deviceName', '回读带设备名的时间戳',
+  BVM.backupFileTime('legado_backup_1700000000000_手机A.json'), 1700000000000);
+check('deviceName', '回读带设备名的中文设备名',
+  BVM.backupFileTime('legado_backup_123_我的设备.json'), 123);
+check('deviceName', '纯设备名无时间 → 0', BVM.backupFileTime('legado_backup_手机A.json'), 0);
 check('backupFileTime', '无关名 → 0', BVM.backupFileTime('other.json'), 0);
 check('backupFileTime', '坏数字 → 0', BVM.backupFileTime('legado_backup_abc.json'), 0);
 
