@@ -121,7 +121,7 @@ export struct DiscoveryPage {
           } else {
             ForEach(this.vm.rows, (row: ExploreSourceRow) => {
               this.sourceCard(row)
-            }, (row: ExploreSourceRow) => row.url)
+            }, (row: ExploreSourceRow) => `${row.url}#${row.expanded ? 1 : 0}`)
           }
           Blank().height(HMOS_GAP_SECTION)
         }
@@ -167,11 +167,10 @@ export struct DiscoveryPage {
 
       Blank()
 
-      Stack() {
-          HIcon({ name: 'search', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+      // 搜索/刷新图标直接挂 onClick：原写法用 Stack(){HIcon} + .animation()，
+      // 在 API 26 真机上 onClick 不触发（同页纯 Text.onClick 的分组/切换按钮正常）。
+      HIcon({ name: 'search', iconSize: 20,
+        color: this.colors.onSurfaceVariant })
         .width(36)
         .height(36)
         .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -201,11 +200,8 @@ export struct DiscoveryPage {
         .onClick((): void => {
           this.cycleGroup();
         })
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+      HIcon({ name: 'refresh', iconSize: 20,
+        color: this.colors.onSurfaceVariant })
         .width(36)
         .height(36)
         .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -348,7 +344,9 @@ export struct DiscoveryPage {
       .onClick((): void => {
         this.vm.toggleExpand(row.url);
       })
-      .gesture(LongPressGesture().onAction((): void => {
+      // duration 显式给，对齐 BookshelfPage/BookSourcePage 的真机经验：
+      // 无参 LongPressGesture() 在 API 26 上不触发 onAction。
+      .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
         this.menuUrl = row.url;
         this.menuName = row.name;
         this.menuHasLogin = row.hasLogin;

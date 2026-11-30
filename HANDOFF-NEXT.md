@@ -426,4 +426,23 @@ echo "测试：$ok 通过 / 失败项:$bad"
 所有验收中改动过的设置**已恢复原值**：隐私 2 项 OFF、详细日志 OFF、性能浮层 OFF、
 书架布局回网格。真机已 `aa force-stop com.hermes.legado`。
 
+### 10. 发现页书源无法点击 —— 真机 bug 修复（16:09–16:35）
+
+用户报「发现页书源无法点击」。真机定位到 `DiscoveryPage.ets` 三处问题（提交 `3575666` 引入）：
+1. **书源卡片点击无反应（核心）**：`onClick` 其实**正常触发**（加临时 Toast 实测弹出「卡片点击已触发」，
+   证明不是手势吞点击），根因是 `ForEach(this.vm.rows, ..., row.url)` 的 key 只取 `url`——
+   `toggleExpand()` 重建 rows 后 key 不变，ArkUI 不重新渲染卡片，`expanded` 变化不体现。
+   修复：key 改为 `` `${row.url}#${row.expanded ? 1 : 0}` ``。
+2. 顶部搜索/刷新按钮失效：`Stack(){HIcon}` + `.animation()` 包装在 API 26 真机上 `onClick` 不触发
+   （同页纯 `Text.onClick` 的分组条/`⇄` 按钮正常）。修复：去掉 Stack/animation，HIcon 直接挂 onClick。
+3. 长按手势 `LongPressGesture()` 无参在 API 26 不触发 onAction，改为 `{ repeat:false, duration:450 }`
+   （对齐 BookshelfPage/BookSourcePage）。长按菜单本身真机未逐项验收（次要，记录下来不报喜）。
+
+**真机复验通过**（包 updateTime 1796027392065）：点书源卡片箭头 `›`→`⏷`、出现「该源没有配置发现分类」/
+分类 chips；点 chip 正确跳发现结果页（标题+副标题+分类栏齐全，正文报 2300007 是书源服务器不可达，非 bug）；
+搜索框「筛选发现源」正常弹出；卡片展开不影响其它项。hvigor BUILD SUCCESSFUL。
+
+教训（补 §9.2）：**onClick 触发 ≠ UI 更新**。ForEach 的 key 必须包含所有影响渲染的字段，
+否则 @Observed 里字段变了也不会重绘；排查时先用 Toast 区分「回调没触发」还是「状态没刷新」。
+
 *本文与 `HANDOFF.md` §19–§21 内容对应。若发现本文与代码不符，以代码为准，并回改本文。*
