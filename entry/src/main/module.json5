@@ -22,6 +22,17 @@
           {
             "entities": ["entity.system.home"],
             "actions": ["action.system.home"]
+          },
+          {
+            /* 系统级深链：legado:// / yuedu://（与上游 AndroidManifest 的两个 scheme 对齐）。
+               没有这一段时，只有 aa start --ps bookUrl 这种「带参数启动」能进得来，
+               浏览器/其他应用点 legado:// 链接根本唤不起本应用。 */
+            "entities": ["entity.system.browsable"],
+            "actions": ["ohos.want.action.viewData"],
+            "uris": [
+              { "scheme": "legado" },
+              { "scheme": "yuedu" }
+            ]
           }
         ],
         /* 朗读播完一章要接着播下一章，切后台不能被杀。

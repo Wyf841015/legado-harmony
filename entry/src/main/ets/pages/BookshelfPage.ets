@@ -115,6 +115,14 @@ export struct BookshelfPage {
    */
   @StorageLink('pendingOpenBookUrl') @Watch('onPendingBookUrlChanged')
   private pendingBookUrl: string = '';
+  /**
+   * 待处理的导入深链（EntryAbility 从 want.uri 写入，形如 legado://import/xxx?src=...）。
+   *
+   * 与 pendingBookUrl 同一套消费方式：冷启动在 aboutToAppear 显式取一次，
+   * 前台再唤起靠 @Watch。目标页统一是在线导入页（它内部按 kind 分流）。
+   */
+  @StorageLink('pendingImportUri') @Watch('onPendingImportUriChanged')
+  private pendingImportUri: string = '';
   /** 页面可用宽度（用于响应式列数；由主体 onAreaChange 更新） */
   @State private viewWidth: number = 360;
   /** 排序浮层是否展开 */
@@ -150,6 +158,7 @@ export struct BookshelfPage {
     // 冷启动时 AppStorage 里的值在绑定那一刻就存在，@Watch 不会为初值触发，
     // 所以这里显式消费一次。
     this.consumePendingBookUrl();
+    this.consumePendingImportUri();
     this.loadCompactPref();
     this.vm.setViewportWidth(this.viewWidth);
     // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
@@ -188,6 +197,32 @@ export struct BookshelfPage {
     router.pushUrl({ url: 'pages/BookSourcePage', params: params })
       .catch((raw: Object): void => {
         console.error('[BookshelfPage] 深链打开书籍详情失败: ' + `${raw}`);
+      });
+  }
+
+  /** pendingImportUri 变化（应用前台收到新深链）时消费 */
+  onPendingImportUriChanged(): void {
+    this.consumePendingImportUri();
+  }
+
+  /**
+   * 消费 legado:// / yuedu:// 深链，交给在线导入页。
+   *
+   * 分流逻辑不在这里重复：OnlineImportPage 已经按 kind 把书源/订阅源转到各自
+   * 导入面板、addToBookshelf 转到书源页打开详情、规则类落库。这里只负责
+   * 「把链接原样送进去」并立刻清空，避免返回时重复触发。
+   */
+  private consumePendingImportUri(): void {
+    const uri: string = this.pendingImportUri;
+    if (uri.length === 0) {
+      return;
+    }
+    this.pendingImportUri = '';
+    const params: Record<string, string> = { 'url': uri };
+    router.pushUrl({ url: 'pages/OnlineImportPage', params: params })
+      .catch((raw: Object): void => {
+        console.error('[BookshelfPage] 深链打开导入页失败: ' + `${raw}`);
+        ToastHelper.short('打开导入页失败，链接已复制');
       });
   }
 

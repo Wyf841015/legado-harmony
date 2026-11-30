@@ -58,6 +58,8 @@ export default class EntryAbility extends UIAbility {
     // 冷启动也要接 bookUrl：从桌面快捷方式直接打开某本书时，want 是从 onCreate
     // 进来的，根本不会走 onNewIntent —— 只在那儿处理等于冷启动必丢参数。
     this.stashBookUrl(want);
+    // 系统深链同理：浏览器点 legado:// 时也可能是冷启动
+    this.stashImportUri(want);
 
     // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
     // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
@@ -338,6 +340,7 @@ export default class EntryAbility extends UIAbility {
 
   onNewIntent(want: Want): void {
     this.stashBookUrl(want);
+    this.stashImportUri(want);
   }
 
   /**
@@ -353,5 +356,28 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
       hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s', bookUrl);
     }
+  }
+
+  /**
+   * 把 want.uri 里的 legado:// / yuedu:// 深链暂存到 AppStorage，由书架页转交在线导入页。
+   *
+   * 为什么不在 Ability 里直接 router.pushUrl：UIAbility 没有页面栈上下文，
+   * Stage 模型下要拿 windowStage 再取 UIContext，容易在冷启动首帧时拿不到。
+   * 交给已在首屏的书架页消费更稳（它本来就在消费 pendingOpenBookUrl）。
+   *
+   * 只收这两个 scheme：系统可能把任意 viewData want 送进来（比如 http 链接被
+   * 错误路由），那些不该触发导入流程。
+   */
+  private stashImportUri(want: Want): void {
+    const uri: string = want.uri === undefined || want.uri === null ? '' : `${want.uri}`;
+    if (uri.length === 0) {
+      return;
+    }
+    const lower: string = uri.toLowerCase();
+    if (!lower.startsWith('legado://') && !lower.startsWith('yuedu://')) {
+      return;
+    }
+    AppStorage.setOrCreate<string>('pendingImportUri', uri);
+    hilog.info(DOMAIN, TAG, '待处理导入链接: %{public}s', uri);
   }
 }
