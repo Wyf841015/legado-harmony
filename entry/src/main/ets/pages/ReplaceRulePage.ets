@@ -14,6 +14,7 @@
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BottomSheet } from '../ui/BottomSheet';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -25,6 +26,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
+import { ReplaceRuleImportItem } from '../viewmodel/ReplaceRuleIO';
 import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -32,6 +34,8 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 /** 分组管理弹层高度：够放 6-7 个分组 */
 const GROUP_SHEET_HEIGHT: number = 420;
+/** 导入预览弹层高度 */
+const IMPORT_SHEET_HEIGHT: number = 520;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -219,7 +223,9 @@ struct ReplaceRulePage {
       .height('100%')
       .backgroundColor(this.colors.background)
 
-      if (this.showGroupSheet) {
+      if (this.vm.importPanelVisible) {
+        this.importOverlay()
+      } else if (this.showGroupSheet) {
         this.groupManageOverlay()
       } else if (this.showEditor) {
         this.editorOverlay()
@@ -278,6 +284,9 @@ struct ReplaceRulePage {
         .bindMenu([
           { value: this.vm.isMultiSelect ? '完成多选' : '多选', action: () => {
             this.vm.toggleMultiSelect();
+          } },
+          { value: '导入 JSON', action: () => {
+            this.importRules();
           } },
           { value: '导出 JSON', action: () => {
             this.exportRules();
@@ -348,6 +357,46 @@ struct ReplaceRulePage {
     });
   }
 
+  /**
+   * 选文件并生成导入预览（不直接落库）。
+   *
+   * 用 DocumentViewPicker.select 拿 uri，再自己读文本：picker 只能给 uri，
+   * 而解析要的是文件内容。
+   */
+  private importRules(): void {
+    const opts = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['.json'];
+    const pickerView = new picker.DocumentViewPicker(getContext(this));
+    pickerView.select(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      try {
+        const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+        let text: string = '';
+        try {
+          // statSync 传 fd 而不是 uri：picker 给的 uri 不保证能被 statSync 直接吃
+          const stat = fs.statSync(file.fd);
+          const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+          const readLen: number = fs.readSync(file.fd, buf);
+          const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+          text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+        } finally {
+          fs.closeSync(file);
+        }
+        this.vm.previewImportText(text);
+        if (this.vm.importSummaryText.length > 0) {
+          ToastHelper.short(this.vm.importSummaryText);
+        }
+      } catch (raw) {
+        ToastHelper.short(`读取文件失败：${raw}`);
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`选择文件失败：${raw}`);
+    });
+  }
+
   @Builder
   searchBar() {
     Row() {
@@ -365,6 +414,130 @@ struct ReplaceRulePage {
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+  }
+
+  /**
+   * 导入预览面板。
+   *
+   * 导入前必须让用户看清「哪条新增、哪条会覆盖、哪条已存在」—— 覆盖是破坏性的，
+   * 直接落库等于偷偷改掉用户已有的规则。
+   */
+  @Builder
+  importOverlay() {
+    BottomSheet({
+      show: this.vm.importPanelVisible,
+      title: '导入预览',
+      sheetHeight: IMPORT_SHEET_HEIGHT,
+      showClose: true,
+      colors: this.colors,
+      onClose: (): void => {
+        this.vm.cancelImport();
+      },
+    }) {
+      Column() {
+        Text(this.vm.importSummaryText)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 4, bottom: 8 })
+
+        Row({ space: 12 }) {
+          Text('全选')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.primary)
+            .onClick((): void => {
+              this.vm.selectAllImportItems(true);
+            })
+          Text('全不选')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.primary)
+            .onClick((): void => {
+              this.vm.selectAllImportItems(false);
+            })
+          Blank()
+        }
+        .width('100%')
+        .margin({ bottom: 4 })
+
+        Scroll() {
+          Column() {
+            ForEach(this.vm.importItems, (item: ReplaceRuleImportItem, index: number) => {
+              Row() {
+                Checkbox({ name: `imp${index}` })
+                  .select(item.selected)
+                  .selectedColor(this.colors.primary)
+                  .width(20)
+                  .height(20)
+                  .onChange((v: boolean): void => {
+                    // 只认 onChange 的新值，不自己取反 —— 与备份范围那边同一个坑
+                    if (v !== item.selected) {
+                      this.vm.toggleImportItem(index);
+                    }
+                  })
+                Column({ space: 2 }) {
+                  Text(item.name)
+                    .fontSize(HMOS_FONT_BODY_M)
+                    .fontColor(this.colors.onSurface)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  if (item.rule.group.length > 0) {
+                    Text(item.rule.group)
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(this.colors.onSurfaceVariant)
+                      .maxLines(1)
+                  }
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                .margin({ left: 8 })
+
+                Text(item.status)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(item.status === '新增' ? this.colors.primary
+                    : (item.status === '更新' ? this.colors.tertiary : this.colors.onSurfaceVariant))
+                  .padding({ left: 8, right: 8 })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+            }, (item: ReplaceRuleImportItem, index: number) => `${item.name}#${index}#${item.selected ? 1 : 0}`)
+          }
+          .width('100%')
+        }
+        .scrollBar(BarState.Auto)
+        .constraintSize({ maxHeight: IMPORT_SHEET_HEIGHT - 180 })
+
+        Row({ space: 10 }) {
+          Text('取消')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .layoutWeight(1)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .onClick((): void => {
+              this.vm.cancelImport();
+            })
+          Text('导入')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.onPrimary)
+            .layoutWeight(1)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .onClick((): void => {
+              this.vm.applyImport().then((n: number): void => {
+                ToastHelper.short(this.vm.lastMessage);
+              });
+            })
+        }
+        .width('100%')
+        .margin({ top: 10, bottom: 10 })
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    }
   }
 
   /**

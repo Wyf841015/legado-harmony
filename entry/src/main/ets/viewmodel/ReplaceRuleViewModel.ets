@@ -19,6 +19,8 @@ import { DbProvider } from '../data/db/DbProvider';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys,
   splitGroupList, renameGroupInList, removeGroupFromList } from './RuleBatch';
+import { ReplaceRuleParseResult, ReplaceRuleImportItem, parseReplaceRulesJson,
+  buildImportPreview } from './ReplaceRuleIO';
 
 /** 空列表文案 */
 export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
@@ -37,6 +39,16 @@ export class ReplaceRuleViewModel {
   activeGroup: string = '';
   /** 可选分组（从全部规则聚合，去重 + 排序） */
   groupTabs: string[] = [];
+
+  /* ── 批量导入（对齐书源页 SourceImportItem 那套） ── */
+  /** 导入预览条目 */
+  importItems: ReplaceRuleImportItem[] = [];
+  /** 导入面板是否展开 */
+  importPanelVisible: boolean = false;
+  /** 导入进行中 */
+  importBusy: boolean = false;
+  /** 导入摘要 / 错误文案 */
+  importSummaryText: string = '';
 
   /* ── 查询态 ── */
 
@@ -414,6 +426,156 @@ export class ReplaceRuleViewModel {
     } catch (raw) {
       this.lastMessage = `排序失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
       return false;
+    }
+  }
+
+  /* ───────────── 批量导入 ───────────── */
+
+  /**
+   * 解析文本并生成导入预览。
+   *
+   * 只做预览不落库 —— 导入是破坏性操作（可能覆盖同名规则），必须先让用户看到
+   * 「哪条是新增、哪条会覆盖、哪条已存在」再决定。
+   */
+  previewImportText(text: string): void {
+    this.importBusy = true;
+    try {
+      const parsed: ReplaceRuleParseResult = parseReplaceRulesJson(text);
+      if (!parsed.ok) {
+        this.importItems = [];
+        this.importPanelVisible = false;
+        this.importSummaryText = parsed.error;
+        return;
+      }
+      this.importItems = buildImportPreview(parsed.rules, this.rules);
+      this.importPanelVisible = true;
+      const addCount: number = this.countImportStatus('新增');
+      const updCount: number = this.countImportStatus('更新');
+      const existCount: number = this.countImportStatus('已存在');
+      const skipped: string = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条无效项` : '';
+      this.importSummaryText = `共 ${parsed.rules.length} 条：新增 ${addCount} / 更新 ${updCount} / 已存在 ${existCount}${skipped}`;
+    } finally {
+      this.importBusy = false;
+    }
+  }
+
+  private countImportStatus(status: string): number {
+    let n: number = 0;
+    for (let i = 0; i < this.importItems.length; i++) {
+      if (this.importItems[i].status === status) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /** 切换单条勾选（整体替换数组，保证 @Observed 感知） */
+  toggleImportItem(index: number): void {
+    if (index < 0 || index >= this.importItems.length) {
+      return;
+    }
+    const items: ReplaceRuleImportItem[] = this.importItems.slice();
+    const item: ReplaceRuleImportItem = items[index];
+    const next: ReplaceRuleImportItem = new ReplaceRuleImportItem(item.rule, item.status);
+    next.selected = !item.selected;
+    items[index] = next;
+    this.importItems = items;
+  }
+
+  /** 全选 / 全不选 */
+  selectAllImportItems(selected: boolean): void {
+    const items: ReplaceRuleImportItem[] = [];
+    for (let i = 0; i < this.importItems.length; i++) {
+      const src: ReplaceRuleImportItem = this.importItems[i];
+      const next: ReplaceRuleImportItem = new ReplaceRuleImportItem(src.rule, src.status);
+      next.selected = selected;
+      items.push(next);
+    }
+    this.importItems = items;
+  }
+
+  /** 取消导入（关面板并清空） */
+  cancelImport(): void {
+    this.importItems = [];
+    this.importPanelVisible = false;
+    this.importSummaryText = '';
+  }
+
+  /**
+   * 落库：新增走 insert，覆盖走 update（按同名找到库里的那条，用它的 id）。
+   *
+   * 覆盖时**不搬文件里的 id** —— 那个 id 是导出那台机器上的，直接沿用会把
+   * 本机库里无关的行顶掉。用同名匹配出本机 id 才是安全的。
+   */
+  async applyImport(): Promise<number> {
+    if (this.importItems.length === 0) {
+      this.lastMessage = '没有可导入的规则';
+      return 0;
+    }
+    const toInsert: ReplaceRuleRow[] = [];
+    const toUpdate: ReplaceRuleRow[] = [];
+    for (let i = 0; i < this.importItems.length; i++) {
+      const item: ReplaceRuleImportItem = this.importItems[i];
+      if (!item.selected) {
+        continue;
+      }
+      if (item.status === '新增') {
+        toInsert.push(item.rule);
+        continue;
+      }
+      // 更新 / 已存在：找到库里同名那条的 id
+      let localId: number = 0;
+      for (let j = 0; j < this.rules.length; j++) {
+        if (this.rules[j].name === item.rule.name) {
+          localId = this.rules[j].id;
+          break;
+        }
+      }
+      if (localId === 0) {
+        // 预览后库被改过（另一处删了同名规则）→ 退化成新增，别丢数据
+        toInsert.push(item.rule);
+        continue;
+      }
+      const row: ReplaceRuleRow = new ReplaceRuleRow();
+      row.id = localId;
+      row.name = item.rule.name;
+      row.group = item.rule.group;
+      row.pattern = item.rule.pattern;
+      row.replacement = item.rule.replacement;
+      row.scope = item.rule.scope;
+      row.scopeTitle = item.rule.scopeTitle;
+      row.scopeContent = item.rule.scopeContent;
+      row.excludeScope = item.rule.excludeScope;
+      row.isRegex = item.rule.isRegex;
+      row.isEnabled = item.rule.isEnabled;
+      row.timeoutMillisecond = item.rule.timeoutMillisecond;
+      row.sortOrder = item.rule.sortOrder;
+      toUpdate.push(row);
+    }
+    if (toInsert.length === 0 && toUpdate.length === 0) {
+      this.lastMessage = '没有勾选任何条目';
+      return 0;
+    }
+    this.importBusy = true;
+    try {
+      const dao = this.requireDao();
+      if (toInsert.length > 0) {
+        await dao.insert(...toInsert);
+      }
+      if (toUpdate.length > 0) {
+        await dao.update(...toUpdate);
+      }
+      await this.load();
+      this.importItems = [];
+      this.importPanelVisible = false;
+      this.lastMessage = `导入完成：新增 ${toInsert.length} 条，覆盖 ${toUpdate.length} 条`;
+      this.importSummaryText = '';
+      return toInsert.length + toUpdate.length;
+    } catch (raw) {
+      this.lastMessage = `导入失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    } finally {
+      this.importBusy = false;
     }
   }
 
