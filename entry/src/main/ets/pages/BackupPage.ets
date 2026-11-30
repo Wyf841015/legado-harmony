@@ -17,7 +17,7 @@
 
 import { HIcon } from '../ui/HarmonyIcon';
 import { common } from '@kit.AbilityKit';
-import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
+import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort, BackupScope,
   DefaultWebDavPort, RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
 import { WebDavEntry } from '../backup/BackupManager';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
@@ -42,6 +42,13 @@ struct BackupPage {
   @State private showRestoreConfirm: boolean = false;
   /** WebDAV 密码是否明文显示（默认遮住） */
   @State private wdPasswordVisible: boolean = false;
+  // 备份范围放页面 @State 而不是 BackupViewModel 字段：BackupViewModel 没有
+  // @Observed，改 vm.backupScope.bookSources 这种嵌套属性不会触发刷新，
+  // 勾选框会点了不动。备份前用 syncBackupScope() 一次性同步进 vm。
+  @State private scopeSources: boolean = true;
+  @State private scopeBooks: boolean = true;
+  @State private scopeGroups: boolean = true;
+  @State private scopeRules: boolean = true;
   /** 三个冲突策略的选中下标（0 覆盖 / 1 跳过 / 2 副本） */
   @State private mergeModeIndex: number = 0;
 
@@ -53,7 +60,49 @@ struct BackupPage {
     this.vm.setWebDavPort(new DefaultWebDavPort());
   }
 
+  /** 页面上的 4 个勾选 → vm.backupScope（备份前置一次即可） */
+  private syncBackupScope(): void {
+    const sc: BackupScope = new BackupScope();
+    sc.bookSources = this.scopeSources;
+    sc.books = this.scopeBooks;
+    sc.bookGroups = this.scopeGroups;
+    sc.replaceRules = this.scopeRules;
+    this.vm.backupScope = sc;
+  }
+
+  /** 被跳过的类别提示；全选时返回空串（不占一行） */
+  private excludedScopeText(): string {
+    const names: string[] = [];
+    if (!this.scopeSources) {
+      names.push('书源');
+    }
+    if (!this.scopeBooks) {
+      names.push('书架');
+    }
+    if (!this.scopeGroups) {
+      names.push('分组');
+    }
+    if (!this.scopeRules) {
+      names.push('替换规则');
+    }
+    return names.length === 0 ? '' : `本次将跳过：${names.join(' / ')}`;
+  }
+
+  /** 设置某一类范围（@Builder 不能收函数，按名字分派） */
+  private setScope(label: string, value: boolean): void {
+    if (label === '书源') {
+      this.scopeSources = value;
+    } else if (label === '书架') {
+      this.scopeBooks = value;
+    } else if (label === '分组') {
+      this.scopeGroups = value;
+    } else {
+      this.scopeRules = value;
+    }
+  }
+
   private doBackup(): void {
+    this.syncBackupScope();
     this.vm.createBackup(Date.now());
     ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '备份中…');
   }
@@ -129,6 +178,24 @@ struct BackupPage {
               Text('采集书源 / 书架 / 分组 / 替换规则，序列化为 JSON 存到应用目录 backup/。')
                 .fontSize(12).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
+
+              // 备份范围：关掉的类别不进快照。放在按钮上方而不是藏进子页，
+              // 是因为每次备份前用户才想得起来「这次不想带上书架」。
+              Column({ space: 6 }) {
+                this.scopeRow('书源', this.scopeSources)
+                this.scopeRow('书架', this.scopeBooks)
+                this.scopeRow('分组', this.scopeGroups)
+                this.scopeRow('替换规则', this.scopeRules)
+              }
+              .width('100%')
+              .margin({ top: 10 })
+
+              if (this.excludedScopeText().length > 0) {
+                Text(this.excludedScopeText())
+                  .fontSize(12).fontColor($r('app.color.warn'))
+                  .margin({ top: 6 })
+              }
+
               Button('立即备份', { type: ButtonType.Normal })
                 .height(44).borderRadius(20).width('100%')
                 .backgroundColor($r('app.color.brand'))
@@ -299,6 +366,7 @@ struct BackupPage {
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
+                    this.syncBackupScope();
                     this.vm.webDavBackup(Date.now());
                     ToastHelper.short(this.vm.toastText.length > 0
                       ? this.vm.toastText : '上传中…');
@@ -357,6 +425,33 @@ struct BackupPage {
   }
 
   /** 恢复确认弹窗（页面内 Stack 遮罩） */
+  /**
+   * 备份范围的一行：标签 + 勾选框。
+   *
+   * 只挂 Checkbox.onChange，**不在外层 Row 上再加 onClick** —— 两者都会触发，
+   * 点一次方块等于取反两次，表现为「点了没反应」。
+   * 也用 onChange 传回来的新值而不是自己取反，避免和 Checkbox 内部状态打架。
+   */
+  @Builder
+  scopeRow(label: string, checked: boolean) {
+    Row() {
+      Text(label)
+        .fontSize(13)
+        .fontColor($r('app.color.text1'))
+        .layoutWeight(1)
+      Checkbox({ name: label })
+        .select(checked)
+        .selectedColor($r('app.color.brand'))
+        .width(20)
+        .height(20)
+        .onChange((value: boolean): void => {
+          this.setScope(label, value);
+        })
+    }
+    .width('100%')
+    .height(32)
+  }
+
   @Builder
   confirmRestoreOverlay() {
     Column() {

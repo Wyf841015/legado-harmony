@@ -239,6 +239,40 @@ check('backupFileName', '负数 → 0', BVM.backupFileName(-5), 'legado_backup_0
 
 check('backupFileTime', '回读时间戳', BVM.backupFileTime('legado_backup_1700000000000.json'), 1700000000000);
 
+// ── 备份范围（忽略项）：关掉的类别不进快照 ──
+{
+  const sc = new BVM.BackupScope();
+  check('BackupScope', '默认全选不算空', sc.isEmpty(), false);
+  check('BackupScope', '默认无排除项', sc.excludedNames().length, 0);
+
+  sc.books = false;
+  check('BackupScope', '只关书架 → 排除一项', sc.excludedNames().join(','), '书架');
+
+  sc.bookSources = false;
+  sc.bookGroups = false;
+  sc.replaceRules = false;
+  check('BackupScope', '全关时 isEmpty', sc.isEmpty(), true);
+  check('BackupScope', '全关时排除四项', sc.excludedNames().length, 4);
+
+  // applyBackupScope：按范围裁剪，且不改入参
+  const snap = new SnapshotStub();
+  snap.bookSources = [{ url: 's1' }];
+  snap.books = [{ url: 'b1' }];
+  snap.bookGroups = [{ id: 1 }];
+  snap.replaceRules = [{ id: 2 }];
+  const scope = new BVM.BackupScope();
+  scope.books = false;
+  scope.replaceRules = false;
+  const out = BVM.applyBackupScope(snap, scope);
+  check('applyBackupScope', '书源保留', out.bookSources.length, 1);
+  check('applyBackupScope', '书架被清空', out.books.length, 0);
+  check('applyBackupScope', '分组保留', out.bookGroups.length, 1);
+  check('applyBackupScope', '替换规则被清空', out.replaceRules.length, 0);
+  check('applyBackupScope', '不改入参', snap.books.length, 1);
+  check('applyBackupScope', '保留 version', out.version, snap.version);
+  check('applyBackupScope', '保留 createdAt', out.createdAt, snap.createdAt);
+}
+
 // ── 设备名（P2-10）：拼进文件名但不能破坏时间解析 ──
 check('deviceName', '空串不加后缀', BVM.backupFileName(1700000000000, ''), 'legado_backup_1700000000000.json');
 check('deviceName', '正常设备名', BVM.backupFileName(1700000000000, '手机A'), 'legado_backup_1700000000000_手机A.json');

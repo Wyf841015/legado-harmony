@@ -61,6 +61,60 @@ export function sanitizeDeviceName(raw: string): string {
   return t.replace(/[^A-Za-z0-9_\u4e00-\u9fa5]/g, '_').substring(0, 24);
 }
 
+/**
+ * 备份范围：让用户关掉不想备份的部分。
+ *
+ * 上游 BackupConfigScreen 里是「备份/恢复忽略项（config 与 db 两类）」。这里只做
+ * 数据面的四类（书源 / 书架 / 分组 / 替换规则）—— config 那一类（阅读设置、主题等）
+ * 目前根本没有进快照结构，给它做开关只会是个点了不生效的空开关。
+ */
+export class BackupScope {
+  bookSources: boolean = true;
+  books: boolean = true;
+  bookGroups: boolean = true;
+  replaceRules: boolean = true;
+
+  /** 四类全关 = 没有可备份的东西，备份前必须拦下 */
+  isEmpty(): boolean {
+    return !this.bookSources && !this.books && !this.bookGroups && !this.replaceRules;
+  }
+
+  /** 被排除的类别名（用于「本次已跳过 X」这类如实提示） */
+  excludedNames(): string[] {
+    const out: string[] = [];
+    if (!this.bookSources) {
+      out.push('书源');
+    }
+    if (!this.books) {
+      out.push('书架');
+    }
+    if (!this.bookGroups) {
+      out.push('分组');
+    }
+    if (!this.replaceRules) {
+      out.push('替换规则');
+    }
+    return out;
+  }
+}
+
+/**
+ * 按范围裁剪快照，返回新对象（不改入参）。
+ *
+ * 被排除的类别留空数组而不是删字段：快照的 shapes 保持一致，恢复侧不用到处判
+ * undefined，counts() 也能如实显示 0。
+ */
+export function applyBackupScope(snap: BackupSnapshot, scope: BackupScope): BackupSnapshot {
+  const out: BackupSnapshot = new BackupSnapshot();
+  out.version = snap.version;
+  out.createdAt = snap.createdAt;
+  out.bookSources = scope.bookSources ? snap.bookSources : [];
+  out.books = scope.books ? snap.books : [];
+  out.bookGroups = scope.bookGroups ? snap.bookGroups : [];
+  out.replaceRules = scope.replaceRules ? snap.replaceRules : [];
+  return out;
+}
+
 /** 备份文件名 → 时间戳（解析不出返回 0） */
 export function backupFileTime(fileName: string): number {
   const m: string = 'legado_backup_';
@@ -174,7 +228,12 @@ export class BackupViewModel {
     this.busy = true;
     this.errorText = '';
     try {
-      const snap: BackupSnapshot = await this.dataPort.collect();
+      if (this.backupScope.isEmpty()) {
+        this.toastText = '备份范围全关了，至少保留一类数据';
+        return;
+      }
+      const collected: BackupSnapshot = await this.dataPort.collect();
+      const snap: BackupSnapshot = applyBackupScope(collected, this.backupScope);
       if (snap.isEmpty()) {
         this.toastText = '当前没有可备份的数据（书源/书籍/规则都是空的）';
         return;
@@ -307,6 +366,8 @@ export class BackupViewModel {
   wdRemoteDir: string = '';
   /** 设备名（拼进远端备份文件名，用于多设备同目录区分） */
   wdDeviceName: string = '';
+  /** 备份范围（本地与 WebDAV 两条备份路径共用同一份设置） */
+  backupScope: BackupScope = new BackupScope();
 
   // WebDAV 状态
   wdChecked: boolean = false;
@@ -420,7 +481,12 @@ export class BackupViewModel {
     this.busy = true;
     this.wdLastError = '';
     try {
-      const snap: BackupSnapshot = await this.dataPort.collect();
+      if (this.backupScope.isEmpty()) {
+        this.toastText = '备份范围全关了，至少保留一类数据';
+        return;
+      }
+      const wdCollected: BackupSnapshot = await this.dataPort.collect();
+      const snap: BackupSnapshot = applyBackupScope(wdCollected, this.backupScope);
       if (snap.isEmpty()) {
         this.toastText = '当前没有可备份的数据';
         return;
