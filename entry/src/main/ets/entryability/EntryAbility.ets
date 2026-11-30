@@ -54,6 +54,10 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // 冷启动也要接 bookUrl：从桌面快捷方式直接打开某本书时，want 是从 onCreate
+    // 进来的，根本不会走 onNewIntent —— 只在那儿处理等于冷启动必丢参数。
+    this.stashBookUrl(want);
+
     // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
     // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
     setSourceJsRuntime(SOURCE_JS_RUNTIME);
@@ -319,11 +323,21 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewIntent(want: Want): void {
-    // 书架页可能通过桌面快捷方式直达某本书：把参数放进 AppStorage，由页面读取
+    this.stashBookUrl(want);
+  }
+
+  /**
+   * 把 want 里的 bookUrl 暂存到 AppStorage，由书架页消费后打开书籍详情。
+   *
+   * 两个入口都必须走这里：onCreate（冷启动）和 onNewIntent（应用已在运行）。
+   * 只处理 onNewIntent 时，桌面快捷方式冷启动会静默丢参数 —— 之前这个
+   * AppStorage 键只写不读，等于假装支持深链，已由书架页补上消费方。
+   */
+  private stashBookUrl(want: Want): void {
     const bookUrl: string | undefined = want.parameters?.bookUrl as string | undefined;
     if (bookUrl !== undefined && bookUrl.length > 0) {
       AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
-      hilog.info(DOMAIN, TAG, 'onNewIntent open book: %{public}s', bookUrl);
+      hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s', bookUrl);
     }
   }
 }

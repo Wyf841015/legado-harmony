@@ -83,6 +83,7 @@ struct AboutPage {
       new InfoLine('版本', `${this.versionName} (${this.versionCode})`),
       new InfoLine('上游项目', 'legado（GPL-3.0）'),
       new InfoLine('上游分支', 'HapeLee/legado-with-MD3'),
+      new InfoLine('本工程仓库', 'Wyf841015/legado-harmony'),
       new InfoLine('本工程许可', 'GPL-3.0（继承上游）'),
     ];
   }
@@ -284,6 +285,16 @@ struct AboutPage {
               .margin({ top: 10 })
               .onClick((): void => {
                 this.openUrl('https://github.com/gedoor/legado');
+              })
+            // 上游主页与「本工程」分开列：读者容易把 gedoor/legado 当成这个 App 的仓库，
+            // 反馈到上游去。这里明确给出本工程地址。
+            Text('本工程仓库 · legado-harmony')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .width('100%')
+              .margin({ top: 6 })
+              .onClick((): void => {
+                this.openUrl('https://github.com/Wyf841015/legado-harmony');
               })
             Text('开源许可 · GPL-3.0')
               .fontSize(HMOS_FONT_CAPTION_M)

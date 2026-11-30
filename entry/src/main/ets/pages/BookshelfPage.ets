@@ -106,6 +106,15 @@ export struct BookshelfPage {
   @State private vm: BookshelfViewModel = new BookshelfViewModel(tryRepository());
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
+  /**
+   * 待打开的书籍 URL（EntryAbility 从 want 参数写入 AppStorage）。
+   *
+   * 用 @StorageLink + @Watch 而不是只在 aboutToAppear 读一次：
+   * 应用已在前台时又收到新的 want，书架页不会重新执行 aboutToAppear，
+   * 只有监听值变化才能接住第二次及以后的深链。
+   */
+  @StorageLink('pendingOpenBookUrl') @Watch('onPendingBookUrlChanged')
+  private pendingBookUrl: string = '';
   /** 页面可用宽度（用于响应式列数；由主体 onAreaChange 更新） */
   @State private viewWidth: number = 360;
   /** 排序浮层是否展开 */
@@ -138,6 +147,9 @@ export struct BookshelfPage {
   @State private showReadTime: boolean = true;
 
   aboutToAppear(): void {
+    // 冷启动时 AppStorage 里的值在绑定那一刻就存在，@Watch 不会为初值触发，
+    // 所以这里显式消费一次。
+    this.consumePendingBookUrl();
     this.loadCompactPref();
     this.vm.setViewportWidth(this.viewWidth);
     // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
@@ -150,6 +162,33 @@ export struct BookshelfPage {
       console.error('[BookshelfPage] DB 初始化失败: ' + `${raw}`);
       this.reload();
     });
+  }
+
+  /** pendingOpenBookUrl 变化（应用前台收到新 want）时消费 */
+  onPendingBookUrlChanged(): void {
+    this.consumePendingBookUrl();
+  }
+
+  /**
+   * 消费待打开书籍 URL，转交书源页打开详情。
+   *
+   * 为什么交给 BookSourcePage 而不是直接进阅读器：书籍详情要靠书源规则解析，
+   * 书源页已有 openBookUrl 路由参数 + openBookByUrl（含「无匹配书源」兜底提示），
+   * 在这里再写一套匹配逻辑就是重复。
+   *
+   * 取完立刻清空，否则从书源页返回书架时会再次触发跳转，形成来回弹。
+   */
+  private consumePendingBookUrl(): void {
+    const url: string = this.pendingBookUrl;
+    if (url.length === 0) {
+      return;
+    }
+    this.pendingBookUrl = '';
+    const params: Record<string, string> = { 'openBookUrl': url };
+    router.pushUrl({ url: 'pages/BookSourcePage', params: params })
+      .catch((raw: Object): void => {
+        console.error('[BookshelfPage] 深链打开书籍详情失败: ' + `${raw}`);
+      });
   }
 
   /**
