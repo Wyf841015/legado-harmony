@@ -88,7 +88,7 @@ ok(/maxLines\(1\)/.test(ov), '书名超长不撑破菜单');
 
 console.log('\n【7】原来的多选批量删除没被破坏');
 ok(/private showDeleteConfirmDialog\(\)/.test(SRC), '批量删除对话框仍在');
-ok(/private confirmDelete\(\)/.test(SRC), '批量 confirmDelete 仍在');
+ok(/private confirmDeleteNow\(\)/.test(SRC), '批量 confirmDeleteNow 仍在');
 ok(/deleteSelected\(\)/.test(SRC), '批量仍用 deleteSelected');
 ok(SRC.includes("'选择模式'"), '「选择模式」菜单项仍在');
 

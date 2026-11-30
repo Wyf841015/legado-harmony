@@ -128,6 +128,8 @@ export struct BookshelfPage {
 
   /** 紧凑列表（对照上游 setting.other.compactList） */
   @State private compactList: boolean = false;
+  /** 删除前二次确认（对照上游 setting.other.confirmDelete），默认开 */
+  @State private confirmDelete: boolean = true;
 
   aboutToAppear(): void {
     this.loadCompactPref();
@@ -146,6 +148,12 @@ export struct BookshelfPage {
 
   /** 读取紧凑列表开关 */
   private loadCompactPref(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.other.confirmDelete.b', 1)
+      .then((v: number): void => {
+        this.confirmDelete = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[BookshelfPage] 删除确认开关读取失败: ' + `${raw}`);
+      });
     AppPrefs.getNumber(getContext(this), 'setting.other.compactList.b', 0)
       .then((v: number): void => {
         this.compactList = v !== 0;
@@ -552,6 +560,11 @@ export struct BookshelfPage {
   /** 确认删除（批量 / 单本都走这里） */
   /** 删除确认：系统 AlertDialog（替代自绘遮罩浮层） */
   private showDeleteConfirmDialog(): void {
+    // 关闭了「删除前二次确认」就直接删；默认是开着的，这里只是尊重用户选择
+    if (!this.confirmDelete) {
+      this.confirmDeleteNow();
+      return;
+    }
     AlertDialog.show({
       title: '删除书籍',
       message: `确定删除选中的 ${this.vm.selectedCount} 本？目录与阅读进度一并删除。`,
@@ -566,13 +579,13 @@ export struct BookshelfPage {
         value: '删除',
         fontColor: this.colors.error,
         action: () => {
-          this.confirmDelete();
+          this.confirmDeleteNow();
         }
       }
     });
   }
 
-  private confirmDelete(): void {
+  private confirmDeleteNow(): void {
     const task: Promise<number> = this.vm.deleteSelected();
     task.then((removed: number): void => {
       this.showDeleteConfirm = false;
@@ -1568,7 +1581,7 @@ export struct BookshelfPage {
             .borderRadius(MD3_RADIUS_MEDIUM)
             .margin({ left: 12 })
             .onClick(() => {
-              this.confirmDelete();
+              this.confirmDeleteNow();
             })
         }
         .width('100%')

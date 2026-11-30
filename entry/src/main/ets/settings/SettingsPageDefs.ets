@@ -122,7 +122,7 @@ export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
     sw('setting.other.compactList', '紧凑列表', '列表项使用更小的行高，一屏显示更多', false),
   ]),
   new SettingGroup('行为', [
-    sw('setting.other.confirmDelete', '删除前二次确认', '关闭后删除书籍/规则不再弹确认框（不推荐）', true).todo(),
+    sw('setting.other.confirmDelete', '删除前二次确认', '关闭后删除书籍不再弹确认框（不推荐，误删无法恢复）', true),
     sw('setting.other.keepScreenOn', '阅读时保持常亮', '阅读页不自动熄屏', true),
     sw('setting.other.autoRefreshShelf', '启动时刷新书架', '进入应用自动检查书籍更新', false),
   ]),
