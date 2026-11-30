@@ -366,6 +366,12 @@ export struct ReaderPage {
   @State private translateVisible: boolean = false;
   /** 待确认的跳章目标（-1 = 没有待确认跳转；上游 confirm_skip_to_chapter） */
   @State private pendingJump: number = -1;
+
+  /* ── 阅读背景图（对照上游 themeConfig 的 background_image） ── */
+  /** 背景图 URI（空 = 用主题纯色） */
+  @State private readerBgImage: string = '';
+  /** 背景图不透明度 0~100（越大越淡，保证正文可读） */
+  @State private readerBgAlpha: number = 30;
   @State private translating: boolean = false;
   @State private translateTip: string = '';
   @State private translateText: string = '';
@@ -458,6 +464,7 @@ export struct ReaderPage {
   }
 
   aboutToAppear(): void {
+    this.loadReaderBg();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
     if (this.clockTimer < 0) {
@@ -3663,11 +3670,35 @@ export struct ReaderPage {
         .scrollBar(BarState.Off)
   }
 
+  /** 读取阅读背景图配置 */
+  private loadReaderBg(): void {
+    const ctx = getContext(this);
+    AppPrefs.getString(ctx, 'readerBgImage', '').then((uri: string): void => {
+      this.readerBgImage = uri;
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 背景图读取失败: ' + `${raw}`);
+    });
+    AppPrefs.getNumber(ctx, 'readerBgAlpha', 30).then((v: number): void => {
+      this.readerBgAlpha = v;
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 背景透明度读取失败: ' + `${raw}`);
+    });
+  }
+
   build() {
     // 顶栏用系统 Navigation 标题栏（命中测试与安全区由框架负责），
     // 目录/设置用系统半模态 bindSheet，不再自定义浮层与坐标分发。
     Column() {
       Stack({ alignContent: Alignment.TopStart }) {
+      // ⓪ 背景图层：有图时铺满在最底层，透明度由设置控制（保证正文仍然清晰）
+      if (this.readerBgImage.length > 0) {
+        Image(this.readerBgImage)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+          .opacity((100 - this.readerBgAlpha) / 100)
+          .hitTestBehavior(HitTestMode.Transparent)
+      }
       // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
       Stack() {
         // 下一页垫在当前页下面（覆盖效果要能露出它）

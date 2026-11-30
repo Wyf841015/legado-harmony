@@ -14,6 +14,9 @@ import { ToastHelper } from '../ui/ToastHelper';
 import {
   CustomThemeEntry, buildCustomScheme, colorOfHsl, hslOf, schemeNameOfSeed
 } from '../theme/CustomThemeRegistry';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { AppPrefs } from '../utils/AppPrefs';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
@@ -68,10 +71,15 @@ struct CustomThemePage {
   @State private matDarkGlass: boolean = true;
   @State private matLowPower: boolean = false;
 
+  /* ── 阅读背景图（对照上游 themeConfig 的 background_image） ── */
+  @State private bgImageUri: string = '';
+  @State private bgAlpha: number = 30;
+
   private loaded: boolean = false;
 
   aboutToAppear(): void {
     this.loadMaterialPrefs();
+    this.loadReaderBgPrefs();
     const ctx = getContext(this) as common.UIAbilityContext;
     // 当前生效的配色名若是自定义主题，把它的种子色填进调色器（继续微调）
     const currentName: string | undefined = AppStorage.get<string>('appColorSchemeName');
@@ -448,6 +456,148 @@ struct CustomThemePage {
     });
   }
 
+  /** 读取阅读背景图配置 */
+  private loadReaderBgPrefs(): void {
+    const ctx = getContext(this);
+    AppPrefs.getString(ctx, 'readerBgImage', '').then((uri: string): void => {
+      this.bgImageUri = uri;
+    }).catch((raw: ESObject): void => {
+      console.error('[CustomThemePage] 背景图读取失败: ' + `${raw}`);
+    });
+    AppPrefs.getNumber(ctx, 'readerBgAlpha', 30).then((v: number): void => {
+      this.bgAlpha = v;
+    }).catch((raw: ESObject): void => {
+      console.error('[CustomThemePage] 背景透明度读取失败: ' + `${raw}`);
+    });
+  }
+
+  /** 选一张图并复制到沙箱（外部 URI 重启后可能失效，必须落盘） */
+  private async pickBackgroundImage(): Promise<void> {
+    try {
+      const picker = new photoAccessHelper.PhotoViewPicker();
+      const result: photoAccessHelper.PhotoSelectResult = await picker.select({
+        MIMEType: photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,
+        maxSelectNumber: 1
+      });
+      if (result.photoUris.length === 0) {
+        return;
+      }
+      const src: string = result.photoUris[0];
+      const ctx = getContext(this);
+      const dir: string = `${ctx.filesDir}/reader_bg`;
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir);
+      }
+      const dest: string = `${dir}/bg_${Date.now()}.jpg`;
+      fs.copyFileSync(src, dest);
+      this.bgImageUri = dest;
+      await AppPrefs.setString(ctx, 'readerBgImage', dest);
+      ToastHelper.short('背景图已设置（下次进入阅读页生效）');
+    } catch (raw) {
+      ToastHelper.short(`选图失败：${raw}`);
+    }
+  }
+
+  /** 清除背景图 */
+  private async clearBackgroundImage(): Promise<void> {
+    try {
+      const ctx = getContext(this);
+      if (this.bgImageUri.length > 0 && fs.accessSync(this.bgImageUri)) {
+        fs.unlinkSync(this.bgImageUri);
+      }
+      this.bgImageUri = '';
+      await AppPrefs.setString(ctx, 'readerBgImage', '');
+      ToastHelper.short('已恢复主题纯色背景');
+    } catch (raw) {
+      ToastHelper.short(`清除失败：${raw}`);
+    }
+  }
+
+  /** 阅读背景图区块 */
+  @Builder
+  bgSection() {
+    Column() {
+      Text('阅读背景图')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+        .margin({ bottom: 8 })
+
+      if (this.bgImageUri.length > 0) {
+        Image(this.bgImageUri)
+          .width('100%')
+          .height(120)
+          .objectFit(ImageFit.Cover)
+          .borderRadius(HMOS_RADIUS_TAG)
+          .margin({ bottom: 8 })
+          .opacity((100 - this.bgAlpha) / 100)
+      } else {
+        Text('当前使用主题纯色背景')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 8 })
+      }
+
+      Row() {
+        Text(this.bgImageUri.length > 0 ? '背景淡化' : '背景淡化（选图后可用）')
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Slider({ value: this.bgAlpha, min: 0, max: 90, step: 5 })
+          .width(130)
+          .enabled(this.bgImageUri.length > 0)
+          .onChange((v: number): void => {
+            this.bgAlpha = Math.round(v);
+            AppPrefs.setNumber(getContext(this), 'readerBgAlpha', this.bgAlpha)
+              .catch((raw: ESObject): void => {
+                console.error('[CustomThemePage] 背景透明度保存失败: ' + `${raw}`);
+              });
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Button('选择图片')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .height(32)
+          .backgroundColor(this.colors.primary)
+          .fontColor(this.colors.onPrimary)
+          .onClick((): void => {
+            this.pickBackgroundImage().catch((raw: ESObject): void => {
+              ToastHelper.short(`选图失败：${raw}`);
+            });
+          })
+        if (this.bgImageUri.length > 0) {
+          Button('清除')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .height(32)
+            .margin({ left: 8 })
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .fontColor(this.colors.onSurface)
+            .onClick((): void => {
+              this.clearBackgroundImage().catch((raw: ESObject): void => {
+                ToastHelper.short(`清除失败：${raw}`);
+              });
+            })
+        }
+      }
+      .width('100%')
+      .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .alignItems(HorizontalAlign.Start)
+    .margin({ bottom: 12 })
+  }
+
   /** 界面材质区块 */
   @Builder
   materialSection() {
@@ -565,6 +715,7 @@ struct CustomThemePage {
       Scroll() {
         Column() {
           this.materialSection()
+          this.bgSection()
           this.previewCard()
           this.slidersCard()
           this.actionsCard()
