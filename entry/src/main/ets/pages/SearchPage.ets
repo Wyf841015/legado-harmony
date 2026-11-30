@@ -38,6 +38,7 @@ import {
 } from '../viewmodel/SearchViewModel';
 import { SearchBar, SearchChangeSource, SearchHistoryEvent, SearchQueryEvent } from '../ui/SearchBar';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
+import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
@@ -69,6 +70,8 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
 /** 结果行间距 / 内边距（vp） */
 const ROW_GAP: number = 8;
+/** 搜索范围弹层基础高度：分组通常不多，够放 6-7 项即可 */
+const SCOPE_SHEET_HEIGHT: number = 340;
 const ROW_PADDING: number = 8;
 /** 封面尺寸（vp） */
 const COVER_WIDTH: number = 52;
@@ -281,6 +284,15 @@ struct SearchPage {
   @State private query: string = '';
   /** 每源状态面板是否「手动」展开（搜索中会强制展开，见 sourcesVisible） */
   @State private showSourcePanel: boolean = false;
+  /**
+   * 搜索范围（空 = 全部启用书源，否则只搜该分组的书源）。
+   * 上游对应 SearchScreen 的 ScopeSelectSheet。
+   */
+  @State private searchGroup: string = '';
+  /** 可选分组（从启用书源的 bookSourceGroup 聚合） */
+  @State private groupOptions: string[] = [];
+  /** 范围选择浮层是否展开 */
+  @State private showScopeSheet: boolean = false;
   /** 结果列表数据源（LazyForEach 用；不由 @State 驱动，靠 onDataReloaded 通知） */
   private resultSource: SearchResultDataSource = new SearchResultDataSource();
 
@@ -297,6 +309,7 @@ struct SearchPage {
       },
     ));
     this.loadHistory();
+    this.loadGroupOptions();
     this.syncResults();
     // 书架搜索框「从书源搜索」带关键词跳转过来：直接开搜，不让用户再输一遍。
     // 路由参数是普通对象，ArkTS 不允许裸对象字面量，用 Record 类型接。
@@ -354,7 +367,7 @@ struct SearchPage {
     }
     this.showSourcePanel = false;
     this.syncResults();
-    const task: Promise<SearchSummary> = this.vm.search(trimmed);
+    const task: Promise<SearchSummary> = this.vm.search(trimmed, this.searchGroup);
     task.then((): void => {
       // 收尾提示由 PageSearchListener.onSearchFinished 负责，这里只兜底同步一次
       this.syncResults();
@@ -373,6 +386,40 @@ struct SearchPage {
   }
 
   /** 回车/搜索键：立刻搜 */
+  /** 读可选分组（搜索范围选择用；失败静默 —— 范围是增强，不该挡住搜索） */
+  private loadGroupOptions(): void {
+    this.vm.listSourceGroups().then((groups: string[]): void => {
+      this.groupOptions = groups;
+    }).catch((): void => {
+      this.groupOptions = [];
+    });
+  }
+
+  /** 当前范围显示文案 */
+  private scopeLabel(): string {
+    return this.searchGroup.length === 0 ? '全部书源' : `分组：${this.searchGroup}`;
+  }
+
+  /** 范围选项：第一项恒为「全部书源」 */
+  private scopeItems(): SheetActionItem[] {
+    const list: SheetActionItem[] = [];
+    const all: SheetActionItem = { id: '', title: '全部书源', description: '搜索所有启用书源' };
+    list.push(all);
+    for (let i = 0; i < this.groupOptions.length; i++) {
+      const g: string = this.groupOptions[i];
+      const item: SheetActionItem = { id: g, title: g };
+      list.push(item);
+    }
+    return list;
+  }
+
+  /** 选中范围：id 为空串表示全部 */
+  private pickScope(id: string): void {
+    this.searchGroup = id;
+    this.showScopeSheet = false;
+    ToastHelper.short(id.length === 0 ? '搜索范围：全部书源' : `搜索范围：${id}`);
+  }
+
   private handleSubmit(event: SearchQueryEvent): void {
     this.doSearch(event.query);
   }
@@ -961,6 +1008,27 @@ struct SearchPage {
       .width('100%')
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
 
+      // ①-b 搜索范围（有分组才出现；没有分组的用户看到这条只会困惑）
+      if (this.groupOptions.length > 0) {
+        Row() {
+          Text('范围')
+            .fontSize(SUBTITLE_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+          Text(this.scopeLabel())
+            .fontSize(SUBTITLE_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+            .textAlign(TextAlign.End)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 2 })
+        .onClick((): void => {
+          this.showScopeSheet = true;
+        })
+      }
+
       // ② 未搜索时的历史 / 热词
       if (this.showSuggest()) {
         this.suggestPanel()
@@ -1020,6 +1088,23 @@ struct SearchPage {
         // 初始态：等用户输入（历史/热词已在上面）
         Blank()
       }
+
+      // 搜索范围选择（复用项目既有 BottomSheet，不另造浮层）。
+      // 必须放在 Column 内部：@Entry 的 build 只能有一个根节点。
+      BottomSheet({
+        show: this.showScopeSheet,
+        title: '搜索范围',
+        sheetHeight: SCOPE_SHEET_HEIGHT,
+        showClose: true,
+        colors: this.colors,
+        items: this.scopeItems(),
+        onItemClick: (id: string): void => {
+          this.pickScope(id);
+        },
+        onClose: (): void => {
+          this.showScopeSheet = false;
+        },
+      })
     }
     .width('100%')
     .height('100%')

@@ -35,7 +35,7 @@
  */
 
 import { relationalStore } from '@kit.ArkData';
-import { BOOK_SOURCE_TYPE_TEXT, BookSource, SearchRule } from '../core/BookSource';
+import { BOOK_SOURCE_TYPE_TEXT, BookSource, SearchRule, GROUP_SPLIT_REGEX, splitNotBlank } from '../core/BookSource';
 import { parseStringMap } from '../core/BaseSource';
 import { SearchBook } from '../core/SearchBook';
 import { SearchKeyword } from '../core/SearchKeyword';
@@ -1356,6 +1356,40 @@ export class SearchViewModel {
   /* ═══════════ 取源 ═══════════ */
 
   /** 启用源 → 按分组过滤 → 权重排序（纯内存，可单测） */
+  /**
+   * 列出启用书源里出现过的分组名（去重 + 排序），供「搜索范围」选择。
+   *
+   * 与 filterSources 的 hasGroup 判定同源（都走 bookSourceGroup 分割），
+   * 所以不会出现「选了某个分组却一本都搜不到」。
+   */
+  async listSourceGroups(): Promise<string[]> {
+    const repo: BookSourceRepository | null = this.sourceRepository;
+    if (repo === null) {
+      return [];
+    }
+    let enabled: BookSource[] = [];
+    try {
+      enabled = await repo.getEnabledSources();
+    } catch (raw) {
+      return [];
+    }
+    const names: string[] = [];
+    for (let i = 0; i < enabled.length; i++) {
+      const raw: string = enabled[i].bookSourceGroup;
+      if (raw.length === 0) {
+        continue;
+      }
+      const parts: string[] = splitNotBlank(raw, GROUP_SPLIT_REGEX);
+      for (let j = 0; j < parts.length; j++) {
+        if (names.indexOf(parts[j]) < 0) {
+          names.push(parts[j]);
+        }
+      }
+    }
+    names.sort((a: string, b: string): number => a.localeCompare(b));
+    return names;
+  }
+
   private filterSources(enabled: BookSource[], group: string): BookSource[] {
     const target: string = group.trim();
     const out: BookSource[] = [];
