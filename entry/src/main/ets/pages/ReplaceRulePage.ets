@@ -15,6 +15,7 @@ import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
+import { BottomSheet } from '../ui/BottomSheet';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -29,6 +30,8 @@ import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
+/** 分组管理弹层高度：够放 6-7 个分组 */
+const GROUP_SHEET_HEIGHT: number = 420;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -44,6 +47,12 @@ struct ReplaceRulePage {
 
   /* 编辑弹窗状态 */
   @State private showEditor: boolean = false;
+  /** 分组管理弹层 */
+  @State private showGroupSheet: boolean = false;
+  /** 正在重命名的分组名（空 = 不在重命名态） */
+  @State private renamingGroup: string = '';
+  /** 重命名输入框内容 */
+  @State private renameInput: string = '';
   @State private editId: number = 0;
   @State private editName: string = '';
   @State private editGroup: string = '';
@@ -210,7 +219,9 @@ struct ReplaceRulePage {
       .height('100%')
       .backgroundColor(this.colors.background)
 
-      if (this.showEditor) {
+      if (this.showGroupSheet) {
+        this.groupManageOverlay()
+      } else if (this.showEditor) {
         this.editorOverlay()
       } else if (this.deleteId !== 0) {
         this.deleteConfirmOverlay()
@@ -356,6 +367,132 @@ struct ReplaceRulePage {
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
   }
 
+  /**
+   * 分组管理：列出全部分组，可重命名或删除。
+   *
+   * 用项目既有的 BottomSheet 承载（items 形态装不下「重命名时要输入」这种交互，
+   * 所以走 children 形态自己排）。
+   */
+  @Builder
+  groupManageOverlay() {
+    BottomSheet({
+      show: this.showGroupSheet,
+      title: '分组管理',
+      sheetHeight: GROUP_SHEET_HEIGHT,
+      showClose: true,
+      colors: this.colors,
+      onClose: (): void => {
+        this.showGroupSheet = false;
+        this.renamingGroup = '';
+      },
+    }) {
+      Column() {
+        if (this.vm.groupTabs.length === 0) {
+          Text('还没有分组。在规则里填「分组」后就会出现在这里。')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .padding({ top: 12, bottom: 12 })
+        }
+        Scroll() {
+          Column() {
+            ForEach(this.vm.groupTabs, (g: string) => {
+              Column() {
+                if (this.renamingGroup === g) {
+                  // 重命名态：输入框 + 确定/取消
+                  Row({ space: 8 }) {
+                    TextInput({ text: this.renameInput, placeholder: '新分组名' })
+                      .layoutWeight(1)
+                      .height(HMOS_TOUCH_TARGET_MIN - 8)
+                      .fontSize(HMOS_FONT_BODY_M)
+                      .fontColor(this.colors.onSurface)
+                      .backgroundColor(this.colors.surfaceContainerHigh)
+                      .borderRadius(HMOS_RADIUS_BUTTON)
+                      .onChange((v: string): void => {
+                        this.renameInput = v;
+                      })
+                    Text('确定')
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.onPrimary)
+                      .height(HMOS_TOUCH_TARGET_MIN - 8)
+                      .padding({ left: 12, right: 12 })
+                      .textAlign(TextAlign.Center)
+                      .borderRadius(HMOS_RADIUS_BUTTON)
+                      .backgroundColor(this.colors.primary)
+                      .onClick((): void => {
+                        const target: string = this.renamingGroup;
+                        this.vm.renameGroup(target, this.renameInput).then((n: number): void => {
+                          ToastHelper.short(this.vm.lastMessage);
+                          if (n > 0) {
+                            this.renamingGroup = '';
+                            this.renameInput = '';
+                          }
+                        });
+                      })
+                    Text('取消')
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.onSurfaceVariant)
+                      .height(HMOS_TOUCH_TARGET_MIN - 8)
+                      .padding({ left: 10, right: 10 })
+                      .textAlign(TextAlign.Center)
+                      .borderRadius(HMOS_RADIUS_BUTTON)
+                      .backgroundColor(this.colors.surfaceContainerHigh)
+                      .onClick((): void => {
+                        this.renamingGroup = '';
+                        this.renameInput = '';
+                      })
+                  }
+                  .width('100%')
+                  .padding({ top: 8, bottom: 8 })
+                } else {
+                  Row() {
+                    Text(g)
+                      .fontSize(HMOS_FONT_BODY_M)
+                      .fontColor(this.colors.onSurface)
+                      .layoutWeight(1)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text('重命名')
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.primary)
+                      .padding({ left: 10, right: 10 })
+                      .onClick((): void => {
+                        this.renamingGroup = g;
+                        this.renameInput = g;
+                      })
+                    Text('删除')
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.error)
+                      .padding({ left: 10, right: 10 })
+                      .onClick((): void => {
+                        this.vm.deleteGroup(g).then((): void => {
+                          ToastHelper.short(this.vm.lastMessage);
+                        });
+                      })
+                  }
+                  .width('100%')
+                  .height(HMOS_TOUCH_TARGET_MIN)
+                }
+              }
+              .width('100%')
+            }, (g: string) => `${g}#${this.renamingGroup === g ? 1 : 0}`)
+          }
+          .width('100%')
+        }
+        .scrollBar(BarState.Auto)
+        .constraintSize({ maxHeight: GROUP_SHEET_HEIGHT - 120 })
+
+        Text('删除分组只会把该分组从规则上摘掉，规则本身不会被删。')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 8, bottom: 8 })
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    }
+  }
+
   /** 分组 Tab 条：全部 + 各分组，横向滚动（分组多时不挤压） */
   @Builder
   groupTabsBar() {
@@ -365,6 +502,21 @@ struct ReplaceRulePage {
         ForEach(this.vm.groupTabs, (g: string) => {
           this.groupTabItem(g, g, this.vm.activeGroup === g)
         }, (g: string) => g)
+        // 管理入口放在 chip 条末尾而不是顶部工具栏：分组操作是低频的，
+        // 挤进 topBar 会跟导入/导出/体检抢位置
+        Text('管理')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .height(30)
+          .padding({ left: 12, right: 12 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(15)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .onClick((): void => {
+            this.renamingGroup = '';
+            this.renameInput = '';
+            this.showGroupSheet = true;
+          })
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
     }

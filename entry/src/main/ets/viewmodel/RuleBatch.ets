@@ -96,3 +96,44 @@ export function splitGroupList(raw: string): string[] {
   }
   return out;
 }
+
+/**
+ * 在原分组串里重命名某一段。
+ *
+ * 只替换**完全相等**的那一段（按 splitGroupList 切出来的）：规则的分组是多值的
+ * （"通用,净化"），用字符串 replace 会把「通用净化」这类包含关系一起改掉。
+ * 没命中任何一段时原样返回 raw，不重建字符串 —— 否则没被改到的规则格式也会被
+ * 规范化一遍（空格没了、分隔符全变成英文逗号），属于没必要的副作用。
+ */
+export function renameGroupInList(raw: string, oldName: string, newName: string): string {
+  const parts: string[] = splitGroupList(raw);
+  const out: string[] = [];
+  let changed: boolean = false;
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] === oldName) {
+      out.push(newName);
+      changed = true;
+    } else {
+      out.push(parts[i]);
+    }
+  }
+  return changed ? out.join(',') : raw;
+}
+
+/**
+ * 从分组串里移除某一段（删组用）。同样只认完全相等的那一段。
+ * 移除后若一段都不剩，返回 ''（等价于上游的 group = null）。
+ */
+export function removeGroupFromList(raw: string, name: string): string {
+  const parts: string[] = splitGroupList(raw);
+  const out: string[] = [];
+  let changed: boolean = false;
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] === name) {
+      changed = true;
+    } else {
+      out.push(parts[i]);
+    }
+  }
+  return changed ? out.join(',') : raw;
+}

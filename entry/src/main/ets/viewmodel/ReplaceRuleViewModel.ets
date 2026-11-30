@@ -18,7 +18,7 @@ import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys,
-  splitGroupList } from './RuleBatch';
+  splitGroupList, renameGroupInList, removeGroupFromList } from './RuleBatch';
 
 /** 空列表文案 */
 export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
@@ -284,6 +284,87 @@ export class ReplaceRuleViewModel {
   setActiveGroup(group: string): void {
     this.activeGroup = group;
     this.rebuildVisible();
+  }
+
+  /**
+   * 重命名分组：把所有规则里该分组名替换成新名。
+   *
+   * 逐条改写而不是 Delete+Insert：规则有 sortOrder、enabled、scope 等一堆字段，
+   * 走 DAO 的 update 只动 group 列，不会把排序和开关状态碰掉。
+   * 返回被改动的规则条数（0 表示没有命中）。
+   */
+  async renameGroup(oldName: string, newName: string): Promise<number> {
+    const from: string = oldName.trim();
+    const to: string = newName.trim();
+    if (from.length === 0) {
+      this.lastMessage = '原分组名为空';
+      return 0;
+    }
+    if (to.length === 0) {
+      this.lastMessage = '新分组名不能为空';
+      return 0;
+    }
+    if (from === to) {
+      this.lastMessage = '新旧分组名相同';
+      return 0;
+    }
+    return this.rewriteGroups((raw: string): string => renameGroupInList(raw, from, to),
+      `已重命名分组「${from}」→「${to}」`);
+  }
+
+  /** 删除分组：把该分组从每条规则的 group 里剔掉（一条规则可能在多个分组里） */
+  async deleteGroup(name: string): Promise<number> {
+    const target: string = name.trim();
+    if (target.length === 0) {
+      this.lastMessage = '分组名为空';
+      return 0;
+    }
+    return this.rewriteGroups((raw: string): string => removeGroupFromList(raw, target),
+      `已删除分组「${target}」`);
+  }
+
+  /**
+   * 分组改写共用骨架：算新值 → 只挑真变了的规则 → DAO 批量 update → 重载。
+   *
+   * 只提交真正变化的行，避免把几十条没动过的规则也写一遍（写多了会无谓触发
+   * 数据库事务与列表刷新）。
+   */
+  private async rewriteGroups(rewrite: (raw: string) => string, doneText: string): Promise<number> {
+    const changed: ReplaceRuleRow[] = [];
+    for (let i = 0; i < this.rules.length; i++) {
+      const origin: ReplaceRuleRow = this.rules[i];
+      const next: string = rewrite(origin.group);
+      if (next === origin.group) {
+        continue;
+      }
+      const row: ReplaceRuleRow = new ReplaceRuleRow();
+      row.id = origin.id;
+      row.name = origin.name;
+      row.group = next;
+      row.pattern = origin.pattern;
+      row.replacement = origin.replacement;
+      row.scope = origin.scope;
+      row.scopeTitle = origin.scopeTitle;
+      row.scopeContent = origin.scopeContent;
+      row.excludeScope = origin.excludeScope;
+      row.isEnabled = origin.isEnabled;
+      row.isRegex = origin.isRegex;
+      row.sortOrder = origin.sortOrder;
+      changed.push(row);
+    }
+    if (changed.length === 0) {
+      this.lastMessage = '没有规则使用该分组';
+      return 0;
+    }
+    try {
+      await this.requireDao().update(...changed);
+      await this.load();
+      this.lastMessage = `${doneText}（影响 ${changed.length} 条）`;
+      return changed.length;
+    } catch (raw) {
+      this.lastMessage = `分组改写失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return 0;
+    }
   }
 
   /**
