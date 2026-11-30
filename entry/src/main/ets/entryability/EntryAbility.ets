@@ -13,7 +13,8 @@
 
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
-import { setSourceJsRuntime } from '../core/BaseSource';
+import { setSourceCache, setSourceJsRuntime } from '../core/BaseSource';
+import { PersistentSourceCache } from '../data/cache/PersistentSourceCache';
 import { SOURCE_JS_RUNTIME } from '../rule/js/SourceJsRuntimeImpl';
 import {
   installCrashHandler, setCrashContext, setCrashScene, loadSettingIntoFlag
@@ -61,6 +62,19 @@ export default class EntryAbility extends UIAbility {
     // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
     // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
     setSourceJsRuntime(SOURCE_JS_RUNTIME);
+
+    // 书源缓存落盘。这一句长期缺失：setSourceCache 全仓从未被调用过，
+    // gCache 一直是 MemorySourceCache —— 书源的登录头 / cookie / userInfo /
+    // sourceVariable（BaseSource 里共 13 处读写）进程一退全没，用户表现为
+    // 「登录过的书源重启又要重新登录」。
+    // 异步注入：BaseSource 的缓存契约是同步的，这里只能接受「创建完再挂上」。
+    PersistentSourceCache.create(this.context).then((cache: PersistentSourceCache): void => {
+      setSourceCache(cache);
+      hilog.info(DOMAIN, TAG, '书源缓存已落盘，预加载 %{public}d 条', cache.size());
+    }).catch((raw: Object): void => {
+      // 失败退化为纯内存缓存，等价于修复前的行为，不影响启动
+      console.warn('[EntryAbility] 书源缓存落盘失败，退化为内存缓存: ' + `${raw}`);
+    });
 
     // 崩溃捕获：捕获 JS 未捕获异常写本机记录（沙箱 filesDir/crashes/），不上报。
     // 注册后崩溃不会自动退出应用，所以必须尽早装 —— 晚装就漏掉启动期崩溃。
