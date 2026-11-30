@@ -12,6 +12,7 @@ import { BookshelfPage } from './BookshelfPage';
 import { DiscoveryPage } from './DiscoveryPage';
 import { RssPage } from './RssPage';
 import { MyPage } from './MyPage';
+import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_NAV_FLOAT_RESERVED } from '../theme/HmosTokens';
@@ -27,7 +28,12 @@ export struct MainTabsPage {
   /** 主题色板（跟随换肤，底部导航与页面同源） */
   @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = ThemeTokens.forDark(false);
 
+  /* ── 底栏显示与透明度（对照上游 show_bottom_nav / bottom_bar_opacity） ── */
+  @State private showBottomNav: boolean = true;
+  @State private bottomNavOpacity: number = 100;
+
   aboutToAppear(): void {
+    this.loadNavPrefs();
     const p: ESObject = router.getParams() as ESObject;
     if (p !== null && p !== undefined) {
       const idx: ESObject = p['tab'];
@@ -35,6 +41,26 @@ export struct MainTabsPage {
         this.activeTab = idx as number;
       }
     }
+  }
+
+  /** 读取底栏偏好 */
+  private loadNavPrefs(): void {
+    const ctx = getContext(this);
+    AppPrefs.getNumber(ctx, 'showBottomNav', 1).then((v: number): void => {
+      this.showBottomNav = v !== 0;
+    }).catch((raw: ESObject): void => {
+      console.error('[MainTabsPage] 底栏开关读取失败: ' + `${raw}`);
+    });
+    AppPrefs.getNumber(ctx, 'bottomNavOpacity', 100).then((v: number): void => {
+      this.bottomNavOpacity = v;
+    }).catch((raw: ESObject): void => {
+      console.error('[MainTabsPage] 底栏透明度读取失败: ' + `${raw}`);
+    });
+  }
+
+  /** 底栏隐藏时正文可占满，预留高度随之归零 */
+  private navReserved(): number {
+    return this.showBottomNav ? HMOS_NAV_FLOAT_RESERVED : 0;
   }
 
   /** Tabs 下标 → 我们的 MainTab 枚举（两者顺序一致，但仍显式转换） */
@@ -79,7 +105,7 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
+          .padding({ bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -89,7 +115,7 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
+          .padding({ bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -99,7 +125,7 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
+          .padding({ bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -109,7 +135,7 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
+          .padding({ bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -119,7 +145,7 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
+          .padding({ bottom: this.navReserved() })
         }
         .tabBar('')
       }
@@ -134,17 +160,24 @@ export struct MainTabsPage {
       .width('100%')
       .height('100%')
 
-      BottomNav({
-        current: this.tabOfIndex(this.activeTab),
-        colors: this.colors,
-        onSelect: (tab: MainTab): void => {
-          const i: number = this.indexOfTab(tab);
-          if (i !== this.activeTab) {
-            this.controller.changeIndex(i);
-            this.activeTab = i;
-          }
+      if (this.showBottomNav) {
+        Column() {
+          BottomNav({
+            current: this.tabOfIndex(this.activeTab),
+            colors: this.colors,
+            onSelect: (tab: MainTab): void => {
+              const i: number = this.indexOfTab(tab);
+              if (i !== this.activeTab) {
+                this.controller.changeIndex(i);
+                this.activeTab = i;
+              }
+            }
+          })
         }
-      })
+        .width('100%')
+        .opacity(this.bottomNavOpacity / 100)
+        .hitTestBehavior(this.bottomNavOpacity < 15 ? HitTestMode.Transparent : HitTestMode.Default)
+      }
     }
     .width('100%')
     .height('100%')

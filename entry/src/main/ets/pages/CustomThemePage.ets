@@ -75,11 +75,16 @@ struct CustomThemePage {
   @State private bgImageUri: string = '';
   @State private bgAlpha: number = 30;
 
+  /* ── 底部导航（对照上游 show_bottom_nav / bottom_bar_opacity） ── */
+  @State private showBottomNav: boolean = true;
+  @State private bottomNavOpacity: number = 100;
+
   private loaded: boolean = false;
 
   aboutToAppear(): void {
     this.loadMaterialPrefs();
     this.loadReaderBgPrefs();
+    this.loadNavPrefs();
     const ctx = getContext(this) as common.UIAbilityContext;
     // 当前生效的配色名若是自定义主题，把它的种子色填进调色器（继续微调）
     const currentName: string | undefined = AppStorage.get<string>('appColorSchemeName');
@@ -513,6 +518,89 @@ struct CustomThemePage {
     }
   }
 
+  /** 读取底栏偏好 */
+  private loadNavPrefs(): void {
+    const ctx = getContext(this);
+    AppPrefs.getNumber(ctx, 'showBottomNav', 1).then((v: number): void => {
+      this.showBottomNav = v !== 0;
+    }).catch((raw: ESObject): void => {
+      console.error('[CustomThemePage] 底栏开关读取失败: ' + `${raw}`);
+    });
+    AppPrefs.getNumber(ctx, 'bottomNavOpacity', 100).then((v: number): void => {
+      this.bottomNavOpacity = v;
+    }).catch((raw: ESObject): void => {
+      console.error('[CustomThemePage] 底栏透明度读取失败: ' + `${raw}`);
+    });
+  }
+
+  /** 底部导航区块 */
+  @Builder
+  navSection() {
+    Column() {
+      Text('底部导航')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+        .margin({ bottom: 8 })
+
+      Row() {
+        Column() {
+          Text('显示底部导航')
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+          Text(this.showBottomNav ? '关闭后首页/书架可占满全屏' : '已隐藏，可用手势或返回进入其他页')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Toggle({ type: ToggleType.Switch, isOn: this.showBottomNav })
+          .onChange((on: boolean): void => {
+            this.showBottomNav = on;
+            AppPrefs.setNumber(getContext(this), 'showBottomNav', on ? 1 : 0)
+              .catch((raw: ESObject): void => {
+                ToastHelper.short(`保存失败：${raw}`);
+              });
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Text('导航透明度')
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text(`${this.bottomNavOpacity}%`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        Slider({ value: this.bottomNavOpacity, min: 30, max: 100, step: 5 })
+          .width(120)
+          .margin({ left: 8 })
+          .enabled(this.showBottomNav)
+          .onChange((v: number): void => {
+            this.bottomNavOpacity = Math.round(v);
+            AppPrefs.setNumber(getContext(this), 'bottomNavOpacity', this.bottomNavOpacity)
+              .catch((raw: ESObject): void => {
+                console.error('[CustomThemePage] 底栏透明度保存失败: ' + `${raw}`);
+              });
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .alignItems(HorizontalAlign.Start)
+    .margin({ bottom: 12 })
+  }
+
   /** 阅读背景图区块 */
   @Builder
   bgSection() {
@@ -716,6 +804,7 @@ struct CustomThemePage {
         Column() {
           this.materialSection()
           this.bgSection()
+          this.navSection()
           this.previewCard()
           this.slidersCard()
           this.actionsCard()
