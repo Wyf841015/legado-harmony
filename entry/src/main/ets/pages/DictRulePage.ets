@@ -124,7 +124,9 @@ struct DictRulePage {
             } else {
               ForEach(this.vm.rows, (rule: DictRule, index: number) => {
                 this.ruleCard(rule, index)
-              }, (rule: DictRule) => `${rule.name}-${this.vm.isSelected(rule) ? 1 : 0}`)
+              }, (rule: DictRule) =>
+                `${rule.name}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.urlRule}`
+                + `-${rule.showRule}-${rule.enabled ? 1 : 0}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }

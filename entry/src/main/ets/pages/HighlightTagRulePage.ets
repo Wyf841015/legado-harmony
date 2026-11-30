@@ -119,7 +119,9 @@ struct HighlightTagRulePage {
             } else {
               ForEach(this.vm.rows, (rule: HighlightTagRule, index: number) => {
                 this.ruleCard(rule, index)
-              }, (rule: HighlightTagRule) => `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}`)
+              }, (rule: HighlightTagRule) =>
+                `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.title}`
+                + `-${rule.pattern}-${rule.order}-${rule.enabled ? 1 : 0}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }

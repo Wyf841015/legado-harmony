@@ -126,7 +126,9 @@ struct TxtTocRulePage {
             } else {
               ForEach(this.vm.rows, (rule: TxtTocRule, index: number) => {
                 this.ruleCard(rule, index)
-              }, (rule: TxtTocRule) => `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}`)
+              }, (rule: TxtTocRule) =>
+                `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.name}`
+                + `-${rule.chapterRule}-${rule.serialNumber}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }

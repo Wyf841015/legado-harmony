@@ -434,6 +434,18 @@ export struct BottomSheet {
   /** 系统半模态的可见性（页面通过 show 单向驱动，关闭时回调 onClose） */
   @State private sheetVisible: boolean = false;
 
+  /**
+   * 首帧同步可见性。
+   *
+   * 页面普遍是「条件挂载」写法：`if (show) { BottomSheet({ show: true }) }`。
+   * 这种写法下组件第一次构建时 show 已经是 true，@Watch 只监听「变化」不会触发，
+   * 于是 sheetVisible 停在初值 false —— 面板永远不出现（真机实测：分组管理点不开）。
+   * 在 aboutToAppear 里补一次同步即可，与 @Watch 并存不冲突。
+   */
+  aboutToAppear(): void {
+    this.sheetVisible = this.show;
+  }
+
   /** 面板内容：选项列表 + 页面插槽（标题/拖拽把手/关闭按钮由系统半模态提供） */
   @Builder
   sheetBody() {

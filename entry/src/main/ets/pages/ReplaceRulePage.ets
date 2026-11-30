@@ -207,7 +207,9 @@ struct ReplaceRulePage {
             } else {
               ForEach(this.vm.rows, (rule: ReplaceRuleRow, index: number) => {
                 this.ruleCard(rule, index)
-              }, (rule: ReplaceRuleRow) => `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}`)
+              }, (rule: ReplaceRuleRow) =>
+                `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.name}-${rule.group}`
+                + `-${rule.pattern}-${rule.replacement}-${rule.isEnabled ? 1 : 0}`)
             }
             Blank().height(HMOS_GAP_SECTION)
           }
@@ -671,9 +673,9 @@ struct ReplaceRulePage {
   groupTabsBar() {
     Scroll() {
       Row({ space: 8 }) {
-        this.groupTabItem('全部', '', this.vm.activeGroup.length === 0)
+        this.groupTabItem('全部', '')
         ForEach(this.vm.groupTabs, (g: string) => {
-          this.groupTabItem(g, g, this.vm.activeGroup === g)
+          this.groupTabItem(g, g)
         }, (g: string) => g)
         // 管理入口放在 chip 条末尾而不是顶部工具栏：分组操作是低频的，
         // 挤进 topBar 会跟导入/导出/体检抢位置
@@ -699,17 +701,23 @@ struct ReplaceRulePage {
     .align(Alignment.Start)
   }
 
-  /** 单个分组 Chip */
+  /**
+   * 单个分组 Chip。
+   *
+   * active 刻意不在参数里算：@Builder 的值参数不参与刷新，传布尔会导致
+   * 筛选已生效但高亮停在上一个 Chip（真机实测）。改成方法内读 this.vm.activeGroup，
+   * 让 chip 与状态建立依赖。
+   */
   @Builder
-  groupTabItem(label: string, group: string, active: boolean) {
+  groupTabItem(label: string, group: string) {
     Text(label)
       .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(active ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+      .fontColor(this.vm.activeGroup === group ? this.colors.onPrimary : this.colors.onSurfaceVariant)
       .height(30)
       .padding({ left: 12, right: 12 })
       .textAlign(TextAlign.Center)
       .borderRadius(15)
-      .backgroundColor(active ? this.colors.primary : this.colors.surfaceContainerHigh)
+      .backgroundColor(this.vm.activeGroup === group ? this.colors.primary : this.colors.surfaceContainerHigh)
       .onClick((): void => {
         this.vm.setActiveGroup(group);
       })
