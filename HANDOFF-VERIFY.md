@@ -1,0 +1,307 @@
+# 真机验收清单（HANDOFF-VERIFY）
+
+> 写于 2026-12-01 00:10。**接手人第一件事就是照本文逐项上机验证**。
+>
+> 背景：从 `14751ea` 到 `cdd6d6f` 一共 13 个 commit、22 个文件、+2161/−20 行，
+> **全部只过了编译（hvigor）和本地单测（node），一次都没上过真机**。
+> 这些改动里浮层弹出、勾选态、定时器跳秒、按钮跳转、picker 回调等行为，
+> 本地单测完全覆盖不到——所以下面的每一项都必须实机点一遍。
+
+---
+
+## 0. 环境（本机是 Linux，不是 Windows）
+
+上一版 `HANDOFF-PAGES.md` 是按 Windows 写的，本机实际是 Linux，两套路径对照如下。
+
+| 用途 | Linux（当前实际） | Windows（旧文档，仅备查） |
+|---|---|---|
+| 工程根 | `/vol3/1000/hermes/legado-harmony` | `D:\HarmonyOS\Workspace\legado-harmony` |
+| 构建脚本 | `/vol2/1000/DevEco/scripts/build.sh` | PowerShell + hvigorw.bat |
+| 产物目录 | `/vol2/1000/DevEco/hap/` | `entry/build/default/outputs/default` |
+| hdc | `/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/hdc` | `D:\HarmonyOS\...\hdc.exe` |
+| 签名工具 | `/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar` | 同结构 |
+| JDK | `/vol2/1000/DevEco/jdk/bin/java` | `D:\HarmonyOS\jdk-17.0.2\bin\java.exe` |
+| 签名材料 | `/vol2/1000/DevEco/sign/` | `signing/` |
+
+**磁盘约束**：`/vol3` 只有约 17G，`/vol2` 有 3.5T。构建产物一律落 `/vol2/1000/DevEco/hap/`，不要占 `/vol3`。
+
+### 0.1 构建
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+bash /vol2/1000/DevEco/scripts/build.sh 2>&1 | grep -E "ERROR 数|BUILD (SUCCESSFUL|FAILED)"
+# 判据：ERROR 数: 0
+# 产物：/vol2/1000/DevEco/hap/entry-default-unsigned.hap
+```
+
+### 0.2 签名
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+JAVA=/vol2/1000/DevEco/jdk/bin/java
+TOOL=/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar
+SIGN=/vol2/1000/DevEco/sign
+HAP=/vol2/1000/DevEco/hap
+# 密码问用户要，不要猜、不要写进任何文件或对话
+"$JAVA" -jar "$TOOL" sign-app -mode localSign -keyAlias xiaobai -keyPwd '<PWD>' \
+  -appCertFile "$SIGN/xiaobai-debug.cer" -profileFile "$SIGN/com_hermes_legado.p7b" \
+  -inFile "$HAP/entry-default-unsigned.hap" -signAlg SHA256withECDSA \
+  -keystoreFile "$SIGN/xiaobai.p12" -keystorePwd '<PWD>' \
+  -outFile "$HAP/entry-default-signed.hap" -compatibleVersion 26 -signCode 1 -profileSigned 1
+```
+
+**证书链必须用 `xiaobai-debug.cer`**。用 `devleaf.cer` 会报 `11013004 Profile cert must a cert chain`。
+
+### 0.3 装包
+
+```bash
+HDC=/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/hdc
+$HDC list targets                      # 必须看到设备
+$HDC tconn <设备IP:端口>                # 上一轮记录是 192.168.1.62:41389，可能已变
+$HDC install -r /vol2/1000/DevEco/hap/entry-default-signed.hap
+# 确认装的是新包（updateTime 应是今天）：
+$HDC shell bm dump -n com.hermes.legado | grep updateTime
+```
+
+---
+
+## 1. 装包前必做：确认基线
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+git log --oneline -1        # 应为 cdd6d6f
+git status --short          # 应为空
+for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $f" || echo "FAIL $f"; done
+# 判据：64 个文件全部 PASS
+```
+
+**已知 flaky**：`bookinfo_viewmodel_test.js` 偶发失败（单独跑 217 断言行全过，连跑 3 轮全量也全过）。
+遇到它失败，重跑确认；**不要**为了让它稳定去改松断言。
+
+---
+
+## 2. 待验证清单（13 个 commit，按风险从高到低）
+
+下面每一项都写了「操作 → 预期」。**全部用完再统一回报，不要验一项就打断**。
+
+### V-1 书源缓存持久化（`5a24b65`）★ 最高优先
+
+这是本轮唯一一个"用户能直接感知的 bug 修复"，但也最容易被误判成"没修好"。
+
+- **操作**：进入某个需要登录的书源（或任一书源）→ 在书源里设置一个变量 → **杀掉 App 进程**（不是退出，是多任务划掉）→ 重新打开 App → 回到该书源
+- **预期**：登录态 / 变量值仍在
+- **修复前行为**：全部丢失（`setSourceCache` 从未被调用，缓存恒为纯内存）
+- **注意**：注入是**异步**的。App 冷启动后若在 `PersistentSourceCache.create()` 完成前就读取缓存，会读到空值。如果用户操作极快发现丢失，先排除这个时序，而不是直接判定没修好。
+- **次要验证**：连续重启 2-3 次，确认不会偶发丢
+
+### V-2 深链冷启动（`b7d2779`）★
+
+- **操作**：从外部（如浏览器里的 `addToBookshelf` 链接）唤起 App，**且 App 此时不在前台**（冷启动）
+- **预期**：App 打开后直接落到书籍详情页
+- **修复前**：冷启动路径必丢参数（`onCreate` 没调 `stashBookUrl`，只处理了 `onNewIntent`）
+- **再验一次**：App **已在前台**时再唤起一次 → 预期同样跳转（这条走 `@Watch` 路径，与冷启动是两条不同代码路径，都要验）
+
+### V-3 替换规则批量导入 + 预览面板（`cdd6d6f`）★
+
+- **操作**：菜单「导入 JSON」→ 选一个导出过的 JSON
+- **预期**：
+  1. 弹出预览面板，顶部显示「共 N 条：新增 x / 更新 y / 已存在 z」
+  2. 每行：勾选框 + 规则名 + 分组 + 状态标签（新增蓝 / 更新青 / 已存在灰）
+  3. 新增与更新**默认勾选**，已存在**默认不勾**
+  4. 点「全不选」→ 全部取消；点「全选」→ 全部勾上
+  5. 单条勾选能切换（这条最容易坏：`Checkbox.onChange` 与自行取反双触发会导致"点了没反应"）
+  6. 点「导入」→ Toast 报「新增 x 条，覆盖 y 条」，列表立刻刷新
+- **再验**：面板高度是否够（`IMPORT_SHEET_HEIGHT = 520`），条目多时能否滚动
+- **反向验证**：选一个**非法 JSON**（比如随便一个 .json）→ 应 Toast 报「不是合法的 JSON」，不弹面板、不写库
+
+### V-4 替换规则分组 Tab / 重命名 / 删组（`60c513d` + `1881e27`）★
+
+- **操作 1**：先给几条规则填不同分组（编辑时填「分组（可空）」）→ 回列表
+- **预期 1**：搜索框下方出现横向 Chip 条：「全部」+ 各分组
+- **操作 2**：点某个分组 Chip
+- **预期 2**：列表只剩该分组的规则；**其它分组的 Chip 仍在**（这是关键：如果其它 Chip 消失，说明聚合来源写错成"筛选后结果"了）
+- **操作 3**：Chip 条末尾「管理」→ 弹分组管理面板
+- **预期 3**：列出全部分组，每行有「重命名」「删除」
+- **操作 4**：重命名 → 输入新名 → 确定
+- **预期 4**：Toast 报「已重命名分组「A」→「B」（影响 N 条）」，**规则本体、排序、启用状态都不能变**
+- **操作 5**：删除某个分组
+- **预期 5**：Toast 报「已删除分组「A」」，该分组从规则上摘掉，**规则本身不能消失**
+- **边界必验**：一条规则同时属于两个分组（如 `"通用,净化"`）时，删掉「通用」应只剩「净化」，不能整条规则的 group 变空
+
+### V-5 备份可选范围（`2ca9627`）
+
+- **操作**：备份卡片 → 取消勾选「书架」→ 点「立即备份」
+- **预期**：
+  1. 卡片上出现橙色「本次将跳过：书架」
+  2. 备份成功
+  3. **实际打开生成的 JSON 文件，`books` 必须是空数组** `[]`，而 `bookSources` 有内容
+- **边界 1**：四类全关 → 点备份，应提示「备份范围全关了，至少保留一类数据」，**不能**生成空文件
+- **边界 2**：勾选框能正常切换（同 V-3 的双触发坑）
+- **再验**：WebDAV 上传也走同一份范围设置
+
+### V-6 替换规则反选 / 置顶 / 置底（`c60a974`）
+
+- **操作**：多选模式 → 全选 → 点「反选」
+- **预期**：全部取消勾选
+- **操作**：先勾 2 条 → 反选
+- **预期**：剩下没勾的被勾上，原来勾的取消
+- **关键边界**：在「只看启用」或搜索过滤状态下反选 → **只反转可见项**，不可见的不受影响（否则紧接着批量删除会误删）
+- **操作**：「置顶」/「置底」
+- **预期**：选中项移到最前/最后，组内相对顺序保持不变，**退出重进后顺序保持**（要真落库）
+
+### V-7 搜索范围按分组限定（`9c08c76`）
+
+- **操作**：搜索页 → 搜索条下方「范围」行 → 点开 → 选某个书源分组 → 搜索
+- **预期**：只在该分组的书源里搜
+- **边界**：一本书都没加过分组时，「范围」整行**不出现**（不能显示一个只有「全部」的空行）
+
+### V-8 朗读页定时 + 上下章（`7bd7c28`）
+
+- **操作**：播放 → 观察控制栏下方是否出现「上一章 / 定时 / 下一章」
+- **操作**：「下一章」→ 预期切到下一章并继续朗读
+- **边界 1**：在第一章点「上一章」→ 提示「已经是第一章」，不崩
+- **边界 2**：在最后一章点「下一章」→ 提示「已经是最后一章」，不崩
+- **操作**：「定时」→ 选 15 分钟 → 按钮文字应变成倒计时并**每秒跳**
+- **关键**：**锁屏 / 切后台**后倒计时是否继续走、到点是否真的暂停（HarmonyOS 后台定时器行为未验证，这是本项最大的未知）
+- **操作**：选「本章后停」→ 让它读完一章 → 预期自动暂停且**不继续下一章**
+- **退出验证**：退出朗读页后再等一会，确认定时器没在后台继续跑（`aboutToDisappear` 里 cancel 了，但没上机验过）
+
+### V-9 已在书架按钮（`0da7a6e`）
+
+- **操作**：打开一本**已在书架**的书 → 点顶部主按钮
+- **预期**：直接进入阅读（修复前是点了完全无反应）
+
+### V-10 AI 默认模型从档案选（`3370224`）
+
+- **操作**：AI 设置页 → 「默认模型」附近应有「从模型档案选择（N）」按钮 → 点开
+- **预期**：弹出档案列表（显示 displayName + modelId），当前项打勾
+- **关键**：选中后**只填进输入框，不自动保存** —— 必须再点「保存」才生效（刻意设计，防误点静默改默认模型）
+- **边界**：一个模型档案都没有时，按钮应不出现或禁用
+
+### V-11 WebDAV 设备名 / 密码可见（`c666cf3`）
+
+- **操作**：WebDAV 卡片 → 密码框旁「显示/隐藏」
+- **预期**：能切换明文（坚果云那类长应用密码看不见没法核对）
+- **操作**：填设备名 → 上传 → 到远端看文件名
+- **预期**：文件名形如 `legado_backup_<时间戳>_<设备名>.json`，**设备名在末尾**
+- **关键**：远端列表里这份备份的**时间必须正常显示**，不能是「未知时间」（设备名若插在时间戳中间会让解析失败）
+- **边界**：设备名填中文 / 含斜杠 / 超长 → 应被清洗（`[^A-Za-z0-9_\u4e00-\u9fa5]` → `_`，截 24 字符）
+
+### V-12 关于页仓库入口（`b7d2779`）
+
+- **操作**：关于页 → 点「本工程仓库 · legado-harmony」
+- **预期**：跳 `https://github.com/Wyf841015/legado-harmony`
+- **注意**：原来的「项目主页 · legado」链接**是故意保留的**，不要当 bug 改掉 —— `gedoor/legado` 就是上游正确仓库
+
+### V-13 死代码扫描工具（`f9908e5`）
+
+- **操作**：`node tools/dead-code-scan.js`
+- **预期**：输出约 140 项。不涉及 UI，跑通即可。
+
+---
+
+## 3. 历史遗留：上一轮 P1 的验收项（仍未验）
+
+这批是**上一轮就欠的**，与本次 13 个 commit 无关，但同样一次没上过机：
+
+| 项 | 操作要点 |
+|---|---|
+| P1-9 AI | 服务商编辑 → 测试连接 → 拉模型并保存 → 档案改温度/推理档位 → 对话走新参数 |
+| P2-10 规则页 | 多选 → 批量禁用/删除 → ↑↓ 排序重进保持；高亮规则高级样式回填 |
+| P2-11 一键导入 | theme 链接 → 自定义主题出现并换肤；readConfig zip → 排版变化；addToBookshelf → 打开书籍详情；`importonline` 无 host 链接 → 按 Content-Type 自动分流 |
+| P2-12 AI 对话 | 复制、重新生成（保留旧分支）、停止生成、思考过程折叠；关于页保存日志 |
+
+---
+
+## 4. 未完成项（真机验完后接着做）
+
+### 4.1 不需要真机就能做（3 件）
+
+| 项 | 说明 |
+|---|---|
+| 导入「副本」模式 | 书源页有 `BookSourceMergeMode.DUPLICATE`，替换规则的 `ReplaceRuleIO` 只有 新增/更新/已存在 |
+| 在线导入 | 现在只支持选本地文件；改成从 URL 拉，解析层（`ReplaceRuleIO`）不用动 |
+| 推广到其余 5 页 | 书源 / 订阅源 / 字典 / 目录 / 高亮。**建议等 V-3/V-4 验过再做**，否则未验证的交互会成倍复制 |
+
+另外 `tools/dead-code-scan.js` 扫出的一个真缺口**尚未修**：
+`core/BaseSource.ets` 的 `getConcurrentRate/updateConcurrentRate` 只维护 Map，
+生产请求链路里没有任何地方按 `concurrentRate` 调度 —— **书源里设的并发率等于不生效**。
+修它要改 HTTP 调度层并做并发压测，必须在真机上验，不能盲写。
+
+### 4.2 必须真机才能做
+
+| 项 | 为什么 |
+|---|---|
+| P2-8 书源在线体检 | `BookSourceChecker` 目前是**完全离线**的静态检查，在线体检（`timeoutSeconds`/`threadCount`/`quickMode` + 6 个 check 开关）链路根本不存在，要从零建，且必须联网验 |
+| 拖拽排序 | ArkUI 拖拽 API，手感必须真机调 |
+| `concurrentRate` 调度 | 见上，需并发压测 |
+
+### 4.3 P3 大件（全部未动）
+
+- AI 流式输出 + 工具调用确认 + 阅读上下文 — 代码注释明写「不在 VM 里拼 SSE，`provider.chat()` 是非流式完整回复」
+- 阅读器菜单扩展（`ReaderPage.ets` grep `menuItem` = 0）
+- 阅读记录三视图（`ReadRecordPage.ets` 存在，但 `viewMode/byBook/byDay/bySession` = 0）
+- 系统级深链（`module.json5` grep `scheme/uris` = 0）
+- 书源/订阅源编辑页 Tab 化 + 调试/变量/登录菜单
+- 段评气泡包管理（ZIP 导入导出）、云 TTS 音色池与导入导出
+
+---
+
+## 5. 已知坑（本轮新踩的，务必先看）
+
+1. **`@Entry` 组件的 `build()` 只能有一个根节点**。`BottomSheet` 之类浮层必须放在根容器**内部**，放外面直接编译失败（`SearchPage.ets` 踩过）。
+
+2. **`HIcon` 的尺寸参数是 `iconSize`，不是 `size`**。写成 `size` 报 `'size' does not exist`。
+
+3. **`Checkbox` 的 `onChange` 与外层 `Row` 的 `onClick` 不能同时挂**。两者都会触发，点一次等于取反两次 → 表现为「点了没反应」。而且要用 `onChange` 回传的新值，不要自己 `!` 取反。
+
+4. **ViewModel 没加 `@Observed` 时，改它的嵌套字段不会刷新 UI**。`BackupViewModel` 就是这种情况 —— 所以备份范围那四个勾选放在页面的 `@State` 上，备份前再一次性同步进 vm。
+
+5. **`ReplaceRuleRow` 上没有 `groupList()`**（那是实体 `ReplaceRule` 的方法），且分隔符常量 `REPLACE_RULE_LIST_SPLIT` 没 export。已在 `viewmodel/RuleBatch.ets` 里补了 `splitGroupList()`，口径与 `BookSource.GROUP_SPLIT_REGEX` 一致（`, ， ; ；`）。
+
+6. **测试汇总必须用 `U.finish()`**，不要手写 `U.passed` / `U.failed` —— `ai_test_util` 导出的计数器叫 `counter`，取错名字会得到 `undefined`，导致「失败数 > 0」永远为假，**测试失败也显示通过**。
+
+7. **`git add -A` 在本仓库是危险的**（曾经误提交 271MB 的 `tools/gradle-dist` 和 14 个别人的文件）。只 `git add <具体文件>`。
+
+8. **提交信息用 `git commit -F .commitmsg`**，命令里带 `&` 会被拒绝。写完 `rm -f .commitmsg`。
+
+9. **`.compiler/run.sh` 对 UI 文件大量误报**，只信 hvigor 的 `assembleHap`。
+
+10. **规则排序字段不统一**：`ReplaceRule=sortOrder`、`TxtTocRule=serialNumber`、`DictRule=sortNumber`、`HighlightTagRule=order`。写批量逻辑时不要统一命名。
+
+11. **高亮样式字段归属**：SVG 下划线/九宫格/背景图/夜间色属于 `HighlightRule`，不属于 `TagGroupRule`。
+
+12. **上游 Kotlin 读取方式**：`.reference/legado-with-MD3` 是稀疏检出，磁盘上没有源码文件，必须 `git -C .reference/legado-with-MD3 show HEAD:<path>`。
+
+---
+
+## 6. 汇报格式（用户偏好）
+
+用户要的是**如实**，不是报喜：
+
+- 每项写「实机结果：通过 / 不通过 / 未验」
+- 不通过要写清**现象**（点了之后实际发生了什么），不要只写"失败"
+- 区分「**代码证据**」和「**真机实测证据**」—— 编译通过不等于功能正确
+- 结尾列「未验证 / 未实现」清单
+- 用户会追问细节，所以别用"应该没问题"这类话
+
+**收尾规则（用户明确要求）**：真机调试测完，必须关闭真机上的应用进程：
+
+```bash
+$HDC shell aa force-stop com.hermes.legado
+```
+
+---
+
+## 7. 当前基线快照
+
+| 项 | 值 |
+|---|---|
+| HEAD | `cdd6d6f` |
+| 远端 | `https://github.com/Wyf841015/legado-harmony`（master，已同步到 `cdd6d6f`） |
+| 本轮范围 | `14751ea..cdd6d6f`，13 个 commit，22 文件，+2161/−20 |
+| 本地测试 | 64 个测试文件全部通过（`bookinfo_viewmodel_test.js` 偶发 flaky） |
+| 编译 | 每轮均 `ERROR 数: 0` |
+| 未签名 HAP | `/vol2/1000/DevEco/hap/entry-default-unsigned.hap` 19.3MB（12-01 00:01） |
+| 已签名 HAP | `/vol2/1000/DevEco/hap/entry-default-signed.hap` 17.9MB（**11-30 05:42，旧包，不含本轮改动，装之前必须重签**） |
+| 真机 | 离线（`hdc list targets` = `[Empty]`） |

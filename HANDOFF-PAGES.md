@@ -1,6 +1,10 @@
 # 交接文档：逐页面核对结果与下一步计划（HANDOFF-PAGES）
 
-> 写于 2026-11-30 22:20。本文是**独立自包含**的接手入口，不需要先读 `HANDOFF-NEXT.md`。
+> 初版写于 2026-11-30 22:20；**2026-12-01 00:10 大幅更新**（新增 13 个 commit 的完成记录、环境改为 Linux、下一步入口改为真机验收）。
+>
+> **接手人请先读 [`HANDOFF-VERIFY.md`](HANDOFF-VERIFY.md)** —— 那是当前最重要的文档，
+> 逐项列了 13 个 commit 的真机验收步骤。本文 §5 的 74 页核对表仍有效，作为差异参考。
+>
 > 历史细节回查：`HANDOFF-NEXT.md`（P0~P2-12 各项完成记录，§13.5）、`HANDOFF.md`（更早期 26 项）。
 >
 > 本文结论来自 2026-11-30 晚间对**本工程全部 74 个页面/入口**与上游
@@ -13,33 +17,117 @@
 
 | 项目 | 路径 / 值 |
 |---|---|
-| 工程根 | `D:\HarmonyOS\Workspace\legado-harmony` |
+| 工程根 | **`/vol3/1000/hermes/legado-harmony`**（Linux；旧文档写的 `D:\HarmonyOS\...` 已不适用） |
 | 上游参考（Kotlin，稀疏检出） | `.reference/legado-with-MD3`，读文件必须用 `git -C .reference/legado-with-MD3 show HEAD:<path>` |
-| 交付物 | `entry/build/default/outputs/default/entry-default-signed.hap`（17.87MB，11-30 19:32） |
-| 本地测试基线 | **60 / 63 通过**（文件级）。3 个失败是 Windows 环境差异，非本轮回归：`book_source_viewmodel_test.js`、`bookshelf_viewmodel_test.js`、`font_anti_crawler_test.js` |
-| 构建状态 | P1-9 / P2-10 / P2-11 / P2-12 全部 `BUILD SUCCESSFUL` 且签名 HAP 已生成，**真机离线未上机验证** |
-| 未提交改动 | 35 个文件 +4570/-397（git status 见 §2.4），**尚未 commit** |
+| 当前 HEAD | **`cdd6d6f`**（远端 master 已同步） |
+| 本轮范围 | `14751ea..cdd6d6f`，**13 个 commit，22 文件，+2161/−20** |
+| 构建 | `bash /vol2/1000/DevEco/scripts/build.sh`，判据 `ERROR 数: 0` |
+| 产物目录 | `/vol2/1000/DevEco/hap/`（`/vol3` 只有 17G，别往那放） |
+| 本地测试基线 | **64 / 64 通过**（文件级）。`bookinfo_viewmodel_test.js` 偶发 flaky，重跑即过 |
+| 真机状态 | **离线**（`hdc list targets` = `[Empty]`）—— 13 个 commit **一次都没上过机** |
+| 签名 HAP | `/vol2/1000/DevEco/hap/entry-default-signed.hap` 是 **11-30 05:42 的旧包**，装之前必须重签 |
 | 页面核对原始表 | `.workbuddy/page_audit/*.md`（5 份，本文 §5 是其汇总） |
-| **下一步入口** | **§6 优先级计划**（P0 三件事先做） |
+| **下一步入口** | **`HANDOFF-VERIFY.md`**（真机验收清单，13 项待验 + 历史 4 项） |
 
 ---
 
-## 1. 上一轮做完的事（截至本文写作时）
+## 1. 已完成的事
+
+### 1.1 本轮（2026-11-30 → 12-01，13 个 commit）
+
+全部已 commit、已推 GitHub（`14751ea..cdd6d6f`），**全部只过编译 + 本地单测，零真机验证**。
+逐项验收步骤见 `HANDOFF-VERIFY.md`。
+
+| commit | 内容 | 风险 |
+|---|---|---|
+| `b7d2779` | **修 `pendingOpenBookUrl` 死链**：`EntryAbility` 抽 `stashBookUrl`，`onCreate` 与 `onNewIntent` 双调；`BookshelfPage` 加 `@StorageLink + @Watch` 接前端重入；关于页加本工程仓库入口（保留 gedoor 原链） | 中：冷启动/前台重入是两条路径 |
+| `3370224` | **AI 默认模型可从模型档案选**：`AiSettingsPage` 加 `modelPickerOverlay`，选中只填输入框不落盘（需再点保存） | 低 |
+| `9c08c76` | **搜索范围按书源分组限定**：`SearchViewModel.listSourceGroups()` + `SearchPage` 范围行 + `BottomSheet`；后端 `search(keyword, group)` 本就支持，只是恒传空 | 中：浮层位置 |
+| `0da7a6e` | 修「已在书架」按钮点了无反应 → 改调 `startReading()` | 低 |
+| `7bd7c28` | **朗读页补上/下一章 + 定时关闭**（15/30/60 分钟 + 本章后停）；复用 `session.start(engine, chapterIndex)` 切章 | **高**：后台定时器行为未验 |
+| `c666cf3` | **WebDAV 补设备名字段 + 密码可见切换**；`backupFileTime` 从前导数字解析（原 `Number(rest)` 遇设备名会得 NaN） | 中：设备名位置影响时间解析 |
+| `c60a974` | 替换规则补**反选 + 批量置顶/置底**（`RuleBatch.invertKeys/moveToEdgeKeys` 纯函数） | 低 |
+| `5a24b65` | **修书源缓存持久化**：`setSourceCache` 从未被调用，`gCache` 恒为纯内存 → 新建 `PersistentSourceCache`（同步读内存 + 异步落 preferences），在 `EntryAbility.onCreate` 注入 | **高**：用户可感知，且注入是异步的 |
+| `f9908e5` | 新增 `tools/dead-code-scan.js`（导出但无调用方扫描），实测约 140 项 | 无 |
+| `2ca9627` | **备份可选范围**（书源/书架/分组/替换规则可关）；范围状态放页面 `@State`（`BackupViewModel` 无 `@Observed`，改嵌套字段不刷新） | 中：勾选框双触发坑 |
+| `60c513d` | 替换规则**分组 Tab 筛选**（`splitGroupList` 纯函数；分组从全部规则聚合而非筛选结果） | 中：Chip 条渲染 |
+| `1881e27` | 替换规则**分组重命名 / 删组**（只替换完全相等的那一段，没命中原样返回） | 中：多值分组边界 |
+| `cdd6d6f` | 替换规则**批量导入 + 预览面板**（`ReplaceRuleIO` 纯函数，容错三种包装/字段缺失/类型脏数据；文件里的 id 一律丢弃） | **高**：picker 回调 + 预览交互 |
+
+### 1.2 更早（上一轮，仍未上机）
 
 | 编号 | 内容 | 状态 |
 |---|---|---|
-| P1-9 | AI 服务商配置补全：测试连接（/models）、拉模型建档、服务类型 text/image、自定义 Headers、预设（OpenAI/GLM/DeepSeek/MiMo/OpenCode）、模型档案能力参数（temperature/topP/maxTokens/reasoningLevel）接入 AI 对话与知识抽取调用侧（`ProviderProfileDao.resolveForModel()`） | 代码完成，AI 测试全绿，BUILD SUCCESSFUL |
-| P2-10 | 四个规则页（替换/目录/字典/高亮标签）多选批量启停/删除/↑↓排序（`viewmodel/RuleBatch.ets` 纯逻辑 + 各 ViewModel + 页面）；高亮规则页补高级样式编辑（SVG 下划线/九宫格/背景图/夜间色，归属 `HighlightRule`） | 代码完成，rule_batch_test 14 项全过 |
-| P2-11 | 一键导入剩余类型：`determineImportKind()`（Content-Type zip/octet-stream → readConfig；JSON key 嗅探）；theme JSON → 自定义主题种子色落盘；readConfig zip → 解 `config.json` 映射 `ReaderSettings`；addToBookshelf → `BookSourcePage(openBookUrl)` 匹配书源开详情；`HttpClient` 保存二进制响应 | 代码完成，qr_import_test 更新，BUILD SUCCESSFUL |
-| P2-12 | AI 消息复制/重新生成（保留旧分支）/思考过程折叠/停止生成；会话管理；关于页保存日志入口（DocumentViewPicker） | 代码完成，ai_provider_test 扩展 116 行，BUILD SUCCESSFUL |
+| P1-9 | AI 服务商配置补全：测试连接（/models）、拉模型建档、服务类型 text/image、自定义 Headers、预设、模型档案能力参数接入调用侧 | 代码完成，未上机 |
+| P2-10 | 四个规则页多选批量启停/删除/↑↓排序；高亮规则页补高级样式编辑 | 代码完成，未上机 |
+| P2-11 | 一键导入剩余类型：`determineImportKind()`、theme JSON、readConfig zip、addToBookshelf、`importonline` 分流 | 代码完成，未上机 |
+| P2-12 | AI 消息复制/重新生成（保留旧分支）/思考过程折叠/停止生成；关于页保存日志 | 代码完成，未上机 |
 
-**注意**：以上全部只过了构建 + 本地单测，**没有一项上过真机**。设备恢复后按 `HANDOFF-NEXT.md` §1/§2 装包验收。
+**注意**：以上 17 项（本轮 13 + 上轮 4）**没有一项上过真机**。设备恢复后按 `HANDOFF-VERIFY.md` 逐项验收。
 
 ---
 
 ## 2. 环境、构建、测试命令（照抄即可）
 
-### 2.1 构建（PowerShell，需先设环境变量）
+> **2026-12-01 更正**：本节原为 Windows 写的，当前实际环境是 **Linux**。
+> 下面给 Linux 命令，Windows 旧命令折叠在 2.5 备查。
+
+### 2.1 构建（Linux）
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+bash /vol2/1000/DevEco/scripts/build.sh 2>&1 | grep -E "ERROR 数|BUILD (SUCCESSFUL|FAILED)"
+# 判据：ERROR 数: 0
+# 产物：/vol2/1000/DevEco/hap/entry-default-unsigned.hap
+```
+
+工具链位置：CLI 26.0.0.865 / hvigor 6.26.9 / JDK 21 / API 26，全部在 `/vol2/1000/DevEco/`。
+
+**注意**：`/vol2` 是 btrfs trimacl，解压后文件权限可能全变 `000`，须按 ELF/shebang 字节头恢复
+755/644（不是 noexec 问题）。`build.sh` 已修过这个坑。
+
+### 2.2 签名（Linux）
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+JAVA=/vol2/1000/DevEco/jdk/bin/java
+TOOL=/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar
+SIGN=/vol2/1000/DevEco/sign
+HAP=/vol2/1000/DevEco/hap
+"$JAVA" -jar "$TOOL" sign-app -mode localSign -keyAlias xiaobai -keyPwd '<PWD>' \
+  -appCertFile "$SIGN/xiaobai-debug.cer" -profileFile "$SIGN/com_hermes_legado.p7b" \
+  -inFile "$HAP/entry-default-unsigned.hap" -signAlg SHA256withECDSA \
+  -keystoreFile "$SIGN/xiaobai.p12" -keystorePwd '<PWD>' \
+  -outFile "$HAP/entry-default-signed.hap" -compatibleVersion 26 -signCode 1 -profileSigned 1
+```
+
+- 密码**问用户要**，不要猜、不要写进任何文件
+- 证书链必须用 `xiaobai-debug.cer`；用 `devleaf.cer` 会报 `11013004 Profile cert must a cert chain`
+- 签名材料在 `/vol2/1000/DevEco/sign/`（**不在**工程内，工程里的 `signing/` 目录不存在）
+
+### 2.3 本地测试（Linux）
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $f" || echo "FAIL $f"; done
+# 判据：64 个文件全部 PASS
+```
+
+**基线说明**：
+- 当前 **64 / 64 通过**（旧文档的「60/63 + 3 个 Windows 环境差异」已不适用，Linux 下那 3 个也过）
+- `bookinfo_viewmodel_test.js` 偶发 flaky（单独跑 217 断言全过，连跑 3 轮全量也全过）→ 重跑确认，**不要**为了让测试稳定去改松断言
+- 新写测试**必须用 `U.finish()` 汇总**，不要手写 `U.passed`/`U.failed`（计数器叫 `counter`，取错名字会得到 undefined，导致测试失败也显示通过）
+
+### 2.4 工作区状态
+
+**干净，无未提交改动**。原文档说的「35 文件 +4570/-397 未提交」已在 `b7d2779` 之前全部提交。
+
+当前 HEAD `cdd6d6f`，远端 master 已同步。
+
+### 2.5 Windows 旧命令（仅备查，当前不适用）
+
+<details>
+<summary>展开看旧的 PowerShell 命令</summary>
 
 ```powershell
 $env:DEVECO_SDK_HOME = "D:\HarmonyOS\DevEcoStudio\sdk"
@@ -50,46 +138,22 @@ Set-Location "D:\HarmonyOS\Workspace\legado-harmony"
 & "D:\HarmonyOS\DevEcoStudio\tools\hvigor\bin\hvigorw.bat" assembleHap --mode module -p product=default -p buildMode=debug --no-daemon 2>&1 | Select-String -Pattern "ERROR|BUILD SUCCESSFUL|BUILD FAILED|COMPILE RESULT"
 ```
 
-### 2.2 签名（Git Bash）
+</details>
 
-```bash
-cd "D:/HarmonyOS/Workspace/legado-harmony"
-JAVA="/d/HarmonyOS/jdk-17.0.2/bin/java.exe"
-TOOL="/d/HarmonyOS/DevEcoStudio/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"
-P="LegadoHarmonyDebugSigning202611309"
-HAP="entry/build/default/outputs/default"
-"$JAVA" -jar "$TOOL" sign-app -mode localSign -keyAlias xiaobai -keyPwd "$P" \
-  -appCertFile "signing/xiaobai-debug.cer" -profileFile "signing/com_hermes_legado.p7b" \
-  -inFile "$HAP/entry-default-unsigned.hap" -signAlg SHA256withECDSA \
-  -keystoreFile "signing/rebuilt.p12" -keystorePwd "$P" \
-  -outFile "$HAP/entry-default-signed.hap" -compatibleVersion 26 -signCode 1 -profileSigned 1
-```
-
-### 2.3 本地测试
-
-```bash
-cd "D:/HarmonyOS/Workspace/legado-harmony"
-for f in test/*_test.js; do node "$f" >/dev/null 2>&1 && echo PASS "$f" || echo FAIL "$f"; done
-```
-
-### 2.4 当前未提交改动（接手后建议先 commit 一次再动工）
-
-改动 35 文件 +4570/-397，含 4 个新文件：
-- `entry/src/main/ets/pages/OnlineImportPage.ets`（在线导入页，已入 main_pages.json）
-- `entry/src/main/ets/viewmodel/RuleBatch.ets`（规则批量纯逻辑）
-- `entry/src/main/ets/service/WebServiceManager.ets`
-- `test/rule_batch_test.js`
-
-修改集中在：`AiProvider.ets`、`AiChatDao.ets`、`AiProfileDao.ets`、`QrImport.ets`、`HttpClient.ets`、
-AI 三页 + 四规则页 + `AboutPage/AiChatPage/BookLorePage/BookSourcePage/BookmarkPage/FileManagePage/MyPage/ReadRecordPage/RssReadPage/WebServicePage/WebViewPage` 及对应 ViewModel、`test/ai_provider_test.js`、`test/qr_import_test.js`。
-
-### 2.5 ArkTS 硬约束（违反必挂构建）
+### 2.6 ArkTS 硬约束（违反必挂构建）
 
 - `catch (e: Error)` 不允许 → `catch (e)` 后 `(e as Error).message`
 - 接口类型不能当具体类调子方法（`AiProviderFactory.create()` 返回类型必须是 `OpenAiCompatProvider`）
 - `@Observed` 数组要刷新必须**整体替换新数组**（`RuleBatch.ets` 全部返回新数组就是这个原因）
 - ForEach 的 key 要把影响显示的状态算进去（如选中态）
 - UI 文件用 `.compiler/run.sh` 会大量误报，**以 hvigor assembleHap 为最终判据**
+- **`@Entry` 组件的 `build()` 只能有一个根节点** —— `BottomSheet` 之类浮层必须放在根容器**内部**（`SearchPage.ets` 踩过）
+- **`HIcon` 的尺寸参数是 `iconSize` 不是 `size`** —— 写 `size` 报 `'size' does not exist`
+- **`Checkbox` 的 `onChange` 与外层 `Row` 的 `onClick` 不能同时挂** —— 两者都触发，点一次等于取反两次，表现为「点了没反应」；且要用 `onChange` 回传的新值，不要自己 `!` 取反
+- **ViewModel 没加 `@Observed` 时，改它的嵌套字段不会刷新 UI** —— `BackupViewModel` 就是这种情况，所以备份范围四个勾选放在页面 `@State` 上
+- **`ReplaceRuleRow` 上没有 `groupList()`**（那是实体 `ReplaceRule` 的方法），且分隔符常量 `REPLACE_RULE_LIST_SPLIT` 没 export —— 已在 `viewmodel/RuleBatch.ets` 补 `splitGroupList()`
+- **`git add -A` 在本仓库是危险的**（曾误提交 271MB 的 `tools/gradle-dist` 和 14 个别人的文件）→ 只 `git add <具体文件>`
+- **提交信息用 `git commit -F .commitmsg`**，命令里带 `&` 会被拒绝；写完 `rm -f .commitmsg`
 
 ---
 
@@ -130,6 +194,12 @@ AI 三页 + 四规则页 + `AboutPage/AiChatPage/BookLorePage/BookSourcePage/Boo
 
 > 结论取值：已对齐主体 / 部分 / 缺失 / 本工程扩展 / 上游无对应。
 > 原始文件在 `.workbuddy/page_audit/`（含每组的独立总结），本文为汇总。
+>
+> **重要：本表是 2026-11-30 22:20 的核对快照，不是当前状态表。**
+> 表里标「缺失/未实现」的项，有一部分在之后 13 个 commit 里已经补上了
+> （替换规则反选/置顶置底/分组/批量导入、朗读页定时+上下章、搜索范围、
+> AI 模型选择、备份范围等）。**判断某项是否已完成，一律以 §6 和
+> `HANDOFF-VERIFY.md` 为准**，本表只用来看「还差哪些、差在哪儿」。
 
 ### 5.1 组一：主框架与书源/规则/配置（15 项）
 
@@ -230,39 +300,70 @@ AI 三页 + 四规则页 + `AboutPage/AiChatPage/BookLorePage/BookSourcePage/Boo
 
 ---
 
-## 6. 下一步优先级计划（接手人按此推进）
+## 6. 下一步优先级计划
 
-### P0（先做，都是"已有代码没接完线"级别的小活）
+> **2026-12-01 更新**：P0 已全部完成；P2 完成大半；P1（真机验收）仍是唯一硬阻塞。
+> **详细验收步骤见 [`HANDOFF-VERIFY.md`](HANDOFF-VERIFY.md)。**
 
-1. **commit 当前改动**：35 文件 +4570/-397 未提交（§2.4）。先 commit 一次再动工，方便回滚。
-2. **修 `pendingOpenBookUrl` 死链**：`EntryAbility.ets` 写了没人读。要么在 EntryAbility 启动/onNewIntent 后把 URL 传给书源页走 `openBookByUrl`（addToBookshelf 深链闭环），要么删掉并改注释。二选一，别留着假装支持。
-3. **修 AboutPage 项目主页 URL**：`AboutPage.ets:126-162` 写的是 gedoor，改成正确的仓库地址。
+### P0（原 3 项）—— ✅ 全部完成
 
-### P1（设备恢复后立即做——上一轮四项全部没上过真机）
+1. ~~commit 当前改动~~ → 已提交（现 HEAD `cdd6d6f`，工作区干净）
+2. ~~修 `pendingOpenBookUrl` 死链~~ → `b7d2779`
+3. ~~修 AboutPage 项目主页 URL~~ → `b7d2779`（**保留** gedoor 原链 + 新增本工程仓库入口；gedoor 就是上游正确仓库，改掉反而是错的）
 
-4. **真机验收 P1-9/P2-10/P2-11/P2-12**（按 `HANDOFF-NEXT.md` §1/§2 装包）：
-   - AI：服务商编辑 → 测试连接 → 拉模型并保存 → 模型档案改温度/推理档位 → 对话走新参数；
-   - 规则页：多选 → 批量禁用/删除 → ↑↓ 排序重进保持；高亮规则高级样式回填；
-   - 一键导入：theme 链接 → 自定义主题出现并换肤；readConfig zip → 排版变化；addToBookshelf → 打开书籍详情；`importonline` 无 host 链接 → 按 Content-Type 自动分流；
-   - AI 对话：复制、重新生成、停止生成、思考过程折叠；关于页保存日志。
+### P1（设备恢复后立即做）—— ❌ 唯一硬阻塞
 
-### P2（功能补齐，按投入产出排序）
+4. **真机验收**：13 个新 commit + 4 个历史项，共 17 项，逐项步骤见 `HANDOFF-VERIFY.md` §2 与 §3。
 
-5. **规则/源列表通用能力组件**（跨 6+ 页的系统性缺口，见 §4.3）：拖拽排序、反选、复制、导出/上传、在线导入 Dialog（逐条编辑、New/Update 勾选）。先做替换规则页打样，再推广到书源/订阅源/字典/目录/高亮页。
-6. **AiSettingsPage 默认模型从档案选**：把自由文本 `PREF_AI_CHAT_MODEL` 换成从 `ai_model_profiles` bottom sheet 选择（调用侧 `resolveForModel()` 已支持）。
-7. **搜索页 ScopeSelectSheet + 加书架冲突处理**（SearchPage 缺口中用户感知最强的两块）。
-8. **BookSourcePage 体检参数补齐**（timeoutSeconds/threadCount/quickMode + 6 个 check 开关）。
-9. **ReadAloudPage 定时关闭（分钟/章节模式）+ 上下章按钮**。
-10. **BackupPage WebDAV 字段补齐**（url/account/subdir/deviceName + TestWebDav + 备份忽略项）。
+   优先级建议（按风险）：
+   - **最高**：V-1 书源缓存持久化 / V-3 批量导入预览 / V-4 分组管理 / V-8 朗读定时
+   - 高：V-2 深链冷启动 / V-5 备份范围 / V-6 反选置顶
+   - 中：V-7 搜索范围 / V-9 已在书架 / V-11 WebDAV
+   - 低：V-10 AI 模型选择 / V-12 关于页链接 / V-13 死代码脚本
 
-### P3（大件，单独立项）
+### P2（功能补齐）—— 4.5 / 6 完成
 
-- AI 流式输出 + 工具调用确认 + 阅读上下文（AiChatPage §4.5）
-- 阅读器菜单扩展（ReaderPage 30+ 项菜单、AI 动作、Marking 标注体系）
-- 阅读记录三视图 + session/合并/修复链路
-- 系统级深链（module.json5 scheme + 启动路由分发，对齐上游 resolveStartRoute）
-- 书源/订阅源编辑页 Tab 化 + 调试/变量/登录菜单
-- 段评气泡包管理（ZIP 导入导出）、云 TTS 音色池与导入导出
+5. **规则/源列表通用能力**（跨 6+ 页系统性缺口，见 §4.3）—— **5 / 9 完成**
+
+   | 子项 | 状态 |
+   |---|---|
+   | 反选 | ✅ `c60a974`（先只在替换规则页） |
+   | 批量置顶/置底 | ✅ `c60a974` |
+   | 导出 JSON | ✅ 原有 |
+   | 批量导入 Dialog（逐条勾选 + New/Update 分类） | ✅ `cdd6d6f` |
+   | 分组 Tab / 重命名 / 删组 | ✅ `60c513d` + `1881e27`（上游 `GroupManageBottomSheet`） |
+   | 导入「副本」模式 | ❌ 书源页有 `BookSourceMergeMode.DUPLICATE`，替换规则只有 新增/更新/已存在 |
+   | 在线导入（从 URL 拉） | ❌ 现在只支持选本地文件 |
+   | 上传导出 | ❌ 只有本地导出 |
+   | 拖拽排序 | ❌ ArkUI 拖拽 API，手感必须真机调 |
+   | 推广到其余 5 页（书源/订阅源/字典/目录/高亮） | ❌ **建议等 V-3/V-4 验过再推广** |
+
+6. ~~AiSettingsPage 默认模型从档案选~~ → ✅ `3370224`
+7. ~~搜索页 ScopeSelectSheet + 加书架冲突处理~~ → ✅ `9c08c76` + `0da7a6e`
+8. **BookSourcePage 体检参数补齐**（`timeoutSeconds`/`threadCount`/`quickMode` + 6 个 check 开关）—— ❌ **未做，且必须真机**
+   `BookSourceChecker.ets` 文件头明写「完全离线，不发任何网络请求」，在线体检链路要从零建
+9. ~~ReadAloudPage 定时关闭 + 上下章~~ → ✅ `7bd7c28`
+10. ~~BackupPage WebDAV 字段补齐~~ → ✅ 现状本已完整（baseUrl/username/password/remoteDir + 测试连接），本轮补 deviceName + 密码可见 + 备份忽略项（`c666cf3` + `2ca9627`）
+
+**P2 里不需要真机的只剩 3 件小事**：导入副本模式、在线导入、推广到其余 5 页。
+
+### P2.5（新增：审计工具扫出的真缺口，未修）
+
+- `core/BaseSource.ets` 的 `getConcurrentRate/updateConcurrentRate` 只维护一张 Map，
+  **生产请求链路里没有任何地方按 `concurrentRate` 调度** —— 书源里设的并发率等于不生效。
+  修它要改 HTTP 调度层 + 并发压测，必须在真机上做。
+  （由 `tools/dead-code-scan.js` 扫出，见 `f9908e5` 的 commit message）
+
+### P3（大件，单独立项）—— 0 / 6
+
+| 项 | 证据（本轮实测） |
+|---|---|
+| AI 流式输出 + 工具调用确认 + 阅读上下文（AiChatPage §4.5） | `AiChatViewModel.ets:19` 注释明写「不在 VM 里拼 SSE 流式：`provider.chat()` 是非流式完整回复」 |
+| 阅读器菜单扩展（ReaderPage 30+ 项菜单、AI 动作、Marking 标注体系） | `ReaderPage.ets` grep `menuItem\|readerMenu` = **0** |
+| 阅读记录三视图 + session/合并/修复链路 | `ReadRecordPage.ets` 存在，但 `viewMode/byBook/byDay/bySession` = **0** |
+| 系统级深链（module.json5 scheme + 启动路由分发，对齐 `resolveStartRoute`） | `module.json5` grep `scheme\|uris` = **0** |
+| 书源/订阅源编辑页 Tab 化 + 调试/变量/登录菜单 | 未做 |
+| 段评气泡包管理（ZIP 导入导出）、云 TTS 音色池与导入导出 | 未做 |
 
 ### 明确不做（本工程自建形态，与上游刻意不同）
 
@@ -275,9 +376,15 @@ AI 三页 + 四规则页 + `AboutPage/AiChatPage/BookLorePage/BookSourcePage/Boo
 
 ## 7. 已知边界与坑
 
-- **本地测试 3 个失败是环境差异**：`book_source_viewmodel_test.js`、`bookshelf_viewmodel_test.js`、`font_anti_crawler_test.js`，Windows 下必挂，不要试图"修好"它们，保持 60/63 基线即可。
+- **本地测试基线是 64 / 64**（Linux）。旧文档说的「3 个失败是 Windows 环境差异、保持 60/63」
+  已不适用 —— 那 3 个（`book_source_viewmodel_test.js`、`bookshelf_viewmodel_test.js`、
+  `font_anti_crawler_test.js`）在 Linux 下能过。
+  唯一不稳定的是 `bookinfo_viewmodel_test.js` 偶发 flaky，重跑即过，**不要改松它的断言**。
 - **`.compiler/run.sh` 对 UI 文件误报**，只信 hvigor assembleHap。
 - **高亮样式字段归属**：SVG 下划线/九宫格/背景图/夜间色属于 `HighlightRule`，不属于 `TagGroupRule`（上游 `TagGroupRule` 只有 pattern/groupName/order）。旧文档曾误记，已纠正。
 - **规则排序字段不统一**：ReplaceRule=`sortOrder`、TxtTocRule=`serialNumber`、DictRule=`sortNumber`、HighlightTagRule=`order`，写批量逻辑时别统一命名。
-- **真机签名包核对版本**：装包后用 `bm dump -n com.hermes.legado | grep updateTime` 确认是 11-30 19:32 之后的包，别把旧包现象当 bug。
+- **真机签名包核对版本**：装包后用 `bm dump -n com.hermes.legado | grep updateTime` 确认真是刚打的包，别把旧包现象当 bug。当前 `entry-default-signed.hap` 是 **11-30 05:42 的旧包**，不含本轮 13 个 commit，装之前必须重签。
+- **`tools/dead-code-scan.js` 的输出不要盲信**：140 项里绝大部分是设计令牌（`HMOS_*`/`MD3_*`）、
+  领域常量、便利读取器、重复实现。本轮逐条核过 235 个候选，**真缺口只有 1 个**（`setSourceCache` 未接线，
+  已修）。判定前务必回代码看「这个能力是否应该有调用方」，不要照着报告直接删。
 - **上游仓库是稀疏检出**：`.reference/legado-with-MD3` 磁盘上只有部分文件，读 Kotlin 一律 `git -C .reference/legado-with-MD3 show HEAD:<path>`，`ls-tree -r --name-only HEAD | grep -i 关键词` 定位文件。
