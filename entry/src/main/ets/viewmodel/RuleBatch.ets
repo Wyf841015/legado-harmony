@@ -25,6 +25,39 @@ export function clearKeys(): string[] {
   return [];
 }
 
+/**
+ * 反选：all 里没被选中的变成选中，已选中的丢掉。
+ *
+ * 只按传进来的 all（当前可见范围）算 —— 筛选视图里反选应该反转眼前这批，
+ * 而不是把不可见的也勾上（那样批量删除会误伤看不到的规则）。
+ */
+export function invertKeys(all: string[], selected: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (selected.indexOf(all[i]) < 0) {
+      out.push(all[i]);
+    }
+  }
+  return out;
+}
+
+/**
+ * 批量置顶 / 置底：把 selected 整体挪到最前或最后，它们彼此的相对顺序不变。
+ * 未选中的项也保持原有先后，只是被挤到另一侧。
+ */
+export function moveToEdgeKeys(all: string[], selected: string[], toTop: boolean): string[] {
+  const picked: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (selected.indexOf(all[i]) >= 0) {
+      picked.push(all[i]);
+    } else {
+      rest.push(all[i]);
+    }
+  }
+  return toTop ? picked.concat(rest) : rest.concat(picked);
+}
+
 /** 把 visible 列表里 from → to 的项移动位置，返回新的 key 顺序（不改入参） */
 export function moveKey(visibleKeys: string[], from: number, to: number): string[] {
   if (from < 0 || to < 0 || from >= visibleKeys.length || to >= visibleKeys.length || from === to) {

@@ -17,7 +17,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
-import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf } from './RuleBatch';
+import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys } from './RuleBatch';
 
 /** 空列表文案 */
 export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
@@ -248,6 +248,56 @@ export class ReplaceRuleViewModel {
 
   clearSelection(): void {
     this.selectedKeys = clearKeys();
+  }
+
+  /**
+   * 反选：可见列表里没勾的变成勾上，已勾的取消。
+   *
+   * 筛选态下按 rows（当前可见）算，不是按全量 rules —— 用户在「只看禁用」
+   * 视图里点反选，预期是反转眼前这批，把看不见的也勾上反而危险（批量删会误伤）。
+   */
+  invertSelection(): void {
+    const all: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      all.push(`${this.rows[i].id}`);
+    }
+    this.selectedKeys = invertKeys(all, this.selectedKeys);
+  }
+
+  /**
+   * 批量置顶 / 置底：勾选的规则整体挪到最前或最后，它们彼此的相对顺序不变。
+   * 落库复用 moveVisible 那条路径（重排 → 重写 sortOrder → load），
+   * 保证重进页面顺序还在。
+   */
+  async batchMoveToEdge(toTop: boolean): Promise<boolean> {
+    if (this.selectedKeys.length === 0) {
+      this.lastMessage = '请先勾选规则';
+      return false;
+    }
+    const all: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      all.push(`${this.rows[i].id}`);
+    }
+    const nextKeys: string[] = moveToEdgeKeys(all, this.selectedKeys, toTop);
+    const ordered: ReplaceRuleRow[] = [];
+    for (let i = 0; i < nextKeys.length; i++) {
+      const idx: number = rankOf(all, nextKeys[i]);
+      if (idx >= 0) {
+        ordered.push(this.cloneOf(this.rows[idx]));
+      }
+    }
+    for (let i = 0; i < ordered.length; i++) {
+      ordered[i].sortOrder = i;
+    }
+    try {
+      await this.requireDao().updateAllOrders(ordered);
+      await this.load();
+      this.lastMessage = toTop ? `已置顶 ${this.selectedKeys.length} 条` : `已置底 ${this.selectedKeys.length} 条`;
+      return true;
+    } catch (raw) {
+      this.lastMessage = `排序失败：${ReplaceRuleViewModel.reasonOf(raw)}`;
+      return false;
+    }
   }
 
   /** 批量启用/禁用，直接走 DAO 的事务式批量接口 */

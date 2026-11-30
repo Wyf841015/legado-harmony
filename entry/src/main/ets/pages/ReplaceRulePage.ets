@@ -366,6 +366,13 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.selectAllVisible();
         })
+      Text('反选')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.invertSelection();
+        })
       Text('取消')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -387,6 +394,21 @@ struct ReplaceRulePage {
         .padding({ left: 8, right: 8 })
         .onClick((): void => {
           this.vm.batchSetEnabled(false).then((): void => this.afterVm());
+        })
+      // 置顶/置底：批量挪动是最常用的整理动作（新导入的一批规则要统一压到最前/最后）
+      Text('置顶')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.batchMoveToEdge(true).then((): void => this.afterVm());
+        })
+      Text('置底')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 8, right: 8 })
+        .onClick((): void => {
+          this.vm.batchMoveToEdge(false).then((): void => this.afterVm());
         })
       Text('删除')
         .fontSize(HMOS_FONT_CAPTION_L)

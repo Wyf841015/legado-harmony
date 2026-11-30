@@ -9,7 +9,7 @@ const U = require('./ai_test_util');
 const { eq, ok, loadEts, ETS } = U;
 
 const RB = loadEts(path.join(ETS, 'viewmodel/RuleBatch.ets'));
-const { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf } = RB;
+const { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys } = RB;
 
 console.log('载入模块：RuleBatch ' + (typeof toggleKey === 'function' ? 'OK' : 'FAIL'));
 
@@ -38,6 +38,30 @@ console.log('\n[2] 重排');
   eq(moveKey(keys, 0, 99).join(','), 'a,b,c,d', '非法终点不变');
   eq(rankOf(moved, 'c'), 3, '序号可查');
   eq(rankOf(moved, 'x'), -1, '未知项 -1');
+}
+
+// ── 反选 ──
+{
+  const all = ['a', 'b', 'c', 'd'];
+  eq(invertKeys(all, []).join(','), 'a,b,c,d', '反选：全不选→全选');
+  eq(invertKeys(all, ['a', 'b', 'c', 'd']).join(','), '', '反选：全选→全不选');
+  eq(invertKeys(all, ['b', 'd']).join(','), 'a,c', '反选：反转中间项');
+  eq(invertKeys(all, ['x']).join(','), 'a,b,c,d', '反选：选中不存在的项不影响');
+  // 只按可见范围算：不可见的 'z' 不该被勾上
+  eq(invertKeys(['a', 'b'], ['z']).join(','), 'a,b', '反选：只反转可见范围');
+  eq(all.join(','), 'a,b,c,d', '反选：不改入参');
+}
+
+// ── 批量置顶 / 置底 ──
+{
+  const all = ['a', 'b', 'c', 'd'];
+  eq(moveToEdgeKeys(all, ['c', 'd'], true).join(','), 'c,d,a,b', '置顶：选中项提到最前');
+  eq(moveToEdgeKeys(all, ['c', 'd'], false).join(','), 'a,b,c,d', '置底：本来就最后，顺序不变');
+  eq(moveToEdgeKeys(all, ['a', 'b'], false).join(','), 'c,d,a,b', '置底：选中项压到最后');
+  eq(moveToEdgeKeys(all, ['a', 'c'], true).join(','), 'a,c,b,d', '置顶：选中项相对顺序保持');
+  eq(moveToEdgeKeys(all, ['b', 'd'], false).join(','), 'a,c,b,d', '置底：未选中项相对顺序保持');
+  eq(moveToEdgeKeys(all, [], true).join(','), 'a,b,c,d', '未选中时不变');
+  eq(all.join(','), 'a,b,c,d', '置顶/置底：不改入参');
 }
 
 U.finish();
