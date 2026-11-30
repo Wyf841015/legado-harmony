@@ -159,6 +159,16 @@ export struct ReadAloudPage {
 
   /** 错误提示（空串 = 无） */
   @State private errorText: string = '';
+  /** 定时关闭面板是否展开 */
+  @State private sleepPanelVisible: boolean = false;
+  /** 定时关闭：剩余毫秒（0 = 未开启）。用于面板上的倒计时文案 */
+  @State private sleepRemainMs: number = 0;
+  /** 章节模式：播完当前章就停 */
+  @State private sleepAtChapterEnd: boolean = false;
+  /** 定时的 tick 句柄（-1 = 未开启） */
+  private sleepTickId: number = -1;
+  /** 定时到期时间戳（0 = 未开启，分钟模式用） */
+  private sleepDeadline: number = 0;
   /** 轻提示（会话级 notice，非错误） */
   @State private noticeText: string = '';
   /** 首屏状态 */
@@ -208,6 +218,8 @@ export struct ReadAloudPage {
 
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
   aboutToDisappear(): void {
+    // 定时器必须先清：页面销毁后回调还会跑一次，那时 session 已经释放
+    this.cancelSleepTimer();
     this.shutdown();
   }
 
@@ -308,6 +320,14 @@ export struct ReadAloudPage {
       ToastHelper.long(safe);
     };
     this.listener.onChapterEndCb = (chapterIndex: number): void => {
+      // 章节模式：这里立刻收停，别让「自动下一章」把用户已经睡着的夜里继续念下去。
+      // 先判定时再写提示，避免先提示「继续下一章」再暂停的自相矛盾文案。
+      if (this.sleepAtChapterEnd) {
+        this.sleepAtChapterEnd = false;
+        this.session?.pause();
+        this.noticeText = '已播完' + ReadAloudText.chapterNumberText(chapterIndex) + '，定时到已暂停';
+        return;
+      }
       this.noticeText = '已播完' + ReadAloudText.chapterNumberText(chapterIndex) + '，继续下一章';
     };
     session.onAudioProgress = (ratio: number): void => {
@@ -599,6 +619,112 @@ export struct ReadAloudPage {
     .borderRadius(MD3_RADIUS_LARGE)
     .backgroundColor(this.colors.surfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
+  }
+
+  /* ───────── 章节切换 ───────── */
+
+  /**
+   * 上/下一章。
+   *
+   * 走的是「停掉当前 → 用新 chapterIndex 重新 start」，而不是给 session 加一个
+   * 切章 API：start() 本来就用 chapterIndex 定位（第 493 行 from = chapterIndex），
+   * 复用它比在会话里再维护一套游标状态更不容易出偏差。
+   */
+  private switchChapter(delta: number): void {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    const total: number = session.getChapterSource().chapterCount();
+    const target: number = this.currentChapterIndex + delta;
+    if (target < 0) {
+      ToastHelper.short('已经是第一章');
+      return;
+    }
+    if (total > 0 && target >= total) {
+      ToastHelper.short('已经是最后一章');
+      return;
+    }
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine === null) {
+      return;
+    }
+    session.stop();
+    // 章节切换后从第一段开始，不复用原来的段下标
+    this.segmentIndex = -1;
+    const task: Promise<boolean> = session.start(engine, target, 0, this.speedValue, this.currentVoice());
+    task.then((ok: boolean): void => {
+      if (ok) {
+        this.currentChapterIndex = target;
+        this.refreshFromSession();
+        return;
+      }
+      const message: string = session.lastError();
+      ToastHelper.short(message.length > 0 ? message : '切换章节失败');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('切换章节失败：' + TtsEngineStore.reasonOf(raw));
+    });
+  }
+
+  /* ───────── 定时关闭 ───────── */
+
+  /** 分钟模式：minutes 分钟后暂停。0 表示取消 */
+  private startSleepTimer(minutes: number): void {
+    this.cancelSleepTimer();
+    this.sleepAtChapterEnd = false;
+    this.sleepPanelVisible = false;
+    if (minutes <= 0) {
+      ToastHelper.short('已取消定时关闭');
+      return;
+    }
+    this.sleepDeadline = Date.now() + minutes * 60_000;
+    this.sleepRemainMs = minutes * 60_000;
+    this.sleepTickId = setInterval((): void => {
+      const left: number = this.sleepDeadline - Date.now();
+      this.sleepRemainMs = left > 0 ? left : 0;
+      if (left <= 0) {
+        this.cancelSleepTimer();
+        // 到点只暂停不退出：用户可能还想听，重新点播放即可
+        this.session?.pause();
+        ToastHelper.short('定时到，已暂停朗读');
+      }
+    }, 1000);
+    ToastHelper.short(`${minutes} 分钟后暂停`);
+  }
+
+  /** 章节模式：播完当前章暂停（不是退出，与分钟模式一致） */
+  private startSleepAtChapterEnd(): void {
+    this.cancelSleepTimer();
+    this.sleepAtChapterEnd = true;
+    this.sleepPanelVisible = false;
+    ToastHelper.short('播完本章后暂停');
+  }
+
+  /** 取消定时（两种模式都清） */
+  private cancelSleepTimer(): void {
+    if (this.sleepTickId >= 0) {
+      clearInterval(this.sleepTickId);
+      this.sleepTickId = -1;
+    }
+    this.sleepDeadline = 0;
+    this.sleepRemainMs = 0;
+    if (this.sleepAtChapterEnd) {
+      this.sleepAtChapterEnd = false;
+    }
+  }
+
+  /** 定时按钮上的文案 */
+  private sleepButtonText(): string {
+    if (this.sleepAtChapterEnd) {
+      return '本章后停';
+    }
+    if (this.sleepRemainMs > 0) {
+      const totalSec: number = Math.floor(this.sleepRemainMs / 1000);
+      const mm: number = Math.floor(totalSec / 60);
+      const ss: number = totalSec % 60;
+      return `${mm}:${ss < 10 ? '0' : ''}${ss}`;
+    }
+    return '定时';
   }
 
   private currentEngine(): TtsEngineConfig | null {
@@ -1063,6 +1189,7 @@ export struct ReadAloudPage {
         this.nowPlayingCard()
         this.progressSection()
         this.controlBar()
+        this.chapterBar()
         this.speedVolumeSection()
         this.audioDownloadCard()
         this.engineSection()
@@ -1228,6 +1355,132 @@ export struct ReadAloudPage {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .margin({ top: 4 })
+  }
+
+  /* ── 章节导航 + 定时关闭 ── */
+  @Builder
+  chapterBar() {
+    Column() {
+      Row() {
+        Text('上一章')
+          .fontSize(META_FONT_SIZE + 1)
+          .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 12, right: 12 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .onClick((): void => {
+            if (this.controlsEnabled()) {
+              this.switchChapter(-1);
+            }
+          })
+
+        Blank()
+
+        // 定时按钮兼任倒计时显示：开启后直接看得到还剩多久，不用再点开面板确认
+        Text(this.sleepButtonText())
+          .fontSize(META_FONT_SIZE + 1)
+          .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
+            ? this.colors.primary : this.colors.onSurfaceVariant)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 14, right: 14 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
+            ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : this.colors.surfaceContainerHigh)
+          .onClick((): void => {
+            this.sleepPanelVisible = !this.sleepPanelVisible;
+          })
+
+        Blank()
+
+        Text('下一章')
+          .fontSize(META_FONT_SIZE + 1)
+          .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 12, right: 12 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .onClick((): void => {
+            if (this.controlsEnabled()) {
+              this.switchChapter(1);
+            }
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 定时选项做成内联展开而不是浮层：这里在 Scroll 里，浮层要再套一层 Stack，
+      // 而选项总共就四个，摊开比盖住正文更好用。
+      if (this.sleepPanelVisible) {
+        Row({ space: 8 }) {
+          Text('15 分')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+            .height(MD3_TOUCH_TARGET_MIN - 8)
+            .textAlign(TextAlign.Center)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.startSleepTimer(15);
+            })
+          Text('30 分')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+            .height(MD3_TOUCH_TARGET_MIN - 8)
+            .textAlign(TextAlign.Center)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.startSleepTimer(30);
+            })
+          Text('60 分')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+            .height(MD3_TOUCH_TARGET_MIN - 8)
+            .textAlign(TextAlign.Center)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+            .onClick((): void => {
+              this.startSleepTimer(60);
+            })
+          Text('本章后停')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.tertiary)
+            .layoutWeight(1)
+            .height(MD3_TOUCH_TARGET_MIN - 8)
+            .textAlign(TextAlign.Center)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.10))
+            .onClick((): void => {
+              this.startSleepAtChapterEnd();
+            })
+          if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
+            Text('取消')
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.colors.error)
+              .layoutWeight(1)
+              .height(MD3_TOUCH_TARGET_MIN - 8)
+              .textAlign(TextAlign.Center)
+              .borderRadius(MD3_RADIUS_MEDIUM)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
+              .onClick((): void => {
+                this.cancelSleepTimer();
+                this.sleepPanelVisible = false;
+                ToastHelper.short('已取消定时关闭');
+              })
+          }
+        }
+        .width('100%')
+        .margin({ top: 6 })
+      }
+    }
+    .width('100%')
   }
 
   /* ── 语速 / 音量 ── */
