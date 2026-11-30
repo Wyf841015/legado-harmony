@@ -16,6 +16,8 @@
  * 触控 ≥44vp、网格项最小 72vp、顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
  */
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { RssSource } from '../core/RssSource';
 import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -364,6 +366,54 @@ export struct RssPage {
     })
   }
 
+  /**
+   * 点击订阅源 —— 对齐上游 RssViewModel.openSource（RssViewModel.kt:155-192）：
+   *   · singleUrl 源：解析真正网址（sortUrl 的 :: 后半段 / sourceUrl），
+   *     http 开头 → 进阅读页像网页一样打开；否则交系统浏览器；
+   *   · 非 singleUrl 且配了 startHtml → 进阅读页起始页模式；
+   *   · 其余 → 进文章列表页（标准 RSS）。
+   */
+  private openSource(row: RssSourceRow): void {
+    if (row.singleUrl) {
+      const src: RssSource | null = this.vm.findByUrl(row.url);
+      if (src !== null) {
+        const url: string = RssViewModel.resolveSingleUrl(src);
+        if (url.toLowerCase().startsWith('http')) {
+          this.pushRead({ 'openUrl': url, 'title': row.name, 'origin': row.url });
+          return;
+        }
+        // 非 http（如 ftp / 自定义协议）交系统浏览器（上游 OpenExternalUrl）
+        const ctx = getContext(this) as common.UIAbilityContext;
+        ctx.startAbility({
+          action: 'ohos.want.action.viewData',
+          entities: ['entity.system.browsable'],
+          uri: url
+        }).catch((e: Error) => {
+          ToastHelper.short(`打开失败：${e.message}`);
+        });
+        return;
+      }
+    }
+    if (row.startHtml.trim().length > 0) {
+      this.pushRead({
+        'startPage': 'true', 'startHtml': row.startHtml,
+        'title': row.name, 'origin': row.url
+      });
+      return;
+    }
+    // 标准 RSS：进文章列表
+    const params: Record<string, ESObject> = { 'sourceUrl': row.url, 'sourceName': row.name };
+    router.pushUrl({ url: 'pages/RssArticleListPage', params: params }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开文章列表失败：' + `${raw}`);
+    });
+  }
+
+  private pushRead(params: Record<string, ESObject>): void {
+    router.pushUrl({ url: 'pages/RssReadPage', params: params }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开订阅源失败：' + `${raw}`);
+    });
+  }
+
   @Builder
   sourceCell(row: RssSourceRow) {
     Column() {
@@ -413,11 +463,7 @@ export struct RssPage {
         ToastHelper.short('该订阅源已禁用');
         return;
       }
-      const params: Record<string, ESObject> = { 'sourceUrl': row.url, 'sourceName': row.name };
-      const options: router.RouterOptions = { url: 'pages/RssArticleListPage', params: params };
-      router.pushUrl(options).catch((raw: ESObject): void => {
-        ToastHelper.short('打开文章列表失败：' + `${raw}`);
-      });
+      this.openSource(row);
     })
     .gesture(LongPressGesture().onAction((): void => {
       this.menuUrl = row.url;

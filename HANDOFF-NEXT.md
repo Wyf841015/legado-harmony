@@ -445,4 +445,30 @@ echo "测试：$ok 通过 / 失败项:$bad"
 教训（补 §9.2）：**onClick 触发 ≠ UI 更新**。ForEach 的 key 必须包含所有影响渲染的字段，
 否则 @Observed 里字段变了也不会重绘；排查时先用 Toast 区分「回调没触发」还是「状态没刷新」。
 
+### 11. 订阅源「像网页一样打开」对齐上游（16:35–16:50）
+
+用户报：订阅页现有的源在原项目可以像网页一样打开，本版本不行。
+真机确认：点「阅读APP源 - AOAOSTAR」进「订阅文章 共 0 条 正在读取…」卡住。
+查库 `rssSources`：`singleUrl=1`、`sortUrl='首页::https://legado.aoaostar.com'`、`startHtml=''`。
+
+**上游处理方式**（`RssViewModel.kt:155-219` `openSource` + `resolveSingleUrl`，
+`ReadRssViewModel.kt:123-179` `initData`）：
+- `singleUrl=true` → 解析 sortUrl（取 `::` 后半段；@js/<js> 走 JS）→ http 开头 `OpenRead`
+  用 WebView loadUrl 打开网页，非 http 交外部浏览器；
+- `singleUrl=false` 且 `startHtml` 非空 → `OpenRead(startPage=true)` WebView 渲染起始页；
+- 其余 → `OpenSort` 文章列表。
+
+**本工程对齐实现**：
+- `RssViewModel`：`RssSourceRow` 增加 `singleUrl/sortUrl/startHtml`；新增 static
+  `resolveSingleUrl(source)`（`::` 切分，JS 分支降级返回 sourceUrl —— 本工程无 JS 引擎）。
+- `RssPage.openSource(row)`：按上面三分支分流；singleUrl 走 `RssReadPage?openUrl=`，
+  startHtml 走 `?startPage=true&startHtml=`，其余保持文章列表。
+- `RssReadPage`：新增 `webUrl`/`startPage` 入参；网页模式 `Web({src: webUrl})` 直载；
+  起始页模式用 startHtml 经 wrapHtml 渲染；openInBrowser/doRefresh/onBackPress 兼容网页模式。
+
+**真机复验**（包 1796028440990）：点源后标题栏显示源名、ArkWeb 载入
+`https://legado.aoaostar.com`，网页完整渲染（「阅读」APP 源/GitHub 徽章/书源·订阅源·
+净化规则 etc 链接均 click=true）。对齐达成。JS 规则 sortUrl 与 startHtml 分支无样本未真机验。
+收尾已 force-stop；onBackPress 兼容改动后需重新编译装机（已执行）。
+
 *本文与 `HANDOFF.md` §19–§21 内容对应。若发现本文与代码不符，以代码为准，并回改本文。*

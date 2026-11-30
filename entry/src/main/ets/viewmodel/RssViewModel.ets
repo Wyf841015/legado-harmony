@@ -41,9 +41,16 @@ export class RssSourceRow {
   customOrder: number = 0;
   /** 是否需要登录（loginUrl 非空） */
   hasLogin: boolean = false;
+  /** 单网址源（对齐上游 RssSource.singleUrl）：点击时像网页一样打开而非进文章列表 */
+  singleUrl: boolean = false;
+  /** 单网址源的网址规则（形如「首页::https://...」，取 :: 后半段） */
+  sortUrl: string = '';
+  /** 起始页 HTML（非空时以 WebView 起始页方式打开） */
+  startHtml: string = '';
 
   constructor(url: string, name: string, icon: string, group: string,
-    enabled: boolean, customOrder: number, hasLogin: boolean) {
+    enabled: boolean, customOrder: number, hasLogin: boolean,
+    singleUrl: boolean = false, sortUrl: string = '', startHtml: string = '') {
     this.url = url;
     this.name = name;
     this.icon = icon;
@@ -51,6 +58,9 @@ export class RssSourceRow {
     this.enabled = enabled;
     this.customOrder = customOrder;
     this.hasLogin = hasLogin;
+    this.singleUrl = singleUrl;
+    this.sortUrl = sortUrl;
+    this.startHtml = startHtml;
   }
 }
 
@@ -256,7 +266,8 @@ export class RssViewModel {
       const s: RssSource = kept[i];
       rows.push(new RssSourceRow(
         s.sourceUrl, s.sourceName, s.sourceIcon, s.sourceGroup,
-        s.enabled, s.customOrder, s.loginUrl.length > 0));
+        s.enabled, s.customOrder, s.loginUrl.length > 0,
+        s.singleUrl, s.sortUrl, s.startHtml));
     }
     this.rows = rows;
     this.totalCount = this.sources.length;
@@ -632,5 +643,25 @@ export class RssViewModel {
       }
     }
     return null;
+  }
+
+  /**
+   * 解析单网址源（singleUrl）真正要打开的网址 —— 对齐上游
+   * RssViewModel.resolveSingleUrl（RssViewModel.kt:194-219）：
+   *   · sortUrl 形如「首页::https://...」，取 :: 后半段；
+   *   · @js: / <js> 规则本工程暂无 JS 引擎（RssSource 层明确只承载不解析），
+   *     降级返回原 sourceUrl，不静默假装解析成功；
+   *   · sortUrl 为空则用 sourceUrl。
+   */
+  static resolveSingleUrl(source: RssSource): string {
+    const sortUrl: string = source.sortUrl.trim();
+    if (sortUrl.length === 0) {
+      return source.sourceUrl;
+    }
+    if (sortUrl.startsWith('@js:') || sortUrl.startsWith('<js>')) {
+      return source.sourceUrl;
+    }
+    const sep: number = sortUrl.indexOf('::');
+    return sep >= 0 ? sortUrl.substring(sep + 2).trim() : sortUrl;
   }
 }

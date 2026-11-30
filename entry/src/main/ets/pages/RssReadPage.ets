@@ -63,6 +63,13 @@ struct RssReadPage {
   @State private progress: number = 0;
   /** Web 渲染失败时回退纯文本 */
   @State private useWeb: boolean = true;
+  /**
+   * 网页直开模式（对齐上游 openSource 的 singleUrl 分支）：
+   * webUrl 非空时 Web 组件直接 loadUrl，而不是 loadData 渲染文章 HTML。
+   */
+  @State private webUrl: string = '';
+  /** 起始页模式（startHtml）：仍走 loadData，但内容来自源配置的 startHtml */
+  private startPage: boolean = false;
   private controller: webview.WebviewController = new webview.WebviewController();
   /** 包好样式的完整 HTML 文档 */
   private htmlDoc: string = '';
@@ -76,7 +83,7 @@ struct RssReadPage {
    * WebView 里点过链接后，返回应先回退历史，退到底才关页面。
    */
   onBackPress(): boolean {
-    if (this.useWeb && this.htmlDoc.length > 0) {
+    if (this.webUrl.length > 0 || (this.useWeb && this.htmlDoc.length > 0)) {
       try {
         if (this.controller.accessBackward()) {
           this.controller.backward();
@@ -113,9 +120,10 @@ struct RssReadPage {
       + '<style>' + css + '</style></head><body>' + fragment + '</body></html>';
   }
 
-  /** 用系统浏览器打开原文（上游 open_in_browser） */
+  /** 用系统浏览器打开原文（上游 open_in_browser）；网页模式用当前网址 */
   private openInBrowser(): void {
-    if (this.link.length === 0) {
+    const target: string = this.webUrl.length > 0 ? this.webUrl : this.link;
+    if (target.length === 0) {
       ToastHelper.short('没有可打开的链接');
       return;
     }
@@ -123,14 +131,22 @@ struct RssReadPage {
     ctx.startAbility({
       action: 'ohos.want.action.viewData',
       entities: ['entity.system.browsable'],
-      uri: this.link
+      uri: target
     }).catch((e: Error) => {
       ToastHelper.short(`打开浏览器失败：${e.message}`);
     });
   }
 
-  /** 刷新（上游 Refresh：重新解析/重载当前文章） */
+  /** 刷新（上游 Refresh：重新解析/重载当前文章/当前网页） */
   private doRefresh(): void {
+    if (this.webUrl.length > 0) {
+      try {
+        this.controller.refresh();
+        return;
+      } catch (raw) {
+        // 控制器未就绪时忽略，交回下面的 loading 逻辑
+      }
+    }
     if (this.useWeb && this.htmlDoc.length > 0) {
       this.progress = 0;
       this.controller.loadData(this.htmlDoc, 'text/html', 'utf-8');
@@ -151,10 +167,26 @@ struct RssReadPage {
     this.origin = paramText(record, 'origin');
     this.link = paramText(record, 'link');
     this.title = paramText(record, 'title');
+    this.webUrl = paramText(record, 'openUrl');
+    this.startPage = paramText(record, 'startPage') === 'true';
+    if (this.startPage) {
+      // 起始页：内容来自源配置的 startHtml（上游 resolveStartHtml）
+      const startHtml: string = paramText(record, 'startHtml');
+      this.htmlDoc = startHtml.trim().length > 0
+        ? RssReadPage.wrapHtml(startHtml)
+        : '<!DOCTYPE html><html><body>该源没有配置起始页</body></html>';
+      this.loading = false;
+      return;
+    }
     this.load();
   }
 
   private async load(): Promise<void> {
+    // 网页直开模式：无需查文章库，build() 用 Web({ src: webUrl }) 载入即可
+    if (this.webUrl.length > 0) {
+      this.loading = false;
+      return;
+    }
     try {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       this.articleDao = new RssArticleDao(store);
@@ -271,10 +303,12 @@ struct RssReadPage {
         router.back();
       })
 
-      Text('文章')
+      Text(this.title.length > 0 ? this.title : '文章')
         .fontSize(HMOS_FONT_TITLE_M)
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ left: 8 })
 
       Stack() {
@@ -360,6 +394,28 @@ struct RssReadPage {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+      } else if (this.webUrl.length > 0) {
+        // 单网址源：像网页一样直接打开（对齐上游 loadUrl/openUrl）
+        Column() {
+          if (this.progress < 100) {
+            Progress({ value: this.progress, total: 100, type: ProgressType.Linear })
+              .width('100%')
+              .height(2)
+              .color(this.colors.primary)
+          }
+          Web({ src: this.webUrl, controller: this.controller })
+            .width('100%')
+            .layoutWeight(1)
+            .javaScriptAccess(true)
+            .domStorageAccess(true)
+            .imageAccess(true)
+            .mixedMode(MixedMode.Compatible)
+            .onProgressChange((e) => {
+              this.progress = e.newProgress;
+            })
+        }
+        .width('100%')
+        .layoutWeight(1)
       } else if (this.useWeb && this.htmlDoc.length > 0) {
         Column() {
           Text(this.title)
