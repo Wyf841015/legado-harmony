@@ -167,24 +167,27 @@ export struct DiscoveryPage {
 
       Blank()
 
-      // 搜索/刷新图标直接挂 onClick：原写法用 Stack(){HIcon} + .animation()，
-      // 在 API 26 真机上 onClick 不触发（同页纯 Text.onClick 的分组/切换按钮正常）。
-      HIcon({ name: 'search', iconSize: 20,
-        color: this.colors.onSurfaceVariant })
-        .width(36)
-        .height(36)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .margin({ left: 6 })
-        .accessibilityDescription('搜索')
-        .onClick((): void => {
-          this.showSearch = !this.showSearch;
-          if (!this.showSearch) {
-            this.keyword = '';
-            this.vm.setKeyword('');
-          }
-        })
+      // 圆形图标按钮：用 Stack 包裹 HIcon 让 20vp 图标居中于 36vp 底色。
+      // 不能再改 HIcon 内部组件做居中（会给全项目 135 处裸用 HIcon 加 100% 容器，
+      // 撑满父 Row 挤掉列表文字）；也不加历史上有事件的 .animation()。
+      Stack() {
+        HIcon({ name: 'search', iconSize: 20,
+          color: this.colors.onSurfaceVariant })
+      }
+      .width(36)
+      .height(36)
+      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .margin({ left: 6 })
+      .accessibilityDescription('搜索')
+      .onClick((): void => {
+        this.showSearch = !this.showSearch;
+        if (!this.showSearch) {
+          this.keyword = '';
+          this.vm.setKeyword('');
+        }
+      })
       // 分组切换（对应上游顶部中间的切换按钮）
       Text('\u21C4')
         .fontSize(18)
@@ -200,20 +203,22 @@ export struct DiscoveryPage {
         .onClick((): void => {
           this.cycleGroup();
         })
-      HIcon({ name: 'refresh', iconSize: 20,
-        color: this.colors.onSurfaceVariant })
-        .width(36)
-        .height(36)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .margin({ left: 6 })
-        .accessibilityDescription('刷新')
-        .onClick((): void => {
-          this.vm.refresh().catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
-          });
-        })
+      Stack() {
+        HIcon({ name: 'refresh', iconSize: 20,
+          color: this.colors.onSurfaceVariant })
+      }
+      .width(36)
+      .height(36)
+      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .margin({ left: 6 })
+      .accessibilityDescription('刷新')
+      .onClick((): void => {
+        this.vm.refresh().catch((e: Error) => {
+          ToastHelper.short(`刷新失败：${e.message}`);
+        });
+      })
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)
