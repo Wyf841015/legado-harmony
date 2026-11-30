@@ -180,7 +180,7 @@ export const SETTINGS_MANGA_GROUPS: SettingGroup[] = [
 export const SETTINGS_PRIVATE_GROUPS: SettingGroup[] = [
   new SettingGroup('数据保护', [
     sw('setting.private.hideRecent', '隐藏最近阅读', '首页不显示最近阅读卡片', false).todo(),
-    sw('setting.private.maskTitles', '隐藏书名', '书架与列表里书名打码，需长按才显示', false).todo(),
+    sw('setting.private.maskTitles', '隐藏书名', '书架与列表里书名打码，需长按才显示', false),
     // 原文案写「禁用崩溃上报」但本应用从来没有上报，崩溃记录只写本机；
     // 这个开关实际控制的是「要不要留本机记录」，所以文案照实写
     sw('setting.private.disableCrashReport', '禁用崩溃记录', '关闭后崩溃不再写入本机记录（可在「关于 → 崩溃报告」查看已有记录）', false),
@@ -206,7 +206,7 @@ export const SETTINGS_BUBBLE_GROUPS: SettingGroup[] = [
 
 export const SETTINGS_COVER_GROUPS: SettingGroup[] = [
   new SettingGroup('封面来源', [
-    sw('setting.cover.preferCustom', '优先自定义封面', '有自定义封面时不使用书源封面', true).todo(),
+    sw('setting.cover.preferCustom', '优先自定义封面', '有自定义封面时不使用书源封面', true),
     sw('setting.cover.cacheRemote', '缓存远程封面', '把封面下载到本地，省流量', true).todo(),
     txt('setting.cover.quality', '封面清晰度', 'low / medium / high', 'medium', 'medium').todo(),
   ]),

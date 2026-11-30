@@ -132,6 +132,12 @@ export class ShelfBookCell {
   originName: string = '';
   /** 展示用封面（自定义封面优先）；空串表示无封面 → 用 coverInitial + 底色占位 */
   coverUrl: string = '';
+  /**
+   * 书源封面（不掺自定义封面）。
+   * 单独留一份是为了「优先自定义封面」开关关掉时能退回它 ——
+   * 只存合并后的 coverUrl 就没法反选了。
+   */
+  originCoverUrl: string = '';
   /** 无封面时的占位字（书名首字） */
   coverInitial: string = '';
   /** 占位底色下标 0..SHELF_COVER_TINT_COUNT-1（页面映射到 token） */
@@ -1243,6 +1249,7 @@ export class BookshelfViewModel {
     cell.author = item.author;
     cell.originName = item.originName;
     cell.coverUrl = BookshelfViewModel.displayCover(item);
+    cell.originCoverUrl = item.coverUrl;
     cell.coverInitial = BookshelfViewModel.coverInitialOf(item.name);
     cell.coverTintIndex = BookshelfViewModel.coverTintIndexOf(item.bookUrl);
     cell.tagText = BookshelfViewModel.tagTextOf(item);

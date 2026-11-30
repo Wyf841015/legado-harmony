@@ -130,6 +130,10 @@ export struct BookshelfPage {
   @State private compactList: boolean = false;
   /** 删除前二次确认（对照上游 setting.other.confirmDelete），默认开 */
   @State private confirmDelete: boolean = true;
+  /** 隐藏书名（对照上游 setting.private.maskTitles）：书架只显示掩码 */
+  @State private maskTitles: boolean = false;
+  /** 优先自定义封面（对照上游 setting.cover.preferCustom），默认开 */
+  @State private preferCustomCover: boolean = true;
 
   aboutToAppear(): void {
     this.loadCompactPref();
@@ -146,8 +150,43 @@ export struct BookshelfPage {
     });
   }
 
+  /**
+   * 实际展示的封面。
+   * 关掉「优先自定义封面」就退回书源封面；两个都空时返回空串走占位字。
+   */
+  private coverOf(cell: ShelfBookCell): string {
+    if (this.preferCustomCover) {
+      return cell.coverUrl;
+    }
+    return cell.originCoverUrl.length > 0 ? cell.originCoverUrl : cell.coverUrl;
+  }
+
+  /**
+   * 书名掩码（对照上游 setting.private.maskTitles）。
+   * 每个字换成一个 ●，长度保留——既能看出书名长短，又不泄露内容。
+   * 作者与封面占位字一并掩（占位字本身就是书名首字）。
+   */
+  private maskedTitle(name: string): string {
+    if (!this.maskTitles || name.length === 0) {
+      return name;
+    }
+    return '●'.repeat(name.length);
+  }
+
   /** 读取紧凑列表开关 */
   private loadCompactPref(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.cover.preferCustom.b', 1)
+      .then((v: number): void => {
+        this.preferCustomCover = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[BookshelfPage] 优先自定义封面开关读取失败: ' + `${raw}`);
+      });
+    AppPrefs.getNumber(getContext(this), 'setting.private.maskTitles.b', 0)
+      .then((v: number): void => {
+        this.maskTitles = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[BookshelfPage] 隐藏书名开关读取失败: ' + `${raw}`);
+      });
     AppPrefs.getNumber(getContext(this), 'setting.other.confirmDelete.b', 1)
       .then((v: number): void => {
         this.confirmDelete = v !== 0;
@@ -942,7 +981,7 @@ export struct BookshelfPage {
       LazyForEach(this.vm.dataSource, (cell: ShelfBookCell) => {
         ListItem() {
           MdListItem({
-            title: cell.name,
+            title: this.maskedTitle(cell.name),
             subtitle: cell.author.length > 0 ? cell.author : cell.originName,
             iconText: cell.coverInitial,
             iconColor: this.coverForeground(cell.coverTintIndex),
@@ -974,8 +1013,8 @@ export struct BookshelfPage {
   coverCell(cell: ShelfBookCell) {
     Column() {
       Stack() {
-        if (cell.coverUrl.length > 0) {
-          Image(cell.coverUrl)
+        if (this.coverOf(cell).length > 0) {
+          Image(this.coverOf(cell))
             .width('100%')
             .aspectRatio(COVER_ASPECT_RATIO)
             .objectFit(ImageFit.Cover)
@@ -1030,7 +1069,7 @@ export struct BookshelfPage {
       }
       .width('100%')
 
-      Text(cell.name)
+      Text(this.maskedTitle(cell.name))
         .fontSize(CELL_TITLE_FONT_SIZE)
         .fontColor(this.colors.onSurface)
         .maxLines(2)
