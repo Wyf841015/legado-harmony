@@ -137,6 +137,24 @@ export class BookGroupDao {
       `update ${TABLE_BOOK_GROUP} set \`show\` = ? where groupId = ?`, [show ? 1 : 0, groupId]);
   }
 
+  /** 私密分组：书架列表里需要二次确认才展开（对照上游 private_group） */
+  async setPrivate(groupId: number, isPrivate: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_BOOK_GROUP} set isPrivate = ? where groupId = ?`, [isPrivate ? 1 : 0, groupId]);
+  }
+
+  /** 下拉刷新（对照上游 allow_drop_down_refresh） */
+  async setEnableRefresh(groupId: number, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_BOOK_GROUP} set enableRefresh = ? where groupId = ?`, [enabled ? 1 : 0, groupId]);
+  }
+
+  /** 本组排序方式（-1 跟随全局） */
+  async setBookSort(groupId: number, bookSort: number): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_BOOK_GROUP} set bookSort = ? where groupId = ?`, [bookSort, groupId]);
+  }
+
   async setOrder(groupId: number, order: number): Promise<void> {
     await this.store.executeSql(
       `update ${TABLE_BOOK_GROUP} set \`order\` = ? where groupId = ?`, [order, groupId]);

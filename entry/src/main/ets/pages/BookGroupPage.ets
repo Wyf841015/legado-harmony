@@ -28,6 +28,9 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
+/** 本组排序的可选方式（-1 跟随全局 / 0 最新阅读 / 1 书名 / 2 作者 / 3 手动） */
+const SORT_LABELS: string[] = ['跟随全局', '最新阅读', '书名', '作者', '手动'];
+
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -118,6 +121,79 @@ struct BookGroupPage {
     } catch (raw) {
       ToastHelper.short(`改名失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
     }
+  }
+
+  /** 私密分组：切换后给出明确提示（用户需要知道去哪儿看回来） */
+  private async togglePrivate(group: BookGroup): Promise<void> {
+    const dao: BookGroupDao | null = this.dao;
+    if (dao === null || this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const next: boolean = !group.isPrivate;
+      await dao.setPrivate(group.groupId, next);
+      ToastHelper.short(next ? '已设为私密分组（书架需二次确认展开）' : '已取消私密');
+      await this.reload();
+    } catch (raw) {
+      ToastHelper.short(`操作失败：${raw}`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 下拉刷新开关 */
+  private async toggleRefresh(group: BookGroup): Promise<void> {
+    const dao: BookGroupDao | null = this.dao;
+    if (dao === null || this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const next: boolean = !group.enableRefresh;
+      await dao.setEnableRefresh(group.groupId, next);
+      ToastHelper.short(next ? '已允许下拉刷新' : '已关闭下拉刷新');
+      await this.reload();
+    } catch (raw) {
+      ToastHelper.short(`操作失败：${raw}`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 本组排序方式 */
+  private async setSort(group: BookGroup, bookSort: number): Promise<void> {
+    const dao: BookGroupDao | null = this.dao;
+    if (dao === null || this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      await dao.setBookSort(group.groupId, bookSort);
+      ToastHelper.short(`已设为${SORT_LABELS[this.sortIndexOf(bookSort)]}`);
+      await this.reload();
+    } catch (raw) {
+      ToastHelper.short(`操作失败：${raw}`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** bookSort 值 → SORT_LABELS 下标 */
+  private sortIndexOf(bookSort: number): number {
+    if (bookSort === 0) {
+      return 1;
+    }
+    if (bookSort === 1) {
+      return 2;
+    }
+    if (bookSort === 2) {
+      return 3;
+    }
+    if (bookSort === 3) {
+      return 4;
+    }
+    return 0;
   }
 
   private async toggleShow(group: BookGroup): Promise<void> {
@@ -275,6 +351,28 @@ struct BookGroupPage {
           .onClick((): void => {
             this.toggleShow(group);
           })
+        Text('更多')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          .borderRadius(HMOS_RADIUS_TAG)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .margin({ left: 6 })
+          .bindMenu([
+            {
+              value: group.isPrivate ? '取消私密分组' : '设为私密分组',
+              action: () => { this.togglePrivate(group); }
+            },
+            {
+              value: group.enableRefresh ? '关闭下拉刷新' : '允许下拉刷新',
+              action: () => { this.toggleRefresh(group); }
+            },
+            { value: `排序：${SORT_LABELS[this.sortIndexOf(group.bookSort)]} ▸ 跟随全局`, action: () => { this.setSort(group, -1); } },
+            { value: '排序：最新阅读', action: () => { this.setSort(group, 0); } },
+            { value: '排序：书名', action: () => { this.setSort(group, 1); } },
+            { value: '排序：作者', action: () => { this.setSort(group, 2); } },
+            { value: '排序：手动', action: () => { this.setSort(group, 3); } }
+          ])
         Text('删除')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.error)
