@@ -24,6 +24,7 @@
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
+import { AppPrefs } from '../utils/AppPrefs';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT } from '../viewmodel/BookInfoViewModel';
@@ -162,6 +163,8 @@ export struct BookInfoPage {
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
   /** 更多菜单弹层（对照上游 BookInfoMenuAction） */
   @State private showMoreMenu: boolean = false;
+  /** 是否显示简介（对照上游 setting.other.showBookIntro） */
+  @State private showIntro: boolean = true;
 
   /** 换源弹层是否展开 */
   @State private showSourceSheet: boolean = false;
@@ -171,6 +174,12 @@ export struct BookInfoPage {
   /* ═══════════ 生命周期 ═══════════ */
 
   aboutToAppear(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.other.showBookIntro.b', 1)
+      .then((v: number): void => {
+        this.showIntro = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[BookInfoPage] 简介开关读取失败: ' + `${raw}`);
+      });
     // 与 ReaderPage 同因：aboutToAppear 里同步调 async boot() 会让真机 UI 线程
     // 在首帧渲染前卡死（目录/详情永远加载不出来）。延迟到首帧之后执行。
     setTimeout((): void => { this.boot(); }, 100);
@@ -518,7 +527,9 @@ export struct BookInfoPage {
               this.headerBlock()
               this.actionRow()
               this.cacheActionRow()
-              this.introBlock()
+              if (this.showIntro) {
+                this.introBlock()
+              }
               this.tocPreviewBlock()
             }
             .width('100%')

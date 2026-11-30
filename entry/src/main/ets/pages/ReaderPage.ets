@@ -372,6 +372,8 @@ export struct ReaderPage {
   @State private readerBgImage: string = '';
   /** 背景图不透明度 0~100（越大越淡，保证正文可读） */
   @State private readerBgAlpha: number = 30;
+  /** 阅读时常亮（离开页面要复位） */
+  private keepScreenOn: boolean = true;
   @State private translating: boolean = false;
   @State private translateTip: string = '';
   @State private translateText: string = '';
@@ -436,6 +438,16 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 离开阅读页必须关掉常亮，否则系统会一直被这条请求占着
+    if (this.keepScreenOn) {
+      window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+        win.setWindowKeepScreenOn(false).catch((raw: ESObject): void => {
+          console.error('[ReaderPage] 常亮复位失败: ' + `${raw}`);
+        });
+      }).catch((): void => {
+        // 窗口已经没了，无需处理
+      });
+    }
     // 兜底：切后台被回收、或从别的入口离页时不会走 onBackPress，
     // 这里再存一次章内位置，否则这几条路径同样只记住章不记住页
     if (this.pages.length > 0) {
@@ -465,6 +477,7 @@ export struct ReaderPage {
 
   aboutToAppear(): void {
     this.loadReaderBg();
+    this.applyKeepScreenOn();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
     if (this.clockTimer < 0) {
@@ -3668,6 +3681,26 @@ export struct ReaderPage {
         .width('100%')
         .height('100%')
         .scrollBar(BarState.Off)
+  }
+
+  /**
+   * 阅读时保持常亮（对照上游 setting.other.keepScreenOn）。
+   * 进页面按设置开启，离开页面必须复位，否则会一直占着屏幕。
+   */
+  private applyKeepScreenOn(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.other.keepScreenOn.b', 1)
+      .then((v: number): void => {
+        this.keepScreenOn = v !== 0;
+        window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+          win.setWindowKeepScreenOn(this.keepScreenOn).catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 常亮设置失败: ' + `${raw}`);
+          });
+        }).catch((raw: ESObject): void => {
+          console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+        });
+      }).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 常亮开关读取失败: ' + `${raw}`);
+      });
   }
 
   /** 读取阅读背景图配置 */
