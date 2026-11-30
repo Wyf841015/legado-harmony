@@ -22,6 +22,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { ProviderProfileDao } from '../data/dao/AiChatDao';
 import { ModelProfileDao } from '../data/dao/AiProfileDao';
+import { AiModelProfile } from '../core/AiModelProfile';
 import {
   AiProviderConfig, AiAuthType, AiProviderFactory, AiProviderPreset, AI_PROVIDER_PRESETS,
   applyAiProviderPreset, AI_SERVICE_TYPE_IMAGE,
@@ -70,6 +71,10 @@ struct AiSettingsPage {
 
   /* 编辑弹窗 */
   @State private showEditor: boolean = false;
+  /** 模型档案选择浮层是否展开 */
+  @State private showModelPicker: boolean = false;
+  /** 可选模型档案（enabled 的，从 ai_model_profiles 读） */
+  @State private profileOptions: AiModelProfile[] = [];
   @State private isNew: boolean = true;
   @State private fId: string = '';
   @State private fName: string = '';
@@ -98,6 +103,8 @@ struct AiSettingsPage {
       this.modelDao = new ModelProfileDao(store);
       return this.load();
     }).then((): Promise<void> => {
+      return this.loadModelProfiles();
+    }).then((): Promise<void> => {
       return AppPrefs.getString(ctx, PREF_AI_CHAT_MODEL, '').then((m: string): Promise<void> => {
         this.modelName = m;
         return Promise.resolve();
@@ -105,6 +112,30 @@ struct AiSettingsPage {
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
+  }
+
+  /**
+   * 读可选的模型档案。
+   *
+   * 只取 enabled 的：用户在档案页停用的模型不该出现在「默认模型」候选里。
+   * 失败不阻断页面 —— 档案是增强，手填模型名仍然可用。
+   */
+  private async loadModelProfiles(): Promise<void> {
+    if (this.modelDao === null) {
+      return;
+    }
+    try {
+      const all: AiModelProfile[] = await this.modelDao.all();
+      const list: AiModelProfile[] = [];
+      for (let i = 0; i < all.length; i++) {
+        if (all[i].enabled && all[i].modelId.length > 0) {
+          list.push(all[i]);
+        }
+      }
+      this.profileOptions = list;
+    } catch (raw) {
+      console.warn('[AiSettingsPage] 读取模型档案失败: ' + `${raw}`);
+    }
   }
 
   private async load(): Promise<void> {
@@ -341,7 +372,9 @@ struct AiSettingsPage {
       .height('100%')
       .backgroundColor(this.colors.background)
 
-      if (this.showEditor) {
+      if (this.showModelPicker) {
+        this.modelPickerOverlay()
+      } else if (this.showEditor) {
         this.editorOverlay()
       } else if (this.deleteId.length > 0) {
         this.deleteOverlay()
@@ -484,6 +517,28 @@ struct AiSettingsPage {
         .onChange((v: string): void => {
           this.modelName = v;
         })
+      // 从档案选：手填输入框保留不动 —— 没建过档案的用户照样能用；
+      // 建过档案的点一下就不必手打 modelId（容易打错，错了只在发消息时才报错）。
+      if (this.profileOptions.length > 0) {
+        Text(`从模型档案选择（${this.profileOptions.length}）`)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.primary)
+          .height(HMOS_TOUCH_TARGET_MIN - 8)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.colors.surfaceContainer)
+          .margin({ top: 8 })
+          .onClick((): void => {
+            this.showModelPicker = true;
+          })
+      } else {
+        Text('还没有模型档案，去「AI 模型档案」页拉取后可在这里选')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 8 })
+      }
       Text('保存')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onPrimary)
@@ -546,6 +601,96 @@ struct AiSettingsPage {
   }
 
   /* ─────────── 编辑弹窗 ─────────── */
+
+  /**
+   * 模型档案选择浮层。
+   *
+   * 选中只把 modelId 填进输入框，不直接落盘 —— 由用户再点「保存」确认，
+   * 与页面其余字段的交互一致（避免点错一行就静默改了默认模型）。
+   */
+  @Builder
+  modelPickerOverlay() {
+    Column() {
+      Column() {
+        Text('选择默认模型')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 4 })
+        Text('来自「AI 模型档案」，点击即填入下方输入框')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 12 })
+
+        Scroll() {
+          Column() {
+            ForEach(this.profileOptions, (m: AiModelProfile): void => {
+              Column() {
+                Row() {
+                  Column() {
+                    Text(m.displayName.length > 0 ? m.displayName : m.modelId)
+                      .fontSize(HMOS_FONT_BODY_M)
+                      .fontColor(this.colors.onSurface)
+                      .width('100%')
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(m.modelId)
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(this.colors.onSurfaceVariant)
+                      .width('100%')
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .margin({ top: 2 })
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                  // 当前已选中的打勾，省得用户自己比对
+                  if (this.modelName.trim() === m.modelId) {
+                    HIcon({ name: 'check', iconSize: 20, color: this.colors.primary })
+                  }
+                }
+                .width('100%')
+                .padding({ top: 10, bottom: 10 })
+              }
+              .width('100%')
+              .onClick((): void => {
+                this.modelName = m.modelId;
+                this.showModelPicker = false;
+                ToastHelper.short(`已选模型 ${m.modelId}`);
+              })
+            }, (m: AiModelProfile): string => `${m.id}`)
+          }
+          .width('100%')
+        }
+        .constraintSize({ maxHeight: 320 })
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+          .margin({ top: 12 })
+          .onClick((): void => {
+            this.showModelPicker = false;
+          })
+      }
+      .width('86%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+  }
 
   @Builder
   editorOverlay() {
