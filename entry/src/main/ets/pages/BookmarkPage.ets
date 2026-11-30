@@ -10,6 +10,8 @@
  * 数据：viewmodel/BookmarkViewModel.ets → data/dao/BookmarkDao.ets（本次新建，表早已建好）
  */
 import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -100,6 +102,33 @@ struct BookmarkPage {
     .height('100%')
   }
 
+  /**
+   * 导出书签（对照上游 export_bookmarks_json / export_bookmarks_markdown）。
+   * 走 DocumentViewPicker 让用户自己选落点，不硬编码目录。
+   */
+  private exportBookmarks(asJson: boolean): void {
+    if (this.vm.marks.length === 0) {
+      ToastHelper.short('还没有书签可导出');
+      return;
+    }
+    const content: string = asJson ? this.vm.exportJson() : this.vm.exportMarkdown();
+    const name: string = `bookmarks_${Date.now()}.${asJson ? 'json' : 'md'}`;
+    const opts = new picker.DocumentSaveOptions();
+    opts.newFileNames = [name];
+    const pickerView = new picker.DocumentViewPicker(getContext(this));
+    pickerView.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      fs.writeSync(file.fd, content);
+      fs.closeSync(file);
+      ToastHelper.short(asJson ? 'JSON 已导出' : 'Markdown 已导出');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
+  }
+
   @Builder
   topBar() {
     Row() {
@@ -144,6 +173,12 @@ struct BookmarkPage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
         .bindMenu([
+          { value: '导出 JSON', action: () => {
+            this.exportBookmarks(true);
+          } },
+          { value: '导出 Markdown', action: () => {
+            this.exportBookmarks(false);
+          } },
           { value: '刷新', action: () => {
             this.vm.refresh().then((): void => {
               this.afterVm();

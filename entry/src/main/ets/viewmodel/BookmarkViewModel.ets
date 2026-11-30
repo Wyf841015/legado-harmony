@@ -156,6 +156,73 @@ export class BookmarkViewModel {
     this.isEmpty = rows.length === 0;
   }
 
+  /* ═══════════ 导出（对照上游 export_bookmarks_json / export_bookmarks_markdown） ═══════════ */
+
+  /** 导出为 JSON：保留全部字段，便于再导入或外部处理 */
+  exportJson(): string {
+    const list: string[] = [];
+    for (let i = 0; i < this.marks.length; i++) {
+      const b: Bookmark = this.marks[i];
+      list.push(JSON.stringify({
+        'bookName': b.bookName,
+        'bookAuthor': b.bookAuthor,
+        'bookUrl': b.bookUrl,
+        'chapterIndex': b.chapterIndex,
+        'chapterName': b.chapterName,
+        'chapterPos': b.chapterPos,
+        'time': b.time,
+        // 备注与摘录分两列：content 是用户写的备注，bookText 是原文片段
+        'note': b.content,
+        'text': b.bookText,
+      }));
+    }
+    return `[\n${list.join(',\n')}\n]`;
+  }
+
+  /**
+   * 导出为 Markdown：按书分组，每条形如
+   * `- [章节名](位置) — 备注`
+   * 上游的 markdown 导出同样带书名分组标题。
+   */
+  exportMarkdown(): string {
+    // 按「书名#作者」分组，保留首次出现的顺序
+    const order: string[] = [];
+    const groups: Map<string, Bookmark[]> = new Map<string, Bookmark[]>();
+    for (let i = 0; i < this.marks.length; i++) {
+      const b: Bookmark = this.marks[i];
+      const key: string = `${b.bookName}#${b.bookAuthor}`;
+      const bucket: Bookmark[] | undefined = groups.get(key);
+      if (bucket === undefined) {
+        order.push(key);
+        groups.set(key, [b]);
+      } else {
+        bucket.push(b);
+      }
+    }
+    const out: string[] = ['# 书签导出', ''];
+    for (let g = 0; g < order.length; g++) {
+      const bucket: Bookmark[] | undefined = groups.get(order[g]);
+      if (bucket === undefined || bucket.length === 0) {
+        continue;
+      }
+      const first: Bookmark = bucket[0];
+      out.push(`## ${first.bookName} · ${first.bookAuthor.length > 0 ? first.bookAuthor : '未知作者'}`);
+      out.push('');
+      for (let i = 0; i < bucket.length; i++) {
+        const b: Bookmark = bucket[i];
+        const chap: string = b.chapterName.length > 0 ? b.chapterName : `第 ${b.chapterIndex + 1} 章`;
+        const note: string = b.content.trim().length > 0 ? ` — ${b.content.trim()}` : '';
+        out.push(`- **${chap}**${note}`);
+        const text: string = b.bookText.replace(/\s+/g, ' ').trim();
+        if (text.length > 0) {
+          out.push(`  > ${text.length > 120 ? `${text.substring(0, 120)}…` : text}`);
+        }
+      }
+      out.push('');
+    }
+    return out.join('\n');
+  }
+
   async deleteOne(time: number): Promise<boolean> {
     try {
       await this.requireDao().deleteByTime(time);
