@@ -23,6 +23,7 @@
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
 import { router } from '@kit.ArkUI';
+import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
@@ -125,17 +126,56 @@ export struct BookshelfPage {
 
   /* ═══════════ 生命周期 ═══════════ */
 
+  /** 紧凑列表（对照上游 setting.other.compactList） */
+  @State private compactList: boolean = false;
+
   aboutToAppear(): void {
+    this.loadCompactPref();
     this.vm.setViewportWidth(this.viewWidth);
     // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
     // 改成 awaitStore() 等 DB 就绪后再注入仓储，然后重拉书架。
     DbProvider.awaitStore().then((store: relationalStore.RdbStore): void => {
       this.vm.attachRepository(new BookRepository(store));
       this.reload();
+      this.maybeAutoRefreshToc();
     }).catch((raw: Object): void => {
       console.error('[BookshelfPage] DB 初始化失败: ' + `${raw}`);
       this.reload();
     });
+  }
+
+  /** 读取紧凑列表开关 */
+  private loadCompactPref(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.other.compactList.b', 0)
+      .then((v: number): void => {
+        this.compactList = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[BookshelfPage] 紧凑列表开关读取失败: ' + `${raw}`);
+      });
+  }
+
+  /**
+   * 启动时自动检查书籍更新（对照上游 setting.other.autoRefreshShelf）。
+   *
+   * 只做「书架里有书的目录刷新」，不主动联网抓正文；
+   * 默认关闭（上游默认也是 false），开了才会走这一趟。
+   * 失败不提示——启动时静默失败比弹一堆错误更有价值。
+   */
+  private maybeAutoRefreshToc(): void {
+    AppPrefs.getNumber(getContext(this), 'setting.other.autoRefreshShelf.b', 0)
+      .then((v: number): void => {
+        if (v === 0 || this.vm.books.length === 0) {
+          return;
+        }
+        const targets: string[] = this.vm.books.map((b): string => b.bookUrl);
+        this.vm.refreshToc(targets).then((): void => {
+          this.reload();
+        }).catch((raw: ESObject): void => {
+          console.error('[BookshelfPage] 启动刷新目录失败: ' + `${raw}`);
+        });
+      }).catch((raw: ESObject): void => {
+        console.error('[BookshelfPage] 自动刷新开关读取失败: ' + `${raw}`);
+      });
   }
 
   /** 从阅读页/加书流程返回时重拉书架，进度与分组角标不会陈旧（P1） */
@@ -895,6 +935,7 @@ export struct BookshelfPage {
             iconColor: this.coverForeground(cell.coverTintIndex),
             value: cell.progressText,
             showDivider: true,
+            dense: this.compactList,
             colors: this.colors,
             onItemClick: (): void => {
               this.onCellClick(cell);

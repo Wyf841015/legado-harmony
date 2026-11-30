@@ -119,12 +119,12 @@ export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
   new SettingGroup('界面', [
     sw('setting.other.showBookIntro', '书详情显示简介', '关闭后书详情页不显示简介区块', true),
     sw('setting.other.showReadTime', '显示阅读时长', '任务列表与书架显示累计阅读时长', true).todo(),
-    sw('setting.other.compactList', '紧凑列表', '列表项使用更小的行高，一屏显示更多', false).todo(),
+    sw('setting.other.compactList', '紧凑列表', '列表项使用更小的行高，一屏显示更多', false),
   ]),
   new SettingGroup('行为', [
     sw('setting.other.confirmDelete', '删除前二次确认', '关闭后删除书籍/规则不再弹确认框（不推荐）', true).todo(),
     sw('setting.other.keepScreenOn', '阅读时保持常亮', '阅读页不自动熄屏', true),
-    sw('setting.other.autoRefreshShelf', '启动时刷新书架', '进入应用自动检查书籍更新', false).todo(),
+    sw('setting.other.autoRefreshShelf', '启动时刷新书架', '进入应用自动检查书籍更新', false),
   ]),
   new SettingGroup('数据', [
     txt('setting.other.cacheDirName', '缓存目录名', '相对应用数据目录，改动后需重启生效', 'cache', 'cache').todo(),

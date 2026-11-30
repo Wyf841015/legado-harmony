@@ -37,6 +37,10 @@ import {
 const LIST_ITEM_PADDING_H: number = 16;
 /** 上下内边距（vp）：留给两行文本的呼吸空间 */
 const LIST_ITEM_PADDING_V: number = 10;
+/** 紧凑模式纵向内边距（视觉更紧，点击热区仍靠 minHeight 兜住） */
+const LIST_ITEM_PADDING_V_DENSE: number = 5;
+/** 紧凑模式最小高度：44 是无障碍底线，不再往下降 */
+const LIST_ITEM_DENSE_MIN_H: number = 44;
 /** 图标容器尺寸（vp） */
 const LIST_ITEM_ICON_SIZE: number = 32;
 /** 图标字号（fp）：字形图标用 */
@@ -110,6 +114,12 @@ export struct AppListItem {
   isEnabled: boolean = true;
   /** 破坏性条目（删除/退出）标题用 error 色 */
   destructive: boolean = false;
+  /**
+   * 紧凑模式（对照上游 setting.other.compactList）：
+   * 纵向内边距减半、最小高度降一档，一屏多显示几行。
+   * 点击热区仍保留 44vp（MD3 无障碍底线），只是视觉更紧。
+   */
+  dense: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   colors: Md3ColorScheme = defaultColors();
   /** 点击回调 */
@@ -289,12 +299,12 @@ export struct AppListItem {
         this.trailingSlot()
       }
       .width('100%')
-      .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
+      .constraintSize({ minHeight: this.dense ? LIST_ITEM_DENSE_MIN_H : MD3_TOUCH_TARGET_MIN })
       .padding({
         left: LIST_ITEM_PADDING_H,
         right: LIST_ITEM_PADDING_H,
-        top: LIST_ITEM_PADDING_V,
-        bottom: LIST_ITEM_PADDING_V,
+        top: this.dense ? LIST_ITEM_PADDING_V_DENSE : LIST_ITEM_PADDING_V,
+        bottom: this.dense ? LIST_ITEM_PADDING_V_DENSE : LIST_ITEM_PADDING_V,
       })
       .alignItems(VerticalAlign.Center)
       .backgroundColor(this.pressed ? this.pressedColor() : Color.Transparent)
