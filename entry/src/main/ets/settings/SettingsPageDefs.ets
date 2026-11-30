@@ -195,10 +195,12 @@ export const SETTINGS_PRIVATE_GROUPS: SettingGroup[] = [
 
 export const SETTINGS_BUBBLE_GROUPS: SettingGroup[] = [
   new SettingGroup('气泡样式', [
-    txt('setting.bubble.size', '气泡大小', '单位 vp，建议 32-56', '44', '44').todo(),
-    txt('setting.bubble.opacity', '不透明度', '0.1 - 1.0', '0.9', '0.9').todo(),
-    sw('setting.bubble.haptic', '震动反馈', '点击气泡时轻微震动', true).todo(),
-    sw('setting.bubble.autoHide', '自动隐藏', '静止 3 秒后淡出', false).todo(),
+    // 以下两项对齐上游 PreferKey.paragraphBubblePackage / forceSoftwareParagraphBubble。
+    // 原来这里有四项（气泡大小 / 不透明度 / 震动反馈 / 自动隐藏）—— 核对上游
+    // PreferKey.kt 后确认那四项**原项目并不存在**，是本工程早期凭空写的，
+    // 已删除，换成上游真实存在的两项。段评气泡本身的渲染还没做，仍标 .todo()。
+    txt('setting.bubble.package', '段评气泡包', 'bubblePackages/<目录名>，留空用内置样式', '', '内置样式').todo(),
+    sw('setting.bubble.forceSoftware', '强制软件渲染', '段评气泡在某些机型上出现残影时打开', false).todo(),
   ]),
 ];
 
