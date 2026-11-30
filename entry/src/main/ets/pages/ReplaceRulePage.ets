@@ -12,6 +12,8 @@
  * 顶部标题栏沉浸光感 ULTRA_THIN、圆形按钮 36vp。
  */
 import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -210,6 +212,41 @@ struct ReplaceRulePage {
           this.vm.toggleSearch();
         })
       Stack() {
+          HIcon({ name: 'more', iconSize: 20,
+            color: this.colors.onSurfaceVariant })
+        }
+        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .margin({ right: 8 })
+        .accessibilityDescription('更多菜单')
+        .bindMenu([
+          { value: '导出 JSON', action: () => {
+            this.exportRules();
+          } },
+          { value: '名称升序', action: () => {
+            this.vm.sortBy(1);
+          } },
+          { value: '名称降序', action: () => {
+            this.vm.sortBy(2);
+          } },
+          { value: '新建在前', action: () => {
+            this.vm.sortBy(3);
+          } },
+          { value: '旧的在前', action: () => {
+            this.vm.sortBy(4);
+          } },
+          { value: '恢复默认顺序', action: () => {
+            this.vm.refresh().then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } }
+        ])
+      Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
         }
@@ -229,6 +266,30 @@ struct ReplaceRulePage {
     .alignItems(VerticalAlign.Center)
     .backgroundColor(this.colors.surface)
     .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+  }
+
+  /** 导出全部替换规则为 JSON（对照上游 export） */
+  private exportRules(): void {
+    if (this.vm.rules.length === 0) {
+      ToastHelper.short('还没有规则可导出');
+      return;
+    }
+    const content: string = this.vm.exportJson();
+    const name: string = `replace_rules_${Date.now()}.json`;
+    const opts = new picker.DocumentSaveOptions();
+    opts.newFileNames = [name];
+    const pickerView = new picker.DocumentViewPicker(getContext(this));
+    pickerView.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      fs.writeSync(file.fd, content);
+      fs.closeSync(file);
+      ToastHelper.short('规则已导出');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
   }
 
   @Builder

@@ -241,6 +241,52 @@ export class ReplaceRuleViewModel {
   }
 
   /** 复制一份可编辑副本（避免直接改列表里的对象导致 UI 先变后验证） */
+  /* ═══════════ 导出与排序（对照上游 export / sort_name_* / sort_new_first / sort_old_first） ═══════════ */
+
+  /** 当前排序方式（0 默认 / 1 名称升 / 2 名称降 / 3 新建在前 / 4 旧在前） */
+  sortMode: number = 0;
+
+  /** 导出为 JSON（保留全部字段，便于再导入） */
+  exportJson(): string {
+    const list: string[] = [];
+    for (let i = 0; i < this.rules.length; i++) {
+      const r: ReplaceRuleRow = this.rules[i];
+      list.push(JSON.stringify({
+        'name': r.name,
+        'group': r.group,
+        'pattern': r.pattern,
+        'replacement': r.replacement,
+        'scope': r.scope,
+        'isRegex': r.isRegex,
+        'isEnabled': r.isEnabled,
+      }));
+    }
+    return `[\n${list.join(',\n')}\n]`;
+  }
+
+  /**
+   * 排序。只重排 rules 数组并重建可见列表，**不写库**
+   * （顺序是展示偏好，不该悄悄改用户的持久化顺序）。
+   */
+  sortBy(mode: number): void {
+    this.sortMode = mode;
+    if (mode === 0) {
+      return;
+    }
+    const copy: ReplaceRuleRow[] = this.rules.slice();
+    if (mode === 1) {
+      copy.sort((a: ReplaceRuleRow, b: ReplaceRuleRow): number => a.name.localeCompare(b.name));
+    } else if (mode === 2) {
+      copy.sort((a: ReplaceRuleRow, b: ReplaceRuleRow): number => b.name.localeCompare(a.name));
+    } else if (mode === 3) {
+      copy.sort((a: ReplaceRuleRow, b: ReplaceRuleRow): number => b.id - a.id);
+    } else {
+      copy.sort((a: ReplaceRuleRow, b: ReplaceRuleRow): number => a.id - b.id);
+    }
+    this.rules = copy;
+    this.rebuildVisible();
+  }
+
   cloneOf(src: ReplaceRuleRow): ReplaceRuleRow {
     const r: ReplaceRuleRow = new ReplaceRuleRow();
     r.id = src.id;
