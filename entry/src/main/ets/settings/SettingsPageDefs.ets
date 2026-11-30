@@ -170,8 +170,8 @@ export const SETTINGS_MANGA_GROUPS: SettingGroup[] = [
     sw('setting.manga.doublePageLandscape', '横屏双页', '横屏时并排显示两页', true).todo(),
   ]),
   new SettingGroup('加载', [
-    sw('setting.manga.preloadNext', '预加载下一页', '翻页更顺滑，但消耗更多流量', true).todo(),
-    txt('setting.manga.quality', '图片质量', 'low / medium / high', 'high', 'high').todo(),
+    sw('setting.manga.preloadNext', '预加载下一页', '翻页更顺滑，但消耗更多流量', true),
+    txt('setting.manga.quality', '图片质量', 'low / medium / high，影响解码精度与内存', 'high', 'high'),
   ]),
 ];
 

@@ -20,6 +20,7 @@
  * 未覆盖（如实标注）：双指缩放拖拽、长按保存到相册。
  */
 import { router } from '@kit.ArkUI';
+import { AppPrefs } from '../utils/AppPrefs';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -86,6 +87,11 @@ struct MangaReaderPage {
   /** 缩放后的平移量 */
   @State private zoomDx: number = 0;
   @State private zoomDy: number = 0;
+
+  /** 预加载后续页（对照上游 setting.manga.preloadNext）；关掉可省流量 */
+  @State private preloadNext: boolean = true;
+  /** 图片质量（对照上游 setting.manga.quality）：low / medium / high */
+  @State private imageQuality: string = 'high';
   /** 加载器（磁盘缓存 + 并发限制 + 前后预取） */
   private loader: MangaLoader | null = null;
   private prefetching: boolean = false;
@@ -93,6 +99,7 @@ struct MangaReaderPage {
   private seenIndex: number = 0;
 
   aboutToAppear(): void {
+    this.loadMangaPrefs();
     const params = router.getParams() as MangaParams;
     if (params !== undefined && params !== null) {
       this.bookUrl = params.bookUrl !== undefined ? params.bookUrl : '';
@@ -283,6 +290,38 @@ struct MangaReaderPage {
     });
   }
 
+  /** 读取漫画阅读偏好 */
+  private loadMangaPrefs(): void {
+    const ctx = getContext(this);
+    AppPrefs.getNumber(ctx, 'setting.manga.preloadNext.b', 1)
+      .then((v: number): void => {
+        this.preloadNext = v !== 0;
+      }).catch((raw: ESObject): void => {
+        console.error('[MangaReaderPage] 预加载开关读取失败: ' + `${raw}`);
+      });
+    AppPrefs.getString(ctx, 'setting.manga.quality', 'high')
+      .then((v: string): void => {
+        this.imageQuality = v.length > 0 ? v.toLowerCase() : 'high';
+      }).catch((raw: ESObject): void => {
+        console.error('[MangaReaderPage] 画质读取失败: ' + `${raw}`);
+      });
+  }
+
+  /**
+   * 画质 → ArkUI 解码插值。
+   * low 用 None（像素化但内存最低）；medium 用 Medium；high 用 High。
+   * 注意这控制的是**解码/缩放插值**，不改变网络下载的原图。
+   */
+  private interpolation(): ImageInterpolation {
+    if (this.imageQuality === 'low') {
+      return ImageInterpolation.None;
+    }
+    if (this.imageQuality === 'medium') {
+      return ImageInterpolation.Medium;
+    }
+    return ImageInterpolation.High;
+  }
+
   build() {
     Column() {
       this.topBar()
@@ -325,6 +364,7 @@ struct MangaReaderPage {
                 Image(this.srcOf(p))
                   .width('100%')
                   .objectFit(ImageFit.Contain)
+                  .interpolation(this.interpolation())
                   .alt($r('app.media.app_icon'))
                   .borderRadius(4)
                   // 双指缩放 + 缩放后拖拽 + 双击放大/还原（上游 MangaReaderScreen 手势链）
@@ -379,7 +419,10 @@ struct MangaReaderPage {
                     // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
                     if (p.index >= this.seenIndex) {
                       this.seenIndex = p.index;
-                      this.prefetchFrom(p.index);
+                      // 开关关闭时只记位不预取，省流量
+                      if (this.preloadNext) {
+                        this.prefetchFrom(p.index);
+                      }
                     }
                   })
                 Text(`${p.index + 1} / ${this.pages.length}`)
