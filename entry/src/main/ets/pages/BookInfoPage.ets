@@ -784,7 +784,12 @@ export struct BookInfoPage {
         .onClick(() => {
           if (!this.vm.inBookshelf) {
             this.addToShelf();
+            return;
           }
+          // 已在书架时原来是「什么都不做」—— 按钮明明可点、文字也写着「已在书架」，
+          // 点下去毫无反馈，用户第一反应是界面卡住了。
+          // 直接进阅读：既然已经在书架里，点它的自然预期就是接着看。
+          this.startReading();
         })
 
       Text('开始阅读')
