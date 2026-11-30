@@ -21,6 +21,7 @@
  */
 import uiMaterial from '@ohos.arkui.uiMaterial';
 import { Md3ColorScheme } from './ThemeTokens';
+import { MaterialPrefs } from './MaterialPrefs';
 
 /** 深色态在 AppStorage 的键（与 viewmodel/SettingsViewModel 的 APP_DARK_MODE_KEY 同值，此处独立声明避免环依赖） */
 const APP_DARK_MODE_KEY_LOCAL: string = 'appDarkMode';
@@ -423,7 +424,11 @@ export class ImmersiveMaterialConfig {
    * 返回 undefined 表示走兜底 backgroundColor。
    */
   static materialFor(scene: GlassScene): uiMaterial.ImmersiveMaterial | undefined {
-    return ImmersiveMaterialConfig.materialOrUndefined(scene, ImmersiveMaterialConfig.currentDark());
+    // 走用户配置（AppStorage 同步读），而不是硬编码 defaults()：
+    // 此前注释承诺「已判断用户材质开关」，但 material() 未传 global 时用 defaults()，
+    // 导致设置页的开关形同虚设。
+    return ImmersiveMaterialConfig.materialOrUndefined(scene, ImmersiveMaterialConfig.currentDark(),
+      MaterialPrefs.current());
   }
 
   static materialOrUndefined(scene: GlassScene, darkTheme: boolean,

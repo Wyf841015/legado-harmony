@@ -14,6 +14,8 @@ import { ToastHelper } from '../ui/ToastHelper';
 import {
   CustomThemeEntry, buildCustomScheme, colorOfHsl, hslOf, schemeNameOfSeed
 } from '../theme/CustomThemeRegistry';
+import { MaterialPrefs } from '../theme/MaterialPrefs';
+import { MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import {
   loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme
@@ -25,6 +27,10 @@ import {
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
+
+/** 材质强度偏移的可选值（-1 更薄 / 0 原样 / +1 更厚） */
+const INTENSITY_VALUES: number[] = [-1, 0, 1];
+const INTENSITY_LABELS: string[] = ['更薄', '标准', '更厚'];
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -56,9 +62,16 @@ struct CustomThemePage {
   /** 当前是否暗色（预览与换肤都按它算） */
   @State private dark: boolean = false;
 
+  /* ── 界面材质（对照上游 themeConfig 的 blur_effects / container_opacity 等） ── */
+  @State private matEnabled: boolean = true;
+  @State private matIntensity: number = 0;
+  @State private matDarkGlass: boolean = true;
+  @State private matLowPower: boolean = false;
+
   private loaded: boolean = false;
 
   aboutToAppear(): void {
+    this.loadMaterialPrefs();
     const ctx = getContext(this) as common.UIAbilityContext;
     // 当前生效的配色名若是自定义主题，把它的种子色填进调色器（继续微调）
     const currentName: string | undefined = AppStorage.get<string>('appColorSchemeName');
@@ -413,12 +426,145 @@ struct CustomThemePage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** 从 Preferences 恢复材质配置 */
+  private loadMaterialPrefs(): void {
+    const ctx = getContext(this);
+    MaterialPrefs.load(ctx).then((cfg: MaterialGlobalConfig): void => {
+      this.matEnabled = cfg.enabled;
+      this.matIntensity = cfg.intensityShift;
+      this.matDarkGlass = cfg.darkGlassEnabled;
+      this.matLowPower = cfg.allowOnLowPower;
+    }).catch((raw: ESObject): void => {
+      console.error('[CustomThemePage] 材质配置读取失败: ' + `${raw}`);
+    });
+  }
+
+  /** 落盘当前材质配置 */
+  private persistMaterialPrefs(): void {
+    const cfg: MaterialGlobalConfig = new MaterialGlobalConfig(this.matEnabled, this.matIntensity,
+      this.matDarkGlass, this.matLowPower);
+    MaterialPrefs.save(getContext(this), cfg).catch((raw: ESObject): void => {
+      ToastHelper.short(`保存失败：${raw}`);
+    });
+  }
+
+  /** 界面材质区块 */
+  @Builder
+  materialSection() {
+    Column() {
+      Text('界面材质')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+        .margin({ bottom: 8 })
+
+      Row() {
+        Column() {
+          Text('启用沉浸材质')
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+          Text(ImmersiveMaterialConfig.isSupported() ? '顶栏/底栏使用液态玻璃效果' : '当前设备不支持，将走纯色兜底')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Toggle({ type: ToggleType.Switch, isOn: this.matEnabled })
+          .onChange((on: boolean): void => {
+            this.matEnabled = on;
+            this.persistMaterialPrefs();
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Text('强度')
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        ForEach(INTENSITY_LABELS, (label: string, i: number) => {
+          Text(label)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.matIntensity === INTENSITY_VALUES[i] ? this.colors.onPrimary
+              : this.colors.onSurfaceVariant)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(this.matIntensity === INTENSITY_VALUES[i] ? this.colors.primary
+              : this.colors.surfaceContainerHigh)
+            .margin({ left: 6 })
+            .onClick((): void => {
+              this.matIntensity = INTENSITY_VALUES[i];
+              this.persistMaterialPrefs();
+            })
+        }, (label: string) => `intensity-${label}`)
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Column() {
+          Text('深色烟熏玻璃')
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+          Text('深色主题下额外叠一层深底，提升文字对比')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Toggle({ type: ToggleType.Switch, isOn: this.matDarkGlass })
+          .onChange((on: boolean): void => {
+            this.matDarkGlass = on;
+            this.persistMaterialPrefs();
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Column() {
+          Text('低算力设备也启用')
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+          Text('关闭时低端机直接走纯色，省电')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Toggle({ type: ToggleType.Switch, isOn: this.matLowPower })
+          .onChange((on: boolean): void => {
+            this.matLowPower = on;
+            this.persistMaterialPrefs();
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .alignItems(HorizontalAlign.Start)
+    .margin({ bottom: 12 })
+  }
+
   build() {
     Column() {
       this.topBar()
 
       Scroll() {
         Column() {
+          this.materialSection()
           this.previewCard()
           this.slidersCard()
           this.actionsCard()
