@@ -40,6 +40,7 @@ import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { CookieStore } from './CookieStore';
 import { DomainLimiter, LimiterStats, sleep } from './Semaphore';
+import { SettingsBridge, KEY_BLOCK_PRIVATE_NET, KEY_STRIP_REFERER } from '../utils/SettingsBridge';
 
 // ───────────────────────── 默认参数 ─────────────────────────
 
@@ -444,6 +445,11 @@ export class HttpClient {
     if (merged.get('user-agent') === 'null') {
       merged.delete('user-agent');
     }
+    // 「去除 Referer」开关：出站前剥离，减少被站点溯源。
+    // 需在 cookie 合并之前处理，避免任何下游再把它加回来。
+    if (SettingsBridge.bool(KEY_STRIP_REFERER, false)) {
+      merged.delete('referer');
+    }
 
     if (req.useCookie) {
       const jarCookie = await HttpClient.safeGetCookie(req.url);
@@ -515,7 +521,10 @@ export class HttpClient {
     if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
       return '仅允许 http(s) 协议: ' + url.substring(0, 48);
     }
-    if (req.allowPrivateNetwork) {
+    // 全局「禁止访问局域网」开关开启时，无视单次请求的放行标志，强制拦截私网。
+    // 默认关闭：保留局域网自建书源的可用性。
+    const blockPrivate: boolean = SettingsBridge.bool(KEY_BLOCK_PRIVATE_NET, false);
+    if (req.allowPrivateNetwork && !blockPrivate) {
       return '';
     }
     // 去掉 scheme 与 userinfo，取 host 段

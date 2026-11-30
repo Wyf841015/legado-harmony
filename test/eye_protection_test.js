@@ -7,12 +7,14 @@
  *   ③ 生效条件：手动开关 或 「跟随深色 + 当前深色」，二者都不满足时**不能被时段放行**
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 function transpile(file) {
   return ts.transpileModule(fs.readFileSync(file, 'utf8'), {

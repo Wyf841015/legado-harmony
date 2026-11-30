@@ -16,12 +16,14 @@
  *     AppStorage 是可观测的 Map，正好用来断言「主题写进 appColorScheme」这条要求。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 /* ═══════════ 1. 迷你模块加载器（.ets → CommonJS） ═══════════ */
 

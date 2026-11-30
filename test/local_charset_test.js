@@ -8,12 +8,14 @@
  *      用户会一直点下去。这里用比例阈值（bad*20 > sample）钉住
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 function transpile(file) {
   const src = fs.readFileSync(file, 'utf8').replace(/^\s*@\w+(\([^)]*\))?\s*$/gm, '');

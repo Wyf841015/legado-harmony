@@ -620,9 +620,12 @@ export class YoudaoTranslateEngine implements TranslateEngine {
   name: string = TRANSLATE_ENGINE_YOUDAO;
   maxCharsPerRequest: number = YOUDAO_MAX_CHARS_PER_REQUEST;
   private endpoint: string;
+  /** 自定义接口的鉴权密钥（settings.translate.apiKey），仅本机保存 */
+  private apiKey: string;
 
-  constructor(endpoint: string = YOUDAO_ENDPOINT) {
+  constructor(endpoint: string = YOUDAO_ENDPOINT, apiKey: string = '') {
     this.endpoint = endpoint.length > 0 ? endpoint : YOUDAO_ENDPOINT;
+    this.apiKey = apiKey === null || apiKey === undefined ? '' : apiKey;
   }
 
   async translate(text: string, from: string, to: string): Promise<string> {
@@ -634,7 +637,11 @@ export class YoudaoTranslateEngine implements TranslateEngine {
       throw new Error('有道单次请求超限：' + body.length + ' > ' + this.maxCharsPerRequest
         + '（应由 TranslateBatcher 切块）');
     }
-    const url: string = YoudaoTranslateEngine.buildUrl(body, from, to, this.endpoint);
+    let url: string = YoudaoTranslateEngine.buildUrl(body, from, to, this.endpoint);
+    // 有 apiKey 时作为 key 参数附加（自建/鉴权型翻译服务用）
+    if (this.apiKey.length > 0) {
+      url += '&key=' + encodeURIComponent(this.apiKey);
+    }
     const resp: StrResponse = await HttpClient.get(url);
     if (!resp.ok) {
       throw new Error('有道翻译请求失败：HTTP ' + resp.code

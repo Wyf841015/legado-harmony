@@ -55,6 +55,7 @@ import { DictRuleDao } from '../data/dao/SmallRuleDaos';
 import { detectLanguage, LANG_EN, LANG_ZH, TARGET_LANGUAGES, YoudaoTranslateEngine } from '../translate/TranslateEngine';
 import { TranslateBatcher, BatchConfig, TranslateOutcome } from '../translate/TranslateBatcher';
 import { TranslateCache } from '../translate/TranslateCache';
+import { TranslationSettings } from '../translate/TranslationSettings';
 import {
   paragraphsToSource, sourceCharCount, shouldTranslate, isSameLanguage, translateResultText,
   splitTranslatedLines, targetCodeAt, targetIndexOfCode, targetLabelAt, clampTargetIndex, TRANSLATE_TARGET_DEFAULT_INDEX
@@ -84,6 +85,11 @@ import { ReaderTheme, ReaderThemeMode } from '../theme/ReaderTheme';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
+import { PerfOverlay } from '../components/PerfOverlay';
+import { bubbleStyle, cachedReviewCount, forceSoftwareBubble, fetchReviewCounts,
+  clearAllReviews, hasReviewRule } from '../service/ParagraphBubbleService';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookSource } from '../core/BookSource';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -551,6 +557,35 @@ export struct ReaderPage {
     }
     await this.loadEyeSettings();
     await this.loadDictRuleCount();
+    // 「打开时自动翻译」：外文正文自动在后台翻译，结果缓存到翻译面板，用户打开即可看
+    if (ok && TranslationSettings.autoTranslate() && this.vm.paragraphs.length > 0) {
+      const src: string = paragraphsToSource(this.vm.paragraphs);
+      const lang: string = detectLanguage(src);
+      const cfgLang: string = TranslationSettings.targetLang();
+      const tgt: string = cfgLang.length > 0 ? cfgLang : LANG_ZH;
+      if (!isSameLanguage(lang, tgt)) {
+        this.translateTarget = Math.max(0, targetIndexOfCode(tgt));
+        void this.translateChapter();
+      }
+    }
+    // 段评气泡：书源配置 ruleReview 时按段抓评论数（异步、失败静默），供 paragraphView 渲染
+    if (ok && this.vm.bookOrigin.length > 0) {
+      clearAllReviews();
+      void DbProvider.awaitStore().then((store: relationalStore.RdbStore): Promise<BookSource | null> => {
+        return new BookSourceRepository(store).getSource(this.vm.bookOrigin);
+      }).then((src: BookSource | null): Promise<number> => {
+        if (!hasReviewRule(src)) {
+          return Promise.resolve(0);
+        }
+        return fetchReviewCounts(src, this.vm.paragraphs, this.vm.chapterUrlAt(this.vm.chapterIndex));
+      }).then((n: number): void => {
+        if (n > 0) {
+          this.contentTick += 1; // 触发段落重建，让气泡显示出来
+        }
+      }).catch((): void => {
+        // 段评抓取失败不影响阅读
+      });
+    }
     this.statusText = this.vm.errorText;
     this.dbgStage = 'open:' + (ok ? 'ok' : 'fail') + ' ch=' + this.vm.chapterCount
       + ' p=' + this.vm.paragraphs.length + ' err=' + this.vm.errorText.substring(0, 30);
@@ -1953,7 +1988,12 @@ export struct ReaderPage {
     // 表现就是点了翻译毫无反应。这里按正文语言挑一个不同的目标：
     // 中文正文 → 英文，其余 → 简体中文（用户仍可在面板里改）。
     const paragraphs: string[] = this.vm.paragraphs;
-    if (paragraphs.length > 0) {
+    // 设置里的「目标语言」优先；未指定（空）时才按正文语种自动挑选
+    const configured: string = TranslationSettings.targetLang();
+    const configuredIndex: number = configured.length > 0 ? targetIndexOfCode(configured) : -1;
+    if (configuredIndex >= 0) {
+      this.translateTarget = configuredIndex;
+    } else if (paragraphs.length > 0) {
       const detected: string = detectLanguage(paragraphsToSource(paragraphs));
       this.translateTarget = isSameLanguage(detected, LANG_ZH)
         ? targetIndexOfCode(LANG_EN) : targetIndexOfCode(LANG_ZH);
@@ -1991,13 +2031,18 @@ export struct ReaderPage {
     try {
       // 有道而不是 Google：gtx 国内连不通且无超时，会永远挂在「翻译中」；
       // 也不用 MyMemory —— 它会把长文本截断，整章翻下来等于丢内容。
-      const engine: YoudaoTranslateEngine = new YoudaoTranslateEngine();
+      // 自定义翻译接口（settings.translate.endpoint）作为引擎基址；留空用内置有道端点
+      const customEndpoint: string = TranslationSettings.endpoint();
+      const apiKey: string = TranslationSettings.apiKey();
+      const engine: YoudaoTranslateEngine = (customEndpoint.length > 0 || apiKey.length > 0)
+        ? new YoudaoTranslateEngine(customEndpoint, apiKey) : new YoudaoTranslateEngine();
       const config: BatchConfig = new BatchConfig();
       // 有道 demo 接口限流很严：并发请求会直接 411「请求频率过快」，
       // 整章按 1200 字切块 + 并发 2 发出去，43 段全灭。改成串行、
       // 块开大一点（少发几次）、失败后退避久一点。
       config.concurrency = 1;
-      config.maxCharsPerChunk = 1400;
+      // 「合并段落」开启：切块更大，把被切断的段落合并后整段翻译，效果更自然
+      config.maxCharsPerChunk = TranslationSettings.mergeParagraph() ? 1800 : 900;
       config.maxRetries = 2;
       config.retryBaseDelayMs = 1500;
       config.retryMaxDelayMs = 6000;
@@ -2250,6 +2295,18 @@ export struct ReaderPage {
                 .lineHeight(24)
                 .margin({ bottom: 8 })
             }, (line: string, i: number) => `tr-${i}`)
+            // 「保留原文」开启：译文下方以次要色显示原文，方便对照
+            if (TranslationSettings.keepOriginal()) {
+              Divider().margin({ top: 12, bottom: 12 })
+              ForEach(this.vm.paragraphs, (line: string, i: number) => {
+                Text(line)
+                  .fontSize(13)
+                  .fontColor(this.vm.secondaryColor())
+                  .width('100%')
+                  .lineHeight(20)
+                  .margin({ bottom: 6 })
+              }, (line: string, i: number) => `orig-${i}`)
+            }
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 8, bottom: 16 })
@@ -2573,37 +2630,57 @@ export struct ReaderPage {
    */
   @Builder
   paragraphView(paragraph: string, isTitle: boolean, keyPrefix: string) {
-    Text() {
-      ForEach(this.vm.highlightSpansOf(paragraph, isTitle), (span: HighlightSpan, i: number) => {
-        if (span.plain()) {
-          Span(span.text)
-        } else {
-          Span(span.text)
-            .fontColor(this.highlightColorOf(span.ruleIndex, isTitle))
-            .fontWeight(this.highlightWeightOf(span.ruleIndex))
-            .fontStyle(this.highlightItalicOf(span.ruleIndex) ? FontStyle.Italic : FontStyle.Normal)
-            .decoration({
-              type: this.highlightDecorationOf(span.ruleIndex),
-              color: this.highlightColorOf(span.ruleIndex, isTitle)
-            })
-            .textBackgroundStyle({
-              color: this.highlightBgOf(span.ruleIndex),
-              radius: this.highlightRadiusOf(span.ruleIndex)
-            })
+    Column() {
+      Text() {
+        ForEach(this.vm.highlightSpansOf(paragraph, isTitle), (span: HighlightSpan, i: number) => {
+          if (span.plain()) {
+            Span(span.text)
+          } else {
+            Span(span.text)
+              .fontColor(this.highlightColorOf(span.ruleIndex, isTitle))
+              .fontWeight(this.highlightWeightOf(span.ruleIndex))
+              .fontStyle(this.highlightItalicOf(span.ruleIndex) ? FontStyle.Italic : FontStyle.Normal)
+              .decoration({
+                type: this.highlightDecorationOf(span.ruleIndex),
+                color: this.highlightColorOf(span.ruleIndex, isTitle)
+              })
+              .textBackgroundStyle({
+                color: this.highlightBgOf(span.ruleIndex),
+                radius: this.highlightRadiusOf(span.ruleIndex)
+              })
+          }
+        }, (span: HighlightSpan, i: number) => `${keyPrefix}-${i}-${span.ruleIndex}`)
+      }
+      .width('100%')
+      .fontSize(this.vm.bodyFontSize())
+      .lineHeight(this.vm.bodyLineHeight())
+      .letterSpacing(this.vm.bodyLetterSpacing())
+      .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
+      .fontFamily(this.vm.fontFamily)
+      .copyOption(CopyOptions.LocalDevice)
+      .onTextSelectionChange((start: number, end: number): void => {
+        this.onParagraphSelected(paragraph, start, end);
+      })
+      .textAlign(TextAlign.Start)
+
+      // 段评气泡（bubble.package / forceSoftware）：该段有段评数时显示气泡
+      if (cachedReviewCount(paragraph) > 0) {
+        Row() {
+          Text(`💬 ${cachedReviewCount(paragraph)}`)
+            .fontSize(11)
+            .fontColor(bubbleStyle().textColor)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .backgroundColor(bubbleStyle().color)
+            .opacity(bubbleStyle().alpha)
+            .borderRadius(8)
+            // 强制软件渲染：关闭硬件叠加（部分机型气泡残影时打开）
+            .renderGroup(!forceSoftwareBubble())
         }
-      }, (span: HighlightSpan, i: number) => `${keyPrefix}-${i}-${span.ruleIndex}`)
+        .width('100%')
+        .justifyContent(FlexAlign.End)
+      }
     }
     .width('100%')
-    .fontSize(this.vm.bodyFontSize())
-    .lineHeight(this.vm.bodyLineHeight())
-    .letterSpacing(this.vm.bodyLetterSpacing())
-    .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
-    .fontFamily(this.vm.fontFamily)
-    .copyOption(CopyOptions.LocalDevice)
-    .onTextSelectionChange((start: number, end: number): void => {
-      this.onParagraphSelected(paragraph, start, end);
-    })
-    .textAlign(TextAlign.Start)
   }
 
   /** 命中段的字色（未设为主题色，不能用透明） */
@@ -4171,6 +4248,15 @@ export struct ReaderPage {
       }
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       HiddenWebViewHost()
+      // 性能浮层（lab.showPerfOverlay）：必须放在 Stack 最后，否则会被不透明的
+      // 正文层 / 底栏盖住（真机实测：dumpLayout 有文字但截图完全看不见）。
+      // Row 撑满宽度把浮层顶到右上角，且整行 Transparent 不抢正文点击。
+      Row() {
+        PerfOverlay()
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+      .hitTestBehavior(HitTestMode.Transparent)
       }
       .width('100%')
       .height('100%')

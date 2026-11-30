@@ -12,6 +12,7 @@
  * 书源 JS 里的 java.ajax(url) / java.post(url, body) / java.connect(url) 都走这里。
  */
 import entry from 'libentry.so';
+import { SettingsBridge, KEY_STRIP_REFERER, KEY_BLOCK_PRIVATE_NET } from './SettingsBridge';
 
 /** 请求选项（字段名与 napi_init.cpp 里读取的键一一对应） */
 export interface SyncHttpOptions {
@@ -63,6 +64,34 @@ export class SyncHttpResult {
 }
 
 /** 默认 UA：与内置 HttpClient 保持一致，避免部分站点按 UA 拒请求 */
+/** 私网地址字面量判定，与 HttpClient.validateUrl 口径一致 */
+function isPrivateUrl(url: string): boolean {
+  const lower: string = url.toLowerCase();
+  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+    return true;
+  }
+  let host: string = lower.substring(lower.indexOf('://') + 3);
+  const cut: number = host.search(/[/\?#]/);
+  host = cut >= 0 ? host.substring(0, cut) : host;
+  const at: number = host.indexOf('@');
+  if (at >= 0) {
+    host = host.substring(at + 1);
+  }
+  if (host.startsWith('[')) {
+    const end: number = host.indexOf(']');
+    host = end > 0 ? host.substring(1, end) : host;
+  } else {
+    const colon: number = host.indexOf(':');
+    if (colon >= 0) {
+      host = host.substring(0, colon);
+    }
+  }
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' ||
+    host === '169.254.169.254' || host === 'metadata.google.internal' ||
+    host.startsWith('127.') || host.startsWith('10.') || host.startsWith('192.168.') ||
+    host.startsWith('169.254.') || host.startsWith('172.');
+}
+
 const DEFAULT_UA: string =
   'Mozilla/5.0 (Linux; Android 12; HarmonyOS) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
@@ -118,8 +147,17 @@ export class SyncHttp {
     const body: string = options.body ?? '';
     const ua: string = (options.userAgent ?? '').length > 0 ? (options.userAgent as string) : DEFAULT_UA;
     const cookie: string = options.cookie ?? '';
-    const referer: string = options.referer ?? '';
-    const headers: string[] = options.headers ?? [];
+    // 隐私开关：去除 Referer / 禁止私网。java.ajax 走 native 直连，绕过 HttpClient，
+    // 必须在这里就地处理，否则 SSRF 与溯源防护会被书源 @js 段绕开。
+    const stripReferer: boolean = SettingsBridge.bool(KEY_STRIP_REFERER, false);
+    const referer: string = stripReferer ? '' : (options.referer ?? '');
+    let headers: string[] = options.headers ?? [];
+    if (stripReferer && headers.length > 0) {
+      headers = headers.filter((h: string): boolean => !h.toLowerCase().startsWith('referer:'));
+    }
+    if (SettingsBridge.bool(KEY_BLOCK_PRIVATE_NET, false) && isPrivateUrl(url)) {
+      return SyncHttpResult.failure('[synchttp] 目标为私网/回环地址，已被拦截');
+    }
     const timeoutMs: number = options.timeoutMs ?? 15000;
     const payload: SyncHttpPayload = {
       url: url,

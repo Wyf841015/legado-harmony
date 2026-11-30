@@ -12,12 +12,14 @@
  *     AiHttpTransport 接口，所以多数用例连 stub 都不需要，直接注入假传输。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 /* ═══════════ 真机依赖 stub（按绝对路径注册，与加载器同源） ═══════════ */
 

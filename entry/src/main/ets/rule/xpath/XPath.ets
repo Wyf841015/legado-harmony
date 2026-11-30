@@ -36,6 +36,7 @@
  */
 
 import { HtmlNode, HtmlNodeType } from '../html/HtmlNode';
+import { SettingsBridge, KEY_XPATH_CACHE } from '../../utils/SettingsBridge';
 
 /** `*` 通配节点测试的名字占位 */
 export const XPATH_WILDCARD: string = '*';
@@ -1986,9 +1987,13 @@ export class XPath {
   /** 编译并缓存；**不抛异常**，失败信息在返回值的 error 上 */
   static compile(path: string): CompiledXPath {
     const key: string = path === null || path === undefined ? '' : trimXPathSpace(path);
-    const cached: CompiledXPath | undefined = XPath.cache.get(key);
-    if (cached !== undefined) {
-      return cached;
+    // 「XPath 缓存」开关关闭时跳过缓存读写：每次重新编译（调试规则变更时用）
+    const useCache: boolean = SettingsBridge.bool(KEY_XPATH_CACHE, true);
+    if (useCache) {
+      const cached: CompiledXPath | undefined = XPath.cache.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
     }
     let compiled: CompiledXPath;
     if (key.length === 0) {
@@ -2001,10 +2006,12 @@ export class XPath {
         : '';
       compiled = new CompiledXPath(key, expr, error);
     }
-    if (XPath.cache.size >= XPath.CACHE_LIMIT) {
-      XPath.cache.clear();
+    if (useCache) {
+      if (XPath.cache.size >= XPath.CACHE_LIMIT) {
+        XPath.cache.clear();
+      }
+      XPath.cache.set(key, compiled);
     }
-    XPath.cache.set(key, compiled);
     return compiled;
   }
 

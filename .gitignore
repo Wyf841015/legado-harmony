@@ -26,3 +26,7 @@ tools/reader-verify/out/
 
 # 提交信息临时文件（避免误提交）
 .commitmsg
+
+# 本地签名材料（含私钥，不入库）
+signing/
+com_hermes_legado.zip

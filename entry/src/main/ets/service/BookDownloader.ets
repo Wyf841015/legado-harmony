@@ -30,6 +30,9 @@ import { Semaphore, sleep } from '../net/Semaphore';
 import { HttpRequest, HttpClient, RequestMethod, StrResponse } from '../net/HttpClient';
 import { FileUtils } from '../utils/FileUtils';
 import { ChapterCache } from './ChapterCache';
+import { SettingsBridge, KEY_DOWNLOAD_THREADS, KEY_DOWNLOAD_RETRY, KEY_DOWNLOAD_WIFI_ONLY,
+  KEY_PARALLEL_PARSE } from '../utils/SettingsBridge';
+import { canAutoDownload } from '../utils/NetworkStatus';
 
 /** 默认并发数（同一本书同时下载几章） */
 export const DEFAULT_DOWNLOAD_CONCURRENCY: number = 3;
@@ -228,6 +231,31 @@ export class BookDownloader {
   constructor(provider: ChapterContentProvider, options: DownloadOptions = new DownloadOptions()) {
     this.provider = provider;
     this.options = options;
+    // 应用「下载」设置：并发线程数 / 重试次数。设置页改值后新建的 downloader 立即生效；
+    // 已存在的共享实例通过 SettingsBridge 监听即时更新（见下方 listenSettings）。
+    this.applyDownloadSettings();
+    this.listenSettings();
+  }
+
+  /** 从设置读取 threadCount / retry，钳制到合理区间 */
+  private applyDownloadSettings(): void {
+    const threads: number = Number.parseInt(SettingsBridge.text(KEY_DOWNLOAD_THREADS, '8'), 10);
+    if (Number.isFinite(threads) && threads >= 1 && threads <= 32) {
+      this.options.concurrency = threads;
+    }
+    const retry: number = Number.parseInt(SettingsBridge.text(KEY_DOWNLOAD_RETRY, '3'), 10);
+    if (Number.isFinite(retry) && retry >= 0 && retry <= 20) {
+      this.options.maxAttempts = retry + 1; // 设置里的「重试次数」= 额外次数，maxAttempts 含首次
+    }
+  }
+
+  /** 监听设置即时生效 */
+  private listenSettings(): void {
+    SettingsBridge.onAny((key: string, _value: string): void => {
+      if (key === `${KEY_DOWNLOAD_THREADS}` || key === `${KEY_DOWNLOAD_RETRY}`) {
+        this.applyDownloadSettings();
+      }
+    });
   }
 
   // ────────────────────────── 配置 ──────────────────────────
@@ -341,6 +369,13 @@ export class BookDownloader {
     if (this.isActive()) {
       // 一个实例只描述一次运行：拒绝并发调用，让调用方排队
       this.lastErrorValue = '已有下载任务在运行，请先 awaitCompletion / cancel';
+      return this.snapshot();
+    }
+    // 「仅 Wi-Fi 下载」开关：移动网络/无网络下拒绝启动，给出可执行的提示
+    if (SettingsBridge.bool(KEY_DOWNLOAD_WIFI_ONLY, true) && !canAutoDownload()) {
+      this.resetRun(bookUrl, bookName, sink);
+      this.lastErrorValue = '当前非 Wi-Fi 网络，「仅 Wi-Fi 下载」已开启，下载未开始';
+      this.stateValue = DownloadState.IDLE;
       return this.snapshot();
     }
     if (bookUrl === null || bookUrl === undefined || bookUrl.length === 0) {
@@ -463,7 +498,12 @@ export class BookDownloader {
     // 先回调一次 0/N：UI 不必等第一章节下载完才有进度显示
     this.report(true);
 
-    const concurrency: number = this.options.concurrency > 0 ? this.options.concurrency : 1;
+    // 「并发解析」开关关闭时把并发钳制为 1：逐章串行抓取+解析，占用内存最少；
+    // 开启时用完整 threadCount 并发（占内存但更快）。
+    const parallel: boolean = SettingsBridge.bool(KEY_PARALLEL_PARSE, false);
+    const concurrency: number = parallel
+      ? (this.options.concurrency > 0 ? this.options.concurrency : 1)
+      : 1;
     const sem: Semaphore = new Semaphore(concurrency);
     const inFlight: Promise<void>[] = [];
     let cursor: number = 0;

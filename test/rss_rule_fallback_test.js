@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const __ROOT = require("path").join(__dirname, "..");
 /**
  * 本地全量书源解析测试。
  *
@@ -21,7 +22,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
 const ROOT = path.resolve(__dirname, '..');
 const ETS = path.join(ROOT, 'entry/src/main/ets');

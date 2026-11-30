@@ -12,12 +12,14 @@
  *   ④ 脚本报错时降级为空串而不是抛出去炸掉整章
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 function transpile(file) {
   const src = fs.readFileSync(file, 'utf8')

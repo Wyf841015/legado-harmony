@@ -5,12 +5,14 @@
  * 脏数据回落、增补缺项、移动边界这几条都是「一旦写错首页就空/乱」的地方。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 function transpile(file) {
   const src = fs.readFileSync(file, 'utf8');

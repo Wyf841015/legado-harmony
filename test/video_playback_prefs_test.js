@@ -5,12 +5,14 @@
  * 这些一旦错，表现就是「每次进视频都从头播」或 preferences 无限膨胀。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 function transpile(file) {
   return ts.transpileModule(fs.readFileSync(file, 'utf8'), {

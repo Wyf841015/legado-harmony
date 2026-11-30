@@ -66,6 +66,7 @@ import { WebViewFetcher } from '../net/WebViewFetcher';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
 import { StringUtils } from '../utils/StringUtils';
 import { FileUtils } from '../utils/FileUtils';
+import { SettingsBridge, KEY_COVER_CACHE_REMOTE, KEY_COVER_QUALITY } from '../utils/SettingsBridge';
 
 /* ═══════════════════════ 常量（阈值集中在这里，便于调参与测试） ═══════════════════════ */
 
@@ -1718,6 +1719,10 @@ export class BookInfoViewModel {
     if (url.length === 0) {
       return '';
     }
+    // 「缓存远程封面」开关关闭：不落盘，返回空串让调用方直接用远程 URL
+    if (!SettingsBridge.bool(KEY_COVER_CACHE_REMOTE, true)) {
+      return '';
+    }
     if (!force && this.cachedCoverPath.length > 0 && this.cachedCoverSource === url) {
       return this.cachedCoverPath;
     }
@@ -1770,13 +1775,25 @@ export class BookInfoViewModel {
     return '.jpg';
   }
 
-  /** 取原始字节（HttpClient 只给文本，封面必须走 ARRAY_BUFFER 通道） */
+  /**
+   * 取原始字节（HttpClient 只给文本，封面必须走 ARRAY_BUFFER 通道）。
+   * 「封面清晰度」档位通过 Accept 头表达偏好：high 允许 avif/webp 高清格式，
+   * medium 限 webp/jpeg，low 只要 jpeg —— CDN/书源支持时返回不同质量，
+   * 不支持时退化为同一张图（这是书源侧限制，不是本开关无效）。
+   */
   private async fetchBytes(url: string): Promise<Uint8Array> {
     const request: http.HttpRequest = http.createHttp();
     try {
+      const quality: string = SettingsBridge.text(KEY_COVER_QUALITY, 'medium').toLowerCase();
+      let accept: string = 'image/webp,image/jpeg,image/*;q=0.8';
+      if (quality === 'high') {
+        accept = 'image/avif,image/webp,image/*,*/*;q=0.8';
+      } else if (quality === 'low') {
+        accept = 'image/jpeg,image/*;q=0.5';
+      }
       const headers: Record<string, string> = {
         'user-agent': DEFAULT_USER_AGENT,
-        'accept': 'image/avif,image/webp,image/*,*/*;q=0.8',
+        'accept': accept,
       };
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,

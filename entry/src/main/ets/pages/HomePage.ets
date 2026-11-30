@@ -45,6 +45,7 @@ import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { WebDavEntry } from '../backup/BackupManager';
 import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
+import { SettingsBridge, KEY_HIDE_RECENT } from '../utils/SettingsBridge';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -202,7 +203,10 @@ export struct HomePage {
             ForEach(this.layout.order, (cardId: number) => {
               if (this.layout.isVisible(cardId)) {
                 if (cardId === HomeCardId.RECENT) {
-                  this.recentCard()
+                  // 「隐藏最近阅读」开关：隐私模式下不渲染该卡片（首页组件显隐之上再叠加）
+                  if (!SettingsBridge.bool(KEY_HIDE_RECENT, false)) {
+                    this.recentCard()
+                  }
                 } else if (cardId === HomeCardId.STATS) {
                   Row() {
                     this.statCard({ glyph: '\u25A5', label: '累计阅读', value: `${this.stBooks}`, unit: '本',

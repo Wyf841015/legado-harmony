@@ -59,6 +59,33 @@ export class PrefsSettingsStore implements SettingsStore {
     return v !== undefined ? v : '';
   }
 
+  /**
+   * 同步读布尔设置。布尔键按 AppPrefs 约定带 `.b` 后缀。
+   * 供网络/解析等同步代码路径读取设置（如 SSRF 开关），不必改成 async。
+   */
+  static readBool(key: string, def: boolean): boolean {
+    const v: string | undefined = PrefsSettingsStore.cache.get(`${key}.b`);
+    if (v === undefined) {
+      return def;
+    }
+    return v === '1' || v === 'true';
+  }
+
+  /** 同步读文本设置；空串视为未设置，回退默认值 */
+  static readText(key: string, def: string): string {
+    const v: string | undefined = PrefsSettingsStore.cache.get(key);
+    return v !== undefined && v.length > 0 ? v : def;
+  }
+
+  /**
+   * 写入后同步刷新内存缓存。
+   * 设置页通过 AppPrefs 落盘，但 AppPrefs 与 PrefsSettingsStore 各持一个 preferences 句柄，
+   * 若不同步缓存，运行时开关读取到的会是旧值。写入方在落盘成功后调用本方法。
+   */
+  static setCached(key: string, value: string): void {
+    PrefsSettingsStore.cache.set(key, value);
+  }
+
   /** 先写缓存（立即生效），再异步落盘 */
   writeString(key: string, value: string): void {
     PrefsSettingsStore.cache.set(key, value);

@@ -986,7 +986,7 @@ export struct BookInfoPage {
           this.showMoreMenu = false;
           router.pushUrl({
             url: 'pages/BookReadConfigPage',
-            params: { 'bookUrl': this.bookUrl }
+            params: { 'bookUrl': this.vm.bookUrl }
           }).catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });

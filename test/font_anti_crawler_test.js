@@ -15,12 +15,14 @@
  * 这里用真字体自映射（恒等）验证适配层的获取→缓存→还原链路，不重复解析器测试。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 const REAL_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf';
 
 /* ═══════════ 1. 加载器 ═══════════ */

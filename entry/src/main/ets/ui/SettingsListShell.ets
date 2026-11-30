@@ -16,6 +16,7 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from './ToastHelper';
 import { setCrashRecordingEnabled, SETTING_KEY_DISABLE_CRASH_REPORT } from '../service/CrashRecorder';
+import { SettingsBridge } from '../utils/SettingsBridge';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -156,10 +157,13 @@ export struct SettingsListShell {
     next[i] = value;
     this.boolValues = next;
     const ctx = getContext(this) as common.UIAbilityContext;
+    const stored: string = value ? '1' : '0';
+    // 先刷新同步读缓存并广播，保证运行时消费方立即拿到新值（不等异步落盘）
+    SettingsBridge.notify(`${key}.b`, stored);
     AppPrefs.setNumber(ctx, `${key}.b`, value ? 1 : 0).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });
-    // 少数开关需要**立即**影响运行时行为（不等下次启动）
+    // 崩溃记录开关仍走原有 setter（它维护独立内存标志）
     if (key === SETTING_KEY_DISABLE_CRASH_REPORT) {
       setCrashRecordingEnabled(!value);
     }
@@ -175,6 +179,7 @@ export struct SettingsListShell {
     next[i] = value;
     this.textValues = next;
     const ctx = getContext(this) as common.UIAbilityContext;
+    SettingsBridge.notify(key, value);
     AppPrefs.setString(ctx, key, value).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });

@@ -1,3 +1,4 @@
+const __ROOT = require("path").join(__dirname, "..");
 /**
  * 书单导入导出逻辑测试（BookshelfIO.ets 转译）。
  * 覆盖：serialize / parse 三形态 / 排重 / 字段映射 / 排除已有。
@@ -5,7 +6,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
 const ROOT = path.resolve(__dirname, '..');
 const ETS = path.join(ROOT, 'entry/src/main/ets');

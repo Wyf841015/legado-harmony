@@ -102,6 +102,8 @@ export class FileUtils {
   private static filesDirPath: string = '';
   private static cacheDirPath: string = '';
   private static tempDirPath: string = '';
+  /** 系统默认缓存目录（设置自定义目录名后仍可恢复） */
+  private static defaultCacheDirPath: string = '';
 
   // ────────────────────────── 沙箱目录 ──────────────────────────
 
@@ -109,7 +111,25 @@ export class FileUtils {
   static initWithContext(ctx: common.Context): void {
     FileUtils.filesDirPath = ctx.filesDir;
     FileUtils.cacheDirPath = ctx.cacheDir;
+    FileUtils.defaultCacheDirPath = ctx.cacheDir;
     FileUtils.tempDirPath = ctx.tempDir;
+  }
+
+  /**
+   * 应用自定义缓存目录名（设置 `other.cacheDirName`，改动后需重启生效）。
+   * 约定：名字相对 filesDir（应用数据目录），避免系统随时清理；
+   * 传空串或 "cache" 表示恢复系统默认 cacheDir（保持既有行为）。
+   * 目录本身由首次写入时 makeDirs 创建，这里只切换路径。
+   */
+  static setCacheDirName(name: string): void {
+    const trimmed: string = name === null || name === undefined ? '' : name.trim();
+    if (trimmed.length === 0 || trimmed === 'cache') {
+      FileUtils.cacheDirPath = FileUtils.defaultCacheDirPath;
+      return;
+    }
+    // 安全化：只允许字母数字下划线和连字符，防止路径穿越
+    const safe: string = trimmed.replace(/[^A-Za-z0-9_-]/g, '_');
+    FileUtils.cacheDirPath = FileUtils.getPath(FileUtils.filesDirPath, [safe]);
   }
 
   /** 手工注入（单元测试 / 非 UI 进程用） */

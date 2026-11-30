@@ -32,12 +32,39 @@ import { Semaphore, sleep } from '../net/Semaphore';
 import { Codec } from '../utils/Codec';
 import { FileUtils } from '../utils/FileUtils';
 import { MANGA_PREFETCH_RADIUS, computePrefetchWindow } from './MangaReaderState';
+import { SettingsBridge, KEY_STRIP_REFERER, KEY_BLOCK_PRIVATE_NET } from '../utils/SettingsBridge';
 
 /** 默认并发上限（漫画单页几百 KB，3 路并发在移动网络上收益最高、也最不容易被限速） */
 export const MANGA_DEFAULT_CONCURRENCY: number = 3;
 
 /** 默认重试次数（不含首次）；1 次足够覆盖握手抖动，再差就是源站问题 */
 export const MANGA_DEFAULT_MAX_RETRIES: number = 1;
+
+/** 私网/回环地址字面量判定（与 HttpClient.validateUrl 口径一致），供直连 fetcher 复用 */
+function isPrivateUrl(url: string): boolean {
+  const lower: string = url.toLowerCase();
+  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+    return true;
+  }
+  const rest: string = lower.substring(lower.indexOf('://') + 3);
+  const cut: number = rest.search(/[/\?#]/);
+  let host: string = cut >= 0 ? rest.substring(0, cut) : rest;
+  const at: number = host.indexOf('@');
+  if (at >= 0) {
+    host = host.substring(at + 1);
+  }
+  const colon: number = host.indexOf(':');
+  if (host.startsWith('[')) {
+    const end: number = host.indexOf(']');
+    host = end > 0 ? host.substring(1, end) : host;
+  } else if (colon >= 0) {
+    host = host.substring(0, colon);
+  }
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' ||
+    host === '169.254.169.254' || host === 'metadata.google.internal' ||
+    host.startsWith('127.') || host.startsWith('10.') || host.startsWith('192.168.') ||
+    host.startsWith('169.254.') || host.startsWith('172.');
+}
 
 /** 默认重试退避基数（ms），第 n 次重试等 n * base */
 export const MANGA_DEFAULT_RETRY_DELAY_MS: number = 200;
@@ -99,14 +126,24 @@ export class HttpMangaImageFetcher implements MangaImageFetcher {
       const headerRecord: Record<string, string> = {};
       headerRecord['User-Agent'] = this.userAgent;
       headerRecord['Accept'] = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
-      if (this.referer.length > 0) {
+      // 「去除 Referer」开关：不写显式 Referer，也剥离书源自带的 Referer 头
+      const stripReferer: boolean = SettingsBridge.bool(KEY_STRIP_REFERER, false);
+      if (!stripReferer && this.referer.length > 0) {
         headerRecord['Referer'] = this.referer;
       }
       if (headers !== undefined && headers !== null) {
         // Record 有索引签名，可以动态写键；Map.forEach 的第二个参数就是键
         headers.forEach((value: string, key: string) => {
+          if (stripReferer && key.toLowerCase() === 'referer') {
+            return;
+          }
           headerRecord[key] = value;
         });
+      }
+      // 「禁止访问局域网」开关：这个 fetcher 是直连（不走 HttpClient），需自行拦截私网
+      if (SettingsBridge.bool(KEY_BLOCK_PRIVATE_NET, false) && isPrivateUrl(url)) {
+        result.error = '目标为私网/回环地址，已被拦截';
+        return result;
       }
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,

@@ -19,8 +19,10 @@
  *   并发 3、按 URL 哈希落盘到 cache/manga/<书哈希>/<章>/）、缓存进度提示。
  * 未覆盖（如实标注）：双指缩放拖拽、长按保存到相册。
  */
-import { router } from '@kit.ArkUI';
+import { router, window } from '@kit.ArkUI';
 import { AppPrefs } from '../utils/AppPrefs';
+import { SettingsBridge, KEY_MANGA_RIGHT_TO_LEFT, KEY_MANGA_CROP_BORDERS,
+  KEY_MANGA_DOUBLE_PAGE } from '../utils/SettingsBridge';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -92,6 +94,14 @@ struct MangaReaderPage {
   @State private preloadNext: boolean = true;
   /** 图片质量（对照上游 setting.manga.quality）：low / medium / high */
   @State private imageQuality: string = 'high';
+  /** 从右到左阅读（setting.manga.rightToLeft）：翻转图片列表的水平排列 */
+  @State private rightToLeft: boolean = false;
+  /** 自动裁白边（setting.manga.cropBorders）：裁掉扫描件四周留白 */
+  @State private cropBorders: boolean = false;
+  /** 横屏双页（setting.manga.doublePageLandscape）：横屏时两页并排 */
+  @State private doublePageLandscape: boolean = true;
+  /** 当前是否横屏（由窗口尺寸变化更新） */
+  @State private isLandscape: boolean = false;
   /** 加载器（磁盘缓存 + 并发限制 + 前后预取） */
   private loader: MangaLoader | null = null;
   private prefetching: boolean = false;
@@ -100,6 +110,7 @@ struct MangaReaderPage {
 
   aboutToAppear(): void {
     this.loadMangaPrefs();
+    this.detectOrientation();
     const params = router.getParams() as MangaParams;
     if (params !== undefined && params !== null) {
       this.bookUrl = params.bookUrl !== undefined ? params.bookUrl : '';
@@ -293,6 +304,10 @@ struct MangaReaderPage {
   /** 读取漫画阅读偏好 */
   private loadMangaPrefs(): void {
     const ctx = getContext(this);
+    // 漫画布局开关用同步读取（SettingsBridge 缓存已在启动时加载），即时生效
+    this.rightToLeft = SettingsBridge.bool(KEY_MANGA_RIGHT_TO_LEFT, false);
+    this.cropBorders = SettingsBridge.bool(KEY_MANGA_CROP_BORDERS, false);
+    this.doublePageLandscape = SettingsBridge.bool(KEY_MANGA_DOUBLE_PAGE, true);
     AppPrefs.getNumber(ctx, 'setting.manga.preloadNext.b', 1)
       .then((v: number): void => {
         this.preloadNext = v !== 0;
@@ -312,6 +327,24 @@ struct MangaReaderPage {
    * low 用 None（像素化但内存最低）；medium 用 Medium；high 用 High。
    * 注意这控制的是**解码/缩放插值**，不改变网络下载的原图。
    */
+  /** 检测横竖屏：横屏 + 双页开关开启时用两列布局 */
+  private detectOrientation(): void {
+    try {
+      window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+        const props: window.WindowProperties = win.getWindowProperties();
+        this.isLandscape = props.windowRect.width > props.windowRect.height;
+        // 监听旋转，实时切换单页/双页布局
+        win.on('windowSizeChange', (size: window.Size): void => {
+          this.isLandscape = size.width > size.height;
+        });
+      }).catch((): void => {
+        this.isLandscape = false;
+      });
+    } catch (e) {
+      this.isLandscape = false;
+    }
+  }
+
   private interpolation(): ImageInterpolation {
     if (this.imageQuality === 'low') {
       return ImageInterpolation.None;
@@ -367,10 +400,14 @@ struct MangaReaderPage {
                   .interpolation(this.interpolation())
                   .alt($r('app.media.app_icon'))
                   .borderRadius(4)
-                  // 双指缩放 + 缩放后拖拽 + 双击放大/还原（上游 MangaReaderScreen 手势链）
+                  // 「自动裁白边」：开启时放大 4% 并用父容器 clip 裁掉四周扫描留白
+                  // （对有装订白边的扫描页效果明显；无白边页仅轻微裁切）
+                  .clip(this.cropBorders)
                   .scale({
-                    x: this.isZoomed(p.index) ? this.zoomScale : 1,
-                    y: this.isZoomed(p.index) ? this.zoomScale : 1
+                    x: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
+                      * (this.rightToLeft ? -1 : 1),
+                    // 「从右到左」：水平镜像翻转；竖屏条漫下即把页序/画面左右对调
+                    y: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
                   })
                   .translate({
                     x: this.isZoomed(p.index) ? this.zoomDx : 0,
@@ -439,6 +476,8 @@ struct MangaReaderPage {
         }
         .layoutWeight(1)
         .width('100%')
+        // 「横屏双页」：横屏且开关开启时两列并排（lanes=2），否则单列
+        .lanes(this.doublePageLandscape && this.isLandscape ? 2 : 1)
         .padding({ left: 4, right: 4 })
         .scrollBar(BarState.Off)
         .backgroundColor(this.colors.surfaceContainerLow)

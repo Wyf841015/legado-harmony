@@ -43,6 +43,7 @@ import { RuleHost } from '../js/interp/RuleHost';
 import { Codec } from '../../utils/Codec';
 import { JsonUtils } from '../../utils/JsonUtils';
 import { StringUtils } from '../../utils/StringUtils';
+import { SettingsBridge, KEY_STRIP_REFERER } from '../../utils/SettingsBridge';
 import {
   DEFAULT_CONNECT_TIMEOUT,
   DEFAULT_READ_TIMEOUT,
@@ -723,7 +724,13 @@ export class AnalyzeUrl {
     if (this.findHeaderKey('user-agent').length === 0) {
       this.headerMap.set('user-agent', this.userAgent.length > 0 ? this.userAgent : DEFAULT_USER_AGENT);
     }
-    if (this.findHeaderKey('referer').length === 0) {
+    // 「去除 Referer」开关开启时，连兜底注入都不做（HttpClient 层也会再剥离一次，双保险）
+    if (SettingsBridge.bool(KEY_STRIP_REFERER, false)) {
+      const rk: string = this.findHeaderKey('referer');
+      if (rk.length > 0) {
+        this.headerMap.delete(rk);
+      }
+    } else if (this.findHeaderKey('referer').length === 0) {
       let referer: string = this.explicitReferer;
       if (referer.length === 0 && this.autoReferer) {
         referer = this.sourceOrigin.length > 0 ? this.sourceOrigin : AnalyzeUrl.originOf(this.url);

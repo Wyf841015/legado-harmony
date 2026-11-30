@@ -1,3 +1,4 @@
+const __ROOT = require("path").join(__dirname, "..");
 /**
  * java.put / java.get 跨实例共享与降级语义。
  *
@@ -13,7 +14,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
 const ETS = path.resolve(__dirname, '../entry/src/main/ets');
 let pass = 0;

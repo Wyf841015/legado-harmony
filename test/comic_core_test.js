@@ -18,13 +18,15 @@
  * （FakeFetcher / FakeFileUtils），因此断言跑的是真代码路径，不碰真 IO。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
 const nodeCrypto = require('crypto');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 /* ═══════════ 1. 迷你模块加载器（.ets → CommonJS） ═══════════ */
 

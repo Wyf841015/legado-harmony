@@ -17,12 +17,14 @@
  *     这样「开关就地更新不重拉全量」「批量启用」「导入落库」「删除」都能端到端跑通。
  */
 'use strict';
+const __ROOT = require("path").join(__dirname, "..");
+
 
 const fs = require('fs');
 const path = require('path');
-const ts = require('/vol3/1000/hermes/legado-harmony/.compiler/node_modules/ohos-typescript');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
-const ETS = '/vol3/1000/hermes/legado-harmony/entry/src/main/ets';
+const ETS = __ROOT + '/entry/src/main/ets';
 
 /* ═══════════ 1. 迷你模块加载器（.ets → CommonJS） ═══════════ */
 

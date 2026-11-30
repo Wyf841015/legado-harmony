@@ -20,6 +20,7 @@ import { evalJsSync, evalJsStructuredSync } from './interp/JsInterp';
 import { RuleHost } from './interp/RuleHost';
 import { HttpProvider } from './interp/HttpProvider';
 import { SyncHttp, SyncHttpOptions, SyncHttpResult } from '../../utils/SyncHttp';
+import { SettingsBridge, KEY_ENABLE_JS_ENGINE } from '../../utils/SettingsBridge';
 
 /**
  * 同步 @js 求值器。
@@ -45,6 +46,10 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
    */
   evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null,
     sharedVars?: Map<string, string> | null): string {
+    // 「JavaScript 引擎」开关关闭时，@js 段直接返回空串（省内存/避免执行不受信任脚本）
+    if (!SettingsBridge.bool(KEY_ENABLE_JS_ENGINE, true)) {
+      return '';
+    }
     const prepared: Map<string, string> = this.withDefaults(bindings);
     const ruleHost: RuleHost | null = (host === undefined) ? null : host;
     const vars: Map<string, string> | null = (sharedVars === undefined) ? null : sharedVars;
@@ -68,6 +73,9 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
    */
   evalJsStructured(script: string, bindings: Map<string, string>,
     host?: RuleHost | null, sharedVars?: Map<string, string> | null): string {
+    if (!SettingsBridge.bool(KEY_ENABLE_JS_ENGINE, true)) {
+      return '[]';
+    }
     const prepared: Map<string, string> = this.withDefaults(bindings);
     const ruleHost: RuleHost | null = (host === undefined) ? null : host;
     try {

@@ -36,6 +36,8 @@ import {
 } from '../../core/BookSource';
 import { JsonUtils } from '../../utils/JsonUtils';
 import { StringUtils } from '../../utils/StringUtils';
+import { SettingsBridge, KEY_STRICT_RULE_CHECK } from '../../utils/SettingsBridge';
+import { validateBookSourceRules } from '../../rule/engine/RuleValidator';
 
 /** SQLite 绑定参数上限（保守取值） */
 export const SOURCE_MAX_BIND_PARAMETERS: number = 900;
@@ -734,6 +736,13 @@ export class BookSourceRepository {
       source.bookSourceUrl = url;
       if (source.bookSourceName.length === 0) {
         source.bookSourceName = url;
+      }
+      // 「规则严格校验」开关：导入前静态检查规则语法，坏规则直接拒绝并说明原因
+      if (SettingsBridge.bool(KEY_STRICT_RULE_CHECK, false)) {
+        const problems: string[] = validateBookSourceRules(source);
+        if (problems.length > 0) {
+          throw new Error(`书源规则校验未通过（${source.bookSourceName}）：${problems.join('；')}`);
+        }
       }
       // 类型位只认 0..4（文本/音频/漫画/文件/视频），越界按文本处理
       if (source.bookSourceType < BOOK_SOURCE_TYPE_TEXT || source.bookSourceType > BOOK_SOURCE_TYPE_VIDEO) {

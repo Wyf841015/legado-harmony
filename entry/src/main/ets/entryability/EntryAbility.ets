@@ -31,6 +31,8 @@ import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { FileUtils } from '../utils/FileUtils';
 import { CookieStore } from '../net/CookieStore';
 import { SyncHttp, SyncHttpResult } from '../utils/SyncHttp';
+import { initAppLogger, i as logInfo } from '../service/AppLogger';
+import { SettingsBridge, KEY_CACHE_DIR_NAME } from '../utils/SettingsBridge';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -121,11 +123,17 @@ export default class EntryAbility extends UIAbility {
     // 读完把翻页档位广播到 AppStorage，阅读页的 @StorageLink 会自动更新
     PrefsSettingsStore.init(this.context)
       .then((): void => {
+        // 缓存目录名（other.cacheDirName）：重启生效，必须在任何页面读 cacheDir 之前应用
+        FileUtils.setCacheDirName(SettingsBridge.text(KEY_CACHE_DIR_NAME, 'cache'));
         // 设置全部落盘在 preferences 里：启动即加载并应用，否则主题/翻页等重启就回默认
         const vm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
         vm.load();
         vm.applyTheme();
         AppStorage.setOrCreate('readerPageFlipMode', vm.pageFlipIndex());
+        // 详细日志（lab.verboseLog）依赖已加载的设置缓存，必须在 init 之后启动
+        void initAppLogger().then((): void => {
+          logInfo('EntryAbility', 'AppLogger ready');
+        });
       })
       .catch((): void => {
       });
