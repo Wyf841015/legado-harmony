@@ -130,19 +130,26 @@ export struct HIcon {
   @Prop color: ResourceColor = HMOS_FONT_PRIMARY_LIGHT;
 
   build() {
-    // 系统组件：SymbolGlyph（HarmonyOS Symbol 图标，单色渲染跟随主题色）
-    if (hasSymbol(this.name)) {
-      SymbolGlyph(symbolOf(this.name))
-        .fontSize(this.iconSize)
-        .fontColor([this.color])
-        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-        .accessibilityLevel('no')
-    } else {
-      // 兜底：未映射到系统符号的图标继续用 24×24 矢量路径
-      Path({ commands: iconPath(this.name) })
-        .width(this.iconSize)
-        .height(this.iconSize)
-        .fill(this.color)
+    // Stack 包裹并居中：外部给 HIcon 设方形容器（如 36vp 圆形按钮）时，
+    // SymbolGlyph/Path 默认顶左对齐会贴在左上角，导致图标看起来不居中。
+    // Stack 默认 alignContent=Center，能让图标在任意容器尺寸下居中。
+    Stack() {
+      // 系统组件：SymbolGlyph（HarmonyOS Symbol 图标，单色渲染跟随主题色）
+      if (hasSymbol(this.name)) {
+        SymbolGlyph(symbolOf(this.name))
+          .fontSize(this.iconSize)
+          .fontColor([this.color])
+          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          .accessibilityLevel('no')
+      } else {
+        // 兜底：未映射到系统符号的图标继续用 24×24 矢量路径
+        Path({ commands: iconPath(this.name) })
+          .width(this.iconSize)
+          .height(this.iconSize)
+          .fill(this.color)
+      }
     }
+    .width('100%')
+    .height('100%')
   }
 }
