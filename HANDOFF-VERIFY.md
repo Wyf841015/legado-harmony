@@ -353,3 +353,29 @@ $HDC shell aa force-stop com.hermes.legado
 - 未验：V-1、V-7、V-8、V-11；V-2 前台路径；V-3 toast 文案；V-5 的 JSON 内容直读；V-10 正例。
 - 设备上数据被清过（替换规则为空、书源无分组、无 AI 服务商），凡依赖既有数据的项都只能验边界。
 - 深链仍只有 `want.parameters.bookUrl` 通道，`module.json5` 没有 `legado://` scheme，系统级 scheme 唤起依旧不支持。
+
+### 8.4 补充：深链缺口修复 + V-7 实测（2026-12-01 07:48–07:56）
+
+**修掉 §8.3 的深链缺口**（commit `a7391cb`）：
+
+- `module.json5` 给 EntryAbility 加了 `browsable` + `viewData` skill，`uris` 声明 `legado` / `yuedu`。
+- `EntryAbility.stashImportUri()`：`onCreate` 与 `onNewIntent` 都调用，只收这两个 scheme，
+  写入 `AppStorage.pendingImportUri`（防止任意 http 链接被误路由进导入流程）。
+- `BookshelfPage`：`@StorageLink + @Watch` 消费，转交 `OnlineImportPage`（分流逻辑复用该页）。
+
+真机结果：
+
+| 场景 | 结果 |
+|---|---|
+| 冷启动 `legado://import/replaceRule?src=...` | **通过**：直接落到「导入替换规则」页，页面显示的规则地址与传入一致；假 URL 返回 404 属预期 |
+| 冷启动 `yuedu://import/addToBookshelf?src=...` | **通过**：直达书籍详情页（走 OnlineImportPage → BookSourcePage(openBookUrl)），假 URL 显示「详情加载失败 404」 |
+| 应用已在前台时再次 `aa start -U` | **未复现**：系统日志只有 `startSceneFromOther`（当作切回前台），应用侧没有 onNewIntent 记录，界面未跳转。真机上「前台收新深链」这条路径仍未验证 |
+
+**V-7 搜索范围按分组**：**通过**
+
+- 搜索页确实出现「范围」行（设备上有分组，符合"有分组才出现"的预期）。
+- 选「分组：【0.自制】」后，行文案变为 `分组：【0.自制】`。
+- 输入关键词发起搜索，进度显示 **`1/1 源`**，失败书源为 `🔞🎨丽图·污漫画`（该分组成员）——
+  全库 3754 个书源里只跑了 1 个，**范围过滤确实生效**，不是只改了文案。
+- **未验**：选「全部书源」时是否恢复全量（会向 3700+ 源发请求，没敢在真机触发）；
+  「一个分组都没有时整行不显示」也未构造数据验证。
