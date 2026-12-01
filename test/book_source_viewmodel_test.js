@@ -60,6 +60,11 @@ function loadEts(file) {
   const req = (spec) => {
     const target = resolveEts(file, spec);
     if (target === null) {
+      // VM 新增在线体检服务后，import 链会触到 @kit.* / libentry.so。
+      // 这些只在线体检运行时用，VM 单测不调用，给空对象即可。
+      if (typeof spec === 'string' && (spec.startsWith('@kit.') || spec.endsWith('.so'))) {
+        return {};
+      }
       return require(spec);
     }
     if (STUBS[target] !== undefined) {
@@ -807,6 +812,35 @@ console.log('\n[7] 权重：设权重 / 上移下移 / 排序联动');
   eq(vm.rows[0].bookSourceUrl, 'u://1', '置顶后排第一');
   eq(await vm.moveToEdge('u://1', false), true, '置底');
   eq(vm.rows[vm.rows.length - 1].bookSourceUrl, 'u://1', '置底后排最后');
+}
+
+/* ═══════════ 13b. 拖拽排序：任意位置移动 ═══════════ */
+console.log('\n[7b] 拖拽排序：moveSourceTo');
+{
+  const repo = makeFakeRepository([
+    src('u://1', 'A源', '', 0, 1, true),
+    src('u://2', 'B源', '', 0, 2, true),
+    src('u://3', 'C源', '', 0, 3, true),
+    src('u://4', 'D源', '', 0, 4, true),
+  ]);
+  const vm = new BookSourceViewModel(repo);
+  await vm.loadSources();
+  vm.setSortMode(SourceSortMode.CUSTOM_ORDER);
+  eqArray(urlsOf(vm.rows), ['u://1', 'u://2', 'u://3', 'u://4'], '初始手动顺序');
+
+  eq(await vm.moveSourceTo('u://4', 'u://1'), true, '末行拖到首行 → true');
+  eqArray(urlsOf(vm.rows), ['u://4', 'u://1', 'u://2', 'u://3'], '拖拽后顺序');
+  eq(repo.store.get('u://4').customOrder, 1, '被拖行 customOrder=1');
+  eq(repo.store.get('u://3').customOrder, 4, '顺延行 customOrder=4');
+  eq(repo.calls.updateSourceOrders, 1, '整批只落库一次');
+
+  eq(await vm.moveSourceTo('u://2', 'u://3'), true, '中间两行互换');
+  eqArray(urlsOf(vm.rows), ['u://4', 'u://1', 'u://3', 'u://2'], '再次拖拽顺序');
+  eq(repo.calls.updateSourceOrders, 2, '第二次拖拽也落库一次');
+
+  eq(await vm.moveSourceTo('u://1', 'u://1'), false, '拖到自己 → false');
+  eq(await vm.moveSourceTo('u://不存在', 'u://1'), false, '源不存在 → false');
+  eq(await vm.moveSourceTo('u://1', 'u://不存在'), false, '目标不存在 → false');
 }
 
 /* ═══════════ 14. 多选：全选 / 反选 / 裁剪 / 批量 ═══════════ */

@@ -63,6 +63,9 @@ import {
 } from '../backup/BookSourceChecker';
 import { FileUtils } from '../utils/FileUtils';
 import { StringUtils } from '../utils/StringUtils';
+import {
+  OnlineCheckConfig, OnlineCheckRow, OnlineSourceChecker, onlineCheckLabel
+} from '../service/OnlineSourceChecker';
 
 /* ═══════════════════════ 常量 ═══════════════════════ */
 
@@ -583,6 +586,30 @@ export class BookSourceViewModel {
   checkInfoLines: SourceIssueLine[] = [];
   checkErrorExpanded: boolean = true;
   checkWarningExpanded: boolean = false;
+
+  /* ── 在线体检面板（service/OnlineSourceChecker 的状态；同样保持扁平） ── */
+
+  onlineCheckPanelVisible: boolean = false;
+  onlineCheckBusy: boolean = false;
+  onlineCheckRan: boolean = false;
+  onlineSettingsLoaded: boolean = false;
+  /** 每次完成一个源就整体替换数组，@Observed 才会刷新 */
+  onlineCheckLines: string[] = [];
+  onlineCheckSummaryText: string = '';
+  onlineCheckDone: number = 0;
+  onlineCheckTotal: number = 0;
+  /** 配置字段（不存嵌套对象：@Observed 不观察对象内层，改完不会重绘） */
+  onlineTimeoutSeconds: number = 15;
+  onlineThreadCount: number = 4;
+  onlineQuickMode: boolean = true;
+  onlineKeyword: string = '斗破';
+  onlineLimit: number = 20;
+  onlineCheckDomain: boolean = false;
+  onlineCheckSearch: boolean = true;
+  onlineCheckDiscovery: boolean = true;
+  onlineCheckInfo: boolean = true;
+  onlineCheckCategory: boolean = true;
+  onlineCheckContent: boolean = true;
   checkInfoExpanded: boolean = false;
 
   /* ── 导入 ── */
@@ -1072,6 +1099,19 @@ export class BookSourceViewModel {
     return true;
   }
 
+  /**
+   * 拖拽排序：把 fromUrl 移到 toUrl 的位置，整批重编号 customOrder 落库。
+   * 复用 renumberByVisibleOrder —— 它与相邻上下移的唯一差别是目标索引任意。
+   */
+  async moveSourceTo(fromUrl: string, toUrl: string): Promise<boolean> {
+    const from: number = this.rowIndexOf(fromUrl);
+    const to: number = this.rowIndexOf(toUrl);
+    if (from < 0 || to < 0 || from === to) {
+      return false;
+    }
+    return this.renumberByVisibleOrder(from, to);
+  }
+
   /** 置顶 / 置底 */
   async moveToEdge(sourceUrl: string, toTop: boolean): Promise<boolean> {
     const source: BookSource | null = this.findSource(sourceUrl);
@@ -1530,6 +1570,149 @@ export class BookSourceViewModel {
       return;
     }
     this.checkPanelVisible = true;
+  }
+
+  /* ═══════════ 在线体检（真发网络请求） ═══════════ */
+
+  /** 页面 aboutToAppear 调一次：读回上次配置（不在构造里调，避免 Node 单测碰 preferences） */
+  initOnlineCheckSettings(): void {
+    if (this.onlineSettingsLoaded) {
+      return;
+    }
+    this.onlineSettingsLoaded = true;
+    const c: OnlineCheckConfig = OnlineCheckConfig.load();
+    this.onlineTimeoutSeconds = c.timeoutSeconds;
+    this.onlineThreadCount = c.threadCount;
+    this.onlineQuickMode = c.quickMode;
+    this.onlineKeyword = c.keyword;
+    this.onlineLimit = c.limit;
+    this.onlineCheckDomain = c.checkDomain;
+    this.onlineCheckSearch = c.checkSearch;
+    this.onlineCheckDiscovery = c.checkDiscovery;
+    this.onlineCheckInfo = c.checkInfo;
+    this.onlineCheckCategory = c.checkCategory;
+    this.onlineCheckContent = c.checkContent;
+  }
+
+  /** 按 key 读检查项开关（UI ForEach 用） */
+  onlineCheckFlag(key: string): boolean {
+    switch (key) {
+      case 'domain': return this.onlineCheckDomain;
+      case 'search': return this.onlineCheckSearch;
+      case 'discovery': return this.onlineCheckDiscovery;
+      case 'info': return this.onlineCheckInfo;
+      case 'category': return this.onlineCheckCategory;
+      case 'content': return this.onlineCheckContent;
+      default: return false;
+    }
+  }
+
+  /** 按 key 写检查项开关（顶层字段赋值，@Observed 能感知） */
+  setOnlineCheckFlag(key: string, value: boolean): void {
+    switch (key) {
+      case 'domain': this.onlineCheckDomain = value; break;
+      case 'search': this.onlineCheckSearch = value; break;
+      case 'discovery': this.onlineCheckDiscovery = value; break;
+      case 'info': this.onlineCheckInfo = value; break;
+      case 'category': this.onlineCheckCategory = value; break;
+      case 'content': this.onlineCheckContent = value; break;
+      default: break;
+    }
+  }
+
+  openOnlineCheckPanel(): void {
+    this.initOnlineCheckSettings();
+    this.onlineCheckPanelVisible = true;
+  }
+
+  hideOnlineCheckPanel(): void {
+    this.onlineCheckPanelVisible = false;
+  }
+
+  cancelOnlineCheck(): void {
+    OnlineSourceChecker.cancel();
+    this.onlineCheckBusy = false;
+    this.onlineCheckSummaryText = '已取消';
+  }
+
+  /** 扁平配置 → 服务层配置；同时落盘，下次打开沿用 */
+  private buildOnlineCheckConfig(): OnlineCheckConfig {
+    const c: OnlineCheckConfig = new OnlineCheckConfig();
+    c.timeoutSeconds = this.onlineTimeoutSeconds;
+    c.threadCount = this.onlineThreadCount;
+    c.quickMode = this.onlineQuickMode;
+    c.keyword = this.onlineKeyword;
+    c.limit = this.onlineLimit;
+    c.checkDomain = this.onlineCheckDomain;
+    c.checkSearch = this.onlineCheckSearch;
+    c.checkDiscovery = this.onlineCheckDiscovery;
+    c.checkInfo = this.onlineCheckInfo;
+    c.checkCategory = this.onlineCheckCategory;
+    c.checkContent = this.onlineCheckContent;
+    return c;
+  }
+
+  /** 跑在线体检；进度回调直接写扁平字段，页面只绑属性 */
+  async runOnlineCheck(selectedOnly: boolean): Promise<void> {
+    if (this.onlineCheckBusy) {
+      return;
+    }
+    this.initOnlineCheckSettings();
+    let targets: BookSource[] = selectedOnly && this.selectedUrls.length > 0
+      ? this.selectedSources() : this.sources.slice();
+    if (targets.length === 0) {
+      targets = this.sources.slice();
+    }
+    if (targets.length === 0) {
+      this.onlineCheckSummaryText = '没有可体检的书源';
+      this.onlineCheckPanelVisible = true;
+      return;
+    }
+    const cfg: OnlineCheckConfig = this.buildOnlineCheckConfig();
+    if (!cfg.anyEnabled()) {
+      this.onlineCheckSummaryText = '至少打开一个检查项';
+      this.onlineCheckPanelVisible = true;
+      return;
+    }
+    cfg.save();
+    this.onlineCheckBusy = true;
+    this.onlineCheckRan = true;
+    this.onlineCheckLines = [];
+    this.onlineCheckDone = 0;
+    this.onlineCheckTotal = cfg.limit > 0 && cfg.limit < targets.length
+      ? cfg.limit : targets.length;
+    this.onlineCheckSummaryText = '正在在线体检…';
+    try {
+      const summary = await OnlineSourceChecker.check(targets, cfg,
+        (done: number, total: number, row: OnlineCheckRow): void => {
+          this.onlineCheckDone = done;
+          this.onlineCheckTotal = total;
+          const lines: string[] = this.onlineCheckLines.slice();
+          lines.push(BookSourceViewModel.onlineRowText(done, total, row));
+          this.onlineCheckLines = lines;
+        });
+      this.onlineCheckDone = summary.total;
+      this.onlineCheckTotal = summary.total;
+      this.onlineCheckSummaryText = summary.line();
+    } catch (raw) {
+      this.onlineCheckSummaryText = '在线体检失败：' + BookSourceViewModel.reasonOf(raw);
+    } finally {
+      this.onlineCheckBusy = false;
+    }
+  }
+
+  /** 单行结果文本（纯函数，单测可直接喂 row） */
+  static onlineRowText(done: number, total: number, row: OnlineCheckRow): string {
+    let marks: string = '';
+    let fail: string = '';
+    for (let i = 0; i < row.items.length; i++) {
+      const it = row.items[i];
+      marks += it.status === 'pass' ? '✓' : (it.status === 'fail' ? '✗' : '-');
+      if (it.status === 'fail' && fail.length === 0) {
+        fail = ` ${onlineCheckLabel(it.key)}=${it.detail}`;
+      }
+    }
+    return `${done}/${total} ${marks} ${row.sourceName}${fail}`;
   }
 
   /** 体检摘要文案 */

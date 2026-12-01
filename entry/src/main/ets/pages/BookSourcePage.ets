@@ -70,6 +70,7 @@ import {
 } from '../core/SourceMatcher';
 import { scanQrCode, ScanOutcome } from '../service/QrScanner';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { ONLINE_CHECK_KEYS, onlineCheckLabel } from '../service/OnlineSourceChecker';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
 
@@ -139,6 +140,8 @@ struct BookSourcePage {
   @State private vm: BookSourceViewModel = new BookSourceViewModel(tryRepository());
   /** 书源列表数据源：书源可达上千条，必须 LazyForEach（只建可视区 + 少量缓冲） */
   private rowSource: ArrayDataSource<SourceRow> = new ArrayDataSource<SourceRow>([], (): SourceRow => new SourceRow());
+  /** 拖拽排序的源行 URL（同页传递，不走 UnifiedData；仅手动顺序模式可用） */
+  private dragSourceUrl: string = '';
   @State private importDetailExpanded: boolean = false;
   /** 选中的本地书源文件 URI（有值时导入走文件读取，不进输入框） */
   @State private pickedSourceUri: string = '';
@@ -159,6 +162,8 @@ struct BookSourcePage {
   /* ═══════════ 生命周期 ═══════════ */
 
   aboutToAppear(): void {
+    // 在线体检配置从设置存储读回（不在 VM 构造里读，避免 Node 单测碰 preferences）
+    this.vm.initOnlineCheckSettings();
     // 订阅页「一键导入」链接 / 扫码深链带 qrImport 进来：预填地址并打开导入面板，
     // 让用户自行选覆盖策略（与上游 OnLineImportActivity → BookSourceManage 一致）。
     const params: ESObject = router.getParams();
@@ -504,6 +509,7 @@ struct BookSourcePage {
         ToastHelper.short(up ? '已经在最前面' : '已经在最后面');
         return;
       }
+      this.syncRows();
       ToastHelper.short(up ? '上移一位' : '下移一位');
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -514,7 +520,32 @@ struct BookSourcePage {
     const task: Promise<boolean> = this.vm.moveToEdge(url, toTop);
     task.then((): void => {
       this.closeActionSheet();
+      // vm.rows 被整体替换，LazyForEach 只认 rowSource —— 必须同步，否则列表不动
+      this.syncRows();
       ToastHelper.short(toTop ? '已置顶' : '已置底');
+    }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 只有「手动顺序」排序模式、非多选态才显示拖拽把手 */
+  private canDragRows(): boolean {
+    return this.vm.sortMode === SourceSortMode.CUSTOM_ORDER && !this.vm.isEditMode;
+  }
+
+  /** 拖拽落到目标行：把源行移到目标位置，整批重编号落库 */
+  private dropRow(targetUrl: string): void {
+    const src: string = this.dragSourceUrl;
+    this.dragSourceUrl = '';
+    if (src.length === 0 || src === targetUrl) {
+      return;
+    }
+    this.vm.moveSourceTo(src, targetUrl).then((ok: boolean): void => {
+      if (!ok) {
+        return;
+      }
+      this.syncRows();
+      ToastHelper.short('已调整顺序');
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
     });
@@ -913,6 +944,12 @@ struct BookSourcePage {
             }
           },
           {
+            value: '在线体检',
+            action: () => {
+              this.vm.openOnlineCheckPanel();
+            }
+          },
+          {
             value: '扫码导入',
             action: () => {
               this.scanImport();
@@ -1021,6 +1058,9 @@ struct BookSourcePage {
 
       if (this.vm.checkPanelVisible) {
         this.checkOverlay()
+      }
+      if (this.vm.onlineCheckPanelVisible) {
+        this.onlineCheckOverlay()
       }
       if (this.actionSheetVisible) {
         this.actionSheet()
@@ -1179,6 +1219,24 @@ struct BookSourcePage {
   rowItem(row: SourceRow) {
     Column() {
       Row() {
+        // 拖拽把手：只有手动顺序模式、非多选态才出现；长按把手触发拖拽，
+        // 与行本体的 400ms 长按进多选互不干扰。
+        if (this.canDragRows()) {
+          Column() {
+            Text('≡')
+              .fontSize(18)
+              .fontColor(this.secondaryTextColor())
+              .textAlign(TextAlign.Center)
+              .width(24)
+              .height(ROW_MIN_HEIGHT - 16)
+              .draggable(true)
+              .onDragStart((): DragItemInfo => {
+                this.dragSourceUrl = row.bookSourceUrl;
+                return {};
+              })
+          }
+          .justifyContent(FlexAlign.Center)
+        }
         if (this.vm.isEditMode) {
           HIcon({ name: row.isSelected ? 'check' : 'radio', iconSize: 18, color: row.isSelected ? this.colors.primary : this.colors.onSurfaceVariant })
             .width(28)
@@ -1295,6 +1353,9 @@ struct BookSourcePage {
     .width('100%')
     .padding({ top: 8 })
     .backgroundColor(row.isSelected ? this.pressedColor(this.colors.primary) : this.colors.background)
+    .onDrop((): void => {
+      this.dropRow(row.bookSourceUrl);
+    })
   }
 
   /* ── 多选操作栏 ── */
@@ -1683,6 +1744,189 @@ struct BookSourcePage {
                 .width('100%')
                 .padding(PAGE_PADDING)
             }
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Auto)
+      }
+      .width('100%')
+      .height('86%')
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor(this.scrimColor())
+  }
+
+  /* ── 在线体检浮层：执行参数 + 6 项开关 + 进度 + 结果 ── */
+  @Builder
+  onlineCheckOverlay() {
+    Column() {
+      Column() {
+        Row() {
+          Text('书源在线体检')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Text('关闭')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .padding({ left: 8, right: 8 })
+            .height(CONTROL_HEIGHT)
+            .onClick(() => {
+              this.vm.hideOnlineCheckPanel();
+            })
+        }
+        .width('100%')
+        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12, bottom: 4 })
+
+        Text(this.vm.onlineCheckSummaryText)
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 2 })
+        Text(`进度 ${this.vm.onlineCheckDone}/${this.vm.onlineCheckTotal}`)
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 6 })
+
+        Row() {
+          Text('开始在线体检')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+            .height(CONTROL_HEIGHT)
+            .onClick(() => {
+              if (this.vm.onlineCheckBusy) {
+                return;
+              }
+              this.vm.runOnlineCheck(false).catch((raw: ESObject): void => {
+                this.reportError(raw);
+              });
+            })
+          if (this.vm.onlineCheckBusy) {
+            Text('取消')
+              .fontSize(ROW_META_FONT_SIZE)
+              .fontColor(this.levelColor(0))
+              .height(CONTROL_HEIGHT)
+              .padding({ left: 12, right: 8 })
+              .onClick(() => {
+                this.vm.cancelOnlineCheck();
+              })
+          }
+        }
+        .width('100%')
+        .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+
+        Scroll() {
+          Column() {
+            Column() {
+              Text('执行参数')
+                .fontSize(ROW_META_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+                .margin({ bottom: 4 })
+              Row() {
+                Text('超时(秒)').fontSize(CHIP_FONT_SIZE).width(66)
+                TextInput({ text: `${this.vm.onlineTimeoutSeconds}` })
+                  .type(InputType.Number)
+                  .width(64)
+                  .height(CONTROL_HEIGHT)
+                  .onChange((v: string): void => {
+                    const n: number = Number(v);
+                    if (Number.isFinite(n) && n >= 1 && n <= 120) {
+                      this.vm.onlineTimeoutSeconds = Math.floor(n);
+                    }
+                  })
+                Text('线程').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
+                TextInput({ text: `${this.vm.onlineThreadCount}` })
+                  .type(InputType.Number)
+                  .width(64)
+                  .height(CONTROL_HEIGHT)
+                  .onChange((v: string): void => {
+                    const n: number = Number(v);
+                    if (Number.isFinite(n) && n >= 1 && n <= 16) {
+                      this.vm.onlineThreadCount = Math.floor(n);
+                    }
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              Row() {
+                Text('最多(0=全部)').fontSize(CHIP_FONT_SIZE).width(96)
+                TextInput({ text: `${this.vm.onlineLimit}` })
+                  .type(InputType.Number)
+                  .width(64)
+                  .height(CONTROL_HEIGHT)
+                  .onChange((v: string): void => {
+                    const n: number = Number(v);
+                    if (Number.isFinite(n) && n >= 0 && n <= 10000) {
+                      this.vm.onlineLimit = Math.floor(n);
+                    }
+                  })
+                Text('关键词').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
+                TextInput({ text: this.vm.onlineKeyword })
+                  .width(100)
+                  .height(CONTROL_HEIGHT)
+                  .onChange((v: string): void => {
+                    this.vm.onlineKeyword = v;
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              Row() {
+                Text('快速模式（独立项并发）').fontSize(CHIP_FONT_SIZE).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineQuickMode })
+                  .onChange((v: boolean): void => {
+                    this.vm.onlineQuickMode = v;
+                  })
+              }
+              .width('100%')
+              .height(CONTROL_HEIGHT)
+
+              Text('检查项（✓通过 / ✗失败 / -关闭）')
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+                .margin({ top: 6, bottom: 2 })
+              ForEach(ONLINE_CHECK_KEYS, (key: string) => {
+                Row() {
+                  Text(onlineCheckLabel(key)).fontSize(CHIP_FONT_SIZE).layoutWeight(1)
+                  Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineCheckFlag(key) })
+                    .onChange((v: boolean): void => {
+                      this.vm.setOnlineCheckFlag(key, v);
+                    })
+                }
+                .width('100%')
+                .height(CONTROL_HEIGHT)
+              })
+
+              Divider().color(this.colors.outlineVariant).margin({ top: 8, bottom: 8 })
+              Text('体检结果')
+                .fontSize(ROW_META_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+              ForEach(this.vm.onlineCheckLines, (line: string) => {
+                Text(line)
+                  .fontSize(CHIP_FONT_SIZE)
+                  .fontColor(this.colors.onSurface)
+                  .width('100%')
+                  .padding({ top: 3, bottom: 3 })
+              })
+              if (this.vm.onlineCheckLines.length === 0) {
+                Text('尚未体检，或没有可体检的书源')
+                  .fontSize(CHIP_FONT_SIZE)
+                  .fontColor(this.secondaryTextColor())
+                  .padding(PAGE_PADDING)
+              }
+            }
+            .width('100%')
+            .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
           }
           .width('100%')
         }
