@@ -15,6 +15,7 @@
 
 import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
 import { AppPrefs, PREF_LAST_BACKUP_AT } from '../utils/AppPrefs';
+
 import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION } from '../backup/BackupManager';
 import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
 import { DbProvider } from '../data/db/DbProvider';
@@ -23,6 +24,31 @@ import { BookDao } from '../data/dao/BookDao';
 import { ReplaceRuleDao } from '../data/dao/ReplaceRuleDao';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+
+/**
+ * WebDAV 配置的持久化键。
+ *
+ * baseUrl / username 与 RemoteBookPage **共用同一组键**：同一台 WebDAV 服务器在
+ * 「远程书籍」和「备份与恢复」里是同一个账号，各存一份只会让用户填两遍。
+ * （RemoteBookPage 的注释本来就写着「连接信息沿用备份页保存的值」，
+ *  但备份页此前从未保存过，所以两边一直都没预填。）
+ *
+ * 远端目录必须分开存：备份目录（默认 backup）与书籍目录语义不同，
+ * 共用会让远程书籍页跑进备份目录里去。
+ *
+ * **密码也落盘**（用户明确要求：不想每次填）。处理方式与云 TTS 的
+ * apiKey / secretKey 保持一致 —— 存在应用私有 preferences 里、界面用
+ * InputType.Password 打码、不写日志、不导出：
+ *   · preferences 在应用沙箱内，读取需要应用自身身份
+ *   · 没有另做 AES：Crypto 只有加解密原语、没有密钥管理，硬编码密钥会进仓库，
+ *     属于「看起来安全实际更糟」，不如沿用项目既有的明文落盘 + 界面打码口径
+ * 注意这条键只给备份页用；RemoteBookPage 故意不读它（那里仍是每次手输）。
+ */
+const PREF_WD_BASE_URL: string = 'webdavBaseUrl';
+const PREF_WD_USERNAME: string = 'webdavUsername';
+const PREF_WD_PASSWORD: string = 'webdavPassword';
+const PREF_WD_BACKUP_REMOTE_DIR: string = 'webdavBackupRemoteDir';
+const PREF_WD_BACKUP_DEVICE_NAME: string = 'webdavBackupDeviceName';
 
 /** 数据端口：备份采集 + 恢复落库（默认实现委托 BackupManager + 真实 DAO） */
 export interface BackupDataPort {
@@ -380,6 +406,50 @@ export class BackupViewModel {
   /** 构造后注入（避免改两个构造签名；测试/页面各注各的） */
   setWebDavPort(port: WebDavPort): void {
     this.webDavPort = port;
+  }
+
+  /** 读回上次保存的 WebDAV 连接信息（含密码，密码处理口径见文件头的键名注释） */
+  async loadWebDavPrefs(): Promise<void> {
+    if (this.prefsCtx === null) {
+      return;
+    }
+    try {
+      this.wdBaseUrl = await AppPrefs.getString(this.prefsCtx, PREF_WD_BASE_URL, '');
+      this.wdUsername = await AppPrefs.getString(this.prefsCtx, PREF_WD_USERNAME, '');
+      this.wdPassword = await AppPrefs.getString(this.prefsCtx, PREF_WD_PASSWORD, '');
+      this.wdRemoteDir = await AppPrefs.getString(this.prefsCtx, PREF_WD_BACKUP_REMOTE_DIR, '');
+      this.wdDeviceName = await AppPrefs.getString(this.prefsCtx, PREF_WD_BACKUP_DEVICE_NAME, '');
+    } catch (raw) {
+      this.wdLastError = '读取已保存的 WebDAV 设置失败：'
+        + (raw instanceof Error ? (raw as Error).message : `${raw}`);
+    }
+  }
+
+  /**
+   * 保存 WebDAV 连接信息（**含密码**）。
+   *
+   * 用户报「WebDAV 设置保存不了」的根因就在这里：这五个字段以前只活在内存里，
+   * 退出页面或重启就没了，而页面上也没有任何保存入口。
+   *
+   * 返回是否写入成功（页面据此给提示，而不是无条件弹「已保存」）。
+   */
+  async saveWebDavPrefs(): Promise<boolean> {
+    if (this.prefsCtx === null) {
+      return false;
+    }
+    try {
+      await AppPrefs.setString(this.prefsCtx, PREF_WD_BASE_URL, this.wdBaseUrl.trim());
+      await AppPrefs.setString(this.prefsCtx, PREF_WD_USERNAME, this.wdUsername.trim());
+      // 密码不做 trim：首尾空格有可能是密码的一部分（坚果云等应用密码常带特殊尾部字符）
+      await AppPrefs.setString(this.prefsCtx, PREF_WD_PASSWORD, this.wdPassword);
+      await AppPrefs.setString(this.prefsCtx, PREF_WD_BACKUP_REMOTE_DIR, this.wdRemoteDir.trim());
+      await AppPrefs.setString(this.prefsCtx, PREF_WD_BACKUP_DEVICE_NAME, this.wdDeviceName.trim());
+      return true;
+    } catch (raw) {
+      this.wdLastError = '保存 WebDAV 设置失败：'
+        + (raw instanceof Error ? (raw as Error).message : `${raw}`);
+      return false;
+    }
   }
 
   /** 表单 → 配置（trim + 校验；message 空 = 合法） */

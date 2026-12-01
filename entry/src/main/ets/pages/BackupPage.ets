@@ -58,6 +58,32 @@ struct BackupPage {
     this.vm.setPrefsContext(getContext(this) as common.UIAbilityContext);
     // 装配 WebDAV 端口：之前只在测试里注入过，生产链路恒提示「WebDAV 未装配」（P1）
     this.vm.setWebDavPort(new DefaultWebDavPort());
+    // 回填上次保存的 WebDAV 连接信息（含密码，处理口径见 BackupViewModel 键名注释）
+    this.vm.loadWebDavPrefs().catch((raw: ESObject): void => {
+      console.warn('[BackupPage] 读取 WebDAV 设置失败: ' + `${raw}`);
+    });
+  }
+
+  /**
+   * 测试连接：连通后顺手把非凭据字段存下来。
+   *
+   * 先 toast 再 await 的老写法会把上一次的结果当成这一次的提示（wdCheckMessage 还没更新），
+   * 这里改成拿到结果再提示，并且只在真正连通（wdChecked）时才写入 preferences ——
+   * 连不上说明地址/账号大概率是错的，存下来只会把错值固化。
+   */
+  private async runWebDavCheck(): Promise<void> {
+    ToastHelper.short('连接中…');
+    await this.vm.webDavCheck();
+    ToastHelper.short(this.vm.wdCheckMessage.length > 0 ? this.vm.wdCheckMessage : '连接完成');
+    if (this.vm.wdChecked) {
+      await this.vm.saveWebDavPrefs();
+    }
+  }
+
+  /** 手动保存（不等测试连接；填完就走也不该丢） */
+  private async doSaveWebDavPrefs(): Promise<void> {
+    const ok: boolean = await this.vm.saveWebDavPrefs();
+    ToastHelper.short(ok ? 'WebDAV 设置已保存' : '保存失败，请重试');
   }
 
   /** 页面上的 4 个勾选 → vm.backupScope（备份前置一次即可） */
@@ -353,11 +379,15 @@ struct BackupPage {
                   .fontColor($r('app.color.text1'))
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
-                    this.vm.webDavCheck();
-                    ToastHelper.short(this.vm.wdCheckMessage.length > 0
-                      ? this.vm.wdCheckMessage : '连接中…');
-                  })
+                  .onClick((): void => { this.runWebDavCheck(); })
+                Button('保存设置', { type: ButtonType.Normal })
+                  .height(40).layoutWeight(1).borderRadius(20)
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                  .backgroundColor($r('app.color.fill'))
+                  .fontColor($r('app.color.text1'))
+                  .enabled(!this.vm.busy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                  .onClick((): void => { this.doSaveWebDavPrefs(); })
                 Button('上传备份', { type: ButtonType.Normal })
                   .height(40).layoutWeight(1).borderRadius(20)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -404,7 +434,7 @@ struct BackupPage {
             .borderRadius(16)
 
             // ── 说明 ──
-            Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 凭据只保存在本进程内，重启需重新填写。')
+            Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 的地址 / 账号 / 密码 / 远端目录 / 设备名都会保存，下次进入自动填好。密码存在应用私有目录内，界面以圆点遮码显示，不写日志、不随备份导出。')
               .fontSize(12).fontColor($r('app.color.text3'))
               .width('100%').margin({ top: 16 }).lineHeight(18)
           }
