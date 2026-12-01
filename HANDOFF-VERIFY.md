@@ -236,14 +236,16 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 | 拖拽排序 | ✅ 代码已做（拖拽把手 + `moveSourceTo` 整批重编号，§13.2），**把手手感待真机** |
 | `concurrentRate` 并发压测 | 代码已落地（§12.3），真实书源 limit/interval 是否生效仍需真机确认 |
 
-### 4.3 P3 大件（全部未动）
+### 4.3 P3 大件（代码已全部落地，见 §14；真机手感/联网效果待验）
 
-- AI 流式输出 + 工具调用确认 + 阅读上下文 — 代码注释明写「不在 VM 里拼 SSE，`provider.chat()` 是非流式完整回复」
-- 阅读器菜单扩展（`ReaderPage.ets` grep `menuItem` = 0）
-- 阅读记录三视图（`ReadRecordPage.ets` 存在，但 `viewMode/byBook/byDay/bySession` = 0）
-- ~~系统级深链~~ → 已做（见 §8.4，commit `a7391cb`：`module.json5` 已声明 `legado`/`yuedu` scheme）
-- 书源/订阅源编辑页 Tab 化 + 调试/变量/登录菜单
-- 段评气泡包管理（ZIP 导入导出）、云 TTS 音色池与导入导出
+| 项 | 状态 |
+|---|---|
+| AI 流式输出 + 工具调用确认 + 阅读上下文 | ✅ 代码已做（前端分段显示 + function calling 两轮确认链 + system 上下文注入，§14.6/§14.7） |
+| 阅读器菜单扩展 | ✅ 代码已做（底栏「更多」→ AI 对话/书源调试/阅读概览，§14.3） |
+| 阅读记录三视图 | ✅ 代码已做（按书/按天/按会话，§14.2） |
+| ~~系统级深链~~ | ✅ 已做（见 §8.4，commit `a7391cb`：`module.json5` 已声明 `legado`/`yuedu` scheme） |
+| 书源/订阅源编辑页 Tab 化 + 调试/变量/登录菜单 | ✅ 代码已做（分段 + 更多菜单，§14.5） |
+| 段评气泡包管理（ZIP 导入导出）、云 TTS 音色池与导入导出 | ✅ 代码已做（§14.4 / §14.1） |
 
 ---
 
@@ -649,3 +651,88 @@ $HDC shell aa force-stop com.hermes.legado
 3. 手动顺序模式下拖把手：落点是否准确、松手后列表是否刷新、重启后顺序是否保留。
 4. 拖拽把手与长按进多选是否互不误触。
 5. （设备当前未连接：`hdc list targets` 为空；接入后按 §0 流程签名装包再验。）
+
+---
+
+## 14. P3 大件批量落地（2026-12-01 11:20–12:10）
+
+本轮把 §4.3 的 6 项 P3 大件全部落地为代码（真机手感/联网效果仍按 §4.3 表备注待验）。
+统一判据：`assembleHap` BUILD SUCCESSFUL；各批次单测见下。
+
+### 14.1 云 TTS 引擎与音色池导入导出（commit `5dad04c`）
+- 新增 `viewmodel/CloudTtsIo.ets`：纯函数，导出 `legado-cloud-tts` v1 格式；
+  **密钥 apiKey/secretKey 一律不写进导出文件**，导入时同 id 覆盖保留本机原有密钥。
+- `CloudTtsEnginesPage` 顶栏加「导入」「导出」，走 `DocumentViewPicker`；
+  读取用 `fs.statSync + readSync + new Uint8Array(buf.slice(0,readLen))` 再解码。
+- 验证：`cloud_tts_io_test.js` **30/30 通过**（密钥不外泄/坏项跳过/裸数组/往返）。
+
+### 14.2 阅读记录三视图（commit `409e593`）
+- `ReadRecordViewModel` 三常量 `VIEW_BOOK/DAY/SESSION` + `setViewMode()` +
+  `rebuildDayRowsOf()/rebuildSessionRowsOf()/rebuildDayRows()/rebuildSessionRows()`，
+  基于 `readRecord`（按书）/ `readRecordDetail`（按天）/ `readRecordSession`（按会话）三张表。
+- `ReadRecordPage` 顶栏三视图切换条；按天视图点击不跳书，按书/按会话可跳阅读页；
+  多选 checkbox 只在按书视图出现。
+- 验证：`read_record_viewmodel_test.js` **43/43 通过**（行模型/按天聚合/按会话聚合/切换/空数据）。
+
+### 14.3 阅读器底栏「更多」菜单 + AI 阅读上下文（commit `4d2d107`）
+- `ReaderPage` 底栏加 `TOOL_MORE`，`bindMenu` 三项：AI 对话（带当前章节）/
+  书源调试 / 阅读概览。
+- AI 上下文：跳转时把 `bookUrl/bookName/bookAuthor/chapterIndex/chapterTitle` 带给
+  `AiChatPage`，VM 的 `setReadingContext()` 注入为 `system` 消息（不落库），
+  `withReadingContext()` 前置到历史；无上下文时行为完全不变。
+- 验证：`ai_reading_context_test.js` **20/20 通过**（默认无上下文/注入/作者章节缺省/仅 url）。
+
+### 14.4 段评气泡包 ZIP 导入导出（commit `d162643`）
+- `service/BubblePackageManager.ets`：包名只允许 `[A-Za-z0-9_-]`，拒绝路径穿越；
+  每包必须有合法 `style.json`；先解到 staging，全部校验通过再替换正式目录。
+  `zlib.compressFile/decompressFile` 打包解包，删除走 `FileUtils.deletePath(path,true)`。
+- `SettingsBubblePage` 加「导入/导出气泡包 ZIP」按钮。
+- 验证：`bubble_package_test.js` **16/16 通过**（包名安全 + 清单校验）。
+
+### 14.5 书源/订阅源编辑页分段 + 调试/登录/变量菜单（commit `03ed5a5`）
+- `BookSourceEditPage` 由单页平铺改为基础/规则/高级分段，顶栏「更多」含
+  调试此源 / 登录 / 变量；变量写入 `SourceVariableStore.of(sourceUrl).set()`。
+- `RssSourceEditPage` 分基本/发现/条目/正文，顶栏更多含调试/登录。
+- 路由把 `sourceUrl/sourceKey` 传给调试/登录页（目标页是否已消费参数见 §14.8 待办）。
+
+### 14.6 AI 回复前端分段显示（commit `1548823`）
+- 底层 `provider.chat()` 仍是一次返回完整 body，**不伪装真流式**：VM 把落库后的
+  助手气泡文本逐帧展开（`streamReply()` ~40 帧 / 30ms），停止生成时
+  `finishStream()` 清定时器并补全为完整文本，不落半截、不丢内容。
+- 验证：`ai_stream_display_test.js` **19/19 通过**（分段递增/只改目标气泡/补全/空文本/幂等）。
+
+### 14.7 AI 工具调用确认全链路（commit `0522e28`）
+对齐上游 `AiToolRepository` 的 function calling + `confirmationRequiredTools`（8 个写入类需确认）：
+- **`ai/AiToolCalling.ets`**（新）：工具模型/名常量/确认判定/`tool_calls` 解析
+  （标准/扁平/字符串/脏数据）/ tools 序列化/实参摘要。零网络依赖。
+- **`ai/AiProvider.ets`**：`ChatRequest.tools` + `ChatResponse.toolCalls`；
+  `jsonMessages` 支持 `role:'tool'`（带 `tool_call_id`）与 assistant `tool_calls` 回灌；
+  非流式与 SSE 分片（按 index 归并 name/arguments 片段）都解析 `tool_calls`；
+  有工具调用时 text 为空不再误报「空内容」。
+- **`ai/AiToolExecutor.ets`**（新）：把 **7 个本工程已接 DAO 的工具**分派到真实实现——
+  `search_books`/`get_book_detail`（BookDao）、`get_reading_stats`（ReadRecordDao）、
+  `search_bookmarks`（BookmarkDao）、`list_book_chapters`（BookChapterDao）、
+  `get_chapter_content`（ChapterCache，不联网）、`save_ai_artifact`（写入 ai_artifacts 表）。
+  **诚实标注**：上游另外 15 个工具（章节窗口/人物图谱/记忆等）需额外 DAO，
+  不加入 `availableTools()` → 模型看不到，就不会点到执行不了的工具。
+- **`AiChatViewModel`**：两轮编排——第一轮模型返回 tool_calls 后，只读工具立即执行，
+  写入工具放 `pendingTools` 挂起（`awaitingToolConfirm`）；用户「允许」→
+  `confirmTools()` 执行写入， 「拒绝」→ `rejectTools()` 回灌拒绝信息；
+  第二轮把 assistant tool_calls + 每条 tool 结果按 OpenAI 协议回灌模型生成最终回复。
+  停止生成/切会话时 `cancelPendingTools()` 丢弃挂起，**未确认绝不写库**。
+- **`AiChatPage`**：消息列表加确认卡片（工具名 + 实参摘要 + 拒绝/允许），
+  挂起时发送按钮提示先处理确认，避免两轮请求交错。
+- 验证：`prompt_builder_test` 350 + `ai_provider_test` 246 + `chat_session_test` 139 +
+  `ai_tool_calling_test` **66/66** + `ai_tool_flow_test` **33/33**（全部 0 失败）；
+  `assembleHap` BUILD SUCCESSFUL。
+
+### 14.8 待真机验证 / 后续待办（本批）
+1. 云 TTS 导入导出选择器：密钥保留策略在真机文件权限下是否如预期。
+2. 阅读记录三视图切换、按天点击行为、多选 checkbox 显隐。
+3. 阅读器「更多」三项跳转；AI 对话页顶部阅读上下文提示是否正确显示。
+4. 气泡包 ZIP 导入：路径穿越包/缺 style.json 包是否被正确拒绝；合法包是否生效。
+5. 编辑页分段与更多菜单（调试/登录/变量）跳转；**确认 `SourceDebugPage`/`SourceLoginPage`
+   是否真正消费 `sourceUrl/sourceKey` 路由参数**（§14.5 遗留，未消费则补）。
+6. AI 工具调用真机端：配一个支持 function calling 的模型，实测只读工具查书架、
+   写入工具确认卡片、拒绝路径；`hdc list targets` 当前为空，接入后按 §0 签名装包。
+7. 全量单测曾有的 3 个既有失败（拼音排序 ×2、缺 DejaVuSerif-Bold.ttf ×1）与本批无关。
