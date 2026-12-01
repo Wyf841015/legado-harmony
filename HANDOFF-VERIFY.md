@@ -476,5 +476,42 @@ $HDC shell aa force-stop com.hermes.legado
 
 - **锁屏卡片外观**：本轮用媒体键证明了播控链路，但没截到锁屏/控制中心的媒体卡片
   （自动化下拉手势会把应用切到后台）。
-- **后台持续播放**：切后台/锁屏后长时间不断播，需要单独做一次长时观察。
+- ~~**后台持续播放**：切后台/锁屏后长时间不断播，需要单独做一次长时观察。~~ → 已于 §11 验证通过。
 - **英文音色 8（Laura）**：UI 已能下载，但未实际下载验证。
+
+---
+
+## 11. 页内朗读改造 + 锁屏后台长播（2026-12-01 09:10–09:25）
+
+### 11.1 阅读页内朗读（不跳独立页）
+- `ReaderPage.openReadAloud()` 不再 `router.pushUrl('pages/ReadAloudPage')`，改为本页创建
+  `ReadAloudSession`；新增 `aloudPlaying / aloudPanelOpen / aloudText / aloudError` 与 FAB 位置状态。
+- 可拖动浮动朗读按钮（FAB），点击展开控制条 `⏮ / ❙❙|▶ / ⏭ / ⚙`；⚙ 跳 `TtsEnginePage` 朗读设置。
+- `paragraphView()` 对 `isAloudParagraph()` 命中的段落加下划线，`onPositionCb` 跟读自动翻页
+  （翻页后 `yOffset:0` 修半截错位）。
+- 两处 ArkUI 坑：`@Builder` 值参不刷新 → 控制条传 `kind`、内部读 `this.aloudPlaying`；
+  拖拽结束补发 click → `onActionEnd/onActionCancel` 记 `fabDragEndAt`，300ms 内忽略 `onClick`。
+- `AppSlider` 拖动时若布局被播放态刷新改变会中断 → 固定当前段卡片高度；加拖动诊断日志。
+
+### 11.2 锁屏后台长播（长时任务保活）
+- 现象：只声明 `module.json5` 的 `backgroundModes:["audioPlayback"]` **不够**，熄屏约 30s 后
+  系统按 `FROZEN_BY_SILENT_PLAYBACK` 冻结，朗读停住。
+- 方案：`MediaSessionBridge.start()` 在 AVSession 激活**之后**申请
+  `backgroundTaskManager.startBackgroundRunning(context, AUDIO_PLAYBACK, wantAgent)`；
+  `destroy()` 里先 `stopBackgroundRunning` 再 deactivate。失败只降级记 `lastError()`。
+- 编译坑：`WantAgent` 是 `@ohos.wantAgent` **模块顶层导出**类型，不是 `wantAgent` 命名空间成员，
+  写 `wantAgent.WantAgent` 报 10505001 → 直接用 `getWantAgent()` 的推断类型，去掉强转。
+  另 `ReadAloudPage` 曾残留一个孤立 `@Builder`（顶栏 builder 方法体被误删），导致重复修饰报错 → 删除。
+
+### 11.3 真机验证（Pura 70 Pro / OH 7.0.0.111 / API26）
+- 朗读启动：阅读页 tap 中部唤起菜单 → tap 右下「朗读」→ 显示「正在朗读」+ 暂停❙❙，全在页内。
+- **长时任务申请成功**：`StartBackgroundRunningSubmit ... background task mode: 2`（AUDIO_PLAYBACK）、
+  `continuousTaskId: 116`、`StartBackgroundRunningExecuteCB ... notification 21`。
+- **锁屏长播通过**（核心）：熄屏后等 40s+（超原 30s 阈值）——
+  - 无 `FROZEN_BY_SILENT_PLAYBACK` 真正执行；只有 `DOZE_BY_SILENT_PLAYBACK` 且带
+    `ERR_HAS_CONTINUOUS_TASK`（因持长时任务跳过 doze），freeze unit `S_0` 表示未冻结。
+  - TTS 熄屏后约 1.5min 仍 `onData` + `synthesis complete`（`requestId: legado14`, `person:13`）。
+  - 应用进程 `S<`（正常睡眠非冻结）；亮屏后仍「正在朗读」+❙❙，无缝继续。
+- **释放**：离开朗读页 → `remove continuous task success, taskId: 116`，不留后台通知。
+- 包：签名包 18273814 bytes / 09:20:42，装机 updateTime 1796088049382（09:20:49）。
+- commit：`2e5ca76`（代码），本文件为对应文档。
