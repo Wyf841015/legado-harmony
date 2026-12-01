@@ -330,8 +330,22 @@ export struct ReaderPage {
   @State private aloudActive: boolean = false;
   /** 是否正在播（浮动按钮图标与播放/暂停切换用） */
   @State private aloudPlaying: boolean = false;
-  /** 当前朗读段落文本（正文划线依据） */
+  /** 当前朗读段落文本（控制条/媒体卡片用；正文划线不用它，见 aloudStart/aloudEnd） */
   @State private aloudText: string = '';
+  /**
+   * 当前朗读段落在**章内**的字符区间 [start, end)（UTF-16 码元）。
+   *
+   * 为什么不用文本包含判断划线：分页器会按高度切开段落，一个段落可能散在两页的多个片段里，
+   * 朗读的句子也可能跨段落边界（含 \n），用 `paragraph.indexOf(spoken)` 在切分后的单页片段里
+   * 经常匹配不到 —— 表现就是「跨页时划线不出来 / 慢半拍」。改用章内偏移区间求交，精确且不受切分影响。
+   */
+  @State private aloudStart: number = -1;
+  @State private aloudEnd: number = -1;
+  /**
+   * 每页每个正文片段对应的章内字符区间 [start, end)，与 pages / currentPageParagraphs 一一对应。
+   * 在 repaginate 里按切分顺序累加生成；非 @State（随 pages 一起被读取，重排时整体替换）。
+   */
+  private pageSegRanges: Array<Array<[number, number]>> = [];
   /** 控制条是否展开 */
   @State private aloudPanelOpen: boolean = false;
   /** 浮动按钮拖拽偏移（相对初始右下角位置） */
@@ -2467,6 +2481,13 @@ export struct ReaderPage {
     };
     listener.onPositionCb = (position: ReadAloudPosition): void => {
       this.aloudText = position.text;
+      // 章内精确区间：划线与翻页都以它为准，跨页切段也不失配
+      this.aloudStart = position.start;
+      this.aloudEnd = position.end;
+      const hit: number = this.countAloudHits();
+      console.info(`[ALOUD-POS] start=${position.start} end=${position.end} `
+        + `pages=${this.pages.length} page=${this.pageIndex} hits=${hit} `
+        + `text=${position.text.substring(0, 12)}`);
       this.pushAloudMediaMetadata(position.chapterTitle);
       // 跟读：朗读走到别的章/别的页时，阅读区跟过去，否则划线漂在看不见的地方
       this.followAloudPosition(position).catch((raw: ESObject): void => {
@@ -2480,6 +2501,8 @@ export struct ReaderPage {
     const session: ReadAloudSession = new ReadAloudSession(listener);
     this.aloudSession = session;
     this.aloudError = '';
+    this.aloudStart = -1;
+    this.aloudEnd = -1;
     const opened: boolean = await session.openBook(this.vm.bookUrl);
     if (!opened) {
       this.stopReadAloud();
@@ -2599,6 +2622,8 @@ export struct ReaderPage {
     this.aloudPlaying = false;
     this.aloudPanelOpen = false;
     this.aloudText = '';
+    this.aloudStart = -1;
+    this.aloudEnd = -1;
     if (session !== null) {
       session.stop();
       session.release().catch((raw: ESObject): void => {
@@ -2628,16 +2653,6 @@ export struct ReaderPage {
     });
   }
 
-  /** 该段落是否正在被朗读（正文划线依据） */
-  private isAloudParagraph(paragraph: string): boolean {
-    const spoken: string = this.aloudText.trim();
-    if (spoken.length === 0 || paragraph.length === 0) {
-      return false;
-    }
-    // 朗读段是按句切的，正文段是整段：用「包含」判断即可（同一段可能跨两句）
-    return paragraph.indexOf(spoken) >= 0;
-  }
-
   /**
    * 朗读位置 → 阅读页位置（跟读）。
    *
@@ -2645,19 +2660,18 @@ export struct ReaderPage {
    * 跨章时先切章再定位（loadChapter 只换数据，必须补 afterChapterLoaded 才会重新分页）。
    */
   private async followAloudPosition(position: ReadAloudPosition): Promise<void> {
-    const spoken: string = position.text.trim();
-    if (spoken.length === 0) {
+    if (position.start < 0) {
       return;
     }
     if (position.chapterIndex >= 0 && position.chapterIndex !== this.vm.chapterIndex) {
       await this.vm.loadChapter(position.chapterIndex, false);
       this.afterChapterLoaded();
     }
-    const idx: number = this.aloudParagraphIndex(spoken);
-    if (idx < 0) {
-      return;
-    }
-    const page: number = this.pageIndexAtCharPos(this.charPosOfParagraph(idx));
+    // 用朗读段的章内起点精确算页号：不能用「段首位置」，因为分页器会切开长段落，
+    // 段首还在上一页时算出的页号 == 当前页，会直接 return，导致读到下一页却不翻页。
+    // position.start 是 SpeechSplitter 在「段落.join('\n')」上的偏移，与分页坐标系一致。
+    const page: number = this.pageIndexAtCharPos(position.start);
+    console.info(`[ALOUD-FOLLOW] start=${position.start} targetPage=${page} curPage=${this.pageIndex}`);
     if (page === this.pageIndex) {
       return;
     }
@@ -2668,27 +2682,6 @@ export struct ReaderPage {
     setTimeout((): void => {
       this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
     }, 40);
-  }
-
-  /** 朗读的那句话落在第几段（找不到返回 -1） */
-  private aloudParagraphIndex(spoken: string): number {
-    const list: string[] = this.vm.paragraphs;
-    for (let i: number = 0; i < list.length; i++) {
-      if (list[i].indexOf(spoken) >= 0) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
-  /** 段落起始字符偏移（分页按字符位置切，定位页号要用） */
-  private charPosOfParagraph(index: number): number {
-    const list: string[] = this.vm.paragraphs;
-    let pos: number = 0;
-    for (let i: number = 0; i < index && i < list.length; i++) {
-      pos += list[i].length;
-    }
-    return pos;
   }
 
   /* ══════════════ 页内朗读 UI ══════════════ */
@@ -3103,7 +3096,8 @@ export struct ReaderPage {
    * 没设的属性不写，避免覆盖主题色。
    */
   @Builder
-  paragraphView(paragraph: string, isTitle: boolean, keyPrefix: string) {
+  paragraphView(paragraph: string, isTitle: boolean, keyPrefix: string,
+    segStart: number = -1, segEnd: number = -1) {
     Column() {
       Text() {
         ForEach(this.vm.highlightSpansOf(paragraph, isTitle), (span: HighlightSpan, i: number) => {
@@ -3131,9 +3125,10 @@ export struct ReaderPage {
       .letterSpacing(this.vm.bodyLetterSpacing())
       .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
       .fontFamily(this.vm.fontFamily)
-      // 正在朗读的这一段加下划线（参考项目也是"念到哪划到哪"，比整段变色干扰小）
+      // 正在朗读的这一段加下划线（参考项目也是"念到哪划到哪"，比整段变色干扰小）。
+      // 用章内偏移区间求交，段被分页切开时跨页两半都能正确命中，不受文本匹配失配影响。
       .decoration({
-        type: this.isAloudParagraph(paragraph) ? TextDecorationType.Underline : TextDecorationType.None,
+        type: this.isAloudRange(segStart, segEnd) ? TextDecorationType.Underline : TextDecorationType.None,
         color: this.vm.accentColor()
       })
       .copyOption(CopyOptions.LocalDevice)
@@ -3367,6 +3362,7 @@ export struct ReaderPage {
       measured = [bodyParas];
     }
     this.pages = measured;
+    this.buildPageSegRanges();
     const total: number = this.totalPages();
     if (keepRatio && total > 1) {
       this.pageIndex = Math.max(0, Math.min(total - 1, Math.round(ratioBefore * (total - 1))));
@@ -3472,6 +3468,75 @@ export struct ReaderPage {
     // 之前为配合顶部预留把它摘掉过，预留取消后必须原样还回来，
     // 否则章节标题在正文里就彻底不见了。
     return all;
+  }
+
+  /**
+   * 构建每页每个片段的章内字符区间，与 pages 一一对应。
+   *
+   * 分页器会按高度切开长段落，切出来的片段之间**没有** \n；而没被切开的相邻段落之间有 \n。
+   * 与其复刻分页器的累加细节，不如拿「整章连接串」当标尺，按顺序对每个片段做 indexOf：
+   * 片段一定是标尺的子串且顺序不变，游标只前进，能精确还原每个片段在章内的 [start, end)。
+   */
+  private buildPageSegRanges(): void {
+    const chapterText: string = this.vm.paragraphs.join('\n');
+    const all: Array<Array<[number, number]>> = [];
+    let cursor: number = 0;
+    for (let i = 0; i < this.pages.length; i++) {
+      const page: string[] = this.pages[i];
+      const ranges: Array<[number, number]> = [];
+      for (let j = 0; j < page.length; j++) {
+        const seg: string = page[j];
+        if (seg.length === 0) {
+          ranges.push([cursor, cursor]);
+          continue;
+        }
+        const found: number = chapterText.indexOf(seg, cursor);
+        const start: number = found >= 0 ? found : cursor;
+        const end: number = start + seg.length;
+        ranges.push([start, end]);
+        cursor = end;
+      }
+      all.push(ranges);
+    }
+    this.pageSegRanges = all;
+  }
+
+  /** 诊断：当前朗读区间在当前页命中几个片段（>0 说明划线数据正确） */
+  private countAloudHits(): number {
+    if (this.aloudStart < 0 || this.aloudEnd <= this.aloudStart) {
+      return -1;
+    }
+    const ranges: Array<[number, number]> | undefined = this.pageSegRanges[this.pageIndex];
+    if (ranges === undefined) {
+      return -2;
+    }
+    let n: number = 0;
+    for (const r of ranges) {
+      if (r[0] < this.aloudEnd && r[1] > this.aloudStart) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /** 取某页某片段的章内区间（越界返回无效区间 [-1,-1]） */
+  private segRangeAt(page: number, index: number): [number, number] {
+    const ranges: Array<[number, number]> | undefined = this.pageSegRanges[page];
+    if (ranges === undefined || index < 0 || index >= ranges.length) {
+      return [-1, -1];
+    }
+    return ranges[index];
+  }
+
+  /**
+   * 该正文片段是否正在朗读：与 [aloudStart, aloudEnd) 有交集即高亮。
+   * 章内偏移区间求交，跨页切段/句子跨段都能正确命中。
+   */
+  private isAloudRange(start: number, end: number): boolean {
+    if (this.aloudStart < 0 || this.aloudEnd <= this.aloudStart) {
+      return false;
+    }
+    return start < this.aloudEnd && end > this.aloudStart;
   }
 
   /** 字符位置落在第几页（与 currentPageCharPos 互逆） */
@@ -4368,7 +4433,9 @@ export struct ReaderPage {
                 ForEach(this.currentPageParagraphs(), (paragraph: string, index: number) => {
                   // 章标题只在该章第 1 页显示（它是 paragraphs[0]）
                   this.paragraphView(paragraph, this.pageIndex === 0 && index === 0,
-                    `${chapterKey}-${this.pageIndex}`)
+                    `${chapterKey}-${this.pageIndex}`,
+                    this.segRangeAt(this.pageIndex, index)[0],
+                    this.segRangeAt(this.pageIndex, index)[1])
                 }, (paragraph: string, index: number) => `${chapterKey}-${this.pageIndex}-${index}`)
               }
               .width('100%')
