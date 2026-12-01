@@ -153,8 +153,10 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
     if (chapter === null) {
       return null;
     }
-    const content: string = await this.vm.loadRawContent(chapter);
-    if (content === null || content === undefined || content.trim().length === 0) {
+    // 必须复用阅读页的正文处理链：raw HTML 里的 `<br><br>` 会被 TTS 念成 "BRBR"，
+    // 且章内偏移会与页面段落坐标系错位（导致跟读下划线/翻页失准）。
+    const content: string = await this.vm.processedContentOfChapter(chapterIndex);
+    if (content.length === 0) {
       return null;
     }
     // 多角色：把「哪句归谁」注入成正文标记（读不到分配就原样朗读）

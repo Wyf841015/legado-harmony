@@ -1511,6 +1511,29 @@ export class ReadBookViewModel {
     return result;
   }
 
+  /**
+   * 朗读专用：取某章「与阅读页完全一致」的纯文本。
+   *
+   * 阅读页走 loadChapter() → produceParagraphs()：去 HTML / 去重复标题 /
+   * 替换净化 / 拼章标题 / 段首缩进。朗读必须复用同一条链，否则：
+   *   ① TTS 会把 `<br><br>` 念成 "BRBR"（页面已清洗，用户看不到）；
+   *   ② 章内偏移与页面段落坐标系错位，跟读下划线与翻页都会失准。
+   *
+   * 只读：不改写 chapterIndex / 阅读进度，避免干扰阅读页状态。
+   */
+  async processedContentOfChapter(chapterIndex: number): Promise<string> {
+    if (this.chapters.length === 0 || chapterIndex < 0 || chapterIndex >= this.chapters.length) {
+      return '';
+    }
+    const chapter: BookChapter = this.chapters[chapterIndex];
+    const raw: string = await this.loadRawContent(chapter);
+    if (raw.length === 0) {
+      return '';
+    }
+    const processed: ParagraphText | null = this.produceParagraphs(chapter, raw);
+    return processed === null ? '' : processed.indented.join('\n');
+  }
+
   /** 影响正文处理结果的设置指纹（设置一改，处理缓存整体失效） */
   private contentSignature(): string {
     const replaceOn: string = this.replaceRuleEnabled ? '1' : '0';

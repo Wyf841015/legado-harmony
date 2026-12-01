@@ -358,6 +358,8 @@ export struct ReaderPage {
   private fabDragEndAt: number = 0;
   /** 朗读倍速（控制条里可调，改动对下一段生效） */
   @State private aloudSpeed: number = 1.0;
+  /** 朗读音量（控制条里可调，0~1，改动立即生效） */
+  @State private aloudVolume: number = 1.0;
   /** 朗读错误（显示在控制条下方，不弹 Toast 打断阅读） */
   @State private aloudError: string = '';
   /**
@@ -2512,6 +2514,8 @@ export struct ReaderPage {
     }
     this.aloudActive = true;
     this.aloudPanelOpen = true;
+    // 恢复上次调过的音量（新会话 sink 默认 100%，不恢复会突然变回满音量）
+    session.setVolume(this.aloudVolume);
     const started: boolean = await session.start(engine, this.vm.chapterIndex, 0,
       this.aloudSpeed, engine.defaultVoice());
     if (!started) {
@@ -2643,6 +2647,16 @@ export struct ReaderPage {
     const session: ReadAloudSession | null = this.aloudSession;
     if (session !== null) {
       session.setSpeed(next);
+    }
+  }
+
+  /** 音量调整：立即生效（与朗读页口径一致） */
+  private onAloudVolumeChange(value: number): void {
+    const next: number = value < 0 ? 0 : (value > 1 ? 1 : value);
+    this.aloudVolume = next;
+    const session: ReadAloudSession | null = this.aloudSession;
+    if (session !== null) {
+      session.setVolume(next);
     }
   }
 
@@ -2822,6 +2836,27 @@ export struct ReaderPage {
           .fontColor(this.vm.accentColor())
       }
       .width('100%')
+
+      Row() {
+        Text('音量')
+          .fontSize(12)
+          .fontColor(this.vm.secondaryColor())
+        AppSlider({
+          value: $aloudVolume,
+          min: 0,
+          max: 1,
+          step: 0.05,
+          showBubble: false,
+          onChange: (e: SliderChangeEvent): void => {
+            this.onAloudVolumeChange(e.value);
+          },
+        })
+          .layoutWeight(1)
+        Text(Math.round(this.aloudVolume * 100) + '%')
+          .fontSize(12)
+          .fontColor(this.vm.accentColor())
+      }
+      .width('100%')
     }
     .width(this.viewportWidth > 0 ? this.viewportWidth - 32 : 320)
     .padding(12)
@@ -2858,7 +2893,7 @@ export struct ReaderPage {
   private aloudBarY(): number {
     const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
     const fab: number = height * 0.62 + this.fabOffsetY;
-    const barHeight: number = 150;
+    const barHeight: number = 210;
     const above: number = fab - barHeight - 12;
     if (above > 80) {
       return above;
