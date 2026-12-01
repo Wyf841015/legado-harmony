@@ -7,19 +7,28 @@
  *       A 平铺部分：整页快照减去折起区域（用 destination-out 擦掉折起多边形）；
  *       B 折起的背面：把快照按镜像矩阵翻转，裁到折起多边形内，再压一层背面阴影。
  *   · 折起区域里没被 B 覆盖的部分是透明的 —— 露出下面的邻页，正是「翻过去看到下一页」。
- *   · 折缝两处阴影用线性渐变（角度取几何给出的 degrees）。
  *
- * 几何全部来自 core/PageCurlGeometry.ets（移植自参考项目 PageCurlGeometry.kt）。
+ * 着色全部来自 core/PageCurlShading.ets（标定值取自 Peyilo/PageCurl-Core）：
+ *   · 折缝阴影不再是 3px 硬线，而是 3 段**半影带**（权重 0.5 / 0.135，位置 0.33 / 0.66），
+ *     扩散半径按 R(0.3R+30)/(R+50)，强度按翻页进度 0.4→1.0 渐强；
+ *   · 折起区的明暗不再是手拍 4 档，而是 cos 柱面光照采样（折缝暗 → 滚轴顶点亮 → 页角回中间）；
+ *   · 渐变的两个端点取「折线与 corner 的连线」—— 因为 corner 关于折线的镜像点正好是 touch，
+ *     这条线就是纸卷展开的参数轴，比原来随便取 start1→touch 更符合几何。
+ *   · 收尾阶段整层按 edgeFade 淡出，避免折到边缘时「啪」地整层消失。
+ *
+ * 几何来自 core/PageCurlGeometry.ets（移植自参考项目 PageCurlGeometry.kt）。
  */
 import { image } from '@kit.ImageKit';
 import {
   CurlPoint, PageCurlFrame, PageCurlGeometry,
   CURL_BACK_SHADOW_ARGB, CURL_FRONT_SHADOW_ARGB
 } from '../core/PageCurlGeometry';
+import {
+  CurlCylinderStop, CurlShadowBand, PageCurlShading
+} from '../core/PageCurlShading';
 
-/** 折起多边形的三条边共用的绘制函数 */
-function tracePeeledPath(ctx: CanvasRenderingContext2D, f: PageCurlFrame, width: number,
-  height: number): void {
+/** 折起多边形：三条边（两条二次贝塞尔 + 一条直线到触点） */
+function tracePeeledPath(ctx: CanvasRenderingContext2D, f: PageCurlFrame): void {
   ctx.beginPath();
   ctx.moveTo(f.start1.x, f.start1.y);
   ctx.quadraticCurveTo(f.control1.x, f.control1.y, f.end1.x, f.end1.y);
@@ -28,6 +37,16 @@ function tracePeeledPath(ctx: CanvasRenderingContext2D, f: PageCurlFrame, width:
   ctx.quadraticCurveTo(f.control2.x, f.control2.y, f.start2.x, f.start2.y);
   ctx.lineTo(f.corner.x, f.corner.y);
   ctx.closePath();
+}
+
+/** 只描折线本体（不含到 corner 的那条直边）—— 阴影和边缘高光只该贴着折线 */
+function traceFoldCurve(ctx: CanvasRenderingContext2D, f: PageCurlFrame): void {
+  ctx.beginPath();
+  ctx.moveTo(f.start1.x, f.start1.y);
+  ctx.quadraticCurveTo(f.control1.x, f.control1.y, f.end1.x, f.end1.y);
+  ctx.lineTo(f.touch.x, f.touch.y);
+  ctx.lineTo(f.end2.x, f.end2.y);
+  ctx.quadraticCurveTo(f.control2.x, f.control2.y, f.start2.x, f.start2.y);
 }
 
 /** ARGB → rgba() 字符串 */
@@ -82,6 +101,32 @@ export struct PageCurlOverlay {
     }
   }
 
+  /** 柱面光照：从折线侧（t=0）到页角侧（t=1）铺多档 cos 亮度 */
+  private paintCylinder(ctx: CanvasRenderingContext2D, f: PageCurlFrame,
+    w: number, h: number, fade: number): void {
+    // corner 关于折线的镜像点正是 touch，所以「折线中点 → corner」就是纸卷展开的参数轴
+    const fromX: number = (f.corner.x + f.touch.x) / 2;
+    const fromY: number = (f.corner.y + f.touch.y) / 2;
+    const toX: number = f.corner.x;
+    const toY: number = f.corner.y;
+    if (Math.hypot(toX - fromX, toY - fromY) < 0.5) {
+      return;
+    }
+    const grad: CanvasGradient = ctx.createLinearGradient(fromX, fromY, toX, toY);
+    const stops: CurlCylinderStop[] = PageCurlShading.cylinderStops(6);
+    for (let i = 0; i < stops.length; i++) {
+      const luma: number = stops[i].luma * fade;
+      const alpha: number = Math.min(Math.abs(luma), 1);
+      // 正亮度用白色提亮，负亮度用黑色压暗；颜色本身保持中性的 0x11 灰
+      const color: string = luma >= 0
+        ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+        : `rgba(0, 0, 0, ${alpha.toFixed(3)})`;
+      grad.addColorStop(stops[i].offset, color);
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }
+
   private draw(): void {
     const w: number = this.pageWidth;
     const h: number = this.pageHeight;
@@ -91,32 +136,31 @@ export struct PageCurlOverlay {
     } catch (e) {
       return;
     }
-    // 诊断：确认 draw 是否被调用、贴图和触点是否就绪
-    console.info('[CURL] draw active=' + this.active + ' snap=' + (this.snapshot !== null) +
-      ' tx=' + Math.round(this.touchX) + ' cx=' + Math.round(this.cornerX) +
-      ' w=' + Math.round(w) + ' rev=' + this.snapshotRev);
     if (!this.active || this.snapshot === null || w <= 0 || h <= 0) {
       return;
     }
-    // 折起区已经盖满整页（触点到了对侧边缘）就停止绘制：
-    // 这一帧画下去是「整页纸背 + 阴影」，看着就是一屏灰。
-    // 直接留空让下层的真实邻页露出来 —— 官方 PageFlip 示例同样在绘制区域出窗口时停手。
-    if (Math.abs(this.touchX - this.cornerX) >= w - 2) {
-      console.info('[CURL] guarded: span=' + Math.round(Math.abs(this.touchX - this.cornerX)) + ' w=' + Math.round(w));
+
+    const span: number = Math.hypot(this.touchX - this.cornerX, this.touchY - this.cornerY);
+    // 收尾淡出：折到接近整页时整层渐隐，取代原来「跨度够了就 return」的硬切
+    const fade: number = PageCurlShading.edgeFade(span, w);
+    if (fade <= 0.002) {
       return;
     }
+
     const frame: PageCurlFrame | null = PageCurlGeometry.calculate(
       w, h, this.touchX, this.touchY, new CurlPoint(this.cornerX, this.cornerY));
     if (frame === null) {
       return;
     }
     const pm: image.PixelMap = this.snapshot;
+    const progress: number = PageCurlShading.turnProgress(
+      this.touchX, this.touchY, this.cornerX, this.cornerY, w);
 
     // ── A：平铺部分 = 整页快照 − 折起多边形 ──
     ctx.save();
     ctx.drawImage(pm, 0, 0, w, h);
     ctx.globalCompositeOperation = 'destination-out';
-    tracePeeledPath(ctx, frame, w, h);
+    tracePeeledPath(ctx, frame);
     ctx.fillStyle = '#000000';
     ctx.fill();
     ctx.restore();
@@ -125,69 +169,72 @@ export struct PageCurlOverlay {
     // 先铺纸张底色再叠镜像反字：只画镜像画布是透明的，反字会浮在邻页上，
     // 看着就是「一块半透明贴图」而不是一页纸。底色取正文背景提亮一档。
     ctx.save();
-    tracePeeledPath(ctx, frame, w, h);
+    tracePeeledPath(ctx, frame);
     ctx.clip();
     ctx.fillStyle = this.backPaperColor;
     ctx.fillRect(0, 0, w, h);
     ctx.transform(frame.mirror.scaleX, frame.mirror.skewX, frame.mirror.skewY,
       frame.mirror.scaleY, frame.mirror.translateX, frame.mirror.translateY);
     // 反字要看得清：太透明就成了纯色块，用户看到的是「一片灰」
-    ctx.globalAlpha = 0.72;
+    ctx.globalAlpha = 0.72 * fade;
     ctx.drawImage(pm, 0, 0, w, h);
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // ── B 的背面阴影：从折缝往纸背渐暗（纸卷起来靠折缝那侧被压住，最暗） ──
+    // ── B 的柱面光照：折缝侧暗 → 滚轴顶点亮 → 页角侧回到中间 ──
     ctx.save();
-    tracePeeledPath(ctx, frame, w, h);
+    tracePeeledPath(ctx, frame);
+    ctx.clip();
+    this.paintCylinder(ctx, frame, w, h, fade);
+    ctx.restore();
+
+    // ── B 的背面阴影：叠加一点整体压暗（折缝侧最重） ──
+    // 弧度明暗现在主要由柱面光照负责，这里只留很轻的一层，避免折缝处叠成死黑。
+    ctx.save();
+    tracePeeledPath(ctx, frame);
     ctx.clip();
     const backGrad: CanvasGradient = ctx.createLinearGradient(
       frame.start1.x, frame.start1.y, frame.touch.x, frame.touch.y);
-    backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.9));
-    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.32));
-    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.05));
+    backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.5 * fade));
+    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.18 * fade));
+    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.03 * fade));
     ctx.fillStyle = backGrad;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-
-    // ── B 的卷曲明暗带：纸张卷起来是柱面，靠近折缝一侧迎光、靠近触点一侧背光 ──
-    // 少了这一层，折起区就是一个平的色块（用户说的「全灰」）
-    ctx.save();
-    tracePeeledPath(ctx, frame, w, h);
-    ctx.clip();
-    const curlGrad: CanvasGradient = ctx.createLinearGradient(
-      frame.start1.x, frame.start1.y, frame.touch.x, frame.touch.y);
-    curlGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
-    curlGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.04)');
-    curlGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0.05)');
-    curlGrad.addColorStop(1, 'rgba(0, 0, 0, 0.13)');
-    ctx.fillStyle = curlGrad;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
 
     // ── B 的边缘高光：纸张厚度只有一两像素，加一道亮边才不像抠图 ──
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(frame.start1.x, frame.start1.y);
-    ctx.quadraticCurveTo(frame.control1.x, frame.control1.y, frame.end1.x, frame.end1.y);
-    ctx.lineTo(frame.touch.x, frame.touch.y);
-    ctx.lineTo(frame.end2.x, frame.end2.y);
-    ctx.quadraticCurveTo(frame.control2.x, frame.control2.y, frame.start2.x, frame.start2.y);
+    traceFoldCurve(ctx, frame);
     ctx.strokeStyle = this.edgeHighlightColor;
-    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.75 * fade;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.restore();
 
-    // ── 折缝前侧阴影：平铺部分贴着折线的一窄条 ──
+    // ── 折缝投到下方的影子：3 段半影带（由宽到窄叠），取代原来的单根 3px 硬线 ──
+    const bands: CurlShadowBand[] = PageCurlShading.shadowBands(span, progress, fade);
+    for (let i = 0; i < bands.length; i++) {
+      const band: CurlShadowBand = bands[i];
+      if (band.offset < 0.5 || band.alpha <= 0.001) {
+        continue;
+      }
+      ctx.save();
+      traceFoldCurve(ctx, frame);
+      ctx.strokeStyle = rgbaOf(CURL_FRONT_SHADOW_ARGB, band.alpha);
+      // 描边以折线为中心，两侧各铺 offset，正好覆盖一条「从折线向外扩散」的带
+      ctx.lineWidth = band.offset * 2;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ── 折线核心一条窄暗线：纸被折出折痕，最贴近折线处最深 ──
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(frame.start1.x, frame.start1.y);
-    ctx.quadraticCurveTo(frame.control1.x, frame.control1.y, frame.end1.x, frame.end1.y);
-    ctx.lineTo(frame.touch.x, frame.touch.y);
-    ctx.lineTo(frame.end2.x, frame.end2.y);
-    ctx.quadraticCurveTo(frame.control2.x, frame.control2.y, frame.start2.x, frame.start2.y);
-    ctx.strokeStyle = rgbaOf(CURL_FRONT_SHADOW_ARGB, 1);
-    ctx.lineWidth = 3;
+    traceFoldCurve(ctx, frame);
+    ctx.strokeStyle = rgbaOf(CURL_FRONT_SHADOW_ARGB, 0.55 * fade);
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();
   }
