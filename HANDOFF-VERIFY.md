@@ -215,18 +215,18 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 
 ## 4. 未完成项（真机验完后接着做）
 
-### 4.1 不需要真机就能做（3 件）
+### 4.1 不需要真机就能做（3 件）——已全部完成，见 §12.1 / §12.2
 
-| 项 | 说明 |
+| 项 | 状态 |
 |---|---|
-| 导入「副本」模式 | 书源页有 `BookSourceMergeMode.DUPLICATE`，替换规则的 `ReplaceRuleIO` 只有 新增/更新/已存在 |
-| 在线导入 | 现在只支持选本地文件；改成从 URL 拉，解析层（`ReplaceRuleIO`）不用动 |
-| 推广到其余 5 页 | 书源 / 订阅源 / 字典 / 目录 / 高亮。**建议等 V-3/V-4 验过再做**，否则未验证的交互会成倍复制 |
+| 导入「副本」模式 | ✅ 已做（`ReplaceRuleMergeMode.DUPLICATE`，§12.1） |
+| 在线导入 | ✅ 已做（`HttpClient.get()` + 复用本地预览链，§12.1） |
+| 推广到其余页 | ✅ 已做字典 / TXT 目录 / 高亮标签 / 订阅源导出（书源页原本就有，§12.2） |
 
-另外 `tools/dead-code-scan.js` 扫出的一个真缺口**尚未修**：
-`core/BaseSource.ets` 的 `getConcurrentRate/updateConcurrentRate` 只维护 Map，
-生产请求链路里没有任何地方按 `concurrentRate` 调度 —— **书源里设的并发率等于不生效**。
-修它要改 HTTP 调度层并做并发压测，必须在真机上验，不能盲写。
+`tools/dead-code-scan.js` 扫出的缺口「书源并发率不生效」也已修完（§12.3，commit `b94df1e`）：
+`parseConcurrentRate()` + `DomainLimiter.setRateFor()` 已把「limit/intervalMs」接到
+搜索 / 发现 / 详情 / 正文预取四条链路；`16/16` 单测通过、`assembleHap` 成功。
+**剩下的是真机并发压测**（§12.4）。
 
 ### 4.2 必须真机才能做
 
@@ -234,7 +234,7 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 |---|---|
 | P2-8 书源在线体检 | `BookSourceChecker` 目前是**完全离线**的静态检查，在线体检（`timeoutSeconds`/`threadCount`/`quickMode` + 6 个 check 开关）链路根本不存在，要从零建，且必须联网验 |
 | 拖拽排序 | ArkUI 拖拽 API，手感必须真机调 |
-| `concurrentRate` 调度 | 见上，需并发压测 |
+| `concurrentRate` 并发压测 | 代码已落地（§12.3），但真实书源 limit/interval 是否生效仍需真机确认 |
 
 ### 4.3 P3 大件（全部未动）
 
@@ -560,3 +560,49 @@ $HDC shell aa force-stop com.hermes.legado
   让阅读区/下划线跟随；`stopReadAloud`/开播/离页统一清定时器；控制条高度按面板展开动态。
 - **实测**：定时面板正常展开；15 分倒计时 `14:55→14:50` 跳秒；取消生效；下一章 18→19
   章（68.0%→72.0%）且继续朗读；切章后长时任务正常释放（taskId 133）。
+
+---
+
+## 12. 导入导出推广 + 书源并发率（2026-12-01 10:10–10:40）
+
+### 12.1 替换规则：副本模式 + 在线导入（commit `8266162`）
+- **同名处理**：`ReplaceRuleIO` 新增 `ReplaceRuleMergeMode`（`OVERWRITE/SKIP/DUPLICATE`）、
+  `ReplaceRuleImportItem.targetName`、`makeCopyRuleName()`（`base(副本)`、`base(副本2)`…）；
+  `buildImportPreview()` 增 mode 参数。VM 侧 `setImportMode()` / `pendingImportRules` /
+  `withName()`（逐字段复制，ArkTS 禁 `Object.assign`），`applyImport()` 支持副本/跳过。
+  预览面板加「同名处理」Chip，状态标签支持「副本」色。
+- **在线导入**：导入预览面板加 URL 输入弹层，`HttpClient.get()` 拉取后复用
+  `vm.previewImportText()`，校验 `http(s)://` 前缀、非空响应。
+- **验证**：`replace_rule_io_test.js` 新增副本/跳过/命名冲突组，**57/57 通过**。
+
+### 12.2 推广导入导出到字典 / TXT 目录 / 高亮标签 / 订阅源（commit `d5a79ce`）
+- 新建 `SmallRuleIO.ets`：三类小规则的 `toJson/parseJson` 纯函数；接受裸数组或
+  `{rules:[...]}`，坏项跳过并记 `skipped`，不沿用导出机主键 id。
+- 三个规则页 topBar 加「导入」「导出」，走 `DocumentViewPicker`，逐条落库后刷新 VM。
+- 订阅源管理页加「导出」，复用 `vm.exportJson(true)`，默认文件名
+  `rss_sources_<timestamp>.json`。
+- **验证**：`small_rule_io_test.js` **23/23 通过**。
+
+### 12.3 书源 `concurrentRate` 调度修复（commit `b94df1e`）
+- **根因**：`BaseSource.getConcurrentRate/updateConcurrentRate` 只维护 Map，生产请求
+  链路没有任何地方按它调度——书源里设的并发率形同虚设（死码扫描发现的真缺口）。
+- **修法**：
+  - `HttpClient`：新增 `parseConcurrentRate("limit/intervalMs")`（非法返回 null 用默认），
+    `HttpRequest.concurrentRate` + `setConcurrentRate()`，`request()` 里对 bucketKey 应用
+    `limiter.setRateFor()`。
+  - `Semaphore.LimitBucket` 增 `customLimit/customInterval`；`DomainLimiter.setRateFor()`
+    按 key resize 信号量；`setBucketLimit()` 跳过自定义桶；`waitMinInterval()` 优先用该
+    key 自定义间隔。
+  - `AnalyzeUrl`：params 增 `concurrentRate`，`concurrentFromSourceJson()` 从 sourceJson
+    自动提取 `concurrentRate` + `bookSourceUrl`（作限流 key），免去每个调用点改签名；
+    `toRequest()` 下发 `req.setConcurrentRate()`。
+  - 接入点：搜索（SearchViewModel）、发现（ExploreBooksViewModel）、详情
+    （BookInfoViewModel）、正文预取（ReadBookViewModel，用短超时 + 按书源限流）。
+- **验证**：`concurrent_rate_test.js` **16/16 通过**（用 `Module._load` 拦截 `@kit.*`，
+  因为 `loadEts()` 对非相对 spec 直接 `require()`）；`assembleHap` BUILD SUCCESSFUL。
+
+### 12.4 仍需真机验证（本批）
+1. 替换规则导入预览：副本/跳过/覆盖三态、URL 拉取预览、落库结果。
+2. 字典/TXT 目录/高亮标签导入导出、订阅源导出。
+3. 书源 `concurrentRate` 在真实搜索/正文预取链路的限流效果（并发压测）。
+4. （沿用 §11.5/§11.6 未验项：英文音色 8 Laura 下载、锁屏媒体卡片外观截图。）
