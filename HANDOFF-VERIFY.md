@@ -549,3 +549,14 @@ $HDC shell aa force-stop com.hermes.legado
 - **实测（真机）**：`[ALOUD-POS]` 日志文本均为纯中文（如「宋排长和邱排长两人联手…」），
   HTML 标签残留计数 **0**；控制条出现「语速 1.0x / 音量 100%」，点音量轨道中部
   → 50% 响应正常；进程已按收尾规则 `aa force-stop`。
+
+### 11.6 V-8 回补：页内控制条定时关闭 + 上下章（10:00–10:04，commit `77dd069`）
+- 背景：V-8 的定时/上下章实现只在旧独立朗读页 `ReadAloudPage`，页内朗读改造后用户不可达
+  （不是"没验"，是功能被隔离）。本次移植回 ReaderPage 控制条。
+- 实现：控制条加「上一章 / 定时 / 下一章」行；定时面板 15/30/60 分 + 本章后停 + 取消；
+  `listener.onChapterEndCb` 在本章后停模式下播完即 pause（控制器进下一章前回调）；
+  分钟模式 `setInterval` 倒计时跳秒、到点只暂停不退出；`switchAloudChapter` 复用
+  `session.start(engine,target,0,...)` 定位新章，成功后 `loadChapter + afterChapterLoaded`
+  让阅读区/下划线跟随；`stopReadAloud`/开播/离页统一清定时器；控制条高度按面板展开动态。
+- **实测**：定时面板正常展开；15 分倒计时 `14:55→14:50` 跳秒；取消生效；下一章 18→19
+  章（68.0%→72.0%）且继续朗读；切章后长时任务正常释放（taskId 133）。
