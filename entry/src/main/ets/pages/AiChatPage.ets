@@ -29,6 +29,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { AiChatViewModel, ChatBubble } from '../viewmodel/AiChatViewModel';
+import { PendingToolCall } from '../ai/AiToolCalling';
 import { AiChatConversation } from '../core/AiChatConversation';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -462,6 +463,12 @@ struct AiChatPage {
           this.bubble(b)
         }
       }, (b: ChatBubble) => `${b.id}#${this.reasoningExpanded(b.id) ? 1 : 0}`)
+      // 工具调用：写入类工具需用户确认后才执行（对齐上游 confirmationRequiredTools）
+      if (this.vm.awaitingToolConfirm && this.vm.pendingTools.length > 0) {
+        ListItem() {
+          this.toolConfirmCard()
+        }
+      }
       // 上游 setStreamingPlaceholder：等待回复时显示进度气泡（本工程非流式，整段一次到达）
       if (this.vm.isAwaitingReply()) {
         ListItem() {
@@ -588,6 +595,79 @@ struct AiChatPage {
     .padding({ bottom: 10 })
   }
 
+  /* ─────────── 工具调用确认卡片 ─────────── */
+
+  /** 确认/拒绝写入类工具：对齐上游 confirmationRequiredTools 的用户授权环节 */
+  private confirmToolCalls(): void {
+    this.vm.confirmTools().then((): void => {
+      this.afterVm();
+    }).catch((e: Error): void => {
+      ToastHelper.short(`工具执行失败：${e.message}`);
+    });
+  }
+
+  private rejectToolCalls(): void {
+    this.vm.rejectTools().then((): void => {
+      this.afterVm();
+    }).catch((e: Error): void => {
+      ToastHelper.short(`取消失败：${e.message}`);
+    });
+  }
+
+  @Builder
+  toolConfirmCard() {
+    Column({ space: 8 }) {
+      Text('AI 请求执行以下操作，需要你确认')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      ForEach(this.vm.pendingTools, (t: PendingToolCall) => {
+        Column({ space: 2 }) {
+          Text('· ' + t.toolCall.name)
+            .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.primary)
+            .width('100%')
+          if (t.argsSummary.length > 0) {
+            Text(t.argsSummary)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .maxLines(3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+        .width('100%')
+      }, (t: PendingToolCall): string => t.toolCall.id)
+      Row({ space: 12 }) {
+        Text('拒绝')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.colors.surfaceContainerHighest)
+          .onClick((): void => {
+            this.rejectToolCalls();
+          })
+        Text('允许执行')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onPrimary)
+          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.colors.primary)
+          .onClick((): void => {
+            this.confirmToolCalls();
+          })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+    }
+    .width('100%')
+    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 12, bottom: 12 })
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .margin({ top: 4, bottom: 4 })
+  }
+
   /* ─────────── 输入栏 ─────────── */
 
   @Builder
@@ -616,7 +696,10 @@ struct AiChatPage {
         .margin({ left: 8 })
         .accessibilityDescription(this.vm.isSending ? '停止生成' : '发送')
         .onClick((): void => {
-          if (this.vm.isSending) {
+          if (this.vm.awaitingToolConfirm) {
+            // 工具确认挂起：先处理上方的确认卡片，避免两轮请求交错
+            ToastHelper.short('请先确认或拒绝上方的操作');
+          } else if (this.vm.isSending) {
             // 停止生成：取消底层请求，保留已发的用户消息
             this.vm.stopGenerating();
             this.afterVm();

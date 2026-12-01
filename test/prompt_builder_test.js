@@ -771,14 +771,20 @@ console.log('\n[16] ChatRole / chatRoleFrom');
   eq(chatRoleFrom('SYSTEM'), ChatRole.SYSTEM, 'SYSTEM 大写');
   eq(chatRoleFrom('assistant'), ChatRole.ASSISTANT, 'assistant');
   eq(chatRoleFrom('user'), ChatRole.USER, 'user');
-  eq(chatRoleFrom('tool'), ChatRole.USER, '未知角色回落 user');
+  eq(chatRoleFrom('tool'), ChatRole.TOOL, 'tool 角色（工具调用回灌）已识别');
+  eq(chatRoleFrom('TOOL'), ChatRole.TOOL, 'tool 角色大小写不敏感');
+  eq(chatRoleFrom('whatever'), ChatRole.USER, '未知角色回落 user');
   eq(chatRoleFrom(''), ChatRole.USER, '空串回落 user');
   eq(PromptMessage.system('x').isSystem(), true, 'system 工厂');
   eq(PromptMessage.user('x').isSystem(), false, 'user 工厂');
   eq(PromptMessage.assistant('x').role, ChatRole.ASSISTANT, 'assistant 工厂');
+  eq(PromptMessage.tool('r', 'call_1').role, ChatRole.TOOL, 'tool 工厂');
+  eq(PromptMessage.tool('r', 'call_1').toolCallId, 'call_1', 'tool 工厂带 toolCallId');
+  eq(PromptMessage.assistantWithTools('[]').toolCallsJson, '[]', 'assistantWithTools 工厂');
   eq(ChatRole.SYSTEM, 'system', '枚举字面值对齐 OpenAI 协议');
   eq(ChatRole.USER, 'user', 'user 字面值');
   eq(ChatRole.ASSISTANT, 'assistant', 'assistant 字面值');
+  eq(ChatRole.TOOL, 'tool', 'tool 字面值');
 }
 
 /* ═══════════════════════ 测试 17：正文插槽哨兵不泄漏 ═══════════════════════ */

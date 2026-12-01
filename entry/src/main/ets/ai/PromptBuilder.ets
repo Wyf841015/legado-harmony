@@ -25,12 +25,13 @@
 
 /**
  * 对话角色。对应 OpenAI 的 role 字段，也对应上游 AiMessageRole。
- * TOOL 暂不支持（本层不做 tool calling，AiProvider 也不发 tools）。
+ * TOOL 已支持（tool calling 回灌）：工具执行结果以 role='tool' 追加到历史。
  */
 export enum ChatRole {
   SYSTEM = 'system',
   USER = 'user',
-  ASSISTANT = 'assistant'
+  ASSISTANT = 'assistant',
+  TOOL = 'tool'
 }
 
 /** 宽松解析角色字符串（持久化里存的是 string）；不认识的一律当 user */
@@ -42,13 +43,26 @@ export function chatRoleFrom(value: string): ChatRole {
   if (lower === 'assistant') {
     return ChatRole.ASSISTANT;
   }
+  if (lower === 'tool') {
+    return ChatRole.TOOL;
+  }
   return ChatRole.USER;
 }
 
-/** 一条待发送消息（不含 id/时间戳，那是 ChatSession 的事） */
+/**
+ * 一条待发送消息（不含 id/时间戳，那是 ChatSession 的事）。
+ * toolCallId / toolCallsJson 是 tool calling 专用，默认空串 —— 普通对话完全不受影响。
+ *   · role='tool' 时 toolCallId 必填（关联 assistant 的 tool_calls id）
+ *   · role='assistant' 且带 tool_calls 时 toolCallsJson 是序列化好的 tool_calls 数组
+ * 用字符串而非结构化对象，是为了让本文件保持零 import（详见文件头）。
+ */
 export class PromptMessage {
   role: ChatRole = ChatRole.USER;
   content: string = '';
+  /** role='tool' 时对应的 tool_call id */
+  toolCallId: string = '';
+  /** role='assistant' 时携带的 tool_calls JSON 数组字符串（空 = 普通文本消息） */
+  toolCallsJson: string = '';
 
   constructor(role: ChatRole, content: string) {
     this.role = role;
@@ -69,6 +83,20 @@ export class PromptMessage {
 
   static assistant(content: string): PromptMessage {
     return new PromptMessage(ChatRole.ASSISTANT, content);
+  }
+
+  /** 工具执行结果回灌消息 */
+  static tool(content: string, toolCallId: string): PromptMessage {
+    const out = new PromptMessage(ChatRole.TOOL, content);
+    out.toolCallId = toolCallId;
+    return out;
+  }
+
+  /** 助手发起工具调用的消息（content 常为空，重点是 toolCallsJson） */
+  static assistantWithTools(toolCallsJson: string): PromptMessage {
+    const out = new PromptMessage(ChatRole.ASSISTANT, '');
+    out.toolCallsJson = toolCallsJson;
+    return out;
   }
 }
 

@@ -32,6 +32,9 @@
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, RequestCancellation } from '../net/HttpClient';
 import { JsonUtils } from '../utils/JsonUtils';
 import { ChatRole, PromptMessage } from './PromptBuilder';
+import {
+  AiToolDefinition, AiToolCall, parseToolCalls, toolsToJson
+} from './AiToolCalling';
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -356,6 +359,8 @@ export class ChatRequest {
   stream: boolean = false;
   /** 可选取消令牌：UI「停止生成」用；null = 不可取消 */
   cancellation: RequestCancellation | null = null;
+  /** 本轮暴露给模型的工具定义（空 = 不发起 function calling，行为与旧版完全一致） */
+  tools: AiToolDefinition[] = [];
 }
 
 /** 一次 chat 调用的输出 */
@@ -377,11 +382,25 @@ export class ChatResponse {
   streamed: boolean = false;
   /** 累加到的 SSE 分块数（非流式为 0） */
   chunkCount: number = 0;
+  /** 模型请求执行的工具调用（空 = 普通文本回复） */
+  toolCalls: AiToolCall[] = [];
 
   /** 是否拿到了可用正文 */
   hasText(): boolean {
     return this.text.trim().length > 0;
   }
+
+  /** 是否是「请执行工具」的回复（此时 text 常为空，不能按空内容报错） */
+  hasToolCalls(): boolean {
+    return this.toolCalls.length > 0;
+  }
+}
+
+/** SSE 分片累计中的单条 tool_call（显式类，避免对象字面量类型） */
+class ToolCallAccumulator {
+  id: string = '';
+  name: string = '';
+  args: string = '';
 }
 
 // ───────────────────────── HTTP 传输抽象 ─────────────────────────
@@ -790,6 +809,10 @@ export class OpenAiCompatProvider implements AiProvider {
     if (stream) {
       parts.push('"stream":true');
     }
+    // 工具定义：空数组不发，保持与旧版请求体逐字节一致；非空按 OpenAI tools 形状序列化
+    if (req.tools.length > 0) {
+      parts.push('"tools":' + toolsToJson(req.tools));
+    }
     return '{' + parts.join(',') + '}';
   }
 
@@ -798,9 +821,19 @@ export class OpenAiCompatProvider implements AiProvider {
     for (let i = 0; i < messages.length; i++) {
       const one: PromptMessage = messages[i];
       const role: string = one.role === ChatRole.SYSTEM ? 'system'
-        : (one.role === ChatRole.ASSISTANT ? 'assistant' : 'user');
-      items.push('{"role":' + OpenAiCompatProvider.jsonString(role) +
-        ',"content":' + OpenAiCompatProvider.jsonString(one.content) + '}');
+        : (one.role === ChatRole.ASSISTANT ? 'assistant'
+          : (one.role === ChatRole.TOOL ? 'tool' : 'user'));
+      if (one.role === ChatRole.TOOL) {
+        // 工具结果回灌：{"role":"tool","tool_call_id":"call_x","content":"..."}
+        items.push('{"role":"tool","tool_call_id":' + OpenAiCompatProvider.jsonString(one.toolCallId) +
+          ',"content":' + OpenAiCompatProvider.jsonString(one.content) + '}');
+      } else if (one.role === ChatRole.ASSISTANT && one.toolCallsJson.length > 0) {
+        // 助手发起工具调用：content 为 null（OpenAI 约定），带 tool_calls 数组
+        items.push('{"role":"assistant","content":null,"tool_calls":' + one.toolCallsJson + '}');
+      } else {
+        items.push('{"role":' + OpenAiCompatProvider.jsonString(role) +
+          ',"content":' + OpenAiCompatProvider.jsonString(one.content) + '}');
+      }
     }
     return '[' + items.join(',') + ']';
   }
@@ -928,12 +961,14 @@ export class OpenAiCompatProvider implements AiProvider {
       out.text = OpenAiCompatProvider.extractContent(message);
       const reasoning: string = JsonUtils.getString(message, 'reasoning_content', '');
       out.reasoning = reasoning.length > 0 ? reasoning : JsonUtils.getString(message, 'reasoning', '');
+      // tool_calls：模型请求执行的工具；text 可能为空，这是合法的
+      out.toolCalls = parseToolCalls(message);
     } else {
       // 兼容旧版 /completions 形状
       out.text = JsonUtils.getString(first, 'text', '');
     }
 
-    if (out.text.trim().length === 0) {
+    if (out.text.trim().length === 0 && !out.hasToolCalls()) {
       if (out.reasoning.length > 0) {
         throw new AiProviderError(providerName, '响应解析', 0,
           '只返回了思考内容（reasoning），未返回正文；该模型可能需要关闭 thinking');
@@ -1003,6 +1038,8 @@ export class OpenAiCompatProvider implements AiProvider {
     out.streamed = true;
     const texts: string[] = [];
     const thinkings: string[] = [];
+    // SSE 的 tool_calls 是分片累计的：按 index 归集 id / name / arguments 片段
+    const toolAcc: Map<number, ToolCallAccumulator> = new Map();
     for (let i = 0; i < payloads.length; i++) {
       const root: Record<string, ESObject> | null = JsonUtils.parseObject(payloads[i]);
       if (root === null) {
@@ -1048,6 +1085,39 @@ export class OpenAiCompatProvider implements AiProvider {
         if (reasoning.length > 0) {
           thinkings.push(reasoning);
         }
+        // tool_calls 分片：{"index":0,"id":"call_x","function":{"name":"...","arguments":"..."}}
+        const tcRaw: ESObject = delta['tool_calls'];
+        if (Array.isArray(tcRaw)) {
+          const tcs: ESObject[] = tcRaw as ESObject[];
+          for (let t = 0; t < tcs.length; t++) {
+            const tcObj: Record<string, ESObject> | null = JsonUtils.parseObject(
+              JsonUtils.stringify(tcs[t]));
+            if (tcObj === null) {
+              continue;
+            }
+            const idx: number = OpenAiCompatProvider.readInt(tcObj, 'index', 0);
+            let acc: ToolCallAccumulator | undefined = toolAcc.get(idx);
+            if (acc === undefined) {
+              acc = new ToolCallAccumulator();
+              toolAcc.set(idx, acc);
+            }
+            const idPiece: string = JsonUtils.getString(tcObj, 'id', '');
+            if (idPiece.length > 0) {
+              acc.id = idPiece;
+            }
+            const fn: Record<string, ESObject> | null = JsonUtils.getObject(tcObj, 'function');
+            if (fn !== null) {
+              const namePiece: string = JsonUtils.getString(fn, 'name', '');
+              if (namePiece.length > 0) {
+                acc.name += namePiece;
+              }
+              const argsPiece: string = JsonUtils.getString(fn, 'arguments', '');
+              if (argsPiece.length > 0) {
+                acc.args += argsPiece;
+              }
+            }
+          }
+        }
       } else {
         const msg: Record<string, ESObject> | null = JsonUtils.getObject(first, 'message');
         if (msg !== null) {
@@ -1061,7 +1131,18 @@ export class OpenAiCompatProvider implements AiProvider {
     }
     out.text = texts.join('');
     out.reasoning = thinkings.join('');
-    if (out.text.trim().length === 0) {
+    // 归并分片 tool_calls（按 index 升序，保证回灌顺序稳定）
+    const indices: number[] = Array.from(toolAcc.keys()).sort((a: number, b: number): number => a - b);
+    for (let i = 0; i < indices.length; i++) {
+      const acc = toolAcc.get(indices[i])!;
+      if (acc.name.length === 0) {
+        continue;
+      }
+      out.toolCalls.push(new AiToolCall(
+        acc.id.length > 0 ? acc.id : ('call_' + indices[i].toString()),
+        acc.name, acc.args.length > 0 ? acc.args : '{}'));
+    }
+    if (out.text.trim().length === 0 && !out.hasToolCalls()) {
       if (out.reasoning.length > 0) {
         throw new AiProviderError(providerName, '流式累加', 0,
           '只累加到思考内容，没有正文；该模型可能需要关闭 thinking');

@@ -25,8 +25,13 @@ import { DbProvider } from '../data/db/DbProvider';
 import { ChatConversationDao, ChatMessageDao, ProviderProfileDao } from '../data/dao/AiChatDao';
 import { AiChatConversation } from '../core/AiChatConversation';
 import { AiChatMessage } from '../core/AiChatMessage';
-import { AiProviderConfig, AiProviderFactory, ChatRequest, ChatResponse } from '../ai/AiProvider';
+import { AiProviderConfig, AiProviderFactory, ChatRequest, ChatResponse, OpenAiCompatProvider } from '../ai/AiProvider';
 import { ChatRole, PromptMessage } from '../ai/PromptBuilder';
+import {
+  AiToolCall, AiToolResult, PendingToolCall, availableTools, requiresConfirmation,
+  argsSummary, toolCallsToJson
+} from '../ai/AiToolCalling';
+import { AiToolExecutor } from '../ai/AiToolExecutor';
 import { RequestCancellation } from '../net/HttpClient';
 import { AppPrefs } from '../utils/AppPrefs';
 
@@ -218,6 +223,26 @@ export class AiChatViewModel {
   /** 当前分段显示的完整文本（停止时用于补全气泡，不丢内容） */
   private streamFullText: string = '';
 
+  /* ── 工具调用（function calling）状态 ── */
+
+  /** 工具执行器（null = 无数据层，工具调用会如实降级为失败回灌） */
+  private toolExecutor: AiToolExecutor | null = null;
+  /** 工具执行需要的 store（写入类工具落库用） */
+  private toolStore: relationalStore.RdbStore | null = null;
+  /** 正在等待用户确认的写入类工具调用（UI 显示确认卡片；空 = 无待确认） */
+  pendingTools: PendingToolCall[] = [];
+  /** 是否处于「工具确认挂起」态（此时 isSending=false，但对话未结束） */
+  awaitingToolConfirm: boolean = false;
+  /** 工具流程的最后一轮用户提问（确认/拒绝后据此继续请求），不落库 */
+  private toolRoundQuestion: string = '';
+  /** 待确认流程挂起时的上下文（用户点确认/拒绝后据此继续，跨方法保存） */
+  private toolRoundCfg: AiProviderConfig | null = null;
+  private toolRoundCalls: AiToolCall[] = [];
+  private toolRoundResults: Map<string, AiToolResult> = new Map();
+  private toolRoundReasoning: string = '';
+  private toolRoundParentId: string = '';
+  private toolRoundStartedAt: number = 0;
+
   /** 正在生成且最后一条是我方消息 → UI 显示「生成中」占位气泡 */
   isAwaitingReply(): boolean {
     if (!this.isSending || this.wasStopped || this.bubbles.length === 0) {
@@ -239,16 +264,26 @@ export class AiChatViewModel {
   emptyText: string = AI_EMPTY_TEXT;
 
   constructor(convDao: ChatConversationDao | null, msgDao: ChatMessageDao | null,
-    providerDao: ProviderProfileDao | null) {
+    providerDao: ProviderProfileDao | null, toolExecutor: AiToolExecutor | null = null,
+    toolStore: relationalStore.RdbStore | null = null) {
     this.convDao = convDao;
     this.msgDao = msgDao;
     this.providerDao = providerDao;
+    this.toolExecutor = toolExecutor;
+    this.toolStore = toolStore;
   }
 
   static async create(): Promise<AiChatViewModel> {
     const store: relationalStore.RdbStore = await DbProvider.awaitStore();
     return new AiChatViewModel(
-      new ChatConversationDao(store), new ChatMessageDao(store), new ProviderProfileDao(store));
+      new ChatConversationDao(store), new ChatMessageDao(store), new ProviderProfileDao(store),
+      new AiToolExecutor(store), store);
+  }
+
+  /** 测试注入工具执行器（Node 里传假对象） */
+  injectToolExecutor(executor: AiToolExecutor | null, store: relationalStore.RdbStore | null = null): void {
+    this.toolExecutor = executor;
+    this.toolStore = store;
   }
 
   private requireConv(): ChatConversationDao {
@@ -310,7 +345,17 @@ export class AiChatViewModel {
     token.cancel();
     this.wasStopped = true;
     this.finishStream();
+    this.cancelPendingTools();
     this.lastMessage = '已停止生成';
+  }
+
+  /** 丢弃待确认工具（切会话/停止生成时调用，避免确认卡片跨会话残留） */
+  cancelPendingTools(): void {
+    this.pendingTools = [];
+    this.awaitingToolConfirm = false;
+    this.toolRoundCfg = null;
+    this.toolRoundCalls = [];
+    this.toolRoundResults = new Map<string, AiToolResult>();
   }
 
   /* ── 初始化 ── */
@@ -383,6 +428,7 @@ export class AiChatViewModel {
     if (this.isSending) {
       this.stopGenerating();
     }
+    this.cancelPendingTools();
     this.activeId = id;
     this.activeTitle = title;
     try {
@@ -397,6 +443,7 @@ export class AiChatViewModel {
     if (this.isSending) {
       this.stopGenerating();
     }
+    this.cancelPendingTools();
     this.activeId = '';
     this.activeTitle = '';
     this.bubbles = [];
@@ -509,6 +556,9 @@ export class AiChatViewModel {
         msgs.push(new PromptMessage(role, b.text));
       }
       req.messages = this.withReadingContext(msgs);
+      // 暴露本工程已接入的工具；无工具执行器时不发 tools（行为退回旧版）
+      req.tools = this.toolExecutor === null ? [] : availableTools();
+      this.toolRoundQuestion = text;
 
       // 3. 调用（非流式：一次拿完整回复；令牌让「停止生成」能中断底层请求）
       const provider = AiProviderFactory.create(cfg);
@@ -517,6 +567,10 @@ export class AiChatViewModel {
         // 停止生成：用户消息已落库，但不落半截助手消息，也不改会话标题
         this.lastMessage = '已停止生成';
         return false;
+      }
+      // 模型请求执行工具 → 走工具编排（不落助手正文、不分段显示）
+      if (resp.hasToolCalls()) {
+        return await this.handleToolCalls(resp.toolCalls, cfg, provider, resp.reasoning);
       }
       const replyText: string = resp.hasText() ? resp.text : '(模型返回空内容)';
       const replyAt: number = Date.now();
@@ -618,6 +672,190 @@ export class AiChatViewModel {
     }
     this.streamFullText = '';
     this.isStreaming = false;
+  }
+
+  // ───────────────────── 工具调用编排（function calling） ─────────────────────
+
+  /**
+   * 模型返回 tool_calls 后的编排入口。
+   *   · 只读工具：立即执行
+   *   · 写入工具：放入 pendingTools，弹确认卡片，等用户决定
+   * 结果按 tool_call_id 对应，全部就绪后回灌模型继续生成最终回复。
+   */
+  private async handleToolCalls(calls: AiToolCall[], cfg: AiProviderConfig,
+    provider: OpenAiCompatProvider, reasoning: string): Promise<boolean> {
+    // 挂起上下文（写入类确认后会回用）
+    this.toolRoundCfg = cfg;
+    this.toolRoundCalls = calls;
+    this.toolRoundResults = new Map<string, AiToolResult>();
+    this.toolRoundReasoning = reasoning;
+    this.toolRoundParentId = this.bubbles.length > 0 ? this.bubbles[this.bubbles.length - 1].id : '';
+    this.toolRoundStartedAt = Date.now();
+
+    // 展示一条「助手请求执行工具」的气泡（不落库，纯过程提示）
+    const names: string[] = [];
+    for (let i = 0; i < calls.length; i++) {
+      names.push(calls[i].name);
+    }
+    const tip: string = `调用工具：${names.join('、')}`;
+    this.bubbles = this.bubbles.concat([
+      new ChatBubble(`tool_req_${Date.now()}`, 'assistant', tip, hhmm(Date.now()), false)
+    ]);
+
+    this.pendingTools = [];
+    let hasPending: boolean = false;
+    for (let i = 0; i < calls.length; i++) {
+      const call: AiToolCall = calls[i];
+      if (requiresConfirmation(call.name)) {
+        // 写入类：挂起等确认，卡片上显示实参摘要
+        const pending = new PendingToolCall(call, argsSummary(call));
+        this.pendingTools.push(pending);
+        hasPending = true;
+      } else {
+        // 只读类：立即执行
+        const result: AiToolResult = this.toolExecutor === null
+          ? new AiToolResult(call.id, call.name, '{"error":"工具执行器未就绪"}', false)
+          : await this.toolExecutor.execute(call);
+        this.toolRoundResults.set(call.id, result);
+      }
+    }
+
+    if (hasPending) {
+      // 等用户确认：此刻不算「正在生成」，但对话未结束
+      this.awaitingToolConfirm = true;
+      this.lastMessage = '有写入操作需要你确认';
+      return true;
+    }
+    // 全是只读：直接回灌并继续
+    return await this.finishToolRound(provider);
+  }
+
+  /** 用户确认待执行的写入工具（UI 确认卡片「允许」） */
+  async confirmTools(): Promise<boolean> {
+    if (!this.awaitingToolConfirm || this.toolRoundCfg === null) {
+      return false;
+    }
+    this.awaitingToolConfirm = false;
+    for (let i = 0; i < this.pendingTools.length; i++) {
+      const pending: PendingToolCall = this.pendingTools[i];
+      if (requiresConfirmation(pending.toolCall.name)) {
+        pending.state = 'running';
+        const result: AiToolResult = this.toolExecutor === null
+          ? new AiToolResult(pending.toolCall.id, pending.toolCall.name,
+            '{"error":"工具执行器未就绪"}', false)
+          : await this.toolExecutor.executeWrite(pending.toolCall, this.toolStore);
+        pending.result = result;
+        pending.state = result.ok ? 'done' : 'failed';
+        this.toolRoundResults.set(pending.toolCall.id, result);
+      }
+    }
+    return await this.finishToolRound(AiProviderFactory.create(this.toolRoundCfg));
+  }
+
+  /** 用户拒绝待执行的写入工具（UI 确认卡片「拒绝」） */
+  async rejectTools(): Promise<boolean> {
+    if (!this.awaitingToolConfirm || this.toolRoundCfg === null) {
+      return false;
+    }
+    this.awaitingToolConfirm = false;
+    for (let i = 0; i < this.pendingTools.length; i++) {
+      const pending: PendingToolCall = this.pendingTools[i];
+      pending.state = 'rejected';
+      pending.result = new AiToolResult(pending.toolCall.id, pending.toolCall.name,
+        '{"error":"用户拒绝执行该工具"}', false);
+      this.toolRoundResults.set(pending.toolCall.id, pending.result);
+    }
+    return await this.finishToolRound(AiProviderFactory.create(this.toolRoundCfg));
+  }
+
+  /**
+   * 所有工具结果就绪 → 回灌模型 → 拿最终回复 → 落库 + 分段显示。
+   * 回灌消息不落库（partsJson 装不下 tool_calls 结构），只在内存里构造这一轮请求。
+   */
+  private async finishToolRound(provider: OpenAiCompatProvider): Promise<boolean> {
+    const cfg: AiProviderConfig | null = this.toolRoundCfg;
+    if (cfg === null) {
+      this.lastMessage = '工具流程上下文丢失';
+      this.pendingTools = [];
+      return false;
+    }
+    // 组装：历史气泡 → assistant(tool_calls) → 每条 tool 结果
+    const msgs: PromptMessage[] = [];
+    for (let i = 0; i < this.bubbles.length; i++) {
+      const b: ChatBubble = this.bubbles[i];
+      if (b.id.startsWith('tool_req_')) {
+        continue; // 过程提示气泡不作为历史回灌
+      }
+      if (b.role === 'user' || b.role === 'assistant') {
+        const role: ChatRole = b.role === 'user' ? ChatRole.USER : ChatRole.ASSISTANT;
+        msgs.push(new PromptMessage(role, b.text));
+      }
+    }
+    // 把 assistant 的 tool_calls 追加回历史（OpenAI 要求 tool 消息前必须有对应的 assistant tool_calls）
+    msgs.push(PromptMessage.assistantWithTools(toolCallsToJson(this.toolRoundCalls)));
+    for (let i = 0; i < this.toolRoundCalls.length; i++) {
+      const call: AiToolCall = this.toolRoundCalls[i];
+      const result: AiToolResult | undefined = this.toolRoundResults.get(call.id);
+      const content: string = result === undefined ? '{"error":"工具未执行"}' : result.content;
+      msgs.push(PromptMessage.tool(content, call.id));
+    }
+
+    const req: ChatRequest = new ChatRequest();
+    req.model = cfg.model.length > 0 ? cfg.model : this.modelName;
+    req.messages = this.withReadingContext(msgs);
+    req.cancellation = this.cancellation !== null ? this.cancellation : new RequestCancellation();
+    // 第二轮不再发 tools：避免模型继续点工具导致无限循环（最多两轮）
+    req.tools = [];
+
+    this.isSending = true;
+    this.wasStopped = false;
+    try {
+      const resp: ChatResponse = await provider.chat(req);
+      if (this.wasStopped) {
+        this.lastMessage = '已停止生成';
+        return false;
+      }
+      const replyText: string = resp.hasText() ? resp.text : '(工具执行完毕，模型未给出正文)';
+      const replyAt: number = Date.now();
+      const botMsg: AiChatMessage = new AiChatMessage();
+      botMsg.id = `m_${replyAt}_a_tool`;
+      botMsg.conversationId = this.activeId;
+      botMsg.role = 'assistant';
+      botMsg.partsJson = partsOfMessage(replyText, this.toolRoundReasoning);
+      botMsg.createdAt = replyAt;
+      botMsg.thinkingDuration = replyAt - this.toolRoundStartedAt;
+      botMsg.parentMessageId = this.toolRoundParentId;
+      botMsg.branchIndex = 0;
+      await this.requireMsg().insert(botMsg);
+
+      this.bubbles = this.bubbles.concat([
+        new ChatBubble(botMsg.id, 'assistant', '', hhmm(replyAt), false,
+          this.toolRoundReasoning, this.toolRoundParentId, 0)
+      ]);
+      this.streamReply(replyText, botMsg.id);
+
+      if (this.activeTitle === '新对话' && this.toolRoundQuestion.length > 0) {
+        const q: string = this.toolRoundQuestion;
+        const title: string = q.length > 20 ? `${q.substring(0, 20)}…` : q;
+        await this.requireConv().updateTitle(this.activeId, title, replyAt);
+        this.activeTitle = title;
+      } else {
+        await this.requireConv().touch(this.activeId, replyAt);
+      }
+      this.conversations = await this.requireConv().all();
+      this.lastMessage = '';
+      return true;
+    } catch (raw) {
+      this.lastMessage = `工具回灌后生成失败：${AiChatViewModel.reasonOf(raw)}`;
+      return false;
+    } finally {
+      this.isSending = false;
+      this.pendingTools = [];
+      this.awaitingToolConfirm = false;
+      this.toolRoundCfg = null;
+      this.toolRoundCalls = [];
+      this.toolRoundResults = new Map<string, AiToolResult>();
+    }
   }
 
   /**
