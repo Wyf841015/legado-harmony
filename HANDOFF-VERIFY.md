@@ -736,3 +736,39 @@ $HDC shell aa force-stop com.hermes.legado
 6. AI 工具调用真机端：配一个支持 function calling 的模型，实测只读工具查书架、
    写入工具确认卡片、拒绝路径；`hdc list targets` 当前为空，接入后按 §0 签名装包。
 7. 全量单测曾有的 3 个既有失败（拼音排序 ×2、缺 DejaVuSerif-Bold.ttf ×1）与本批无关。
+
+---
+
+## 15. §14.8 真机验收记录（2026-12-01 14:20–14:55）
+
+**环境**：Windows 开发机；设备 `4DT0224C18033421` / HBN-AL00 / HarmonyOS 7.0.0.111 / API 26。
+**被测包**：本轮 4 个提交（`1548823`/`0522e28`/`621fa1b` + 现场修复 `e52baac`）构建后签名装包，
+`hdc install -r` 成功，updateTime `1796107448186`（14:44）。
+**签名口径（Windows 实测，覆盖 §0 的 Linux 路径）**：
+- JDK `D:/HarmonyOS/jdk-17.0.2/bin/java.exe`，工具 `D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar`
+- `sign-app -mode localSign -keyAlias xiaobai -appCertFile signing/xiaobai-debug.cer
+  -profileFile signing/com_hermes_legado.p7b -keystoreFile signing/rebuilt.p12
+  -signAlg SHA256withECDSA -compatibleVersion 26 -signCode 1 -profileSigned 1`
+- 坑：Git Bash 下 `hdc install` 传 `/d:/...` 会被拼成 `C:/.../D:/...`，**必须用相对路径**装包。
+
+### 15.1 逐项结果
+
+| §14.8 项 | 实机结果 | 依据 |
+|---|---|---|
+| 1 云 TTS 导入导出 | **入口/权限通过；密钥策略靠单测** | 语音设置→云引擎→「导入/导出」按钮在；点导出拉起系统保存选择器（默认 Download），文件权限正常。设备 0 个云引擎，密钥不外泄由 `cloud_tts_io_test.js` 30/30 覆盖。 |
+| 2 阅读记录三视图 | **通过** | 按书 2 条/按天 3 条/按会话 47 条，切换条高亮正确；按天行显示「N 本书·N 字」；多选进「完成」态后按天视图**无** checkbox（只有按书有）；按书点击跳阅读页（第19章）；按天点击出 toast「按天视图不直接跳书…」且不跳。 |
+| 3 更多菜单 + AI 上下文 | **通过** | 阅读器底栏「更多」三项全在；「AI 对话（带当前章节）」→新对话页顶显示「阅读上下文：《抗日之中国军魂》· 第19章 技惊四座」；「书源调试」→规则调试页（书源/订阅源 Tab + 3754 源）；「阅读概览」→统计页（累计时长/本数/今日/排行）。 |
+| 4 气泡包 ZIP | **入口/权限通过；安全靠单测** | 设置搜索「气泡」→段评气泡包页，顶部「导入/导出气泡包 ZIP」在；点导出拉起系统保存选择器。路径穿越/缺 style.json 拒绝由 `bubble_package_test.js` 16/16 覆盖。 |
+| 5 编辑页分段 + 菜单 + 参数消费 | **分段/菜单通过；参数消费修复后构建通过** | 新建书源页「基础/规则/高级」三段 Tab 切换正常，字段分组正确；顶栏「更多」含调试此书源/登录/变量三项；规则调试页 `type='book'` 参数生效。 §14.5 遗留确认：**原代码两页只读 `type`、不消费 `sourceUrl`/`sourceKey`** → 已补（commit `e52baac`，Debug 按 URL 预选、Login 把目标源置顶），assembleHap 成功。 |
+| 6 AI 工具调用 | **真机环境不具备，未实测** | 设备 AI 对话页显示「尚未配置 AI 服务商」，无 API key 无法跑 function calling。协议层 66 + 编排 33 单测全过；待配支持工具调用的模型后按 §14.8-6 补测。 |
+
+### 15.2 本轮发现并修复
+- **§14.5 遗留（真机静态确认）**：`SourceDebugPage`/`SourceLoginPage` 未消费编辑页传来的
+  `sourceUrl`/`sourceKey`，调试/登录要用户重选源。已补并重新构建签名装包（commit `e52baac`）。
+
+### 15.3 遗留待办（真机）
+- AI 工具调用需在设备上配一个支持 function calling 的模型（服务商 + API key），实测只读工具查书架、
+  写入工具确认卡片、拒绝路径、未确认不写库。
+- 云 TTS 密钥保留需造一个带 apiKey 的引擎，导出后核对文件里无密钥、导入覆盖后密钥仍在（单测已覆盖，真机补验）。
+- 气泡包导入拒绝路径需造恶意 ZIP（路径穿越包 / 缺 style.json）推到设备实测（单测已覆盖，真机补验）。
+- 阅读概览「最近 0 天 + 最近没有阅读记录」但排行有数据——统计口径小瑕疵，非本批改动，另行跟进。
