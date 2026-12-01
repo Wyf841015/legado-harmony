@@ -285,20 +285,30 @@ const Shading = S.PageCurlShading;
 /* ═══════════ 9. 进度与收尾淡出 ═══════════ */
 
 {
-  eq(Shading.turnProgress(100, 100, 100, 100, 300), 0, '刚起步（跨度 0）→ 进度 0');
-  near(Shading.turnProgress(0, 0, 300, 0, 300), 1, 1e-9, '跨度 = 页宽 → 进度 1');
-  near(Shading.turnProgress(150, 0, 300, 0, 300), 0.5, 1e-9, '跨度 = 半页宽 → 进度 0.5');
-  eq(Shading.turnProgress(0, 0, 300, 0, 0), 0, '页宽 0 → 进度 0（不崩）');
-  near(Shading.turnProgress(-300, 0, 300, 0, 300), 1, 1e-9, '超界钳到 1');
+  // 归一化基准是对角线 hypot(w,h)，不是页宽
+  near(Shading.maxSpan(300, 400), 500, 1e-9, 'maxSpan = 对角线长度');
+  eq(Shading.maxSpan(0, 0), 0, 'maxSpan(0,0) = 0');
+  eq(Shading.maxSpan(NaN, 100), 100, 'maxSpan 对 NaN 维度按 0 处理');
 
-  // 淡出：前 88% 行程完全不淡出，最后 12% 线性到 0
-  eq(Shading.edgeFade(0, 300), 1, '跨度 0 → 不淡出');
-  eq(Shading.edgeFade(264, 300), 1, '跨度 0.88 页宽 → 刚开始淡出');
-  near(Shading.edgeFade(282, 300), 0.5, 1e-9, '跨度 0.94 页宽 → 淡出一半');
-  eq(Shading.edgeFade(300, 300), 0, '跨度 = 页宽 → 完全淡出');
-  eq(Shading.edgeFade(400, 300), 0, '超出页宽 → 完全淡出');
-  eq(Shading.edgeFade(100, 0), 0, '页宽 0 → 0（不崩）');
-  ok(Shading.edgeFade(290, 300) < Shading.edgeFade(280, 300), '淡出单调递减');
+  eq(Shading.turnProgress(100, 100, 100, 100, 500), 0, '刚起步（跨度 0）→ 进度 0');
+  near(Shading.turnProgress(0, 0, 500, 500, 500), 1, 1e-9, '跨度 = maxSpan → 进度 1');
+  near(Shading.turnProgress(500, 250, 500, 500, 500), 0.5, 1e-9, '跨度 = 半 maxSpan → 进度 0.5');
+  eq(Shading.turnProgress(0, 0, 300, 0, 0), 0, 'maxSpan=0 → 进度 0（不崩）');
+  near(Shading.turnProgress(-500, -500, 500, 500, 500), 1, 1e-9, '超界钳到 1');
+
+  // 淡出：前 88% 对角线行程完全不淡出，最后 12% 线性到 0
+  const D = Shading.maxSpan(300, 400); // 500
+  eq(Shading.edgeFade(0, D), 1, '跨度 0 → 不淡出');
+  eq(Shading.edgeFade(0.88 * D, D), 1, '跨度 0.88 maxSpan → 刚开始淡出');
+  near(Shading.edgeFade(0.94 * D, D), 0.5, 1e-9, '跨度 0.94 maxSpan → 淡出一半');
+  eq(Shading.edgeFade(D, D), 0, '跨度 = maxSpan → 完全淡出');
+  eq(Shading.edgeFade(D * 1.2, D), 0, '超出 maxSpan → 完全淡出');
+  eq(Shading.edgeFade(100, 0), 0, 'maxSpan=0 → 0（不崩）');
+  ok(Shading.edgeFade(0.96 * D, D) < Shading.edgeFade(0.93 * D, D), '淡出单调递减');
+
+  // **回归**：横向拖到页边（跨度 = 页宽 300）时绝不能淡出 ——
+  // 最早那版用页宽归一，跨度一到页宽就 fade=0，折页在拖拽中途直接消失
+  eq(Shading.edgeFade(300, D), 1, '跨度 = 页宽时仍不淡出（用页宽归一会在此淡没）');
 }
 
 /* ═══════════ 10. 静态核对：渲染层真的用上了这些函数 ═══════════ */
@@ -315,6 +325,139 @@ const Shading = S.PageCurlShading;
   ok(ov.indexOf('lineWidth = 3') < 0, '旧的 3px 硬描边已移除');
   // 柱面渐变端点必须用「折线中点 → corner」这条轴
   ok(ov.indexOf('(f.corner.x + f.touch.x) / 2') >= 0, '柱面轴取折线中点');
+}
+
+/* ═══════════ 11. 收尾终点：折线必须是「右上 ↔ 左下」对角线 ═══════════ */
+
+{
+  const Geo = loadEts(path.join(ETS, 'core/PageCurlGeometry.ets')).PageCurlGeometry;
+  const W = 400;
+  const H = 800;
+
+  // 取消 → 触点退回页角本身（corner 与 touch 重合，折页收没）
+  const cancelF = Geo.settledTouch(true, false, W, H);
+  eq(cancelF.x, W, '取消（前翻）：触点 x 回到页角');
+  eq(cancelF.y, H, '取消（前翻）：触点 y 回到页角');
+  const cancelB = Geo.settledTouch(false, false, W, H);
+  eq(cancelB.x, 0, '取消（回翻）：触点 x 回到页角');
+
+  // 提交 → 触点 = 页角关于「右上↔左下」对角线的镜像，落在页面左侧外
+  const end = Geo.settledTouch(true, true, W, H);
+  near(end.x, -240, 1e-9, '提交终点 x = (W,H) 关于 (W,0)-(0,H) 的镜像 x');
+  near(end.y, 480, 1e-9, '提交终点 y = 镜像 y');
+  ok(end.x < 0, '提交终点 x 落在页面外（几何支持页外触点）');
+
+  // 回翻对称：页角 (0,H) 关于 (0,0)-(W,H) 的镜像
+  const endB = Geo.settledTouch(false, true, W, H);
+  near(endB.x, 640, 1e-9, '回翻提交终点 x = 640');
+  near(endB.y, 480, 1e-9, '回翻提交终点 y = 480');
+
+  // mirrorAboutLine 本身
+  // 镜像轴 x+y=1；线上点 (1,0) 镜像后不动，(0,0) 镜像到 (1,1)
+  const m1 = Geo.mirrorAboutLine(1, 0, 1, 0, 0, 1);
+  near(m1.x, 1, 1e-9, '镜像：线**上**的点不动 x');
+  near(m1.y, 0, 1e-9, '镜像：线**上**的点不动 y');
+  const m0 = Geo.mirrorAboutLine(0, 0, 1, 0, 0, 1);
+  near(m0.x, 1, 1e-9, '镜像：(0,0) 关于 x+y=1 → x=1');
+  near(m0.y, 1, 1e-9, '镜像：(0,0) 关于 x+y=1 → y=1');
+  const m2 = Geo.mirrorAboutLine(10, 0, 0, 0, 0, 1); // 关于 y 轴
+  near(m2.x, -10, 1e-9, '关于 y 轴镜像 x 取反');
+  near(m2.y, 0, 1e-9, '关于 y 轴镜像 y 不变');
+  const m3 = Geo.mirrorAboutLine(5, 5, 0, 0, 0, 0); // 退化线
+  eq(m3.x, 5, '退化直线时原样返回 x');
+  eq(m3.y, 5, '退化直线时原样返回 y');
+
+  // 终点帧：页角 (W,H) 底角 + 上面求出的触点
+  const b = Shading.foldBasis(W, H, end.x, end.y);
+  ok(b !== null, '对角终点下 foldBasis 非空');
+
+  // 折线必须精确穿过 右上角(W,0) 与 左下角(0,H)
+  near(Shading.foldSignedDistance(b, W, 0), 0, 1e-9, '折线穿过右上角 (W,0) —— 「从右上角开始」');
+  near(Shading.foldSignedDistance(b, 0, H), 0, 1e-9, '折线穿过左下角 (0,H) —— 「底部卷到左边」');
+  // 页角本身在折起侧，对侧顶角在平铺侧
+  ok(Shading.foldSignedDistance(b, W, H) < 0, '页角 (W,H) 在折起侧');
+  ok(Shading.foldSignedDistance(b, 0, 0) > 0, '左上角在平铺侧');
+
+  // 折起面积必须约等于半页 —— 用半平面裁剪页面矩形后算面积
+  function peeledFraction(cx, cy, tx, ty, w, h) {
+    const basis = Shading.foldBasis(cx, cy, tx, ty);
+    let poly = [[0, 0], [w, 0], [w, h], [0, h]];
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const A = poly[i];
+      const B = poly[(i + 1) % poly.length];
+      const da = Shading.foldSignedDistance(basis, A[0], A[1]);
+      const db = Shading.foldSignedDistance(basis, B[0], B[1]);
+      if (da < 0) out.push(A);
+      if ((da < 0) !== (db < 0)) {
+        const t = da / (da - db);
+        out.push([A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]);
+      }
+    }
+    if (out.length < 3) return 0;
+    let acc = 0;
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i];
+      const c = out[(i + 1) % out.length];
+      acc += a[0] * c[1] - c[0] * a[1];
+    }
+    return Math.abs(acc) / 2 / (w * h);
+  }
+
+  near(peeledFraction(W, H, end.x, end.y, W, H), 0.5, 1e-9,
+    '对角终点折起 = 半页 —— 「卷到书籍的一半」');
+  // 对照：旧终点（触点停在下边、折线竖直）也是半页，但顶部完全不参与
+  near(peeledFraction(W, H, 0, H, W, H), 0.5, 1e-9, '旧终点（竖折线）面积同样是半页');
+  // 旧终点（触点停在下边）→ 折线是竖线 x=W/2，法是 (-1,0)
+  const oldBasis = Shading.foldBasis(W, H, 0, H);
+  near(oldBasis.normalY, 0, 1e-9, '旧终点：折线是竖线（法向 y=0）');
+  near(Shading.foldSignedDistance(oldBasis, W, 0), -(W / 2), 1e-9,
+    '旧终点：右上角在折起侧，但折线**并不经过**它');
+  // 新旧都折半页，真正的差别是折线朝向：竖线 → 对角线
+  ok(Math.abs(Shading.foldSignedDistance(oldBasis, W, 0)) > 1,
+    '旧折线离右上角很远（顶部感受不到折角）');
+  const newTopRight = Shading.foldSignedDistance(Shading.foldBasis(W, H, end.x, end.y), W, 0);
+  near(newTopRight, 0, 1e-9, '新终点下右上角正好在折线上（顶部参与）');
+
+  // 回翻方向对称
+  const back = Shading.foldBasis(0, H, endB.x, endB.y);
+  near(Shading.foldSignedDistance(back, 0, 0), 0, 1e-9, '回翻：折线穿过左上角');
+  near(Shading.foldSignedDistance(back, W, H), 0, 1e-9, '回翻：折线穿过右下角');
+  near(peeledFraction(0, H, endB.x, endB.y, W, H), 0.5, 1e-9, '回翻：折起也是半页');
+
+  // **关键**：以收尾目标跨度做基准时，终点处 fade 必须正好归零 ——
+  // 否则折到终点整层还亮着，commitTurn 那一刻会「啪」地消失
+  const targetSpan = Math.hypot(end.x - W, end.y - H);
+  near(targetSpan, 715.5418, 1e-3, '400×800 收尾目标跨度 ≈ 715.5（不是对角线 894.4）');
+  eq(Shading.edgeFade(targetSpan, targetSpan), 0, '终点处 fade = 0，与 commitTurn 无缝衔接');
+  eq(Shading.edgeFade(targetSpan * 0.5, targetSpan), 1, '终点跨度一半处仍不淡出');
+  // 用对角线当归一化基准的话，终点 fade 会停在 1（旧 bug）
+  ok(Shading.edgeFade(targetSpan, Shading.maxSpan(W, H)) === 1,
+    '若用对角线归一，终点 fade 停在 1 —— 这正是必须用目标跨度的原因');
+
+  // 收尾时长按二维位移 / 对角线折算
+  const D2 = Shading.maxSpan(W, H); // ≈894
+  eq(Geo.settleDurationForTravel(0, D2), 0, '位移 0 → 时长 0');
+  eq(Geo.settleDurationForTravel(D2, D2), 360, '走满对角线 → 基准时长 360ms');
+  eq(Geo.settleDurationForTravel(D2 / 2, D2), 180, '走半条对角线 → 180ms');
+  eq(Geo.settleDurationForTravel(1, D2), 90, '极小位移 → 保底 25%（90ms）');
+  eq(Geo.settleDurationForTravel(100, 0), 0, '对角线为 0 → 0（不崩）');
+  ok(Geo.settleDurationForTravel(D2, D2) > Geo.settleDurationForTravel(200, D2),
+    '对角扫过比只走 x 更久 —— 这就是「时长不能用 x 距离算」的原因');
+}
+
+/* ═══════════ 12. 静态核对：收尾真的把 y 送顶边 ═══════════ */
+
+{
+  const rp = fs.readFileSync(path.join(ETS, 'pages/ReaderPage.ets'), 'utf8');
+  ok(rp.indexOf('PageCurlGeometry.settledTouch(') >= 0,
+    'settleCurl 用 settledTouch 求终点（镜像解，不是猜一个角）');
+  ok(rp.indexOf('this.curlTouchY = targetY') >= 0, '收尾回调把 y 写到 targetY（不再写回页角）');
+  ok(rp.indexOf('settleDurationForTravel') >= 0, '时长用二维位移折算');
+  ok(rp.indexOf('computeCurlMaxSpan') >= 0, '起手时算收尾目标跨度');
+  ok(rp.indexOf('maxSpan: this.curlMaxSpan') >= 0, '目标跨度传给折页层');
+  ok(rp.indexOf('this.curlTouchY = this.curlCornerY;') < 0,
+    '旧的「y 写回页角」已移除（那会让折线永远是竖的）');
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);

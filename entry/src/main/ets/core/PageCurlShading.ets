@@ -227,34 +227,57 @@ export class PageCurlShading {
   }
 
   /**
-   * 翻页进度 0..1：折起的跨度占页宽的比例。
-   * 触点刚离开页角时 ≈ 0，折到对侧边缘时 ≈ 1。
+   * 一边翻完的最大跨度 = 页面**对角线**长度。
+   *
+   * 归一化必须用对角线，不能用页宽：收尾终点是对角（触点从底角扫到对面顶角），
+   * 那时跨度 = hypot(w,h) ≈ 1.25~2.24 倍页宽。用页宽归一会让进度虚高、
+   * 淡出提前触发 —— 折页还没扫到一半就先淡没了（上一版的实际 bug）。
    */
-  static turnProgress(touchX: number, touchY: number, cornerX: number, cornerY: number,
-    pageWidth: number): number {
-    if (!Number.isFinite(pageWidth) || pageWidth <= 0) {
-      return 0;
-    }
-    const span: number = Math.hypot(touchX - cornerX, touchY - cornerY);
-    return PageCurlShading.clamp(span / pageWidth, 0, 1);
+  static maxSpan(pageWidth: number, pageHeight: number): number {
+    const w: number = Number.isFinite(pageWidth) ? Math.max(pageWidth, 0) : 0;
+    const h: number = Number.isFinite(pageHeight) ? Math.max(pageHeight, 0) : 0;
+    return Math.hypot(w, h);
   }
 
   /**
-   * 收尾淡出系数：折页跨度接近整页时整层淡出，让收尾是「渐隐」而不是「啪地消失」。
-   * 跨度 <= (1 - fraction) * 页宽 → 1（不淡出）；继续折 → 线性降到 0。
+   * 翻页进度 0..1：折起跨度占**对角线**的比例。
+   * 触点刚离开页角时 ≈ 0，扫到对角完成时 = 1。
    */
-  static edgeFade(span: number, pageWidth: number): number {
-    if (!Number.isFinite(pageWidth) || pageWidth <= 0) {
+  static turnProgress(touchX: number, touchY: number, cornerX: number, cornerY: number,
+    maxSpan: number): number {
+    if (!Number.isFinite(maxSpan) || maxSpan <= 0) {
       return 0;
     }
-    const fadeStart: number = pageWidth * (1 - CURL_EDGE_FADE_FRACTION);
+    const span: number = Math.hypot(touchX - cornerX, touchY - cornerY);
+    return PageCurlShading.clamp(span / maxSpan, 0, 1);
+  }
+
+  /**
+   * 收尾淡出系数：折页跨度接近**收尾目标跨度**时整层淡出，
+   * 让收尾是「渐隐」而不是「啪地消失」。
+   * 跨度 <= (1 - fraction) * maxSpan → 1（不淡出）；继续折 → 线性降到 0。
+   *
+   * @param maxSpan 收尾目标处的跨度 = |settledTouch − corner|。
+   *
+   * 三个基准都用错过的教训（按错误顺序）：
+   *   ① 用**页宽**归一 —— 终点跨度可以超过页宽，折页在拖拽中途就被淡没；
+   *   ② 用**对角线**归一 —— 400×800 时终点跨度是 715，对角线是 894，
+   *      差 20%，折到终点时 fade 还停在 1，提交那一刻整层「啪」地消失；
+   *   ③ 用**收尾目标跨度** —— 终点恰好 fade=0，与 commitTurn 无缝衔接。✓
+   */
+  static edgeFade(span: number, maxSpan: number): number {
+    const max: number = Number.isFinite(maxSpan) ? maxSpan : 0;
+    if (max <= 0) {
+      return 0;
+    }
+    const fadeStart: number = max * (1 - CURL_EDGE_FADE_FRACTION);
     if (span <= fadeStart) {
       return 1;
     }
-    const remain: number = pageWidth - span;
+    const remain: number = max - span;
     if (remain <= 0) {
       return 0;
     }
-    return PageCurlShading.clamp(remain / (pageWidth - fadeStart), 0, 1);
+    return PageCurlShading.clamp(remain / (max - fadeStart), 0, 1);
   }
 }

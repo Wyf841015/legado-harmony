@@ -264,6 +264,24 @@ export class PageCurlGeometry {
   }
 
   /**
+   * 收尾时长：按**二维位移**占对角线的比例折算，下限为基准的 25%。
+   *
+   * 为什么不用 settleDurationMillis(currentX, targetX, pageWidth)：
+   *   收尾终点现在是对角（触点从底角扫到对面顶角），y 要跨过一整屏高。
+   *   只按 x 距离算会严重低估 —— 位移 200vp 却要同时走 800vp 的高，
+   *   折算出来 180ms，动画会「一帧扫完」，看不到折线转成对角的过程。
+   */
+  static settleDurationForTravel(travel: number, maxSpan: number,
+    baseDurationMillis: number = CURL_BASE_DURATION_MILLIS): number {
+    if (!Number.isFinite(travel) || !Number.isFinite(maxSpan) || maxSpan <= 0
+      || baseDurationMillis <= 0 || travel < 0.01) {
+      return 0;
+    }
+    const minDuration: number = Math.max(Math.floor(baseDurationMillis * MIN_SETTLE_FRACTION), 1);
+    return Math.max(Math.floor(baseDurationMillis * travel / maxSpan), minDuration);
+  }
+
+  /**
    * 拖拽时把触点夹在页内（离锁定角留 inset），避免贝塞尔控制点塌陷。
    * @param forward true = 向后翻（从右向左掏），页角在右下
    */
@@ -279,7 +297,7 @@ export class PageCurlGeometry {
   }
 
   /**
-   * 收尾终点：提交则折到对侧边缘，取消则回原位。
+   * 收尾终点 x：提交则折到对侧边缘，取消则回原位。
    *
    * 这里**不能**返回 ±pageWidth：折出屏幕外时折起多边形已经覆盖整页，
    * 那一帧画出来就是「整页纸背 + 阴影」，视觉上是一屏灰。
@@ -290,6 +308,69 @@ export class PageCurlGeometry {
       return committed ? 0 : pageWidth;
     }
     return committed ? pageWidth : 0;
+  }
+
+  /**
+   * 点关于直线的镜像（直线过 a、b 两点）。
+   * 折页几何里 corner 与 touch 永远关于折线对称，所以「想让折线落在哪，
+   * 就把页角关于那条线镜像过去」，触点自然就求出来了。
+   */
+  static mirrorAboutLine(px: number, py: number,
+    ax: number, ay: number, bx: number, by: number): CurlPoint {
+    const dx: number = bx - ax;
+    const dy: number = by - ay;
+    const lenSq: number = dx * dx + dy * dy;
+    if (!Number.isFinite(lenSq) || lenSq < 1e-9) {
+      return new CurlPoint(px, py);
+    }
+    // 投影参数 t：点 (px,py) 在直线上的最近点
+    const t: number = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+    const footX: number = ax + t * dx;
+    const footY: number = ay + t * dy;
+    return new CurlPoint(2 * footX - px, 2 * footY - py);
+  }
+
+  /**
+   * 提交时的收尾触点 —— 让折线正好成为「卷起侧上角 → 对侧下角」这条对角线。
+   *
+   * ## 为什么不是简单地把触点送到某个角
+   *
+   * 折线是 corner↔touch 的**垂直平分线**，所以“折线过哪”完全由触点决定。
+   * 想让它过某两条角点，触点就必须是**页角关于那条线的镜像**，这个点通常落在页面外。
+   *
+   * 踩过的坑：我一开始直接令触点 = 左上角 (0,0)，以为垂直平分线会走对角。
+   * 这只在**正方形**下成立 —— 矩形的对角线并不互相垂直平分。
+   * 实测 400×800、页角 (400,800)、触点 (0,0) 时，
+   * 右上角 (400,0) 到折线的有符号距离是 268（不是 0），折线根本没碰到顶边。
+   *
+   * ## 正确解
+   *
+   *   前翻：页角 (w,h)，目标折线 (w,0)—(0,h)
+   *         触点 = (w,h) 关于该线的镜像 = ( w − 2wh²/(w²+h²),  h − 2hw²/(w²+h²) )
+   *         400×800 → (−240, 480)：落在页面左侧外。
+   *   回翻：页角 (0,h)，目标折线 (0,0)—(w,h) → (640, 480)，落在右侧外。
+   *
+   * 此时折起区正好是**右下（回翻为左下）半个页面**，折线一端在右上角、
+   * 另一端在左下角 —— 对应「从右上角开始」「卷到书籍的一半」「底部卷到左边」。
+   *
+   * ⚠️ 横屏/超宽页面下镜像点的 y 可能落到页外，而 calculate() 会把 y 夹回页内，
+   *    折线就会略微偏离角点。竖屏（本应用的常态）不受影响。
+   */
+  static settledTouch(forward: boolean, committed: boolean,
+    width: number, height: number): CurlPoint {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return new CurlPoint(0, 0);
+    }
+    if (!committed) {
+      // 取消：触点退回页角本身（此时 corner 与 touch 重合，折页自然收没）
+      return new CurlPoint(forward ? width : 0, height);
+    }
+    if (forward) {
+      // 页角 (w,h) 关于「右上角 (w,0) — 左下角 (0,h)」的镜像
+      return PageCurlGeometry.mirrorAboutLine(width, height, width, 0, 0, height);
+    }
+    // 回翻：页角 (0,h) 关于「左上角 (0,0) — 右下角 (w,h)」的镜像
+    return PageCurlGeometry.mirrorAboutLine(0, height, 0, 0, width, height);
   }
 
   /**

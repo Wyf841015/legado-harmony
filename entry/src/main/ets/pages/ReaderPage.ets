@@ -66,7 +66,7 @@ import {
   AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
   AUTO_TURN_INTERVAL_OPTIONS
 } from '../core/AutoPageTurn';
-import { PageCurlGeometry } from '../core/PageCurlGeometry';
+import { CurlPoint, PageCurlGeometry } from '../core/PageCurlGeometry';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -1017,6 +1017,13 @@ export struct ReaderPage {
   private curlStartX: number = 0;
   private curlStartY: number = 0;
 
+  /**
+   * 收尾目标跨度 = |settledTouch(committed) − corner|。
+   * 起手时算一次，传给折页层做进度/淡出的归一化基准 ——
+   * 折到终点时它正好归零，和 commitTurn 衔接得上。
+   */
+  @State curlMaxSpan: number = 0;
+
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
     return this.pageFlip === PageFlipMode.SIMULATION
@@ -1032,6 +1039,16 @@ export struct ReaderPage {
    * 三种共用同一套折页几何，差别只在页角与卷起方向 —— 与上游把三档拆成
    * 三个 renderer 但共用 PageCurlGeometry 的做法同构。
    */
+  /** 收尾目标跨度：折页层拿它归一化进度与淡出（终点处 fade 恰好归零） */
+  private computeCurlMaxSpan(forward: boolean): number {
+    const target: CurlPoint = PageCurlGeometry.settledTouch(
+      forward, true, this.viewportWidth, this.viewportHeight);
+    const cornerX: number = forward ? this.viewportWidth : 0;
+    const cornerY: number = this.curlCornerYFor(forward, this.viewportHeight / 2);
+    const span: number = Math.hypot(target.x - cornerX, target.y - cornerY);
+    return span > 1 ? span : Math.hypot(this.viewportWidth, this.viewportHeight);
+  }
+
   private curlCornerYFor(forward: boolean, capturedY: number): number {
     // 顶角和底角原来写反了：注释写「iOS 卷曲固定底角、谷歌卷曲固定顶角」，
     // 代码却是 iOS→0（顶角）、谷歌→viewportHeight（底角）。选 iOS 卷曲时
@@ -1066,6 +1083,7 @@ export struct ReaderPage {
     this.curlForward = forward;
     this.curlCornerX = forward ? this.viewportWidth : 0;
     this.curlCornerY = this.curlCornerYFor(forward, startY);
+    this.curlMaxSpan = this.computeCurlMaxSpan(forward);
     this.curlTouchX = startX;
     this.curlTouchY = startY;
     this.curlActive = true;
@@ -1085,11 +1103,23 @@ export struct ReaderPage {
 
   /** 收尾：commit ? 折出屏幕后落页 : 折回原位 */
   private settleCurl(commit: boolean): void {
-    const target: number = PageCurlGeometry.settledX(this.curlForward, commit, this.viewportWidth);
+    // 提交时触点要走到「页角关于右上↔左下对角线的镜像点」（落在页面左侧外），
+    // 折线才会正好成为那条对角线，折起区从「右边一条」变成「右下半个页面」。
+    // 只动 x、y 停在底边的话，折线永远是竖的，顶部完全不参与。
+    const target: CurlPoint = PageCurlGeometry.settledTouch(
+      this.curlForward, commit, this.viewportWidth, this.viewportHeight);
+    const targetX: number = target.x;
+    const targetY: number = target.y;
+    // 时长按**二维位移 / 对角线**算：只按 x 距离会低估对角扫过所需时间
+    // （位移 200vp 的同时 y 要走一整屏高，否则动画一帧扫完、看不到转向对角）
+    const travel: number =
+      Math.hypot(targetX - this.curlTouchX, targetY - this.curlTouchY);
+    const span: number = Math.hypot(this.viewportWidth, this.viewportHeight);
     const duration: number = Math.max(
-      PageCurlGeometry.settleDurationMillis(this.curlTouchX, target, this.viewportWidth), 1);
+      PageCurlGeometry.settleDurationForTravel(travel, span), 1);
     console.info('[TURN] curl settle commit=' + commit + ' from=' + Math.round(this.curlTouchX) +
-      ' to=' + Math.round(target) + ' dur=' + duration);
+      ',' + Math.round(this.curlTouchY) + ' to=' + Math.round(targetX) + ',' + Math.round(targetY) +
+      ' travel=' + Math.round(travel) + ' dur=' + duration);
     this.getUIContext().animateTo({
       duration: duration,
       curve: Curve.FastOutSlowIn,
@@ -1107,8 +1137,8 @@ export struct ReaderPage {
         }
       }
     }, () => {
-      this.curlTouchX = target;
-      this.curlTouchY = this.curlCornerY;
+      this.curlTouchX = targetX;
+      this.curlTouchY = targetY;
     });
   }
 
@@ -1241,6 +1271,7 @@ export struct ReaderPage {
       this.curlForward = forward;
       this.curlCornerX = forward ? this.viewportWidth : 0;
       this.curlCornerY = this.curlCornerYFor(forward, startY);
+      this.curlMaxSpan = this.computeCurlMaxSpan(forward);
       this.curlTouchX = startX;
       this.curlTouchY = startY;
       this.curlActive = true;
@@ -5410,6 +5441,7 @@ export struct ReaderPage {
           touchY: this.curlTouchY,
           cornerX: this.curlCornerX,
           cornerY: this.curlCornerY,
+          maxSpan: this.curlMaxSpan,
           pageWidth: this.viewportWidth,
           pageHeight: this.viewportHeight,
           backPaperColor: this.backPaperColor(),

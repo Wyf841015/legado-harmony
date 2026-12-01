@@ -80,6 +80,12 @@ export struct PageCurlOverlay {
   /** 页面尺寸（vp） */
   @Prop pageWidth: number = 0;
   @Prop pageHeight: number = 0;
+  /**
+   * 收尾目标跨度 = |settledTouch − corner|，由 ReaderPage 在起手时算好传入。
+   * 进度与淡出都以它为基准：终点时 span 正好等于 maxSpan，fade 恰好归零，
+   * 与 commitTurn 无缝衔接。传 0 时回退到对角线长度（退化保护）。
+   */
+  @Prop maxSpan: number = 0;
   /** 纸背底色（rgba 字符串）—— 调用方按当前主题传入，折页区才不会和正文两个色 */
   @Prop backPaperColor: string = 'rgba(250, 246, 238, 1)';
   /** 纸背边缘高光（rgba 字符串）—— 模拟纸张那一两像素的厚度 */
@@ -141,8 +147,11 @@ export struct PageCurlOverlay {
     }
 
     const span: number = Math.hypot(this.touchX - this.cornerX, this.touchY - this.cornerY);
-    // 收尾淡出：折到接近整页时整层渐隐，取代原来「跨度够了就 return」的硬切
-    const fade: number = PageCurlShading.edgeFade(span, w);
+    // 归一化基准 = 收尾目标跨度（由 ReaderPage 起手时算好传入）；
+    // 没传就退回对角线长度。用页宽/对角线归一都会让折页在中途被淡没。
+    const maxSpan: number = this.maxSpan > 0 ? this.maxSpan : PageCurlShading.maxSpan(w, h);
+    // 收尾淡出：折到接近终点时整层渐隐，取代原来「跨度够了就 return」的硬切
+    const fade: number = PageCurlShading.edgeFade(span, maxSpan);
     if (fade <= 0.002) {
       return;
     }
@@ -154,7 +163,7 @@ export struct PageCurlOverlay {
     }
     const pm: image.PixelMap = this.snapshot;
     const progress: number = PageCurlShading.turnProgress(
-      this.touchX, this.touchY, this.cornerX, this.cornerY, w);
+      this.touchX, this.touchY, this.cornerX, this.cornerY, maxSpan);
 
     // ── A：平铺部分 = 整页快照 − 折起多边形 ──
     ctx.save();
