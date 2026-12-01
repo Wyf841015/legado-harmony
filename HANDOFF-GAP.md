@@ -37,13 +37,33 @@
 
 > 建议顺序：GAP-P0-02 → GAP-P0-03 → GAP-P0-04 → GAP-P0-05 → GAP-P0-01 → GAP-P0-06 → GAP-P0-07 → GAP-P0-08 → GAP-P0-09
 
-### GAP-P0-02 阅读器动作体系与 Sheet 体系
+### GAP-P0-02 阅读器动作体系与 Sheet 体系 —— ✅ 代码已完成（真机待验）
 - **目标**：补齐上游顶栏 11 + 共享 23 动作、长按二级菜单、可拖动排序、20+ 配置 Sheet、文本选择菜单。
 - **参考证据**：`REF/app/src/main/java/io/legado/app/ui/book/read/ReadMenuActionDefs.kt`、`sheet/ReaderMoreActionsSheet.kt`、`ui/book/read/sheet/`（25+ 文件）
-- **本项目现状**：`APP/entry/src/main/ets/pages/ReaderPage.ets` 仅 8 个 `TOOL_` 常量（BACK/TOC/TRANSLATE/BOOKMARK/SEARCH/FONT/READALOUD/MORE），更多菜单 3 入口。
-- **交付物**：`ReaderActions` 动作注册表 + 配置 Sheet 组 + 文本选择菜单；`test/reader_actions_test.js`。
-- **验收**：`assembleHap` 成功；单测覆盖动作注册/排序/长按分发；真机逐项点开至少 10 个动作并截图。
-- **前置**：无。此项是后续 AI 阅读能力（UI-069）、进度同步（UI-092）的载体，**必须先做**。
+- **本项目改造前**：`ReaderPage.ets` 四条平行 if 链（toolLabel/toolIcon/toolAccent/onReaderTool）+ 硬编码 3 项 bindMenu。
+- **交付物（已完成，commit `fe3e67a`）**：
+  | 文件 | 内容 |
+  |---|---|
+  | `core/ReaderActions.ets`（新增 595 行） | 26 个动作定义 + `ReaderActionRegistry`（查询/分组/排序/序列化）+ `TEXT_SELECT_ACTIONS` |
+  | `ReaderPage.ets` | 顶栏 4 条 if 链收敛为 `toolActionId()` 映射 + 注册表查询；更多菜单改 BottomSheet 浮层（6 分组）；文本选择动作条 |
+  | `test/reader_actions_test.js`（新增 86 断言） | id 唯一 / 图标真实存在 / implemented 与代码逐一比对 / 排序边界 / setOrder 原子性 / 持久化往返 / 脏数据容错 |
+  | `test/reader_bottom_menu_test.js` | 同步到新实现（原断言绑死旧 if 链），54/13 失败 → 75/0 通过 |
+- **验收状态**：
+  - ✅ `assembleHap` BUILD SUCCESSFUL，0 错误（HAP 20M，SHA256 `7a4d01fe…`）
+  - ✅ 全量 76 个测试文件 0 失败
+  - ⏳ **真机逐项点开未做** —— `hdc list targets` 为 `[Empty]`，设备未连接
+- **诚实边界**：7 项动作如实标 `implemented=false` 并灰显 + 「未实现」徽章：
+  缓存本章、缓存全本、替换净化、换源、沉浸模式、屏幕常亮、分享、进度同步。
+- **前置**：无。此项是后续 AI 阅读能力（UI-069）、进度同步（UI-092）的载体，**已先行完成**。
+
+#### P0-02 遗留（接手人继续）
+1. **真机验收**：连接设备后逐项点开更多菜单，确认 6 分组渲染、未实现项灰显可 toast、
+   文本选择动作条窄屏换行、7 个顶栏按钮行为与改造前一致。
+2. **可拖动排序 UI 未做**：`ReaderActionRegistry.moveUp/moveDown/setOrder/serialize/restore`
+   已实现且有单测，但页面里还没有拖动交互与 prefs 落盘（注册表能力已就绪，接 UI 即可）。
+3. **20+ 配置 Sheet 只做了「更多菜单」这一组**：字号/行距/背景等仍走既有
+   `bindSheet` + `sheetMode` 1~4，未拆成独立 Sheet 组。
+4. **`TOOL_MORE` 是死代码**（定义后零引用），可删。
 
 ### GAP-P0-03 标注 / 笔记写入链
 - **目标**：接通 `book_marks` 表写入、划线/高亮/笔记落库、按段定位、书签角标导航、MarkingSheet。
