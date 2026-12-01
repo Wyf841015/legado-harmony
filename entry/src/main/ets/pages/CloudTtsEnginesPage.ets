@@ -21,6 +21,10 @@
  * 按 engineId 构造 CloudTtsEngine —— 那部分已有实现，本页把配置补齐即可。
  */
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -37,6 +41,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { exportCloudTtsJson, parseCloudTtsJson } from '../viewmodel/CloudTtsIo';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -164,6 +169,97 @@ struct CloudTtsEnginesPage {
       this.bundles = [];
     } finally {
       this.isLoading = false;
+    }
+  }
+
+  /** 导出引擎 + 音色配置；密钥一律不写进文件（安全约定） */
+  private async exportConfig(): Promise<void> {
+    if (this.engineDao === null || this.voiceDao === null) {
+      ToastHelper.short('数据库未就绪');
+      return;
+    }
+    try {
+      const engines: CloudTtsEngineEntity[] = await this.engineDao.all();
+      const voices: ReadAloudSpeech[] = await this.voiceDao.list('');
+      const text: string = exportCloudTtsJson(engines, voices);
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      opts.newFileNames = [`cloud_tts_${Date.now()}.json`];
+      const uris: string[] = await new picker.DocumentViewPicker(ctx).save(opts);
+      if (uris.length === 0) {
+        return;
+      }
+      const file: fs.File = fs.openSync(uris[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, text);
+      } finally {
+        fs.closeSync(file);
+      }
+      ToastHelper.short(`已导出 ${engines.length} 引擎 / ${voices.length} 音色（不含密钥）`);
+    } catch (raw) {
+      ToastHelper.short('导出失败：' + (raw instanceof Error ? raw.message : String(raw)));
+    }
+  }
+
+  /** 导入配置：同 id 覆盖；文件里为空的密钥保留本机已配置的值，不会被清掉 */
+  private async importConfig(): Promise<void> {
+    if (this.engineDao === null || this.voiceDao === null) {
+      ToastHelper.short('数据库未就绪');
+      return;
+    }
+    try {
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const opts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+      opts.maxSelectNumber = 1;
+      opts.fileSuffixFilters = ['.json'];
+      const selected: string[] = await new picker.DocumentViewPicker(ctx).select(opts);
+      if (selected.length === 0) {
+        return;
+      }
+      const file: fs.File = fs.openSync(selected[0], fs.OpenMode.READ_ONLY);
+      let text: string = '';
+      try {
+        const stat: fs.Stat = fs.statSync(file.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(file.fd, buf);
+        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+      } finally {
+        fs.closeSync(file);
+      }
+      const result = parseCloudTtsJson(text);
+      if (!result.ok || result.total === 0) {
+        ToastHelper.short('导入失败：' + (result.error.length > 0 ? result.error : '没有可导入的数据'));
+        return;
+      }
+      // 导出文件不含密钥：同 id 覆盖时保留本机已有密钥，避免「导入一次就被清空」
+      const existing: CloudTtsEngineEntity[] = await this.engineDao.all();
+      const byId: Map<string, CloudTtsEngineEntity> = new Map<string, CloudTtsEngineEntity>();
+      for (let i = 0; i < existing.length; i++) {
+        byId.set(existing[i].id, existing[i]);
+      }
+      for (let i = 0; i < result.engines.length; i++) {
+        const e: CloudTtsEngineEntity = result.engines[i];
+        const old: CloudTtsEngineEntity | undefined = byId.get(e.id);
+        if (old !== undefined) {
+          if (e.apiKey.length === 0) {
+            e.apiKey = old.apiKey;
+          }
+          if (e.secretKey.length === 0) {
+            e.secretKey = old.secretKey;
+          }
+        }
+        await this.engineDao.upsert(e);
+      }
+      for (let i = 0; i < result.voices.length; i++) {
+        await this.voiceDao.upsert(result.voices[i]);
+      }
+      await this.load();
+      ToastHelper.short(`已导入 ${result.engines.length} 引擎 / ${result.voices.length} 音色` +
+        (result.skipped > 0 ? `，跳过 ${result.skipped} 条坏数据` : '') + '；请检查密钥');
+    } catch (raw) {
+      ToastHelper.short('导入失败：' + (raw instanceof Error ? raw.message : String(raw)));
     }
   }
 
@@ -380,6 +476,22 @@ struct CloudTtsEnginesPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
+      Text('导入')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .padding({ left: 6, right: 6 })
+        .height(CIRCLE_BTN_SIZE)
+        .onClick((): void => {
+          this.importConfig();
+        })
+      Text('导出')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .padding({ left: 6, right: 6 })
+        .height(CIRCLE_BTN_SIZE)
+        .onClick((): void => {
+          this.exportConfig();
+        })
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
