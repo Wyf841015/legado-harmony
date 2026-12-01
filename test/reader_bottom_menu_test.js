@@ -35,21 +35,46 @@ console.log('\n【2】分派完整性：每个序号都有 label / icon / 动作
 ok(/private toolLabel\(id: number\): string \{/.test(SRC), 'toolLabel 存在');
 ok(/private toolIcon\(id: number\): string \{/.test(SRC), 'toolIcon 存在');
 ok(/private onReaderTool\(id: number\): void \{/.test(SRC), 'onReaderTool 存在');
-const labelFn = SRC.slice(SRC.indexOf('private toolLabel'), SRC.indexOf('private toolIcon'));
-const iconFn = SRC.slice(SRC.indexOf('private toolIcon'), SRC.indexOf('private toolAccent'));
-const actFn = SRC.slice(SRC.indexOf('private onReaderTool'), SRC.indexOf('private onReaderTool') + 1200);
-for (const id of ['TOOL_BACK', 'TOOL_TOC', 'TOOL_TRANSLATE', 'TOOL_BOOKMARK', 'TOOL_SEARCH']) {
-  ok(labelFn.includes(`id === ${id}`), `toolLabel 覆盖 ${id}`);
+// GAP-P0-02 之后：label/icon/分派不再是四条平铺 if 链，改为
+//   序号 → toolActionId() → 注册表（core/ReaderActions.ets）
+// 因此这里改为断言「序号到动作 id 的映射完整」+「动作 id 到方法的调用完整」，
+// 语义与原来等价（每个序号都必须有 label/icon/动作），但不再绑定实现形态。
+const mapFn = SRC.slice(SRC.indexOf('private toolActionId'), SRC.indexOf('private actionOf'));
+ok(mapFn.length > 0, 'toolActionId 映射函数存在');
+
+const ID_MAP = [
+  ['TOOL_BACK', 'back'], ['TOOL_TOC', 'toc'], ['TOOL_TRANSLATE', 'translate'],
+  ['TOOL_BOOKMARK', 'bookmark'], ['TOOL_SEARCH', 'search'], ['TOOL_FONT', 'settings'],
+];
+for (const [tool, aid] of ID_MAP) {
+  ok(new RegExp(`id === ${tool}[\\s\\S]{0,80}return '${aid}'`).test(mapFn),
+    `${tool} → '${aid}'（序号映射到注册表 id）`);
 }
-ok(iconFn.includes('return \'\''), 'toolIcon 有「无系统图标」的兜底（Aa）');
-for (const [id, method] of [
-  ['TOOL_BACK', 'persistAndLeave'], ['TOOL_TOC', 'openToc'], ['TOOL_TRANSLATE', 'openTranslate'],
-  ['TOOL_BOOKMARK', 'addBookmarkHere'], ['TOOL_SEARCH', 'openSearchContent'],
+ok(/return 'readaloud'/.test(mapFn), 'TOOL_READALOUD → readaloud（else 兜底）');
+
+// label / icon 改为查注册表，不再各自维护 if 链
+for (const fn of ['toolLabel', 'toolIcon']) {
+  const body = SRC.slice(SRC.indexOf(`private ${fn}`), SRC.indexOf(`private ${fn}`) + 320);
+  ok(/this\.actionOf\(/.test(body), `${fn} 走注册表（actionOf）`);
+  ok(/=== undefined \? '' :/.test(body), `${fn} 有 undefined 兜底`);
+}
+ok(SRC.includes('private actionOf(toolId: number): ReaderAction | undefined'),
+  'actionOf 返回 ReaderAction | undefined');
+
+// 分派：按注册表 id 调对应方法
+const actFn = SRC.slice(SRC.indexOf('private onReaderTool'), SRC.indexOf('private onReaderTool') + 1600);
+for (const [aid, method] of [
+  ['back', 'persistAndLeave'], ['toc', 'openToc'], ['translate', 'openTranslate'],
+  ['bookmark', 'addBookmarkHere'], ['search', 'openSearchContent'],
 ]) {
-  ok(actFn.includes(`id === ${id}`) && actFn.includes(`${method}(`), `${id} → ${method}()`);
+  ok(actFn.includes(`aid === '${aid}'`) && actFn.includes(`${method}(`), `'${aid}' → ${method}()`);
 }
-ok(/id === TOOL_FONT[\s\S]{0,60}this\.openSettings\(\)/.test(actFn), 'TOOL_FONT → openSettings()');
-ok(/else \{\s*this\.openReadAloud\(\);/.test(actFn), 'TOOL_READALOUD → openReadAloud()（else 兜底）');
+ok(/aid === 'settings'[\s\S]{0,60}this\.openSettings\(\)/.test(actFn), "'settings' → openSettings()");
+ok(/else \{\s*this\.openReadAloud\(\);/.test(actFn), "'readaloud' → openReadAloud()（else 兜底）");
+
+// 诚实边界：顶栏分派必须先拦未实现动作
+ok(/if \(!a\.implemented\)[\s\S]{0,120}actionDisabledReason/.test(actFn),
+  'onReaderTool 先拦未实现动作并给出原因');
 
 console.log('\n【3】悬浮胶囊样式（与底部导航同一套标准）');
 ok(SRC.includes('systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))'),
@@ -83,7 +108,7 @@ ok(/TapGesture\(\{ count: 1 \}\)\s*\.onAction\(\(event: GestureEvent\) => \{[\s\
 ok(/PanGesture\(\{ direction: PanDirection\.Horizontal, distance: 6 \}\)/.test(SRC), 'PanGesture 翻页仍在');
 
 console.log('\n【4d】底栏信息行：章节/进度 · 书名 · 时间/电量');
-ok(/import \{ batteryInfo \} from '@kit\.BasicServicesKit'/.test(SRC), '引入 batteryInfo');
+ok(/import \{[^}]*batteryInfo[^}]*\} from '@kit\.BasicServicesKit'/.test(SRC), '引入 batteryInfo');
 ok(/private refreshStatusInfo\(\): void/.test(SRC), 'refreshStatusInfo 存在');
 ok(/batteryInfo\.batterySOC/.test(SRC), '读真实电量 batterySOC');
 ok(/private statusInfoText\(\): string/.test(SRC), 'statusInfoText 存在');

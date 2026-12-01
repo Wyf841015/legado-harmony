@@ -18,7 +18,7 @@
  * 因此本页**不使用 Scroller**：进度靠 ViewModel 累计 onScroll 的增量，
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
-import { batteryInfo } from '@kit.BasicServicesKit';
+import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
 import {
@@ -96,6 +96,11 @@ import { bubbleStyle, cachedReviewCount, forceSoftwareBubble, fetchReviewCounts,
   clearAllReviews, hasReviewRule } from '../service/ParagraphBubbleService';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookSource } from '../core/BookSource';
+import {
+  ReaderAction, ReaderActionRegistry, ReaderActionGroup,
+  TEXT_SELECT_ACTIONS, TextSelectAction,
+  actionEnabled, actionDisabledReason,
+} from '../core/ReaderActions';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -216,6 +221,23 @@ const TOOL_FONT: number = 5;
 const TOOL_READALOUD: number = 6;
 /** 更多操作：bindMenu 承载 AI 对话 / 书源调试 / 阅读概览等扩展入口 */
 const TOOL_MORE: number = 7;
+
+/**
+ * 「更多」面板高度（vp）。
+ *
+ * 不用 bindMenu：项目里 BookSourceEditPage / BookshelfPage 两处都记录了
+ * 「bindMenu 在真机上点不动」，改成本项目已验证的 BottomSheet 浮层。
+ */
+const MORE_SHEET_HEIGHT: number = 480;
+/** 更多面板内容滚动区最大高度（vp） */
+const MORE_SHEET_MAX_SCROLL: number = 420;
+/** 更多面板里图标列宽（vp） */
+const MORE_ROW_ICON_SIZE: number = 20;
+/** 更多面板行文字尺寸 */
+const MORE_ROW_LABEL_SIZE: number = 15;
+const MORE_ROW_DESC_SIZE: number = 11;
+/** 未实现项的不透明度（M3 disabled 规范值） */
+const MORE_DISABLED_OPACITY: number = 0.38;
 
 /**
  * 真分页用的测量器：拿 UIContext 的 measureTextSize 量真实文本高度。
@@ -478,6 +500,15 @@ export struct ReaderPage {
   @State private dictNoDictionary: boolean = false;
   /** 选中文字的浮动提示（有选中才显示「查词」按钮） */
   @State private pickedWord: string = '';
+  /**
+   * 阅读器动作注册表（GAP-P0-02）。
+   * 顶栏 / 更多菜单 / 长按菜单都从它取，页面只负责渲染与分发。
+   */
+  private actions: ReaderActionRegistry = new ReaderActionRegistry();
+  /** 完整选中文本（文本选择菜单用；pickedWord 是其中的「词」） */
+  @State private pickedText: string = '';
+  /** 更多菜单可见性（GAP-P0-02：注册表驱动的 BottomSheet，替代原 3 项 bindMenu） */
+  @State private moreVisible: boolean = false;
   /** 启用中的字典数（0 = 不显示查词入口） */
   @State private dictRuleCount: number = 0;
   @State private charsetTip: string = '';
@@ -1801,7 +1832,15 @@ export struct ReaderPage {
    * 所以交给 resolveWord 做左右扩展（详见 core/DictPanel）。
    */
   private onParagraphSelected(paragraph: string, start: number, end: number): void {
+    // 完整选中文本：文本选择菜单（复制/书内搜索/翻译/问 AI）要用。
+    // 与 pickedWord 分开 —— 后者是 resolveWord 归并出来的「词」，只服务查词。
+    const s: number = Math.max(0, Math.min(start, paragraph.length));
+    const e: number = Math.max(s, Math.min(end, paragraph.length));
+    const sel: string = paragraph.substring(s, e).trim();
+    this.pickedText = sel;
+
     if (!this.dictLookupEnabled()) {
+      this.pickedWord = '';
       return;
     }
     const picked = resolveWord(paragraph, start, end);
@@ -3509,28 +3548,11 @@ export struct ReaderPage {
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription('更多阅读操作')
     .stateStyles({ pressed: { opacity: 0.6 } })
-    .bindMenu([
-      {
-        value: 'AI 对话（带当前章节）',
-        action: (): void => {
-          this.openAiChatWithContext();
-        }
-      },
-      {
-        value: '书源调试',
-        action: (): void => {
-          router.pushUrl({
-            url: 'pages/SourceDebugPage', params: { type: 'book' }
-          }).catch((): void => {});
-        }
-      },
-      {
-        value: '阅读概览',
-        action: (): void => {
-          router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((): void => {});
-        }
-      }
-    ])
+    .onClick(() => {
+      // GAP-P0-02：原来这里是 bindMenu（真机点不动，且只有 3 项硬编码），
+      // 改成打开注册表驱动的 BottomSheet 浮层。
+      this.moreVisible = true;
+    })
   }
 
   /** 带当前书/章节上下文跳 AI 对话（AiChatPage 注入为 system 消息） */
@@ -3547,37 +3569,21 @@ export struct ReaderPage {
     });
   }
 
-  private toolLabel(id: number): string {
-    if (id === TOOL_BACK) {
-      return '返回';
-    }
-    if (id === TOOL_TOC) {
-      return '目录';
-    }
-    if (id === TOOL_TRANSLATE) {
-      return '翻译';
-    }
-    if (id === TOOL_BOOKMARK) {
-      return '书签';
-    }
-    if (id === TOOL_SEARCH) {
-      return '搜正文';
-    }
-    if (id === TOOL_FONT) {
-      return '设置';
-    }
-    return '朗读';
-  }
-
-  private toolIcon(id: number): string {
+  /**
+   * 底部工具栏序号 → 动作 id。
+   *
+   * @Builder 不能收函数，只能靠序号分派；序号与注册表 id 的对应关系集中在这里，
+   * 加动作时改这一张表 + READER_ACTIONS 即可，不必再改四五个 if 链。
+   */
+  private toolActionId(id: number): string {
     if (id === TOOL_BACK) {
       return 'back';
     }
     if (id === TOOL_TOC) {
-      return 'list';
+      return 'toc';
     }
     if (id === TOOL_TRANSLATE) {
-      return 'dictionary';
+      return 'translate';
     }
     if (id === TOOL_BOOKMARK) {
       return 'bookmark';
@@ -3588,34 +3594,275 @@ export struct ReaderPage {
     if (id === TOOL_FONT) {
       return 'settings';
     }
-    if (id === TOOL_READALOUD) {
-      return 'audio';
-    }
-    return '';
+    return 'readaloud';
+  }
+
+  /** 序号 → 动作定义（越界返回 undefined） */
+  private actionOf(toolId: number): ReaderAction | undefined {
+    return this.actions.get(this.toolActionId(toolId));
+  }
+
+  private toolLabel(id: number): string {
+    const a: ReaderAction | undefined = this.actionOf(id);
+    return a === undefined ? '' : a.label;
+  }
+
+  private toolIcon(id: number): string {
+    const a: ReaderAction | undefined = this.actionOf(id);
+    return a === undefined ? '' : a.icon;
   }
 
   /** 「返回」是退出类动作，用前景色；其余是工具，用强调色 */
   private toolAccent(id: number): boolean {
-    return id !== TOOL_BACK;
+    return this.toolActionId(id) !== 'back';
   }
 
   private onReaderTool(id: number): void {
-    if (id === TOOL_BACK) {
+    const a: ReaderAction | undefined = this.actionOf(id);
+    if (a === undefined) {
+      return;
+    }
+    // 只拦「尚未实现」的项：顶栏这 7 个都已实现，加这道门禁不会改变现有行为，
+    // 但以后往顶栏加未实现动作时会明确提示而不是点了没反应。
+    // （needsChapter 的灰显留给「更多」菜单，那边是新增 UI，不会回归）
+    if (!a.implemented) {
+      ToastHelper.short(actionDisabledReason(a, true));
+      return;
+    }
+    const aid: string = a.id;
+    if (aid === 'back') {
       this.persistAndLeave();
-    } else if (id === TOOL_TOC) {
+    } else if (aid === 'toc') {
       this.openToc();
-    } else if (id === TOOL_TRANSLATE) {
+    } else if (aid === 'translate') {
       this.menuVisible = false;
       this.openTranslate();
-    } else if (id === TOOL_BOOKMARK) {
+    } else if (aid === 'bookmark') {
       this.addBookmarkHere();
-    } else if (id === TOOL_SEARCH) {
+    } else if (aid === 'search') {
       this.openSearchContent();
-    } else if (id === TOOL_FONT) {
+    } else if (aid === 'settings') {
       this.openSettings();
     } else {
       this.openReadAloud();
     }
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     更多菜单（GAP-P0-02）
+     —— 注册表驱动，替代原来硬编码 3 项且真机点不动的 bindMenu
+     ══════════════════════════════════════════════════════════════ */
+
+  /** 当前是否有章节正文（决定 needsChapter 类动作是否可点） */
+  private hasChapterBody(): boolean {
+    return this.vm.paragraphs.length > 0;
+  }
+
+  /** 更多菜单行文字色：不可点时用次级色，可点时用正文色 */
+  private moreRowColor(a: ReaderAction): ResourceColor {
+    return a.implemented ? this.vm.textColor() : this.vm.secondaryColor();
+  }
+
+  @Builder
+  moreSheetContent() {
+    Scroll() {
+      Column() {
+        ForEach(this.actions.moreMenuGrouped(), (g: ReaderActionGroup) => {
+          Text(g.label)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.vm.secondaryColor())
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 14, bottom: 4 })
+          ForEach(g.items, (a: ReaderAction) => {
+            this.moreActionRow(a)
+          }, (a: ReaderAction) => `more-${a.id}-${a.implemented}-${a.needsChapter}`)
+        }, (g: ReaderActionGroup) => `grp-${g.group}`)
+      }
+      .width('100%')
+      .padding({ bottom: 16 })
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: MORE_SHEET_MAX_SCROLL })
+    .scrollBar(BarState.Off)
+  }
+
+  @Builder
+  moreActionRow(a: ReaderAction) {
+    Row({ space: 10 }) {
+      HIcon({ name: a.icon, iconSize: MORE_ROW_ICON_SIZE, color: this.moreRowColor(a) })
+        .width(26)
+      Column() {
+        Text(a.label)
+          .fontSize(MORE_ROW_LABEL_SIZE)
+          .fontColor(this.moreRowColor(a))
+          .maxLines(1)
+        Text(a.desc)
+          .fontSize(MORE_ROW_DESC_SIZE)
+          .fontColor(this.vm.secondaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      // 未实现：明说，不伪装成可用
+      if (!a.implemented) {
+        Text('未实现')
+          .fontSize(MORE_ROW_DESC_SIZE)
+          .fontColor(this.vm.secondaryColor())
+          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          .borderRadius(6)
+          .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.8) })
+      }
+    }
+    .width('100%')
+    .height(HMOS_TOUCH_TARGET_MIN + 10)
+    .padding({ left: 16, right: 16 })
+    .opacity(a.implemented ? 1 : MORE_DISABLED_OPACITY)
+    .onClick(() => {
+      this.onMoreAction(a.id);
+    })
+  }
+
+  /**
+   * 更多菜单分发。
+   *
+   * 统一门禁：未实现 / 缺章节都给出明确原因再返回，
+   * 避免「点了没反应又不知道为什么」。
+   */
+  private onMoreAction(id: string): void {
+    const a: ReaderAction | undefined = this.actions.get(id);
+    if (a === undefined) {
+      return;
+    }
+    const hasCh: boolean = this.hasChapterBody();
+    if (!actionEnabled(a, hasCh)) {
+      ToastHelper.short(actionDisabledReason(a, hasCh));
+      return;
+    }
+    this.moreVisible = false;
+
+    if (id === 'toc') {
+      this.openToc();
+    } else if (id === 'search') {
+      this.openSearchContent();
+    } else if (id === 'translate') {
+      this.menuVisible = false;
+      this.openTranslate();
+    } else if (id === 'dictionary') {
+      const w: string = this.pickedText.length > 0 ? this.pickedText : this.pickedWord;
+      if (w.length > 0) {
+        this.lookupWord(w);
+      } else {
+        ToastHelper.short('先在正文里选中要查的词');
+      }
+    } else if (id === 'readaloud') {
+      this.openReadAloud();
+    } else if (id === 'bookmark') {
+      this.addBookmarkHere();
+    } else if (id === 'bookmark_list') {
+      this.openBookmarkList();
+    } else if (id === 'chapter_in_browser') {
+      this.openChapterInBrowser();
+    } else if (id === 'settings') {
+      this.openSettings();
+    } else if (id === 'page_flip') {
+      this.cyclePageFlip();
+    } else if (id === 'eye_care') {
+      this.toggleEye(!this.eyeOn);
+      this.persistEye();
+    } else if (id === 'auto_turn') {
+      this.toggleAutoTurn(!this.autoTurnOn);
+    } else if (id === 'ai_chat') {
+      this.openAiChatWithContext();
+    } else if (id === 'source_debug') {
+      router.pushUrl({ url: 'pages/SourceDebugPage', params: { type: 'book' } })
+        .catch((): void => {
+        });
+    } else if (id === 'read_stats') {
+      router.pushUrl({ url: 'pages/ReadRecordOverviewPage' })
+        .catch((): void => {
+        });
+    } else if (id === 'theme' || id === 'font_family' || id === 'chinese_convert') {
+      // 这三项要在设置面板里选具体值（主题枚举/字体名/繁简类型），
+      // 直接轮转容易给错值，统一打开设置面板让用户挑。
+      this.openSettings();
+    } else {
+      ToastHelper.short(actionDisabledReason(a, hasCh));
+    }
+  }
+
+  /** 书签列表：没有书签时给提示，有则打开目录面板的书签时段 */
+  private openBookmarkList(): void {
+    this.loadBookMarks();
+    this.openToc();
+    this.sheetMode = 1;
+    this.sheetVisible = true;
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     文本选择菜单分发（GAP-P0-02；划线/笔记为 GAP-P0-03 入口）
+     ══════════════════════════════════════════════════════════════ */
+
+  private onTextAction(id: string): void {
+    let act: TextSelectAction | undefined = undefined;
+    for (let i = 0; i < TEXT_SELECT_ACTIONS.length; i++) {
+      if (TEXT_SELECT_ACTIONS[i].id === id) {
+        act = TEXT_SELECT_ACTIONS[i];
+        break;
+      }
+    }
+    if (act === undefined) {
+      return;
+    }
+    if (act.needsSelection && this.pickedText.length === 0) {
+      ToastHelper.short('先选中一段文字');
+      return;
+    }
+    if (!act.implemented) {
+      ToastHelper.short(`「${act.label}」尚未实现`);
+      return;
+    }
+    const text: string = this.pickedText;
+    if (id === 'copy') {
+      this.copyPickedText();
+    } else if (id === 'search_in_book') {
+      this.clearPickedText();
+      this.openSearchContent();
+    } else if (id === 'dictionary') {
+      const w: string = this.pickedWord.length > 0 ? this.pickedWord : text;
+      this.clearPickedText();
+      this.lookupWord(w);
+    } else if (id === 'translate') {
+      this.clearPickedText();
+      this.menuVisible = false;
+      this.openTranslate();
+    } else if (id === 'ai_ask') {
+      this.clearPickedText();
+      this.openAiChatWithContext();
+    }
+  }
+
+  private clearPickedText(): void {
+    this.pickedText = '';
+    this.pickedWord = '';
+  }
+
+  private copyPickedText(): void {
+    const text: string = this.pickedText;
+    if (text.length === 0) {
+      return;
+    }
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))
+      .then((): void => {
+        ToastHelper.short('已复制');
+        this.clearPickedText();
+      })
+      .catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 复制失败: ' + `${raw}`);
+        ToastHelper.short('复制失败');
+      });
   }
 
   /** 底部安全区（vp）：悬浮面板要靠它避开手势条 */
@@ -4928,37 +5175,62 @@ export struct ReaderPage {
           .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      // ②'' 查词浮条：选中文字后出现在底部（点它才真正查，避免长按选中就弹窗打断阅读）
-      if (this.pickedWord.length > 0 && this.dictLookupEnabled() && !this.menuVisible) {
+      // ②'' 文本选择菜单（GAP-P0-02）
+      //     原来的「查词浮条」只能查词；改成按 TEXT_SELECT_ACTIONS 渲染多动作。
+      //     未实现的（划线/笔记，等 GAP-P0-03 接 DAO）灰显但不隐藏 —— 明确告知边界。
+      if (this.pickedText.length > 0 && !this.menuVisible) {
         Column() {
           Blank()
-          Row({ space: 10 }) {
-            Text(`查词「${this.pickedWord.length > 12 ? this.pickedWord.substring(0, 12) + '…' : this.pickedWord}」`)
-              .fontSize(14)
-              .fontColor(this.vm.panelForeground())
-              .layoutWeight(1)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('关闭')
-              .fontSize(12)
-              .fontColor(this.vm.panelForeground())
-              .opacity(0.7)
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
-                this.pickedWord = '';
-              })
+          Column() {
+            // 选中内容预览 + 关闭
+            Row({ space: 10 }) {
+              Text(`「${this.pickedText.length > 16
+                ? this.pickedText.substring(0, 16) + '…' : this.pickedText}」`)
+                .fontSize(13)
+                .fontColor(this.vm.secondaryColor())
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text('关闭')
+                .fontSize(12)
+                .fontColor(this.vm.panelForeground())
+                .opacity(0.7)
+                .height(TOUCH_TARGET)
+                .padding({ left: 8, right: 8 })
+                .onClick(() => {
+                  this.clearPickedText();
+                })
+            }
+            .width('100%')
+
+            // 动作条：Flex 换行，窄屏也不会挤出屏幕
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(TEXT_SELECT_ACTIONS, (act: TextSelectAction) => {
+                Text(act.label)
+                  .fontSize(13)
+                  .fontColor(act.implemented
+                    ? this.vm.panelForeground() : this.vm.secondaryColor())
+                  .opacity(act.implemented ? 1 : MORE_DISABLED_OPACITY)
+                  .height(TOUCH_TARGET)
+                  .padding({ left: 12, right: 12 })
+                  .borderRadius(16)
+                  .textAlign(TextAlign.Center)
+                  .backgroundColor(act.implemented
+                    ? Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.12)
+                    : Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5))
+                  .margin({ right: 8, top: 6 })
+                  .onClick(() => {
+                    this.onTextAction(act.id);
+                  })
+              }, (act: TextSelectAction) => `tsel-${act.id}-${act.implemented}`)
+            }
+            .width('100%')
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           .backgroundColor(this.vm.panelColor())
           .borderRadius(16)
           .margin({ left: 16, right: 16, bottom: 24 })
-          .onClick(() => {
-            const word: string = this.pickedWord;
-            this.pickedWord = '';
-            this.lookupWord(word);
-          })
         }
         .width('100%')
         .height('100%')
@@ -5098,6 +5370,19 @@ export struct ReaderPage {
       }
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 正文）
       HiddenWebViewHost()
+      // 更多菜单浮层（GAP-P0-02）：放在性能浮层之前，让性能浮层仍是最上层
+      BottomSheet({
+        show: this.moreVisible,
+        title: '更多',
+        sheetHeight: MORE_SHEET_HEIGHT,
+        showClose: true,
+        bottomInset: this.navInsetVp(),
+        onClose: () => {
+          this.moreVisible = false;
+        },
+      }) {
+        this.moreSheetContent()
+      }
       // 性能浮层（lab.showPerfOverlay）：必须放在 Stack 最后，否则会被不透明的
       // 正文层 / 底栏盖住（真机实测：dumpLayout 有文字但截图完全看不见）。
       // Row 撑满宽度把浮层顶到右上角，且整行 Transparent 不抢正文点击。
