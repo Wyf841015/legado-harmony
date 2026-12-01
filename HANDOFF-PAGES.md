@@ -170,10 +170,13 @@ Set-Location "D:\HarmonyOS\Workspace\legado-harmony"
 
 ## 4. 核对中发现的**跨页面问题**（优先看这里，不是逐页小差异）
 
-1. **深链接路没闭合（真 bug）**：`EntryAbility.ets:232-239` 的 `onNewIntent` 写了 `pendingOpenBookUrl`，
-   但**全工程没有任何地方读取它**；且 `module.json5` 只有 HOME skill、没有 `legado://`/`yuedu://` scheme，
-   系统级深链完全不可用。上游 `MainActivity.checkStartupRoute/resolveStartRoute` + `MainNavigator.resolveStartRoute`
-   支持启动直达任意路由（登录/WebView/调试/阅读/播放）。这是 §5 组五表格里最实的一条。
+1. ~~**深链接路没闭合（真 bug）**~~ **→ 已部分修复**
+   - **scheme 已注册**：`module.json5:32-34` 已声明 `legado://` / `yuedu://` 两个 scheme，
+     系统级深链**可用**；`HANDOFF-VERIFY.md §8.4` 冷启动验证通过。
+   - **仍存在的洞**：`EntryAbility.ets:232-239` 的 `onNewIntent` 写入的 `pendingOpenBookUrl`
+     需要确认有无读取方（旧结论说全工程无消费）。上游
+     `MainActivity.checkStartupRoute/resolveStartRoute` + `MainNavigator.resolveStartRoute`
+     支持启动直达任意路由（登录/WebView/调试/阅读/播放），本工程尚未做到这种通用路由分发。
 2. **AboutPage 项目主页 URL 疑似写错**：写的是 gedoor 而非上游作者 HapeLee 的仓库地址（`AboutPage.ets:126-162`）。
 3. **上游"规则列表通用能力"在本工程四个规则页 + 书源/订阅源/收藏页系统性缺失**：
    拖拽排序+SaveSortOrder、反选、复制规则、导出/上传（UploadSelection）、在线导入 Dialog（逐条编辑、New/Update 勾选、keepOriginalName/分组）。
@@ -186,7 +189,14 @@ Set-Location "D:\HarmonyOS\Workspace\legado-harmony"
    上游是流式 + 工具调用确认 + 阅读上下文 + 分支切换。已做：复制、重新生成（保留旧分支）、思考过程折叠、停止 HTTP。
 6. **AiSettingsPage 默认模型是自由文本**（`PREF_AI_CHAT_MODEL`），上游是从模型档案 DB 用 bottom sheet 选 `modelProfileId`。
    调用侧已经能用 `resolveForModel()` 按名字匹配档案，UI 侧改成从档案选即可闭环。
-7. **BookSourcePage 注释宣称的启停开关在代码中不存在**（AiSettingsPage 头注释），以代码为准修注释或补功能。
+7. **「启停开关」注释与代码不符（原文措辞有误，已更正）**：
+   - 旧文写「BookSourcePage 注释宣称的启停开关在代码中不存在（AiSettingsPage 头注释）」——**这句是错的**。
+     `BookSourcePage.ets:1301` 有 `Toggle({ type: ToggleType.Switch, isOn: row.enabled })`，
+     单条书源启停**是存在的**；另有快速模式/在线体检项/保留原名共 4 个 Toggle。
+   - **真正缺的是 `AiSettingsPage`**：`AiSettingsPage.ets:9` 头注释宣称「服务商列表 + 新增/编辑/删除/**启停**」，
+     但该页 `Toggle(` 计数为 **0**，服务商启停 UI 不存在。
+   - 已按「以代码为准」修 `AiSettingsPage.ets` 头注释（去掉「启停」）。
+     若要做服务商启停，参照 `BookSourceEditPage.ets:637` 的写法补 Toggle + DAO 落库。
 
 ---
 

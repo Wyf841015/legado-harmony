@@ -77,27 +77,60 @@ build() {
 
 ## 5. 真机测试重点清单
 
-### 5.1 最优先：ArkWeb 同步 JS 桥接（决定书源 JS 能不能用）
+### 5.1 书源 JS 引擎（**生产链是纯 TS 解释器 + NAPI，不是 ArkWeb**）
 
-书源规则里的 `@js:` / `{{...}}` 需要 JS 引擎。方案是 ArkWeb + `registerJavaScriptProxy`
-的 **同步 `methodList`**（`docs/P2.6-js-engine-design.md`）。
+> ⚠️ 本节旧版写的是「ArkWeb + `registerJavaScriptProxy` 同步 methodList」，与代码不符，已按实际实现更正。
+> 旧方案代码仍在仓库（`rule/js/JsEngine.ets` + `rule/js/jsrt.ets`），但**不在生产调用链上**。
 
-**未验证的结构性风险**：同步 proxy 在 ETS 主线程跑，而 HTTP 是异步 IO ——
-`java.ajax(url)` 这种"同步拿响应体"的书源写法能不能成立，**只能真机验**。
+真实生产链（`EntryAbility.ets:69` → `setSourceJsRuntime(SOURCE_JS_RUNTIME)`）：
 
-验证入口已备好：`rule/js/jsrt.ets` 的 `JsRuntime.selfTest()`，挂载后 `onPageEnd` 自动跑并打日志。
-若不通过，`java.ajax` 相关书源会失效，需要回头评估 QuickJS/NAPI 方案。
+| 层 | 文件 | 职责 |
+|---|---|---|
+| 注入点 | `entryability/EntryAbility.ets:69` | 启动时把运行时实例注入 `core/BaseSource` |
+| 运行时 | `rule/js/SourceJsRuntimeImpl.ets` | 实现 `SourceJsRuntime` 接口，供 `@js:`/`{{}}` 调用 |
+| 解释器 | `rule/js/interp/JsInterp.ets`（`evalJsSync`） | **纯 TypeScript 解释器**，无 ArkWeb、无 JavaScriptProxy |
+| 同步 HTTP | `entry/src/main/cpp/sync_http.cpp`（NAPI） | 给解释器提供**阻塞式** `java.ajax`，绕开 ETS 主线程异步 IO 的限制 |
+| 适配器 | `rule/js/JsEvaluatorAdapter.ets` | 被 7 处生产代码引用（登录页/自检/气泡/在线体检/词典/调试） |
+
+**为什么 NAPI 而不是 ArkWeb**：同步 proxy 跑在 ETS 主线程，`java.ajax(url)` 要「同步拿响应体」，
+JS 侧无法阻塞等待异步 IO —— 这是旧方案的结构性死结。改为 NAPI 同步 HTTP 后，阻塞发生在 native 层，
+JS 解释器可直接同步取结果。
+
+**不在生产链上的旧代码**（接手人不要误当生产路径去改）：
+
+- `rule/js/JsEngine.ets` —— ArkWeb 版，仅被 `jsrt.ets` 引用
+- `rule/js/jsrt.ets` —— `JsRuntime` 无任何外部调用方（只有自身注释提及）
+
+**待真机验**：依赖 `java.ajax` 的实际书源能否跑通（解释器语义 + NAPI 阻塞的正确性）。
 
 ### 5.2 分页与阅读进度
 
-一期是**滚动模式**（不碰分页），进度用**字符偏移** `durChapterPos`（不是页号）。要验：
+> ⚠️ 本节旧版写「一期是滚动模式（不碰分页）」，**已过期**。
+> 分页已实现：`ReaderPage.ets:386` 起是真分页（Stack 三层 + translate），
+> `cyclePageFlip()` 按 `% 8` 轮转 **8 档**翻页动画。
 
-- 滚动后退出 → 重进，是否回到同一位置
+八档翻页（`PageFlipMode`，文案见 `ReaderPage.ets:1407` `pageFlipLabelOf()`）：
+
+| 档 | 文案 | 档 | 文案 |
+|---|---|---|---|
+| 0 | 覆盖 | 4 | 仿真 |
+| 1 | 滑动 / 视差 | 5 | iOS 卷曲 |
+| 2 | 淡入淡出 | 6 | 谷歌卷曲 |
+| 3 | 滚动 | 7 | 无动画 |
+
+`BookReadConfigPage.ets:42` 的 `PAGE_ANIM_LABELS` 另外列了 9 项文案（含「平移」），
+设置页与阅读页内联切换的口径略有差异，属已知小瑕疵。
+
+进度仍用**字符偏移** `durChapterPos`（不是页号）。要验：
+
+- 滚动/翻页后退出 → 重进，是否回到同一位置
 - 调字号后位置是否合理偏移（字符偏移应该跟字走，页号会飞）
 - 若发现进度**反向**（往下滚但进度减），改 `ReadBookViewModel` 里的 `SCROLL_DELTA_SIGN` 一个常量
 
 上游分页是三层块级排版流水线（`ReaderChapterBlockMeasurer` 54KB + `ReaderPaginator` 58KB +
-`ReaderCanvasSurface` 201KB = 313KB），一期刻意没做。详见 `docs/P4.1-reader-pagination-real-architecture.md`。
+`ReaderCanvasSurface` 201KB = 313KB），本工程用 ArkUI 原生 `Stack + translate` 实现，
+未照搬该流水线。设计取舍详见 `docs/P4.1-reader-pagination-real-architecture.md`（该文档标题里的
+「real architecture」指上游方案，**不代表本工程未实现分页**）。
 
 ### 5.3 各页面
 
@@ -123,16 +156,24 @@ build() {
 
 ## 6. 明确不支持的项（不要当 bug 报）
 
+> ⚠️ 本表旧版把「`webView`/`webJs` 书源」和「系统 TTS」列为不支持，**两项均已实现**，已移除。
+> 见下方「已实现（曾误列为不支持）」小节。
+
 | 项 | 原因 |
 |---|---|
 | 加密 PDF / 扫描件 OCR | 超出文本层抽取范围 |
 | HUFF/CDIC 压缩的 MOBI | 实现量极大、覆盖书籍极少；报错里给了 calibre 转换命令 |
 | 无 ToUnicode 的 CID 字体 | **宁可不输出也不出乱码** |
-| `webView` / `webJs` 书源 | 需要 Web 组件介入，属后续阶段 |
-| `dnsIp` / `proxy` 书源 | 鸿蒙 http 不支持自定义 DNS；代理未实现 |
+| `dnsIp` / `proxy` 书源 | 鸿蒙 http 不支持自定义 DNS；代理未实现（见 GAP-P0-07） |
 | `type: 二进制` 响应 | 返回 `NOT_IMPLEMENTED` |
-| 系统 TTS | 需 `@kit.MediaKit`，接口已留好 |
 | AI 流式输出 | `@ohos.net.http` 无流式 body，是"假流式"（收全再按 SSE 累加），UI 拿不到增量回调 |
+
+### 已实现（曾被本表误列为「不支持」）
+
+| 项 | 实际实现 | 证据 |
+|---|---|---|
+| 系统 TTS | `readaloud/SystemTtsEngine.ets`（鸿蒙 CoreSpeechKit） | `HANDOFF-VERIFY.md §9.3` 真机通过 |
+| `webView` / `webJs` 书源 | `net/WebViewFetcher.ets` + `components/HiddenWebViewHost.ets`，已接生产链 | 真机待验 |
 
 ---
 

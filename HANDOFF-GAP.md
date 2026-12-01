@@ -138,7 +138,7 @@
 
 | 编号 | 任务 | 说明 |
 |---|---|---|
-| GAP-P2-01 | 修 6 处文档与代码不符 | 见 §7，**建议最先做**，否则后续盘点基于错误前提 |
+| GAP-P2-01 | ~~修 6 处文档与代码不符~~ **✅ 已完成（2026-12-01）** | 原 6 项 + 新发现 3 项共 **9 项**全部处理，明细见 §7 |
 | GAP-P2-02 | 清验证债 | 17 项 P0/P2 + 6 项 P3 仅过编译/单测，见 §8 |
 | GAP-P2-03 | `Crypto.ets` 死代码 | 105 断言但全工程无 import；接到 JavaBridge 或删除 |
 | GAP-P2-04 | 平台专属 UI 库 | miuix/coui/mochi 不适用，HarmonyOS 主题体系替代；文档标【免】即可 |
@@ -147,16 +147,33 @@
 
 ---
 
-## 7. 文档债明细（GAP-P2-01）
+## 7. 文档债明细（GAP-P2-01）—— ✅ 已全部清理（2026-12-01）
 
-| # | 文档说法 | 代码事实 | 处理 |
+> 原 6 项 + 核对中新发现 3 项，**9 项全部处理完毕**。每项均先 grep/read 代码核实，再改文档或源码注释。
+
+| # | 文档说法 | 代码事实（核实方式） | 处理结果 |
 |---|---|---|---|
-| 1 | `docs/P2.6-js-engine-design.md` / `JsEngine.ets:1-36` 称走 ArkWeb + 同步 JavaScriptProxy、纯 ArkTS 不需要 NAPI | 生产链实际为 `rule/js/JsEvaluatorAdapter.ets` 纯 TS 解释器 + `entry/src/main/cpp/` NAPI 同步 HTTP；`JsEngine.ets` 无生产调用方 | 更新设计文档与 `HANDOFF.md §5.1` |
-| 2 | `HANDOFF.md §6` 称系统 TTS 未实现 | `SystemTtsEngine.ets` 已实现，`HANDOFF-VERIFY.md §9.3` 真机通过 | 改为已实现 |
-| 3 | `HANDOFF.md §6` 称 webView/webJs 书源未实现 | `HiddenWebViewHost.ets` + `WebViewFetcher.ets` 已接生产链 | 改为已实现、真机待验 |
-| 4 | `HANDOFF.md §5.2` / `P4.1` 称一期滚动、不碰分页 | `ReaderPage.ets` 已实现 8 档翻页与仿真折页 | 更新分期说明 |
-| 5 | `HANDOFF-PAGES §4.1` 称 `module.json5` 无 scheme、深链死链 | 已注册 `legado://`/`yuedu://`，`HANDOFF-VERIFY §8.4` 冷启动通过 | 改为部分实现 |
-| 6 | `HANDOFF-PAGES §4.7` 头注释宣称部分开关存在 | `AiSettingsPage`/`BookSourcePage` 实际无该开关 | 以代码为准修注释 |
+| 1 | `docs/P2.6-js-engine-design.md` / `JsEngine.ets:1-36` 称走 ArkWeb + 同步 JavaScriptProxy、纯 ArkTS 不需要 NAPI | 生产链实为 `EntryAbility.ets:69` → `SourceJsRuntimeImpl` → `interp/JsInterp.evalJsSync`（纯 TS）+ `cpp/sync_http.cpp`（NAPI）。`JsEngine.ets` 仅被 `jsrt.ets` 引用，`JsRuntime` 无外部调用方（grep 确认） | ✅ `P2.6-js-engine-design.md` 顶部加「结论已被推翻」横幅 + 新旧对照表；`HANDOFF.md §5.1` 整节重写为真实五层链路 |
+| 2 | `HANDOFF.md §6` 称系统 TTS 未实现 | `readaloud/SystemTtsEngine.ets` 存在；`HANDOFF-VERIFY.md §9.3` 真机通过 | ✅ 从「不支持」表移除，移入「已实现」表 |
+| 3 | `HANDOFF.md §6` 称 webView/webJs 书源未实现 | `net/WebViewFetcher.ets` + `components/HiddenWebViewHost.ets` 存在且接生产链 | ✅ 同上，标注「真机待验」 |
+| 4 | `HANDOFF.md §5.2` / `P4.1` 称一期滚动、不碰分页 | `ReaderPage.ets:386` 真分页（Stack 三层 + translate）；`cyclePageFlip()` 用 `% 8` → **8 档** | ✅ `HANDOFF.md §5.2` 重写并附八档表；`P4.1` §3 加过期横幅；`docs/P2.6` 同步 |
+| 5 | `HANDOFF-PAGES §4.1` 称 `module.json5` 无 scheme、深链死链 | `module.json5:32-34` 已注册 `legado`/`yuedu`；`HANDOFF-VERIFY §8.4` 冷启动通过 | ✅ 改为「已部分修复」，保留 `pendingOpenBookUrl` 消费方待查 + 通用路由分发缺口 |
+| 6 | `HANDOFF-PAGES §4.7` 头注释宣称部分开关存在 | **原文措辞本身有误**：`BookSourcePage.ets:1301` 有 `row.enabled` Toggle（启停存在，另有 3 个）；真正为 0 的是 `AiSettingsPage.ets`（`Toggle(` 计数 = 0） | ✅ `HANDOFF-PAGES §4.7` 更正措辞并区分两页；`AiSettingsPage.ets` 头注释去掉「启停」并写明补法 |
+
+### 7.1 核对中新发现的 3 项（原清单未列）
+
+| # | 问题 | 处理结果 |
+|---|---|---|
+| 7 | **`HANDOFF-GAP.md §9` 整节仍是 Windows 路径**（`/d/HarmonyOS/...`、`hdc.exe`、`MSYS_NO_PATHCONV`），而 `HANDOFF-VERIFY.md §0` 已改 Linux。接手人照 §9 敲命令会全失败 | ✅ §9 重写为 Linux 实际路径（`/vol3/1000/hermes/legado-harmony`、`/vol2/1000/DevEco/scripts/build.sh`、`/vol2/1000/DevEco/toolchains/.../hdc`），补 hdc 自动化不可靠、测后 `aa force-stop` 收尾 |
+| 8 | **`ReaderPage.ets` 头注释仍写「一期：滚动模式」「不碰分页」**，与同文件 `:386` 的真分页实现自相矛盾 | ✅ 头注释改为「滚动 + 真分页，8 档翻页动画」 |
+| 9 | **`HANDOFF-GAP.md §9` 真机设备号 `4DT0224C18033421` 已不可用**（`hdc list targets` → `[Empty]`，`tconn 192.168.1.62:41389` → `Connect failed`） | ⚠️ 已在 §9 改为通用 `hdc tconn <ip:port>` 流程；**设备需重新确认 IP:端口** |
+
+### 7.2 核实过程中确认的额外事实（供后续任务参考）
+
+- `BookSourcePage.ets` 共 **4 个 Toggle**：单条启停(1301) / 快速模式(1886) / 在线体检项(1901) / 保留原名(2167)
+- `AiSettingsPage.ets` 的 `enabled` 只用于**读**已启用模型档案(131)，无写开关
+- `JsEvaluatorAdapter` 被 **7 处**生产代码引用；`SourceJsRuntimeImpl` 是 `@js:` 唯一注入点
+- `BookReadConfigPage.ets:42` `PAGE_ANIM_LABELS` 列 9 项（含「平移」），与 `ReaderPage` 的 8 档口径不完全一致 —— 已记为已知小瑕疵，未改（避免动 UI 行为）
 
 ---
 
@@ -172,23 +189,36 @@
 
 ## 9. 环境与操作要点（复用）
 
+> ⚠️ **本节旧版是按 Windows 写的，已按当前 Linux 实际环境更正**（原 Windows 命令仅备查）。
+> 路径对照详见 `HANDOFF-VERIFY.md §0`。
+
 ### 构建与测试
 ```bash
-cd /d/HarmonyOS/Workspace/legado-harmony
-bash ./scripts/build.sh            # assembleHap，最终判据
-cd test && bash run_ai_tests.sh    # AI 873 条
+cd /vol3/1000/hermes/legado-harmony
+bash /vol2/1000/DevEco/scripts/build.sh     # assembleHap，最终判据；产物落 /vol2/1000/DevEco/hap/
+cd test && bash run_ai_tests.sh             # AI 873 条；或 node <单个>_test.js
 ```
-- 真编译判据是 `assembleHap`，自制 TS 检查器不能替代（历史上有“自制 0 错误、真编译 63 错误”）。
-- 签名：JDK `D:/HarmonyOS/jdk-17.0.2`，`hap-sign-tool.jar` 在 DevEcoStudio/sdk/.../toolchains/lib，`sign-app localSign` 用 `xiaobai-debug.cer` + `com_hermes_legado.p7b` + `rebuilt.p12`（密码见历史验证记录，别名 xiaobai）。
+- **磁盘约束**：`/vol3` 仅约 17G，`/vol2` 有 3.5T。**构建产物一律落 `/vol2`**，不要占 `/vol3`。
+- 真编译判据是 `assembleHap`，自制 TS 检查器不能替代（历史上有"自制 0 错误、真编译 63 错误"）。
+- 未签名 HAP 由 build.sh 产出；签名工具 `hap-sign-tool.jar` 在
+  `/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/lib/`，
+  签名材料在 `/vol2/1000/DevEco/sign/`（别名 `xiaobai`）。
 
 ### 真机
-- 设备：`4DT0224C18033421`；`HDC=/d/HarmonyOS/command-line-tools/sdk/default/openharmony/toolchains/hdc.exe`；Git Bash 下需 `export MSYS_NO_PATHCONV=1`。
-- 鸿蒙设备无 `getprop`，查属性用 `hdc shell param get const.product.model|const.product.software.version|const.ohos.apiversion`。
-- `hdc install` 在 Git Bash 下必须用相对路径，绝对路径 `/d:/...` 会被拼成 `C:\...\D:/...`。
-- 截图/dump 走 PowerShell 内联（`hdc` 在 Git Bash 下把 `/data/...` 当相对路径）；`uitest screenCap -p /data/local/tmp/x.png` 后 `hdc file recv`。
-- `dumpLayout` 输出 JSON，用 `.workbuddy/verify/dump.js` 解析 `attributes.text/description`。
+- hdc：`/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/hdc`
+- 连接：`hdc tconn <ip:port>`，然后 `hdc list targets` 确认；显示 `Unauthorized` 时执行
+  `hdc kill` 后重连，并在设备上点「允许」。
+- 鸿蒙设备无 `getprop`，查属性用
+  `hdc shell param get const.product.model|const.product.software.version|const.ohos.apiversion`。
+- 截图：`uitest screenCap -p /data/local/tmp/x.png` 后 `hdc file recv`。
+- `dumpLayout` 输出 JSON，解析 `attributes.text/description`。
 - 熄屏/亮屏：`uinput -K -d 18 -u 18`；亮屏后上滑 `uinput -T -m 630 2400 630 400 300`。
-- 冻结判据：`hilog -x | grep -iE 'FROZEN_BY_SILENT|DOZE_BY_SILENT|freeze.*legado'`，关键看是否带 `ERR_HAS_CONTINUOUS_TASK`。
+- 冻结判据：`hilog -x | grep -iE 'FROZEN_BY_SILENT|DOZE_BY_SILENT|freeze.*legado'`，
+  关键看是否带 `ERR_HAS_CONTINUOUS_TASK`。
+- ⚠️ **hdc 自动点击不可靠**：`uitest uiInput click` 注入后焦点可能被最近活跃窗口抢走，
+  应用退后台；`aa start` 返回 success 但不一定切前台。深页面导航**需人工点**，
+  自动化只能做只读验证（dumpLayout / screenCap / hilog）。
+- **收尾**：每次真机测完必须 `hdc shell aa force-stop com.hermes.legado`，别让应用挂后台。
 
 ### 设计取舍（不要当作 bug 反复修）
 - 分组恢复不落库（`DEVICE-TEST-HANDOFF §5`）

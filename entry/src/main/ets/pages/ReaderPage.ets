@@ -1,5 +1,5 @@
 /**
- * 阅读页（一期：滚动模式）。逻辑全在 viewmodel/ReadBookViewModel.ets，
+ * 阅读页（滚动 + 真分页，8 档翻页动画）。逻辑全在 viewmodel/ReadBookViewModel.ets，
  * 本文件只做三件事：布局、把 UI 事件转成 ViewModel 调用、把 ViewModel 字段绑到样式。
  *
  * 为什么不在这里写逻辑（docs/UI-layer-verification-limits.md）：
@@ -9,7 +9,8 @@
  *
  * 与上游的对应（legado feature/reader + ui/book/read）：
  *   · 顶部 AppBar / 底部菜单的沉浸式显隐 ⇐ ReaderView 的菜单状态
- *   · 正文 Scroll + 逐段 Text     ⇐ 一期的滚动模式（不碰分页，见 P4.1 架构文档）
+ *   · 正文 Scroll + 逐段 Text     ⇐ 滚动模式（8 档翻页之一，见 ReaderPage 的 PageFlipMode）
+ *   · 真分页（Stack 三层 + translate）⇐ 覆盖/仿真/卷曲等分页档位，见下方「真分页」注释块
  *   · 目录 / 设置弹层              ⇐ TocActivity / ReadStyleDialog，这里用已有 BottomSheet 承载
  *
  * 组件层类型说明：`.compiler` 的声明集只覆盖 `@ohos.*` / `@kit.*` 模块层，

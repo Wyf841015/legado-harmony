@@ -6,7 +6,9 @@
  *   AiPrompt（提示词预设）/ AiSummary（摘要设置）
  *
  * 本页覆盖：
- *   · 服务商列表 + 新增/编辑/删除/启停（baseUrl / apiKey / 认证方式 / 对话路径）
+ *   · 服务商列表 + 新增/编辑/删除（baseUrl / apiKey / 认证方式 / 对话路径）
+ *     ⚠️ 服务商**启停**开关本页尚未实现（此前注释误称已做，已更正）。
+ *     若要补：参照 BookSourceEditPage.ets:637 的 Toggle 写法 + DAO 落库 enabled 字段。
  *   · 默认模型名（与「AI 对话」页共用 preferences 键 PREF_AI_CHAT_MODEL）
  *
  * **边界**：模型档案 / 提示词预设 / 摘要任务三张表的编辑 UI 在 pages/AiProfilesPage
