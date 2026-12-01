@@ -798,6 +798,13 @@ export struct ReaderPage {
     if (this.turnDir !== 0 || Date.now() - this.lastDragEndAt < 350) {
       return;
     }
+    // 同一次点按会被 onClick 与 TapGesture 各派发一次（真机实测两条日志时间戳相同），
+    // 不去重的话「呼出菜单」会被立刻再关掉 —— 表现为点中央毫无反应。
+    const now: number = Date.now();
+    if (now - this.lastContentTapAt < 120) {
+      return;
+    }
+    this.lastContentTapAt = now;
     const safeWidth: number = width > 0 ? width : FALLBACK_VIEWPORT_WIDTH;
     if (this.dispatchTopBar(x, y, safeWidth)) {
       return;
@@ -848,6 +855,8 @@ export struct ReaderPage {
    * 若不过滤，会出现「往右滑（想看上一页）却又被点击逻辑推去下一页」。
    */
   private lastDragEndAt: number = 0;
+  /** 上一次内容点按的时间戳（去重用，见 handleContentTap） */
+  private lastContentTapAt: number = 0;
 
   /* ── 仿真（卷曲）翻页状态 ── */
   /** 折页层是否激活 */

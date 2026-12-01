@@ -35,6 +35,7 @@ import {
   MD3_ELEVATION_LEVEL1,
 } from '../theme/ThemeTokens';
 import { ToastHelper } from '../ui/ToastHelper';
+import { SystemTtsEngine, SystemVoiceInfo } from '../readaloud/SystemTtsEngine';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
 import { NumberStepper, StepperValueEvent } from '../ui/NumberStepper';
@@ -149,10 +150,76 @@ export struct TtsEnginePage {
   @State private deleteKey: string = '';
   @State private deleteName: string = '';
 
+  /* ── 系统朗读（鸿蒙 CoreSpeechKit）── */
+  /** 系统音色列表（listVoices 结果；空 = 没查到/未加载） */
+  @State private systemVoices: SystemVoiceInfo[] = [];
+  /** 当前选中的音色编号 */
+  @State private systemPerson: number = 13;
+  /** 音色列表是否展开 */
+  @State private showVoices: boolean = false;
+  /** 试听中 */
+  @State private systemTesting: boolean = false;
+  /** 试听结果文案 */
+  @State private systemTestText: string = '';
+
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
   aboutToAppear(): void {
     this.load();
+  }
+
+  /* ── 系统朗读引擎（鸿蒙） ── */
+
+  /** 取内置系统引擎配置（ensureSystemEngine 之后一定存在） */
+  private systemConfig(): TtsEngineConfig | null {
+    return TtsEngineStore.shared().find(TtsEngineStore.SYSTEM_ENGINE_KEY);
+  }
+
+  /** 查系统音色（失败返回空，UI 显示「未查到」而不是崩） */
+  private async loadSystemVoices(): Promise<void> {
+    const list: SystemVoiceInfo[] = await SystemTtsEngine.shared().listVoices();
+    this.systemVoices = list;
+    const cfg: TtsEngineConfig | null = this.systemConfig();
+    this.systemPerson = cfg === null ? SystemTtsEngine.shared().getPerson() : cfg.person;
+    SystemTtsEngine.shared().setPerson(this.systemPerson);
+  }
+
+  /** 选中音色：写配置 + 通知引擎（下次合成立即生效） */
+  private async choosePerson(person: number): Promise<void> {
+    const cfg: TtsEngineConfig | null = this.systemConfig();
+    if (cfg === null) {
+      return;
+    }
+    cfg.person = person;
+    const saved: boolean = await TtsEngineStore.shared().save(cfg);
+    SystemTtsEngine.shared().setPerson(person);
+    this.systemPerson = person;
+    this.showVoices = false;
+    ToastHelper.short(saved ? `音色已切换：${person}` : '音色已切换（保存失败，仅本次生效）');
+  }
+
+  /** 试听：走与朗读同一条合成链路（合成成功即说明引擎可用） */
+  private async testSystem(): Promise<void> {
+    const cfg: TtsEngineConfig | null = this.systemConfig();
+    if (cfg === null) {
+      this.systemTestText = '系统引擎未初始化';
+      return;
+    }
+    this.systemTesting = true;
+    this.systemTestText = '正在合成试听语音…';
+    const result: TtsEngineTestResult = await TtsEngineStore.shared().testConfig(cfg);
+    this.systemTesting = false;
+    this.systemTestText = result.message;
+  }
+
+  /** 当前音色的展示名 */
+  private personLabel(): string {
+    for (let i: number = 0; i < this.systemVoices.length; i++) {
+      if (this.systemVoices[i].person === this.systemPerson) {
+        return this.systemVoices[i].label();
+      }
+    }
+    return `音色 ${this.systemPerson}`;
   }
 
   /* ═══════════════════════ 非 build 逻辑（可被类型检查） ═══════════════════════ */
@@ -164,6 +231,9 @@ export struct TtsEnginePage {
     const store: TtsEngineStore = TtsEngineStore.shared();
     try {
       await store.load();
+      // 内置系统朗读引擎：老用户升级后补齐（幂等）。首次进入朗读页也能直接用。
+      await store.ensureSystemEngine();
+      this.loadSystemVoices();
     } catch (raw) {
       this.errorText = '读取引擎配置失败：' + TtsEngineStore.reasonOf(raw);
     }
@@ -540,6 +610,7 @@ export struct TtsEnginePage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
           this.tabBar()
+          this.systemCard()
 
         if (this.loading) {
           LoadingView({
@@ -621,10 +692,116 @@ export struct TtsEnginePage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
   }
 
+  /* ── 系统朗读卡片（鸿蒙内置引擎：离线、免配置、可后台播） ── */
+  @Builder
+  systemCard() {
+    Column() {
+      Row() {
+        Column() {
+          Text('系统朗读（鸿蒙）')
+            .fontSize(ROW_TITLE_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .width('100%')
+          Text('离线合成 · 免配置 · 切后台可继续播')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+            .margin({ top: 2 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Text(this.systemTesting ? '合成中…' : '试听')
+          .fontSize(CHIP_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 14, right: 14 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(MD3_RADIUS_FULL)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .onClick((): void => {
+            if (!this.systemTesting) {
+              this.testSystem();
+            }
+          })
+      }
+      .width('100%')
+
+      Row() {
+        Text('音色')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+        Text(this.personLabel() + (this.showVoices ? '  ▲' : '  ▼'))
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .layoutWeight(1)
+          .textAlign(TextAlign.End)
+      }
+      .width('100%')
+      .margin({ top: 10 })
+      .onClick((): void => {
+        this.showVoices = !this.showVoices;
+        if (this.showVoices && this.systemVoices.length === 0) {
+          this.loadSystemVoices();
+        }
+      })
+
+      if (this.showVoices) {
+        if (this.systemVoices.length === 0) {
+          Text('没查到系统音色：该设备可能不支持离线音色查询，仍可使用默认音色')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+            .margin({ top: 8 })
+        } else {
+          Column() {
+            ForEach(this.systemVoices, (v: SystemVoiceInfo) => {
+              Row() {
+                Text(v.label())
+                  .fontSize(META_FONT_SIZE)
+                  .fontColor(v.person === this.systemPerson ? this.colors.primary : this.colors.onSurface)
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(v.isReady() ? '已下载' : '需下载')
+                  .fontSize(META_FONT_SIZE)
+                  .fontColor(v.isReady() ? this.colors.onSurfaceVariant : this.colors.error)
+                  .margin({ right: 8 })
+                Text(v.person === this.systemPerson ? '使用中' : '选择')
+                  .fontSize(CHIP_FONT_SIZE)
+                  .fontColor(this.colors.primary)
+              }
+              .width('100%')
+              .height(MD3_TOUCH_TARGET_MIN)
+              .onClick((): void => {
+                this.choosePerson(v.person);
+              })
+            }, (v: SystemVoiceInfo) => `${v.person}`)
+          }
+          .width('100%')
+          .margin({ top: 4 })
+        }
+      }
+
+      if (this.systemTestText.length > 0) {
+        Text(this.systemTestText)
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 8 })
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(PAGE_PADDING)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(MD3_RADIUS_LARGE)
+    .margin({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
+  }
+
   /* ── 空态 ── */
   @Builder
-  emptyView() {
-    Column() {
+  emptyView() {    Column() {
       Text(this.isCloudTab() ? '还没有云端引擎' : '还没有 HTTP 语音源')
         .fontSize(SECTION_FONT_SIZE)
         .fontColor(this.colors.onSurface)

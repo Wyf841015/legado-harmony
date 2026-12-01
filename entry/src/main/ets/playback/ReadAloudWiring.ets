@@ -37,6 +37,8 @@ import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { TtsEngineStore } from './TtsEngineStore';
 import { TtsEngineConfig } from './TtsEngineStore';
+import { TtsEngineKind } from '../readaloud/TtsEngine';
+import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
 import { CastSyntaxConfig, speakTextOf, speakPlanOf } from '../core/CastSyntax';
 import {
   CastVoiceBinding, resolveCastVoice, injectRoleMarkers, CastInjectResult,
@@ -647,6 +649,11 @@ export class ReadAloudSession {
     }
     const config: ReadAloudControllerConfig = this.buildConfig(engine);
     ctrl.setConfig(config);
+    // 系统引擎是全应用共享的单例：把这条配置选中的音色同步过去，
+    // 否则切了音色仍用默认 13（配置在 Store 里，引擎实例不知道）
+    if (engine.kind === TtsEngineKind.SYSTEM) {
+      SystemTtsEngine.shared().setPerson(engine.person);
+    }
     ctrl.setEngine(TtsEngineStore.shared().createEngine(engine));
     const position: ReadAloudPosition = this.position();
     if (!position.isValid()) {

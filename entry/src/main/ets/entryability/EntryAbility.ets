@@ -27,6 +27,9 @@ import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { SourceSelfCheck } from '../service/SourceSelfCheck';
+import { TtsEngineStore } from '../playback/TtsEngineStore';
+import { TtsEngine } from '../readaloud/TtsEngine';
+import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { FileUtils } from '../utils/FileUtils';
@@ -64,6 +67,10 @@ export default class EntryAbility extends UIAbility {
     // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
     // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
     setSourceJsRuntime(SOURCE_JS_RUNTIME);
+
+    // 系统朗读引擎工厂注入：TtsEngineStore 刻意不 import CoreSpeechKit（它要能被 Node 测），
+    // 由这里把「平台实现」交给它。注入点必须在任何朗读入口之前，所以放在 onCreate。
+    TtsEngineStore.systemEngineFactory = (): TtsEngine => SystemTtsEngine.shared();
 
     // 书源缓存落盘。这一句长期缺失：setSourceCache 全仓从未被调用过，
     // gCache 一直是 MemorySourceCache —— 书源的登录头 / cookie / userInfo /

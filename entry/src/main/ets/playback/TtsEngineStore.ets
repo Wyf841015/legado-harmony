@@ -221,6 +221,12 @@ export class TtsEngineConfig {
   /** 倍速上限 */
   speedMax: number = 2.0;
 
+  /**
+   * 系统朗读音色编号（仅 kind=SYSTEM 用得上；对应 @hms.ai.textToSpeech 的 person）。
+   * 13 = 聆小珊（女声，内置）；21 = 聆飞哲（男声，需下载）；8 = Laura（英文）。
+   */
+  person: number = 13;
+
   /** 新建一个 HTTP 源（带一份能直接用的最小配置） */
   static createHttp(name: string = '新建 HTTP 源', engineKey: string = ''): TtsEngineConfig {
     const config: TtsEngineConfig = new TtsEngineConfig();
@@ -243,6 +249,24 @@ export class TtsEngineConfig {
     config.provider = CloudTtsProvider.OPENAI_SPEECH;
     config.audioFormat = 'mp3';
     config.language = 'zh-CN';
+    return config;
+  }
+
+  /**
+   * 内置系统朗读引擎（鸿蒙 CoreSpeechKit）。
+   * 不需要 url / key / 音色池：音色用 person 编号，由系统提供。
+   */
+  static createSystem(): TtsEngineConfig {
+    const config: TtsEngineConfig = new TtsEngineConfig();
+    config.kind = TtsEngineKind.SYSTEM;
+    config.name = '系统朗读（鸿蒙）';
+    config.engineKey = 'system:builtin';
+    config.enabled = true;
+    config.language = 'zh-CN';
+    config.person = 13;
+    config.audioFormat = 'wav';
+    config.speedMin = 0.5;
+    config.speedMax = 2.0;
     return config;
   }
 
@@ -274,6 +298,7 @@ export class TtsEngineConfig {
     c.voices = voices;
     c.speedMin = this.speedMin;
     c.speedMax = this.speedMax;
+    c.person = this.person;
     return c;
   }
 
@@ -737,8 +762,49 @@ export class TtsEngineStore {
 
   /* ── 装配 ── */
 
+  /**
+   * 系统朗读引擎工厂（由 playback/ReadAloudWiring 在启动时注入）。
+   *
+   * 为什么用注入而不是直接 new SystemTtsEngine：
+   *   本文件要能被 Node 转译跑断言（test/readaloud_store_test.js），
+   *   而 SystemTtsEngine 依赖 @kit.CoreSpeechKit，Node 侧没有这个模块。
+   *   把「创建」这一步挪到注入点，纯逻辑与平台依赖就分开了。
+   */
+  static systemEngineFactory: (() => TtsEngine) | null = null;
+
+  /**
+   * 确保内置的系统朗读引擎存在（首次启动 / 老用户升级后补齐）。
+   *
+   * 不放在 load() 里：load 是纯读盘，掺杂写入会让「加载失败」的语义变模糊。
+   * 由 UI（朗读页 / 引擎设置页）在打开时调用一次，幂等。
+   */
+  async ensureSystemEngine(): Promise<TtsEngineConfig> {
+    const existing: TtsEngineConfig | null = this.find(TtsEngineStore.SYSTEM_ENGINE_KEY);
+    if (existing !== null) {
+      return existing;
+    }
+    const config: TtsEngineConfig = TtsEngineConfig.createSystem();
+    this.engines = this.engines.concat([config]);
+    // 没有任何选中引擎时，系统引擎天然是最合适的默认值（不需要用户填任何东西）
+    if (this.selectedEngineKey.length === 0) {
+      this.selectedEngineKey = config.engineKey;
+    }
+    await this.persist();
+    return config;
+  }
+
+  /** 内置系统引擎的固定 key（与 readaloud/SystemTtsEngine 的常量保持一致） */
+  static readonly SYSTEM_ENGINE_KEY: string = 'system:builtin';
+
   /** 配置 → TtsEngine 实例（传输层按响应格式选，见 transportFormatFor） */
   createEngine(config: TtsEngineConfig): TtsEngine {
+    if (config.kind === TtsEngineKind.SYSTEM) {
+      const factory: (() => TtsEngine) | null = TtsEngineStore.systemEngineFactory;
+      if (factory === null) {
+        throw new TtsEngineError('系统朗读', '系统引擎未初始化（未注入工厂）', 0, '', '');
+      }
+      return factory();
+    }
     const format: TtsResponseFormat = TtsEngineStore.transportFormatFor(config);
     if (config.isCloud()) {
       return new CloudTtsEngine(config.toCloudProfile(), createTtsTransport(format));
@@ -804,7 +870,12 @@ export class TtsEngineStore {
     if (config.name.trim().length === 0) {
       problems.push('名称不能为空');
     }
-    if (config.isCloud()) {
+    if (config.kind === TtsEngineKind.SYSTEM) {
+      // 系统朗读引擎不需要 url / key；音色编号非法时给个提示即可
+      if (config.person <= 0) {
+        problems.push('系统音色编号必须是正整数');
+      }
+    } else if (config.isCloud()) {
       if (config.baseUrl.trim().length === 0) {
         problems.push('baseUrl 不能为空（例：https://api.openai.com/v1）');
       }
@@ -1026,6 +1097,7 @@ export class TtsEngineStore {
     out += ']';
     out += ',"speedMin":' + TtsEngineStore.formatSpeed(config.speedMin);
     out += ',"speedMax":' + TtsEngineStore.formatSpeed(config.speedMax);
+    out += ',"person":' + `${config.person}`;
     out += '}';
     return out;
   }
@@ -1056,6 +1128,7 @@ export class TtsEngineStore {
     config.voices = JsonUtils.getStringListAt(record, 'voices');
     config.speedMin = JsonUtils.getFloat(record, 'speedMin', 0.8);
     config.speedMax = JsonUtils.getFloat(record, 'speedMax', 2.0);
+    config.person = JsonUtils.getInt(record, 'person', 13);
     return config;
   }
 

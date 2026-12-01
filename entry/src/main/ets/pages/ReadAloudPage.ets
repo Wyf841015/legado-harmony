@@ -248,6 +248,8 @@ export struct ReadAloudPage {
     const store: TtsEngineStore = TtsEngineStore.shared();
     try {
       await store.load();
+      // 内置系统朗读引擎（鸿蒙）：没有时补一条，保证「装上就能读」
+      await store.ensureSystemEngine();
     } catch (raw) {
       this.failBoot('读取引擎配置失败：' + TtsEngineStore.reasonOf(raw));
       return;
