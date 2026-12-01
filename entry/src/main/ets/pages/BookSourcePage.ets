@@ -93,6 +93,18 @@ const SELECTION_BAR_HEIGHT: number = 96;
 const CONTROL_HEIGHT: number = 32;
 const CHIP_RADIUS: number = 6;
 const CHIP_PADDING_H: number = 8;
+
+/**
+ * 行内权重调节控件（vp）。
+ *
+ * 这三个值必须成组使用：按钮定框 WEIGHT_BTN_SIZE、图标与加号同 WEIGHT_ICON_SIZE、
+ * 数字槽宽 WEIGHT_TEXT_WIDTH 且**高度也给 WEIGHT_BTN_SIZE** ——
+ * 少给高度就会出现「数字比两侧按钮高半行」的错位。
+ */
+const WEIGHT_BTN_SIZE: number = 28;
+const WEIGHT_ICON_SIZE: number = 18;
+const WEIGHT_FONT_SIZE: number = 12;
+const WEIGHT_TEXT_WIDTH: number = 34;
 /** 不透明度 */
 const SECONDARY_TEXT_OPACITY: number = 0.62;
 const DISABLED_OPACITY: number = 0.38;
@@ -891,13 +903,18 @@ struct BookSourcePage {
         .fontWeight(FontWeight.Medium)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+      // 副标题是「启用 2549 / 共 2583（当前 120）」这种长串。
+      // 原来没设 maxLines：标题栏宽度要扣掉右侧「调试/更多」两个按钮，
+      // 文案一长就自动换行，第二行被标题栏固定高度切掉 —— 表现就是「有些文字没显示出来」。
       Text(this.vm.headerSubtitle())
         .fontSize(PAGE_SUBTITLE_FONT_SIZE)
         .fontColor(this.secondaryTextColor())
         .margin({ top: 2 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 16 })
+    .padding({ left: 12, right: 4 })
   }
 
   @Builder
@@ -1254,11 +1271,19 @@ struct BookSourcePage {
           .justifyContent(FlexAlign.Center)
         }
         if (this.vm.isEditMode) {
-          HIcon({ name: row.isSelected ? 'check' : 'radio', iconSize: 18, color: row.isSelected ? this.colors.primary : this.colors.onSurfaceVariant })
-            .width(28)
-            .onClick(() => {
-              this.vm.toggleSelect(row.bookSourceUrl);
-            })
+          // 多选勾选框：与权重按钮同样的问题 —— 裸 HIcon 只给 width 不给高度，
+          // 图标既不在垂直方向居中、也拿不到 28×28 的方框。用 Stack 定框。
+          Stack() {
+            HIcon({ name: row.isSelected ? 'check' : 'radio', iconSize: WEIGHT_ICON_SIZE,
+              color: row.isSelected ? this.colors.primary : this.colors.onSurfaceVariant })
+          }
+          .width(WEIGHT_BTN_SIZE)
+          .height(WEIGHT_BTN_SIZE)
+          .alignContent(Alignment.Center)
+          .responseRegion({ x: -6, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .onClick(() => {
+            this.vm.toggleSelect(row.bookSourceUrl);
+          })
         }
 
         Column() {
@@ -1285,7 +1310,9 @@ struct BookSourcePage {
               .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 2, bottom: 2 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: '70%' })
+              // 只留 45%：右侧 metaText（类型 · 权重 · 延迟）才是这一行最该看的信息。
+              // 原来给到 70%，分组名一长就把 metaText 挤成省略号 —— 表现就是「有些文字没显示出来」。
+              .constraintSize({ maxWidth: '45%' })
 
             Text(row.metaText)
               .fontSize(ROW_META_FONT_SIZE)
@@ -1321,38 +1348,54 @@ struct BookSourcePage {
             })
 
           Row() {
-            HIcon({ name: 'close', iconSize: 18, color: this.colors.onSurfaceVariant })
-              .width(28)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .borderRadius(MD3_RADIUS_SMALL)
-              .backgroundColor(this.pressedColor(this.colors.onSurface))
-              .onClick(() => {
-                this.changeWeight(row.bookSourceUrl, false);
-              })
+            // 权重减一。
+            // HIcon 渲染的是裸 SymbolGlyph / Path，直接给它设 width/height 只会撑开布局，
+            // **字形本身不会居中**（HarmonyIcon 里已注明「需要居中的场景由调用方用 Stack 包裹」）。
+            // 这就是「每条记录的删除按钮文字没有居中」的根因 —— 必须用 Stack 定框。
+            Stack() {
+              HIcon({ name: 'close', iconSize: WEIGHT_ICON_SIZE, color: this.colors.onSurfaceVariant })
+            }
+            .width(WEIGHT_BTN_SIZE)
+            .height(WEIGHT_BTN_SIZE)
+            .alignContent(Alignment.Center)
+            .borderRadius(MD3_RADIUS_SMALL)
+            .backgroundColor(this.pressedColor(this.colors.onSurface))
+            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+            .onClick(() => {
+              this.changeWeight(row.bookSourceUrl, false);
+            })
+
+            // 权重值：显式给 height，否则按自身行高排，与两侧 28×28 按钮基线对不齐
             Text(`${row.weight}`)
-              .fontSize(CHIP_FONT_SIZE)
+              .fontSize(WEIGHT_FONT_SIZE)
               .fontColor(this.weightColor(row.weight))
-              .width(28)
+              .width(WEIGHT_TEXT_WIDTH)
+              .height(WEIGHT_BTN_SIZE)
               .textAlign(TextAlign.Center)
+              .maxLines(1)
               .onClick(() => {
                 if (this.vm.isEditMode) {
                   return;
                 }
                 this.vm.openWeightDialog(row.bookSourceUrl);
               })
-            Text('+')
-              .fontSize(SECTION_FONT_SIZE)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width(28)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .textAlign(TextAlign.Center)
-              .borderRadius(MD3_RADIUS_SMALL)
-              .backgroundColor(this.pressedColor(this.colors.onSurface))
-              .onClick(() => {
-                this.changeWeight(row.bookSourceUrl, true);
-              })
+
+            // 权重加一。同样用 Stack 定框，且字号与左侧图标一致 ——
+            // 原来是 Text('+') 用 SECTION_FONT_SIZE(15) 对着 iconSize 18，两边字形一大一小。
+            Stack() {
+              Text('+')
+                .fontSize(WEIGHT_ICON_SIZE)
+                .fontColor(this.colors.onSurfaceVariant)
+            }
+            .width(WEIGHT_BTN_SIZE)
+            .height(WEIGHT_BTN_SIZE)
+            .alignContent(Alignment.Center)
+            .borderRadius(MD3_RADIUS_SMALL)
+            .backgroundColor(this.pressedColor(this.colors.onSurface))
+            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+            .onClick(() => {
+              this.changeWeight(row.bookSourceUrl, true);
+            })
           }
           .margin({ top: 2 })
           .alignItems(VerticalAlign.Center)
