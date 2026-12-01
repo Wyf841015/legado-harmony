@@ -748,6 +748,83 @@ function makeVm(withPublisher) {
   check(G, 'fontIndexOf 未知', VM.fontIndexOf('xxx'), 0);
 }
 
+/* ═══════════ 5.9 翻页方式轮转（nextPageFlipMode） ═══════════ */
+
+/**
+ * 这里守的是曾经的真实 bug：ReaderPage 原先写 `(pageFlip + 1) % 8`，
+ * 把 **枚举值** 当成 **选项下标**。两者在 SIMULATION 之后错位
+ * （枚举 6/7/8 ↔ 下标 5/6/7），结果 iOS 卷曲永远切不到，
+ * 而且脏值被写回配置。
+ */
+function testPageFlipCycle() {
+  const G = '翻页轮转';
+
+  /* 从覆盖开始，完整轮转一圈必须恰好回到覆盖 */
+  const ring = [];
+  let cur = VM.PageFlipMode.COVER;
+  for (let i = 0; i < VM.PAGE_FLIP_MODES.length; i++) {
+    ring.push(cur);
+    cur = VM.nextPageFlipMode(cur);
+  }
+  check(G, '轮转一圈后回到起点', cur, VM.PageFlipMode.COVER);
+  check(G, '一圈正好走满所有可选档位', ring.length, VM.PAGE_FLIP_MODES.length);
+  check(G, '一圈内无重复档位', new Set(ring).size, ring.length);
+
+  /* 关键回归：iOS 卷曲必须能被切到 */
+  ok(G, '轮转结果里包含 iOS 卷曲',
+    ring.indexOf(VM.PageFlipMode.IOS_CURL) >= 0);
+  ok(G, '轮转结果里包含谷歌卷曲',
+    ring.indexOf(VM.PageFlipMode.GOOGLE_CURL) >= 0);
+
+  /* 逐档验证：路径必须与选项表顺序一致 */
+  const expectedOrder = [
+    VM.PageFlipMode.SLIDE, VM.PageFlipMode.PARALLAX, VM.PageFlipMode.FADE,
+    VM.PageFlipMode.SCROLL, VM.PageFlipMode.SIMULATION,
+    VM.PageFlipMode.IOS_CURL, VM.PageFlipMode.GOOGLE_CURL, VM.PageFlipMode.COVER
+  ];
+  let c2 = VM.PageFlipMode.COVER;
+  for (let i = 0; i < expectedOrder.length; i++) {
+    c2 = VM.nextPageFlipMode(c2);
+    check(G, `第 ${i + 1} 步`, c2, expectedOrder[i]);
+  }
+
+  /* 旧实现的错误路径：从仿真(6) 若按枚举+1 当下标，会跳到谷歌卷曲、跳过 iOS 卷曲 */
+  const fromSim = VM.nextPageFlipMode(VM.PageFlipMode.SIMULATION);
+  check(G, '仿真之后是 iOS 卷曲（旧实现会跳到谷歌卷曲）', fromSim, VM.PageFlipMode.IOS_CURL);
+
+  /* 谷歌卷曲(8) 之后必须回覆盖，不能跳过 */
+  check(G, '谷歌卷曲之后回到覆盖', VM.nextPageFlipMode(VM.PageFlipMode.GOOGLE_CURL),
+    VM.PageFlipMode.COVER);
+
+  /* 不在可选表里的值：历史 NONE(5) 已不再提供，应回到第一档 */
+  check(G, '历史 NONE 回落覆盖', VM.nextPageFlipMode(VM.PageFlipMode.NONE),
+    VM.PageFlipMode.COVER);
+  check(G, '脏数据（-1）回落覆盖', VM.nextPageFlipMode(-1), VM.PageFlipMode.COVER);
+  check(G, '脏数据（99）回落覆盖', VM.nextPageFlipMode(99), VM.PageFlipMode.COVER);
+
+  /* pageFlipOptionOf：枚举值 → 下标 */
+  check(G, 'COVER 的下标', VM.pageFlipOptionOf(VM.PageFlipMode.COVER), 0);
+  check(G, 'SIMULATION 的下标是 5（枚举值是 6）',
+    VM.pageFlipOptionOf(VM.PageFlipMode.SIMULATION), 5);
+  check(G, 'IOS_CURL 的下标是 6（枚举值是 7）',
+    VM.pageFlipOptionOf(VM.PageFlipMode.IOS_CURL), 6);
+  check(G, 'GOOGLE_CURL 的下标是 7（枚举值是 8）',
+    VM.pageFlipOptionOf(VM.PageFlipMode.GOOGLE_CURL), 7);
+  check(G, 'NONE 不在可选表里', VM.pageFlipOptionOf(VM.PageFlipMode.NONE), -1);
+
+  /* 标签表与选项表必须同长同序（设置页的 Select 靠下标对应） */
+  check(G, '标签数与选项数一致', VM.PAGE_FLIP_LABELS.length, VM.PAGE_FLIP_MODES.length);
+
+  /* setPageFlipAt 走的是下标，验证下标→枚举的映射没有错位 */
+  const vm = makeVm(false).vm;
+  vm.setPageFlipAt(VM.pageFlipOptionOf(VM.PageFlipMode.IOS_CURL));
+  check(G, '按下标选 iOS 卷曲', vm.pageFlipMode, VM.PageFlipMode.IOS_CURL);
+  vm.setPageFlipAt(VM.pageFlipOptionOf(VM.PageFlipMode.GOOGLE_CURL));
+  check(G, '按下标选谷歌卷曲', vm.pageFlipMode, VM.PageFlipMode.GOOGLE_CURL);
+}
+
+testPageFlipCycle();
+
 /* ═══════════ 6. 结果 ═══════════ */
 
 const total = passed + failed;

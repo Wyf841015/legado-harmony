@@ -177,6 +177,26 @@ export const PAGE_FLIP_MODES: number[] = [
   PageFlipMode.COVER, PageFlipMode.SLIDE, PageFlipMode.PARALLAX, PageFlipMode.FADE,
   PageFlipMode.SCROLL, PageFlipMode.SIMULATION, PageFlipMode.IOS_CURL, PageFlipMode.GOOGLE_CURL
 ];
+
+/**
+ * 轮转的下一档翻页方式（输入、输出都是 **PageFlipMode 枚举值**）。
+ *
+ * 供阅读页的「点一下切下一档」用。写成纯函数是为了能直接测：
+ * 这条逻辑曾经写成 `(pageFlip + 1) % 8`（把枚举值当下标），
+ * 导致 iOS 卷曲永远切不到、且把脏值写回配置。
+ *
+ * 不在可选表里的值（历史 NONE=5、或配置里的脏数据）一律从头开始。
+ */
+export function nextPageFlipMode(current: number): number {
+  const total: number = PAGE_FLIP_MODES.length;
+  const cur: number = PAGE_FLIP_MODES.indexOf(current);
+  return PAGE_FLIP_MODES[cur < 0 ? 0 : (cur + 1) % total];
+}
+
+/** 枚举值 → 选项下标（不在可选表里返回 -1） */
+export function pageFlipOptionOf(current: number): number {
+  return PAGE_FLIP_MODES.indexOf(current);
+}
 /** 繁简转换文案（顺序 = core/BookChapter 的 CHINESE_CONVERT_*） */
 export const SETTINGS_CHINESE_CONVERT_LABELS: string[] = ['不转换', '繁转简', '简转繁'];
 /** 阅读背景预设名（顺序 = backgroundPalette()） */

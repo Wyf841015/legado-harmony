@@ -80,7 +80,10 @@ import { HighlightSpan } from '../core/HighlightSpans';
 import {
   HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_STRIKE
 } from '../core/HighlightRule';
-import { PageFlipMode, SettingsViewModel } from '../viewmodel/SettingsViewModel';
+import {
+  PageFlipMode, SettingsViewModel, PAGE_FLIP_MODES,
+  nextPageFlipMode, pageFlipOptionOf,
+} from '../viewmodel/SettingsViewModel';
 import { router, window } from '@kit.ArkUI';
 import {
   ReadBookViewModel,
@@ -1501,9 +1504,28 @@ export struct ReaderPage {
     return '覆盖';
   }
 
-  /** 点一下切到下一档（0→1→2→3→4→0），并落盘 */
+  /**
+   * 点一下切到下一档，并落盘。
+   *
+   * ⚠️ 这里以前写的是 `(this.pageFlip + 1) % 8`，是错的 —— `pageFlip` 存的是
+   * **PageFlipMode 枚举值**，而 `setPageFlipAt()` 收的是 **PAGE_FLIP_MODES 的下标**。
+   * 两者只在 COVER..SCROLL（0..4）区间恰好相等，之后就错位：
+   *
+   *     枚举 SIMULATION=6 / IOS_CURL=7 / GOOGLE_CURL=8
+   *     下标        5     /       6     /          7
+   *
+   * 后果有两个，都不轻：
+   *   ① iOS 卷曲**永远切不到**（从 SIMULATION 按枚举+1 得到 7，再当下标查得 GOOGLE_CURL）
+   *   ② 枚举值被当成下标写回 `this.pageFlip` 和 AppStorage，等于往配置里塞脏数据；
+   *      一旦当前是 GOOGLE_CURL(8)，(8+1)%8=1 直接跳到 SLIDE，连 COVER 都回不去
+   *
+   * 正确做法：拿当前枚举值去 PAGE_FLIP_MODES 里反查下标 → 下标 +1 取模 → 再转回枚举值。
+   * 这份可选列表本身不含 NONE（NONE=5 只为兼容历史配置保留、设置页不提供），
+   * 所以轮转天然跳过「无动画」，与设置页给出的选项一致。
+   */
   private cyclePageFlip(): void {
-    const next: number = (this.pageFlip + 1) % 8;
+    const next: number = nextPageFlipMode(this.pageFlip);
+    const nextIdx: number = pageFlipOptionOf(next);
     this.pageFlip = next;
     // 只写设置本体：以前这里还额外写了顶层的 readerPageFlipMode，两份会失步
     // （实测 prefs 里顶层 6、readingSettings 里 7），重启后按哪个来全看加载顺序。
@@ -1512,7 +1534,7 @@ export struct ReaderPage {
     try {
       const svm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
       svm.load();
-      svm.setPageFlipAt(next);
+      svm.setPageFlipAt(nextIdx);
       svm.save();
     } catch (e) {
       console.error('[TURN] save pageFlip failed: ' + e);
