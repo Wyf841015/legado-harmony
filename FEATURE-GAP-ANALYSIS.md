@@ -1,5 +1,14 @@
 # 参考项目功能全景与本项目缺项清单
 
+>
+> ## 🗄 历史存档 —— 不是当前状态
+>
+> 本文是功能差距分析原始盘点，其中「测试文件数（64）」「HEAD（cdd6d6f）」「包名（com.hermes.legado）」
+> **均与现状不符**（现状：85 个测试文件 / `2c8d4d4` / `com.wyf.legado`）。
+>
+> **判断当前状态只看 [`HANDOFF-INDEX.md`](HANDOFF-INDEX.md)；上手验收只看 [`HANDOFF-VERIFY.md`](HANDOFF-VERIFY.md)。**
+> 本文保留是因为任务定义、设计决策与踩坑经验仍有参考价值 —— 但任何**路径、命令、计数**都要重新核实。
+
 > 盘点日期：2026-12-01
 > 本项目基线：`HEAD bbbc9a9`（工作区干净，`docs: 记录 §14.8 真机验收结果（§15）`）
 > 参考项目：`/d/HarmonyOS/Workspace/legado-ref`（Legado with MD3 / Compose 分支）

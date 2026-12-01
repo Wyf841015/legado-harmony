@@ -1,5 +1,10 @@
 # 真机验收清单（HANDOFF-VERIFY）
 
+> **2026-12-02 修订**：基线数字、包名、签名说明、新增验收项已按当前代码实测更新。
+> 项目整体现状与环境事实见 [`HANDOFF-INDEX.md`](HANDOFF-INDEX.md)（权威入口）。
+> 本次修订前，本文的基线写的是「64 个测试文件 / HEAD = cdd6d6f / 包名 com.hermes.legado」，
+> 三项全部与现状不符。
+
 > 写于 2026-12-01 00:10。**接手人第一件事就是照本文逐项上机验证**。
 >
 > 背景：从 `14751ea` 到 `cdd6d6f` 一共 13 个 commit、22 个文件、+2161/−20 行，
@@ -36,6 +41,25 @@ bash /vol2/1000/DevEco/scripts/build.sh 2>&1 | grep -E "ERROR 数|BUILD (SUCCESS
 
 ### 0.2 签名
 
+> ## ⛔ 先读这段，否则一定卡住
+>
+> **`/vol2/1000/DevEco/sign/` 里现存的 3 个 p7b 全部不是本应用的包名：**
+>
+> | 文件 | 里面的 `bundle-name` |
+> |---|---|
+> | `com_hermes_legado.p7b` | `com.hermes.legado` |
+> | `selfsign-com.hermes.legado.p7b` | `com.hermes.legado` |
+> | `xiaobai-debug.p7b` | `org.ohosdev.anime` |
+>
+> **当前应用包名是 `com.wyf.legado`**（`AppScope/app.json5`，2026-11-28 由 `com.hermes.legado` 改来，见 `e5be90e`）。
+> 直接拿上面的 p7b 签本应用的 HAP，`hap-sign-tool` 会因 profile 与包名不匹配而失败。
+>
+> **修法**：把 `/vol2/1000/DevEco/scripts/build-sign-chain.sh` 与 `resign-setup.sh` 里的
+> `BUNDLE=com.hermes.legado` 改成 `BUNDLE=com.wyf.legado`，跑一次 `build-sign-chain.sh`
+> 重新生成 p7b，再用下面命令签名。
+>
+> 另外：p7b 的 `debug-info.device-ids` 里硬编码了设备 UDID，**换手机必须重新生成 profile**。
+
 ```bash
 cd /vol3/1000/hermes/legado-harmony
 JAVA=/vol2/1000/DevEco/jdk/bin/java
@@ -60,7 +84,7 @@ $HDC list targets                      # 必须看到设备
 $HDC tconn <设备IP:端口>                # 上一轮记录是 192.168.1.62:41389，可能已变
 $HDC install -r /vol2/1000/DevEco/hap/entry-default-signed.hap
 # 确认装的是新包（updateTime 应是今天）：
-$HDC shell bm dump -n com.hermes.legado | grep updateTime
+$HDC shell bm dump -n com.wyf.legado | grep updateTime      # 注意是 com.wyf.legado
 ```
 
 ---
@@ -69,10 +93,50 @@ $HDC shell bm dump -n com.hermes.legado | grep updateTime
 
 ```bash
 cd /vol3/1000/hermes/legado-harmony
-git log --oneline -1        # 应为 cdd6d6f
+git log --oneline -1        # 应为 2c8d4d4（2026-12-02 实测）
 git status --short          # 应为空
-for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $f" || echo "FAIL $f"; done
-# 判据：64 个文件全部 PASS
+node test/run-all.js        # 退出码 0 = 全部通过
+```
+
+**判据：`node test/run-all.js` 退出码为 0，且汇总行显示 `0 失败`。**
+
+2026-12-02 实测基线（照抄这个数做对比，不一致就要查）：
+
+```
+文件数: 85  断言: 6937 通过 / 0 失败
+结论: 全部通过（每个文件都明确报告了 0 失败）
+```
+
+旧文档写的「64 个文件」「77 个文件、约 5300 条断言」都是过期数字，不要再据此判断。
+
+```bash
+# 只想看失败项：
+node test/run-all.js --quiet
+# 只跑某个文件：
+node test/run-all.js --only=booksource
+```
+
+> ## ⚠ 不要再用 `for f in *_test.js` 的 shell 循环统计基线
+>
+> 这套测试的汇总行**格式并不统一**，实测至少三种：
+>
+> ```
+> 123 通过 / 0 失败          ← 多数文件
+> 通过 86 / 失败 0           ← 另一批
+> 264 条通过 / 0 条失败       ← translate_core
+> ```
+>
+> 只匹配第一种的循环会把另外 7 个文件当成「没输出」，
+> 如果判据再写成 `[ "$F" = "0" ] || [ -z "$R" ]`（解析不到也算通过，即 **fail-open**），
+> 基线数字就会虚高，真有失败也看不出来 —— 本项目此前就踩过这个坑，
+> 一度把基线报成「85 文件全绿」，实际统计脚本既漏了 7 个文件、又可能漏报失败。
+>
+> `test/run-all.js` 的判据是 **fail-closed**：
+> 三种格式都解析、解析不出来的文件记 `UNPARSED`、超时/崩溃记 `FAIL`，
+> **任何非 PASS 都让退出码非 0**。「没看懂输出」永远不算通过。
+>
+> 新增测试文件时沿用上述任一格式即可；若引入第四种格式，记得同步 `run-all.js` 的
+> `parseCounts()`，否则会被判成 UNPARSED（这是刻意的报警，不是 bug）。
 ```
 
 **已知 flaky**：`bookinfo_viewmodel_test.js` 偶发失败（单独跑 217 断言行全过，连跑 3 轮全量也全过）。
@@ -80,7 +144,11 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 
 ---
 
-## 2. 待验证清单（13 个 commit，按风险从高到低）
+## 2. 待验证清单（按风险从高到低）
+
+> **范围说明**：本清单原本覆盖 2026-12-01 的 13 个 commit。此后又累积到
+> `cdd6d6f..2c8d4d4` 共 **55 个 commit**，新增部分集中在 §2.1。
+> 下面 V-1 ~ V-13 仍然有效（一次都没上过机）。
 
 下面每一项都写了「操作 → 预期」。**全部用完再统一回报，不要验一项就打断**。
 
@@ -197,6 +265,62 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 
 - **操作**：`node tools/dead-code-scan.js`
 - **预期**：输出约 140 项。不涉及 UI，跑通即可。
+
+### 2.1 2026-12-02 新增（4 个提交）
+
+### V-14 液态玻璃补齐 —— 书架顶栏 / 底部面板 / 下拉菜单（`b036207`）★
+
+- **为什么高**：`systemMaterial` 是否真的产生模糊，取决于设备「沉浸光感」档位与算力等级，
+  **编译通过不代表有玻璃效果**；而且材质生效时系统会把 `backgroundColor` 还原成透明，
+  可能出现「原来有底色、现在没有、但也没模糊」的中间态，只有在真机上才看得见。
+- **操作**：① 打开书架（默认首屏）看顶栏；② 书源管理页点「分组」下拉看弹出菜单；
+  ③ 任意页面拉起一个半模态面板（BottomSheet）
+- **预期**：三处都应是半透明模糊，能透出下层内容；**关掉设置里的材质总开关后应退回纯色**且不崩
+- **修复前行为**：`BOOKSHELF_TOP_BAR` / `POPUP_MENU` / `BOTTOM_SHEET` 三个场景在全项目里引用数为 **0**，
+  书架连普通模糊都没有（纯色板）
+- **边界**：低算力设备 `allowOnLowPower` 默认为 false，材质整体不启用 —— 这是设计，不是 bug；
+  深浅色切换后要再看一遍（深色烟熏 `darkGlassEnabled`）
+
+### V-15 WebDAV 设置保存（`997d1f7`）★
+
+- **为什么高**：这是「写入 preferences 后重启还原」的持久化链路，单测里用假 AppPrefs 跑通了往返，
+  但**真机上 preferences 是否真落盘、密码框是否把密码读回来**，只有装机能验。
+- **操作**：备份与恢复页 → WebDAV → 填地址 / 账号 / 密码 / 远端目录 / 设备名 → 点「保存设置」
+- **预期**：① 立刻弹「WebDAV 设置已保存」；② 退出页面再进，五项全部回填（密码显示为圆点）；
+  ③ **杀进程重进，五项仍在**
+- **修复前行为**：完全没有保存入口，退出即清空；页面说明还写着「凭据只保存在本进程内」
+- **边界**：① 只填地址不填账号点「测试连接」→ 应提示「请填写账号」且**不写库**；
+  ② 密码框首尾故意打空格保存 → 空格应被保留（密码不做 trim，账号做 trim）；
+  ③ 点「测试连接」连不通时**不应**把错值写进 preferences（只在 `wdChecked` 为真时才自动存）；
+  ④ 顺带确认 RemoteBookPage（远程书籍）里的 WebDAV 地址/账号现在能自动带出来
+  （两页共用 `webdavBaseUrl`/`webdavUsername` 键）
+
+### V-16 书源管理页排版（`8a713fa`）★
+
+- **为什么高**：纯布局改动，单测只能静态断言「有没有写 Stack / 有没有给 height」，
+  **能不能真的居中、文字到底还截不截**必须看屏幕。
+- **操作**：书源管理页，观察每条记录右侧的 【X】 `940` 【+】三个控件，以及分组名较长的那几条
+- **预期**：① X 和 + 的字形在各自灰色圆角方框里**水平垂直都居中**；
+  ② 三个控件的垂直中线对齐（数字不再比按钮高半行）；
+  ③ X 与 + 字形大小一致；
+  ④ 分组名很长时，右侧「文本 · 权重 940 · 1 ms」**仍然完整可见**
+- **修复前行为**：① X 贴在框的左上（`HIcon` 是裸 `SymbolGlyph`/`Path`，外部宽高不会让字形居中）；
+  ② 权重数字没设 height，与按钮基线错开；③ − 用 `iconSize 18`、+ 用 `fontSize 15`；
+  ④ 分组 chip 可占 70% 宽，把右侧信息挤成省略号
+- **边界**：进入多选模式（长按行）后，左侧勾选框也应是居中的方框；
+  权重调到 100 / -100 时数字不应被裁
+
+### V-17 书源管理页筛选区两排（`2c8d4d4`）★
+
+- **为什么高**：拆成两排后多出了垂直空间，**两排之间的间距、以及和第二排下面列表的呼吸感**只能看屏幕；
+  另外分段控件从 1/3 宽变成整行宽，指示器滑动动画的表现也要确认。
+- **操作**：书源管理页顶部（搜索框下方）
+- **预期**：① 第一排只有「全部 / 已启用 / **已禁用**」三个选项且**全部文字完整**；
+  ② 第二排是「分组」「权重从高到低」两个下拉，各占一半，文字完整**没有省略号**；
+  ③ 点分段控件时白色指示器平滑滑到对应项
+- **修复前行为**：三件挤一排各占 1/3，分段控件那份宽度里再分三份 → 每项约 35vp，
+  「已启用」显示成「已…」，「全部书源」显示成「全部书源…」，「权重从高到低」显示成「权重从高…」
+- **边界**：切到「已禁用」筛选后再看第一排文字是否仍完整；排序切到最长的「权重从低到高」（6 字）看是否仍完整
 
 ---
 

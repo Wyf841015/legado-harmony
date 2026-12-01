@@ -123,8 +123,17 @@ node reader_actions_test.js
 for f in *_test.js; do echo "== $f"; node "$f"; done
 ```
 
-共 77 个测试文件、约 5300 条断言，覆盖：规则引擎、AI 协议、阅读器分页/锚点、
+共 **85 个测试文件、6937 条断言**，覆盖：规则引擎、AI 协议、阅读器分页/锚点、
 划线笔记、朗读、漫画、设置系统、备份导入导出等纯逻辑层。
+
+```bash
+node test/run-all.js          # 全量，退出码 0 = 全绿
+node test/run-all.js --quiet  # 只列失败项
+```
+
+> 不要用 `for f in *_test.js` 的 shell 循环统计 —— 各文件汇总行格式不统一（三种），
+> 只认一种会把另外 7 个文件当「没输出」，判据若再写成「解析不到也算通过」就会掩盖真失败。
+> `run-all.js` 是 fail-closed 的：解析不出来的文件记 UNPARSED 并让退出码非 0。
 
 ### 测试覆盖的边界
 
@@ -183,8 +192,16 @@ docs/                 设计与调研文档
 | AI 流式输出 | 依赖底层 HTTP 是否支持流式 body，当前为「收全再按 SSE 累加」 |
 | 波浪 / 虚线 / 荧光标记 | ArkUI `TextDecorationType` 只有实线与删除线，这三种退化为实线（颜色正确） |
 
-此外还有一份**功能差距盘点**（与上游逐项对照后的 P0/P1/P2 清单）见
-[HANDOFF-GAP.md](HANDOFF-GAP.md)，接手前建议先看。
+接手这个工程请从这里入手：
+
+| 文档 | 作用 |
+|---|---|
+| [HANDOFF-INDEX.md](HANDOFF-INDEX.md) | **当前状态 / 环境事实 / 已知阻塞**（权威入口，事实均经实测） |
+| [HANDOFF-VERIFY.md](HANDOFF-VERIFY.md) | **真机验收清单** —— 上手第一件事 |
+| [HANDOFF-GAP.md](HANDOFF-GAP.md) | 与上游逐项对照后的 P0/P1/P2 功能差距清单（任务定义仍有效） |
+| [CONVENTIONS.md](CONVENTIONS.md) | 工程约定 |
+
+> 其余 `HANDOFF-*.md` 为历史存档，其中的路径、命令与计数可能与现状不符，勿直接照抄。
 
 ## 许可证
 
