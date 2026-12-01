@@ -228,13 +228,13 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 搜索 / 发现 / 详情 / 正文预取四条链路；`16/16` 单测通过、`assembleHap` 成功。
 **剩下的是真机并发压测**（§12.4）。
 
-### 4.2 必须真机才能做
+### 4.2 必须真机才能做（代码已落地，见 §13；手感/联网效果待真机）
 
-| 项 | 为什么 |
+| 项 | 状态 |
 |---|---|
-| P2-8 书源在线体检 | `BookSourceChecker` 目前是**完全离线**的静态检查，在线体检（`timeoutSeconds`/`threadCount`/`quickMode` + 6 个 check 开关）链路根本不存在，要从零建，且必须联网验 |
-| 拖拽排序 | ArkUI 拖拽 API，手感必须真机调 |
-| `concurrentRate` 并发压测 | 代码已落地（§12.3），但真实书源 limit/interval 是否生效仍需真机确认 |
+| P2-8 书源在线体检 | ✅ 代码已做（`OnlineSourceChecker`，6 项探测 + 配置落盘 + 进度/取消，§13.1），**联网效果待真机** |
+| 拖拽排序 | ✅ 代码已做（拖拽把手 + `moveSourceTo` 整批重编号，§13.2），**把手手感待真机** |
+| `concurrentRate` 并发压测 | 代码已落地（§12.3），真实书源 limit/interval 是否生效仍需真机确认 |
 
 ### 4.3 P3 大件（全部未动）
 
@@ -606,3 +606,46 @@ $HDC shell aa force-stop com.hermes.legado
 2. 字典/TXT 目录/高亮标签导入导出、订阅源导出。
 3. 书源 `concurrentRate` 在真实搜索/正文预取链路的限流效果（并发压测）。
 4. （沿用 §11.5/§11.6 未验项：英文音色 8 Laura 下载、锁屏媒体卡片外观截图。）
+
+---
+
+## 13. 书源在线体检 + 拖拽排序（2026-12-01 10:40–11:20，commit `1b74495`）
+
+### 13.1 在线体检：6 项真发请求探测（P2-8）
+- **新增** `service/OnlineSourceChecker.ets`，与 `backup/BookSourceChecker.ets`（离线静态字段校验）
+  分工明确：前者判「现在还能不能搜到书/抓到正文」，后者判「规则填得对不对」。
+- **配置**：`timeoutSeconds`（默认 15）、`threadCount`（默认 4）、`quickMode`（默认开）、
+  `keyword`（默认「斗破」）、`limit`（默认 20）+ 6 个开关
+  （`domain` 默认关，`search/discovery/info/category/content` 默认开）；
+  `load()/save()` 走 `PrefsSettingsStore`，配置落盘下次沿用。
+- **6 项判定**：域名可达 / searchUrl→bookList 命中 / exploreUrl 各分类命中 /
+  搜索首条→详情书名 / 发现分类规则 bookUrl+name / 目录首章→content 字数。
+  每项独立 try/catch，结果 `pass/fail`，失败原因截断到 80 字。
+- **复用生产链**：`AnalyzeUrl.parse()+send()` → `AnalyzeRule` 求值（与 `SourceSelfCheck`
+  同一口径），`@js:` 规则、相对地址补全、书源 `concurrentRate` 全部生效；
+  搜索/详情中间结果缓存在 `ChainContext`，info/content 不重复请求。
+- **调度**：`quickMode` 时 domain/search/discovery/category 并发；关闭则严格串行；
+  info/content 有依赖链始终串行；`threadCount` 用 `Semaphore` 限制同时跑的书源数；
+  `cancel()` 在当前源跑完、下一个源开始前生效。
+- **UI**：书源管理页顶栏「更多」→「在线体检」，浮层内可调参数、切 6 项开关、
+  实时进度（`done/total`）、逐源结果行（`✓/✗` 标记 + 首个失败原因）、取消。
+- **验证**：`assembleHap` BUILD SUCCESSFUL；`online_check_test.js` **45/45 通过**
+  （配置/汇总/domain HTTP 判定/缺规则失败分支/取消/批量并发）。
+
+### 13.2 拖拽排序
+- **把手**：仅 `SourceSortMode.CUSTOM_ORDER` 且非多选态时出现「≡」，长按把手触发
+  `onDragStart`，行本体 `onDrop` 接收；与行本体 400ms 长按进多选互不干扰。
+- **落库**：VM 新增 `moveSourceTo(fromUrl,toUrl)`，复用 `renumberByVisibleOrder()`
+  把可见顺序整批写 `customOrder`（一次事务），任意位置移动而非只能相邻交换。
+- **顺带修复既有 bug**：`moveOrder()/moveEdge()` 成功后没有 `syncRows()`，
+  VM 换了 `rows` 但 `LazyForEach` 只认 `rowSource` → 列表不刷新。已补上。
+- **验证**：`book_source_viewmodel_test.js` 新增 [7b] 组 **12 条断言**
+  （末行拖首行/中间互换/customOrder 落库/落库次数/自拖与不存在源）；
+  全量 421 通过 / 1 失败（既有拼音排序环境差异，与本次无关）。
+
+### 13.3 待真机验证（本批）
+1. 「更多 → 在线体检」浮层：6 项开关/参数输入是否即时生效、进度跳数、取消是否及时停。
+2. 真实书源跑 6 项：搜索/发现/详情/分类/正文是否各自给出正确 `✓/✗`，失败原因是否能定位。
+3. 手动顺序模式下拖把手：落点是否准确、松手后列表是否刷新、重启后顺序是否保留。
+4. 拖拽把手与长按进多选是否互不误触。
+5. （设备当前未连接：`hdc list targets` 为空；接入后按 §0 流程签名装包再验。）
