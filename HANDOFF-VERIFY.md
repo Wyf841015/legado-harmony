@@ -432,3 +432,49 @@ $HDC shell aa force-stop com.hermes.legado
   `SpeechSplitter` 不做 HTML 清洗（会影响朗读质量与断句）。清洗要同步改原文偏移，
   否则阅读器高亮会错位 —— 需要单独一轮。
 - **AVSession 媒体控制**：锁屏/耳机按键控制朗读（`@kit.AVSessionKit`）未接。
+
+## 10. 离线音色下载 + AVSession 播控（2026-12-01 08:15–08:30）
+
+### 10.1 离线音色下载
+
+- `SystemTtsEngine.downloadVoice(person, language, style, onProgress, onDone, onFail)`：
+  封装 `textToSpeech.downloadVoice` + `DownloadResponse` 的 progress/complete/error；
+  已下载（1002300010）按成功处理，避免「重复下载」报错吓用户。
+- `TtsEnginePage` 音色行：未安装音色显示「下载」按钮，行内显示进度，完成后延迟 800ms
+  重新查询状态（模型落盘到可查询之间有延迟）。
+
+**实测（4DT0224C18033421）**：点男声 21 的下载 → 系统弹出「是否下载凌飞哲语音包」→ 确认 →
+完成后状态由 `GA` 变 `INSTALLED`，音色行从「下载」变「使用中」；试听返回 48654 字节 / 491ms
+（首次含模型加载，比内置女声 87ms 慢，属正常）。
+
+### 10.2 AVSession 媒体播控
+
+- 新增 `playback/MediaSessionBridge.ets`：创建并激活 `audio` 会话、写元数据（书名 + 章节名）、
+  同步播放态/倍速/进度、注册 `play / pause / stop / playNext / playPrevious`，
+  销毁时按引用注销并 deactivate + destroy。
+- `ReadAloudPage`：朗读启动后建会话；状态变化同步播控态；章节变化更新卡片标题；
+  页面销毁 / 返回键 / 停止时**先撤会话再释放播放器**（避免播控命令打到已释放的播放器）。
+  会话建立失败只降级（`console.warn`），不阻断朗读。
+
+**实测**：媒体键 `KEYCODE_MEDIA_PLAY_PAUSE`（=10）发送后，朗读「播放中 → 已暂停」，
+再发一次恢复「播放中」——`onPause` / `onPlay` 双向生效。锁屏卡片未单独截图验证（见 10.4）。
+
+### 10.3 这轮修掉的两个真缺陷
+
+1. **切音色不生效**：`speakOnce` 用 `person !== this.person` 判断是否重建实例，而 `setPerson()`
+   已经把 `this.person` 改成新值，条件永远为假 → 一直用旧音色合成。
+   真机证据：切到男声后试听，系统日志仍是 `person=13`。改为记录 `enginePerson`
+   （实例**实际创建时**用的音色）再比对，释放后置 0。
+2. **第二次 `listVoices` 返回空**：`requestId` 写死 `query1`，系统要求同实例内唯一。
+   表现为下载完成后刷新列表变成「没查到系统音色」。改为自增 `list${seq}`。
+
+另外按真机实际值修正状态判断：系统返回的是 **`INSTALLED` / `GA`**（文档写的是 '0'/'1'），
+`isReady()` 按 `INSTALLED`（兼容 '1'）白名单判断，否则 21/8 会被误判为「已下载」，
+点选后合成直接报 `HyVoiceSynthesizer error: Invalid relative path`。
+
+### 10.4 仍未验 / 未做
+
+- **锁屏卡片外观**：本轮用媒体键证明了播控链路，但没截到锁屏/控制中心的媒体卡片
+  （自动化下拉手势会把应用切到后台）。
+- **后台持续播放**：切后台/锁屏后长时间不断播，需要单独做一次长时观察。
+- **英文音色 8（Laura）**：UI 已能下载，但未实际下载验证。
