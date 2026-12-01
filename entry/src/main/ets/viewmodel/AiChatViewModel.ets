@@ -211,8 +211,12 @@ export class AiChatViewModel {
   private cancellation: RequestCancellation | null = null;
   /** 是否以「停止生成」结束（UI 据此提示，不伪装成正常回复） */
   wasStopped: boolean = false;
-  /** 底层为非流式（一次返回完整 body），如实告知 UI */
+  /** 底层 HTTP 为非流式（一次返回完整 body）；此处仅做前端分段显示，不伪装成真流式 */
   isStreaming: boolean = false;
+  /** 分段显示定时器（-1 = 无） */
+  private streamTimerId: number = -1;
+  /** 当前分段显示的完整文本（停止时用于补全气泡，不丢内容） */
+  private streamFullText: string = '';
 
   /** 正在生成且最后一条是我方消息 → UI 显示「生成中」占位气泡 */
   isAwaitingReply(): boolean {
@@ -305,6 +309,7 @@ export class AiChatViewModel {
     }
     token.cancel();
     this.wasStopped = true;
+    this.finishStream();
     this.lastMessage = '已停止生成';
   }
 
@@ -529,9 +534,11 @@ export class AiChatViewModel {
       await this.requireMsg().insert(botMsg);
 
       this.bubbles = this.bubbles.concat([
-        new ChatBubble(botMsg.id, 'assistant', replyText, hhmm(replyAt), false,
+        new ChatBubble(botMsg.id, 'assistant', '', hhmm(replyAt), false,
           resp.reasoning, userMsg.id, 0)
       ]);
+      // 底层非流式，但前端分段展开，长回复不再"憋到最后一下"才出现
+      this.streamReply(replyText, botMsg.id);
 
       // 5. 首条消息把会话名改成提问摘要
       if (this.activeTitle === '新对话') {
@@ -557,6 +564,60 @@ export class AiChatViewModel {
         this.cancellation = null;
       }
     }
+  }
+
+  /**
+   * 前端分段显示：底层已一次拿完整回复并落库，这里只把气泡文本逐帧展开，
+   * 让长回复不必等整段写完才有反馈。停止生成时停止定时器并补全文本。
+   */
+  private streamReply(full: string, bubbleId: string): void {
+    if (full.length === 0) {
+      return;
+    }
+    this.isStreaming = true;
+    this.streamFullText = full;
+    const step: number = Math.max(1, Math.ceil(full.length / 40));
+    let pos: number = 0;
+    this.streamTimerId = setInterval((): void => {
+      if (this.streamTimerId < 0) {
+        return;
+      }
+      pos = Math.min(full.length, pos + step);
+      const next: ChatBubble[] = [];
+      for (let i = 0; i < this.bubbles.length; i++) {
+        const b: ChatBubble = this.bubbles[i];
+        if (b.id === bubbleId) {
+          next.push(new ChatBubble(b.id, b.role, full.substring(0, pos), b.timeText,
+            b.isMine, b.reasoning, b.parentMessageId, b.branchIndex));
+        } else {
+          next.push(b);
+        }
+      }
+      this.bubbles = next;
+      if (pos >= full.length) {
+        this.finishStream();
+      }
+    }, 30);
+  }
+
+  /** 停止分段显示并补全文本（不丢完整回复） */
+  private finishStream(): void {
+    if (this.streamTimerId >= 0) {
+      clearInterval(this.streamTimerId);
+      this.streamTimerId = -1;
+    }
+    // 停止时把最后一条助手气泡补全，避免停在半截
+    if (this.streamFullText.length > 0 && this.bubbles.length > 0) {
+      const last: ChatBubble = this.bubbles[this.bubbles.length - 1];
+      if (last.role === 'assistant' && last.text.length < this.streamFullText.length) {
+        const next: ChatBubble[] = this.bubbles.slice(0, -1);
+        next.push(new ChatBubble(last.id, last.role, this.streamFullText, last.timeText,
+          last.isMine, last.reasoning, last.parentMessageId, last.branchIndex));
+        this.bubbles = next;
+      }
+    }
+    this.streamFullText = '';
+    this.isStreaming = false;
   }
 
   /**
