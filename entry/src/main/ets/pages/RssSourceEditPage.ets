@@ -70,6 +70,8 @@ struct RssSourceEditPage {
 
   /* 正文规则 */
   @State private fRuleContent: string = '';
+  /** 编辑页分段：0 基本 / 1 发现 / 2 条目 / 3 正文 */
+  @State private activeTab: number = 0;
 
   /** 原实体（保存时保留未在表单里出现的字段） */
   private original: RssSource = new RssSource();
@@ -165,13 +167,14 @@ struct RssSourceEditPage {
   build() {
     Column() {
       this.topBar()
+      this.tabChips()
 
       Scroll() {
         Column() {
-          this.basicCard()
-          this.discoverCard()
-          this.itemRuleCard()
-          this.contentRuleCard()
+          if (this.activeTab === 0) { this.basicCard() }
+          if (this.activeTab === 1) { this.discoverCard() }
+          if (this.activeTab === 2) { this.itemRuleCard() }
+          if (this.activeTab === 3) { this.contentRuleCard() }
           Blank().height(HMOS_GAP_SECTION)
         }
         .width('100%')
@@ -185,6 +188,28 @@ struct RssSourceEditPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+  }
+
+  @Builder
+  tabChips() {
+    Row() {
+      ForEach(['基本', '发现', '条目', '正文'], (label: string, index: number) => {
+        Text(label)
+          .fontSize(12)
+          .fontColor(index === this.activeTab ? this.colors.primary : this.colors.onSurfaceVariant)
+          .backgroundColor(index === this.activeTab
+            ? this.colors.secondaryContainer : Color.Transparent)
+          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+          .borderRadius(16)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.activeTab = index;
+          })
+      })
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 6 })
   }
 
   @Builder
@@ -203,6 +228,29 @@ struct RssSourceEditPage {
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
+      Text('更多')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 8, right: 8 })
+        .bindMenu([
+          {
+            value: '调试此源',
+            action: (): void => {
+              router.pushUrl({
+                url: 'pages/SourceDebugPage', params: { type: 'rss', sourceUrl: this.fUrl }
+              }).catch((): void => {});
+            }
+          },
+          {
+            value: '登录',
+            action: (): void => {
+              router.pushUrl({
+                url: 'pages/SourceLoginPage', params: { type: 'rss', sourceKey: this.fUrl }
+              }).catch((): void => {});
+            }
+          }
+        ])
       Text('保存')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onPrimary)

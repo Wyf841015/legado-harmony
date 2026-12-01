@@ -34,6 +34,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { ToastHelper } from '../ui/ToastHelper';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { ThemeTokens } from '../theme/ThemeTokens';
+import { SourceVariableStore } from '../rule/engine/SourceVariableStore';
 
 const PAGE_PADDING: number = 16;
 const SECTION_GAP: number = 14;
@@ -83,6 +84,13 @@ struct BookSourceEditPage {
   @State private variableComment: string = '';
 
   @State private openSection: number = 0;
+  /** 编辑页视图：0 基础 / 1 规则 / 2 高级 */
+  @State private activeTab: number = 0;
+  /** 变量编辑弹层 */
+  @State private showVarEditor: boolean = false;
+  @State private varKey: string = '';
+  @State private varValue: string = '';
+  @State private varComment: string = '';
   @State private saving: boolean = false;
   @State private loadError: string = '';
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
@@ -243,6 +251,162 @@ struct BookSourceEditPage {
     } finally {
       this.saving = false;
     }
+  }
+
+  /* ── 顶栏：上游编辑页的调试/登录入口在这里，本工程此前只在列表页 ── */
+  @Builder
+  editTopBar() {
+    Row() {
+      Text('返回')
+        .fontSize(14)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width(56)
+        .onClick((): void => {
+          router.back();
+        })
+      Text(this.isNew ? '新建书源' : '编辑书源')
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+      Text('更多')
+        .fontSize(14)
+        .fontColor(this.colors.primary)
+        .width(56)
+        .textAlign(TextAlign.End)
+        .bindMenu([
+          {
+            value: '调试此书源',
+            action: (): void => {
+              this.openDebug();
+            }
+          },
+          {
+            value: '登录',
+            action: (): void => {
+              this.openLogin();
+            }
+          },
+          {
+            value: '变量',
+            action: (): void => {
+              this.openVarEditor();
+            }
+          }
+        ])
+    }
+    .width('100%')
+    .height(48)
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  tabChips() {
+    Row() {
+      ForEach(['基础', '规则', '高级'], (label: string, index: number) => {
+        Text(label)
+          .fontSize(13)
+          .fontColor(index === this.activeTab ? this.colors.primary : this.colors.onSurfaceVariant)
+          .backgroundColor(index === this.activeTab
+            ? this.colors.secondaryContainer : Color.Transparent)
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .borderRadius(16)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            this.activeTab = index;
+          })
+      })
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
+  }
+
+  private openDebug(): void {
+    router.pushUrl({
+      url: 'pages/SourceDebugPage',
+      params: { type: 'book', sourceUrl: this.sourceUrl }
+    }).catch((e: Error): void => {
+      ToastHelper.short('打开调试失败：' + e.message);
+    });
+  }
+
+  private openLogin(): void {
+    if (this.isNew || this.sourceUrl.length === 0) {
+      ToastHelper.short('请先保存书源再登录');
+      return;
+    }
+    router.pushUrl({
+      url: 'pages/SourceLoginPage',
+      params: { type: 'book', sourceKey: this.sourceUrl }
+    }).catch((e: Error): void => {
+      ToastHelper.short('打开登录失败：' + e.message);
+    });
+  }
+
+  private openVarEditor(): void {
+    this.varKey = '';
+    this.varValue = '';
+    this.varComment = '';
+    this.showVarEditor = true;
+  }
+
+  private saveVariable(): void {
+    const key: string = this.varKey.trim();
+    if (key.length === 0) {
+      ToastHelper.short('请填写变量名');
+      return;
+    }
+    const vars: Map<string, string> = SourceVariableStore.of(this.sourceUrl);
+    vars.set(key, this.varValue);
+    this.showVarEditor = false;
+    ToastHelper.short(`变量 ${key} 已保存（本次会话有效）`);
+  }
+
+  @Builder
+  varEditorOverlay() {
+    Column() {
+      Column() {
+        Text('书源变量')
+          .fontSize(16)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 12 })
+        TextInput({ placeholder: '变量名', text: this.varKey })
+          .onChange((v: string): void => { this.varKey = v; })
+        TextInput({ placeholder: '值', text: this.varValue })
+          .onChange((v: string): void => { this.varValue = v; })
+          .margin({ top: 8 })
+        TextInput({ placeholder: '说明（可选）', text: this.varComment })
+          .onChange((v: string): void => { this.varComment = v; })
+          .margin({ top: 8 })
+        Row() {
+          Text('取消')
+            .fontColor(this.colors.onSurfaceVariant)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => { this.showVarEditor = false; })
+          Text('保存')
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => { this.saveVariable(); })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .width('86%')
+      .padding(20)
+      .borderRadius(16)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(0x33000000)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .onClick((): void => { this.showVarEditor = false; })
   }
 
   @Builder
@@ -409,6 +573,8 @@ struct BookSourceEditPage {
 
   build() {
     Column() {
+      this.editTopBar()
+      this.tabChips()
       Scroll() {
         Column() {
           if (this.loadError.length > 0) {
@@ -419,6 +585,7 @@ struct BookSourceEditPage {
               .padding(12)
           }
 
+          if (this.activeTab === 0) {
           Column() {
             this.cardTitle('基础', this.isNew ? '新建书源' : '地址是主键，不可修改')
             this.basicField('名称', '例如：某某小说网', this.sourceName, 0)
@@ -506,7 +673,10 @@ struct BookSourceEditPage {
           .margin({ bottom: SECTION_GAP })
           .alignItems(HorizontalAlign.Start)
 
+          }
+
           // 高级选项（对照上游 BookSourceEditScreen 的更多菜单项与开关）
+          if (this.activeTab === 2) {
           Column() {
             this.cardTitle('高级', '事件监听 / 自定义按钮 / 脚本')
             Row() {
@@ -561,6 +731,9 @@ struct BookSourceEditPage {
           .margin({ bottom: SECTION_GAP })
           .alignItems(HorizontalAlign.Start)
 
+          }
+
+          if (this.activeTab === 1) {
           Column() {
             this.cardTitle('规则', '留空表示沿用默认；展开逐项填')
             this.ruleSection(0, '搜索', SEARCH_RULE_FIELDS, this.searchMap)
@@ -574,6 +747,7 @@ struct BookSourceEditPage {
           .borderRadius(CARD_RADIUS)
           .margin({ bottom: SECTION_GAP })
           .alignItems(HorizontalAlign.Start)
+          }
 
           Button(this.saving ? '保存中…' : '保存')
             .width('100%')
@@ -593,6 +767,9 @@ struct BookSourceEditPage {
       .width('100%')
       .scrollBar(BarState.Auto)
       .align(Alignment.Top)
+      if (this.showVarEditor) {
+        this.varEditorOverlay()
+      }
     }
     .width('100%')
     .height('100%')
