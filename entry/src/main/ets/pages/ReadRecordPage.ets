@@ -25,7 +25,9 @@ import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
-import { ReadRecordViewModel, ReadRecordRow } from '../viewmodel/ReadRecordViewModel';
+import {
+  ReadRecordViewModel, ReadRecordRow, READ_RECORD_VIEW_LABELS, READ_RECORD_VIEW_BOOK
+} from '../viewmodel/ReadRecordViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -88,6 +90,9 @@ struct ReadRecordPage {
         List() {
           ListItem() {
             this.summaryCard()
+          }
+          ListItem() {
+            this.viewSwitch()
           }
           if (this.vm.isMultiSelect) {
             ListItem() {
@@ -300,12 +305,42 @@ struct ReadRecordPage {
     .margin({ bottom: HMOS_GAP_CARD })
   }
 
+  /* ─────────── 三视图切换：按书 / 按天 / 按会话 ─────────── */
+  @Builder
+  viewSwitch() {
+    Row() {
+      ForEach(READ_RECORD_VIEW_LABELS, (label: string, index: number) => {
+        Text(label)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(index === this.vm.viewMode ? this.colors.primary : this.colors.onSurfaceVariant)
+          .backgroundColor(index === this.vm.viewMode
+            ? this.colors.secondaryContainer : Color.Transparent)
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            if (index === this.vm.viewMode) {
+              return;
+            }
+            this.vm.setViewMode(index).then((): void => {
+              this.syncRows();
+            }).catch((raw: ESObject): void => {
+              ToastHelper.short('切换视图失败：' + `${raw}`);
+            });
+          })
+      })
+    }
+    .width('100%')
+    .margin({ bottom: HMOS_GAP_CARD })
+  }
+
   /* ─────────── 记录卡 ─────────── */
 
   @Builder
   recordCard(row: ReadRecordRow) {
     Row() {
-      if (this.vm.isMultiSelect) {
+      if (this.vm.isMultiSelect && this.vm.viewMode === READ_RECORD_VIEW_BOOK) {
         Checkbox({ name: `record-${row.key}` })
           .select(this.vm.isSelected(row.key))
           .selectedColor(this.colors.primary)
@@ -386,6 +421,10 @@ struct ReadRecordPage {
    * 上次的章节与位置，这就是上游「点阅读记录继续读」的行为。
    */
   private openBookRecord(row: ReadRecordRow): void {
+    if (row.viewKind === 'day') {
+      ToastHelper.short('按天视图不直接跳书，请切到「按书」或「按会话」');
+      return;
+    }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       const dao: BookDao = new BookDao(store);
       return dao.getBookByNameAuthor(row.bookName, row.bookAuthor);

@@ -11,9 +11,10 @@
  */
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
-import { ReadRecordDao } from '../data/dao/ReadRecordDao';
+import { ReadRecordDao, ReadRecordDetailRow } from '../data/dao/ReadRecordDao';
 import { ReadRecordRepository, ReadRecordSummary, DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
+import { ReadRecordSession } from '../core/ReadRecordSession';
 
 /** 空列表文案 */
 export /** 概览页统计最近多少天 */
@@ -37,17 +38,36 @@ export class ReadRecordRow {
   lastReadText: string = '';
   /** 多选唯一键（书名+作者+最后阅读时间） */
   key: string = '';
+  /** 行来源视图：book / day / session（点击行为与多选可见性按它区分） */
+  viewKind: string = 'book';
 
   constructor(bookName: string, bookAuthor: string, readTimeMs: number, lastReadMs: number,
-    durationText: string, lastReadText: string) {
+    durationText: string, lastReadText: string, viewKind: string = 'book',
+    key: string = '') {
     this.bookName = bookName;
     this.bookAuthor = bookAuthor;
     this.readTimeMs = readTimeMs;
     this.lastReadMs = lastReadMs;
     this.durationText = durationText;
     this.lastReadText = lastReadText;
-    this.key = `${bookName}|${bookAuthor}|${lastReadMs}`;
+    this.viewKind = viewKind;
+    this.key = key.length > 0 ? key : `${bookName}|${bookAuthor}|${lastReadMs}`;
   }
+}
+
+/** 三视图常量（0 按书 / 1 按天 / 2 按会话） */
+export const READ_RECORD_VIEW_BOOK: number = 0;
+export const READ_RECORD_VIEW_DAY: number = 1;
+export const READ_RECORD_VIEW_SESSION: number = 2;
+export const READ_RECORD_VIEW_LABELS: string[] = ['按书', '按天', '按会话'];
+
+/** YYYY-MM-DD → M月D日 */
+function dateTextOf(date: string): string {
+  const parts: string[] = date.split('-');
+  if (parts.length !== 3) {
+    return date;
+  }
+  return `${Number(parts[1])}月${Number(parts[2])}日`;
 }
 
 /** 毫秒 → 中文时长 */
@@ -102,6 +122,8 @@ export class ReadRecordViewModel {
 
   keyword: string = '';
   isSearch: boolean = false;
+  /** 视图模式：READ_RECORD_VIEW_BOOK / DAY / SESSION */
+  viewMode: number = READ_RECORD_VIEW_BOOK;
   /** 多选集合（key = bookName|bookAuthor|lastRead，避免同名书混淆），对齐上游 selectedItemKeys */
   selectedKeys: string[] = [];
   isMultiSelect: boolean = false;
@@ -151,13 +173,25 @@ export class ReadRecordViewModel {
     this.loadError = '';
     try {
       const dao: ReadRecordDao = this.requireDao();
-      const list: ReadRecord[] = this.keyword.trim().length > 0
-        ? await dao.searchReadRecordsByLastRead(this.keyword.trim())
-        : await dao.getReadRecordsSortedByLastRead();
-      this.records = list;
+      if (this.viewMode === READ_RECORD_VIEW_DAY) {
+        // 按天：readRecordDetail 表按 date 聚合
+        const details: ReadRecordDetailRow[] = await dao.getAllDetails();
+        this.records = [];
+        this.rebuildDayRows(details);
+      } else if (this.viewMode === READ_RECORD_VIEW_SESSION) {
+        // 按会话：readRecordSession 表一条一行
+        const sessions: ReadRecordSession[] = await dao.getAllSessionsAllDevices();
+        this.records = [];
+        this.rebuildSessionRows(sessions);
+      } else {
+        const list: ReadRecord[] = this.keyword.trim().length > 0
+          ? await dao.searchReadRecordsByLastRead(this.keyword.trim())
+          : await dao.getReadRecordsSortedByLastRead();
+        this.records = list;
+        this.rebuildRows();
+      }
       this.loadedOnce = true;
-      this.rebuildRows();
-      // 总时长走独立聚合（不受搜索结果影响）
+      // 总时长走独立聚合（不受视图/搜索结果影响）
       this.totalReadTimeMs = await dao.getTotalReadTime();
       this.totalDurationText = durationTextOf(this.totalReadTimeMs);
     } catch (raw) {
@@ -235,6 +269,82 @@ export class ReadRecordViewModel {
         r.bookName, r.bookAuthor, r.readTime, r.lastRead,
         durationTextOf(r.readTime), lastReadTextOf(r.lastRead, now)));
     }
+    this.rows = rows;
+    this.totalCount = rows.length;
+    this.isEmpty = rows.length === 0;
+  }
+
+  /** 切换三视图；清搜索与多选后重新加载 */
+  async setViewMode(mode: number): Promise<void> {
+    if (mode === this.viewMode) {
+      return;
+    }
+    this.viewMode = mode;
+    this.keyword = '';
+    this.isSearch = false;
+    this.isMultiSelect = false;
+    this.selectedKeys = [];
+    await this.load();
+  }
+
+  /** 明细按日期聚合为「按天」展示行（纯函数，单测可直接喂明细） */
+  static rebuildDayRowsOf(details: ReadRecordDetailRow[]): ReadRecordRow[] {
+    const buckets: Map<string, ReadRecordDetailRow[]> = new Map<string, ReadRecordDetailRow[]>();
+    for (let i = 0; i < details.length; i++) {
+      const d: ReadRecordDetailRow = details[i];
+      const arr: ReadRecordDetailRow[] | undefined = buckets.get(d.date);
+      if (arr === undefined) {
+        buckets.set(d.date, [d]);
+      } else {
+        arr.push(d);
+      }
+    }
+    const rows: ReadRecordRow[] = [];
+    const dates: string[] = Array.from(buckets.keys());
+    for (let i = 0; i < dates.length; i++) {
+      const date: string = dates[i];
+      const items: ReadRecordDetailRow[] = buckets.get(date) ?? [];
+      let time: number = 0;
+      let words: number = 0;
+      let last: number = 0;
+      for (let j = 0; j < items.length; j++) {
+        time += items[j].readTime;
+        words += items[j].readWords;
+        if (items[j].lastReadTime > last) {
+          last = items[j].lastReadTime;
+        }
+      }
+      rows.push(new ReadRecordRow(dateTextOf(date), `${items.length} 本书 · ${words} 字`,
+        time, last, durationTextOf(time), dateTextOf(date), 'day', `day:${date}`));
+    }
+    rows.sort((a: ReadRecordRow, b: ReadRecordRow): number => b.lastReadMs - a.lastReadMs);
+    return rows;
+  }
+
+  /** 会话流 →「按会话」展示行（纯函数） */
+  static rebuildSessionRowsOf(sessions: ReadRecordSession[]): ReadRecordRow[] {
+    const now: number = Date.now();
+    const rows: ReadRecordRow[] = [];
+    for (let i = 0; i < sessions.length; i++) {
+      const s: ReadRecordSession = sessions[i];
+      const dur: number = Math.max(0, s.endTime - s.startTime);
+      const name: string = s.bookName.length > 0 ? s.bookName : '未命名书籍';
+      rows.push(new ReadRecordRow(name, `第 ${s.words + 1} 章`, dur, s.startTime,
+        durationTextOf(dur), lastReadTextOf(s.startTime, now), 'session', `session:${s.id}`));
+    }
+    rows.sort((a: ReadRecordRow, b: ReadRecordRow): number => b.lastReadMs - a.lastReadMs);
+    return rows;
+  }
+
+  private rebuildDayRows(details: ReadRecordDetailRow[]): void {
+    const rows: ReadRecordRow[] = ReadRecordViewModel.rebuildDayRowsOf(details);
+    this.rows = rows;
+    this.totalCount = rows.length;
+    this.isEmpty = rows.length === 0;
+  }
+
+  private rebuildSessionRows(sessions: ReadRecordSession[]): void {
+    const rows: ReadRecordRow[] = ReadRecordViewModel.rebuildSessionRowsOf(sessions);
     this.rows = rows;
     this.totalCount = rows.length;
     this.isEmpty = rows.length === 0;
