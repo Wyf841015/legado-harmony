@@ -311,12 +311,12 @@ export const TEXT_SELECT_ACTIONS: TextSelectAction[] = [
     desc: '把选中文本作为问题上下文发给 AI',
   },
   {
-    id: 'highlight', label: '划线', needsSelection: true, implemented: false,
-    desc: '高亮选中文本并落库（GAP-P0-03 接入）',
+    id: 'highlight', label: '划线', needsSelection: true, implemented: true,
+    desc: '给选中文本加划线/高亮，可跨次打开仍保留',
   },
   {
-    id: 'note', label: '写笔记', needsSelection: true, implemented: false,
-    desc: '为选中文本添加笔记（GAP-P0-03 接入）',
+    id: 'note', label: '写笔记', needsSelection: true, implemented: true,
+    desc: '为选中文本添加备注，列表页可回看',
   },
 ];
 

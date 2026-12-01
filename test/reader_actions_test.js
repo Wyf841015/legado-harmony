@@ -304,11 +304,17 @@ async function main() {
 
   const highlight = TEXT_SELECT_ACTIONS.find((a) => a.id === 'highlight');
   ok(highlight !== undefined, '划线动作已定义');
-  eq(highlight.implemented, false, '划线标为未实现（等 GAP-P0-03 接 DAO）');
-  ok(highlight.desc.indexOf('GAP-P0-03') >= 0, '划线说明里指明了后续任务编号');
+  eq(highlight.implemented, true, '划线已实现（GAP-P0-03 已接 DAO）');
+  ok(highlight.desc.length > 0, '划线有说明文案');
 
   const note = TEXT_SELECT_ACTIONS.find((a) => a.id === 'note');
-  ok(note !== undefined && note.implemented === false, '笔记标为未实现（等 GAP-P0-03）');
+  ok(note !== undefined, '笔记动作已定义');
+  eq(note.implemented, true, '笔记已实现（GAP-P0-03 已接 DAO）');
+
+  /* 文本选择菜单里未实现的项应逐个有明确说明，不许留空让人猜 */
+  for (const a of TEXT_SELECT_ACTIONS) {
+    ok(a.desc.length > 0, `文本动作 ${a.id} 有说明文案`);
+  }
 
   /* ═══════════ 9. 分组标签完整性 ═══════════ */
   for (const g of ACTION_GROUP_ORDER) {

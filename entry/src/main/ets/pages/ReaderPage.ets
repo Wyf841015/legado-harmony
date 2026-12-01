@@ -101,6 +101,13 @@ import {
   TEXT_SELECT_ACTIONS, TextSelectAction,
   actionEnabled, actionDisabledReason,
 } from '../core/ReaderActions';
+import { MarkingViewModel } from '../viewmodel/MarkingViewModel';
+import { MarkingSheet } from './MarkingSheet';
+import {
+  MarkingSpan, MarkingFragment, TextProcessStyle,
+  MARK_SOLID, MARKING_DEFAULT_COLOR, UNDERLINE_NONE,
+  effectToStyle, clipSpansToParagraph, splitByMarkingSpans,
+} from '../core/MarkingModels';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -507,8 +514,38 @@ export struct ReaderPage {
   private actions: ReaderActionRegistry = new ReaderActionRegistry();
   /** 完整选中文本（文本选择菜单用；pickedWord 是其中的「词」） */
   @State private pickedText: string = '';
+  /** 选中文本所在段落在**章内**的起始下标（-1 = 未知，如邻页层拿不到） */
+  @State private pickedSegStart: number = -1;
+  /** 选中文本在**段落内**的起始下标 */
+  @State private pickedParaStart: number = 0;
   /** 更多菜单可见性（GAP-P0-02：注册表驱动的 BottomSheet，替代原 3 项 bindMenu） */
   @State private moreVisible: boolean = false;
+
+  /* ── 划线/笔记（GAP-P0-03）── */
+  /** 标记面板可见性 */
+  @State private markingVisible: boolean = false;
+  /** 编辑中的效果 */
+  @State private markingEffect: string = MARK_SOLID;
+  /** 编辑中的颜色 */
+  @State private markingColor: number = MARKING_DEFAULT_COLOR;
+  /** 编辑中的备注 */
+  @State private markingNote: string = '';
+  /** 编辑中的选中文本 */
+  @State private markingText: string = '';
+  /** 是否在编辑已有标记 */
+  @State private markingEditing: boolean = false;
+  /** 正在编辑的标记 id */
+  @State private markingEditId: string = '';
+  /** 保存中（防重复点） */
+  @State private markingBusy: boolean = false;
+  /** 当前章可渲染的标记区间（章内坐标） */
+  @State private markingSpans: MarkingSpan[] = [];
+  /** 因正文变更定位不到的标记条数 */
+  @State private markingLostCount: number = 0;
+  /** 标记 ViewModel（异步创建，未就绪时为 null） */
+  private markingVm: MarkingViewModel | null = null;
+  /** 当前段的标记片段缓存：key = 段文本，避免 build 里重复切分 */
+  private markingFragCache: Map<string, MarkingFragment[]> = new Map<string, MarkingFragment[]>();
   /** 启用中的字典数（0 = 不显示查词入口） */
   @State private dictRuleCount: number = 0;
   @State private charsetTip: string = '';
@@ -1517,7 +1554,11 @@ export struct ReaderPage {
               // 允许选择（同时给用户复制能力）；选中后弹「查词」
               .copyOption(CopyOptions.LocalDevice)
               .onTextSelectionChange((start: number, end: number): void => {
-                this.onParagraphSelected(this.vm.paragraphText(paragraph, index === 0), start, end);
+                // 邻页层没有直接的 segStart，从分页区间表里取该段在章内的起点
+                const rs: Array<[number, number]> | undefined = this.pageSegRanges[neighborIdx];
+                const seg: number = rs !== undefined && index < rs.length ? rs[index][0] : -1;
+                this.onParagraphSelected(
+                  this.vm.paragraphText(paragraph, index === 0), start, end, seg);
               })
           }, (paragraph: string, index: number) => `nb-${neighborIdx}-${index}`)
         }
@@ -1831,13 +1872,17 @@ export struct ReaderPage {
    * ArkUI 给的是字符下标，用户手指压出来的范围常常只有半个词，
    * 所以交给 resolveWord 做左右扩展（详见 core/DictPanel）。
    */
-  private onParagraphSelected(paragraph: string, start: number, end: number): void {
-    // 完整选中文本：文本选择菜单（复制/书内搜索/翻译/问 AI）要用。
+  private onParagraphSelected(paragraph: string, start: number, end: number,
+    segStart: number = -1): void {
+    // 完整选中文本：文本选择菜单（复制/书内搜索/翻译/问 AI/划线）要用。
     // 与 pickedWord 分开 —— 后者是 resolveWord 归并出来的「词」，只服务查词。
     const s: number = Math.max(0, Math.min(start, paragraph.length));
     const e: number = Math.max(s, Math.min(end, paragraph.length));
     const sel: string = paragraph.substring(s, e).trim();
     this.pickedText = sel;
+    // 记下位置：划线要把「段内偏移」换算成「章内偏移」才能存锚点
+    this.pickedSegStart = segStart;
+    this.pickedParaStart = s;
 
     if (!this.dictLookupEnabled()) {
       this.pickedWord = '';
@@ -1845,6 +1890,14 @@ export struct ReaderPage {
     }
     const picked = resolveWord(paragraph, start, end);
     this.pickedWord = picked.word;
+  }
+
+  /** 选中文本在章内的字符位置；拿不到段落起点时退回段内偏移 */
+  private pickedTextPosition(): number {
+    if (this.pickedSegStart < 0) {
+      return this.pickedParaStart;
+    }
+    return this.pickedSegStart + this.pickedParaStart;
   }
 
   /** 有没有启用中的字典（没有就不显示查词入口，免得点了说"没字典"） */
@@ -3378,6 +3431,26 @@ export struct ReaderPage {
     segStart: number = -1, segEnd: number = -1) {
     Column() {
       Text() {
+        if (this.hasMarkingIn(keyPrefix, paragraph, isTitle, segStart)) {
+          // 有用户划线：按标记切分渲染（标记优先于书源高亮规则，两者不叠加）
+          ForEach(this.markingFragmentsOf(keyPrefix, paragraph, isTitle, segStart),
+            (frag: MarkingFragment, i: number) => {
+              if (frag.plain()) {
+                Span(frag.text)
+              } else {
+                Span(frag.text)
+                  .fontColor(this.markingTextColor(frag.style))
+                  .decoration({
+                    type: this.markingDecoration(frag.style),
+                    color: this.markingDecorationColor(frag.style)
+                  })
+                  .textBackgroundStyle({
+                    color: this.markingBgColor(frag.style),
+                    radius: 2
+                  })
+              }
+            }, (frag: MarkingFragment, i: number) => `${keyPrefix}-mk-${i}-${frag.markId}`)
+        } else {
         ForEach(this.vm.highlightSpansOf(paragraph, isTitle), (span: HighlightSpan, i: number) => {
           if (span.plain()) {
             Span(span.text)
@@ -3396,6 +3469,7 @@ export struct ReaderPage {
               })
           }
         }, (span: HighlightSpan, i: number) => `${keyPrefix}-${i}-${span.ruleIndex}`)
+        }
       }
       .width('100%')
       .fontSize(this.vm.bodyFontSize())
@@ -3411,7 +3485,7 @@ export struct ReaderPage {
       })
       .copyOption(CopyOptions.LocalDevice)
       .onTextSelectionChange((start: number, end: number): void => {
-        this.onParagraphSelected(paragraph, start, end);
+        this.onParagraphSelected(paragraph, start, end, segStart);
       })
       .textAlign(TextAlign.Start)
 
@@ -3840,6 +3914,10 @@ export struct ReaderPage {
     } else if (id === 'ai_ask') {
       this.clearPickedText();
       this.openAiChatWithContext();
+    } else if (id === 'highlight') {
+      this.beginMarking(MARK_SOLID);
+    } else if (id === 'note') {
+      this.beginMarking(MARK_SOLID);
     }
   }
 
@@ -3863,6 +3941,216 @@ export struct ReaderPage {
         console.error('[ReaderPage] 复制失败: ' + `${raw}`);
         ToastHelper.short('复制失败');
       });
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     划线 / 笔记（GAP-P0-03）
+     ══════════════════════════════════════════════════════════════ */
+
+  /**
+   * 初始化标记 ViewModel 并加载当前章标记。
+   * 幂等：ViewModel 只创建一次，书/章变化时重新绑定并重新加载。
+   */
+  private async initMarking(): Promise<void> {
+    if (this.markingVm === null) {
+      try {
+        this.markingVm = await MarkingViewModel.create();
+      } catch (raw) {
+        console.error('[MARK] 初始化失败: ' + `${raw}`);
+        return;
+      }
+    }
+    if (this.vm.bookName.length === 0) {
+      // 书还没打开，等 afterChapterLoaded 再试
+      return;
+    }
+    const vm: MarkingViewModel = this.markingVm;
+    vm.bindBook(this.vm.bookName, this.vm.bookAuthor, this.vm.bookUrl);
+    vm.bindChapter(this.vm.chapterIndex, this.vm.chapterTitle);
+    await vm.loadChapter();
+    this.refreshMarkingSpans();
+  }
+
+  /** 重新解析当前章的可渲染标记区间（换章/增删后都要调） */
+  private refreshMarkingSpans(): void {
+    if (this.markingVm === null) {
+      return;
+    }
+    const content: string = this.vm.paragraphs.join('\n');
+    this.markingSpans = this.markingVm.resolveSpans(content);
+    this.markingLostCount = this.markingVm.unresolvableCount;
+    this.markingFragCache.clear();
+    if (this.markingLostCount > 0) {
+      ToastHelper.short(`${this.markingLostCount} 条标记因正文变更已失效`);
+    }
+  }
+
+  /** 打开标记面板（新建） */
+  private beginMarking(effect: string): void {
+    if (this.markingVm === null) {
+      ToastHelper.short('标记功能还在初始化，稍后再试');
+      return;
+    }
+    if (this.pickedText.length === 0) {
+      ToastHelper.short('先选中一段正文');
+      return;
+    }
+    const pos: number = this.pickedTextPosition();
+    const ctxBefore: string = '';
+    const ctxAfter: string = '';
+    this.markingVm.beginCreate(this.pickedText, pos, ctxBefore, ctxAfter);
+    this.markingText = this.markingVm.editingText;
+    this.markingEffect = MARK_SOLID;
+    this.markingColor = MARKING_DEFAULT_COLOR;
+    this.markingNote = '';
+    this.markingEditing = false;
+    this.markingEditId = '';
+    this.markingVisible = true;
+  }
+
+  /** 打开标记面板（编辑已有） */
+  private editMarking(id: string): void {
+    if (this.markingVm === null) {
+      return;
+    }
+    if (!this.markingVm.beginEdit(id)) {
+      ToastHelper.short('这条标记已不存在');
+      return;
+    }
+    this.markingText = this.markingVm.editingText;
+    this.markingEffect = this.markingVm.selectedEffect;
+    this.markingColor = this.markingVm.selectedColor;
+    this.markingNote = this.markingVm.editingNote;
+    this.markingEditing = true;
+    this.markingEditId = id;
+    this.markingVisible = true;
+  }
+
+  /** 保存当前编辑 */
+  private async saveMarking(): Promise<void> {
+    if (this.markingVm === null || this.markingBusy) {
+      return;
+    }
+    this.markingBusy = true;
+    try {
+      this.markingVm.setEffect(this.markingEffect);
+      this.markingVm.setColor(this.markingColor);
+      this.markingVm.setNote(this.markingNote);
+      const okSaved: boolean = await this.markingVm.saveEditing();
+      ToastHelper.short(this.markingVm.lastMessage);
+      if (okSaved) {
+        this.markingVisible = false;
+        this.clearPickedText();
+        this.refreshMarkingSpans();
+      }
+    } finally {
+      this.markingBusy = false;
+    }
+  }
+
+  /** 删除当前编辑的标记 */
+  private async deleteMarking(): Promise<void> {
+    if (this.markingVm === null || this.markingEditId.length === 0) {
+      return;
+    }
+    const okDeleted: boolean = await this.markingVm.removeMark(this.markingEditId);
+    ToastHelper.short(this.markingVm.lastMessage);
+    if (okDeleted) {
+      this.markingVisible = false;
+      this.markingEditId = '';
+      this.refreshMarkingSpans();
+    }
+  }
+
+  private closeMarking(): void {
+    if (this.markingVm !== null) {
+      this.markingVm.cancelEdit();
+    }
+    this.markingVisible = false;
+  }
+
+  /**
+   * 取某一段的标记片段（渲染用）。
+   *
+   * 段内相对坐标由 clipSpansToParagraph 换算；结果按 `segStart:段落文本` 缓存，
+   * 避免 build() 每帧重复切分（一章几十段，每段都切会明显拖慢翻页）。
+   */
+  private markingFragmentsOf(markingKey: string, paragraph: string, isTitle: boolean,
+    segStart: number): MarkingFragment[] {
+    const cacheKey: string = `${segStart}:${markingKey}`;
+    const hit: MarkingFragment[] | undefined = this.markingFragCache.get(cacheKey);
+    if (hit !== undefined) {
+      return hit;
+    }
+    // 必须用「实际渲染的文本」切分：segStart 也是按这份文本算出来的，
+    // 用裸 paragraph 会因为首行缩进差两个字符，导致划线整体偏移。
+    const body: string = this.vm.paragraphText(paragraph, isTitle);
+    let frags: MarkingFragment[] = [];
+    if (this.markingSpans.length === 0 || segStart < 0) {
+      // 无标记或拿不到章内偏移：返回单个 plain 片段，走原渲染路径
+      const f: MarkingFragment = new MarkingFragment();
+      f.text = body;
+      frags.push(f);
+    } else {
+      const rel: MarkingSpan[] = clipSpansToParagraph(this.markingSpans, segStart, body.length);
+      frags = splitByMarkingSpans(body, rel);
+    }
+    this.markingFragCache.set(cacheKey, frags);
+    return frags;
+  }
+
+  /** 这一段有没有标记（决定是否走 Span 分支） */
+  private hasMarkingIn(markingKey: string, paragraph: string, isTitle: boolean,
+    segStart: number): boolean {
+    const frags: MarkingFragment[] = this.markingFragmentsOf(markingKey, paragraph, isTitle, segStart);
+    if (frags.length !== 1) {
+      return true;
+    }
+    return !frags[0].plain();
+  }
+
+  /** 标记片段的文字色：背景/字体色效果要真的改色，其余不改 */
+  private markingTextColor(style: TextProcessStyle | undefined): ResourceColor {
+    if (style !== undefined && style.textColor !== undefined) {
+      return style.textColor;
+    }
+    return this.vm.textColor();
+  }
+
+  /** 标记片段的背景：背景色效果才有 */
+  private markingBgColor(style: TextProcessStyle | undefined): ResourceColor {
+    if (style !== undefined && style.bgColor !== undefined) {
+      return style.bgColor;
+    }
+    return Color.Transparent;
+  }
+
+  /** 标记片段的下划线样式（实线/虚线/波浪/删除线/荧光） */
+  private markingDecoration(style: TextProcessStyle | undefined): TextDecorationType {
+    if (style === undefined) {
+      return TextDecorationType.None;
+    }
+    const m: number = style.underlineMode;
+    if (m === 1) {
+      return TextDecorationType.Underline;
+    }
+    if (m === 6) {
+      return TextDecorationType.LineThrough;
+    }
+    // 虚线/波浪/荧光在 ArkUI 的 TextDecorationType 里没有对应枚举，
+    // 统一退化成实线下划线（颜色仍是用户选的），不做假的「看起来像波浪」
+    if (m === 2 || m === 3 || m === 7) {
+      return TextDecorationType.Underline;
+    }
+    return TextDecorationType.None;
+  }
+
+  /** 标记片段的下划线颜色 */
+  private markingDecorationColor(style: TextProcessStyle | undefined): ResourceColor {
+    if (style !== undefined && style.underlineColor !== undefined) {
+      return style.underlineColor;
+    }
+    return this.vm.accentColor();
   }
 
   /** 底部安全区（vp）：悬浮面板要靠它避开手势条 */
@@ -3934,6 +4222,10 @@ export struct ReaderPage {
     this.repaginate(false);
     this.contentHeight = this.totalPages() * this.viewportHeight;
     this.atChapterEnd = false;
+    // 换章后重新加载该章的划线/笔记（异步，不阻塞首屏）
+    this.initMarking().catch((raw: ESObject): void => {
+      console.error('[MARK] 加载失败: ' + `${raw}`);
+    });
     console.info('[PAGE] chapter loaded pages=' + this.totalPages());
   }
 
@@ -5383,6 +5675,34 @@ export struct ReaderPage {
       }) {
         this.moreSheetContent()
       }
+      // 划线/笔记编辑面板（GAP-P0-03）：与更多菜单同为浮层，放性能浮层之前
+      MarkingSheet({
+        show: this.markingVisible,
+        effect: this.markingEffect,
+        color: this.markingColor,
+        note: this.markingNote,
+        selectedText: this.markingText,
+        isEditing: this.markingEditing,
+        busy: this.markingBusy,
+        onEffect: (e: string) => {
+          this.markingEffect = e;
+        },
+        onColor: (c: number) => {
+          this.markingColor = c;
+        },
+        onNoteChange: (n: string) => {
+          this.markingNote = n;
+        },
+        onSave: () => {
+          this.saveMarking();
+        },
+        onDelete: () => {
+          this.deleteMarking();
+        },
+        onClose: () => {
+          this.closeMarking();
+        },
+      })
       // 性能浮层（lab.showPerfOverlay）：必须放在 Stack 最后，否则会被不透明的
       // 正文层 / 底栏盖住（真机实测：dumpLayout 有文字但截图完全看不见）。
       // Row 撑满宽度把浮层顶到右上角，且整行 Transparent 不抢正文点击。
