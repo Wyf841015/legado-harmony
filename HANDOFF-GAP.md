@@ -65,13 +65,43 @@
    `bindSheet` + `sheetMode` 1~4，未拆成独立 Sheet 组。
 4. **`TOOL_MORE` 是死代码**（定义后零引用），可删。
 
-### GAP-P0-03 标注 / 笔记写入链
+### GAP-P0-03 标注 / 笔记写入链 —— ✅ 代码已完成（真机待验）
 - **目标**：接通 `book_marks` 表写入、划线/高亮/笔记落库、按段定位、书签角标导航、MarkingSheet。
-- **参考证据**：`REF/.../ui/book/read/MarkingSheet.kt`、`MarkingDelegate.kt`、`BookmarkBadgeDelegate.kt`
-- **本项目现状**：`APP/entry/src/main/ets/data/db/Schema.ets` 已建 `book_marks` 表，无 DAO、无写入链；书签独立可用。
-- **交付物**：`data/dao/BookMarkDao.ets`、`viewmodel/MarkingViewModel.ets`、`pages/MarkingSheet.ets`、`test/marking_test.js`。
-- **验收**：单测覆盖插入/查询/按段定位/删除；真机划线后退出重进仍在；导出深链可定位。
-- **前置**：依赖 GAP-P0-02 的文本选择菜单入口。
+- **参考证据**：`REF/.../ui/book/read/MarkingSheet.kt`、`MarkingDelegate.kt`、`BookmarkBadgeDelegate.kt`、
+  `domain/model/BookContentProcessModels.kt`、`domain/model/BookContentProcessEngine.kt`、`domain/usecase/SaveMarkingUseCase.kt`
+- **改造前实况（比原清单记的更严重）**：表与实体 `core/BookMarking.ets` 都在，但
+  `TextProcessAnchor` / `TextProcessStyle` / `MarkingEffect` **只在注释里被提到、代码中根本不存在**；
+  无 DAO、无 ViewModel、无入口。
+- **交付物（已完成，commit `7abb464`）**：
+  | 文件 | 内容 |
+  |---|---|
+  | `core/MarkingModels.ets`（新增 840 行） | anchor/style/effect 模型 + 三级锚点定位 + JSON 编解码 + 段落级切分桥 |
+  | `data/dao/BookMarkingDao.ets`（新增 341 行） | 全量 CRUD + 按书/章/笔记查询 + 去重粗筛 |
+  | `viewmodel/MarkingViewModel.ets`（新增 606 行） | 保存去重、编辑态、区间解析、统计 |
+  | `pages/MarkingSheet.ets`（新增 298 行） | 可嵌入 @Component（非路由页）：7 效果 + 7 色板 + 备注 |
+  | `ReaderPage.ets` | segStart 贯通、paragraphView 标记分支、换章重载、菜单接通 |
+  | `test/marking_test.js`（新增 177 断言） | 定位容错 / 样式互推 / 去重键 / 渲染切分 / 脏数据 |
+- **验收状态**：
+  - ✅ 单测覆盖插入/查询/按段定位/删除 —— 177 条断言全过
+  - ✅ `assembleHap` BUILD SUCCESSFUL，0 错误（HAP 20M，SHA256 `77006723…`）
+  - ✅ 全量 77 个测试文件 0 失败
+  - ⏳ **真机「划线后退出重进仍在」未验** —— `hdc list targets` 为 `[Empty]`
+  - ⏳ 导出深链定位未做（等设备）
+- **命名坑（踩过）**：DAO 文件最初叫 `BookMarkDao.ets`，与已有的 `BookmarkDao.ets`
+  在模块解析时撞车（`has no exported member named 'BookMarkDao'. Did you mean 'BookmarkDao'?`）。
+  已改回上游名 `BookMarkingDao`。
+- **有意偏离上游**：去重文本用「空白折叠」而非上游的「逐行 trim」——
+  上游会让跨行/多空格的两次框选变成两条重复标记。
+
+#### P0-03 遗留（接手人继续）
+1. **真机验证**：划线 → 退出 → 重进，标记是否仍在且位置准确。
+   位置精度依赖 `segStart` 与 `paragraphText` 缩进口径一致（代码已按「用实际渲染文本切分」处理，
+   但缩进差异只能真机比对）。
+2. **书签角标导航**（`BookmarkBadgeDelegate`）未做：目前只有书签列表，没有正文角标。
+3. **标记列表页**未做：`MarkingViewModel.loadBook()` / `rows` / `summaryText()` 已就绪，
+   缺一个「目录 Sheet → 笔记页」的 UI。
+4. **波浪/虚线/荧光视觉退化**：ArkUI `TextDecorationType` 只有 Underline/LineThrough，
+   三者统一画实线（颜色正确），要真波浪需自绘 Canvas 装饰。
 
 ### GAP-P0-04 AI 协议与流式
 - **目标**：新增 Anthropic Messages、OpenAI Responses、Google Translate、图像生成 6 协议；真流式 SSE；扩展工具集。
