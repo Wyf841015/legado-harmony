@@ -213,6 +213,8 @@ const TOOL_BOOKMARK: number = 3;
 const TOOL_SEARCH: number = 4;
 const TOOL_FONT: number = 5;
 const TOOL_READALOUD: number = 6;
+/** 更多操作：bindMenu 承载 AI 对话 / 书源调试 / 阅读概览等扩展入口 */
+const TOOL_MORE: number = 7;
 
 /**
  * 真分页用的测量器：拿 UIContext 的 measureTextSize 量真实文本高度。
@@ -3488,6 +3490,62 @@ export struct ReaderPage {
     })
   }
 
+  /**
+   * 更多操作按钮：用 bindMenu 承载扩展入口，避免底栏再加一排按钮。
+   * 只放**已有真实页面/能力**的项，不做点了没反应的假开关。
+   */
+  @Builder
+  moreTool() {
+    Column({ space: 2 }) {
+      HIcon({ name: 'more', iconSize: 22, color: this.vm.panelForeground() })
+      Text('更多')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.vm.secondaryColor())
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .height(HMOS_TOUCH_TARGET_MIN)
+    .justifyContent(FlexAlign.Center)
+    .accessibilityDescription('更多阅读操作')
+    .stateStyles({ pressed: { opacity: 0.6 } })
+    .bindMenu([
+      {
+        value: 'AI 对话（带当前章节）',
+        action: (): void => {
+          this.openAiChatWithContext();
+        }
+      },
+      {
+        value: '书源调试',
+        action: (): void => {
+          router.pushUrl({
+            url: 'pages/SourceDebugPage', params: { type: 'book' }
+          }).catch((): void => {});
+        }
+      },
+      {
+        value: '阅读概览',
+        action: (): void => {
+          router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((): void => {});
+        }
+      }
+    ])
+  }
+
+  /** 带当前书/章节上下文跳 AI 对话（AiChatPage 注入为 system 消息） */
+  private openAiChatWithContext(): void {
+    const params: Record<string, ESObject> = {
+      'bookUrl': this.vm.bookUrl,
+      'bookName': this.vm.bookName,
+      'bookAuthor': this.vm.bookAuthor,
+      'chapterIndex': this.vm.chapterIndex,
+      'chapterTitle': this.vm.chapterTitle
+    };
+    router.pushUrl({ url: 'pages/AiChatPage', params: params }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开 AI 对话失败：' + `${raw}`);
+    });
+  }
+
   private toolLabel(id: number): string {
     if (id === TOOL_BACK) {
       return '返回';
@@ -4952,6 +5010,7 @@ export struct ReaderPage {
               this.readerTool(TOOL_SEARCH)
               this.readerTool(TOOL_FONT)
               this.readerTool(TOOL_READALOUD)
+              this.moreTool()
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)

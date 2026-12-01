@@ -81,8 +81,24 @@ struct AiChatPage {
 
   aboutToAppear(): void {
     const ctx = getContext(this) as common.UIAbilityContext;
+    // 阅读器「AI 对话」跳进来时带当前书/章节：注入为 system 上下文，不落库。
+    // 从「我的」普通入口进来时参数为空，行为与之前完全一致。
+    const params: ESObject = router.getParams();
+    const record: Record<string, ESObject> | null =
+      (params === undefined || params === null) ? null : params as Record<string, ESObject>;
+    const ctxBookUrl: string = record === null || record['bookUrl'] === undefined
+      ? '' : `${record['bookUrl']}`;
+    const ctxBookName: string = record === null || record['bookName'] === undefined
+      ? '' : `${record['bookName']}`;
+    const ctxBookAuthor: string = record === null || record['bookAuthor'] === undefined
+      ? '' : `${record['bookAuthor']}`;
+    const ctxChapterIndex: number = record === null || record['chapterIndex'] === undefined
+      ? -1 : Number(record['chapterIndex']);
+    const ctxChapterTitle: string = record === null || record['chapterTitle'] === undefined
+      ? '' : `${record['chapterTitle']}`;
     AiChatViewModel.create().then((vm: AiChatViewModel) => {
       this.vm = vm;
+      vm.setReadingContext(ctxBookUrl, ctxBookName, ctxBookAuthor, ctxChapterIndex, ctxChapterTitle);
       return vm.loadConversations(ctx);
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
@@ -430,6 +446,17 @@ struct AiChatPage {
   @Builder
   messageList() {
     List() {
+      if (this.vm.hasReadingContext()) {
+        ListItem() {
+          Text(`阅读上下文：《${this.vm.readingBookName}》 · ${this.vm.readingChapterTitle}`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8, bottom: 4 })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
       ForEach(this.vm.bubbles, (b: ChatBubble) => {
         ListItem() {
           this.bubble(b)

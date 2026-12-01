@@ -162,6 +162,47 @@ export class AiChatViewModel {
   /** 输入框内容 */
   draft: string = '';
 
+  /* ── 阅读上下文（从阅读器跳进来时注入，作为 system 消息，不落库） ── */
+
+  readingBookUrl: string = '';
+  readingBookName: string = '';
+  readingBookAuthor: string = '';
+  readingChapterIndex: number = -1;
+  readingChapterTitle: string = '';
+
+  /** 阅读器带过来的上下文是否有效 */
+  hasReadingContext(): boolean {
+    return this.readingBookName.length > 0 || this.readingBookUrl.length > 0;
+  }
+
+  /** 页面跳转后注入（在 VM create 成功、loadConversations 之前调） */
+  setReadingContext(bookUrl: string, bookName: string, bookAuthor: string,
+    chapterIndex: number, chapterTitle: string): void {
+    this.readingBookUrl = bookUrl;
+    this.readingBookName = bookName;
+    this.readingBookAuthor = bookAuthor;
+    this.readingChapterIndex = chapterIndex;
+    this.readingChapterTitle = chapterTitle;
+  }
+
+  /** 把阅读上下文作为 system 消息前置到历史前面（不落库，仅本次请求） */
+  withReadingContext(messages: PromptMessage[]): PromptMessage[] {
+    if (!this.hasReadingContext()) {
+      return messages;
+    }
+    const author: string = this.readingBookAuthor.length > 0 ? this.readingBookAuthor : '未知';
+    const chapter: string = this.readingChapterIndex >= 0
+      ? `第 ${this.readingChapterIndex + 1} 章《${this.readingChapterTitle}》` : '当前章节';
+    const system: PromptMessage = PromptMessage.system(
+      `用户正在阅读《${this.readingBookName}》（作者：${author}），当前位置是${chapter}。` +
+      '请结合这本书和当前阅读位置理解他的问题；如上下文不足，直接说明，不要编造情节。');
+    const out: PromptMessage[] = [system];
+    for (let i = 0; i < messages.length; i++) {
+      out.push(messages[i]);
+    }
+    return out;
+  }
+
   /* ── 状态 ── */
 
   isLoading: boolean = false;
@@ -462,7 +503,7 @@ export class AiChatViewModel {
         const role: ChatRole = b.role === 'user' ? ChatRole.USER : ChatRole.ASSISTANT;
         msgs.push(new PromptMessage(role, b.text));
       }
-      req.messages = msgs;
+      req.messages = this.withReadingContext(msgs);
 
       // 3. 调用（非流式：一次拿完整回复；令牌让「停止生成」能中断底层请求）
       const provider = AiProviderFactory.create(cfg);
@@ -594,7 +635,7 @@ export class AiChatViewModel {
     try {
       const req: ChatRequest = new ChatRequest();
       req.model = cfg.model.length > 0 ? cfg.model : this.modelName;
-      req.messages = msgs;
+      req.messages = this.withReadingContext(msgs);
       req.cancellation = token;
       const resp: ChatResponse = await AiProviderFactory.create(cfg).chat(req);
       if (token.cancelled || this.wasStopped) {
