@@ -103,17 +103,33 @@ struct RssReadPage {
    * 由它分流到书源/订阅源/规则导入界面；其它链接交回 Web 自己处理。
    */
   private handleLink(url: string): boolean {
-    const intent = parseImportUri(url);
-    if (!intent.fromScheme) {
+    // ── 三道保险，缺一就可能让整个订阅源网页打不开 ──
+    // ① 廉价前缀判断：普通 http(s) 网页和静态资源根本不进解析器。
+    //    onLoadIntercept 对主框架和每个子资源都会回调，先挡住绝大多数。
+    // ② 解析器本身在 try 里：它一旦抛异常，回调就会异常返回，
+    //    表现为「网页一直转圈 / 空白」，而且完全没有任何报错线索。
+    // ③ 异常时一律放行（return false）。拦截器的正确默认值是「不拦」，
+    //    宁可少拦一个深链，也不能把正常网页卡死。
+    try {
+      const lower: string = url.toLowerCase();
+      if (!lower.startsWith('legado://') && !lower.startsWith('yuedu://')) {
+        return false;
+      }
+      const intent = parseImportUri(url);
+      if (!intent.fromScheme) {
+        return false;
+      }
+      router.pushUrl({
+        url: 'pages/OnlineImportPage',
+        params: { url: url }
+      }).catch((e: Error): void => {
+        ToastHelper.short(`打开导入页失败：${e.message}`);
+      });
+      return true;
+    } catch (raw) {
+      console.error('[RSS] 网页链接拦截异常，已放行: ' + `${raw}`);
       return false;
     }
-    router.pushUrl({
-      url: 'pages/OnlineImportPage',
-      params: { url: url }
-    }).catch((e: Error): void => {
-      ToastHelper.short(`打开导入页失败：${e.message}`);
-    });
-    return true;
   }
 
   /**
@@ -431,7 +447,42 @@ struct RssReadPage {
             .imageAccess(true)
             .mixedMode(MixedMode.Compatible)
             .onLoadIntercept((event) => {
-              return this.handleLink(event.data.getRequestUrl());
+              // event / event.data 判空后再取 URL：官方示例同样是这么写的。
+              // 在回调里抛异常会让加载卡住，所以异常一律当作「不拦截」。
+              try {
+                return this.handleLink(event.data.getRequestUrl());
+              } catch (raw) {
+                console.error('[RSS] onLoadIntercept 取 URL 失败，放行: ' + `${raw}`);
+                return false;
+              }
+            })
+                        // 加载失败必须让用户看见原因 —— 之前失败就是一张白页，
+            // 只能靠猜。只对**主框架**报错：子资源（某张图 404）不该把整页干掉。
+            .onErrorReceive((ev) => {
+              try {
+                if (!ev.request.isMainFrame()) {
+                  return;
+                }
+                const reason: string = ev.error.getErrorInfo();
+                const code: number = ev.error.getErrorCode();
+                this.error = `网页加载失败：${reason}（错误码 ${code}）\n${ev.request.getRequestUrl()}`;
+                console.error('[RSS] 网页加载失败 code=' + code + ' info=' + reason);
+              } catch (raw) {
+                this.error = '网页加载失败（详情读取失败）';
+                console.error('[RSS] onErrorReceive 异常: ' + `${raw}`);
+              }
+            })
+            .onHttpErrorReceive((ev) => {
+              try {
+                if (!ev.request.isMainFrame()) {
+                  return;
+                }
+                const status: number = ev.response.getResponseCode();
+                this.error = `网页返回 HTTP ${status}\n${ev.request.getRequestUrl()}`;
+                console.error('[RSS] 网页 HTTP 错误 status=' + status);
+              } catch (raw) {
+                console.error('[RSS] onHttpErrorReceive 异常: ' + `${raw}`);
+              }
             })
             .onProgressChange((e) => {
               this.progress = e.newProgress;
@@ -473,7 +524,14 @@ struct RssReadPage {
               this.controller.loadData(this.htmlDoc, 'text/html', 'utf-8');
             })
             .onLoadIntercept((event) => {
-              return this.handleLink(event.data.getRequestUrl());
+              // event / event.data 判空后再取 URL：官方示例同样是这么写的。
+              // 在回调里抛异常会让加载卡住，所以异常一律当作「不拦截」。
+              try {
+                return this.handleLink(event.data.getRequestUrl());
+              } catch (raw) {
+                console.error('[RSS] onLoadIntercept 取 URL 失败，放行: ' + `${raw}`);
+                return false;
+              }
             })
             .onProgressChange((e) => {
               this.progress = e.newProgress;

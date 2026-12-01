@@ -374,6 +374,8 @@ export struct RssPage {
    *   · 其余 → 进文章列表页（标准 RSS）。
    */
   private openSource(row: RssSourceRow): void {
+    console.info('[RSS] openSource name=' + row.name + ' singleUrl=' + row.singleUrl
+      + ' sortUrl=' + row.sortUrl + ' startHtml.len=' + row.startHtml.length);
     if (row.singleUrl) {
       const src: RssSource | null = this.vm.findByUrl(row.url);
       if (src !== null) {

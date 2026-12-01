@@ -279,5 +279,54 @@ console.log('\n== 11. determineType 嗅探与剩余导入类型 ==');
   ok('在线导入页保存主题', online.indexOf('saveCustomTheme(ctx, chosen[i].name') >= 0);
 }
 
+/* ══════════════════════════════════════════════════════════════
+   订阅源网页不能被误判成「一键导入」深链
+   ══════════════════════════════════════════════════════════════ */
+{
+  // 这组守的是真实事故：RssReadPage 的 onLoadIntercept 对每次加载都调
+  // parseImportUri，一旦把普通网址判成 fromScheme=true 就会把网页拦掉。
+  const httpsUrls = [
+    'https://legado.aoaostar.com',
+    'https://legado.aoaostar.com/',
+    'https://legado.aoaostar.com/sources/xxx.json',
+    'http://example.com/a?b=1&c=2',
+    'https://a.com/#/legado://import/x',   // 深链出现在 fragment 里也不算
+    'https://a.com/?redirect=legado://import/bookSource',
+  ];
+  for (const u of httpsUrls) {
+    const it = Q.parseImportUri(u);
+    ok(`普通网址不判为深链: ${u}`, it.fromScheme === false);
+  }
+
+  // 真正的深链仍然要识别出来（别把功能改没了）
+  const deep = ['legado://import/bookSource?src=https://a.com/s.json',
+    'yuedu://import/rssSource?src=https://a.com/r.json'];
+  for (const u of deep) {
+    ok(`深链仍然识别: ${u}`, Q.parseImportUri(u).fromScheme === true);
+  }
+
+  // 空白 / 非法输入不能抛异常（onLoadIntercept 里抛异常会卡住加载）
+  for (const bad of ['', '   ', 'about:blank', 'data:text/html,<b>x</b>',
+    'javascript:void(0)', 'blob:https://a.com/uuid']) {
+    let threw = false;
+    try {
+      Q.parseImportUri(bad);
+    } catch (e) {
+      threw = true;
+    }
+    ok(`不抛异常: ${JSON.stringify(bad)}`, threw === false);
+    ok(`不判为深链: ${JSON.stringify(bad)}`, Q.parseImportUri(bad).fromScheme === false);
+  }
+
+  /* 静态核对：拦截回调必须自带兜底，否则异常会让网页卡死 */
+  const rssRead = fs.readFileSync(path.join(ETS, 'pages/RssReadPage.ets'), 'utf8');
+  ok('handleLink 有廉价前缀判断', rssRead.indexOf("lower.startsWith('legado://')") >= 0);
+  ok('handleLink 整体包了 try/catch', rssRead.indexOf('[RSS] 网页链接拦截异常，已放行') >= 0);
+  ok('onLoadIntercept 取 URL 有兜底', rssRead.indexOf('onLoadIntercept 取 URL 失败，放行') >= 0);
+  ok('网页加载失败会显示原因', rssRead.indexOf('onErrorReceive') >= 0);
+  ok('只对主框架报错（子资源 404 不干掉整页）',
+    rssRead.indexOf('ev.request.isMainFrame()') >= 0);
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
