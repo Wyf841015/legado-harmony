@@ -17,6 +17,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BottomSheet } from '../ui/BottomSheet';
+import { HttpClient } from '../net/HttpClient';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -26,7 +27,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
-import { ReplaceRuleImportItem } from '../viewmodel/ReplaceRuleIO';
+import { ReplaceRuleImportItem, ReplaceRuleMergeMode } from '../viewmodel/ReplaceRuleIO';
 import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -48,6 +49,11 @@ struct ReplaceRulePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: ReplaceRuleViewModel = new ReplaceRuleViewModel(null);
+
+  /* 在线导入弹层状态 */
+  @State private showOnlineImport: boolean = false;
+  @State private onlineUrl: string = '';
+  @State private onlineBusy: boolean = false;
 
   /* 编辑弹窗状态 */
   @State private showEditor: boolean = false;
@@ -225,7 +231,9 @@ struct ReplaceRulePage {
       .height('100%')
       .backgroundColor(this.colors.background)
 
-      if (this.vm.importPanelVisible) {
+      if (this.showOnlineImport) {
+        this.onlineImportOverlay()
+      } else if (this.vm.importPanelVisible) {
         this.importOverlay()
       } else if (this.showGroupSheet) {
         this.groupManageOverlay()
@@ -289,6 +297,10 @@ struct ReplaceRulePage {
           } },
           { value: '导入 JSON', action: () => {
             this.importRules();
+          } },
+          { value: '在线导入', action: () => {
+            this.onlineUrl = '';
+            this.showOnlineImport = true;
           } },
           { value: '导出 JSON', action: () => {
             this.exportRules();
@@ -399,6 +411,36 @@ struct ReplaceRulePage {
     });
   }
 
+  /** 在线导入：从 URL 拉取 JSON，复用本地导入的预览/落库链（含副本模式） */
+  private async importFromUrl(): Promise<void> {
+    const url: string = this.onlineUrl.trim();
+    if (url.length === 0) {
+      ToastHelper.short('请填写规则地址');
+      return;
+    }
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      ToastHelper.short('地址必须以 http:// 或 https:// 开头');
+      return;
+    }
+    this.onlineBusy = true;
+    try {
+      const resp = await HttpClient.get(url);
+      if (!resp.ok) {
+        ToastHelper.short(resp.code === 0 ? `网络失败：${resp.error}` : `服务器返回 HTTP ${resp.code}`);
+        return;
+      }
+      this.showOnlineImport = false;
+      this.vm.previewImportText(resp.body);
+      if (this.vm.importSummaryText.length > 0) {
+        ToastHelper.short(this.vm.importSummaryText);
+      }
+    } catch (raw) {
+      ToastHelper.short(`在线导入失败：${raw}`);
+    } finally {
+      this.onlineBusy = false;
+    }
+  }
+
   @Builder
   searchBar() {
     Row() {
@@ -442,6 +484,18 @@ struct ReplaceRulePage {
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ top: 4, bottom: 8 })
+
+        // 同名处理方式：覆盖 / 跳过 / 建副本（对齐书源导入页）
+        Row({ space: 8 }) {
+          Text('同名处理')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+          this.importModeChip(ReplaceRuleMergeMode.OVERWRITE, '覆盖')
+          this.importModeChip(ReplaceRuleMergeMode.SKIP, '跳过')
+          this.importModeChip(ReplaceRuleMergeMode.DUPLICATE, '建副本')
+        }
+        .width('100%')
+        .margin({ bottom: 8 })
 
         Row({ space: 12 }) {
           Text('全选')
@@ -496,7 +550,8 @@ struct ReplaceRulePage {
                 Text(item.status)
                   .fontSize(HMOS_FONT_CAPTION_M)
                   .fontColor(item.status === '新增' ? this.colors.primary
-                    : (item.status === '更新' ? this.colors.tertiary : this.colors.onSurfaceVariant))
+                    : (item.status === '更新' || item.status === '副本'
+                      ? this.colors.tertiary : this.colors.onSurfaceVariant))
                   .padding({ left: 8, right: 8 })
               }
               .width('100%')
@@ -540,6 +595,82 @@ struct ReplaceRulePage {
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
     }
+  }
+
+  /** 在线导入：输入规则 JSON 的 URL，拉取后走与本地导入相同的预览链 */
+  @Builder
+  onlineImportOverlay() {
+    BottomSheet({
+      show: this.showOnlineImport,
+      title: '在线导入',
+      sheetHeight: 260,
+      showClose: true,
+      colors: this.colors,
+      onClose: (): void => {
+        this.showOnlineImport = false;
+      },
+    }) {
+      Column({ space: 10 }) {
+        Text('填入规则 JSON 地址，拉取后可预览再导入')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+        TextInput({ text: this.onlineUrl, placeholder: 'https://example.com/rules.json' })
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .placeholderColor(this.colors.onSurfaceVariant)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .width('100%')
+          .onChange((v: string): void => {
+            this.onlineUrl = v;
+          })
+        Row({ space: 10 }) {
+          Text('取消')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .layoutWeight(1)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .onClick((): void => {
+              this.showOnlineImport = false;
+            })
+          Text(this.onlineBusy ? '拉取中…' : '拉取')
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.colors.onPrimary)
+            .layoutWeight(1)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .onClick((): void => {
+              if (!this.onlineBusy) {
+                this.importFromUrl();
+              }
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    }
+  }
+
+  /** 同名处理方式 Chip：高亮在 builder 内读 this.vm.importMode（值参数不刷新） */
+  @Builder
+  importModeChip(mode: ReplaceRuleMergeMode, title: string) {
+    Text(title)
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.vm.importMode === mode ? this.colors.onPrimary : this.colors.onSurface)
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.vm.importMode === mode ? this.colors.primary : this.colors.surfaceContainerHigh)
+      .onClick((): void => {
+        this.vm.setImportMode(mode);
+      })
   }
 
   /**

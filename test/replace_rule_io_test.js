@@ -33,7 +33,7 @@ STUBS[path.join(ETS, 'data/dao/ReplaceRuleDao.ets')] = {
 };
 
 const IO = loadEts(path.join(ETS, 'viewmodel/ReplaceRuleIO.ets'));
-const { parseReplaceRulesJson, buildImportPreview } = IO;
+const { parseReplaceRulesJson, buildImportPreview, ReplaceRuleMergeMode, makeCopyRuleName } = IO;
 
 function rule(name, pattern, replacement) {
   return { name: name, pattern: pattern, replacement: replacement === undefined ? '' : replacement };
@@ -156,6 +156,47 @@ console.log('\n== 7. 库为空时全部算新增 ==');
   const items = buildImportPreview(parsed, []);
   eq(items.every((i) => i.status === '新增'), true, '全部新增');
   eq(items.every((i) => i.selected === true), true, '全部默认勾选');
+}
+
+console.log('\n== 8. 同名处理模式：跳过 / 建副本 ==');
+{
+  const parsed = parseReplaceRulesJson(JSON.stringify([
+    { name: '已有', pattern: '新', replacement: 'x' },   // 库里同名
+    { name: '新增', pattern: 'p', replacement: 'q' },    // 库里没有
+    { name: '已有', pattern: '新2', replacement: 'y' },  // 同上，测副本重名
+  ])).rules;
+  const existing = [
+    { name: '已有', pattern: '旧', replacement: 'z', group: '', isRegex: true, isEnabled: true },
+  ];
+
+  // 跳过：同名 → 跳过且默认不勾；新增 → 仍新增且勾选
+  const skipItems = buildImportPreview(parsed, existing, ReplaceRuleMergeMode.SKIP);
+  eq(skipItems[0].status, '跳过', 'SKIP 模式同名 → 跳过');
+  eq(skipItems[0].selected, false, '跳过默认不勾');
+  eq(skipItems[1].status, '新增', 'SKIP 模式不同名 → 仍新增');
+  eq(skipItems[1].selected, true, '新增仍默认勾选');
+
+  // 副本：同名 → 副本且改名，默认勾选；副本名互不冲突
+  const dupItems = buildImportPreview(parsed, existing, ReplaceRuleMergeMode.DUPLICATE);
+  eq(dupItems[0].status, '副本', 'DUPLICATE 模式同名 → 副本');
+  eq(dupItems[0].targetName, '已有(副本)', '副本改名加后缀');
+  eq(dupItems[0].selected, true, '副本默认勾选');
+  eq(dupItems[2].targetName, '已有(副本2)', '第二个副本序号递增不冲突');
+  eq(dupItems[1].targetName, '新增', '不同名 targetName 等于原名');
+
+  // 覆盖模式（默认参数向后兼容）
+  const coverItems = buildImportPreview(parsed, existing);
+  eq(coverItems[0].status, '更新', '默认覆盖模式同名内容不同 → 更新');
+  eq(coverItems[0].targetName, '已有', '覆盖模式 targetName 等于原名');
+}
+
+console.log('\n== 9. makeCopyRuleName 冲突递增 ==');
+{
+  const taken = new Set(['A', 'A(副本)', 'A(副本2)']);
+  const n1 = makeCopyRuleName('A', taken);
+  eq(n1, 'A(副本3)', '占用两个副本后取副本3');
+  const n2 = makeCopyRuleName('B', new Set());
+  eq(n2, 'B(副本)', '未占用取副本');
 }
 
 // 用 ai_test_util 自带的 finish()：它按 counter.fail 决定退出码。

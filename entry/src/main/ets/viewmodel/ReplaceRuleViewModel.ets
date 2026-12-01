@@ -20,7 +20,7 @@ import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { toggleKey, selectAllKeys, clearKeys, moveKey, rankOf, invertKeys, moveToEdgeKeys,
   splitGroupList, renameGroupInList, removeGroupFromList } from './RuleBatch';
 import { ReplaceRuleParseResult, ReplaceRuleImportItem, parseReplaceRulesJson,
-  buildImportPreview } from './ReplaceRuleIO';
+  buildImportPreview, ReplaceRuleMergeMode } from './ReplaceRuleIO';
 
 /** 空列表文案 */
 export const REPLACE_EMPTY_TEXT: string = '还没有替换规则\n点右上角「+」新建，或从备份导入';
@@ -49,6 +49,10 @@ export class ReplaceRuleViewModel {
   importBusy: boolean = false;
   /** 导入摘要 / 错误文案 */
   importSummaryText: string = '';
+  /** 同名规则处理方式（覆盖 / 跳过 / 建副本） */
+  importMode: ReplaceRuleMergeMode = ReplaceRuleMergeMode.OVERWRITE;
+  /** 当前导入的已解析规则（切模式时用它重建预览，不必重读文件） */
+  private pendingImportRules: ReplaceRuleRow[] = [];
 
   /* ── 查询态 ── */
 
@@ -447,16 +451,63 @@ export class ReplaceRuleViewModel {
         this.importSummaryText = parsed.error;
         return;
       }
-      this.importItems = buildImportPreview(parsed.rules, this.rules);
+      this.pendingImportRules = parsed.rules;
+      this.importItems = buildImportPreview(parsed.rules, this.rules, this.importMode);
       this.importPanelVisible = true;
-      const addCount: number = this.countImportStatus('新增');
-      const updCount: number = this.countImportStatus('更新');
-      const existCount: number = this.countImportStatus('已存在');
-      const skipped: string = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条无效项` : '';
-      this.importSummaryText = `共 ${parsed.rules.length} 条：新增 ${addCount} / 更新 ${updCount} / 已存在 ${existCount}${skipped}`;
+      this.refreshImportSummary(parsed.skipped);
     } finally {
       this.importBusy = false;
     }
+  }
+
+  /** 复制一行规则并改名（副本模式用，不改原 item.rule） */
+  private static withName(src: ReplaceRuleRow, name: string): ReplaceRuleRow {
+    const row: ReplaceRuleRow = new ReplaceRuleRow();
+    row.id = 0;
+    row.name = name;
+    row.group = src.group;
+    row.pattern = src.pattern;
+    row.replacement = src.replacement;
+    row.scope = src.scope;
+    row.scopeTitle = src.scopeTitle;
+    row.scopeContent = src.scopeContent;
+    row.excludeScope = src.excludeScope;
+    row.isEnabled = src.isEnabled;
+    row.isRegex = src.isRegex;
+    row.timeoutMillisecond = src.timeoutMillisecond;
+    row.sortOrder = src.sortOrder;
+    return row;
+  }
+
+  /** 切换同名处理方式：用已解析的规则按新模式重建预览（不重读文件） */
+  setImportMode(mode: ReplaceRuleMergeMode): void {
+    this.importMode = mode;
+    if (this.pendingImportRules.length === 0 || !this.importPanelVisible) {
+      return;
+    }
+    this.importItems = buildImportPreview(this.pendingImportRules, this.rules, mode);
+    this.refreshImportSummary(0);
+  }
+
+  /** 刷新摘要文案（含副本/跳过计数） */
+  private refreshImportSummary(invalidSkipped: number): void {
+    const addCount: number = this.countImportStatus('新增');
+    const updCount: number = this.countImportStatus('更新');
+    const existCount: number = this.countImportStatus('已存在');
+    const dupCount: number = this.countImportStatus('副本');
+    const skipCount: number = this.countImportStatus('跳过');
+    const parts: string[] = [];
+    parts.push(`新增 ${addCount}`);
+    parts.push(`更新 ${updCount}`);
+    parts.push(`已存在 ${existCount}`);
+    if (dupCount > 0) {
+      parts.push(`副本 ${dupCount}`);
+    }
+    if (skipCount > 0) {
+      parts.push(`跳过 ${skipCount}`);
+    }
+    const skipped: string = invalidSkipped > 0 ? `，跳过 ${invalidSkipped} 条无效项` : '';
+    this.importSummaryText = `共 ${this.pendingImportRules.length} 条：${parts.join(' / ')}${skipped}`;
   }
 
   private countImportStatus(status: string): number {
@@ -476,7 +527,7 @@ export class ReplaceRuleViewModel {
     }
     const items: ReplaceRuleImportItem[] = this.importItems.slice();
     const item: ReplaceRuleImportItem = items[index];
-    const next: ReplaceRuleImportItem = new ReplaceRuleImportItem(item.rule, item.status);
+    const next: ReplaceRuleImportItem = new ReplaceRuleImportItem(item.rule, item.status, item.targetName);
     next.selected = !item.selected;
     items[index] = next;
     this.importItems = items;
@@ -487,7 +538,7 @@ export class ReplaceRuleViewModel {
     const items: ReplaceRuleImportItem[] = [];
     for (let i = 0; i < this.importItems.length; i++) {
       const src: ReplaceRuleImportItem = this.importItems[i];
-      const next: ReplaceRuleImportItem = new ReplaceRuleImportItem(src.rule, src.status);
+      const next: ReplaceRuleImportItem = new ReplaceRuleImportItem(src.rule, src.status, src.targetName);
       next.selected = selected;
       items.push(next);
     }
@@ -519,8 +570,16 @@ export class ReplaceRuleViewModel {
       if (!item.selected) {
         continue;
       }
-      if (item.status === '新增') {
-        toInsert.push(item.rule);
+      if (item.status === '新增' || item.status === '副本') {
+        // 副本：改名后作为新规则插入，id 仍交给数据库自增（不沿用导出机的 id）
+        const row: ReplaceRuleRow = item.status === '副本'
+          ? ReplaceRuleViewModel.withName(item.rule, item.targetName)
+          : item.rule;
+        row.id = 0;
+        toInsert.push(row);
+        continue;
+      }
+      if (item.status === '跳过') {
         continue;
       }
       // 更新 / 已存在：找到库里同名那条的 id

@@ -174,20 +174,48 @@ export function parseReplaceRulesJson(text: string): ReplaceRuleParseResult {
   return out;
 }
 
+/**
+ * 同名规则的处理方式（对齐书源 BookSourceMergeMode）。
+ * 替换规则没有 url 那种天然主键，判重只能按 name，因此三种模式语义是：
+ * - OVERWRITE：同名就覆盖（默认，现有行为）
+ * - SKIP：同名就跳过不导入
+ * - DUPLICATE：同名则改名「原名(副本)」作为新规则插入，原有规则不动
+ */
+export enum ReplaceRuleMergeMode {
+  OVERWRITE = 0,
+  SKIP = 1,
+  DUPLICATE = 2
+}
+
 /** 导入预览的一条（对齐书源页 SourceImportItem 的 New/Update/Existing 分类） */
 export class ReplaceRuleImportItem {
   rule: ReplaceRuleRow;
   name: string = '';
-  /** '新增' | '更新' | '已存在' */
+  /** '新增' | '更新' | '已存在' | '跳过' | '副本' */
   status: string = '';
+  /** 副本模式下的落库名字（与原名不同）；其他模式等于 rule.name */
+  targetName: string = '';
   selected: boolean = false;
 
-  constructor(rule: ReplaceRuleRow, status: string) {
+  constructor(rule: ReplaceRuleRow, status: string, targetName: string = '') {
     this.rule = rule;
     this.name = rule.name;
     this.status = status;
-    this.selected = status !== '已存在';
+    this.targetName = targetName.length > 0 ? targetName : rule.name;
+    this.selected = status !== '已存在' && status !== '跳过';
   }
+}
+
+/** 副本命名：base → base(副本) → base(副本2)…，避开已占用的名字 */
+export function makeCopyRuleName(base: string, takenNames: Set<string>): string {
+  let candidate: string = `${base}(副本)`;
+  let seq: number = 2;
+  while (takenNames.has(candidate)) {
+    candidate = `${base}(副本${seq})`;
+    seq++;
+  }
+  takenNames.add(candidate);
+  return candidate;
 }
 
 /**
@@ -197,8 +225,14 @@ export class ReplaceRuleImportItem {
  * lastUpdateTime 字段（书源才有），拿不到可靠的新旧判断，只能比内容 ——
  * 内容有变化才值得默认勾上「更新」，完全一样就归到「已存在」默认不勾。
  */
-export function buildImportPreview(parsed: ReplaceRuleRow[], existing: ReplaceRuleRow[]): ReplaceRuleImportItem[] {
+export function buildImportPreview(parsed: ReplaceRuleRow[], existing: ReplaceRuleRow[],
+  mode: ReplaceRuleMergeMode = ReplaceRuleMergeMode.OVERWRITE): ReplaceRuleImportItem[] {
   const out: ReplaceRuleImportItem[] = [];
+  // 副本命名要避开库里已有名字，也避开本批次已经生成的副本名
+  const takenNames: Set<string> = new Set<string>();
+  for (let j = 0; j < existing.length; j++) {
+    takenNames.add(existing[j].name);
+  }
   for (let i = 0; i < parsed.length; i++) {
     const rule: ReplaceRuleRow = parsed[i];
     let match: ReplaceRuleRow | null = null;
@@ -210,15 +244,24 @@ export function buildImportPreview(parsed: ReplaceRuleRow[], existing: ReplaceRu
       }
     }
     let status: string = '新增';
+    let targetName: string = rule.name;
     if (match !== null) {
-      const same: boolean = match.pattern === rule.pattern
-        && match.replacement === rule.replacement
-        && match.group === rule.group
-        && match.isRegex === rule.isRegex
-        && match.isEnabled === rule.isEnabled;
-      status = same ? '已存在' : '更新';
+      if (mode === ReplaceRuleMergeMode.SKIP) {
+        status = '跳过';
+      } else if (mode === ReplaceRuleMergeMode.DUPLICATE) {
+        // 副本：改名后作为新规则插入，原有不动
+        status = '副本';
+        targetName = makeCopyRuleName(rule.name, takenNames);
+      } else {
+        const same: boolean = match.pattern === rule.pattern
+          && match.replacement === rule.replacement
+          && match.group === rule.group
+          && match.isRegex === rule.isRegex
+          && match.isEnabled === rule.isEnabled;
+        status = same ? '已存在' : '更新';
+      }
     }
-    out.push(new ReplaceRuleImportItem(rule, status));
+    out.push(new ReplaceRuleImportItem(rule, status, targetName));
   }
   return out;
 }
