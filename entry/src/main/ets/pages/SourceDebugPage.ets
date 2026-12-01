@@ -49,9 +49,10 @@ function resolveColors(): Md3ColorScheme {
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
 }
 
-/** 调试页参数：从书源管理/订阅源管理跳进来时带上 type */
+/** 调试页参数：从书源管理/订阅源管理跳进来时带上 type；编辑页「调试此书源」额外带 sourceUrl 用于预选 */
 class DebugParams {
   type: string = 'book';
+  sourceUrl: string = '';
 }
 
 /** 选源列表项 */
@@ -87,11 +88,18 @@ struct SourceDebugPage {
   private rssSources: RssSource[] = [];
   private bookDao: BookSourceDao | null = null;
   private rssDao: RssSourceDao | null = null;
+  /** 编辑页「调试此书源」传入的目标源 URL，用于加载后自动预选 */
+  private targetSourceUrl: string = '';
 
   aboutToAppear(): void {
     const params = router.getParams() as DebugParams;
-    if (params !== undefined && params !== null && params.type !== undefined && params.type.length > 0) {
-      this.activeTab = params.type;
+    if (params !== undefined && params !== null) {
+      if (params.type !== undefined && params.type.length > 0) {
+        this.activeTab = params.type;
+      }
+      if (params.sourceUrl !== undefined && params.sourceUrl.length > 0) {
+        this.targetSourceUrl = params.sourceUrl;
+      }
     }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.bookDao = new BookSourceDao(store);
@@ -133,6 +141,15 @@ struct SourceDebugPage {
     }
     this.picks = out;
     this.selectedIndex = out.length > 0 ? 0 : -1;
+    // 编辑页带 sourceUrl 进来时自动预选该源（若不在当前 Tab 列表里则保持默认）
+    if (this.targetSourceUrl.length > 0) {
+      for (let i = 0; i < out.length; i++) {
+        if (out[i].url === this.targetSourceUrl) {
+          this.selectedIndex = i;
+          break;
+        }
+      }
+    }
   }
 
   private switchTab(t: string): void {

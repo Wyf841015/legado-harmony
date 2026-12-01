@@ -94,6 +94,9 @@ struct SourceLoginPage {
   /** 登录对象类型：'book' = 书源（默认）/ 'rss' = 订阅源 */
   @State private loginType: string = 'book';
 
+  /** 编辑页「登录」传入的目标源 URL（sourceKey），用于加载后自动打开该源登录 */
+  private targetSourceUrl: string = '';
+
   /** 刚打开过登录页、回来后需要跑 loginCheckJs 的源 URL */
   private pendingCheckUrl: string = '';
   private pendingCheckJs: string = '';
@@ -154,6 +157,11 @@ struct SourceLoginPage {
       if (typeof t === 'string' && (t as string).length > 0) {
         this.loginType = t as string;
       }
+      // 编辑页「登录」用 sourceKey 传书源 URL；也兼容 sourceUrl
+      const key: ESObject = record['sourceKey'] !== undefined ? record['sourceKey'] : record['sourceUrl'];
+      if (typeof key === 'string' && (key as string).length > 0) {
+        this.targetSourceUrl = key as string;
+      }
     }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new BookSourceDao(store);
@@ -197,13 +205,37 @@ struct SourceLoginPage {
         rows.push(new LoginRow(s.bookSourceName, s.bookSourceUrl, loginUrl, s.enabled, has, len,
         s.loginCheckJs, s.loginUi));
       }
-      this.rows = rows;
+      this.rows = this.pinTargetRow(rows);
     } catch (raw) {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
       this.rows = [];
     } finally {
       this.isLoading = false;
     }
+  }
+
+  /** 编辑页带目标源 URL 进来时，把该源置顶，方便直接进入登录 */
+  private pinTargetRow(rows: LoginRow[]): LoginRow[] {
+    if (this.targetSourceUrl.length === 0) {
+      return rows;
+    }
+    let hit: number = -1;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].url === this.targetSourceUrl) {
+        hit = i;
+        break;
+      }
+    }
+    if (hit <= 0) {
+      return rows;
+    }
+    const out: LoginRow[] = [rows[hit]];
+    for (let i = 0; i < rows.length; i++) {
+      if (i !== hit) {
+        out.push(rows[i]);
+      }
+    }
+    return out;
   }
 
   /** 订阅源登录行（字段与书源同构：名字/地址/loginUrl/启用/是否已有 cookie） */
