@@ -1250,8 +1250,6 @@ export struct ReadAloudPage {
     .navBarWidth('100%')
   }
 
-  /* ── 顶栏 ── */
-  @Builder
   /* ── 没有引擎时的空态 ── */
   @Builder
   emptyEngineView() {
@@ -1340,6 +1338,10 @@ export struct ReadAloudPage {
         .margin({ top: 8 })
         .maxLines(6)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        // 固定 6 行高度：段文本长短不一时卡片高度恒定。
+        // 高度会变时，播放中每换一段就把下方滑块上下顶一次，正在拖拽的手势会被中断
+        // —— 真机表现就是「播放时音量和语速拖不动，暂停后能拖」。
+        .height(BODY_FONT_SIZE * 1.8 * 6)
 
       // 段内播放进度（很细，只表示「这一句念到哪」）
       Progress({ value: this.audioRatio * 100, total: 100, type: ProgressType.Linear })

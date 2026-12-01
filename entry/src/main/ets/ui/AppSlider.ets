@@ -367,6 +367,7 @@ export struct AppSlider {
     if (!this.isEnabled) {
       return;
     }
+    console.info(`[AppSlider] drag-start '${this.title}' w=${Math.round(this.measuredWidth())}`);
     this.dragStartValue = this.value;
     this.setDragging(true);
   }
@@ -397,6 +398,7 @@ export struct AppSlider {
       return;
     }
     const width: number = this.measuredWidth();
+    console.info(`[AppSlider] tap '${this.title}' x=${Math.round(x)} w=${Math.round(width)}`);
     if (width <= 0) {
       return;
     }

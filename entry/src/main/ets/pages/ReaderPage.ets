@@ -17,7 +17,6 @@
  * 因此本页**不使用 Scroller**：进度靠 ViewModel 累计 onScroll 的增量，
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
-import { common } from '@kit.AbilityKit';
 import { batteryInfo } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
@@ -70,6 +69,12 @@ import { PageCurlGeometry } from '../core/PageCurlGeometry';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
+import { ReadAloudSession, PageAloudListener } from '../playback/ReadAloudWiring';
+import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
+import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
+import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
+import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from '../playback/MediaSessionBridge';
+import { common } from '@kit.AbilityKit';
 import { HighlightSpan } from '../core/HighlightSpans';
 import {
   HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_STRIKE
@@ -318,6 +323,36 @@ export struct ReaderPage {
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   /** 菜单默认收起，点屏幕中央（TapGesture）即可唤出 */
   @State menuVisible: boolean = false;
+  /* ── 页内朗读（不跳独立播放页：会话、控制条、划线都在阅读页完成） ── */
+  /** 朗读会话；null = 本页没在朗读 */
+  private aloudSession: ReadAloudSession | null = null;
+  /** 是否已启动朗读（决定浮动按钮是否显示） */
+  @State private aloudActive: boolean = false;
+  /** 是否正在播（浮动按钮图标与播放/暂停切换用） */
+  @State private aloudPlaying: boolean = false;
+  /** 当前朗读段落文本（正文划线依据） */
+  @State private aloudText: string = '';
+  /** 控制条是否展开 */
+  @State private aloudPanelOpen: boolean = false;
+  /** 浮动按钮拖拽偏移（相对初始右下角位置） */
+  @State private fabOffsetX: number = 0;
+  @State private fabOffsetY: number = 0;
+  /** 拖动开始时的偏移基准 */
+  private fabStartX: number = 0;
+  private fabStartY: number = 0;
+  /** 浮动按钮刚拖完的时间戳：拖拽结束系统会补发一次点击，要忽略 */
+  private fabDragEndAt: number = 0;
+  /** 朗读倍速（控制条里可调，改动对下一段生效） */
+  @State private aloudSpeed: number = 1.0;
+  /** 朗读错误（显示在控制条下方，不弹 Toast 打断阅读） */
+  @State private aloudError: string = '';
+  /**
+   * 媒体会话：熄屏/切后台能不能继续播，取决于系统是否认这里是"媒体播放"。
+   * 没有它时真机表现是「熄屏 30 秒后朗读停住」（实测：熄屏 3 分钟无新合成）。
+   */
+  private aloudMedia: MediaSessionBridge = new MediaSessionBridge();
+  /** 上一次写进锁屏卡片的章节名（只在换章时重写元数据） */
+  private aloudMediaChapter: string = '';
   /* 沉浸阅读时顶栏永久隐藏，时间和电量只能靠底栏自己画（参考微信读书的底栏信息条） */
   /* ── 真分页（按官方「阅读器翻页」最佳实践：Stack 三层 + translate） ── */
   @State private pages: Pages = [];
@@ -444,6 +479,10 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 离开阅读页：朗读必须停（否则会在别的页面背后继续念，用户找不到关的地方）
+    if (this.aloudSession !== null) {
+      this.stopReadAloud();
+    }
     // 离开阅读页必须关掉常亮，否则系统会一直被这条请求占着
     if (this.keepScreenOn) {
       window.getLastWindow(getContext(this)).then((win: window.Window): void => {
@@ -2392,20 +2431,446 @@ export struct ReaderPage {
     });
   }
 
-  private openReadAloud(): void {
+  /* ══════════════ 页内朗读（会话 / 控制条 / 划线） ══════════════ */
+
+  /**
+   * 在阅读页内启动朗读（不再跳独立的播放页）。
+   *
+   * 会话复用 playback/ReadAloudWiring 的 ReadAloudSession —— 合成、缓存、预取、
+   * 跨章都在那里，这里只做「页面绑定」：状态回调 → @State，位置回调 → 划线文本。
+   */
+  private async openReadAloud(): Promise<void> {
     if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('书籍信息还没加载好，稍后再试');
       return;
     }
-    const params: Record<string, ESObject> = {
-      'bookUrl': this.vm.bookUrl,
-      'chapterIndex': this.vm.chapterIndex,
-      'segmentIndex': 0
+    if (this.aloudSession !== null) {
+      // 已在朗读：菜单里的入口当「显示控制条」用，避免重复建会话（会双声）
+      this.aloudPanelOpen = true;
+      return;
+    }
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    await store.load();
+    await store.ensureSystemEngine();
+    const engine: TtsEngineConfig | null = store.selected();
+    if (engine === null) {
+      ToastHelper.short('还没有可用的朗读引擎，去「朗读设置」里选一个');
+      return;
+    }
+    const listener: PageAloudListener = new PageAloudListener();
+    listener.onStateCb = (state: ReadAloudState): void => {
+      this.aloudPlaying = state === ReadAloudState.PLAYING;
+      if (state === ReadAloudState.STOPPED) {
+        this.aloudPlaying = false;
+      }
+      this.syncAloudMediaState(state);
     };
-    const options: router.RouterOptions = { url: 'pages/ReadAloudPage', params: params };
-    router.pushUrl(options).catch((raw: ESObject): void => {
-      ToastHelper.short('打开朗读失败：' + `${raw}`);
+    listener.onPositionCb = (position: ReadAloudPosition): void => {
+      this.aloudText = position.text;
+      this.pushAloudMediaMetadata(position.chapterTitle);
+      // 跟读：朗读走到别的章/别的页时，阅读区跟过去，否则划线漂在看不见的地方
+      this.followAloudPosition(position).catch((raw: ESObject): void => {
+        console.warn('[ReaderPage] 跟读翻页失败: ' + `${raw}`);
+      });
+    };
+    listener.onErrorCb = (message: string): void => {
+      this.aloudError = TtsEngineStore.sanitize(message, engine);
+      this.aloudPlaying = false;
+    };
+    const session: ReadAloudSession = new ReadAloudSession(listener);
+    this.aloudSession = session;
+    this.aloudError = '';
+    const opened: boolean = await session.openBook(this.vm.bookUrl);
+    if (!opened) {
+      this.stopReadAloud();
+      this.aloudError = session.lastError().length > 0 ? session.lastError() : '打开书籍失败';
+      ToastHelper.short(this.aloudError);
+      return;
+    }
+    this.aloudActive = true;
+    this.aloudPanelOpen = true;
+    const started: boolean = await session.start(engine, this.vm.chapterIndex, 0,
+      this.aloudSpeed, engine.defaultVoice());
+    if (!started) {
+      this.aloudError = session.lastError().length > 0 ? session.lastError() : '这一章没有可朗读的正文';
+      this.aloudPlaying = false;
+      return;
+    }
+    this.aloudPlaying = session.isPlaying();
+    await this.setupAloudMedia();
+  }
+
+  /* ── 媒体会话：锁屏 / 耳机 / 通知中心的播控与后台保活 ── */
+
+  /**
+   * 建立并激活媒体会话。
+   *
+   * 这一步不是"顺手接个播控"：系统按「有没有活跃音频会话」判断能否在后台继续跑，
+   * 只有 module.json5 的 audioPlayback 声明是不够的（实测熄屏后朗读会停）。
+   */
+  private async setupAloudMedia(): Promise<void> {
+    if (this.aloudMedia.isActive()) {
+      return;
+    }
+    const hooks: MediaSessionHooks = new MediaSessionHooks();
+    hooks.onPlay = (): void => {
+      if (!this.aloudPlaying) {
+        this.toggleReadAloud();
+      }
+    };
+    hooks.onPause = (): void => {
+      if (this.aloudPlaying) {
+        this.toggleReadAloud();
+      }
+    };
+    hooks.onStop = (): void => {
+      this.stopReadAloud();
+    };
+    hooks.onNext = (): void => {
+      this.stepReadAloud(true);
+    };
+    hooks.onPrevious = (): void => {
+      this.stepReadAloud(false);
+    };
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const ok: boolean = await this.aloudMedia.start(context, hooks);
+    if (!ok) {
+      console.warn('[ReaderPage] 媒体会话建立失败: ' + this.aloudMedia.lastError());
+      return;
+    }
+    this.aloudMediaChapter = '';
+    await this.pushAloudMediaMetadata(this.vm.chapterTitle);
+    await this.syncAloudMediaState(this.aloudPlaying ? ReadAloudState.PLAYING : ReadAloudState.IDLE);
+  }
+
+  /** 锁屏卡片标题（书名 + 章节名）；章节没变就不重复写 */
+  private async pushAloudMediaMetadata(chapterTitle: string): Promise<void> {
+    if (!this.aloudMedia.isActive() || chapterTitle.length === 0
+      || chapterTitle === this.aloudMediaChapter) {
+      return;
+    }
+    this.aloudMediaChapter = chapterTitle;
+    await this.aloudMedia.setMetadata(this.vm.bookUrl, this.vm.bookName, chapterTitle);
+  }
+
+  /** 播放态同步到系统 */
+  private async syncAloudMediaState(state: ReadAloudState): Promise<void> {
+    if (!this.aloudMedia.isActive()) {
+      return;
+    }
+    let mapped: MediaPlaybackState = MediaPlaybackState.STOPPED;
+    if (state === ReadAloudState.PLAYING) {
+      mapped = MediaPlaybackState.PLAYING;
+    } else if (state === ReadAloudState.PAUSED) {
+      mapped = MediaPlaybackState.PAUSED;
+    }
+    await this.aloudMedia.setState(mapped, 0, this.aloudSpeed);
+  }
+
+  /** 播放 / 暂停 */
+  private async toggleReadAloud(): Promise<void> {
+    const session: ReadAloudSession | null = this.aloudSession;
+    if (session === null) {
+      return;
+    }
+    await session.toggle();
+    this.aloudPlaying = session.isPlaying();
+  }
+
+  /** 上一段 / 下一段 */
+  private async stepReadAloud(forward: boolean): Promise<void> {
+    const session: ReadAloudSession | null = this.aloudSession;
+    if (session === null) {
+      return;
+    }
+    if (forward) {
+      await session.next();
+    } else {
+      await session.previous();
+    }
+    this.aloudPlaying = session.isPlaying();
+  }
+
+  /** 停止并清理（控制条的关闭按钮 / 页面销毁） */
+  private stopReadAloud(): void {
+    const session: ReadAloudSession | null = this.aloudSession;
+    this.aloudSession = null;
+    this.aloudActive = false;
+    this.aloudPlaying = false;
+    this.aloudPanelOpen = false;
+    this.aloudText = '';
+    if (session !== null) {
+      session.stop();
+      session.release().catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 释放朗读会话失败: ' + `${raw}`);
+      });
+    }
+    this.aloudMediaChapter = '';
+    this.aloudMedia.destroy().catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 释放媒体会话失败: ' + `${raw}`);
     });
+  }
+
+  /** 倍速调整（对下一段生效，与朗读页口径一致） */
+  private onAloudSpeedChange(value: number): void {
+    const next: number = value < 0.5 ? 0.5 : (value > 2.0 ? 2.0 : value);
+    this.aloudSpeed = next;
+    const session: ReadAloudSession | null = this.aloudSession;
+    if (session !== null) {
+      session.setSpeed(next);
+    }
+  }
+
+  /** 朗读设置：引擎/音色/试听在引擎页，音色下载也在那里 */
+  private openAloudSettings(): void {
+    router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开朗读设置失败：' + `${raw}`);
+    });
+  }
+
+  /** 该段落是否正在被朗读（正文划线依据） */
+  private isAloudParagraph(paragraph: string): boolean {
+    const spoken: string = this.aloudText.trim();
+    if (spoken.length === 0 || paragraph.length === 0) {
+      return false;
+    }
+    // 朗读段是按句切的，正文段是整段：用「包含」判断即可（同一段可能跨两句）
+    return paragraph.indexOf(spoken) >= 0;
+  }
+
+  /**
+   * 朗读位置 → 阅读页位置（跟读）。
+   *
+   * 只在「朗读的那一段不在当前页」时才翻，避免用户手动翻到别处看时被强行拽回。
+   * 跨章时先切章再定位（loadChapter 只换数据，必须补 afterChapterLoaded 才会重新分页）。
+   */
+  private async followAloudPosition(position: ReadAloudPosition): Promise<void> {
+    const spoken: string = position.text.trim();
+    if (spoken.length === 0) {
+      return;
+    }
+    if (position.chapterIndex >= 0 && position.chapterIndex !== this.vm.chapterIndex) {
+      await this.vm.loadChapter(position.chapterIndex, false);
+      this.afterChapterLoaded();
+    }
+    const idx: number = this.aloudParagraphIndex(spoken);
+    if (idx < 0) {
+      return;
+    }
+    const page: number = this.pageIndexAtCharPos(this.charPosOfParagraph(idx));
+    if (page === this.pageIndex) {
+      return;
+    }
+    this.pageIndex = page;
+    this.contentTick++;
+    // 每页内容是独立的一屏（Scroll 里只放当前页），所以翻页后是滚回 0，
+    // 不是滚到 page*viewportHeight —— 后者会把新页滚出可视区，顶部出现半截文字。
+    setTimeout((): void => {
+      this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    }, 40);
+  }
+
+  /** 朗读的那句话落在第几段（找不到返回 -1） */
+  private aloudParagraphIndex(spoken: string): number {
+    const list: string[] = this.vm.paragraphs;
+    for (let i: number = 0; i < list.length; i++) {
+      if (list[i].indexOf(spoken) >= 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** 段落起始字符偏移（分页按字符位置切，定位页号要用） */
+  private charPosOfParagraph(index: number): number {
+    const list: string[] = this.vm.paragraphs;
+    let pos: number = 0;
+    for (let i: number = 0; i < index && i < list.length; i++) {
+      pos += list[i].length;
+    }
+    return pos;
+  }
+
+  /* ══════════════ 页内朗读 UI ══════════════ */
+
+  /** 浮动朗读按钮（可拖动；点一下展开控制条） */
+  @Builder
+  aloudFab() {
+    Column() {
+      Text(this.aloudPlaying ? '❙❙' : '▶')
+        .fontSize(20)
+        .fontColor(Color.White)
+    }
+    .width(56)
+    .height(56)
+    .borderRadius(28)
+    .backgroundColor(this.vm.accentColor())
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .shadow({ radius: 8, color: '#33000000' })
+    .position({ x: this.fabX(), y: this.fabY() })
+    .onClick((): void => {
+      // 拖完松手会补发一次 click，不拦的话「拖到新位置」会顺手把控制条开关一次
+      if (Date.now() - this.fabDragEndAt < 300) {
+        return;
+      }
+      this.aloudPanelOpen = !this.aloudPanelOpen;
+    })
+    .gesture(
+      PanGesture({ fingers: 1 })
+        .onActionStart((): void => {
+          this.fabStartX = this.fabOffsetX;
+          this.fabStartY = this.fabOffsetY;
+        })
+        .onActionUpdate((event: GestureEvent): void => {
+          this.fabOffsetX = this.fabStartX + event.offsetX;
+          this.fabOffsetY = this.fabStartY + event.offsetY;
+        })
+        .onActionEnd((): void => {
+          this.clampFab();
+          this.fabDragEndAt = Date.now();
+        })
+        .onActionCancel((): void => {
+          this.clampFab();
+          this.fabDragEndAt = Date.now();
+        })
+    )
+  }
+
+  /** 浮动按钮 x（贴右边，可拖） */
+  private fabX(): number {
+    const width: number = this.viewportWidth > 0 ? this.viewportWidth : FALLBACK_VIEWPORT_WIDTH;
+    return width - 56 - 16 + this.fabOffsetX;
+  }
+
+  /** 浮动按钮 y（初始在屏幕下方三分之一处，避开底栏） */
+  private fabY(): number {
+    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
+    return height * 0.62 + this.fabOffsetY;
+  }
+
+  /** 拖出边界后夹回来（不夹会让按钮拖丢，用户找不回来） */
+  private clampFab(): void {
+    const width: number = this.viewportWidth > 0 ? this.viewportWidth : FALLBACK_VIEWPORT_WIDTH;
+    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
+    const minX: number = -width + 56 + 32;
+    const maxX: number = -16;
+    if (this.fabOffsetX > maxX) {
+      this.fabOffsetX = maxX;
+    }
+    if (this.fabOffsetX < minX) {
+      this.fabOffsetX = minX;
+    }
+    const minY: number = -height * 0.62 + 60;
+    const maxY: number = height * 0.30;
+    if (this.fabOffsetY > maxY) {
+      this.fabOffsetY = maxY;
+    }
+    if (this.fabOffsetY < minY) {
+      this.fabOffsetY = minY;
+    }
+  }
+
+  /** 展开的朗读控制条 */
+  @Builder
+  aloudControlBar() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text(this.aloudError.length > 0 ? this.aloudError : '正在朗读')
+          .fontSize(12)
+          .fontColor(this.aloudError.length > 0 ? '#E5484D' : this.vm.secondaryColor())
+          .layoutWeight(1)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text('关闭')
+          .fontSize(12)
+          .fontColor(this.vm.accentColor())
+          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+          .onClick((): void => {
+            this.stopReadAloud();
+          })
+      }
+      .width('100%')
+
+      Row({ space: 4 }) {
+        this.aloudBarButton('prev', (): void => {
+          this.stepReadAloud(false);
+        })
+        this.aloudBarButton('play', (): void => {
+          this.toggleReadAloud();
+        })
+        this.aloudBarButton('next', (): void => {
+          this.stepReadAloud(true);
+        })
+        this.aloudBarButton('settings', (): void => {
+          this.openAloudSettings();
+        })
+        Blank()
+      }
+      .width('100%')
+
+      Row() {
+        Text('语速')
+          .fontSize(12)
+          .fontColor(this.vm.secondaryColor())
+        AppSlider({
+          value: $aloudSpeed,
+          min: 0.5,
+          max: 2.0,
+          step: 0.1,
+          showBubble: false,
+          onChange: (e: SliderChangeEvent): void => {
+            this.onAloudSpeedChange(e.value);
+          },
+        })
+          .layoutWeight(1)
+        Text(this.aloudSpeed.toFixed(1) + 'x')
+          .fontSize(12)
+          .fontColor(this.vm.accentColor())
+      }
+      .width('100%')
+    }
+    .width(this.viewportWidth > 0 ? this.viewportWidth - 32 : 320)
+    .padding(12)
+    // 用不透明的阅读底色而不是 panelColor（后者是 0xD9 半透明的"毛玻璃"，
+    // 浮在正文上时字会和正文叠在一起，真机上看着很脏）
+    .backgroundColor(this.vm.backgroundColor())
+    .borderRadius(16)
+    .border({ width: 1, color: this.vm.dividerColor() })
+    .shadow({ radius: 12, color: '#33000000' })
+    .position({ x: 16, y: this.aloudBarY() })
+  }
+
+  /**
+   * 一个方块按钮（控制条里用）。
+   *
+   * 传的是 kind 而不是显示文本：@Builder 的**值参数不参与刷新**，
+   * 直接把 label 传进来时播放/暂停图标永远停在初始那个（真机踩过，与分组 Chip 高亮同一个坑）。
+   */
+  @Builder
+  aloudBarButton(kind: string, action: () => void) {
+    Text(kind === 'play' ? (this.aloudPlaying ? '❙❙' : '▶')
+      : (kind === 'prev' ? '⏮' : (kind === 'next' ? '⏭' : '⚙')))
+      .fontSize(16)
+      .fontColor(this.vm.textColor())
+      .width(44)
+      .height(44)
+      .textAlign(TextAlign.Center)
+      .borderRadius(22)
+      .backgroundColor(this.vm.dividerColor())
+      .onClick(action)
+  }
+
+  /** 控制条 y：按钮上方；空间不够就挪到下面 */
+  private aloudBarY(): number {
+    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
+    const fab: number = height * 0.62 + this.fabOffsetY;
+    const barHeight: number = 150;
+    const above: number = fab - barHeight - 12;
+    if (above > 80) {
+      return above;
+    }
+    return fab + 56 + 12;
   }
 
   private openToc(): void {
@@ -2666,6 +3131,11 @@ export struct ReaderPage {
       .letterSpacing(this.vm.bodyLetterSpacing())
       .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
       .fontFamily(this.vm.fontFamily)
+      // 正在朗读的这一段加下划线（参考项目也是"念到哪划到哪"，比整段变色干扰小）
+      .decoration({
+        type: this.isAloudParagraph(paragraph) ? TextDecorationType.Underline : TextDecorationType.None,
+        color: this.vm.accentColor()
+      })
       .copyOption(CopyOptions.LocalDevice)
       .onTextSelectionChange((start: number, end: number): void => {
         this.onParagraphSelected(paragraph, start, end);
@@ -4077,6 +4547,14 @@ export struct ReaderPage {
         .justifyContent(FlexAlign.Center)
         .backgroundColor(Color.Black)
         .opacity(0.92)
+      }
+
+      // ②.6 页内朗读：浮动按钮 + 展开控制条（不跳独立播放页，会话就在本页）
+      if (this.aloudActive) {
+        if (this.aloudPanelOpen) {
+          this.aloudControlBar()
+        }
+        this.aloudFab()
       }
 
       // ②' 护眼叠加层：盖在正文上、菜单下，且**不吃点击**（hitTest Transparent）

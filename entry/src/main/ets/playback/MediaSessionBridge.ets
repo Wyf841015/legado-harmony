@@ -17,6 +17,8 @@
 import { avSession } from '@kit.AVSessionKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { wantAgent } from '@kit.AbilityKit';
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 
 /** 页面注入的播控回调（对应锁屏/耳机/通知中心的按钮） */
 export class MediaSessionHooks {
@@ -53,6 +55,16 @@ export class MediaSessionBridge {
   private stopCb: (() => void) | null = null;
   private nextCb: ((info: avSession.CommandInfo) => void) | null = null;
   private prevCb: ((info: avSession.CommandInfo) => void) | null = null;
+  /**
+   * 是否已申请到长时任务。
+   *
+   * 只声明 module.json5 的 backgroundModes **不够**：不申请长时任务时，
+   * 系统会在熄屏后把应用判成「静默后台播放」直接冻结 —— 真机日志：
+   * `FROZEN_BY_SILENT_PLAYBACK` / `DOZE_BY_SILENT_PLAYBACK`（约熄屏 30 秒后）。
+   */
+  private keepAlive: boolean = false;
+  /** 申请长时任务用的上下文（stopBackgroundRunning 需要同一个 Context） */
+  private context: common.UIAbilityContext | null = null;
 
   /** 最近一次失败原因（空 = 没有失败） */
   lastError(): string {
@@ -100,6 +112,8 @@ export class MediaSessionBridge {
       await created.activate();
       this.session = created;
       this.errorText = '';
+      // 会话建好后再申请长时任务：顺序反了的话，系统会先因"无音频会话"拒绝
+      await this.startKeepAlive(context);
       return true;
     } catch (raw) {
       // 媒体会话拿不到不影响朗读本身，只记原因
@@ -181,11 +195,58 @@ export class MediaSessionBridge {
     this.stopCb = null;
     this.nextCb = null;
     this.prevCb = null;
+    await this.stopKeepAlive();
     try {
       await session.deactivate();
       await session.destroy();
     } catch (raw) {
       this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+  }
+
+  /**
+   * 申请音频播放长时任务。
+   * 失败只降级（前台朗读仍可用），原因记 lastError 供排查。
+   */
+  private async startKeepAlive(context: common.UIAbilityContext): Promise<void> {
+    if (this.keepAlive) {
+      return;
+    }
+    try {
+      const info: wantAgent.WantAgentInfo = {
+        wants: [{
+          bundleName: context.abilityInfo.bundleName,
+          abilityName: context.abilityInfo.name
+        }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 0
+      };
+      this.context = context;
+      const agent = await wantAgent.getWantAgent(info);
+      await backgroundTaskManager.startBackgroundRunning(context,
+        backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, agent);
+      this.keepAlive = true;
+    } catch (raw) {
+      this.errorText = '申请音频长时任务失败：' + MediaSessionBridge.reasonOf(raw);
+      console.warn('[MediaSessionBridge] ' + this.errorText);
+    }
+  }
+
+  /** 释放长时任务（不释放会一直挂着一条"正在后台播放"通知） */
+  private async stopKeepAlive(): Promise<void> {
+    if (!this.keepAlive) {
+      return;
+    }
+    this.keepAlive = false;
+    const ctx: common.UIAbilityContext | null = this.context;
+    this.context = null;
+    if (ctx === null) {
+      return;
+    }
+    try {
+      await backgroundTaskManager.stopBackgroundRunning(ctx);
+    } catch (raw) {
+      console.warn('[MediaSessionBridge] 释放长时任务失败: ' + MediaSessionBridge.reasonOf(raw));
     }
   }
 
