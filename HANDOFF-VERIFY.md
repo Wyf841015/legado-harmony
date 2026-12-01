@@ -515,3 +515,23 @@ $HDC shell aa force-stop com.hermes.legado
 - **释放**：离开朗读页 → `remove continuous task success, taskId: 116`，不留后台通知。
 - 包：签名包 18273814 bytes / 09:20:42，装机 updateTime 1796088049382（09:20:49）。
 - commit：`2e5ca76`（代码），本文件为对应文档。
+
+### 11.4 修复：跨页划线不及时 / 跟读翻页错位（09:27–09:40，commit `615825c`）
+- 现象：朗读时段落跨页，划线慢半拍、有时不出现，翻页跟不上。
+- 根因：
+  1. `followAloudPosition` 用 `spoken` 文本反查段落 + `charPosOfParagraph`（段首位置）算页号。
+     分页器按高度**切开段落**，段首还在上一页时算出的页号==当前页 → 直接 return 不翻页。
+  2. `isAloudParagraph` 用 `paragraph.indexOf(spoken)` 文本包含判断；切分后的单页片段不含
+     完整朗读句（句子可能跨段含 `\n`），匹配失败 → 划线不出现。
+- 修复：
+  - 翻页改用 `position.start`（SpeechSplitter 章内偏移，与分页每段 `length+1` 坐标系一致）
+    直接喂 `pageIndexAtCharPos`；删掉 `aloudParagraphIndex`/`charPosOfParagraph`/`isAloudParagraph`。
+  - 新增 `pageSegRanges`：`repaginate` 后以 `paragraphs.join('\n')` 为标尺、游标顺序 `indexOf`，
+    生成每页每片段的章内 `[start,end)`；`isAloudRange()` 与朗读区间求交判断划线，不受切分影响。
+  - `@State aloudStart/aloudEnd` 驱动划线刷新，开播/停止清区间。
+  - ArkUI 坑：ForEach itemGenerator 内不能写 `const` → 区间取值封装成 `segRangeAt()` 内联调用。
+- **实测（真机）**：诊断日志 `[ALOUD-POS]`/`[ALOUD-FOLLOW]` 显示
+  `start=303 targetPage=1 curPage=0`（旧逻辑此处不翻）→ `start=363 curPage=1` 确认翻页；
+  `start=848 targetPage=3 curPage=2` → `start=898 curPage=3`。三张截图确认跨段/跨页/跨章
+  下划线均正确显示，翻页后命中片段数 `hits>=1`（仅翻页间隙 1 帧 `hits=0`，async 时序无感）。
+  长时任务释放正常、无崩溃。诊断日志保留（info 级）。
