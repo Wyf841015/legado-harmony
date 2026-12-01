@@ -161,6 +161,22 @@ struct BookSourcePage {
 
   /* ═══════════ 生命周期 ═══════════ */
 
+  /** 首次显示紧跟 aboutToAppear，跳过一次，避免开页查两遍库 */
+  private firstShowHandled: boolean = false;
+
+  /**
+   * 从子页返回时刷新。本页是 @Entry 页面，这个钩子由框架调用;
+   * 缺了它就是「在子页改完数据，返回看到的还是旧列表」。
+   * 这里调用的方法与 aboutToAppear 里是同一个，行为一致。
+   */
+  onPageShow(): void {
+    if (!this.firstShowHandled) {
+      this.firstShowHandled = true;
+      return;
+    }
+    this.reload();
+  }
+
   aboutToAppear(): void {
     // 在线体检配置从设置存储读回（不在 VM 构造里读，避免 Node 单测碰 preferences）
     this.vm.initOnlineCheckSettings();

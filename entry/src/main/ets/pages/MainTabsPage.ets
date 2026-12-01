@@ -16,6 +16,7 @@ import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_NAV_FLOAT_RESERVED } from '../theme/HmosTokens';
+import { DataChangeBus } from '../core/DataChangeBus';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -31,6 +32,21 @@ export struct MainTabsPage {
   /* ── 底栏显示与透明度（对照上游 show_bottom_nav / bottom_bar_opacity） ── */
   @State private showBottomNav: boolean = true;
   @State private bottomNavOpacity: number = 100;
+
+  /**
+   * 从任意子页（导入、搜索、书源、设置…）返回主框架时唯一会触发的地方。
+   *
+   * 5 个 Tab 页都是 @Component，冻结在 TabContent 里：
+   * `aboutToAppear` 只在首次创建时跑一次，切 Tab 不重建，它们自己写的
+   * `onPageShow` 也不会被调用。所以「重新可见」这个信号必须由这里下发，
+   * 子页用 @StorageLink 收到后自行决定要不要重新查库。
+   *
+   * 首次进入也会触发一次，但那时各 Tab 的 aboutToAppear 刚跑完，
+   * 子页侧有一次性的首帧跳过来避免重复查询（见各自的 firstShow 标记）。
+   */
+  onPageShow(): void {
+    DataChangeBus.bumpTabRevisible();
+  }
 
   aboutToAppear(): void {
     this.loadNavPrefs();
@@ -101,7 +117,7 @@ export struct MainTabsPage {
       Tabs({ barPosition: BarPosition.End, index: this.activeTab, controller: this.controller }) {
         TabContent() {
           Column() {
-            HomePage()
+            HomePage({ isActive: this.activeTab === 0 })
           }
           .width('100%')
           .height('100%')
@@ -111,7 +127,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            BookshelfPage()
+            BookshelfPage({ isActive: this.activeTab === 1 })
           }
           .width('100%')
           .height('100%')
@@ -121,7 +137,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            DiscoveryPage()
+            DiscoveryPage({ isActive: this.activeTab === 2 })
           }
           .width('100%')
           .height('100%')
@@ -131,7 +147,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            RssPage()
+            RssPage({ isActive: this.activeTab === 3 })
           }
           .width('100%')
           .height('100%')
@@ -141,7 +157,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            MyPage()
+            MyPage({ isActive: this.activeTab === 4 })
           }
           .width('100%')
           .height('100%')
@@ -156,6 +172,9 @@ export struct MainTabsPage {
       .scrollable(false)
       .onChange((index: number) => {
         this.activeTab = index;
+        // 切 Tab 不会重建 TabContent 里的组件，什么生命周期都不触发，
+        // 所以切回来时「数据可能已经旧了」这件事只能在这里通知
+        DataChangeBus.bumpTabRevisible();
       })
       .width('100%')
       .height('100%')

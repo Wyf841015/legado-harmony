@@ -24,6 +24,7 @@
  *     detachGroup 只负责「分组被删掉后把书从该组摘干净」。
  */
 import { relationalStore } from '@kit.ArkData';
+import { DataChangeBus, DataChangeDomain } from '../../core/DataChangeBus';
 import { DbProvider } from '../db/DbProvider';
 import { runStoreTransaction } from '../db/StoreTransaction';
 import {
@@ -522,6 +523,7 @@ export class BookRepository {
           }
         }
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.addBook: ' + reasonOf(raw));
     }
@@ -539,6 +541,7 @@ export class BookRepository {
           await this.bookDao.insert(part);
         }
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.addBooks: ' + reasonOf(raw));
     }
@@ -548,6 +551,7 @@ export class BookRepository {
   async updateBook(book: Book): Promise<void> {
     try {
       await this.bookDao.update([book]);
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.updateBook: ' + reasonOf(raw));
     }
@@ -563,6 +567,7 @@ export class BookRepository {
       for (const part of chunks) {
         await this.bookDao.update(part);
       }
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.updateBooks: ' + reasonOf(raw));
     }
@@ -578,6 +583,7 @@ export class BookRepository {
         await this.chapterDao.delByBook(book.bookUrl);
         await this.bookDao.delete([book]);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.deleteBook: ' + reasonOf(raw));
     }
@@ -598,6 +604,7 @@ export class BookRepository {
           await this.bookDao.delete(part);
         }
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.deleteBooks: ' + reasonOf(raw));
     }
@@ -613,6 +620,7 @@ export class BookRepository {
         }
         await this.bookDao.deleteAll();
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.deleteAllBooks: ' + reasonOf(raw));
     }
@@ -630,6 +638,7 @@ export class BookRepository {
         }
         await this.bookDao.replace(oldBook, newBook);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.replaceBook: ' + reasonOf(raw));
     }
@@ -651,6 +660,7 @@ export class BookRepository {
         }
         await this.bookDao.deleteNotShelfBook();
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.deleteNotShelfBooks: ' + reasonOf(raw));
     }
@@ -721,6 +731,8 @@ export class BookRepository {
   async setReadRecordDisabled(bookUrl: string, disabled: boolean): Promise<Book | null> {
     try {
       await this.bookDao.setReadRecordDisabled(bookUrl, disabled);
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return await this.bookDao.getBook(bookUrl);
     } catch (raw) {
       throw new Error('BookRepository.setReadRecordDisabled: ' + reasonOf(raw));
@@ -743,6 +755,8 @@ export class BookRepository {
         book.latestChapterTime = checkTime;
       }
       await this.bookDao.update([book]);
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return book;
     } catch (raw) {
       throw new Error('BookRepository.markChecked: ' + reasonOf(raw));
@@ -802,6 +816,8 @@ export class BookRepository {
         }
         await this.bookDao.update([book]);
       });
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return book;
     } catch (raw) {
       throw new Error('BookRepository.saveToc: ' + reasonOf(raw));
@@ -833,7 +849,10 @@ export class BookRepository {
       if (bookUrls.length === 0 || groupId <= 0) {
         return 0;
       }
-      return await this.applyGroupBit(bookUrls, groupId, true);
+      const changedCount: number = await this.applyGroupBit(bookUrls, groupId, true);
+      // 写库已完成才广播：先广播再写，观察者可能查到旧数据且不会再有第二次信号
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
+      return changedCount;
     } catch (raw) {
       throw new Error('BookRepository.moveBooksToGroup: ' + reasonOf(raw));
     }
@@ -845,7 +864,9 @@ export class BookRepository {
       if (bookUrls.length === 0 || groupId <= 0) {
         return 0;
       }
-      return await this.applyGroupBit(bookUrls, groupId, false);
+      const changedCount: number = await this.applyGroupBit(bookUrls, groupId, false);
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
+      return changedCount;
     } catch (raw) {
       throw new Error('BookRepository.hideBooksFromGroup: ' + reasonOf(raw));
     }
@@ -880,6 +901,7 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.removeGroup(groupId);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.detachGroup: ' + reasonOf(raw));
     }
@@ -897,6 +919,7 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.setBooksPrivate(bookUrls, hidden);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.setBooksHidden: ' + reasonOf(raw));
     }
@@ -943,6 +966,8 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.update(books);
       });
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return books.length;
     } catch (raw) {
       throw new Error('BookRepository.moveBooksToTop: ' + reasonOf(raw));
@@ -967,6 +992,8 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.update(books);
       });
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return books.length;
     } catch (raw) {
       throw new Error('BookRepository.moveBooksToBottom: ' + reasonOf(raw));
@@ -1010,6 +1037,8 @@ export class BookRepository {
           await this.bookDao.update(changed);
         });
       }
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return changed.length;
     } catch (raw) {
       throw new Error('BookRepository.saveShelfOrder: ' + reasonOf(raw));
@@ -1025,6 +1054,7 @@ export class BookRepository {
       }
       book.order = order;
       await this.bookDao.update([book]);
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.setBookOrder: ' + reasonOf(raw));
     }
@@ -1041,6 +1071,7 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.assignSeries(bookUrls, seriesId, startOrder);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.assignSeries: ' + reasonOf(raw));
     }
@@ -1055,6 +1086,7 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.renameSeries(oldName, newName);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.renameSeries: ' + reasonOf(raw));
     }
@@ -1066,6 +1098,7 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.clearSeries(seriesName);
       });
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
     } catch (raw) {
       throw new Error('BookRepository.clearSeries: ' + reasonOf(raw));
     }
@@ -1135,6 +1168,8 @@ export class BookRepository {
         book.group = groupId;
       }
       await this.addBook(book, chapters);
+
+      DataChangeBus.bump(DataChangeDomain.BOOKS);
       return book;
     } catch (raw) {
       throw new Error('BookRepository.addSearchBook: ' + reasonOf(raw));

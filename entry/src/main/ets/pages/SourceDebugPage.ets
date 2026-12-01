@@ -91,6 +91,22 @@ struct SourceDebugPage {
   /** 编辑页「调试此书源」传入的目标源 URL，用于加载后自动预选 */
   private targetSourceUrl: string = '';
 
+  /** 首次显示紧跟 aboutToAppear，跳过一次，避免开页查两遍库 */
+  private firstShowHandled: boolean = false;
+
+  /**
+   * 从子页返回时刷新。本页是 @Entry 页面，这个钩子由框架调用;
+   * 缺了它就是「在子页改完数据，返回看到的还是旧列表」。
+   * 这里调用的方法与 aboutToAppear 里是同一个，行为一致。
+   */
+  onPageShow(): void {
+    if (!this.firstShowHandled) {
+      this.firstShowHandled = true;
+      return;
+    }
+    this.loadSources();
+  }
+
   aboutToAppear(): void {
     const params = router.getParams() as DebugParams;
     if (params !== undefined && params !== null) {

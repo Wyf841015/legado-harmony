@@ -154,6 +154,51 @@ export struct BookshelfPage {
   /** 显示阅读时长（对照上游 setting.other.showReadTime），默认开 */
   @State private showReadTime: boolean = true;
 
+  /* ── 数据刷新：Tab 内页面拿不到 onPageShow 生命周期，靠数据总线驱动 ──
+   *
+   * 本页是 @Component，冻结在 MainTabsPage 的 TabContent 里：
+   *   · aboutToAppear 只在首次创建时跑一次
+   *   · 自己写的 onPageShow **框架永远不会调用**（那是 @Entry 页面才有的）
+   *   · 切 Tab 时组件不重建，什么生命周期都不触发
+   * 所以「重新可见」只能由 MainTabsPage 广播、这里订阅。
+   */
+  @Prop isActive: boolean = false;
+  @StorageLink('dcb:tabRevisible') @Watch('onTabRevisible') private tabRevisibleVer: number = 0;
+  /** 首次进入时 MainTabsPage 也会广播一次，那时本页 aboutToAppear 刚跑完，跳过 */
+  private firstTabRevisible: boolean = true;
+
+  private onTabRevisible(): void {
+    if (this.firstTabRevisible) {
+      this.firstTabRevisible = false;
+      return;
+    }
+    if (this.isActive) {
+      this.showAgain();
+    }
+  }
+
+  /**
+   * 书架内容变更信号（由 BookRepository 的结构性写入广播）。
+   *
+   * 和上面的「重新可见」互补：
+   *   · 重新可见 —— 覆盖所有「离开再回来」的路径，不依赖任何写入口记得广播
+   *   · 本信号   —— 覆盖「书架正显示着，数据在别处变了」的路径
+   *                （例如后台刷新服务更新书籍、或其他页面直接写库后返回同屏）
+   * 只在当前可见时刷，不可见交给重新可见兜底，避免白查库。
+   */
+  @StorageLink('dcb:books') @Watch('onBooksChanged') private booksVer: number = 0;
+
+  private onBooksChanged(): void {
+    if (this.isActive) {
+      this.reload();
+    }
+  }
+
+  /** 「重新可见」时要做的事（原来写在 onPageShow 里，但那个钩子对 @Component 无效） */
+  private showAgain(): void {
+    this.reload();
+  }
+
   aboutToAppear(): void {
     // 冷启动时 AppStorage 里的值在绑定那一刻就存在，@Watch 不会为初值触发，
     // 所以这里显式消费一次。

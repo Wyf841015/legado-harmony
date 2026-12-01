@@ -173,6 +173,33 @@ export struct BookInfoPage {
 
   /* ═══════════ 生命周期 ═══════════ */
 
+  /** 首次显示紧随 aboutToAppear（它内部还有 100ms 延迟 boot），跳过一次 */
+  private firstShowHandled: boolean = false;
+
+  /**
+   * 从子页返回时重拉详情。
+   *
+   * 典型场景：进「编辑书籍信息」改完书名/作者/分组/封面返回，
+   * 本页仍是打开时那份数据 —— 之前没有这个钩子，只能退出去重进。
+   */
+  onPageShow(): void {
+    if (!this.firstShowHandled) {
+      this.firstShowHandled = true;
+      return;
+    }
+    this.reload();
+  }
+
+  /**
+   * 书籍域数据变更（由 BookRepository 的结构性写入广播）。
+   * 详情页只有一本书，直接重拉；比依赖导航更及时。
+   */
+  @StorageLink('dcb:books') @Watch('onBooksChanged') private booksVer: number = 0;
+
+  private onBooksChanged(): void {
+    this.reload();
+  }
+
   aboutToAppear(): void {
     AppPrefs.getNumber(getContext(this), 'setting.other.showBookIntro.b', 1)
       .then((v: number): void => {

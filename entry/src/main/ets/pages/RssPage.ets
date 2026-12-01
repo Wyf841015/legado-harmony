@@ -71,6 +71,34 @@ export struct RssPage {
   @State private deleteUrl: string = '';
   @State private deleteName: string = '';
 
+  /* ── 数据刷新：Tab 内页面拿不到 onPageShow 生命周期，靠数据总线驱动 ──
+   *
+   * 本页是 @Component，冻结在 MainTabsPage 的 TabContent 里：
+   *   · aboutToAppear 只在首次创建时跑一次
+   *   · 自己写的 onPageShow **框架永远不会调用**（那是 @Entry 页面才有的）
+   *   · 切 Tab 时组件不重建，什么生命周期都不触发
+   * 所以「重新可见」只能由 MainTabsPage 广播、这里订阅。
+   */
+  @Prop isActive: boolean = false;
+  @StorageLink('dcb:tabRevisible') @Watch('onTabRevisible') private tabRevisibleVer: number = 0;
+  /** 首次进入时 MainTabsPage 也会广播一次，那时本页 aboutToAppear 刚跑完，跳过 */
+  private firstTabRevisible: boolean = true;
+
+  private onTabRevisible(): void {
+    if (this.firstTabRevisible) {
+      this.firstTabRevisible = false;
+      return;
+    }
+    if (this.isActive) {
+      this.showAgain();
+    }
+  }
+
+  /** 「重新可见」时要做的事（原来写在 onPageShow 里，但那个钩子对 @Component 无效） */
+  private showAgain(): void {
+    this.onPageShow();
+  }
+
   aboutToAppear(): void {
     this.boot();
   }

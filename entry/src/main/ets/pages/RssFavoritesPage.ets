@@ -72,13 +72,37 @@ struct RssFavoritesPage {
 
   private dao: RssStarDao | null = null;
 
+  /** 首次进入时框架会调；「从子页返回」时由 onPageShow 调同一条链路 */
   aboutToAppear(): void {
-    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
-      this.dao = new RssStarDao(store);
-      return this.load();
-    }).catch((e: Error) => {
-      ToastHelper.short(`加载失败：${e.message}`);
-    });
+    this.reloadPage();
+  }
+
+  /**
+   * 从子页返回时刷新。
+   *
+   * 本页是 @Entry 页面，onPageShow 由框架调用；之前缺这个钩子，
+   * 所以在子页新增/删除/编辑之后返回，看到的仍是旧列表。
+   * 首次显示会紧接着 aboutToAppear 再触发一次，用 firstShowHandled 跳过。
+   */
+  onPageShow(): void {
+    if (!this.firstShowHandled) {
+      this.firstShowHandled = true;
+      return;
+    }
+    this.reloadPage();
+  }
+
+  private firstShowHandled: boolean = false;
+
+  /** 原来的 aboutToAppear 实现，原封不动搬过来，保证两条触发路径行为一致 */
+  private reloadPage(): void {
+      DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+        this.dao = new RssStarDao(store);
+        return this.load();
+      }).catch((e: Error) => {
+        ToastHelper.short(`加载失败：${e.message}`);
+      });
+  
   }
 
   private async load(): Promise<void> {
