@@ -38,6 +38,7 @@ import {
   MD3_ELEVATION_LEVEL1,
 } from '../theme/ThemeTokens';
 import { ToastHelper } from '../ui/ToastHelper';
+import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from '../playback/MediaSessionBridge';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
@@ -130,6 +131,10 @@ export struct ReadAloudPage {
   /** 下载本章音频 */
   @State private audioDownloading: boolean = false;
   @State private audioTip: string = '';
+  /** 媒体会话（锁屏/耳机/通知中心播控；建立失败只降级，不影响朗读） */
+  private mediaSession: MediaSessionBridge = new MediaSessionBridge();
+  /** 上一次写进媒体卡片的章节名（只在章节变化时重设元数据） */
+  private lastMediaChapter: string = '';
   /** 当前段在章内的下标（0 基）与段总数 */
   @State private segmentIndex: number = -1;
   @State private segmentTotal: number = 0;
@@ -297,6 +302,10 @@ export struct ReadAloudPage {
       this.speedValue, this.currentVoice());
     this.loading = false;
     this.refreshFromSession();
+    if (started) {
+      // 媒体会话：锁屏/耳机/通知中心的播控入口。失败不阻断朗读。
+      this.setupMediaSession();
+    }
     if (!started) {
       const message: string = session.lastError();
       this.errorText = message.length > 0 ? message : '这一章没有可朗读的正文';
@@ -310,6 +319,7 @@ export struct ReadAloudPage {
       this.stateValue = state;
       this.playing = state === ReadAloudState.PLAYING;
       this.refreshFromSession();
+      this.syncMediaState(state);
     };
     this.listener.onPositionCb = (position: ReadAloudPosition): void => {
       this.applyPosition(position);
@@ -364,6 +374,9 @@ export struct ReadAloudPage {
   private async shutdownAndWait(): Promise<void> {
     const session: ReadAloudSession | null = this.session;
     this.session = null;
+    // 媒体会话先撤：避免播控命令打到已释放的播放器
+    await this.mediaSession.destroy();
+    this.lastMediaChapter = '';
     if (session === null) {
       return;
     }
@@ -398,6 +411,8 @@ export struct ReadAloudPage {
     this.segmentIndex = position.isValid() ? position.segmentIndex : -1;
     this.currentText = position.isValid() ? position.text : '';
     this.highlightIndex = ReadAloudText.highlightIndexOf(position, this.segments);
+    // 章节变了就更新锁屏卡片标题（内部会判重，不会每次进度回调都写）
+    this.pushMediaMetadata();
     this.segmentPercent = ReadAloudText.progressPercent(this.segmentIndex, this.segmentTotal);
     const nextSeek: number = this.segmentIndex >= 0 ? this.segmentIndex + 1 : 1;
     if (Math.abs(nextSeek - this.seekValue) >= 1) {
@@ -846,6 +861,91 @@ export struct ReadAloudPage {
     session.stop();
     this.audioRatio = 0;
     this.refreshFromSession();
+    this.syncMediaState(ReadAloudState.STOPPED);
+  }
+
+  /* ── 媒体会话（AVSession） ── */
+
+  /**
+   * 建立媒体会话并把播控按钮接到现有播放逻辑上。
+   * 这里刻意不复用 onToggle 之外的路径：系统的「播放/暂停」只表达意图，
+   * 具体状态由会话 toggle 后回调 onStateCb 决定，避免和页面按钮抢状态。
+   */
+  private async setupMediaSession(): Promise<void> {
+    if (this.mediaSession.isActive()) {
+      return;
+    }
+    const hooks: MediaSessionHooks = new MediaSessionHooks();
+    hooks.onPlay = (): void => {
+      if (!this.playing) {
+        this.onToggle();
+      }
+    };
+    hooks.onPause = (): void => {
+      if (this.playing) {
+        this.onToggle();
+      }
+    };
+    hooks.onStop = (): void => {
+      this.onStop();
+    };
+    hooks.onNext = (): void => {
+      this.onNext();
+    };
+    hooks.onPrevious = (): void => {
+      this.onPrevious();
+    };
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const ok: boolean = await this.mediaSession.start(context, hooks);
+    if (!ok) {
+      console.warn('[ReadAloudPage] 媒体会话建立失败: ' + this.mediaSession.lastError());
+      return;
+    }
+    this.lastMediaChapter = '';
+    await this.pushMediaMetadata();
+    await this.syncMediaState(this.stateValue);
+  }
+
+  /** 元数据（书名 + 章节名）；章节没变就不重复写 */
+  private async pushMediaMetadata(): Promise<void> {
+    if (!this.mediaSession.isActive()) {
+      return;
+    }
+    if (this.chapterTitle.length === 0 || this.chapterTitle === this.lastMediaChapter) {
+      return;
+    }
+    this.lastMediaChapter = this.chapterTitle;
+    await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle);
+  }
+
+  /** 书名：路由参数只带 bookUrl，这里取路径末段做展示名（取不到就退化为「朗读」） */
+  private bookTitle(): string {
+    const url: string = this.bookUrl;
+    if (url.length === 0) {
+      return '朗读';
+    }
+    const cut: number = url.lastIndexOf('/');
+    const tail: string = cut >= 0 && cut + 1 < url.length ? url.substring(cut + 1) : url;
+    try {
+      const decoded: string = decodeURIComponent(tail);
+      return decoded.length > 0 ? decoded : '朗读';
+    } catch (raw) {
+      return tail.length > 0 ? tail : '朗读';
+    }
+  }
+
+  /** 播放态同步到系统（锁屏卡片 / 媒体中心） */
+  private async syncMediaState(state: ReadAloudState): Promise<void> {
+    if (!this.mediaSession.isActive()) {
+      return;
+    }
+    let mapped: MediaPlaybackState = MediaPlaybackState.STOPPED;
+    if (state === ReadAloudState.PLAYING) {
+      mapped = MediaPlaybackState.PLAYING;
+    } else if (state === ReadAloudState.PAUSED) {
+      mapped = MediaPlaybackState.PAUSED;
+    }
+    await this.mediaSession.setState(mapped, 0, this.speedValue);
   }
 
   /** 会话有错就弹一下（成功路径不打扰） */

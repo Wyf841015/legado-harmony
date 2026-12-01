@@ -154,5 +154,31 @@ console.log('\n== 4. 分片拼接 ==');
   eq('空数组 → 0 字节', W.concatChunks([]).length, 0);
 }
 
+console.log('\n== 5. 系统音色状态与序号工具 ==');
+{
+  const SYS = loadEts(path.join(ETS, 'readaloud', 'SystemTtsEngine.ets'));
+  const Voice = SYS.SystemVoiceInfo;
+  const Engine = SYS.SystemTtsEngine;
+
+  // 真机返回的是 INSTALLED / GA，不是文档写的 '0'/'1'，这里把两种口径都钉住
+  ok("status=INSTALLED 视为已下载", new Voice(13, 'zh-CN', 'Female', '聆小珊', '', 'INSTALLED').isReady() === true, 'INSTALLED');
+  ok("status=GA 视为未下载", new Voice(21, 'zh-CN', 'Male', '凌飞哲', '', 'GA').isReady() === false, 'GA');
+  ok("status='1'（文档口径）视为已下载", new Voice(13, 'zh-CN', '', '', '', '1').isReady() === true, "'1'");
+  ok("status='' 视为未知（未下载）", new Voice(13, 'zh-CN', '', '', '', '').isReady() === false, "''");
+
+  eq('personOf 空串取默认', Engine.personOf('', 13), 13);
+  eq('personOf 数字串', Engine.personOf('21', 13), 21);
+  eq('personOf 带前缀', Engine.personOf('person:8', 13), 8);
+  eq('personOf 无数字取默认', Engine.personOf('abc', 13), 13);
+
+  const a = new Uint8Array([1]);
+  const b = new Uint8Array([2]);
+  const c = new Uint8Array([3]);
+  const ordered = Engine.orderBySequence([c, a, b], [2, 0, 1]);
+  eq('按序号重排', Array.from(W.concatChunks(ordered)).join(','), '1,2,3');
+  const degenerate = Engine.orderBySequence([c, a], [2]);
+  eq('序号缺失时退化为原顺序', Array.from(W.concatChunks(degenerate)).join(','), '3,1');
+}
+
 console.log(`\n通过 ${pass} / 失败 ${fail}`);
 process.exit(fail === 0 ? 0 : 1);

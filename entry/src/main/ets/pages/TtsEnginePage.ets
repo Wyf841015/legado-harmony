@@ -161,6 +161,10 @@ export struct TtsEnginePage {
   @State private systemTesting: boolean = false;
   /** 试听结果文案 */
   @State private systemTestText: string = '';
+  /** 正在下载的音色编号（0 = 没有下载任务） */
+  @State private downloadingPerson: number = 0;
+  /** 下载进度文案 */
+  @State private downloadText: string = '';
 
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
@@ -212,9 +216,38 @@ export struct TtsEnginePage {
     this.systemTestText = result.message;
   }
 
+  /**
+   * 下载离线音色。
+   * 下载期间禁用其它音色的下载按钮（系统侧同一时间只处理一个下载任务更稳）。
+   */
+  private startDownload(voice: SystemVoiceInfo): void {
+    if (this.downloadingPerson !== 0) {
+      return;
+    }
+    this.downloadingPerson = voice.person;
+    this.downloadText = '准备下载…';
+    SystemTtsEngine.shared().downloadVoice(voice.person, voice.language, voice.style,
+      (text: string): void => {
+        this.downloadText = text.length > 0 ? text : '下载中…';
+      },
+      (person: number): void => {
+        this.downloadingPerson = 0;
+        this.downloadText = '';
+        ToastHelper.short(`音色 ${person} 下载完成`);
+        // 模型落盘到可查询之间有几百毫秒延迟，立刻查会拿到旧状态
+        setTimeout((): void => {
+          this.loadSystemVoices();
+        }, 800);
+      },
+      (message: string): void => {
+        this.downloadingPerson = 0;
+        this.downloadText = '';
+        ToastHelper.long(message);
+      });
+  }
+
   /** 当前音色的展示名 */
-  private personLabel(): string {
-    for (let i: number = 0; i < this.systemVoices.length; i++) {
+  private personLabel(): string {    for (let i: number = 0; i < this.systemVoices.length; i++) {
       if (this.systemVoices[i].person === this.systemPerson) {
         return this.systemVoices[i].label();
       }
@@ -763,20 +796,38 @@ export struct TtsEnginePage {
                   .layoutWeight(1)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(v.isReady() ? '已下载' : '需下载')
-                  .fontSize(META_FONT_SIZE)
-                  .fontColor(v.isReady() ? this.colors.onSurfaceVariant : this.colors.error)
-                  .margin({ right: 8 })
-                Text(v.person === this.systemPerson ? '使用中' : '选择')
-                  .fontSize(CHIP_FONT_SIZE)
-                  .fontColor(this.colors.primary)
+                if (this.downloadingPerson === v.person) {
+                  Text(this.downloadText.length > 0 ? this.downloadText : '下载中…')
+                    .fontSize(META_FONT_SIZE)
+                    .fontColor(this.colors.primary)
+                    .margin({ right: 8 })
+                } else if (!v.isReady()) {
+                  Text('下载')
+                    .fontSize(CHIP_FONT_SIZE)
+                    .fontColor(this.colors.onPrimary)
+                    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+                    .backgroundColor(this.colors.primary)
+                    .borderRadius(MD3_RADIUS_FULL)
+                    .margin({ right: 8 })
+                } else {
+                  Text(v.person === this.systemPerson ? '使用中' : '选择')
+                    .fontSize(CHIP_FONT_SIZE)
+                    .fontColor(this.colors.primary)
+                }
               }
               .width('100%')
               .height(MD3_TOUCH_TARGET_MIN)
               .onClick((): void => {
-                this.choosePerson(v.person);
+                if (!v.isReady()) {
+                  // 未下载的音色点了就是下载（做完再点才切过去，避免切到不可用音色）
+                  this.startDownload(v);
+                  return;
+                }
+                if (this.downloadingPerson === 0) {
+                  this.choosePerson(v.person);
+                }
               })
-            }, (v: SystemVoiceInfo) => `${v.person}`)
+            }, (v: SystemVoiceInfo) => `${v.person}-${v.status}-${this.downloadingPerson === v.person ? this.downloadText : ''}`)
           }
           .width('100%')
           .margin({ top: 4 })

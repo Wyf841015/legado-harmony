@@ -1,0 +1,210 @@
+/**
+ * 朗读的媒体会话桥（@kit.AVSessionKit）。
+ *
+ * 为什么朗读要接 AVSession：
+ *   · 只有接了会话，锁屏 / 通知中心 / 耳机线控 / 车机才会出现播控卡片并回调本应用；
+ *   · 系统按「有活跃音频会话」判断应用是否该在后台继续跑 —— 光在 module.json5 里
+ *     声明 audioPlayback 不够，切后台仍会被挂起（真机表现：锁屏后朗读停住）。
+ *
+ * 设计取舍：
+ *   1. 本类只做「系统 ↔ 页面」的搬运，不持有播放逻辑：页面把四个播控回调传进来，
+ *      会话把命令原样回抛，避免在这里再写一套状态机（状态真源是 ReadAloudWiring）。
+ *   2. 任何一步失败都不抛给页面：媒体卡片缺失属于「体验降级」，不该让朗读本身失败。
+ *      失败原因记 lastError()，页面在需要时展示。
+ *   3. 元数据里 assetId 必填，用 bookUrl 做稳定标识（同一本书在系统媒体库里保持同一条）。
+ */
+
+import { avSession } from '@kit.AVSessionKit';
+import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+
+/** 页面注入的播控回调（对应锁屏/耳机/通知中心的按钮） */
+export class MediaSessionHooks {
+  /** 播放（系统要求开始播放） */
+  onPlay: () => void = (): void => {
+  };
+  /** 暂停 */
+  onPause: () => void = (): void => {
+  };
+  /** 停止 */
+  onStop: () => void = (): void => {
+  };
+  /** 下一段/下一章 */
+  onNext: () => void = (): void => {
+  };
+  /** 上一段/上一章 */
+  onPrevious: () => void = (): void => {
+  };
+}
+
+/** 播放态（与系统 PlaybackState 的映射只在这一处做） */
+export enum MediaPlaybackState {
+  PLAYING = 'playing',
+  PAUSED = 'paused',
+  STOPPED = 'stopped',
+}
+
+export class MediaSessionBridge {
+  private session: avSession.AVSession | null = null;
+  private errorText: string = '';
+  /** 已注册的回调（destroy 时按引用注销，避免残留回调打到已销毁的会话） */
+  private playCb: ((info: avSession.CommandInfo) => void) | null = null;
+  private pauseCb: (() => void) | null = null;
+  private stopCb: (() => void) | null = null;
+  private nextCb: ((info: avSession.CommandInfo) => void) | null = null;
+  private prevCb: ((info: avSession.CommandInfo) => void) | null = null;
+
+  /** 最近一次失败原因（空 = 没有失败） */
+  lastError(): string {
+    return this.errorText;
+  }
+
+  /** 是否已激活（媒体卡片可用） */
+  isActive(): boolean {
+    return this.session !== null;
+  }
+
+  /**
+   * 建立会话并激活。
+   * @param context Ability 上下文（页面里用 getContext(this) as common.UIAbilityContext）
+   * @param hooks 播控回调
+   * @param tag 会话标识，同类应用内唯一即可
+   */
+  async start(context: common.UIAbilityContext, hooks: MediaSessionHooks,
+    tag: string = 'legado-read-aloud'): Promise<boolean> {
+    if (this.session !== null) {
+      return true;
+    }
+    try {
+      const created: avSession.AVSession = await avSession.createAVSession(context, tag, 'audio');
+      this.playCb = (): void => {
+        hooks.onPlay();
+      };
+      this.pauseCb = (): void => {
+        hooks.onPause();
+      };
+      this.stopCb = (): void => {
+        hooks.onStop();
+      };
+      this.nextCb = (): void => {
+        hooks.onNext();
+      };
+      this.prevCb = (): void => {
+        hooks.onPrevious();
+      };
+      created.onPlay(this.playCb);
+      created.on('pause', this.pauseCb);
+      created.on('stop', this.stopCb);
+      created.onPlayNext(this.nextCb);
+      created.onPlayPrevious(this.prevCb);
+      await created.activate();
+      this.session = created;
+      this.errorText = '';
+      return true;
+    } catch (raw) {
+      // 媒体会话拿不到不影响朗读本身，只记原因
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+      this.session = null;
+      return false;
+    }
+  }
+
+  /** 元数据：书名 + 章节名（锁屏卡片标题/副标题） */
+  async setMetadata(bookUrl: string, bookTitle: string, chapterTitle: string): Promise<void> {
+    const session: avSession.AVSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    const metadata: avSession.AVMetadata = {
+      assetId: bookUrl.length > 0 ? bookUrl : 'legado-unknown-book',
+      title: bookTitle.length > 0 ? bookTitle : '朗读',
+      artist: chapterTitle,
+      // 声明是音频类内容，媒体中心据此选卡片样式
+      avQueueName: bookTitle
+    };
+    try {
+      await session.setAVMetadata(metadata);
+    } catch (raw) {
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+  }
+
+  /** 播放态 + 进度 + 倍速 */
+  async setState(state: MediaPlaybackState, positionMs: number, speed: number): Promise<void> {
+    const session: avSession.AVSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    const playbackState: avSession.AVPlaybackState = {
+      state: MediaSessionBridge.toSystemState(state),
+      speed: speed,
+      position: {
+        elapsedTime: positionMs > 0 ? positionMs : 0,
+        updateTime: Date.now()
+      }
+    };
+    try {
+      await session.setAVPlaybackState(playbackState);
+    } catch (raw) {
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+  }
+
+  /** 释放会话（页面销毁 / 停止朗读时调用） */
+  async destroy(): Promise<void> {
+    const session: avSession.AVSession | null = this.session;
+    this.session = null;
+    if (session === null) {
+      return;
+    }
+    try {
+      if (this.playCb !== null) {
+        session.offPlay(this.playCb);
+      }
+      if (this.pauseCb !== null) {
+        session.off('pause', this.pauseCb);
+      }
+      if (this.stopCb !== null) {
+        session.off('stop', this.stopCb);
+      }
+      if (this.nextCb !== null) {
+        session.offPlayNext(this.nextCb);
+      }
+      if (this.prevCb !== null) {
+        session.offPlayPrevious(this.prevCb);
+      }
+    } catch (raw) {
+      // 注销失败不影响销毁
+    }
+    this.playCb = null;
+    this.pauseCb = null;
+    this.stopCb = null;
+    this.nextCb = null;
+    this.prevCb = null;
+    try {
+      await session.deactivate();
+      await session.destroy();
+    } catch (raw) {
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+  }
+
+  /** 本类的播放态 → 系统枚举 */
+  static toSystemState(state: MediaPlaybackState): avSession.PlaybackState {
+    if (state === MediaPlaybackState.PLAYING) {
+      return avSession.PlaybackState.PLAYBACK_STATE_PLAY;
+    }
+    if (state === MediaPlaybackState.PAUSED) {
+      return avSession.PlaybackState.PLAYBACK_STATE_PAUSE;
+    }
+    return avSession.PlaybackState.PLAYBACK_STATE_STOP;
+  }
+
+  private static reasonOf(raw: Object): string {
+    const err: BusinessError = raw as BusinessError;
+    if (err !== null && err !== undefined && err.message !== undefined) {
+      return `${err.code}: ${err.message}`;
+    }
+    return `${raw}`;
+  }
+}

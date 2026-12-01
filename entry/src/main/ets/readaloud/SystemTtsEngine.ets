@@ -21,6 +21,7 @@
  */
 
 import { textToSpeech } from '@kit.CoreSpeechKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { TtsEngine, TtsEngineError } from './TtsEngine';
 import { wavFromPcm, concatChunks, SYSTEM_TTS_SAMPLE_RATE } from './WavEncoder';
 
@@ -67,9 +68,17 @@ export class SystemVoiceInfo {
     return `音色 ${this.person}`;
   }
 
-  /** 是否已下载（可直接离线合成） */
+  /**
+   * 是否已下载（可直接离线合成）。
+   *
+   * 真机实测：HarmonyOS 7 返回的 status 是 **'INSTALLED' / 'GA'**，不是文档写的 '0'/'1'。
+   * 因此按「已安装」白名单判断；文档口径的 '1' 一并兼容。
+   * 注意 21（凌飞哲）/8（英文 Laura）虽然报 GA，模型其实没下载 —— 直接合成会抛
+   * `HyVoiceSynthesizer error: Invalid relative path`，必须先走 downloadVoice。
+   */
   isReady(): boolean {
-    return this.status !== '0';
+    const value: string = this.status.trim().toUpperCase();
+    return value === 'INSTALLED' || value === '1';
   }
 }
 
@@ -98,6 +107,13 @@ export class SystemTtsEngine implements TtsEngine {
   private tail: Promise<void> = Promise.resolve();
   /** 默认音色 */
   private person: number = SYSTEM_TTS_DEFAULT_PERSON;
+  /**
+   * 当前**引擎实例**是用哪个音色创建的。
+   *
+   * 必须和 person 分开：createEngine 时 person 是固定的，改 person 只是改「下次该用谁」，
+   * 不重建实例就一直用旧音色（真机表现：切到男声后试听，系统日志里 person 仍是 13）。
+   */
+  private enginePerson: number = 0;
   /** 语言 */
   private language: string = 'zh-CN';
   /** requestId 自增（只允许字母数字） */
@@ -150,6 +166,7 @@ export class SystemTtsEngine implements TtsEngine {
       extraParams: extra
     };
     const created: textToSpeech.TextToSpeechEngine = await textToSpeech.createEngine(params);
+    this.enginePerson = this.person;
     const listener: textToSpeech.SpeakListener = {
       onStart: (requestId: string): void => {
         // 开始合成：不需要动作，等 onData/onComplete
@@ -263,8 +280,8 @@ export class SystemTtsEngine implements TtsEngine {
     withExtras: boolean): Promise<ArrayBuffer> {
     const engine: textToSpeech.TextToSpeechEngine = await this.ensureEngine();
     const person: number = SystemTtsEngine.personOf(voice, this.person);
-    if (person !== this.person) {
-      // 音色变了要重建引擎（createEngine 时固定 person）
+    // 音色与「实例实际创建时的音色」不一致 → 必须重建实例（createEngine 时 person 就固定了）
+    if (person !== this.enginePerson) {
       await this.releaseEngine();
       this.person = person;
       return await this.speakOnce(text, voice, speed, withExtras);
@@ -317,6 +334,7 @@ export class SystemTtsEngine implements TtsEngine {
   private async releaseEngine(): Promise<void> {
     const old: textToSpeech.TextToSpeechEngine | null = this.engine;
     this.engine = null;
+    this.enginePerson = 0;
     this.current = null;
     if (old === null) {
       return;
@@ -358,8 +376,21 @@ export class SystemTtsEngine implements TtsEngine {
   async listVoices(): Promise<SystemVoiceInfo[]> {
     const out: SystemVoiceInfo[] = [];
     try {
-      const query: textToSpeech.VoiceQuery = { requestId: 'query1', online: 1 };
+      // requestId 必须每次唯一（系统口径：同一实例内只能用一次）。
+      // 写死 'query1' 时第一次能查到、第二次返回空数组 —— 真机踩过。
+      this.seq++;
+      const query: textToSpeech.VoiceQuery = { requestId: `list${this.seq}`, online: 1 };
       const list: textToSpeech.VoiceInfo[] = await textToSpeech.listVoices(query);
+      let pending: string = '';
+      for (let i: number = 0; i < list.length; i++) {
+        // 只记未安装的：正常设备上这条日志应当为空，排障时一眼看出缺哪个模型
+        if (`${list[i].status}`.toUpperCase() !== 'INSTALLED') {
+          pending += `${list[i].person}(${list[i].status}) `;
+        }
+      }
+      if (pending.length > 0) {
+        console.info('[SystemTts] 未安装音色: ' + pending);
+      }
       for (let i: number = 0; i < list.length; i++) {
         const v: textToSpeech.VoiceInfo = list[i];
         out.push(new SystemVoiceInfo(v.person, v.language, v.gender,
@@ -391,8 +422,59 @@ export class SystemTtsEngine implements TtsEngine {
     return out;
   }
 
-  /** voice 字符串 → person 数字（兼容 "" / "13" / "person:13"） */
-  static personOf(voice: string, fallback: number): number {    const text: string = (voice === undefined || voice === null) ? '' : `${voice}`.trim();
+  /**
+   * 下载离线音色（男声 21 / 英文 Laura 8 这类非内置音色）。
+   *
+   * 系统侧是「一次 downloadVoice 调用 + 一个 DownloadResponse 对象事件」的模型：
+   *   downloadVoice(params, cb) 的 cb 拿到 response 后，再 response.on('progress'|'complete'|'error')。
+   * 这里把它折叠成三个回调给 UI，避免页面去管事件注销。
+   *
+   * @param person 音色编号（listVoices 的结果）
+   * @param language 语言（zh-CN / en-US）
+   * @param style 风格（listVoices 回填，通常 interaction-broadcast）
+   * @param onProgress 进度（系统给的是百分比字符串；进度文案直接用）
+   * @param onDone 下载完成（回传 person，UI 据此刷新音色状态）
+   * @param onFail 失败（人话消息）
+   */
+  downloadVoice(person: number, language: string, style: string,
+    onProgress: (text: string) => void,
+    onDone: (person: number) => void,
+    onFail: (message: string) => void): void {
+    this.seq++;
+    const params: textToSpeech.VoiceDownload = {
+      requestId: `download${this.seq}`,
+      language: language.length > 0 ? language : this.language,
+      person: person,
+      style: style.length > 0 ? style : 'interaction-broadcast'
+    };
+    textToSpeech.downloadVoice(params,
+      (err: BusinessError, response: textToSpeech.DownloadResponse): void => {
+        if (err !== null && err !== undefined && err.code !== 0) {
+          // 1002300010 = 该音色已下载过，按成功处理（UI 只是需要刷新状态）
+          if (err.code === 1002300010) {
+            onDone(person);
+            return;
+          }
+          onFail(`下载失败（${err.code}）：${err.message}`);
+          return;
+        }
+        if (response === undefined || response === null) {
+          onFail('下载失败：系统没有返回下载句柄');
+          return;
+        }
+        response.on('progress', (text: string): void => {
+          onProgress(text);
+        });
+        response.on('complete', (voice: textToSpeech.VoiceInfo): void => {
+          onDone(voice === undefined || voice === null ? person : voice.person);
+        });
+        response.on('error', (error: BusinessError): void => {
+          onFail(`下载失败（${error.code}）：${error.message}`);
+        });
+      });
+  }
+
+  /** voice 字符串 → person 数字（兼容 "" / "13" / "person:13"） */  static personOf(voice: string, fallback: number): number {    const text: string = (voice === undefined || voice === null) ? '' : `${voice}`.trim();
     if (text.length === 0) {
       return fallback;
     }
