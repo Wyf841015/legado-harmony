@@ -11,6 +11,9 @@
  * 注意：该表此前在 Schema 中缺失（实体已迁移），本次补 DDL + 迁移 v2，老库自动升级。
  */
 import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -20,6 +23,9 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HighlightTagRuleViewModel } from '../viewmodel/SmallRuleViewModels';
+import {
+  highlightTagRulesToJson, parseHighlightTagRulesJson, SmallRuleParseResult
+} from '../viewmodel/SmallRuleIO';
 import { HighlightTagRule } from '../core/HighlightTagRule';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -103,6 +109,91 @@ struct HighlightTagRulePage {
     });
   }
 
+  /** 导出全部标签规则为 JSON */
+  private exportRules(): void {
+    if (this.vm.rules.length === 0) {
+      ToastHelper.short('还没有规则可导出');
+      return;
+    }
+    const content: string = highlightTagRulesToJson(this.vm.rules);
+    const name: string = `highlight_rules_${Date.now()}.json`;
+    const opts = new picker.DocumentSaveOptions();
+    opts.newFileNames = [name];
+    const pickerView = new picker.DocumentViewPicker(getContext(this));
+    pickerView.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      fs.writeSync(file.fd, content);
+      fs.closeSync(file);
+      ToastHelper.short('规则已导出');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
+  }
+
+  /** 从 JSON 文件导入标签规则（逐条落库，坏数据跳过） */
+  private async importRules(): Promise<void> {
+    const opts = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['.json'];
+    const pickerView = new picker.DocumentViewPicker(getContext(this));
+    let uris: string[] = [];
+    try {
+      uris = await pickerView.select(opts);
+    } catch (raw) {
+      ToastHelper.short(`选择文件失败：${raw}`);
+      return;
+    }
+    if (uris.length === 0) {
+      return;
+    }
+    let text: string = '';
+    try {
+      const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+      try {
+        // statSync 传 fd 而不是 uri：picker 给的 uri 不保证能被 statSync 直接吃
+        const stat = fs.statSync(file.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(file.fd, buf);
+        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch (raw) {
+      ToastHelper.short(`读取文件失败：${raw}`);
+      return;
+    }
+    const result: SmallRuleParseResult<HighlightTagRule> = parseHighlightTagRulesJson(text);
+    if (!result.ok) {
+      ToastHelper.short(`导入失败：${result.error}`);
+      return;
+    }
+    ToastHelper.short(`解析到 ${result.rules.length} 条，跳过 ${result.skipped} 条`);
+    let saved: number = 0;
+    let failed: number = 0;
+    let firstError: string = '';
+    for (let i = 0; i < result.rules.length; i++) {
+      const ok: boolean = await this.vm.save(result.rules[i], true);
+      if (ok) {
+        saved++;
+      } else {
+        failed++;
+        if (firstError.length === 0) {
+          firstError = this.vm.lastMessage;
+        }
+      }
+    }
+    await this.vm.load();
+    let summary: string = `导入完成：成功 ${saved} 条，失败 ${failed} 条`;
+    if (firstError.length > 0) {
+      summary += `（${firstError}）`;
+    }
+    ToastHelper.short(summary);
+  }
+
   build() {
     Stack() {
       Column() {
@@ -166,6 +257,26 @@ struct HighlightTagRulePage {
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
+      Text('导入')
+        .fontSize(14)
+        .fontColor(this.colors.primary)
+        .height(32)
+        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .padding({ left: 12, right: 12 })
+        .margin({ right: 8 })
+        .onClick((): void => {
+          this.importRules();
+        })
+      Text('导出')
+        .fontSize(14)
+        .fontColor(this.colors.primary)
+        .height(32)
+        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .padding({ left: 12, right: 12 })
+        .margin({ right: 8 })
+        .onClick((): void => {
+          this.exportRules();
+        })
       Text(this.vm.isMultiSelect ? '完成' : '多选')
         .fontSize(14)
         .fontColor(this.colors.primary)

@@ -11,6 +11,9 @@
  * 数据：RssViewModel（← RssSourceDao）＋ backup/RssSourceIO.ets（本次新建的整源 JSON 解析）
  */
 import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -129,6 +132,31 @@ struct RssSourceManagePage {
     });
   }
 
+  /** 导出全部订阅源为 JSON（对照 ReplaceRulePage.exportRules 的文件保存模式） */
+  private exportRules(): void {
+    const count: number = this.vm.sources.length;
+    if (count === 0) {
+      ToastHelper.short('还没有订阅源可导出');
+      return;
+    }
+    const content: string = this.vm.exportJson(true);
+    const name: string = `rss_sources_${Date.now()}.json`;
+    const opts = new picker.DocumentSaveOptions();
+    opts.newFileNames = [name];
+    const pickerView = new picker.DocumentViewPicker(getContext(this));
+    pickerView.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      fs.writeSync(file.fd, content);
+      fs.closeSync(file);
+      ToastHelper.short(`已导出 ${count} 个订阅源`);
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
+  }
+
   build() {
     Stack() {
       Column() {
@@ -237,6 +265,14 @@ struct RssSourceManagePage {
         .onClick((): void => {
           this.importText = '';
           this.showImport = true;
+        })
+      Text('导出')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .height(CIRCLE_BTN_SIZE)
+        .padding({ left: 6, right: 6 })
+        .onClick((): void => {
+          this.exportRules();
         })
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
