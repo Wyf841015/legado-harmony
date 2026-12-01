@@ -105,7 +105,7 @@ struct RssReadPage {
   private handleLink(url: string): boolean {
     // ── 三道保险，缺一就可能让整个订阅源网页打不开 ──
     // ① 廉价前缀判断：普通 http(s) 网页和静态资源根本不进解析器。
-    //    onLoadIntercept 对主框架和每个子资源都会回调，先挡住绝大多数。
+    //    这里由 onOverrideUrlLoading 调用，只有页内导航才会进来，先挡住绝大多数。
     // ② 解析器本身在 try 里：它一旦抛异常，回调就会异常返回，
     //    表现为「网页一直转圈 / 空白」，而且完全没有任何报错线索。
     // ③ 异常时一律放行（return false）。拦截器的正确默认值是「不拦」，
@@ -446,42 +446,34 @@ struct RssReadPage {
             .domStorageAccess(true)
             .imageAccess(true)
             .mixedMode(MixedMode.Compatible)
-            .onLoadIntercept((event) => {
-              // event / event.data 判空后再取 URL：官方示例同样是这么写的。
-              // 在回调里抛异常会让加载卡住，所以异常一律当作「不拦截」。
+            // ⚠️ 这里**不能**用 onLoadIntercept。
+            // 它对「初始 loadUrl」也会回调（官方文档：LoadUrl 和 iframe 加载时
+            // onLoadIntercept 会正常回调），5f6dab8 能打开网页的版本里没有它；
+            // 14751ea 加上之后订阅源网页就打不开了 —— 回调里任何异常都会让
+            // 加载卡在空白页，且没有任何提示。
+            //
+            // 一键导入要拦的是「页内点 legado:// 链接」这种导航，
+            // onOverrideUrlLoading 才是语义正确的钩子：
+            // 它在 LoadUrl 初始加载时**不触发**，所以绝不可能挡住首页加载。
+            .onOverrideUrlLoading((request) => {
               try {
-                return this.handleLink(event.data.getRequestUrl());
+                return this.handleLink(request.getRequestUrl());
               } catch (raw) {
-                console.error('[RSS] onLoadIntercept 取 URL 失败，放行: ' + `${raw}`);
+                console.error('[RSS] onOverrideUrlLoading 异常，放行: ' + `${raw}`);
                 return false;
               }
             })
-                        // 加载失败必须让用户看见原因 —— 之前失败就是一张白页，
-            // 只能靠猜。只对**主框架**报错：子资源（某张图 404）不该把整页干掉。
+            // 只记日志、**不改 state**。
+            // 之前这里把失败写进 this.error，而 error 分支排在网页分支前面，
+            // 一旦误触发就会直接把 Web 卸载掉，网页变一张错误页 —— 等于自己把页面弄没了。
             .onErrorReceive((ev) => {
               try {
-                if (!ev.request.isMainFrame()) {
-                  return;
-                }
-                const reason: string = ev.error.getErrorInfo();
-                const code: number = ev.error.getErrorCode();
-                this.error = `网页加载失败：${reason}（错误码 ${code}）\n${ev.request.getRequestUrl()}`;
-                console.error('[RSS] 网页加载失败 code=' + code + ' info=' + reason);
+                console.error('[RSS] 网页加载错误 mainFrame=' + ev.request.isMainFrame()
+                  + ' code=' + ev.error.getErrorCode()
+                  + ' info=' + ev.error.getErrorInfo()
+                  + ' url=' + ev.request.getRequestUrl());
               } catch (raw) {
-                this.error = '网页加载失败（详情读取失败）';
-                console.error('[RSS] onErrorReceive 异常: ' + `${raw}`);
-              }
-            })
-            .onHttpErrorReceive((ev) => {
-              try {
-                if (!ev.request.isMainFrame()) {
-                  return;
-                }
-                const status: number = ev.response.getResponseCode();
-                this.error = `网页返回 HTTP ${status}\n${ev.request.getRequestUrl()}`;
-                console.error('[RSS] 网页 HTTP 错误 status=' + status);
-              } catch (raw) {
-                console.error('[RSS] onHttpErrorReceive 异常: ' + `${raw}`);
+                console.error('[RSS] onErrorReceive 读取详情失败: ' + `${raw}`);
               }
             })
             .onProgressChange((e) => {
@@ -523,13 +515,14 @@ struct RssReadPage {
             .onControllerAttached(() => {
               this.controller.loadData(this.htmlDoc, 'text/html', 'utf-8');
             })
-            .onLoadIntercept((event) => {
-              // event / event.data 判空后再取 URL：官方示例同样是这么写的。
-              // 在回调里抛异常会让加载卡住，所以异常一律当作「不拦截」。
+            // 同网页模式：用 onOverrideUrlLoading 而不是 onLoadIntercept。
+            // 文章正文是 loadData 载入的本地 HTML，只有「点正文里的链接」才是导航行为，
+            // 正是这个钩子的适用范围；初始 loadData 不会被它拦。
+            .onOverrideUrlLoading((request) => {
               try {
-                return this.handleLink(event.data.getRequestUrl());
+                return this.handleLink(request.getRequestUrl());
               } catch (raw) {
-                console.error('[RSS] onLoadIntercept 取 URL 失败，放行: ' + `${raw}`);
+                console.error('[RSS] onOverrideUrlLoading 异常，放行: ' + `${raw}`);
                 return false;
               }
             })

@@ -2,7 +2,8 @@
  * 在线一键导入（对齐上游 OnLineImportActivity + Import*RuleViewModel）。
  *
  * 上游格式：`legado://import/{path}?src={url}`（旧协议 yuedu:// 等价）。
- * 订阅页/任意网页里点「一键导入」时，由 Web 组件 onLoadIntercept 拦截后跳到这里。
+ * 订阅页/任意网页里点「一键导入」时，由 Web 组件的 onOverrideUrlLoading 拦截后跳到这里。
+ * （不用 onLoadIntercept：它连初始 loadUrl 都会回调，异常会让首页加载卡成空白页。）
  *
  * 分流策略（与上游 OnLineImportActivity.path 分支一致）：
  *   · bookSource / rssSource → 跳到已有导入面板（保留覆盖策略选择，不静默写库）

@@ -91,16 +91,27 @@ struct WebViewPage {
    * 其余链接照常由 Web 容器加载。
    */
   private handleLink(url: string): boolean {
-    if (!parseImportUri(url).fromScheme) {
+    // 与 RssReadPage.handleLink 同一套保险：廉价前缀判断 + 整体 try/catch + 异常放行。
+    // 拦截器里抛异常会让页面加载卡住，默认必须是「不拦」。
+    try {
+      const lower: string = url.toLowerCase();
+      if (!lower.startsWith('legado://') && !lower.startsWith('yuedu://')) {
+        return false;
+      }
+      if (!parseImportUri(url).fromScheme) {
+        return false;
+      }
+      router.pushUrl({
+        url: 'pages/OnlineImportPage',
+        params: { url: url }
+      }).catch((e: Error): void => {
+        ToastHelper.short(`打开导入页失败：${e.message}`);
+      });
+      return true;
+    } catch (raw) {
+      console.error('[WEBVIEW] 链接拦截异常，已放行: ' + `${raw}`);
       return false;
     }
-    router.pushUrl({
-      url: 'pages/OnlineImportPage',
-      params: { url: url }
-    }).catch((e: Error): void => {
-      ToastHelper.short(`打开导入页失败：${e.message}`);
-    });
-    return true;
   }
 
   /** 把当前页面 cookie 存进 CookieStore（供书源请求复用） */
@@ -228,8 +239,17 @@ struct WebViewPage {
           .fileAccess(false)
           .imageAccess(true)
           .mixedMode(MixedMode.Compatible)
-          .onLoadIntercept((event) => {
-            return this.handleLink(event.data.getRequestUrl());
+          // ⚠️ 用 onOverrideUrlLoading 而不是 onLoadIntercept：
+          // 后者对「初始 loadUrl」也会回调（官方文档：LoadUrl 和 iframe 加载时
+          // onLoadIntercept 会正常回调），回调异常会让首次加载卡在空白页。
+          // onOverrideUrlLoading 只在页内导航时触发，挡不到首页加载。
+          .onOverrideUrlLoading((request) => {
+            try {
+              return this.handleLink(request.getRequestUrl());
+            } catch (raw) {
+              console.error('[WEBVIEW] onOverrideUrlLoading 异常，放行: ' + `${raw}`);
+              return false;
+            }
           })
           .onProgressChange((e) => {
             this.progress = e.newProgress;

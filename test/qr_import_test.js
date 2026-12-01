@@ -322,10 +322,32 @@ console.log('\n== 11. determineType 嗅探与剩余导入类型 ==');
   const rssRead = fs.readFileSync(path.join(ETS, 'pages/RssReadPage.ets'), 'utf8');
   ok('handleLink 有廉价前缀判断', rssRead.indexOf("lower.startsWith('legado://')") >= 0);
   ok('handleLink 整体包了 try/catch', rssRead.indexOf('[RSS] 网页链接拦截异常，已放行') >= 0);
-  ok('onLoadIntercept 取 URL 有兜底', rssRead.indexOf('onLoadIntercept 取 URL 失败，放行') >= 0);
-  ok('网页加载失败会显示原因', rssRead.indexOf('onErrorReceive') >= 0);
-  ok('只对主框架报错（子资源 404 不干掉整页）',
-    rssRead.indexOf('ev.request.isMainFrame()') >= 0);
+
+  /* ── 防回归：绝不能再往 RssReadPage 加 onLoadIntercept ──
+     真实事故：5f6dab8 能打开订阅源网页的版本里没有这个钩子；14751ea 加上后
+     网页就打不开了（回调异常会让加载卡在空白页，且无任何提示）。
+     一键导入改用 onOverrideUrlLoading —— 官方文档明确它「LoadUrl 初始加载时
+     不触发」，只拦页内导航，挡不到首页。 */
+  ok('RssReadPage 不再使用 onLoadIntercept', rssRead.indexOf('.onLoadIntercept(') < 0);
+  ok('改用 onOverrideUrlLoading 拦页内导航', rssRead.indexOf('.onOverrideUrlLoading(') >= 0);
+  ok('onOverrideUrlLoading 回调有兜底',
+    rssRead.indexOf('onOverrideUrlLoading 异常，放行') >= 0);
+
+  /* 网页模式的 Web 必须仍然具备可加载属性（别在改拦截时把加载配置删了） */
+  for (const attr of ['.javaScriptAccess(true)', '.domStorageAccess(true)',
+    '.imageAccess(true)', '.mixedMode(MixedMode.Compatible)']) {
+    ok(`网页模式保留 ${attr}`, rssRead.indexOf(attr) >= 0);
+  }
+
+  /* 加载错误只能记日志，不能写 state —— error 分支排在网页分支前面，
+     一旦误触发就会把 Web 卸载，网页变错误页（上一轮就是这么弄坏的） */
+  const errIdx = rssRead.indexOf('.onErrorReceive(');
+  ok('onErrorReceive 存在（便于抓日志）', errIdx >= 0);
+  if (errIdx >= 0) {
+    const seg = rssRead.substring(errIdx, errIdx + 900);
+    ok('onErrorReceive 不写 this.error', seg.indexOf('this.error =') < 0);
+    ok('onErrorReceive 走 console.error', seg.indexOf('console.error') >= 0);
+  }
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
