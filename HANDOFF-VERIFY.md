@@ -241,7 +241,7 @@ for f in test/*_test.js; do timeout 60 node "$f" >/dev/null 2>&1 && echo "PASS $
 - AI 流式输出 + 工具调用确认 + 阅读上下文 — 代码注释明写「不在 VM 里拼 SSE，`provider.chat()` 是非流式完整回复」
 - 阅读器菜单扩展（`ReaderPage.ets` grep `menuItem` = 0）
 - 阅读记录三视图（`ReadRecordPage.ets` 存在，但 `viewMode/byBook/byDay/bySession` = 0）
-- 系统级深链（`module.json5` grep `scheme/uris` = 0）
+- ~~系统级深链~~ → 已做（见 §8.4，commit `a7391cb`：`module.json5` 已声明 `legado`/`yuedu` scheme）
 - 书源/订阅源编辑页 Tab 化 + 调试/变量/登录菜单
 - 段评气泡包管理（ZIP 导入导出）、云 TTS 音色池与导入导出
 
@@ -535,3 +535,17 @@ $HDC shell aa force-stop com.hermes.legado
   `start=848 targetPage=3 curPage=2` → `start=898 curPage=3`。三张截图确认跨段/跨页/跨章
   下划线均正确显示，翻页后命中片段数 `hits>=1`（仅翻页间隙 1 帧 `hits=0`，async 时序无感）。
   长时任务释放正常、无崩溃。诊断日志保留（info 级）。
+
+### 11.5 去 HTML 标签 + 音量滑块补回（09:50–09:56，commit `b7afbce`）
+- **朗读念出 `<br><br>`（BRBR）**：根因是 `ReaderChapterSource.loadChapter()` 用
+  `loadRawContent()` 拿原始 HTML 直接喂 `SpeechSplitter`（其契约要求"已去 HTML"），
+  而阅读页走 `produceParagraphs()` 清洗过，所以页面看不到标签、TTS 却念出来。
+  修法：新增 `ReadBookViewModel.processedContentOfChapter()`（只读、不改进度），
+  复用同一条 produceParagraphs 链；既去标签，又保证章内偏移与页面段落坐标系一致
+  （否则 §11.4 的划线会错位）。缓存 key 含 `textSignature`，文本变了旧音频自动失效。
+- **页内控制条音量丢失**：页内朗读改造时只搬了语速滑块、漏了音量。补回 `aloudVolume`
+  状态 + `onAloudVolumeChange()`（0~1 立即生效，`session.setVolume`），开播时恢复上次值；
+  控制条高度 150→210vp。
+- **实测（真机）**：`[ALOUD-POS]` 日志文本均为纯中文（如「宋排长和邱排长两人联手…」），
+  HTML 标签残留计数 **0**；控制条出现「语速 1.0x / 音量 100%」，点音量轨道中部
+  → 50% 响应正常；进程已按收尾规则 `aa force-stop`。
