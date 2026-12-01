@@ -309,6 +309,7 @@ export class ExploreBooksViewModel {
     request.sourceName = source.bookSourceName;
     request.page = page;
     request.limiterKey = source.bookSourceUrl;
+    request.concurrentRate = source.concurrentRate;
     try {
       request.headerMap = source.getHeaderMap(DEFAULT_USER_AGENT);
     } catch (raw) {

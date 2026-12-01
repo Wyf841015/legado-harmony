@@ -1117,7 +1117,10 @@ export class ReadBookViewModel {
     }
     // 正文抓取用短超时（全局默认 readTimeout=60s，会让用户以为「一直加载中」），
     // 且不重试（章节正文失败应快速给出明确错误，让用户可换源/重试）
-    const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0);
+    // 接入书源并发率：预取会并发抓多章，必须按书源 limit/interval 限速，
+    // 否则书源里设的 concurrentRate 形同虚设（本轮修的核心缺口）。
+    const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0)
+      .setLimiterKey(source.bookSourceUrl).setConcurrentRate(source.concurrentRate);
     this.mark('N3:http start');
     const resp: StrResponse = await HttpClient.request(req);
     this.mark('N4:http code=' + resp.code + ' len=' + resp.body.length);

@@ -198,6 +198,10 @@ class LimitBucket {
   sem: Semaphore;
   /** 上次请求结束的时间戳（ms） */
   lastFinish: number = 0;
+  /** 该 key 自定义的并发上限（0 = 用 DomainLimiter 的全局单 key 值） */
+  customLimit: number = 0;
+  /** 该 key 自定义的最小请求间隔（ms，0 = 用全局值） */
+  customInterval: number = 0;
 
   constructor(sem: Semaphore) {
     this.sem = sem;
@@ -246,13 +250,32 @@ export class DomainLimiter {
     const v = n > 0 ? Math.floor(n) : 1;
     this.bucketLimitValue = v;
     this.buckets.forEach((bucket: LimitBucket) => {
-      bucket.sem.resize(v);
+      // 有自定义并发率的桶（书源设过 concurrentRate）不受全局单域上限影响
+      if (bucket.customLimit <= 0) {
+        bucket.sem.resize(v);
+      }
     });
   }
 
   /** 同 key 最小间隔（ms） */
   setMinInterval(ms: number): void {
     this.minIntervalValue = ms > 0 ? ms : 0;
+  }
+
+  /**
+   * 按 key 设置并发率（书源 concurrentRate 用）。
+   * @param key 限流桶 key（通常是书源 url / 域名）
+   * @param limit 该 key 允许的并发数（<=0 表示恢复默认）
+   * @param intervalMs 同 key 两次请求的最小间隔（<=0 表示恢复默认）
+   */
+  setRateFor(key: string, limit: number, intervalMs: number): void {
+    if (key.length === 0) {
+      return;
+    }
+    const bucket: LimitBucket = this.bucketOf(key);
+    bucket.customLimit = limit > 0 ? Math.floor(limit) : 0;
+    bucket.customInterval = intervalMs > 0 ? intervalMs : 0;
+    bucket.sem.resize(bucket.customLimit > 0 ? bucket.customLimit : this.bucketLimitValue);
   }
 
   /**
@@ -337,13 +360,14 @@ export class DomainLimiter {
     return created;
   }
 
-  /** 同 key 最小间隔：距上次请求完成不足 minInterval 时补 sleep */
+  /** 同 key 最小间隔：距上次请求完成不足 interval 时补 sleep（优先用该 key 自定义值） */
   private async waitMinInterval(bucket: LimitBucket): Promise<void> {
-    if (this.minIntervalValue <= 0 || bucket.lastFinish <= 0) {
+    const interval: number = bucket.customInterval > 0 ? bucket.customInterval : this.minIntervalValue;
+    if (interval <= 0 || bucket.lastFinish <= 0) {
       return;
     }
     const elapsed = Date.now() - bucket.lastFinish;
-    const gap = this.minIntervalValue - elapsed;
+    const gap = interval - elapsed;
     if (gap > 0) {
       await sleep(gap);
     }

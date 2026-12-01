@@ -81,6 +81,31 @@ export const CHARSET_UTF8: string = 'utf-8';
 export const CHARSET_GBK: string = 'gbk';
 export const CHARSET_BIG5: string = 'big5';
 
+/**
+ * 书源并发率（BaseSource.concurrentRate）解析："limit/intervalMs"，如 "3/1000"。
+ * 格式非法返回 null（调用方忽略，用默认限流）。
+ */
+export interface ConcurrentRate {
+  limit: number;
+  intervalMs: number;
+}
+
+export function parseConcurrentRate(text: string): ConcurrentRate | null {
+  if (text.length === 0) {
+    return null;
+  }
+  const parts: string[] = text.split('/');
+  if (parts.length !== 2) {
+    return null;
+  }
+  const limit: number = Number(parts[0].trim());
+  const intervalMs: number = Number(parts[1].trim());
+  if (!Number.isFinite(limit) || !Number.isFinite(intervalMs) || limit <= 0 || intervalMs <= 0) {
+    return null;
+  }
+  return { limit: Math.floor(limit), intervalMs: Math.floor(intervalMs) };
+}
+
 // ───────────────────────── 基础类型 ─────────────────────────
 
 /**
@@ -203,6 +228,8 @@ export class HttpRequest {
   useCookie: boolean = true;
   /** 限流桶 key，空串 = 按二级域名 */
   limiterKey: string = '';
+  /** 书源并发率，形如 "3/1000"（1000ms 内最多 3 并发）；空串 = 用全局默认 */
+  concurrentRate: string = '';
   /** 是否允许命中 HTTP 缓存 */
   usingCache: boolean = false;
   /** 允许访问私网/回环地址。默认 true：本地阅读器常用局域网自建书源；
@@ -299,6 +326,12 @@ export class HttpRequest {
     return this;
   }
 
+  /** 设置书源并发率（"limit/intervalMs"）：对该 limiterKey 桶生效 */
+  setConcurrentRate(rate: string): HttpRequest {
+    this.concurrentRate = rate;
+    return this;
+  }
+
   /** 收紧到只允许公网（拒绝私网/回环/元数据地址）。默认放行以保护局域网自建书源 */
   setAllowPrivateNetwork(allow: boolean): HttpRequest {
     this.allowPrivateNetwork = allow;
@@ -379,6 +412,13 @@ export class HttpClient {
       return HttpClient.failedResponse(req, urlError, 0);
     }
     const bucketKey = req.limiterKey.length > 0 ? req.limiterKey : CookieStore.subDomain(req.url);
+    // 书源并发率：把 "limit/intervalMs" 应用到该 key 的限流桶（同书源所有请求共享）
+    if (req.concurrentRate.length > 0) {
+      const rate = parseConcurrentRate(req.concurrentRate);
+      if (rate !== null) {
+        HttpClient.limiter.setRateFor(bucketKey, rate.limit, rate.intervalMs);
+      }
+    }
     // P1：POST/PUT/PATCH/DELETE 等非幂等方法默认不重试（5xx/超时可能已产生副作用）
     const idempotent: boolean = req.method === RequestMethod.GET || req.method === RequestMethod.HEAD;
     const extraRetry = (idempotent && req.retry > 0) ? req.retry : 0;

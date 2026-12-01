@@ -56,6 +56,12 @@ import {
 import { WebViewFetcher, WebViewFetchResult } from '../../net/WebViewFetcher';
 import { SourceVariableStore } from './SourceVariableStore';
 
+/** 从书源 JSON 里提取出的并发率与限流 key */
+interface ConcurrentRateFromSource {
+  rate: string;
+  key: string;
+}
+
 // ───────────────────────── 常量 ─────────────────────────
 
 /**
@@ -148,6 +154,8 @@ export interface AnalyzeUrlParams {
   readTimeout?: number;
   /** 限流桶 key（同书源共用一个桶）；空 = HttpClient 按二级域名分桶 */
   limiterKey?: string;
+  /** 书源并发率 "limit/intervalMs"（来自 source.concurrentRate）；空 = 用默认限流 */
+  concurrentRate?: string;
 }
 
 /** 内部：`url,{...}` 的拆分结果 */
@@ -263,6 +271,8 @@ export class AnalyzeUrl {
   private connectTimeout: number = 0;
   private readTimeout: number = 0;
   private limiterKey: string = '';
+  /** 书源并发率 "limit/intervalMs"，传给 HttpClient 对该 limiterKey 桶限速 */
+  private concurrentRate: string = '';
   private warnings: string[] = [];
   /** page <= 0 时 {{page}} 覆盖警告只记一次 */
   private pageWarningDone: boolean = false;
@@ -334,6 +344,20 @@ export class AnalyzeUrl {
       this.connectTimeout = AnalyzeUrl.pickNumber(params.connectTimeout, 0);
       this.readTimeout = AnalyzeUrl.pickNumber(params.readTimeout, 0);
       this.limiterKey = AnalyzeUrl.pickString(params.limiterKey, '');
+      this.concurrentRate = AnalyzeUrl.pickString(params.concurrentRate, '');
+      // 书源 JSON 里带了并发率/地址时自动补齐：绝大多数调用点传 sourceJson，
+      // 不必各自再显式传一遍 concurrentRate/limiterKey 就能让书源并发率生效。
+      if (this.concurrentRate.length === 0 || this.limiterKey.length === 0) {
+        const fromSource: ConcurrentRateFromSource | null = AnalyzeUrl.concurrentFromSourceJson(this.sourceJson);
+        if (fromSource !== null) {
+          if (this.concurrentRate.length === 0) {
+            this.concurrentRate = fromSource.rate;
+          }
+          if (this.limiterKey.length === 0 && fromSource.key.length > 0) {
+            this.limiterKey = fromSource.key;
+          }
+        }
+      }
     }
     this.ruleUrl = ruleUrl;
   }
@@ -774,6 +798,9 @@ export class AnalyzeUrl {
     req.setUseCookie(this.useCookie);
     if (this.limiterKey.length > 0) {
       req.setLimiterKey(this.limiterKey);
+    }
+    if (this.concurrentRate.length > 0) {
+      req.setConcurrentRate(this.concurrentRate);
     }
     if (this.charset.length > 0) {
       req.setCharset(this.charset);
@@ -1287,6 +1314,26 @@ export class AnalyzeUrl {
       default:
         return RequestMethod.GET;
     }
+  }
+
+  /**
+   * 从书源 JSON 里提取 concurrentRate 和 bookSourceUrl（作为限流 key）。
+   * 书源并发率靠 JSON 传递，避免每个调用点都改签名。
+   */
+  static concurrentFromSourceJson(sourceJson: string): ConcurrentRateFromSource | null {
+    if (sourceJson.length === 0 || sourceJson === '{}') {
+      return null;
+    }
+    const obj: Record<string, ESObject> | null = JsonUtils.parseObject(sourceJson);
+    if (obj === null) {
+      return null;
+    }
+    const rate: string = JsonUtils.getString(obj, 'concurrentRate', '');
+    const key: string = JsonUtils.getString(obj, 'bookSourceUrl', '');
+    if (rate.length === 0 && key.length === 0) {
+      return null;
+    }
+    return { rate: rate, key: key };
   }
 
   /** scheme://host[:port]；不是绝对地址返回空串 */

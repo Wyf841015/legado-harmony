@@ -146,6 +146,7 @@ export class AnalyzeUrlHttp implements BookInfoHttp {
       baseUrl: source === null ? '' : source.bookSourceUrl,
       headerMap: headerMap,
       limiterKey: source === null ? '' : source.bookSourceUrl,
+      concurrentRate: source === null ? '' : source.concurrentRate,
       jsEvaluator: SHARED_JS_EVALUATOR,
     };
     const analyzerUrl: AnalyzeUrl = new AnalyzeUrl(ruleUrl, params);

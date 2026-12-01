@@ -197,6 +197,8 @@ export class SearchRequest {
   variables: Map<string, string> = new Map<string, string>();
   /** 限流桶 key（同书源共用一个桶） */
   limiterKey: string = '';
+  /** 书源并发率 "limit/intervalMs" */
+  concurrentRate: string = '';
 }
 
 /** 一次单源搜索请求的结果（字段对齐 StrResponse，去掉用不到的响应头/字符集） */
@@ -262,6 +264,7 @@ export class AnalyzeUrlFetcher implements SearchFetcher {
       variables: request.variables,
       userAgent: DEFAULT_USER_AGENT,
       limiterKey: request.limiterKey,
+      concurrentRate: request.concurrentRate,
     };
     if (this.evaluator !== null) {
       params.jsEvaluator = this.evaluator;
@@ -1130,6 +1133,7 @@ export class SearchViewModel {
     request.key = this.keyword;
     request.page = SEARCH_DEFAULT_PAGE;
     request.limiterKey = source.bookSourceUrl;
+    request.concurrentRate = source.concurrentRate;
     try {
       request.headerMap = source.getHeaderMap(DEFAULT_USER_AGENT);
     } catch (raw) {
