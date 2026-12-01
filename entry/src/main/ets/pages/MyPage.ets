@@ -79,7 +79,15 @@ export struct MyPage {
   @State private webServiceBusy: boolean = false;
   /** 退出二次确认 */
   @State private showExitConfirm: boolean = false;
-  /** 赞助浮层当前显示的渠道：'' = 关闭，'wechat' / 'alipay' = 显示对应二维码 */
+  /**
+   * 赞助浮层是否可见。
+   *
+   * ⚠️ 必须与 sponsorQr 分开：早前只用一个字段、拿 '' 同时表示「关闭」和「还没选渠道」，
+   * 结果菜单点「赞助作者」传的就是 ''，弹窗条件 `sponsorQr.length > 0` 不成立，
+   * 于是点了完全没反应 —— 用户实测报的就是这个。
+   */
+  @State private sponsorVisible: boolean = false;
+  /** 选中的渠道：'' = 还在二选一，'wechat' / 'alipay' = 显示对应二维码 */
   @State private sponsorQr: string = '';
 
   aboutToAppear(): void {
@@ -166,11 +174,14 @@ export struct MyPage {
 
   /* ── 赞助（菜单项 → 浮层选渠道 → 点二维码放大） ── */
 
+  /** 打开赞助浮层；channel 传 '' 表示先让用户二选一 */
   private openSponsor(channel: string): void {
+    this.sponsorVisible = true;
     this.sponsorQr = channel;
   }
 
   private closeSponsor(): void {
+    this.sponsorVisible = false;
     this.sponsorQr = '';
   }
 
@@ -304,7 +315,7 @@ export struct MyPage {
       }
 
       // 赞助浮层：未选渠道时先出「微信 / 支付宝」二选一；选了就出对应二维码
-      if (this.sponsorQr.length > 0) {
+      if (this.sponsorVisible) {
         this.sponsorOverlay()
       }
     }
@@ -392,7 +403,19 @@ export struct MyPage {
   /** 退出二次确认（破坏性操作：明确后果 + 取消/确认） */
   @Builder
   sponsorOverlay() {
-    Column() {
+    // 遮罩与卡片是 Stack 里的**兄弟节点**，点卡片不会串到遮罩的 onClick 上。
+    // 不用 event.stopPropagation()：本机 ArkTS 的 ClickEvent 没有这个方法（编译报错）。
+    Stack({ alignContent: Alignment.Center }) {
+      // ① 遮罩：铺满全屏、垫在最底层，只负责「点空白处关闭」
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Md3ColorScheme.withAlpha(0xFF000000, 0.6))
+        .onClick((): void => {
+          this.closeSponsor();
+        })
+
+      // ② 卡片：叠在遮罩之上，自身不挂 onClick
       Column() {
         Text('赞助作者')
           .fontSize(HMOS_FONT_TITLE_S)
@@ -405,7 +428,7 @@ export struct MyPage {
           .textAlign(TextAlign.Center)
 
         if (this.sponsorQr.length === 0) {
-          // 未选渠道：二选一
+          // 还没选渠道：二选一
           Row({ space: 12 }) {
             Text('微信')
               .fontSize(HMOS_FONT_BODY_L)
@@ -458,7 +481,7 @@ export struct MyPage {
               .layoutWeight(1)
               .height(HMOS_TOUCH_TARGET_MIN)
               .onClick((): void => {
-                this.closeSponsor();
+                this.sponsorQr = '';
               })
           }
           Text('关闭')
@@ -482,11 +505,6 @@ export struct MyPage {
     }
     .width('100%')
     .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(Md3ColorScheme.withAlpha(0xFF000000, 0.6))
-    .onClick((): void => {
-      this.closeSponsor();
-    })
   }
 
   @Builder
