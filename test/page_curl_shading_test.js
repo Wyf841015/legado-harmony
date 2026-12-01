@@ -342,15 +342,17 @@ const Shading = S.PageCurlShading;
   eq(cancelB.x, 0, '取消（回翻）：触点 x 回到页角');
 
   // 提交 → 触点 = 页角关于「右上↔左下」对角线的镜像，落在页面左侧外
+  // 折线上端从右上角再向左收进 inset = W × 0.15
+  const INSET = W * 0.15; // 60
   const end = Geo.settledTouch(true, true, W, H);
-  near(end.x, -240, 1e-9, '提交终点 x = (W,H) 关于 (W,0)-(0,H) 的镜像 x');
-  near(end.y, 480, 1e-9, '提交终点 y = 镜像 y');
+  near(end.x, -277.6072, 1e-3, '提交终点 x = 关于 (W−inset,0)-(0,H) 的镜像 x');
+  near(end.y, 512.0170, 1e-3, '提交终点 y = 镜像 y');
   ok(end.x < 0, '提交终点 x 落在页面外（几何支持页外触点）');
 
-  // 回翻对称：页角 (0,H) 关于 (0,0)-(W,H) 的镜像
+  // 回翻对称：页角 (0,H) 关于 (inset,0)-(W,H) 的镜像
   const endB = Geo.settledTouch(false, true, W, H);
-  near(endB.x, 640, 1e-9, '回翻提交终点 x = 640');
-  near(endB.y, 480, 1e-9, '回翻提交终点 y = 480');
+  near(endB.x, 677.6072, 1e-3, '回翻提交终点 x = 关于 (inset,0)-(W,H) 的镜像 x');
+  near(endB.y, 512.0170, 1e-3, '回翻提交终点 y = 镜像 y');
 
   // mirrorAboutLine 本身
   // 镜像轴 x+y=1；线上点 (1,0) 镜像后不动，(0,0) 镜像到 (1,1)
@@ -372,8 +374,11 @@ const Shading = S.PageCurlShading;
   ok(b !== null, '对角终点下 foldBasis 非空');
 
   // 折线必须精确穿过 右上角(W,0) 与 左下角(0,H)
-  near(Shading.foldSignedDistance(b, W, 0), 0, 1e-9, '折线穿过右上角 (W,0) —— 「从右上角开始」');
-  near(Shading.foldSignedDistance(b, 0, H), 0, 1e-9, '折线穿过左下角 (0,H) —— 「底部卷到左边」');
+  near(Shading.foldSignedDistance(b, W - INSET, 0), 0, 1e-9,
+    '折线穿过上端 (W−inset, 0) —— 顶部从右上角再向左收进一点');
+  near(Shading.foldSignedDistance(b, 0, H), 0, 1e-9, '折线仍穿过左下角 (0,H) —— 「底部卷到左边」');
+  ok(Math.abs(Shading.foldSignedDistance(b, W, 0)) > 1,
+    '右上角已不在折线上（上端左移后它在折起侧更深处）');
   // 页角本身在折起侧，对侧顶角在平铺侧
   ok(Shading.foldSignedDistance(b, W, H) < 0, '页角 (W,H) 在折起侧');
   ok(Shading.foldSignedDistance(b, 0, 0) > 0, '左上角在平铺侧');
@@ -404,8 +409,10 @@ const Shading = S.PageCurlShading;
     return Math.abs(acc) / 2 / (w * h);
   }
 
-  near(peeledFraction(W, H, end.x, end.y, W, H), 0.5, 1e-9,
-    '对角终点折起 = 半页 —— 「卷到书籍的一半」');
+  // 上端左移后折起面积 = (W + inset) / (2W) = (1+0.15)/2 = 57.5%
+  near(peeledFraction(W, H, end.x, end.y, W, H), 0.575, 1e-6,
+    '终点折起 = 57.5%（比半页多一点，顶部带起更多）');
+  ok(peeledFraction(W, H, end.x, end.y, W, H) > 0.5, '折起量必须大于半页');
   // 对照：旧终点（触点停在下边、折线竖直）也是半页，但顶部完全不参与
   near(peeledFraction(W, H, 0, H, W, H), 0.5, 1e-9, '旧终点（竖折线）面积同样是半页');
   // 旧终点（触点停在下边）→ 折线是竖线 x=W/2，法是 (-1,0)
@@ -417,18 +424,19 @@ const Shading = S.PageCurlShading;
   ok(Math.abs(Shading.foldSignedDistance(oldBasis, W, 0)) > 1,
     '旧折线离右上角很远（顶部感受不到折角）');
   const newTopRight = Shading.foldSignedDistance(Shading.foldBasis(W, H, end.x, end.y), W, 0);
-  near(newTopRight, 0, 1e-9, '新终点下右上角正好在折线上（顶部参与）');
+  ok(newTopRight < 0, '新终点下右上角落在折起侧（顶部整块被带起来）');
+  void newTopRight;
 
   // 回翻方向对称
   const back = Shading.foldBasis(0, H, endB.x, endB.y);
-  near(Shading.foldSignedDistance(back, 0, 0), 0, 1e-9, '回翻：折线穿过左上角');
+  near(Shading.foldSignedDistance(back, INSET, 0), 0, 1e-9, '回翻：折线上端内收至 (inset,0)');
   near(Shading.foldSignedDistance(back, W, H), 0, 1e-9, '回翻：折线穿过右下角');
-  near(peeledFraction(0, H, endB.x, endB.y, W, H), 0.5, 1e-9, '回翻：折起也是半页');
+  near(peeledFraction(0, H, endB.x, endB.y, W, H), 0.575, 1e-6, '回翻：折起同样是 57.5%');
 
   // **关键**：以收尾目标跨度做基准时，终点处 fade 必须正好归零 ——
   // 否则折到终点整层还亮着，commitTurn 那一刻会「啪」地消失
   const targetSpan = Math.hypot(end.x - W, end.y - H);
-  near(targetSpan, 715.5418, 1e-3, '400×800 收尾目标跨度 ≈ 715.5（不是对角线 894.4）');
+  near(targetSpan, 736.2647, 1e-3, '400×800 收尾目标跨度 ≈ 736.3（不是对角线 894.4）');
   eq(Shading.edgeFade(targetSpan, targetSpan), 0, '终点处 fade = 0，与 commitTurn 无缝衔接');
   eq(Shading.edgeFade(targetSpan * 0.5, targetSpan), 1, '终点跨度一半处仍不淡出');
   // 用对角线当归一化基准的话，终点 fade 会停在 1（旧 bug）

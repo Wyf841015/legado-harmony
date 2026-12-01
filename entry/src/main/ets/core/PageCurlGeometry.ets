@@ -85,6 +85,17 @@ const MIN_SETTLE_FRACTION: number = 0.25;
 /** 默认收尾基准时长（参考项目 ReaderPageTurnSpeed.BASE_DURATION_MILLIS） */
 export const CURL_BASE_DURATION_MILLIS: number = 360;
 
+/**
+ * 收尾时折线**上端**从右上角再向左收进的比例（相对页宽）。
+ *
+ * 用户要求「翻到最后的时候，顶部再向左一点」：折线上端停在右上角时顶部刚好
+ * 贴边、卷得不够；往左收进一点后顶部整块都被带起来，折起面积也从 50% 涨到
+ * (1 + ratio) / 2 —— 0.15 对应 57.5%。
+ *
+ * 这个值只影响**收尾终点**，拖拽过程中折线仍然跟手指走。
+ */
+export const CURL_SETTLE_TOP_INSET_RATIO: number = 0.15;
+
 /** 数值替换：Kotlin 的 takeUnless{abs(it) < eps} ?: fallback */
 function avoidZero(v: number, eps: number, fallback: number): number {
   return Math.abs(v) < eps ? fallback : v;
@@ -345,10 +356,11 @@ export class PageCurlGeometry {
    *
    * ## 正确解
    *
-   *   前翻：页角 (w,h)，目标折线 (w,0)—(0,h)
-   *         触点 = (w,h) 关于该线的镜像 = ( w − 2wh²/(w²+h²),  h − 2hw²/(w²+h²) )
-   *         400×800 → (−240, 480)：落在页面左侧外。
-   *   回翻：页角 (0,h)，目标折线 (0,0)—(w,h) → (640, 480)，落在右侧外。
+   *   前翻：页角 (w,h)，目标折线 (w−inset, 0)—(0, h)
+   *         触点 = (w,h) 关于该线的镜像，落在页面左侧外。
+   *         inset = w × CURL_SETTLE_TOP_INSET_RATIO（0.15 页宽）
+   *         400×800 且 inset=0 时为 (−240, 480)；inset=60 时进一步左移。
+   *   回翻：页角 (0,h)，目标折线 (inset, 0)—(w, h)，对称。
    *
    * 此时折起区正好是**右下（回翻为左下）半个页面**，折线一端在右上角、
    * 另一端在左下角 —— 对应「从右上角开始」「卷到书籍的一半」「底部卷到左边」。
@@ -365,12 +377,14 @@ export class PageCurlGeometry {
       // 取消：触点退回页角本身（此时 corner 与 touch 重合，折页自然收没）
       return new CurlPoint(forward ? width : 0, height);
     }
+    // 折线上端从角点再向左（回翻则向右）收进一点
+    const inset: number = width * CURL_SETTLE_TOP_INSET_RATIO;
     if (forward) {
-      // 页角 (w,h) 关于「右上角 (w,0) — 左下角 (0,h)」的镜像
-      return PageCurlGeometry.mirrorAboutLine(width, height, width, 0, 0, height);
+      // 页角 (w,h) 关于「(w−inset, 0) — (0, h)」的镜像
+      return PageCurlGeometry.mirrorAboutLine(width, height, width - inset, 0, 0, height);
     }
-    // 回翻：页角 (0,h) 关于「左上角 (0,0) — 右下角 (w,h)」的镜像
-    return PageCurlGeometry.mirrorAboutLine(0, height, 0, 0, width, height);
+    // 回翻：页角 (0,h) 关于「(inset, 0) — (w, h)」的镜像
+    return PageCurlGeometry.mirrorAboutLine(0, height, inset, 0, width, height);
   }
 
   /**
