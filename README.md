@@ -1,0 +1,220 @@
+# legado-harmony
+
+开源阅读 App [legado](https://github.com/gedoor/legado) 的 **HarmonyOS NEXT / ArkTS 重写版**。
+
+上游是 Kotlin + Jetpack Compose 的 Android 应用；本工程把它的数据层、规则引擎、阅读器、
+书源体系按模块重写为 ArkTS / ArkUI，运行在 HarmonyOS NEXT（API 26）上。
+
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/Platform-HarmonyOS%20NEXT%20(API%2026)-green.svg)
+![Language](https://img.shields.io/badge/Language-ArkTS-blue.svg)
+
+> 本项目是 legado 的**修改版本**，按 GPL-3.0 分发。分发义务与第三方署名见 [NOTICE.md](NOTICE.md)。
+
+---
+
+## 功能
+
+### 阅读
+
+- 书源书籍与本地书籍统一阅读（EPUB / TXT / MOBI / AZW3 / UMD / PDF / HTML）
+- **真分页**（不是滚动条）：按测得的真实字高排版，`Stack` 三层 + `translate` 实现翻页动画
+- **9 档翻页动画**：覆盖 / 滑动 / 视差 / 淡入淡出 / 滚动 / 仿真 / iOS 卷曲 / 谷歌卷曲 / 无动画
+- 字号、行距、字间距、字体、页边距、背景图、缩进、繁简转换
+- 划线 / 高亮 / 笔记：7 种效果 + 7 色调色板，锚点定位（同一句多次出现取最近一处，正文被替换规则改过仍能定位）
+- 全文搜索、书签、章节跳转、阅读进度（字符偏移，不是页号）
+- 朗读：系统 TTS（CoreSpeechKit）+ 云引擎（HTTP TTS），支持离线音色与 AVSession 播控
+- 段评气泡、文本选择菜单（复制 / 书内搜索 / 词典 / 翻译 / 问 AI / 划线 / 笔记）
+
+### 书源与规则
+
+- 书源规则引擎：CSS 选择器、XPath、JSONPath、正则、规则组合
+- **书源 JS**：纯 TypeScript 写的 JS 解释器（`rule/js/interp/`），`java.ajax()` 由 C++ NAPI 提供同步 HTTP
+- 书源编辑器（分「基础 / 规则 / 高级」三段）、规则调试页、登录页
+- 书源导入 / 导出 / 在线导入 / 合并、书源在线体检、拖拽排序
+- 替换净化规则、TXT 目录规则、字典规则、高亮规则、标签规则
+- 漫画书源（图片类）
+
+### RSS / 订阅
+
+- RSS 源管理与文章阅读、已读记录
+
+### AI
+
+- 服务商配置（baseUrl / apiKey / 认证方式 / 对话路径）、模型档案、提示词预设
+- AI 对话、带当前章节上下文的提问
+- 工具调用（`AiToolCalling` / `AiToolExecutor`）
+
+### 其它
+
+- 书架分组、书籍详情、换源、阅读记录与统计
+- 备份恢复（本地 / WebDAV）、缓存管理、文件管理
+- 主题（跟随系统 / 亮 / 暗）+ MD3 色彩体系
+- 崩溃记录（仅本机，不上报）
+
+## 构建
+
+### 环境要求
+
+| 项 | 版本 |
+|---|---|
+| DevEco Studio / 命令行工具 | SDK 26.0.0（HarmonyOS NEXT） |
+| JDK | 17 或 21 |
+| 目标设备 | HarmonyOS NEXT，API 26 |
+
+`build-profile.json5` 里 `compileSdkVersion = targetSdkVersion = compatibleSdkVersion = 26.0.0`。
+
+### 用 DevEco Studio
+
+打开工程根目录 → `Build` → `Build Hap(s)`，或用命令行：
+
+```bash
+hvigorw assembleHap --no-daemon
+```
+
+产物在 `entry/build/default/outputs/default/`。**未签名**，装到真机前需要签名。
+
+### 用命令行工具（本工程开发环境）
+
+```bash
+# 一条命令：环境变量 + 编译 + 产物归档
+bash /path/to/DevEco/scripts/build.sh
+```
+
+该脚本会自动加载 `env.sh`、检查 `HAP` 产物并归档到 `hap/` 目录。
+
+### 签名（装真机）
+
+```bash
+java -jar <toolchains>/lib/hap-sign-tool.jar sign-app \
+  -mode localSign \
+  -keyAlias <别名> \
+  -appCertFile <证书>.cer \
+  -profileFile <profile>.p7b \
+  -keystoreFile <密钥库>.p12 \
+  -signAlg SHA256withECDSA \
+  -compatibleVersion 26 \
+  -signCode 1 -profileSigned 1 \
+  -inFile entry-default-unsigned.hap \
+  -outFile entry-default-signed.hap
+```
+
+### mbed TLS（可选但推荐）
+
+书源 JS 的同步 HTTPS 需要自带 TLS 栈。mbed TLS 源码放在仓库外，用 CMake 变量指定：
+
+```bash
+-DLEGADO_MBEDTLS_DIR=/path/to/mbedtls-3.6.2
+```
+
+不指定时构建仍会成功，但 `java.ajax()` 的 https 不可用（构建日志会给出 WARNING）。
+
+## 测试
+
+单测是纯 Node 跑的，**不需要鸿蒙设备**，也不需要编译整个工程：
+
+```bash
+cd test
+
+# 跑单个
+node reader_actions_test.js
+
+# 跑全部
+for f in *_test.js; do echo "== $f"; node "$f"; done
+```
+
+共 77 个测试文件、约 5300 条断言，覆盖：规则引擎、AI 协议、阅读器分页/锚点、
+划线笔记、朗读、漫画、设置系统、备份导入导出等纯逻辑层。
+
+### 测试覆盖的边界
+
+`.ets` 文件通过 `test/ai_test_util.js` 的 `loadEts()` 用 TypeScript 编译器转译后执行，
+因此**只有不依赖 ArkUI 运行时的纯逻辑能被测到**。UI 层（`build()` 里的内容）
+无法静态验证 —— 这是本工程最大的验证盲区，改动 UI 后必须真机确认。
+
+## 目录结构
+
+```
+entry/src/main/ets/
+├── ai/            AI 协议、工具调用、会话编排
+├── backup/        备份与恢复（本地 / WebDAV）
+├── book/          书籍解析（EPUB / TXT / MOBI / AZW3 / UMD / PDF）
+├── comic/         漫画加载与翻页
+├── components/    可复用组件（隐藏 WebView、性能浮层等）
+├── core/          领域模型与纯逻辑（分页、锚点、规则、动作注册表…）
+├── data/          数据层
+│   ├── dao/       23 个 DAO
+│   ├── db/        Schema 与 DbProvider
+│   ├── cache/     缓存
+│   └── repository/
+├── entryability/  应用入口（注入 JS 运行时、深链处理）
+├── net/           网络与 WebView 抓取
+├── pages/         77 个页面
+├── playback/      播放控制
+├── readaloud/     朗读（TTS 引擎、分句、缓存、WAV 编码）
+├── rss/           RSS 解析
+├── rule/          书源规则引擎
+│   └── js/
+│       ├── interp/ 纯 TS 的 JS 解释器  ← 生产链
+│       ├── JsEngine.ets       ArkWeb 版（无生产调用方，历史遗留）
+│       └── JsEvaluatorAdapter.ets
+├── service/       后台服务（自检、在线体检、段评…）
+├── settings/      设置项定义
+├── theme/         主题与 MD3 色彩
+├── ui/            基础 UI 组件
+├── utils/         工具函数
+└── viewmodel/     31 个 ViewModel
+
+entry/src/main/cpp/   NAPI：同步 HTTP + mbed TLS
+test/                 77 个 Node 单测
+docs/                 设计与调研文档
+```
+
+## 已知限制
+
+本工程刻意不做或尚未做的部分，**不要当 bug 报**：
+
+| 项 | 说明 |
+|---|---|
+| 加密 PDF / 扫描件 OCR | 超出文本层抽取范围 |
+| HUFF/CDIC 压缩的 MOBI | 实现量极大、覆盖书籍极少；报错里给了 calibre 转换命令 |
+| 无 ToUnicode 的 CID 字体 | 宁可不输出也不出乱码 |
+| `dnsIp` / `proxy` 书源 | 鸿蒙 http 不支持自定义 DNS；代理未实现 |
+| AI 流式输出 | 依赖底层 HTTP 是否支持流式 body，当前为「收全再按 SSE 累加」 |
+| 波浪 / 虚线 / 荧光标记 | ArkUI `TextDecorationType` 只有实线与删除线，这三种退化为实线（颜色正确） |
+
+此外还有一份**功能差距盘点**（与上游逐项对照后的 P0/P1/P2 清单）见
+[HANDOFF-GAP.md](HANDOFF-GAP.md)，接手前建议先看。
+
+## 许可证
+
+**GPL-3.0**，继承自上游 legado。完整条款见 [LICENSE](LICENSE)。
+
+本工程是 legado 的**修改版本**，修改说明与版权归属写在 `LICENSE` 末尾。
+
+### 上游与致谢
+
+| 项目 | 说明 |
+|---|---|
+| [gedoor/legado](https://github.com/gedoor/legado) | 上游，Copyright (C) 2019-2023 gedoor |
+| [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3) | MD3 界面实现参考 |
+
+感谢 legado 原作者与所有社区贡献者。书源规则解析引擎是对上游
+`io.legado.app.model.analyzeRule` 的移植，著作权归上游作者及贡献者。
+
+### 第三方组件
+
+| 组件 | 许可证 | 用途 |
+|---|---|---|
+| mbed TLS 3.6.2 | Apache-2.0 OR GPL-2.0-or-later | 书源 JS 的同步 HTTPS |
+| Material Icons | Apache-2.0 | 图标字体 |
+
+许可证正本随仓库提供：`thirdparty/mbedtls-3.6.2/LICENSE`、
+`thirdparty/material-icons/LICENSE.txt`。完整署名与分发义务见 [NOTICE.md](NOTICE.md)。
+
+## 免责声明
+
+本项目为阅读器客户端，**不提供、不托管、不分发任何书籍内容**。书籍内容来自用户
+自行导入的书源，其合法性与版权责任由内容提供方与用户承担。
+
+请支持正版。使用本项目产生的任何版权纠纷与本项目作者无关。

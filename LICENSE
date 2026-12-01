@@ -672,3 +672,28 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+────────────────────────────────────────────────────────────────────────
+
+legado-harmony —— HarmonyOS / ArkTS 重写版
+Copyright (C) 2026  Wyf841015
+
+本工程是 **legado 的修改版本（非上游原版）**。
+
+  上游项目：legado            https://github.com/gedoor/legado
+  上游版权：Copyright (C) 2019-2023  gedoor
+  设计参考：HapeLee/legado-with-MD3（MD3 界面实现）
+
+  修改说明：本工程把上游 Kotlin / Jetpack Compose 实现按模块重写为
+            HarmonyOS NEXT 的 ArkTS / ArkUI 实现，并调整了界面结构与
+            部分数据访问方式（Room → @kit.ArkData relationalStore）。
+            重写自 2025 年起持续进行，具体每处改动的依据见各源文件头部注释。
+
+  本程序是自由软件：你可以根据自由软件基金会发布的 GNU 通用公共许可证
+  第 3 版（或你选择的任何更新版本）的条款重新发布和/或修改它。
+
+  本程序分发时希望它有用，但不提供任何担保；甚至不提供适销性或
+  特定用途适用性的默示担保。详见 GNU 通用公共许可证。
+
+  你应当已随本程序收到一份 GNU 通用公共许可证副本；如果没有，
+  见 <https://www.gnu.org/licenses/>。

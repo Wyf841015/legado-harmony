@@ -31,6 +31,8 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 「我的」页内部的伪路由：菜单项是图标+文字，但赞助要弹浮层而不是跳页 */
+const ROUTE_SPONSOR: string = 'SPONSOR';
 
 /** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
 function resolveColors(): Md3ColorScheme {
@@ -77,6 +79,8 @@ export struct MyPage {
   @State private webServiceBusy: boolean = false;
   /** 退出二次确认 */
   @State private showExitConfirm: boolean = false;
+  /** 赞助浮层当前显示的渠道：'' = 关闭，'wechat' / 'alipay' = 显示对应二维码 */
+  @State private sponsorQr: string = '';
 
   aboutToAppear(): void {
     this.syncWebService();
@@ -160,6 +164,24 @@ export struct MyPage {
     }
   }
 
+  /* ── 赞助（菜单项 → 浮层选渠道 → 点二维码放大） ── */
+
+  private openSponsor(channel: string): void {
+    this.sponsorQr = channel;
+  }
+
+  private closeSponsor(): void {
+    this.sponsorQr = '';
+  }
+
+  private sponsorName(channel: string): string {
+    return channel === 'wechat' ? '微信' : '支付宝';
+  }
+
+  private sponsorImage(channel: string): Resource {
+    return channel === 'wechat' ? $r('app.media.sponsor_wechat') : $r('app.media.sponsor_alipay');
+  }
+
   private mk(title: string, subtitle: string, glyph: string, route: string,
     arrow: boolean, divider: boolean): MenuItem {
     return new MenuItem(title, subtitle, glyph, route, arrow, divider);
@@ -188,6 +210,7 @@ export struct MyPage {
       this.mk('阅读记录', '', 'history', 'pages/ReadRecordPage', true, true),
       this.mk('缓存管理', '', 'storage', 'pages/CacheManagePage', true, true),
       this.mk('文件管理', '', 'folder', 'pages/FileManagePage', true, true),
+      this.mk('赞助作者', '请作者喝杯咖啡', 'star', ROUTE_SPONSOR, false, false),
       this.mk('关于', '', 'info', 'pages/AboutPage', true, true),
       this.mk('退出', '', 'close', 'EXIT', false, false),
     ];
@@ -279,6 +302,11 @@ export struct MyPage {
       if (this.showExitConfirm) {
         this.exitConfirmOverlay()
       }
+
+      // 赞助浮层：未选渠道时先出「微信 / 支付宝」二选一；选了就出对应二维码
+      if (this.sponsorQr.length > 0) {
+        this.sponsorOverlay()
+      }
     }
     .width('100%')
     .height('100%')
@@ -344,6 +372,8 @@ export struct MyPage {
           onItemClick: (): void => {
             if (it.route === 'EXIT') {
               this.showExitConfirm = true;
+            } else if (it.route === ROUTE_SPONSOR) {
+              this.openSponsor('');
             } else if (it.route.length > 0) {
               this.go(it.route);
             } else {
@@ -360,6 +390,105 @@ export struct MyPage {
   }
 
   /** 退出二次确认（破坏性操作：明确后果 + 取消/确认） */
+  @Builder
+  sponsorOverlay() {
+    Column() {
+      Column() {
+        Text('赞助作者')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+        Text('这个应用完全免费、无广告、也不联网收集你的数据')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 6 })
+          .textAlign(TextAlign.Center)
+
+        if (this.sponsorQr.length === 0) {
+          // 未选渠道：二选一
+          Row({ space: 12 }) {
+            Text('微信')
+              .fontSize(HMOS_FONT_BODY_L)
+              .fontColor(this.colors.onPrimary)
+              .textAlign(TextAlign.Center)
+              .layoutWeight(1)
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(this.colors.primary)
+              .onClick((): void => {
+                this.openSponsor('wechat');
+              })
+            Text('支付宝')
+              .fontSize(HMOS_FONT_BODY_L)
+              .fontColor(this.colors.primary)
+              .textAlign(TextAlign.Center)
+              .layoutWeight(1)
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .border({ width: 1, color: this.colors.primary })
+              .onClick((): void => {
+                this.openSponsor('alipay');
+              })
+          }
+          .width('100%')
+          .margin({ top: 20 })
+        } else {
+          // 已选渠道：显示二维码
+          Image(this.sponsorImage(this.sponsorQr))
+            .width(220)
+            .interpolation(ImageInterpolation.High)
+            .borderRadius(HMOS_RADIUS_CARD)
+            .margin({ top: 16 })
+          Text(`${this.sponsorName(this.sponsorQr)}扫码赞助`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 10 })
+          Text('长按二维码识别，或截图后用对应 App 扫码')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 4 })
+        }
+
+        Row() {
+          if (this.sponsorQr.length > 0) {
+            Text('换一个渠道')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .textAlign(TextAlign.Center)
+              .layoutWeight(1)
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .onClick((): void => {
+                this.closeSponsor();
+              })
+          }
+          Text('关闭')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .textAlign(TextAlign.Center)
+            .layoutWeight(1)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .onClick((): void => {
+              this.closeSponsor();
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+      }
+      .width('86%')
+      .padding(HMOS_GAP_CARD)
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surface)
+      .alignItems(HorizontalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Md3ColorScheme.withAlpha(0xFF000000, 0.6))
+    .onClick((): void => {
+      this.closeSponsor();
+    })
+  }
+
   @Builder
   exitConfirmOverlay() {
     Column() {

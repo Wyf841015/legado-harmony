@@ -30,6 +30,13 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
+/** 赞助二维码放大后的边长（vp）；720×1080 的原图按宽度铺满、高度自适应 */
+const SPONSOR_QR_WIDTH: number = 260;
+/** 赞助浮层遮罩不透明度 */
+const SPONSOR_SCRIM: number = 0.82;
+/** 赞助渠道标识 */
+const SPONSOR_WECHAT: string = 'wechat';
+const SPONSOR_ALIPAY: string = 'alipay';
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -55,6 +62,12 @@ struct AboutPage {
   @State private versionName: string = '—';
   @State private versionCode: string = '—';
   @State private bundleName: string = '—';
+
+  /**
+   * 当前放大的赞助二维码（'' = 未打开）。
+   * 用字符串而不是 boolean：两个渠道共用一个浮层，省一份重复 UI。
+   */
+  @State private sponsorQr: string = '';
 
   aboutToAppear(): void {
     this.loadBundleInfo();
@@ -97,6 +110,9 @@ struct AboutPage {
       new InfoLine('网络', '@kit.NetworkKit http'),
       new InfoLine('WebView', '@kit.ArkWeb'),
       new InfoLine('语音合成', '@kit.CoreSpeechKit'),
+      // 以下两项是真正的第三方开源组件，许可证义务见仓库 NOTICE.md
+      new InfoLine('mbed TLS 3.6.2', 'Apache-2.0 OR GPL-2.0+'),
+      new InfoLine('Material Icons', 'Apache-2.0'),
     ];
   }
 
@@ -108,6 +124,26 @@ struct AboutPage {
   }
 
   /** 浏览器打开链接（对齐上游 OpenUrl） */
+  /** 赞助渠道中文名 */
+  private sponsorName(channel: string): string {
+    return channel === SPONSOR_WECHAT ? '微信' : '支付宝';
+  }
+
+  /** 赞助二维码图片资源 */
+  private sponsorImage(channel: string): Resource {
+    return channel === SPONSOR_WECHAT
+      ? $r('app.media.sponsor_wechat')
+      : $r('app.media.sponsor_alipay');
+  }
+
+  private openSponsor(channel: string): void {
+    this.sponsorQr = channel;
+  }
+
+  private closeSponsor(): void {
+    this.sponsorQr = '';
+  }
+
   private openUrl(url: string): void {
     const ctx = getContext(this) as common.UIAbilityContext;
     ctx.startAbility({
@@ -163,6 +199,8 @@ struct AboutPage {
   }
 
   build() {
+    // 外层 Stack 只为承载赞助二维码浮层（浮层要盖住整个页面）
+    Stack() {
     Column() {
       this.topBar()
 
@@ -264,6 +302,32 @@ struct AboutPage {
           .borderRadius(HMOS_RADIUS_CARD)
           .backgroundColor(this.colors.surfaceContainerLow)
 
+          // ── 赞助作者 ──
+          Column() {
+            Text('赞助作者')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 8 })
+            Text('这个应用完全免费、无广告、也不联网收集你的数据。'
+              + '如果它帮你省了时间，可以请作者喝杯咖啡。')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .lineHeight(20)
+            Row({ space: 10 }) {
+              this.sponsorButton(SPONSOR_WECHAT)
+              this.sponsorButton(SPONSOR_ALIPAY)
+            }
+            .width('100%')
+            .margin({ top: 12 })
+          }
+          .width('100%')
+          .padding(HMOS_GAP_CARD)
+          .margin({ top: HMOS_GAP_CARD })
+          .borderRadius(HMOS_RADIUS_CARD)
+          .backgroundColor(this.colors.surfaceContainerLow)
+
           // ── 致谢 ──
           Column() {
             Text('致谢')
@@ -343,6 +407,55 @@ struct AboutPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
+
+    // ── 赞助二维码浮层：铺满全屏，点击任意处关闭 ──
+    if (this.sponsorQr.length > 0) {
+      Column() {
+        Text(`${this.sponsorName(this.sponsorQr)}扫码赞助`)
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(0xFFFFFFFF)
+        Image(this.sponsorImage(this.sponsorQr))
+          .width(SPONSOR_QR_WIDTH)
+          .interpolation(ImageInterpolation.High)
+          .borderRadius(HMOS_RADIUS_CARD)
+          .margin({ top: 20 })
+        Text('长按二维码识别，或截图后用对应 App 扫码')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(0xCCFFFFFF)
+          .margin({ top: 16 })
+        Text('点击任意处关闭')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(0x99FFFFFF)
+          .margin({ top: 6 })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor(Md3ColorScheme.withAlpha(0xFF000000, SPONSOR_SCRIM))
+      .onClick((): void => {
+        this.closeSponsor();
+      })
+    }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  sponsorButton(channel: string) {
+    Text(this.sponsorName(channel))
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.primary)
+      .textAlign(TextAlign.Center)
+      .layoutWeight(1)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .borderRadius(HMOS_RADIUS_TAG)
+      .border({ width: 1, color: this.colors.primary })
+      .onClick((): void => {
+        this.openSponsor(channel);
+      })
   }
 
   @Builder
