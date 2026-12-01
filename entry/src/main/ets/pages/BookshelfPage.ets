@@ -1000,7 +1000,14 @@ export struct BookshelfPage {
     }
     .hideTitleBar(false)
     .hideBackButton(true)
-    .title(this.navTitle)
+    // 顶栏液态玻璃（BOOKSHELF_TOP_BAR：ULTRA_THIN，深色叠 35% 深底，不投影）。
+    // 书架是默认首屏，却一直没接材质 —— 本文件第 28 行早就 import 了
+    // ImmersiveMaterialConfig/GlassScene，只是从没用过。
+    // materialFor 在「用户关掉材质」或「设备不支持」时返回 undefined，
+    // 等价于不设置该属性，会自动退回下面 .backgroundColor 的纯色，所以无需额外判断。
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.BOOKSHELF_TOP_BAR)
+    })
     .menus(this.navMenus)
     .titleMode(NavigationTitleMode.Mini)
     .mode(NavigationMode.Stack)

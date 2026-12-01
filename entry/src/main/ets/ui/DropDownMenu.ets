@@ -39,6 +39,7 @@ import {
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL3,
 } from '../theme/ThemeTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 触发条高度（vp）：≡ 触控基线下限 */
 const DROP_DOWN_TRIGGER_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
@@ -555,7 +556,11 @@ export struct DropDownMenu {
           .bindMenu(this.systemMenu, {
             onDisappear: () => {
               this.setExpanded(false);
-            }
+            },
+            // 下拉菜单的液态玻璃（POPUP_MENU）：MenuOptions 继承 ContextMenuOptions，
+            // 后者带 systemMaterial 字段。
+            // 材质关闭/设备不支持时 materialFor 返回 undefined，等价于不设置，行为不变。
+            systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU)
           })
       } else {
         Text(this.emptyText)

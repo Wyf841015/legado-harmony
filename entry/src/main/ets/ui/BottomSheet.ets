@@ -470,6 +470,11 @@ export struct BottomSheet {
         dragBar: true,
         showClose: this.showClose,
         title: { title: this.title },
+        // 半模态面板的液态玻璃（BOTTOM_SHEET），由 SheetOptions.systemMaterial 提供。
+        // 此前本文件 import 了 ImmersiveMaterialConfig/GlassScene 却从未使用，
+        // 面板一直是纯色 surfaceContainerLow。
+        // 材质关闭/设备不支持时 materialFor 返回 undefined，等价于不设置，行为不变。
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.BOTTOM_SHEET),
         onDisappear: () => {
           this.onClose();
         }
