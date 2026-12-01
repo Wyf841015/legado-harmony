@@ -379,3 +379,56 @@ $HDC shell aa force-stop com.hermes.legado
   全库 3754 个书源里只跑了 1 个，**范围过滤确实生效**，不是只改了文案。
 - **未验**：选「全部书源」时是否恢复全量（会向 3700+ 源发请求，没敢在真机触发）；
   「一个分组都没有时整行不显示」也未构造数据验证。
+
+---
+
+## 9. 系统朗读引擎（鸿蒙 CoreSpeechKit）— 2026-12-01
+
+### 9.1 做了什么
+
+| 文件 | 作用 |
+|---|---|
+| `readaloud/WavEncoder.ets` | 纯逻辑：PCM → 44 字节 WAV 头 + 分片拼接（Node 可测） |
+| `readaloud/SystemTtsEngine.ets` | `@hms.ai.textToSpeech` 实现 `TtsEngine`：合成 → 收 PCM → 封 WAV |
+| `playback/TtsEngineStore.ets` | `kind=SYSTEM` 接入（工厂注入）、`person` 字段、`createSystem()`、`ensureSystemEngine()` |
+| `entryability/EntryAbility.ets` | 启动时注入 `systemEngineFactory`（Store 本身不 import 平台 kit，保持可测） |
+| `pages/TtsEnginePage.ets` | 顶部「系统朗读（鸿蒙）」卡片：试听 / 音色下拉 / 已下载状态 |
+| `pages/ReadAloudPage.ets` | 打开时 `ensureSystemEngine()`，保证装上就有引擎可用 |
+| `playback/ReadAloudWiring.ets` | 切引擎时把 `config.person` 同步给系统引擎单例 |
+
+### 9.2 关键实现口径（踩过的坑）
+
+1. **`playType` 必须是 0**：`1` = 合成并播报、**不回调音频**；`0` = 只合成并返回音频流。
+   初始写成 1，真机表现为 `onComplete` 有、`onData` 一个都没有 → 「系统 TTS 没有返回音频数据」。
+2. **`audioType: 'pcm'`**：系统只回 PCM，必须自己封 WAV；AVPlayer 认容器头，裸 PCM 播不出来。
+3. **单实例 + 串行**：同一设备所有应用合计最多 3 个引擎实例，并发 speak 会串音。
+   本实现只建 1 个实例，用 promise 链串行化请求。
+4. **分片按 `response.sequence` 排序**再拼接（到达顺序不保证等于播放顺序）。
+5. **语速**走 `extraParams.speed`（0.5–2.0）；若某机型返回 401，会自动去参数重试一次保证能出声。
+6. **后台播放**：`isBackStage: true`（与 `module.json5` 的 `audioPlayback` 配套）。
+
+### 9.3 真机实测（4DT0224C18033421 / HBN-AL00 / API 26）
+
+| 项 | 结果 |
+|---|---|
+| 系统音色查询 | **通过**：`listVoices` 返回「中文 聆小珊女声」，卡片显示正确 |
+| 试听（合成链路） | **通过**：「合成返回 49036 字节音频，耗时 87ms」 |
+| 真实朗读播放 | **通过**：选系统引擎后连续朗读，段号 6 → 8 推进，无报错 |
+| 系统侧日志 | **通过**：`playType=0, person=13, online=1, synthesis complete, run_duration=432`（app_name=com.hermes.legado） |
+| 后台播放 | **未验**：需要锁屏/切后台长时间观察，本轮没做 |
+
+### 9.4 顺带修掉的真机缺陷
+
+**阅读器点屏幕中央唤不出菜单**：正文层同时绑了 `onClick` 与 `TapGesture`，一次点按触发两次
+`handleContentTap`，菜单开了立刻被关。加 120ms 去重后正常。这个 bug 直接导致朗读入口进不去
+（朗读按钮在菜单里），属于上一轮验收漏掉的项。
+
+### 9.5 还没做（明确的下一步）
+
+- **离线音色下载**：`textToSpeech.downloadVoice` 可下载男声（21）/ 英文 Laura（8），
+  当前音色列表只显示「需下载」标签，下载按钮与进度回调未接。
+- **音色随引擎下拉展示**：朗读页的引擎下拉只显示引擎名，系统引擎的 `person` 不在下拉里。
+- **朗读文本含 HTML**：真机看到段落文本是 `<div id="chaptercontent" ...>...`，
+  `SpeechSplitter` 不做 HTML 清洗（会影响朗读质量与断句）。清洗要同步改原文偏移，
+  否则阅读器高亮会错位 —— 需要单独一轮。
+- **AVSession 媒体控制**：锁屏/耳机按键控制朗读（`@kit.AVSessionKit`）未接。
