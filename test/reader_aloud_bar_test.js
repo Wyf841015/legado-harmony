@@ -1,0 +1,293 @@
+/**
+ * 朗读控制条样式与收纳行为断言测试
+ *
+ * 运行：node test/reader_aloud_bar_test.js
+ *
+ * 背景：
+ *   用户要求把播报控制条对齐到底部菜单的标准，并支持拖拽收纳。
+ *   参考的 HarmonyOS 文档 `闪控球和闪控窗` 是**系统级跨应用悬浮窗**，
+ *   需要 system_basic 级权限（USE_FLOAT_BALL / FLOAT_VIEW），普通三方应用拿不到，
+ *   所以这里做的是「在应用内按同一套视觉规格实现可拖拽 + 可收纳」。
+ *
+ * 本测试是静态断言 —— 控制条的状态（拖拽偏移 / 收纳）与 UI 强耦合，
+ * 无法在 Node 里真跑，但以下几类改回去就会坏的东西必须锁住：
+ *   1. 图标不能退回 emoji 字符（字号/基线跟系统字体走，深浅色不一致）
+ *   2. 新加的图标**不能**进 SYMBOL_MAP —— 引用不存在的 sys.symbol 会构建期失败
+ *   3. 容器必须保留沉浸材质 + 胶囊圆角 + 半透明底（去掉任一项就退回「实色板」）
+ *   4. 拖拽必须保留 clamp 与「拖完忽略补发的 click」这两道保护
+ *   5. 收纳态必须真的把中间控件整段隐藏，且停止朗读时复位
+ */
+'use strict';
+
+const __ROOT = require("path").join(__dirname, "..");
+const fs = require('fs');
+const path = require('path');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
+
+const ETS = __ROOT + '/entry/src/main/ets';
+const cache = new Map();
+
+function makeSystemStub() {
+  return new Proxy({}, {
+    get(t, k) {
+      if (k === '__esModule') return true;
+      // $r('sys.symbol.xxx') 在 Node 里没有资源系统，返回标记对象
+      return function (v) { return { __res: v }; };
+    }
+  });
+}
+
+function transpile(file) {
+  const src = fs.readFileSync(file, 'utf8');
+  return ts.transpileModule(src, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.CommonJS,
+      experimentalDecorators: true,
+    },
+  }).outputText;
+}
+
+function loadEts(file) {
+  if (cache.has(file)) {
+    return cache.get(file).exports;
+  }
+  const mod = { exports: {} };
+  cache.set(file, mod);
+  const code = transpile(file);
+  const fn = new Function('exports', 'module', 'require', code);
+  const req = (spec) => {
+    if (spec.startsWith('@')) {
+      return makeSystemStub(spec);
+    }
+    if (!spec.startsWith('.')) {
+      return require(spec);
+    }
+    const abs = path.resolve(path.dirname(file), spec);
+    const target = abs.endsWith('.ets') ? abs : abs + '.ets';
+    if (!fs.existsSync(target)) {
+      throw new Error('找不到模块: ' + spec + ' (from ' + file + ')');
+    }
+    return loadEts(target);
+  };
+  fn(mod.exports, mod, req);
+  return mod.exports;
+}
+
+globalThis.Observed = (target) => target;
+globalThis.AppStorage = { get: () => undefined, set: () => true };
+// HarmonyIcon 顶部就调 $r('sys.symbol.*')，Node 里没有资源系统，按值打桩
+globalThis.$r = (v) => ({ __res: v });
+// ArkUI 装饰器在纯 transpileModule 下都是普通函数调用
+globalThis.struct = (target) => target;
+globalThis.Component = (target) => target;
+globalThis.Prop = (target) => target;
+globalThis.State = (target) => target;
+globalThis.Builder = (target) => target;
+globalThis.Watch = (target) => target;
+globalThis.Entry = (target) => target;
+globalThis.Style = (target) => target;
+globalThis.Extend = (target) => target;
+
+let pass = 0;
+let fail = 0;
+
+function ok(cond, label, extra) {
+  if (cond) {
+    pass++;
+  } else {
+    fail++;
+    console.log('  FAIL: ' + label + (extra === undefined ? '' : ' -> ' +
+      (typeof extra === 'string' ? extra : JSON.stringify(extra))));
+  }
+}
+
+function eq(actual, expected, label) {
+  ok(actual === expected, label, `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+}
+
+/* ═══════════ 载入 ═══════════ */
+
+/**
+ * 不能用 loadEts 加载 HarmonyIcon.ets：
+ *   `@Component export struct HIcon { ... }` 经 transpileModule 后是
+ *     struct;  HIcon;  { name: string = ''; ... build() { ... } }
+ *   —— 一个裸块里放类成员，是**非法 JS**，eval 直接抛 `HIcon is not defined`。
+ *   所以这里改为直接从源码解析 ICON_PATHS / SYMBOL_MAP 两张表。
+ */
+const iconSrc = fs.readFileSync(path.join(ETS, 'ui/HarmonyIcon.ets'), 'utf8');
+const rpSrc = fs.readFileSync(path.join(ETS, 'pages/ReaderPage.ets'), 'utf8');
+
+/** 从源码里抽 `ICON_PATHS.set('k', 'v')` → Map */
+function parseIconPaths(src) {
+  const out = new Map();
+  const re = /ICON_PATHS\.set\('([^']+)'/g;
+  let m;
+  while ((m = re.exec(src)) !== null) out.set(m[1], true);
+  return out;
+}
+/** 从源码里抽 `SYMBOL_MAP.set('k', ...)` → Set */
+function parseSymbolNames(src) {
+  const out = new Set();
+  const re = /SYMBOL_MAP\.set\('([^']+)'/g;
+  let m;
+  while ((m = re.exec(src)) !== null) out.add(m[1]);
+  return out;
+}
+const ICON_NAMES = parseIconPaths(iconSrc);
+const SYMBOL_NAMES = parseSymbolNames(iconSrc);
+
+/* ═══════════ 1. 新图标：路径存在，但不映射到 sys.symbol ═══════════ */
+
+{
+  const needed = ['skip_previous', 'skip_next', 'expand_more', 'expand_less',
+    'drag_handle', 'play', 'pause', 'settings', 'close'];
+  for (const name of needed) {
+    ok(ICON_NAMES.has(name), `图标 ${name} 在 ICON_PATHS 里有定义`);
+  }
+  // 路径内容必须是真的几何数据（长度足够），不能只写了名字没写 path。
+  // 用字符串定位而不是正则 —— 反斜杠转义在模板里极易写错（第一版就踩了）
+  for (const name of needed) {
+    const key = "ICON_PATHS.set('" + name + "', '";
+    const at = iconSrc.indexOf(key);
+    let len = -1;
+    if (at >= 0) {
+      const start = at + key.length;
+      const end = iconSrc.indexOf("'", start);
+      len = end > start ? end - start : -1;
+    }
+    ok(len > 10, `图标 ${name} 的路径长度足够`, String(len));
+  }
+
+  // 关键：这几个名字在 HarmonyOS 7 的符号资源里不保证存在，
+  // 一旦加进 SYMBOL_MAP，构建期就会因缺失资源失败
+  for (const name of ['skip_previous', 'skip_next', 'expand_more', 'expand_less', 'drag_handle']) {
+    eq(SYMBOL_NAMES.has(name), false,
+      `${name} 不得映射 sys.symbol（必须走 Path 兜底）`);
+  }
+
+  // 已在用的系统符号保持映射
+  ok(SYMBOL_NAMES.has('play'), 'play 仍走 sys.symbol');
+  ok(SYMBOL_NAMES.has('pause'), 'pause 仍走 sys.symbol');
+  ok(SYMBOL_NAMES.has('close'), 'close 仍走 sys.symbol');
+
+  // 兜底逻辑存在：未映射走 Path
+  ok(iconSrc.indexOf('iconPath(this.name)') >= 0, '未映射图标走 Path 兜底');
+  ok(iconSrc.indexOf("return p !== undefined ? p : ''") >= 0,
+    '未知图标返回空串（Path 空 commands 不绘制、不抛异常）');
+}
+
+/* ═══════════ 2. emoji 必须已经清干净 ═══════════ */
+
+{
+  // 控制条与浮动按钮原本用的这几个字形
+  const emojis = ['❙❙', '⏮', '⏭'];
+  for (const e of emojis) {
+    ok(rpSrc.indexOf(e) < 0, `ReaderPage 不得残留 emoji「${e}」`);
+  }
+
+  // 抓 aloudBarButton / aloudFab 两个 builder 的函数体，确认里面没有裸字形
+  const fnBody = (marker) => {
+    const i = rpSrc.indexOf(marker);
+    if (i < 0) return '';
+    return rpSrc.substring(i, i + 900);
+  };
+  const barBtn = fnBody('aloudBarButton(kind: string');
+  const fab = fnBody('aloudFab() {');
+  ok(barBtn.length > 100, '取到 aloudBarButton 函数体');
+  ok(fab.length > 50, '取到 aloudFab 函数体');
+  ok(barBtn.indexOf('HIcon(') >= 0, 'aloudBarButton 用 HIcon');
+  ok(fab.indexOf('HIcon(') >= 0, 'aloudFab 用 HIcon');
+  ok(barBtn.indexOf("'skip_previous'") >= 0, '上一段按钮用 skip_previous 图标');
+  ok(barBtn.indexOf("'skip_next'") >= 0, '下一段按钮用 skip_next 图标');
+  ok(barBtn.indexOf("'settings'") >= 0, '设置按钮用 settings 图标');
+  ok(barBtn.indexOf('this.aloudPlaying') >= 0, '播放/暂停在 builder 内读状态（值参数不刷新）');
+}
+
+/* ═══════════ 3. 容器视觉规格：与底部菜单同一套 ═══════════ */
+
+{
+  const i = rpSrc.indexOf('.width(this.viewportWidth > 0 ? this.viewportWidth - 32 : 320)');
+  ok(i >= 0, '找到控制条容器');
+  const container = rpSrc.substring(i, i + 1200);
+  ok(container.indexOf('systemMaterial(') >= 0, '容器有沉浸光感材质');
+  ok(container.indexOf('READER_BOTTOM_MENU') >= 0, '材质场景与底栏一致');
+  ok(container.indexOf('HMOS_RADIUS_BUTTON') >= 0, '胶囊圆角与底栏一致');
+  ok(container.indexOf('0.97') >= 0, '底色 0.97 半透明（低于 0.9 会透字重影）');
+  ok(container.indexOf('radius: 20') >= 0, '投影规格与底栏一致');
+  ok(container.indexOf('aloudBarOffsetX') >= 0, '位置接入拖拽偏移');
+}
+
+/* ═══════════ 4. 拖拽：clamp + 补发 click 保护 ═══════════ */
+
+{
+  ok(rpSrc.indexOf('private clampAloudBar()') >= 0, '有 clampAloudBar 边界夹取');
+  ok(rpSrc.indexOf('this.clampAloudBar()') >= 0, '拖拽结束时调用 clamp');
+
+  const i = rpSrc.indexOf('aloudControlBar() {');
+  const bar = rpSrc.substring(i, i + 2500); // 标题栏在最前面，2500 足够
+  ok(bar.indexOf('PanGesture(') >= 0, '标题栏挂了拖拽手势');
+  ok(bar.indexOf('onActionStart') >= 0 && bar.indexOf('onActionUpdate') >= 0
+    && bar.indexOf('onActionEnd') >= 0 && bar.indexOf('onActionCancel') >= 0,
+    '拖拽四个回调齐全（含 cancel，否则拖到一半被打断会丢位置）');
+  ok(bar.indexOf('aloudBarDragEndAt') >= 0, '拖完忽略补发的 click');
+  ok(bar.indexOf('drag_handle') >= 0, '标题栏有拖拽把手图标');
+}
+
+/* ═══════════ 5. 收纳：真的把中间控件藏掉 + 停止时复位 ═══════════ */
+
+{
+  ok(rpSrc.indexOf('@State private aloudBarCollapsed') >= 0, '有收纳状态');
+
+  // 实测：收纳块开始 +1913、定时面板 +4911、收口 +6733（相对函数起点），
+  // 所以窗口必须给到 7000 以上，否则收口标记落在窗外假报失败
+  const i = rpSrc.indexOf('aloudControlBar() {');
+  const bar = rpSrc.substring(i, i + 7200);
+  ok(bar.indexOf('if (!this.aloudBarCollapsed) {') >= 0, '收纳时整段隐藏中部控件');
+  ok(bar.indexOf('} // end if (!aloudBarCollapsed)') >= 0, '收纳块有明确收口注释');
+
+  // 收口必须在定时面板之后 —— 否则定时面板打开时收起控制条它还挂在外面
+  const idxOpen = bar.indexOf('if (!this.aloudBarCollapsed) {');
+  const idxSleep = bar.indexOf('if (this.sleepPanelVisible) {');
+  const idxClose = bar.indexOf('} // end if (!aloudBarCollapsed)');
+  ok(idxOpen >= 0 && idxSleep > idxOpen && idxClose > idxSleep,
+    '收纳块范围必须覆盖到定时面板之后');
+
+  ok(bar.indexOf("'expand_more'") >= 0 && bar.indexOf("'expand_less'") >= 0,
+    '标题栏有收起/展开图标（随状态切换）');
+
+  // 停止朗读复位
+  const stop = rpSrc.substring(rpSrc.indexOf('private stopReadAloud()'),
+    rpSrc.indexOf('private stopReadAloud()') + 900);
+  ok(stop.indexOf('this.aloudBarCollapsed = false') >= 0, '停止朗读时复位收纳态');
+  ok(stop.indexOf('this.aloudBarOffsetX = 0') >= 0, '停止朗读时复位横向偏移');
+  ok(stop.indexOf('this.aloudBarOffsetY = 0') >= 0, '停止朗读时复位纵向偏移');
+}
+
+/* ═══════════ 6. 位置计算要考虑收纳态与拖拽偏移 ═══════════ */
+
+{
+  const i = rpSrc.indexOf('private aloudBarY(): number {');
+  ok(i >= 0, '找到 aloudBarY');
+  const y = rpSrc.substring(i, i + 700);
+  ok(y.indexOf('aloudBarOffsetY') >= 0, 'y 计算叠加拖拽偏移');
+  ok(y.indexOf('aloudBarCollapsed') >= 0, 'y 计算区分收纳态（高度不同）');
+
+  const st = rpSrc.substring(rpSrc.indexOf('private aloudStatusText()'),
+    rpSrc.indexOf('private aloudStatusText()') + 500);
+  ok(st.indexOf('已暂停') >= 0, '暂停时状态文案不是「正在朗读」');
+  ok(st.indexOf('toFixed(1)') >= 0, '收纳态显示倍速，便于确认在朗读');
+}
+
+/* ═══════════ 7. 尺寸常量集中管理 ═══════════ */
+
+{
+  ok(rpSrc.indexOf('const ALOUD_BTN_SIZE: number = 44;') >= 0, '按钮尺寸常量存在');
+  ok(rpSrc.indexOf('const ALOUD_HEADER_BTN_SIZE: number = 32;') >= 0, '标题栏按钮尺寸常量存在');
+  const i = rpSrc.indexOf('aloudBarButton(kind: string');
+  const body = rpSrc.substring(i, i + 700);
+  ok(body.indexOf('ALOUD_BTN_SIZE') >= 0, '按钮用常量而不是魔法数字');
+}
+
+console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
+process.exit(fail === 0 ? 0 : 1);

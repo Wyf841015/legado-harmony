@@ -505,6 +505,34 @@ export class ReadAloudSession {
     }
   }
 
+  /**
+   * 从**章内字符偏移**开始朗读（阅读页用这个，而不是 start(…, 0, …)）。
+   *
+   * 为什么要单独一个入口：段索引要等章节加载 + 切句之后才知道，
+   * 调用方在加载前算不出来，旧代码只能传 0 —— 于是「点朗读总是从章节开头开始」。
+   */
+  async startAt(engine: TtsEngineConfig, chapterIndex: number, charOffset: number,
+    speed: number, voice: string): Promise<boolean> {
+    if (!this.chapterSource.isReady()) {
+      this.lastErrorText = '目录为空，无法朗读';
+      return false;
+    }
+    this.engine = engine;
+    this.speed = speed;
+    this.voice = voice.length > 0 ? voice : engine.defaultVoice();
+    const ctrl: ReadAloudController = this.ensureController(engine);
+    ctrl.setConfig(this.buildConfig(engine));
+    const from: number = chapterIndex >= 0 ? chapterIndex : this.rememberedChapterIndex();
+    try {
+      const ok: boolean = await ctrl.startAt(from, charOffset);
+      this.lastErrorText = ok ? '' : this.describeControllerError(ctrl, '没有可朗读的正文');
+      return ok;
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, engine);
+      return false;
+    }
+  }
+
   /** 暂停（位置保留；恢复时从当前段开头重放，见 handoff §5 的暂停语义） */
   pause(): void {
     if (this.controller !== null) {
@@ -609,6 +637,20 @@ export class ReadAloudSession {
     }
     try {
       return await ctrl.seekToSegment(segmentIndex);
+    } catch (raw) {
+      this.lastErrorText = TtsEngineStore.describeError(raw, this.engine);
+      return false;
+    }
+  }
+
+  /** 跳到章内某个字符偏移处（手动翻页时把朗读拽到新页首行） */
+  async seekToOffset(charOffset: number): Promise<boolean> {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return false;
+    }
+    try {
+      return await ctrl.seekToOffset(charOffset);
     } catch (raw) {
       this.lastErrorText = TtsEngineStore.describeError(raw, this.engine);
       return false;

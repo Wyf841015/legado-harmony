@@ -67,6 +67,7 @@ import {
   AUTO_TURN_INTERVAL_OPTIONS
 } from '../core/AutoPageTurn';
 import { CurlPoint, PageCurlGeometry } from '../core/PageCurlGeometry';
+import { PageCharIndex } from '../core/PageCharIndex';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -115,6 +116,11 @@ import {
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
 const BOTTOM_BAR_HEIGHT: number = 72;
+/** 手动翻页同步朗读后，抑制跟读的时长（ms）：见 aloudSyncUntil 注释 */
+const ALOUD_SYNC_SUPPRESS_MS: number = 800;
+/** 朗读控制条：按钮尺寸与标题栏按钮尺寸（vp） */
+const ALOUD_BTN_SIZE: number = 44;
+const ALOUD_HEADER_BTN_SIZE: number = 32;
 /** 正文左右边距（vp） */
 const BODY_PADDING_H: number = 20;
 /** 正文上下边距（vp） */
@@ -361,6 +367,16 @@ export struct ReaderPage {
   /* ── 页内朗读（不跳独立播放页：会话、控制条、划线都在阅读页完成） ── */
   /** 朗读会话；null = 本页没在朗读 */
   private aloudSession: ReadAloudSession | null = null;
+  /**
+   * 手动翻页触发的「朗读同步」抑制窗口。
+   *
+   * 分页器会把长段落切开，新页首行所在的朗读段**可能起始于上一页**。
+   * 同步到该段后 controller 报回的 position.start 落在上一页，
+   * followAloudPosition 就会把阅读区拽回上一页；回到上一页又触发一次同步 ——
+   * 于是两页之间来回震荡。加一个短窗口把这期间的跟读吞掉。
+   */
+  private aloudSyncUntil: number = 0;
+
   /** 是否已启动朗读（决定浮动按钮是否显示） */
   @State private aloudActive: boolean = false;
   /** 是否正在播（浮动按钮图标与播放/暂停切换用） */
@@ -391,6 +407,17 @@ export struct ReaderPage {
   private fabStartY: number = 0;
   /** 浮动按钮刚拖完的时间戳：拖拽结束系统会补发一次点击，要忽略 */
   private fabDragEndAt: number = 0;
+  /* ── 朗读控制条：可拖拽 + 可收纳（对齐文档「闪控窗」的拖拽区/收起思路，纯应用内实现）── */
+  /** 控制条拖拽偏移（相对初始位置） */
+  @State private aloudBarOffsetX: number = 0;
+  @State private aloudBarOffsetY: number = 0;
+  /** 拖动开始时的偏移基准 */
+  private aloudBarStartX: number = 0;
+  private aloudBarStartY: number = 0;
+  /** 控制条刚拖完的时间戳：松手会补发 click，靠它忽略 */
+  private aloudBarDragEndAt: number = 0;
+  /** 是否收纳成一条（只留状态行）；命中率高，默认不收纳 */
+  @State private aloudBarCollapsed: boolean = false;
   /** 朗读倍速（控制条里可调，改动对下一段生效） */
   @State private aloudSpeed: number = 1.0;
   /** 朗读音量（控制条里可调，0~1，改动立即生效） */
@@ -1156,6 +1183,9 @@ export struct ReaderPage {
     const total: number = this.totalPages();
     const idx: number = this.viewportHeight > 0 ? Math.round(offset / this.viewportHeight) : 0;
     this.pageIndex = Math.max(0, Math.min(total - 1, idx));
+    // 手动翻页（点击前进/后退、滑动、卷曲收尾都汇聚到这里）：
+    // 朗读要立刻切到新页首行，而不是继续念上一页剩下的内容
+    this.syncAloudToCurrentPage();
   }
 
   /** 当前页位移：覆盖 = 整页左移；滑动 = 与邻页同步平移 */
@@ -2687,7 +2717,12 @@ export struct ReaderPage {
     this.aloudPanelOpen = true;
     // 恢复上次调过的音量（新会话 sink 默认 100%，不恢复会突然变回满音量）
     session.setVolume(this.aloudVolume);
-    const started: boolean = await session.start(engine, this.vm.chapterIndex, 0,
+    // 从**当前页首行**开始，而不是章节开头（原来是硬编码 segmentIndex = 0，
+    // 表现就是「点朗读总是从本章第一句开始」）。段索引要等章节加载 + 切句才知道，
+    // 所以走 startAt(章内字符偏移)，由 controller 内部换算。
+    const startOffset: number = this.charPosAtPageStart(this.pageIndex);
+    console.info(`[ALOUD-START] page=${this.pageIndex}/${this.pages.length - 1} offset=${startOffset}`);
+    const started: boolean = await session.startAt(engine, this.vm.chapterIndex, startOffset,
       this.aloudSpeed, engine.defaultVoice());
     if (!started) {
       this.aloudError = session.lastError().length > 0 ? session.lastError() : '这一章没有可朗读的正文';
@@ -2798,6 +2833,11 @@ export struct ReaderPage {
     this.aloudActive = false;
     this.aloudPlaying = false;
     this.aloudPanelOpen = false;
+    // 收纳态与拖拽偏移都复位：下次唤起朗读时控制条回到默认位置、默认展开，
+    // 否则上一轮收起来的状态会一直延续，用户会以为「控制条不见了」
+    this.aloudBarCollapsed = false;
+    this.aloudBarOffsetX = 0;
+    this.aloudBarOffsetY = 0;
     this.aloudText = '';
     this.aloudStart = -1;
     this.aloudEnd = -1;
@@ -2949,6 +2989,12 @@ export struct ReaderPage {
     if (position.start < 0) {
       return;
     }
+    // 刚被手动翻页同步过：这段时间内的 position 回调由同步本身引起，不能再拿来翻页，
+    // 否则「新页首行的段起始于上一页」会让阅读区在两页之间来回震荡
+    if (Date.now() < this.aloudSyncUntil) {
+      console.info(`[ALOUD-FOLLOW] suppressed start=${position.start}`);
+      return;
+    }
     if (position.chapterIndex >= 0 && position.chapterIndex !== this.vm.chapterIndex) {
       await this.vm.loadChapter(position.chapterIndex, false);
       this.afterChapterLoaded();
@@ -2976,9 +3022,11 @@ export struct ReaderPage {
   @Builder
   aloudFab() {
     Column() {
-      Text(this.aloudPlaying ? '❙❙' : '▶')
-        .fontSize(20)
-        .fontColor(Color.White)
+      HIcon({
+        name: this.aloudPlaying ? 'pause' : 'play',
+        iconSize: 24,
+        color: Color.White
+      })
     }
     .width(56)
     .height(56)
@@ -3050,27 +3098,57 @@ export struct ReaderPage {
     }
   }
 
-  /** 展开的朗读控制条 */
+  /** 朗读控制条（展开态 = 标题栏 + 全部控件；收纳态 = 只剩标题栏） */
   @Builder
   aloudControlBar() {
     Column({ space: 8 }) {
-      Row({ space: 8 }) {
-        Text(this.aloudError.length > 0 ? this.aloudError : '正在朗读')
+      // ── 标题栏：兼作拖拽区（对齐文档里「拖拽区」的做法，纯应用内实现）──
+      Row({ space: 6 }) {
+        HIcon({ name: 'drag_handle', iconSize: 16, color: Md3ColorScheme.withAlpha(this.vm.secondaryColor(), 0.7) })
+        Text(this.aloudError.length > 0 ? this.aloudError : this.aloudStatusText())
           .fontSize(12)
           .fontColor(this.aloudError.length > 0 ? '#E5484D' : this.vm.secondaryColor())
           .layoutWeight(1)
-          .maxLines(2)
+          .maxLines(this.aloudBarCollapsed ? 1 : 2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text('关闭')
-          .fontSize(12)
-          .fontColor(this.vm.accentColor())
-          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-          .onClick((): void => {
-            this.stopReadAloud();
+        this.aloudHeaderButton(this.aloudBarCollapsed ? 'expand_more' : 'expand_less',
+          this.vm.secondaryColor(), (): void => {
+            if (Date.now() - this.aloudBarDragEndAt < 300) {
+              return;
+            }
+            this.aloudBarCollapsed = !this.aloudBarCollapsed;
           })
+        this.aloudHeaderButton('close', this.vm.accentColor(), (): void => {
+          if (Date.now() - this.aloudBarDragEndAt < 300) {
+            return;
+          }
+          this.stopReadAloud();
+        })
       }
       .width('100%')
+      .height(ALOUD_HEADER_BTN_SIZE)
+      .alignItems(VerticalAlign.Center)
+      .gesture(
+        PanGesture({ fingers: 1 })
+          .onActionStart((): void => {
+            this.aloudBarStartX = this.aloudBarOffsetX;
+            this.aloudBarStartY = this.aloudBarOffsetY;
+          })
+          .onActionUpdate((event: GestureEvent): void => {
+            this.aloudBarOffsetX = this.aloudBarStartX + event.offsetX;
+            this.aloudBarOffsetY = this.aloudBarStartY + event.offsetY;
+          })
+          .onActionEnd((): void => {
+            this.clampAloudBar();
+            this.aloudBarDragEndAt = Date.now();
+          })
+          .onActionCancel((): void => {
+            this.clampAloudBar();
+            this.aloudBarDragEndAt = Date.now();
+          })
+      )
 
+      if (!this.aloudBarCollapsed) {
       Row({ space: 4 }) {
         this.aloudBarButton('prev', (): void => {
           this.stepReadAloud(false);
@@ -3206,48 +3284,111 @@ export struct ReaderPage {
         }
         .width('100%')
       }
+      } // end if (!aloudBarCollapsed)
     }
     .width(this.viewportWidth > 0 ? this.viewportWidth - 32 : 320)
-    .padding(12)
-    // 用不透明的阅读底色而不是 panelColor（后者是 0xD9 半透明的"毛玻璃"，
-    // 浮在正文上时字会和正文叠在一起，真机上看着很脏）
-    .backgroundColor(this.vm.backgroundColor())
-    .borderRadius(16)
-    .border({ width: 1, color: this.vm.dividerColor() })
-    .shadow({ radius: 12, color: '#33000000' })
-    .position({ x: 16, y: this.aloudBarY() })
+    .padding(this.aloudBarCollapsed ? 10 : 12)
+    // 与底部菜单同一套标准：半透明底 + 沉浸光感材质 + 胶囊圆角 + 同规格投影。
+    // 底色必须**半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）；
+    // 但也不能太低 —— 0.9 时正文会从底栏后面透出来形成重影，读字优先 → 0.97。
+    .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.97))
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
+    .borderRadius(HMOS_RADIUS_BUTTON)
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
+    .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })
+    .clip(true)
+    .position({ x: 16 + this.aloudBarOffsetX, y: this.aloudBarY() })
   }
 
   /**
-   * 一个方块按钮（控制条里用）。
+   * 控制条里的方形图标按钮。
    *
-   * 传的是 kind 而不是显示文本：@Builder 的**值参数不参与刷新**，
-   * 直接把 label 传进来时播放/暂停图标永远停在初始那个（真机踩过，与分组 Chip 高亮同一个坑）。
+   * 传的是 kind 而不是显示图标名：@Builder 的**值参数不参与刷新**，
+   * 把 icon 名直接传进来时播放/暂停图标永远停在初始那个（真机踩过）。
+   * 所以 kind 只用来选按钮身份，真正取值在 builder 内部读 this.aloudPlaying。
    */
   @Builder
   aloudBarButton(kind: string, action: () => void) {
-    Text(kind === 'play' ? (this.aloudPlaying ? '❙❙' : '▶')
-      : (kind === 'prev' ? '⏮' : (kind === 'next' ? '⏭' : '⚙')))
-      .fontSize(16)
-      .fontColor(this.vm.textColor())
-      .width(44)
-      .height(44)
-      .textAlign(TextAlign.Center)
-      .borderRadius(22)
-      .backgroundColor(this.vm.dividerColor())
-      .onClick(action)
+    Stack() {
+      HIcon({
+        name: kind === 'play' ? (this.aloudPlaying ? 'pause' : 'play')
+          : (kind === 'prev' ? 'skip_previous'
+            : (kind === 'next' ? 'skip_next' : 'settings')),
+        iconSize: 20,
+        color: this.vm.textColor()
+      })
+    }
+    .width(ALOUD_BTN_SIZE)
+    .height(ALOUD_BTN_SIZE)
+    .borderRadius(ALOUD_BTN_SIZE / 2)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.9))
+    .onClick(action)
   }
 
-  /** 控制条 y：按钮上方；空间不够就挪到下面 */
+  /** 控制条标题栏的图标按钮（收起/展开/关闭） */
+  @Builder
+  aloudHeaderButton(icon: string, tint: ResourceColor, action: () => void) {
+    Stack() {
+      HIcon({ name: icon, iconSize: 18, color: tint })
+    }
+    .width(ALOUD_HEADER_BTN_SIZE)
+    .height(ALOUD_HEADER_BTN_SIZE)
+    .borderRadius(ALOUD_HEADER_BTN_SIZE / 2)
+    .onClick(action)
+  }
+
+  /** 控制条 y：按钮上方；空间不够就挪到下面。再叠加用户拖拽的偏移 */
   private aloudBarY(): number {
     const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
     const fab: number = height * 0.62 + this.fabOffsetY;
-    const barHeight: number = this.sleepPanelVisible ? 300 : 250;
+    // 收纳态只剩一条标题栏，高度按实际估
+    const barHeight: number = this.aloudBarCollapsed ? 56
+      : (this.sleepPanelVisible ? 300 : 250);
     const above: number = fab - barHeight - 12;
-    if (above > 80) {
-      return above;
+    const base: number = above > 80 ? above : fab + 56 + 12;
+    return base + this.aloudBarOffsetY;
+  }
+
+  /** 标题栏状态文案：收纳成一条时也要能看出在朗读什么 */
+  private aloudStatusText(): string {
+    if (!this.aloudPlaying) {
+      return '已暂停';
     }
-    return fab + 56 + 12;
+    const sped: string = this.aloudSpeed.toFixed(1) + 'x';
+    if (this.aloudBarCollapsed) {
+      return '正在朗读 · ' + sped;
+    }
+    return '正在朗读';
+  }
+
+  /**
+   * 控制条拖出边界后夹回来。
+   *
+   * 与 clampFab 同一套思路：不夹的话拖丢了用户找不回来。区别是控制条更宽
+   * （页宽 − 32），所以横向可移动范围比按钮小得多。
+   */
+  private clampAloudBar(): void {
+    const width: number = this.viewportWidth > 0 ? this.viewportWidth : FALLBACK_VIEWPORT_WIDTH;
+    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
+    const barWidth: number = width - 32;
+    // 左边最小只能到 16 −（barWidth − 32），保证至少 32vp 留在屏内
+    const minX: number = -(barWidth - 32);
+    const maxX: number = 16;
+    if (this.aloudBarOffsetX > maxX) {
+      this.aloudBarOffsetX = maxX;
+    }
+    if (this.aloudBarOffsetX < minX) {
+      this.aloudBarOffsetX = minX;
+    }
+    // 纵向：初始在 fab 附近，允许上下各留出屏幕范围内的一段
+    const minY: number = -height * 0.75 + 80;
+    const maxY: number = height * 0.32;
+    if (this.aloudBarOffsetY > maxY) {
+      this.aloudBarOffsetY = maxY;
+    }
+    if (this.aloudBarOffsetY < minY) {
+      this.aloudBarOffsetY = minY;
+    }
   }
 
   private openToc(): void {
@@ -4426,24 +4567,33 @@ export struct ReaderPage {
     return start < this.aloudEnd && end > this.aloudStart;
   }
 
+  /** 某页首行对应的章内字符偏移（pageIndexAtCharPos 的逆运算） */
+  private charPosAtPageStart(page: number): number {
+    return PageCharIndex.pageStartOffset(this.pages, page);
+  }
+
+  /**
+   * 手动翻页后把朗读拽到新页首行。
+   *
+   * 只在朗读已启动时生效；暂停态也同步（controller 的 seekToOffset 在非播放态
+   * 只更新位置不出声），这样恢复播放时接的是当前看到的位置。
+   */
+  private syncAloudToCurrentPage(): void {
+    const session: ReadAloudSession | null = this.aloudSession;
+    if (session === null || !this.aloudActive) {
+      return;
+    }
+    const offset: number = this.charPosAtPageStart(this.pageIndex);
+    // 先设抑制窗口再 seek：position 回调是异步回来的，顺序反了会先跟读一次
+    this.aloudSyncUntil = Date.now() + ALOUD_SYNC_SUPPRESS_MS;
+    session.seekToOffset(offset).catch((raw: ESObject): void => {
+      console.warn('[ReaderPage] 朗读同步到当前页失败: ' + `${raw}`);
+    });
+  }
+
   /** 字符位置落在第几页（与 currentPageCharPos 互逆） */
   private pageIndexAtCharPos(charPos: number): number {
-    if (this.pages.length === 0) {
-      return 0;
-    }
-    let acc: number = 0;
-    for (let i = 0; i < this.pages.length; i++) {
-      const page: string[] = this.pages[i];
-      let pageLen: number = 0;
-      for (let j = 0; j < page.length; j++) {
-        pageLen += page[j].length + 1;
-      }
-      if (charPos < acc + pageLen) {
-        return i;
-      }
-      acc += pageLen;
-    }
-    return this.pages.length - 1;
+    return PageCharIndex.pageOfOffset(this.pages, charPos);
   }
 
   /** 本章总页数 */

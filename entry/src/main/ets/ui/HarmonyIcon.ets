@@ -50,6 +50,16 @@ ICON_PATHS.set('check', 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z');
 ICON_PATHS.set('mail', 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z');
 ICON_PATHS.set('download', 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z');
 ICON_PATHS.set('audio', 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z');
+// ── 播报控制条用（Material Symbols 24×24 标准路径）──
+// 刻意**不**加进 SYMBOL_MAP：skip_previous / skip_next / chevron_up / chevron_down
+// 在 HarmonyOS 7 的符号资源里名字不保证存在，引用缺失的 sys.symbol 会在构建期失败。
+// 走 Path 兜底是确定能用的。
+ICON_PATHS.set('skip_previous', 'M6 6h2v12H6zm3.5 6l8.5 6V6z');
+ICON_PATHS.set('skip_next', 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z');
+ICON_PATHS.set('expand_more', 'M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z');
+ICON_PATHS.set('expand_less', 'M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z');
+ICON_PATHS.set('drag_handle', 'M20 9H4v2h16V9zM4 15h16v-2H4v2z');
+
 ICON_PATHS.set('image', 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z');
 
 /** 取图标路径；未知 name 返回空串（Path 空 commands 不绘制，不抛异常） */

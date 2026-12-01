@@ -370,6 +370,68 @@ export class ReadAloudController {
     return await this.playCurrent(token);
   }
 
+  /**
+   * 按**章内字符偏移**开始朗读。
+   *
+   * 与 `start(chapterIndex, segmentIndex)` 的区别：段索引要等章节加载、切句完成后才知道，
+   * 调用方在加载前根本算不出该传几 —— 于是旧代码一律传 0，表现就是
+   * 「点朗读总是从章节开头开始」，而不是从当前看到的那一行开始。
+   *
+   * 这里把「加载 → 切句 → 按偏移定位 → 开播」放在一个方法里，
+   * 中途不会先播第 0 段再跳（那样会先响一句错的）。
+   */
+  async startAt(chapterIndex: number, charOffset: number): Promise<boolean> {
+    this.runToken++;
+    const token: number = this.runToken;
+    this.finished = false;
+    this.lastErrorText = '';
+    this.clearPrefetch();
+    this.state = ReadAloudState.PLAYING;
+    this.notifyState();
+
+    const loaded: boolean = await this.loadChapterInternal(chapterIndex);
+    if (token !== this.runToken) {
+      return false;
+    }
+    if (!loaded) {
+      this.finishAll();
+      return false;
+    }
+    this.cursor = ReadAloudController.indexOfOffset(this.segments, charOffset);
+    return await this.playCurrent(token);
+  }
+
+  /**
+   * 跳到指定**章内字符偏移**（不改变「是否在播」）。
+   * 手动翻页时用它把朗读拽到新页首行。
+   */
+  async seekToOffset(charOffset: number): Promise<boolean> {
+    if (this.chapter === null || this.segments.length === 0) {
+      return false;
+    }
+    return await this.seekToSegment(ReadAloudController.indexOfOffset(this.segments, charOffset));
+  }
+
+  /**
+   * 字符偏移 → 段索引（纯函数，可单测）。
+   *
+   * 规则：取**第一个「终点越过 offset」的段**，即包含该偏移的那一段；
+   * 偏移落在段间空白里时也归到下一段（下一段确实从 offset 之后开始）。
+   * 偏移超出章末 → 最后一段；章为空 → 0（调用方的 clampIndex 兜底）。
+   */
+  static indexOfOffset(segments: SpeechSegment[], offset: number): number {
+    if (segments.length === 0) {
+      return 0;
+    }
+    const pos: number = offset < 0 ? 0 : offset;
+    for (let i = 0; i < segments.length; i++) {
+      if (segments[i].end > pos) {
+        return i;
+      }
+    }
+    return segments.length - 1;
+  }
+
   /** 从当前位置恢复（PAUSED / STOPPED 之后） */
   async resume(): Promise<boolean> {
     if (this.chapter === null || this.segments.length === 0) {
