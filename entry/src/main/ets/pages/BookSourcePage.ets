@@ -1166,6 +1166,17 @@ struct BookSourcePage {
       .width('100%')
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
 
+      // 筛选区：**两排**。
+      //
+      // 原来三件挤在一排、各自 layoutWeight(1)，等于各占 1/3 宽：
+      //   · 分段控件那 1/3 里还要放「全部 / 已启用 / 已禁用」三个选项 → 每选项仅约 35vp，
+      //     「已启用」「已禁用」被截成「已…」
+      //   · 「分组」下拉和排序下拉同样只有 1/3 → 「全部书源」「权重从高到低」被截
+      // 这两个组件内部都是 layoutWeight 等分 + TextOverflow.Ellipsis，宽度不够就必然截字，
+      // 所以只能靠给足宽度解决，不能靠调字号。
+      //
+      // 拆两排后：第一排分段控件独占整行（每选项约 112vp），
+      // 第二排两个下拉各占一半（约 164vp），都能放下完整文案。
       Row() {
         SegmentedControl({
           labels: SOURCE_STATE_FILTER_LABELS,
@@ -1176,7 +1187,11 @@ struct BookSourcePage {
           },
         })
           .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8 })
 
+      Row({ space: 8 }) {
         DropDownMenu({
           label: '分组',
           groups: this.groupMenuGroups(),

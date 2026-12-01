@@ -222,5 +222,85 @@ const icon = read('ui/HarmonyIcon.ets');
   ok(weightBlock.indexOf('.height(28)') < 0, '权重控件里不再有魔法数字 28');
 }
 
+/* ═══════════ 7. 筛选区必须两排（一排会把标签全截断） ═══════════ */
+
+{
+  const fbStart = page.indexOf('filterBar() {');
+  ok(fbStart > 0, '找到 filterBar');
+  const fbEnd = page.indexOf('脏分组提示条', fbStart);
+  const fb = page.substring(fbStart, fbEnd > 0 ? fbEnd : fbStart + 3200);
+
+  // 两个组件内部都是 layoutWeight 等分 + Ellipsis：宽度不够就必然截字
+  const seg = read('ui/SegmentedControl.ets');
+  ok(seg.indexOf('textOverflow({ overflow: TextOverflow.Ellipsis })') >= 0,
+    'SegmentedControl 内部会用 Ellipsis 截字（所以宽度不足必然显示不全）');
+  const menu = read('ui/DropDownMenu.ets');
+  ok(menu.indexOf('textOverflow({ overflow: TextOverflow.Ellipsis })') >= 0,
+    'DropDownMenu 触发条同样会 Ellipsis 截字');
+
+  // 分段控件必须独占一排：它自己那排里不能还有别的控件抢宽度
+  const segIdx = fb.indexOf('SegmentedControl({');
+  ok(segIdx > 0, '第一排有 SegmentedControl');
+  const segRowStart = fb.lastIndexOf('Row', segIdx);
+  const segRowEnd = fb.indexOf('Row({ space: 8 })');
+  const segRow = fb.substring(segRowStart, segRowEnd);
+  ok(segRow.indexOf('DropDownMenu({') < 0,
+    '第一排只有分段控件（不再和两个下拉挤同一排）');
+
+  // 两个下拉在第二排，各占一半
+  const dropRow = fb.substring(segRowEnd, fb.length);
+  eq((dropRow.match(/DropDownMenu\(\{/g) || []).length, 2, '第二排有两个下拉');
+  ok(dropRow.indexOf('.layoutWeight(1)') >= 0, '两个下拉仍按 layoutWeight 等分');
+
+  // 文案长度核对：三选项各 2-3 字，排序最长 6 字
+  const vm = read('viewmodel/BookSourceViewModel.ets');
+  ok(vm.indexOf("['全部', '已启用', '已禁用']") >= 0, '状态标签是「全部/已启用/已禁用」');
+  const sortFn = vm.substring(vm.indexOf('static sortLabel('), vm.indexOf('static sortLabel(') + 600);
+  let maxLen = 0;
+  for (const m of sortFn.matchAll(/return '([^']+)';/g)) {
+    maxLen = Math.max(maxLen, m[1].length);
+  }
+  eq(maxLen, 6, '排序文案最长 6 个字（权重从高到低 / 权重从低到高）');
+
+  // 反面：分段控件与下拉不得同处一个 Row。
+  // 不能用「SegmentedControl … DropDownMenu」的宽松正则 —— 它会跨越两排之间的
+  // 收尾括号误报（第一版就是这么假失败的）。这里做真正的花括号配对，
+  // 取出包住分段控件的那个 Row 的完整范围再判断。
+  const rowBlockContaining = (src, needle) => {
+    const i = src.indexOf(needle);
+    if (i < 0) {
+      return '';
+    }
+    const rowStart = src.lastIndexOf('Row', i);
+    if (rowStart < 0) {
+      return '';
+    }
+    let depth = 0;
+    let started = false;
+    for (let j = rowStart; j < src.length; j++) {
+      const c = src[j];
+      if (c === '{') {
+        depth++;
+        started = true;
+      } else if (c === '}') {
+        depth--;
+        if (started && depth === 0) {
+          return src.substring(rowStart, j + 1);
+        }
+      }
+    }
+    return src.substring(rowStart);
+  };
+
+  const segRowBlock = rowBlockContaining(fb, 'SegmentedControl({');
+  ok(segRowBlock.length > 100, '成功取出包住分段控件的 Row');
+  ok(segRowBlock.indexOf('DropDownMenu({') < 0,
+    '包住分段控件的那个 Row 里没有下拉（确实拆成两排了）');
+
+  const dropRowBlock = rowBlockContaining(fb, 'DropDownMenu({');
+  ok(dropRowBlock.indexOf('SegmentedControl({') < 0,
+    '包住下拉的那个 Row 里没有分段控件');
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
