@@ -54,6 +54,13 @@ struct RssSourceEditPage {
   @State private fGroup: string = '';
   @State private fComment: string = '';
   @State private fEnabled: boolean = true;
+  /**
+   * 单网址源：点开时按网页打开，不做规则解析。
+   *
+   * 对齐上游 `singleUrl`。没有这个开关时，手动新建的网页地址永远是普通 RSS 源，
+   * 点开会被当订阅源去解析 → 0 条，表现就是「打不开」。
+   */
+  @State private fSingleUrl: boolean = false;
 
   /* 发现与翻页 */
   @State private fSortUrl: string = '';
@@ -110,6 +117,7 @@ struct RssSourceEditPage {
     this.fGroup = s.sourceGroup;
     this.fComment = s.sourceComment;
     this.fEnabled = s.enabled;
+    this.fSingleUrl = s.singleUrl;
     this.fSortUrl = s.sortUrl;
     this.fSearchUrl = s.searchUrl;
     this.fRuleArticles = s.ruleArticles;
@@ -131,6 +139,7 @@ struct RssSourceEditPage {
     s.sourceGroup = this.fGroup.trim();
     s.sourceComment = this.fComment.trim();
     s.enabled = this.fEnabled;
+    s.singleUrl = this.fSingleUrl;
     s.sortUrl = this.fSortUrl.trim();
     s.searchUrl = this.fSearchUrl.trim();
     s.ruleArticles = this.fRuleArticles.trim();
@@ -305,6 +314,27 @@ struct RssSourceEditPage {
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
+      Row() {
+        Column() {
+          Text('单网址源')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+          Text('开启后点开这个源会直接当网页打开，不解析文章列表')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 2 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.fSingleUrl })
+          .selectedColor(this.colors.primary)
+          .onChange((v: boolean): void => {
+            this.fSingleUrl = v;
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)

@@ -957,13 +957,17 @@ struct RssSourceManagePage {
           .fontColor(this.colors.onSurface)
           .width('100%')
           .margin({ bottom: 4 })
-        Text('粘贴 JSON：支持数组、{"sources":[...]} 或单个对象')
+        Text('粘贴 JSON 或网址：JSON 支持数组、{"sources":[...]} 或单个对象；'
+          + '只填网址且不是订阅源 JSON 时，会存成单网址源，点开按网页打开')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ bottom: 12 })
 
-        TextArea({ text: this.importText, placeholder: '[{"sourceUrl":"https://...","sourceName":"..."}]' })
+        TextArea({
+          text: this.importText,
+          placeholder: 'URL 或 JSON，例如\nhttps://legado.aoaostar.com\n\n[{"sourceUrl":"https://...","sourceName":"..."}]'
+        })
           .height(180)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurface)

@@ -551,11 +551,77 @@ export class RssViewModel {
    * 导入 JSON 文本。
    * overwrite=true 时同 url 覆盖；false 时跳过已存在的（对齐书源导入的两种去重策略）。
    */
+  /** 内容看起来像 JSON 吗（去空白后以 [ 或 { 开头） */
+  static looksLikeJson(text: string): boolean {
+    const t: string = text === null || text === undefined ? '' : text.trim();
+    return t.startsWith('[') || t.startsWith('{');
+  }
+
+  /** 从网址里取主机名，作为网页源的默认名称 */
+  static hostOf(url: string): string {
+    let s: string = url.trim();
+    const schemeAt: number = s.indexOf('://');
+    if (schemeAt >= 0) {
+      s = s.substring(schemeAt + 3);
+    }
+    const slashAt: number = s.indexOf('/');
+    if (slashAt >= 0) {
+      s = s.substring(0, slashAt);
+    }
+    const qAt: number = s.indexOf('?');
+    if (qAt >= 0) {
+      s = s.substring(0, qAt);
+    }
+    return s.length > 0 ? s : url.trim();
+  }
+
+  /**
+   * 把一个「不是订阅源 JSON 的网址」存成单网址源。
+   *
+   * 对齐上游 singleUrl 语义：`singleUrl = true` + `sortUrl = '首页::<网址>'`，
+   * 这样 `resolveSingleUrl()` 取 `::` 后半段就是这个网址，
+   * `RssPage.openSource()` 判定为 http 开头的单网址源 → 进 RssReadPage 网页模式，
+   * 点开就是网页本身。
+   *
+   * 返回 null 表示没有兜底成功（调用方继续走原来的报错路径）。
+   */
+  private async importAsWebSource(url: string,
+    overwrite: boolean): Promise<RssSourceParseResult | null> {
+    try {
+      const dao: RssSourceDao = this.requireDao();
+      const exists: boolean = await dao.has(url);
+      if (exists && !overwrite) {
+        this.lastMessage = '该网址已存在，已跳过';
+        return null;
+      }
+      const src: RssSource = new RssSource();
+      src.sourceUrl = url;
+      src.sourceName = RssViewModel.hostOf(url);
+      src.enabled = true;
+      // 单网址源：点开直接当网页看，不做规则解析
+      src.singleUrl = true;
+      src.sortUrl = '首页::' + url;
+      src.articleStyle = 0;
+      await dao.insert(src);
+      await this.loadSources();
+      const result: RssSourceParseResult = new RssSourceParseResult();
+      result.sources.push(src);
+      this.lastMessage = `内容不是订阅源 JSON，已存为单网址源「${src.sourceName}」，点开会按网页打开`;
+      return result;
+    } catch (raw) {
+      console.error('[RSS] 网页源回退失败: ' + `${raw}`);
+      return null;
+    }
+  }
+
   async importJson(text: string, overwrite: boolean): Promise<RssSourceParseResult> {
     // 支持粘贴订阅源 URL：https://legado.aoaostar.com/sources/xxx.json
     // 订阅源分享场景给的就是 URL，只支持裸 JSON 会让用户还得先自己下载。
     let payload: string = text.trim();
+    // 记下「用户填的是网址」这件事：抓回来的内容不是订阅源 JSON 时要走网页源回退
+    let sourceUrl: string = '';
     if (payload.startsWith('http://') || payload.startsWith('https://')) {
+      sourceUrl = payload;
       try {
         payload = await HttpClient.getText(payload);
       } catch (e) {
@@ -567,6 +633,19 @@ export class RssViewModel {
       }
     }
     const parsed: RssSourceParseResult = parseRssSources(payload);
+
+    // ── 网址不是订阅源 JSON 时，存成「单网址源」而不是报错 ──
+    // 用户的诉求很直接：填一个网页地址，也应该能保存下来，点开时像网页一样打开。
+    // 判据用「内容是否以 [ 或 { 开头」而不是「解析是否失败」——
+    // 后者会把真正的 JSON 语法错误也吞掉（那种情况仍应如实报错）。
+    if (sourceUrl.length > 0 && parsed.isEmpty() && !RssViewModel.looksLikeJson(payload)) {
+      const fallback: RssSourceParseResult | null =
+        await this.importAsWebSource(sourceUrl, overwrite);
+      if (fallback !== null) {
+        return fallback;
+      }
+    }
+
     if (parsed.isEmpty()) {
       this.lastMessage = parsed.failCount() > 0
         ? `导入失败：${parsed.issues[0].reason}`
