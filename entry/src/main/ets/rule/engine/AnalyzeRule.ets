@@ -1824,8 +1824,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return this.get(rule);
     }
     if (mode === RuleMode.WebJs) {
-      this.warn('@webJs 需要后台 WebView，鸿蒙侧未实现，已跳过：' + clipText(rule));
-      return '';
+      return this.evalWebJsString(rule, content);
     }
     if (mode === RuleMode.Regex) {
       if (substituted) {
@@ -1846,6 +1845,71 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return groups.length > 0 ? groups[0] : '';
     }
     return this.cssString(content, rule);
+  }
+
+  /**
+   * `@webJs` 的尽力求值。
+   *
+   * 上游把 webJs 脚本丢进 BackstageWebView：真 WebView 载入 baseUrl + 页面 HTML，
+   * 后台线程 runBlocking 跑脚本，result 以 JSON 变量传进去
+   * （AnalyzeRule.getWebJsResult → BackstageWebView）。鸿蒙这边 AnalyzeRule 是**同步**
+   * 调用链，接不了异步 WebView，所以不能照搬。
+   *
+   * 但相当一部分 @webJs 脚本根本不碰 DOM —— 书源作者只是借这个槽位跑 JS、
+   * 用 java.* 助手或者纯字符串处理（`result.match(...)`、`result.split(...)`）。
+   * 这类在同步解释器里能跑出**和上游一致**的结果，白捡。
+   *
+   * 用到 document / window 的脚本会在解释器里抛错，evalJS 内部已 catch 并记 warning，
+   * 这里返回空值 —— 与改动前行为相同，只是原因写得更准确。
+   *
+   * 刻意不伪造 DOM：假 document 返回的值会让书源"看起来成功"却抓到错内容，
+   * 那比空值更难排查。
+   */
+  private evalWebJsString(rule: string, content: ESObject): string {
+    const text: string = (rule === null || rule === undefined) ? '' : `${rule}`.trim();
+    if (text.length === 0) {
+      return '';
+    }
+    const out: string = this.evalJS(text, content);
+    if (out.length === 0) {
+      this.warn('@webJs 在同步解释器里没有产出（脚本可能依赖 document/window，'
+        + '需要后台 WebView，本工程未实现）：' + clipText(text));
+    }
+    return out;
+  }
+
+  /**
+   * `@webJs` 的多值版本。
+   *
+   * 上游对 webJs 的列表结果是 `GSON.fromJsonArray<String>(...)` 再取，
+   * 也就是说脚本应当返回 JSON 数组文本；不是 JSON 数组时按行拆（与 @js 同款兜底）。
+   */
+  private evalWebJsStringList(rule: string, content: ESObject): string[] {
+    const raw: string = this.evalWebJsString(rule, content);
+    const trimmed: string = raw.trim();
+    if (trimmed.length === 0) {
+      return [];
+    }
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed: ESObject = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          const out: string[] = [];
+          const list: ESObject[] = parsed as ESObject[];
+          for (let i = 0; i < list.length; i++) {
+            const item: ESObject = list[i];
+            if (item === null || item === undefined) {
+              continue;
+            }
+            out.push(`${item}`);
+          }
+          return out;
+        }
+      } catch (e) {
+        // 不是合法 JSON 数组：当普通文本按行拆（下面统一处理）
+      }
+    }
+    return AnalyzeRule.splitLines(raw);
   }
 
   // ── 8.2 按模式求值：多值 ──
@@ -1870,8 +1934,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (mode === RuleMode.WebJs) {
-      this.warn('@webJs 需要后台 WebView，鸿蒙侧未实现，已跳过：' + clipText(rule));
-      return [];
+      return this.evalWebJsStringList(rule, content);
     }
     if (mode === RuleMode.Regex) {
       if (substituted) {
@@ -1955,7 +2018,9 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (mode === RuleMode.WebJs) {
-      this.warn('@webJs 需要后台 WebView，鸿蒙侧未实现，已跳过：' + clipText(rule));
+      // 这里上游拿到的是 JSON 对象再转成节点树，鸿蒙侧没有 WebView 也就没有真实节点，
+      // 用 JSON 硬造 HtmlNode 会让后续 @css/@xpath 在假节点上跑出静默错值 —— 宁可空。
+      this.warn('@webJs 的节点模式需要后台 WebView（本工程未实现），已跳过：' + clipText(rule));
       return [];
     }
     return AnalyzeRule.nodesToEs(this.cssNodeList(content, rule));
