@@ -237,10 +237,10 @@ export struct HomePage {
                   }
                 } else if (cardId === HomeCardId.STATS) {
                   Row() {
-                    this.statCard({ glyph: '\u25A5', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
+                    this.statCard({ glyph: 'book', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
                       route: 'pages/ReadRecordPage' })
                     Blank().width(HMOS_GAP_CARD)
-                    this.statCard({ glyph: '\u25F4', label: '阅读时长', value: this.stTimeValue,
+                    this.statCard({ glyph: 'clock', label: '阅读时长', value: this.stTimeValue,
                       unit: this.stTimeUnit, route: 'pages/ReadRecordPage' })
                   }
                   .width('100%')
@@ -338,12 +338,10 @@ export struct HomePage {
               .fontColor(this.colors.onSurface)
               .layoutWeight(1)
 
-            Text('\u2191')
-              .fontSize(18)
+            HIcon({ name: 'arrow_up', iconSize: 18, color: this.colors.onSurface })
               .width(32)
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .textAlign(TextAlign.Center)
               .borderRadius(16)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .opacity(idx === 0 ? 0.35 : 1)
@@ -352,12 +350,10 @@ export struct HomePage {
                   this.draft = this.draft.clone();
                 }
               })
-            Text('\u2193')
-              .fontSize(18)
+            HIcon({ name: 'arrow_down', iconSize: 18, color: this.colors.onSurface })
               .width(32)
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .textAlign(TextAlign.Center)
               .borderRadius(16)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .margin({ left: 6 })
@@ -423,12 +419,9 @@ export struct HomePage {
         .fontColor(this.colors.onSurface)
       Blank()
       // 齿轮 = 首页组件（上游 home_dashboard_settings）
-      Text('\u2699')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'gearshape', iconSize: 18, color: this.colors.onSurfaceVariant })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
@@ -479,9 +472,7 @@ export struct HomePage {
     Column() {
       // 卡片内标题：书签图标 + 最近阅读
       Row() {
-        Text('\u25C7')
-          .fontSize(16)
-          .fontColor(this.colors.primary)
+        HIcon({ name: 'bookmark', iconSize: 16, color: this.colors.primary })
           .margin({ right: 6 })
         Text('最近阅读')
           .fontSize(HMOS_FONT_TITLE_M)
@@ -618,11 +609,8 @@ export struct HomePage {
   @Builder
   statCard($$: StatCardParams) {
     Row() {
-      Text($$.glyph)
-        .fontSize(20)
-        .fontColor(this.colors.primary)
+      HIcon({ name: $$.glyph, iconSize: 20, color: this.colors.primary })
         .width(28)
-        .textAlign(TextAlign.Center)
         .margin({ right: 8 })
       Column() {
         Text($$.label)
@@ -665,9 +653,7 @@ export struct HomePage {
   goalCard() {
     Column() {
       Row() {
-        Text('\u25CE')
-          .fontSize(16)
-          .fontColor(this.colors.primary)
+        HIcon({ name: 'dot_circle', iconSize: 16, color: this.colors.primary })
           .margin({ right: 6 })
         Text('今日阅读目标')
           .fontSize(HMOS_FONT_TITLE_M)
@@ -675,12 +661,9 @@ export struct HomePage {
           .fontColor(this.colors.onSurface)
         Blank()
         // 铅笔：编辑目标分钟数
-        Text('\u270E')
-          .fontSize(16)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: 'square_and_pencil', iconSize: 16, color: this.colors.onSurfaceVariant })
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .accessibilityDescription('编辑阅读目标')
@@ -732,11 +715,8 @@ export struct HomePage {
   backupCard() {
     Column() {
       Row() {
-        Text('\u2601')
-          .fontSize(20)
-          .fontColor(this.colors.primary)
+        HIcon({ name: 'cloud', iconSize: 20, color: this.colors.primary })
           .width(28)
-          .textAlign(TextAlign.Center)
         Column() {
           Text('WebDAV 备份')
             .fontSize(HMOS_FONT_BODY_L)
@@ -759,9 +739,7 @@ export struct HomePage {
             .height(20)
             .color(this.colors.primary)
         } else {
-          Text('\u203A')
-            .fontSize(18)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'chevron_right', iconSize: 18, color: this.colors.onSurfaceVariant })
         }
       }
       .width('100%')
@@ -778,7 +756,6 @@ export struct HomePage {
           .fontColor(this.colors.primary)
           .height(32)
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .borderRadius(HMOS_RADIUS_BUTTON)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
           .enabled(!this.backupBusy)
@@ -790,7 +767,6 @@ export struct HomePage {
           .fontColor(this.colors.primary)
           .height(32)
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .borderRadius(HMOS_RADIUS_BUTTON)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
           .margin({ left: 8 })
@@ -840,7 +816,6 @@ export struct HomePage {
           .fontColor(this.colors.primary)
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
           .onClick((): void => {
             this.showBackupSheet = false;
           })
@@ -882,7 +857,6 @@ export struct HomePage {
           .fontColor(this.colors.primary)
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
           .onClick((): void => {
             this.showRestoreSheet = false;
           })
@@ -1126,9 +1100,7 @@ export struct HomePage {
                   .layoutWeight(1)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('\u203A')
-                  .fontSize(16)
-                  .fontColor(this.colors.onSurfaceVariant)
+                HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
               }
               .width('100%')
               .height(HMOS_TOUCH_TARGET_MIN)
@@ -1146,7 +1118,6 @@ export struct HomePage {
           .fontColor(this.colors.primary)
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
           .onClick((): void => {
             this.wdList = [];
           })

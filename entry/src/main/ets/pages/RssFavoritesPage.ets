@@ -588,9 +588,7 @@ struct RssFavoritesPage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u2605')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'star_fill', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(this.keyword.length > 0 ? '没有匹配的收藏' : '还没有收藏\n在订阅文章里点收藏后出现在这里')
         .fontSize(HMOS_FONT_BODY_M)

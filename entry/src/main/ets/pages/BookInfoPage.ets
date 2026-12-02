@@ -629,7 +629,6 @@ export struct BookInfoPage {
         .fontColor(this.colors.primary)
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           router.pushUrl({
             url: 'pages/TocPage',
@@ -642,7 +641,6 @@ export struct BookInfoPage {
         .fontColor(this.colors.primary)
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           router.pushUrl({
             url: 'pages/BookInfoEditPage',
@@ -655,7 +653,6 @@ export struct BookInfoPage {
         .fontColor(this.colors.primary)
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           router.pushUrl({
             url: 'pages/BookLorePage',
@@ -668,7 +665,6 @@ export struct BookInfoPage {
         .fontColor(this.colors.primary)
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           router.pushUrl({
             url: 'pages/SearchContentPage',
@@ -681,7 +677,6 @@ export struct BookInfoPage {
         .fontColor(this.colors.primary)
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           router.pushUrl({
             url: 'pages/BookVoiceCastingPage',
@@ -694,19 +689,15 @@ export struct BookInfoPage {
         .fontColor(this.vm.isLoadingInfo ? this.tertiaryColor() : this.colors.primary)
         .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           if (!this.vm.isLoadingInfo) {
             this.reload();
           }
         })
 
-      Text('\u22EF')
-        .fontSize(20)
-        .fontColor(this.colors.primary)
+      HIcon({ name: 'ellipsis_circle', iconSize: 20, color: this.colors.primary })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
         .accessibilityDescription('更多')
         .onClick(() => {
           this.showMoreMenu = true;
@@ -807,7 +798,6 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
-        .textAlign(TextAlign.Center)
         .onClick(() => {
           if (!this.vm.inBookshelf) {
             this.addToShelf();
@@ -826,7 +816,6 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
-        .textAlign(TextAlign.Center)
         .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.startReading();
@@ -839,7 +828,6 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .padding({ left: 16, right: 16 })
-        .textAlign(TextAlign.Center)
         .opacity(this.vm.canChangeSource() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.openSourceSheet();
@@ -860,7 +848,6 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
-        .textAlign(TextAlign.Center)
         .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.startDownload('all');
@@ -873,7 +860,6 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
-        .textAlign(TextAlign.Center)
         .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.startDownload('unread');
@@ -1129,7 +1115,6 @@ export struct BookInfoPage {
           .fontColor(this.vm.isSearchingSources ? this.tertiaryColor() : this.colors.primary)
           .height(MD3_TOUCH_TARGET_MIN)
           .padding({ left: 12, right: 12 })
-          .textAlign(TextAlign.Center)
           .onClick(() => {
             if (!this.vm.isSearchingSources) {
               this.enriched = false;

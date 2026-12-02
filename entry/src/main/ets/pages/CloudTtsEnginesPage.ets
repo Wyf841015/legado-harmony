@@ -711,9 +711,7 @@ struct CloudTtsEnginesPage {
   @Builder
   emptyCard() {
     Column() {
-      Text('\u266B')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'music', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 10 })
       Text('还没有云 TTS 引擎\n朗读会走系统 TTS；加上云引擎后可选更多音色')
         .fontSize(HMOS_FONT_BODY_M)

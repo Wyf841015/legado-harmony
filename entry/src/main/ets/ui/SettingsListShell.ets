@@ -310,9 +310,7 @@ export struct SettingsListShell {
               this.setBool(it.key, v, it.defaultBool);
             })
         } else if (it.kind === SettingKind.NAV) {
-          Text('\u203A')
-            .fontSize(18)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'chevron_right', iconSize: 18, color: this.colors.onSurfaceVariant })
         } else if (it.kind === SettingKind.INFO) {
           Text('—')
             .fontSize(HMOS_FONT_CAPTION_M)

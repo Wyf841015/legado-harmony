@@ -1271,10 +1271,7 @@ struct BookSourcePage {
         // 与行本体的 400ms 长按进多选互不干扰。
         if (this.canDragRows()) {
           Column() {
-            Text('≡')
-              .fontSize(18)
-              .fontColor(this.secondaryTextColor())
-              .textAlign(TextAlign.Center)
+            HIcon({ name: 'line_3_horizontal', iconSize: 18, color: this.secondaryTextColor() })
               .width(24)
               .height(ROW_MIN_HEIGHT - 16)
               .draggable(true)
@@ -1386,7 +1383,6 @@ struct BookSourcePage {
               .fontColor(this.weightColor(row.weight))
               .width(WEIGHT_TEXT_WIDTH)
               .height(WEIGHT_BTN_SIZE)
-              .textAlign(TextAlign.Center)
               .maxLines(1)
               .onClick(() => {
                 if (this.vm.isEditMode) {
@@ -1442,7 +1438,6 @@ struct BookSourcePage {
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             if (this.vm.isAllSelected) {
@@ -1455,7 +1450,6 @@ struct BookSourcePage {
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             this.vm.invertSelection();
@@ -1465,7 +1459,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
             : this.disabledColor(this.colors.onSurface))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1477,7 +1470,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
             : this.disabledColor(this.colors.onSurface))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1489,7 +1481,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
             : this.disabledColor(this.colors.onSurface))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1500,7 +1491,6 @@ struct BookSourcePage {
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             this.vm.openExportPanel();
@@ -1510,7 +1500,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.error
             : this.disabledColor(this.colors.error))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1528,7 +1517,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
             : this.disabledColor(this.colors.onSurface))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(SELECTION_BAR_HEIGHT / 2)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1540,7 +1528,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
             : this.disabledColor(this.colors.onSurface))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(SELECTION_BAR_HEIGHT / 2)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1552,7 +1539,6 @@ struct BookSourcePage {
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
             : this.disabledColor(this.colors.onSurface))
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .height(SELECTION_BAR_HEIGHT / 2)
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
@@ -1744,7 +1730,6 @@ struct BookSourcePage {
           .fontColor(this.colors.primary)
           .width('100%')
           .height(MD3_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
           .margin({ top: 8 })
           .onClick(() => {
             this.closeActionSheet();
@@ -2386,7 +2371,6 @@ struct BookSourcePage {
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .height(MD3_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
           .margin({ top: 4 })
           .onClick(() => {
             this.vm.closeExportPanel();

@@ -562,9 +562,7 @@ struct SourceLoginPage {
   @Builder
   emptyCard() {
     Column() {
-      Text('\u26BF')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'key', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 10 })
       Text(this.onlyLoginSources
         ? '没有配置登录地址的书源\n切到「全部」可查看所有书源'

@@ -225,9 +225,7 @@ struct AboutPage {
           // ── 图标 + 名称 + 版本 ──
           Column() {
             Column() {
-              Text('\u25A4')
-                .fontSize(48)
-                .fontColor(this.colors.onPrimary)
+              HIcon({ name: 'doc_text', iconSize: 48, color: this.colors.onPrimary })
             }
             .width(72)
             .height(72)

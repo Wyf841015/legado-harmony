@@ -361,9 +361,7 @@ struct BookmarkPage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u25C7')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'bookmark', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)

@@ -26,7 +26,8 @@ import { ReadConfig, READ_CONFIG_UNSET, PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_
   PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX } from '../core/ReadConfig';
 import { BookDao } from '../data/dao/BookDao';
 import { DbProvider } from '../data/db/DbProvider';
-import { ToastHelper } from '../ui/ToastHelper';
+import { ToastHelper } from '../ui/ToastHelper';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
@@ -120,9 +121,7 @@ struct BookReadConfigPage {
   topBar() {
     Row() {
       Button({ type: ButtonType.Circle }) {
-        Text('‹')
-          .fontSize(22)
-          .fontColor(this.colors.onSurface)
+        HIcon({ name: 'chevron_left', iconSize: 22, color: this.colors.onSurface })
       }
       .width(CIRCLE_BTN_SIZE)
       .height(CIRCLE_BTN_SIZE)

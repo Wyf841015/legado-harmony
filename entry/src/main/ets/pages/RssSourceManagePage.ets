@@ -931,9 +931,7 @@ struct RssSourceManagePage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u25D5')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'circle_fill_half', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text('还没有订阅源\n点右上「导入」粘贴订阅源 JSON，或「+」手动新建')
         .fontSize(HMOS_FONT_BODY_M)

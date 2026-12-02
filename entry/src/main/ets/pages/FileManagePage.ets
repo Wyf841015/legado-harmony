@@ -340,9 +340,7 @@ struct FileManagePage {
       .margin({ left: 10 })
 
       if (row.isDir) {
-        Text('\u203A')
-          .fontSize(18)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: 'chevron_right', iconSize: 18, color: this.colors.onSurfaceVariant })
       }
     }
     .width('100%')
@@ -369,9 +367,7 @@ struct FileManagePage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u25AB')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'square', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)

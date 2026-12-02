@@ -301,9 +301,7 @@ struct CastCapsuleStylePage {
           // 头像
           if (this.showAvatar) {
             Stack() {
-              Text('\u263A')
-                .fontSize(this.avatarSize() * 0.6)
-                .fontColor(this.colors.onPrimary)
+              HIcon({ name: 'face_smiling', iconSize: this.avatarSize() * 0.6, color: this.colors.onPrimary })
             }
             .width(this.avatarSize())
             .height(this.avatarSize())

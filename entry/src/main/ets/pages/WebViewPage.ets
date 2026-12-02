@@ -216,9 +216,7 @@ struct WebViewPage {
         .padding(HMOS_MARGIN_SIDE)
       } else if (this.errorText.length > 0) {
         Column() {
-          Text('\u26A0')
-            .fontSize(48)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'exclamationmark_triangle', iconSize: 48, color: this.colors.onSurfaceVariant })
             .margin({ bottom: 10 })
           Text(this.errorText)
             .fontSize(HMOS_FONT_BODY_M)

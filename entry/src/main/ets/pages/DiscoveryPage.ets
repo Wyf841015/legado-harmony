@@ -217,13 +217,10 @@ export struct DiscoveryPage {
         }
       })
       // 分组切换（对应上游顶部中间的切换按钮）
-      Text('\u21C4')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'arrow_left_arrow_right', iconSize: 18, color: this.colors.onSurfaceVariant })
         .width(36)
         .height(36)
         .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .textAlign(TextAlign.Center)
         .borderRadius(HMOS_RADIUS_FULL)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ left: 6 })
@@ -459,7 +456,6 @@ export struct DiscoveryPage {
           .fontColor(this.colors.primary)
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
           .onClick((): void => { this.menuUrl = ''; })
       }
       .width('100%')
@@ -608,12 +604,10 @@ export struct DiscoveryPage {
       Text('当前没有发现源！')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
-        .textAlign(TextAlign.Center)
         .margin({ bottom: 6 })
       Text('在「我的 → 书源管理」里导入书源并启用「发现」')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
-        .textAlign(TextAlign.Center)
     }
     .width('100%')
     .padding({ top: 96 })

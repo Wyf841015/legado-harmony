@@ -1031,3 +1031,42 @@ FAB 实际在 `(1111,2513)`。当时点的 `(1116,2280)` 是**关闭按钮**，�
 
 `D:\HarmonyOS\Workspace\verify-evidence\legado-harmony-20261202\`：
 `icon-before.png`、`icon-after.png`、`fab-toggle-after.png`、`fab-reopen.png`。
+
+---
+
+## 18. 全项目 HarmonyOS Symbol 图标统一 + 控制条按钮风格（2026-12-02 第三轮）
+
+### 18.1 用户报告
+
+1. 朗读控制条的下一段、暂停等按钮有深色圆底，与其他按钮风格不一致。
+2. 系统检查是否所有图标使用 HarmonyOS Symbol，没有的全部转换。
+
+### 18.2 控制条按钮风格
+
+`aloudBarButton` 去掉 `.borderRadius()` + `.backgroundColor(dividerColor, 0.9)`，
+与标题栏收起/关闭按钮、更多菜单行保持一致（裸图标）。Stack 保留 44vp 尺寸作点击热区。
+
+### 18.3 全项目图标盘点与转换
+
+盘点 233 个 ets 文件，发现三类非 Symbol 图标来源：
+- HIcon 的 Path 兜底：唯一缺口 `mail` → 补 `envelope` 映射
+- 直接 Unicode 字形塞进 `Text`（含 `\uXXXX` 转义写法，约 50 处）：全部改为 `HIcon`
+- 文案内嵌符号：星级改 HIcon ForEach；输入动画三点改 `ellipsis_circle`；
+  `MenuItem.content` 只接受 string 的选中勾保留（系统组件限制，非独立图标）
+
+新增 44 个 Symbol 映射，全部在 `DevEcoStudio/sdk/.../id_defined.json`（4042 符号）
+中逐一核实存在。典型映射：`\u2699→gearshape`、`\u25B6→play_fill`、`\u25C7→bookmark`、
+`↑/↓→arrow_up/arrow_down`、`\u203A→chevron_right`、`✕/\u2715→xmark`。
+
+**修正记录**：首轮批量替换用正则截断 `fontColor(this.colors.primary)` 的嵌套括号，
+生成 `color: this.colors.primary( }))` 语法错误，已全量回滚后用括号配对解析重做。
+另清掉 11 处 HIcon 上遗留的 Text 专有属性 `.textAlign()`（自定义组件不支持）。
+
+### 18.4 验证
+
+- 新增 `test/harmony_symbol_icons_test.js` **99/99**：
+  SYMBOL_MAP 所有目标在 SDK 清单存在、ICON_PATHS 全覆盖、页面无 Text 直渲字形、控制条无圆底
+- 全量 87 文件 / 6358 通过 / 4 失败 —— 仍是既有基线，零新增回归
+- 带签名 `assembleHap` BUILD SUCCESSFUL（daemon 内存报错后用 `--no-daemon` 确认）
+- HAP 已产出但**未装机验证**：真机 `hdc list targets` 变 `[Empty]`，需重连后补验
+  （判定：控制条一排 4 个图标无圆底、各页面空态/箭头图标显示正常）

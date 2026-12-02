@@ -353,9 +353,7 @@ struct ImportLocalPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Text('\u203A')
-        .fontSize(16)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)

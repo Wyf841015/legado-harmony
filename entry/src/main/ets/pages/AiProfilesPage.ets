@@ -757,9 +757,7 @@ struct AiProfilesPage {
   @Builder
   emptyView(text: string) {
     Column() {
-      Text('\u2726')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'wand_and_stars', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 10 })
       Text(text)
         .fontSize(HMOS_FONT_BODY_M)

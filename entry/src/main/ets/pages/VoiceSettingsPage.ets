@@ -431,13 +431,10 @@ struct VoiceSettingsPage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
-      Text('\u266B')
-        .fontSize(16)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'music', iconSize: 16, color: this.colors.onSurfaceVariant })
         .width(32)
         .height(32)
         .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .textAlign(TextAlign.Center)
         .borderRadius(16)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
@@ -846,9 +843,7 @@ struct VoiceSettingsPage {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
-        Text('\u203A')
-          .fontSize(16)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
       }
       .width('100%')
       .padding({ top: 4, bottom: 10 })
@@ -876,9 +871,7 @@ struct VoiceSettingsPage {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
-        Text('\u203A')
-          .fontSize(16)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
       }
       .width('100%')
       .padding({ top: 10, bottom: 4 })
@@ -899,14 +892,11 @@ struct VoiceSettingsPage {
   @Builder
   emptyView(text: string) {
     Column() {
-      Text('\u266B')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'music', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(text)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
-        .textAlign(TextAlign.Center)
     }
     .width('100%')
     .padding({ top: 56 })

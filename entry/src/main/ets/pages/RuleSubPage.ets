@@ -455,9 +455,7 @@ struct RuleSubPage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u2699')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'gearshape', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text('还没有规则订阅\n规则订阅用于从远程地址自动更新书源 / 订阅源 / 替换规则')
         .fontSize(HMOS_FONT_BODY_M)

@@ -498,9 +498,7 @@ struct CoverAlbumsPage {
 
       if (this.albums.length === 0) {
         Column() {
-          Text('\u25A3')
-            .fontSize(48)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'picture', iconSize: 48, color: this.colors.onSurfaceVariant })
             .margin({ bottom: 10 })
           Text('还没有相册\n建一个相册，把喜欢的图导进来')
             .fontSize(HMOS_FONT_BODY_M)
@@ -541,9 +539,7 @@ struct CoverAlbumsPage {
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
-              Text('\u203A')
-                .fontSize(16)
-                .fontColor(this.colors.onSurfaceVariant)
+              HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
             }
             .width('100%')
             Row() {
@@ -626,9 +622,7 @@ struct CoverAlbumsPage {
 
       if (this.images.length === 0) {
         Column() {
-          Text('\u25A3')
-            .fontSize(48)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'picture', iconSize: 48, color: this.colors.onSurfaceVariant })
             .margin({ bottom: 8 })
           Text(this.darkTab === 1 ? '还没有深色图' : '还没有浅色图')
             .fontSize(HMOS_FONT_BODY_M)

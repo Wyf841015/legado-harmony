@@ -125,6 +125,55 @@ SYMBOL_MAP.set('skip_next', $r('sys.symbol.forward_end_fill'));
 SYMBOL_MAP.set('expand_more', $r('sys.symbol.chevron_down'));
 SYMBOL_MAP.set('expand_less', $r('sys.symbol.chevron_up'));
 SYMBOL_MAP.set('drag_handle', $r('sys.symbol.line_3_horizontal'));
+// ── 全项目符号统一（2026-12-02）：散落在各页 Text 里的 Unicode 字形
+// 逐步换成 HIcon。以下名字与 sys.symbol 同名，均在 DevEco SDK 的
+// id_defined.json 中核实存在（4042 个符号清单）。
+SYMBOL_MAP.set('magnifyingglass', $r('sys.symbol.magnifyingglass'));
+SYMBOL_MAP.set('xmark', $r('sys.symbol.xmark'));
+SYMBOL_MAP.set('clock', $r('sys.symbol.clock'));
+SYMBOL_MAP.set('chevron_left', $r('sys.symbol.chevron_left'));
+SYMBOL_MAP.set('chevron_right', $r('sys.symbol.chevron_right'));
+SYMBOL_MAP.set('chevron_up', $r('sys.symbol.chevron_up'));
+SYMBOL_MAP.set('chevron_down', $r('sys.symbol.chevron_down'));
+SYMBOL_MAP.set('checkmark', $r('sys.symbol.checkmark'));
+SYMBOL_MAP.set('star_fill', $r('sys.symbol.star_fill'));
+SYMBOL_MAP.set('book', $r('sys.symbol.book'));
+SYMBOL_MAP.set('doc_text', $r('sys.symbol.doc_text'));
+SYMBOL_MAP.set('line_3_horizontal', $r('sys.symbol.line_3_horizontal'));
+SYMBOL_MAP.set('ellipsis_circle', $r('sys.symbol.ellipsis_circle'));
+SYMBOL_MAP.set('message', $r('sys.symbol.message'));
+SYMBOL_MAP.set('circle_fill', $r('sys.symbol.circle_fill'));
+SYMBOL_MAP.set('circle', $r('sys.symbol.circle'));
+SYMBOL_MAP.set('circle_fill_half', $r('sys.symbol.circle_fill_half'));
+SYMBOL_MAP.set('circle_inset_filled', $r('sys.symbol.circle_inset_filled'));
+SYMBOL_MAP.set('dot_circle', $r('sys.symbol.dot_circle'));
+SYMBOL_MAP.set('exclamationmark_triangle', $r('sys.symbol.exclamationmark_triangle'));
+SYMBOL_MAP.set('envelope', $r('sys.symbol.envelope'));
+SYMBOL_MAP.set('mail', $r('sys.symbol.envelope'));
+SYMBOL_MAP.set('minus', $r('sys.symbol.minus'));
+SYMBOL_MAP.set('plus', $r('sys.symbol.plus'));
+SYMBOL_MAP.set('square_fill', $r('sys.symbol.square_fill'));
+SYMBOL_MAP.set('paperplane_fill', $r('sys.symbol.paperplane_fill'));
+SYMBOL_MAP.set('music', $r('sys.symbol.music'));
+SYMBOL_MAP.set('wand_and_stars', $r('sys.symbol.wand_and_stars'));
+SYMBOL_MAP.set('face_smiling', $r('sys.symbol.face_smiling'));
+SYMBOL_MAP.set('picture', $r('sys.symbol.picture'));
+SYMBOL_MAP.set('square', $r('sys.symbol.square'));
+SYMBOL_MAP.set('square_grid_2x2', $r('sys.symbol.square_grid_2x2'));
+SYMBOL_MAP.set('cloud', $r('sys.symbol.cloud'));
+SYMBOL_MAP.set('key', $r('sys.symbol.key'));
+SYMBOL_MAP.set('square_and_pencil', $r('sys.symbol.square_and_pencil'));
+SYMBOL_MAP.set('link', $r('sys.symbol.link'));
+SYMBOL_MAP.set('arrow_up', $r('sys.symbol.arrow_up'));
+SYMBOL_MAP.set('arrow_down', $r('sys.symbol.arrow_down'));
+SYMBOL_MAP.set('arrow_left_arrow_right', $r('sys.symbol.arrow_left_arrow_right'));
+SYMBOL_MAP.set('play_fill', $r('sys.symbol.play_fill'));
+SYMBOL_MAP.set('bookmark_fill', $r('sys.symbol.bookmark_fill'));
+SYMBOL_MAP.set('clock_fill', $r('sys.symbol.clock_fill'));
+SYMBOL_MAP.set('message_fill', $r('sys.symbol.message_fill'));
+SYMBOL_MAP.set('ellipsis_bubble', $r('sys.symbol.ellipsis_bubble'));
+SYMBOL_MAP.set('picture_fill', $r('sys.symbol.picture_fill'));
+SYMBOL_MAP.set('stop_circle_fill', $r('sys.symbol.stop_circle_fill'));
 
 /** 该图标是否有对应的系统符号（没有则退回矢量路径） */
 export function hasSymbol(name: string): boolean {

@@ -22,7 +22,8 @@ import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
 import { ReadRecordViewModel } from '../viewmodel/ReadRecordViewModel';
 import { DailyReadTotal, ReadRecordSummary } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
-import { ToastHelper } from '../ui/ToastHelper';
+import { ToastHelper } from '../ui/ToastHelper';
+import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
@@ -114,9 +115,7 @@ struct ReadRecordOverviewPage {
   topBar() {
     Row() {
       Button({ type: ButtonType.Circle }) {
-        Text('‹')
-          .fontSize(22)
-          .fontColor(this.colors.onSurface)
+        HIcon({ name: 'chevron_left', iconSize: 22, color: this.colors.onSurface })
       }
       .width(CIRCLE_BTN_SIZE)
       .height(CIRCLE_BTN_SIZE)

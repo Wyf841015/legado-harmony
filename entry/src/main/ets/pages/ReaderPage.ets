@@ -3277,7 +3277,6 @@ export struct ReaderPage {
           .fontSize(12)
           .fontColor(this.vm.secondaryColor())
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
           .borderRadius(8)
           .backgroundColor(this.vm.dividerColor())
@@ -3289,7 +3288,6 @@ export struct ReaderPage {
           .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
             ? this.vm.accentColor() : this.vm.secondaryColor())
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
           .borderRadius(8)
           .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
@@ -3301,7 +3299,6 @@ export struct ReaderPage {
           .fontSize(12)
           .fontColor(this.vm.secondaryColor())
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
           .borderRadius(8)
           .backgroundColor(this.vm.dividerColor())
@@ -3335,8 +3332,7 @@ export struct ReaderPage {
             .onClick((): void => { this.startSleepAtChapterEnd(); })
           if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
             Text('取消')
-              .fontSize(12).fontColor('#E5484D').layoutWeight(1)
-              .textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
+              .fontSize(12).fontColor('#E5484D').layoutWeight(1).padding({ top: 5, bottom: 5 })
               .borderRadius(8).backgroundColor(this.vm.dividerColor())
               .onClick((): void => {
                 this.cancelSleepTimer();
@@ -3383,8 +3379,9 @@ export struct ReaderPage {
     }
     .width(ALOUD_BTN_SIZE)
     .height(ALOUD_BTN_SIZE)
-    .borderRadius(ALOUD_BTN_SIZE / 2)
-    .backgroundColor(Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.9))
+    // 不加深色圆底：标题栏的收起/关闭、更多菜单行都是裸图标，
+    // 这里加圆会让一排里只有这四个像「按钮」，风格割裂（真机 12-02 用户反馈）。
+    // Stack 保留 44vp 尺寸作为点击热区，视觉上是裸图标。
     .onClick(action)
   }
 
@@ -4967,12 +4964,9 @@ export struct ReaderPage {
                 Text(formatBookmarkTime(mark.time))
                   .fontSize(12)
                   .fontColor(this.vm.secondaryColor())
-                Text('\u2715')
-                  .fontSize(16)
-                  .fontColor(this.vm.secondaryColor())
+                HIcon({ name: 'xmark', iconSize: 16, color: this.vm.secondaryColor() })
                   .width(TOUCH_TARGET)
                   .height(TOUCH_TARGET)
-                  .textAlign(TextAlign.Center)
                   .onClick(() => {
                     this.deleteBookmark(mark);
                   })
@@ -5780,7 +5774,6 @@ export struct ReaderPage {
                   .height(TOUCH_TARGET)
                   .padding({ left: 12, right: 12 })
                   .borderRadius(16)
-                  .textAlign(TextAlign.Center)
                   .backgroundColor(act.implemented
                     ? Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.12)
                     : Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5))

@@ -355,9 +355,7 @@ struct RemoteBookPage {
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .constraintSize({ maxWidth: 150 })
-                Text('\u00D7')
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(this.colors.onSurfaceVariant)
+                HIcon({ name: 'xmark', iconSize: HMOS_FONT_CAPTION_L, color: this.colors.onSurfaceVariant })
                   .padding({ left: 6, right: 2 })
                   .onClick((): void => {
                     this.removeServer(server);

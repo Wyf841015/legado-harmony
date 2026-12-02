@@ -384,9 +384,7 @@ struct SourceDebugPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text('\u25BE')
-          .fontSize(12)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: 'chevron_down', iconSize: 12, color: this.colors.onSurfaceVariant })
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -447,9 +445,7 @@ struct SourceDebugPage {
   fatalCard() {
     Column() {
       Row() {
-        Text('\u26A0')
-          .fontSize(16)
-          .fontColor(this.colors.error)
+        HIcon({ name: 'exclamationmark_triangle', iconSize: 16, color: this.colors.error })
           .margin({ right: 6 })
         Text('调试中止')
           .fontSize(HMOS_FONT_CAPTION_L)

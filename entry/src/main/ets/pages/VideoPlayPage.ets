@@ -517,9 +517,7 @@ struct VideoPlayPage {
         .padding(HMOS_MARGIN_SIDE)
       } else {
         Column() {
-          Text('\u25B6')
-            .fontSize(48)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'play_fill', iconSize: 48, color: this.colors.onSurfaceVariant })
             .margin({ bottom: 12 })
           Text(this.errorText.length > 0 ? this.errorText : '无法播放')
             .fontSize(HMOS_FONT_BODY_M)

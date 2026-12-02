@@ -368,9 +368,7 @@ struct BookVoiceCastingPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .constraintSize({ maxWidth: '40%' })
         .margin({ left: 8 })
-      Text('\u203A')
-        .fontSize(16)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
         .margin({ left: 6 })
     }
     .width('100%')
@@ -408,9 +406,7 @@ struct BookVoiceCastingPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .constraintSize({ maxWidth: '40%' })
             .margin({ left: 8 })
-          Text('\u203A')
-            .fontSize(16)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
             .margin({ left: 6 })
         }
         .width('100%')

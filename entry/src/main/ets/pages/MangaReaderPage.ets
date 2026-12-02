@@ -377,9 +377,7 @@ struct MangaReaderPage {
 
       if (this.loadError.length > 0) {
         Column() {
-          Text('\u25A3')
-            .fontSize(48)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'picture', iconSize: 48, color: this.colors.onSurfaceVariant })
             .margin({ bottom: 12 })
           Text(this.loadError)
             .fontSize(HMOS_FONT_BODY_M)

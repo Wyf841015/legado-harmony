@@ -629,9 +629,13 @@ struct BookLorePage {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
             if (e.importance > 0) {
-              Text('★'.repeat(Math.min(e.importance, 5)))
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.tertiary)
+              Row() {
+                ForEach([1, 2, 3, 4, 5], (star: number) => {
+                  if (star <= e.importance) {
+                    HIcon({ name: 'star_fill', iconSize: HMOS_FONT_CAPTION_L, color: this.colors.tertiary })
+                  }
+                }, (star: number): string => `star-${star}`)
+              }
             }
           }
           .width('100%')
@@ -841,9 +845,7 @@ struct BookLorePage {
   @Builder
   emptyView(text: string) {
     Column() {
-      Text('\u25CE')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'circle_inset_filled', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(text)
         .fontSize(HMOS_FONT_BODY_M)

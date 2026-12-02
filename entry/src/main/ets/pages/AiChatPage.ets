@@ -310,9 +310,7 @@ struct AiChatPage {
       Column() {
         if (this.vm.isEmpty) {
           Column() {
-            Text('\u2726')
-              .fontSize(48)
-              .fontColor(this.colors.onSurfaceVariant)
+            HIcon({ name: 'wand_and_stars', iconSize: 48, color: this.colors.onSurfaceVariant })
               .margin({ bottom: 12 })
             Text(this.vm.emptyText)
               .fontSize(HMOS_FONT_BODY_M)
@@ -349,9 +347,7 @@ struct AiChatPage {
   conversationRow(c: AiChatConversation) {
     Row() {
       Column() {
-        Text('\u2726')
-          .fontSize(16)
-          .fontColor(this.colors.primary)
+        HIcon({ name: 'wand_and_stars', iconSize: 16, color: this.colors.primary })
       }
       .width(36)
       .height(36)
@@ -376,9 +372,7 @@ struct AiChatPage {
       .alignItems(HorizontalAlign.Start)
       .margin({ left: 10 })
 
-      Text('\u203A')
-        .fontSize(18)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'chevron_right', iconSize: 18, color: this.colors.onSurfaceVariant })
     }
     .width('100%')
     .height(HMOS_TOUCH_TARGET_MIN + 16)
@@ -572,9 +566,7 @@ struct AiChatPage {
     Row() {
       Column() {
         Row() {
-          Text('● ● ●')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
+          HIcon({ name: 'ellipsis_circle', iconSize: HMOS_FONT_BODY_M, color: this.colors.primary })
             .margin({ right: 8 })
           Text('正在生成回复…')
             .fontSize(HMOS_FONT_BODY_M)

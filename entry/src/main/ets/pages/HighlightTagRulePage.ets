@@ -429,12 +429,18 @@ struct HighlightTagRulePage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
       Row() {
-        Text('↑ 上移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+        Row({ space: 2 }) {
+          HIcon({ name: 'arrow_up', iconSize: HMOS_FONT_CAPTION_M, color: this.colors.primary })
+          Text('上移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+        }
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .onClick((): void => {
             this.vm.moveVisible(index, index - 1).then((): void => this.afterVm());
           })
-        Text('↓ 下移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+        Row({ space: 2 }) {
+          HIcon({ name: 'arrow_down', iconSize: HMOS_FONT_CAPTION_M, color: this.colors.primary })
+          Text('下移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
+        }
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .onClick((): void => {
             this.vm.moveVisible(index, index + 1).then((): void => this.afterVm());
@@ -463,9 +469,7 @@ struct HighlightTagRulePage {
   @Builder
   emptyView() {
     Column() {
-      Text('\u25C8')
-        .fontSize(48)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'bookmark_fill', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)

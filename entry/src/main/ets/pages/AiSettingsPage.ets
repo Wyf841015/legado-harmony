@@ -592,9 +592,7 @@ struct AiSettingsPage {
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('\u203A')
-          .fontSize(16)
-          .fontColor(this.colors.onSurfaceVariant)
+        HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
       }
       .width('100%')
       Text('按模型配置上下文窗口与输出上限、管理提示词与任务预设')

@@ -721,9 +721,7 @@ struct SettingsPage {
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
-          Text('\u203A')
-            .fontSize(16)
-            .fontColor(this.colors.onSurfaceVariant)
+          HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
         }
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 10 })
