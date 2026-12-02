@@ -294,5 +294,20 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
   ok(body.indexOf('ALOUD_BTN_SIZE') >= 0, '按钮用常量而不是魔法数字');
 }
 
+/* ═══════════ 8. 点 FAB 必须「展开」而非「切换」（真机 12-02 回归） ═══════════ */
+
+{
+  // 收缩态下 aloudPanelOpen 仍为 true，只是 aloudBarCollapsed=true。
+  // 若 FAB 用 !aloudPanelOpen 切换，会把控制条整个关掉 —— 真机实测过。
+  const fabClickStart = rpSrc.indexOf('.position({ x: this.fabX(), y: this.fabY() })');
+  ok(fabClickStart >= 0, '找到 FAB 定位');
+  const fabClick = rpSrc.substring(fabClickStart, fabClickStart + 900);
+  ok(fabClick.indexOf('this.aloudPanelOpen = true') >= 0, '点 FAB 强制设 panelOpen=true（不是取反）');
+  ok(fabClick.indexOf('this.aloudBarCollapsed = false') >= 0, '点 FAB 强制展开收缩条');
+  ok(fabClick.indexOf('this.shrinkDecision.reset()') >= 0, '点 FAB 清连翻计数');
+  ok(fabClick.indexOf('this.aloudPanelOpen = !this.aloudPanelOpen') < 0,
+    '不能退回取反式切换（收缩态会把控制条关掉）');
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

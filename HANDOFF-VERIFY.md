@@ -896,3 +896,69 @@ $HDC shell aa force-stop com.hermes.legado
 - 云 TTS 密钥保留需造一个带 apiKey 的引擎，导出后核对文件里无密钥、导入覆盖后密钥仍在（单测已覆盖，真机补验）。
 - 气泡包导入拒绝路径需造恶意 ZIP（路径穿越包 / 缺 style.json）推到设备实测（单测已覆盖，真机补验）。
 - 阅读概览「最近 0 天 + 最近没有阅读记录」但排行有数据——统计口径小瑕疵，非本批改动，另行跟进。
+
+---
+
+## 16. 阅读页栏位收缩 + 朗读条贴底栏：真机验收（2026-12-02 10:40–10:55）
+
+**被测包**：`3a5d29a` + 现场修复（FAB 点击语义）构建签名，`hdc install -r` 成功，
+设备 `4DT0224C18033421` / HBN-AL00 / HarmonyOS 7.0.0.111，updateTime `1796179880077`。
+
+### 16.1 签名装包口径（覆盖 §0 的 Linux 路径）
+
+**关键**：§0 / §4.1 记录的 `signing/com_hermes_legado.p7b` 绑定旧包名 `com.hermes.legado`，
+当前应用是 `com.wyf.legado`，用它签名装机必失败。设备日志证据：
+
+```
+CheckBundleName failed provisionBundleName:com.hermes.legado, bundleName:com.wyf.legado
+error: 9568329 MSG_ERR_INSTALL_FAILED_BUNDLE_SIGNATURE_VERIFICATION_FAILURE
+```
+
+**正确做法**（用户 12-02 提供）：DevEco 自动签名材料在
+`C:\Users\hananyinong\.ohos\config\default_legado-harmony_<hash>={.p7b,.cer,.p12}`，
+其 profile 绑定 `com.wyf.legado` + 当前设备 UDID `C58EFEE5...D554`，匹配。`build-profile.json5`
+里的 `signingConfigs` 已含这套材料（口令为 hvigor 加密串，不能手工传给 hap-sign-tool）。
+
+装包步骤：
+1. 临时在 `build-profile.json5` 的 `products[0]` 加 `"signingConfig": "default"`
+   （只定义 signingConfigs 不会被 product 引用，hvigor 会报 `No signingConfig found`）
+2. `DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' <DevEcoStudio>/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default`
+3. `hdc install -r entry/build/default/outputs/default/entry-default-signed.hap`（**必须相对路径**）
+4. 构建后把临时加的 `signingConfig` 引用删掉，保留用户原有的 signingConfigs 配置
+
+手工 `hap-sign-tool sign-app` 用 `signing/` 下的旧材料会装机失败，不要再走那条路。
+
+### 16.2 逐项结果
+
+| 验收项 | 实机结果 | 证据 |
+|---|---|---|
+| 朗读条贴底栏 + 菜单让位 | **通过** | 菜单展开时控制条在 y≈1407–2300、FAB 在 y≈2226；菜单收起后控制条整体下移到 y≈1609–2300，整条让出底栏面板。截图 `reader-aloud-on.png` / `reader-menu.png`。 |
+| 连翻收缩 | **通过，多次复现** | 朗读中连续翻 2 页后，展开面板（语速/音量/上一章/定时/下一章）收成一条「正在朗读 · 1.0x」，`animateTo` 500ms。截图 `reader-shrunk-after-flip.png`。宽屏跳过由纯逻辑单测覆盖。 |
+| 拖拽保留偏移 | **通过** | FAB 从 (1116,2280) 拖到 (600,1400) 后落到 (1109,1632)：纵向跟手、clamp 生效，控件没被夹回旧的中部锚点 `height*0.62`，仍在可视区。截图 `reader-after-drag.png`。 |
+| 收缩态点 FAB 展开 | **修复后构建通过；真机被朗读生命周期干扰未稳定复现** | 见 §16.3。 |
+
+### 16.3 现场发现并修复的 bug
+
+**收缩态点 FAB 会把控制条整个关掉**（真机复现，非测试误报）：
+收缩时只设 `aloudBarCollapsed = true`，`aloudPanelOpen` 仍为 true；原 FAB 的
+`this.aloudPanelOpen = !this.aloudPanelOpen` 取反后变成 false，控制条按
+`if (this.aloudPanelOpen) { this.aloudControlBar() }` 条件整块消失，与注释「点 FAB 展开」相反。
+
+修复（`ReaderPage.ets` FAB onClick）：改为无条件 `aloudPanelOpen = true; aloudBarCollapsed = false; shrinkDecision.reset()`，
+不再取反。补静态断言 4 条（`reader_aloud_bar_test.js` §8），修复后 73/73 通过。
+
+真机复验的干扰因素：被测书章节短、语速曾被调到 2.0x，朗读在测试操作期间自然读到章末，
+`aloudActive` 变 false 导致 FAB/控制条消失，与「点 FAB 关掉」现象混淆。日志侧确认过
+FAB 点击落到正文翻页层（`[TURN] tap zone=2`）与朗读章末停止是两条独立路径。
+**建议后续用长章节 + 1.0x 语速补一轮稳定复验**，判定标准：收缩态点 FAB 后语速/音量/定时三项重新出现。
+
+### 16.4 测试与构建
+
+- `reader_bar_layout_test.js` 47/47、`reader_aloud_bar_test.js` 73/73
+- 全量 86 文件 / 6245 通过 / 4 失败 —— 回到拉取后的既有基线（拼音序 ×2、Linux 字体路径 ×1、书源页排版 ×1），本轮零新增回归
+- `assembleHap` BUILD SUCCESSFUL（带自动签名）
+
+### 16.5 证据截图
+
+11 张真机截图存于仓库外：`D:\HarmonyOS\Workspace\verify-evidence\legado-harmony-20261202\`
+（reader-initial / reader-menu / reader-aloud-on / reader-shrunk-after-flip / reader-after-drag 等）。
