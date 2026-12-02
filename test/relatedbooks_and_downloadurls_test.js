@@ -103,6 +103,8 @@ function infoRuleOf(fields) {
   return rule;
 }
 
+/* 顶部这些段落用了 await（parseBookInfo 现在是异步接口），整体包进 async IIFE */
+(async () => {
 /* ═══ 1. canReName 开关 ═══ */
 console.log('\n== 1. canReName ==');
 {
@@ -240,3 +242,8 @@ console.log('\n== 5. relatedBooks 加载 ==');
     process.exit(1);
   });
 }
+
+})().catch((e) => {
+  console.error('未捕获异常：', e);
+  process.exit(1);
+});
