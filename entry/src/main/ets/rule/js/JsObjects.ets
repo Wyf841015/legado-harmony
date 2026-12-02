@@ -27,20 +27,30 @@ import { BaseSource } from '../../core/BaseSource';
 import { BookSource } from '../../core/BookSource';
 
 export class JsObjects {
-  /** `source` 绑定：书源只读快照 */
+  /**
+   * `source` 绑定：书源只读快照。
+   *
+   * **必须防御**：调用方给的不一定是真 `BookSource`（测试桩、只实现部分接口的适配对象），
+   * 所以 getter 一律 try/catch，取不到就退回读同名字段，再取不到就给默认值 ——
+   * 这里抛一次异常会把整个详情页流程带崩（真实踩过：测试桩没有 getKey()）。
+   */
   static sourceJson(source: BaseSource | null): string {
     if (source === null) {
       return '{}';
     }
-    // BaseSource 只有 getKey/getTag；其余字段在具体的书源上，取不到就留默认值
-    const bookSource: BookSource | null = source instanceof BookSource ? source as BookSource : null;
+    const anySource: ESObject = source as ESObject;
+    const key: string = JsObjects.firstNotEmpty(
+      JsObjects.safeKey(source), JsObjects.fieldStr(anySource, 'bookSourceUrl'));
+    const tag: string = JsObjects.firstNotEmpty(
+      JsObjects.safeTag(source), JsObjects.fieldStr(anySource, 'bookSourceName'));
     const out: Record<string, ESObject> = {
-      'bookSourceUrl': source.getKey(),
-      'bookSourceName': source.getTag(),
+      'bookSourceUrl': key,
       // getKey 在书源上就是 bookSourceUrl，脚本里两个名字都常见
-      'key': source.getKey(),
-      'tag': source.getTag(),
+      'key': key,
+      'bookSourceName': tag,
+      'tag': tag,
     };
+    const bookSource: BookSource | null = source instanceof BookSource ? source as BookSource : null;
     if (bookSource !== null) {
       out['bookSourceGroup'] = bookSource.bookSourceGroup;
       out['bookSourceType'] = bookSource.bookSourceType;
@@ -50,14 +60,59 @@ export class JsObjects {
       out['searchUrl'] = bookSource.searchUrl;
       out['exploreUrl'] = bookSource.exploreUrl;
       out['weight'] = bookSource.weight;
-      out['variable'] = bookSource.getVariable();
+      try {
+        out['variable'] = bookSource.getVariable();
+      } catch (raw) {
+        out['variable'] = '';
+      }
+    } else {
+      // 非 BookSource（桩/适配对象）：能读到字段就带上
+      out['bookSourceGroup'] = JsObjects.fieldStr(anySource, 'bookSourceGroup');
+      out['searchUrl'] = JsObjects.fieldStr(anySource, 'searchUrl');
+      out['exploreUrl'] = JsObjects.fieldStr(anySource, 'exploreUrl');
     }
     return JSON.stringify(out);
   }
 
+  private static safeKey(source: BaseSource): string {
+    try {
+      return source.getKey();
+    } catch (raw) {
+      return '';
+    }
+  }
+
+  private static safeTag(source: BaseSource): string {
+    try {
+      return source.getTag();
+    } catch (raw) {
+      return '';
+    }
+  }
+
+  private static firstNotEmpty(a: string, b: string, c: string = ''): string {
+    if (a !== undefined && a !== null && a.length > 0) {
+      return a;
+    }
+    if (b !== undefined && b !== null && b.length > 0) {
+      return b;
+    }
+    return c === undefined || c === null ? '' : c;
+  }
+
+  /** 读对象上可能不存在的字符串字段（`in` 判断 + 类型检查） */
+  private static fieldStr(obj: ESObject, name: string): string {
+    if (obj === null || obj === undefined) {
+      return '';
+    }
+    const rec: Record<string, ESObject> = obj as Record<string, ESObject>;
+    const v: ESObject = rec[name];
+    return typeof v === 'string' ? v as string : '';
+  }
+
   /** `book` 绑定：书籍只读快照 */
   static bookJson(book: Book | null): string {
-    if (book === null) {
+    if (book === null || book === undefined) {
       return '{}';
     }
     const out: Record<string, ESObject> = {
@@ -85,7 +140,7 @@ export class JsObjects {
 
   /** `chapter` 绑定：章节只读快照 */
   static chapterJson(chapter: BookChapter | null): string {
-    if (chapter === null) {
+    if (chapter === null || chapter === undefined) {
       return '{}';
     }
     const out: Record<string, ESObject> = {
@@ -107,9 +162,14 @@ export class JsObjects {
    */
   static inject(analyzer: ESObject, source: BaseSource | null, book: Book | null,
     chapter: BookChapter | null): void {
-    const target: AnalyzeRuleLike = analyzer as AnalyzeRuleLike;
-    target.setJsObjects(JsObjects.sourceJson(source), JsObjects.bookJson(book),
-      JsObjects.chapterJson(chapter));
+    // 注入失败绝不能拖垮详情/正文主链路：取不到就当没注入，@js 里读到 undefined 而已
+    try {
+      const target: AnalyzeRuleLike = analyzer as AnalyzeRuleLike;
+      target.setJsObjects(JsObjects.sourceJson(source), JsObjects.bookJson(book),
+        JsObjects.chapterJson(chapter));
+    } catch (raw) {
+      console.warn(`[JsObjects] 注入 script 绑定失败：${raw}`);
+    }
   }
 }
 

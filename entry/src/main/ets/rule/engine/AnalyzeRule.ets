@@ -1458,6 +1458,14 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
    * 缺省给空对象 —— 书源写 `book.kind` 时至少不会因 book 未定义而整段抛错。
    */
   private jsSourceJson: string = '{}';
+  /**
+   * `@webJs` 的**预取结果**（snippet 原文 → WebView 求值结果）。
+   *
+   * 规则求值是同步的，而 `@webJs` 必须等后台 WebView 跑完，所以由调用方（各解析流程）
+   * 在解析前用 `WebJsPrefetch` 预取好塞进来；这里只做查表。
+   * 没有预取到的脚本退回同步求值（DOM-free 脚本仍然能跑），依赖 document/window 的会返回空并告警。
+   */
+  private webJsResults: Map<string, string> = new Map<string, string>();
   private jsBookJson: string = '{}';
   private jsChapterJson: string = '{}';
 
@@ -1473,6 +1481,19 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     if (this.sourceVarKey.length > 0) {
       SourceVariableStore.of(this.sourceVarKey).set('@sourceKey', this.sourceVarKey);
     }
+  }
+
+  /**
+   * 设置 `@webJs` 预取结果（见 `WebJsPrefetch`）。
+   * 传空 Map 等价于"没预取"，`@webJs` 会退回同步求值。
+   */
+  setWebJsResults(results: Map<string, string>): void {
+    this.webJsResults = results === null || results === undefined ? new Map<string, string>() : results;
+  }
+
+  /** 已预取到的 `@webJs` 结果（只读视图，测试/诊断用） */
+  getWebJsResults(): Map<string, string> {
+    return this.webJsResults;
   }
 
   /**
@@ -1937,10 +1958,16 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     if (text.length === 0) {
       return '';
     }
+    // ① 预取结果优先：解析前由 WebJsPrefetch 用后台 WebView 跑过
+    const prefetched: string | undefined = this.webJsResults.get(text);
+    if (prefetched !== undefined) {
+      return prefetched;
+    }
+    // ② 没预取：退回同步求值 —— DOM-free 的脚本（纯字符串/正则处理）照样能跑
     const out: string = this.evalJS(text, content);
     if (out.length === 0) {
-      this.warn('@webJs 在同步解释器里没有产出（脚本可能依赖 document/window，'
-        + '需要后台 WebView，本工程未实现）：' + clipText(text));
+      this.warn('@webJs 没有预取结果，同步解释器也跑不出值（脚本依赖 document/window）：'
+        + clipText(text));
     }
     return out;
   }

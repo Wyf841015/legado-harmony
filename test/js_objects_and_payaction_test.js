@@ -143,6 +143,31 @@ console.log('\n== 1. JsObjects 快照 ==');
   eq('chapter.isVip', chJson.isVip, true);
   eq('chapter.isPay', chJson.isPay, false);
   eq('chapter 空值 → {}', JsObjects.chapterJson(null), '{}');
+
+  // 回归：调用方给的可能是测试桩/适配对象，没有 getKey() 也不能抛
+  // （真实踩过：sourceJson 直接调 getKey()，把详情页整条流程带崩）
+  let stubOk = true;
+  let stubJson = null;
+  try {
+    stubJson = JSON.parse(JsObjects.sourceJson({
+      bookSourceUrl: 'https://stub.com',
+      bookSourceName: '桩源',
+      bookSourceGroup: '桩组',
+    }));
+  } catch (e) {
+    stubOk = false;
+  }
+  eq('桩对象（无 getKey）不抛异常', stubOk, true);
+  eq('桩对象退回读字段：bookSourceUrl', stubJson === null ? '' : stubJson.bookSourceUrl, 'https://stub.com');
+  eq('桩对象退回读字段：bookSourceName', stubJson === null ? '' : stubJson.bookSourceName, '桩源');
+
+  let injectOk = true;
+  try {
+    JsObjects.inject({}, null, null, null);   // 没有 setJsObjects 的对象
+  } catch (e) {
+    injectOk = false;
+  }
+  eq('inject 对不完整对象也不抛（注入失败不能拖垮主链路）', injectOk, true);
 }
 
 /* ═══ 2. 注入后 @js 能读到（核心断言）═══ */

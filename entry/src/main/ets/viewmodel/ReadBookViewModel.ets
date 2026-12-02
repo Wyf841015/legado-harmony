@@ -42,6 +42,7 @@ import { BookInfoViewModel } from './BookInfoViewModel';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { JsObjects } from '../rule/js/JsObjects';
+import { WebJsPrefetch } from '../rule/engine/WebJsPrefetch';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
@@ -958,6 +959,26 @@ export class ReadBookViewModel {
   }
 
   /** 书信息落到扁平字段，并同步本书的阅读设置（寻源/本地判定也在这里决定） */
+  /**
+   * `@webJs` 预取：规则里有 `@webJs` 才走 WebView，否则零开销。
+   * 失败不影响正文抓取（同步解析会退回老行为）。
+   */
+  private static async prefetchWebJs(analyzer: AnalyzeRule, source: BookSource, rule: string,
+    pageUrl: string): Promise<void> {
+    if (!WebJsPrefetch.has([rule])) {
+      return;
+    }
+    try {
+      const results: Map<string, string> = await WebJsPrefetch.prepare([rule], pageUrl,
+        source.getHeaderMap(DEFAULT_USER_AGENT));
+      if (results.size > 0) {
+        analyzer.setWebJsResults(results);
+      }
+    } catch (raw) {
+      console.warn('[ReadBookViewModel] @webJs 预取失败: ' + `${raw}`);
+    }
+  }
+
   private applyBook(book: Book): void {
     this.book = book;
     this.bookUrl = book.bookUrl;
@@ -1159,6 +1180,7 @@ export class ReadBookViewModel {
       injectSourceContext(analyzer, source);
       // 书源 @js 里常用 book.name / chapter.title，不注入就是空对象
       JsObjects.inject(analyzer, source, this.book, chapter);
+      await ReadBookViewModel.prefetchWebJs(analyzer, source, rule, url);
       analyzer.setContent(resp.body, url);
       text = analyzer.getString(rule);
       pageAnalyzer = analyzer;
@@ -1188,6 +1210,7 @@ export class ReadBookViewModel {
           wa.setVariableStore(chapter as RuleVariableStore);
           injectSourceContext(wa, source);
           JsObjects.inject(wa, source, this.book, chapter);
+          await ReadBookViewModel.prefetchWebJs(wa, source, rule, url);
           wa.setContent(wf.html, url);
           text = wa.getString(rule);
           pageAnalyzer = wa;   // 正文来自渲染后的 DOM，下一页地址也从这份文档里取
@@ -1326,6 +1349,7 @@ export class ReadBookViewModel {
       analyzer.setVariableStore(chapter as RuleVariableStore);
       injectSourceContext(analyzer, source);
       JsObjects.inject(analyzer, source, this.book, chapter);
+      await ReadBookViewModel.prefetchWebJs(analyzer, source, contentRule, pageUrl);
       analyzer.setContent(resp.body, pageUrl);
       let part: string = '';
       try {

@@ -43,6 +43,7 @@ import { RelatedBooks, RelatedBooksModule } from './RelatedBooks';
 import { ImageDecode } from '../rule/js/ImageDecode';
 import { JsObjects } from '../rule/js/JsObjects';
 import { SourceCallback } from '../rule/engine/SourceCallback';
+import { WebJsPrefetch } from '../rule/engine/WebJsPrefetch';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { ChapterRef } from '../service/BookDownloader';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
@@ -938,6 +939,8 @@ export class BookInfoViewModel {
     let body: string = resp.body;
     let analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(body, pageUrl, source,
       this.name, this.author, bookUrl);
+    await BookInfoViewModel.prefetchWebJs(analyzer, source,
+      BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
     let list: BookChapter[] = BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
     // SPA 兜底：静态 HTML 里章节容器（如 #test）为空，章节靠 JS 渲染。
     // 判据：解析出的章节 URL 全部回落成 pageUrl（没拿到真实 href）。
@@ -948,6 +951,8 @@ export class BookInfoViewModel {
         body = wf.html;
         pageUrl = wf.finalUrl.length > 0 ? wf.finalUrl : pageUrl;
         analyzer = BookInfoViewModel.buildAnalyzer(body, pageUrl, source, this.name, this.author, bookUrl);
+        await BookInfoViewModel.prefetchWebJs(analyzer, source,
+          BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
         const webviewList: BookChapter[] = BookInfoViewModel.parseChapters(analyzer,
           source.ruleToc, bookUrl, pageUrl);
         if (webviewList.length > 0 && !webviewList.every((c: BookChapter): boolean => c.url === pageUrl)) {
@@ -2166,6 +2171,39 @@ export class BookInfoViewModel {
       console.warn('[BookInfoViewModel] 封面缓存失败: ' + BookInfoViewModel.reasonOf(raw));
       return '';
     }
+  }
+
+  /**
+   * `@webJs` 预取（解析前跑 WebView，解析时查表）。
+   *
+   * 失败/没有 renderer 时静默跳过 —— 后续同步解析会退回老行为（DOM-free 脚本仍可跑）。
+   */
+  private static async prefetchWebJs(analyzer: AnalyzeRule, source: BookSource,
+    ruleTexts: string[], pageUrl: string): Promise<void> {
+    if (!WebJsPrefetch.has(ruleTexts)) {
+      return;
+    }
+    try {
+      const results: Map<string, string> =
+        await WebJsPrefetch.prepare(ruleTexts, pageUrl, source.getHeaderMap(DEFAULT_USER_AGENT));
+      if (results.size > 0) {
+        analyzer.setWebJsResults(results);
+      }
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] @webJs 预取失败: ' + BookInfoViewModel.reasonOf(raw));
+    }
+  }
+
+  /** 详情页这一轮可能用到的全部规则原文（`@webJs` 预取的输入） */
+  static bookInfoRuleTexts(rule: BookInfoRule): string[] {
+    return [rule.init, rule.name, rule.author, rule.kind, rule.wordCount, rule.intro,
+      rule.coverUrl, rule.lastChapter, rule.tocUrl, rule.canReName, rule.downloadUrls];
+  }
+
+  /** 目录页这一轮可能用到的全部规则原文 */
+  static tocRuleTexts(rule: TocRule): string[] {
+    return [rule.chapterList, rule.chapterName, rule.chapterUrl, rule.isVolume, rule.isVip,
+      rule.isPay, rule.nextTocUrl, rule.formatJs];
   }
 
   /** 给图片解密脚本的 `book` 绑定（只给脚本真会用到的那几个字段） */
