@@ -42,6 +42,7 @@ import { BookInfoViewModel } from './BookInfoViewModel';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { JsObjects } from '../rule/js/JsObjects';
+import { ContentImages } from '../rule/js/ContentImages';
 import { WebJsPrefetch } from '../rule/engine/WebJsPrefetch';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
@@ -551,6 +552,8 @@ export class ReadBookViewModel {
   private chapterRepo: ChapterRepository | null = null;
   private ruleDao: ReplaceRuleDao | null = null;
   private sourceRepo: BookSourceRepository | null = null;
+  /** 当前书的书源（正文图片取图要带它，翻页时不必反复查库） */
+  private imagesSourceCache: BookSource | null = null;
   private settingsStore: ReaderSettingsStore = new FileReaderSettingsStore();
   /** 标题替换规则（打开书时按 scope 查一次） */
   private titleRules: ReplaceRuleRow[] = [];
@@ -1025,6 +1028,12 @@ export class ReadBookViewModel {
       this.mark('7a:raw url=' + chapter.url.substring(0, 46));
       const raw: string = await this.loadRawContent(chapter);
       this.mark('7b:raw len=' + raw.length);
+      // 缓存书源：正文图片取图要用它的请求头（防盗链站点必须带 Referer/Cookie）
+      try {
+        this.imagesSourceCache = await this.requireSourceRepo().getSource(this.bookOrigin);
+      } catch (raw2) {
+        this.imagesSourceCache = null;
+      }
       const processed: ParagraphText | null = this.produceParagraphs(chapter, raw);
       this.mark('7c:paragraphs=' + (processed === null ? -1 : processed.indented.length));
       if (processed === null) {
@@ -1688,20 +1697,23 @@ export class ReadBookViewModel {
     if (raw.length === 0) {
       return null;
     }
-    let text: string = this.stripHtmlIfNeeded(raw);
-    // ① 去重复标题（正文开头又出现一次书名/章节名，多数盗版源如此）
+    // ① 先把内嵌图抽成标记段落（`\u0001IMG\u0001<url>`），让图片跟着段落流一起分页；
+    //    必须在 stripHtml 之前 —— 否则 <img> 直接被当标签删掉，图就没了
+    let text: string = ContentImages.inject(raw, chapter.url);
+    text = this.stripHtmlIfNeeded(text);
+    // ② 去重复标题（正文开头又出现一次书名/章节名，多数盗版源如此）
     text = this.removeSameTitle(text, chapter);
-    // ② 重新分段（本书 ReadConfig.reSegment）
+    // ③ 重新分段（本书 ReadConfig.reSegment）
     if (this.reSegmentEnabled) {
       text = this.reSegment(text, chapter.title);
     }
-    // ③ 繁简转换
+    // ④ 繁简转换
     if (this.chineseConvert === CHINESE_CONVERT_T2S) {
       text = chineseToSimplified(text);
     } else if (this.chineseConvert === CHINESE_CONVERT_S2T) {
       text = chineseToTraditional(text);
     }
-    // ④ 替换净化
+    // ⑤ 替换净化
     if (!this.replaceRuleEnabled) {
       // 关掉时角标要归零，否则用户以为还在生效
       this.effectiveReplaceNames = [];
@@ -1716,12 +1728,12 @@ export class ReadBookViewModel {
         this.noticeText = '替换净化出错：' + outcome.errors.join('；');
       }
     }
-    // ⑤ 章节标题拼在最前（首段不缩进，与上游 firstUnindented = includeTitle 一致）
+    // ⑥ 章节标题拼在最前（首段不缩进，与上游 firstUnindented = includeTitle 一致）
     const title: string = this.displayTitleOf(chapter);
     if (title.length > 0) {
       text = title + '\n' + text;
     }
-    // ⑥ 切段 + 缩进
+    // ⑦ 切段 + 缩进
     const result: ParagraphText = this.splitParagraphs(text, this.paragraphIndent, true);
     if (result.isEmpty()) {
       return null;
@@ -1750,7 +1762,18 @@ export class ReadBookViewModel {
       return '';
     }
     const processed: ParagraphText | null = this.produceParagraphs(chapter, raw);
-    return processed === null ? '' : processed.indented.join('\n');
+    // 朗读只念文字：图片标记段整段丢掉，否则 TTS 会念出 \u0001IMG\u0001
+    return processed === null ? '' : ContentImages.toPlainText(processed.indented);
+  }
+
+  /** 给正文图片加载器用的书源（取图要带 Referer/Cookie，否则防盗链全 403） */
+  imagesSource(): BookSource | null {
+    return this.imagesSourceCache;
+  }
+
+  /** 给图片解密脚本的 `book` 绑定 */
+  imagesBookJson(): string {
+    return JsObjects.bookJson(this.book);
   }
 
   /** 影响正文处理结果的设置指纹（设置一改，处理缓存整体失效） */
@@ -2345,6 +2368,10 @@ export class ReadBookViewModel {
    */
   paragraphText(raw: string, isTitle: boolean): string {
     if (isTitle) {
+      return raw;
+    }
+    // 图片标记段不是文字：不缩进、不加工（渲染层按标记画图）
+    if (ContentImages.isMarker(raw)) {
       return raw;
     }
     const n: number = clampNumber(Math.round(this.firstLineIndent), 0, 4);

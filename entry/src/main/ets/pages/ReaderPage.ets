@@ -90,6 +90,8 @@ import {
   ReadBookViewModel,
   TapZone
 } from '../viewmodel/ReadBookViewModel';
+import { ContentImages } from '../rule/js/ContentImages';
+import { ReaderImageLoader } from '../service/ReaderImageLoader';
 import { BookChapter } from '../core/BookChapter';
 import { ReaderTheme, ReaderThemeMode } from '../theme/ReaderTheme';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
@@ -611,12 +613,25 @@ export struct ReaderPage {
   @State private hitFont: HitRect = new HitRect();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
+  /**
+   * 正文内嵌图：已取到的 PixelMap / 取图失败集合。
+   * 用 @State + 整体替换引用来触发重渲染（Map/Set 内部变更不被观察）。
+   */
+  @State private imagePixels: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  @State private imageFailures: Set<string> = new Set<string>();
+  /** 正在取图的 URL（普通字段，不需要触发渲染） */
+  private imagePending: Set<string> = new Set<string>();
 
   /**
    * 离开页面：一定要停掉自动翻页定时器。
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 正文图片：离开阅读页释放 PixelMap（一张大图几十 MB，不能带走整本书的图）
+    this.imagePixels = new Map<string, image.PixelMap>();
+    this.imageFailures = new Set<string>();
+    this.imagePending.clear();
+    ReaderImageLoader.clear();
     // 离开阅读页：朗读必须停（否则会在别的页面背后继续念，用户找不到关的地方）
     if (this.aloudSession !== null) {
       this.stopReadAloud();
@@ -3684,6 +3699,111 @@ export struct ReaderPage {
   /* ───────── 系统组件：Navigation 标题栏 + bindSheet 半模态 ───────── */
 
   /**
+   * 正文图片块。
+   *
+   * 三种状态都画出来，不靠"图没出来就当没有"：
+   *   · 已取到 → `Image(pixelMap)`，宽度铺满正文、高度按内容但夹到视口 45%
+   *     （真分页下页面高度固定，不夹会出现一张长图占满整屏、下面的字全被挤走）；
+   *   · 失败   → 一行"图片加载失败（点一下重试）"，点它清失败态重取；
+   *   · 加载中 → 转圈 + "图片加载中"。
+   *
+   * @param url 图片地址（已由 ContentImages 补全成绝对地址）
+   */
+  @Builder
+  imageBlockView(url: string, keyPrefix: string) {
+    Column() {
+      if (this.imagePixels.get(url) !== undefined) {
+        Image(this.imagePixels.get(url))
+          .width('100%')
+          .constraintSize({ maxHeight: this.viewportHeight * 0.45 })
+          .objectFit(ImageFit.Contain)
+          .borderRadius(4)
+          .onAppear(() => {
+            this.ensureImage(url);
+          })
+      } else if (this.imageFailures.has(url)) {
+        Row({ space: 6 }) {
+          Text('图片加载失败')
+            .fontSize(this.vm.bodyFontSize() * 0.85)
+            .fontColor(this.vm.textColor())
+            .opacity(0.55)
+          Text('重试')
+            .fontSize(this.vm.bodyFontSize() * 0.85)
+            .fontColor(this.vm.accentColor())
+            .onClick(() => {
+              this.retryImage(url);
+            })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .onAppear(() => {
+          // 失败态也要记账：不清空就永远不会重取
+        })
+      } else {
+        Row({ space: 8 }) {
+          LoadingProgress()
+            .width(18)
+            .height(18)
+            .color(this.vm.accentColor())
+          Text('图片加载中')
+            .fontSize(this.vm.bodyFontSize() * 0.85)
+            .fontColor(this.vm.textColor())
+            .opacity(0.55)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .onAppear(() => {
+          this.ensureImage(url);
+        })
+      }
+    }
+    .width('100%')
+    .padding({ top: 6, bottom: 6 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /** 取图（同一 URL 只发一次；结果写进 @State 触发重渲染） */
+  private ensureImage(url: string): void {
+    if (url.length === 0) {
+      return;
+    }
+    if (this.imagePixels.has(url) || this.imageFailures.has(url) || this.imagePending.has(url)) {
+      return;
+    }
+    this.imagePending.add(url);
+    ReaderImageLoader.load(url, this.vm.imagesSource(), this.vm.imagesBookJson())
+      .then((pixelMap: image.PixelMap | null): void => {
+        this.imagePending.delete(url);
+        if (pixelMap !== null) {
+          const next: Map<string, image.PixelMap> = new Map<string, image.PixelMap>(this.imagePixels);
+          next.set(url, pixelMap);
+          this.imagePixels = next;      // 整体替换：Map 内部变更不会被观察
+          return;
+        }
+        const failures: Set<string> = new Set<string>(this.imageFailures);
+        failures.add(url);
+        this.imageFailures = failures;
+      })
+      .catch((raw: ESObject): void => {
+        this.imagePending.delete(url);
+        const failures: Set<string> = new Set<string>(this.imageFailures);
+        failures.add(url);
+        this.imageFailures = failures;
+        console.warn('[ReaderPage] 正文图片加载失败 ' + url + '：' + `${raw}`);
+      });
+  }
+
+  /** 重试：清掉失败态重新取（同时清加载器里的失败记忆） */
+  private retryImage(url: string): void {
+    const failures: Set<string> = new Set<string>(this.imageFailures);
+    failures.delete(url);
+    this.imageFailures = failures;
+    this.imagePending.delete(url);
+    ReaderImageLoader.resetFailures();
+    this.ensureImage(url);
+  }
+
+  /**
    * 一段正文。
    *
    * 没有高亮命中时走原来的纯 Text 快路径（整章几千段，建 Span 有明显开销）；
@@ -3694,7 +3814,12 @@ export struct ReaderPage {
   paragraphView(paragraph: string, isTitle: boolean, keyPrefix: string,
     segStart: number = -1, segEnd: number = -1) {
     Column() {
-      Text() {
+      // 图片标记段（正文里的 <img>）：走独立渲染，不参与文字排版/高亮/选中
+      if (ContentImages.isMarker(paragraph)) {
+        this.imageBlockView(ContentImages.urlOf(paragraph), keyPrefix)
+      } else {
+        Column() {
+          Text() {
         if (this.hasMarkingIn(keyPrefix, paragraph, isTitle, segStart)) {
           // 有用户划线：按标记切分渲染（标记优先于书源高亮规则，两者不叠加）
           ForEach(this.markingFragmentsOf(keyPrefix, paragraph, isTitle, segStart),
@@ -3771,6 +3896,9 @@ export struct ReaderPage {
         }
         .width('100%')
         .justifyContent(FlexAlign.End)
+      }
+        }
+        .width('100%')
       }
     }
     .width('100%')
