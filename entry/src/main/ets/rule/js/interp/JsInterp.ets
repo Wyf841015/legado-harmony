@@ -1,3 +1,4 @@
+
 /**
  * @js 解释器 · 求值核心。
  *
@@ -25,6 +26,76 @@ import { Codec } from '../../../utils/Codec';
 import { Crypto } from '../../../utils/Crypto';
 import { RuleHost } from './RuleHost';
 import { HttpProvider } from './HttpProvider';
+import { TtfDecoder, TtfDecodeMap, TtfParseResult } from '../../TtfDecoder';
+
+/**
+ * ═══════════ 字体反爬句柄（java.queryTTF / java.replaceFont） ═══════════
+ *
+ * 上游把字体解析包成一个 Java 对象 QueryTTF，书源只做两件事：
+ *     var f1 = java.queryTTF(b64);                       // 打乱字体（页面内嵌）
+ *     var f2 = java.queryTTF("https://.../SourceHanSans.ttf");  // 基准字体
+ *     result = java.replaceFont(result, f1, f2, true);   // 反查还原
+ * 它没有任何公开方法（查过 QueryTTF.java：全是字段 + 解析），只当 handle 传回去。
+ *
+ * 所以这里不需要给解释器新增"宿主对象"类型：handle 就是普通 JsValue 对象，
+ * 只带一个 __ttf 键指向登记表里的解析结果。
+ *
+ * **取值限制（与 FontAntiCrawler 现状一致）**：同步求值里只能解析
+ * 内嵌 base64 / data:URI 的字体 —— 远端地址要在 JS 里同步取二进制，
+ * 而 java.ajax 走的 SyncHttp 只回 UTF-8 文本（二进制会损坏）。
+ * 远端字体取不到时返回 null（上游解析失败同样返回 null），
+ * 书源里 `if (f1 && f2)` 的写法会自然跳过，不会把错值当成功。
+ */
+const TTF_DECODERS: Map<string, TtfDecoder> = new Map<string, TtfDecoder>();
+const TTF_HANDLE_BY_SPEC: Map<string, string> = new Map<string, string>();
+const TTF_MAPS: Map<string, TtfDecodeMap> = new Map<string, TtfDecodeMap>();
+/** 同时保留的字体句柄上限：书源一条规则最多两三个，超了按最旧淘汰 */
+const TTF_HANDLE_CAP: number = 8;
+
+let ttfHandleSeq: number = 0;
+
+/** 从 spec 里取出 base64：支持 `data:font/ttf;base64,xxxx` 与裸 base64；其余返回空 */
+function extractFontBase64(spec: string): string {
+  const text: string = spec.trim();
+  if (text.length === 0) {
+    return '';
+  }
+  const cut: number = text.indexOf('base64,');
+  if (cut >= 0) {
+    return text.substring(cut + 'base64,'.length).trim();
+  }
+  // 远端地址 / 本地路径：同步路径取不到字节，明确不认（不要错当 base64 去解）
+  const lower: string = text.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://') || lower.indexOf('://') > 0 ||
+    lower.startsWith('/') || lower.startsWith('file:')) {
+    return '';
+  }
+  // 裸 base64 粗略校验：只允许 base64 字符集
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(text)) {
+    return '';
+  }
+  return text.replace(/\s+/g, '');
+}
+
+/** 造一个字体 handle（JsValue 对象，只带 __ttf 键） */
+function makeTtfHandle(key: string): JsValue {
+  const obj: Map<string, JsValue> = new Map<string, JsValue>();
+  obj.set('__ttf', JsValue.ofStr(key));
+  return JsValue.ofObject(obj);
+}
+
+/** 从 handle 里取登记键；不是 handle 就返回空串 */
+function ttfKeyOf(value: JsValue | null): string {
+  if (value === null || value.type !== JsType.OBJECT) {
+    return '';
+  }
+  const slot: JsValue | undefined = value.obj.get('__ttf');
+  if (slot === undefined || slot.type !== JsType.STRING) {
+    return '';
+  }
+  return slot.str;
+}
+
 
 /** 单次求值的最大语句/表达式执行步数（防死循环） */
 export const MAX_STEPS: number = 200000;
@@ -1676,6 +1747,12 @@ export class JsInterp {
         return JsValue.ofStr(arg0);
       case 'toNumChapter':
         return JsValue.ofStr(arg0);
+      // ── 字体反爬（对应上游 QueryTTF + JsExtensions.replaceFont）──
+      case 'queryTTF':
+      case 'queryBase64TTF':
+        return this.javaQueryTtf(args.length > 0 ? args[0] : null);
+      case 'replaceFont':
+        return this.javaReplaceFont(args);
       // ── 规则引擎桥接（对应上游 bindings["java"] = AnalyzeRule 实例）──
       case 'getString':
         return this.javaGetString(args);
@@ -1869,6 +1946,112 @@ export class JsInterp {
   }
 
   /** java.getString(rule[, content]) —— 在上游是 AnalyzeRule.getString */
+  /**
+   * java.queryTTF(spec) —— 解析字体，返回可传给 replaceFont 的 handle。
+   *
+   * spec 支持：`data:font/ttf;base64,...` 与裸 base64（页面内嵌字体的两种常见形态）。
+   * 远端 URL 返回 null 并打日志（原因见文件头 TTF_DECODERS 注释）。
+   * 解析失败同样返回 null —— 与上游一致（QueryTTF 解析不出来就返回 null，
+   * 书源里 `if (f1 && f2)` 会跳过，不会把乱码当成功写进正文）。
+   */
+  private javaQueryTtf(spec: JsValue | null): JsValue {
+    const raw: string = spec === null ? '' : toJsString(spec);
+    const b64: string = extractFontBase64(raw);
+    if (b64.length === 0) {
+      if (raw.trim().length > 0) {
+        // 两种情况都落在这里：远端/本地路径（同步求值取不到二进制）、
+        // 以及内容根本不是 base64（书源把 URL 或描述文字当字体传进来了）
+        console.warn(`[java.queryTTF] 只支持内嵌 base64 / data:URI 字体`
+          + `（远端地址无法在同步求值里取二进制），已按失败处理：${raw.substring(0, 64)}`);
+      }
+      return JsValue.null();
+    }
+    const hit: string | undefined = TTF_HANDLE_BY_SPEC.get(b64);
+    if (hit !== undefined) {
+      return makeTtfHandle(hit);
+    }
+    let parsed: TtfParseResult;
+    try {
+      parsed = TtfDecoder.fromBase64(b64);
+    } catch (e) {
+      return JsValue.null();
+    }
+    if (!parsed.ok || parsed.decoder === null) {
+      return JsValue.null();
+    }
+    ttfHandleSeq += 1;
+    const key: string = `t${ttfHandleSeq}`;
+    TTF_DECODERS.set(key, parsed.decoder);
+    TTF_HANDLE_BY_SPEC.set(b64, key);
+    // 淘汰最旧（Map 保持插入顺序）：同时挂着的字体句柄不会超过 TTF_HANDLE_CAP 个
+    if (TTF_DECODERS.size > TTF_HANDLE_CAP) {
+      const oldest: string | undefined = TTF_DECODERS.keys().next().value;
+      if (oldest !== undefined) {
+        TTF_DECODERS.delete(oldest);
+        TTF_HANDLE_BY_SPEC.forEach((v: string, k: string) => {
+          if (v === oldest) {
+            TTF_HANDLE_BY_SPEC.delete(k);
+          }
+        });
+        TTF_MAPS.forEach((m: TtfDecodeMap, k: string) => {
+          if (k.startsWith(oldest + '|') || k.endsWith('|' + oldest)) {
+            TTF_MAPS.delete(k);
+          }
+        });
+      }
+    }
+    return makeTtfHandle(key);
+  }
+
+  /**
+   * java.replaceFont(text, errorTTF, correctTTF[, filter])
+   *
+   * 对齐上游 JsExtensions.replaceFont：拿「打乱字体」里每个码点的字形轮廓，
+   * 去「基准字体」里反查同一轮廓对应的真实码点，逐个替换。
+   *   · filter=true  → 轮廓不存在的字符**删掉**（站点常塞一堆占位符）
+   *   · filter=false → 保留原样
+   * 上游在任一 handle 为空时原样返回文本；这里保持一致（不要让缺字体把正文吃没）。
+   *
+   * keepUnmapped 与 filter 是反义：filter=true 时 keepUnmapped=false。
+   */
+  private javaReplaceFont(args: JsValue[]): JsValue {
+    const text: string = args.length > 0 ? toJsString(args[0]) : '';
+    if (text.length === 0) {
+      return JsValue.ofStr('');
+    }
+    const errKey: string = ttfKeyOf(args.length > 1 ? args[1] : null);
+    const refKey: string = ttfKeyOf(args.length > 2 ? args[2] : null);
+    if (errKey.length === 0 || refKey.length === 0) {
+      return JsValue.ofStr(text);
+    }
+    const filter: boolean = args.length > 3 ? isTruthy(args[3]) : false;
+    const mapKey: string = errKey + '|' + refKey;
+    let map: TtfDecodeMap | undefined = TTF_MAPS.get(mapKey);
+    if (map === undefined) {
+      const errDecoder: TtfDecoder | undefined = TTF_DECODERS.get(errKey);
+      const refDecoder: TtfDecoder | undefined = TTF_DECODERS.get(refKey);
+      if (errDecoder === undefined || refDecoder === undefined) {
+        return JsValue.ofStr(text);
+      }
+      let built: TtfDecodeMap | null = null;
+      try {
+        built = errDecoder.buildDecodeMap(refDecoder, false);
+      } catch (e) {
+        built = null;
+      }
+      if (built === null || built.size() === 0) {
+        return JsValue.ofStr(text);
+      }
+      TTF_MAPS.set(mapKey, built);
+      map = built;
+    }
+    try {
+      return JsValue.ofStr(map.decodeText(text, !filter));
+    } catch (e) {
+      return JsValue.ofStr(text);
+    }
+  }
+
   private javaGetString(args: JsValue[]): JsValue {
     const host: RuleHost = this.requireHost('getString');
     const rule: string = args.length > 0 ? toJsString(args[0]) : '';
