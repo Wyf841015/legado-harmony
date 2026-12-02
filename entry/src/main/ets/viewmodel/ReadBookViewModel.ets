@@ -1206,8 +1206,62 @@ export class ReadBookViewModel {
     // （对齐上游 BookContent 的 nextUrlList 串行翻页）
     if (pageAnalyzer !== null) {
       text = await this.appendNextContentPages(source, chapter, url, rule, pageAnalyzer, text);
+      // 正文补充（ruleContent.subContent）：顺序在上游是「翻页合并之后、标题规则之前」
+      text = await this.appendSubContent(source, chapter, url, pageAnalyzer, text);
     }
     return this.applyContentRulePreprocess(source, text);
+  }
+
+  /**
+   * 正文补充段（`ruleContent.subContent`）。
+   *
+   * 对齐上游 BookContent.analyzeContent：
+   *   · 用 subContent 规则在当前文档上取值；
+   *   · 取到的如果是 http(s) 地址，就把那个地址的内容取回来当补充段；
+   *   · 否则直接把取到的文本当补充段；
+   *   · 补充段非空则追加到正文末尾（上游对文本书 appendContent，对音频书存 lyric 变量）。
+   *
+   * 这类规则的用途：正文分两块（比如「本章正文」+ 折叠的「作者的话」/ 另一容器里的
+   * 剩余段落），主规则只覆盖第一块，靠 subContent 补齐。
+   *
+   * 与上游的差异：音频书存 lyric 变量的分支没做（本工程没有音频正文管线），
+   * 只处理文本书追加。取补充段失败时保持原文，不抛错。
+   */
+  private async appendSubContent(source: BookSource, chapter: BookChapter, pageUrl: string,
+    analyzer: AnalyzeRule, text: string): Promise<string> {
+    const subRule: string = (source.ruleContent.subContent === null
+      || source.ruleContent.subContent === undefined) ? '' : source.ruleContent.subContent.trim();
+    if (subRule.length === 0 || text.length === 0) {
+      return text;
+    }
+    let raw: string = '';
+    try {
+      raw = analyzer.getString(subRule, null).trim();
+    } catch (raw0) {
+      return text;
+    }
+    if (raw.length === 0) {
+      return text;
+    }
+    let sub: string = raw;
+    const lower: string = raw.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      try {
+        const req = new HttpRequest(raw).setMethod(RequestMethod.GET).setTimeout(10000, 12000)
+          .setRetry(0).setLimiterKey(source.bookSourceUrl).setConcurrentRate(source.concurrentRate);
+        const resp: StrResponse = await HttpClient.request(req);
+        if (!resp.ok || resp.body.trim().length === 0) {
+          return text;
+        }
+        sub = resp.body;
+      } catch (raw1) {
+        return text;
+      }
+    }
+    if (sub.trim().length === 0) {
+      return text;
+    }
+    return text + '\n' + sub;
   }
 
   /**

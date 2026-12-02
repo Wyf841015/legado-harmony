@@ -1394,6 +1394,40 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   }
 
   /**
+   * 带临时变量的 JS 求值：额外绑定只对这一次调用有效，不写进书源变量表。
+   *
+   * 为什么需要它：`ruleToc.formatJs`（逐章格式化标题）这类规则要用 `index` / `title` /
+   * `gInt` 这些**每章都变**的绑定（上游是每次 new 一份 ScriptBindings）。
+   * 用 `put()` 走变量表有两个问题：① 每章都写、每章都落盘 ② 会污染书源变量
+   * （书源真有个叫 index 的变量就被覆盖了）。
+   *
+   * @param extra 额外绑定（会覆盖同名的变量表项）
+   */
+  evalJSWithVars(jsStr: string, extra: Map<string, string>, result: ESObject | null = null): string {
+    const script: string = (jsStr === null || jsStr === undefined) ? '' : jsStr.trim();
+    if (script.length === 0) {
+      return '';
+    }
+    const bridge: JsBridgeLike | null = this.jsBridge;
+    if (bridge === null) {
+      return '';
+    }
+    try {
+      const bindings: Map<string, string> = this.buildJsBindings(result);
+      extra.forEach((value: string, key: string): void => {
+        bindings.set(key, value);
+      });
+      const store: Map<string, string> = SourceVariableStore.of(this.sourceVarKey);
+      const value: string = bridge.evalJs(script, bindings, this, store);
+      return (value === null || value === undefined) ? '' : value;
+    } catch (e) {
+      const err: Error = e as Error;
+      this.warn('JS 求值异常（' + err.message + '）：' + clipText(script));
+      return '';
+    }
+  }
+
+  /**
    * 结构化求值包装：桥接层支持时返回 JSON 文本，不支持返回 null（调用方退回普通求值）。
    */
   private evalJSStructured(jsStr: string, result: ESObject | null): string | null {
@@ -1844,7 +1878,40 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       }
       return groups.length > 0 ? groups[0] : '';
     }
-    return this.cssString(content, rule);
+    return this.evalCssString(rule, content);
+  }
+
+  /**
+   * CSS（Default 模式）单值求值：先按 `&&` / `||` / `%%` 分段。
+   *
+   * 为什么分段放在这一层：上游 `SourceRule.elementsRule` 是**每段**各自解析的，所以
+   * `@css:.a@text||@css:.b@text` 这种「每段都带前缀」的写法（工具生成的书源普遍如此）
+   * 上游能跑。本工程原先只在 CSS 引擎内部切 `||`，第二段带着 `@css:` 前缀被当选择器，
+   * 整条规则直接空。放到这里后每段递归走完整管线，前缀 / `@js:` / `##` 替换都按段处理。
+   *
+   * 只对 Default 模式分段：`@js:` 里的 `&&` / `||` 是 JS 运算符，绝不能切。
+   */
+  private evalCssString(rule: string, content: ESObject): string {
+    const split: RuleSplitResult = RuleSplitter.splitElements(rule);
+    if (split.size() <= 1) {
+      return this.cssString(content, rule);
+    }
+    const combiner: RuleCombiner = split.combiner();
+    const parts: string[] = [];
+    for (let i = 0; i < split.rules.length; i++) {
+      const seg: string = split.rules[i].trim();
+      if (seg.length === 0) {
+        continue;
+      }
+      const temp: string = this.getString(seg, content);
+      if (temp.length > 0) {
+        parts.push(temp);
+        if (combiner === RuleCombiner.OR) {
+          break;
+        }
+      }
+    }
+    return parts.join('\n');
   }
 
   /**
@@ -1962,7 +2029,56 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       }
       return out;
     }
-    return this.cssStringList(content, rule);
+    return this.evalCssStringList(rule, content);
+  }
+
+  /**
+   * CSS 多值求值：与 evalCssString 同一套 `&&` / `||` / `%%` 分段规则。
+   * `||` 取首个非空组、`%%` 逐下标交错、`&&` 顺序拼接（对齐上游 RuleSplitResult.combine）。
+   */
+  private evalCssStringList(rule: string, content: ESObject): string[] {
+    const split: RuleSplitResult = RuleSplitter.splitElements(rule);
+    if (split.size() <= 1) {
+      return this.cssStringList(content, rule);
+    }
+    const groups: string[][] = [];
+    for (let i = 0; i < split.rules.length; i++) {
+      const seg: string = split.rules[i].trim();
+      if (seg.length === 0) {
+        continue;
+      }
+      const temp: string[] = this.getStringList(seg, content);
+      if (temp.length > 0) {
+        groups.push(temp);
+      }
+    }
+    return AnalyzeRule.combineStringGroups(split.combiner(), groups);
+  }
+
+  /** 字符串组按组合语义合并（OR 取首组 / MERGE 逐下标交错 / AND 顺序拼接） */
+  private static combineStringGroups(combiner: RuleCombiner, groups: string[][]): string[] {
+    const out: string[] = [];
+    if (groups.length === 0) {
+      return out;
+    }
+    if (combiner === RuleCombiner.OR) {
+      AnalyzeRule.appendAll(out, groups[0]);
+      return out;
+    }
+    if (combiner === RuleCombiner.MERGE) {
+      for (let i = 0; i < groups[0].length; i++) {
+        for (let g = 0; g < groups.length; g++) {
+          if (i < groups[g].length) {
+            out.push(groups[g][i]);
+          }
+        }
+      }
+      return out;
+    }
+    for (let g = 0; g < groups.length; g++) {
+      AnalyzeRule.appendAll(out, groups[g]);
+    }
+    return out;
   }
 
   // ── 8.3 按模式求值：节点集 ──

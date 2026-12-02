@@ -1423,6 +1423,71 @@ async function main() {
       'https://src-a.com/book/1/toc').length, 12, '`+` 前缀被剥掉，仍解析出 12 章');
   }
 
+  // ④b `-` 前缀还要**反序**（上游 reverse=true 的净效果，不只是剥前缀）
+  {
+    const analyzer = BookInfoViewModel.buildAnalyzer(tocHtml(12), 'https://src-a.com/book/1/toc',
+      makeSource({}), BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
+    const plainRule = createTocRule();
+    plainRule.chapterList = 'tag.dd';
+    plainRule.chapterName = 'tag.a@text';
+    plainRule.chapterUrl = 'tag.a@href';
+    const plain = BookInfoViewModel.parseChapters(analyzer, plainRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc');
+
+    const minusRule = createTocRule();
+    minusRule.chapterList = '-tag.dd';
+    minusRule.chapterName = 'tag.a@text';
+    minusRule.chapterUrl = 'tag.a@href';
+    const minus = BookInfoViewModel.parseChapters(analyzer, minusRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc');
+
+    eq(minus[0].title, plain[plain.length - 1].title, '`-` 前缀 → 首章 = 原来的末章（已反序）');
+    eq(minus[minus.length - 1].title, plain[0].title, '`-` 前缀 → 末章 = 原来的首章');
+    eq(minus[0].index, 0, '反序后 index 重排从 0 开始');
+    eq(minus[minus.length - 1].index, minus.length - 1, '反序后 index 连续到末尾');
+
+    const plusRule = createTocRule();
+    plusRule.chapterList = '+tag.dd';
+    plusRule.chapterName = 'tag.a@text';
+    plusRule.chapterUrl = 'tag.a@href';
+    const plus = BookInfoViewModel.parseChapters(analyzer, plusRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc');
+    eq(plus[0].title, plain[0].title, '`+` 前缀不改变顺序');
+  }
+
+  // ④c ruleToc.formatJs：逐章格式化标题（上游绑定 index / title / gInt）
+  {
+    const analyzer = BookInfoViewModel.buildAnalyzer(tocHtml(3), 'https://src-a.com/book/1/toc',
+      makeSource({}), BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
+    const list = BookInfoViewModel.parseChapters(analyzer, (() => {
+      const r = createTocRule();
+      r.chapterList = 'tag.dd';
+      r.chapterName = 'tag.a@text';
+      r.chapterUrl = 'tag.a@href';
+      return r;
+    })(), 'https://src-a.com/book/1', 'https://src-a.com/book/1/toc');
+
+    const fmtRule = createTocRule();
+    fmtRule.formatJs = 'title.replace(/第(\\d+)章/, "【$1】") + "-" + index';
+    BookInfoViewModel.applyFormatJs(analyzer, fmtRule, list);
+    ok(list[0].title.indexOf('【1】') === 0, 'formatJs 改写了标题', list[0].title);
+    ok(list[0].title.endsWith('-1'), 'formatJs 里 index 从 1 开始', list[0].title);
+    ok(list[2].title.endsWith('-3'), '第三章的 index 是 3', list[2].title);
+
+    // 脚本报错不能把整份目录搞坏
+    const badRule = createTocRule();
+    badRule.formatJs = 'noSuchFn(title)';
+    const before = list[0].title;
+    BookInfoViewModel.applyFormatJs(analyzer, badRule, list);
+    eq(list[0].title, before, 'formatJs 抛错 → 标题保持原样');
+
+    // 空 formatJs 不动
+    const emptyRule = createTocRule();
+    const keep = list[1].title;
+    BookInfoViewModel.applyFormatJs(analyzer, emptyRule, list);
+    eq(list[1].title, keep, 'formatJs 为空 → 不改标题');
+  }
+
   // ⑤ nextTocUrl 多页目录合并（端到端：走 loadToc → mergeNextTocPages）
   {
     const page1 = `<html><body><div id="list"><dl>

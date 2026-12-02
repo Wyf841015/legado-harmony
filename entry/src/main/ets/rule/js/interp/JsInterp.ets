@@ -27,6 +27,7 @@ import { Crypto } from '../../../utils/Crypto';
 import { RuleHost } from './RuleHost';
 import { HttpProvider } from './HttpProvider';
 import { TtfDecoder, TtfDecodeMap, TtfParseResult } from '../../TtfDecoder';
+import { s2t as cjkS2t, t2s as cjkT2s } from '../../../utils/CjkConvert';
 
 /**
  * ═══════════ 字体反爬句柄（java.queryTTF / java.replaceFont） ═══════════
@@ -251,6 +252,8 @@ export class JsInterp {
    * 会让纯逻辑的解释器单测在 Node 里加载失败。没注入时网络方法明确降级。
    */
   private http: HttpProvider | null = null;
+  /** 当前脚本顶层作用域（java.getSource / getTag 读 source 绑定用） */
+  private scriptScope: JsScope | null = null;
   /** class 声明注册表：类名 → CLASS 节点（实例化与方法调用都从这里取 AST） */
   private classes: Map<string, JsNode> = new Map<string, JsNode>();
 
@@ -309,6 +312,9 @@ export class JsInterp {
     structured: boolean = false): string {
     this.steps = 0;
     this.depth = 0;
+    // java.getSource() / getTag() 要读 source 绑定；bindings 是声明在**脚本作用域**里
+    // 而不是 global 上，所以这里留一个引用（null = 当前没有脚本在跑）
+    this.scriptScope = scope;
     bindings.forEach((value: string, key: string): void => {
       // source / book / chapter 这类是对象绑定（书源里直接写 source.bookSourceName、
       // book.kind、chapter.title），不能当字符串塞进去。上游是把 Kotlin 对象直接
@@ -630,39 +636,56 @@ export class JsInterp {
         throw new JsThrown(value, `脚本抛出：${toJsString(value)}`);
       }
       case JsNodeType.TRY: {
+        /**
+         * try/catch/finally。子句由解析器写在 node.text 里（'c' / 'f' / 'cf'）。
+         *
+         * 两个必须做对的点：
+         *   ① 只有 finally 没有 catch 时，finally 块也要执行 —— 旧实现靠 parts.length
+         *      猜，这种情况会把 finally 当 catch 跳过（实测 `try{a}finally{b}` 里 b 不跑）；
+         *   ② return / break / continue 是控制流信号（异常实现），穿过 finally 时
+         *      必须先把 finally 跑完再抛回去，否则 `try{ return 1 } finally { cleanup() }`
+         *      的清理逻辑永远不执行。
+         */
+        const hasCatch: boolean = node.text.indexOf('c') >= 0;
+        const hasFinally: boolean = node.text.indexOf('f') >= 0;
+        const catchIndex: number = hasCatch ? 1 : -1;
+        const finallyIndex: number = hasFinally ? (hasCatch ? 2 : 1) : -1;
+
         let last: JsValue = JsValue.undefined();
+        let pending: Error | null = null;
         try {
           last = this.execStatement(node.children[0], scope);
-        } catch (raw) {
-          if (raw instanceof ReturnSignal || raw instanceof BreakSignal
-            || raw instanceof ContinueSignal) {
-            throw raw as Error;
-          }
-          let caught: JsValue = JsValue.ofStr(`${(raw as Error).message}`);
-          if (raw instanceof JsThrown) {
-            caught = (raw as JsThrown).value;
-          }
-          let handlerIndex: number = -1;
-          if (node.children.length >= 2) {
-            handlerIndex = 1;
-          }
-          if (handlerIndex >= 0) {
+        } catch (rawThrown) {
+          const raw: Error = rawThrown as Error;
+          const isControl: boolean = raw instanceof ReturnSignal || raw instanceof BreakSignal
+            || raw instanceof ContinueSignal;
+          if (isControl) {
+            pending = raw;                       // 控制流：等 finally 跑完再抛回去
+          } else if (hasCatch) {
+            let caught: JsValue = JsValue.ofStr(`${raw.message}`);
+            if (raw instanceof JsThrown) {
+              caught = (raw as JsThrown).value;
+            }
             const catchScope: JsScope = new JsScope(scope);
             const param: JsNode = node.parts.length > 0 ? node.parts[0] : new JsNode(JsNodeType.UNDEFINED);
             if (param.type === JsNodeType.IDENT) {
               catchScope.declare(param.text, caught);
             }
-            last = this.execStatement(node.children[handlerIndex], catchScope);
-          } else if (node.children.length >= 3) {
-            last = this.execStatement(node.children[2], scope);
+            try {
+              last = this.execStatement(node.children[catchIndex], catchScope);
+            } catch (rawInCatch) {
+              pending = rawInCatch as Error;
+            }
           } else {
-            throw raw as Error;
+            pending = raw;
           }
         }
-        // finally
-        const finallyIndex: number = node.parts.length >= 2 && node.children.length >= 3 ? 2 : -1;
         if (finallyIndex >= 0) {
+          // finally 里抛错会覆盖前面的结果（与 JS 语义一致）
           this.execStatement(node.children[finallyIndex], scope);
+        }
+        if (pending !== null) {
+          throw pending;
         }
         return last;
       }
@@ -734,6 +757,14 @@ export class JsInterp {
               for (let j = 0; j < spread.str.length; j++) {
                 items.push(JsValue.ofStr(spread.str.charAt(j)));
               }
+            } else if (spread.type === JsType.OBJECT) {
+              // `[...new Set(arr)]` / `[...map.keys()]`：展开集合对象
+              const inner: JsValue | undefined = spread.obj.get('__items');
+              if (inner !== undefined && inner.type === JsType.ARRAY) {
+                for (let j = 0; j < inner.arr.length; j++) {
+                  items.push(inner.arr[j]);
+                }
+              }
             }
           } else {
             items.push(this.evalExpr(item, scope));
@@ -776,7 +807,7 @@ export class JsInterp {
         // 内置命名空间成员：JSON.parse / Math.floor / java.md5Encode / String.fromCharCode …
         if (receiver.type === JsType.FUNCTION && receiver.native.length > 0) {
           const ns: string = receiver.native;
-          const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number'];
+          const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number', 'Date'];
           if (namespaces.indexOf(ns) >= 0) {
             return JsValue.ofNative(`${ns}.${node.text}`);
           }
@@ -1166,6 +1197,14 @@ export class JsInterp {
           for (let j = 0; j < spread.arr.length; j++) {
             args.push(spread.arr[j]);
           }
+        } else if (spread.type === JsType.OBJECT) {
+          // `[...new Set(arr)]` / `[...map.keys()]`：展开集合类对象
+          const inner: JsValue | undefined = spread.obj.get('__items');
+          if (inner !== undefined && inner.type === JsType.ARRAY) {
+            for (let j = 0; j < inner.arr.length; j++) {
+              args.push(inner.arr[j]);
+            }
+          }
         }
         continue;
       }
@@ -1199,7 +1238,7 @@ export class JsInterp {
         if (ns.startsWith('@sign|')) {
           return this.callSignHandle(ns, methodName, args);
         }
-        const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number'];
+        const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number', 'Date'];
         if (namespaces.indexOf(ns) >= 0) {
           return this.callNative(`${ns}.${methodName}`, args, receiver);
         }
@@ -1408,13 +1447,15 @@ export class JsInterp {
       }
       return this.instantiateClass(callee.native.substring(7), ctorArgs, scope);
     }
-    // new RegExp / new Array / new Object / new String / new Number / new Date
+    // new RegExp / new Array / new Object / new String / new Number / new Date / new Error
     if (callee.type === JsType.FUNCTION && callee.native.length > 0) {
       const name: string = callee.native;
-      if (name === 'RegExp') {
-        return this.callNative('RegExp', [], callee);
+      const builtinArgs: JsValue[] = [];
+      for (let i = 1; i < node.children.length; i++) {
+        builtinArgs.push(this.evalExpr(node.children[i], scope));
       }
-      return this.callNative(name, [], callee);
+      // 原先这里一律传空数组，导致 `new Date(ts)` / `new Error("msg")` 的实参全丢
+      return this.callNative(name, builtinArgs, callee);
     }
     // new 用户函数：执行并把返回对象化（子集里少见，按调用处理）
     return this.invokeFunction(callee, []);
@@ -1430,6 +1471,7 @@ export class JsInterp {
       'String.fromCharCode', 'Array.isArray', 'java'];
     const jsGlobals: string[] = ['parseInt', 'parseFloat', 'isNaN', 'isFinite', 'String',
       'Number', 'Boolean', 'Array', 'Object', 'RegExp', 'Date',
+      'Error', 'TypeError', 'RangeError', 'Set', 'Map',
       'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI'];
     for (let i = 0; i < jsGlobals.length; i++) {
       this.global.declare(jsGlobals[i], JsValue.ofNative(jsGlobals[i]));
@@ -1493,8 +1535,67 @@ export class JsInterp {
         return JsValue.ofRegex(src, flags);
       }
       case 'Date': {
-        // 只支持 Date.now()（书源里常见）
+        // 无参 → 当前时间；单参 → 毫秒或可解析的时间串（书源里 `new Date(ts)` 常见）
+        let ms: number = Date.now();
+        if (args.length > 0) {
+          if (args[0].type === JsType.NUMBER) {
+            ms = args[0].num;
+          } else {
+            const parsed: number = Date.parse(toJsString(args[0]));
+            ms = Number.isNaN(parsed) ? NaN : parsed;
+          }
+        }
+        // 返回实例对象（带 __ms），方法在 JsBuiltins.callDate 里分派；
+        // 这样 `new Date().getTime()` 这类写法才有意义（原先只返回数字）
+        const inst: Map<string, JsValue> = new Map<string, JsValue>();
+        inst.set('__ms', JsValue.ofNum(ms));
+        return JsValue.ofObject(inst);
+      }
+      case 'Date.now': {
         return JsValue.ofNum(Date.now());
+      }
+      case 'Set': {
+        // 用普通对象承载（不引新的 JsType）：__kind 标识类型、__items 存元素、size 随改随更
+        const items: JsValue[] = [];
+        if (args.length > 0) {
+          const src: JsValue = args[0];
+          if (src.type === JsType.ARRAY) {
+            for (let i = 0; i < src.arr.length; i++) {
+              JsInterp.setAdd(items, src.arr[i]);
+            }
+          } else if (src.type === JsType.OBJECT && src.obj.get('__kind') !== undefined) {
+            const inner: JsValue | undefined = src.obj.get('__items');
+            if (inner !== undefined && inner.type === JsType.ARRAY) {
+              for (let i = 0; i < inner.arr.length; i++) {
+                JsInterp.setAdd(items, inner.arr[i]);
+              }
+            }
+          }
+        }
+        const setObj: Map<string, JsValue> = new Map<string, JsValue>();
+        setObj.set('__kind', JsValue.ofStr('set'));
+        setObj.set('__items', JsValue.ofArray(items));
+        setObj.set('size', JsValue.ofNum(items.length));
+        return JsValue.ofObject(setObj);
+      }
+      case 'Map': {
+        const mapObj: Map<string, JsValue> = new Map<string, JsValue>();
+        mapObj.set('__kind', JsValue.ofStr('map'));
+        mapObj.set('__keys', JsValue.ofArray([]));
+        mapObj.set('__vals', JsValue.ofArray([]));
+        mapObj.set('size', JsValue.ofNum(0));
+        return JsValue.ofObject(mapObj);
+      }
+      case 'Error':
+      case 'TypeError':
+      case 'RangeError': {
+        // 上游 Rhino 里 Error 是对象，`e.message` 能取到；本工程原先拿不到（catch 里 e 只是字符串）
+        const msg: string = args.length > 0 ? toJsString(args[0]) : '';
+        const errObj: Map<string, JsValue> = new Map<string, JsValue>();
+        errObj.set('message', JsValue.ofStr(msg));
+        errObj.set('name', JsValue.ofStr(name));
+        errObj.set('stack', JsValue.ofStr(name + ': ' + msg));
+        return JsValue.ofObject(errObj);
       }
       case 'encodeURIComponent': {
         const s: string = args.length > 0 ? toJsString(args[0]) : '';
@@ -1720,6 +1821,35 @@ export class JsInterp {
    * 这里**不走 JavaBridge**（那是给 ArkWeb 用的），直接用 utils/Codec 同步实现，
    * 保持与 WebView 版本同一套语义（md5 小写、base64 标准表、encodeURI 用 URLEncoder 语义）。
    */
+  /** Set 去重：按 JS 严格相等判断是否已存在 */
+  private static setHas(items: JsValue[], v: JsValue): boolean {
+    for (let i = 0; i < items.length; i++) {
+      if (jsEquals(items[i], v, false)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static setAdd(items: JsValue[], v: JsValue): void {
+    if (!JsInterp.setHas(items, v)) {
+      items.push(v);
+    }
+  }
+
+  /** 取当前脚本作用域里的 `source` 绑定（对象）；没有则 null */
+  private boundSource(): JsValue | null {
+    const scope: JsScope | null = this.scriptScope;
+    if (scope === null || !scope.has('source')) {
+      return null;
+    }
+    const src: JsValue = scope.get('source');
+    if (src.type !== JsType.OBJECT) {
+      return null;
+    }
+    return src;
+  }
+
   callJava(method: string, args: JsValue[]): JsValue {
     const arg0: string = args.length > 0 ? toJsString(args[0]) : '';
     switch (method) {
@@ -1765,6 +1895,43 @@ export class JsInterp {
         return JsValue.ofStr(arg0);
       case 'toNumChapter':
         return JsValue.ofStr(arg0);
+      // ── 补齐上游其余 java.* 里能纯逻辑实现的部分 ──
+      case 'base64DecodeToByteArray': {
+        // 上游返回 ByteArray；这里按既有约定（strToBytes / hexDecodeToByteArray）
+        // 给数字数组 —— ArkWeb/解释器之间传字节只能这么传
+        const bytes: Uint8Array = Codec.base64DecodeBytes(arg0);
+        const arr: JsValue[] = [];
+        for (let i: number = 0; i < bytes.length; i++) {
+          arr.push(JsValue.ofNum(bytes[i]));
+        }
+        return JsValue.ofArray(arr);
+      }
+      case 's2t':
+        return JsValue.ofStr(cjkS2t(arg0));
+      case 't2s':
+        return JsValue.ofStr(cjkT2s(arg0));
+      case 'androidId':
+        // 鸿蒙没有 androidId；给设备标识，语义等价（个别源拿它做设备绑定）
+        return JsValue.ofStr(this.host === null ? '' : this.host.hostDeviceId());
+      case 'getSource': {
+        // 上游 java.getSource() 返回当前 BookSource；书源常写 java.getSource().getKey()
+        const src: JsValue | null = this.boundSource();
+        return src === null ? JsValue.null() : src;
+      }
+      case 'getTag': {
+        const src: JsValue | null = this.boundSource();
+        if (src === null) {
+          return JsValue.ofStr('');
+        }
+        const tag: JsValue | undefined = src.obj.get('bookSourceGroup');
+        return tag === undefined ? JsValue.ofStr('') : tag;
+      }
+      case 'setBaseUrl':
+        // 上游 java.setBaseUrl(url)：换掉后续相对地址的基址
+        if (this.host !== null && arg0.length > 0) {
+          this.host.hostInitUrl(arg0);
+        }
+        return JsValue.ofStr('');
       // ── 字体反爬（对应上游 QueryTTF + JsExtensions.replaceFont）──
       case 'queryTTF':
       case 'queryBase64TTF':

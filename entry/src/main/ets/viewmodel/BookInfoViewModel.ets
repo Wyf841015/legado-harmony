@@ -869,7 +869,10 @@ export class BookInfoViewModel {
         }
       }
     }
-    return this.mergeNextTocPages(source, bookUrl, analyzer, pageUrl, list);
+    const merged: BookChapter[] = await this.mergeNextTocPages(source, bookUrl, analyzer, pageUrl, list);
+    // 目录标题格式化（ruleToc.formatJs）：必须在翻页合并之后跑，否则后续页的标题没被格式化
+    BookInfoViewModel.applyFormatJs(analyzer, source.ruleToc, merged);
+    return merged;
   }
 
   /**
@@ -997,6 +1000,39 @@ export class BookInfoViewModel {
    *   chapterList → 每项的 chapterName / chapterUrl 规则 → 绝对化 → 组装 BookChapter。
    * `ruleToc.isVolume` 配了时逐行求值：取到非空文本的那一行是卷名（isVolume = true）。
    */
+  /**
+   * `ruleToc.formatJs`：逐章跑一段 JS 格式化标题（对齐上游 BookChapterList.getChapterList）。
+   *
+   * 上游绑定：gInt=0（原样提供）、index=i+1、title=当前标题、chapter=章节对象。
+   * 脚本返回值非空则替换标题；单章抛错只跳过这一章，不影响整份目录。
+   *
+   * 这类规则在书源里干的事：去掉标题尾巴上的更新时间/广告、把「第12章」补成
+   * 「第十二章」、剔除卷名行等。不做的话这些噪声会原样显示在目录里。
+   */
+  static applyFormatJs(analyzer: AnalyzeRule, rule: TocRule, list: BookChapter[]): void {
+    const formatJs: string = (rule.formatJs === null || rule.formatJs === undefined)
+      ? '' : rule.formatJs.trim();
+    if (formatJs.length === 0 || list.length === 0) {
+      return;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const chapter: BookChapter = list[i];
+      const vars: Map<string, string> = new Map<string, string>();
+      vars.set('gInt', '0');
+      vars.set('index', `${i + 1}`);
+      vars.set('title', chapter.title);
+      let formatted: string = '';
+      try {
+        formatted = analyzer.evalJSWithVars(formatJs, vars, null).trim();
+      } catch (e) {
+        formatted = '';
+      }
+      if (formatted.length > 0) {
+        chapter.title = formatted;
+      }
+    }
+  }
+
   static parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
     pageUrl: string): BookChapter[] {
     const out: BookChapter[] = [];
@@ -1004,15 +1040,20 @@ export class BookInfoViewModel {
      * 目录列表规则的前缀：`-` / `+`。
      *
      * 上游 BookChapterList 里这两个前缀是**排序意图标记**，不是规则的一部分：
-     *   · `-` → 「站点目录已经是正序（旧→新），不要再反转」
+     *   · `-` → 站点给的是正序（旧→新），最终列表要**反序**（上游 `reverse = true`
+     *          时跳过 `chapterList.reverse()`，净效果就是相对默认反过来）
      *   · `+` → 显式正序（与默认相同，只是写出来不歧义）
      *
-     * 本工程目前不做隐式反转（详情页预览按站点给的顺序直接用，与既有行为一致），
-     * 所以这里只把前缀剥掉。**这本身就是个真 bug 修复**：剥之前，以 `-` 开头的
-     * 书源会把 `-` 当成选择器/XPath 的一部分，一个章节都解析不出来。
+     * 剥前缀本身就是个真 bug 修复：剥之前，以 `-` 开头的书源会把 `-` 当成
+     * 选择器/XPath 的一部分，一个章节都解析不出来。但**只剥不反序也不对** ——
+     * 那等于把上游的排序意图丢掉，用户看到的是倒着的目录。
      */
     let listRule: string = rule.chapterList.trim();
-    if (listRule.startsWith('-') || listRule.startsWith('+')) {
+    let reverseList: boolean = false;
+    if (listRule.startsWith('-')) {
+      reverseList = true;
+      listRule = listRule.substring(1).trim();
+    } else if (listRule.startsWith('+')) {
       listRule = listRule.substring(1).trim();
     }
     if (listRule.length === 0) {
@@ -1050,6 +1091,12 @@ export class BookInfoViewModel {
       chapter.isPay = BookInfoViewModel.truthy(analyzer.getString(rule.isPay, element));
       chapter.tag = BookInfoViewModel.cleanText(analyzer.getString(rule.updateTime, element));
       out.push(chapter);
+    }
+    if (reverseList) {
+      out.reverse();
+      for (let i = 0; i < out.length; i++) {
+        out[i].index = i;
+      }
     }
     return out;
   }

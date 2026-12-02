@@ -38,7 +38,20 @@ const ARRAY_METHODS: string[] = [
 ];
 
 /** 方法表：对象方法 */
-const OBJECT_METHODS: string[] = ['hasOwnProperty', 'toString', 'valueOf', 'propertyIsEnumerable'];
+const OBJECT_METHODS: string[] = ['hasOwnProperty', 'toString', 'valueOf', 'propertyIsEnumerable',
+  // Date 实例（本解释器的 Date 是一个带 __ms 的普通对象，见 JsInterp.newBuiltin 的 Date 分支）
+  'getTime', 'getFullYear', 'getMonth', 'getDate', 'getDay', 'getHours', 'getMinutes',
+  'getSeconds', 'getMilliseconds', 'toISOString', 'toJSON',
+  // Set / Map（用带 __kind 的普通对象承载，方法在这里分派）
+  'add', 'clear', 'delete', 'keys', 'values', 'entries', 'forEach', 'set', 'get', 'has'];
+
+/** 方法表：数字方法（书源里 toFixed 常用于数值格式化，如字数/评分） */
+const NUMBER_METHODS: string[] = ['toFixed', 'toPrecision', 'toExponential', 'toString',
+  'valueOf', 'toLocaleString'];
+
+/** 方法表：函数方法（书源里 Math.max.apply(null, arr) / fn.call(x) 这类写法常见）
+ *  bind 没做：本解释器没有 this 绑定，做半套会让绑定参数静默丢失，比不支持更难查 */
+const FUNCTION_METHODS: string[] = ['call', 'apply'];
 
 export class JsBuiltins {
   private interp: JsInterp;
@@ -145,7 +158,15 @@ export class JsBuiltins {
       }
       return null;
     }
-    // 数字/布尔的方法：只支持 toString/valueOf
+    // 函数方法（call / apply）
+    if (receiver.type === JsType.FUNCTION && FUNCTION_METHODS.indexOf(method) >= 0) {
+      return this.callFunction(receiver, method, args, invoke);
+    }
+    // 数字方法：toFixed / toPrecision / toExponential / toString(radix) 等
+    if (receiver.type === JsType.NUMBER && NUMBER_METHODS.indexOf(method) >= 0) {
+      return this.callNumber(receiver.num, method, args);
+    }
+    // 数字/布尔的方法：toString/valueOf 兜底
     if ((receiver.type === JsType.NUMBER || receiver.type === JsType.BOOLEAN)
       && (method === 'toString' || method === 'valueOf')) {
       if (method === 'valueOf') {
@@ -763,9 +784,281 @@ export class JsBuiltins {
     }
   }
 
+  /* ───────────────── Set / Map ───────────────── */
+
+  /**
+   * Set / Map 的方法。
+   *
+   * 用带 `__kind` 的普通对象承载（不新增 JsType），`size` 作为普通属性随改随更，
+   * 所以 `s.size` 直接能读，不需要在成员访问里特判。
+   *
+   * 刻意没做的：`bind`、迭代器协议（`for (const x of set)` 需要 for-of 支持迭代器，
+   * 本解释器的 for-of 只处理数组）。
+
+   * @returns 已处理返回结果；不是集合方法返回 null（交回调用方按普通对象处理）
+   */
+  private callCollection(receiver: JsValue, kind: string, method: string, args: JsValue[]): JsValue | null {
+    const itemsSlot: JsValue | undefined = receiver.obj.get('__items');
+    const keysSlot: JsValue | undefined = receiver.obj.get('__keys');
+    const valsSlot: JsValue | undefined = receiver.obj.get('__vals');
+    if (kind === 'set') {
+      if (itemsSlot === undefined || itemsSlot.type !== JsType.ARRAY) {
+        return null;
+      }
+      const items: JsValue[] = itemsSlot.arr;
+      if (method === 'add') {
+        const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+        let exists: boolean = false;
+        for (let i = 0; i < items.length; i++) {
+          if (jsEquals(items[i], v, false)) {
+            exists = true;
+            break;
+          }
+        }
+        if (!exists) {
+          items.push(v);
+          receiver.obj.set('size', JsValue.ofNum(items.length));
+        }
+        return receiver;
+      }
+      if (method === 'has') {
+        const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+        for (let i = 0; i < items.length; i++) {
+          if (jsEquals(items[i], v, false)) {
+            return JsValue.ofBool(true);
+          }
+        }
+        return JsValue.ofBool(false);
+      }
+      if (method === 'delete') {
+        const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+        for (let i = 0; i < items.length; i++) {
+          if (jsEquals(items[i], v, false)) {
+            items.splice(i, 1);
+            receiver.obj.set('size', JsValue.ofNum(items.length));
+            return JsValue.ofBool(true);
+          }
+        }
+        return JsValue.ofBool(false);
+      }
+      if (method === 'clear') {
+        items.length = 0;
+        receiver.obj.set('size', JsValue.ofNum(0));
+        return JsValue.undefined();
+      }
+      if (method === 'values' || method === 'keys') {
+        return JsValue.ofArray(items.slice(0));
+      }
+      if (method === 'entries') {
+        const out: JsValue[] = [];
+        for (let i = 0; i < items.length; i++) {
+          out.push(JsValue.ofArray([items[i], items[i]]));
+        }
+        return JsValue.ofArray(out);
+      }
+      return null;
+    }
+    if (kind === 'map') {
+      if (keysSlot === undefined || keysSlot.type !== JsType.ARRAY
+        || valsSlot === undefined || valsSlot.type !== JsType.ARRAY) {
+        return null;
+      }
+      const keys: JsValue[] = keysSlot.arr;
+      const vals: JsValue[] = valsSlot.arr;
+      const indexOfKey = (v: JsValue): number => {
+        for (let i = 0; i < keys.length; i++) {
+          if (jsEquals(keys[i], v, false)) {
+            return i;
+          }
+        }
+        return -1;
+      };
+      if (method === 'set') {
+        const k: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+        const v: JsValue = args.length > 1 ? args[1] : JsValue.undefined();
+        const idx: number = indexOfKey(k);
+        if (idx >= 0) {
+          vals[idx] = v;
+        } else {
+          keys.push(k);
+          vals.push(v);
+          receiver.obj.set('size', JsValue.ofNum(keys.length));
+        }
+        return receiver;
+      }
+      if (method === 'get') {
+        const idx: number = indexOfKey(args.length > 0 ? args[0] : JsValue.undefined());
+        return idx >= 0 ? vals[idx] : JsValue.undefined();
+      }
+      if (method === 'has') {
+        return JsValue.ofBool(indexOfKey(args.length > 0 ? args[0] : JsValue.undefined()) >= 0);
+      }
+      if (method === 'delete') {
+        const idx: number = indexOfKey(args.length > 0 ? args[0] : JsValue.undefined());
+        if (idx < 0) {
+          return JsValue.ofBool(false);
+        }
+        keys.splice(idx, 1);
+        vals.splice(idx, 1);
+        receiver.obj.set('size', JsValue.ofNum(keys.length));
+        return JsValue.ofBool(true);
+      }
+      if (method === 'clear') {
+        keys.length = 0;
+        vals.length = 0;
+        receiver.obj.set('size', JsValue.ofNum(0));
+        return JsValue.undefined();
+      }
+      if (method === 'keys') {
+        return JsValue.ofArray(keys.slice(0));
+      }
+      if (method === 'values') {
+        return JsValue.ofArray(vals.slice(0));
+      }
+      if (method === 'entries') {
+        const out: JsValue[] = [];
+        for (let i = 0; i < keys.length; i++) {
+          out.push(JsValue.ofArray([keys[i], vals[i]]));
+        }
+        return JsValue.ofArray(out);
+      }
+      return null;
+    }
+    return null;
+  }
+
+  /* ───────────────── Date ───────────────── */
+
+  /**
+   * Date 实例方法。书源里常见 `new Date().getTime()`、`new Date(ts).getFullYear()`。
+   *
+   * 注意时区：这里用设备本地时区（与 JS 默认一致）；上游书源的 `java.timeFormat`
+   * 走的是同一套本地时区语义，所以两边对同一时间戳显示一致。
+   */
+  private callDate(ms: number, method: string): JsValue | null {
+    const d: Date = new Date(ms);
+    if (Number.isNaN(d.getTime())) {
+      return method === 'getTime' ? JsValue.ofNum(NaN) : null;
+    }
+    if (method === 'getTime' || method === 'valueOf') {
+      return JsValue.ofNum(ms);
+    }
+    if (method === 'getFullYear') {
+      return JsValue.ofNum(d.getFullYear());
+    }
+    if (method === 'getMonth') {
+      return JsValue.ofNum(d.getMonth());
+    }
+    if (method === 'getDate') {
+      return JsValue.ofNum(d.getDate());
+    }
+    if (method === 'getDay') {
+      return JsValue.ofNum(d.getDay());
+    }
+    if (method === 'getHours') {
+      return JsValue.ofNum(d.getHours());
+    }
+    if (method === 'getMinutes') {
+      return JsValue.ofNum(d.getMinutes());
+    }
+    if (method === 'getSeconds') {
+      return JsValue.ofNum(d.getSeconds());
+    }
+    if (method === 'getMilliseconds') {
+      return JsValue.ofNum(d.getMilliseconds());
+    }
+    if (method === 'toISOString' || method === 'toJSON') {
+      try {
+        return JsValue.ofStr(d.toISOString());
+      } catch (e) {
+        return JsValue.ofStr('');
+      }
+    }
+    return null;
+  }
+
+  /* ───────────────── 数字 ───────────────── */
+
+  /**
+   * 数字方法。书源里最常用的是 `toFixed`（字数/评分格式化）与 `toString(radix)`。
+   * 实现直接用 JS 原生能力（这段代码本身跑在 ArkTS/Node 的 JS 引擎里），
+   * 所以舍入规则与真实 JS 完全一致，不需要自己写半进位。
+   */
+  private callNumber(value: number, method: string, args: JsValue[]): JsValue {
+    if (method === 'toFixed') {
+      const digits: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+      return JsValue.ofStr(value.toFixed(Math.max(0, Math.min(20, digits))));
+    }
+    if (method === 'toPrecision') {
+      if (args.length === 0) {
+        return JsValue.ofStr(`${value}`);
+      }
+      const p: number = Math.max(1, Math.min(21, Math.trunc(toNumber(args[0]))));
+      return JsValue.ofStr(value.toPrecision(p));
+    }
+    if (method === 'toExponential') {
+      const digits: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+      return JsValue.ofStr(value.toExponential(Math.max(0, Math.min(20, digits))));
+    }
+    if (method === 'toString') {
+      const radix: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 10;
+      if (!Number.isNaN(radix) && radix >= 2 && radix <= 36) {
+        return JsValue.ofStr(value.toString(radix));
+      }
+      return JsValue.ofStr(`${value}`);
+    }
+    if (method === 'toLocaleString') {
+      return JsValue.ofStr(`${value}`);
+    }
+    return JsValue.ofNum(value);
+  }
+
+  /* ───────────────── 函数 ───────────────── */
+
+  /**
+   * 函数方法：`call` / `apply` / `bind`。
+   *
+   * 书源里的典型用法是 `Math.max.apply(null, [1,2,3])`、`fn.call(this, x)`。
+   * 本解释器没有真正的 this 绑定（调用时 scope 由闭包决定），所以这里把
+   * `thisArg` 忽略、只按参数调用 —— 对上面这类用法结果一致；
+   * 依赖 this 的写法本来在书源里就极少。
+   */
+  private callFunction(fn: JsValue, method: string, args: JsValue[], invoke: JsCallbackInvoker): JsValue {
+    if (method === 'call') {
+      const callArgs: JsValue[] = args.length > 1 ? args.slice(1) : [];
+      return invoke(fn, callArgs);
+    }
+    if (method === 'apply') {
+      const callArgs: JsValue[] = [];
+      if (args.length > 1 && args[1].type === JsType.ARRAY) {
+        for (let i = 0; i < args[1].arr.length; i++) {
+          callArgs.push(args[1].arr[i]);
+        }
+      }
+      return invoke(fn, callArgs);
+    }
+    return JsValue.undefined();
+  }
+
   /* ───────────────── 对象 ───────────────── */
 
   private callObject(receiver: JsValue, method: string, args: JsValue[]): JsValue {
+    // Set / Map：__kind 标识类型
+    const kindSlot: JsValue | undefined = receiver.obj.get('__kind');
+    if (kindSlot !== undefined && kindSlot.type === JsType.STRING) {
+      const handled: JsValue | null = this.callCollection(receiver, kindSlot.str, method, args);
+      if (handled !== null) {
+        return handled;
+      }
+    }
+    // Date 实例：本解释器的 Date 是普通对象，时间戳放在 __ms
+    const msSlot: JsValue | undefined = receiver.obj.get('__ms');
+    if (msSlot !== undefined && msSlot.type === JsType.NUMBER) {
+      const out: JsValue | null = this.callDate(msSlot.num, method);
+      if (out !== null) {
+        return out;
+      }
+    }
     if (method === 'hasOwnProperty') {
       const key: string = args.length > 0 ? toJsString(args[0]) : '';
       return JsValue.ofBool(receiver.obj.has(key));

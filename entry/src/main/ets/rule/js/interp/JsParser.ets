@@ -484,6 +484,10 @@ export class JsParser {
   private parseTry(): JsNode {
     this.expect('try');
     const node: JsNode = new JsNode(JsNodeType.TRY);
+    // node.text 记「有哪些子句」：'c' = 有 catch，'f' = 有 finally，可组合成 'cf'。
+    // 只靠 parts 猜不行：`try{}finally{}`（无 catch）时 parts=[UNDEF]，与
+    // `catch{}`（无参数）长得一样，解释器于是把 finally 块当成 catch 块跳过。
+    let clauses: string = '';
     node.children.push(this.parseBlock());
     if (this.peek().isKeyword('catch')) {
       this.next();
@@ -496,12 +500,15 @@ export class JsParser {
       }
       node.parts.push(param);
       node.children.push(this.parseBlock());
+      clauses += 'c';
     }
     if (this.peek().isKeyword('finally')) {
       this.next();
       node.parts.push(new JsNode(JsNodeType.UNDEFINED));
       node.children.push(this.parseBlock());
+      clauses += 'f';
     }
+    node.text = clauses;
     return node;
   }
 
@@ -1087,6 +1094,19 @@ export class JsParser {
     this.expect('{');
     const node: JsNode = new JsNode(JsNodeType.OBJECT);
     while (!this.atEnd() && !this.peek().isPunct('}')) {
+      // 展开：`{...base, a: 1}`。解释器的 OBJECT 求值早就支持 SPREAD 子节点，
+      // 只是解析器原先不认 `...`，整条规则直接语法错（书源里合并对象常这么写）。
+      if (this.peek().isPunct('...')) {
+        this.next();
+        const spread: JsNode = new JsNode(JsNodeType.SPREAD);
+        spread.children.push(this.parseAssign());
+        node.keys.push('');          // 占位，保证 keys 与 children 下标对齐
+        node.children.push(spread);
+        if (!this.accept(',')) {
+          break;
+        }
+        continue;
+      }
       const keyTok: JsToken = this.next();
       let key: string = keyTok.text;
       if (keyTok.type === JsTokenType.NUMBER) {
