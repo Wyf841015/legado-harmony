@@ -24,7 +24,7 @@
  */
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { parseImportUri, ImportIntent, kindLabelOf, pageHintOf, determineImportKind,
+import { parseImportUri, ImportIntent, kindLabelOf, pageHintOf, determineImportKind, looksLikeHttpUrl,
   kindOfJsonContent, isKindSupported,
   KIND_BOOK_SOURCE, KIND_RSS_SOURCE, KIND_REPLACE_RULE, KIND_TEXT_TOC_RULE,
   KIND_HTTP_TTS, KIND_DICT_RULE, KIND_THEME, KIND_READ_CONFIG, KIND_ADD_TO_SHELF,
@@ -293,10 +293,23 @@ struct OnlineImportPage {
     if (rawUrl.length > 0) {
       this.intent = parseImportUri(rawUrl);
       this.srcUrl = this.intent.srcUrl;
+      // 深链的 path 不认识（分享站自定义的 /booksource、/book-source 之类）但带了地址：
+      // 不要直接报「无法识别这个导入类型」，按 determine 下载后嗅探真实类型。
+      if (this.intent.kind === KIND_UNKNOWN && this.srcUrl.length > 0) {
+        this.intent.kind = KIND_DETERMINE;
+        this.intent.kindLabel = kindLabelOf(KIND_DETERMINE);
+      }
       if (this.srcUrl.length === 0) {
         this.errorText = '这个链接里没有导入地址（缺少 src 参数）';
         return;
       }
+    } else if (rawText.length > 0 && looksLikeHttpUrl(rawText)) {
+      // 有的入口把「分享地址」塞在 text 里传进来（不是 url）。
+      // 不认出来就会掉进 kindOfJsonContent → unknown → 「无法识别这个导入类型」。
+      this.intent = parseImportUri(rawText);
+      this.srcUrl = this.intent.srcUrl.length > 0 ? this.intent.srcUrl : rawText.trim();
+      this.intent.kind = KIND_DETERMINE;
+      this.intent.kindLabel = kindLabelOf(KIND_DETERMINE);
     } else if (rawText.length > 0) {
       this.rawText = rawText;
       this.intent.raw = rawText;
@@ -436,6 +449,24 @@ struct OnlineImportPage {
         this.intent.kindLabel = kindLabelOf(kind);
         this.title = `导入${this.intent.kindLabel}`;
         this.targetPage = this.pageForKind(kind);
+      }
+      // 嗅探出「书源 / 订阅源」就交给对应管理页去导入（它们有逐条预览与合并策略）。
+      // 这里原来只赋了 targetPage 就继续往下走 buildPreview，书源 JSON 在规则预览里
+      // 解析不出任何条目，用户看到的就是「没有解析到可导入的规则」。
+      if (kind === KIND_BOOK_SOURCE) {
+        this.busy = false;
+        this.goImportPage('pages/BookSourcePage');
+        return;
+      }
+      if (kind === KIND_RSS_SOURCE) {
+        this.busy = false;
+        this.goImportPage('pages/RssSourceManagePage');
+        return;
+      }
+      if (kind === KIND_ADD_TO_SHELF) {
+        this.busy = false;
+        this.goBookSourcePageForBook();
+        return;
       }
       if (text.trim().length === 0 && kind !== KIND_READ_CONFIG) {
         throw new Error('响应内容为空');

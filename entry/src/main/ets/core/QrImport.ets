@@ -234,6 +234,16 @@ export function parseImportUri(text: string): ImportIntent {
   const isLegado: boolean = lower.startsWith('legado://');
   const isYuedu: boolean = lower.startsWith('yuedu://');
   if (!isLegado && !isYuedu) {
+    // 裸 http(s) 地址：书源分享站（shuyuan-api.yiove.com 这类）的「一键导入」就是
+    // 直接甩一个 JSON 地址，没有 legado:// 外壳。旧实现这里直接返回空 intent，
+    // 于是调用方只能报「缺少 src 参数」或「无法识别导入类型」。
+    // 类型未知 → determine，由导入页下载后按 Content-Type / JSON 字段嗅探。
+    const head: string = lower.substring(0, 8);
+    if (head.startsWith('http://') || head.startsWith('https://')) {
+      intent.srcUrl = raw;
+      intent.kind = KIND_DETERMINE;
+      intent.kindLabel = kindLabelOf(KIND_DETERMINE);
+    }
     return intent;
   }
   intent.fromScheme = true;
