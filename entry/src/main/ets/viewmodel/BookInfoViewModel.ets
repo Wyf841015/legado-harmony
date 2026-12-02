@@ -802,7 +802,7 @@ export class BookInfoViewModel {
     // @js 规则里 book.xxx 的取值来源（此前从未注入，全是空对象）
     JsObjects.inject(analyzer, source, this.book, null);
     BookInfoViewModel.applyBookInfoInit(analyzer, rule.init, pageUrl);
-    return BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl, forWebFile);
+    return await BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl, forWebFile);
   }
 
   /**
@@ -895,14 +895,14 @@ export class BookInfoViewModel {
    * 解析 ruleBookInfo（纯函数，可单测）。
    * 规则为空时**不覆盖**已有值（返回空串），由 applyDraft 决定保留旧值。
    */
-  static parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string,
-    forWebFile: boolean = false): BookDetailDraft {
+  static async parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string,
+    forWebFile: boolean = false): Promise<BookDetailDraft> {
     const draft: BookDetailDraft = new BookDetailDraft();
     draft.infoUrl = pageUrl;
     draft.canReName = rule.canReName.trim().length > 0;
     if (forWebFile) {
       // 上游走 getStringList(..., isUrl = true)：逐条补成绝对地址，空的丢掉
-      const raw: string[] = analyzer.getStringList(rule.downloadUrls);
+      const raw: string[] = await analyzer.getStringListAsync(rule.downloadUrls);
       for (let i = 0; i < raw.length; i++) {
         const text: string = raw[i].trim();
         if (text.length === 0) {
@@ -914,16 +914,16 @@ export class BookInfoViewModel {
         }
       }
     }
-    draft.name = BookInfoViewModel.formatBookName(BookInfoViewModel.cleanText(analyzer.getString(rule.name)));
+    draft.name = BookInfoViewModel.formatBookName(BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.name)));
     draft.author = BookInfoViewModel.formatBookAuthor(
-      BookInfoViewModel.cleanText(analyzer.getString(rule.author)));
-    draft.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind));
-    draft.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount));
-    draft.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro));
-    draft.latestChapterTitle = BookInfoViewModel.cleanText(analyzer.getString(rule.lastChapter));
-    const cover: string = analyzer.getString(rule.coverUrl).trim();
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.author)));
+    draft.kind = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.kind));
+    draft.wordCount = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.wordCount));
+    draft.intro = BookInfoViewModel.plainText(await analyzer.getStringAsync(rule.intro));
+    draft.latestChapterTitle = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.lastChapter));
+    const cover: string = (await analyzer.getStringAsync(rule.coverUrl)).trim();
     draft.coverUrl = cover.length > 0 ? analyzer.getAbsoluteUrl(cover) : '';
-    const toc: string = analyzer.getString(rule.tocUrl).trim();
+    const toc: string = (await analyzer.getStringAsync(rule.tocUrl)).trim();
     // 目录规则取不到就沿用详情页地址（书源惯例：详情页 = 目录页）
     draft.tocUrl = toc.length > 0 ? analyzer.getAbsoluteUrl(toc) : pageUrl;
     return draft;
@@ -941,7 +941,7 @@ export class BookInfoViewModel {
       this.name, this.author, bookUrl);
     await BookInfoViewModel.prefetchWebJs(analyzer, source,
       BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
-    let list: BookChapter[] = BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
+    let list: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
     // SPA 兜底：静态 HTML 里章节容器（如 #test）为空，章节靠 JS 渲染。
     // 判据：解析出的章节 URL 全部回落成 pageUrl（没拿到真实 href）。
     // 此时用 ArkWeb 渲染后取 DOM 重解析一次。
@@ -953,7 +953,7 @@ export class BookInfoViewModel {
         analyzer = BookInfoViewModel.buildAnalyzer(body, pageUrl, source, this.name, this.author, bookUrl);
         await BookInfoViewModel.prefetchWebJs(analyzer, source,
           BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
-        const webviewList: BookChapter[] = BookInfoViewModel.parseChapters(analyzer,
+        const webviewList: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer,
           source.ruleToc, bookUrl, pageUrl);
         if (webviewList.length > 0 && !webviewList.every((c: BookChapter): boolean => c.url === pageUrl)) {
           list = webviewList;
@@ -1014,7 +1014,7 @@ export class BookInfoViewModel {
       const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : nextUrl;
       const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
         this.name, this.author, bookUrl);
-      const pageList: BookChapter[] = BookInfoViewModel.parseChapters(analyzer, source.ruleToc,
+      const pageList: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer, source.ruleToc,
         bookUrl, pageUrl);
       for (let i = 0; i < pageList.length; i++) {
         merged.push(pageList[i]);
@@ -1124,8 +1124,8 @@ export class BookInfoViewModel {
     }
   }
 
-  static parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
-    pageUrl: string): BookChapter[] {
+  static async parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
+    pageUrl: string): Promise<BookChapter[]> {
     const out: BookChapter[] = [];
     /**
      * 目录列表规则的前缀：`-` / `+`。
@@ -1154,14 +1154,14 @@ export class BookInfoViewModel {
     const namePlan: ChapterNamePlan = BookInfoViewModel.planChapterName(rule);
     for (let i = 0; i < elements.length; i++) {
       const element: ESObject = elements[i];
-      let title: string = BookInfoViewModel.cleanText(analyzer.getString(namePlan.nameRule, element));
+      let title: string = BookInfoViewModel.cleanText(await analyzer.getStringAsync(namePlan.nameRule, element));
       const volumeText: string = namePlan.isVolumeRow
-        ? BookInfoViewModel.cleanText(analyzer.getString(rule.isVolume, element)) : '';
+        ? BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.isVolume, element)) : '';
       const isVolume: boolean = volumeText.length > 0;
       if (isVolume && title.length === 0) {
         title = volumeText;
       }
-      const rawUrl: string = analyzer.getString(rule.chapterUrl, element).trim();
+      const rawUrl: string = (await analyzer.getStringAsync(rule.chapterUrl, element)).trim();
       const url: string = rawUrl.length > 0 ? analyzer.getAbsoluteUrl(rawUrl) : pageUrl;
       if (title.length === 0 && rawUrl.length === 0) {
         continue;
@@ -1178,9 +1178,9 @@ export class BookInfoViewModel {
       chapter.baseUrl = pageUrl;
       chapter.index = out.length;
       chapter.isVolume = isVolume;
-      chapter.isVip = BookInfoViewModel.truthy(analyzer.getString(rule.isVip, element));
-      chapter.isPay = BookInfoViewModel.truthy(analyzer.getString(rule.isPay, element));
-      chapter.tag = BookInfoViewModel.cleanText(analyzer.getString(rule.updateTime, element));
+      chapter.isVip = BookInfoViewModel.truthy(await analyzer.getStringAsync(rule.isVip, element));
+      chapter.isPay = BookInfoViewModel.truthy(await analyzer.getStringAsync(rule.isPay, element));
+      chapter.tag = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.updateTime, element));
       out.push(chapter);
     }
     if (reverseList) {
@@ -1665,7 +1665,7 @@ export class BookInfoViewModel {
     const out: SourceCandidate[] = [];
     for (let i = 0; i < elements.length; i++) {
       const element: ESObject = elements[i];
-      const candidate: SourceCandidate | null = BookInfoViewModel.parseSearchItem(analyzer, rule,
+      const candidate: SourceCandidate | null = await BookInfoViewModel.parseSearchItem(analyzer, rule,
         element, source, respondTimeMs);
       if (candidate === null) {
         continue;
@@ -1676,11 +1676,11 @@ export class BookInfoViewModel {
   }
 
   /** 搜索结果里的一项 → 候选（纯函数；名字或地址缺失时返回 null） */
-  static parseSearchItem(analyzer: AnalyzeRule, rule: SearchRule, element: ESObject,
-    source: BookSource, respondTimeMs: number): SourceCandidate | null {
+  static async parseSearchItem(analyzer: AnalyzeRule, rule: SearchRule, element: ESObject,
+    source: BookSource, respondTimeMs: number): Promise<SourceCandidate | null> {
     const name: string = BookInfoViewModel.formatBookName(
-      BookInfoViewModel.cleanText(analyzer.getString(rule.name, element)));
-    const rawUrl: string = analyzer.getString(rule.bookUrl, element).trim();
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.name, element)));
+    const rawUrl: string = (await analyzer.getStringAsync(rule.bookUrl, element)).trim();
     if (name.length === 0 || rawUrl.length === 0) {
       return null;
     }
@@ -1695,14 +1695,14 @@ export class BookInfoViewModel {
     candidate.originOrder = source.customOrder;
     candidate.name = name;
     candidate.author = BookInfoViewModel.formatBookAuthor(
-      BookInfoViewModel.cleanText(analyzer.getString(rule.author, element)));
-    candidate.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind, element));
-    candidate.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount, element));
-    candidate.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro, element));
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.author, element)));
+    candidate.kind = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.kind, element));
+    candidate.wordCount = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.wordCount, element));
+    candidate.intro = BookInfoViewModel.plainText(await analyzer.getStringAsync(rule.intro, element));
     candidate.latestChapterTitle =
-      BookInfoViewModel.cleanText(analyzer.getString(rule.lastChapter, element));
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.lastChapter, element));
     candidate.bookUrl = analyzer.getAbsoluteUrl(rawUrl);
-    const cover: string = analyzer.getString(rule.coverUrl, element).trim();
+    const cover: string = (await analyzer.getStringAsync(rule.coverUrl, element)).trim();
     candidate.coverUrl = cover.length > 0 ? analyzer.getAbsoluteUrl(cover) : '';
     candidate.respondTimeMs = respondTimeMs;
     return candidate;

@@ -1191,7 +1191,7 @@ export class ReadBookViewModel {
       JsObjects.inject(analyzer, source, this.book, chapter);
       await ReadBookViewModel.prefetchWebJs(analyzer, source, rule, url);
       analyzer.setContent(resp.body, url);
-      text = analyzer.getString(rule);
+      text = await analyzer.getStringAsync(rule);
       pageAnalyzer = analyzer;
     } catch (raw) {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
@@ -1272,7 +1272,7 @@ export class ReadBookViewModel {
     }
     let raw: string = '';
     try {
-      raw = analyzer.getString(subRule, null).trim();
+      raw = (await analyzer.getStringAsync(subRule, null)).trim();
     } catch (raw0) {
       return text;
     }
@@ -1362,7 +1362,7 @@ export class ReadBookViewModel {
       analyzer.setContent(resp.body, pageUrl);
       let part: string = '';
       try {
-        part = analyzer.getString(contentRule);
+        part = await analyzer.getStringAsync(contentRule);
       } catch (raw) {
         part = '';
       }
@@ -1627,7 +1627,7 @@ export class ReadBookViewModel {
     analyzer.setVariableStore(chapter as RuleVariableStore);
     injectSourceContext(analyzer, source);
     analyzer.setContent(resp.body, url);
-    const text: string = analyzer.getString(source.ruleContent.content);
+    const text: string = await analyzer.getStringAsync(source.ruleContent.content);
     return this.applyContentRulePreprocess(source, text);
   }
 

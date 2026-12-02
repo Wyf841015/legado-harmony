@@ -83,6 +83,8 @@ import { XPathNode } from '../xpath/XPath';
 import { JsonPath } from '../jsonpath/JsonPath';
 import { RuleHost } from '../js/interp/RuleHost';
 import { BrowserLauncher } from '../js/BrowserLauncher';
+import { isAsyncPending, JsAsyncCache, JsAsyncOp, JsAsyncPendingError } from '../js/interp/JsAsyncOp';
+import { AsyncOpRegistry, AsyncOpResolver } from '../js/AsyncOpHost';
 import { RegexReplaceRule, RegexOutcome, RegexRule, RegexRuleRunner } from '../RegexRule';
 import { SourceVariableStore } from './SourceVariableStore';
 
@@ -271,6 +273,16 @@ export interface JsBridgeLike {
    */
   evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null,
     sharedVars?: Map<string, string> | null): string;
+
+  /**
+   * 设置"重放缓存"（异步解释器用）。
+   *
+   * 规则求值是同步的，而 `java.webView` / `startBrowserAwait` 这类必须等异步能力。
+   * 做法：同步求值跑到这类调用时抛"需要异步"信号 → `getStringAsync` 真正执行后
+   * 带着缓存**从头重放**整段规则（详见 `rule/js/interp/JsAsyncOp.ets` 的说明）。
+   * 没实现这个方法 = 该桥不支持异步规则（`getStringAsync` 会退回同步语义）。
+   */
+  setReplayCache?(cache: ESObject | null): void;
 }
 
 /**
@@ -1405,6 +1417,9 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       const value: string = bridge.evalJs(script, this.buildJsBindings(result), this, store);
       return (value === null || value === undefined) ? '' : value;
     } catch (e) {
+      if (isAsyncPending(e)) {
+        throw e as Error;   // 交给重放驱动，不能被降级吞掉
+      }
       const err: Error = e as Error;
       this.warn('JS 求值异常（' + err.message + '）：' + clipText(script));
       return '';
@@ -1653,6 +1668,73 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
    * 取单值（对应 AnalyzeRule.getString(rule, mContent)）。
    * 含 `&` 时自动反转义（与上游 `unescape = true` 一致）。
    */
+  /**
+   * 异步求值入口：支持 `java.webView` / `startBrowserAwait` 这类"求值中途要等"的规则。
+   *
+   * 实现是**重放**（不是把解释器改成生成器，理由见 `rule/js/interp/JsAsyncOp.ets`）：
+   *   round 1：同步求值 → 碰到 webView 抛 `JsAsyncPendingError` → 驱动层 await 真正执行
+   *            → 结果进缓存 → **整段规则从头再来**
+   *   round 2：同样的调用命中缓存直接返回，继续往下……
+   * 最多重放 `maxRounds` 轮；超了说明规则自己有问题（同一调用反复产生新 key），
+   * 报错而不是死循环。规则里没有异步调用时，行为与 `getString` 完全一致。
+   */
+  async getStringAsync(rule: string, mContent: ESObject | null = null): Promise<string> {
+    return this.withAsyncReplay<string>((): string => this.getString(rule, mContent));
+  }
+
+  /** 异步版 `getStringList`（列表型规则里也可能带 webView） */
+  async getStringListAsync(rule: string, mContent: ESObject | null = null): Promise<string[]> {
+    return this.withAsyncReplay<string[]>((): string[] => this.getStringList(rule, mContent));
+  }
+
+  /**
+   * 重放驱动：反复同步求值，直到没有"需要异步"的信号为止。
+   * 桥不支持重放（没实现 setReplayCache）时退回同步语义。
+   */
+  private async withAsyncReplay<T>(run: () => T, maxRounds: number = 8): Promise<T> {
+    const bridge: JsBridgeLike | null = this.jsBridge;
+    if (bridge === null || bridge.setReplayCache === undefined) {
+      return run();
+    }
+    const cache: JsAsyncCache = new JsAsyncCache();
+    for (let round: number = 0; round < maxRounds; round++) {
+      bridge.setReplayCache(cache);
+      try {
+        return run();
+      } catch (raw) {
+        if (!isAsyncPending(raw)) {
+          throw raw as Error;
+        }
+        const pending: JsAsyncPendingError = raw as JsAsyncPendingError;
+        const value: string = await AnalyzeRule.resolveAsyncOp(pending.op, this);
+        // 解析失败也写缓存（空串），否则同一个操作会被无限重放
+        cache.put(pending.op.key, value);
+      } finally {
+        bridge.setReplayCache(null);
+      }
+    }
+    this.warn(`规则里有超过 ${maxRounds} 个异步调用，已放弃（可能存在死循环）`);
+    return run();
+  }
+
+  /**
+   * 真正执行一个异步操作：委托给应用层注册的解析器
+   * （规则层不 import WebView，见 `AsyncOpHost` 的说明）。
+   */
+  private static async resolveAsyncOp(op: JsAsyncOp, rule: AnalyzeRule): Promise<string> {
+    const resolver: AsyncOpResolver | null = AsyncOpRegistry.get();
+    if (resolver === null) {
+      rule.warn(`规则需要 ${op.kind}，但没有注册异步解析器（AsyncOpRegistry 未初始化）`);
+      return '';
+    }
+    try {
+      return await resolver.resolve(op);
+    } catch (raw) {
+      rule.warn(`${op.kind} 执行失败：` + `${raw}`);
+      return '';
+    }
+  }
+
   getString(rule: string, mContent: ESObject | null = null): string {
     return this.applyTextDecoder(this.runString(this.splitSourceRule(rule), mContent, true));
   }

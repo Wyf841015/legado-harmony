@@ -108,13 +108,13 @@ console.log('\n== 1. canReName ==');
 {
   const html = '<div class="n">书名甲</div><div class="a">作者甲</div>';
   const a1 = analyzerOf(html, 'https://a.com/b/1');
-  const withoutRule = BookInfoViewModel.parseBookInfo(a1, infoRuleOf({
+  const withoutRule = await BookInfoViewModel.parseBookInfo(a1, infoRuleOf({
     name: '@css:.n@text', author: '@css:.a@text',
   }), 'https://a.com/b/1');
   eq('未声明 canReName → 标记为 false', withoutRule.canReName, false);
 
   const a2 = analyzerOf(html, 'https://a.com/b/1');
-  const withRule = BookInfoViewModel.parseBookInfo(a2, infoRuleOf({
+  const withRule = await BookInfoViewModel.parseBookInfo(a2, infoRuleOf({
     name: '@css:.n@text', author: '@css:.a@text', canReName: 'true',
   }), 'https://a.com/b/1');
   eq('声明 canReName → 标记为 true', withRule.canReName, true);
@@ -136,12 +136,12 @@ console.log('\n== 3. downloadUrls（只对 isWebFile 书）==');
     + '<a class="dl" href="">empty</a>';
   const rule = infoRuleOf({ downloadUrls: '@css:.dl@href' });
 
-  const web = BookInfoViewModel.parseBookInfo(analyzerOf(html, 'https://a.com/b/1'), rule,
+  const web = await BookInfoViewModel.parseBookInfo(analyzerOf(html, 'https://a.com/b/1'), rule,
     'https://a.com/b/1', true);
   eq('web-file 书：相对地址补全 + 空值丢弃', web.downloadUrls,
     ['https://a.com/dl/1.txt', 'https://cdn.com/2.txt']);
 
-  const text2 = BookInfoViewModel.parseBookInfo(analyzerOf(html, 'https://a.com/b/1'), rule,
+  const text2 = await BookInfoViewModel.parseBookInfo(analyzerOf(html, 'https://a.com/b/1'), rule,
     'https://a.com/b/1', false);
   eq('普通文本书：不解析下载地址', text2.downloadUrls, []);
 }

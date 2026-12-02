@@ -729,7 +729,7 @@ async function main() {
 
   const infoAnalyzer = new AnalyzeRule();
   infoAnalyzer.setContent(INFO_HTML, 'https://src-a.com/book/1');
-  const draft = BookInfoViewModel.parseBookInfo(infoAnalyzer, infoRule, 'https://src-a.com/book/1');
+  const draft = await BookInfoViewModel.parseBookInfo(infoAnalyzer, infoRule, 'https://src-a.com/book/1');
   eq(draft.name, '剑来', '详情书名');
   eq(draft.author, '烽火戏诸侯', '详情作者（展示层已剥掉站点「作者：」前缀）');
   eq(BookInfoViewModel.normalizeAuthor(draft.author), '烽火戏诸侯', '详情作者归一后正确');
@@ -743,7 +743,7 @@ async function main() {
   const emptyInfoRule = createBookInfoRule();
   const emptyAnalyzer = new AnalyzeRule();
   emptyAnalyzer.setContent(INFO_HTML, 'https://src-a.com/book/1');
-  const emptyDraft = BookInfoViewModel.parseBookInfo(emptyAnalyzer, emptyInfoRule, 'https://src-a.com/book/1');
+  const emptyDraft = await BookInfoViewModel.parseBookInfo(emptyAnalyzer, emptyInfoRule, 'https://src-a.com/book/1');
   eq(emptyDraft.name, '', '空规则不瞎猜书名');
   eq(emptyDraft.tocUrl, 'https://src-a.com/book/1', '目录规则为空 → 回落到详情页地址');
 
@@ -753,7 +753,7 @@ async function main() {
   tocRule.chapterUrl = 'tag.a@href';
   const tocAnalyzer = new AnalyzeRule();
   tocAnalyzer.setContent(tocHtml(12), 'https://src-a.com/book/1/toc');
-  const parsed = BookInfoViewModel.parseChapters(tocAnalyzer, tocRule, 'https://a/1', 'https://src-a.com/book/1/toc');
+  const parsed = await BookInfoViewModel.parseChapters(tocAnalyzer, tocRule, 'https://a/1', 'https://src-a.com/book/1/toc');
   eq(parsed.length, 12, '目录解析出 12 章');
   eq(parsed[0].title, '第1章 标题1', '第一章标题');
   eq(parsed[0].url, 'https://src-a.com/c/1', '章节地址绝对化');
@@ -769,7 +769,7 @@ async function main() {
   chainRule.chapterUrl = 'tag.a@href';
   const chainAnalyzer = new AnalyzeRule();
   chainAnalyzer.setContent(tocHtml(5), 'https://src-a.com/book/1/toc');
-  const chainParsed = BookInfoViewModel.parseChapters(chainAnalyzer, chainRule, 'https://a/1', 'https://src-a.com/toc');
+  const chainParsed = await BookInfoViewModel.parseChapters(chainAnalyzer, chainRule, 'https://a/1', 'https://src-a.com/toc');
   ok(chainParsed.length <= 5, '链式规则不会凭空多出章节', chainParsed.length);
 
   // isVolume 规则：卷名行被标记
@@ -782,7 +782,7 @@ async function main() {
   volRule2.isVolume = 'class.volume@text';
   const volAnalyzer = new AnalyzeRule();
   volAnalyzer.setContent(volTocHtml, 'https://src-a.com/toc');
-  const volParsed = BookInfoViewModel.parseChapters(volAnalyzer, volRule2, 'https://a/1', 'https://src-a.com/toc');
+  const volParsed = await BookInfoViewModel.parseChapters(volAnalyzer, volRule2, 'https://a/1', 'https://src-a.com/toc');
   eq(volParsed.length, 2, '卷名与章节都解析出来了');
   eq(volParsed[0].isVolume, true, '配了 isVolume 规则 → 卷名行被标记');
   eq(volParsed[0].title, '正文卷', '卷名标题');
@@ -986,7 +986,7 @@ async function main() {
   // 目录用真解析产出（这样 chapters 的 bookUrl 与书的 bookUrl 天然一致）
   const tocAnalyzerForShelf = new AnalyzeRule();
   tocAnalyzerForShelf.setContent(tocHtml(12), 'https://src-a.com/book/1/toc');
-  const tocList = BookInfoViewModel.parseChapters(tocAnalyzerForShelf, sourceA.ruleToc,
+  const tocList = await BookInfoViewModel.parseChapters(tocAnalyzerForShelf, sourceA.ruleToc,
     'https://src-a.com/book/1', 'https://src-a.com/book/1/toc');
   eq(tocList.length, 12, '解析出 12 章用于上架');
   shelfVm.applyChapters(tocList);
@@ -1322,7 +1322,7 @@ async function main() {
     const a1 = BookInfoViewModel.buildAnalyzer(html, url, containerSrc, BOOK_NAME, BOOK_AUTHOR, url);
     eq(BookInfoViewModel.applyBookInfoInit(a1, containerSrc.ruleBookInfo.init, url), true,
       '容器 init 命中 → 换解析根');
-    const d1 = BookInfoViewModel.parseBookInfo(a1, containerSrc.ruleBookInfo, url);
+    const d1 = await BookInfoViewModel.parseBookInfo(a1, containerSrc.ruleBookInfo, url);
     eq(d1.name, '容器里的书名', '容器 init 后读到书名');
     eq(d1.author, '甲', '容器 init 后读到作者（展示层已剥掉「作者：」前缀）');
 
@@ -1335,14 +1335,14 @@ async function main() {
     const a2 = BookInfoViewModel.buildAnalyzer(html, url, jsonSrc, BOOK_NAME, BOOK_AUTHOR, url);
     eq(BookInfoViewModel.applyBookInfoInit(a2, jsonSrc.ruleBookInfo.init, url), true,
       'JSON init 命中 → 换解析根');
-    const d2 = BookInfoViewModel.parseBookInfo(a2, jsonSrc.ruleBookInfo, url);
+    const d2 = await BookInfoViewModel.parseBookInfo(a2, jsonSrc.ruleBookInfo, url);
     eq(d2.name, '剑来', 'init 换根后从内嵌 JSON 读出书名');
     eq(d2.author, '烽火戏诸侯', 'init 换根后从内嵌 JSON 读出作者');
     eq(d2.wordCount, '320万字', 'init 换根后从内嵌 JSON 读出字数');
 
     // 不调 init 时同样的 $. 规则读不到（证明上面确实是 init 起的作用）
     const a3 = BookInfoViewModel.buildAnalyzer(html, url, jsonSrc, BOOK_NAME, BOOK_AUTHOR, url);
-    eq(BookInfoViewModel.parseBookInfo(a3, jsonSrc.ruleBookInfo, url).name, '',
+    eq((await BookInfoViewModel.parseBookInfo(a3, jsonSrc.ruleBookInfo, url)).name, '',
       '不调 init 时 $.name 读不到值');
 
     // 1c. init 落空 → 不换根，退回原文档继续解析（与上游的刻意差异）
@@ -1351,7 +1351,7 @@ async function main() {
     const a4 = BookInfoViewModel.buildAnalyzer(INFO_HTML, url, missSrc, BOOK_NAME, BOOK_AUTHOR, url);
     eq(BookInfoViewModel.applyBookInfoInit(a4, missSrc.ruleBookInfo.init, url), false,
       'init 落空 → 不换根');
-    eq(BookInfoViewModel.parseBookInfo(a4, missSrc.ruleBookInfo, url).name, '剑来',
+    eq((await BookInfoViewModel.parseBookInfo(a4, missSrc.ruleBookInfo, url)).name, '剑来',
       'init 落空后仍能读到原有字段');
 
     // 1d. @html 不许改坏文档：先取一次 @html，再读内嵌 JSON 与页尾字段都必须还在
@@ -1409,7 +1409,7 @@ async function main() {
     plainRule.chapterList = 'tag.dd';
     plainRule.chapterName = 'tag.a@text';
     plainRule.chapterUrl = 'tag.a@href';
-    const plain = BookInfoViewModel.parseChapters(analyzer, plainRule, 'https://src-a.com/book/1',
+    const plain = await BookInfoViewModel.parseChapters(analyzer, plainRule, 'https://src-a.com/book/1',
       'https://src-a.com/book/1/toc');
     eq(plain.length, 12, '不带前缀解析出 12 章');
 
@@ -1417,7 +1417,7 @@ async function main() {
     minusRule.chapterList = '-tag.dd';
     minusRule.chapterName = 'tag.a@text';
     minusRule.chapterUrl = 'tag.a@href';
-    const minus = BookInfoViewModel.parseChapters(analyzer, minusRule, 'https://src-a.com/book/1',
+    const minus = await BookInfoViewModel.parseChapters(analyzer, minusRule, 'https://src-a.com/book/1',
       'https://src-a.com/book/1/toc');
     eq(minus.length, 12, '`-` 前缀被剥掉，仍解析出 12 章');
 
@@ -1425,8 +1425,8 @@ async function main() {
     plusRule.chapterList = '+tag.dd';
     plusRule.chapterName = 'tag.a@text';
     plusRule.chapterUrl = 'tag.a@href';
-    eq(BookInfoViewModel.parseChapters(analyzer, plusRule, 'https://src-a.com/book/1',
-      'https://src-a.com/book/1/toc').length, 12, '`+` 前缀被剥掉，仍解析出 12 章');
+    eq((await BookInfoViewModel.parseChapters(analyzer, plusRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc')).length, 12, '`+` 前缀被剥掉，仍解析出 12 章');
   }
 
   // ④b `-` 前缀还要**反序**（上游 reverse=true 的净效果，不只是剥前缀）
@@ -1437,14 +1437,14 @@ async function main() {
     plainRule.chapterList = 'tag.dd';
     plainRule.chapterName = 'tag.a@text';
     plainRule.chapterUrl = 'tag.a@href';
-    const plain = BookInfoViewModel.parseChapters(analyzer, plainRule, 'https://src-a.com/book/1',
+    const plain = await BookInfoViewModel.parseChapters(analyzer, plainRule, 'https://src-a.com/book/1',
       'https://src-a.com/book/1/toc');
 
     const minusRule = createTocRule();
     minusRule.chapterList = '-tag.dd';
     minusRule.chapterName = 'tag.a@text';
     minusRule.chapterUrl = 'tag.a@href';
-    const minus = BookInfoViewModel.parseChapters(analyzer, minusRule, 'https://src-a.com/book/1',
+    const minus = await BookInfoViewModel.parseChapters(analyzer, minusRule, 'https://src-a.com/book/1',
       'https://src-a.com/book/1/toc');
 
     eq(minus[0].title, plain[plain.length - 1].title, '`-` 前缀 → 首章 = 原来的末章（已反序）');
@@ -1456,7 +1456,7 @@ async function main() {
     plusRule.chapterList = '+tag.dd';
     plusRule.chapterName = 'tag.a@text';
     plusRule.chapterUrl = 'tag.a@href';
-    const plus = BookInfoViewModel.parseChapters(analyzer, plusRule, 'https://src-a.com/book/1',
+    const plus = await BookInfoViewModel.parseChapters(analyzer, plusRule, 'https://src-a.com/book/1',
       'https://src-a.com/book/1/toc');
     eq(plus[0].title, plain[0].title, '`+` 前缀不改变顺序');
   }
@@ -1465,7 +1465,7 @@ async function main() {
   {
     const analyzer = BookInfoViewModel.buildAnalyzer(tocHtml(3), 'https://src-a.com/book/1/toc',
       makeSource({}), BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
-    const list = BookInfoViewModel.parseChapters(analyzer, (() => {
+    const list = await BookInfoViewModel.parseChapters(analyzer, (() => {
       const r = createTocRule();
       r.chapterList = 'tag.dd';
       r.chapterName = 'tag.a@text';
@@ -1568,7 +1568,7 @@ async function main() {
     noisySrc.ruleBookInfo.author = 'tag.p.author@text';
     const na = BookInfoViewModel.buildAnalyzer(noisyHtml, 'https://src-a.com/book/1', noisySrc,
       BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
-    const nd = BookInfoViewModel.parseBookInfo(na, noisySrc.ruleBookInfo, 'https://src-a.com/book/1');
+    const nd = await BookInfoViewModel.parseBookInfo(na, noisySrc.ruleBookInfo, 'https://src-a.com/book/1');
     eq(nd.name, '剑来', '详情页书名解析时即清洗');
     eq(nd.author, '烽火戏诸侯', '详情页作者解析时即清洗');
   }

@@ -24,6 +24,7 @@ import {
 import { JsBuiltins } from './JsBuiltins';
 import { Codec } from '../../../utils/Codec';
 import { PrefsSettingsStore } from '../../../utils/PrefsSettingsStore';
+import { JsAsyncCache, JsAsyncOp, JsAsyncPendingError } from './JsAsyncOp';
 import { JsFileApi } from '../JsFileApi';
 import { ZipNative } from '../ZipNative';
 import { Crypto } from '../../../utils/Crypto';
@@ -285,6 +286,20 @@ export class JsInterp {
   /** 绑定同步 HTTP 实现（App 运行时注入 utils/SyncHttp 的适配器） */
   setHttpProvider(provider: HttpProvider | null): void {
     this.http = provider;
+  }
+
+  /**
+   * 重放缓存（异步解释器用）：非 null 表示当前处于"重放模式"。
+   *
+   * · `java.webView` 这类必须等异步的调用：命中缓存直接用，未命中则抛
+   *   `JsAsyncPendingError` 交给驱动层去真正执行（见 JsAsyncOp 的说明）；
+   * · `ajax/get/post`：重放模式下也走缓存，避免"重放 N 次 = 请求 N 次"。
+   */
+  private asyncCache: JsAsyncCache | null = null;
+
+  /** 设置重放缓存（null = 退出重放模式） */
+  setAsyncCache(cache: JsAsyncCache | null): void {
+    this.asyncCache = cache;
   }
 
   /**
@@ -2190,28 +2205,19 @@ export class JsInterp {
         console.warn(`[java.${method}] 需要 UI 上下文，同步规则求值中跳过（返回空串）`);
         return JsValue.ofStr('');
       // ── 明确不支持：静默给错值比抛错更难查 ──
-      case 'downloadFile':
-      case 'readTxtFile':
       case 'qread':
-        throw new JsEvalError(`java.${method}() 尚未实现（涉及文件/渠道特定能力）`);
+        throw new JsEvalError(`java.${method}() 尚未实现（起点渠道特定能力）`);
       case 'ajaxTestAll':
         return this.javaAjaxAll(args);
       // ═════════ WebView 系 ═════════
       //
-      // java.webView(html, url, js) 的语义是「把 html 塞进 WebView、执行 js、返回结果」。
-      // 同步求值器里做不到：ArkWeb 的 runJavaScript 只有回调形态，无法同步等结果，
-      // 而引擎这一层也没有 WebView 句柄。硬做只能返回错的空串，比抛错更难查。
+      // `java.webView` / `webViewGetSource` / `webViewGetOverrideUrl` / `startBrowserAwait`
+      // 都要在规则求值中途等异步结果。实现走**重放**（见文件下方"需要异步的能力"那组
+      // 分支与 JsAsyncOp 的说明）：同步入口会明确报错，异步入口
+      // （AnalyzeRule.getStringAsync）能真正跑到。
       //
-      // 但这条不完全是死路：书源里 webView 选项（{"url":..., "webView":true, "webJs":...}）
-      // 已经在 AnalyzeUrl.send() 里由 HiddenWebViewHost 真正渲染过了，webJs 也会执行，
-      // 所以大部分声明式用法不依赖这个 JS 方法。真正调用 java.webView() 的源
-      // （3 个源）会拿到明确错误。
-      case 'webView':
-        throw new JsEvalError(
-          'java.webView() 在同步规则求值里不可用（ArkWeb 只能异步执行 JS）。' +
-          '如果该源是为了渲染动态页面，用请求选项 {"webView":true,"webJs":"..."} 代替');
-      // java.startBrowserAwait(url, js) / startBrowser(url, js)：调起前台浏览器，
-      // 等用户操作完再执行 js 取结果。这需要真实 UI 交互，后台求值不可能完成。
+      // 声明式用法（URL 选项 {"webView":true,"webJs":"..."}）不依赖这些方法：
+      // AnalyzeUrl.send() 里由 HiddenWebViewHost 渲染并执行 webJs。
       case 'startBrowser':
       case 'showBrowser': {
         // 上游：打开前台浏览器让用户手动登录，cookie 落盘后后续请求自动带上。
@@ -2223,20 +2229,61 @@ export class JsInterp {
         this.requireHost(method).hostOpenBrowser(url, args.length > 1 ? toJsString(args[1]) : '');
         return JsValue.ofStr('');
       }
+      // ── 需要异步的能力（WebView / 等用户操作）──
+      // 走"重放"机制：同步求值跑到这里 → 抛 JsAsyncPendingError →
+      // 驱动层（AnalyzeRule.getStringAsync）真正执行后再重放整段规则（见 JsAsyncOp 注释）
+      case 'webView': {
+        // 上游：webView(html, url, js[, cacheFirst])
+        const html: string = arg0;
+        const url: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const js: string = args.length > 2 ? toJsString(args[2]) : '';
+        const cacheFirst: string = args.length > 3 ? toJsString(args[3]) : '';
+        if (url.length === 0 && html.length === 0) {
+          return JsValue.ofStr('');
+        }
+        return this.awaitAsync('webView', url, js, html, '', cacheFirst);
+      }
+      case 'webViewGetSource': {
+        // 上游：webViewGetSource(html, url, js, sourceRegex, ...) —— 拿页面源码再按正则取
+        const html: string = arg0;
+        const url: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const js: string = args.length > 2 ? toJsString(args[2]) : '';
+        const sourceRegex: string = args.length > 3 ? toJsString(args[3]) : '';
+        if (url.length === 0 && html.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const page: string = this.awaitAsync('webViewSource', url, js, html, '', sourceRegex).str;
+        if (sourceRegex.length === 0 || page.length === 0) {
+          return JsValue.ofStr(page);
+        }
+        // 取第一个匹配（有捕获组返回组 1，与上游正则习惯一致）
+        try {
+          const re: RegExp = new RegExp(sourceRegex);
+          const m: RegExpMatchArray | null = page.match(re);
+          if (m === null) {
+            return JsValue.ofStr('');
+          }
+          return JsValue.ofStr(m.length > 1 ? m[1] : m[0]);
+        } catch (raw) {
+          return JsValue.ofStr('');
+        }
+      }
+      case 'webViewGetOverrideUrl': {
+        // 上游用来抓 WebView 跳转后的真实地址
+        const html: string = arg0;
+        const url: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const js: string = args.length > 2 ? toJsString(args[2]) : '';
+        const extra: string = args.length > 3 ? toJsString(args[3]) : '';
+        if (url.length === 0 && html.length === 0) {
+          return JsValue.ofStr('');
+        }
+        return this.awaitAsync('webViewOverrideUrl', url, js, html, '', extra);
+      }
       case 'startBrowserAwait':
-        throw new JsEvalError(
-          `java.${method}() 要等用户在前台浏览器里操作完再返回页面内容，` +
-          '而规则求值是同步的（不能阻塞 UI 线程等用户）。' +
-          '替代做法：书源里用 java.startBrowser() 打开登录页，登录一次后 cookie 会落盘，' +
-          '之后同一书源的请求自动带上');
-      case 'webView':
-      case 'webViewGetSource':
-      case 'webViewGetOverrideUrl':
-        throw new JsEvalError(
-          `java.${method}() 要在脚本执行中途拿到 WebView 结果，而本工程的规则求值是同步的` +
-          '（ArkTS 不能在求值层阻塞等 WebView，否则 UI 线程卡死）。' +
-          '可行的替代：把规则写成 @webJs —— 解析前会由后台 WebView 预取执行（见 WebJsPrefetch）；' +
-          '或用 URL 选项 {\"webView\":true} 整页走 WebView 抓取');
+        // 上游等用户在前台浏览器操作完再返回页面内容；解析器目前返回空（见 resolveAsyncOp）
+        return this.awaitAsync('browserAwait', arg0.trim(),
+          args.length > 2 ? toJsString(args[2]) : '', '',
+          args.length > 1 ? toJsString(args[1]) : '', '');
       case 'getVerificationCode':
         throw new JsEvalError(
           `java.${method}() 需要识别图片验证码（上游接的是打码平台），本工程未接入`)
@@ -2430,6 +2477,34 @@ export class JsInterp {
     } catch (raw) {
       return name;
     }
+  }
+
+  /**
+   * 登记一个"需要异步"的操作：
+   *   · 没在重放模式（同步入口调用）→ 明确报错，提示改用异步入口；
+   *   · 重放模式且缓存命中 → 直接返回上次算好的结果；
+   *   · 重放模式未命中 → 抛 `JsAsyncPendingError`，由驱动层去真正执行。
+   */
+  private awaitAsync(kind: string, url: string, js: string, html: string,
+    title: string, extra: string): JsValue {
+    const op: JsAsyncOp = new JsAsyncOp(kind, url, js, html, title, extra);
+    const cache: JsAsyncCache | null = this.asyncCache;
+    if (cache === null) {
+      throw new JsEvalError(
+        `java.${kind}() 需要异步执行能力，但当前是同步求值入口。` +
+        '请在规则解析里改用 AnalyzeRule.getStringAsync / getStringListAsync（异步入口），' +
+        '或把这段规则改写成 @webJs（解析前由后台 WebView 预取）');
+    }
+    const hit: string | undefined = cache.get(op.key);
+    if (hit !== undefined) {
+      return JsValue.ofStr(hit);
+    }
+    throw new JsAsyncPendingError(op);
+  }
+
+  /** 重放模式下的 HTTP 缓存键（同一请求在一次规则求值里只真的发一次） */
+  private httpCacheKey(method: string, url: string, headers: string[], body: string): string {
+    return `http\u0001${method}\u0001${url}\u0001${headers.join(',')}\u0001${body}`;
   }
 
   /** 取规则引擎宿主；没有则抛错（不静默返回空串，免得书源悄悄拿到错值） */
@@ -2665,6 +2740,26 @@ export class JsInterp {
     if (url.length === 0) {
       return JsValue.ofStr('');
     }
+    // 重放模式下 HTTP 也走缓存：否则一个含 webView 的规则重放 3 次就会请求 3 次
+    if (this.asyncCache !== null) {
+      const cacheKey: string = this.httpCacheKey('GET', url, [], '');
+      const cached: string | undefined = this.asyncCache.get(cacheKey);
+      if (cached !== undefined) {
+        return JsValue.ofStr(cached);
+      }
+      const fresh: JsValue = this.javaHttpGetUncached(args);
+      this.asyncCache.put(cacheKey, toJsString(fresh));
+      return fresh;
+    }
+    return this.javaHttpGetUncached(args);
+  }
+
+  /** javaHttpGet 的真实实现（缓存层在外面） */
+  private javaHttpGetUncached(args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    if (url.length === 0) {
+      return JsValue.ofStr('');
+    }
     let timeoutMs: number = 15000;
     let headers: string[] = [];
     if (args.length > 1 && !args[1].isNullish()) {
@@ -2684,6 +2779,24 @@ export class JsInterp {
 
   /** java.post(url, body[, headers]) */
   private javaHttpPost(args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    // 重放模式：POST 也缓存（同 URL+body 只发一次）
+    if (this.asyncCache !== null && url.length > 0) {
+      const body: string = args.length > 1 ? toJsString(args[1]) : '';
+      const cacheKey: string = this.httpCacheKey('POST', url, [], body);
+      const cached: string | undefined = this.asyncCache.get(cacheKey);
+      if (cached !== undefined) {
+        return JsValue.ofStr(cached);
+      }
+      const fresh: JsValue = this.javaHttpPostUncached(args);
+      this.asyncCache.put(cacheKey, toJsString(fresh));
+      return fresh;
+    }
+    return this.javaHttpPostUncached(args);
+  }
+
+  /** javaHttpPost 的真实实现（缓存层在外面） */
+  private javaHttpPostUncached(args: JsValue[]): JsValue {
     const url: string = args.length > 0 ? toJsString(args[0]) : '';
     const body: string = args.length > 1 ? toJsString(args[1]) : '';
     if (url.length === 0) {
@@ -3249,11 +3362,13 @@ function isJsonObjectText(text: string): boolean {
 
 export function evalJsSync(script: string, bindings: Map<string, string>,
   host: RuleHost | null = null, http: HttpProvider | null = null,
-  sharedVars: Map<string, string> | null = null): string {
+  sharedVars: Map<string, string> | null = null,
+  asyncCache: JsAsyncCache | null = null): string {
   const interp: JsInterp = new JsInterp();
   interp.setHost(host);
   interp.setHttpProvider(http);
   interp.setSharedVars(sharedVars);
+  interp.setAsyncCache(asyncCache);
   return interp.run(script, bindings);
 }
 
@@ -3266,10 +3381,12 @@ export function evalJsSync(script: string, bindings: Map<string, string>,
  */
 export function evalJsStructuredSync(script: string, bindings: Map<string, string>,
   host: RuleHost | null = null, http: HttpProvider | null = null,
-  sharedVars: Map<string, string> | null = null): string {
+  sharedVars: Map<string, string> | null = null,
+  asyncCache: JsAsyncCache | null = null): string {
   const interp: JsInterp = new JsInterp();
   interp.setHost(host);
   interp.setHttpProvider(http);
   interp.setSharedVars(sharedVars);
+  interp.setAsyncCache(asyncCache);
   return interp.run(script, bindings, true);
 }
