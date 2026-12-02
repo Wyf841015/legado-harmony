@@ -725,7 +725,7 @@ async function main() {
   infoAnalyzer.setContent(INFO_HTML, 'https://src-a.com/book/1');
   const draft = BookInfoViewModel.parseBookInfo(infoAnalyzer, infoRule, 'https://src-a.com/book/1');
   eq(draft.name, '剑来', '详情书名');
-  eq(draft.author, '作者：烽火戏诸侯', '详情作者（站点前缀是书源规则的锅，归一后不影响评分）');
+  eq(draft.author, '烽火戏诸侯', '详情作者（展示层已剥掉站点「作者：」前缀）');
   eq(BookInfoViewModel.normalizeAuthor(draft.author), '烽火戏诸侯', '详情作者归一后正确');
   ok(draft.intro.indexOf('<') < 0, '简介已转纯文本（无标签）', draft.intro);
   ok(draft.intro.indexOf('唯有一剑') > 0, '简介多段内容都在');
@@ -1318,7 +1318,7 @@ async function main() {
       '容器 init 命中 → 换解析根');
     const d1 = BookInfoViewModel.parseBookInfo(a1, containerSrc.ruleBookInfo, url);
     eq(d1.name, '容器里的书名', '容器 init 后读到书名');
-    eq(d1.author, '作者：甲', '容器 init 后读到作者');
+    eq(d1.author, '甲', '容器 init 后读到作者（展示层已剥掉「作者：」前缀）');
 
     // 1b. JSON 型 init：详情数据在 <script> 里，@html 取原文 @js 去标签后按 JSON 读
     const jsonSrc = makeSource({});
@@ -1475,6 +1475,31 @@ async function main() {
     const plainList = await plainVm.loadToc();
     eq(plainList.length, 2, '未配 nextTocUrl 时只解析首页');
     eq(plainFetcher.calls.length, 1, '未配 nextTocUrl 时只发一次请求');
+  }
+
+  // ⑥ 书名/作者展示清洗（对齐上游 formatBookName / formatBookAuthor）
+  {
+    eq(BookInfoViewModel.formatBookName('剑来 作者：烽火戏诸侯'), '剑来', '剥掉尾部「作者：…」');
+    eq(BookInfoViewModel.formatBookName('剑来 烽火戏诸侯 著'), '剑来', '剥掉尾部「 xx 著」');
+    eq(BookInfoViewModel.formatBookName('剑来'), '剑来', '干净书名原样返回');
+    eq(BookInfoViewModel.formatBookAuthor('作者：烽火戏诸侯'), '烽火戏诸侯', '剥掉「作者：」前缀');
+    eq(BookInfoViewModel.formatBookAuthor('烽火戏诸侯 著'), '烽火戏诸侯', '剥掉尾部「 著」');
+    eq(BookInfoViewModel.formatBookAuthor('烽火戏诸侯'), '烽火戏诸侯', '干净作者原样返回');
+    eq(BookInfoViewModel.formatBookName(''), '', '空输入返回空串');
+
+    // 详情页字段在解析时就已清洗（不是只在匹配时清洗）
+    const noisyHtml = `<html><body>
+  <h1 class="name">剑来 作者：烽火戏诸侯</h1>
+  <p class="author">作者：烽火戏诸侯</p>
+</body></html>`;
+    const noisySrc = makeSource({});
+    noisySrc.ruleBookInfo.name = 'tag.h1@text';
+    noisySrc.ruleBookInfo.author = 'tag.p.author@text';
+    const na = BookInfoViewModel.buildAnalyzer(noisyHtml, 'https://src-a.com/book/1', noisySrc,
+      BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
+    const nd = BookInfoViewModel.parseBookInfo(na, noisySrc.ruleBookInfo, 'https://src-a.com/book/1');
+    eq(nd.name, '剑来', '详情页书名解析时即清洗');
+    eq(nd.author, '烽火戏诸侯', '详情页作者解析时即清洗');
   }
 
   /* ═══ 汇总 ═══ */

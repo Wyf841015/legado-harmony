@@ -134,6 +134,15 @@ const BOOK_NAME_NOISE: string[] = [
 /** 作者里要剥掉的尾巴 */
 const AUTHOR_NOISE: string[] = ['著', '作', '编著', '编', '译', '原作', '作者'];
 
+/**
+ * 展示层清洗用的两条正则，逐字对齐上游 AppPattern：
+ *   nameRegex   = `\s+作\s*者.*|\s+\S+\s+著`
+ *   authorRegex = `^\s*作\s*者[:：\s]+|\s+著`
+ * 只处理「尾部粘了作者信息」这一种站点写法，不删书名本身的字样。
+ */
+const DISPLAY_NAME_NOISE: RegExp = /\s+作\s*者.*|\s+\S+\s+著/;
+const DISPLAY_AUTHOR_NOISE: RegExp = /^\s*作\s*者[:：\s]+|\s+著/;
+
 /** 章节标题里要剪掉的噪声（与 StringUtils.chapterNameKey 的口径不同：这里不删「第N章」） */
 const INTRO_TAG_PATTERN: RegExp = /<[^>]*>/g;
 
@@ -818,8 +827,9 @@ export class BookInfoViewModel {
   static parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string): BookDetailDraft {
     const draft: BookDetailDraft = new BookDetailDraft();
     draft.infoUrl = pageUrl;
-    draft.name = BookInfoViewModel.cleanText(analyzer.getString(rule.name));
-    draft.author = BookInfoViewModel.cleanText(analyzer.getString(rule.author));
+    draft.name = BookInfoViewModel.formatBookName(BookInfoViewModel.cleanText(analyzer.getString(rule.name)));
+    draft.author = BookInfoViewModel.formatBookAuthor(
+      BookInfoViewModel.cleanText(analyzer.getString(rule.author)));
     draft.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind));
     draft.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount));
     draft.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro));
@@ -1505,7 +1515,8 @@ export class BookInfoViewModel {
   /** 搜索结果里的一项 → 候选（纯函数；名字或地址缺失时返回 null） */
   static parseSearchItem(analyzer: AnalyzeRule, rule: SearchRule, element: ESObject,
     source: BookSource, respondTimeMs: number): SourceCandidate | null {
-    const name: string = BookInfoViewModel.cleanText(analyzer.getString(rule.name, element));
+    const name: string = BookInfoViewModel.formatBookName(
+      BookInfoViewModel.cleanText(analyzer.getString(rule.name, element)));
     const rawUrl: string = analyzer.getString(rule.bookUrl, element).trim();
     if (name.length === 0 || rawUrl.length === 0) {
       return null;
@@ -1520,7 +1531,8 @@ export class BookInfoViewModel {
     candidate.sourceName = source.bookSourceName;
     candidate.originOrder = source.customOrder;
     candidate.name = name;
-    candidate.author = BookInfoViewModel.cleanText(analyzer.getString(rule.author, element));
+    candidate.author = BookInfoViewModel.formatBookAuthor(
+      BookInfoViewModel.cleanText(analyzer.getString(rule.author, element)));
     candidate.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind, element));
     candidate.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount, element));
     candidate.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro, element));
@@ -2167,6 +2179,32 @@ export class BookInfoViewModel {
     analyzer.put('baseUrl', pageUrl);
     analyzer.setContent(html, pageUrl);
     return analyzer;
+  }
+
+  /**
+   * 书名展示清洗（对齐上游 BookHelp.formatBookName + AppPattern.nameRegex）。
+   *
+   * 上游正则只有两条，很克制：`\s+作\s*者.*`（尾部「作者：…」）与 `\s+\S+\s+著`（「 xx 著」）。
+   * 之所以不在这里删「最新章节」一类字样：那是换源匹配的事（normalizeName 负责），
+   * 展示层擅自改书名会让用户对不上自己在站点上看到的标题。
+   *
+   * 应用点：详情页字段与搜索结果字段（两处都是"给用户看的原始书名"）。
+   */
+  static formatBookName(raw: string): string {
+    const text: string = raw === null || raw === undefined ? '' : raw;
+    if (text.length === 0) {
+      return '';
+    }
+    return text.replace(DISPLAY_NAME_NOISE, '').trim();
+  }
+
+  /** 作者展示清洗（对齐上游 BookHelp.formatBookAuthor + AppPattern.authorRegex） */
+  static formatBookAuthor(raw: string): string {
+    const text: string = raw === null || raw === undefined ? '' : raw;
+    if (text.length === 0) {
+      return '';
+    }
+    return text.replace(DISPLAY_AUTHOR_NOISE, '').trim();
   }
 
   /** 书名归一：去 HTML / 书名号 / 站点噪声 / 空白与分隔符，转小写 */
