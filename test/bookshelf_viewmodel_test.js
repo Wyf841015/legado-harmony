@@ -69,7 +69,13 @@ function loadEts(file) {
     }
     const target = resolveEts(file, spec);
     if (target === null) {
-      return require(spec);
+      // 系统库/native 模块（@kit.*、libentry.so）在 Node 里加载不到：
+      // 给空对象，让被测模块能加载（用到具体 API 时由它自己的 try/catch 兜住）
+      try {
+        return require(spec);
+      } catch (e) {
+        return {};
+      }
     }
     if (STUBS[target] !== undefined) {
       return STUBS[target];

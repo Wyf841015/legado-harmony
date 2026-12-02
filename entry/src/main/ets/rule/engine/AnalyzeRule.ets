@@ -68,7 +68,6 @@
  *    `getWarnings()`（诊断收集，书源编辑器可直接展示）。
  */
 
-import { router } from '@kit.ArkUI';
 import {
   RuleAnalyzer,
   RuleCombiner,
@@ -83,6 +82,7 @@ import { XPath } from '../xpath/XPath';
 import { XPathNode } from '../xpath/XPath';
 import { JsonPath } from '../jsonpath/JsonPath';
 import { RuleHost } from '../js/interp/RuleHost';
+import { BrowserLauncher } from '../js/BrowserLauncher';
 import { RegexReplaceRule, RegexOutcome, RegexRule, RegexRuleRunner } from '../RegexRule';
 import { SourceVariableStore } from './SourceVariableStore';
 
@@ -1288,21 +1288,19 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   }
 
   /**
-   * 打开前台浏览器让用户登录（`java.startBrowser`）；从规则引擎侧触发，不阻塞求值。
+   * 打开前台浏览器让用户登录（`java.startBrowser`）。
+   *
+   * 走 `BrowserLauncher` 注入而不是直接 import router —— 规则层不能依赖 ArkUI
+   * （否则一批只测规则解析的单测会因为 `Cannot find module '@kit.ArkUI'` 全红，
+   * 后台任务里也没法加载规则引擎）。UI 层在应用启动时注册实现。
    */
   hostOpenBrowser(url: string, title: string): void {
     if (url === null || url === undefined || url.length === 0) {
       return;
     }
-    try {
-      router.pushUrl({
-        url: 'pages/WebViewPage',
-        params: { url: url, title: title === null || title === undefined ? '' : title }
-      }).catch((raw: ESObject): void => {
-        console.warn('[AnalyzeRule] 打开登录页失败: ' + `${raw}`);
-      });
-    } catch (raw) {
-      console.warn('[AnalyzeRule] 打开登录页失败: ' + `${raw}`);
+    const title2: string = (title === null || title === undefined) ? '' : title;
+    if (!BrowserLauncher.open(url, title2)) {
+      this.warn('书源要打开登录页，但当前没有注册浏览器入口（BrowserLauncher 未初始化）');
     }
   }
 
