@@ -207,15 +207,20 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
 /* ═══════════ 3. 容器视觉规格：与底部菜单同一套 ═══════════ */
 
 {
-  const i = rpSrc.indexOf('.width(this.viewportWidth > 0 ? this.viewportWidth - 32 : 320)');
+  // 容器宽度已抽到 ReaderBarAnchor.barWidth()（贴底栏 + 让位改造），
+  // 用 .position({ x: this.aloudBarX() 反查容器起点，比匹配 width 字符串稳。
+  const i = rpSrc.indexOf('.position({ x: this.aloudBarX(), y: this.aloudBarY() })');
   ok(i >= 0, '找到控制条容器');
-  const container = rpSrc.substring(i, i + 1200);
+  // 属性链写在 position 之前，往前取一段覆盖 width / 材质 / 底色 / 投影
+  const container = rpSrc.substring(Math.max(0, i - 1200), i + 120);
   ok(container.indexOf('systemMaterial(') >= 0, '容器有沉浸光感材质');
   ok(container.indexOf('READER_BOTTOM_MENU') >= 0, '材质场景与底栏一致');
   ok(container.indexOf('HMOS_RADIUS_BUTTON') >= 0, '胶囊圆角与底栏一致');
   ok(container.indexOf('0.97') >= 0, '底色 0.97 半透明（低于 0.9 会透字重影）');
   ok(container.indexOf('radius: 20') >= 0, '投影规格与底栏一致');
-  ok(container.indexOf('aloudBarOffsetX') >= 0, '位置接入拖拽偏移');
+  // x/y 已抽到 barAnchor().barX/barY，拖拽偏移在锚点方法里叠加
+  ok(rpSrc.indexOf('return this.barAnchor().barX(this.menuVisible, this.aloudBarCollapsed, this.aloudBarOffsetX)') >= 0,
+    '位置接入拖拽偏移');
 }
 
 /* ═══════════ 4. 拖拽：clamp + 补发 click 保护 ═══════════ */

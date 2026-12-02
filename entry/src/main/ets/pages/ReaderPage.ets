@@ -112,6 +112,10 @@ import {
   MARK_SOLID, MARKING_DEFAULT_COLOR, UNDERLINE_NONE,
   effectToStyle, clipSpansToParagraph, splitByMarkingSpans,
 } from '../core/MarkingModels';
+import {
+  ReaderShrinkDecision, ReaderBarAnchor,
+  READER_BAR_ANIMATION_MS, READER_BAR_WIDE_BREAKPOINT,
+} from '../core/ReaderBarLayout';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -418,6 +422,12 @@ export struct ReaderPage {
   private aloudBarDragEndAt: number = 0;
   /** 是否收纳成一条（只留状态行）；命中率高，默认不收纳 */
   @State private aloudBarCollapsed: boolean = false;
+  /**
+   * 翻页连翻收缩决策（纯逻辑，见 core/ReaderBarLayout.ets）。
+   * 对齐 lxmusic 的「滚动 → 两排↔单排」思路，但触发信号换成 pageIndex：
+   * 真分页下每页 Scroll 都从头显示，onScroll 增量不再是可靠的滚动位置。
+   */
+  private shrinkDecision: ReaderShrinkDecision = new ReaderShrinkDecision();
   /** 朗读倍速（控制条里可调，改动对下一段生效） */
   @State private aloudSpeed: number = 1.0;
   /** 朗读音量（控制条里可调，0~1，改动立即生效） */
@@ -445,7 +455,7 @@ export struct ReaderPage {
   /* 沉浸阅读时顶栏永久隐藏，时间和电量只能靠底栏自己画（参考微信读书的底栏信息条） */
   /* ── 真分页（按官方「阅读器翻页」最佳实践：Stack 三层 + translate） ── */
   @State private pages: Pages = [];
-  @State private pageIndex: number = 0;
+  @State @Watch('onPageIndexChanged') private pageIndex: number = 0;
   /** 续读定位只做一次（视口就绪后触发） */
   private progressRestored: boolean = false;
   /** 翻页后的自动保存定时器（-1 = 没排期） */
@@ -1721,6 +1731,27 @@ export struct ReaderPage {
   }
 
   /** 视口尺寸变化 */
+  /**
+   * 翻页收缩（对齐 lxmusic 的滚动 → 两排↔单排，但用 pageIndex 当信号）。
+   *
+   * 只收朗读条，不收菜单：菜单是用户主动点出来的操作面板，自动收走会打断操作；
+   * 朗读条是"跟着读"的辅助层，连翻 2 页说明用户在专注阅读，收成一条让出正文。
+   * 用户想看全控件点一下 FAB 就能展开，这是 lxmusic「点圆钮回两排」的等价交互。
+   */
+  private onPageIndexChanged(): void {
+    const wide: boolean = this.viewportWidth >= READER_BAR_WIDE_BREAKPOINT;
+    const shouldShrink: boolean = this.shrinkDecision.onPageChanged(this.pageIndex, wide);
+    if (!shouldShrink || !this.aloudActive || this.aloudBarCollapsed) {
+      return;
+    }
+    this.getUIContext().animateTo({
+      duration: READER_BAR_ANIMATION_MS,
+      curve: Curve.FastOutSlowIn,
+    }, (): void => {
+      this.aloudBarCollapsed = true;
+    });
+  }
+
   private onViewportAreaChange(width: number, height: number): void {
     const changed: boolean = Math.abs(width - this.viewportWidth) > 2
       || Math.abs(height - this.viewportHeight) > 2;
@@ -3042,6 +3073,13 @@ export struct ReaderPage {
         return;
       }
       this.aloudPanelOpen = !this.aloudPanelOpen;
+      // 用户主动操作 → 清掉连翻计数，避免刚展开就被下一次翻页收走
+      if (this.aloudPanelOpen) {
+        this.shrinkDecision.reset();
+        if (this.aloudBarCollapsed) {
+          this.aloudBarCollapsed = false;
+        }
+      }
     })
     .gesture(
       PanGesture({ fingers: 1 })
@@ -3064,16 +3102,28 @@ export struct ReaderPage {
     )
   }
 
-  /** 浮动按钮 x（贴右边，可拖） */
-  private fabX(): number {
+  /**
+   * 朗读条锚点（贴底栏 + 菜单让位）。
+   * 每次重算一个轻量对象，纯计算无副作用；放在方法里而不是 @State，
+   * 因为视口/菜单/拖拽任一变化都会触发 build 重跑，不需要额外缓存。
+   */
+  private barAnchor(): ReaderBarAnchor {
     const width: number = this.viewportWidth > 0 ? this.viewportWidth : FALLBACK_VIEWPORT_WIDTH;
-    return width - 56 - 16 + this.fabOffsetX;
+    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
+    // 信息条高度：top 6 + bottom 2 + 字号行高约 16 ≈ 24；菜单面板 = 底栏工具行 + 进度行
+    const infoBar: number = 24;
+    const menuPanel: number = BOTTOM_BAR_HEIGHT + 12;
+    return new ReaderBarAnchor(width, height, this.navInsetVp(), infoBar, menuPanel);
   }
 
-  /** 浮动按钮 y（初始在屏幕下方三分之一处，避开底栏） */
+  /** 浮动按钮 x（贴右边，可拖） */
+  private fabX(): number {
+    return this.barAnchor().fabX(this.fabOffsetX);
+  }
+
+  /** 浮动按钮 y（贴底栏上沿；菜单展开时让出整个面板，收起时只让出信息条） */
   private fabY(): number {
-    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
-    return height * 0.62 + this.fabOffsetY;
+    return this.barAnchor().fabY(this.menuVisible, this.fabOffsetY);
   }
 
   /** 拖出边界后夹回来（不夹会让按钮拖丢，用户找不回来） */
@@ -3088,8 +3138,11 @@ export struct ReaderPage {
     if (this.fabOffsetX < minX) {
       this.fabOffsetX = minX;
     }
-    const minY: number = -height * 0.62 + 60;
-    const maxY: number = height * 0.30;
+    // 纵向相对「贴底栏的初始 y」夹取：上方不越过状态栏，下方不沉到导航条里。
+    // 旧实现按 height*0.62 算，锚点改贴底栏后会把按钮夹回屏幕中下部。
+    const baseY: number = this.barAnchor().fabY(this.menuVisible, 0);
+    const minY: number = 60 - baseY;
+    const maxY: number = height - this.navInsetVp() - 56 - baseY;
     if (this.fabOffsetY > maxY) {
       this.fabOffsetY = maxY;
     }
@@ -3117,6 +3170,9 @@ export struct ReaderPage {
               return;
             }
             this.aloudBarCollapsed = !this.aloudBarCollapsed;
+            if (!this.aloudBarCollapsed) {
+              this.shrinkDecision.reset();
+            }
           })
         this.aloudHeaderButton('close', this.vm.accentColor(), (): void => {
           if (Date.now() - this.aloudBarDragEndAt < 300) {
@@ -3286,7 +3342,7 @@ export struct ReaderPage {
       }
       } // end if (!aloudBarCollapsed)
     }
-    .width(this.viewportWidth > 0 ? this.viewportWidth - 32 : 320)
+    .width(this.aloudBarWidth())
     .padding(this.aloudBarCollapsed ? 10 : 12)
     // 与底部菜单同一套标准：半透明底 + 沉浸光感材质 + 胶囊圆角 + 同规格投影。
     // 底色必须**半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）；
@@ -3297,7 +3353,7 @@ export struct ReaderPage {
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
     .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })
     .clip(true)
-    .position({ x: 16 + this.aloudBarOffsetX, y: this.aloudBarY() })
+    .position({ x: this.aloudBarX(), y: this.aloudBarY() })
   }
 
   /**
@@ -3337,16 +3393,20 @@ export struct ReaderPage {
     .onClick(action)
   }
 
-  /** 控制条 y：按钮上方；空间不够就挪到下面。再叠加用户拖拽的偏移 */
+  /** 控制条 y：贴底栏、优先放按钮上方；空间不够挪到下方。再叠加用户拖拽的偏移 */
   private aloudBarY(): number {
-    const height: number = this.viewportHeight > 0 ? this.viewportHeight : 800;
-    const fab: number = height * 0.62 + this.fabOffsetY;
-    // 收纳态只剩一条标题栏，高度按实际估
-    const barHeight: number = this.aloudBarCollapsed ? 56
-      : (this.sleepPanelVisible ? 300 : 250);
-    const above: number = fab - barHeight - 12;
-    const base: number = above > 80 ? above : fab + 56 + 12;
-    return base + this.aloudBarOffsetY;
+    return this.barAnchor().barY(this.menuVisible, this.aloudBarCollapsed,
+      this.sleepPanelVisible, this.fabOffsetY, this.aloudBarOffsetY);
+  }
+
+  /** 控制条 x：默认贴左；菜单展开且控制条展开时向右让位，避免压住工具行 */
+  private aloudBarX(): number {
+    return this.barAnchor().barX(this.menuVisible, this.aloudBarCollapsed, this.aloudBarOffsetX);
+  }
+
+  /** 控制条宽度：两侧留边，宽屏下不无限拉宽 */
+  private aloudBarWidth(): number {
+    return this.barAnchor().barWidth();
   }
 
   /** 标题栏状态文案：收纳成一条时也要能看出在朗读什么 */
@@ -3380,9 +3440,12 @@ export struct ReaderPage {
     if (this.aloudBarOffsetX < minX) {
       this.aloudBarOffsetX = minX;
     }
-    // 纵向：初始在 fab 附近，允许上下各留出屏幕范围内的一段
-    const minY: number = -height * 0.75 + 80;
-    const maxY: number = height * 0.32;
+    // 纵向相对「贴底栏的初始 y」夹取，保证控制条整条留在屏内。
+    const baseY: number = this.barAnchor().barY(this.menuVisible, this.aloudBarCollapsed,
+      this.sleepPanelVisible, this.fabOffsetY, 0);
+    const barHeight: number = this.barAnchor().barHeight(this.aloudBarCollapsed, this.sleepPanelVisible);
+    const minY: number = 60 - baseY;
+    const maxY: number = height - this.navInsetVp() - barHeight - baseY;
     if (this.aloudBarOffsetY > maxY) {
       this.aloudBarOffsetY = maxY;
     }
