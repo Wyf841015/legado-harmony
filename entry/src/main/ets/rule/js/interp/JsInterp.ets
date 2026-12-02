@@ -23,6 +23,8 @@ import {
 } from './JsValue';
 import { JsBuiltins } from './JsBuiltins';
 import { Codec } from '../../../utils/Codec';
+import { JsFileApi } from '../JsFileApi';
+import { ZipNative } from '../ZipNative';
 import { Crypto } from '../../../utils/Crypto';
 import { RuleHost } from './RuleHost';
 import { HttpProvider } from './HttpProvider';
@@ -1895,6 +1897,81 @@ export class JsInterp {
         return JsValue.ofStr(arg0);
       case 'toNumChapter':
         return JsValue.ofStr(arg0);
+      // ── 文件族（同步 fs.*Sync，字节走 base64）──
+      case 'getFile':
+        // 上游返回 java.io.File；这里给 JSON 快照（属性可读、方法不可调）
+        return JsValue.ofStr(JsFileApi.statJson(arg0));
+      case 'readFile':
+        return JsValue.ofStr(JsFileApi.readBase64(arg0));
+      case 'readTxtFile':
+        return JsValue.ofStr(JsFileApi.readText(arg0, args.length > 1 ? toJsString(args[1]) : ''));
+      case 'deleteFile':
+        return JsValue.ofBool(JsFileApi.delete(arg0));
+      case 'existFile':
+      case 'fileExist':
+        return JsValue.ofBool(JsFileApi.exists(arg0));
+      case 'getTxtInFolder':
+        return JsValue.ofStr(JsFileApi.txtInFolder(arg0));
+      // ── 压缩包族（NDK zlib 同步解，cpp/zip_reader.cpp）──
+      case 'unzipFile': {
+        // 上游返回解压目录路径；这里解到 <zip所在目录>/<zip文件名>/ 并返回该目录
+        const dest: string = JsInterp.unzipDestOf(arg0);
+        if (dest.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const count: number = ZipNative.extractAll(arg0, dest);
+        return JsValue.ofStr(count > 0 ? dest : '');
+      }
+      case 'getZipStringContent':
+      case 'getTxtFileInZip': {
+        // getZipStringContent(zipPath[, entryName])：不给条目名就取包里第一个 txt/文本
+        const zipPath: string = arg0;
+        let entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        if (entryName.length === 0) {
+          entryName = ZipNative.firstEntryOf(zipPath, ['.txt', '.html', '.htm', '.json', '.md']);
+        }
+        const b64: string = ZipNative.readEntryBase64(zipPath, entryName);
+        if (b64.length === 0) {
+          return JsValue.ofStr('');
+        }
+        return JsValue.ofStr(Codec.utf8String(Codec.base64DecodeBytes(b64)));
+      }
+      case 'getZipByteArrayContent': {
+        // 上游返回 ByteArray；这里给数字数组（与 strToBytes 一致）
+        const zipPath: string = arg0;
+        let entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        if (entryName.length === 0) {
+          entryName = ZipNative.firstEntryOf(zipPath, ['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+        }
+        const bytes: Uint8Array = Codec.base64DecodeBytes(ZipNative.readEntryBase64(zipPath, entryName));
+        const arr: JsValue[] = [];
+        for (let i: number = 0; i < bytes.length; i++) {
+          arr.push(JsValue.ofNum(bytes[i]));
+        }
+        return JsValue.ofArray(arr);
+      }
+      case 'zipFileList':
+        return JsValue.ofStr(JSON.stringify(ZipNative.list(arg0)));
+      case 'unrarFile':
+      case 'getRarStringContent':
+      case 'getRarByteArrayContent':
+        // 上游靠 junrar；鸿蒙侧没有可用的 RAR 解码库，明确报错好过静默返回空
+        throw new JsEvalError(
+          `java.${method}() 需要 RAR 解码能力，本工程未内置（上游用 junrar）；` +
+          'RAR 格式的书源请改用 zip 资源或直接给出 http 地址');
+      case 'importScript':
+        throw new JsEvalError(
+          `java.${method}() 需要把外部脚本载入当前作用域，同步解释器没有这个能力；` +
+          '请把脚本内容内联到规则里');
+      case 'writeTxtFile':
+        // 上游没有这个；书源里偶见，按同样语义支持（写文本）
+        return JsValue.ofBool(JsFileApi.writeBytes(arg0,
+          Codec.utf8Bytes(args.length > 1 ? toJsString(args[1]) : '')));
+      case 'downloadFile':
+        return this.javaDownloadFile(args);
+      case 'cacheFile':
+        // 上游 cacheFile(url[, saveTime]) 是带过期时间的下载缓存；这里等价于下载到缓存目录
+        return this.javaDownloadFile(args);
       // ── 补齐上游其余 java.* 里能纯逻辑实现的部分 ──
       case 'base64DecodeToByteArray': {
         // 上游返回 ByteArray；这里按既有约定（strToBytes / hexDecodeToByteArray）
@@ -2119,6 +2196,77 @@ export class JsInterp {
         return this.javaAjaxAll(args);
       default:
         throw new JsEvalError(`不支持的 java 方法：java.${method}()`);
+    }
+  }
+
+  /**
+   * `java.downloadFile(url)` / `java.downloadFile(content, url)` / `java.cacheFile(url)`。
+   *
+   * 上游是同步阻塞下载并返回落盘路径；这里走 native 同步 HTTP（`syncGetBytes`），
+   * 已取到内容时直接把内容写盘（`downloadFile(content, url)` 那种重载）。
+   * 失败返回空串（书源会自行判断路径为空）。
+   * 过期时间（cacheFile 的第二个参数）没有实现 —— 缓存目录由系统清理，语义上够用。
+   */
+  private javaDownloadFile(args: JsValue[]): JsValue {
+    if (args.length === 0) {
+      return JsValue.ofStr('');
+    }
+    const first: string = toJsString(args[0]).trim();
+    if (first.length === 0) {
+      return JsValue.ofStr('');
+    }
+    // 两个参数的形态：downloadFile(content, url) —— 内容已在手上，直接写盘
+    if (args.length > 1) {
+      const url: string = toJsString(args[1]).trim();
+      const name: string = JsInterp.fileNameOfUrl(url);
+      return JsValue.ofStr(JsFileApi.saveToCache(name, Codec.utf8Bytes(first)));
+    }
+    // 一个参数：url，同步取字节
+    const impl: HttpProvider | null = this.http;
+    if (impl === null || !(first.startsWith('http://') || first.startsWith('https://'))) {
+      return JsValue.ofStr('');
+    }
+    const bytes: Uint8Array | null = impl.syncGetBytes(first, [], 60000);
+    if (bytes === null || bytes.length === 0) {
+      return JsValue.ofStr('');
+    }
+    return JsValue.ofStr(JsFileApi.saveToCache(JsInterp.fileNameOfUrl(first), bytes));
+  }
+
+  /**
+   * `java.unzipFile` 的解压目标目录：`<zip 所在目录>/<zip 文件名去扩展名>/`。
+   * 上游解到临时目录并返回之；这里放在 zip 旁边，书源后续用 getTxtInFolder 读也直观。
+   */
+  private static unzipDestOf(zipPath: string): string {
+    const path: string = zipPath.trim();
+    if (path.length === 0) {
+      return '';
+    }
+    const slash: number = path.lastIndexOf('/');
+    const dir: string = slash >= 0 ? path.substring(0, slash) : '';
+    let name: string = slash >= 0 ? path.substring(slash + 1) : path;
+    const dot: number = name.lastIndexOf('.');
+    if (dot > 0) {
+      name = name.substring(0, dot);
+    }
+    if (name.length === 0) {
+      name = 'unzip';
+    }
+    return dir.length === 0 ? name : `${dir}/${name}`;
+  }
+
+  /** 从 URL 里取文件名（去查询串；没有就用时间戳） */
+  private static fileNameOfUrl(url: string): string {
+    const noQuery: string = url.split('?')[0];
+    const idx: number = noQuery.lastIndexOf('/');
+    const name: string = idx >= 0 ? noQuery.substring(idx + 1) : '';
+    if (name.length === 0) {
+      return `js_${Date.now()}.bin`;
+    }
+    try {
+      return decodeURIComponent(name);
+    } catch (raw) {
+      return name;
     }
   }
 

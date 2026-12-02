@@ -32,6 +32,7 @@ add_library(entry SHARED
     napi_init.cpp
     sync_http.cpp
     tls_http.cpp
+    zip_reader.cpp
     probe.cpp)
 
 target_link_libraries(entry PUBLIC libace_napi.z.so)
@@ -43,3 +44,7 @@ if(MBEDTLS_AVAILABLE)
 endif()
 
 target_link_libraries(entry PUBLIC dl)
+
+# zlib：NDK sysroot 自带（native/sysroot/usr/lib/<arch>/libz.so），
+# 用来做同步 raw-inflate —— @ohos.zlib 的解压全是异步 Promise，同步求值里用不了。
+target_link_libraries(entry PUBLIC z)

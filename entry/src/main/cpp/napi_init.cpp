@@ -12,6 +12,7 @@
 #include "napi/native_api.h"
 #include "probe.h"
 #include "sync_http.h"
+#include "zip_reader.h"
 #include "tls_http.h"
 
 namespace {
@@ -164,6 +165,112 @@ napi_value SyncRequestBase64Napi(napi_env env, napi_callback_info info) {
 
 }  // namespace
 
+
+namespace {
+
+// zip 读取结果要过 JS 字符串边界：二进制先转 base64（与 syncRequestBase64 同一套约定）
+std::string Base64EncodeForZip(const std::string& input) {
+  static const char* kTable =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve(((input.size() + 2) / 3) * 4);
+  size_t i = 0;
+  while (i + 3 <= input.size()) {
+    uint32_t v = (static_cast<uint8_t>(input[i]) << 16) |
+                 (static_cast<uint8_t>(input[i + 1]) << 8) |
+                 static_cast<uint8_t>(input[i + 2]);
+    out.push_back(kTable[(v >> 18) & 0x3F]);
+    out.push_back(kTable[(v >> 12) & 0x3F]);
+    out.push_back(kTable[(v >> 6) & 0x3F]);
+    out.push_back(kTable[v & 0x3F]);
+    i += 3;
+  }
+  if (i + 1 == input.size()) {
+    uint32_t v = static_cast<uint8_t>(input[i]) << 16;
+    out.push_back(kTable[(v >> 18) & 0x3F]);
+    out.push_back(kTable[(v >> 12) & 0x3F]);
+    out.append("==");
+  } else if (i + 2 == input.size()) {
+    uint32_t v = (static_cast<uint8_t>(input[i]) << 16) |
+                 (static_cast<uint8_t>(input[i + 1]) << 8);
+    out.push_back(kTable[(v >> 18) & 0x3F]);
+    out.push_back(kTable[(v >> 12) & 0x3F]);
+    out.push_back(kTable[(v >> 6) & 0x3F]);
+    out.push_back('=');
+  }
+  return out;
+}
+
+// 取第 idx 个字符串参数（没有给空串）
+std::string ArgString(napi_env env, napi_value* args, size_t argc, size_t idx) {
+  if (idx >= argc || args[idx] == nullptr) return std::string();
+  size_t len = 0;
+  if (napi_get_value_string_utf8(env, args[idx], nullptr, 0, &len) != napi_ok) {
+    return std::string();
+  }
+  std::string out(len, '\0');
+  napi_get_value_string_utf8(env, args[idx], &out[0], len + 1, &len);
+  out.resize(len);
+  return out;
+}
+
+// zipList(path) → JSON 数组文本（条目名）
+napi_value ZipListNapi(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+  std::string path = ArgString(env, args, argc, 0);
+  std::string err;
+  std::vector<std::string> names = legado::ZipListEntries(path, &err);
+  std::string json = "[";
+  for (size_t i = 0; i < names.size(); ++i) {
+    if (i > 0) json.push_back(',');
+    json.push_back('"');
+    for (char c : names[i]) {
+      if (c == '"' || c == '\\') json.push_back('\\');
+      if (c == '\n') {
+        json += "\\n";
+      } else {
+        json.push_back(c);
+      }
+    }
+    json.push_back('"');
+  }
+  json.push_back(']');
+  return MakeString(env, json);
+}
+
+// zipReadEntry(path, entryName) → base64（失败空串）
+napi_value ZipReadEntryNapi(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2] = {nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+  std::string path = ArgString(env, args, argc, 0);
+  std::string name = ArgString(env, args, argc, 1);
+  std::string out;
+  std::string err;
+  if (!legado::ZipReadEntry(path, name, &out, &err)) {
+    return MakeString(env, "");
+  }
+  return MakeString(env, Base64EncodeForZip(out));
+}
+
+// zipExtractAll(path, destDir) → 解出的文件数（0 表示失败）
+napi_value ZipExtractAllNapi(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2] = {nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+  std::string path = ArgString(env, args, argc, 0);
+  std::string dest = ArgString(env, args, argc, 1);
+  std::string err;
+  int count = legado::ZipExtractAll(path, dest, &err);
+  napi_value out = nullptr;
+  napi_create_int32(env, count, &out);
+  return out;
+}
+
+}  // namespace
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor desc[] = {
       {"probeLibraries", nullptr, ProbeLibrariesNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -171,6 +278,10 @@ static napi_value Init(napi_env env, napi_value exports) {
       {"tlsCompiledIn", nullptr, TlsCompiledInNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"syncRequest", nullptr, SyncRequestNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"syncRequestBase64", nullptr, SyncRequestBase64Napi, nullptr, nullptr, nullptr, napi_default,
+       nullptr},
+      {"zipList", nullptr, ZipListNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"zipReadEntry", nullptr, ZipReadEntryNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"zipExtractAll", nullptr, ZipExtractAllNapi, nullptr, nullptr, nullptr, napi_default,
        nullptr},
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
