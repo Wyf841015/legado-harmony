@@ -962,3 +962,72 @@ FAB 点击落到正文翻页层（`[TURN] tap zone=2`）与朗读章末停止是
 
 11 张真机截图存于仓库外：`D:\HarmonyOS\Workspace\verify-evidence\legado-harmony-20261202\`
 （reader-initial / reader-menu / reader-aloud-on / reader-shrunk-after-flip / reader-after-drag 等）。
+
+---
+
+## 17. 朗读控制条图标与 FAB 收起/展开（2026-12-02 第二轮真机）
+
+### 17.1 用户报告
+
+1. 浮动按钮点不动了：不能再收起/展开朗读控制条。
+2. 图标显示错误：下一首图标过小且没有居中，要求全面审查。
+
+### 17.2 根因与修复
+
+**问题 1：FAB 退化成"只能展开"**
+§16 的修复把 FAB onClick 改成了无条件 `panelOpen = true; collapsed = false`，
+解决了误关，却丢掉了用户要的收起能力。改为三态分支：
+
+| 当前态 | 点 FAB 后 |
+|---|---|
+| 关闭态 `panelOpen=false` | 打开并展开 |
+| 收缩态 `collapsed=true`（panelOpen 仍为 true） | 展开（**不能**取反 panelOpen） |
+| 展开态 | 收成一条（不是关闭，FAB 还在才可再展开） |
+
+三态都 `shrinkDecision.reset()`，避免刚展开就被连翻收走。
+
+**问题 2：Path 兜底图标尺寸/位置错**
+`HarmonyIcon.ets` 的 Path 分支把 24×24 的 commands 画在只有 `iconSize`(16~20vp)
+宽高的组件里，`skip_next` 缩成几个 vp 的小点、`expand_less` 变成横杠，
+`drag_handle` 三条横线只剩一条。原注释称这四个 Material 名"在 HarmonyOS 7
+符号资源里不保证存在"——查 `DevEcoStudio/sdk/.../id_defined.json`（4042 个符号）
+确认 HarmonyOS **原生命名**确实有，改走 SymbolGlyph：
+
+| HIcon name | 映射的 sys.symbol |
+|---|---|
+| `skip_previous` | `backward_end_fill` |
+| `skip_next` | `forward_end_fill` |
+| `expand_more` | `chevron_down` |
+| `expand_less` | `chevron_up` |
+| `drag_handle` | `line_3_horizontal` |
+
+ICON_PATHS 里的路径保留作兜底，但不再被这五个名字使用。
+
+### 17.3 真机逐项结果（设备 4DT0224C18033421）
+
+| 项 | 结果 |
+|---|---|
+| 图标外观 | **通过**——上一首/下一首是清晰的三角+竖线且居中，拖拽把手三条横线、收起箭头为 `⌃`、关闭叉号均正常。截图 `icon-before.png`（修复前：小点/横杠）→ `icon-after.png`（修复后） |
+| 展开态点 FAB | **通过**——控制条从「已暂停 + 语速/音量」收成「已暂停」一条 |
+| 收缩态点 FAB | **通过**——再点一次恢复完整控制条（语速/音量重现） |
+| 关闭态点 FAB | **不适用**——`stopReadAloud()` 会同时隐藏 FAB，UI 上不存在"关闭态还能点 FAB"，重开须走底栏「朗读」 |
+
+**重要认知纠正**：§16 真机验收中"点 FAB 后控制条消失"的判定是**坐标误判**。
+细条态标题栏有两个 32vp 按钮：收起 `(988,2280)`、关闭 `(1116,2280)`，
+FAB 实际在 `(1111,2513)`。当时点的 `(1116,2280)` 是**关闭按钮**，不是 FAB。
+§16 对"取反 panelOpen 会误关"的代码分析成立（真 FAB 确实会触发），
+但那次真机现象并非由它造成。本次先用暂停态消除朗读生命周期干扰，再按
+动态 dump 定位真 FAB，才拿到稳定结论。
+
+### 17.4 测试与构建
+
+- `reader_aloud_bar_test.js` **87/87**：新增 SDK 符号清单核对（五个映射目标必须在
+  `id_defined.json` 中存在）、FAB 三态分支断言（禁止取反 panelOpen、禁止直接关闭）
+- `reader_bar_layout_test.js` 47/47；全量 86 文件 / 6259 通过 / 4 失败
+  —— 仍是拉取时的既有基线，零新增回归
+- 带自动签名 `assembleHap` BUILD SUCCESSFUL；装机 updateTime `1796180681508`
+
+### 17.5 证据截图
+
+`D:\HarmonyOS\Workspace\verify-evidence\legado-harmony-20261202\`：
+`icon-before.png`、`icon-after.png`、`fab-toggle-after.png`、`fab-reopen.png`。

@@ -3072,12 +3072,19 @@ export struct ReaderPage {
       if (Date.now() - this.fabDragEndAt < 300) {
         return;
       }
-      // 点 FAB 的语义是「展开控制条」，不是「切换开关」：
-      // 收缩态时 aloudPanelOpen 仍为 true、只是 aloudBarCollapsed=true，
-      // 若按 !aloudPanelOpen 处理会把控制条整个关掉（真机 12-02 实测）。
-      // 因此无论当前是关闭态还是收缩态，都强制恢复到完整展开。
-      this.aloudPanelOpen = true;
-      this.aloudBarCollapsed = false;
+      // FAB 是控制条的收起/展开开关，但必须区分三态，不能简单取反 panelOpen：
+      //   关闭态(panelOpen=false)  → 展开
+      //   收缩态(collapsed=true)   → 展开（此时 panelOpen 仍为 true，
+      //                               取反会把整个控制条关掉，真机 12-02 踩过）
+      //   展开态                   → 收成一条（不是关闭，FAB 还在才能再次展开）
+      if (!this.aloudPanelOpen) {
+        this.aloudPanelOpen = true;
+        this.aloudBarCollapsed = false;
+      } else if (this.aloudBarCollapsed) {
+        this.aloudBarCollapsed = false;
+      } else {
+        this.aloudBarCollapsed = true;
+      }
       // 用户主动操作 → 清掉连翻计数，避免刚展开就被下一次翻页收走
       this.shrinkDecision.reset();
     })

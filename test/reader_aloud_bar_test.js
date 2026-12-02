@@ -12,7 +12,8 @@
  * 本测试是静态断言 —— 控制条的状态（拖拽偏移 / 收纳）与 UI 强耦合，
  * 无法在 Node 里真跑，但以下几类改回去就会坏的东西必须锁住：
  *   1. 图标不能退回 emoji 字符（字号/基线跟系统字体走，深浅色不一致）
- *   2. 新加的图标**不能**进 SYMBOL_MAP —— 引用不存在的 sys.symbol 会构建期失败
+ *   2. 五个新图标必须映射到 SDK 中**确实存在**的 HarmonyOS 原生 sys.symbol
+ *      （真机 12-02 证实 Path 兜底会小到看不清；Material 命名不存在，要用原生命名）
  *   3. 容器必须保留沉浸材质 + 胶囊圆角 + 半透明底（去掉任一项就退回「实色板」）
  *   4. 拖拽必须保留 clamp 与「拖完忽略补发的 click」这两道保护
  *   5. 收纳态必须真的把中间控件整段隐藏，且停止朗读时复位
@@ -137,7 +138,7 @@ function parseSymbolNames(src) {
 const ICON_NAMES = parseIconPaths(iconSrc);
 const SYMBOL_NAMES = parseSymbolNames(iconSrc);
 
-/* ═══════════ 1. 新图标：路径存在，但不映射到 sys.symbol ═══════════ */
+/* ═══════════ 1. 朗读图标：路径保留兜底，但必须映射到真实 sys.symbol ═══════════ */
 
 {
   const needed = ['skip_previous', 'skip_next', 'expand_more', 'expand_less',
@@ -159,11 +160,33 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
     ok(len > 10, `图标 ${name} 的路径长度足够`, String(len));
   }
 
-  // 关键：这几个名字在 HarmonyOS 7 的符号资源里不保证存在，
-  // 一旦加进 SYMBOL_MAP，构建期就会因缺失资源失败
-  for (const name of ['skip_previous', 'skip_next', 'expand_more', 'expand_less', 'drag_handle']) {
-    eq(SYMBOL_NAMES.has(name), false,
-      `${name} 不得映射 sys.symbol（必须走 Path 兜底）`);
+  // 真机 12-02：Path 分支按 24×24 绝对坐标绘制，组件宽高却只有 16~20vp，
+  // skip_next 缩成几个 vp 的小点、expand_less 变成横杠。改为映射到 SDK
+  // 清单里确实存在的 HarmonyOS 原生符号名（不是 Material 命名）。
+  const SYMBOL_TARGETS = {
+    skip_previous: 'backward_end_fill',
+    skip_next: 'forward_end_fill',
+    expand_more: 'chevron_down',
+    expand_less: 'chevron_up',
+    drag_handle: 'line_3_horizontal',
+  };
+  for (const name of Object.keys(SYMBOL_TARGETS)) {
+    const target = SYMBOL_TARGETS[name];
+    ok(SYMBOL_NAMES.has(name), `${name} 已映射 sys.symbol（不再走 Path）`);
+    ok(iconSrc.indexOf("SYMBOL_MAP.set('" + name + "', $r('sys.symbol." + target + "'))") >= 0,
+      `${name} 映射到 sys.symbol.${target}`);
+  }
+
+  // 映射目标必须在 DevEco SDK 符号清单中真实存在，否则构建期就会失败。
+  // SDK 装在别的盘时跳过这一层（源码映射断言仍在）。
+  const sdkCatalog = 'D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/toolchains/id_defined.json';
+  if (fs.existsSync(sdkCatalog)) {
+    const catalog = JSON.parse(fs.readFileSync(sdkCatalog, 'utf8'));
+    const sdkSymbols = new Set(catalog.record.filter(r => r.type === 'symbol').map(r => r.name));
+    for (const name of Object.keys(SYMBOL_TARGETS)) {
+      ok(sdkSymbols.has(SYMBOL_TARGETS[name]),
+        `sys.symbol.${SYMBOL_TARGETS[name]} 在 SDK 符号清单中存在`);
+    }
   }
 
   // 已在用的系统符号保持映射
@@ -294,19 +317,25 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
   ok(body.indexOf('ALOUD_BTN_SIZE') >= 0, '按钮用常量而不是魔法数字');
 }
 
-/* ═══════════ 8. 点 FAB 必须「展开」而非「切换」（真机 12-02 回归） ═══════════ */
+/* ═══════════ 8. 点 FAB 必须三态切换：关→开、收缩→展开、展开→收缩 ═══════════ */
 
 {
   // 收缩态下 aloudPanelOpen 仍为 true，只是 aloudBarCollapsed=true。
-  // 若 FAB 用 !aloudPanelOpen 切换，会把控制条整个关掉 —— 真机实测过。
+  // 不能对 panelOpen 取反（真机实测会把控制条整个关掉），
+  // 但上一版「无条件展开」又丢掉了用户要的收起能力 —— 必须按三态分别处理。
   const fabClickStart = rpSrc.indexOf('.position({ x: this.fabX(), y: this.fabY() })');
   ok(fabClickStart >= 0, '找到 FAB 定位');
-  const fabClick = rpSrc.substring(fabClickStart, fabClickStart + 900);
-  ok(fabClick.indexOf('this.aloudPanelOpen = true') >= 0, '点 FAB 强制设 panelOpen=true（不是取反）');
-  ok(fabClick.indexOf('this.aloudBarCollapsed = false') >= 0, '点 FAB 强制展开收缩条');
+  const fabClick = rpSrc.substring(fabClickStart, fabClickStart + 1400);
+  ok(fabClick.indexOf('if (!this.aloudPanelOpen)') >= 0, '关闭态分支存在');
+  ok(fabClick.indexOf('else if (this.aloudBarCollapsed)') >= 0, '收缩态分支存在');
+  ok(fabClick.indexOf('this.aloudBarCollapsed = true') >= 0, '展开态点 FAB 收成一条');
+  ok(fabClick.indexOf('this.aloudBarCollapsed = false') >= 0, '收缩态/关闭态点 FAB 展开');
+  ok(fabClick.indexOf('this.aloudPanelOpen = true') >= 0, '关闭态点 FAB 打开控制条');
   ok(fabClick.indexOf('this.shrinkDecision.reset()') >= 0, '点 FAB 清连翻计数');
   ok(fabClick.indexOf('this.aloudPanelOpen = !this.aloudPanelOpen') < 0,
     '不能退回取反式切换（收缩态会把控制条关掉）');
+  ok(fabClick.indexOf('this.aloudPanelOpen = false') < 0,
+    'FAB 不能直接关闭控制条（否则没有入口再打开）');
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);

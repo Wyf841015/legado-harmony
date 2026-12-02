@@ -50,10 +50,14 @@ ICON_PATHS.set('check', 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z');
 ICON_PATHS.set('mail', 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z');
 ICON_PATHS.set('download', 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z');
 ICON_PATHS.set('audio', 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z');
-// ── 播报控制条用（Material Symbols 24×24 标准路径）──
-// 刻意**不**加进 SYMBOL_MAP：skip_previous / skip_next / chevron_up / chevron_down
-// 在 HarmonyOS 7 的符号资源里名字不保证存在，引用缺失的 sys.symbol 会在构建期失败。
-// 走 Path 兜底是确定能用的。
+// ── 播报控制条用（Material Symbols 24×24 标准路径，仅作 Path 兜底）──
+// 这五个名字早先刻意不进 SYMBOL_MAP，理由是「Material 命名在 HarmonyOS 7 符号资源里
+// 不保证存在」。真机 12-02 证明该判断的代价：Path 分支按 24×24 绝对坐标画、
+// 组件却只给 iconSize(16~20) 的宽高，skip_next 实际只有几个 vp 大且视觉偏移。
+// 现已在下方 SYMBOL_MAP 映射到 HarmonyOS 原生命名（backward_end_fill /
+// forward_end_fill / chevron_up / chevron_down / line_3_horizontal，均在
+// DevEco SDK 的 id_defined.json 中核实存在），走 SymbolGlyph 正常渲染。
+// Path 定义保留，供尚未映射系统符号的场景兜底。
 ICON_PATHS.set('skip_previous', 'M6 6h2v12H6zm3.5 6l8.5 6V6z');
 ICON_PATHS.set('skip_next', 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z');
 ICON_PATHS.set('expand_more', 'M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z');
@@ -114,6 +118,13 @@ SYMBOL_MAP.set('check', $r('sys.symbol.checkmark'));
 SYMBOL_MAP.set('download', $r('sys.symbol.arrow_down_circle'));
 SYMBOL_MAP.set('audio', $r('sys.symbol.speaker_wave_2'));
 SYMBOL_MAP.set('image', $r('sys.symbol.ohos_photo'));
+// 朗读控制条五个图标：用 HarmonyOS 原生命名，不要沿用 Material 名去 $r
+// （sys.symbol.skip_next 之类不存在，会构建期失败）。
+SYMBOL_MAP.set('skip_previous', $r('sys.symbol.backward_end_fill'));
+SYMBOL_MAP.set('skip_next', $r('sys.symbol.forward_end_fill'));
+SYMBOL_MAP.set('expand_more', $r('sys.symbol.chevron_down'));
+SYMBOL_MAP.set('expand_less', $r('sys.symbol.chevron_up'));
+SYMBOL_MAP.set('drag_handle', $r('sys.symbol.line_3_horizontal'));
 
 /** 该图标是否有对应的系统符号（没有则退回矢量路径） */
 export function hasSymbol(name: string): boolean {
