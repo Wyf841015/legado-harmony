@@ -26,6 +26,17 @@ struct SyncRequestOptions {
  */
 std::string SyncRequest(const SyncRequestOptions& opt);
 
+/**
+ * 同步取**原始字节**：与 SyncRequest 走同一条链路，但响应体以 base64 回传。
+ *
+ * 为什么需要它：SyncRequest 的返回值经 napi_create_string_utf8 交给 JS，
+ * 二进制内容（字体 / 图片 / 压缩包）在这里就被破坏了。base64 是 ASCII，
+ * 过 UTF-8 边界不会变形，JS 侧再解回 Uint8Array 即可。
+ *
+ * 约定与 SyncRequest 一致：失败返回 "[synchttp] " 前缀的可读错误串，空响应体返回空串。
+ */
+std::string SyncRequestBase64(const SyncRequestOptions& opt);
+
 /** 系统有没有可用的 libcurl（决定 HTTPS 能不能走） */
 bool CurlAvailable();
 

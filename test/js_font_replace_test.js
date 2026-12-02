@@ -163,6 +163,51 @@ async function main() {
     '传进来的不是 handle → 原样返回');
   eq(run("java.replaceFont('', null, null, false)"), '', '空文本 → 空');
 
+  /* ═══ 5. 远端字体：经注入的 HttpProvider.syncGetBytes 取字节 ═══ */
+  console.log('\n── 5. 远端字体（native 同步取字节通路）──');
+
+  // 假 HttpProvider：只实现解释器用到的四个方法，并记录调用
+  const makeProvider = (bytes) => {
+    const calls = [];
+    return {
+      calls,
+      available() {
+        return true;
+      },
+      syncGet(url) {
+        calls.push(['syncGet', url]);
+        return 'NOT-A-FONT';
+      },
+      syncPost(url) {
+        calls.push(['syncPost', url]);
+        return '';
+      },
+      syncGetBytes(url) {
+        calls.push(['syncGetBytes', url]);
+        return bytes;
+      },
+    };
+  };
+
+  if (REAL_FONT.length > 0) {
+    const fontBytes = new Uint8Array(fs.readFileSync(REAL_FONT));
+    const provider = makeProvider(fontBytes);
+    const remote = interp.evalJsSync(
+      "var f1 = java.queryTTF('https://example.com/f.ttf');"
+      + "var f2 = java.queryTTF('https://example.com/f.ttf');"
+      + "f1 == null ? 'null' : java.replaceFont('Hello 世界', f1, f2, false)",
+      new Map(), null, provider);
+    eq(remote, 'Hello 世界', '远端字体育 handle 且 replaceFont 恒等');
+    ok(provider.calls.length >= 1 && provider.calls[0][0] === 'syncGetBytes',
+      '远端字体走 syncGetBytes（不是文本 syncGet）', JSON.stringify(provider.calls));
+    eq(provider.calls[0][1], 'https://example.com/f.ttf', '请求的正是字体地址');
+
+    // 取不到字节 → null，不抛异常、不返回空字体
+    const nullProvider = makeProvider(null);
+    eq(interp.evalJsSync("var f = java.queryTTF('https://example.com/x.ttf'); f == null ? 'null' : 'handle'",
+      new Map(), null, nullProvider), 'null', 'syncGetBytes 返回 null → queryTTF 返回 null');
+  }
+
   finish();
 }
 

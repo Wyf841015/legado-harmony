@@ -106,7 +106,29 @@ napi_value CurlAvailableNapi(napi_env env, napi_callback_info info) {
   return out;
 }
 
-// syncRequest(options)
+// 把 JS 传进来的 options 对象填进 C++ 结构（syncRequest / syncRequestBase64 共用）
+bool FillSyncOptions(napi_env env, napi_value arg, legado::SyncRequestOptions* opt) {
+  if (arg == nullptr) {
+    return false;
+  }
+  opt->url = GetStrProp(env, arg, "url");
+  if (opt->url.empty()) {
+    return false;
+  }
+  const std::string method = GetStrProp(env, arg, "method");
+  if (!method.empty()) {
+    opt->method = method;
+  }
+  opt->body = GetStrProp(env, arg, "body");
+  opt->userAgent = GetStrProp(env, arg, "userAgent");
+  opt->cookie = GetStrProp(env, arg, "cookie");
+  opt->referer = GetStrProp(env, arg, "referer");
+  opt->headers = GetStrArrayProp(env, arg, "headers");
+  opt->timeoutMs = GetIntProp(env, arg, "timeoutMs", 15000);
+  return true;
+}
+
+// syncRequest(options) —— 响应体按 UTF-8 文本交给 JS（书源 @js 里的 java.ajax 走这条）
 napi_value SyncRequestNapi(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value args[1] = {nullptr};
@@ -115,21 +137,29 @@ napi_value SyncRequestNapi(napi_env env, napi_callback_info info) {
     return MakeString(env, "[synchttp] 缺少参数");
   }
   legado::SyncRequestOptions opt;
-  opt.url = GetStrProp(env, args[0], "url");
-  if (opt.url.empty()) {
+  if (!FillSyncOptions(env, args[0], &opt)) {
     return MakeString(env, "[synchttp] url 为空");
   }
-  const std::string method = GetStrProp(env, args[0], "method");
-  if (!method.empty()) {
-    opt.method = method;
-  }
-  opt.body = GetStrProp(env, args[0], "body");
-  opt.userAgent = GetStrProp(env, args[0], "userAgent");
-  opt.cookie = GetStrProp(env, args[0], "cookie");
-  opt.referer = GetStrProp(env, args[0], "referer");
-  opt.headers = GetStrArrayProp(env, args[0], "headers");
-  opt.timeoutMs = GetIntProp(env, args[0], "timeoutMs", 15000);
   return MakeString(env, legado::SyncRequest(opt));
+}
+
+// syncRequestBase64(options) —— 响应体以 base64 回传
+//
+// 给二进制内容用（字体/图片/压缩包）：SyncRequest 走 napi_create_string_utf8，
+// TTF 里的 0x80 以上字节会被替换成 U+FFFD，字体解析必然失败。
+// base64 是纯 ASCII，过 JS 字符串边界不变形。
+napi_value SyncRequestBase64Napi(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+  if (argc < 1 || args[0] == nullptr) {
+    return MakeString(env, "[synchttp] 缺少参数");
+  }
+  legado::SyncRequestOptions opt;
+  if (!FillSyncOptions(env, args[0], &opt)) {
+    return MakeString(env, "[synchttp] url 为空");
+  }
+  return MakeString(env, legado::SyncRequestBase64(opt));
 }
 
 }  // namespace
@@ -140,6 +170,8 @@ static napi_value Init(napi_env env, napi_value exports) {
       {"curlAvailable", nullptr, CurlAvailableNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"tlsCompiledIn", nullptr, TlsCompiledInNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"syncRequest", nullptr, SyncRequestNapi, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"syncRequestBase64", nullptr, SyncRequestBase64Napi, nullptr, nullptr, nullptr, napi_default,
+       nullptr},
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
   return exports;

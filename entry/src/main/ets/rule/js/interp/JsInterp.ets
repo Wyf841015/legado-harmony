@@ -77,6 +77,24 @@ function extractFontBase64(spec: string): string {
   return text.replace(/\s+/g, '');
 }
 
+/**
+ * 字体 spec → 缓存键。
+ *
+ * 不用 Crypto.digestHex：那玩意依赖 native 加密库，在 Node 单测里不可用；
+ * 早先的回退方案 `len`+长度会**撞键**（两个长度相同的字体 URL 会命中同一份缓存，
+ * 实测把"取不到字体"错判成"取到了"）。
+ * FNV-1a 32 位纯算术实现，字体串（base64 几百 KB / URL 几十字节）足够用，
+ * 再拼上长度进一步降低碰撞概率。
+ */
+function ttfSpecKey(spec: string): string {
+  let hash: number = 0x811c9dc5;
+  for (let i = 0; i < spec.length; i++) {
+    hash ^= spec.charCodeAt(i) & 0xff;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${spec.length}:${hash.toString(16)}`;
+}
+
 /** 造一个字体 handle（JsValue 对象，只带 __ttf 键） */
 function makeTtfHandle(key: string): JsValue {
   const obj: Map<string, JsValue> = new Map<string, JsValue>();
@@ -1949,30 +1967,35 @@ export class JsInterp {
   /**
    * java.queryTTF(spec) —— 解析字体，返回可传给 replaceFont 的 handle。
    *
-   * spec 支持：`data:font/ttf;base64,...` 与裸 base64（页面内嵌字体的两种常见形态）。
-   * 远端 URL 返回 null 并打日志（原因见文件头 TTF_DECODERS 注释）。
-   * 解析失败同样返回 null —— 与上游一致（QueryTTF 解析不出来就返回 null，
-   * 书源里 `if (f1 && f2)` 会跳过，不会把乱码当成功写进正文）。
+   * spec 支持三种形态：
+   *   · `data:font/ttf;base64,...` / 裸 base64 —— 页面内嵌字体（很多站点的做法）
+   *   · http(s) 地址 —— 基准字体（上游书源的 `java.queryTTF("https://.../SourceHanSansCN.ttf")`）
+   *     走注入的 HttpProvider.syncGetBytes（native 侧以 base64 回传，二进制不损坏）
+   *   · 本地路径等其他形态 —— 解释器没有文件句柄，返回 null
+   *
+   * 解析失败返回 null，与上游一致：书源里 `if (f1 && f2)` 会跳过，
+   * 不会把乱码当成功写进正文。
    */
   private javaQueryTtf(spec: JsValue | null): JsValue {
-    const raw: string = spec === null ? '' : toJsString(spec);
-    const b64: string = extractFontBase64(raw);
-    if (b64.length === 0) {
-      if (raw.trim().length > 0) {
-        // 两种情况都落在这里：远端/本地路径（同步求值取不到二进制）、
-        // 以及内容根本不是 base64（书源把 URL 或描述文字当字体传进来了）
-        console.warn(`[java.queryTTF] 只支持内嵌 base64 / data:URI 字体`
-          + `（远端地址无法在同步求值里取二进制），已按失败处理：${raw.substring(0, 64)}`);
-      }
+    const raw: string = spec === null ? '' : toJsString(spec).trim();
+    if (raw.length === 0) {
       return JsValue.null();
     }
-    const hit: string | undefined = TTF_HANDLE_BY_SPEC.get(b64);
+    // 缓存键用摘要：spec 可能是一整个 base64 字体（几百 KB），直接当 key 太占内存
+    const specKey: string = ttfSpecKey(raw);
+    const hit: string | undefined = TTF_HANDLE_BY_SPEC.get(specKey);
     if (hit !== undefined) {
       return makeTtfHandle(hit);
     }
+    const bytes: Uint8Array | null = this.fontBytes(raw);
+    if (bytes === null) {
+      console.warn(`[java.queryTTF] 取不到字体字节（内嵌 base64/不支持的文件路径，`
+        + `或远端字体请求失败），已按失败处理：${raw.substring(0, 64)}`);
+      return JsValue.null();
+    }
     let parsed: TtfParseResult;
     try {
-      parsed = TtfDecoder.fromBase64(b64);
+      parsed = TtfDecoder.parse(bytes);
     } catch (e) {
       return JsValue.null();
     }
@@ -1982,7 +2005,7 @@ export class JsInterp {
     ttfHandleSeq += 1;
     const key: string = `t${ttfHandleSeq}`;
     TTF_DECODERS.set(key, parsed.decoder);
-    TTF_HANDLE_BY_SPEC.set(b64, key);
+    TTF_HANDLE_BY_SPEC.set(specKey, key);
     // 淘汰最旧（Map 保持插入顺序）：同时挂着的字体句柄不会超过 TTF_HANDLE_CAP 个
     if (TTF_DECODERS.size > TTF_HANDLE_CAP) {
       const oldest: string | undefined = TTF_DECODERS.keys().next().value;
@@ -2001,6 +2024,34 @@ export class JsInterp {
       }
     }
     return makeTtfHandle(key);
+  }
+
+  /**
+   * spec → 字体字节。
+   *
+   * 内嵌 base64 / data:URI 就地解；http(s) 走注入的同步 HTTP（native 取原始字节）。
+   * 不注入 HttpProvider 时（Node 单测 / 引擎未接线）远端字体返回 null ——
+   * 明确降级，不返回空字体让上层误判。
+   */
+  private fontBytes(spec: string): Uint8Array | null {
+    const b64: string = extractFontBase64(spec);
+    if (b64.length > 0) {
+      try {
+        return TtfDecoder.base64ToBytes(b64);
+      } catch (e) {
+        return null;
+      }
+    }
+    const lower: string = spec.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      const impl: HttpProvider | null = this.http;
+      if (impl === null) {
+        return null;
+      }
+      // 字体文件通常 0.3~8MB，给足超时（这是同步调用，超时到了就放弃）
+      return impl.syncGetBytes(spec, [], 20000);
+    }
+    return null;
   }
 
   /**

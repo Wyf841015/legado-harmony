@@ -146,6 +146,13 @@ export class SyncHttpProvider implements HttpProvider {
     return r.text;
   }
 
+  syncGetBytes(url: string, headers: string[], timeoutMs: number): Uint8Array | null {
+    const opt: SyncHttpOptions = {
+      url: url, method: 'GET', headers: headers, timeoutMs: timeoutMs
+    };
+    return SyncHttp.requestBytes(opt);
+  }
+
   syncPost(url: string, body: string, headers: string[], timeoutMs: number): string {
     const opt: SyncHttpOptions = {
       url: url, method: 'POST', body: body, headers: headers, timeoutMs: timeoutMs

@@ -106,6 +106,44 @@ bool CurlAvailable() {
 #include <cstdlib>
 #include <cstdio>
 
+/* ─────────────── base64（二进制回传用） ─────────────── */
+
+static const char kB64Chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** 标准 base64（带 '=' 填充）；输入按字节处理，不做任何编码假设 */
+static std::string Base64EncodeBytes(const std::string& raw) {
+  std::string out;
+  out.reserve(((raw.size() + 2) / 3) * 4);
+  size_t i = 0;
+  const size_t n = raw.size();
+  while (i + 2 < n) {
+    const unsigned int v = (static_cast<unsigned int>(static_cast<unsigned char>(raw[i])) << 16) |
+                           (static_cast<unsigned int>(static_cast<unsigned char>(raw[i + 1])) << 8) |
+                           static_cast<unsigned int>(static_cast<unsigned char>(raw[i + 2]));
+    out.push_back(kB64Chars[(v >> 18) & 0x3F]);
+    out.push_back(kB64Chars[(v >> 12) & 0x3F]);
+    out.push_back(kB64Chars[(v >> 6) & 0x3F]);
+    out.push_back(kB64Chars[v & 0x3F]);
+    i += 3;
+  }
+  if (i + 1 == n) {
+    const unsigned int v = static_cast<unsigned int>(static_cast<unsigned char>(raw[i])) << 16;
+    out.push_back(kB64Chars[(v >> 18) & 0x3F]);
+    out.push_back(kB64Chars[(v >> 12) & 0x3F]);
+    out.push_back('=');
+    out.push_back('=');
+  } else if (i + 2 == n) {
+    const unsigned int v = (static_cast<unsigned int>(static_cast<unsigned char>(raw[i])) << 16) |
+                           (static_cast<unsigned int>(static_cast<unsigned char>(raw[i + 1])) << 8);
+    out.push_back(kB64Chars[(v >> 18) & 0x3F]);
+    out.push_back(kB64Chars[(v >> 12) & 0x3F]);
+    out.push_back(kB64Chars[(v >> 6) & 0x3F]);
+    out.push_back('=');
+  }
+  return out;
+}
+
+
 struct ParsedUrl {
   bool ok = false;
   bool https = false;
@@ -406,6 +444,15 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
     return "[synchttp] 无 TLS 库且 raw socket 回退不支持 POST，请移植 mbedTLS 或改用预取模式";
   }
   return RawHttpGet(opt.url, opt.userAgent, opt.timeoutMs);
+}
+
+std::string SyncRequestBase64(const SyncRequestOptions& opt) {
+  const std::string body = SyncRequest(opt);
+  // 错误串原样透出（与 SyncRequest 同一约定）；空响应体返回空串
+  if (body.empty() || body.rfind("[synchttp] ", 0) == 0) {
+    return body;
+  }
+  return Base64EncodeBytes(body);
 }
 
 }  // namespace legado
