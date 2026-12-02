@@ -100,13 +100,22 @@ node test/run-all.js        # 退出码非 0 = 有失败，看汇总行
 
 **判据：以 `node test/run-all.js` 的汇总行为准，不要硬编码 commit / 数字。**
 
-2026-12-02 14:30 实测基线：
+2026-12-02 15:00 实测基线（HEAD `7a4f2f1`）：
 
 ```
-文件数: 87  断言: 6359 通过 / 4 失败
-4 个既有失败：book_source_viewmodel_test.js / bookshelf_viewmodel_test.js /
-              booksource_layout_test.js / font_anti_crawler_test.js
+文件数: 87  断言: 6394 通过 / 3 失败
 ```
+
+**3 个失败文件逐个说明（已确认与本轮改动无关，接手人不要重复排查）**：
+
+| 失败文件 | 失败数 | 原因 | 处理建议 |
+|---|---|---|---|
+| `book_source_viewmodel_test.js` | 1 | 「名称按拼音序」用例期望 `丁 丙 乙 甲` 排成 `d,a,c,b`，本机 Node 的 ICU 按码位排序成 `a,d,b,c`。**Windows/Node ICU 环境差异，不是应用 bug** | 换 Linux/带中文 ICU 的 Node 即可复现通过；不建议改断言 |
+| `bookshelf_viewmodel_test.js` | 1 | 「作者升序」同上，同一类 locale 差异（另有 2 行 `ReadRecordRepository.fromProvider: STUB` 是测试桩的预期日志，不是错误） | 同上 |
+| `booksource_layout_test.js` | 7 | **三个不同原因混在一起，已逐个定位**：①5 条是**行尾格式**问题 —— 本机工作区 `.ets` 是 CRLF，而测试用 `"Text('+')\n                .fontSize(...)"` 这种**含 `\n` 的多行字符串**去 `indexOf`，`\r\n` 永远匹配不上（`找到加权重按钮 / Stack 包裹 / 宽度 / alignContent / 字号` 5 条因此连带失败），**代码本身没问题**；②1 条「权重数字水平居中」是**真的缺** `.textAlign(TextAlign.Center)`（`BookSourcePage.ets:1379` 那个 `Text(\`${row.weight}\`)`）；③1 条「裸 HIcon 直接接 `.width()`」命中的是**拖拽把手**（`:1273`，该 HIcon 已同时给了 `.height()`），属规则过严 | 见 §22.3：①测试读取时统一 `.replace(/\r\n/g,'\n')`；②补一行 `textAlign`；③规则加「同时缺 height 才算违规」 |
+
+> 前两项属环境差异；第三项拆开看是「5 条 CRLF 噪声 + 1 条真实缺居中 + 1 条规则过严」。
+> **没有任何一条是功能回归**，但第三项必须修掉 —— 5 条噪声会掩盖以后真正的布局回归。
 
 > 注意：早期版本曾写「85 个文件 / 6937 / 0 失败」并断言退出码必须为 0，
 > 那是另一台 Linux 机器的旧快照，已不适用。旧文档的「64 个文件」「77 个文件」
@@ -1191,6 +1200,163 @@ FAB 实际在 `(1111,2513)`。当时点的 `(1116,2280)` 是**关闭按钮**，�
 
 ### 21.4 验证结论
 - 全量单测：87 文件 / **6394 通过 / 3 失败**（字体测试已修，从 4 失败降到 3）；
-  剩余 3 项为既有基线（中文排序 2 项 + 书源页布局 1 项），本轮未触碰其代码。
-- `assembleHap` BUILD SUCCESSFUL（含签名）。
+  3 项失败的逐个归因见 §1 的表格（2 项 locale 环境差异 + 1 项 `booksource_layout_test` 断言过时）。
+- `assembleHap` BUILD SUCCESSFUL（含签名，产物 `entry/build/default/outputs/default/entry-default-signed.hap`，14:56）。
 - **真机未验证**：14:36 装机前 `hdc list targets` 变 `[Empty]`，本轮改动尚未上机。
+- 提交：`7a4f2f1`，33 个文件 +555/−459，已推送 `origin/master`。
+
+---
+
+## 22. 接手起点（2026-12-02 15:00 交接）
+
+> **给下一位接手人**：这一节是唯一需要按顺序执行的部分，其余章节是历史证据，查证时再翻。
+
+### 22.0 交接时的机器状态
+
+| 项 | 值 |
+|---|---|
+| 工程根 | `D:\HarmonyOS\Workspace\legado-harmony`（Windows） |
+| 分支 / HEAD | `master` / `7a4f2f1`（与 `origin/master` 一致） |
+| 工作区 | 只有 `build-profile.json5` 一处修改 —— **允许保持未提交**，里面是本地签名口令 |
+| 测试基线 | 87 文件 / 6394 通过 / 3 失败（归因见 §1） |
+| 最新 HAP | `entry/build/default/outputs/default/entry-default-signed.hap`，14:56 构建，**含 §21 全部改动但未装机** |
+| 设备 | `hdc list targets` = `[Empty]`，最后在线 14:36，设备序列号 `4DT0224C18033421` |
+| 签名 | 已在本机解决：`build-profile.json5` 指向 `~/.ohos/config/default_legado-harmony_*.p7b/.p12`，`assembleHap` 直接出**已签名**包。§0.2 的「p7b 包名不匹配」是另一台 Linux 机器的历史阻塞，本机不存在 |
+
+### 22.1 S1（阻塞解除后第一件）：把 §21 的包装上，验 emoji 图标
+
+设备插上后：
+
+```bash
+HDC="D:/HarmonyOS/command-line-tools/sdk/default/openharmony/toolchains/hdc.exe"
+"$HDC" list targets
+"$HDC" install -r entry/build/default/outputs/default/entry-default-signed.hap
+"$HDC" shell bm dump -n com.wyf.legado | findstr updateTime   # 应是今天 14:56 之后的新值
+"$HDC" shell aa start -b com.wyf.legado -a EntryAbility
+```
+
+要逐处看的 7 个图标（§21.1），**判据统一是：是 Symbol 字形、居中、不是 emoji、不是小方块/问号**：
+
+| # | 页面路径 | 看什么 |
+|---|---|---|
+| 1 | 搜索页 → 搜索框下方历史关键词 | 每条前面是时钟 Symbol（原 🕘） |
+| 2 | 阅读页 → 段落右侧段评气泡 | 气泡符号 + 数字（原 💬） |
+| 3 | 目录页 → 多选模式 | 选中是白勾 Symbol，未选中是空框（原 ✓） |
+| 4 | 搜索页 → 搜索条下「精确」chip | 开启后 chip 内是「精确 + 勾 Symbol」（原「精确 ✓」） |
+| 5 | 订阅页 → 顶部分组下拉 | 当前分组前有勾 Symbol（原 ✓ 前缀） |
+| 6 | 书源管理页 → 分组下拉（系统菜单） | 选项行带勾，且**点击仍能切换分组**（系统菜单项已改为自定义 builder，是本轮风险最高的一处） |
+| 7 | 任意下拉控件（书源页筛选区） | 折叠/展开是 chevron Symbol（原 ▾/▴） |
+
+> 第 6 项要重点测「点击回调还在不在」：`MenuItem(){ Row(){...} }` 的写法如果没挂 `onChange`，
+> 菜单能弹但点了没反应 —— 这是本轮唯一可能引入的功能回归点。
+
+**通过后**：在 §21.4 追加一行 `✅ 装机验证通过（时间/截图名）`，再进 S2。
+
+### 22.2 S2：补做被打断的 V-14（液态玻璃）
+
+上一轮已经走到「书源管理页 → 分组下拉已展开」就被打断，**素材已存**：
+
+- 已截：`v16-on.jpeg`（书源页开启态）、`v14-dropdown-on.jpeg`（下拉菜单开启态）、`v14-sheet-on.jpeg`（更多面板开启态）
+- 已导出控件树：`booksource18.json`、`moremenu.json`
+- 证据目录：`D:\HarmonyOS\Workspace\verify-evidence\legado-harmony-20261202\`
+
+**还差三步**（V-14 的操作定义见 §2.1）：
+
+1. 关掉材质总开关：我的 → 设置 → 滚动到「自定义主题」→ 进页找「界面材质」总开关 → 关闭
+2. 重拍同三处：书源页顶栏/下拉菜单/半模态面板，**与开启态各存一张对比图**
+3. 判据：开启态三处半透明能透出下层内容；关闭态退回纯色且**不崩**；深浅色各看一遍
+
+> 找不到「自定义主题」时的实际路径（已实测）：我的 → 设置 → 列表往下滚，
+> 「自定义主题」在设置列表偏下位置（约 y=1190，1080 宽屏）。
+
+### 22.3 S3：修 `booksource_layout_test.js` 的 7 条失败（已定位到三个根因）
+
+> **先说结论：这 7 条里没有一条是布局回归。** 5 条是行尾格式，1 条是真实缺失的小对齐，1 条是规则过严。
+
+**根因 A（5 条）：CRLF 与 `\n` 不匹配。**
+本机工作区 `.ets` 全部是 CRLF（`git` 在 Windows 上的检出行为），而测试第 102 行的定位串是
+
+```js
+const plusIdx = page.indexOf("Text('+')\n                .fontSize(WEIGHT_ICON_SIZE)");
+```
+
+`\r\n` 永远匹配不到 `\n`，于是 `plusIdx = -1`，后续「Stack 包裹 / 宽度 / alignContent / 字号」4 条
+读的是空串，全部连带失败。
+
+**修法**：测试第 36 行的读取函数统一归一化，一处改动解决 5 条：
+
+```js
+const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8').replace(/\r\n/g, '\n');
+```
+
+（`page` 由 `read()` 得到，会自动受益。同目录其它读源码的测试若以后加多行断言，也用这个写法。）
+
+**根因 B（1 条）：「权重数字」真的缺水平居中。**
+`BookSourcePage.ets` 约 1379 行：
+
+```ts
+Text(`${row.weight}`)
+  .fontSize(WEIGHT_FONT_SIZE)
+  .fontColor(this.weightColor(row.weight))
+  .width(WEIGHT_TEXT_WIDTH)      // 34vp 固定宽
+  .height(WEIGHT_BTN_SIZE)
+  .maxLines(1)                   // ← 没有 .textAlign(TextAlign.Center)
+```
+
+`Text` 在固定宽度里默认靠左，`-100` / `12` 这类 1–4 字符在 34vp 的槽里会偏左。
+这和你之前反馈的「删除按钮文字没有居中」是同一类问题，**补一行 `.textAlign(TextAlign.Center)` 即可**，
+不影响逻辑。
+
+**根因 C（1 条）：反面清单规则过严。**
+测试第 211 行的规则是「`HIcon({...})` 独占一行 + 下一行是 `.width(`」即判违规，
+但拖拽把手（`BookSourcePage.ets:1273`）是
+
+```ts
+HIcon({ name: 'line_3_horizontal', iconSize: 18, ... })
+  .width(24)
+  .height(ROW_MIN_HEIGHT - 16)   // 已经给了高度，字形不会跑偏
+```
+
+**修法**：规则补一个条件 —— 只有当**下一行是 `.width(` 且再下一行不是 `.height(`** 时才算违规。
+
+**改完预期**：`node test/booksource_layout_test.js` → `62 通过 / 0 失败`；
+全量 `node test/run-all.js` → **87 文件 / 6401 通过 / 2 失败**（只剩两条 locale 差异）。
+
+> 别再把这些当成「既有基线、不用管」。5 条噪声会掩盖真正的布局回归 —— 上一轮就是被它骗过一次。
+
+### 22.4 仍然没有真机证据的验收项
+
+按 §2 的顺序，除已验过的（§15/§16/§17/§19/§20/§21）之外，**下列 V 项仍是「写完没上机」**：
+
+| 项 | 内容 | 优先级 |
+|---|---|---|
+| V-1 | 书源缓存持久化（杀进程后登录态仍在） | ★ 最高，用户可感知 |
+| V-2 | 深链冷启动 + 前台唤起两条路径 | ★ |
+| V-3 | 替换规则批量导入预览面板 | ★ |
+| V-4 | 替换规则分组 Tab / 重命名 / 删组（含多分组边界） | ★ |
+| V-5 | 备份可选范围（关书架后 JSON 里 `books` 必须为空数组） | 中 |
+| V-6 | 替换规则反选 / 置顶 / 置底（过滤态只反转可见项） | 中 |
+| V-7 | 搜索范围按分组限定 | 中 |
+| V-8 | 朗读定时 + 上下章（**锁屏后倒计时是否继续走**，这是最大未知） | ★ |
+| V-9 | 已在书架按钮直接进阅读 | 中 |
+| V-10 | AI 默认模型从档案选（选中只填不保存） | 中 |
+| V-11 | WebDAV 设备名 / 密码可见 / 远端时间显示 | 中 |
+| V-12 | 关于页仓库入口（两条链接都在，别把上游链接当 bug 删） | 低 |
+| V-13 | `node tools/dead-code-scan.js` 能跑（约 140 项） | 低 |
+| V-15 | WebDAV 设置保存（杀进程后五项仍在） | ★ |
+
+> V-14 见 S2。§15.3、§10.4 里还列了几个需要**造数据**才能验的点（AI 工具调用需配 API key、
+> 云 TTS 密钥、恶意 ZIP 导入、锁屏媒体卡片外观、英文音色 8 下载），交接时都没做，不阻塞主线。
+
+### 22.5 交接纪律（前几轮已吃过亏，务必遵守）
+
+1. **每完成一项就回写本文**，再开下一项。不要攒到最后一起写——上一轮就是因为攒着写，中途被打断后
+   状态丢失，接手人要重新推断。
+2. **真机一掉线就停真机测试**，改静态验证 + 编译验证，并在日志里写明「未装机」。
+   本项目设备反复 `[Empty]`，硬等只会空转。
+3. **`build-profile.json5` 永远不提交**（含本地签名口令），`git add -A` 时务必排除。
+4. **改完先编译再跑单测**：`assembleHap` 报错信息比单测直观。
+   命令：`DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon`
+5. **文档与 SDK 冲突时以编译器为准**：§21.1 的 `MenuItemOptions.selected` 就是这么踩的，
+   技能速查表说有、API 26 实际没有（报 `10505001`）。
+
