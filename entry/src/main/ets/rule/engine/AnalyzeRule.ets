@@ -68,6 +68,7 @@
  *    `getWarnings()`（诊断收集，书源编辑器可直接展示）。
  */
 
+import { router } from '@kit.ArkUI';
 import {
   RuleAnalyzer,
   RuleCombiner,
@@ -1283,6 +1284,25 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     const target: string = url.trim();
     if (target.length > 0) {
       this.baseUrl = target;
+    }
+  }
+
+  /**
+   * 打开前台浏览器让用户登录（`java.startBrowser`）；从规则引擎侧触发，不阻塞求值。
+   */
+  hostOpenBrowser(url: string, title: string): void {
+    if (url === null || url === undefined || url.length === 0) {
+      return;
+    }
+    try {
+      router.pushUrl({
+        url: 'pages/WebViewPage',
+        params: { url: url, title: title === null || title === undefined ? '' : title }
+      }).catch((raw: ESObject): void => {
+        console.warn('[AnalyzeRule] 打开登录页失败: ' + `${raw}`);
+      });
+    } catch (raw) {
+      console.warn('[AnalyzeRule] 打开登录页失败: ' + `${raw}`);
     }
   }
 

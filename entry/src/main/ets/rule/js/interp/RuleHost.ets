@@ -90,4 +90,13 @@ export interface RuleHost {
    * @returns 恒为空串（上游这些方法也是 void）
    */
   hostRequestRefresh(kind: string): string;
+
+  /**
+   * 打开前台浏览器（对应上游 `java.startBrowser(url, title)`）。
+   *
+   * 书源用它要用户手动登录：打开页面 → 用户登录 → cookie 由 CookieStore 落盘 →
+   * 后续请求自动带上。**不等待用户操作完成**（上游 `startBrowser` 同样不等，
+   * 要等的是 `startBrowserAwait`，那个需要异步解释器，见 JsInterp 里的说明）。
+   */
+  hostOpenBrowser(url: string, title: string): void;
 }

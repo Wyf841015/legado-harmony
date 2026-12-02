@@ -2174,12 +2174,34 @@ export class JsInterp {
           '如果该源是为了渲染动态页面，用请求选项 {"webView":true,"webJs":"..."} 代替');
       // java.startBrowserAwait(url, js) / startBrowser(url, js)：调起前台浏览器，
       // 等用户操作完再执行 js 取结果。这需要真实 UI 交互，后台求值不可能完成。
-      case 'startBrowserAwait':
       case 'startBrowser':
-      case 'showBrowser':
+      case 'showBrowser': {
+        // 上游：打开前台浏览器让用户手动登录，cookie 落盘后后续请求自动带上。
+        // 这里同样**不等待**用户操作（要等的是 startBrowserAwait，那个同步求值里做不到）。
+        const url: string = arg0.trim();
+        if (url.length === 0) {
+          return JsValue.ofStr('');
+        }
+        this.requireHost(method).hostOpenBrowser(url, args.length > 1 ? toJsString(args[1]) : '');
+        return JsValue.ofStr('');
+      }
+      case 'startBrowserAwait':
         throw new JsEvalError(
-          `java.${method}() 需要用户在前台浏览器里手动操作，规则求值中无法完成。` +
-          '请改用网页登录（书源登录页）或 {\"webView\":true} 选项');
+          `java.${method}() 要等用户在前台浏览器里操作完再返回页面内容，` +
+          '而规则求值是同步的（不能阻塞 UI 线程等用户）。' +
+          '替代做法：书源里用 java.startBrowser() 打开登录页，登录一次后 cookie 会落盘，' +
+          '之后同一书源的请求自动带上');
+      case 'webView':
+      case 'webViewGetSource':
+      case 'webViewGetOverrideUrl':
+        throw new JsEvalError(
+          `java.${method}() 要在脚本执行中途拿到 WebView 结果，而本工程的规则求值是同步的` +
+          '（ArkTS 不能在求值层阻塞等 WebView，否则 UI 线程卡死）。' +
+          '可行的替代：把规则写成 @webJs —— 解析前会由后台 WebView 预取执行（见 WebJsPrefetch）；' +
+          '或用 URL 选项 {\"webView\":true} 整页走 WebView 抓取');
+      case 'getVerificationCode':
+        throw new JsEvalError(
+          `java.${method}() 需要识别图片验证码（上游接的是打码平台），本工程未接入`)
       // ── 网络（走 native 同步 HTTP）──
       case 'ajax':
       case 'connect':
