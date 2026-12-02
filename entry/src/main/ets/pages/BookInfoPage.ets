@@ -798,6 +798,7 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
+        .textAlign(TextAlign.Center)
         .onClick(() => {
           if (!this.vm.inBookshelf) {
             this.addToShelf();
@@ -816,6 +817,7 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
+        .textAlign(TextAlign.Center)
         .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.startReading();
@@ -848,6 +850,7 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
+        .textAlign(TextAlign.Center)
         .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.startDownload('all');
@@ -860,6 +863,7 @@ export struct BookInfoPage {
         .borderRadius(MD3_RADIUS_LARGE)
         .height(ACTION_BUTTON_HEIGHT)
         .layoutWeight(1)
+        .textAlign(TextAlign.Center)
         .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
         .onClick(() => {
           this.startDownload('unread');

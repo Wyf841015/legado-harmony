@@ -217,17 +217,21 @@ export struct DiscoveryPage {
         }
       })
       // 分组切换（对应上游顶部中间的切换按钮）
-      HIcon({ name: 'arrow_left_arrow_right', iconSize: 18, color: this.colors.onSurfaceVariant })
-        .width(36)
-        .height(36)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .margin({ left: 6 })
-        .accessibilityDescription('切换分组')
-        .onClick((): void => {
-          this.cycleGroup();
-        })
+      // 和搜索/刷新一样用 Stack 包一层，让 Symbol 在 36vp 圆底里真正居中；
+      // 裸 HIcon 直接设 36vp 只撑外框、图标仍按左上角排，真机上明显偏上偏左。
+      Stack() {
+        HIcon({ name: 'swap', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(36)
+      .height(36)
+      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .margin({ left: 6 })
+      .accessibilityDescription('切换分组')
+      .onClick((): void => {
+        this.cycleGroup();
+      })
       Stack() {
         HIcon({ name: 'refresh', iconSize: 20,
           color: this.colors.onSurfaceVariant })

@@ -1068,5 +1068,86 @@ FAB 实际在 `(1111,2513)`。当时点的 `(1116,2280)` 是**关闭按钮**，�
   SYMBOL_MAP 所有目标在 SDK 清单存在、ICON_PATHS 全覆盖、页面无 Text 直渲字形、控制条无圆底
 - 全量 87 文件 / 6358 通过 / 4 失败 —— 仍是既有基线，零新增回归
 - 带签名 `assembleHap` BUILD SUCCESSFUL（daemon 内存报错后用 `--no-daemon` 确认）
-- HAP 已产出但**未装机验证**：真机 `hdc list targets` 变 `[Empty]`，需重连后补验
-  （判定：控制条一排 4 个图标无圆底、各页面空态/箭头图标显示正常）
+- HAP 已装机并完成真机验证：见 §19（控制条图标无圆底、空态/箭头图标显示正常）
+
+---
+
+## 19. §18 图标 Symbol 化 + 控制条去圆底 —— 真机补验（2026-12-02 12:07–12:13）
+
+**设备**：`4DT0224C18033421` / HBN-AL00 / HarmonyOS 7.0.0.111 / API 26，USB 在线。
+**被测包**：`b57d2e5` 构建签名 HAP，11:37 产物；`hdc install -r` 成功，
+`bm dump updateTime = 1796184577033`（已排除旧包陷阱）。
+
+| 验收点 | 实机结果 | 证据 / 现象 |
+|---|---|---|
+| 朗读控制条图标无圆底 | **通过** | 书架点书进阅读页 → 中部点按唤菜单 → 点「朗读」。控制条第二排「上一首 / 暂停 / 下一首 / 设置」四个图标均为裸 Symbol，清晰居中，无深色圆底；标题栏拖拽把手为三条横线、收起为 `⌃`、关闭为 `✕`，均正常。截图 `aloud-18.jpeg`。 |
+| 列表箭头图标 | **通过** | 「我的」页书源管理 / 替换净化 / TXT 目录规则 / 字典规则 / 标签规则 / AI 对话 / AI 服务商 / AI 设置等条目右侧 `›` 箭头清晰且垂直居中；左侧各组图标（文档、列表、字典、书签、星光、齿轮）均正常，无小点/横杠/缺失。截图 `my18.jpeg`。 |
+| 空态图标 | **通过** | AI 对话页空态显示魔法棒 + 星光图标，文案「还没有对话 / 点右下角「+」开始一段新对话」；顶部返回、搜索、加号图标正常，无变形。截图 `aichat18.jpeg`。 |
+| 底部导航图标 | **通过** | 书架 / 我的页底部导航「首页 / 书架 / 发现 / 订阅 / 我的」五个图标均清晰，选中态icon填色正常。截图 `current.jpeg`、`my18.jpeg`。 |
+
+**结论**：§18 的 UI 改动真实生效，未发现图标变小、错位、缺字或圆底残留。
+本轮未改代码、无新增单测；真机收尾已 `aa force-stop com.wyf.legado`。
+
+**证据目录**：`D:\HarmonyOS\Workspace\verify-evidence\legado-harmony-20261202\`
+（`aloud-18.jpeg`、`my18.jpeg`、`aichat18.jpeg`、`current.jpeg`，配套控件树 `aloud-layout.json` / `my18.json` / `aichat18.json`）。
+
+---
+
+## 20. UI 居中 / 溢出修复（2026-12-02 12:23，用户现场反馈）
+
+> 纪律：每完成一项更新本节，再做下一项；每项都编译 + 装机 + 真机截图验证。
+
+### 20.1 朗读控制条「上一章 / 定时 / 下一章」居中 ✅
+- 根因：`ReaderPage.ets` 朗读控制条章节导航行的三个 `Text` 只有 `layoutWeight(1)`，
+  没有 `textAlign(TextAlign.Center)`，文字按默认左对齐，胶囊背景内明显偏左；
+  休眠面板的「取消」按钮同样漏了 `textAlign`。
+- 修复：给三个章节导航 `Text` 和「取消」补 `.textAlign(TextAlign.Center)`，
+  与上方「15 分 / 30 分 / 60 分 / 本章后停」保持一致。
+- 验证：`assembleHap` BUILD SUCCESSFUL → `hdc install -r` → 真机截图
+  `center-fix1.jpeg`：三个灰底胶囊文字均水平居中；「上一章」置灰是首章禁用态，属预期。
+- 代码：`entry/src/main/ets/pages/ReaderPage.ets` 约 3274–3345 行。
+
+### 20.2 首页「立即备份 / 恢复」居中 ✅
+- 根因：`HomePage.ets` backupCard 动作行两个 `Text` 用 `layoutWeight(1)` 平分宽度，
+  但没写 `textAlign`，文字默认左对齐，蓝底胶囊内明显偏左。
+- 修复：两个 `Text` 补 `.textAlign(TextAlign.Center)`；确认页「取消 / 恢复」原本已居中，无需改。
+- 验证：BUILD SUCCESSFUL → 装机 → 真机截图 `center-fix2.jpeg`：两个按钮文字均水平居中。
+- 代码：`entry/src/main/ets/pages/HomePage.ets` 约 752–777 行。
+
+### 20.3 全局排查其他未居中文字 ✅
+- 扫描口径：遍历全部 233 个 `.ets`，找出「`Text` + `onClick` + 背景/圆角」且无
+  `textAlign(TextAlign.Center)` 的候选，共 204 个；再收窄到「`layoutWeight(1)` 或固定宽 +
+  高 + 圆角 + 背景 + 点击」的胶囊按钮候选 20 个。
+- 逐个复核结论：真正存在同类问题的是 `BookInfoPage.ets` 的 4 个整宽按钮
+  （加入书架/已在书架、开始阅读、缓存整本、缓存未读），均已补 `textAlign(TextAlign.Center)`。
+  其余候选是有意左对齐的列表标题/下拉选择器/说明文字，或用左右等宽 `padding` 自然居中的小胶囊
+  （如语音设置「云引擎」、漫画「重试」），保持原样，避免误伤布局。
+- 验证：BUILD SUCCESSFUL → 装机 → 书架长按「书籍详情」进入详情页，真机截图
+  `center-fix3.jpeg`：4 个按钮文字均居中。
+- 代码：`entry/src/main/ets/pages/BookInfoPage.ets` 约 790–867 行。
+
+### 20.4 今日阅读目标环内文字溢出 ✅
+- 根因：`RING_SIZE = 132`、环 strokeWidth 12，内可用宽约 108vp；
+  但环内主文案用了 `HMOS_FONT_DISPLAY_S = 38`，`24 / 30` 宽度超出圆环，视觉上压到外圈。
+- 修复：主文案改 `HMOS_FONT_TITLE_S = 20`，补 `textAlign(TextAlign.Center)` + `maxLines(1)`；
+  内层 `Column` 固定宽 `RING_SIZE - 24` 并居中，保证三位目标值也不溢出。
+- 验证：BUILD SUCCESSFUL → 装机 → 真机截图 `center-fix4.jpeg`：
+  `24 / 30` 完全在圆环内且水平居中，「分钟」仍在下方居中。
+- 代码：`entry/src/main/ets/pages/HomePage.ets` 约 684–700 行。
+
+### 20.5 发现页顶部「搜索后」按钮居中并改用符号 ✅
+- 根因：`DiscoveryPage.ets` 顶部三个 36vp 圆底按钮中，搜索和刷新都用 `Stack` 包了 `HIcon`，
+  中间的分组切换按钮是裸 `HIcon` 直接设 36vp：只撑外框，图标仍按左上角排，
+  真机上明显偏上偏左（旧版是文字「切换」，符号化后偏位仍在）。
+- 修复：中间按钮也用 `Stack` 包裹；图标换成 `sys.symbol.swap`（更直观的交换符号），
+  iconSize 18 → 20，与另外两个按钮一致；`HarmonyIcon.ets` 补 `swap` 映射。
+- 验证：`harmony_symbol_icons_test.js` 100/100（新符号在 SDK 4042 清单内）→
+  BUILD SUCCESSFUL → 装机 → 真机截图 `discovery-after.jpeg`：三个圆底图标均居中、大小协调。
+- 代码：`entry/src/main/ets/pages/DiscoveryPage.ets` 约 219–233 行，
+  `entry/src/main/ets/ui/HarmonyIcon.ets` 约 169 行。
+
+### 20.6 本轮收尾
+- 5 项 UI 修复均已编译 + 装机 + 真机截图验证；未改业务逻辑。
+- 设备当前停在发现页，已装机为含 20.1–20.5 的最新包。
+- 未做：V-14 液态玻璃材质开关对比（中途被本轮 UI 修复打断，见 §2）。
+  `build-profile.json5` 的签名配置仍为本地未提交改动，保持原样。

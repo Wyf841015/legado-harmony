@@ -167,6 +167,7 @@ SYMBOL_MAP.set('link', $r('sys.symbol.link'));
 SYMBOL_MAP.set('arrow_up', $r('sys.symbol.arrow_up'));
 SYMBOL_MAP.set('arrow_down', $r('sys.symbol.arrow_down'));
 SYMBOL_MAP.set('arrow_left_arrow_right', $r('sys.symbol.arrow_left_arrow_right'));
+SYMBOL_MAP.set('swap', $r('sys.symbol.swap'));
 SYMBOL_MAP.set('play_fill', $r('sys.symbol.play_fill'));
 SYMBOL_MAP.set('bookmark_fill', $r('sys.symbol.bookmark_fill'));
 SYMBOL_MAP.set('clock_fill', $r('sys.symbol.clock_fill'));

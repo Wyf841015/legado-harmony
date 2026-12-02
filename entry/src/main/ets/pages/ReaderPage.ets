@@ -3277,6 +3277,7 @@ export struct ReaderPage {
           .fontSize(12)
           .fontColor(this.vm.secondaryColor())
           .layoutWeight(1)
+          .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
           .borderRadius(8)
           .backgroundColor(this.vm.dividerColor())
@@ -3288,6 +3289,7 @@ export struct ReaderPage {
           .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
             ? this.vm.accentColor() : this.vm.secondaryColor())
           .layoutWeight(1)
+          .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
           .borderRadius(8)
           .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
@@ -3299,6 +3301,7 @@ export struct ReaderPage {
           .fontSize(12)
           .fontColor(this.vm.secondaryColor())
           .layoutWeight(1)
+          .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
           .borderRadius(8)
           .backgroundColor(this.vm.dividerColor())
@@ -3332,7 +3335,7 @@ export struct ReaderPage {
             .onClick((): void => { this.startSleepAtChapterEnd(); })
           if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
             Text('取消')
-              .fontSize(12).fontColor('#E5484D').layoutWeight(1).padding({ top: 5, bottom: 5 })
+              .fontSize(12).fontColor('#E5484D').layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
               .borderRadius(8).backgroundColor(this.vm.dividerColor())
               .onClick((): void => {
                 this.cancelSleepTimer();
