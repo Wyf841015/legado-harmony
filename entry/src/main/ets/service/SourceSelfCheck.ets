@@ -25,6 +25,7 @@ import { common } from '@kit.AbilityKit';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
+import { JsObjects } from '../rule/js/JsObjects';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 
@@ -303,6 +304,7 @@ export class SourceSelfCheck {
       const ar: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       ar.setRuleName(source.bookSourceName);
       injectSourceContext(ar, source);
+      JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : firstBookUrl);
       const bookName: string = ar.getString(source.ruleBookInfo.name).trim();
       row.hasInfo = bookName.length > 0;
@@ -341,6 +343,7 @@ export class SourceSelfCheck {
       const ar: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       ar.setRuleName(source.bookSourceName);
       injectSourceContext(ar, source);
+      JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : tocUrl);
       const chapters: ESObject[] = ar.getElements(source.ruleToc.chapterList);
       row.chapterCount = chapters.length;
@@ -381,6 +384,7 @@ export class SourceSelfCheck {
       const ar: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       ar.setRuleName(source.bookSourceName);
       injectSourceContext(ar, source);
+      JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : firstChapterUrl);
       const text: string = ar.getString(source.ruleContent.content);
       row.contentLength = text.trim().length;

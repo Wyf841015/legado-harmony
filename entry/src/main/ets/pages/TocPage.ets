@@ -30,6 +30,9 @@ import {
   BookDownloader, ChapterRef, HttpChapterContentProvider, DownloadOptions, DownloadProgressSink
 } from '../service/BookDownloader';
 import { BookDao } from '../data/dao/BookDao';
+import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { BookSource } from '../core/BookSource';
+import { PayAction, PayKind, PayOutcome } from '../rule/engine/PayAction';
 import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -124,6 +127,10 @@ struct TocPage {
 
   private dao: BookChapterDao | null = null;
   private bookDao: BookDao | null = null;
+  private sourceDao: BookSourceDao | null = null;
+  /** 付费操作要用的书实体（含 origin）/ 书源；懒加载一次，失败就当作没有付费能力 */
+  private bookEntity: Book | null = null;
+  private sourceEntity: BookSource | null = null;
   private downloader: BookDownloader | null = null;
 
   /** 首次显示紧跟 aboutToAppear，跳过一次，避免开页查两遍库 */
@@ -156,6 +163,7 @@ struct TocPage {
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new BookChapterDao(store);
       this.bookDao = new BookDao(store);
+      this.sourceDao = new BookSourceDao(store);
       return this.load();
     }).then((): Promise<void> => {
       // 读取书籍类型：漫画(64)/视频(4) 要走各自的阅读器，其余走文字阅读器
@@ -361,6 +369,63 @@ struct TocPage {
       this.isLoading = false;
       this.syncVisible();
     }
+    await this.loadPayContext();
+  }
+
+  /**
+   * 加载 payAction 需要的书实体与书源（没有就置空）。
+   * 失败不报错：付费是可选能力，不能影响目录本身。
+   */
+  private async loadPayContext(): Promise<void> {
+    const bookDao: BookDao | null = this.bookDao;
+    const sourceDao: BookSourceDao | null = this.sourceDao;
+    if (bookDao === null || sourceDao === null) {
+      return;
+    }
+    try {
+      const book: Book | null = await bookDao.getBook(this.bookUrl);
+      this.bookEntity = book;
+      if (book === null || book.origin.length === 0) {
+        this.sourceEntity = null;
+        return;
+      }
+      this.sourceEntity = await sourceDao.getBookSource(book.origin);
+    } catch (raw) {
+      this.bookEntity = null;
+      this.sourceEntity = null;
+    }
+  }
+
+  /** 本章是否可执行书源付费（决定徽记是否可点） */
+  private isPayable(c: BookChapter): boolean {
+    return PayAction.isPayable(this.bookEntity, this.sourceEntity, c);
+  }
+
+  /** 点付费徽记：跑 payAction，按结果打开网页 / 重拉目录 / 提示 */
+  private onPayTap(c: BookChapter): void {
+    if (!this.isPayable(c)) {
+      ToastHelper.short(c.isPay ? '本章已购买' : '该书源没有配置付费操作');
+      return;
+    }
+    const outcome: PayOutcome = PayAction.run(this.sourceEntity, this.bookEntity, c);
+    if (outcome.kind === PayKind.OPEN_URL) {
+      const origin: string = this.bookEntity === null ? '' : this.bookEntity.origin;
+      router.pushUrl({
+        url: 'pages/WebViewPage',
+        params: { url: outcome.url, title: '购买本章', cookieKey: origin },
+      }).catch((raw: ESObject): void => {
+        ToastHelper.short(`打开失败：${raw instanceof Error ? raw.message : String(raw)}`);
+      });
+      return;
+    }
+    if (outcome.kind === PayKind.REFRESHED) {
+      ToastHelper.short('购买成功，重新拉取目录以同步章节状态');
+      this.load().catch((raw: ESObject): void => {
+        console.warn('[TocPage] 付费后刷新目录失败: ' + `${raw}`);
+      });
+      return;
+    }
+    ToastHelper.short(outcome.message);
   }
 
   /** 展示顺序（是否倒序） */
@@ -789,15 +854,19 @@ struct TocPage {
             .margin({ left: 6 })
         }
         if (c.isVip || c.isPay) {
-          Text(c.isPay ? '购买' : 'VIP')
+          Text(c.isPay ? '已购' : (this.isPayable(c) ? '购买' : 'VIP'))
             .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.tertiary)
+            .fontColor(this.isPayable(c) ? this.colors.primary : this.colors.tertiary)
             .height(20)
             .responseRegion({ x: 0, y: -12, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 6, right: 6 })
             .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
+            .backgroundColor(Md3ColorScheme.withAlpha(
+              this.isPayable(c) ? this.colors.primary : this.colors.tertiary, 0.12))
             .margin({ left: 6 })
+            .onClick(() => {
+              this.onPayTap(c);
+            })
         }
         this.rowBadge(c)
       }

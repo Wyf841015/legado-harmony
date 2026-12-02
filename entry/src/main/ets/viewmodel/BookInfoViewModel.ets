@@ -41,6 +41,8 @@ import { BookRepository } from '../data/repository/BookRepository';
 import { AnalyzeUrlFetcher, SearchFetcher } from './SearchViewModel';
 import { RelatedBooks, RelatedBooksModule } from './RelatedBooks';
 import { ImageDecode } from '../rule/js/ImageDecode';
+import { JsObjects } from '../rule/js/JsObjects';
+import { SourceCallback } from '../rule/engine/SourceCallback';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { ChapterRef } from '../service/BookDownloader';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
@@ -796,6 +798,8 @@ export class BookInfoViewModel {
     const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : bookUrl;
     const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
       bookName, bookAuthor, bookUrl);
+    // @js 规则里 book.xxx 的取值来源（此前从未注入，全是空对象）
+    JsObjects.inject(analyzer, source, this.book, null);
     BookInfoViewModel.applyBookInfoInit(analyzer, rule.init, pageUrl);
     return BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl, forWebFile);
   }
@@ -1408,6 +1412,11 @@ export class BookInfoViewModel {
 
   async addToShelf(groupId: number = 0): Promise<boolean> {
     if (this.inBookshelf) {
+      return true;
+    }
+    // 书源事件回调（eventListener + callBackJs）：返回 true 表示脚本接管，跳过默认加书架
+    if (SourceCallback.takeOver(SourceCallback.ADD_BOOK_SHELF, this.currentSource, this.book, null)) {
+      this.inBookshelf = true;
       return true;
     }
     if (this.bookUrl.length === 0) {

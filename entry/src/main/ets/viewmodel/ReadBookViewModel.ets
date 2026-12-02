@@ -41,6 +41,7 @@ import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookInfoViewModel } from './BookInfoViewModel';
 import { ReplaceRuleDao, ReplaceRuleRow } from '../data/dao/ReplaceRuleDao';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
+import { JsObjects } from '../rule/js/JsObjects';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
@@ -1156,6 +1157,8 @@ export class ReadBookViewModel {
       const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
       analyzer.setVariableStore(chapter as RuleVariableStore);
       injectSourceContext(analyzer, source);
+      // 书源 @js 里常用 book.name / chapter.title，不注入就是空对象
+      JsObjects.inject(analyzer, source, this.book, chapter);
       analyzer.setContent(resp.body, url);
       text = analyzer.getString(rule);
       pageAnalyzer = analyzer;
@@ -1184,6 +1187,7 @@ export class ReadBookViewModel {
           const wa = new AnalyzeRule(SHARED_JS_EVALUATOR);
           wa.setVariableStore(chapter as RuleVariableStore);
           injectSourceContext(wa, source);
+          JsObjects.inject(wa, source, this.book, chapter);
           wa.setContent(wf.html, url);
           text = wa.getString(rule);
           pageAnalyzer = wa;   // 正文来自渲染后的 DOM，下一页地址也从这份文档里取
@@ -1321,6 +1325,7 @@ export class ReadBookViewModel {
       const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       analyzer.setVariableStore(chapter as RuleVariableStore);
       injectSourceContext(analyzer, source);
+      JsObjects.inject(analyzer, source, this.book, chapter);
       analyzer.setContent(resp.body, pageUrl);
       let part: string = '';
       try {
