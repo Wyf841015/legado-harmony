@@ -40,6 +40,7 @@ import { SearchBar, SearchChangeSource, SearchHistoryEvent, SearchQueryEvent } f
 import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HIcon } from '../ui/HarmonyIcon';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
 import {
@@ -684,17 +685,23 @@ struct SearchPage {
               this.refreshResultSource();
             })
         }, (label: string) => `f-${label}`)
-        Text(this.vm.precisionSearch ? '精确 ✓' : '精确')
-          .fontSize(SUBTITLE_FONT_SIZE)
-          .fontColor(this.vm.precisionSearch ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-          .height(CHIP_HEIGHT)
-          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
-          .borderRadius(MD3_RADIUS_FULL)
-          .backgroundColor(this.vm.precisionSearch ? this.colors.primary : this.chipBackground())
-          .onClick((): void => {
-            this.vm.precisionSearch = !this.vm.precisionSearch;
-            this.refreshResultSource();
-          })
+        Row({ space: 2 }) {
+          Text('精确')
+            .fontSize(SUBTITLE_FONT_SIZE)
+            .fontColor(this.vm.precisionSearch ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+          if (this.vm.precisionSearch) {
+            HIcon({ name: 'checkmark', iconSize: SUBTITLE_FONT_SIZE,
+              color: this.colors.onPrimary })
+          }
+        }
+        .height(CHIP_HEIGHT)
+        .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
+        .borderRadius(MD3_RADIUS_FULL)
+        .backgroundColor(this.vm.precisionSearch ? this.colors.primary : this.chipBackground())
+        .onClick((): void => {
+          this.vm.precisionSearch = !this.vm.precisionSearch;
+          this.refreshResultSource();
+        })
       }
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
     }

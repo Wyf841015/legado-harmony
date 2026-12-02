@@ -18,7 +18,6 @@
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { RssSource } from '../core/RssSource';
-import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -263,8 +262,12 @@ export struct RssPage {
       MenuItemGroup({ header: '分组' }) {
         ForEach(this.vm.groupOptions, (opt: RssGroupOption): void => {
           MenuItem() {
-            Text(this.currentGroupKey() === opt.group ? `✓ ${opt.label} (${opt.count})`
-              : `${opt.label} (${opt.count})`)
+            Row({ space: 4 }) {
+              Text(`${opt.label} (${opt.count})`)
+              if (this.currentGroupKey() === opt.group) {
+                HIcon({ name: 'checkmark', iconSize: 14, color: this.colors.primary })
+              }
+            }
           }
           .onClick((): void => {
             this.vm.setGroup(opt.group);

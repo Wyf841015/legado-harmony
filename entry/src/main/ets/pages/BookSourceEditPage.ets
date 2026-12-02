@@ -20,7 +20,6 @@
 import { router } from '@kit.ArkUI';
 import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { relationalStore } from '@kit.ArkData';
-import { common } from '@kit.AbilityKit';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
   BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO, createBookSource } from '../core/BookSource';
 import {
@@ -261,6 +260,8 @@ struct BookSourceEditPage {
         .fontSize(14)
         .fontColor(this.colors.onSurfaceVariant)
         .width(56)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
         .onClick((): void => {
           router.back();
         })

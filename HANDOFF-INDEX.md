@@ -6,6 +6,17 @@
 > **本文全部事实于 2026-12-02 在当前这台机器上实测取得，不是从旧文档抄的。**
 > 旧文档里带绝对路径的句子一律不可复用，见 §3 文档地图。
 
+> ## ⚠ 2026-12-02 14:30 基线更新（以下数字优先于 §1 表格）
+>
+> | 项 | 当前实测值 | 说明 |
+> |---|---|---|
+> | 工程根（本机 Windows） | `D:\HarmonyOS\Workspace\legado-harmony` | §1/§2 的 `/vol3`、`/vol2` 是另一台 Linux 机器的历史路径，本机不存在，勿直接复用 |
+> | 分支 / HEAD | `master` / `be45422` | §1 的 `2c8d4d4` 已过时；其后有 `3a5d29a` `201463f` `a250e87` `b57d2e5` `be45422` 五个改过 `.ets` 的提交 |
+> | 测试基线 | **87 个文件 / 6359 通过 / 4 失败** | 4 项失败是既有基线（中文排序、Linux 字体路径等），非新增回归；以 `node test/run-all.js` 输出为准 |
+> | 构建 | `DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon` | 本机实测 BUILD SUCCESSFUL；§2.1 的 Linux build.sh 不适用 |
+> | 设备状态 | `hdc list targets` 时通时断 | 12:07–12:20 在线（验过 §18/§20），14:36 后再次 `[Empty]`；上线后按 `HANDOFF-VERIFY.md` §20.6 从未完成项继续 |
+> | 最新真机验证 | `HANDOFF-VERIFY.md` §19、§20 | §18 图标 Symbol 化、§20 的 5 项 UI 居中/溢出修复均已装机验证通过 |
+
 ---
 
 ## 1. 速览

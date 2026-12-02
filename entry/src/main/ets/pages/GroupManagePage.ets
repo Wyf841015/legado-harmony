@@ -15,7 +15,6 @@
 import { relationalStore } from '@kit.ArkData';
 import { router } from '@kit.ArkUI';
 import { DbProvider } from '../data/db/DbProvider';
-import { TABLE_BOOK_GROUP } from '../data/db/Schema';
 import { GroupManager, GroupRow } from '../viewmodel/GroupManager';
 import { ToastHelper } from '../ui/ToastHelper';
 import {
@@ -141,6 +140,7 @@ struct GroupManagePage {
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.colors.primary)
           .height(HMOS_TOUCH_TARGET_MIN)
+          .responseRegion({ x: -10, y: 0, width: 44, height: HMOS_TOUCH_TARGET_MIN })
           .onClick(() => { router.back(); })
       }
       .width('100%')

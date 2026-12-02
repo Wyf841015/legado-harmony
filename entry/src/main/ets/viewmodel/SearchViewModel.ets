@@ -35,7 +35,7 @@
  */
 
 import { relationalStore } from '@kit.ArkData';
-import { BOOK_SOURCE_TYPE_TEXT, BookSource, SearchRule, GROUP_SPLIT_REGEX, splitNotBlank } from '../core/BookSource';
+import { BookSource, SearchRule, GROUP_SPLIT_REGEX, splitNotBlank } from '../core/BookSource';
 import { parseStringMap } from '../core/BaseSource';
 import { SearchBook } from '../core/SearchBook';
 import { SearchKeyword } from '../core/SearchKeyword';

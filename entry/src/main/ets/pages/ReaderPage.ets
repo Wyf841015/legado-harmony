@@ -2419,7 +2419,7 @@ export struct ReaderPage {
               .fontSize(12)
               .fontColor(this.vm.secondaryColor())
               .margin({ top: 4 })
-          }, (e: string, i: number) => `dict-err-${i}`)
+          }, (e: string) => `dict-err-${e}`)
         }
         .width('100%')
         .padding(24)
@@ -2453,7 +2453,7 @@ export struct ReaderPage {
                     .fontColor(this.vm.textColor())
                     .width('100%')
                     .margin({ top: 4 })
-                }, (line: string, li: number) => `dict-${index}-${li}`)
+                }, (line: string, li: number) => `dict-${index}-${line}-${li}`)
               }
               .width('100%')
               .padding(10)
@@ -2492,7 +2492,7 @@ export struct ReaderPage {
               .onClick(() => {
                 this.lookupWord(cand);
               })
-          }, (cand: string, i: number) => `cand-${i}`)
+          }, (cand: string) => `cand-${cand}`)
         }
         .width('100%')
         .margin({ top: 8 })
@@ -2578,7 +2578,7 @@ export struct ReaderPage {
                 .width('100%')
                 .lineHeight(24)
                 .margin({ bottom: 8 })
-            }, (line: string, i: number) => `tr-${i}`)
+            }, (line: string, i: number) => `tr-${line}-${i}`)
             // 「保留原文」开启：译文下方以次要色显示原文，方便对照
             if (TranslationSettings.keepOriginal()) {
               Divider().margin({ top: 12, bottom: 12 })
@@ -2589,7 +2589,7 @@ export struct ReaderPage {
                   .width('100%')
                   .lineHeight(20)
                   .margin({ bottom: 6 })
-              }, (line: string, i: number) => `orig-${i}`)
+              }, (line: string, i: number) => `orig-${line}-${i}`)
             }
           }
           .width('100%')
@@ -3756,9 +3756,12 @@ export struct ReaderPage {
       // 段评气泡（bubble.package / forceSoftware）：该段有段评数时显示气泡
       if (cachedReviewCount(paragraph) > 0) {
         Row() {
-          Text(`💬 ${cachedReviewCount(paragraph)}`)
-            .fontSize(11)
-            .fontColor(bubbleStyle().textColor)
+          Row({ space: 2 }) {
+            HIcon({ name: 'message', iconSize: 11, color: bubbleStyle().textColor })
+            Text(`${cachedReviewCount(paragraph)}`)
+              .fontSize(11)
+              .fontColor(bubbleStyle().textColor)
+          }
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .backgroundColor(bubbleStyle().color)
             .opacity(bubbleStyle().alpha)

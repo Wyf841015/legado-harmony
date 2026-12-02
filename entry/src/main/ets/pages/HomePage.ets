@@ -24,7 +24,6 @@ import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
-import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ToastHelper } from '../ui/ToastHelper';
 import {
   HomeCardId, HomeCardLayout, HOME_CARD_TITLES, defaultHomeLayout,

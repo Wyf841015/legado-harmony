@@ -24,7 +24,6 @@
  */
 import { router } from '@kit.ArkUI';
 import { AppPrefs } from '../utils/AppPrefs';
-import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
   SHELF_GRID_SIDE_PADDING } from '../viewmodel/BookshelfViewModel';
@@ -1014,8 +1013,6 @@ export struct BookshelfPage {
     .navBarWidth('100%')
   }
 
-  /* ── 顶部标题栏 ── */
-  @Builder
   /* ── 搜索输入 ── */
   @Builder
   searchBar() {

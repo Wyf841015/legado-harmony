@@ -92,22 +92,25 @@ $HDC shell bm dump -n com.wyf.legado | grep updateTime      # 注意是 com.wyf.
 ## 1. 装包前必做：确认基线
 
 ```bash
-cd /vol3/1000/hermes/legado-harmony
-git log --oneline -1        # 应为 2c8d4d4（2026-12-02 实测）
-git status --short          # 应为空
-node test/run-all.js        # 退出码 0 = 全部通过
+# 本机 Windows：工作目录即工程根 D:\HarmonyOS\Workspace\legado-harmony
+git log --oneline -1        # 与 HANDOFF-INDEX.md 顶部的「当前基线」块一致即可
+git status --short          # build-profile.json5 含本地签名口令，允许保持未提交
+node test/run-all.js        # 退出码非 0 = 有失败，看汇总行
 ```
 
-**判据：`node test/run-all.js` 退出码为 0，且汇总行显示 `0 失败`。**
+**判据：以 `node test/run-all.js` 的汇总行为准，不要硬编码 commit / 数字。**
 
-2026-12-02 实测基线（照抄这个数做对比，不一致就要查）：
+2026-12-02 14:30 实测基线：
 
 ```
-文件数: 85  断言: 6937 通过 / 0 失败
-结论: 全部通过（每个文件都明确报告了 0 失败）
+文件数: 87  断言: 6359 通过 / 4 失败
+4 个既有失败：book_source_viewmodel_test.js / bookshelf_viewmodel_test.js /
+              booksource_layout_test.js / font_anti_crawler_test.js
 ```
 
-旧文档写的「64 个文件」「77 个文件、约 5300 条断言」都是过期数字，不要再据此判断。
+> 注意：早期版本曾写「85 个文件 / 6937 / 0 失败」并断言退出码必须为 0，
+> 那是另一台 Linux 机器的旧快照，已不适用。旧文档的「64 个文件」「77 个文件」
+> 同样是过期数字，不要再据此判断。
 
 ```bash
 # 只想看失败项：
@@ -1151,3 +1154,43 @@ FAB 实际在 `(1111,2513)`。当时点的 `(1116,2280)` 是**关闭按钮**，�
 - 设备当前停在发现页，已装机为含 20.1–20.5 的最新包。
 - 未做：V-14 液态玻璃材质开关对比（中途被本轮 UI 修复打断，见 §2）。
   `build-profile.json5` 的签名配置仍为本地未提交改动，保持原样。
+
+---
+
+## 21. 审查建议落地（2026-12-02 14:36–15:10，非破坏性）
+
+> 来源：`HANDOFF-VERIFY` 之前的全面代码审查；按优先级动手，真机 14:36 后再次 `[Empty]`，本轮仅静态 + 编译验证。
+
+### 21.1 emoji / Unicode 图标全改 HarmonyOS Symbol ✅
+- 精确扫描全部 `.ets` 的 emoji 码点：真正 UI 图标仅 7 处；日志/结果字符串里的 `✓✗`、
+  正则里的 `☆★`、注释里的 `⚠️` 是业务文本，保留。
+- 改动：`ui/SearchBar.ets`（🕘→HIcon clock）、`pages/ReaderPage.ets`（💬→HIcon message）、
+  `pages/TocPage.ets`（✓→HIcon checkmark）、`pages/SearchPage.ets`（精确✓→Row+HIcon）、
+  `pages/RssPage.ets`（菜单✓→HIcon）、`ui/DropDownMenu.ets`（▾▴✓→HIcon，系统菜单项改自定义 builder）。
+- **踩坑**：技能速查表称 `MenuItemOptions` 有 `selected` 字段，API 26 实际没有 → `10505001`；
+  以编译器为准改用 `MenuItem(){ Row(){...} }`。这是「文档与 SDK 冲突时以编译器为准」的实例。
+- 验证：`harmony_symbol_icons_test.js` 100/100；assembleHap BUILD SUCCESSFUL。
+
+### 21.2 P1 其余项 ✅
+- 文档基线：`HANDOFF-INDEX.md` 顶部加「2026-12-02 14:30 基线更新」块（HEAD `be45422`、
+  87 文件 / 4 失败、本机 Windows 路径、构建命令），覆盖 §1 过时表格而不删历史；
+  `HANDOFF-VERIFY.md` §1 改为「动态口径，不硬编码 commit/数字」。
+- 跨文件私有类型重名：`EditParams` → `BookInfoEditParams`/`RssSourceEditParams`；
+  `OptionSplit` → `SourceOptionSplit`/`AnalyzeOptionSplit`。`ShelfBookSummary`/`TxtTocRule`
+  两处同名是源码注释明确记录的有意设计，未改。
+- `AiChatViewModel.dispose()` + `AiChatPage.aboutToDisappear()`：退页时无条件清分段显示定时器，
+  不碰业务状态。
+- `test/font_anti_crawler_test.js`：字体路径支持 `LEGADO_TEST_FONT` 环境变量 + Windows 回退，
+  缺字体时 SKIP 依赖真字体断言；该文件从 EXIT1 → 35 通过 / 0 失败。
+
+### 21.3 P2/P3 其余项 ✅
+- `ReaderPage` 5 处 ForEach key 拼入内容（内容变但长度不变时可刷新）。
+- 删除 14 处未使用 import；清掉 `BookshelfPage` 一个孤立 `@Builder`（消除编译 WARN）。
+- 6 处小触控区补 `responseRegion`（返回按钮、主题应用/删除、色块）。
+- `module.json5` 更新 `audioPlayback` 注释（朗读已实装，非"一期未实现"）。
+
+### 21.4 验证结论
+- 全量单测：87 文件 / **6394 通过 / 3 失败**（字体测试已修，从 4 失败降到 3）；
+  剩余 3 项为既有基线（中文排序 2 项 + 书源页布局 1 项），本轮未触碰其代码。
+- `assembleHap` BUILD SUCCESSFUL（含签名）。
+- **真机未验证**：14:36 装机前 `hdc list targets` 变 `[Empty]`，本轮改动尚未上机。

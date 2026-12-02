@@ -106,6 +106,12 @@ struct AiChatPage {
     });
   }
 
+  aboutToDisappear(): void {
+    // 请求已完成但气泡仍在逐段展示时，stopGenerating 不会触发；这里无条件清定时器，
+    // 避免 setInterval 在退页后继续更新已销毁的页面状态。
+    this.vm.dispose();
+  }
+
   private afterVm(): void {
     if (this.vm.lastMessage.length > 0) {
       ToastHelper.short(this.vm.lastMessage);

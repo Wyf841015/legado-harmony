@@ -203,6 +203,7 @@ struct SourceLoginFormPage {
         Text('返回')
           .fontSize(15)
           .fontColor('#3b82f6')
+          .responseRegion({ x: -8, y: -10, width: 44, height: 44 })
           .onClick((): void => { router.back(); })
         Blank()
         Text(`${this.sourceName} 登录`)

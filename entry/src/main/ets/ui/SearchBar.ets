@@ -39,6 +39,7 @@ import {
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL2,
 } from '../theme/ThemeTokens';
+import { HIcon } from './HarmonyIcon';
 
 /** 搜索框高度（vp）：比 44 触控基线略矮，外层用 minHeight 兜住可点区域 */
 const SEARCH_BAR_HEIGHT: number = 40;
@@ -70,10 +71,8 @@ const SEARCH_BAR_DEBOUNCE_MS: number = 300;
 const SEARCH_BAR_MAX_LENGTH: number = 100;
 /** 清除按钮底色不透明度 */
 const SEARCH_BAR_CLEAR_BG_OPACITY: number = 0.12;
-/** 历史关键词前的字形（不用 SymbolGlyph，避免依赖 sys.symbol 资源是否齐全） */
-const SEARCH_BAR_ICON_SEARCH: string = '🔍';
-const SEARCH_BAR_ICON_CLEAR: string = '✕';
-const SEARCH_BAR_ICON_HISTORY: string = '🕘';
+// 历史关键词前的图标统一走 HIcon（sys.symbol.clock 已在 HarmonyIcon 映射并在 SDK 清单核实）。
+// 旧版直接 Text 渲染 🔍 / ✕ / 🕘 三种字形：深浅色与缩放下观感不一致，已删除未使用的 🔍/✕ 常量。
 /** 「取消」按钮文案 */
 const SEARCH_BAR_CANCEL_TEXT: string = '取消';
 /** 「清空历史」按钮文案 */
@@ -409,9 +408,8 @@ export struct SearchBar {
   @Builder
   historyRow(keyword: string, index: number) {
     Row() {
-      Text(SEARCH_BAR_ICON_HISTORY)
-        .fontSize(SEARCH_BAR_HISTORY_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
+      HIcon({ name: 'clock', iconSize: SEARCH_BAR_HISTORY_FONT_SIZE,
+        color: this.colors.onSurfaceVariant })
         .margin({ right: SEARCH_BAR_ICON_GAP })
 
       Text(keyword)

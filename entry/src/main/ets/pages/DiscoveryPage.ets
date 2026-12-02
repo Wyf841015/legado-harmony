@@ -19,7 +19,6 @@
  * 顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
  */
 import { router } from '@kit.ArkUI';
-import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {

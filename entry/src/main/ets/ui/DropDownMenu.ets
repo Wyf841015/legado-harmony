@@ -40,6 +40,7 @@ import {
   MD3_ELEVATION_LEVEL3,
 } from '../theme/ThemeTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { HIcon } from './HarmonyIcon';
 
 /** 触发条高度（vp）：≡ 触控基线下限 */
 const DROP_DOWN_TRIGGER_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
@@ -70,11 +71,6 @@ const DROP_DOWN_CHECK_FONT_SIZE: number = 15;
 const DROP_DOWN_SHADOW_OPACITY: number = 0.16;
 /** 禁用态不透明度（M3 disabled content 38%） */
 const DROP_DOWN_DISABLED_OPACITY: number = 0.38;
-/** 箭头字形 */
-const DROP_DOWN_ARROW_COLLAPSED: string = '▾';
-const DROP_DOWN_ARROW_EXPANDED: string = '▴';
-/** 选中勾字形 */
-const DROP_DOWN_CHECK_MARK: string = '✓';
 /** 多选已选多项时的触发条文案模板（{n} 替换为已选数量） */
 const DROP_DOWN_MULTI_SUFFIX: string = ' 等 ';
 const DROP_DOWN_MULTI_TAIL: string = ' 项';
@@ -384,9 +380,8 @@ export struct DropDownMenu {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-      Text(this.expanded ? DROP_DOWN_ARROW_EXPANDED : DROP_DOWN_ARROW_COLLAPSED)
-        .fontSize(DROP_DOWN_ARROW_FONT_SIZE)
-        .fontColor(this.triggerColor())
+      HIcon({ name: this.expanded ? 'chevron_up' : 'chevron_down',
+        iconSize: DROP_DOWN_ARROW_FONT_SIZE, color: this.triggerColor() })
         .margin({ left: DROP_DOWN_ARROW_GAP })
     }
     .height(DROP_DOWN_TRIGGER_HEIGHT)
@@ -437,9 +432,8 @@ export struct DropDownMenu {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
       if (this.isSelected(option.id)) {
-        Text(DROP_DOWN_CHECK_MARK)
-          .fontSize(DROP_DOWN_CHECK_FONT_SIZE)
-          .fontColor(this.colors.primary)
+        HIcon({ name: 'checkmark', iconSize: DROP_DOWN_CHECK_FONT_SIZE,
+          color: this.colors.primary })
       }
     }
     .width('100%')
@@ -507,16 +501,21 @@ export struct DropDownMenu {
       offsetY: MD3_ELEVATION_LEVEL3,
     })
   }
-  /** 系统菜单内容：分组 + 选项（选中项用勾号前缀表示） */
+  /** 系统菜单内容：分组 + 选项（选中态用 HIcon checkmark，不再拼 Unicode 勾号） */
   @Builder
   systemMenu() {
     Menu() {
       ForEach(this.groups, (g: DropDownMenuGroup) => {
         MenuItemGroup({ header: g.title }) {
           ForEach(g.options, (o: DropDownOption) => {
-            MenuItem({
-              content: this.menuItemText(o)
-            })
+            MenuItem() {
+              Row({ space: 6 }) {
+                Text(o.title)
+                if (this.isSelected(o.id)) {
+                  HIcon({ name: 'checkmark', iconSize: 14, color: this.colors.primary })
+                }
+              }
+            }
               .onClick(() => {
                 this.handleOptionTap(o);
               })
@@ -533,11 +532,6 @@ export struct DropDownMenu {
           })
       }
     }
-  }
-
-  /** 菜单项文案：选中加勾号（系统 MenuItem 无独立选中态样式） */
-  private menuItemText(option: DropDownOption): string {
-    return this.isSelected(option.id) ? '✓ ' + option.title : option.title;
   }
 
   build() {

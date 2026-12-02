@@ -58,6 +58,7 @@ struct AddBookUrlPage {
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.colors.primary)
           .height(HMOS_TOUCH_TARGET_MIN)
+          .responseRegion({ x: -10, y: 0, width: 44, height: HMOS_TOUCH_TARGET_MIN })
           .onClick(() => { router.back(); })
       }
       .width('100%')

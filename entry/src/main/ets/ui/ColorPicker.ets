@@ -59,9 +59,6 @@ const COLOR_PICKER_TITLE_GAP: number = 8;
 const COLOR_PICKER_DISABLED_OPACITY: number = 0.38;
 /** 默认最多保留几个最近使用色 */
 const COLOR_PICKER_DEFAULT_MAX_RECENT: number = 8;
-/** 选中角标字形 */
-const COLOR_PICKER_BADGE_MARK: string = '✓';
-
 /**
  * 全局色板缓存键：P4 的主题切换把解析结果写进 AppStorage 的该键，
  * 组件在没收到显式 `colors` 时读它，从而不必每个调用点都传一遍色板。
@@ -259,6 +256,7 @@ export struct AppColorPicker {
     .width(size)
     .height(size)
     .margin({ right: this.swatchGap, bottom: this.swatchGap })
+    .responseRegion({ x: -2, y: -2, width: size + 4, height: size + 4 })
     .onClick(() => {
       this.handleSelect(color, fromRecent, index);
     })

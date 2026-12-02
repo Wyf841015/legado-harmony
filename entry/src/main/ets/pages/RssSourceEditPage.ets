@@ -33,7 +33,7 @@ function resolveColors(): Md3ColorScheme {
 }
 
 /** 路由参数 */
-class EditParams {
+class RssSourceEditParams {
   sourceUrl: string = '';
 }
 
@@ -84,7 +84,7 @@ struct RssSourceEditPage {
   private original: RssSource = new RssSource();
 
   aboutToAppear(): void {
-    const params = router.getParams() as EditParams;
+    const params = router.getParams() as RssSourceEditParams;
     const url: string = params !== undefined && params !== null && params.sourceUrl !== undefined
       ? params.sourceUrl
       : '';

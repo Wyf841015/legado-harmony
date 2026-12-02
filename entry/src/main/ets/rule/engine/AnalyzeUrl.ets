@@ -159,7 +159,7 @@ export interface AnalyzeUrlParams {
 }
 
 /** 内部：`url,{...}` 的拆分结果 */
-interface OptionSplit {
+interface AnalyzeOptionSplit {
   urlPart: string;
   optionText: string;
   found: boolean;
@@ -616,7 +616,7 @@ export class AnalyzeUrl {
 
   /** 对应 legado analyzeUrl()：拆选项、补全地址、编码参数、铺默认头 */
   private analyzeUrlPart(): void {
-    const split: OptionSplit = AnalyzeUrl.splitOption(this.ruleUrl);
+    const split: AnalyzeOptionSplit = AnalyzeUrl.splitOption(this.ruleUrl);
     const resolved: string = this.mergeUrl(split.urlPart);
     this.url = resolved;
     // legado: NetworkUtils.getBaseUrl(url) 收敛 baseUrl（JS 绑定用它）
@@ -1071,14 +1071,14 @@ export class AnalyzeUrl {
    * 与 legado paramPattern(`\s*,\s*(?=\{`) 一致：命中「后接 { 的逗号」，
    * 逗号前的空白归到选项侧（urlPart 不含尾随空白）。
    */
-  static splitOption(ruleUrl: string): OptionSplit {
+  static splitOption(ruleUrl: string): AnalyzeOptionSplit {
     const re = new RegExp(OPTION_SPLIT_PATTERN);
     const m: RegExpExecArray | null = re.exec(ruleUrl);
     if (m === null) {
-      const none: OptionSplit = { urlPart: ruleUrl, optionText: '', found: false };
+      const none: AnalyzeOptionSplit = { urlPart: ruleUrl, optionText: '', found: false };
       return none;
     }
-    const hit: OptionSplit = {
+    const hit: AnalyzeOptionSplit = {
       urlPart: ruleUrl.substring(0, m.index),
       optionText: ruleUrl.substring(m.index + m[0].length),
       found: true
@@ -1088,7 +1088,7 @@ export class AnalyzeUrl {
 
   /** 去掉 baseUrl 尾部的选项段（baseUrl 也可能写成 `https://a.com,{"x":1}`） */
   static stripOptionPart(baseUrl: string): string {
-    const split: OptionSplit = AnalyzeUrl.splitOption(baseUrl);
+    const split: AnalyzeOptionSplit = AnalyzeUrl.splitOption(baseUrl);
     return split.urlPart;
   }
 
@@ -1502,7 +1502,7 @@ export class CustomUrl {
   private attribute: Map<string, ESObject> = new Map<string, ESObject>();
 
   constructor(url: string) {
-    const split: OptionSplit = AnalyzeUrl.splitOption(url);
+    const split: AnalyzeOptionSplit = AnalyzeUrl.splitOption(url);
     this.mUrl = split.urlPart.trim();
     if (!split.found) {
       return;

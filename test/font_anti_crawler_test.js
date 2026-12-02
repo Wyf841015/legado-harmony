@@ -23,7 +23,21 @@ const path = require('path');
 const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
 const ETS = __ROOT + '/entry/src/main/ets';
-const REAL_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf';
+// 真字体路径可用环境变量 LEGADO_TEST_FONT 指定；默认 Linux DejaVu 路径仅作历史兼容。
+// Windows / 无该字体的机器上，依赖真字体的断言会 SKIP，而不是把整个测试判失败。
+const LEGADO_TEST_FONT_CANDIDATES = [
+  process.env.LEGADO_TEST_FONT || '',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf',
+  'C:/Windows/Fonts/arial.ttf',
+].filter((p) => p.length > 0);
+const REAL_FONT = LEGADO_TEST_FONT_CANDIDATES.find((p) => {
+  try {
+    return fs.statSync(p).size > 1000;
+  } catch (e) {
+    return false;
+  }
+}) || '';
+const HAS_REAL_FONT = REAL_FONT.length > 0;
 
 /* ═══════════ 1. 加载器 ═══════════ */
 
@@ -192,13 +206,18 @@ async function testFetchFontBytes() {
   eq(await FontAntiCrawler.fetchFontBytes('https://example.com/font.ttf'), null, 'https 一期不支持');
   eq(await FontAntiCrawler.fetchFontBytes(''), null, '空 spec → null');
   eq(await FontAntiCrawler.fetchFontBytes('/no/such/font.ttf'), null, '不存在路径 → null');
-  const real = await FontAntiCrawler.fetchFontBytes(REAL_FONT);
-  ok(real !== null && real.length > 1000, `本地真字体读取（${real === null ? 0 : real.length} 字节）`);
+  if (HAS_REAL_FONT) {
+    const real = await FontAntiCrawler.fetchFontBytes(REAL_FONT);
+    ok(real !== null && real.length > 1000, `本地真字体读取（${real === null ? 0 : real.length} 字节）`);
+  }
 }
 
 /* ═══════════ [3] 真字体冒烟 ═══════════ */
 
 async function testRealFont() {
+  if (!HAS_REAL_FONT) {
+    return;
+  }
   const parsed = TtfDecoder.parse(fs.readFileSync(REAL_FONT));
   ok(parsed.ok, '真 TTF 解析成功：' + (parsed.error || ''));
   if (!parsed.ok || parsed.decoder === null) {
@@ -217,6 +236,9 @@ async function testRealFont() {
 /* ═══════════ [4] 缓存 ═══════════ */
 
 async function testCache() {
+  if (!HAS_REAL_FONT) {
+    return;
+  }
   FontAntiCrawler.clearCache();
   const m1 = await FontAntiCrawler.ensureMap(REAL_FONT, REAL_FONT);
   const m2 = await FontAntiCrawler.ensureMap(REAL_FONT, REAL_FONT);
@@ -244,6 +266,9 @@ async function testFallback() {
 /* ═══════════ [6] makeDecoder 钩子 ═══════════ */
 
 async function testDecoderHook() {
+  if (!HAS_REAL_FONT) {
+    return;
+  }
   const hook = await FontAntiCrawler.makeDecoder(REAL_FONT, REAL_FONT);
   ok(hook !== null, 'makeDecoder 真字体成功');
   if (hook === null) {
@@ -274,6 +299,10 @@ async function testDecoderHook() {
   await testDecoderHook();
 
   console.log(`✓ 通过 ${passed} / 失败 ${failed}`);
+  if (!HAS_REAL_FONT) {
+    console.log('  [SKIP] 真字体相关断言已跳过：未找到字体文件。');
+    console.log('          可用环境变量 LEGADO_TEST_FONT 指向任一 .ttf 后重跑以启用。');
+  }
   if (failed > 0) {
     for (const f of failures) {
       console.log(`  ✗ ${f}`);

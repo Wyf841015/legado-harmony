@@ -349,6 +349,15 @@ export class AiChatViewModel {
     this.lastMessage = '已停止生成';
   }
 
+  /**
+   * 页面销毁时清掉残留的分段显示定时器。
+   * stopGenerating() 只在请求进行中才调 finishStream()，若请求已完成、气泡还在逐段展示，
+   * 退页后 setInterval 会继续持有已销毁的页面状态约 1.2s。这里无条件收尾，不改任何业务状态。
+   */
+  dispose(): void {
+    this.finishStream();
+  }
+
   /** 丢弃待确认工具（切会话/停止生成时调用，避免确认卡片跨会话残留） */
   cancelPendingTools(): void {
     this.pendingTools = [];

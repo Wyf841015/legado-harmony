@@ -25,7 +25,6 @@
 
 import { HIcon } from '../ui/HarmonyIcon';
 import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
-import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { router } from '@kit.ArkUI';
 import {
   Md3ColorScheme,

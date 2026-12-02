@@ -24,7 +24,6 @@
  */
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { AppPrefs, PREF_PAGE_FLIP_MODE } from '../utils/AppPrefs';
-import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   DARK_MODE_LABELS,
   PAGE_FLIP_LABELS,

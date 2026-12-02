@@ -20,9 +20,8 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG } from '../theme/HmosTokens';
 import { ReadRecordViewModel } from '../viewmodel/ReadRecordViewModel';
-import { DailyReadTotal, ReadRecordSummary } from '../data/repository/ReadRecordRepository';
+import { DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
-import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';

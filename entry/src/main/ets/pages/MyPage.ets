@@ -18,7 +18,6 @@
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { BottomNav, MainTab, routeOfTab, labelOfTab } from '../ui/BottomNav';
 import { AppListItem } from '../ui/ListItem';
 import { ToastHelper } from '../ui/ToastHelper';
 import { WebServiceManager } from '../service/WebServiceManager';

@@ -43,7 +43,7 @@ function resolveColors(): Md3ColorScheme {
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
 }
 
-class EditParams {
+class BookInfoEditParams {
   bookUrl: string = '';
 }
 
@@ -71,7 +71,7 @@ struct BookInfoEditPage {
   private book: Book | null = null;
 
   aboutToAppear(): void {
-    const params = router.getParams() as EditParams;
+    const params = router.getParams() as BookInfoEditParams;
     this.bookUrl = params !== undefined && params !== null && params.bookUrl !== undefined
       ? params.bookUrl : '';
     if (this.bookUrl.length === 0) {

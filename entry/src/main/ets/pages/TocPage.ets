@@ -830,12 +830,13 @@ struct TocPage {
   @Builder
   rowBadge(c: BookChapter) {
     if (this.selecting) {
-      Text(this.selectedIndices.indexOf(c.index) >= 0 ? '✓' : '')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.onPrimary)
+      Stack() {
+        if (this.selectedIndices.indexOf(c.index) >= 0) {
+          HIcon({ name: 'checkmark', iconSize: 14, color: this.colors.onPrimary })
+        }
+      }
         .width(20)
         .height(20)
-        .textAlign(TextAlign.Center)
         .borderRadius(8)
         .borderWidth(this.selectedIndices.indexOf(c.index) >= 0 ? 0 : 1)
         .borderColor(this.colors.outline)

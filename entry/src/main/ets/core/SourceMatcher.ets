@@ -65,13 +65,13 @@ export class SourceMatchResult {
  * 直接找字面 `{` 会找不到 —— 这时解码整串再找一次。
  * 只在**找不到字面分隔符**时才解码，避免把普通 URL 里的 %XX 误解开。
  */
-class OptionSplit {
+class SourceOptionSplit {
   text: string = '';
   index: number = -1;
 }
 
-function locateOption(url: string): OptionSplit {
-  const split: OptionSplit = new OptionSplit();
+function locateOption(url: string): SourceOptionSplit {
+  const split: SourceOptionSplit = new SourceOptionSplit();
   const raw: string = url === null || url === undefined ? '' : url.trim();
   split.text = raw;
   split.index = findUrlParamSeparator(raw);
@@ -93,7 +93,7 @@ export function stripUrlOption(url: string): string {
   if (url === null || url === undefined) {
     return '';
   }
-  const split: OptionSplit = locateOption(url);
+  const split: SourceOptionSplit = locateOption(url);
   return (split.index >= 0 ? split.text.substring(0, split.index) : split.text).trim();
 }
 
@@ -108,7 +108,7 @@ export function extractOriginOption(url: string): string {
   if (url === null || url === undefined) {
     return '';
   }
-  const split: OptionSplit = locateOption(url);
+  const split: SourceOptionSplit = locateOption(url);
   if (split.index < 0) {
     return '';
   }

@@ -35,8 +35,9 @@
             ]
           }
         ],
-        /* 朗读播完一章要接着播下一章，切后台不能被杀。
-           一期未实现朗读，声明先留着（不声明的话日后加朗读要改包重装）。*/
+        /* 朗读已实装（entry/src/main/ets/readaloud/），播完一章接着播下一章、切后台不能被杀。
+           audioPlayback 与 KEEP_BACKGROUND_RUNNING 权限配套，供 MediaSessionBridge 的
+           startBackgroundRunning(AUDIO_PLAYBACK) 长时任务使用，不可删除。*/
         "backgroundModes": ["audioPlayback"]
       }
     ],

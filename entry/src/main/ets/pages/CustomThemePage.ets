@@ -404,6 +404,7 @@ struct CustomThemePage {
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.primary)
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .responseRegion({ x: 0, y: -12, width: '100%', height: 44 })
               .borderRadius(HMOS_RADIUS_TAG)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .onClick((): void => {
@@ -418,6 +419,7 @@ struct CustomThemePage {
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.error)
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .responseRegion({ x: 0, y: -12, width: '100%', height: 44 })
               .borderRadius(HMOS_RADIUS_TAG)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .margin({ left: 6 })
