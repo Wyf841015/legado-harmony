@@ -1297,6 +1297,186 @@ async function main() {
   eq(noDbLog.calls, 0, '未上架换源不写库');
   eq(freeVm.origin, 'https://src-b.com', '未上架换源也切 origin');
 
+  /* ═══ 目录/正文翻页 + ruleBookInfo.init（本轮新增能力） ═══ */
+
+  // ① ruleBookInfo.init —— 换解析根（容器 / 页面内嵌 JSON 两种真实写法）
+  {
+    const html = `<html><body>
+  <div class="book"><h1 class="name">容器里的书名</h1><p class="author">作者：甲</p></div>
+  <script id="data" type="application/json">{"name":"剑来","author":"烽火戏诸侯","wordCount":"320万字"}</script>
+  <p class="after">页尾</p>
+</body></html>`;
+    const url = 'https://src-a.com/book/1';
+
+    // 1a. 容器型 init：后续字段只在容器内解析
+    const containerSrc = makeSource({});
+    containerSrc.ruleBookInfo.init = 'class.book';
+    containerSrc.ruleBookInfo.name = 'tag.h1@text';
+    containerSrc.ruleBookInfo.author = 'tag.p.author@text';
+    const a1 = BookInfoViewModel.buildAnalyzer(html, url, containerSrc, BOOK_NAME, BOOK_AUTHOR, url);
+    eq(BookInfoViewModel.applyBookInfoInit(a1, containerSrc.ruleBookInfo.init, url), true,
+      '容器 init 命中 → 换解析根');
+    const d1 = BookInfoViewModel.parseBookInfo(a1, containerSrc.ruleBookInfo, url);
+    eq(d1.name, '容器里的书名', '容器 init 后读到书名');
+    eq(d1.author, '作者：甲', '容器 init 后读到作者');
+
+    // 1b. JSON 型 init：详情数据在 <script> 里，@html 取原文 @js 去标签后按 JSON 读
+    const jsonSrc = makeSource({});
+    jsonSrc.ruleBookInfo.init = "id.data@html@js:result.replace(/<[^>]+>/g,'')";
+    jsonSrc.ruleBookInfo.name = '$.name';
+    jsonSrc.ruleBookInfo.author = '$.author';
+    jsonSrc.ruleBookInfo.wordCount = '$.wordCount';
+    const a2 = BookInfoViewModel.buildAnalyzer(html, url, jsonSrc, BOOK_NAME, BOOK_AUTHOR, url);
+    eq(BookInfoViewModel.applyBookInfoInit(a2, jsonSrc.ruleBookInfo.init, url), true,
+      'JSON init 命中 → 换解析根');
+    const d2 = BookInfoViewModel.parseBookInfo(a2, jsonSrc.ruleBookInfo, url);
+    eq(d2.name, '剑来', 'init 换根后从内嵌 JSON 读出书名');
+    eq(d2.author, '烽火戏诸侯', 'init 换根后从内嵌 JSON 读出作者');
+    eq(d2.wordCount, '320万字', 'init 换根后从内嵌 JSON 读出字数');
+
+    // 不调 init 时同样的 $. 规则读不到（证明上面确实是 init 起的作用）
+    const a3 = BookInfoViewModel.buildAnalyzer(html, url, jsonSrc, BOOK_NAME, BOOK_AUTHOR, url);
+    eq(BookInfoViewModel.parseBookInfo(a3, jsonSrc.ruleBookInfo, url).name, '',
+      '不调 init 时 $.name 读不到值');
+
+    // 1c. init 落空 → 不换根，退回原文档继续解析（与上游的刻意差异）
+    const missSrc = makeSource({});
+    missSrc.ruleBookInfo.init = 'id.nope@text';
+    const a4 = BookInfoViewModel.buildAnalyzer(INFO_HTML, url, missSrc, BOOK_NAME, BOOK_AUTHOR, url);
+    eq(BookInfoViewModel.applyBookInfoInit(a4, missSrc.ruleBookInfo.init, url), false,
+      'init 落空 → 不换根');
+    eq(BookInfoViewModel.parseBookInfo(a4, missSrc.ruleBookInfo, url).name, '剑来',
+      'init 落空后仍能读到原有字段');
+
+    // 1d. @html 不许改坏文档：先取一次 @html，再读内嵌 JSON 与页尾字段都必须还在
+    const a5 = BookInfoViewModel.buildAnalyzer(html, url, makeSource({}), BOOK_NAME, BOOK_AUTHOR, url);
+    ok(a5.getString('class.book@html').indexOf('容器里的书名') >= 0, '@html 能取到容器 html');
+    ok(a5.getString('id.data@html').indexOf('剑来') >= 0, '@html 之后内嵌 JSON 仍可读（不原地删节点）');
+    eq(a5.getString('class.after@text'), '页尾', '@html 之后页尾字段仍可读');
+  }
+
+  // ② collectNextUrls —— 绝对化 / 排除当前页 / 去重
+  {
+    const nextHtml = `<html><body>
+  <a class="next" href="/book/1/p2">下一页</a>
+  <a class="next2" href="/book/1">本页</a>
+  <a class="next2" href="/book/1/p2">重复</a>
+</body></html>`;
+    const src = makeSource({});
+    const analyzer = BookInfoViewModel.buildAnalyzer(nextHtml, 'https://src-a.com/book/1', src,
+      BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
+    const urls = BookInfoViewModel.collectNextUrls(analyzer, 'class.next@href', 'https://src-a.com/book/1');
+    eq(urls.length, 1, '相对地址绝对化且只保留一个');
+    eq(urls[0], 'https://src-a.com/book/1/p2', '下一页地址正确绝对化');
+
+    const urls2 = BookInfoViewModel.collectNextUrls(analyzer, 'class.next2@href', 'https://src-a.com/book/1');
+    eq(urls2.length, 1, '排除当前页 + 去重后只剩一个');
+    eq(urls2[0], 'https://src-a.com/book/1/p2', '去重保留首次出现的地址');
+
+    eq(BookInfoViewModel.collectNextUrls(analyzer, 'class.nothing@href', 'https://src-a.com/book/1').length, 0,
+      '规则落空返回空数组');
+  }
+
+  // ③ dedupeChapters —— 去重 + index 重排
+  {
+    const mk = (url, title) => {
+      const c = new BookChapter();
+      c.url = url;
+      c.title = title;
+      return c;
+    };
+    const list = BookInfoViewModel.dedupeChapters([
+      mk('https://a/1', '第1章'), mk('https://a/2', '第2章'),
+      mk('https://a/1', '第1章'),   // 分页边界重复
+      mk('https://a/2', '第2章'), mk('https://a/3', '第3章'),
+    ]);
+    eq(list.length, 3, '重复章节被去掉');
+    eq(list[0].index, 0, 'index 从 0 重排');
+    eq(list[2].index, 2, 'index 连续');
+  }
+
+  // ④ chapterList 的 `-` / `+` 前缀必须剥掉（否则规则整条失效）
+  {
+    const analyzer = BookInfoViewModel.buildAnalyzer(tocHtml(12), 'https://src-a.com/book/1/toc',
+      makeSource({}), BOOK_NAME, BOOK_AUTHOR, 'https://src-a.com/book/1');
+    const plainRule = createTocRule();
+    plainRule.chapterList = 'tag.dd';
+    plainRule.chapterName = 'tag.a@text';
+    plainRule.chapterUrl = 'tag.a@href';
+    const plain = BookInfoViewModel.parseChapters(analyzer, plainRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc');
+    eq(plain.length, 12, '不带前缀解析出 12 章');
+
+    const minusRule = createTocRule();
+    minusRule.chapterList = '-tag.dd';
+    minusRule.chapterName = 'tag.a@text';
+    minusRule.chapterUrl = 'tag.a@href';
+    const minus = BookInfoViewModel.parseChapters(analyzer, minusRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc');
+    eq(minus.length, 12, '`-` 前缀被剥掉，仍解析出 12 章');
+
+    const plusRule = createTocRule();
+    plusRule.chapterList = '+tag.dd';
+    plusRule.chapterName = 'tag.a@text';
+    plusRule.chapterUrl = 'tag.a@href';
+    eq(BookInfoViewModel.parseChapters(analyzer, plusRule, 'https://src-a.com/book/1',
+      'https://src-a.com/book/1/toc').length, 12, '`+` 前缀被剥掉，仍解析出 12 章');
+  }
+
+  // ⑤ nextTocUrl 多页目录合并（端到端：走 loadToc → mergeNextTocPages）
+  {
+    const page1 = `<html><body><div id="list"><dl>
+  <dd><a href="/c/1">第1章</a></dd>
+  <dd><a href="/c/2">第2章</a></dd>
+  <a class="next" href="/book/1/p2">下一页</a>
+</dl></div></body></html>`;
+    const page2 = `<html><body><div id="list"><dl>
+  <dd><a href="/c/2">第2章</a></dd>
+  <dd><a href="/c/3">第3章</a></dd>
+  <dd><a href="/c/4">第4章</a></dd>
+</dl></div></body></html>`;
+    const src = makeSource({});
+    src.ruleToc.chapterList = 'tag.dd';
+    src.ruleToc.chapterName = 'tag.a@text';
+    src.ruleToc.chapterUrl = 'tag.a@href';
+    src.ruleToc.nextTocUrl = 'class.next@href';
+
+    const fetcher = new FakeFetcher({
+      'https://src-a.com/book/1': page1,
+      'https://src-a.com/book/1/p2': page2,
+    });
+    const vm = new BookInfoViewModel(null, new FakeChapterRepo([]), new FakeSourceRepo([src]));
+    vm.setFetcher(fetcher);
+    vm.bookUrl = 'https://src-a.com/book/1';
+    vm.name = BOOK_NAME;
+    vm.author = BOOK_AUTHOR;
+    vm.origin = 'https://src-a.com';
+    vm.originName = '书源A';
+    vm.currentSource = src;
+
+    const list = await vm.loadToc();
+    eq(list.length, 4, '两页目录合并并去掉边界重复章（2 页共 5 条 → 4 章）');
+    eq(list[3].title, '第4章', '第二页章节被追加到末尾');
+    eq(list[3].index, 3, '合并后 index 连续');
+    eq(fetcher.calls.length, 2, '恰好发两次请求（首页 + 一页翻页）');
+
+    // 没有 nextTocUrl 的源只拉一次（不能平白多请求）
+    const plainSrc = makeSource({});
+    plainSrc.ruleToc.chapterList = 'tag.dd';
+    plainSrc.ruleToc.chapterName = 'tag.a@text';
+    plainSrc.ruleToc.chapterUrl = 'tag.a@href';
+    const plainFetcher = new FakeFetcher({ 'https://src-a.com/book/1': page1 });
+    const plainVm = new BookInfoViewModel(null, new FakeChapterRepo([]), new FakeSourceRepo([plainSrc]));
+    plainVm.setFetcher(plainFetcher);
+    plainVm.bookUrl = 'https://src-a.com/book/1';
+    plainVm.name = BOOK_NAME;
+    plainVm.origin = 'https://src-a.com';
+    plainVm.currentSource = plainSrc;
+    const plainList = await plainVm.loadToc();
+    eq(plainList.length, 2, '未配 nextTocUrl 时只解析首页');
+    eq(plainFetcher.calls.length, 1, '未配 nextTocUrl 时只发一次请求');
+  }
+
   /* ═══ 汇总 ═══ */
   console.log('\n' + '═'.repeat(60));
   console.log(`断言：${pass} 通过 / ${fail} 失败`);

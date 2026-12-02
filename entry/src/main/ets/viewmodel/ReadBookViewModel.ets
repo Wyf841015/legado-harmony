@@ -80,6 +80,15 @@ export const PROGRESS_AUTOSAVE_MS: number = 3000;
 /** 预取半径：当前章 ±1（一期只预取正文，不做分页预排版） */
 export const PREFETCH_RADIUS: number = 1;
 
+/**
+ * 单章正文最多拼多少页（护栏）。
+ *
+ * 对齐上游 BookContent 的 nextContentUrl 串行翻页；上游没有页数上限，
+ * 靠 `nextUrlList` 去重 + 协程取消兜底。这里给明确上限，避免 nextContentUrl
+ * 规则写错的书源把一章拉成几十页请求。实际上限很少超过 5 页。
+ */
+export const MAX_CONTENT_PAGES: number = 20;
+
 /** 点击左边缘的比例上限：小于它 → 上一屏 */
 export const TAP_ZONE_LEFT_MAX_RATIO: number = 0.3;
 
@@ -1134,6 +1143,14 @@ export class ReadBookViewModel {
       return '';
     }
     let text: string = '';
+    /**
+     * 记下「最终产出正文的那个 analyzer」。
+     *
+     * 正文翻页（ruleContent.nextContentUrl）要用它的 baseUrl 与变量表去取下一页地址；
+     * 重新造一个 analyzer 会丢掉 @js 段依赖的上下文（baseUrl/cookie/chapter 变量），
+     * 下一页规则里带 @js 的书源就会取不到地址。
+     */
+    let pageAnalyzer: AnalyzeRule | null = null;
     try {
       // 注入同步 @js 求值器：不注入时正文规则里的 @js 段会被整段跳过
       const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
@@ -1141,6 +1158,7 @@ export class ReadBookViewModel {
       injectSourceContext(analyzer, source);
       analyzer.setContent(resp.body, url);
       text = analyzer.getString(rule);
+      pageAnalyzer = analyzer;
     } catch (raw) {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
       return '';
@@ -1168,6 +1186,7 @@ export class ReadBookViewModel {
           injectSourceContext(wa, source);
           wa.setContent(wf.html, url);
           text = wa.getString(rule);
+          pageAnalyzer = wa;   // 正文来自渲染后的 DOM，下一页地址也从这份文档里取
         } catch (raw) {
           text = '';
         }
@@ -1183,7 +1202,121 @@ export class ReadBookViewModel {
       this.errorText = '正文规则未取到内容（可能是付费/反爬/规则失效）';
       return '';
     }
+    // 正文分页：ruleContent.nextContentUrl 指向的后续页拼到本章末尾
+    // （对齐上游 BookContent 的 nextUrlList 串行翻页）
+    if (pageAnalyzer !== null) {
+      text = await this.appendNextContentPages(source, chapter, url, rule, pageAnalyzer, text);
+    }
     return this.applyContentRulePreprocess(source, text);
+  }
+
+  /**
+   * 正文翻页：把 `ruleContent.nextContentUrl` 指向的后续页正文拼到本章末尾。
+   *
+   * 对齐上游 BookContent.analyzeContent 的 nextUrlList 那段：
+   *   ① 首页解析完，用 nextContentUrl 取「下一页」地址（可能多个）；
+   *   ② 顺次取页 → 用**同一套**正文规则解析 → `\n` 拼接 → 再取下一页地址；
+   *   ③ 已访问地址不再取；下一页地址若等于**下一章**的地址就停
+   *      （否则会把下一章正文拼进本章，读起来就是「本章末尾重复下一章开头」）。
+   *
+   * 与上游的差异：
+   *   · 页数上限 MAX_CONTENT_PAGES（上游靠协程取消兜底，无上限）；
+   *   · 多地址时串行而非并发（上游 >1 地址会并发拉，这里换取对书源更温和）。
+   *
+   * 单页失败不抛错：保留已拿到的部分。上游在这里会中断整章加载，
+   * 但对读者来说「前半章能看」远好于「整章白屏」。
+   */
+  private async appendNextContentPages(source: BookSource, chapter: BookChapter, firstUrl: string,
+    contentRule: string, firstAnalyzer: AnalyzeRule, firstText: string): Promise<string> {
+    const nextRule: string = source.ruleContent.nextContentUrl.trim();
+    if (nextRule.length === 0) {
+      return firstText;
+    }
+    /**
+     * 循环本身就地写在这里（不额外抽模块）：去重 / 页数上限 / 越界停 / 失败保留。
+     * fetch 走 HttpClient，带书源并发限速（与首页正文同口径：短超时、不重试）。
+     */
+    const visited: Set<string> = new Set<string>();
+    visited.add(firstUrl);
+    const nextChapterUrl: string = this.nextChapterAbsoluteUrl(chapter);
+    const queue: string[] = BookInfoViewModel.collectNextUrls(firstAnalyzer, nextRule, firstUrl);
+    let out: string = firstText;
+    let pages: number = 1;
+    while (queue.length > 0 && pages < MAX_CONTENT_PAGES) {
+      const nextUrl: string = queue.shift() as string;
+      if (visited.has(nextUrl)) {
+        continue;
+      }
+      visited.add(nextUrl);
+      if (nextChapterUrl.length > 0 && nextUrl === nextChapterUrl) {
+        break;
+      }
+      let resp: StrResponse;
+      try {
+        const req = new HttpRequest(nextUrl).setMethod(RequestMethod.GET).setTimeout(10000, 12000)
+          .setRetry(0).setLimiterKey(source.bookSourceUrl).setConcurrentRate(source.concurrentRate);
+        resp = await HttpClient.request(req);
+      } catch (raw) {
+        break;
+      }
+      if (!resp.ok) {
+        break;
+      }
+      pages += 1;
+      const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : nextUrl;
+      const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
+      analyzer.setVariableStore(chapter as RuleVariableStore);
+      injectSourceContext(analyzer, source);
+      analyzer.setContent(resp.body, pageUrl);
+      let part: string = '';
+      try {
+        part = analyzer.getString(contentRule);
+      } catch (raw) {
+        part = '';
+      }
+      if (part.length === 0) {
+        break;
+      }
+      // 与首页同口径：规则没匹配到容器时 getString 会兜底整页 HTML，视为没取到
+      const head: string = part.substring(0, 200).toLowerCase();
+      if (head.indexOf('<!doctype') >= 0 || head.indexOf('<html') >= 0) {
+        break;
+      }
+      out = out + '\n' + part;
+      const more: string[] = BookInfoViewModel.collectNextUrls(analyzer, nextRule, pageUrl);
+      for (let i = 0; i < more.length; i++) {
+        if (!visited.has(more[i]) && queue.indexOf(more[i]) < 0) {
+          queue.push(more[i]);
+        }
+      }
+    }
+    if (queue.length > 0) {
+      this.noticeText = `正文已翻 ${pages} 页（上限 ${MAX_CONTENT_PAGES}），后续页未取`;
+    }
+    return out;
+  }
+
+  /** 下一章的绝对地址（找不到时返回空串），用于正文翻页的越界判断 */
+  private nextChapterAbsoluteUrl(chapter: BookChapter): string {
+    const list: BookChapter[] = this.chapters;
+    if (list.length === 0) {
+      return '';
+    }
+    let idx: number = -1;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].url === chapter.url) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0 || idx + 1 >= list.length) {
+      return '';
+    }
+    try {
+      return list[idx + 1].getAbsoluteURL();
+    } catch (raw) {
+      return '';
+    }
   }
 
   /** ruleContent 的 sourceRegex / replaceRegex 预处理 */

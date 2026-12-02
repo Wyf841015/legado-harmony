@@ -104,12 +104,20 @@ const REGEX_GROUP_PATTERN_SRC: string = '\\$\\d{1,2}';
 
 /** 规则分段分隔符（AnalyzeRule.SourceRule.makeUpRule：`rule.split("##")`） */
 const RULE_SECTION_SEP: string = '##';
-
 /** 前缀（大小写不敏感，与上游 `startsWith(..., true)` 一致） */
 const PREFIX_CSS: string = '@CSS:';
 const PREFIX_XPATH: string = '@XPath:';
 const PREFIX_JSON: string = '@Json:';
 const PREFIX_GET: string = '@get:';
+
+/**
+ * `@html` 结果里剔除 script / style 用。
+ *
+ * 用非贪婪 + 允许标签带属性：`<script type="application/ld+json">…</script>`。
+ * 为什么不用 DOM 的 remove()：那会改到活文档，后面的字段就读不到了（见 resultLast 注释）。
+ */
+const HTML_SCRIPT_BLOCK: RegExp = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const HTML_STYLE_BLOCK: RegExp = /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi;
 
 /** warning 上限：病态书源不该把内存吃满 */
 const MAX_WARNINGS: number = 48;
@@ -2242,12 +2250,33 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (rule === 'html') {
-      // 上游先删 script/style 再取 outerHtml
+      /**
+       * 对齐上游：取 outerHtml 前先剔掉 script / style。
+       *
+       * **与上游的两处关键差异：**
+       *
+       * ① **不原地改文档。** 上游写的是 `elements.select("script").remove()` ——
+       *    删的是**活文档里的节点**，于是同一次解析里后面的字段就再也读不到
+       *    script/style 里的内容（书源常见：简介用 `@html`，封面地址在 script 的
+       *    JSON 里 → 封面永远空）。这里改成「先序列化、再按标签文本剔除」，
+       *    同一份文档反复取不同字段互不影响。
+       *
+       * ② **节点自身是 script/style 时整段保留。** 书源读页面里嵌的 JSON
+       *    （`<script type="application/ld+json">{...}</script>`）的标准写法就是
+       *    `@css:script.xxx@html@js:result.replace(/<[^>]+>/g,'')`：
+       *    先拿到整段带标签的原文、再用 @js 去标签。若把自身内容也剔掉，
+       *    这条链永远得到空串 —— 那类书源会整页读不出数据。
+       *    「剔除」只针对**后代**里的 script/style（上游语义真正想清掉的是页面脚本）。
+       */
       const parts: string[] = [];
       for (let i = 0; i < nodes.length; i++) {
-        nodes[i].select('script').remove();
-        nodes[i].select('style').remove();
-        const html: string = nodes[i].outerHtml();
+        const raw: string = nodes[i].outerHtml();
+        // 用序列化结果的前缀判断节点自身是不是 script/style（不碰 tagName 字段）
+        const head8: string = raw.slice(0, 8).toLowerCase();
+        const keepRaw: boolean = head8.startsWith('<script') || head8.startsWith('<style');
+        const html: string = keepRaw
+          ? raw
+          : raw.replace(HTML_SCRIPT_BLOCK, '').replace(HTML_STYLE_BLOCK, '');
         if (html.length > 0) {
           parts.push(html);
         }
