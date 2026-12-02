@@ -207,11 +207,26 @@ console.log('\n== 3. java.* 分发 ==');
   const impErr = rule.evalJS('java.importScript("/x.js")');
   eq('java.importScript 明确报错（空串 + 警告）', impErr, '');
 
-  // ZIP 族：Node 里没有 libentry.so → 安全降级
-  eq('java.unzipFile 无 native 时给空串', rule.evalJS('java.unzipFile("/nope.zip")'), '');
+  // ZIP 族：Node 里没有 libentry.so / 文件不存在 → 安全降级
+  eq('java.unzipFile 非 zip 文件 → 空串（明确报错后归空）',
+    rule.evalJS('java.unzipFile("/nope.zip")'), '');
   eq('java.getZipStringContent 无 native 时给空串',
-    rule.evalJS('java.getZipStringContent("/nope.zip")'), '');
+    rule.evalJS('java.getZipStringContent("/nope.zip", "a.txt")'), '');
   eq('java.zipFileList 无 native 时给空数组', rule.evalJS('java.zipFileList("/nope.zip")'), '[]');
+  // 上游语义：getZip*Content 的第一个参数可以是十六进制串（zip 内嵌在规则里）
+  eq('getZipStringContent 支持十六进制入参（无 native → 空串不崩）',
+    rule.evalJS('java.getZipStringContent("504b0304aabb", "a.txt")'), '');
+  // 空数组转字符串就是 ''（JS 语义 String([]) === ''），不是 '[]'
+  eq('getZipByteArrayContent 十六进制入参无 native → 空数组（字符串化为空）',
+    rule.evalJS('java.getZipByteArrayContent("504b0304", "a.jpg")'), '');
+  // unArchiveFile / un7zFile 走同一分派：非 zip → 明确报错（空串 + 警告）
+  eq('java.unArchiveFile 非 zip → 空串', rule.evalJS('java.unArchiveFile("/nope.zip")'), '');
+  eq('java.un7zFile 非 zip → 空串', rule.evalJS('java.un7zFile("/nope.7z")'), '');
+  // 阅读设置类：无 prefs 存储时给 {} / 空串，不抛
+  eq('java.getReadBookConfig 无 prefs → {}', rule.evalJS('java.getReadBookConfig()'), '{}');
+  eq('java.getReadBookConfigMap 同上', rule.evalJS('java.getReadBookConfigMap()'), '{}');
+  eq('java.getThemeMode 无 prefs → 空串', rule.evalJS('java.getThemeMode()'), '');
+  eq('java.getThemeConfig 无 prefs → {}', rule.evalJS('java.getThemeConfig()'), '{}');
 }
 
 /* ═══ 4. 下载族：没有 HttpProvider 时不崩 ═══ */

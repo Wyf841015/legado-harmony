@@ -23,6 +23,7 @@ import {
 } from './JsValue';
 import { JsBuiltins } from './JsBuiltins';
 import { Codec } from '../../../utils/Codec';
+import { PrefsSettingsStore } from '../../../utils/PrefsSettingsStore';
 import { JsFileApi } from '../JsFileApi';
 import { ZipNative } from '../ZipNative';
 import { Crypto } from '../../../utils/Crypto';
@@ -1913,46 +1914,71 @@ export class JsInterp {
       case 'getTxtInFolder':
         return JsValue.ofStr(JsFileApi.txtInFolder(arg0));
       // ── 压缩包族（NDK zlib 同步解，cpp/zip_reader.cpp）──
-      case 'unzipFile': {
-        // 上游返回解压目录路径；这里解到 <zip所在目录>/<zip文件名>/ 并返回该目录
-        const dest: string = JsInterp.unzipDestOf(arg0);
+      case 'unzipFile':
+      case 'unArchiveFile':
+      case 'un7zFile':
+      case 'unrarFile': {
+        // 上游这三个**都指向 ArchiveUtils.deCompress**（按内容判格式），所以这里统一分派：
+        // zip → 解压；其它格式 → 明确报错（不静默返回空）
+        const zipPath: string = arg0.trim();
+        if (zipPath.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const dest: string = JsInterp.unzipDestOf(zipPath);
         if (dest.length === 0) {
           return JsValue.ofStr('');
         }
-        const count: number = ZipNative.extractAll(arg0, dest);
+        if (!ZipNative.looksLikeZip(zipPath)) {
+          throw new JsEvalError(
+            `java.${method}() 只支持 zip（含伪装成 .rar/.7z 扩展名的 zip 包）；` +
+            '真正的 rar/7z 需要对应解码库，本工程没有（NDK 也没带 liblzma）');
+        }
+        const count: number = ZipNative.extractAll(zipPath, dest);
         return JsValue.ofStr(count > 0 ? dest : '');
       }
       case 'getZipStringContent':
-      case 'getTxtFileInZip': {
-        // getZipStringContent(zipPath[, entryName])：不给条目名就取包里第一个 txt/文本
-        const zipPath: string = arg0;
-        let entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
-        if (entryName.length === 0) {
-          entryName = ZipNative.firstEntryOf(zipPath, ['.txt', '.html', '.htm', '.json', '.md']);
-        }
-        const b64: string = ZipNative.readEntryBase64(zipPath, entryName);
-        if (b64.length === 0) {
+      case 'getTxtFileInZip':
+      case 'get7zStringContent': {
+        // 上游签名：getZipStringContent(url, path[, charset])
+        //   url = http 地址（下载） / 十六进制串（内嵌）/ 本地路径；path = 包内路径
+        const bytes: Uint8Array = JsInterp.archiveBytesOf(arg0, this.http);
+        if (bytes.length === 0) {
           return JsValue.ofStr('');
         }
-        return JsValue.ofStr(Codec.utf8String(Codec.base64DecodeBytes(b64)));
-      }
-      case 'getZipByteArrayContent': {
-        // 上游返回 ByteArray；这里给数字数组（与 strToBytes 一致）
-        const zipPath: string = arg0;
-        let entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
-        if (entryName.length === 0) {
-          entryName = ZipNative.firstEntryOf(zipPath, ['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+        const entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const localPath: string = bytes.length === 0 ? arg0.trim() : '';
+        const raw: Uint8Array = JsInterp.zipEntryBytes(bytes, entryName, null, localPath);
+        if (raw.length === 0) {
+          return JsValue.ofStr('');
         }
-        const bytes: Uint8Array = Codec.base64DecodeBytes(ZipNative.readEntryBase64(zipPath, entryName));
+        const charset: string = args.length > 2 ? toJsString(args[2]).trim() : '';
+        if (charset.length > 0) {
+          try {
+            return JsValue.ofStr(Codec.decodeBytes(raw, charset));
+          } catch (raw2) {
+            // 落到下面的 utf-8
+          }
+        }
+        return JsValue.ofStr(Codec.utf8String(raw));
+      }
+      case 'getZipByteArrayContent':
+      case 'get7zByteArrayContent': {
+        const bytes: Uint8Array = JsInterp.archiveBytesOf(arg0, this.http);
+        if (bytes.length === 0) {
+          return JsValue.ofArray([]);
+        }
+        const entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const localPath: string = bytes.length === 0 ? arg0.trim() : '';
+        const raw: Uint8Array = JsInterp.zipEntryBytes(bytes, entryName,
+          ['.jpg', '.jpeg', '.png', '.webp', '.gif'], localPath);
         const arr: JsValue[] = [];
-        for (let i: number = 0; i < bytes.length; i++) {
-          arr.push(JsValue.ofNum(bytes[i]));
+        for (let i: number = 0; i < raw.length; i++) {
+          arr.push(JsValue.ofNum(raw[i]));
         }
         return JsValue.ofArray(arr);
       }
       case 'zipFileList':
         return JsValue.ofStr(JSON.stringify(ZipNative.list(arg0)));
-      case 'unrarFile':
       case 'getRarStringContent':
       case 'getRarByteArrayContent':
         // 上游靠 junrar；鸿蒙侧没有可用的 RAR 解码库，明确报错好过静默返回空
@@ -1987,6 +2013,18 @@ export class JsInterp {
         return JsValue.ofStr(cjkS2t(arg0));
       case 't2s':
         return JsValue.ofStr(cjkT2s(arg0));
+      // ── 阅读设置 / 主题（对齐上游 getReadBookConfig / getThemeMode 等）──
+      case 'getReadBookConfig':
+      case 'getReadBookConfigMap':
+        // 上游返回 durConfig 的 JSON / Map；这里给本应用**真正持久化的**阅读设置 JSON
+        return JsValue.ofStr(JsInterp.readingSettingsJson());
+      case 'getThemeMode': {
+        const mode: JsValue = JsInterp.readingSettingsField('themeMode');
+        return mode;
+      }
+      case 'getThemeConfig':
+      case 'getThemeConfigMap':
+        return JsValue.ofStr(JsInterp.readingSettingsJson());
       case 'androidId':
         // 鸿蒙没有 androidId；给设备标识，语义等价（个别源拿它做设备绑定）
         return JsValue.ofStr(this.host === null ? '' : this.host.hostDeviceId());
@@ -2253,6 +2291,108 @@ export class JsInterp {
       return JsValue.ofStr('');
     }
     return JsValue.ofStr(JsFileApi.saveToCache(JsInterp.fileNameOfUrl(first), bytes));
+  }
+
+  /**
+   * 本应用持久化的阅读设置 JSON（`getReadBookConfig` / `getThemeConfig` 用）。
+   *
+   * 为什么直接读 prefs 而不是走 RuleHost：设置是全局的、与书源无关，
+   * 而 AnalyzeRule 的宿主可能根本不在阅读页（搜索、发现、体检都会建 analyzer）。
+   * 注意 `'readingSettings'` 这个 key 与 `SettingsViewModel.SETTINGS_STORE_KEY` 同值 ——
+   * 这里刻意写字面量，避免 rule 层 import viewmodel 造成循环依赖。
+   */
+  private static readingSettingsJson(): string {
+    try {
+      if (!PrefsSettingsStore.isReady()) {
+        return '{}';
+      }
+      const blob: string = PrefsSettingsStore.readText('readingSettings', '');
+      if (blob.length === 0) {
+        return '{}';
+      }
+      JSON.parse(blob);      // 只返回合法 JSON，脏数据给 {}
+      return blob;
+    } catch (raw) {
+      return '{}';
+    }
+  }
+
+  /** 从阅读设置里取一个字段（取不到给空串；`themeMode` 这类字段书源只读） */
+  private static readingSettingsField(name: string): JsValue {
+    const blob: string = JsInterp.readingSettingsJson();
+    if (blob === '{}') {
+      return JsValue.ofStr('');
+    }
+    try {
+      const obj: Record<string, ESObject> = JSON.parse(blob) as Record<string, ESObject>;
+      const value: ESObject = obj[name];
+      if (value === undefined || value === null) {
+        return JsValue.ofStr('');
+      }
+      return JsValue.ofStr(`${value}`);
+    } catch (raw) {
+      return JsValue.ofStr('');
+    }
+  }
+
+  /**
+   * 压缩包字节来源（对齐上游 `getZipByteArrayContent` 的三种入参）：
+   *   · http(s) 地址 → 同步下载
+   *   · 十六进制串 → 直接还原（书源把 zip 内嵌在规则里时用）
+   *   · 本地路径 → 交给 native 直接读（不解码，省一次内存拷贝）
+   * 返回值：字节（本地路径情况返回空数组，由 `zipEntryBytes` 走文件分支）
+   */
+  private static archiveBytesOf(spec: string, http: HttpProvider | null): Uint8Array {
+    const s: string = spec.trim();
+    if (s.length === 0) {
+      return new Uint8Array(0);
+    }
+    if (s.startsWith('http://') || s.startsWith('https://')) {
+      if (http === null) {
+        return new Uint8Array(0);
+      }
+      const bytes: Uint8Array | null = http.syncGetBytes(s, [], 60000);
+      return bytes === null ? new Uint8Array(0) : bytes;
+    }
+    // 纯十六进制（偶数长度、只含 0-9a-fA-F）
+    if (s.length >= 8 && s.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(s)) {
+      try {
+        return Codec.fromHex(s);
+      } catch (raw) {
+        return new Uint8Array(0);
+      }
+    }
+    return new Uint8Array(0);
+  }
+
+  /**
+   * 从压缩包里取一个条目的字节。
+   * @param bytes      包字节（空数组表示走本地文件分支）
+   * @param entryName  包内路径；空串 = 取第一个符合 suffixes 的条目
+   * @param suffixes   条目名前缀筛选（entryName 为空时才用）
+   * @param localPath  本地包路径（bytes 为空时用）
+   */
+  private static zipEntryBytes(bytes: Uint8Array, entryName: string, suffixes: string[] | null,
+    localPath: string = ''): Uint8Array {
+    let path: string = localPath;
+    if (path.length === 0) {
+      if (bytes.length === 0) {
+        return new Uint8Array(0);
+      }
+      // native 侧只认路径：把内存里的包落到缓存目录再解（书源的包一般几百 KB~几 MB）
+      path = JsFileApi.saveToCache(`zip_${Date.now()}_${bytes.length}.zip`, bytes);
+      if (path.length === 0) {
+        return new Uint8Array(0);
+      }
+    }
+    let name: string = entryName;
+    if (name.length === 0) {
+      name = ZipNative.firstEntryOf(path, suffixes === null ? ['.txt'] : suffixes);
+    }
+    if (name.length === 0) {
+      return new Uint8Array(0);
+    }
+    return Codec.base64DecodeBytes(ZipNative.readEntryBase64(path, name));
   }
 
   /**

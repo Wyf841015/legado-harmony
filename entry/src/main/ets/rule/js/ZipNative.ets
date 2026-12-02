@@ -22,6 +22,8 @@
  */
 
 import entry from 'libentry.so';
+import { fileIo } from '@kit.CoreFileKit';
+import { FileUtils } from '../../utils/FileUtils';
 
 export class ZipNative {
   /** 包内条目名列表（不含目录条目）；失败给空数组 */
@@ -75,6 +77,47 @@ export class ZipNative {
       return typeof count === 'number' && count > 0 ? count : 0;
     } catch (raw) {
       return 0;
+    }
+  }
+
+  /**
+   * 看文件是不是 zip（按魔数 `PK\x03\x04`，不看扩展名）。
+   * 上游 `unArchiveFile/unrarFile/un7zFile` 都走同一个按内容判格式的解压器，
+   * 所以「.rar 扩展名但其实是 zip」这种源也能解开。
+   */
+  static looksLikeZip(path: string): boolean {
+    try {
+      const head: Uint8Array = FileUtils.isInited() ? ZipNative.headBytes(path) : new Uint8Array(0);
+      if (head.length < 4) {
+        return false;
+      }
+      return head[0] === 0x50 && head[1] === 0x4B && head[2] === 0x03 && head[3] === 0x04;
+    } catch (raw) {
+      return false;
+    }
+  }
+
+  private static headBytes(path: string): Uint8Array {
+    try {
+      const stat: ESObject = fileIo.statSync(path) as ESObject;
+      const size: number = stat.size as number;
+      if (size < 4) {
+        return new Uint8Array(0);
+      }
+      const file: ESObject = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY) as ESObject;
+      try {
+        const buf: ArrayBuffer = new ArrayBuffer(4);
+        fileIo.readSync(file.fd as number, buf);
+        return new Uint8Array(buf);
+      } finally {
+        try {
+          fileIo.closeSync(file as ESObject);
+        } catch (raw2) {
+          // 忽略
+        }
+      }
+    } catch (raw) {
+      return new Uint8Array(0);
     }
   }
 
