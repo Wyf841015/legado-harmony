@@ -38,6 +38,9 @@
  */
 import { http } from '@kit.NetworkKit';
 import { BookRepository } from '../data/repository/BookRepository';
+import { AnalyzeUrlFetcher, SearchFetcher } from './SearchViewModel';
+import { RelatedBooks, RelatedBooksModule } from './RelatedBooks';
+import { ImageDecode } from '../rule/js/ImageDecode';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { ChapterRef } from '../service/BookDownloader';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
@@ -286,6 +289,15 @@ export class BookDetailDraft {
   tocUrl: string = '';
   /** 详情页实际地址（相对链接按它补全） */
   infoUrl: string = '';
+  /**
+   * 书源声明了 `ruleBookInfo.canReName` —— 允许用详情页的书名/作者覆盖已有值。
+   *
+   * 上游（BookInfo.kt:65）`mCanReName = canReName && !infoRule.canReName.isNullOrBlank()`：
+   * 只把该字段当**开关**看（内容本身不解析），没声明就保护用户已有的书名/作者不被改。
+   */
+  canReName: boolean = false;
+  /** `ruleBookInfo.downloadUrls` 解析结果（只对「只提供下载服务」的书生效，上游 isWebFile） */
+  downloadUrls: string[] = [];
 }
 
 /** 目录规则里的「卷名」形态：chapterName 规则本身的语义标记 */
@@ -316,6 +328,11 @@ export class BookInfoViewModel {
   private sourceRepo: BookSourceRepository | null = null;
   /** 取文通道（默认 AnalyzeUrl + HttpClient；测试注入假实现） */
   private fetcher: BookInfoHttp = new AnalyzeUrlHttp();
+  /**
+   * 关联书籍用的发现请求通道。与搜索/发现同一条链路（AnalyzeUrlFetcher），
+   * 保证 header / 源变量 / 限流口径一致。
+   */
+  private relatedFetcher: SearchFetcher = new AnalyzeUrlFetcher();
 
   /** 当前书实体（页面不展示但要原样带回的字段：group / readConfig / customTag …） */
   private book: Book | null = null;
@@ -389,6 +406,9 @@ export class BookInfoViewModel {
   loadError: string = '';
   /** 一次性提示（toast 用；页面读走后再调 clearNotice） */
   noticeText: string = '';
+  /** 关联书籍模块（ruleBookInfo.relatedBooks；空数组 = 该源没配或没取到） */
+  relatedModules: RelatedBooksModule[] = [];
+  isLoadingRelated: boolean = false;
 
   constructor(bookRepo: BookRepository | null = null, chapterRepo: ChapterRepository | null = null,
     sourceRepo: BookSourceRepository | null = null) {
@@ -594,6 +614,7 @@ export class BookInfoViewModel {
     this.searchedSourceCount = 0;
     this.totalSourceCount = 0;
     this.loadedOnce = false;
+    this.relatedModules = [];
     this.loadError = '';
     this.noticeText = '';
   }
@@ -650,9 +671,21 @@ export class BookInfoViewModel {
         return false;
       }
       this.currentSource = source;
-      const draft: BookDetailDraft = await this.fetchInfo(source, this.bookUrl, this.name, this.author);
+      const currentBook: Book | null = this.book;
+      const webFile: boolean = currentBook !== null && currentBook.isWebFile();
+      const draft: BookDetailDraft =
+        await this.fetchInfo(source, this.bookUrl, this.name, this.author, webFile);
       this.applyDraft(draft);
       this.loadedOnce = true;
+      if (webFile) {
+        // 上游 BookInfo.kt:168-180：只提供下载服务的站没有目录，改为取下载链接；
+        // 取不到就报错（上游 throw NoStackTraceException("下载链接为空")）
+        if (draft.downloadUrls.length === 0) {
+          this.loadError = '下载链接为空';
+          return false;
+        }
+        return true;
+      }
       if (refreshToc) {
         await this.loadToc();
       }
@@ -663,6 +696,39 @@ export class BookInfoViewModel {
     } finally {
       this.isLoadingInfo = false;
     }
+  }
+
+  /**
+   * 拉关联书籍（ruleBookInfo.relatedBooks）。
+   *
+   * 可选内容：失败/为空都不影响详情页，只是这一段不显示。单模块失败在
+   * RelatedBooks.load 内部被吞掉（与上游一致）。
+   */
+  async loadRelatedBooks(): Promise<void> {
+    const source: BookSource | null = this.currentSource;
+    if (source === null || this.isLocal) {
+      return;
+    }
+    if (source.getBookInfoRule().relatedBooks.trim().length === 0) {
+      return;
+    }
+    this.isLoadingRelated = true;
+    try {
+      const modules: RelatedBooksModule[] = await RelatedBooks.load(source, this.bookUrl,
+        this.relatedFetcher, SHARED_JS_EVALUATOR);
+      this.relatedModules = modules;
+    } catch (raw) {
+      // 关联书籍是可选内容，不让它把详情页拖成失败态
+      this.relatedModules = [];
+    } finally {
+      this.isLoadingRelated = false;
+    }
+  }
+
+  /** 当前书的下载地址（只对「只提供下载服务」的书有值） */
+  downloadUrlList(): string[] {
+    const book: Book | null = this.book;
+    return book === null ? [] : book.downloadUrls;
   }
 
   /**
@@ -721,7 +787,7 @@ export class BookInfoViewModel {
    * @param bookUrl 详情页地址（多数书源就是书籍地址）
    */
   private async fetchInfo(source: BookSource, bookUrl: string, bookName: string,
-    bookAuthor: string): Promise<BookDetailDraft> {
+    bookAuthor: string, forWebFile: boolean = false): Promise<BookDetailDraft> {
     const rule: BookInfoRule = source.ruleBookInfo;
     const resp: StrResponse = await this.fetcher.fetchText(bookUrl, source, '');
     if (!resp.ok) {
@@ -731,7 +797,7 @@ export class BookInfoViewModel {
     const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
       bookName, bookAuthor, bookUrl);
     BookInfoViewModel.applyBookInfoInit(analyzer, rule.init, pageUrl);
-    return BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl);
+    return BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl, forWebFile);
   }
 
   /**
@@ -824,9 +890,25 @@ export class BookInfoViewModel {
    * 解析 ruleBookInfo（纯函数，可单测）。
    * 规则为空时**不覆盖**已有值（返回空串），由 applyDraft 决定保留旧值。
    */
-  static parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string): BookDetailDraft {
+  static parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string,
+    forWebFile: boolean = false): BookDetailDraft {
     const draft: BookDetailDraft = new BookDetailDraft();
     draft.infoUrl = pageUrl;
+    draft.canReName = rule.canReName.trim().length > 0;
+    if (forWebFile) {
+      // 上游走 getStringList(..., isUrl = true)：逐条补成绝对地址，空的丢掉
+      const raw: string[] = analyzer.getStringList(rule.downloadUrls);
+      for (let i = 0; i < raw.length; i++) {
+        const text: string = raw[i].trim();
+        if (text.length === 0) {
+          continue;
+        }
+        const abs: string = analyzer.getAbsoluteUrl(text);
+        if (abs.length > 0) {
+          draft.downloadUrls.push(abs);
+        }
+      }
+    }
     draft.name = BookInfoViewModel.formatBookName(BookInfoViewModel.cleanText(analyzer.getString(rule.name)));
     draft.author = BookInfoViewModel.formatBookAuthor(
       BookInfoViewModel.cleanText(analyzer.getString(rule.author)));
@@ -1111,11 +1193,28 @@ export class BookInfoViewModel {
   }
 
   /** 详情字段并进展示状态（空值不覆盖旧值，避免一次失败的解析把已有信息擦掉） */
+  /**
+   * 身份字段（书名/作者）要不要用详情页的值覆盖。
+   *
+   * 上游 BookInfo.kt:71-79：
+   * ```kotlin
+   * if (value.isNotEmpty() && (mCanReName || book.name.isEmpty())) book.name = value
+   * ```
+   * 没声明 `canReName` 的书源，**只能填空白**，不能改已有书名/作者 ——
+   * 否则每次刷新详情都可能把用户在书架里认的那本书改名。
+   */
+  static shouldApplyIdentity(canReName: boolean, current: string, incoming: string): boolean {
+    if (incoming.length === 0) {
+      return false;
+    }
+    return canReName || current.trim().length === 0;
+  }
+
   applyDraft(draft: BookDetailDraft): void {
-    if (draft.name.length > 0) {
+    if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, this.name, draft.name)) {
       this.name = draft.name;
     }
-    if (draft.author.length > 0) {
+    if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, this.author, draft.author)) {
       this.author = draft.author;
     }
     if (draft.kind.length > 0) {
@@ -1136,11 +1235,14 @@ export class BookInfoViewModel {
     }
     const book: Book | null = this.book;
     if (book !== null) {
-      if (draft.name.length > 0) {
+      if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, book.name, draft.name)) {
         book.name = draft.name;
       }
-      if (draft.author.length > 0) {
+      if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, book.author, draft.author)) {
         book.author = draft.author;
+      }
+      if (draft.downloadUrls.length > 0) {
+        book.downloadUrls = draft.downloadUrls.slice();
       }
       if (draft.coverUrl.length > 0) {
         book.coverUrl = draft.coverUrl;
@@ -2033,9 +2135,16 @@ export class BookInfoViewModel {
           return path;
         }
       }
-      const bytes: Uint8Array = await this.fetchBytes(url);
+      let bytes: Uint8Array = await this.fetchBytes(url);
       if (bytes.length === 0) {
         return '';
+      }
+      // 封面二次解密（上游 coverDecodeJs / ImageUtils.decode）。
+      // 解密失败返回 null → 退回原始字节，不能让一张封面把整页拖垮。
+      const decoded: Uint8Array | null = ImageDecode.evalDecode(this.currentSource, true, url,
+        bytes, BookInfoViewModel.bookJsonForJs(this.book));
+      if (decoded !== null) {
+        bytes = decoded;
       }
       const written: boolean = await FileUtils.writeBytes(path, bytes);
       if (!written) {
@@ -2048,6 +2157,20 @@ export class BookInfoViewModel {
       console.warn('[BookInfoViewModel] 封面缓存失败: ' + BookInfoViewModel.reasonOf(raw));
       return '';
     }
+  }
+
+  /** 给图片解密脚本的 `book` 绑定（只给脚本真会用到的那几个字段） */
+  static bookJsonForJs(book: Book | null): string {
+    if (book === null) {
+      return '';
+    }
+    return JSON.stringify({
+      'name': book.name,
+      'author': book.author,
+      'bookUrl': book.bookUrl,
+      'origin': book.origin,
+      'originName': book.originName,
+    });
   }
 
   /** 封面缓存路径（纯函数）：covers/<书名哈希>_<封面地址哈希>.<后缀> */
