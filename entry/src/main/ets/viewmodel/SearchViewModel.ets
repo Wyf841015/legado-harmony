@@ -1302,8 +1302,12 @@ export class SearchViewModel {
 
   /** 书架查重：先按 bookUrl，再按「书名 + 作者」 */
   private isInShelf(book: SearchBook): boolean {
-    if (this.shelfUrls.has(book.bookUrl)) {
+    if (book.bookUrl.length > 0 && this.shelfUrls.has(book.bookUrl)) {
       return true;
+    }
+    // 书名是空的候选不参与「同名同作者」判重：空键会跟任何空名书目互相命中
+    if (book.name.length === 0) {
+      return false;
     }
     return this.shelfKeys.has(mergeKeyOf(book.name, book.author));
   }
@@ -1319,8 +1323,23 @@ export class SearchViewModel {
     try {
       const books = await repo.getAllBooks();
       for (let i = 0; i < books.length; i++) {
-        this.shelfUrls.add(books[i].bookUrl);
-        this.shelfKeys.add(mergeKeyOf(books[i].name, books[i].author));
+        // ⚠ 必须跳过「不在书架」的书：books 表里有带 notShelf 位（1024）的行
+        // （缓存下载、从书单/发现打开但没加进书架的书等），书架列表本身是用
+        // BookDao.filterNotShelfItem 过滤掉的。这里若不过滤，那些书会让搜索结果
+        // 里**同书同源的一整批**都显示「已在书架」（用户看不到它们在书架里）。
+        if (books[i].isNotShelf()) {
+          continue;
+        }
+        // 空地址不参与按 URL 查重：库里若有 bookUrl 为空的行，不跳过的话
+        // 会把所有 bookUrl 为空的候选一并判成已在书架
+        if (books[i].bookUrl.length > 0) {
+          this.shelfUrls.add(books[i].bookUrl);
+        }
+        const key: string = mergeKeyOf(books[i].name, books[i].author);
+        // 书名都没解析出来的行同理不参与：'\u0001' 这种空键会误命中
+        if (books[i].name.length > 0) {
+          this.shelfKeys.add(key);
+        }
       }
     } catch (raw) {
       console.warn('[SearchViewModel] 书架查重索引载入失败：' + describeError(raw));
