@@ -234,6 +234,28 @@ export class BookRepository {
     }
   }
 
+  /**
+   * 书架**可见**的书（搜索结果查重、任何「这本书在不在书架」判断都该用它）。
+   *
+   * 口径 = 公开分组（`PUBLIC_BOOK_FILTER`）+ 非 notShelf 位。
+   * 和书架页面看到的一致；`getAllBooks()` 是**全表**，会把私有分组、
+   * 缓存下载等用户看不见的书也返回出来，拿它做「在不在书架」判断会误判。
+   */
+  async getPublicShelfBooks(): Promise<Book[]> {
+    try {
+      const all: Book[] = await this.bookDao.getAllPublic();
+      const out: Book[] = [];
+      for (const book of all) {
+        if (!book.isNotShelf()) {
+          out.push(book);
+        }
+      }
+      return out;
+    } catch (raw) {
+      throw new Error('BookRepository.getPublicShelfBooks: ' + reasonOf(raw));
+    }
+  }
+
   /** 全部书籍的 bookUrl（导入去重、缓存清理用） */
   async getAllBookUrls(): Promise<string[]> {
     try {

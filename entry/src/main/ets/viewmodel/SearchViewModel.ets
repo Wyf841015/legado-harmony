@@ -38,6 +38,7 @@ import { relationalStore } from '@kit.ArkData';
 import { BookSource, SearchRule, GROUP_SPLIT_REGEX, splitNotBlank } from '../core/BookSource';
 import { parseStringMap } from '../core/BaseSource';
 import { SearchBook } from '../core/SearchBook';
+import { Book } from '../core/Book';
 import { SearchKeyword } from '../core/SearchKeyword';
 import {
   BOOK_TYPE_AUDIO,
@@ -1312,6 +1313,21 @@ export class SearchViewModel {
     return this.shelfKeys.has(mergeKeyOf(book.name, book.author));
   }
 
+  /**
+   * 取书架可见的书。
+   *
+   * 优先 `BookRepository.getPublicShelfBooks()`（公开分组 + 非 notShelf）；
+   * 拿不到该方法时退回 `getAllBooks()`（测试里的假仓储、老的实现）。
+   * 注意：这层兜底只是为了让注入点保持宽松，生产路径一定走前者。
+   */
+  private static async visibleShelfBooks(repo: BookRepository): Promise<Book[]> {
+    const anyRepo: ESObject = repo as ESObject;
+    if (typeof anyRepo.getPublicShelfBooks === 'function') {
+      return await repo.getPublicShelfBooks() as Book[];
+    }
+    return await repo.getAllBooks();
+  }
+
   /** 载入书架查重索引（失败只记日志：查重不准不影响搜索） */
   private async loadShelfIndex(): Promise<void> {
     const repo: BookRepository | null = this.bookRepository;
@@ -1321,7 +1337,9 @@ export class SearchViewModel {
       return;
     }
     try {
-      const books = await repo.getAllBooks();
+      // 用「书架可见」口径而不是全表：全表含私有分组与 notShelf 的书，
+      // 它们用户在书架上看不到，却会被判成「已在书架」（见 getPublicShelfBooks 注释）
+      const books = await SearchViewModel.visibleShelfBooks(repo);
       for (let i = 0; i < books.length; i++) {
         // ⚠ 必须跳过「不在书架」的书：books 表里有带 notShelf 位（1024）的行
         // （缓存下载、从书单/发现打开但没加进书架的书等），书架列表本身是用

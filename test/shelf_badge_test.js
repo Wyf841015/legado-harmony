@@ -122,6 +122,38 @@ const vm = new SearchViewModel(null, { getAllBooks: async () => SHELF });
   eq('书名作者地址都不同 → 不在架',
     vm.isInShelf(candidate('宿命之环', '爱潜水的乌贼', 'https://n.com/3')), false);
 
+  console.log('\n== 5. 查重索引取自「书架可见」口径（本次修复的第二个点）==');
+  {
+    // 私有分组里的书：书架列表看不到（SQL 层 PUBLIC_BOOK_FILTER 过滤），
+    // 但 SELECT * FROM books 能读到。真实过滤在 SQL 里，这里用仓储替身模拟。
+    const privateBook = book({ name: '私密书', author: '神秘人', bookUrl: 'https://p.com/1' });
+    const publicBook = book({ name: '公开书', author: '某人', bookUrl: 'https://q.com/2' });
+
+    let usedPublicMethod = false;
+    const repoWithPublic = {
+      // 书架可见口径：只给公开的那本
+      getPublicShelfBooks: async () => { usedPublicMethod = true; return [publicBook]; },
+      getAllBooks: async () => [privateBook, publicBook],
+    };
+    const vm2 = new SearchViewModel(null, repoWithPublic);
+    await vm2.loadShelfIndex();
+    eq('用了 getPublicShelfBooks 这个口径', usedPublicMethod, true);
+    eq('公开书 → 在架', vm2.isInShelf(candidate('公开书', '某人', 'https://q.com/2')), true);
+    eq('私有分组的书 → 不在架（书架上看不到）',
+      vm2.isInShelf(candidate('私密书', '神秘人', 'https://p.com/1')), false);
+
+    // 老实现 / 只有 getAllBooks 的仓储：仍要能工作（兜底）
+    let usedFallback = false;
+    const legacyRepo = {
+      getAllBooks: async () => { usedFallback = true; return [publicBook]; },
+    };
+    const vm3 = new SearchViewModel(null, legacyRepo);
+    await vm3.loadShelfIndex();
+    eq('没有 getPublicShelfBooks → 退回 getAllBooks 不报错', usedFallback, true);
+    eq('兜底路径下公开书仍判在架',
+      vm3.isInShelf(candidate('公开书', '某人', 'https://q.com/2')), true);
+  }
+
   console.log('\n' + '═'.repeat(56));
   console.log(`断言：${pass} 通过 / ${fail} 失败`);
   if (fail === 0) {

@@ -799,6 +799,23 @@ export class BookDao {
     return this.queryBooks('SELECT * FROM books order by durChapterTime desc');
   }
 
+  /**
+   * 公开书架上的全部书（**书架可见口径**）。
+   *
+   * 与 `getAll()` 的区别只有一条：带上 `PUBLIC_BOOK_FILTER`，把「只在私有分组里」
+   * 的书排除掉 —— 这些书在书架列表上看不见（`flowBookShelf*` 全部带这个过滤），
+   * 但 `SELECT * FROM books` 会读出来。
+   *
+   * 书架查重（搜索结果标「已在书架」）必须用这个口径，否则私有分组的书会让
+   * 搜索里同书的一整批都被标成已在书架，而用户在书架上根本看不到它们。
+   *
+   * 注意：notShelf 位（1024）的过滤仍在 TS 侧做（`filterNotShelfItem` 同一套语义），
+   * 因为 Kotlin 那边也是 SQL 不带条件、读出来再过滤。
+   */
+  async getAllPublic(): Promise<Book[]> {
+    return this.queryBooks('SELECT * FROM books WHERE ' + PUBLIC_BOOK_FILTER);
+  }
+
   /** 全部书籍（Kotlin suspend fun getAll()） */
   async getAll(): Promise<Book[]> {
     return this.queryBooks('SELECT * FROM books');
