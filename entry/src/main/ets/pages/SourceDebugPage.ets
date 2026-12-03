@@ -21,6 +21,7 @@
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
@@ -293,6 +294,9 @@ struct SourceDebugPage {
       if (this.showPicker) {
         this.pickerOverlay()
       }
+      // 书源规则里可能带 java.webView 族：调试页要真跑一次后台 WebView，
+      // 否则「搜索里正常、调试里报错」，反而让人以为书源坏了
+      HiddenWebViewHost()
     }
     .width('100%')
     .height('100%')
