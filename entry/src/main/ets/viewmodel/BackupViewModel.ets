@@ -614,6 +614,8 @@ export class BackupViewModel {
       if (!result.ok) {
         this.wdChecked = false;
         this.wdCheckMessage = `连接失败：${result.message}`;
+        // errorText 是页面（首页/备份页）读的错误字段，不同步就会「连接失败但界面没反应」
+        this.errorText = this.wdCheckMessage;
         return;
       }
       this.wdChecked = true;
@@ -623,6 +625,7 @@ export class BackupViewModel {
     } catch (raw) {
       this.wdChecked = false;
       this.wdLastError = 'WebDAV 异常：' + String(raw);
+      this.errorText = this.wdLastError;
     } finally {
       this.busy = false;
     }
@@ -700,15 +703,32 @@ export class BackupViewModel {
 
   /** 云恢复：下载远端备份 → 走与本地相同的预览（确认后走 restore()） */
   async webDavPullPreview(fileName: string): Promise<void> {
-    if (this.busy || fileName.length === 0) {
+    // 这几条提前返回以前只弹个 toast 或干脆静默，界面上的 previewError 还是空的，
+    // 于是兜底文案「远端备份解析失败」把真正的原因盖掉了 —— 用户只看到「解析失败」，
+    // 我们这边也拿不到任何线索。现在每条都写进 previewError。
+    if (this.busy) {
+      this.previewOk = false;
+      this.previewError = '上一个操作还在进行，请稍后再试';
+      this.toastText = this.previewError;
       return;
     }
+    if (fileName.length === 0) {
+      this.previewOk = false;
+      this.previewError = '没有选中要恢复的备份文件';
+      this.toastText = this.previewError;
+      return;
+    }
+    await this.ensureWebDavPrefsLoaded();
     const formError: string = this.webDavFormError();
     if (formError.length > 0) {
+      this.previewOk = false;
+      this.previewError = 'WebDAV 设置不完整：' + formError;
       this.toastText = formError;
       return;
     }
     if (this.webDavPort === null) {
+      this.previewOk = false;
+      this.previewError = 'WebDAV 未装配（内部错误：端口为空）';
       this.toastText = 'WebDAV 未装配';
       return;
     }
@@ -719,9 +739,20 @@ export class BackupViewModel {
       const cfg: WebDavConfig = this.webDavConfig();
       const parsed: BackupParseResult = await this.webDavPort.downloadSnapshot(cfg, fileName);
       this.applyParsed(parsed);
+      if (!parsed.ok && this.previewError.length === 0) {
+        // 兜底：任何一条失败路径都不该留下空原因
+        this.previewError = '远端备份解析失败（未提供原因）';
+      }
       this.toastText = this.previewOk ? '已下载并解析，请确认后恢复' : '解析失败';
     } catch (raw) {
-      this.wdLastError = '下载备份异常：' + String(raw);
+      // 这里原来只写 wdLastError —— 恢复浮层根本不读它，于是界面拿到的 previewError
+      // 还是空串，只能显示兜底文案「远端备份解析失败」，真原因（比如解析时抛异常）
+      // 就这么丢掉了。异常必须同时落到界面会读的字段上。
+      const detail: string = '下载备份异常：' + String(raw);
+      this.wdLastError = detail;
+      this.previewOk = false;
+      this.previewError = detail;
+      this.toastText = '下载备份失败';
     } finally {
       this.busy = false;
     }

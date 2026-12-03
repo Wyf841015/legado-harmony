@@ -187,6 +187,60 @@ console.log('\n[6] 首页 WebDAV 卡片：入口不再依赖页面自己加载')
   ok(pageSrc.indexOf('setPrefsContext(getContext(this)') > 0, '备份页注入了 context');
 }
 
+/* ═══════════ 6b. 恢复失败必须给得出原因（不能只剩兜底文案） ═══════════ */
+console.log('\n[6b] webDavPullPreview 的每条提前返回都写 previewError');
+{
+  const i = vmSrc.indexOf('async webDavPullPreview(');
+  ok(i > 0, '找到 webDavPullPreview');
+  // 注意：applyParsed 在 webDavPullPreview **之前**，不能拿它当结尾锚点（会切出空串）
+  const body = vmSrc.slice(i, i + 3200);
+  // 4 条提前返回：忙 / 没选文件 / 设置不全 / 端口为空
+  const branches = [
+    ['忙', '上一个操作还在进行'],
+    ['没选文件', '没有选中要恢复的备份文件'],
+    ['设置不全', 'WebDAV 设置不完整'],
+    ['端口为空', 'WebDAV 未装配（内部错误：端口为空）'],
+  ];
+  for (const [label, text] of branches) {
+    ok(body.indexOf(text) >= 0, `${label}分支有自己的原因文案（${text}）`);
+  }
+  // 每条分支都必须落到 previewError 上，否则界面只能显示「远端备份解析失败」
+  const peCount = (body.match(/this\.previewError =/g) || []).length;
+  ok(peCount >= 4, '至少 4 处写 previewError（含兜底）', peCount);
+  ok(body.indexOf("'远端备份解析失败（未提供原因）'") >= 0, '空原因兜底');
+  ok(body.indexOf('await this.ensureWebDavPrefsLoaded()') > 0, '拉取前也先懒加载设置');
+}
+
+/* ═══════════ 6c. 异常也必须落到界面读的字段（真因：写进了没人读的 wdLastError） ═══════════ */
+console.log('\n[6c] 异常不再只写 wdLastError');
+{
+  const i = vmSrc.indexOf('async webDavPullPreview(');
+  // 注意：applyParsed 在 webDavPullPreview **之前**，不能拿它当结尾锚点（会切出空串）
+  const body = vmSrc.slice(i, i + 3200);
+  const catchIdx = body.indexOf('} catch (raw) {');
+  ok(catchIdx > 0, '找到 catch 分支');
+  const catchBody = body.slice(catchIdx, body.indexOf('} finally', catchIdx));
+  ok(/this\.previewError = /.test(catchBody), 'catch 里写了 previewError（界面会显示）', catchBody.slice(0, 120));
+  ok(/this\.wdLastError = /.test(catchBody), 'wdLastError 仍保留（日志/排查用）');
+
+  // 首页：错误详情依次退 previewError → wdLastError → 兜底
+  const hpSrc = require('fs').readFileSync(
+    require('path').join(__dirname, '../entry/src/main/ets/pages/HomePage.ets'), 'utf8');
+  const hpIdx = hpSrc.indexOf('private pickWebDavBackup(');
+  const hpBody = hpSrc.slice(hpIdx, hpIdx + 900);
+  ok(hpBody.indexOf('this.bvm.wdLastError') > 0, '首页会退到 wdLastError 取原因');
+
+  // 连接失败要同步 errorText（页面读这个）
+  const checkIdx = vmSrc.indexOf('async webDavCheck(');
+  const checkBody = vmSrc.slice(checkIdx, checkIdx + 1400);
+  ok(checkBody.indexOf('this.errorText = this.wdCheckMessage') > 0, '连接失败写 errorText');
+  ok(checkBody.indexOf('this.errorText = this.wdLastError') > 0, '连接异常也写 errorText');
+
+  // 解析链路任何异常都要变成「带原因的结果」
+  ok(bmSrc.indexOf('static parseSafe(') > 0, 'BackupManager 有 parseSafe');
+  ok(bmSrc.indexOf('BackupManager.parseSafe(result.body)') > 0, '下载解析走 parseSafe');
+}
+
 /* ═══════════ 7. 恢复路径：拿不到文件时要能看到原因 ═══════════ */
 console.log('\n[7] 列表为空时不是静默');
 {

@@ -999,7 +999,13 @@ export struct HomePage {
     this.bvm.webDavPullPreview(fileName).then((): void => {
       this.backupBusy = false;
       if (!this.bvm.previewOk) {
-        this.errorDetail = this.bvm.previewError.length > 0 ? this.bvm.previewError : '远端备份解析失败';
+        // 依次退：预览原因 → 传输层原因 → 兜底。少退一层就会出现
+        // 「界面上只有『远端备份解析失败』，真实原因其实已经拿到了」。
+        let why: string = this.bvm.previewError;
+        if (why.length === 0) {
+          why = this.bvm.wdLastError;
+        }
+        this.errorDetail = why.length > 0 ? why : '远端备份解析失败（未取得原因，可再次尝试）';
         return;
       }
       this.restoreConfirmName = this.bvm.previewDescribe;

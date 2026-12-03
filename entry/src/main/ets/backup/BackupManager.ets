@@ -652,6 +652,21 @@ export class BackupManager {
   }
 
   /**
+   * 永远不会抛的 parse。
+   * parse() 内部虽然是 try/catch 包着 readPayload，但**它自己前半段**
+   * （去 BOM、JsonUtils.parseObject、getInt、migrate）一旦抛异常就会冒到调用方，
+   * 调用方（WebDavPort）没有兜住，最终变成「界面只显示解析失败，原因丢失」。
+   * 这里把整段包住，任何异常都转成带原因的结果。
+   */
+  static parseSafe(text: string): BackupParseResult {
+    try {
+      return BackupManager.parse(text);
+    } catch (e) {
+      return failedParse(`备份解析异常：${errorText(e)}`, 0);
+    }
+  }
+
+  /**
    * 版本迁移。当前只有 v1（= 最新），直接返回原对象。
    * 加 v2 时的写法：
    *   case 1: return BackupManager.upgradeV1ToV2(root);
@@ -1605,11 +1620,48 @@ export class WebDavClient {
     const result: WebDavResult = await this.download(fileName);
     if (!result.ok) {
       const failed: BackupParseResult = {
-        ok: false, snapshot: null, version: 0, error: result.message
+        ok: false, snapshot: null, version: 0,
+        error: result.message.length > 0 ? result.message : `下载失败：HTTP ${result.code}`
       };
       return failed;
     }
-    return BackupManager.parse(result.body);
+    // 用 parseSafe：解析链路里任何一处抛异常都要变成「带原因的结果」，
+    // 不能让异常冒到 VM 的 catch 里 —— 那一路以前会把原因写进界面读不到的字段。
+    const parsed: BackupParseResult = await Promise.resolve(BackupManager.parseSafe(result.body));
+    if (parsed.ok) {
+      return parsed;
+    }
+    // 解析失败时把服务端到底给了什么写进来。少了这段，界面上只有「解析失败」，
+    // 分不清是 401 页、404 页、被 gzip 过的二进制，还是内容真的坏了。
+    const failed: BackupParseResult = {
+      ok: false, snapshot: null, version: parsed.version,
+      error: `${parsed.error}${WebDavClient.responseHint(result.code, result.body)}`
+    };
+    return failed;
+  }
+
+  /**
+   * 给「解析失败」配一句服务端回执摘要。
+   * 只取前 80 个可打印字符，够看出是 HTML 错误页还是二进制，又不至于把整份内容塞进界面。
+   */
+  private static responseHint(code: number, body: string): string {
+    const size: number = body.length;
+    if (size === 0) {
+      return `（HTTP ${code}，响应体为空）`;
+    }
+    // gzip 魔数 1F 8B：服务端压了，客户端没解 —— 这种「解析失败」其实是压缩导致的。
+    // 注意不能死比第二个字节：body 已经被按字符串解码过，0x8B 不是合法 UTF-8 起点，
+    // 解码时会变成 U+FFFD（65533），比 0x8B 永远不成立。首字节 0x1F 是控制字符，
+    // JSON/文本不可能以它开头，单凭这一个字节就够判断。
+    const b0: number = body.charCodeAt(0);
+    const b1: number = body.charCodeAt(1);
+    const looksGzip: boolean = b0 === 0x1F && (b1 === 0x8B || b1 === 0xFFFD);
+    if (looksGzip) {
+      return `（HTTP ${code}，${size} 字节；服务端返回了 gzip 压缩内容，客户端未解压）`;
+    }
+    let head: string = body.substring(0, 80);
+    head = head.replace(/\s+/g, ' ').trim();
+    return `（HTTP ${code}，${size} 字节；开头：${head}）`;
   }
 
 
