@@ -16,7 +16,11 @@
  *   当 '' 参与比较，故不含该属性的元素也会命中 —— 与 jsoup AttributeWithValueNot 一致）
  *   后代（空格）/ 子（>）/ 相邻兄弟（+）/ 一般兄弟（~）/ 逗号分组（结果按组顺序去重合并）
  *   :nth-child(an+b) :nth-last-child(an+b) :first-child :last-child :only-child
- *   :nth-of-type(an+b) :first-of-type :last-of-type :only-of-type :empty :root
+ *   :nth-of-type(an+b) :nth-last-of-type(an+b) :first-of-type :last-of-type :only-of-type
+ *   :empty :root
+ *   :is(选择器列表)                                 ← jsoup 1.16+
+ *   :containsWholeText / :containsWholeOwnText      ← 不折叠空白
+ *   :matchesWholeText  / :matchesWholeOwnText
  *   :contains(text) :containsOwn(text) :matches(regex) :matchesOwn(regex)
  *   :containsData(text) :not(sel) :has(sel)
  *   :eq(n) :lt(n) :gt(n) —— jsoup 的 IndexEquals / IndexLessThan / IndexGreaterThan，
@@ -52,6 +56,10 @@ export interface CssSelectableNode {
   ownText(): string;
   /** 原始数据：script/style 文本、注释等（对应 jsoup 的 Element.data()） */
   data(): string;
+  /** 未折叠的全文（对应 jsoup 的 Element.wholeText()） */
+  wholeText(): string;
+  /** 未折叠的自身直接文本（对应 jsoup 的 Element.wholeOwnText()） */
+  wholeOwnText(): string;
   parentNode(): CssSelectableNode | null;
   childNodes(): CssSelectableNode[];
   /** 在元素兄弟中的下标（0 起） */
@@ -96,7 +104,8 @@ export enum StructuralKind {
   ONLY_OF_TYPE = 7,
   NTH_OF_TYPE = 8,
   EMPTY = 9,
-  ROOT = 10
+  ROOT = 10,
+  NTH_LAST_OF_TYPE = 11
 }
 
 /** 下标伪类（jsoup 的 IndexEvaluator 家族） */
@@ -339,7 +348,11 @@ export enum TextMatchTarget {
   /** element.ownText()：仅直接文本（jsoup :matchesOwn） */
   OWN_TEXT = 1,
   /** element.data()：script/style 文本与注释（jsoup :containsData） */
-  DATA = 2
+  DATA = 2,
+  /** element.wholeText()：不折叠空白的全文（jsoup :matchesWholeText / :containsWholeText） */
+  WHOLE_TEXT = 3,
+  /** element.wholeOwnText()：不折叠空白的自身直接文本（…WholeOwnText） */
+  WHOLE_OWN_TEXT = 4
 }
 
 /**
@@ -355,6 +368,8 @@ export class TextMatchSelector implements SimpleSelector {
   private readonly target: TextMatchTarget;
   private readonly regex: RegExp | null;
   private readonly needle: string;
+  /** Whole* 系列用：不折叠空白的原始 needle（只转小写） */
+  private readonly rawNeedle: string;
 
   constructor(target: TextMatchTarget, arg: string, regexSource: boolean) {
     this.target = target;
@@ -368,14 +383,23 @@ export class TextMatchSelector implements SimpleSelector {
     }
     this.regex = compiled;
     this.needle = normaliseForSearch(arg).toLowerCase();
+    this.rawNeedle = arg.toLowerCase();
   }
 
   matches(node: CssSelectableNode): boolean {
     let haystack: string = node.text();
+    let folded: boolean = true;
     if (this.target === TextMatchTarget.OWN_TEXT) {
       haystack = node.ownText();
     } else if (this.target === TextMatchTarget.DATA) {
       haystack = node.data();
+    } else if (this.target === TextMatchTarget.WHOLE_TEXT) {
+      haystack = node.wholeText();
+      // WholeText 语义就是「不折叠空白」，折叠了就跟 :contains 没区别
+      folded = false;
+    } else if (this.target === TextMatchTarget.WHOLE_OWN_TEXT) {
+      haystack = node.wholeOwnText();
+      folded = false;
     }
     if (this.regex !== null) {
       this.regex.lastIndex = 0;
@@ -383,6 +407,9 @@ export class TextMatchSelector implements SimpleSelector {
     }
     if (this.needle.length === 0) {
       return false;
+    }
+    if (!folded) {
+      return haystack.toLowerCase().indexOf(this.rawNeedle) >= 0;
     }
     return normaliseForSearch(haystack).toLowerCase().indexOf(this.needle) >= 0;
   }
@@ -419,6 +446,8 @@ export class StructuralSelector implements SimpleSelector {
         return typeIndexOf(node) === 1 && typeIndexOfFromEnd(node) === 1;
       case StructuralKind.NTH_OF_TYPE:
         return matchesAnPlusB(typeIndexOf(node), this.expr);
+      case StructuralKind.NTH_LAST_OF_TYPE:
+        return matchesAnPlusB(typeIndexOfFromEnd(node), this.expr);
       case StructuralKind.EMPTY:
         return isEmptyElement(node);
       default:
@@ -464,6 +493,24 @@ export class NotSelector implements SimpleSelector {
       }
     }
     return true;
+  }
+}
+
+/** `:is(selector list)`：命中任意一个即可（jsoup 1.16+ 的 :is） */
+export class IsSelector implements SimpleSelector {
+  private readonly groups: SelectorGroup[];
+
+  constructor(groups: SelectorGroup[]) {
+    this.groups = groups;
+  }
+
+  matches(node: CssSelectableNode): boolean {
+    for (const group of this.groups) {
+      if (group.matches(node, null)) {
+        return true;
+      }
+    }
+    return false;
   }
 }
 
@@ -1066,6 +1113,26 @@ export class SelectorParser {
           throw new Error('CSS :containsData 缺少参数: "' + source + '"');
         }
         return new TextMatchSelector(TextMatchTarget.DATA, unquote(trimmedArg, true), false);
+      case 'containswholetext':
+        if (!hasArg) {
+          throw new Error('CSS :containsWholeText 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.WHOLE_TEXT, unquote(trimmedArg), false);
+      case 'containswholeowntext':
+        if (!hasArg) {
+          throw new Error('CSS :containsWholeOwnText 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.WHOLE_OWN_TEXT, unquote(trimmedArg), false);
+      case 'matcheswholetext':
+        if (!hasArg) {
+          throw new Error('CSS :matchesWholeText 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.WHOLE_TEXT, trimmedArg, true);
+      case 'matcheswholeowntext':
+        if (!hasArg) {
+          throw new Error('CSS :matchesWholeOwnText 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.WHOLE_OWN_TEXT, trimmedArg, true);
       case 'not':
         if (!hasArg) {
           throw new Error('CSS :not 缺少参数: "' + source + '"');
@@ -1076,6 +1143,13 @@ export class SelectorParser {
           throw new Error('CSS :has 缺少参数: "' + source + '"');
         }
         return new HasSelector(compileSubGroups(trimmedArg, source));
+      case 'is':
+        if (!hasArg) {
+          throw new Error('CSS :is 缺少参数: "' + source + '"');
+        }
+        return new IsSelector(compileSubGroups(trimmedArg, source));
+      case 'nth-last-of-type':
+        return new StructuralSelector(StructuralKind.NTH_LAST_OF_TYPE, parseNth(trimmedArg, source));
       default:
         throw new Error('不支持的 CSS 伪类 ":' + name + '": "' + source + '"');
     }

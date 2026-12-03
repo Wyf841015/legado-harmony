@@ -466,6 +466,22 @@ export class HtmlNode implements CssSelectableNode {
     return buf.value();
   }
 
+  /**
+   * 未折叠的自身直接文本（jsoup wholeOwnText()）。
+   *
+   * 与 ownText() 的差别就是「不折叠空白」：ownText 会把 `a   b` 压成 `a b`、
+   * 把 `<br>` 变成一个空格；wholeOwnText 原样返回各文本节点的拼接。
+   */
+  wholeOwnText(): string {
+    const out: string[] = [];
+    for (const child of this.childList) {
+      if (child.type === HtmlNodeType.TEXT || child.type === HtmlNodeType.CDATA) {
+        out.push(child.content);
+      }
+    }
+    return out.join('');
+  }
+
   /** 直接子文本节点（jsoup textNodes()） */
   textNodes(): HtmlNode[] {
     const out: HtmlNode[] = [];

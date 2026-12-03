@@ -57,7 +57,88 @@ function loadEts(relPath) {
   }
   const mod = { exports: {} };
   modules.set(file, mod);
-  const req = (spec) => {
+  /* ── @ohos.util 桩：让编码路径在 Node 里真跑起来 ── */
+let utilStub = null;
+function getUtilStub() {
+  if (utilStub !== null) {
+    return utilStub;
+  }
+  class TextEncoderShim {
+    constructor(label) {
+      this.encoding = label || 'utf-8';
+    }
+    encode(text) {
+      return new Uint8Array(Buffer.from(text === undefined ? '' : String(text), 'utf8'));
+    }
+    /**
+     * Harmony 的 TextEncoder.encodeInto(input) **只传一个参数**，返回 Uint8Array；
+     * 和浏览器 Web API 的 encodeInto(input, dest) → {read, written} 不是一回事。
+     * 引擎（Codec.utf8Bytes）走的是前者，这里两种都支持。
+     */
+    encodeInto(text, dest) {
+      const b = Buffer.from(text === undefined ? '' : String(text), 'utf8');
+      if (dest === undefined || dest === null) {
+        return new Uint8Array(b);
+      }
+      const n = Math.min(b.length, dest.length);
+      for (let i = 0; i < n; i++) {
+        dest[i] = b[i];
+      }
+      return { read: n, written: n };
+    }
+  }
+  // 引擎里会调 TextEncoder.create('gbk') 取指定编码（真机才有多编码支持）
+  TextEncoderShim.create = () => new TextEncoderShim();
+  class TextDecoderShim {
+    constructor(label) {
+      this.encoding = label || 'utf-8';
+    }
+    decode(buf) {
+      if (buf === undefined || buf === null) {
+        return '';
+      }
+      return Buffer.from(buf).toString('utf8');
+    }
+    /** Harmony 侧的名字（Codec.utf8String 用的是它） */
+    decodeToString(buf) {
+      return this.decode(buf);
+    }
+    decodeWithStream(buf) {
+      return this.decode(buf);
+    }
+  }
+  TextDecoderShim.create = () => new TextDecoderShim();
+  class Base64HelperShim {
+    encodeToStringSync(bytes) {
+      return Buffer.from(bytes || []).toString('base64');
+    }
+    decodeSync(text) {
+      return new Uint8Array(Buffer.from(text === undefined ? '' : String(text), 'base64'));
+    }
+  }
+  utilStub = {
+    TextEncoder: TextEncoderShim,
+    TextDecoder: TextDecoderShim,
+    Base64Helper: Base64HelperShim,
+  };
+  return utilStub;
+}
+
+/* ── @ohos.url 桩：AnalyzeUrl 补全相对路径要用 URL/URLSearchParams ── */
+let urlStub = null;
+function getUrlStub() {
+  if (urlStub !== null) {
+    return urlStub;
+  }
+  urlStub = {
+    URL: URL,
+    URLSearchParams: URLSearchParams,
+    Url: URL,
+  };
+  return urlStub;
+}
+
+const req = (spec) => {
     if (typeof spec === 'string' && spec.startsWith('.')) {
       const abs = path.resolve(path.dirname(file), spec);
       const withExt = abs.endsWith('.ets') ? abs : abs + '.ets';
@@ -69,6 +150,16 @@ function loadEts(relPath) {
         return {};
       }
       return loadEts(rel);
+    }
+    // @ohos.util / @kit.ArkTS：TextEncoder/TextDecoder/Base64Helper 用 Node 原生实现顶上。
+    // 少了这块，AnalyzeUrl 的 {{key}} 编码、java.encodeURI 等路径在测试里根本跑不起来
+    // （表现为 "Cannot read properties of undefined (reading 'TextEncoder')"）。
+    // 注意 @kit.ArkTS 是 { util, url, ... } 的命名导出，所以要挂在 util 键上。
+    if (spec === '@ohos.util') {
+      return getUtilStub();
+    }
+    if (spec === '@kit.ArkTS') {
+      return { util: getUtilStub(), url: getUrlStub() };
     }
     // @ohos.* / @kit.* 一律空桩（引擎里这些分支只在真机走到）
     return {};

@@ -132,6 +132,54 @@ function main() {
       'CONTAINS 子串');
   }
 
+  /* ── 第二波：对照 jsoup 1.16 补齐的伪类 ── */
+  console.log('\n[8] jsoup 1.16 对齐的伪类');
+  {
+    const root = parse('<ul id="u"><li class="a">甲</li><li class="a b">乙</li><li class="c">丙</li></ul>'
+      + '<div id="d1"><span>s1</span><span class="x">s2</span></div>');
+    eq(CssSelector.select(root, 'li:is(.c)').map((n) => n.text()), ['丙'], ':is(单个)');
+    eq(CssSelector.select(root, 'li:is(.b, .c)').map((n) => n.text()), ['乙', '丙'],
+      ':is(选择器列表) 命中任一');
+    eq(CssSelector.select(root, ':is(ul, #d1) > span').length, 2, ':is 挂在组合符前');
+    eq(CssSelector.select(root, 'li:nth-last-of-type(1)').map((n) => n.text()), ['丙'],
+      ':nth-last-of-type(1)');
+    eq(CssSelector.select(root, 'li:nth-last-of-type(odd)').map((n) => n.text()), ['甲', '丙'],
+      ':nth-last-of-type(odd)');
+    eq(CssSelector.select(root, 'li:nth-last-of-type(2)').map((n) => n.text()), ['乙'],
+      ':nth-last-of-type(2)');
+  }
+  {
+    // Whole* 系列与普通版的唯一差别：不折叠空白
+    const spaced = parse('<p>甲   乙</p><p>丙 丁</p>');
+    eq(CssSelector.select(spaced, 'p:containsWholeText(甲   乙)').length, 1,
+      ':containsWholeText 保留原始空白（三空格能匹配）');
+    // 注意：这里是**有意放宽**的差异 —— 我们把 :contains 的参数也折叠空白，
+    // 所以 `甲   乙` 也能匹配到 text() 已折叠成 `甲 乙` 的元素。
+    // jsoup 只折叠元素文本、不折叠参数（同样写法在 jsoup 里匹配不到）。
+    // 书源规则里的空白往往是随手打的，放宽比严格更实用，故保留并显式登记。
+    eq(CssSelector.select(spaced, 'p:contains(甲   乙)').length, 1,
+      ':contains 参数也折叠空白（有意放宽，jsoup 为 0）');
+    eq(CssSelector.select(spaced, 'p:matchesWholeText(^甲   乙$)').length, 1,
+      ':matchesWholeText 不折叠空白');
+    eq(CssSelector.select(spaced, 'p:containsWholeOwnText(甲   乙)').length, 1,
+      ':containsWholeOwnText');
+    eq(CssSelector.select(spaced, 'p:matchesWholeOwnText(^丙 丁$)').length, 1,
+      ':matchesWholeOwnText');
+  }
+  {
+    // jsoup 里**没有**的伪类必须继续抛错：实现了反而会让书源行为跟 legado 分叉
+    const root = parse('<a href="/x">a</a><input type="checkbox" checked>');
+    ['a:parent', 'a:header', 'a:text', 'input:checked', 'a:link'].forEach((bad) => {
+      let threw = false;
+      try {
+        CssSelector.select(root, bad);
+      } catch (e) {
+        threw = true;
+      }
+      ok(threw, 'jsoup 也没有的伪类应继续抛错: ' + bad);
+    });
+  }
+
   report('CssSelector 语义');
 }
 
