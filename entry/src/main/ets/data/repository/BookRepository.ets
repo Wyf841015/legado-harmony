@@ -948,6 +948,20 @@ export class BookRepository {
   }
 
   /** 当前处于私密（隐藏）状态的书 */
+  /**
+   * 被单本隐藏的书（书架上看不见，但库里有）。
+   *
+   * 与 `getHiddenBookUrls()` 的区别：这个带完整 Book（名称、封面、作者），
+   * 给「显示隐藏的书」列表用；那个只给一串 URL（判定用）。
+   */
+  async getHiddenBooks(): Promise<Book[]> {
+    try {
+      return await this.bookDao.flowHiddenBooks();
+    } catch (raw) {
+      throw new Error('BookRepository.getHiddenBooks: ' + reasonOf(raw));
+    }
+  }
+
   async getHiddenBookUrls(): Promise<string[]> {
     try {
       return await this.bookDao.flowPrivateBookUrls();

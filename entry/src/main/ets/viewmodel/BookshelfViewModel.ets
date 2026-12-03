@@ -1099,6 +1099,54 @@ export class BookshelfViewModel {
     return changed;
   }
 
+  /* ── 「显示隐藏的书」：隐藏必须是可逆的 ── */
+
+  /** 被隐藏的书（弹窗列表用；不进公开书架） */
+  hiddenBooks: Book[] = [];
+
+  /** 拉取隐藏书列表（打不开「显示隐藏的书」时不会影响书架本身） */
+  async loadHiddenBooks(): Promise<number> {
+    let repo: BookRepository;
+    try {
+      repo = this.requireRepository();
+    } catch (raw) {
+      this.hiddenBooks = [];
+      return 0;
+    }
+    try {
+      const list: Book[] = await repo.getHiddenBooks();
+      this.hiddenBooks = list;
+      return list.length;
+    } catch (raw) {
+      console.warn('[Bookshelf] 读取隐藏书失败: ' + `${raw}`);
+      this.hiddenBooks = [];
+      return 0;
+    }
+  }
+
+  /**
+   * 取消隐藏：把书放回公开书架。
+   *
+   * 只改 isPrivate 一个标记，然后重新查库 —— 因为书架列表是按可见口径
+   * 从数据库查出来的，本地拼不回去（顺序、分组、计数都要一致）。
+   */
+  async unhideBook(bookUrl: string): Promise<boolean> {
+    if (bookUrl.length === 0) {
+      return false;
+    }
+    const repo: BookRepository = this.requireRepository();
+    await repo.setBooksHidden([bookUrl], false);
+    const left: Book[] = [];
+    for (let i = 0; i < this.hiddenBooks.length; i++) {
+      if (this.hiddenBooks[i].bookUrl !== bookUrl) {
+        left.push(this.hiddenBooks[i]);
+      }
+    }
+    this.hiddenBooks = left;
+    await this.loadBooks();
+    return true;
+  }
+
   /** 单本隐藏（私密）；hidden=false 时需重新查库才能找回该行 */
   async hideBook(bookUrl: string, hidden: boolean): Promise<void> {
     const repo: BookRepository = this.requireRepository();
