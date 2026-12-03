@@ -71,6 +71,8 @@ import { PageCharIndex } from '../core/PageCharIndex';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
+import { sharedDownloader } from '../viewmodel/DownloadViewModel';
+import { ChapterRef } from '../service/BookDownloader';
 import { ReadAloudSession, PageAloudListener, ReadAloudText } from '../playback/ReadAloudWiring';
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
@@ -4272,6 +4274,10 @@ export struct ReaderPage {
       this.openReplaceRules();
     } else if (id === 'change_source') {
       this.openChangeSource();
+    } else if (id === 'cache_chapter') {
+      this.cacheCurrentChapter();
+    } else if (id === 'cache_all') {
+      this.cacheWholeBook();
     } else if (id === 'theme' || id === 'font_family' || id === 'chinese_convert') {
       // 这三项要在设置面板里选具体值（主题枚举/字体名/繁简类型），
       // 直接轮转容易给错值，统一打开设置面板让用户挑。
@@ -5656,6 +5662,73 @@ export struct ReaderPage {
     ToastHelper.long(msg);
     router.pushUrl({ url: 'pages/ReplaceRulePage' }).catch((raw: ESObject): void => {
       console.error('[ReaderPage] 打开替换规则页失败: ' + `${raw}`);
+    });
+  }
+
+  /**
+   * 缓存本章（阅读器动作 cache_chapter）。
+   *
+   * 不自己写一套下载：走 `sharedDownloader()` 单例 —— 下载管理页监控的就是同一份
+   * BookDownloader，否则阅读页发起的任务在下载页看不见进度。
+   */
+  private cacheCurrentChapter(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('还没有打开的书，无法缓存');
+      return;
+    }
+    const chapters: BookChapter[] = this.vm.chapters;
+    if (chapters.length === 0) {
+      ToastHelper.short('目录还没加载，先刷新目录');
+      return;
+    }
+    const idx: number = this.vm.chapterIndex;
+    if (idx < 0 || idx >= chapters.length) {
+      ToastHelper.short('当前章节不在目录里');
+      return;
+    }
+    const ch: BookChapter = chapters[idx];
+    if (ch.url.length === 0) {
+      ToastHelper.short('这一章没有正文地址（卷名/占位章），无需缓存');
+      return;
+    }
+    const one: ChapterRef[] = [{ index: ch.index, title: ch.title, url: ch.url }];
+    sharedDownloader().start(this.bookUrl, one);
+    ToastHelper.short(`开始缓存《${ch.title}》`);
+    router.pushUrl({ url: 'pages/DownloadPage' }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开下载页失败: ' + `${raw}`);
+    });
+  }
+
+  /**
+   * 缓存全本（阅读器动作 cache_all）。
+   *
+   * 交给 BookDownloader：已缓存的章节它在服务层跳过，这里不用先筛一遍
+   * （筛一遍反而要遍历磁盘，慢且容易和下载状态打架）。
+   */
+  private cacheWholeBook(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('还没有打开的书，无法缓存');
+      return;
+    }
+    const chapters: BookChapter[] = this.vm.chapters;
+    if (chapters.length === 0) {
+      ToastHelper.short('目录还没加载，先刷新目录');
+      return;
+    }
+    const refs: ChapterRef[] = [];
+    for (let i = 0; i < chapters.length; i++) {
+      if (chapters[i].url.length > 0) {
+        refs.push({ index: chapters[i].index, title: chapters[i].title, url: chapters[i].url });
+      }
+    }
+    if (refs.length === 0) {
+      ToastHelper.short('目录里没有可下载的章节');
+      return;
+    }
+    sharedDownloader().start(this.bookUrl, refs);
+    ToastHelper.short(`已开始缓存全书（${refs.length} 章，已缓存的会自动跳过）`);
+    router.pushUrl({ url: 'pages/DownloadPage' }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开下载页失败: ' + `${raw}`);
     });
   }
 

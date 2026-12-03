@@ -205,14 +205,14 @@ export const READER_ACTIONS: ReaderAction[] = [
   {
     id: 'cache_chapter', label: '缓存本章', icon: 'download', group: ACTION_GROUP_TOOL, order: 32,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: true,
-    desc: '把本章正文与图片存到本地（尚未实现）',
+    implemented: true, needsChapter: true,
+    desc: '把本章正文缓存到本地，进度在下载页看',
   },
   {
     id: 'cache_all', label: '缓存全本', icon: 'storage', group: ACTION_GROUP_TOOL, order: 33,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: false,
-    desc: '后台缓存整本书（尚未实现）',
+    implemented: true, needsChapter: false,
+    desc: '后台缓存整本书，已缓存的章节自动跳过',
   },
   {
     id: 'replace_rule', label: '替换净化', icon: 'filter', group: ACTION_GROUP_TOOL, order: 34,

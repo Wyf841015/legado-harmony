@@ -70,7 +70,8 @@ const ok = (name, cond, detail) => {
     const byId = new Map();
     for (const a of mod.READER_ACTIONS) byId.set(a.id, a);
 
-    const shouldBeOn = ['full_screen', 'keep_screen_on', 'replace_rule', 'change_source'];
+    const shouldBeOn = ['full_screen', 'keep_screen_on', 'replace_rule', 'change_source',
+      'cache_chapter', 'cache_all'];
     for (const id of shouldBeOn) {
       const a = byId.get(id);
       ok(`${id} 存在且 implemented=true`, a !== undefined && a.implemented === true,
@@ -80,13 +81,13 @@ const ok = (name, cond, detail) => {
     }
 
     // 仍未实现的项要如实保留（不能为了好看全改 true）
-    const restFalse = ['cache_chapter', 'cache_all', 'share', 'progress_sync', 'hide_status_bar'];
+    const restFalse = ['share', 'progress_sync', 'hide_status_bar'];
     let stillFalse = 0;
     for (const id of restFalse) {
       const a = byId.get(id);
       if (a !== undefined && a.implemented === false) stillFalse++;
     }
-    ok('没有把未实现的项谎报为已实现', stillFalse >= 3, `实际仍有 ${stillFalse} 项标 false`);
+    ok('没有把未实现的项谎报为已实现', stillFalse >= 2, `实际仍有 ${stillFalse} 项标 false`);
   }
 
   console.log('\n== 2. ReaderPage 真的实现了这些方法 ==');
@@ -97,6 +98,8 @@ const ok = (name, cond, detail) => {
       ['常亮切换', /private toggleKeepScreenOn\(\): void \{/],
       ['替换净化入口', /private openReplaceRules\(\): void \{/],
       ['换源入口', /private openChangeSource\(\): void \{/],
+      ['缓存本章', /private cacheCurrentChapter\(\): void \{/],
+      ['缓存全本', /private cacheWholeBook\(\): void \{/],
     ];
     for (const [label, re] of checks) ok(label, re.test(reader));
 
@@ -109,7 +112,8 @@ const ok = (name, cond, detail) => {
 
   console.log('\n== 3. 菜单分派已接（点了有反应）==');
   {
-    for (const id of ['full_screen', 'keep_screen_on', 'replace_rule', 'change_source']) {
+    for (const id of ['full_screen', 'keep_screen_on', 'replace_rule', 'change_source',
+      'cache_chapter', 'cache_all']) {
       ok(`onMoreAction 分派含 ${id}`, reader.indexOf(`id === '${id}'`) >= 0);
     }
   }
@@ -129,6 +133,23 @@ const ok = (name, cond, detail) => {
       /还没有打开的书，无法换源/.test(reader));
     ok('换源跳详情页（复用已有换源链路）',
       /pages\/BookInfoPage/.test(reader));
+  }
+
+  console.log('\n== 6. 缓存走 sharedDownloader（否则下载页看不到进度）==');
+  {
+    ok('引入 sharedDownloader 单例', reader.indexOf("sharedDownloader") >= 0);
+    ok('用的是 sharedDownloader().start(',
+      /sharedDownloader\(\)\.start\(/.test(reader),
+      '自己 new 一个 BookDownloader 会让下载页监控不到');
+    ok('缓存本章只提交当前这一章',
+      /const one: ChapterRef\[\] = \[\{ index: ch\.index/.test(reader));
+    ok('缓存全本先跳过没有正文地址的章节',
+      /if \(chapters\[i\]\.url\.length > 0\)/.test(reader));
+    ok('两种缓存都会跳到下载页看进度',
+      (reader.match(/pages\/DownloadPage/g) || []).length >= 2);
+    ok('书/目录为空时给明确提示而不是静默失败',
+      reader.indexOf('目录还没加载，先刷新目录') >= 0 &&
+      reader.indexOf('还没有打开的书，无法缓存') >= 0);
   }
 
   console.log('\n' + '═'.repeat(56));
