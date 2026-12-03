@@ -715,6 +715,11 @@ export struct ReaderPage {
 
   onPageShow(): void {
     this.dbgStage = this.dbgStage + '|show';
+    // 从「高亮规则 / 分组规则」等页面返回时规则可能已改，重新载入一次。
+    // 失败只降级为「没有高亮」，不影响阅读（VM 内部已 try/catch）。
+    if (this.bootStarted) {
+      this.vm.loadHighlightRules().catch((): void => {});
+    }
   }
 
   /** 系统返回：先落盘进度再退出（返回 true 拦下这次返回，落盘完成后再 back） */
@@ -762,6 +767,10 @@ export struct ReaderPage {
     }
     await this.loadEyeSettings();
     await this.loadDictRuleCount();
+    // 正文高亮规则：VM 里一直有 loadHighlightRules()，但**从来没人调用** ——
+    // highlightRules 永远是空数组，本页下面 6 处按规则切 Span 的代码全部走空分支，
+    // 用户在「高亮规则」里配好的规则在阅读页根本不生效。进书时载入一次。
+    await this.vm.loadHighlightRules();
     // 「打开时自动翻译」：外文正文自动在后台翻译，结果缓存到翻译面板，用户打开即可看
     if (ok && TranslationSettings.autoTranslate() && this.vm.paragraphs.length > 0) {
       const src: string = paragraphsToSource(this.vm.paragraphs);
