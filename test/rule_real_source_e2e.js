@@ -29,6 +29,19 @@ function rule(content, isJson) {
   return r;
 }
 
+/** 元素上下文：列表规则选中的元素里再求值（书源 chapterName/bookUrl 的真实用法） */
+function ruleIn(content, ctx) {
+  const outer = new AnalyzeRule(evaluator);
+  outer.setContent(content, 'https://site.com/book/1');
+  const els = outer.getElements(ctx);
+  if (els.length === 0) {
+    throw new Error('ctx 未命中：' + ctx);
+  }
+  const r = new AnalyzeRule(evaluator);
+  r.setContent(els[0], 'https://site.com/book/1');
+  return r;
+}
+
 /**
  * 用例：{from, field, rule, content, json, expect}
  * content 用最小但结构对应的夹具 —— 规则里的选择器/路径必须真命中。
@@ -91,15 +104,24 @@ const CASES = [
       + '首词不转大小写是该书源自己的规则逻辑',
   },
   {
-    from: '🍗 LibRead', field: 'ruleSearch.kind',
-    rule: 'text&&.desc .item.0',
-    content: '<html><body><div class="desc"><span class="item">玄幻</span>'
-      + '<span class="item">修真</span></div><p class="desc">正文</p>'
-      + '<span class="desc"><span class="item">都市</span></span></body></html>',
-    // `.0` 是结果集下标（legado AnalyzeByJSoup.ElementsSingle 语义），
-    // 兄弟下标是 `:eq(0)`。所以 `.desc .item.0` 只取全局第一个 = 玄幻。
-    expect: '玄幻',
-    note: '&& 组合；`.0` = 结果集下标（非兄弟下标，兄弟下标用 :eq(0)）',
+    from: '快眼看书botaodz', field: 'ruleToc.chapterName / chapterUrl',
+    // 真实写法：列表规则选中 <a> 后，字段规则只写裸 `text` / 裸 `href`。
+    // legado 的单段规则语义 = 对当前元素取字段/属性（getResultResult 的 when + attr 兜底）。
+    rule: 'text',
+    ctx: 'class.hide@tag.a',
+    content: '<html><body><div class="hide"><a href="/c/1">第一章</a>'
+      + '<a href="/c/2">第二章</a></div></body></html>',
+    expect: '第一章',
+    note: '裸 text：单段规则当字段（原来被当标签选择器 → 恒空）',
+  },
+  {
+    from: '快眼看书botaodz', field: 'ruleToc.chapterUrl',
+    rule: 'href',
+    ctx: 'class.hide@tag.a',
+    content: '<html><body><div class="hide"><a href="/c/1">第一章</a>'
+      + '<a href="/c/2">第二章</a></div></body></html>',
+    expect: '/c/1',
+    note: '裸 href：单段裸词走 element.attr()',
   },
   {
     from: 'DivineDaoLibrary', field: 'ruleBookInfo.name',
@@ -141,7 +163,14 @@ const CASES = [
 function main() {
   console.log('\n[1] 真实规则 → 真实内容 → 真实输出');
   for (const c of CASES) {
-    const r = c.json === undefined ? rule(c.content) : rule(JSON.stringify(c.json), true);
+    let r;
+    if (c.json !== undefined) {
+      r = rule(JSON.stringify(c.json), true);
+    } else if (c.ctx !== undefined) {
+      r = ruleIn(c.content, c.ctx);
+    } else {
+      r = rule(c.content);
+    }
     let got;
     try {
       got = r.getString(c.rule);

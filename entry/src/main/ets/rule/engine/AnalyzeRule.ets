@@ -1067,6 +1067,14 @@ export class ElementStep {
  * 线程：全部同步。网络、IO、JS 求值都在注入的两侧完成，本类只做纯 CPU 调度。
  */
 export class AnalyzeRule implements SourceRuleHost, RuleHost {
+  /**
+   * 单段规则里按「字段」处理的裸词（legado `getResultLast` 的 when 分支名）。
+   * 其余裸词走 `element.attr(名字)`，同样按字段处理 —— 见 isBareFieldToken。
+   */
+  private static readonly BARE_FIELD_NAMES: string[] = [
+    'text', 'ownText', 'textNodes', 'ownTextNodes', 'html', 'all', 'outerHtml',
+  ];
+
   // ── 内容与 URL ──
   private content: ESObject = null;
   private baseUrl: string = '';
@@ -2536,6 +2544,38 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     return split.combine(perRule);
   }
 
+  /**
+   * 单段规则里的「裸词」判定：命中则按**字段/属性**处理（对齐 legado 的
+   * `getResultList` 单段语义），否则仍按选择器处理。
+   *
+   * 裸词 = 已知字段名，或者不含任何选择器语法字符的纯标识符
+   * （`href` / `src` / `onclick` / `data-original` 这类属性名都落在这里）。
+   */
+  private static isBareFieldToken(seg: string): boolean {
+    if (seg.length === 0) {
+      return false;
+    }
+    if (AnalyzeRule.BARE_FIELD_NAMES.indexOf(seg) >= 0) {
+      return true;
+    }
+    // 含选择器语法字符 → 是选择器
+    const selChars: string = '.#[:>~+,()=*^$|';
+    for (let i = 0; i < selChars.length; i++) {
+      if (seg.indexOf(selChars.charAt(i)) >= 0) {
+        return false;
+      }
+    }
+    if (seg.indexOf(' ') >= 0 || seg.indexOf('\t') >= 0 || seg.indexOf('\n') >= 0) {
+      return false;
+    }
+    // 元素集合前缀（`children` 等）不是属性名
+    if (seg.startsWith('children')) {
+      return false;
+    }
+    // 纯标识符（字母/下划线开头，允许 - _ 数字）→ 属性名
+    return new RegExp('^[A-Za-z_][A-Za-z0-9_-]*$').test(seg);
+  }
+
   /** CSS 节点集（AnalyzeByJSoup.getElements） */
   private cssNodeList(content: ESObject, ruleStr: string): HtmlNode[] {
     const out: HtmlNode[] = [];
@@ -2593,8 +2633,26 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return [];
     }
     if (rules.length === 1) {
+      const only: string = rules[0].trim();
+      // 单段规则：**裸词当字段/属性**，不是选择器。
+      //
+      // legado 的 AnalyzeByJSoup.getResultList 里 `for (i in 0 until last)` ——
+      // 只有一段时循环一次都不跑，elements 保持 `[当前元素]`，
+      // 然后把这一段交给 getResultLast()：命中 text/textNodes/html/all 走字段分支，
+      // 其余走 `element.attr(它)`。所以 `chapterName: text` / `chapterUrl: href`
+      // 在 legado 里是「取当前元素的文本 / href」。
+      //
+      // 我们原来把单段一律当选择器 → 裸 `text` 去选 <text> 标签 → 恒空。
+      // 真实语料里这种写法有 2899 处 / 906 个书源（占 23%），
+      // 表现为「目录有 1300 章但每章名字都是空的」。
+      //
+      // 带选择器特征（`.` `#` `[` `:` `>` 空格等）的仍按选择器处理 ——
+      // 这比 legado 宽松（legado 会当 attr 取不到），属于超集，不破坏既有书源。
+      if (AnalyzeRule.isBareFieldToken(only)) {
+        return this.resultLast([root], only);
+      }
       // 没有 `@`：整段当"选择器 + 隐含 text"
-      return this.resultLast(ElementStep.apply(root, rules[0].trim()), 'text');
+      return this.resultLast(ElementStep.apply(root, only), 'text');
     }
     const last: number = rules.length - 1;
     let elements: HtmlNode[] = [root];
