@@ -49,6 +49,8 @@ const BOOK_ACT_PIN: number = 0;
 const BOOK_ACT_HIDE: number = 1;
 const BOOK_ACT_INFO: number = 2;
 const BOOK_ACT_DELETE: number = 3;
+/** 调整分组：把书加进/移出自定义分组（`books.group` 是位掩码，可多组共存） */
+const BOOK_ACT_GROUP: number = 4;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -142,6 +144,11 @@ export struct BookshelfPage {
   @State private showBookActions: boolean = false;
   @State private actionBookUrl: string = '';
   @State private actionBookName: string = '';
+  /* 调整分组浮层：pickerMask 是该书当前的自定义分组位集合，点一行改一位 */
+  @State private showGroupPicker: boolean = false;
+  @State private pickerBookUrl: string = '';
+  @State private pickerBookName: string = '';
+  @State private pickerMask: number = 0;
 
   /* ═══════════ 生命周期 ═══════════ */
 
@@ -999,6 +1006,9 @@ export struct BookshelfPage {
       if (this.showHiddenBooks) {
         this.hiddenBooksOverlay()
       }
+      if (this.showGroupPicker) {
+        this.groupPickerOverlay()
+      }
     }
     .width('100%')
     .height('100%')
@@ -1364,6 +1374,7 @@ export struct BookshelfPage {
           .margin({ bottom: 12 })
 
         this.actionRow(BOOK_ACT_PIN)
+        this.actionRow(BOOK_ACT_GROUP)
         this.actionRow(BOOK_ACT_HIDE)
         this.actionRow(BOOK_ACT_INFO)
         this.actionRow(BOOK_ACT_DELETE)
@@ -1416,6 +1427,9 @@ export struct BookshelfPage {
     if (id === BOOK_ACT_PIN) {
       return '置顶';
     }
+    if (id === BOOK_ACT_GROUP) {
+      return '调整分组';
+    }
     if (id === BOOK_ACT_HIDE) {
       return '隐藏到私密书架';
     }
@@ -1428,6 +1442,8 @@ export struct BookshelfPage {
   private onBookAction(id: number): void {
     if (id === BOOK_ACT_PIN) {
       this.pinOne(this.actionBookUrl);
+    } else if (id === BOOK_ACT_GROUP) {
+      this.openGroupPickerFor(this.actionBookUrl, this.actionBookName);
     } else if (id === BOOK_ACT_HIDE) {
       this.hideOne(this.actionBookUrl);
     } else if (id === BOOK_ACT_INFO) {
@@ -1435,6 +1451,89 @@ export struct BookshelfPage {
     } else {
       this.showDeleteOneDialog(this.actionBookUrl, this.actionBookName);
     }
+  }
+
+  /* ── 调整分组浮层（单本；点一行即加入/移出该分组） ── */
+  @Builder
+  groupPickerOverlay() {
+    Column() {
+      Column() {
+        Text('调整分组')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 4 })
+        Text(`《${this.pickerBookName}》可同时属于多个分组，点一行切换加入/移出`)
+          .fontSize(CELL_META_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        if (this.customGroups().length === 0) {
+          Text('没有自定义分组')
+            .fontSize(CELL_META_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 16, bottom: 16 })
+        } else {
+          List({ space: 4 }) {
+            ForEach(this.customGroups(), (group: BookGroup) => {
+              ListItem() {
+                Row() {
+                  Text(group.groupName)
+                    .fontSize(CELL_TITLE_FONT_SIZE)
+                    .fontColor(this.colors.onSurface)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                  Text((this.pickerMask & group.groupId) !== 0 ? '已在组内（点此移出）' : '加入')
+                    .fontSize(CELL_META_FONT_SIZE)
+                    .fontColor((this.pickerMask & group.groupId) !== 0
+                      ? this.colors.primary : this.secondaryTextColor())
+                    .padding({ left: 10, right: 10 })
+                }
+                .width('100%')
+                .height(MD3_TOUCH_TARGET_MIN)
+                .alignItems(VerticalAlign.Center)
+                .accessibilityDescription(
+                  `${group.groupName}${(this.pickerMask & group.groupId) !== 0 ? '，已在组内' : '，未加入'}`)
+                .stateStyles({ pressed: { opacity: 0.6 } })
+                .onClick(() => {
+                  this.togglePickerGroup(group);
+                })
+              }
+            }, (group: BookGroup) => `${group.groupId}`)
+          }
+          .height(260)
+          .width('100%')
+          .scrollBar(BarState.Auto)
+        }
+
+        Text('完成')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .height(MD3_TOUCH_TARGET_MIN)
+          .textAlign(TextAlign.Center)
+          .margin({ top: 8 })
+          .onClick(() => {
+            this.showGroupPicker = false;
+          })
+      }
+      .width('100%')
+      .padding(16)
+      .borderRadius(MD3_RADIUS_LARGE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.4))
+    .onClick(() => {
+      this.showGroupPicker = false;
+    })
   }
 
   /* ── 布局设置浮层（上游 ConfigSheet） ── */
@@ -1559,6 +1658,60 @@ export struct BookshelfPage {
       }
     }).catch((raw: ESObject): void => {
       ToastHelper.short('读取隐藏书失败：' + `${raw}`);
+    });
+  }
+
+  /* ═══════════ 调整分组（单本） ═══════════ */
+
+  /**
+   * 打开「调整分组」浮层。
+   *
+   * 掩码从库里现查而不是从当前列表取：这本书可能是在搜索结果、别的分组 tab
+   * 或从详情页返回后长按的，`vm.books` 里不一定有它，读内存会拿到 0 位，
+   * 表现为「明明在分组里，进来却显示没加入」。
+   */
+  private openGroupPickerFor(bookUrl: string, name: string): void {
+    this.showBookActions = false;
+    this.pickerBookUrl = bookUrl;
+    this.pickerBookName = name.length > 0 ? name : '这本书';
+    this.pickerMask = 0;
+    if (this.customGroups().length === 0) {
+      ToastHelper.short('还没有自定义分组，先去「分组管理」新建一个');
+      return;
+    }
+    this.showGroupPicker = true;
+    this.vm.bookGroupMask(bookUrl).then((mask: number): void => {
+      // 浮层已打开时才回填，避免用户关掉后状态又跳一下
+      if (this.showGroupPicker && this.pickerBookUrl === bookUrl) {
+        this.pickerMask = mask;
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('读取分组失败：' + `${raw}`);
+    });
+  }
+
+  /**
+   * 切换一本书在某个分组里的归属。
+   *
+   * `books.group` 是位掩码（group.groupId 即位值），所以「加入」= 置位、
+   * 「移出」= 清位，互不影响其它分组。先改本地掩码让浮层立刻有反馈，
+   * 失败再回滚 —— 写库失败却留着勾选状态比不刷新更误导人。
+   */
+  private togglePickerGroup(group: BookGroup): void {
+    const prev: number = this.pickerMask;
+    const add: boolean = (prev & group.groupId) === 0;
+    this.pickerMask = add ? (prev | group.groupId) : (prev & ~group.groupId);
+    const bookUrl: string = this.pickerBookUrl;
+    const task: Promise<number> = add
+      ? this.vm.moveBookToGroup(bookUrl, group.groupId)
+      : this.vm.hideBookFromGroup(bookUrl, group.groupId);
+    task.then((changed: number): void => {
+      if (changed > 0) {
+        ToastHelper.short(add ? `已加入「${group.groupName}」` : `已移出「${group.groupName}」`);
+      }
+    }).catch((raw: ESObject): void => {
+      this.pickerMask = prev;
+      this.reportError(raw);
     });
   }
 

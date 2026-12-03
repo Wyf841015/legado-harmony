@@ -1171,6 +1171,38 @@ export class BookshelfViewModel {
     return changed;
   }
 
+  /**
+   * 单本加入某分组（`group` 位置位）。
+   *
+   * 与 `moveSelectedToGroup` 的区别：那个读 `selectedUrls`（多选态专用），
+   * 这个直接吃 bookUrl —— 单本长按菜单里没有选中态，拿不到 selectedUrls。
+   */
+  async moveBookToGroup(bookUrl: string, groupId: number): Promise<number> {
+    if (groupId <= 0) {
+      return 0;
+    }
+    const repo: BookRepository = this.requireRepository();
+    const changed: number = await repo.moveBooksToGroup([bookUrl], groupId);
+    this.applyGroupMask([bookUrl], groupId, true);
+    this.rebuildVisible();
+    return changed;
+  }
+
+  /**
+   * 查询单本当前的 `group` 掩码（自定义分组的位集合）。
+   *
+   * 不读内存里的 `this.books`：分组选择浮层可能从搜索态、其它分组 tab
+   * 或详情页返回后打开，那本书不一定还在当前列表里；直接查库才是准的。
+   */
+  async bookGroupMask(bookUrl: string): Promise<number> {
+    if (bookUrl.length === 0) {
+      return 0;
+    }
+    const repo: BookRepository = this.requireRepository();
+    const books: Book[] = await repo.getBooksByUrls([bookUrl]);
+    return books.length > 0 ? books[0].group : 0;
+  }
+
   /** 本地移除（不写库）：批量删除/隐藏后立即生效 */
   private removeLocal(bookUrls: string[]): void {
     const drop: Set<string> = new Set<string>();
