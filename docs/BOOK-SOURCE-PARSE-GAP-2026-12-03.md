@@ -1,5 +1,8 @@
 # 书源解析能力对照与优化方案（2026-12-03）
 
+> **执行状态（2026-12-03 续）：阶段 A + B 已落地**，见文末「六、落地记录」。
+> 期间发现上一版报告有 **2 处误判**（`<js>` 整条规则、`js:` 前缀），已在文末更正。
+
 > 结论先行：**不是"少几个语法"，是"20k 行手写引擎没有对照测试"**。
 > 实测 103 条 legado 真实写法里过 97 条，缺的 6 条都能定位到行；
 > 真正的风险在于 CssSelector / XPath / RuleAnalyzer **零测试覆盖**，
@@ -172,3 +175,48 @@ node test/rule_conformance_probe.js     # 探针：打印实际返回值 + 失�
 
 阶段 A 完成后，探针的失败清单应只剩 P1/P2 项，且每条都在
 `test/rule_conformance_test.js` 的「期望失败清单」里登记过。
+
+---
+
+## 六、落地记录（2026-12-03 续）
+
+### 6.1 已修（本轮）
+
+| # | 问题 | 修法 | 验证 |
+| --- | --- | --- | --- |
+| 1 | CSS 缺 `:matches` / `:matchesOwn` / `:containsData` | `CssSelector` 新增 `TextMatchSelector`（三种目标：text / ownText / data）；`CssSelectableNode` 接口补 `data()` | `css_selector_semantics_test` 40 断言 |
+| 2 | `[attr~=regex]` 语义漂移（正则被当整词） | 根因是 `unquote()` 会解转义，把 `\w` 解成 `w`；改为 **REGEX 分支保留转义**（jsoup 就是把值当正则字面量），非法正则才退化为字面量包含 | `li[class~=it\w+]` 由 0 个元素 → 4 个 |
+| 3 | JSONPath 脚本下标只认 `[(@.length-N)]` | 新增 `JPKind.SCRIPT_INDEX` + `scriptIndexBody()`；通用表达式交给 **@js 解释器**求值（`@` → 当前容器，以 JSON 注入），快路径保留 | `[(@.length*1-1)]` 由空 → 正确 |
+| 4 | **`@put:{...}` 从未真正生效**（本轮新发现） | `@put` 在按 `@` 分段时就被切碎，且 AnalyzeRule 没有 putMap 字段。改：AnalyzeRule 补 `putMap` + `absorbPutRules()`（在分段**之前**抽走）+ 三条流水线开头 `applyPutRules()` | `@put:{"k":".item@data-id"}` 之后 `@get:{k}` 由空 → `1\n2\n3` |
+
+`@put` 那条是这轮最有价值的发现：它是 **legado 书源里的常用写法**（把中间结果存起来复用），
+我们这边一直是死代码，且没有任何报错 —— 属于「能力弱」里最难察觉的一类。
+
+### 6.2 上一版报告的 2 处误判（更正）
+
+| 上一版结论 | 实际 |
+| --- | --- |
+| 「`<js>…</js>` 作为整条规则时原样返回 HTML」 | **误判**。探针输出被截断到 80 字符，`!"` 被截掉了。实测 `<js>1+1</js>` → `2`、`<js>String(result).length+""</js>` → 正确长度，整条 `<js>` 一直是好的 |
+| 「`js:` 前缀返回空」 | **不存在这个语法**。legado 只有 `<js>…</js>` 和 `@js:` 两种形态（`AppPattern.JS_PATTERN`），没有 `js:` 前缀。我们的探针用例本身写错了 |
+
+### 6.3 新增测试（可复跑的基线）
+
+| 文件 | 断言 | 覆盖 |
+| --- | --- | --- |
+| `test/rule_conformance_test.js` | **104** | 四引擎能力对照（由探针升格为断言；已知未支持项显式登记） |
+| `test/css_selector_semantics_test.js` | **40** | `:eq/:lt/:gt` 兄弟下标语义、属性选择器族、三个新伪类、组合符、编译缓存、非法选择器 |
+| `test/xpath_semantics_test.js` | **43** | 位置上下文（`//li[1]` 每父节点独立编号 vs `(//li)[1]`）、属性/text()/node() 取值差异、标量函数、轴、反向轴、错误处理 |
+| `test/jsonpath_semantics_test.js` | **47** | 过滤器全组合、脚本下标（快路径 vs 通用路径一致性）、切片、尾部函数、三个取值口形态差异 |
+| `test/rule_analyzer_semantics_test.js` | **36** | `@` 串联、`##` 反向引用、`&&/||/%%/-`、`@put/@get`、`<js>` 与 `@js:` 两种形态、前缀识别、setContent |
+| `test/rule_test_util.js` | — | 公共加载器（.ets 转译 + ohos 桩），供上面 5 个文件复用 |
+
+本轮之前：`CssSelector` / `XPath` / `RuleAnalyzer` 的**专属测试为 0**。
+
+### 6.4 仍未做
+
+| 项 | 说明 |
+| --- | --- |
+| XPath `$变量` | jsoup-xpath 支持，我们未实现。语义上要宿主把书籍/章节变量表注入求值器，改动面比前面几项大，且真实书源极少用 → 保留在 `rule_conformance_test.js` 的 `EXPECTED_UNSUPPORTED` 里显式登记 |
+| JSONPath `.length()` 跳过空数组 | jayway 会给 `0`，我们跳过该项（`[*].tags.length()` 少一项）。已在 `jsonpath_semantics_test` 里登记为已知差异 |
+| JS 层 P2 缺口 | `Number.isInteger/parseFloat`、`Object.defineProperty`、对象字面量方法里的 `this`、命名组 replace 回调、标签语句 —— 按「真实书源是否用」再决定，扫过的默认源里没有 |
+| 畸形脚本下标 | `[(@.badSyntax()]` 这类括号畸形写法会被忽略该段、不抛错，不保证返回空（既有行为） |
