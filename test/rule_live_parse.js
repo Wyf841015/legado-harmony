@@ -160,8 +160,18 @@ function main() {
   const list = Array.isArray(data) ? data : data.bookSources;
   const picked = pickSources(list, limit);
   console.log(`语料 ${list.length} 个源，挑出 ${picked.length} 个可直接跑的，关键词「${keyword}」\n`);
+  const tally = { ok: 0, siteFail: 0, engineFail: 0 };
   for (const src of picked) {
     const r = searchOne(src, keyword);
+    if (r.error) {
+      tally.siteFail++;
+    } else if (r.count === 0) {
+      // 页面拿到了但没有元素：先算「未命中」，可能是站点改版也可能是规则问题，
+      // 单独记一类，不混进引擎失败。
+      tally.engineFail++;
+    } else {
+      tally.ok++;
+    }
     console.log('══ ' + r.name);
     console.log('   请求: ' + (r.url || '').slice(0, 110));
     if (r.error) {
@@ -175,6 +185,9 @@ function main() {
     });
     console.log('');
   }
+  console.log('─'.repeat(60));
+  console.log(`汇总：解析出记录 ${tally.ok} 个源 / 页面未命中 ${tally.engineFail} 个源 / `
+    + `请求或站点失败 ${tally.siteFail} 个源`);
 }
 
 main();
