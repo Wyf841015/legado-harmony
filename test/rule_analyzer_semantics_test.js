@@ -65,10 +65,18 @@ function main() {
     const got = r.getString('.item@put:{"k":".item@data-id"}@text');
     eq(r.getString('@get:{k}'), '1\n2\n3', '@put 写入后 @get 能取到');
     eq(got, '甲副\n乙\n丙', '@put 段本身不参与结果拼接');
-    // 宽松写法 {k:rule} 不是合法 JSON → 不写入（与 legado「格式不规范」一致）
+    // 宽松写法 {k:rule}（key 不带引号）→ 走 legado 的宽松解析（GSON 宽松模式），**能**写入。
+    // 真实书源在用这种写法：`@put:{bookid:"div@data-novel-id"}`（NovelBin / Scribblehub）。
+    // 单引号值 / 裸值 / 多键
+    {
+      const multi = rule();
+      multi.getString(".item@put:{a:'.item@data-id',b:.item@data-id}@text");
+      eq(multi.getString('@get:{a}'), '1\n2\n3', "宽松 @put：单引号值");
+      eq(multi.getString('@get:{b}'), '1\n2\n3', '宽松 @put：裸值');
+    }
     const loose = rule();
     loose.getString('.item@put:{k:.item@data-id}@text');
-    eq(loose.getString('@get:{k}'), '', '宽松 @put 写法不生效（要求 JSON 格式）');
+    eq(loose.getString('@get:{k}'), '1\n2\n3', '宽松 @put（key 不带引号）也能写入');
   }
   eq(rule(JSONC, true).getString('{{$.code}}'), '0', '{{}} 段按 JS 求值');
   // 注意：`{{}}` 不是 legado 的规则内插值语法（AppPattern.EXP_PATTERN 只在 AnalyzeUrl 侧用到），

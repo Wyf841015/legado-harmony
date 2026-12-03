@@ -453,7 +453,15 @@ export class SourceRule {
     return text;
   }
 
-  /** `{"k":"v"}` → Map；脏 JSON 返回空表（对应 GSON 宽松解析失败的情况） */
+  /**
+   * `{"k":"v"}` → Map。
+   *
+   * 两级解析，对齐 legado（`AnalyzeRule.splitPutRule`）：
+   *   ① 严格 JSON
+   *   ② 严格失败 → **宽松解析**（GSON 宽松模式），能吃下 `{k:"v"}` 这种 key 不带引号的写法。
+   *      真实书源就在用：`@put:{bookid:"div@data-novel-id"}`（NovelBin / Scribblehub）。
+   *      只做严格解析的话这些 @put 会**静默失效**，规则不报错但变量永远是空。
+   */
   private static parseStringMap(json: string): Map<string, string> {
     const out: Map<string, string> = new Map<string, string>();
     try {
@@ -466,10 +474,94 @@ export class SourceRule {
       for (let i = 0; i < keys.length; i++) {
         out.set(keys[i], esText(rec[keys[i]]));
       }
+      return out;
     } catch (e) {
-      // 非 JSON：上游同样只是丢一句 Debug.log，不中断规则
+      // 落到宽松解析
     }
+    SourceRule.parseLenientMap(json, out);
     return out;
+  }
+
+  /**
+   * 宽松解析 `{k:"v", k2:'v2', k3:v3}`：key 可以不带引号，值支持单/双引号或裸串。
+   * 只处理一层对象（legado 的 put 也都是扁平映射）。
+   */
+  private static parseLenientMap(json: string, out: Map<string, string>): void {
+    let text: string = json.trim();
+    if (text.startsWith('{')) {
+      text = text.substring(1);
+    }
+    if (text.endsWith('}')) {
+      text = text.substring(0, text.length - 1);
+    }
+    let i: number = 0;
+    const len: number = text.length;
+    while (i < len) {
+      // ① key：引号包起来或裸串，到 ':' 为止
+      while (i < len && (text.charAt(i) === ' ' || text.charAt(i) === ',' || text.charAt(i) === '\n')) {
+        i++;
+      }
+      if (i >= len) {
+        break;
+      }
+      let key: string = '';
+      const q: string = text.charAt(i);
+      if (q === '"' || q === '\'') {
+        i++;
+        while (i < len && text.charAt(i) !== q) {
+          if (text.charAt(i) === '\\' && i + 1 < len) {
+            key += text.charAt(i + 1);
+            i += 2;
+            continue;
+          }
+          key += text.charAt(i);
+          i++;
+        }
+        i++;
+      } else {
+        while (i < len && text.charAt(i) !== ':') {
+          key += text.charAt(i);
+          i++;
+        }
+        key = key.trim();
+      }
+      while (i < len && (text.charAt(i) === ' ' || text.charAt(i) === ':')) {
+        i++;
+      }
+      // ② value：引号串或到下一个顶层 ',' 为止
+      let value: string = '';
+      if (i < len) {
+        const vq: string = text.charAt(i);
+        if (vq === '"' || vq === '\'') {
+          i++;
+          while (i < len && text.charAt(i) !== vq) {
+            if (text.charAt(i) === '\\' && i + 1 < len) {
+              value += text.charAt(i + 1);
+              i += 2;
+              continue;
+            }
+            value += text.charAt(i);
+            i++;
+          }
+          i++;
+        } else {
+          while (i < len && text.charAt(i) !== ',') {
+            value += text.charAt(i);
+            i++;
+          }
+          value = value.trim();
+        }
+      }
+      if (key.length > 0) {
+        out.set(key, value);
+      }
+      while (i < len && text.charAt(i) !== ',') {
+        i++;
+      }
+      if (i < len) {
+        i++;
+      }
+    }
   }
 
   /** 扫 `@get:{...}` 与 `{{...}}`，间隙交给 splitRegexGroup */

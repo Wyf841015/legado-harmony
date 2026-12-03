@@ -319,6 +319,34 @@ export class Codec {
     return out;
   }
 
+  /**
+   * 字节级 percent 编码：safeChars 内的 ASCII 原样，其余逐字节 %XX（大写）。
+   *
+   * 与 percentEncode(text, safe) 的区别：那个内部固定按 UTF-8 取字节，
+   * 这个接受**已经按目标 charset 编好的字节** —— GBK 站点搜索
+   * （`java.encodeURI(key,"gbk")`）必须走这条，否则关键词会被按 UTF-8 编码。
+   * spaceAsPlus：0x20 编成 '+'（application/x-www-form-urlencoded 语义，同 URLEncoder）。
+   */
+  static percentEncodeAsciiSafe(bytes: Uint8Array, safeChars: string, spaceAsPlus: boolean): string {
+    let out: string = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const v: number = bytes[i] & 0xFF;
+      if (v < 0x80) {
+        if (spaceAsPlus && v === 0x20) {
+          out += '+';
+          continue;
+        }
+        const ch: string = String.fromCharCode(v);
+        if (safeChars.indexOf(ch) >= 0) {
+          out += ch;
+          continue;
+        }
+      }
+      out += '%' + HEX_UPPER.charAt(v >> 4) + HEX_UPPER.charAt(v & 0x0F);
+    }
+    return out;
+  }
+
   /** 通用 percent 编码：safeChars 内的 ASCII 原样，其余 UTF-8 逐字节 %XX */
   static percentEncode(text: string, safeChars: string): string {
     let out: string = '';

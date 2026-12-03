@@ -188,14 +188,25 @@ export class JavaBridge {
 
   /**
    * java.net.URLEncoder.encode(str, "UTF-8") 的等价实现：
-   * 保留 a-zA-Z0-9 和 .-*_，空格 → '+'，其余按 UTF-8 逐字节 %XX（大写）。
+   * `java.net.URLEncoder.encode(str, charset)` 的移植。
+   * 保留 a-zA-Z0-9 和 .-*_，空格 → '+'，其余按 **charset** 逐字节 %XX（大写）。
    * 注意这不是 JS 的 encodeURI（差异⑥）。
+   *
+   * legado 的签名是 `encodeURI(str: String, charset: String? = null)`，
+   * 真实书源会写 `{{java.encodeURI(key, "gbk")}}` 去搜 GBK 站点
+   * （笔趣阁 / 晋江 / 九猫 三个真实源），所以**第二个参数必须生效**：
+   * 先按 charset 编成字节，再逐字节 %XX。只按 UTF-8 编会让这些站点的搜索直接失效。
    */
-  encodeURI(str: ESObject): string {
+  encodeURI(str: ESObject, charset?: ESObject): string {
     try {
       const text: string = JavaBridge.textOf(str);
       if (text.length === 0) {
         return '';
+      }
+      const cs: string = charset === undefined || charset === null
+        ? '' : JavaBridge.textOf(charset).trim();
+      if (cs.length > 0 && Codec.normalizeCharsetName(cs) !== 'UTF-8') {
+        return Codec.percentEncodeAsciiSafe(Codec.encodeBytes(text, cs), FORM_SAFE_CHARS, true);
       }
       const percent: string = Codec.percentEncode(text, FORM_SAFE_CHARS);
       return percent.replace(/%20/g, '+');
