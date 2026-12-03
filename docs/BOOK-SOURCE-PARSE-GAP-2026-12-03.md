@@ -220,3 +220,75 @@ node test/rule_conformance_probe.js     # 探针：打印实际返回值 + 失�
 | JSONPath `.length()` 跳过空数组 | jayway 会给 `0`，我们跳过该项（`[*].tags.length()` 少一项）。已在 `jsonpath_semantics_test` 里登记为已知差异 |
 | JS 层 P2 缺口 | `Number.isInteger/parseFloat`、`Object.defineProperty`、对象字面量方法里的 `this`、命名组 replace 回调、标签语句 —— 按「真实书源是否用」再决定，扫过的默认源里没有 |
 | 畸形脚本下标 | `[(@.badSyntax()]` 这类括号畸形写法会被忽略该段、不抛错，不保证返回空（既有行为） |
+
+---
+
+## 七、第二轮对照（同日续）：换维度查，再挖出 9 项
+
+第一轮查的是「四种引擎的表达式写法」。第二轮换三个维度：
+
+1. **拿实现清单做差集**，不靠印象 —— legado 的 jsoup 是 **1.16.2**（`gradle/libs.versions.toml:51`），
+   本机有 1.15.3 的 jar，用 `unzip -l` 列出它的全部 `Evaluator$*` 内部类，就是权威伪类清单；
+   jsoup 官方 Selector 文档再核一遍 `:is` / WholeText 系列。
+2. **专挑「能跑但结果不对」** —— 占位实现（`return false` / `return true`）比抛错危险得多。
+3. **URL 层**（`AnalyzeUrl`）和 JS 内置对象族，第一轮完全没碰。
+
+探针：`test/rule_capability_probe2.js`，**163 条**表达式只打印不判定。
+
+### 7.1 已修（本轮，两个 commit）
+
+| 类别 | 问题 | 修法 |
+| --- | --- | --- |
+| CSS | 缺 `:is(选择器列表)` | `IsSelector`（`NotSelector` 的正向版） |
+| CSS | 缺 `:nth-last-of-type(an+b)` | `typeIndexOfFromEnd` 本来就有，接上 `StructuralKind.NTH_LAST_OF_TYPE` |
+| CSS | 缺 `:containsWholeText` / `:containsWholeOwnText` | 接口补 `wholeText()` / `wholeOwnText()`，`HtmlNode` 补 `wholeOwnText()` |
+| CSS | 缺 `:matchesWholeText` / `:matchesWholeOwnText` | 同上；Whole* 一律**不折叠空白** |
+| JS | **`[] instanceof Array` → false**（占位 `return ofBool(false)`） | 按构造器名 + 值类型真判 |
+| JS | **`delete x.a` 不删**（占位 `return ofBool(true)`） | 对象删键、数组留洞（长度不变，同 JS 语义） |
+| JS | `Object.fromEntries` / `Object.is` / `Array.of` 报「不支持的内置函数」 | 补齐 |
+| JS | `Array.prototype.flatMap` 缺失（`flat` 一直有） | 补齐，展开一层 |
+| 测试地基 | `@ohos.util` 是空桩 → `{{key}}` 编码、`java.encodeURI` 在测试里跑不起来 | 补 `TextEncoder`/`TextDecoder`/`Base64Helper`/`URL` 桩（**注意 Harmony 的 `encodeInto(input)` 只传一个参数**，与浏览器 Web API 不同） |
+
+### 7.2 反向结论：这 5 个**不该**实现
+
+`:parent` / `:header` / `:text` / `:checked` / `:link` —— 是 jQuery / Soupsieve 扩展，
+**jsoup 没有**（1.15.3 jar 里没有对应 Evaluator 类，官方文档也查不到）。
+实现了只会让「书源在 legado 跑不通、在我们这里跑通」→ 行为分叉比不支持更难查。
+已写进 `css_selector_semantics_test.js` 当反向对照：这 5 个必须继续抛错。
+
+### 7.3 一处有意放宽（登记）
+
+`:contains(甲   乙)`：jsoup 只折叠**元素文本**、不折叠参数，所以匹配不到；
+我们把参数也折叠了，能匹配。书源规则里的空白多半是随手打的，放宽更实用 —— 保留并显式登记。
+
+### 7.4 仍未做（含理由）
+
+| 项 | 为什么先不做 |
+| --- | --- |
+| 对象字面量 getter/setter（`{get x(){…}}`） | 要改 `parseObjectLiteral` + 解释器属性访问，真实书源基本不写 |
+| `class … extends` | 要接原型链，解释器没有原型模型；书源里几乎不出现 |
+| 标签语句（`outer: for(…){break outer}`） | 同上，罕见 |
+| `Object.defineProperty` | 语义（enumerable/getter）在这套解释器里没有意义 |
+| `regex.exec().groups` | 需要给数组挂额外属性；`replace` 回调里的 groups 已在上轮修好 |
+| XPath `$变量` | 改动面大、真实书源极少用（见 6.4） |
+| JSONPath `.length()` 跳过空数组 | jayway 给 0，我们跳项；已登记差异 |
+
+### 7.5 本轮鉴定的「其实没问题」
+
+| 探针项 | 实测 |
+| --- | --- |
+| `AnalyzeUrl` 13 条（`{{key}}`/`{{page}}`/`{{java.encodeURI(key)}}`/相对路径/协议相对/URL 里塞 `<js>` 和 `@js:`/`,{method:POST}` 选项/webView 选项/已编码串不二次编码） | 全通过 |
+| JS 作用域变量 11 条（`result`/`baseUrl`/`title`/`src`/`key`/`page`/`book.name`/`chapter.title`/`source.bookSourceName`/`cookie`/`cache`） | 全通过 |
+| XPath 34 条（标量函数、节点函数、轴、谓词、`//text()`、`//@*`、`(//li)[2]`） | 全通过 |
+| JSONPath 30 条（`max/min/avg/sum/keys/first/last`、`in/nin/subsetof/anyof/noneof/size/empty`、`=~` 正则、切片、`$..*`） | 全通过 |
+| JavaScript 163 条里的其余 140+ 条（模板串、`String.raw`、可选链、`??`、`for-of/in`、`try/finally`、`in`、展开、`Set`） | 通过 |
+
+### 7.6 踩坑留档（下次别再犯）
+
+1. **枚举成员写错在 Node 沙箱里是静默的**：写成 `JsNodeType.IDENTIFIER`（实际叫 `IDENT`）→
+   取到 `undefined` → 比较永假 → 分支照跑、结果永假，Node 里零报错。
+   **是 ArkTS 编译期拦下来的**。→ 改 `.ets` 必须跑一遍 `hvigor` build，Node 单测过不算数。
+2. **AST 形状别靠猜**：`x.a` 是 `MEMBER`（`children=[对象]`，属性名在 `node.text`），
+   `x[0]` 才是 `INDEX`（`children=[对象, 下标]`）。
+3. 探针本身也会错：第一轮把 `<js>` 判成「原样返回 HTML」，其实是输出截断到 80 字符把 `!"` 截掉了。
+   → 探针要么打印完整值，要么改断言。
