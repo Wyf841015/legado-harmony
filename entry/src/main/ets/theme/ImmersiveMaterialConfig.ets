@@ -373,6 +373,87 @@ export class ImmersiveMaterialConfig {
     return ImmersiveMaterialConfig.shiftTone(base, cfg.intensityShift);
   }
 
+  /**
+   * 应用级材质状态（module.json5 里 metadata ohos.arkui.UIMaterial.state 的运行时回读）。
+   * 拿不到时返回 UNKNOWN（例如系统版本没这个接口）。
+   */
+  static appMaterialState(): string {
+    try {
+      const info: uiMaterial.MaterialInfo = uiMaterial.getMaterialInfo();
+      switch (info.state) {
+        case uiMaterial.MaterialState.ENABLE:
+          return 'ENABLE';
+        case uiMaterial.MaterialState.DISABLE:
+          return 'DISABLE';
+        default:
+          return 'DEFAULT';
+      }
+    } catch (e) {
+      return 'UNKNOWN';
+    }
+  }
+
+  /** 设备算力档位（EXQUISITE 高 / GENTLE 中 / SMOOTH 低） */
+  static deviceLevelLabel(): string {
+    try {
+      switch (ImmersiveMaterialConfig.getDeviceLevel()) {
+        case uiMaterial.MaterialLevel.EXQUISITE:
+          return '高算力';
+        case uiMaterial.MaterialLevel.GENTLE:
+          return '中算力';
+        case uiMaterial.MaterialLevel.SMOOTH:
+          return '低算力';
+        default:
+          return '未知';
+      }
+    } catch (e) {
+      return '未知';
+    }
+  }
+
+  /**
+   * 一句话说明「现在到底会不会有材质、没有的话是哪一层挡住的」。
+   *
+   * 之所以要这个：材质不生效有 5 个互不相干的原因（用户开关 / 部位开关 / 设备不支持 /
+   * 低算力被策略关掉 / 应用级 DISABLE），之前界面只判断 isSupported()，
+   * 用户看到「支持」却看不到效果，没法自查。设置页直接显示这段文字。
+   */
+  static diagnose(scene: GlassScene, global?: MaterialGlobalConfig): string {
+    const cfg: MaterialGlobalConfig = global === undefined ? ImmersiveMaterialConfig.defaults() : global;
+    const sc: MaterialSceneConfig = ImmersiveMaterialConfig.forScene(scene);
+    const state: string = ImmersiveMaterialConfig.appMaterialState();
+    const level: string = ImmersiveMaterialConfig.deviceLevelLabel();
+
+    if (!cfg.enabled) {
+      return `材质总开关已关闭（设备：${level}，应用级：${state}）`;
+    }
+    if (!sc.enabled) {
+      return `「${sc.displayName}」这一处被单独关掉了`;
+    }
+    if (state === 'DISABLE') {
+      return `应用级开关为 disable，系统会忽略所有材质设置（检查 module.json5 的 metadata）`;
+    }
+    let supported: boolean = false;
+    try {
+      supported = ImmersiveMaterialConfig.isSupported();
+    } catch (e) {
+      supported = false;
+    }
+    if (!supported) {
+      return `当前设备不支持沉浸光感（设备：${level}，应用级：${state}），走纯色/模糊兜底`;
+    }
+    let smooth: boolean = false;
+    try {
+      smooth = ImmersiveMaterialConfig.getDeviceLevel() === uiMaterial.MaterialLevel.SMOOTH;
+    } catch (e) {
+      smooth = false;
+    }
+    if (smooth && !cfg.allowOnLowPower) {
+      return `低算力设备且「低算力也启用」为关闭，材质整体不启用（打开它可以恢复）`;
+    }
+    return `材质生效中（设备：${level}，应用级：${state}，档位：${ImmersiveMaterialConfig.resolveTone(scene, cfg)}）`;
+  }
+
   /** 该部位材质层实际着色（深色主题且开了烟熏玻璃时用 darkTintColor） */
   static tintFor(scene: GlassScene, darkTheme: boolean, global?: MaterialGlobalConfig): number {
     const cfg: MaterialGlobalConfig = global === undefined ? ImmersiveMaterialConfig.defaults() : global;

@@ -307,6 +307,48 @@ node test/run-all.js --only=booksource
 - **边界**：低算力设备 `allowOnLowPower` 默认为 false，材质整体不启用 —— 这是设计，不是 bug；
   深浅色切换后要再看一遍（深色烟熏 `darkGlassEnabled`）
 
+#### V-14 追加（2026-12-06 复核：上面那批「补齐」其实一直没生效）
+
+- **真根因（不是 API 用错，是位置不合法）**：官方 FAQ 写明，普通组件（Row/Column）的
+  `systemMaterial` 只在 **Navigation/NavDestination 标题栏**、或 **`barPosition=BarPosition.End`
+  的 Tabs 底部页签栏** 里生效；写在页面内容区会被系统忽略，日志打
+  `Material inactive: out of scope. Use component in navigation title bar or Tabbar.`
+  本工程是 **0 个 NavDestination / 76 个 @Entry / 113 处 router.pushUrl** 的路由式架构，
+  于是 57 处自绘顶栏、底部导航、阅读器浮条**全部**落在范围外 —— 材质一次都没画出来过。
+- **当时那个「真机是一块实色板 → 把底色透明度调到 0.97」的修补是误判**：问题不在透明度，
+  调透明度永远修不好。
+- **底部导航更离谱**：`MainTabsPage` 的 `Tabs` 本来就是 `BarPosition.End`（唯一合法位置），
+  却 `.barHeight(0)` + `.tabBar('')` 把系统页签条藏掉，改用 Stack 里自绘的 `BottomNav`，
+  等于主动把合法位置换成非法位置。
+- **本次改动（`git log` 里 "沉浸光感" 那一笔）**：
+  ① `entry/module.json5` 加 `metadata ohos.arkui.UIMaterial.state = enable`（应用级开关；
+  enable 档下材质优先级高于组件自己的底色/边框/阴影）；
+  ② 4 个本来就在范围内的 Navigation 标题栏补上材质：设置页 / 书源管理 / 朗读 / TTS 引擎（书架原本就有）；
+  ③ `ToastHelper` 通过 `ShowToastOptions.systemMaterial` 挂材质（Toast 属弹窗类接口，全页面生效）；
+  ④ `BottomNav` 摘掉永不生效的 `systemMaterial`，改用通用属性 `backgroundBlurStyle`（任何位置都生效），
+  底色透明度 0.72 → 0.62；阅读器两条浮条同理摘掉（它们 0.97 近不透明，本来也不需要材质）；
+  ⑤ `AppDialog` 把 `systemMaterial` 挪到 `shadow` 之后（官方要求排在其他样式属性之后）；
+  ⑥ `MaterialPrefs.load()` 从「只在自定义主题页里 load」提前到 `EntryAbility.onWindowStageCreate`；
+  ⑦ 设置页文案改用 `ImmersiveMaterialConfig.diagnose()`，直接点名卡在哪一层
+  （总开关 / 部位 / 设备不支持 / 应用级 DISABLE / 低算力被关），并回读 `getMaterialInfo().state`
+  与 `getGlobalMaterialLevel()`。
+- **真机验收步骤**（每步都要看，缺一步就无法归因）：
+  1. `hdc shell hilog -r` 清日志 → 冷启动应用 → `hdc shell hilog | grep -i material`，
+     应能看到 `material prefs loaded: enabled=… state=ENABLE level=…`（`EntryAbility` 打的）。
+     若 `state=` 不是 `ENABLE`，说明 module.json5 的 metadata 没被合进 HAP（看
+     `entry/build/default/intermediates/merge_profile/default/module.json`）。
+  2. 打开书架 → 顶栏应为玻璃（Navigation 标题栏，在范围内）；书源管理页点「分组」下拉 →
+     菜单应为玻璃；任意页面拉起底部面板（BottomSheet）→ 面板应为玻璃；弹一个 Toast → 应为玻璃。
+  3. 设置 → 自定义主题 → 「启用沉浸材质」下面那行文字应显示
+     `材质生效中（设备：高算力，应用级：ENABLE，档位：0）`；关掉总开关后应变成
+     `材质总开关已关闭…`，且上面几处退回纯色、**不崩**。
+  4. 底部导航（首页/书架/发现/订阅/我的）应为**背景模糊**（能看到内容被糊掉），
+     而不是原来那种「内容清晰地透出来」。
+- **仍然不在范围内、别再试图用材质修的**：57 处自绘顶栏（`APP_TOP_BAR`）、阅读器底部菜单/朗读条、
+  详情页头部（`BOOK_DETAIL_HEADER`）；自绘 Stack 遮罩式确认框（不是 `@CustomDialog`，也不算弹窗类）。
+  这些要玻璃只能用 `backgroundBlurStyle`（通用属性），且**必须叠在可滚动内容之上**才看得出模糊。
+- **回归测试**：`node test/immersive_material_scope_test.js`（15 条断言，锁住上面 ①②③④⑤⑥⑦ 的写法）。
+
 ### V-15 WebDAV 设置保存（`997d1f7`）★
 
 - **为什么高**：这是「写入 preferences 后重启还原」的持久化链路，单测里用假 AppPrefs 跑通了往返，

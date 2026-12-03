@@ -41,6 +41,8 @@ import { CookieStore } from '../net/CookieStore';
 import { SyncHttp, SyncHttpResult } from '../utils/SyncHttp';
 import { initAppLogger, i as logInfo } from '../service/AppLogger';
 import { SettingsBridge, KEY_CACHE_DIR_NAME } from '../utils/SettingsBridge';
+import { MaterialPrefs } from '../theme/MaterialPrefs';
+import { ImmersiveMaterialConfig, MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -276,6 +278,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    // 沉浸材质用户配置：原来只在「自定义主题」页里 load，
+    // 也就是冷启动时永远走 defaults()（= 开启），用户在设置页关掉后重启又变回开启，
+    // 而先进设置页再返回其它页面又会突然全变纯色 —— 行为看着随机。
+    // 这里在 UI 起来之前统一 load 一次，AppStorage 里就是落盘的真实值。
+    MaterialPrefs.load(this.context).then((cfg: MaterialGlobalConfig): void => {
+      hilog.info(DOMAIN, TAG, 'material prefs loaded: enabled=%{public}s state=%{public}s level=%{public}s',
+        `${cfg.enabled}`, ImmersiveMaterialConfig.appMaterialState(),
+        ImmersiveMaterialConfig.deviceLevelLabel());
+    }).catch((e: BusinessError): void => {
+      hilog.warn(DOMAIN, TAG, 'material prefs load failed: %{public}s', e.message);
+    });
+
     windowStage.loadContent(HOME_PAGE, (err: BusinessError) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'loadContent failed: %{public}s', JSON.stringify(err));

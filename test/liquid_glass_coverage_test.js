@@ -230,14 +230,36 @@ const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
 
 {
   // 场景 → 应在哪些文件里被引用（至少一处）
+  //
+  // ⚠ 2026-12-06 复核后修正：沉浸光感的普通组件只在 Navigation/NavDestination
+  //   标题栏、或 barPosition=BarPosition.End 的 Tabs 底部页签栏里生效
+  //   （系统日志 Material inactive: out of scope）。因此
+  //     · BOOKSHELF_BOTTOM_NAV（自绘 BottomNav，挂在页面 Stack 里）→ 拿不到材质，
+  //       改走通用属性 backgroundBlurStyle，不再引用该场景；
+  //     · READER_BOTTOM_MENU（阅读器浮条，内容区）→ 同样拿不到，已摘除引用；
+  //   这两条挪到下面的「不在生效范围」清单里断言，别再按「必须引用」来测。
   const expected = {
     BOOKSHELF_TOP_BAR: ['pages/BookshelfPage.ets'],
-    BOOKSHELF_BOTTOM_NAV: ['ui/BottomNav.ets'],
-    READER_BOTTOM_MENU: ['pages/ReaderPage.ets'],
     BOTTOM_SHEET: ['ui/BottomSheet.ets'],
     POPUP_MENU: ['ui/DropDownMenu.ets'],
     APP_TOP_BAR: ['pages/HomePage.ets', 'pages/MyPage.ets', 'pages/DiscoveryPage.ets', 'pages/RssPage.ets'],
   };
+
+  // 位置不合法 → 必须**不**引用材质场景（否则只是看起来接了、永远不生效）
+  const outOfScope = {
+    BOOKSHELF_BOTTOM_NAV: ['ui/BottomNav.ets'],
+    READER_BOTTOM_MENU: ['pages/ReaderPage.ets'],
+  };
+  for (const scene of Object.keys(outOfScope)) {
+    for (const file of outOfScope[scene]) {
+      const s = read(file);
+      ok(s.indexOf(`GlassScene.${scene}`) < 0,
+        `${file} 不再引用 ${scene}（该位置不在沉浸光感生效范围内）`);
+    }
+  }
+  // BottomNav 改用通用背景模糊
+  ok(read('ui/BottomNav.ets').indexOf('backgroundBlurStyle') >= 0,
+    'BottomNav 用 backgroundBlurStyle 做玻璃（任何位置都生效）');
 
   for (const scene of Object.keys(expected)) {
     for (const file of expected[scene]) {

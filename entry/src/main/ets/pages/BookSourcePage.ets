@@ -72,6 +72,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { ONLINE_CHECK_KEYS, onlineCheckLabel } from '../service/OnlineSourceChecker';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -1138,7 +1139,10 @@ struct BookSourcePage {
     }
     .hideTitleBar(false)
     .hideBackButton(true)
-    .title(this.navTitle)
+    .title(this.navTitle, {
+      // Navigation 标题栏是沉浸光感（液态玻璃）少数「普通组件也能生效」的位置之一
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
     .menus(this.navMenus)
     .titleMode(NavigationTitleMode.Mini)
     .mode(NavigationMode.Stack)

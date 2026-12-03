@@ -298,13 +298,15 @@ export struct AppDialog {
     .constraintSize({ minWidth: DIALOG_MIN_WIDTH, maxWidth: DIALOG_MAX_WIDTH })
     .backgroundColor(this.colors.surfaceContainerHigh)
     .borderRadius(MD3_RADIUS_EXTRA_LARGE)
-    // 沉浸光感（HarmonyOS 7）：弹出框 THICK；不支持材质时上面 surfaceContainerHigh 兜底
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.SETTINGS_DIALOG))
     .shadow({
       radius: MD3_ELEVATION_LEVEL3,
       color: this.shadowColor(),
       offsetX: 0,
       offsetY: 2,
     })
+    // 沉浸光感（HarmonyOS 7）：弹出框 THICK；不支持材质时上面 surfaceContainerHigh 兜底。
+    // ⚠ 必须排在 backgroundColor / borderRadius / shadow 这些样式属性**之后** ——
+    //   官方 FAQ：systemMaterial 写在前面会导致材质优先级与预期不符。
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.SETTINGS_DIALOG))
   }
 }

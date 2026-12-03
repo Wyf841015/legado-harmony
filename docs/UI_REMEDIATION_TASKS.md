@@ -112,7 +112,7 @@ LazyForEach 缺失：16 页
 纯图标按钮无障碍：4/4
 可点按钮按压反馈：46/46
 LazyForEach 文件数：8
-沉浸光感材质：自绘顶栏 57 个页面，已接 57 个
+沉浸光感材质：自绘顶栏 57 个页面，已接 57 个 —— ⚠ 2026-12-06 复核：这 57 处**不会生效**，沉浸光感的普通组件只在 Navigation/NavDestination 标题栏或 `barPosition=BarPosition.End` 的 Tabs 底部页签栏内生效（系统日志 `Material inactive: out of scope`）。这 57 处保留纯色底，真正生效的是标题栏/面板/菜单/Toast 四处，见 HANDOFF-VERIFY §V-14
 
 P0：0 项   P1：0 项   P2：0 项
 ```

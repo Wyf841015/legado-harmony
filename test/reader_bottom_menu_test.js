@@ -77,8 +77,10 @@ ok(/if \(!a\.implemented\)[\s\S]{0,120}actionDisabledReason/.test(actFn),
   'onReaderTool 先拦未实现动作并给出原因');
 
 console.log('\n【3】悬浮胶囊样式（与底部导航同一套标准）');
-ok(SRC.includes('systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))'),
-  '接了阅读器底栏材质');
+// 2026-12-06 复核：阅读器底栏在内容区，普通组件的 systemMaterial 不生效
+// （Material inactive: out of scope），已摘除，不再按「必须接材质」来测。
+ok(!SRC.includes('systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))'),
+  '不再给阅读器底栏挂无效的 systemMaterial（内容区不在生效范围）');
 // 底色必须半透明，否则会把材质模糊盖住 —— 这个坑在底部导航已经踩过
 ok(/backgroundColor\(Md3ColorScheme\.withAlpha\(this\.vm\.panelColor\(\),\s*0?\.\d+\)\)/.test(SRC),
   '底色是半透明（不是不透明 panelColor）');

@@ -8,6 +8,26 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
+    /* 沉浸光感（HarmonyOS 7 / API 26 的「液态玻璃」）应用级开关。
+       官方取值：default / enable / disable，只在 entry 类型的 module 上生效，
+       运行时可用 uiMaterial.getMaterialInfo().state 读回。
+
+       为什么必须是 enable 而不是不配（=default）：
+         · default 档下，Dialog / Toast 只有在「没设背景色、模糊、阴影」时才默认带材质 ——
+           本应用所有自绘栏都设了底色；Chip / 菜单 / Toggle / Select / Navigation /
+           悬浮 Tabs 页签栏这些都要 enable 档才默认开启；
+         · enable 档下材质优先级**高于**组件自己设的 backgroundColor / border /
+           shadow，正好能救掉「不透明底色把材质压在下面」的老问题（详见
+           ui/ImmersiveMaterialConfig.ets 头部说明）。
+       另需注意：即便开了 enable，普通组件也只在 Navigation/NavDestination 标题栏、
+       或 barPosition 为 BarPosition.End 的 Tabs 底部页签栏里生效 —— 写在页面内容区的
+       Column/Row 上不会有效果（系统日志：Material inactive: out of scope）。*/
+    "metadata": [
+      {
+        "name": "ohos.arkui.UIMaterial.state",
+        "value": "enable"
+      }
+    ],
     "abilities": [
       {
         "name": "EntryAbility",

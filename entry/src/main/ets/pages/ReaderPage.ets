@@ -24,7 +24,6 @@ import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginato
 import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L
 } from '../theme/HmosTokens';
-import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -3379,11 +3378,13 @@ export struct ReaderPage {
     }
     .width(this.aloudBarWidth())
     .padding(this.aloudBarCollapsed ? 10 : 12)
-    // 与底部菜单同一套标准：半透明底 + 沉浸光感材质 + 胶囊圆角 + 同规格投影。
-    // 底色必须**半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）；
-    // 但也不能太低 —— 0.9 时正文会从底栏后面透出来形成重影，读字优先 → 0.97。
+    // 半透明底 + 胶囊圆角 + 同规格投影。
+    // ⚠ 这里**不再**调 .systemMaterial()：沉浸光感的普通组件只在
+    //   Navigation/NavDestination 标题栏、或 barPosition=BarPosition.End 的 Tabs
+    //   底部页签栏里生效；阅读器这条是内容区里自绘的浮条，系统会直接忽略
+    //   （日志 Material inactive: out of scope），之前「真机是一块实色板」的结论
+    //   其实是位置不合法，不是透明度不够。0.97 的底色是为了挡住正文透出形成重影。
     .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.97))
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
     .borderRadius(HMOS_RADIUS_BUTTON)
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
     .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })
@@ -6231,12 +6232,10 @@ export struct ReaderPage {
             .height(BOTTOM_BAR_HEIGHT - 24)
             .padding({ left: 4, right: 4, bottom: 4 })          }
           .width('100%')
-          // 与底部导航同一套标准：悬浮胶囊 + 半透明底 + 沉浸光感材质。
-          // 底色**必须半透明**，否则会把 systemMaterial 的模糊整个盖住（真机就是一块实色板）。
-          // 0.9 在真机上正文会从底栏后面透出来形成重影（ vision 实测），读字优先 → 0.97。
-          // 仍留一丝通透，配合材质做出悬浮感，但不干扰正文。
+          // 悬浮胶囊 + 半透明底（同朗读播放条）。
+          // 材质在本位置不生效（内容区自绘浮条，不在沉浸光感的生效范围内），
+          // 0.97 的底色负责挡住正文透出、避免重影，读字优先。
           .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.97))
-          .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.READER_BOTTOM_MENU))
           .borderRadius(HMOS_RADIUS_BUTTON)
           .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
           .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })

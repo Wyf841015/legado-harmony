@@ -36,8 +36,15 @@ function eq(a, b, name) { ok(a === b, name, a + ' != ' + b); }
 
 /* ═══ 1. SYMBOL_MAP 目标必须在 SDK 清单存在 ═══ */
 {
-  const catalog = 'D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/toolchains/id_defined.json';
-  ok(fs.existsSync(catalog), 'DevEco SDK 符号清单存在');
+  // SDK 符号清单在不同机器上路径不同（Windows 开发机 / Linux 构建机），逐个试；
+  // 也可以用 HARMONY_SDK 环境变量直接指定到 .../sdk/default/openharmony。
+  const candidates = [
+    process.env.HARMONY_SDK ? path.join(process.env.HARMONY_SDK, 'toolchains/id_defined.json') : '',
+    'D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/toolchains/id_defined.json',
+    '/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/id_defined.json',
+  ].filter((x) => x !== '');
+  const catalog = candidates.find((x) => fs.existsSync(x)) || candidates[candidates.length - 1];
+  ok(fs.existsSync(catalog), 'DevEco SDK 符号清单存在', catalog);
   if (fs.existsSync(catalog)) {
     const list = JSON.parse(fs.readFileSync(catalog, 'utf8'));
     const sdkSymbols = new Set(list.record.filter(r => r.type === 'symbol').map(r => r.name));

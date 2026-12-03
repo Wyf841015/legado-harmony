@@ -109,7 +109,7 @@
 | `utils/Crypto.ets` | 1140 | 见 TD-7，**确认无场景**，保留不动 |
 | `service/{BookDownloader,CacheManager}` | 1170 | **等 UI** —— 缓存管理页未做 |
 | `backup/BackupManager.ets` | 1099 | **等 UI** —— 备份恢复页未做 |
-| `theme/ImmersiveMaterialConfig.ets` | — | **等 UI** —— 液态玻璃是可选视觉特性，未启用 |
+| `theme/ImmersiveMaterialConfig.ets` | — | **已接线** —— 应用级开关 + Navigation 标题栏 / 底部面板 / 下拉菜单 / Toast；自绘内容区栏（顶栏 ×57、底部导航、阅读器浮条）**按系统规定拿不到材质**，底部导航改走 `backgroundBlurStyle`（见 HANDOFF-VERIFY §V-14） |
 
 **教训**：「模块完成」和「功能可用」是两件事。分批派工时每批都被约束「不改其他目录」，
 于是每个模块都完美自洽，但装配层无人负责。**每轮必须跑一次这个审计。**

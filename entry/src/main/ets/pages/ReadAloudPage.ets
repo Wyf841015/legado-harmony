@@ -65,6 +65,7 @@ import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { CastCharacterDao, ChapterRoleAssignmentDao } from '../data/dao/CastDao';
 import { CastCharacter } from '../core/CastCharacter';
 import { AppPrefs } from '../utils/AppPrefs';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 全局色板缓存键（P4 主题服务写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -1242,7 +1243,10 @@ export struct ReadAloudPage {
     }
     .hideTitleBar(false)
     .hideBackButton(true)
-    .title(this.navTitle)
+    .title(this.navTitle, {
+      // Navigation 标题栏是沉浸光感（液态玻璃）少数「普通组件也能生效」的位置之一
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
     .menus(this.navMenus)
     .titleMode(NavigationTitleMode.Mini)
     .mode(NavigationMode.Stack)

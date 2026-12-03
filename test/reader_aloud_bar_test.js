@@ -242,8 +242,11 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
   ok(i >= 0, '找到控制条容器');
   // 属性链写在 position 之前，往前取一段覆盖 width / 材质 / 底色 / 投影
   const container = rpSrc.substring(Math.max(0, i - 1200), i + 120);
-  ok(container.indexOf('systemMaterial(') >= 0, '容器有沉浸光感材质');
-  ok(container.indexOf('READER_BOTTOM_MENU') >= 0, '材质场景与底栏一致');
+  // 2026-12-06 复核：阅读器控制条在页面内容区，普通组件的 systemMaterial 在这里
+  // 不生效（Material inactive: out of scope），必须**不**再挂材质，只保留半透明底色。
+  ok(!/^\s*\.systemMaterial\(/m.test(container),
+    '容器没有挂无效的 systemMaterial（内容区不在生效范围）');
+  ok(container.indexOf('READER_BOTTOM_MENU') < 0, '不再引用 READER_BOTTOM_MENU 场景');
   ok(container.indexOf('HMOS_RADIUS_BUTTON') >= 0, '胶囊圆角与底栏一致');
   ok(container.indexOf('0.97') >= 0, '底色 0.97 半透明（低于 0.9 会透字重影）');
   ok(container.indexOf('radius: 20') >= 0, '投影规格与底栏一致');

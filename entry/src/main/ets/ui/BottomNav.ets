@@ -13,7 +13,6 @@
  * 用法（页面末尾）：
  *   BottomNav({ current: MainTab.SHELF, onSelect: (tab: MainTab): void => { ... } })
  */
-import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HIcon } from './HarmonyIcon';
 import {
   HMOS_TOUCH_TARGET_MIN, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L,
@@ -138,12 +137,20 @@ export struct BottomNav {
     .alignItems(VerticalAlign.Center)
     .borderRadius(HMOS_RADIUS_FULL)
     .clip(true)
-    // 底色**必须半透明**：不透明的 surfaceContainer 会把下面那层 systemMaterial 的
-    // 模糊完全盖住，真机上就是「一块实色贴纸」。72% 让内容透上来，材质失效时也够遮背景。
-    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer, 0.72))
-    // 底栏属「底部悬浮组件」→ 沉浸光感 THIN（规范）；
-    // 材质不可用时自动降级成上面那层 surfaceContainer 底色，不会变透明穿透
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOOKSHELF_BOTTOM_NAV))
+    // 底色半透明（配合下面那层背景模糊做玻璃）。
+    // 不透明底会把模糊/材质整个盖住 —— 真机上就是「一块实色贴纸」，这坑踩过。
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer, 0.62))
+    // ⚠ 这里**不能**用 .systemMaterial()：
+    //   沉浸光感（液态玻璃）只对 Slider/Toggle/Select、弹窗类接口（Toast/Popup/
+    //   半模态/菜单）以及「Navigation 标题栏 / barPosition=BarPosition.End 的
+    //   Tabs 底部页签栏」生效；本组件是挂在页面 Stack 里的自绘胶囊，位置不在范围内，
+    //   系统会打 `Material inactive: out of scope` 并静默忽略。
+    //   换用 backgroundBlurStyle：通用属性，任何位置都生效，才是这块能看得见的玻璃。
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, {
+      // 跟随主题深浅：浅色糊白、深色糊黑，避免毛玻璃把文字压灰
+      colorMode: ThemeColorMode.SYSTEM,
+      scale: 1.0
+    })
     .margin({
       left: HMOS_NAV_FLOAT_SIDE_MARGIN,
       right: HMOS_NAV_FLOAT_SIDE_MARGIN,

@@ -20,6 +20,7 @@
  */
 import promptAction from '@ohos.promptAction';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 提示时长（ms）：ArkUI 有效区间 [1500, 10000] */
 export enum ToastDuration {
@@ -125,6 +126,7 @@ export class ToastHelper {
         alignment: ALIGNMENT_CENTER,
       };
       ToastHelper.applyScheme(centered, options);
+      ToastHelper.applyMaterial(centered);
       return centered;
     }
     const bottom: string = options === undefined || options.bottom === undefined
@@ -136,7 +138,25 @@ export class ToastHelper {
       bottom: bottom,
     };
     ToastHelper.applyScheme(normal, options);
+    ToastHelper.applyMaterial(normal);
     return normal;
+  }
+
+  /**
+   * Toast 挂沉浸光感（SNACK_BAR 场景）。
+   *
+   * Toast 是「弹窗类接口」——沉浸光感对它在**全页面**生效，不受
+   * 「只在 Navigation 标题栏 / Tabs 底部页签栏」那条范围限制，
+   * 是本应用里最省事的一块真·液态玻璃。
+   *
+   * 注意：材质拿不到（设备不支持 / 用户关开关 / 低算力）时 materialFor 返回
+   * undefined，等价于不设置该字段，payload 里已有的 backgroundColor 继续兜底。
+   */
+  private static applyMaterial(options: promptAction.ShowToastOptions): void {
+    const material = ImmersiveMaterialConfig.materialFor(GlassScene.SNACK_BAR);
+    if (material !== undefined) {
+      options.systemMaterial = material;
+    }
   }
 
   /** 调用方给了色板才覆盖系统气泡配色（颜色全部来自 token） */

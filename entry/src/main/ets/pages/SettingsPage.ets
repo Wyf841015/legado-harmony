@@ -71,6 +71,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HIcon } from '../ui/HarmonyIcon';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 全局色板缓存键（与 ui/ 下 11 个组件、其它页面同一口径） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -1361,7 +1362,10 @@ struct SettingsPage {
     }
     .hideTitleBar(false)
     .hideBackButton(true)
-    .title(this.navTitle)
+    .title(this.navTitle, {
+      // Navigation 标题栏是沉浸光感（液态玻璃）少数「普通组件也能生效」的位置之一
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
     .menus(this.navMenus)
     .titleMode(NavigationTitleMode.Mini)
     .mode(NavigationMode.Stack)

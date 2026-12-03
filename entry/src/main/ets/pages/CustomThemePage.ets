@@ -704,7 +704,10 @@ struct CustomThemePage {
           Text('启用沉浸材质')
             .fontSize(HMOS_FONT_BODY_S)
             .fontColor(this.colors.onSurface)
-          Text(ImmersiveMaterialConfig.isSupported() ? '顶栏/底栏使用液态玻璃效果' : '当前设备不支持，将走纯色兜底')
+          // 不再只说「支持/不支持」：材质不生效有 5 个互不相干的原因，
+          // diagnose() 会直接点名是哪一层挡住的（设备不支持 / 应用级 DISABLE /
+          // 低算力被关 / 该部位单独关了 / 总开关关了）
+          Text(ImmersiveMaterialConfig.diagnose(GlassScene.BOOKSHELF_TOP_BAR, MaterialPrefs.current()))
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ top: 2 })
