@@ -1,21 +1,15 @@
 # legado-harmony 交接入口（HANDOFF-INDEX）
 
-> **接手人第一件事：打开 [`HANDOFF-VERIFY.md`](HANDOFF-VERIFY.md)，按里面的清单上机逐项验。**
-> 本文只回答「项目到哪一步了、环境是什么、哪里有坑」，不重复验收步骤。
+> ## 接手人第一件事
+> 打开 [`HANDOFF-REALDEVICE-VERIFY-2026-12-03.md`](HANDOFF-REALDEVICE-VERIFY-2026-12-03.md)，
+> 按 §0 装包、按 V-1…V-8 逐项上机验。**本文只回答「项目到哪一步、环境是什么、哪里有坑」，不重复验收步骤。**
+> 更早批次（仿真翻页、液态玻璃、WebDAV、图标 Symbol 化等）的验收仍在 [`HANDOFF-VERIFY.md`](HANDOFF-VERIFY.md)，
+> **那份大部分仍未上机，依然有效**。
 
-> **本文全部事实于 2026-12-02 在当前这台机器上实测取得，不是从旧文档抄的。**
+> **本文全部事实于 2026-12-03 08:20–08:45 在当前这台机器（fnOS / Linux，`/vol3` + `/vol2`）实测取得，不是从旧文档抄的。**
 > 旧文档里带绝对路径的句子一律不可复用，见 §3 文档地图。
-
-> ## ⚠ 2026-12-02 14:30 基线更新（以下数字优先于 §1 表格）
->
-> | 项 | 当前实测值 | 说明 |
-> |---|---|---|
-> | 工程根（本机 Windows） | `D:\HarmonyOS\Workspace\legado-harmony` | §1/§2 的 `/vol3`、`/vol2` 是另一台 Linux 机器的历史路径，本机不存在，勿直接复用 |
-> | 分支 / HEAD | `master` / `be45422` | §1 的 `2c8d4d4` 已过时；其后有 `3a5d29a` `201463f` `a250e87` `b57d2e5` `be45422` 五个改过 `.ets` 的提交 |
-> | 测试基线 | **87 个文件 / 6359 通过 / 4 失败** | 4 项失败是既有基线（中文排序、Linux 字体路径等），非新增回归；以 `node test/run-all.js` 输出为准 |
-> | 构建 | `DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon` | 本机实测 BUILD SUCCESSFUL；§2.1 的 Linux build.sh 不适用 |
-> | 设备状态 | `hdc list targets` 时通时断 | 12:07–12:20 在线（验过 §18/§20），14:36 后再次 `[Empty]`；上线后按 `HANDOFF-VERIFY.md` §20.6 从未完成项继续 |
-> | 最新真机验证 | `HANDOFF-VERIFY.md` §19、§20 | §18 图标 Symbol 化、§20 的 5 项 UI 居中/溢出修复均已装机验证通过 |
+> 特别注意：上一版本文顶部有一张「本机是 Windows、工程在 `D:\HarmonyOS\Workspace\...`」的横幅，
+> 那是**另一台机器**的残留，本机不存在该路径，已按本机实测重写。
 
 ---
 
@@ -25,104 +19,178 @@
 |---|---|
 | 项目 | HarmonyOS 版 Legado 阅读器（ArkTS，API 26 / HarmonyOS 7） |
 | 工程根 | `/vol3/1000/hermes/legado-harmony` |
-| 分支 / HEAD | `master` / `2c8d4d4` |
+| 分支 / HEAD | `master` / **`a93bb12`** |
+| 远端状态 | `origin/master` = `7a4f2f1`；本地**领先 24 个提交未推送** |
 | 版本 | `1.0.1`（versionCode `1000001`） |
 | 包名 | **`com.wyf.legado`**（2026-11-28 由 `com.hermes.legado` 改来，见 `e5be90e`） |
 | 构建 | `bash /vol2/1000/DevEco/scripts/build.sh` → `BUILD SUCCESSFUL` / `ERROR 数: 0` |
-| 最新产物 | `/vol2/1000/DevEco/hap/entry-default-unsigned.hap`<br>20,402,337 B · 2026-12-02 07:03 · SHA256 `b40fb775497a5c9f2066dc30a6cdf2c11a9b858241d76ac6c3990e000106efab` |
-| 产物是否含最新代码 | **是**，但注意时间序：产物构建于 `07:03:03`，HEAD 提交于 `07:08:31`，即**构建在提交之前**（改完代码就构建、随后才提交），源码内容一致。此后仅 `.md` 与 `test/run-all.js` 变更，未再动 `.ets`，故该产物仍代表 HEAD 的代码 |
-| 测试基线 | **85 个文件 / 6937 条断言 / 0 失败**（`node test/run-all.js` 退出码 0，2026-12-02 实测） |
-| **设备状态** | **`hdc list targets` = `[Empty]` —— 这批改动一次都没上过真机** |
+| 最新未签名包 | `/vol2/1000/DevEco/hap/entry-default-unsigned.hap`<br>21,056,265 B · 2026-12-03 08:14（`build.sh` 会把产物从工程目录 **mv** 到这里） |
+| 最新签名包 | `/vol2/1000/DevEco/hap/entry-default-signed.hap`<br>21,219,451 B · 2026-12-03 08:24 · 包内 `bundleName` = `com.wyf.legado`、`versionName` = `1.0.1` |
+| 产物是否含最新代码 | **是**。所有 `.ets` 改动都在 08:13 的 build45 之前完成（`find entry/src -newer <hap>` 为空），08:14 只是提交；此后只有 `.md` / `test/*.js` / 签名脚本变更，未再动源码 |
+| 测试基线 | **104 个文件 / 7398 条断言通过 / 2 条失败**（fail-closed 逐文件跑，2026-12-03 08:45 实测，见 §1.2） |
+| **设备状态** | **`hdc list targets` = `[Empty]` —— 一次都没上过真机** |
 | 仓库 | https://github.com/Wyf841015/legado-harmony （public，默认分支 `master`） |
 
-### 证据分层（不要混为一谈）
+### 1.1 证据分层（不要混为一谈）
 
 | 层级 | 覆盖情况 |
 |---|---|
-| 编译通过 | ✅ 全部改动，0 错误 |
-| 单测通过 | ✅ 85 个文件全绿 |
-| **真机行为** | ❌ **零证据**。浮层弹出、勾选态、拖拽收纳、键盘遮挡、WebView 回调这类交互，单测一律盖不到 |
+| 编译通过 | ✅ 全部改动，0 个 ArkTS 错误（build42–45 全部 `BUILD SUCCESSFUL`） |
+| 单测通过 | ✅ 104 个文件，仅 2 条已知失败（§1.2），**非本批引入** |
+| **真机行为** | ❌ **零证据**。浮层弹出、勾选态、重启后状态、WebView 回调、系统窗口 API 这类交互，单测一律盖不到 |
+
+### 1.2 测试基线（实测，照抄这个数做对比）
+
+```
+进度 104/104｜断言 7398 通过 / 2 失败
+未通过 2 个：
+  · booksource_layout_test.js    EXIT1    （内部 60 通过 / 2 失败）
+  · harmony_symbol_icons_test.js EXIT1    （内部  5 通过 / 1 失败）
+```
+
+**这 2 个是本机既有红，不是本批引入**：
+
+| 文件 | 失败断言 | 原因 |
+|---|---|---|
+| `booksource_layout_test.js` | 「权重数字水平居中」、「本页没有裸 HIcon 直接接 `.width()`」（命中行 1273） | 排版 / 写法检查，属旧基线 |
+| `harmony_symbol_icons_test.js` | 「DevEco SDK 符号清单存在」 | 本机 SDK 缺 symbol 清单文件 |
+
+**不要为了让基线变绿去放松这两个断言。** 判断某次改动是否引入回归的方法是：
+跑下面的脚本，看「除这 2 个之外是否新增红」。
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+node /home/admin/.hermes/cache/scratch/baseline-resume.js \
+     --dir=test --out=/tmp/baseline-done.jsonl --budget=500
+# 本机后台进程会被回收，一次跑不完；重跑同一条命令会自动跳过已完成文件
+```
+
+> 上一版文档的「85 文件 / 6937 断言 / 0 失败」与更早的「87 文件 / 6359 / 4 失败」**均已作废**：
+> 文件数已增到 104，且那时用的跑法会把「没输出」误判成通过。
 
 ---
 
-## 2. 环境事实（2026-12-02 实测）
+## 2. 环境事实（2026-12-03 实测）
 
 ### 2.1 工具链
 
 | 用途 | 路径 |
 |---|---|
-| 构建脚本 | `/vol2/1000/DevEco/scripts/build.sh` |
 | 环境变量 | `/vol2/1000/DevEco/scripts/env.sh`（`JAVA_HOME` / `CLT_HOME` / `NODE_HOME` / `HDC_HOME`） |
+| 构建脚本 | `/vol2/1000/DevEco/scripts/build.sh`（只出未签名包，自动 `mv` 到 `hap/` 并 `chmod 644`） |
 | hvigorw | `/vol2/1000/DevEco/toolchains/v26/command-line-tools/bin/hvigorw` |
 | hdc | `/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/toolchains/hdc` |
 | 签名工具 | `.../sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar` |
 | JDK | `/vol2/1000/DevEco/jdk` |
 | SDK 版本 | `compileSdkVersion` / `targetSdkVersion` / `compatibleSdkVersion` 均为 `26.0.0`，`runtimeOS: HarmonyOS` |
 
+也可以绕过 `build.sh` 直接跑 hvigorw（本批的 build42–45 就是这么跑的，产物会留在工程目录里，需自己 `cp`）：
+
+```bash
+cd /vol3/1000/hermes/legado-harmony
+source /vol2/1000/DevEco/scripts/env.sh
+/vol2/1000/DevEco/toolchains/v26/command-line-tools/bin/hvigorw assembleHap --no-daemon
+```
+
 ### 2.2 磁盘（**产物只能落 /vol2**）
 
 | 卷 | 容量 | 已用 | 用途 |
 |---|---|---|---|
-| `/vol3` | 56G | 38G（**71%**） | 源码。空间紧张，`/vol3` 曾因写满导致应用启动失败 |
+| `/vol3` | 56G | 38G（**71%**） | 源码。空间紧张，曾因写满导致应用启动失败 |
 | `/vol2` | 3.7T | 227G（7%） | 工具链、产物、签名材料，全部放这里 |
+
+> `/vol2` 是 btrfs trimacl 挂载：文件落进去权限会变 `000`，脚本里必须 `chmod 644`，否则读不了。
 
 ### 2.3 构建 → 签名 → 装机 脚本链
 
-| 脚本 | 作用 |
-|---|---|
-| `build.sh` | hvigorw `assembleHap --no-daemon`，**只出未签名包**，自动 `mv` 到 `/vol2/1000/DevEco/hap/` 并 `chmod 644`（`/vol2` 是 btrfs trimacl，不恢复权限会变 000 读不了） |
-| `build-sign-chain.sh` | 从零重建自签名证书链（root CA → sub CA → app cert + profile cert），材料落 `/vol2/1000/DevEco/sign/` |
-| `resign-setup.sh` | 配置签名材料 |
-| `rebuild-install.sh` | 编译 + 签名 + `hdc install -r` 一条龙 |
+| 脚本 | 作用 | 本批 |
+|---|---|---|
+| `build.sh` | `hvigorw assembleHap --no-daemon`，**只出未签名包**，自动剪切到 `/vol2/1000/DevEco/hap/` 并 `chmod 644` | 未改 |
+| **`rebuild-install-wyf.sh`** | **编译 → 签名（`com.wyf.legado.p7b`）→ 推送 → `bm install -p` → `bm dump` 校验版本**；支持 `--sign-only` / `--no-install` | ✅ 新增 |
+| **`make-profile-wyf.sh`** | 重建 `com.wyf.legado` 的调试 profile，可指定新设备 UDID；`--show` 打印现有 profile 绑定的 UDID | ✅ 新增 |
+| `rebuild-install.sh` | ⚠ **不要用**：`-profileFile` 写死 `com_hermes_legado.p7b`，与本工程包名不匹配，签名/安装会失败 | 未改（留给别的工程） |
+| `build-sign-chain.sh` / `resign-setup.sh` | 重建自签证书链 / 配置签名材料；两者里的 `BUNDLE=` 仍是 `com.hermes.legado`，**未同步** | 未改 |
 
-> 签名密钥口令写在上述脚本的 `KP` 变量里（本地自签名调试密钥，非生产凭据）。**不要把它复制进任何文档、对话或提交。**
+> 自签名调试密钥口令写在上述脚本的变量里（本地自签名材料，非生产凭据）。
+> **不要把它们复制进文档、对话或提交。**
 
 ---
 
-## 3. 文档地图（**只信这两份，其余是历史存档**）
+## 3. 文档地图
 
 | 文档 | 状态 | 说明 |
 |---|---|---|
 | **`HANDOFF-INDEX.md`**（本文） | ✅ **权威** | 当前事实、环境、坑、文档索引 |
-| **`HANDOFF-VERIFY.md`** | ✅ **权威** | 真机验收清单，接手第一步 |
-| `HANDOFF.md` | 🗄 历史存档 | 2026-11-30 前后 21 节追加式日志。§18 整节是 **Windows 环境**写的，命令在本机跑不了；§15 鸿蒙 7 UI 规范、§14 踩坑经验仍有参考价值 |
-| `HANDOFF-NEXT.md` | 🗄 历史存档 | 2026-11-30 的逐页对齐进度 |
+| **`HANDOFF-REALDEVICE-VERIFY-2026-12-03.md`** | ✅ **权威（本批）** | 2026-12-03 这批 8 个提交的真机验收清单，含装包前置（签名 / UDID / 校验版本） |
+| **`HANDOFF-VERIFY.md`** | ✅ **有效（更早批）** | 更早那批改动的验收清单。**大部分仍未上机**，别当它已验完 |
+| `HANDOFF.md` | 🗄 历史存档 | 追加式日志。§18 整节是 **Windows 环境**写的，本机跑不了；§15 鸿蒙 7 UI 规范、§14 踩坑仍有参考价值 |
+| `HANDOFF-NEXT.md` | 🗄 历史存档 | 早期逐页对齐进度 |
 | `HANDOFF-PAGES.md` | 🗄 历史存档 | 按 **Windows 路径**编的逐页表 |
-| `HANDOFF-GAP.md` | 🗄 历史存档 | 参考项目功能差距清单，P0/P1/P2 任务定义仍有效 |
+| `HANDOFF-GAP.md` | 🗄 历史存档 | 参考项目功能差距清单；P0/P1/P2 任务定义仍可看 |
 | `FEATURE-GAP-ANALYSIS.md` | 🗄 历史存档 | 功能差距分析 |
 | `docs/` | 🗄 历史存档 | 设计文档（JS 引擎、分页架构、朗读交接、UI 规范等） |
 | `CONVENTIONS.md` / `NOTICE.md` / `README.md` | ✅ 有效 | 工程约定 / 第三方署名 / 项目说明 |
 | `TASKS.md` / `docs/tech-debt.md` | 🗄 可能过期 | 用前先对一遍代码 |
 
-**为什么标存档**：这些文档都写着「60 多个测试文件」「HEAD = cdd6d6f」「包名 com.hermes.legado」，与现状（85 文件 / `2c8d4d4` / `com.wyf.legado`）全部不符。照它们执行会直接踩空。
+**为什么标存档**：这些文档写着「60 多个测试文件」「HEAD = `cdd6d6f`」「包名 `com.hermes.legado`」，
+与现状（104 文件 / `a93bb12` / `com.wyf.legado`）全部不符，照它们执行会直接踩空。
+**只标状态、不动内容** —— 里面的任务定义与踩坑经验仍有价值。
 
 ---
 
-## 4. 已知阻塞（接手前必须知道）
+## 4. 已知阻塞
 
-### 4.1 ⛔ 签名材料与当前包名不匹配 —— 会直接卡住装机
+### 4.1 ✅ 已解决：签名 profile 与包名不匹配
+
+上一版把这条列为「⛔ 会直接卡住装机」。**本批已修通并实测签名成功。**
 
 | 事实 | 值 |
 |---|---|
 | 应用包名 | `com.wyf.legado` |
-| `/vol2/1000/DevEco/sign/` 里 3 个 p7b 的 `bundle-name` | `com.hermes.legado` ×2、`org.ohosdev.anime` ×1 |
-| **匹配 `com.wyf.legado` 的 profile** | **不存在** |
-| `build-sign-chain.sh` / `resign-setup.sh` 里的 `BUNDLE=` | `com.hermes.legado`（未随包名变更更新） |
+| 新增 profile | `/vol2/1000/DevEco/sign/com.wyf.legado.p7b`（`bundle-name` = `com.wyf.legado`，已 `sign-profile` 成功） |
+| 签名三件套 | `xiaobai.p12` / `xiaobai-debug.cer`（3 级证书链）/ `com.wyf.legado.p7b` |
+| 实测 | `hap-sign-tool sign-app … → sign-app success`；产物 `module.json` 里 `bundleName` = `com.wyf.legado` |
 
-用现有 profile 签 `com.wyf.legado` 的 HAP，`hap-sign-tool` 会报 profile 与包名不匹配，装机失败。
+**做法**（将来包名再变时照此重做）：
 
-**修法**（二进制材料不在仓库里，需在本机做）：
-1. 把 `build-sign-chain.sh` 和 `resign-setup.sh` 的 `BUNDLE=` 改成 `com.wyf.legado`
-2. 重新跑 `bash /vol2/1000/DevEco/scripts/build-sign-chain.sh` 生成新的 p7b
-3. 用新 p7b 按 `HANDOFF-VERIFY.md` §0.2 的 `hap-sign-tool sign-app` 命令签名
+1. 从现有可用 profile（`com_hermes_legado.p7b`）里取出 profile JSON，**只改 `bundle-info.bundle-name`**；
+   `development-certificate` 与 `app-identifier` **必须保持原值**（改了会签出「cert 链不匹配」或被设备拒装）
+2. 用 SDK 的 profile 调试密钥重签 profile：
+   ```
+   java -jar hap-sign-tool.jar sign-profile -mode localSign \
+     -keyAlias "openharmony application profile debug" -keyPwd 123456 \
+     -profileCertFile <SDK>/toolchains/lib/OpenHarmonyProfileDebug.pem \
+     -inFile profile.json -outFile com.wyf.legado.p7b \
+     -keystoreFile <SDK>/toolchains/lib/OpenHarmony.p12 -keystorePwd 123456 \
+     -signAlg SHA256withECDSA
+   ```
+3. `bash /vol2/1000/DevEco/scripts/rebuild-install-wyf.sh --sign-only` 重签 HAP
 
-### 4.2 ⛔ 调试 profile 绑死设备 UDID
+> 踩过的坑：`generate-app-cert` 配 `-outForm certChain` + `-rootCaCertFile OpenHarmonyProfileDebug.pem`
+> 会报 `11013004 Profile cert must a cert chain` / `11012005 Not support file`。
+> 直接复用现成的 `xiaobai-debug.cer`（已是 3 级链）省事得多。
 
-现有 p7b 的 `debug-info.device-ids` 里硬编码了一个 UDID。**换一台手机要重新生成 profile**，否则签名后装不上。当前 `hdc list targets` 为空，连的是哪台、UDID 是多少都无法确认。
+### 4.2 ⚠ 调试 profile 绑死设备 UDID —— 换手机必须重做
 
-### 4.3 零设备证据
+`com.wyf.legado.p7b` 的 `debug-info.device-ids` 里写死了一个 UDID：
 
-见 §1。`HANDOFF-VERIFY.md` 里 16 项验收全部处于「写完没上机」状态。
+```
+C58EFEE518FDEC97442D3D826CFC47F14BE2A234183C7533EB507D7AF254D554
+```
+
+- **用的还是这台机器之前连的那部手机** → 直接可用
+- **换另一部手机** → 装不上，先跑：
+  ```bash
+  bash /vol2/1000/DevEco/scripts/make-profile-wyf.sh          # 自动取当前连接设备的 UDID
+  bash /vol2/1000/DevEco/scripts/make-profile-wyf.sh <UDID>   # 或显式指定
+  bash /vol2/1000/DevEco/scripts/make-profile-wyf.sh --show   # 只看绑了谁
+  ```
+  然后用 `--sign-only` 重签 HAP。
+
+### 4.3 ❌ 零设备证据
+
+`hdc list targets` 当前是 `[Empty]`（本机连不到手机）。
+本批 8 个提交、以及 `HANDOFF-VERIFY.md` 里更早那批，**全部处于「写完没上机」状态**。
 
 ---
 
@@ -132,50 +200,56 @@
 
 | 项 | 理由 |
 |---|---|
-| **闪控球 / 闪控窗**（`@ohos.window.floatView`）不用 | 需 `ohos.permission.USE_FLOAT_BALL` / `FLOAT_VIEW`，均为 `system_basic` 级，三方应用批不下来。朗读控制条改为「在应用内按同一套视觉规格实现可拖拽 + 可收纳」 |
+| **闪控球 / 闪控窗**（`@ohos.window.floatView`）不用 | 需 `ohos.permission.USE_FLOAT_BALL` / `FLOAT_VIEW`，均为 `system_basic` 级，三方应用批不下来。朗读控制条改为「应用内同规格可拖拽 + 可收纳」 |
 | **SearchBar 不加沉浸材质** | 其根容器本身无底色，背景由所在页面提供，强加会在无玻璃处造出一块 |
-| **`ReaderPage` 顶栏没有材质** | `navTitle`/`navMenus` 两个 `@Builder` 从未被调用，`build()` 里是 `Column()` 不是 `Navigation`，阅读页目前**没有顶栏**。要做得先决定顶栏要不要存在 |
-| **`material_icons.ttf`（352KB）仍在仓库** | 已登记 Apache-2.0 署名，但当前零引用。用户回复是「修」不是「删」，处置未定 |
-| **WebDAV 密码明文落盘** | 用户明确要求。口径与云 TTS 的 `apiKey`/`secretKey` 一致：应用私有 preferences + 界面打码 + 不写日志 + 不导出。没有另做 AES —— `Crypto` 只有加解密原语、没有密钥管理，硬编码密钥会进仓库，比明文更糟 |
+| **`ReaderPage` 没有顶栏** | `navTitle` / `navMenus` 两个 `@Builder` 从未被调用，`build()` 里是 `Column()` 不是 `Navigation`。要做先得决定顶栏要不要存在 |
+| **`material_icons.ttf`（352KB）仍在仓库** | 已登记 Apache-2.0 署名，当前零引用。用户回复是「修」不是「删」，处置未定 |
+| **WebDAV 密码明文落盘** | 用户明确要求。口径与云 TTS 的 `apiKey`/`secretKey` 一致：应用私有 preferences + 界面打码 + 不写日志 + 不导出。没做 AES —— `Crypto` 只有原语、没有密钥管理，硬编码密钥会进仓库，比明文更糟 |
 | **`BookSourcePage` 批量栏 7 个按钮仍在一排** | 容器高 48 / 按钮高 44，实测不裁切，属「能用」，不擅自重排 |
+| **隐藏书用「移出书架」而非掩码卡片** | 上游对私密书是「显示掩码 + 解锁查看」。本批只把现有语义做成**真生效且可逆**；改成掩码模式需要一整套解锁 UI，属另一件事 |
+| **缓存清理不按「书架可见」口径** | `CacheManagePage` 用全表 `getAll()` 是**对的**：隐藏书仍在书库，它的章节缓存不该被当孤儿删掉。有人会以为这里口径不一致而「顺手统一」，别改 |
+| **分享 / 进度同步仍标未实现** | 阅读器「更多」菜单里这两项真的没做，点了会明确提示。没有假装接上 |
 
 ---
 
 ## 6. 当前待验证的改动
 
-`cdd6d6f`（旧文档的基线）到现在共 **55 个提交**。按主题分组：
+本批（2026-12-03）共 **8 个提交**，全部**未上机**：
 
-| 组 | 代表提交 | 状态 |
+| 提交 | 内容 | 对应验收项 |
 |---|---|---|
-| 仿真翻页着色 + 折线几何 | `a46bd69` `75d815e` `93a4a23` | 未上机 |
-| 朗读控制条对齐底栏 + 朗读位置跟当前页 | `f4a8db9` | 未上机 |
-| 页面返回后不刷新（生命周期 + 数据变更广播） | `9434c0c` | 未上机 |
-| 液态玻璃补齐（书架顶栏 / 底部面板 / 下拉菜单） | `b036207` | 未上机 |
-| WebDAV 设置保存（含密码落盘） | `997d1f7` | 未上机 |
-| 版本号 1.0.1 | `4368a38` | 无需上机（构建期确定） |
-| 书源管理页排版：Stack 居中 / 文字不截断 | `8a713fa` | 未上机 |
-| 书源管理页筛选区改两排 | `2c8d4d4` | 未上机 |
-| 包名改 `com.wyf.legado` | `e5be90e` | ⚠ 触发了 §4.1 的签名阻塞 |
+| `10bda24` | 隐藏书真正隐藏且可逆：`SHELF_VISIBLE_FILTER` / `HIDDEN_BOOK_FILTER` + 55 处 SQL 统一口径 + 书架菜单「显示隐藏的书」找回弹窗 | V-1 V-2 V-8 |
+| `a7ab267` | 订阅页网页「一键导入」不再报「无法识别这个导入类型」（改为下载后嗅探内容定类型，不再按 path 猜） | V-3 |
+| `3cf9529` | 书源调试页能跑 webView 类规则（`getStringAsync` + 挂 `HiddenWebViewHost`） | V-4 |
+| `c0fb1d2` | 阅读器「更多」接线 4 项：沉浸模式 / 屏幕常亮 / 替换净化 / 换源 | V-5 |
+| `2a8ec84` | 阅读器缓存本章 / 缓存全本（走 `sharedDownloader()` 单例，进度在下载页可见） | V-6 |
+| `197b146` | 搜索查重改用「书架可见」口径（私有分组的书不再误报「已在书架」） | V-7 |
+| `a93bb12` | 同步 `reader_actions_test.js` 的 EVIDENCE 表（6 项接线后该测试开始报红，它报得对） | —（纯测试） |
+| `86454d4` | `relatedbooks_and_downloadurls_test.js` 顶层 await 包进 async IIFE | —（纯测试） |
 
-**优先级**：先解 §4.1 签名阻塞（否则什么都装不上），再验 `HANDOFF-VERIFY.md`。
+> `3f8ec7b`（早期对 `notShelf` 的修法）已被 `197b146` 取代，仅作历史，**不要按它排查**。
+
+更早那批（仿真翻页、液态玻璃、WebDAV、书源管理页排版、包名变更等）见 `HANDOFF-VERIFY.md`，同样未上机。
 
 ---
 
 ## 7. 交出去之前的自检
 
-- [x] 环境命令在当前机器跑过一遍（构建、测试、`hdc list targets` 全部实测）
-- [x] 测试基线是实测数字（85 文件 / 0 失败），与旧文档的 64 不一致处已标注
-- [x] 产物时间戳 + SHA256 写明，含「是否含最新提交」的判断
-- [x] 本文开头指向 `HANDOFF-VERIFY.md`
+- [x] 环境命令在当前机器跑过一遍（构建 build42–45、104 个测试文件、`hdc list targets` 全部实测）
+- [x] 测试基线是实测数字（104 / 7398 / 2），与旧文档（85 / 6937 / 0、87 / 6359 / 4）不一致处已标注作废
+- [x] 产物时间戳 + 包内 `bundleName`/`versionName` 写明，并给了「确认装对了」的 `bm dump` 命令
+- [x] 本文开头指向验收清单（分「本批」与「更早批」两份）
 - [x] 「零设备证据」写在速览表里，不在脚注
-- [x] 「故意不做」保留并给理由
-- [x] 硬阻塞（签名包名 / UDID 锁）单列 §4，含修法
+- [x] 「故意不做」保留并给理由（本批新增 3 条）
+- [x] 硬阻塞单列 §4（签名已解决 / UDID 换机待做 / 零设备证据）
 - [x] 旧文档标为历史存档并说明原因，未删除
+- [x] 签名口令未写入本文
 
 ---
 
 ## 8. 一句话总结
 
-> 代码在 `2c8d4d4`、`1.0.1`，编译与 85 个单测全绿，**但一次都没上过真机**；
-> 想装机先修签名 profile（`com.hermes.legado` → `com.wyf.legado`），
-> 修完按 `HANDOFF-VERIFY.md` 从 V-1 开始逐项验。
+> 代码在 `a93bb12`、`1.0.1`；104 个单测里只剩 2 条本机既有红；**签名包已能签出来**
+> （`/vol2/1000/DevEco/hap/entry-default-signed.hap`，包内 `com.wyf.legado`）——
+> 但**一次都没上过真机**。上手先 `bash /vol2/1000/DevEco/scripts/rebuild-install-wyf.sh`，
+> 再按 `HANDOFF-REALDEVICE-VERIFY-2026-12-03.md` 从 V-1 开始逐项验。
