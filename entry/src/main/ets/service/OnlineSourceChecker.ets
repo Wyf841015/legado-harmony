@@ -72,19 +72,22 @@ const KEY_CHECK_DISCOVERY: string = PFX + 'check.discovery';
 const KEY_CHECK_INFO: string = PFX + 'check.info';
 const KEY_CHECK_CATEGORY: string = PFX + 'check.category';
 const KEY_CHECK_CONTENT: string = PFX + 'check.content';
+const KEY_AUTODISABLE: string = PFX + 'autoDisable';
+/** 一次性迁移标记：老版本默认「只查 20 个 / 4 线程」，升级后要切成「全扫 / 8 线程」 */
+const KEY_FULLSCAN_MIGRATED: string = PFX + 'fullScanMigrated';
 
 /** 在线体检配置；默认值对齐上游（域名默认关，其余开） */
 export class OnlineCheckConfig {
   /** 单个请求的超时（秒） */
   timeoutSeconds: number = 15;
-  /** 同时跑的书源数 */
-  threadCount: number = 4;
+  /** 同时跑的书源数（多线程全扫；上限 32） */
+  threadCount: number = 8;
   /** 快速模式：独立检查项并发 */
   quickMode: boolean = true;
   /** 搜索关键词（搜索/发现链路用） */
   keyword: string = '斗破';
-  /** 最多体检多少个源（0 = 全部） */
-  limit: number = 20;
+  /** 最多体检多少个源（0 = 全部，默认全扫） */
+  limit: number = 0;
 
   checkDomain: boolean = false;
   checkSearch: boolean = true;
@@ -92,6 +95,12 @@ export class OnlineCheckConfig {
   checkInfo: boolean = true;
   checkCategory: boolean = true;
   checkContent: boolean = true;
+
+  /**
+   * 体检不通过（任一开启项失败）的书源**自动禁用**。
+   * 禁用后不会出现在发现页，也不会参与搜索/换源。
+   */
+  autoDisable: boolean = true;
 
   /** 该 key 是否开启 */
   enabled(key: string): boolean {
@@ -120,8 +129,18 @@ export class OnlineCheckConfig {
     const c: OnlineCheckConfig = new OnlineCheckConfig();
     const store: PrefsSettingsStore = new PrefsSettingsStore();
     c.timeoutSeconds = OnlineCheckConfig.readInt(store.readString(KEY_TIMEOUT), 15, 1, 120);
-    c.threadCount = OnlineCheckConfig.readInt(store.readString(KEY_THREADS), 4, 1, 16);
-    c.limit = OnlineCheckConfig.readInt(store.readString(KEY_LIMIT), 20, 0, 10000);
+    c.threadCount = OnlineCheckConfig.readInt(store.readString(KEY_THREADS), 8, 1, 32);
+    c.limit = OnlineCheckConfig.readInt(store.readString(KEY_LIMIT), 0, 0, 10000);
+    // 老版本把「最多 20 个 / 4 线程」当默认值存过盘（只要跑过一次体检就会写），
+    // 升级后不清掉的话用户仍是「只查 20 个」，看起来像全扫没生效。
+    // 这里做一次性迁移：没迁移过 → 强制切成全扫 + 8 线程并落盘，之后用户的修改照常尊重。
+    if (store.readString(KEY_FULLSCAN_MIGRATED).length === 0) {
+      c.limit = 0;
+      c.threadCount = 8;
+      store.writeString(KEY_LIMIT, '0');
+      store.writeString(KEY_THREADS, '8');
+      store.writeString(KEY_FULLSCAN_MIGRATED, '1');
+    }
     c.quickMode = OnlineCheckConfig.readBool(store.readString(KEY_QUICK), true);
     const kw: string = store.readString(KEY_KEYWORD);
     if (kw.length > 0) {
@@ -133,6 +152,7 @@ export class OnlineCheckConfig {
     c.checkInfo = OnlineCheckConfig.readBool(store.readString(KEY_CHECK_INFO), true);
     c.checkCategory = OnlineCheckConfig.readBool(store.readString(KEY_CHECK_CATEGORY), true);
     c.checkContent = OnlineCheckConfig.readBool(store.readString(KEY_CHECK_CONTENT), true);
+    c.autoDisable = OnlineCheckConfig.readBool(store.readString(KEY_AUTODISABLE), true);
     return c;
   }
 
@@ -149,6 +169,7 @@ export class OnlineCheckConfig {
     store.writeString(KEY_CHECK_INFO, this.checkInfo ? '1' : '0');
     store.writeString(KEY_CHECK_CATEGORY, this.checkCategory ? '1' : '0');
     store.writeString(KEY_CHECK_CONTENT, this.checkContent ? '1' : '0');
+    store.writeString(KEY_AUTODISABLE, this.autoDisable ? '1' : '0');
   }
 
   private static readInt(text: string, def: number, min: number, max: number): number {
@@ -336,6 +357,7 @@ export class OnlineSourceChecker {
     summary.total = take;
     const sem: Semaphore = new Semaphore(config.threadCount);
     const jobs: Array<Promise<void>> = [];
+    let finished: number = 0;
     for (let i = 0; i < take; i++) {
       const idx: number = i;
       jobs.push(sem.withPermit<void>(async (): Promise<void> => {
@@ -344,13 +366,43 @@ export class OnlineSourceChecker {
         }
         const row: OnlineCheckRow = await OnlineSourceChecker.checkOne(sources[idx], config);
         summary.addRow(row);
+        // 多线程下完成顺序 ≠ 下标顺序，进度用「已完成数」而不是 idx+1
+        finished++;
         if (onProgress !== null) {
-          onProgress(idx + 1, take, row);
+          onProgress(finished, take, row);
         }
       }));
     }
     await Promise.all(jobs);
     return summary;
+  }
+
+  /**
+   * 一行是否判为「不可用」。
+   *
+   * 口径：**任一已开启的检查项失败**即不可用（skip 不算失败 —— 关掉的项不该拖累判定）。
+   * 之所以不在 checkOne 里直接标，是因为「禁用」是调用方的决定：
+   * 离线静态体检（backup/BookSourceChecker）也要复用同一个判定口径。
+   */
+  static rowUnavailable(row: OnlineCheckRow): boolean {
+    for (let i = 0; i < row.items.length; i++) {
+      if (row.items[i].status === 'fail') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 整批里所有不可用书源的 url（顺序同 rows） */
+  static unavailableUrls(summary: OnlineCheckSummary): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < summary.rows.length; i++) {
+      const row: OnlineCheckRow = summary.rows[i];
+      if (OnlineSourceChecker.rowUnavailable(row) && row.sourceUrl.length > 0) {
+        out.push(row.sourceUrl);
+      }
+    }
+    return out;
   }
 
   /** 单源 6 项检查 */

@@ -515,7 +515,8 @@ export class BookSourceDao {
   /** 启用发现且有发现地址的书源（发现页数据源） */
   async flowExplore(): Promise<BookSourcePartRow[]> {
     return await this.selectList(
-      `select ${PART_COLUMNS} from ${BOOK_SOURCE_PART_VIEW} where enabledExplore = 1 and hasExploreUrl = 1` +
+      `select ${PART_COLUMNS} from ${BOOK_SOURCE_PART_VIEW}`
+        + ' where enabled = 1 and enabledExplore = 1 and hasExploreUrl = 1' +
       ' order by customOrder asc',
       this.emptyArgs(), (rs, idx) => this.readPart(rs, idx));
   }
@@ -539,7 +540,8 @@ export class BookSourceDao {
   /** 启用发现的轻量行 */
   async flowEnabledExplore(): Promise<BookSourcePartRow[]> {
     return await this.selectList(
-      `select ${PART_COLUMNS} from ${BOOK_SOURCE_PART_VIEW} where enabledExplore = 1 order by customOrder asc`,
+      `select ${PART_COLUMNS} from ${BOOK_SOURCE_PART_VIEW}`
+        + ' where enabled = 1 and enabledExplore = 1 order by customOrder asc',
       this.emptyArgs(), (rs, idx) => this.readPart(rs, idx));
   }
 
@@ -553,7 +555,7 @@ export class BookSourceDao {
   /** 发现页搜索：分组或名称模糊匹配 */
   async flowExploreByKey(key: string): Promise<BookSourcePartRow[]> {
     const sql = `select ${PART_COLUMNS} from ${BOOK_SOURCE_PART_VIEW}` +
-      ' where enabledExplore = 1 and hasExploreUrl = 1' +
+      ' where enabled = 1 and enabledExplore = 1 and hasExploreUrl = 1' +
       " and (bookSourceGroup like '%' || ? || '%' or bookSourceName like '%' || ? || '%')" +
       ' order by customOrder asc';
     return await this.selectList(sql, [key, key], (rs, idx) => this.readPart(rs, idx));
@@ -562,7 +564,7 @@ export class BookSourceDao {
   /** 发现页按分组精确筛选（多值分组串） */
   async flowGroupExplore(key: string): Promise<BookSourcePartRow[]> {
     const sql = `select ${PART_COLUMNS} from ${BOOK_SOURCE_PART_VIEW}` +
-      ' where enabledExplore = 1 and hasExploreUrl = 1' +
+      ' where enabled = 1 and enabledExplore = 1 and hasExploreUrl = 1' +
       ' and (bookSourceGroup = ?' +
       ' or bookSourceGroup like ? || \',%\'' +
       ' or bookSourceGroup like \'%,\' || ?' +
@@ -592,7 +594,8 @@ export class BookSourceDao {
   async flowExploreGroupsUnProcessed(): Promise<string[]> {
     return await this.scalarList(
       `select distinct bookSourceGroup from ${BOOK_SOURCE_TABLE}` +
-      " where enabledExplore = 1 and trim(exploreUrl) <> '' and trim(bookSourceGroup) <> ''" +
+      " where enabled = 1 and enabledExplore = 1 and trim(exploreUrl) <> ''"
+        + " and trim(bookSourceGroup) <> ''" +
       ' order by customOrder',
       this.emptyArgs());
   }
@@ -729,7 +732,8 @@ export class BookSourceDao {
   /** 启用发现的完整书源 */
   async allEnabledExplore(): Promise<BookSource[]> {
     return await this.selectList(
-      `select * from ${BOOK_SOURCE_TABLE} where enabledExplore = 1 order by customOrder`,
+      `select * from ${BOOK_SOURCE_TABLE}`
+        + ' where enabled = 1 and enabledExplore = 1 order by customOrder',
       this.emptyArgs(), (rs, idx) => this.readBookSource(rs, idx));
   }
 
@@ -755,9 +759,11 @@ export class BookSourceDao {
    * 原项目同样用 `BookSourcePart` 轻量实体做发现页（flowExploreSourceParts）。
    */
   async explorePartRows(): Promise<ExploreSourcePartRow[]> {
+    // 发现页只显示**启用**的书源：禁用源（含体检自动禁用的）不再出现在这里。
+    // 上游只按 enabledExplore 过滤，禁用后仍会显示 —— 这里刻意收紧。
     const sql: string = 'select bookSourceUrl, bookSourceName, bookSourceGroup, customOrder, '
       + 'enabled, enabledExplore, loginUrl, exploreUrl from ' + BOOK_SOURCE_TABLE
-      + ' where enabledExplore = 1 order by customOrder';
+      + ' where enabled = 1 and enabledExplore = 1 order by customOrder';
     return await this.selectList(sql, this.emptyArgs(),
       (rs, idx) => this.readExplorePart(rs, idx));
   }

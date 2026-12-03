@@ -362,6 +362,11 @@ export class ExploreViewModel {
     const rows: ExploreSourceRow[] = [];
     for (let i = 0; i < this.sources.length; i++) {
       const s: ExploreSourcePartRow = this.sources[i];
+      // 兜底：DAO 已经只查 enabled = 1，但内存里可能是禁用前的旧快照
+      // （体检自动禁用后缓存还没重查），这里再挡一次，保证禁用源不显示。
+      if (!s.enabled) {
+        continue;
+      }
       if (!this.matchGroup(s)) {
         continue;
       }

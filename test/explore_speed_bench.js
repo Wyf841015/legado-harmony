@@ -195,6 +195,15 @@ async function main() {
     ok(body.indexOf('select *') < 0, '不再 select *');
     ok(body.indexOf('ruleSearch') < 0 && body.indexOf('ruleToc') < 0,
       '不取规则大 JSON 列');
+    // 发现页只显示**启用**的书源：禁用的源（含体检自动禁用的）不能出现在这里
+    ok(/where enabled = 1 and enabledExplore = 1/.test(body),
+      '发现页查询要求 enabled = 1（禁用源不显示）');
+    ok(!/where enabledExplore = 1\s+order by/.test(body),
+      '不能只按 enabledExplore 过滤');
+    // 其余 explore 专用查询也要一致
+    const exploreOnly = dao.match(/where enabledExplore = 1/g) || [];
+    ok(exploreOnly.length === 0, 'DAO 里不再有「只看 enabledExplore」的查询',
+      `仍有 ${exploreOnly.length} 处`);
     const vmSrc = fs.readFileSync(EXPLORE_FILE, 'utf8');
     ok(!/dao\.allEnabledExplore\s*\(/.test(vmSrc), '发现页不再调用全量查询',
       (vmSrc.match(/.*allEnabledExplore.*/g) || []).join(' | '));

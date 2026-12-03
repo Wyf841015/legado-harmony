@@ -1913,7 +1913,7 @@ struct BookSourcePage {
                   .height(CONTROL_HEIGHT)
                   .onChange((v: string): void => {
                     const n: number = Number(v);
-                    if (Number.isFinite(n) && n >= 1 && n <= 16) {
+                    if (Number.isFinite(n) && n >= 1 && n <= 32) {
                       this.vm.onlineThreadCount = Math.floor(n);
                     }
                   })
@@ -1949,6 +1949,23 @@ struct BookSourcePage {
                 Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineQuickMode })
                   .onChange((v: boolean): void => {
                     this.vm.onlineQuickMode = v;
+                  })
+              }
+              .width('100%')
+              .height(CONTROL_HEIGHT)
+
+              Row() {
+                Column() {
+                  Text('不通过自动禁用').fontSize(CHIP_FONT_SIZE)
+                  Text('任一开启项失败即禁用，禁用的源不出现在发现页')
+                    .fontSize(CHIP_FONT_SIZE)
+                    .fontColor(this.secondaryTextColor())
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineAutoDisable })
+                  .onChange((v: boolean): void => {
+                    this.vm.onlineAutoDisable = v;
                   })
               }
               .width('100%')

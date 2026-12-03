@@ -924,6 +924,47 @@ console.log('\n[8] 多选：全选 / 反选 / 裁剪 / 批量启停 / 批量删�
   eq(repo.calls.setSourcesEnabled, before, '空选中不调批量接口');
 }
 
+/* ═══════════ 14b. 在线体检自动禁用 ═══════════ */
+console.log('\n[8b] 在线体检：不通过的源自动禁用');
+{
+  const repo = makeFakeRepository([
+    src('u://ok', '可用源', '玄幻', 1, 1, true),
+    src('u://bad1', '坏源1', '玄幻', 1, 2, true),
+    src('u://bad2', '坏源2', '都市', 1, 3, true),
+    src('u://off', '本来就禁用的', '都市', 1, 4, false),
+  ]);
+  const vm = new BookSourceViewModel(repo);
+  await vm.loadSources();
+
+  // 体检汇总：bad1 搜索失败、bad2 正文失败、ok 全通过、off 未参与
+  const summary = {
+    total: 3,
+    rows: [
+      { sourceUrl: 'u://ok', sourceName: '可用源', items: [{ key: 'search', status: 'pass' }] },
+      { sourceUrl: 'u://bad1', sourceName: '坏源1', items: [{ key: 'search', status: 'fail' }] },
+      { sourceUrl: 'u://bad2', sourceName: '坏源2',
+        items: [{ key: 'search', status: 'pass' }, { key: 'content', status: 'fail' }] },
+    ],
+  };
+  const before = repo.calls.setSourcesEnabled;
+  eq(await vm.applyAutoDisable(summary), 2, '禁用 2 个不可用源');
+  eq(repo.calls.setSourcesEnabled, before + 1, '走一次批量接口（不是逐条写）');
+  eq(repo.store.get('u://bad1').enabled, false, '坏源1 已写库禁用');
+  eq(repo.store.get('u://bad2').enabled, false, '坏源2 已写库禁用');
+  eq(repo.store.get('u://ok').enabled, true, '可用源不受影响');
+  eq(vm.enabledCount, 1, '启用计数同步（只剩 1 个）');
+  eq(vm.lastMessage, '已自动禁用 2 个不可用书源', '状态栏提示');
+
+  // 幂等：同一份汇总再跑一次，已经禁用的不再重复计入
+  eq(await vm.applyAutoDisable(summary), 0, '重复体检不会重复禁用');
+  // 没有不可用源 → 一次也不写库
+  const before2 = repo.calls.setSourcesEnabled;
+  eq(await vm.applyAutoDisable({ total: 1, rows: [
+    { sourceUrl: 'u://ok', sourceName: '可用源', items: [{ key: 'search', status: 'pass' }] },
+  ] }), 0, '全部通过 → 禁用 0 个');
+  eq(repo.calls.setSourcesEnabled, before2, '全部通过时不碰批量接口');
+}
+
 /* ═══════════ 15. 分组操作：加 / 移除 / 改 / 改名 / 删除 / 清理 ═══════════ */
 console.log('\n[9] 分组：加 / 移除 / 批量改 / 改名 / 删除 / 脏清理');
 {

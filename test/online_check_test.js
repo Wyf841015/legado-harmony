@@ -33,11 +33,14 @@ Module._load = function (request, parent, isMain) {
   return origLoad.apply(this, arguments);
 };
 
-/* 设置存储替身：不落盘，默认空串 → 走 OnlineCheckConfig 默认值 */
+/* 设置存储替身：内存表，默认空 → 走 OnlineCheckConfig 默认值。
+   注意模块只加载一次，类引用在 loadEts 时就捕获了，
+   所以「迁移用例」要改的是这张表，不能替换 STUBS。 */
+const PREFS = new Map();
 STUBS[path.join(ETS, 'utils/PrefsSettingsStore.ets')] = {
   PrefsSettingsStore: class {
-    readString() { return ''; }
-    writeString() { }
+    readString(k) { return PREFS.get(k) || ''; }
+    writeString(k, v) { PREFS.set(k, v); }
   }
 };
 
@@ -81,9 +84,10 @@ async function main() {
   {
     const c = new OnlineCheckConfig();
     eq(c.timeoutSeconds, 15, '默认超时 15s');
-    eq(c.threadCount, 4, '默认并发 4');
+    eq(c.threadCount, 8, '默认 8 线程（多线程全扫）');
     eq(c.quickMode, true, '默认快速模式开');
-    eq(c.limit, 20, '默认最多 20 个源');
+    eq(c.limit, 0, '默认 limit=0 → 全扫（不再只查 20 个）');
+    eq(c.autoDisable, true, '默认体检不通过就自动禁用');
     eq(c.checkDomain, false, '域名默认关');
     eq(c.checkSearch, true, '搜索默认开');
     eq(c.checkContent, true, '正文默认开');
@@ -209,6 +213,60 @@ async function main() {
     eq(summary.passByKey.get('domain'), 3, '3 个 domain 通过');
     eq(progress, 3, '进度回调 3 次');
   }
+  await unavailableCases();
+  await migrateCase();
+}
+
+/* ── 一次性迁移：老版本存过 limit=20 / threads=4 的要切成全扫 ── */
+async function migrateCase() {
+  console.log('\n== 8. 老配置迁移到全扫 ==');
+  const saved = PREFS;
+  saved.clear();
+  saved.set('setting.source.onlineCheck.limit', '20');
+  saved.set('setting.source.onlineCheck.threadCount', '4');
+  const c = OnlineCheckConfig.load();
+  eq(c.limit, 0, '老配置 limit=20 → 迁移成全扫');
+  eq(c.threadCount, 8, '老配置 4 线程 → 迁移成 8 线程');
+  eq(saved.get('setting.source.onlineCheck.fullScanMigrated'), '1', '迁移标记已落盘');
+
+  // 迁移之后用户的修改要尊重：再存 30 个，重新 load 就该是 30
+  saved.set('setting.source.onlineCheck.limit', '30');
+  saved.set('setting.source.onlineCheck.threadCount', '12');
+  const c2 = OnlineCheckConfig.load();
+  eq(c2.limit, 30, '迁移后用户设的 30 保留');
+  eq(c2.threadCount, 12, '迁移后用户设的 12 线程保留');
+}
+
+/* ── 不可用判定：任一开启项失败即不可用（自动禁用的判据） ── */
+function rowWith(url, statuses) {
+  const row = new OnlineCheckRow();
+  row.sourceUrl = url;
+  row.sourceName = url;
+  for (const pair of statuses) {
+    const it = new OnlineCheckItem();
+    it.key = pair[0];
+    it.status = pair[1];
+    row.items.push(it);
+  }
+  return row;
+}
+
+async function unavailableCases() {
+  console.log('\n== 6. 不可用判定 / 自动禁用候选 ==');
+  ok(OnlineSourceChecker.rowUnavailable(rowWith('a', [['search', 'pass'], ['info', 'fail']])),
+    '有 fail → 不可用');
+  ok(!OnlineSourceChecker.rowUnavailable(rowWith('a', [['search', 'pass'], ['info', 'pass']])),
+    '全 pass → 可用');
+  ok(!OnlineSourceChecker.rowUnavailable(rowWith('a', [['search', 'pass'], ['info', 'skip']])),
+    'skip 不算失败 → 可用（关掉的项不拖累判定）');
+  ok(!OnlineSourceChecker.rowUnavailable(rowWith('a', [])), '空 items → 可用');
+
+  const sum = new OnlineCheckSummary();
+  sum.addRow(rowWith('bad', [['search', 'fail']]));
+  sum.addRow(rowWith('good', [['search', 'pass']]));
+  sum.addRow(rowWith('bad2', [['content', 'fail']]));
+  eq(OnlineSourceChecker.unavailableUrls(sum).join(','), 'bad,bad2',
+    '只挑出不可用源的 url，顺序同 rows');
 }
 
 main().then(() => U.finish(), U.guard);

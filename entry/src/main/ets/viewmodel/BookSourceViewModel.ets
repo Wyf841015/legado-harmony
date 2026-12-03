@@ -64,7 +64,7 @@ import {
 import { FileUtils } from '../utils/FileUtils';
 import { StringUtils } from '../utils/StringUtils';
 import {
-  OnlineCheckConfig, OnlineCheckRow, OnlineSourceChecker, onlineCheckLabel
+  OnlineCheckConfig, OnlineCheckRow, OnlineCheckSummary, OnlineSourceChecker, onlineCheckLabel
 } from '../service/OnlineSourceChecker';
 
 /* ═══════════════════════ 常量 ═══════════════════════ */
@@ -600,16 +600,20 @@ export class BookSourceViewModel {
   onlineCheckTotal: number = 0;
   /** 配置字段（不存嵌套对象：@Observed 不观察对象内层，改完不会重绘） */
   onlineTimeoutSeconds: number = 15;
-  onlineThreadCount: number = 4;
+  onlineThreadCount: number = 8;
   onlineQuickMode: boolean = true;
   onlineKeyword: string = '斗破';
-  onlineLimit: number = 20;
+  onlineLimit: number = 0;
   onlineCheckDomain: boolean = false;
   onlineCheckSearch: boolean = true;
   onlineCheckDiscovery: boolean = true;
   onlineCheckInfo: boolean = true;
   onlineCheckCategory: boolean = true;
   onlineCheckContent: boolean = true;
+  /** 体检不通过的书源自动禁用（默认开） */
+  onlineAutoDisable: boolean = true;
+  /** 上一次体检自动禁用了多少个 */
+  onlineCheckDisabledCount: number = 0;
   checkInfoExpanded: boolean = false;
 
   /* ── 导入 ── */
@@ -1592,6 +1596,7 @@ export class BookSourceViewModel {
     this.onlineCheckInfo = c.checkInfo;
     this.onlineCheckCategory = c.checkCategory;
     this.onlineCheckContent = c.checkContent;
+    this.onlineAutoDisable = c.autoDisable;
   }
 
   /** 按 key 读检查项开关（UI ForEach 用） */
@@ -1649,6 +1654,7 @@ export class BookSourceViewModel {
     c.checkInfo = this.onlineCheckInfo;
     c.checkCategory = this.onlineCheckCategory;
     c.checkContent = this.onlineCheckContent;
+    c.autoDisable = this.onlineAutoDisable;
     return c;
   }
 
@@ -1688,17 +1694,72 @@ export class BookSourceViewModel {
           this.onlineCheckDone = done;
           this.onlineCheckTotal = total;
           const lines: string[] = this.onlineCheckLines.slice();
-          lines.push(BookSourceViewModel.onlineRowText(done, total, row));
+          let text: string = BookSourceViewModel.onlineRowText(done, total, row);
+          if (cfg.autoDisable && OnlineSourceChecker.rowUnavailable(row)) {
+            text += ' → 不可用，已禁用';
+          }
+          lines.push(text);
           this.onlineCheckLines = lines;
         });
       this.onlineCheckDone = summary.total;
       this.onlineCheckTotal = summary.total;
-      this.onlineCheckSummaryText = summary.line();
+      let summaryText: string = summary.line();
+      // 体检完自动禁用不可用书源（用户可在面板里关掉）
+      if (cfg.autoDisable) {
+        const disabled: number = await this.applyAutoDisable(summary);
+        this.onlineCheckDisabledCount = disabled;
+        if (disabled > 0) {
+          summaryText += ` ｜ 已自动禁用 ${disabled} 个不可用书源`;
+        }
+      } else {
+        this.onlineCheckDisabledCount = 0;
+      }
+      this.onlineCheckSummaryText = summaryText;
     } catch (raw) {
       this.onlineCheckSummaryText = '在线体检失败：' + BookSourceViewModel.reasonOf(raw);
     } finally {
       this.onlineCheckBusy = false;
     }
+  }
+
+  /**
+   * 把体检判为「不可用」的书源批量禁用。
+   *
+   * 只动 enabled 一列（走 Repository.setSourcesEnabled，事务内批量 update），
+   * 不动 enabledExplore —— 用户手动重新启用时发现页开关仍是他原来的设置。
+   * 单独 public 出来是为了能单测（runOnlineCheck 会真发网络请求，没法在单测里跑）。
+   * @returns 实际被禁用的条数（本来就已禁用的不重复计入）
+   */
+  async applyAutoDisable(summary: OnlineCheckSummary): Promise<number> {
+    const urls: string[] = OnlineSourceChecker.unavailableUrls(summary);
+    if (urls.length === 0) {
+      return 0;
+    }
+    const targets: BookSource[] = [];
+    for (let i = 0; i < urls.length; i++) {
+      const source: BookSource | null = this.findSource(urls[i]);
+      if (source !== null && source.enabled) {
+        targets.push(source);
+      }
+    }
+    if (targets.length === 0) {
+      return 0;
+    }
+    const repo: BookSourceRepository = this.requireRepository();
+    const parts: BookSourcePartRow[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      const row: BookSourcePartRow = BookSourceViewModel.partRowOf(targets[i]);
+      row.enabled = false;
+      parts.push(row);
+    }
+    await repo.setSourcesEnabled(false, parts);
+    for (let i = 0; i < targets.length; i++) {
+      targets[i].enabled = false;
+    }
+    this.syncEnabledCounts();
+    this.rebuildVisible();
+    this.lastMessage = `已自动禁用 ${targets.length} 个不可用书源`;
+    return targets.length;
   }
 
   /** 单行结果文本（纯函数，单测可直接喂 row） */

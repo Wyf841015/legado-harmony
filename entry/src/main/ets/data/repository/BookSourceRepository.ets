@@ -552,6 +552,8 @@ export class BookSourceRepository {
   async setSourceEnabled(sourceUrl: string, enabled: boolean): Promise<void> {
     try {
       await this.sourceDao.enable(sourceUrl, enabled);
+      // 发现页只显示启用源：开关一变，缓存必须失效
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.setSourceEnabled: ' + reasonOf(raw));
     }
@@ -566,6 +568,8 @@ export class BookSourceRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.sourceDao.enableParts(enabled, parts);
       });
+      // 体检自动禁用走的就是这里，必须让发现页重查
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.setSourcesEnabled: ' + reasonOf(raw));
     }
@@ -575,6 +579,7 @@ export class BookSourceRepository {
   async setExploreEnabled(sourceUrl: string, enabled: boolean): Promise<void> {
     try {
       await this.sourceDao.enableExplore(sourceUrl, enabled);
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.setExploreEnabled: ' + reasonOf(raw));
     }
