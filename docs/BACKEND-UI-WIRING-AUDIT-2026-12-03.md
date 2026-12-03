@@ -1,5 +1,26 @@
 # 后端 ↔ UI 接线全量核对（2026-12-03）
 
+## 〇、核对结论修订（同日动手时发现，原报告有两处**误判**）
+
+按建议动手实现时逐条复核，两条被推翻。记在这里，别让错误的审计结论继续流传：
+
+| 原结论 | 复核结果 | 证据 |
+| --- | --- | --- |
+| 3.1「`backup/BookSourceChecker` 全仓零 import，整块缺 UI」 | **误判，已完整接线** | `BookSourceViewModel.ets:60-63` 是多行 import（`import {\n BookSourceChecker,\n …\n} from '../backup/BookSourceChecker'`），我的模块级扫描只统计了「UI 文件 → 后端」的直接 import，没算 VM 层，`import.*BookSourceChecker` 这种单行 grep 也漏了多行 import。实际链路：书源页「体检」→ `vm.runCheck` → `BookSourceChecker.checkAll` → `applyCheckReports` → 面板按级别分组展示 |
+| 四节「书源多选缺『新增分组』」 | **误判，已接线** | 页面有 `openGroupDialog(SourceGroupDialogAction.ADD_GROUP, '')`，弹窗确认走 `addGroupToUrls`；`addGroupToSelected` 只是它的薄封装，未被用属正常 |
+
+**教训**：判「模块没接 UI」不能只看 `pages/` 的 import —— 大量能力是经 ViewModel 转接的。
+多行 import 也要求正则跨行匹配。本轮的模块级判据（只看 UI 直接 import）只能当线索，不能当结论。
+
+**同时翻出一条真 bug（原报告没发现）**：
+
+`ReadBookViewModel.loadHighlightRules()` 全仓 **0 处调用** → `highlightRules` 恒为空数组 →
+`ReaderPage` 里 6 处按规则切 Span 的代码全部走空分支 →
+**用户在「高亮规则 / 分组规则」里配的规则，在阅读页根本不生效**。
+已修：进书 boot 后载入 + `onPageShow` 返回时刷新（失败降级为空规则，不影响阅读）。
+
+---
+
 ## 一、口径与方法
 
 | 项 | 说明 |
@@ -30,7 +51,7 @@
 
 ## 三、真缺口（建议补 UI）
 
-### 3.1 书源批量校验 —— `backup/BookSourceChecker.ets` 全仓零 import
+### 3.1 ~~书源批量校验 —— `backup/BookSourceChecker.ets` 全仓零 import~~（**误判，见〇**）
 
 文件 800+ 行，能力完整，但**没有任何 UI 文件引用**：
 
@@ -81,7 +102,7 @@
 | `viewmodel/HomeViewModel.ets` | `totalHoursText`(191)、`todayMinutesText`(210)、`hasRecent`(215) | 首页走了 `todayMinutes()` 等其它方法，这些是备用 |
 | `viewmodel/SettingsViewModel.ets` | `previewParagraphs` / `previewPlainText` / `previewIndentWidth` / `colorSchemeNames` / `presetSwatchColor` / `isCurrentSchemeAt` / `readerThemeLabel` / `letterSpacingText` 等 **12 个** | 设置页底部预览只用了 `previewTitle` / `previewMetricsText` / `previewPalette`，其余是**未采用的备选实现** |
 | `viewmodel/BookshelfViewModel.ets` | `moveSelectedToGroup`(918)、`cycleSort`(622)、`filterLabel`(653) | 页面用的是 `setGroups` / `setGroup`，前者是重复实现 |
-| `viewmodel/BookSourceViewModel.ets` | `addGroupToSelected`(1218)、`stateFilterIndex`(810)、`cycleSortMode`(825) | 书源批量分组只接了「设置」没接「新增」 |
+| `viewmodel/BookSourceViewModel.ets` | `addGroupToSelected`(1218)、`stateFilterIndex`(810)、`cycleSortMode`(825) | ~~书源批量分组只接了「设置」没接「新增」~~（**误判**：`ADD_GROUP` 已接，`addGroupToSelected` 只是薄封装） |
 | `viewmodel/MarkingViewModel.ets` | `loadBook`(185)、`countResolvableIn`(262)、`previewStyle`(526)、`effects`(531) | 批注页未接 |
 | `viewmodel/ExploreViewModel.ets` | `parsedCount`(389) | 发现页不显示解析条数 |
 | `viewmodel/RssViewModel.ets` | `clearTop`(321) | RSS 没有「清空置顶」 |
@@ -120,13 +141,16 @@
 
 ---
 
-## 七、建议动手顺序
+## 七、建议动手顺序（含实际结果）
 
-1. **首页恢复后显示明细**（3.2）—— 成本最低、和刚修的备份链路直接相关，用户风险感知最强。
-2. **书源静态校验入口**（3.1）—— 唯一整块缺 UI 的功能，`BookSourceChecker` 已完整，只差界面。
-3. **缓存页补"自动清理 + 单本占用"**（第四节前两行）—— 两处都是现成方法。
-4. **书源多选补「新增分组」**（`addGroupToSelected`）—— 与已有「设置分组」对称。
-5. 死代码与备选实现：**只做标注不做删除**，等下次重构时再清。
+1. ✅ **首页恢复后显示明细**（3.2）—— 已实现：恢复成功弹「恢复完成」明细弹窗，含「复制」。
+2. ❌ ~~书源静态校验入口~~ —— **误判，本来就有**。
+3. ✅ **缓存页补「自动清理」** —— 已实现：`CacheManageViewModel.autoTrim()` + 页面按钮；
+   `CacheManager.autoTrim`（先按天数、再按配额 LRU）终于有人调了。
+   注：单本占用其实早就有（`CacheRow.sizeText`），这条原报告也写重了。
+4. ❌ ~~书源多选补「新增分组」~~ —— **误判，本来就有**。
+5. ✅ **额外修掉真 bug：阅读器高亮规则从未加载**（见〇）。
+6. 死代码与备选实现：**只做标注不做删除**，等下次重构时再清。
 
 ---
 
