@@ -6,7 +6,7 @@
  *   · ExploreScreen.kt（分组条、可展开的源列表、长按菜单）
  *
  * 数据层复用 data/dao/BookSourceDao.ets 中已与 Kotlin 对齐的查询：
- *   · allEnabledExplore()  → 启用发现的完整书源（含 exploreUrl 正文，解析分类要用）
+ *   · explorePartRows()    → 启用发现的**轻量行**（8 列，含 exploreUrl 用于解析分类）
  *   · flowExploreGroups()  → 发现分组清单
  * 这两个方法此前已实现但没有 UI 引用，本次接入。
  *
@@ -21,6 +21,8 @@ import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { BookSource } from '../core/BookSource';
+import { ExploreSourcePartRow } from '../data/dao/BookSourceDao';
+import { DataChangeBus, DataChangeDomain } from '../core/DataChangeBus';
 
 /** 分组筛选：全部 */
 export const EXPLORE_GROUP_ALL: string = '';
@@ -112,8 +114,17 @@ export class ExploreViewModel {
 
   /* ── 数据 ── */
 
-  /** 全量可发现源（完整实体，含 exploreUrl） */
-  sources: BookSource[] = [];
+  /**
+   * 可发现源（轻量行）。**不再是完整 BookSource** —— 发现页只要 8 个字段，
+   * 拉全量会把每行的 ruleSearch/ruleToc/… 一并取出再丢掉，开页白等。
+   */
+  sources: ExploreSourcePartRow[] = [];
+  /** 分类解析缓存：url → 解析结果（同一个源的 exploreUrl 在一次加载内不会变） */
+  private kindsCache: Map<string, ExploreSourceRow> = new Map<string, ExploreSourceRow>();
+  /** 数据是否已变脏（置顶/删除后置 true，下次进页才重新全量拉） */
+  private dirty: boolean = true;
+  /** 上次加载时 DataChangeBus 里 SOURCES 的版本号：书源增删改会 bump，版本变了才重查 */
+  private lastSourceVersion: number = -1;
   /** 过滤后的可见行（UI 绑这个） */
   rows: ExploreSourceRow[] = [];
   /** 分组项 */
@@ -162,13 +173,26 @@ export class ExploreViewModel {
 
   /* ── 加载 ── */
 
-  async loadSources(): Promise<void> {
+  /**
+   * 拉取可发现源。
+   * @param force 为 false 时，若已加载过且数据没变脏就直接返回 ——
+   *        页面每次可见（onPageShow）都会调 refresh，无脑重查等于每次切 Tab 都等一遍。
+   */
+  async loadSources(force: boolean = false): Promise<void> {
+    const ver: number = DataChangeBus.version(DataChangeDomain.SOURCES);
+    if (!force && this.loadedOnce && !this.dirty && ver === this.lastSourceVersion
+      && this.sources.length > 0) {
+      // 没有变更就直接复用内存数据：切 Tab 回到发现页不必再等一次查询
+      return;
+    }
     this.isLoading = true;
     this.loadError = '';
     try {
       const dao: BookSourceDao = this.requireDao();
-      const all: BookSource[] = await dao.allEnabledExplore();
-      this.sources = all;
+      this.sources = await dao.explorePartRows();
+      this.kindsCache.clear();
+      this.dirty = false;
+      this.lastSourceVersion = ver;
       this.loadedOnce = true;
       this.rebuildVisible();
       this.rebuildGroupOptions();
@@ -183,9 +207,9 @@ export class ExploreViewModel {
     }
   }
 
-  async refresh(): Promise<void> {
+  async refresh(force: boolean = false): Promise<void> {
     this.expandedUrl = '';
-    await this.loadSources();
+    await this.loadSources(force);
   }
 
   /* ── 过滤 ── */
@@ -213,7 +237,7 @@ export class ExploreViewModel {
     return out;
   }
 
-  private matchGroup(src: BookSource): boolean {
+  private matchGroup(src: ExploreSourcePartRow): boolean {
     if (this.groupFilter.length === 0) {
       return true;
     }
@@ -230,6 +254,17 @@ export class ExploreViewModel {
    * 解析 exploreUrl 为静态分类。
    * 只认 JSON 数组 / JSON 对象；其余形态如实标记 JS_REQUIRED 或 UNKNOWN。
    */
+  /** 解析分类（带缓存；exploreUrl 变化时 loadSources 会整体清空缓存） */
+  private parseKindsCached(url: string, exploreUrl: string): ExploreSourceRow {
+    const hit: ExploreSourceRow | undefined = this.kindsCache.get(url);
+    if (hit !== undefined) {
+      return hit;
+    }
+    const parsed: ExploreSourceRow = this.parseKinds(exploreUrl);
+    this.kindsCache.set(url, parsed);
+    return parsed;
+  }
+
   parseKinds(exploreUrl: string): ExploreSourceRow {
     const row: ExploreSourceRow = new ExploreSourceRow('', '', '');
     const raw: string = exploreUrl.trim();
@@ -314,7 +349,7 @@ export class ExploreViewModel {
   }
 
   /** 关键字是否命中（源名或分组名包含即算命中） */
-  private matchKeyword(s: BookSource): boolean {
+  private matchKeyword(s: ExploreSourcePartRow): boolean {
     const kw: string = this.keyword.toLowerCase();
     if (s.bookSourceName.toLowerCase().indexOf(kw) >= 0) {
       return true;
@@ -326,18 +361,21 @@ export class ExploreViewModel {
   rebuildVisible(): void {
     const rows: ExploreSourceRow[] = [];
     for (let i = 0; i < this.sources.length; i++) {
-      const s: BookSource = this.sources[i];
+      const s: ExploreSourcePartRow = this.sources[i];
       if (!this.matchGroup(s)) {
         continue;
       }
       if (this.keyword.length > 0 && !this.matchKeyword(s)) {
         continue;
       }
-      const parsed: ExploreSourceRow = this.parseKinds(s.exploreUrl);
+      // 分类解析按 url 缓存：搜索每敲一个字、切分组、展开某源都会重建可见行，
+      // 以前每次都把每个源的 exploreUrl 重新解析一遍（文本分类表还要切段+切 ::），
+      // 源一多，输入框就明显打字卡顿。
+      const parsed: ExploreSourceRow = this.parseKindsCached(s.bookSourceUrl, s.exploreUrl);
       const row: ExploreSourceRow = new ExploreSourceRow(s.bookSourceUrl, s.bookSourceName, s.bookSourceGroup);
       row.status = parsed.status;
       row.kinds = parsed.kinds;
-      row.hasLogin = s.loginUrl.length > 0;
+      row.hasLogin = s.hasLoginUrl;
       row.expanded = this.expandedUrl.length > 0 && this.expandedUrl === s.bookSourceUrl;
       rows.push(row);
     }
@@ -376,10 +414,10 @@ export class ExploreViewModel {
   /** 置顶一个发现源（上游 ExploreIntent.TopSource） */
   async setTop(url: string): Promise<void> {
     const dao: BookSourceDao = this.requireDao();
-    let target: BookSource | null = null;
+    let target: ExploreSourcePartRow | null = null;
     let minOrder: number = 0;
     for (let i = 0; i < this.sources.length; i++) {
-      const s: BookSource = this.sources[i];
+      const s: ExploreSourcePartRow = this.sources[i];
       if (s.bookSourceUrl === url) {
         target = s;
       }
@@ -391,7 +429,8 @@ export class ExploreViewModel {
       return;
     }
     await dao.updateOrder(url, minOrder - 1);
-    await this.loadSources();
+    this.dirty = true;
+    await this.loadSources(true);
   }
 
   /** 删除一个发现源（上游 ExploreIntent.DeleteSource） */

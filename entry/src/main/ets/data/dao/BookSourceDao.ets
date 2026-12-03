@@ -137,6 +137,26 @@ const BOOK_SOURCE_UPDATE_SQL: string =
   `update ${BOOK_SOURCE_TABLE} set ${buildAssignments(BOOK_SOURCE_COLUMNS, 0)} where bookSourceUrl = ?`;
 
 /** 视图投影列（与 BOOK_SOURCE_PART_VIEW_DDL 输出列一致） */
+/**
+ * 发现页轻量行。
+ *
+ * 只包含发现页真正用到的列：列表展示（名称/分组）、过滤（enabledExplore/customOrder）、
+ * 行内状态（hasLoginUrl）、以及分类解析要用的 exploreUrl。
+ * `ruleSearch / ruleExplore / ruleBookInfo / ruleToc / ruleContent …` 这些大 JSON
+ * **一列都不取** —— 它们占了单行体积的绝大部分，发现页根本用不到。
+ */
+export interface ExploreSourcePartRow {
+  bookSourceUrl: string;
+  bookSourceName: string;
+  bookSourceGroup: string;
+  customOrder: number;
+  enabled: boolean;
+  enabledExplore: boolean;
+  hasLoginUrl: boolean;
+  /** 发现地址（分类表 / JS 表达式 / 单地址规则，格式见 parseKinds） */
+  exploreUrl: string;
+}
+
 const PART_COLUMNS: string =
   'bookSourceUrl, bookSourceName, bookSourceGroup, customOrder, enabled, enabledExplore, ' +
   'hasLoginUrl, lastUpdateTime, respondTime, weight, hasExploreUrl';
@@ -725,6 +745,36 @@ export class BookSourceDao {
     return await this.selectList(
       `select * from ${BOOK_SOURCE_TABLE} where loginUrl is not null and loginUrl != ''`,
       this.emptyArgs(), (rs, idx) => this.readBookSource(rs, idx));
+  }
+
+  /**
+   * 可发现的源（轻量行，供发现页用）。
+   *
+   * 与 `allEnabledExplore()` 的区别只在**取多少列**：那边 `select *` 会把每行的
+   * 6 段规则 JSON 全读出来再丢掉，几百个源时开页明显卡；这边只取 8 列。
+   * 原项目同样用 `BookSourcePart` 轻量实体做发现页（flowExploreSourceParts）。
+   */
+  async explorePartRows(): Promise<ExploreSourcePartRow[]> {
+    const sql: string = 'select bookSourceUrl, bookSourceName, bookSourceGroup, customOrder, '
+      + 'enabled, enabledExplore, loginUrl, exploreUrl from ' + BOOK_SOURCE_TABLE
+      + ' where enabledExplore = 1 order by customOrder';
+    return await this.selectList(sql, this.emptyArgs(),
+      (rs, idx) => this.readExplorePart(rs, idx));
+  }
+
+  private readExplorePart(rs: relationalStore.ResultSet,
+    idx: Map<string, number>): ExploreSourcePartRow {
+    const p: ExploreSourcePartRow = {
+      bookSourceUrl: readStr(rs, idx, 'bookSourceUrl'),
+      bookSourceName: readStr(rs, idx, 'bookSourceName'),
+      bookSourceGroup: readStr(rs, idx, 'bookSourceGroup'),
+      customOrder: readNum(rs, idx, 'customOrder'),
+      enabled: readBoolOr(rs, idx, 'enabled', true),
+      enabledExplore: readBoolOr(rs, idx, 'enabledExplore', true),
+      hasLoginUrl: readStr(rs, idx, 'loginUrl').length > 0,
+      exploreUrl: readStr(rs, idx, 'exploreUrl')
+    };
+    return p;
   }
 
   /** 启用的文本类书源（轻量行） */

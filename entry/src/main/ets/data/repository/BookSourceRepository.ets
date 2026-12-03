@@ -38,6 +38,7 @@ import { JsonUtils } from '../../utils/JsonUtils';
 import { StringUtils } from '../../utils/StringUtils';
 import { SettingsBridge, KEY_STRICT_RULE_CHECK } from '../../utils/SettingsBridge';
 import { validateBookSourceRules } from '../../rule/engine/RuleValidator';
+import { DataChangeBus, DataChangeDomain } from '../../core/DataChangeBus';
 
 /** SQLite 绑定参数上限（保守取值） */
 export const SOURCE_MAX_BIND_PARAMETERS: number = 900;
@@ -500,6 +501,8 @@ export class BookSourceRepository {
   async updateSourceOrder(sourceUrl: string, customOrder: number): Promise<void> {
     try {
       await this.sourceDao.upOrder(sourceUrl, customOrder);
+      // 排序也算结构变化：发现页 order by customOrder，顺序变了要重查
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.updateSourceOrder: ' + reasonOf(raw));
     }
@@ -517,6 +520,7 @@ export class BookSourceRepository {
           await this.sourceDao.upOrderParts(part);
         }
       });
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.updateSourceOrders: ' + reasonOf(raw));
     }
@@ -756,6 +760,8 @@ export class BookSourceRepository {
         source.customOrder = maxOrder + 1;
       }
       await this.sourceDao.insert(source);
+      // 结构变化（新增）→ 通知观察者。发现页/书源列表都靠这个版本号判断要不要重查
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
       return source;
     } catch (raw) {
       throw new Error('BookSourceRepository.addSource: ' + reasonOf(raw));
@@ -766,6 +772,7 @@ export class BookSourceRepository {
   async updateSource(source: BookSource): Promise<void> {
     try {
       await this.sourceDao.update(source);
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.updateSource: ' + reasonOf(raw));
     }
@@ -782,6 +789,7 @@ export class BookSourceRepository {
           await this.sourceDao.update(source);
         }
       });
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.updateSources: ' + reasonOf(raw));
     }
@@ -791,6 +799,7 @@ export class BookSourceRepository {
   async deleteSource(sourceUrl: string): Promise<void> {
     try {
       await this.sourceDao.deleteByUrl(sourceUrl);
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
     } catch (raw) {
       throw new Error('BookSourceRepository.deleteSource: ' + reasonOf(raw));
     }
@@ -807,6 +816,7 @@ export class BookSourceRepository {
           await this.sourceDao.deleteByUrl(source.bookSourceUrl);
         }
       });
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
       return sources.length;
     } catch (raw) {
       throw new Error('BookSourceRepository.deleteSources: ' + reasonOf(raw));
@@ -822,6 +832,7 @@ export class BookSourceRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.sourceDao.deleteParts(parts);
       });
+      DataChangeBus.bump(DataChangeDomain.SOURCES);
       return parts.length;
     } catch (raw) {
       throw new Error('BookSourceRepository.deleteSourceParts: ' + reasonOf(raw));
