@@ -477,6 +477,58 @@ V-6 缓存全本：❌ 失败（下载页出现 312 章任务但有 5 章失败�
 现在私密分组已经能造出来，但还缺「把书归入该分组」这一步（`GroupManagePage` 只做分组 CRUD，
 归组入口在别处），属下一步。
 
+
+### 6.9 用户新反馈的两处功能缺口（2026-12-03 18:20，**仅记录，本轮未改代码**）
+
+用户实测后提出两点。下面每条都附了定位到的代码位置，下一位接手可直接开工。
+
+#### ① 找不到「把书调整到某个分组」的入口
+
+**结论：数据层支持归组，缺的是 UI 入口。属功能缺失，不是 bug。**
+
+- 书架长按菜单只有 4 项：**置顶 / 隐藏 / 详情 / 删除**
+  （`pages/BookshelfPage.ets:47-50` 的 `BOOK_ACT_PIN / HIDE / INFO / DELETE`）。
+- `BookshelfViewModel.setGroup(groupId)`（`viewmodel/BookshelfViewModel.ets:631`）**不是归组**，
+  它是「切换分组 Tab 的筛选」，改的是 `this.groupId` 并重新查库，不写任何书。
+- 数据模型是齐的：`books` 表有 `group` 列（`data/dao/BookDao.ets:172` 的 `BOOK_COLUMNS` 里
+  有 `group`，`isPrivate` 也在），且 `BookshelfPage.ets:811` 已有「已从分组移除 N 本」的路径 ——
+  说明**移除做了、加入/调整没做**。
+- 参考上游 legado：长按书籍 → 菜单里选「分组」→ 单选/多选分组，写 `Book.group` 后广播书架刷新。
+- 落地要点（按本工程既有范式）：
+  1. `BOOK_ACT_*` 加一个 `BOOK_ACT_GROUP`，在长按菜单加「调整分组」；
+  2. 弹分组选择浮层：内置分组（`SHELF_BUILT_IN_GROUPS`）+ 自定义分组（`GroupManager.list()`）；
+  3. 写入走 DAO，**改完必须广播** `AppStorage` 的 `dcb:books` 版本号，
+     否则书架正显示时不会重绘（本页靠 `@StorageLink('dcb:books')` 刷新，见 `BookshelfPage.ets:180` 附近）；
+  4. 多选态（长按进入编辑态）要一并支持批量归组，否则用户仍会觉得「一次只能动一本」。
+
+#### ② 备份功能不完整
+
+**结论：备份目前覆盖 4 类；阅读进度其实在链路里，真正缺的是书签 / 阅读记录 / RSS / 设置等。**
+
+现状（`backup/BackupManager.ets:13`、`:21` 的注释已自述）：
+- 产物是**单个 JSON**：`{version, createdAt, bookSources, books, bookGroups, replaceRules}`。
+- **阅读进度是包含的**：`bookToObject()` 写了 `durChapterTitle / durChapterIndex / durChapterPos / durChapterTime`
+  （`BackupManager.ets:187-190`），恢复走 `dao.insert(snap.books)`（`:560`），
+  而 `BookDao.BOOK_COLUMNS`（`:172`）含这四列 —— 导出、恢复、落库三段都在。
+- **真缺的项**（对照上游 legado 的 `Backup.kt` 套件）：
+  | 缺失项 | 本工程表 | 说明 |
+  | --- | --- | --- |
+  | 书签 | `bookmarks` / `book_marks` | Schema:77/81 |
+  | 阅读记录 | `readRecord` / `readRecordDetail` / `readRecordSession` | Schema:159-163，阅读统计页依赖 |
+  | RSS 订阅源 | 见 `backup/RssSourceIO.ets`（已有 IO，未接进 BackupManager） | 现成轮子 |
+  | 应用设置 / 阅读设置 | `appStorage` 里的各类 setting | 换机后全部要重设，体验损失最大 |
+  | TXT 目录规则 / 字典规则 / 听书引擎 | 对应表见 Schema | 上游有，本工程未接 |
+
+- **待核实的疑问（不要凭猜改代码）**：若用户实测「恢复后看不到阅读进度」，
+  按两步定位，别直接怀疑导出：
+  1. 打开备份 JSON，看 `books[]` 里的 `durChapterPos/Index` 是否为非 0 —— 为 0 说明源头就没存；
+  2. 非 0 则看恢复后 `books` 表的 `durChapterPos` —— 为 0 说明是恢复路径覆盖掉了。
+  （另一种可能：用户说的是「阅读记录页」没数据，那是 `readRecord` 表没进备份，属上表第一类缺口。）
+
+- 落地顺序建议（一次只改一类，每类都要能单独验）：
+  `书签 → 阅读记录(3 表) → RSS → 应用设置`，每加一类把 `version` 提升并保证
+  **旧备份仍可导入**（`backupVersion` 分支要容忍缺字段）。
+
 ### 6.5 本轮新增/修改的文件（已全部提交）
 
 - 代码修复：`ReaderPage.ets`（bookUrl bug）+ `reader_actions_wired_test.js`（+9 条）→ 提交 `33543b9`。
