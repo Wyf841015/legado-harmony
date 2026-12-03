@@ -6,8 +6,6 @@
 > 更早批次（仿真翻页、液态玻璃、WebDAV、图标 Symbol 化等）的验收仍在 [`HANDOFF-VERIFY.md`](HANDOFF-VERIFY.md)，
 > **那份大部分仍未上机，依然有效**。
 
-> **本文全部事实于 2026-12-03 08:20–08:45 在当前这台机器（fnOS / Linux，`/vol3` + `/vol2`）实测取得，不是从旧文档抄的。**
-> 旧文档里带绝对路径的句子一律不可复用，见 §3 文档地图。
 > ## ⚠ 两台开发机交替推进，实测事实都保留（按你当前所在机器取用）
 >
 > 仓库由 **Windows** 与 **Linux / fnOS** 两台机器交替开发，路径、构建与签名方式不同。
@@ -15,23 +13,36 @@
 >
 > | 机器 | 时间 | 合并前 HEAD | 测试基线（各自口径） | 设备状态 |
 > |---|---|---|---|---|
-> | **Windows** `D:\HarmonyOS\Workspace\legado-harmony` | 2026-12-02 15:00–16:31 | `15d3de8` | 87 文件 / 6456 通过 / 2 失败（S3 修完后） | 15:15 在线，已验 VERIFY §22.1/§22.2/§22.8，收尾 `aa force-stop` |
+> | **Windows** `D:\HarmonyOS\Workspace\legado-harmony` | 2026-12-02 15:00 – 12-03 10:00 | `15d3de8`（合并前） | 87 文件 / 6456 通过 / 2 失败（S3 后）→ **104 文件 / 6887 通过 / 3 失败**（合并 + 本轮修复后） | **在线**，已验 VERIFY §22.1/§22.2/§22.8 + 本批 V-1/V-2/V-3/V-5/V-6/V-8，详见新清单 §5 |
 > | **Linux / fnOS** `/vol3/1000/hermes/legado-harmony` | 2026-12-03 08:20–08:45 | `a93bb12` | 104 文件 / 7398 通过 / 2 失败（fail-closed 逐文件跑） | `[Empty]`，本批 8 提交一次都没上机 |
 >
 > 两份测试数口径不同（文件数、跑法均不同），**不要互相覆盖**，也不要拿另一台机器的数字判断本机是否回归。
 > 合并后 HEAD 是 merge commit，基线数字请在本机重跑 `node test/run-all.js` 重新取。
+> 旧文档里带另一台机器绝对路径的句子一律不可直接复用，见 §3 文档地图。
 >
-> **Windows 本机构建**：`DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon`，
+> **Windows 细节**：最新 HAP 为 12-03 09:49 重签（含 bookUrl 字段修复），`updateTime = 1796262558348`，**已装机**；
+> 设备序列号 `4DT0224C18033421`，已验 VERIFY §15/§16/§17/§19/§20/§22.1 + 本批 6 项。
+> 注意：全量 3 项失败中 `js_file_api_test.js`（8 条）是 Windows 反斜杠路径兼容问题，
+> HarmonyOS 真机路径用 `/`，产品行为不受影响，但本机基线会红；不要为变绿而放松断言。
+> 本机构建：`DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon`，
 > 直接产出已签名包 `entry/build/default/outputs/default/entry-default-signed.hap`；§2.1 的 `/vol2/...` 路径在本机不存在。
 > **签名配置**（`build-profile.json5`）含本机口令，允许保持未提交，**不要 `git add -A` 带进去**。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 
-Windows 侧历史三步（S1 图标 → S2 液态玻璃 → S3 测试修复）已完成，证据在 `HANDOFF-VERIFY.md` §22.1/§22.2/§22.3；
-S2 的「玻璃效果」只验到开关切态不崩，截图无法证实系统模糊，按**部分通过**记录，别写成「已验证」。
+Windows 侧历史三步（S1 图标 → S2 液态玻璃 → S3 测试修复）已完成，证据在 `HANDOFF-VERIFY.md` §22.1/§22.2/§22.3：
 
-接下来按 `HANDOFF-REALDEVICE-VERIFY-2026-12-03.md` 的 V-1…V-8 逐项上机验本批改动，
-再按 `HANDOFF-VERIFY.md` §22.4 推更早批次的 V 项。**每完成一项就回写对应 VERIFY**，别攒着写。
+1. ✅ **S1 装包验 7 处 emoji→Symbol**（§22.1）：4 项真机通过、2 项缺前置数据、1 项文档描述不成立。
+   风险最高的第 6 项（菜单项改自定义 builder 后点击回调是否还在）实测完好，无功能回归。
+2. 🟡 **S2 补 V-14 液态玻璃**（§22.2）：开关切态不崩、设置已恢复；但**截图无法证实系统模糊合成**，
+   按**部分通过**记录，别写成「已验证」。深浅色对比未做。
+3. ✅ **S3 修 `booksource_layout_test.js` 7 条失败**（§22.3）：三个根因全修，
+   实测全量 **87 文件 / 6456 通过 / 2 失败**，只剩两条 Node ICU locale 差异。
+
+2026-12-03 本批 V-1…V-8 已完成首轮真机验收（详见 `HANDOFF-REALDEVICE-VERIFY-2026-12-03.md` §5）：
+V-1/V-2/V-3/V-5/V-8 通过（V-5 沉浸模式因设备策略只部分通过）、V-6 提交链路通过但下载未验、
+V-4/V-7 缺前置数据未验。**真机发现并修复 `ReaderPage` 用错 bookUrl 字段的 bug**（换源/缓存全部失效），
+详见 §5.2。每完成一项就回写对应 VERIFY，别攒着写。
 
 ---
 
