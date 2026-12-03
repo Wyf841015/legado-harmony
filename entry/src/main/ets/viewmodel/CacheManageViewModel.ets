@@ -22,6 +22,8 @@ export interface CacheStore {
   clearAll(): Promise<ClearResult>;
   clearByAge(days: number, protectBookUrls: string[]): Promise<ClearResult>;
   enforceQuota(maxBytes: number, protectBookUrls: string[]): Promise<ClearResult>;
+  /** 自动维护：先按天数清老缓存，再按配额 LRU 清到上限内 */
+  autoTrim(maxBytes: number, maxAgeDays: number, protectBookUrls: string[]): Promise<ClearResult>;
 }
 
 /** 设置持久化端口（只存 3 个键，不碰 DB） */
@@ -348,6 +350,36 @@ export class CacheManageViewModel {
     }
   }
 
+  /**
+   * 自动维护：一次把「超龄」和「超配额」都收掉。
+   * 服务层早就把两者串成 autoTrim，但页面只有「按时间清理」「配额清理」两个按钮，
+   * 用户得自己判断该点哪个 —— 干脆给一个日常维护入口。
+   */
+  async autoTrim(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const result: ClearResult = await this.store.autoTrim(
+        this.quotaMb > 0 ? this.quotaMb * 1024 * 1024 : 0,
+        this.ageDays, this.protectedUrls);
+      this.lastClear = new CacheClearSummary(result);
+      let text: string = this.lastClear.isEmpty()
+        ? '缓存已经很干净，无需清理' : `已自动释放 ${result.freedText}`;
+      if (result.stillOverQuota) {
+        // 保护名单占着空间时清不到配额内，如实说，别让用户以为已经清完了
+        text = text + '（受保护的书仍占用，未清到配额内）';
+      }
+      this.toastText = text;
+      await this.refreshAfterClear();
+    } catch (raw) {
+      this.errorText = '自动清理失败：' + String(raw);
+    } finally {
+      this.busy = false;
+    }
+  }
+
   /** 全部清理（跳过保护名单内的书） */
   async clearAll(): Promise<void> {
     if (this.busy) {
@@ -457,6 +489,10 @@ export class DefaultCacheStore implements CacheStore {
   }
   enforceQuota(maxBytes: number, protectBookUrls: string[]): Promise<ClearResult> {
     return CacheManager.enforceQuota(maxBytes, protectBookUrls);
+  }
+
+  autoTrim(maxBytes: number, maxAgeDays: number, protectBookUrls: string[]): Promise<ClearResult> {
+    return CacheManager.autoTrim(maxBytes, maxAgeDays, protectBookUrls);
   }
 }
 

@@ -170,6 +170,21 @@ struct CacheManagePage {
     ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '清理完成');
   }
 
+  /**
+   * 自动维护：按当前「天数 + 配额」一次清完（服务层 autoTrim）。
+   * 不动用户已经设好的参数，只是个「按我的设置维护一下」的快捷入口。
+   */
+  private doAutoTrim(): void {
+    this.vm.autoTrim().then((): void => {
+      ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '自动清理完成');
+      if (this.vm.errorText.length > 0) {
+        ToastHelper.short(this.vm.errorText);
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('自动清理失败：' + `${raw}`);
+    });
+  }
+
   private doEnforceQuota(): void {
     this.vm.quotaMb = Number(this.quotaInput) || this.vm.quotaMb;
     this.vm.setQuotaMb(this.vm.quotaMb);
@@ -410,6 +425,14 @@ struct CacheManagePage {
               Text(`保护名单 ${this.vm.protectedUrls.length} 本`)
                 .fontSize(14).fontColor($r('app.color.text2'))
               Blank()
+              Button('自动清理', { type: ButtonType.Normal })
+                .height(40).borderRadius(20)
+                .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.brand'))
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .margin({ right: 10 })
+                .onClick((): void => { this.doAutoTrim(); })
               Button('全部清理', { type: ButtonType.Normal })
                 .height(40).borderRadius(20)
                 .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
