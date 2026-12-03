@@ -292,3 +292,58 @@ node test/rule_conformance_probe.js     # 探针：打印实际返回值 + 失�
    `x[0]` 才是 `INDEX`（`children=[对象, 下标]`）。
 3. 探针本身也会错：第一轮把 `<js>` 判成「原样返回 HTML」，其实是输出截断到 80 字符把 `!"` 截掉了。
    → 探针要么打印完整值，要么改断言。
+
+---
+
+## 八、第三轮核对：改用真实书源当依据（同日续）
+
+前两轮的用例**都是我挑的**，只能证明「我想到的写法支持」。第三轮换成外部依据：
+
+### 8.1 语料与手段
+
+语料：**30 个真实书源 / 660 条规则串 / 1272 个分段**
+（`Orokapei/BookSource`、`rektpartyaftermath/Legado-booksource-collection`、legado 自带 `defaultData`）
+
+两个新脚本：
+
+| 脚本 | 做什么 | 说明 |
+| --- | --- | --- |
+| `test/rule_corpus_audit.js` | 逐段喂**真实引擎编译**，编译不过即缺口 | 不需要网络；失败天然带真实出现次数 |
+| `test/rule_real_source_e2e.js` | 抄真实规则 + 对应夹具**求值**，断言输出 | 26 条断言，覆盖 10 条真实规则 |
+
+审计脚本自己踩了 4 个坑（都记在文件注释里）：`@` 前缀被 trim 掉、`{{}}` 没先抽再切、
+`||` 在 JS 段内被当组合符、元素索引语法（`!`/`[..]`）被当选择器。
+
+### 8.2 真缺口 2 个（已修）
+
+| 缺口 | 真实来源 | 影响 |
+| --- | --- | --- |
+| **`java.encodeURI` 忽略 charset** | 笔趣阁 / 晋江文学城 / 九猫小说 用 `{{java.encodeURI(key,"gbk")}}` | 关键词恒按 UTF-8 编，GBK 站点搜索必然失效 |
+| **`@put:{key:"rule"}` 宽松 JSON 不解析** | NovelBin / Scribblehub 用 `@put:{bookid:"div@data-novel-id"}` | `@put` **静默失效**（不报错，变量永远空） |
+
+修法：
+* `JavaBridge.encodeURI(str, charset?)` + `Codec.percentEncodeAsciiSafe(bytes, safe, spaceAsPlus)`
+  —— 真机不需要 GBK 查表，`util.TextEncoder.create('gbk')` 原生支持 gb18030/gbk/gb2312
+  （OpenHarmony `js_util_module` 明确列出），`Codec.encodeBytes` 早就在用，缺的只是 `encodeURI` 没接第二参数。
+* `SourceRule.parseStringMap` 加第二级宽松解析（裸 key / 单引号 / 裸值 / 多键），对齐 legado 的 GSON 宽松模式。
+
+### 8.3 反向结论：这些「以为是缺口」其实都对
+
+| 特性 | 实测 |
+| --- | --- |
+| 元素列表索引语法 | `p!-1` 排除、`p.-1` 负数、`p.0:2` 区间、`p[0,2]` 多下标、`p[0:3:2]` 步长、`p[!0,1]`、`tag./class./id./children/text.` 前缀 —— **全都已支持** |
+| `@html` | = 剔除 script/style 的 outerHtml，与 legado `AnalyzeByJSoup` 逐字一致（我们原本就是对的） |
+| `@all` / 未知 `@字段` | `@all` 不剔除 script；未知字段退化成属性读取 —— 同 legado |
+| `{{@css:…}}` 内嵌规则 | 支持（legado 的 `innerRule` 用法），实测 `{{@css:meta[...] @content}}` 出值正确 |
+| 多行 `<js>` + JS 里含 `\|\|` / 正则 / 数组 | 支持 |
+| `&&` / `\|\|` / `%%` / `##` 组合 | 支持 |
+| POST 表单 charset 编码 | 支持 —— 走 `encodedForm`（`body` 字段保持原样是对的，我一开始查错了字段） |
+
+### 8.4 第三轮的教训
+
+1. **「编译通过」不等于「求值正确」**：必须两段都做。审计只证明能解析；`@put` 那个缺口就是求值层面才暴露。
+2. **审计脚本自己最容易错**：4 个 bug 全在脚本里，每次都表现为「引擎有缺口」。
+   看到失败先问「这是脚本的问题还是引擎的问题」，用最小用例单跑一遍。
+3. **拿真实数据当依据，胜过自己造用例**：`!` 排除语法我前两轮一次都没测到，因为它不出现在我造的用例里。
+4. **真实书源会写「不规范」的东西**（裸 key JSON、`@` 塞在 `@put` 值里），
+   而 legado 对这些是**宽松兼容**的。对齐这种「宽容度」跟对齐语法同等重要 —— 否则规则静默失效，比报错难查。
