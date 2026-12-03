@@ -215,6 +215,78 @@ async function main() {
   }
   await unavailableCases();
   await migrateCase();
+  await variableStoreCase();
+  await resourceCases();
+}
+
+/* ── 资源边界：桶上限 / errorRow / 大规模扫描不出未捕获拒绝 ── */
+async function resourceCases() {
+  console.log('\n== 9. 资源边界：限流桶上限 / 异常兜底 / 大规模扫描');
+
+  // ① 限流桶不能无限增长（全扫几千源，每个书源 url 一个桶）
+  {
+    const { DomainLimiter } = loadEts(path.join(ETS, 'net/Semaphore.ets'));
+    const lim = new DomainLimiter(8, 2);
+    for (let i = 0; i < 3000; i++) {
+      await lim.run('key' + i, async () => 1);
+    }
+    ok(lim.stats().bucketCount <= 2000,
+      `3000 个 key 后桶数被压到 ${lim.stats().bucketCount}（上限 2000）`);
+    const removed = lim.pruneIdleBuckets(100);
+    ok(removed > 0 && lim.stats().bucketCount <= 100, '空闲桶可主动淘汰');
+  }
+
+  // ② 单源整体抛异常 → 兜底成失败行，不让 job reject
+  {
+    const src = sourceWith('https://e.test', '异常源');
+    const row = OnlineSourceChecker.errorRow(src, new Error('boom'));
+    eq(row.sourceUrl, 'https://e.test', 'errorRow 保留源地址');
+    eq(row.items.length, ONLINE_CHECK_KEYS.length, 'errorRow 每个检查项一条');
+    ok(row.failCount() === row.items.length, 'errorRow 全记失败');
+    ok(OnlineSourceChecker.rowUnavailable(row), 'errorRow 判为不可用');
+  }
+
+  // ③ 大规模扫描：不抛、行数对得上、没有未捕获拒绝
+  {
+    const unhandled = [];
+    const onUnhandled = (reason) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const cfg = only('search');
+    cfg.limit = 0;
+    cfg.threadCount = 8;
+    const srcs = [];
+    for (let i = 0; i < 200; i++) {
+      srcs.push(sourceWith(`https://s${i}.test`, `源${i}`));
+    }
+    const summary = await OnlineSourceChecker.check(srcs, cfg, null);
+    eq(summary.total, 200, '全扫 200 个源');
+    eq(summary.rows.length, 200, '每个源都产出一行结果');
+    eq(unhandled.length, 0, '没有未捕获的 Promise 拒绝（否则整机会崩）');
+    const filled = summary.rows.filter((r) => r.items.length > 0).length;
+    eq(filled, 200, '每一行都有检查项（异常也被兜成失败项）');
+    process.removeListener('unhandledRejection', onUnhandled);
+  }
+}
+
+/* ── 共享变量表：体检不能让它无界增长 ── */
+async function variableStoreCase() {
+  console.log('\n== 7b. 共享变量表：容量上限 + 体检后释放');
+  const { SourceVariableStore } = loadEts(path.join(ETS, 'rule/engine/SourceVariableStore.ets'));
+  SourceVariableStore.clearAll();
+  // 造 400 个源的变量（上限 256）
+  for (let i = 0; i < 400; i++) {
+    SourceVariableStore.of('https://v' + i + '.test').set('intro', 'x'.repeat(200));
+  }
+  ok(SourceVariableStore.size() <= 256, `变量表条目被压到 ${SourceVariableStore.size()}（上限 256）`);
+  ok(SourceVariableStore.size() > 0, '仍保留最近的若干条');
+
+  // drop 只删单条
+  SourceVariableStore.of('https://keep.test').set('k', 'v');
+  const before = SourceVariableStore.size();
+  SourceVariableStore.drop('https://keep.test');
+  eq(SourceVariableStore.size(), before - 1, 'drop 删掉一条');
+  SourceVariableStore.clearAll();
+  eq(SourceVariableStore.size(), 0, 'clearAll 清空');
 }
 
 /* ── 一次性迁移：老版本存过 limit=20 / threads=4 的要切成全扫 ── */

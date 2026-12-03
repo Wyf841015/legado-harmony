@@ -595,6 +595,8 @@ export class BookSourceViewModel {
   onlineSettingsLoaded: boolean = false;
   /** 每次完成一个源就整体替换数组，@Observed 才会刷新 */
   onlineCheckLines: string[] = [];
+  /** 待刷新的行缓冲（非 @Observed，攒够一批再提交给 UI） */
+  private onlineLineBuffer: string[] = [];
   onlineCheckSummaryText: string = '';
   onlineCheckDone: number = 0;
   onlineCheckTotal: number = 0;
@@ -614,6 +616,12 @@ export class BookSourceViewModel {
   onlineAutoDisable: boolean = true;
   /** 上一次体检自动禁用了多少个 */
   onlineCheckDisabledCount: number = 0;
+  /** 体检结果面板最多保留多少行（全扫几千源时不能无限堆） */
+  static readonly ONLINE_CHECK_MAX_LINES: number = 300;
+  /** 缓冲攒够多少行才提交给 UI（降低 ArkUI 重建次数） */
+  static readonly ONLINE_LINE_FLUSH_EVERY: number = 20;
+  /** 单行文本上限（失败详情可能很长） */
+  static readonly ONLINE_LINE_MAX_CHARS: number = 160;
   checkInfoExpanded: boolean = false;
 
   /* ── 导入 ── */
@@ -1636,6 +1644,7 @@ export class BookSourceViewModel {
 
   cancelOnlineCheck(): void {
     OnlineSourceChecker.cancel();
+    this.flushOnlineLines();
     this.onlineCheckBusy = false;
     this.onlineCheckSummaryText = '已取消';
   }
@@ -1684,6 +1693,7 @@ export class BookSourceViewModel {
     this.onlineCheckBusy = true;
     this.onlineCheckRan = true;
     this.onlineCheckLines = [];
+    this.onlineLineBuffer = [];
     this.onlineCheckDone = 0;
     this.onlineCheckTotal = cfg.limit > 0 && cfg.limit < targets.length
       ? cfg.limit : targets.length;
@@ -1693,14 +1703,13 @@ export class BookSourceViewModel {
         (done: number, total: number, row: OnlineCheckRow): void => {
           this.onlineCheckDone = done;
           this.onlineCheckTotal = total;
-          const lines: string[] = this.onlineCheckLines.slice();
           let text: string = BookSourceViewModel.onlineRowText(done, total, row);
           if (cfg.autoDisable && OnlineSourceChecker.rowUnavailable(row)) {
             text += ' → 不可用，已禁用';
           }
-          lines.push(text);
-          this.onlineCheckLines = lines;
+          this.pushOnlineLine(text);
         });
+      this.flushOnlineLines();
       this.onlineCheckDone = summary.total;
       this.onlineCheckTotal = summary.total;
       let summaryText: string = summary.line();
@@ -1718,6 +1727,7 @@ export class BookSourceViewModel {
     } catch (raw) {
       this.onlineCheckSummaryText = '在线体检失败：' + BookSourceViewModel.reasonOf(raw);
     } finally {
+      this.flushOnlineLines();
       this.onlineCheckBusy = false;
     }
   }
@@ -1752,7 +1762,11 @@ export class BookSourceViewModel {
       row.enabled = false;
       parts.push(row);
     }
-    await repo.setSourcesEnabled(false, parts);
+    // 分批写：全扫时可能一次禁用上千个源，塞进一个事务内存/耗时都不可控
+    const batch: number = 200;
+    for (let i = 0; i < parts.length; i += batch) {
+      await repo.setSourcesEnabled(false, parts.slice(i, Math.min(i + batch, parts.length)));
+    }
     for (let i = 0; i < targets.length; i++) {
       targets[i].enabled = false;
     }
@@ -1760,6 +1774,38 @@ export class BookSourceViewModel {
     this.rebuildVisible();
     this.lastMessage = `已自动禁用 ${targets.length} 个不可用书源`;
     return targets.length;
+  }
+
+  /**
+   * 追加一行体检结果（**批量刷新**）。
+   *
+   * 原来每完成一个源就 `slice()` 全量复制 + 赋值给 @Observed 数组：
+   *   · 复制是 O(n)，n 个源累计 O(n²) 次字符串引用拷贝
+   *   · 每次赋值都触发 ArkUI 把整个 ForEach 重建一遍 → 峰值时一次建 n 个 Text 组件
+   * 全扫几千个源时，这两条叠起来就是「跑一会儿应用被系统杀掉」。
+   *
+   * 现在：先进普通缓冲，攒够一批才提交；提交时只保留最近 ONLINE_CHECK_MAX_LINES 行。
+   */
+  pushOnlineLine(text: string): void {
+    const line: string = text.length > BookSourceViewModel.ONLINE_LINE_MAX_CHARS
+      ? text.substring(0, BookSourceViewModel.ONLINE_LINE_MAX_CHARS) + '…' : text;
+    this.onlineLineBuffer.push(line);
+    if (this.onlineLineBuffer.length >= BookSourceViewModel.ONLINE_LINE_FLUSH_EVERY) {
+      this.flushOnlineLines();
+    }
+  }
+
+  /** 把缓冲提交给 UI（超出上限只留最近的） */
+  flushOnlineLines(): void {
+    if (this.onlineLineBuffer.length === 0) {
+      return;
+    }
+    let lines: string[] = this.onlineCheckLines.concat(this.onlineLineBuffer);
+    this.onlineLineBuffer = [];
+    if (lines.length > BookSourceViewModel.ONLINE_CHECK_MAX_LINES) {
+      lines = lines.slice(lines.length - BookSourceViewModel.ONLINE_CHECK_MAX_LINES);
+    }
+    this.onlineCheckLines = lines;
   }
 
   /** 单行结果文本（纯函数，单测可直接喂 row） */

@@ -965,6 +965,52 @@ console.log('\n[8b] 在线体检：不通过的源自动禁用');
   eq(repo.calls.setSourcesEnabled, before2, '全部通过时不碰批量接口');
 }
 
+/* ═══════════ 14c. 在线体检结果面板：行数上限 + 批量刷新（防 OOM） ═══════════ */
+console.log('\n[8c] 在线体检：结果行批量刷新与上限');
+{
+  const repo = makeFakeRepository([src('u://1', 'A源', '', 1, 1, true)]);
+  const vm = new BookSourceViewModel(repo);
+
+  // 批量刷新：攒够 20 条才提交一次，不逐条触发 ArkUI 重建
+  gm: {
+    for (let i = 0; i < 19; i++) {
+      vm.pushOnlineLine(`line-${i}`);
+    }
+    eq(vm.onlineCheckLines.length, 0, '未攒满一批不提交');
+    vm.pushOnlineLine('line-19');
+    eq(vm.onlineCheckLines.length, 20, '攒满 20 条提交一次');
+  }
+
+  // 手动 flush 会把剩余缓冲补上
+  vm.pushOnlineLine('tail-1');
+  vm.pushOnlineLine('tail-2');
+  vm.flushOnlineLines();
+  eq(vm.onlineCheckLines.length, 22, 'flush 补上剩余 2 条');
+
+  // 上限：全扫几千源时只保留最近 300 行
+  for (let i = 0; i < 1000; i++) {
+    vm.pushOnlineLine(`bulk-${i}`);
+  }
+  vm.flushOnlineLines();
+  eq(vm.onlineCheckLines.length, BookSourceViewModel.ONLINE_CHECK_MAX_LINES,
+    `结果行上限 ${BookSourceViewModel.ONLINE_CHECK_MAX_LINES}（否则 UI 会被撑爆）`);
+  ok(vm.onlineCheckLines[vm.onlineCheckLines.length - 1].indexOf('bulk-999') >= 0,
+    '保留的是最近的（末尾是最新一行）');
+
+  // 单行文本也要截断，失败详情可能很长
+  const longLine = 'x'.repeat(500);
+  vm.pushOnlineLine(longLine);
+  vm.flushOnlineLines();
+  const last = vm.onlineCheckLines[vm.onlineCheckLines.length - 1];
+  eq(last.length, BookSourceViewModel.ONLINE_LINE_MAX_CHARS + 1, '单行截断到上限 + 省略号');
+  ok(last.endsWith('…'), '截断后带省略号');
+
+  // flush 空缓冲是 no-op
+  const beforeLen = vm.onlineCheckLines.length;
+  vm.flushOnlineLines();
+  eq(vm.onlineCheckLines.length, beforeLen, '空缓冲 flush 不改状态');
+}
+
 /* ═══════════ 15. 分组操作：加 / 移除 / 改 / 改名 / 删除 / 清理 ═══════════ */
 console.log('\n[9] 分组：加 / 移除 / 批量改 / 改名 / 删除 / 脏清理');
 {

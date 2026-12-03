@@ -32,6 +32,7 @@ import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/Http
 import { JsonUtils } from '../utils/JsonUtils';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { Semaphore } from '../net/Semaphore';
+import { SourceVariableStore } from '../rule/engine/SourceVariableStore';
 
 /* ───────────────────────── 配置 ───────────────────────── */
 
@@ -360,21 +361,71 @@ export class OnlineSourceChecker {
     let finished: number = 0;
     for (let i = 0; i < take; i++) {
       const idx: number = i;
-      jobs.push(sem.withPermit<void>(async (): Promise<void> => {
-        if (OnlineSourceChecker.cancelled) {
-          return;
-        }
-        const row: OnlineCheckRow = await OnlineSourceChecker.checkOne(sources[idx], config);
-        summary.addRow(row);
-        // 多线程下完成顺序 ≠ 下标顺序，进度用「已完成数」而不是 idx+1
-        finished++;
-        if (onProgress !== null) {
-          onProgress(finished, take, row);
-        }
-      }));
+      // 每跑完一个源就**让出一次事件循环**。
+      // CssSelector / JsonPath 的求值是同步 CPU 密集的，几千个源连着解析会把
+      // ArkTS 主线程占满：UI 不刷新、取消点不动，系统还会判应用无响应直接杀掉。
+      // 让出一次只需要 0ms 定时器，代价可忽略，但能把主线程还给 UI。
+      jobs.push((async (): Promise<void> => {
+        await sem.withPermit<void>(async (): Promise<void> => {
+          if (OnlineSourceChecker.cancelled) {
+            return;
+          }
+          // ① 单个源出任何问题都只能产出一行失败结果，**绝不能让 job reject**。
+          //    Promise.all 会因第一个 reject 提前结束，此时其余 job 仍在跑；
+          //    它们的 rejection 没有人接 → 变成 unhandled rejection → 进程直接退出。
+          let row: OnlineCheckRow;
+          try {
+            row = await OnlineSourceChecker.checkOne(sources[idx], config);
+          } catch (raw) {
+            row = OnlineSourceChecker.errorRow(sources[idx], raw);
+          }
+          summary.addRow(row);
+          // 多线程下完成顺序 ≠ 下标顺序，进度用「已完成数」而不是 idx+1
+          finished++;
+          // ② UI 回调（改 @Observed 状态）同样可能抛，不能让它把扫描带崩
+          if (onProgress !== null) {
+            try {
+              onProgress(finished, take, row);
+            } catch (uiRaw) {
+              // 忽略：进度展示失败不影响体检本身
+            }
+          }
+        });
+        await OnlineSourceChecker.yieldToUi();
+      })());
     }
     await Promise.all(jobs);
     return summary;
+  }
+
+  /**
+   * 让出一次事件循环（0ms 定时器）。
+   *
+   * 为什么需要：单个源的 HTML 解析是**同步**的，8 个源并发只是 I/O 并发，
+   * 解析仍然全在 ArkTS 主线程上排。全扫几千个源等于主线程连续忙几十秒 ——
+   * 界面卡死、取消按钮点不动，系统会判定应用无响应并杀掉进程。
+   * 每完成一个源让出一次，把主线程还给 UI 与取消信号。
+   */
+  private static yieldToUi(): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => {
+        resolve();
+      }, 0);
+    });
+  }
+
+  /** checkOne 整个抛异常时兜底出来的结果行（所有开启项记失败） */
+  static errorRow(source: BookSource, raw: ESObject): OnlineCheckRow {
+    const row: OnlineCheckRow = new OnlineCheckRow();
+    row.sourceUrl = source.bookSourceUrl;
+    row.sourceName = source.bookSourceName;
+    SourceVariableStore.drop(source.bookSourceUrl);
+    const reason: string = OnlineSourceChecker.cut(OnlineSourceChecker.reasonOf(raw), 60);
+    for (let i = 0; i < ONLINE_CHECK_KEYS.length; i++) {
+      const item: OnlineCheckItem = OnlineSourceChecker.begin(ONLINE_CHECK_KEYS[i]);
+      row.items.push(OnlineSourceChecker.fail(item, reason.length > 0 ? reason : '体检异常'));
+    }
+    return row;
   }
 
   /**
@@ -453,6 +504,8 @@ export class OnlineSourceChecker {
       row.items.push(await OnlineSourceChecker.checkContent(source, config, ctx));
     }
     row.elapsedMs = Date.now() - t0;
+    // 体检是一次性的：把这条书源留下的共享变量丢掉，避免全扫几千源时累积
+    SourceVariableStore.drop(source.bookSourceUrl);
     return row;
   }
 

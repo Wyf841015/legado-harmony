@@ -213,6 +213,12 @@ class LimitBucket {
  * 先拿全局许可再拿桶许可，两层都在 finally 里归还，串行化路径不会泄漏许可。
  */
 export class DomainLimiter {
+  /**
+   * 桶数量上限。全扫几千个书源时，每个书源 url / 每个域名都会建一个桶，
+   * 而桶**从来不会被回收**（dropBucket 没人调）—— 扫几轮下来 Map 只增不减。
+   * 超过上限就淘汰空闲桶（没有在飞请求、没有排队、没有自定义并发率）。
+   */
+  private static readonly BUCKET_LIMIT: number = 2000;
   private globalSem: Semaphore;
   private globalLimitValue: number;
   private bucketLimitValue: number;
@@ -329,6 +335,33 @@ export class DomainLimiter {
     }
   }
 
+  /**
+   * 淘汰空闲桶，把桶数量压到 limit 以内。
+   * 只删「没有在飞请求 / 没有排队 / 没有自定义并发率」的桶，删了不影响限流语义。
+   * @returns 实际删掉的数量
+   */
+  pruneIdleBuckets(limit: number): number {
+    if (this.buckets.size <= limit) {
+      return 0;
+    }
+    let removed: number = 0;
+    const keys: string[] = Array.from(this.buckets.keys());
+    for (let i = 0; i < keys.length; i++) {
+      if (this.buckets.size <= limit) {
+        break;
+      }
+      const bucket: LimitBucket | undefined = this.buckets.get(keys[i]);
+      if (bucket === undefined) {
+        continue;
+      }
+      if (bucket.sem.active === 0 && bucket.sem.waiting === 0 && bucket.customLimit <= 0) {
+        this.buckets.delete(keys[i]);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   /** 丢掉某个 key 的桶（书源删除/域名切换时回收内存） */
   dropBucket(key: string): void {
     this.buckets.delete(key);
@@ -351,6 +384,9 @@ export class DomainLimiter {
   }
 
   private bucketOf(key: string): LimitBucket {
+    if (this.buckets.size >= DomainLimiter.BUCKET_LIMIT) {
+      this.pruneIdleBuckets(DomainLimiter.BUCKET_LIMIT - 1);
+    }
     const exist = this.buckets.get(key);
     if (exist !== undefined) {
       return exist;
