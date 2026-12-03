@@ -36,7 +36,8 @@ import {
 @Component
 struct BackupPage {
   @State private vm: BackupViewModel =
-    new BackupViewModel(new DefaultBackupDataPort(), new MemoryBackupFilePort());
+    new BackupViewModel(new DefaultBackupDataPort(getContext(this) as common.UIAbilityContext),
+      new MemoryBackupFilePort());
 
   @State private backupPathInput: string = '';
   @State private showRestoreConfirm: boolean = false;
@@ -49,6 +50,10 @@ struct BackupPage {
   @State private scopeBooks: boolean = true;
   @State private scopeGroups: boolean = true;
   @State private scopeRules: boolean = true;
+  @State private scopeBookmarks: boolean = true;
+  @State private scopeReadRecords: boolean = true;
+  @State private scopeRss: boolean = true;
+  @State private scopeSettings: boolean = true;
   /** 三个冲突策略的选中下标（0 覆盖 / 1 跳过 / 2 副本） */
   @State private mergeModeIndex: number = 0;
 
@@ -93,6 +98,10 @@ struct BackupPage {
     sc.books = this.scopeBooks;
     sc.bookGroups = this.scopeGroups;
     sc.replaceRules = this.scopeRules;
+    sc.bookmarks = this.scopeBookmarks;
+    sc.readRecords = this.scopeReadRecords;
+    sc.rssSources = this.scopeRss;
+    sc.settings = this.scopeSettings;
     this.vm.backupScope = sc;
   }
 
@@ -111,6 +120,18 @@ struct BackupPage {
     if (!this.scopeRules) {
       names.push('替换规则');
     }
+    if (!this.scopeBookmarks) {
+      names.push('书签');
+    }
+    if (!this.scopeReadRecords) {
+      names.push('阅读记录');
+    }
+    if (!this.scopeRss) {
+      names.push('RSS 订阅');
+    }
+    if (!this.scopeSettings) {
+      names.push('应用设置');
+    }
     return names.length === 0 ? '' : `本次将跳过：${names.join(' / ')}`;
   }
 
@@ -122,8 +143,16 @@ struct BackupPage {
       this.scopeBooks = value;
     } else if (label === '分组') {
       this.scopeGroups = value;
-    } else {
+    } else if (label === '替换规则') {
       this.scopeRules = value;
+    } else if (label === '书签') {
+      this.scopeBookmarks = value;
+    } else if (label === '阅读记录') {
+      this.scopeReadRecords = value;
+    } else if (label === 'RSS 订阅') {
+      this.scopeRss = value;
+    } else {
+      this.scopeSettings = value;
     }
   }
 
@@ -201,7 +230,7 @@ struct BackupPage {
             Column() {
               Text('备份').fontSize(16).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
-              Text('采集书源 / 书架 / 分组 / 替换规则，序列化为 JSON 存到应用目录 backup/。')
+              Text('采集书源 / 书架 / 分组 / 替换规则 / 书签 / 阅读记录 / RSS / 应用设置，序列化为 JSON 存到应用目录 backup/。')
                 .fontSize(12).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
 
@@ -212,6 +241,10 @@ struct BackupPage {
                 this.scopeRow('书架', this.scopeBooks)
                 this.scopeRow('分组', this.scopeGroups)
                 this.scopeRow('替换规则', this.scopeRules)
+                this.scopeRow('书签', this.scopeBookmarks)
+                this.scopeRow('阅读记录', this.scopeReadRecords)
+                this.scopeRow('RSS 订阅', this.scopeRss)
+                this.scopeRow('应用设置', this.scopeSettings)
               }
               .width('100%')
               .margin({ top: 10 })

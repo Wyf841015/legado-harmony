@@ -478,7 +478,7 @@ V-6 缓存全本：❌ 失败（下载页出现 312 章任务但有 5 章失败�
 归组入口在别处），属下一步。
 
 
-### 6.9 用户新反馈的两处功能缺口（2026-12-03 18:20，**仅记录，本轮未改代码**）
+### 6.9 用户新反馈的两处功能缺口（2026-12-03 18:20 记录 → **当日已实现，验收见 §6.10**）
 
 用户实测后提出两点。下面每条都附了定位到的代码位置，下一位接手可直接开工。
 
@@ -534,3 +534,56 @@ V-6 缓存全本：❌ 失败（下载页出现 312 章任务但有 5 章失败�
 - 代码修复：`ReaderPage.ets`（bookUrl bug）+ `reader_actions_wired_test.js`（+9 条）→ 提交 `33543b9`。
 - 文档回写：本文件 §5 + `HANDOFF-INDEX.md` → 提交 `8b7dddd`。
 - 工作区仅剩 `build-profile.json5`（本机签名口令，**永不提交**）。
+
+---
+
+### 6.10 两处缺口的实现与自查（2026-12-03 18:4x，**已改代码，待真机验收**）
+
+#### ① 书籍调整分组
+
+核查后的真实情况比 §6.9 记录的范围更窄：数据层（`books.group` 位掩码）、
+`BookRepository.moveBooksToGroup / hideBooksFromGroup`、多选操作条的「分组 / 移出」菜单
+**本来都有**，缺的只是**单本长按菜单里的入口**。
+
+| 改动 | 文件 | 说明 |
+| --- | --- | --- |
+| 新增 `moveBookToGroup(bookUrl, groupId)` | `viewmodel/BookshelfViewModel.ets` | 单本置位。原 `moveSelectedToGroup` 读 `selectedUrls`，单本长按没有选中态，用它会静默无操作 |
+| 新增 `bookGroupMask(bookUrl)` | 同上 | **从库里现查**而不是读内存 `books`：这本书可能来自搜索结果、别的分组 tab 或详情页返回，列表里不一定有它 |
+| `BOOK_ACT_GROUP` + 菜单行 + 文案 + 分派 | `pages/BookshelfPage.ets` | 长按菜单变成 置顶 / **调整分组** / 隐藏 / 详情 / 删除 |
+| `groupPickerOverlay` 浮层 | 同上 | 一行一个自定义分组，点一下切换加入/移出（掩码支持一本书多组共存）；写库失败回滚本地掩码 |
+
+内置分组（本地/音频/漫画/小说/视频/未读/在读/已读完/更新失败）没有位值，不出现在浮层里 ——
+它们是派生筛选，不是 `group` 位。
+
+自查：`node test/group_assign_test.js` → **39 条断言全过**。
+
+#### ② 备份 v2
+
+`backup/BackupManager.ets` 版本 1 → **2**，新增 6 个键（书签、阅读记录三表、RSS、设置）：
+
+| 项 | 位置 | 关键点 |
+| --- | --- | --- |
+| 版本迁移 | `migrate()` 加 `case 1` | v1 老备份照常导入，缺的键按空数组处理；**不补默认值**（否则分不清「文件里没有」和「文件里是空」） |
+| 采集 | `collectExtras()` | 每张表单独 try/catch，老库缺表只跳过那一类并返回被跳过的类别名，不让整份备份失败 |
+| 恢复书签 | `restoreBookmarks()` | 按 `time+书名+章节序号+章内位置` 去重，重复导入不会越导越多 |
+| 恢复阅读记录 | `restoreReadRecords()` | 汇总走 `insert`、天粒度走 `insertDetail`、时段**先 id 归零**再 `insertSession`（原 id 跨设备必撞主键） |
+| 恢复 RSS | `restoreRssSources()` | 按 url 跳过已存在 |
+| 设置 | `BACKUP_SETTING_DEFS` + `DefaultBackupDataPort` | 每项显式声明「按数字还是按字符串存」——preferences 的 getNumber/getString 是两套 API，用错只会静默返回默认值，表现为「备份里有、恢复后没生效」 |
+| 范围开关 | `BackupScope` 八类 | 备份页多了 4 行开关；八类全关才拦 |
+
+自查：`node test/backup_v2_test.js` → **83 条断言全过**（v1 兼容 / 十类圆桌 / 坏数据丢弃 /
+去重 / id 归零 / 范围裁剪）。原 `backup_viewmodel_test.js` 里 3 处锁旧口径的断言已同步（八类全关、
+汇总文本、版本号），该文件 97/0。
+
+#### 真机验收步骤（§6.10 专用）
+
+1. **调整分组**：书架长按一本书 → 菜单里应有「调整分组」→ 点开浮层，勾「小说」和另一个分组
+   → 返回书架切到那两个分组 tab，书都在；再点一次「已在组内（点此移出）」→ 该书从该分组消失，
+   另一个分组还在（**验证位掩码只动目标位**）。
+2. **多组共存**：同一本书加进 2 个分组后重启应用，两个分组里都还在。
+3. **备份 v2**：备份页确认多出「书签 / 阅读记录 / RSS 订阅 / 应用设置」4 行开关 →
+   备份一次，打开生成的 JSON 确认有 `bookmarks` / `readRecords` / `readRecordDetails` /
+   `readRecordSessions` / `rssSources` / `settings` 六个键，且 `version` 是 2。
+4. **v1 兼容**：拿一份旧版（v1）备份导入 → 应能正常预览与恢复，不报版本错误。
+5. **阅读记录回灌**：换机/清库后恢复备份 → 阅读统计页（`ReadRecordOverviewPage`）的天粒度
+   记录与恢复前一致。

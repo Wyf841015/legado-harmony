@@ -16,12 +16,15 @@
 import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
 import { AppPrefs, PREF_LAST_BACKUP_AT } from '../utils/AppPrefs';
 
-import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION } from '../backup/BackupManager';
+import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION, BackupSetting } from '../backup/BackupManager';
 import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { BookDao } from '../data/dao/BookDao';
 import { ReplaceRuleDao } from '../data/dao/ReplaceRuleDao';
+import { BookmarkDao } from '../data/dao/BookmarkDao';
+import { ReadRecordDao } from '../data/dao/ReadRecordDao';
+import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 
@@ -50,12 +53,49 @@ const PREF_WD_PASSWORD: string = 'webdavPassword';
 const PREF_WD_BACKUP_REMOTE_DIR: string = 'webdavBackupRemoteDir';
 const PREF_WD_BACKUP_DEVICE_NAME: string = 'webdavBackupDeviceName';
 
+/**
+ * 进备份的应用设置项。
+ *
+ * 为什么要 `numeric` 标记：preferences 的 getNumber / getString 是两套 API，
+ * 用错类型读不到值只会静默返回默认值 —— 表现为「备份里有这一项，恢复后没生效」。
+ * 所以每一项都显式声明它当初是按数字还是按字符串存的。
+ */
+export class BackupSettingDef {
+  key: string = '';
+  numeric: boolean = true;
+
+  constructor(key: string, numeric: boolean) {
+    this.key = key;
+    this.numeric = numeric;
+  }
+}
+
+/** 当前会进备份的设置项（新增设置时记得在这里登记，否则备份里没有它） */
+export const BACKUP_SETTING_DEFS: BackupSettingDef[] = [
+  new BackupSettingDef('readingGoalMinutes', true),
+  new BackupSettingDef('readerPageFlipMode', true),
+  new BackupSettingDef('eyeProtectionOn', true),
+  new BackupSettingDef('eyeProtectionIntensity', true),
+  new BackupSettingDef('eyeProtectionAutoNight', true),
+  new BackupSettingDef('eyeProtectionSchedule', true),
+  new BackupSettingDef('eyeProtectionStart', false),
+  new BackupSettingDef('eyeProtectionEnd', false),
+  new BackupSettingDef('showBottomNav', true),
+  new BackupSettingDef('bottomNavOpacity', true),
+  new BackupSettingDef('setting.other.showBookIntro.b', true),
+];
+
 /** 数据端口：备份采集 + 恢复落库（默认实现委托 BackupManager + 真实 DAO） */
 export interface BackupDataPort {
   collect(): Promise<BackupSnapshot>;
   restoreSources(snap: BackupSnapshot, mode: BookSourceMergeMode): Promise<BookSourceMergeResult>;
   restoreBooks(snap: BackupSnapshot): Promise<number>;
   restoreRules(snap: BackupSnapshot): Promise<number>;
+  /* ── v2：书签 / 阅读记录三表 / RSS / 设置 ── */
+  restoreBookmarks(snap: BackupSnapshot): Promise<number>;
+  restoreReadRecords(snap: BackupSnapshot): Promise<number>;
+  restoreRssSources(snap: BackupSnapshot): Promise<number>;
+  restoreSettings(snap: BackupSnapshot): Promise<number>;
 }
 
 /** 文件端口：备份文本落盘 / 读取（默认实现写 filesDir/backup/） */
@@ -99,10 +139,16 @@ export class BackupScope {
   books: boolean = true;
   bookGroups: boolean = true;
   replaceRules: boolean = true;
+  /* ── v2 新增四类。默认全开：换机后最痛的就是「阅读记录和设置全没了」 ── */
+  bookmarks: boolean = true;
+  readRecords: boolean = true;
+  rssSources: boolean = true;
+  settings: boolean = true;
 
-  /** 四类全关 = 没有可备份的东西，备份前必须拦下 */
+  /** 八类全关 = 没有可备份的东西，备份前必须拦下 */
   isEmpty(): boolean {
-    return !this.bookSources && !this.books && !this.bookGroups && !this.replaceRules;
+    return !this.bookSources && !this.books && !this.bookGroups && !this.replaceRules
+      && !this.bookmarks && !this.readRecords && !this.rssSources && !this.settings;
   }
 
   /** 被排除的类别名（用于「本次已跳过 X」这类如实提示） */
@@ -119,6 +165,18 @@ export class BackupScope {
     }
     if (!this.replaceRules) {
       out.push('替换规则');
+    }
+    if (!this.bookmarks) {
+      out.push('书签');
+    }
+    if (!this.readRecords) {
+      out.push('阅读记录');
+    }
+    if (!this.rssSources) {
+      out.push('RSS 订阅');
+    }
+    if (!this.settings) {
+      out.push('设置');
     }
     return out;
   }
@@ -138,6 +196,12 @@ export function applyBackupScope(snap: BackupSnapshot, scope: BackupScope): Back
   out.books = scope.books ? snap.books : [];
   out.bookGroups = scope.bookGroups ? snap.bookGroups : [];
   out.replaceRules = scope.replaceRules ? snap.replaceRules : [];
+  out.bookmarks = scope.bookmarks ? snap.bookmarks : [];
+  out.readRecords = scope.readRecords ? snap.readRecords : [];
+  out.readRecordDetails = scope.readRecords ? snap.readRecordDetails : [];
+  out.readRecordSessions = scope.readRecords ? snap.readRecordSessions : [];
+  out.rssSources = scope.rssSources ? snap.rssSources : [];
+  out.settings = scope.settings ? snap.settings : [];
   return out;
 }
 
@@ -191,15 +255,24 @@ export class RestoreSummary {
   sourcesSkipped: number = 0;
   booksRestored: number = 0;
   rulesRestored: number = 0;
+  /* ── v2 四类 ── */
+  bookmarksRestored: number = 0;
+  readRecordsRestored: number = 0;
+  rssRestored: number = 0;
+  settingsRestored: number = 0;
   /** 分组只透传不落库（P1 无 DAO），如实标注 */
   groupsNote: string = '';
   isEmpty(): boolean {
     return this.sourcesAdded === 0 && this.sourcesUpdated === 0 && this.sourcesSkipped === 0
-      && this.booksRestored === 0 && this.rulesRestored === 0;
+      && this.booksRestored === 0 && this.rulesRestored === 0
+      && this.bookmarksRestored === 0 && this.readRecordsRestored === 0
+      && this.rssRestored === 0 && this.settingsRestored === 0;
   }
   text(): string {
     return `书源 新增${this.sourcesAdded}/更新${this.sourcesUpdated}/跳过${this.sourcesSkipped}`
-      + ` · 书籍 ${this.booksRestored} · 规则 ${this.rulesRestored}${this.groupsNote}`;
+      + ` · 书籍 ${this.booksRestored} · 规则 ${this.rulesRestored}`
+      + ` · 书签 ${this.bookmarksRestored} · 阅读记录 ${this.readRecordsRestored}`
+      + ` · RSS ${this.rssRestored} · 设置 ${this.settingsRestored}${this.groupsNote}`;
   }
 }
 
@@ -372,6 +445,12 @@ export class BackupViewModel {
       const s: RestoreSummary = summaryFromMerge(merge);
       s.booksRestored = await this.dataPort.restoreBooks(snap);
       s.rulesRestored = await this.dataPort.restoreRules(snap);
+      // v2 四类。顺序放在书籍之后：书签/阅读记录都以书名+作者为业务键，
+      // 书先进库，统计页打开时关联得上。
+      s.bookmarksRestored = await this.dataPort.restoreBookmarks(snap);
+      s.readRecordsRestored = await this.dataPort.restoreReadRecords(snap);
+      s.rssRestored = await this.dataPort.restoreRssSources(snap);
+      s.settingsRestored = await this.dataPort.restoreSettings(snap);
       if (snap.bookGroups.length > 0) {
         s.groupsNote = `（分组 ${snap.bookGroups.length} 个未落库）`;
       }
@@ -628,13 +707,91 @@ export class MemoryBackupFilePort implements BackupFilePort {
 
 /** 默认装配：真实 DAO 落库（页面 import 用；分组无 DAO，恢复侧不落库） */
 export class DefaultBackupDataPort implements BackupDataPort {
+  /**
+   * 设置项读写要 Context（preferences 是应用级沙箱能力）。
+   * 不传就只备份数据类、跳过设置，并在日志口径上如实降级，而不是抛错让整份备份失败。
+   */
+  private ctx: common.Context | null = null;
+
+  constructor(ctx: common.Context | null = null) {
+    this.ctx = ctx;
+  }
+
   async collect(): Promise<BackupSnapshot> {
     const store = await DbProvider.awaitStore();
     const sourceDao: BookSourceDao = new BookSourceDao(store);
     const bookDao: BookDao = new BookDao(store);
     const ruleDao: ReplaceRuleDao = new ReplaceRuleDao(store);
     // 分组实体无 DAO（P1），备份侧传空数组：书分组计数为 0 如实展示
-    return BackupManager.collectFromDaos(sourceDao, bookDao, ruleDao, [], Date.now());
+    const snap: BackupSnapshot =
+      await BackupManager.collectFromDaos(sourceDao, bookDao, ruleDao, [], Date.now());
+    // v2：书签 / 阅读记录三表 / RSS。单表读失败只跳过该表（见 collectExtras 注释）
+    await BackupManager.collectExtras(snap, new BookmarkDao(store),
+      new ReadRecordDao(store), new RssSourceDao(store));
+    // 设置：逐项按声明类型读，读不到就不放进去（不制造「有这一项但值是默认值」的假象）
+    // 用本地常量而不是直接读 this.ctx：ArkTS 严格空检查不会对属性访问做收窄
+    const ctx: common.Context | null = this.ctx;
+    if (ctx !== null) {
+      for (const def of BACKUP_SETTING_DEFS) {
+        const item = new BackupSetting();
+        item.key = def.key;
+        if (def.numeric) {
+          const n: number = await AppPrefs.getNumber(ctx, def.key, 0);
+          item.value = `${n}`;
+        } else {
+          item.value = await AppPrefs.getString(ctx, def.key, '');
+        }
+        snap.settings.push(item);
+      }
+    }
+    return snap;
+  }
+
+  restoreBookmarks(snap: BackupSnapshot): Promise<number> {
+    return this.withStore(async (store): Promise<number> => {
+      return BackupManager.restoreBookmarks(new BookmarkDao(store), snap);
+    });
+  }
+
+  restoreReadRecords(snap: BackupSnapshot): Promise<number> {
+    return this.withStore(async (store): Promise<number> => {
+      return BackupManager.restoreReadRecords(new ReadRecordDao(store), snap);
+    });
+  }
+
+  restoreRssSources(snap: BackupSnapshot): Promise<number> {
+    return this.withStore(async (store): Promise<number> => {
+      return BackupManager.restoreRssSources(new RssSourceDao(store), snap);
+    });
+  }
+
+  /** 恢复设置：按 BACKUP_SETTING_DEFS 的类型写回，未登记的键忽略 */
+  async restoreSettings(snap: BackupSnapshot): Promise<number> {
+    const ctx: common.Context | null = this.ctx;
+    if (ctx === null || snap.settings.length === 0) {
+      return 0;
+    }
+    let wrote: number = 0;
+    for (const item of snap.settings) {
+      let def: BackupSettingDef | null = null;
+      for (const d of BACKUP_SETTING_DEFS) {
+        if (d.key === item.key) {
+          def = d;
+          break;
+        }
+      }
+      if (def === null) {
+        continue;
+      }
+      if (def.numeric) {
+        const n: number = Number.parseInt(item.value, 10);
+        await AppPrefs.setNumber(ctx, def.key, Number.isNaN(n) ? 0 : n);
+      } else {
+        await AppPrefs.setString(ctx, def.key, item.value);
+      }
+      wrote++;
+    }
+    return wrote;
   }
   restoreSources(snap: BackupSnapshot, mode: BookSourceMergeMode): Promise<BookSourceMergeResult> {
     return this.withStore(async (store): Promise<BookSourceMergeResult> => {

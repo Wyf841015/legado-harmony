@@ -257,8 +257,14 @@ check('backupFileTime', '回读时间戳', BVM.backupFileTime('legado_backup_170
   sc.bookSources = false;
   sc.bookGroups = false;
   sc.replaceRules = false;
-  check('BackupScope', '全关时 isEmpty', sc.isEmpty(), true);
-  check('BackupScope', '全关时排除四项', sc.excludedNames().length, 4);
+  // v2 新增四类也要一起关，否则「全关」不成立
+  check('BackupScope', '只关数据类、新增类还开着 → 不算空', sc.isEmpty(), false);
+  sc.bookmarks = false;
+  sc.readRecords = false;
+  sc.rssSources = false;
+  sc.settings = false;
+  check('BackupScope', '八类全关时 isEmpty', sc.isEmpty(), true);
+  check('BackupScope', '全关时排除八项', sc.excludedNames().length, 8);
 
   // applyBackupScope：按范围裁剪，且不改入参
   const snap = new SnapshotStub();
@@ -334,7 +340,8 @@ check('formatBackupTime', '0 → 未知时间', BVM.formatBackupTime(0), '未知
   check('summaryFromMerge', 'inserted 映射', s.sourcesAdded, 3);
   check('summaryFromMerge', 'updated 映射', s.sourcesUpdated, 2);
   check('summaryFromMerge', 'skipped 映射', s.sourcesSkipped, 1);
-  check('summaryFromMerge', '汇总文本', s.text(), '书源 新增3/更新2/跳过1 · 书籍 0 · 规则 0');
+  check('summaryFromMerge', '汇总文本', s.text(),
+    '书源 新增3/更新2/跳过1 · 书籍 0 · 规则 0 · 书签 0 · 阅读记录 0 · RSS 0 · 设置 0');
 }
 
 /* ═══ Fake 端口 ═══ */
@@ -347,6 +354,10 @@ class FakeDataPort {
       duplicated: 0, duplicateDropped: 0, failed: 0 };
     this.booksRestored = 4;
     this.rulesRestored = 5;
+    this.bookmarksRestored = 7;
+    this.readRecordsRestored = 8;
+    this.rssRestored = 9;
+    this.settingsRestored = 10;
   }
   async collect() {
     this.calls.push('collect');
@@ -363,6 +374,23 @@ class FakeDataPort {
   async restoreRules(snap) {
     this.calls.push('restoreRules');
     return this.rulesRestored;
+  }
+  /* v2 四类（接口扩了，假端口必须跟上，否则 restore() 会走进 catch 分支） */
+  async restoreBookmarks(snap) {
+    this.calls.push('restoreBookmarks');
+    return this.bookmarksRestored;
+  }
+  async restoreReadRecords(snap) {
+    this.calls.push('restoreReadRecords');
+    return this.readRecordsRestored;
+  }
+  async restoreRssSources(snap) {
+    this.calls.push('restoreRssSources');
+    return this.rssRestored;
+  }
+  async restoreSettings(snap) {
+    this.calls.push('restoreSettings');
+    return this.settingsRestored;
   }
 }
 
@@ -434,7 +462,9 @@ function makeSnapshot(nSources, nBooks, nGroups, nRules, createdAt) {
 
     await vm.previewBackup('backup/' + saved);
     check('preview', 'previewOk', vm.previewOk, true);
-    check('preview', '版本', vm.previewVersion, 1);
+    // 注意：本文件的 backup/BackupManager 是**类型桩**，序列化出来的 version 由桩决定（恒为 1）。
+    // 真格式版本（v1 老文件兼容、v2 结构、圆桌）由 backup_v2_test.js 用真源码覆盖。
+    check('preview', '版本（桩）', vm.previewVersion, 1);
     checkTrue('preview', 'describe 非空', vm.previewDescribe.length > 0);
     check('preview', '无校验错误', vm.previewError, '');
     check('canRestore', '预览通过可恢复', vm.canRestore(), true);
@@ -443,10 +473,20 @@ function makeSnapshot(nSources, nBooks, nGroups, nRules, createdAt) {
     checkTrue('restore', '发起 restoreSources', port.calls.some((c) => c[0] === 'restoreSources'));
     checkTrue('restore', '发起 restoreBooks', port.calls.some((c) => c === 'restoreBooks'));
     checkTrue('restore', '发起 restoreRules', port.calls.some((c) => c === 'restoreRules'));
+    checkTrue('restore', '发起 restoreBookmarks', port.calls.some((c) => c === 'restoreBookmarks'));
+    checkTrue('restore', '发起 restoreReadRecords', port.calls.some((c) => c === 'restoreReadRecords'));
+    checkTrue('restore', '发起 restoreRssSources', port.calls.some((c) => c === 'restoreRssSources'));
+    checkTrue('restore', '发起 restoreSettings', port.calls.some((c) => c === 'restoreSettings'));
     checkTrue('restore', '合并模式透传', port.calls.some((c) => c[0] === 'restoreSources' && c[1] === 0));
     check('restore', '汇总书源', vm.summary.sourcesAdded, 2);
     check('restore', '汇总书籍', vm.summary.booksRestored, 4);
     check('restore', '汇总规则', vm.summary.rulesRestored, 5);
+    check('restore', '汇总书签', vm.summary.bookmarksRestored, 7);
+    check('restore', '汇总阅读记录', vm.summary.readRecordsRestored, 8);
+    check('restore', '汇总 RSS', vm.summary.rssRestored, 9);
+    check('restore', '汇总设置', vm.summary.settingsRestored, 10);
+    checkContains('restore', '汇总文本含书签', vm.summary.text(), '书签 7');
+    checkContains('restore', '汇总文本含设置', vm.summary.text(), '设置 10');
     checkContains('restore', '分组未落库标注', vm.summary.groupsNote, '分组 2 个未落库');
     checkContains('restore', '汇总文本', vm.summary.text(), '书源 新增2/更新1/跳过1 · 书籍 4 · 规则 5');
     check('restore', 'toast 完成', vm.toastText, '恢复完成');

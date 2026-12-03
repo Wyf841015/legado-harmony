@@ -26,6 +26,14 @@ import { http } from '@kit.NetworkKit';
 import { BookSource } from '../core/BookSource';
 import { Book } from '../core/Book';
 import { BookGroup } from '../core/BookGroup';
+import { Bookmark } from '../core/Bookmark';
+import { ReadRecord } from '../core/ReadRecord';
+import { ReadRecordSession } from '../core/ReadRecordSession';
+import { RssSource } from '../core/RssSource';
+import { BookmarkDao } from '../data/dao/BookmarkDao';
+import { ReadRecordDao, ReadRecordDetailRow } from '../data/dao/ReadRecordDao';
+import { RssSourceDao } from '../data/dao/RssSourceDao';
+import { rssSourceToObject, rssSourceFromObject } from './RssSourceIO';
 import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { BookDao } from '../data/dao/BookDao';
@@ -40,8 +48,14 @@ import { Codec } from '../utils/Codec';
 
 // ─────────────────────────── 常量 ───────────────────────────
 
-/** 备份格式版本。改结构必须 +1 并在 migrate 里加一条升级路径 */
-export const BACKUP_VERSION: number = 1;
+/**
+ * 备份格式版本。改结构必须 +1 并在 migrate 里加一条升级路径。
+ *
+ * v1：书源 / 书架 / 分组 / 替换规则
+ * v2：+ 书签 / 阅读记录（readRecord + readRecordDetail + readRecordSession）/ RSS 订阅源 / 应用设置
+ *     —— v1 文件仍可导入（缺的键按空数组处理，见 readPayload）
+ */
+export const BACKUP_VERSION: number = 2;
 
 /** 备份文件里记录的程序标识，用于导入时判断「这是不是我们的备份」 */
 export const BACKUP_APP_NAME: string = 'legado-harmony';
@@ -74,11 +88,162 @@ const DAV_PROPFIND_BODY: string =
 // ─────────────────────────── 快照模型 ───────────────────────────
 
 /** 各类条数 */
+/* ═══════════ v2 新增类别的序列化（逐字段搬运，禁止整对象透传） ═══════════ */
+
+/**
+ * 一条应用设置（key / value 均为字符串）。
+ *
+ * preferences 的实际读写由调用方负责（要 Context），本文件只负责把它们
+ * 搬进备份 JSON —— 这样 BackupManager 仍然是纯数据层，可被 Node 单测覆盖。
+ */
+export class BackupSetting {
+  key: string = '';
+
+  value: string = '';
+}
+
+/** Bookmark → 普通对象 */
+export function bookmarkToObject(m: Bookmark): Record<string, ESObject> {
+  const out: Record<string, ESObject> = {
+    'time': m.time,
+    'bookName': m.bookName,
+    'bookAuthor': m.bookAuthor,
+    'bookUrl': m.bookUrl,
+    'chapterIndex': m.chapterIndex,
+    'chapterPos': m.chapterPos,
+    'chapterName': m.chapterName,
+    'bookText': m.bookText,
+    'content': m.content
+  };
+  return out;
+}
+
+/** 普通对象 → Bookmark（缺字段回落默认值，坏数据不抛） */
+export function bookmarkFromObject(obj: Record<string, ESObject>): Bookmark {
+  const m = new Bookmark();
+  m.time = JsonUtils.getInt(obj, 'time', 0);
+  m.bookName = JsonUtils.getString(obj, 'bookName', '');
+  m.bookAuthor = JsonUtils.getString(obj, 'bookAuthor', '');
+  m.bookUrl = JsonUtils.getString(obj, 'bookUrl', '');
+  m.chapterIndex = JsonUtils.getInt(obj, 'chapterIndex', 0);
+  m.chapterPos = JsonUtils.getInt(obj, 'chapterPos', 0);
+  m.chapterName = JsonUtils.getString(obj, 'chapterName', '');
+  m.bookText = JsonUtils.getString(obj, 'bookText', '');
+  m.content = JsonUtils.getString(obj, 'content', '');
+  return m;
+}
+
+/** ReadRecord（设备×书 汇总）→ 普通对象 */
+export function readRecordToObject(r: ReadRecord): Record<string, ESObject> {
+  const out: Record<string, ESObject> = {
+    'deviceId': r.deviceId,
+    'bookName': r.bookName,
+    'bookAuthor': r.bookAuthor,
+    'readTime': r.readTime,
+    'lastRead': r.lastRead
+  };
+  return out;
+}
+
+/** 普通对象 → ReadRecord */
+export function readRecordFromObject(obj: Record<string, ESObject>): ReadRecord {
+  const r = new ReadRecord();
+  r.deviceId = JsonUtils.getString(obj, 'deviceId', '');
+  r.bookName = JsonUtils.getString(obj, 'bookName', '');
+  r.bookAuthor = JsonUtils.getString(obj, 'bookAuthor', '');
+  r.readTime = JsonUtils.getInt(obj, 'readTime', 0);
+  r.lastRead = JsonUtils.getInt(obj, 'lastRead', 0);
+  return r;
+}
+
+/** readRecordDetail（天粒度）→ 普通对象 */
+export function readRecordDetailToObject(d: ReadRecordDetailRow): Record<string, ESObject> {
+  const out: Record<string, ESObject> = {
+    'deviceId': d.deviceId,
+    'bookName': d.bookName,
+    'bookAuthor': d.bookAuthor,
+    'date': d.date,
+    'readTime': d.readTime,
+    'readWords': d.readWords,
+    'firstReadTime': d.firstReadTime,
+    'lastReadTime': d.lastReadTime
+  };
+  return out;
+}
+
+/** 普通对象 → ReadRecordDetailRow */
+export function readRecordDetailFromObject(obj: Record<string, ESObject>): ReadRecordDetailRow {
+  const d = new ReadRecordDetailRow();
+  d.deviceId = JsonUtils.getString(obj, 'deviceId', '');
+  d.bookName = JsonUtils.getString(obj, 'bookName', '');
+  d.bookAuthor = JsonUtils.getString(obj, 'bookAuthor', '');
+  d.date = JsonUtils.getString(obj, 'date', '');
+  d.readTime = JsonUtils.getInt(obj, 'readTime', 0);
+  d.readWords = JsonUtils.getInt(obj, 'readWords', 0);
+  d.firstReadTime = JsonUtils.getInt(obj, 'firstReadTime', 0);
+  d.lastReadTime = JsonUtils.getInt(obj, 'lastReadTime', 0);
+  return d;
+}
+
+/** readRecordSession（时段明细）→ 普通对象。id 也带上：同设备回放时可原样还原 */
+export function readRecordSessionToObject(s: ReadRecordSession): Record<string, ESObject> {
+  const out: Record<string, ESObject> = {
+    'id': s.id,
+    'deviceId': s.deviceId,
+    'bookName': s.bookName,
+    'bookAuthor': s.bookAuthor,
+    'bookUrl': s.bookUrl,
+    'startTime': s.startTime,
+    'endTime': s.endTime,
+    'words': s.words
+  };
+  return out;
+}
+
+/** 普通对象 → ReadRecordSession */
+export function readRecordSessionFromObject(obj: Record<string, ESObject>): ReadRecordSession {
+  const s = new ReadRecordSession();
+  s.id = JsonUtils.getInt(obj, 'id', 0);
+  s.deviceId = JsonUtils.getString(obj, 'deviceId', '');
+  s.bookName = JsonUtils.getString(obj, 'bookName', '');
+  s.bookAuthor = JsonUtils.getString(obj, 'bookAuthor', '');
+  s.bookUrl = JsonUtils.getString(obj, 'bookUrl', '');
+  s.startTime = JsonUtils.getInt(obj, 'startTime', 0);
+  s.endTime = JsonUtils.getInt(obj, 'endTime', 0);
+  s.words = JsonUtils.getInt(obj, 'words', 0);
+  return s;
+}
+
+/** 一条设置 → 普通对象 */
+export function settingToObject(s: BackupSetting): Record<string, ESObject> {
+  const out: Record<string, ESObject> = { 'key': s.key, 'value': s.value };
+  return out;
+}
+
+/** 普通对象 → 一条设置（key 为空直接丢弃，返回 null） */
+export function settingFromObject(obj: Record<string, ESObject>): BackupSetting | null {
+  const key: string = JsonUtils.getString(obj, 'key', '');
+  if (key.length === 0) {
+    return null;
+  }
+  const s = new BackupSetting();
+  s.key = key;
+  s.value = JsonUtils.getString(obj, 'value', '');
+  return s;
+}
+
 export interface BackupCounts {
   bookSources: number;
   books: number;
   bookGroups: number;
   replaceRules: number;
+  /* ── v2 新增 ── */
+  bookmarks: number;
+  readRecords: number;
+  readRecordDetails: number;
+  readRecordSessions: number;
+  rssSources: number;
+  settings: number;
 }
 
 /**
@@ -104,27 +269,54 @@ export class BackupSnapshot {
   /** 替换净化规则 */
   replaceRules: ReplaceRuleRow[] = [];
 
+  /* ── v2 新增字段。旧 v1 文件导入时保持空数组，不报错 ── */
+
+  /** 书签 */
+  bookmarks: Bookmark[] = [];
+
+  /** 阅读记录：设备 × 书 汇总（readRecord 表） */
+  readRecords: ReadRecord[] = [];
+
+  /** 阅读记录：天粒度（readRecordDetail 表，阅读统计页依赖） */
+  readRecordDetails: ReadRecordDetailRow[] = [];
+
+  /** 阅读记录：时段明细（readRecordSession 表） */
+  readRecordSessions: ReadRecordSession[] = [];
+
+  /** RSS 订阅源 */
+  rssSources: RssSource[] = [];
+
+  /** 应用设置（key/value） */
+  settings: BackupSetting[] = [];
+
   /** 各类条数 */
   counts(): BackupCounts {
     const c: BackupCounts = {
       bookSources: this.bookSources.length,
       books: this.books.length,
       bookGroups: this.bookGroups.length,
-      replaceRules: this.replaceRules.length
+      replaceRules: this.replaceRules.length,
+      bookmarks: this.bookmarks.length,
+      readRecords: this.readRecords.length,
+      readRecordDetails: this.readRecordDetails.length,
+      readRecordSessions: this.readRecordSessions.length,
+      rssSources: this.rssSources.length,
+      settings: this.settings.length
     };
     return c;
   }
 
-  /** 四类全空 */
+  /** 十类全空 */
   isEmpty(): boolean {
-    return this.bookSources.length === 0 && this.books.length === 0
-      && this.bookGroups.length === 0 && this.replaceRules.length === 0;
+    return this.totalCount() === 0;
   }
 
-  /** 总条数 */
+  /** 总条数（阅读记录三表分开计数：它们本来就是三张表） */
   totalCount(): number {
     return this.bookSources.length + this.books.length
-      + this.bookGroups.length + this.replaceRules.length;
+      + this.bookGroups.length + this.replaceRules.length
+      + this.bookmarks.length + this.readRecords.length + this.readRecordDetails.length
+      + this.readRecordSessions.length + this.rssSources.length + this.settings.length;
   }
 }
 
@@ -365,11 +557,41 @@ export class BackupManager {
     for (let i = 0; i < snap.replaceRules.length; i++) {
       ruleArr.push(replaceRuleToObject(snap.replaceRules[i]) as ESObject);
     }
+    const markArr: ESObject[] = [];
+    for (let i = 0; i < snap.bookmarks.length; i++) {
+      markArr.push(bookmarkToObject(snap.bookmarks[i]) as ESObject);
+    }
+    const rrArr: ESObject[] = [];
+    for (let i = 0; i < snap.readRecords.length; i++) {
+      rrArr.push(readRecordToObject(snap.readRecords[i]) as ESObject);
+    }
+    const rdArr: ESObject[] = [];
+    for (let i = 0; i < snap.readRecordDetails.length; i++) {
+      rdArr.push(readRecordDetailToObject(snap.readRecordDetails[i]) as ESObject);
+    }
+    const rsArr: ESObject[] = [];
+    for (let i = 0; i < snap.readRecordSessions.length; i++) {
+      rsArr.push(readRecordSessionToObject(snap.readRecordSessions[i]) as ESObject);
+    }
+    const rssArr: ESObject[] = [];
+    for (let i = 0; i < snap.rssSources.length; i++) {
+      rssArr.push(rssSourceToObject(snap.rssSources[i]) as ESObject);
+    }
+    const setArr: ESObject[] = [];
+    for (let i = 0; i < snap.settings.length; i++) {
+      setArr.push(settingToObject(snap.settings[i]) as ESObject);
+    }
     const counts: Record<string, ESObject> = {
       'bookSources': snap.bookSources.length,
       'books': snap.books.length,
       'bookGroups': snap.bookGroups.length,
-      'replaceRules': snap.replaceRules.length
+      'replaceRules': snap.replaceRules.length,
+      'bookmarks': snap.bookmarks.length,
+      'readRecords': snap.readRecords.length,
+      'readRecordDetails': snap.readRecordDetails.length,
+      'readRecordSessions': snap.readRecordSessions.length,
+      'rssSources': snap.rssSources.length,
+      'settings': snap.settings.length
     };
     const root: Record<string, ESObject> = {
       'version': snap.version,
@@ -379,7 +601,13 @@ export class BackupManager {
       'bookSources': sourceArr,
       'books': bookArr,
       'bookGroups': groupArr,
-      'replaceRules': ruleArr
+      'replaceRules': ruleArr,
+      'bookmarks': markArr,
+      'readRecords': rrArr,
+      'readRecordDetails': rdArr,
+      'readRecordSessions': rsArr,
+      'rssSources': rssArr,
+      'settings': setArr
     };
     return JsonUtils.stringifyPretty(root, pretty ? 2 : 0);
   }
@@ -432,8 +660,12 @@ export class BackupManager {
     switch (fromVersion) {
       case BACKUP_VERSION:
         return root;
+      case 1:
+        // v1 → v2：只是**多**了六个键，v1 本来就缺，readPayload 按空数组处理，
+        // 所以这里原样返回即可。绝不能在迁移里补默认值 —— 补了就把「文件里本来没有」
+        // 和「文件里就是空」搞混，以后想区分是不是旧备份就没法区分了。
+        return root;
       default:
-        // 低于当前版本但 >= 1 的旧版本：目前没有旧格式，直接给 null 让调用方报错
         return null;
     }
   }
@@ -491,6 +723,94 @@ export class BackupManager {
           continue;
         }
         snap.replaceRules.push(replaceRuleFromObject(item as Record<string, ESObject>));
+      }
+    }
+
+    /* ── v2 六个新键：v1 文件里不存在，getArray 返回 null 就跳过 ── */
+    const markArr: ESObject[] | null = JsonUtils.getArray(root, 'bookmarks');
+    if (markArr !== null) {
+      for (let i = 0; i < markArr.length; i++) {
+        const item: ESObject = markArr[i];
+        if (!JsonUtils.isPlainObject(item)) {
+          continue;
+        }
+        const mark: Bookmark = bookmarkFromObject(item as Record<string, ESObject>);
+        // 没有书名的书签在书签页根本显示不出来，直接丢
+        if (mark.bookName.length > 0) {
+          snap.bookmarks.push(mark);
+        }
+      }
+    }
+
+    const rrArr: ESObject[] | null = JsonUtils.getArray(root, 'readRecords');
+    if (rrArr !== null) {
+      for (let i = 0; i < rrArr.length; i++) {
+        const item: ESObject = rrArr[i];
+        if (!JsonUtils.isPlainObject(item)) {
+          continue;
+        }
+        const rec: ReadRecord = readRecordFromObject(item as Record<string, ESObject>);
+        if (rec.bookName.length > 0) {
+          snap.readRecords.push(rec);
+        }
+      }
+    }
+
+    const rdArr: ESObject[] | null = JsonUtils.getArray(root, 'readRecordDetails');
+    if (rdArr !== null) {
+      for (let i = 0; i < rdArr.length; i++) {
+        const item: ESObject = rdArr[i];
+        if (!JsonUtils.isPlainObject(item)) {
+          continue;
+        }
+        const row: ReadRecordDetailRow = readRecordDetailFromObject(item as Record<string, ESObject>);
+        // 联合主键里有 date，空 date 的行落库会互相覆盖
+        if (row.bookName.length > 0 && row.date.length > 0) {
+          snap.readRecordDetails.push(row);
+        }
+      }
+    }
+
+    const rsArr: ESObject[] | null = JsonUtils.getArray(root, 'readRecordSessions');
+    if (rsArr !== null) {
+      for (let i = 0; i < rsArr.length; i++) {
+        const item: ESObject = rsArr[i];
+        if (!JsonUtils.isPlainObject(item)) {
+          continue;
+        }
+        const session: ReadRecordSession =
+          readRecordSessionFromObject(item as Record<string, ESObject>);
+        if (session.bookName.length > 0 && session.endTime > 0) {
+          snap.readRecordSessions.push(session);
+        }
+      }
+    }
+
+    const rssArr: ESObject[] | null = JsonUtils.getArray(root, 'rssSources');
+    if (rssArr !== null) {
+      for (let i = 0; i < rssArr.length; i++) {
+        const item: ESObject = rssArr[i];
+        if (!JsonUtils.isPlainObject(item)) {
+          continue;
+        }
+        const src: RssSource | null = rssSourceFromObject(item as Record<string, ESObject>);
+        if (src !== null) {
+          snap.rssSources.push(src);
+        }
+      }
+    }
+
+    const setArr: ESObject[] | null = JsonUtils.getArray(root, 'settings');
+    if (setArr !== null) {
+      for (let i = 0; i < setArr.length; i++) {
+        const item: ESObject = setArr[i];
+        if (!JsonUtils.isPlainObject(item)) {
+          continue;
+        }
+        const setting: BackupSetting | null = settingFromObject(item as Record<string, ESObject>);
+        if (setting !== null) {
+          snap.settings.push(setting);
+        }
       }
     }
     return snap;
@@ -572,6 +892,114 @@ export class BackupManager {
     return ids.length;
   }
 
+  /* ── v2：书签 / 阅读记录 / RSS 的采集与恢复 ── */
+
+  /**
+   * 把 v2 的四类数据采进快照（设置由调用方从 preferences 读好后写 snap.settings）。
+   *
+   * 每一类单独 try/catch：老库可能没有某张表（升级过程中建的库），
+   * 一张表读失败不能让整份备份失败 —— 少一类比整份没有强。
+   * 失败原因不上抛但也不吞：返回被跳过的类别名，调用方可以提示用户。
+   */
+  static async collectExtras(snap: BackupSnapshot, bookmarkDao: BookmarkDao,
+    readRecordDao: ReadRecordDao, rssSourceDao: RssSourceDao): Promise<string[]> {
+    const skipped: string[] = [];
+    try {
+      snap.bookmarks = await bookmarkDao.all();
+    } catch (e) {
+      skipped.push('书签');
+    }
+    try {
+      snap.readRecords = await readRecordDao.all();
+    } catch (e) {
+      skipped.push('阅读记录');
+    }
+    try {
+      snap.readRecordDetails = await readRecordDao.allDetail();
+    } catch (e) {
+      skipped.push('阅读统计');
+    }
+    try {
+      snap.readRecordSessions = await readRecordDao.allSession();
+    } catch (e) {
+      skipped.push('阅读时段');
+    }
+    try {
+      snap.rssSources = await rssSourceDao.allSources();
+    } catch (e) {
+      skipped.push('RSS 订阅');
+    }
+    return skipped;
+  }
+
+  /** 恢复书签（按 time+书名+章节去重，重复导入不会越导越多） */
+  static async restoreBookmarks(dao: BookmarkDao, snap: BackupSnapshot): Promise<number> {
+    if (snap.bookmarks.length === 0) {
+      return 0;
+    }
+    const existing: Bookmark[] = await dao.all();
+    const seen: Set<string> = new Set<string>();
+    for (const m of existing) {
+      seen.add(`${m.time}|${m.bookName}|${m.chapterIndex}|${m.chapterPos}`);
+    }
+    const fresh: Bookmark[] = [];
+    for (const m of snap.bookmarks) {
+      const key: string = `${m.time}|${m.bookName}|${m.chapterIndex}|${m.chapterPos}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        fresh.push(m);
+      }
+    }
+    if (fresh.length > 0) {
+      await dao.insert(...fresh);
+    }
+    return fresh.length;
+  }
+
+  /**
+   * 恢复阅读记录（三张表）。
+   * 汇总表按 (deviceId, bookName, bookAuthor) 覆盖写；天粒度按 (四字段联合主键) 覆盖写；
+   * 时段明细**重置 id 后插入**，避免与库里已有 id 撞主键。
+   *
+   * 返回三张表实际写入的条数之和。
+   */
+  static async restoreReadRecords(dao: ReadRecordDao, snap: BackupSnapshot): Promise<number> {
+    let wrote: number = 0;
+    if (snap.readRecords.length > 0) {
+      await dao.insert(...snap.readRecords);
+      wrote += snap.readRecords.length;
+    }
+    for (const row of snap.readRecordDetails) {
+      await dao.insertDetail(row);
+      wrote++;
+    }
+    for (const session of snap.readRecordSessions) {
+      // 原 id 只用于同设备回放，跨设备会撞主键：归零交给库自增
+      session.id = 0;
+      await dao.insertSession(session);
+      wrote++;
+    }
+    return wrote;
+  }
+
+  /** 恢复 RSS 订阅源（按 url 去重） */
+  static async restoreRssSources(dao: RssSourceDao, snap: BackupSnapshot): Promise<number> {
+    if (snap.rssSources.length === 0) {
+      return 0;
+    }
+    const fresh: RssSource[] = [];
+    for (const src of snap.rssSources) {
+      const has: boolean = await dao.has(src.sourceUrl);
+      if (!has) {
+        fresh.push(src);
+      }
+    }
+    if (fresh.length > 0) {
+      await dao.insert(...fresh);
+    }
+    return fresh.length;
+  }
+
   /** 分组恢复：本层只给出数据，落库由调用方（暂无 BookGroupDao） */
   static groupsToRestore(snap: BackupSnapshot): BookGroup[] {
     return snap.bookGroups;
@@ -582,7 +1010,9 @@ export class BackupManager {
   /** 一句话概述备份内容 */
   static describe(snap: BackupSnapshot): string {
     const c: BackupCounts = snap.counts();
-    return `书源 ${c.bookSources} 个 / 书籍 ${c.books} 本 / 分组 ${c.bookGroups} 个 / 替换规则 ${c.replaceRules} 条`;
+    return `书源 ${c.bookSources} 个 / 书籍 ${c.books} 本 / 分组 ${c.bookGroups} 个 / 替换规则 ${c.replaceRules} 条`
+      + ` / 书签 ${c.bookmarks} 条 / 阅读记录 ${c.readRecords} 条（天粒度 ${c.readRecordDetails}、时段 ${c.readRecordSessions}）`
+      + ` / RSS ${c.rssSources} 个 / 设置 ${c.settings} 项`;
   }
 }
 
