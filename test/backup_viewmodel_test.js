@@ -126,6 +126,19 @@ const BACKUP_MANAGER_STUB = {
   BackupSnapshot: SnapshotStub,
   BackupParseResult: null,
   BackupManager: {
+    /**
+     * 与真实现同口径：连字符前缀 + 版本 + 可选设备名 + 时间戳。
+     * WebDAV 上传现在走这个方法（不再用本地下划线命名），桩里必须跟着实现，
+     * 否则 VM 调用会抛 undefined is not a function，被 try/catch 吞成「上传失败」。
+     */
+    defaultFileName: (at, deviceName) => {
+      const d = new Date(at > 0 ? at : Date.now());
+      const pad = (n) => (n < 10 ? `0${n}` : `${n}`);
+      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
+        + `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      const dev = (deviceName || '').trim();
+      return `legado-backup${dev.length > 0 ? '-' + dev : ''}-v1-${stamp}.json`;
+    },
     serialize: (snap, pretty) => JSON.stringify(snap, null, pretty ? 2 : 0),
     parse: (text) => {
       try {
@@ -600,9 +613,13 @@ class FakeWebDavPort {
     check('webdav-check', '列表 1 个', vm.wdBackups.length, 1);
     await vm.webDavBackup(1700000000000);
     checkTrue('webdav-backup', '上传发起', wd.uploads.length === 1);
-    check('webdav-backup', '文件名复用本地命名', wd.uploads[0], 'legado_backup_1700000000000.json');
-    check('webdav-backup', 'toast 已上传', vm.toastText, '已上传 legado_backup_1700000000000.json');
-    await vm.webDavPullPreview('legado_backup_1700000000000.json');
+    // 以前这里断言的是「复用本地命名 legado_backup_<ts>.json」——那正是 bug：
+    // 远端列表按 legado-backup 前缀筛选，下划线名字永远列不出来。
+    // 现在上传走 BackupManager.defaultFileName（连字符 + 版本 + 设备名）。
+    check('webdav-backup', '上传名走远端口径', /^legado-backup(-[^-]+)?-v\d+-\d{8}-\d{6}\.json$/.test(wd.uploads[0]), true);
+    check('webdav-backup', 'toast 已上传', vm.toastText, `已上传 ${wd.uploads[0]}`);
+    // 拉取用的文件名必须跟着上传名走（以前写死下划线名，正好掩盖了命名不一致的问题）
+    await vm.webDavPullPreview(wd.uploads[0]);
     check('webdav-pull', '预览成功', vm.previewOk, true);
     check('webdav-pull', '可进入恢复', vm.canRestore(), true);
   }
