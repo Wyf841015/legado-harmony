@@ -105,6 +105,8 @@ export struct HomePage {
   /** 错误详情对话框文本（'' = 关闭） */
   @State private errorDetail: string = '';
   /** 备份/恢复进行到哪一步了（VM 通过回调上报） */
+  /** 恢复结果明细（恢复成功后弹，别只给一句 toast） */
+  @State private resultDetail: string = '';
   @State private progressText: string = '';
   /** 已经等了多久（秒）。有秒数用户才判断得出「在跑」还是「卡死了」 */
   @State private progressElapsed: number = 0;
@@ -285,7 +287,9 @@ export struct HomePage {
         this.progressOverlay()
       }
 
-      if (this.errorDetail.length > 0) {
+      if (this.resultDetail.length > 0) {
+        this.resultDetailOverlay()
+      } else if (this.errorDetail.length > 0) {
         this.errorDetailOverlay()
       } else if (this.restoreConfirmName.length > 0) {
         this.restoreConfirmOverlay()
@@ -1103,7 +1107,14 @@ export struct HomePage {
         this.errorDetail = this.bvm.errorText;
         return;
       }
-      ToastHelper.short(this.bvm.toastText.length > 0 ? this.bvm.toastText : '恢复完成');
+      // 恢复是不可逆操作，结果必须逐类列出来（书源新增/更新/跳过、书架、书签…），
+      // 原来这里只有一句 '恢复完成'，用户没法确认到底进去了多少。
+      const detail: string = this.bvm.summary !== null ? this.bvm.summary.text() : '';
+      if (detail.length > 0) {
+        this.resultDetail = detail;
+      } else {
+        ToastHelper.short(this.bvm.toastText.length > 0 ? this.bvm.toastText : '恢复完成');
+      }
       this.vm.loadPrefs(getContext(this) as common.UIAbilityContext)
         .then(() => this.vm.refresh()).then(() => this.syncStats()).catch((): void => {});
     }).catch((raw: ESObject): void => {
@@ -1265,6 +1276,68 @@ export struct HomePage {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .backgroundColor($r('app.color.scrim'))
+  }
+
+  @Builder
+  resultDetailOverlay() {
+    Column() {
+      Column() {
+        Text('恢复完成')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Scroll() {
+          Text(this.resultDetail)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+        }
+        .constraintSize({ maxHeight: 240 })
+        .width('100%')
+        .margin({ bottom: 16 })
+        Row() {
+          Text('关闭')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onSurfaceVariant)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => {
+              this.resultDetail = '';
+            })
+          Text('复制')
+            .fontSize(HMOS_FONT_BODY_L)
+            .fontColor(this.colors.onPrimary)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(this.colors.primary)
+            .margin({ left: 12 })
+            .onClick((): void => {
+              pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
+                this.resultDetail)).then((): void => {
+                ToastHelper.short('已复制');
+              }).catch((): void => {
+                ToastHelper.short('复制失败');
+              });
+            })
+        }
+        .width('100%')
+      }
+      .width('82%')
+      .padding(HMOS_MARGIN_SIDE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
+    .onClick((): void => {
+      this.resultDetail = '';
+    })
   }
 
   @Builder
