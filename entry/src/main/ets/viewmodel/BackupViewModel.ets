@@ -487,6 +487,39 @@ export class BackupViewModel {
     this.webDavPort = port;
   }
 
+  /** 当前进行中的 preferences 加载（页面与按钮可能同时要它，避免读两遍） */
+  private prefsLoadPromise: Promise<void> | null = null;
+
+  /**
+   * 确保已保存的 WebDAV 设置已经读进内存。
+   *
+   * 为什么需要它：页面 `aboutToAppear` 里调 `loadWebDavPrefs()` 只能 fire-and-forget
+   * （生命周期函数不能 await），而它内部要 await preferences 打开文件。
+   * 用户从首页点「备份」往往比这个异步快 —— 那时 `wdBaseUrl` 还是空串，
+   * `webDavFormError()` 就报「请填写服务器地址」，看起来像「设置没保存」。
+   *
+   * 所以凡是依赖地址/账号的入口，动手前都先 await 这里：内存里已有值就直接返回，
+   * 没有才真去读一次。任何入口（首页卡片、备份页按钮、重启后直接点）都不会再踩这个时间差。
+   */
+  async ensureWebDavPrefsLoaded(): Promise<void> {
+    if (this.prefsCtx === null) {
+      return;
+    }
+    if (this.wdBaseUrl.trim().length > 0) {
+      return;
+    }
+    if (this.prefsLoadPromise !== null) {
+      await this.prefsLoadPromise;
+      return;
+    }
+    this.prefsLoadPromise = this.loadWebDavPrefs();
+    try {
+      await this.prefsLoadPromise;
+    } finally {
+      this.prefsLoadPromise = null;
+    }
+  }
+
   /** 读回上次保存的 WebDAV 连接信息（含密码，密码处理口径见文件头的键名注释） */
   async loadWebDavPrefs(): Promise<void> {
     if (this.prefsCtx === null) {
@@ -558,6 +591,8 @@ export class BackupViewModel {
 
   /** 测试连接 + 拉备份列表（一次完成，列表为空也视为连通） */
   async webDavCheck(): Promise<void> {
+    // 先用已保存的连接信息兜底，否则「刚进页面立刻点连接」会误报没填地址
+    await this.ensureWebDavPrefsLoaded();
     const formError: string = this.webDavFormError();
     if (formError.length > 0) {
       this.wdLastError = formError;
@@ -615,6 +650,8 @@ export class BackupViewModel {
   }
 
   async webDavBackup(nowMs: number): Promise<void> {
+    // 同 webDavCheck：首页点「备份」时页面刚创建，设置可能还没读回来
+    await this.ensureWebDavPrefsLoaded();
     const formError: string = this.webDavFormError();
     if (formError.length > 0) {
       this.toastText = formError;
@@ -641,7 +678,10 @@ export class BackupViewModel {
         return;
       }
       const cfg: WebDavConfig = this.webDavConfig();
-      const name: string = backupFileName(nowMs);
+      // 远端文件名必须走 BackupManager 的口径（连字符 + 版本 + 设备名）：
+      // 早先这里用本地的 backupFileName()（下划线、无设备名），
+      // 而远端列表按 BACKUP_FILE_PREFIX 筛选，传上去的文件永远列不出来。
+      const name: string = BackupManager.defaultFileName(nowMs, this.wdDeviceName);
       const result: WebDavResult = await this.webDavPort.uploadSnapshot(cfg, name, snap);
       if (!result.ok) {
         this.wdLastError = `上传失败：${result.message}`;

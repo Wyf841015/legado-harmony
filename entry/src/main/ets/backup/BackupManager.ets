@@ -1183,6 +1183,24 @@ export function parsePropfindBody(xml: string): WebDavEntry[] {
  * （@since 23，官方注释就是为 WebDAV 扩展协议准备的）能直接发自定义方法。
  * 所以本类自己拿 http.createHttp() 发请求，其余（限流/cookie/编码探测）WebDAV 用不上。
  */
+/**
+ * 是否为备份文件名（远端列表筛选用）。
+ *
+ * 本工程历史上存在**两套命名**，两套都得认，否则用户已经传上去的备份会「凭空消失」：
+ *   · `backupFileName()`  → legado_backup_1764000000000.json     （下划线，本地与早期云端上传用）
+ *   · `defaultFileName()` → legado-backup-v2-20261203-190000.json（连字符，带版本与设备名）
+ *
+ * 早先 listBackups 只认连字符那一套，于是 webDavBackup() 传上去的文件在「云端备份列表」
+ * 里永远看不到 —— 这就是「WebDAV 恢复拿不到远端备份文件」的真正原因。
+ */
+export function isBackupFileName(name: string): boolean {
+  const n: string = name.trim();
+  if (!n.endsWith('.json')) {
+    return false;
+  }
+  return n.startsWith(BACKUP_FILE_PREFIX) || n.startsWith('legado_backup_');
+}
+
 export class WebDavClient {
   private config: WebDavConfig;
 
@@ -1594,7 +1612,8 @@ export class WebDavClient {
     return BackupManager.parse(result.body);
   }
 
-  /** 列出远程目录里的备份文件（按修改时间倒序） */
+
+/** 列出远程目录里的备份文件（按修改时间倒序） */
   async listBackups(): Promise<WebDavEntry[]> {
     const entries: WebDavEntry[] = await this.list('');
     const backups: WebDavEntry[] = [];
@@ -1603,7 +1622,7 @@ export class WebDavClient {
       if (entry.isDir) {
         continue;
       }
-      if (entry.name.startsWith(BACKUP_FILE_PREFIX) && entry.name.endsWith('.json')) {
+      if (isBackupFileName(entry.name)) {
         backups.push(entry);
       }
     }
