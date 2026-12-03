@@ -27,6 +27,13 @@
 > 本机构建：`DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon`，
 > 直接产出已签名包 `entry/build/default/outputs/default/entry-default-signed.hap`；§2.1 的 `/vol2/...` 路径在本机不存在。
 > **签名配置**（`build-profile.json5`）含本机口令，允许保持未提交，**不要 `git add -A` 带进去**。
+>
+> **12-03 10:55 增量（Windows）**：HEAD `6aa9e89` 修「图标不显示/不居中」第二轮 ——
+> 补 4 个未映射符号（`gearshape`/`time`/`right`/`open_in_new`；`gearshape` 缺映射正是**首页顶部设置图标整个不显示**的根因），
+> `HomePage` 4 处裸 `HIcon` 接宽高改 `Stack` 定框（齿轮、阅读目标铅笔、组件面板上/下移）。
+> 根因、修复点与装机后检查表见 VERIFY **§23**。最新 HAP 10:53 构建，**未装机**（设备 10:45 断连）。
+> 全量基线更新为 **104 文件 / 6891 通过 / 3 失败**（新映射使符号测试 100→104 断言；失败构成不变）。
+> 该提交**只在本地**：GitHub 推送被本地代理挡（CONNECT 502），网络恢复先 `git push origin master`。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 
