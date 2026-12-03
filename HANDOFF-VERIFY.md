@@ -1477,3 +1477,48 @@ HIcon({ name: 'line_3_horizontal', iconSize: 18, ... })
    命令：`DEVECO_SDK_HOME='D:\HarmonyOS\DevEcoStudio\sdk' /d/HarmonyOS/DevEcoStudio/tools/hvigor/bin/hvigorw.bat assembleHap --mode module -p product=default --no-daemon`
 5. **文档与 SDK 冲突时以编译器为准**：§21.1 的 `MenuItemOptions.selected` 就是这么踩的，
    技能速查表说有、API 26 实际没有（报 `10505001`）。
+
+---
+
+## 23. 图标不显示 / 不居中第二轮修复（2026-12-03 10:50，用户反馈）
+
+> 用户报告：首页顶部设置图标、今日阅读目标的编辑图标不显示或不居中。排查发现是**两类系统性问题**，比 reported 的两处更多。
+
+### 23.1 根因
+
+**A. 图标完全不显示 —— HIcon 名字既没进 SYMBOL_MAP、也没有 ICON_PATHS 兜底。**
+`HarmonyIcon.build()` 里未映射的名字走 `Path({ commands: iconPath(name) })`，而 `iconPath()` 对未知名返回**空串**，Path 不绘制任何东西、也不报错 —— 所以图标静默消失。全项目扫出 4 个这样的名字：
+
+| 名字 | 使用点 | 现象 |
+|---|---|---|
+| `gearshape` | `HomePage.ets` 顶栏齿轮、`RuleSubPage.ets` 空态 | 首页顶部「设置」图标**整个不显示** |
+| `open_in_new` | `RssReadPage.ets:379`（阅读页打开网页按钮） | 不显示 |
+| `right` | `AboutPage.ets:271/295`（「查看」「导出」后箭头） | 不显示 |
+| `time` | `RssArticleListPage.ets:307` | 不显示 |
+
+**B. 图标不居中 —— 裸 `HIcon` 直接接 `.width()/.height()`。**
+HIcon 根组件是裸 SymbolGlyph，给它宽高只会撑开布局框、字形留在框内左上角。
+`HomePage.ets` 有 4 处中招：顶栏齿轮（421）、阅读目标铅笔（663）、
+首页组件面板的上/下移按钮（340/352）。发现页 topBar 用 `Stack(){ HIcon }` 定框是对的，
+这两处当初漏改了。
+
+### 23.2 修复（已编译通过）
+
+1. `HarmonyIcon.ets` 补 4 个映射（均在 SDK `id_defined.json` 核实存在）：
+   `gearshape → sys.symbol.gearshape`、`time → sys.symbol.clock`（别名）、
+   `right → sys.symbol.chevron_right`、`open_in_new → sys.symbol.arrow_up_right`。
+2. `HomePage.ets` 4 处改 `Stack(){ HIcon }` 定框：齿轮、铅笔、上移、下移。
+3. `HomePage.ets` WebDAV 卡 cloud 图标删掉裸 `.width(28)`（无背景框的行内图标不需要固定宽）。
+
+验证：`harmony_symbol_icons_test.js` 104/104（新映射全部过 SDK 清单校验）；
+复扫全项目「未映射且无 Path」= 0；`assembleHap` BUILD SUCCESSFUL。
+**设备仍 `[Empty]`，未装机** —— 装机后重点看：首页顶栏齿轮是否出现且居中、
+阅读目标铅笔居中、首页组件面板上下移按钮居中、RSS 阅读页「网页打开」按钮、关于页箭头。
+
+### 23.3 遗留（非本轮必须）
+
+- 全项目仍有约 56 处「裸 HIcon 直接接 `.width(`」（多数是圆形按钮场景，理论都不居中）。
+  本轮只修了用户报的首页相关 4 处。**系统性收口建议**：给 `HIcon` 加一个
+  `circleButton?: boolean` 参数内部用 Stack 包，或写一个 `HIconButton` 组件，然后分批替换 ——
+  一次性改 56 处风险大，不建议。
+- `booksource_layout_test` 的反面清单规则（裸 HIcon 接 width）可以顺势按 §22.3 的方案放宽。

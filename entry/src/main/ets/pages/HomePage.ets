@@ -337,7 +337,9 @@ export struct HomePage {
               .fontColor(this.colors.onSurface)
               .layoutWeight(1)
 
-            HIcon({ name: 'arrow_up', iconSize: 18, color: this.colors.onSurface })
+            Stack() {
+              HIcon({ name: 'arrow_up', iconSize: 18, color: this.colors.onSurface })
+            }
               .width(32)
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -349,7 +351,9 @@ export struct HomePage {
                   this.draft = this.draft.clone();
                 }
               })
-            HIcon({ name: 'arrow_down', iconSize: 18, color: this.colors.onSurface })
+            Stack() {
+              HIcon({ name: 'arrow_down', iconSize: 18, color: this.colors.onSurface })
+            }
               .width(32)
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -418,7 +422,11 @@ export struct HomePage {
         .fontColor(this.colors.onSurface)
       Blank()
       // 齿轮 = 首页组件（上游 home_dashboard_settings）
-      HIcon({ name: 'gearshape', iconSize: 18, color: this.colors.onSurfaceVariant })
+      // HIcon 渲染的是裸 SymbolGlyph，直接给它宽高只会撑开布局、字形不居中，
+      // 圆形按钮场景必须 Stack 定框（与 DiscoveryPage.topBar 同款写法）。
+      Stack() {
+        HIcon({ name: 'gearshape', iconSize: 18, color: this.colors.onSurfaceVariant })
+      }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
@@ -659,8 +667,10 @@ export struct HomePage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onSurface)
         Blank()
-        // 铅笔：编辑目标分钟数
-        HIcon({ name: 'square_and_pencil', iconSize: 16, color: this.colors.onSurfaceVariant })
+        // 铅笔：编辑目标分钟数（Stack 定框让 SymbolGlyph 居中，同齿轮按钮）
+        Stack() {
+          HIcon({ name: 'square_and_pencil', iconSize: 16, color: this.colors.onSurfaceVariant })
+        }
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
@@ -719,7 +729,6 @@ export struct HomePage {
     Column() {
       Row() {
         HIcon({ name: 'cloud', iconSize: 20, color: this.colors.primary })
-          .width(28)
         Column() {
           Text('WebDAV 备份')
             .fontSize(HMOS_FONT_BODY_L)
