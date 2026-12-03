@@ -234,6 +234,28 @@ export class BookRepository {
     }
   }
 
+  /**
+   * 书架**可见**的书（搜索结果查重、任何「这本书在不在书架」判断都该用它）。
+   *
+   * 口径 = 公开分组（`PUBLIC_BOOK_FILTER`）+ 非 notShelf 位。
+   * 和书架页面看到的一致；`getAllBooks()` 是**全表**，会把私有分组、
+   * 缓存下载等用户看不见的书也返回出来，拿它做「在不在书架」判断会误判。
+   */
+  async getPublicShelfBooks(): Promise<Book[]> {
+    try {
+      const all: Book[] = await this.bookDao.getAllPublic();
+      const out: Book[] = [];
+      for (const book of all) {
+        if (!book.isNotShelf()) {
+          out.push(book);
+        }
+      }
+      return out;
+    } catch (raw) {
+      throw new Error('BookRepository.getPublicShelfBooks: ' + reasonOf(raw));
+    }
+  }
+
   /** 全部书籍的 bookUrl（导入去重、缓存清理用） */
   async getAllBookUrls(): Promise<string[]> {
     try {
@@ -926,6 +948,20 @@ export class BookRepository {
   }
 
   /** 当前处于私密（隐藏）状态的书 */
+  /**
+   * 被单本隐藏的书（书架上看不见，但库里有）。
+   *
+   * 与 `getHiddenBookUrls()` 的区别：这个带完整 Book（名称、封面、作者），
+   * 给「显示隐藏的书」列表用；那个只给一串 URL（判定用）。
+   */
+  async getHiddenBooks(): Promise<Book[]> {
+    try {
+      return await this.bookDao.flowHiddenBooks();
+    } catch (raw) {
+      throw new Error('BookRepository.getHiddenBooks: ' + reasonOf(raw));
+    }
+  }
+
   async getHiddenBookUrls(): Promise<string[]> {
     try {
       return await this.bookDao.flowPrivateBookUrls();

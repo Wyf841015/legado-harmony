@@ -23,11 +23,13 @@
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { router } from '@kit.ArkUI';
 import { AppPrefs } from '../utils/AppPrefs';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT } from '../viewmodel/BookInfoViewModel';
+import { RelatedBooksModule } from '../viewmodel/RelatedBooks';
+import { SearchBook } from '../core/SearchBook';
+import { router } from '@kit.ArkUI';
 import { BookRepository } from '../data/repository/BookRepository';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
@@ -267,6 +269,10 @@ export struct BookInfoPage {
     }).catch((raw: ESObject): void => {
       console.warn('[BookInfoPage] 封面缓存失败: ' + describe(raw));
     });
+    // 关联书籍是可选内容：单独拉，失败不影响详情页
+    this.vm.loadRelatedBooks().catch((raw: ESObject): void => {
+      console.warn('[BookInfoPage] 关联书籍加载失败: ' + describe(raw));
+    });
   }
 
   /** 提示队列：把 VM 攒下的一次性提示弹出来 */
@@ -319,6 +325,31 @@ export struct BookInfoPage {
   }
 
   /* ── 事件转发 ── */
+
+  /** 复制下载地址 */
+  private copyDownloadUrl(url: string): void {
+    const data: pasteboard.PasteData =
+      pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
+    pasteboard.getSystemPasteboard().setData(data).then((): void => {
+      ToastHelper.short('已复制下载地址');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('复制失败：' + describe(raw));
+    });
+  }
+
+  /** 打开关联书籍的详情 */
+  private openRelatedBook(book: SearchBook): void {
+    const params: Record<string, ESObject> = {
+      'bookUrl': book.bookUrl,
+      'origin': book.origin,
+      'name': book.name,
+      'author': book.author
+    };
+    const options: router.RouterOptions = { url: 'pages/BookInfoPage', params: params };
+    router.pushUrl(options).catch((raw: ESObject): void => {
+      ToastHelper.short(`暂时打不开：${book.name}`);
+    });
+  }
 
   /** 重新拉详情（顶栏刷新 / 错误态重试） */
   private reload(): void {
@@ -558,6 +589,12 @@ export struct BookInfoPage {
                 this.introBlock()
               }
               this.tocPreviewBlock()
+              if (this.vm.downloadUrlList().length > 0) {
+                this.downloadBlock()
+              }
+              if (this.vm.relatedModules.length > 0) {
+                this.relatedBlock()
+              }
             }
             .width('100%')
             .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 32 })
@@ -969,6 +1006,102 @@ export struct BookInfoPage {
           })
         }, (item: TocPreviewItem) => `toc-${item.chapterIndex}-${item.title}`)
       }
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(this.cardColor())
+    .borderRadius(MD3_RADIUS_EXTRA_LARGE)
+  }
+
+  /**
+   * 下载地址（只对「只提供下载服务」的书源有值，上游 Book.downloadUrls）。
+   * 点击整行复制地址 —— 这类站的链接通常很长，手抄不现实。
+   */
+  @Builder
+  downloadBlock() {
+    Column({ space: 4 }) {
+      Row() {
+        Text('下载地址')
+          .fontSize(SECTION_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Text(`${this.vm.downloadUrlList().length} 个`)
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+      }
+      .width('100%')
+      .height(MD3_TOUCH_TARGET_MIN)
+      .alignItems(VerticalAlign.Center)
+
+      ForEach(this.vm.downloadUrlList(), (url: string) => {
+        Row({ space: 8 }) {
+          Text(url)
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text('复制')
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.colors.primary)
+        }
+        .width('100%')
+        .padding({ top: 8, bottom: 8 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.copyDownloadUrl(url);
+        })
+      }, (url: string) => `dl-${url}`)
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(this.cardColor())
+    .borderRadius(MD3_RADIUS_EXTRA_LARGE)
+  }
+
+  /**
+   * 关联书籍（ruleBookInfo.relatedBooks）。每个模块一段，点书直接进那本的详情。
+   */
+  @Builder
+  relatedBlock() {
+    Column({ space: 4 }) {
+      ForEach(this.vm.relatedModules, (module: RelatedBooksModule) => {
+        Row() {
+          Text(module.title)
+            .fontSize(SECTION_TITLE_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+          Blank()
+          Text(`${module.books.length} 本`)
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.tertiaryColor())
+        }
+        .width('100%')
+        .height(MD3_TOUCH_TARGET_MIN)
+        .alignItems(VerticalAlign.Center)
+
+        ForEach(module.books, (book: SearchBook) => {
+          Row({ space: 8 }) {
+            Text(book.name)
+              .fontSize(BODY_FONT_SIZE)
+              .fontColor(this.colors.onSurface)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text(book.author)
+              .fontSize(SMALL_FONT_SIZE)
+              .fontColor(this.tertiaryColor())
+              .maxLines(1)
+          }
+          .width('100%')
+          .height(CHAPTER_ROW_HEIGHT)
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => {
+            this.openRelatedBook(book);
+          })
+        }, (book: SearchBook) => `rel-${module.key}-${book.bookUrl}`)
+      }, (module: RelatedBooksModule) => `relmod-${module.key}`)
     }
     .width('100%')
     .padding(12)

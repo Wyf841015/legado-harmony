@@ -133,6 +133,9 @@ export struct BookshelfPage {
   @State private bookListJson: string = '';
   @State private bookImportText: string = '';
   @State private bookImportInfo: string = '';
+  /** 「显示隐藏的书」弹窗（隐藏必须可逆：没有出口就等于单向删除） */
+  @State private showHiddenBooks: boolean = false;
+  @State private hiddenRows: Book[] = [];
   /** 删除确认浮层是否展开 */
   @State private showDeleteConfirm: boolean = false;
   /* 长按单本书弹出的操作菜单（viewmodel 里 deleteBook/pinBook/hideBook 早就有，之前一直没接） */
@@ -567,7 +570,7 @@ export struct BookshelfPage {
   private hideOne(bookUrl: string): void {
     this.showBookActions = false;
     this.vm.hideBook(bookUrl, true).then((): void => {
-      ToastHelper.short('已隐藏，可在「书架管理」里找回');
+      ToastHelper.short('已隐藏，可在书架菜单「显示隐藏的书」里找回');
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
     });
@@ -868,7 +871,8 @@ export struct BookshelfPage {
             { value: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
             { value: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
             { value: '选择模式', action: () => { this.vm.enterEditMode(); } },
-            { value: '书架管理', action: () => { this.navTo('pages/CacheManagePage'); } },
+            { value: '显示隐藏的书', action: () => { this.openHiddenBooks(); } },
+            { value: '缓存管理', action: () => { this.navTo('pages/CacheManagePage'); } },
             { value: '导出书单', action: () => { this.exportBookshelf(); } },
             { value: '导入书单', action: () => { this.importBookshelf(); } },
             { value: '日志', action: () => { this.navTo('pages/ReadRecordPage'); } }
@@ -991,6 +995,9 @@ export struct BookshelfPage {
       }
       if (this.showBookListImport) {
         this.bookListImportOverlay()
+      }
+      if (this.showHiddenBooks) {
+        this.hiddenBooksOverlay()
       }
     }
     .width('100%')
@@ -1539,6 +1546,117 @@ export struct BookshelfPage {
   }
 
   /* ── 书单导入浮层（上游 ImportSheet） ── */
+  /* ── 「显示隐藏的书」：让隐藏可逆 ── */
+
+  /** 打开隐藏书弹窗：先拉列表，再显示（拉取失败也要能关掉） */
+  private openHiddenBooks(): void {
+    this.showHiddenBooks = true;
+    this.hiddenRows = [];
+    this.vm.loadHiddenBooks().then((n: number): void => {
+      this.hiddenRows = this.vm.hiddenBooks.slice();
+      if (n === 0) {
+        ToastHelper.short('没有被隐藏的书');
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('读取隐藏书失败：' + `${raw}`);
+    });
+  }
+
+  /** 取消隐藏单本 → 放回公开书架（重新查库，顺序/计数都跟着对） */
+  private unhideOne(bookUrl: string): void {
+    this.vm.unhideBook(bookUrl).then((done: boolean): void => {
+      if (!done) {
+        return;
+      }
+      this.hiddenRows = this.vm.hiddenBooks.slice();
+      ToastHelper.short('已放回书架');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('取消隐藏失败：' + `${raw}`);
+    });
+  }
+
+  @Builder
+  hiddenBooksOverlay() {
+    Column() {
+      Column() {
+        Text(`显示隐藏的书（${this.hiddenRows.length}）`)
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ bottom: 4 })
+        Text('隐藏只是从书架移开，书本身和数据都还在。点「放回书架」就会回到公开书架。')
+          .fontSize(CELL_META_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        if (this.hiddenRows.length === 0) {
+          Text('没有被隐藏的书')
+            .fontSize(CELL_META_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 16, bottom: 16 })
+        } else {
+          List({ space: 6 }) {
+            ForEach(this.hiddenRows, (book: Book) => {
+              ListItem() {
+                Row() {
+                  Column() {
+                    Text(book.name.length > 0 ? book.name : '（未命名）')
+                      .fontSize(CELL_META_FONT_SIZE)
+                      .fontColor(this.colors.onSurface)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    Text(book.author.length > 0 ? book.author : '未知作者')
+                      .fontSize(CELL_META_FONT_SIZE - 2)
+                      .fontColor(this.colors.onSurfaceVariant)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  Text('放回书架')
+                    .fontSize(CELL_META_FONT_SIZE)
+                    .fontColor(this.colors.primary)
+                    .height(MD3_TOUCH_TARGET_MIN)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => { this.unhideOne(book.bookUrl); })
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+              }
+            }, (book: Book) => book.bookUrl)
+          }
+          .height(240)
+          .width('100%')
+          .scrollBar(BarState.Auto)
+        }
+
+        Text('关闭')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .margin({ top: 8 })
+          .onClick(() => { this.showHiddenBooks = false; })
+      }
+      .width('86%')
+      .padding(PAGE_PADDING)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor('#66000000')
+    .onClick(() => { this.showHiddenBooks = false; })
+  }
+
   @Builder
   bookListImportOverlay() {
     Column() {

@@ -82,6 +82,9 @@ import { XPath } from '../xpath/XPath';
 import { XPathNode } from '../xpath/XPath';
 import { JsonPath } from '../jsonpath/JsonPath';
 import { RuleHost } from '../js/interp/RuleHost';
+import { BrowserLauncher } from '../js/BrowserLauncher';
+import { isAsyncPending, JsAsyncCache, JsAsyncOp, JsAsyncPendingError } from '../js/interp/JsAsyncOp';
+import { AsyncOpRegistry, AsyncOpResolver } from '../js/AsyncOpHost';
 import { RegexReplaceRule, RegexOutcome, RegexRule, RegexRuleRunner } from '../RegexRule';
 import { SourceVariableStore } from './SourceVariableStore';
 
@@ -104,12 +107,20 @@ const REGEX_GROUP_PATTERN_SRC: string = '\\$\\d{1,2}';
 
 /** 规则分段分隔符（AnalyzeRule.SourceRule.makeUpRule：`rule.split("##")`） */
 const RULE_SECTION_SEP: string = '##';
-
 /** 前缀（大小写不敏感，与上游 `startsWith(..., true)` 一致） */
 const PREFIX_CSS: string = '@CSS:';
 const PREFIX_XPATH: string = '@XPath:';
 const PREFIX_JSON: string = '@Json:';
 const PREFIX_GET: string = '@get:';
+
+/**
+ * `@html` 结果里剔除 script / style 用。
+ *
+ * 用非贪婪 + 允许标签带属性：`<script type="application/ld+json">…</script>`。
+ * 为什么不用 DOM 的 remove()：那会改到活文档，后面的字段就读不到了（见 resultLast 注释）。
+ */
+const HTML_SCRIPT_BLOCK: RegExp = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const HTML_STYLE_BLOCK: RegExp = /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi;
 
 /** warning 上限：病态书源不该把内存吃满 */
 const MAX_WARNINGS: number = 48;
@@ -262,6 +273,16 @@ export interface JsBridgeLike {
    */
   evalJs(script: string, bindings: Map<string, string>, host?: RuleHost | null,
     sharedVars?: Map<string, string> | null): string;
+
+  /**
+   * 设置"重放缓存"（异步解释器用）。
+   *
+   * 规则求值是同步的，而 `java.webView` / `startBrowserAwait` 这类必须等异步能力。
+   * 做法：同步求值跑到这类调用时抛"需要异步"信号 → `getStringAsync` 真正执行后
+   * 带着缓存**从头重放**整段规则（详见 `rule/js/interp/JsAsyncOp.ets` 的说明）。
+   * 没实现这个方法 = 该桥不支持异步规则（`getStringAsync` 会退回同步语义）。
+   */
+  setReplayCache?(cache: ESObject | null): void;
 }
 
 /**
@@ -1279,6 +1300,23 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   }
 
   /**
+   * 打开前台浏览器让用户登录（`java.startBrowser`）。
+   *
+   * 走 `BrowserLauncher` 注入而不是直接 import router —— 规则层不能依赖 ArkUI
+   * （否则一批只测规则解析的单测会因为 `Cannot find module '@kit.ArkUI'` 全红，
+   * 后台任务里也没法加载规则引擎）。UI 层在应用启动时注册实现。
+   */
+  hostOpenBrowser(url: string, title: string): void {
+    if (url === null || url === undefined || url.length === 0) {
+      return;
+    }
+    const title2: string = (title === null || title === undefined) ? '' : title;
+    if (!BrowserLauncher.open(url, title2)) {
+      this.warn('书源要打开登录页，但当前没有注册浏览器入口（BrowserLauncher 未初始化）');
+    }
+  }
+
+  /**
    * 刷新请求：同步 JS 里没法真的弹 UI，这里记录下来交给上层在下一次渲染时处理。
    * 不抛错 —— 上游这些方法在无 UI 上下文时也只是无操作。
    */
@@ -1379,6 +1417,43 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       const value: string = bridge.evalJs(script, this.buildJsBindings(result), this, store);
       return (value === null || value === undefined) ? '' : value;
     } catch (e) {
+      if (isAsyncPending(e)) {
+        throw e as Error;   // 交给重放驱动，不能被降级吞掉
+      }
+      const err: Error = e as Error;
+      this.warn('JS 求值异常（' + err.message + '）：' + clipText(script));
+      return '';
+    }
+  }
+
+  /**
+   * 带临时变量的 JS 求值：额外绑定只对这一次调用有效，不写进书源变量表。
+   *
+   * 为什么需要它：`ruleToc.formatJs`（逐章格式化标题）这类规则要用 `index` / `title` /
+   * `gInt` 这些**每章都变**的绑定（上游是每次 new 一份 ScriptBindings）。
+   * 用 `put()` 走变量表有两个问题：① 每章都写、每章都落盘 ② 会污染书源变量
+   * （书源真有个叫 index 的变量就被覆盖了）。
+   *
+   * @param extra 额外绑定（会覆盖同名的变量表项）
+   */
+  evalJSWithVars(jsStr: string, extra: Map<string, string>, result: ESObject | null = null): string {
+    const script: string = (jsStr === null || jsStr === undefined) ? '' : jsStr.trim();
+    if (script.length === 0) {
+      return '';
+    }
+    const bridge: JsBridgeLike | null = this.jsBridge;
+    if (bridge === null) {
+      return '';
+    }
+    try {
+      const bindings: Map<string, string> = this.buildJsBindings(result);
+      extra.forEach((value: string, key: string): void => {
+        bindings.set(key, value);
+      });
+      const store: Map<string, string> = SourceVariableStore.of(this.sourceVarKey);
+      const value: string = bridge.evalJs(script, bindings, this, store);
+      return (value === null || value === undefined) ? '' : value;
+    } catch (e) {
       const err: Error = e as Error;
       this.warn('JS 求值异常（' + err.message + '）：' + clipText(script));
       return '';
@@ -1416,6 +1491,14 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
    * 缺省给空对象 —— 书源写 `book.kind` 时至少不会因 book 未定义而整段抛错。
    */
   private jsSourceJson: string = '{}';
+  /**
+   * `@webJs` 的**预取结果**（snippet 原文 → WebView 求值结果）。
+   *
+   * 规则求值是同步的，而 `@webJs` 必须等后台 WebView 跑完，所以由调用方（各解析流程）
+   * 在解析前用 `WebJsPrefetch` 预取好塞进来；这里只做查表。
+   * 没有预取到的脚本退回同步求值（DOM-free 脚本仍然能跑），依赖 document/window 的会返回空并告警。
+   */
+  private webJsResults: Map<string, string> = new Map<string, string>();
   private jsBookJson: string = '{}';
   private jsChapterJson: string = '{}';
 
@@ -1431,6 +1514,19 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     if (this.sourceVarKey.length > 0) {
       SourceVariableStore.of(this.sourceVarKey).set('@sourceKey', this.sourceVarKey);
     }
+  }
+
+  /**
+   * 设置 `@webJs` 预取结果（见 `WebJsPrefetch`）。
+   * 传空 Map 等价于"没预取"，`@webJs` 会退回同步求值。
+   */
+  setWebJsResults(results: Map<string, string>): void {
+    this.webJsResults = results === null || results === undefined ? new Map<string, string>() : results;
+  }
+
+  /** 已预取到的 `@webJs` 结果（只读视图，测试/诊断用） */
+  getWebJsResults(): Map<string, string> {
+    return this.webJsResults;
   }
 
   /**
@@ -1572,6 +1668,73 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
    * 取单值（对应 AnalyzeRule.getString(rule, mContent)）。
    * 含 `&` 时自动反转义（与上游 `unescape = true` 一致）。
    */
+  /**
+   * 异步求值入口：支持 `java.webView` / `startBrowserAwait` 这类"求值中途要等"的规则。
+   *
+   * 实现是**重放**（不是把解释器改成生成器，理由见 `rule/js/interp/JsAsyncOp.ets`）：
+   *   round 1：同步求值 → 碰到 webView 抛 `JsAsyncPendingError` → 驱动层 await 真正执行
+   *            → 结果进缓存 → **整段规则从头再来**
+   *   round 2：同样的调用命中缓存直接返回，继续往下……
+   * 最多重放 `maxRounds` 轮；超了说明规则自己有问题（同一调用反复产生新 key），
+   * 报错而不是死循环。规则里没有异步调用时，行为与 `getString` 完全一致。
+   */
+  async getStringAsync(rule: string, mContent: ESObject | null = null): Promise<string> {
+    return this.withAsyncReplay<string>((): string => this.getString(rule, mContent));
+  }
+
+  /** 异步版 `getStringList`（列表型规则里也可能带 webView） */
+  async getStringListAsync(rule: string, mContent: ESObject | null = null): Promise<string[]> {
+    return this.withAsyncReplay<string[]>((): string[] => this.getStringList(rule, mContent));
+  }
+
+  /**
+   * 重放驱动：反复同步求值，直到没有"需要异步"的信号为止。
+   * 桥不支持重放（没实现 setReplayCache）时退回同步语义。
+   */
+  private async withAsyncReplay<T>(run: () => T, maxRounds: number = 8): Promise<T> {
+    const bridge: JsBridgeLike | null = this.jsBridge;
+    if (bridge === null || bridge.setReplayCache === undefined) {
+      return run();
+    }
+    const cache: JsAsyncCache = new JsAsyncCache();
+    for (let round: number = 0; round < maxRounds; round++) {
+      bridge.setReplayCache(cache);
+      try {
+        return run();
+      } catch (raw) {
+        if (!isAsyncPending(raw)) {
+          throw raw as Error;
+        }
+        const pending: JsAsyncPendingError = raw as JsAsyncPendingError;
+        const value: string = await AnalyzeRule.resolveAsyncOp(pending.op, this);
+        // 解析失败也写缓存（空串），否则同一个操作会被无限重放
+        cache.put(pending.op.key, value);
+      } finally {
+        bridge.setReplayCache(null);
+      }
+    }
+    this.warn(`规则里有超过 ${maxRounds} 个异步调用，已放弃（可能存在死循环）`);
+    return run();
+  }
+
+  /**
+   * 真正执行一个异步操作：委托给应用层注册的解析器
+   * （规则层不 import WebView，见 `AsyncOpHost` 的说明）。
+   */
+  private static async resolveAsyncOp(op: JsAsyncOp, rule: AnalyzeRule): Promise<string> {
+    const resolver: AsyncOpResolver | null = AsyncOpRegistry.get();
+    if (resolver === null) {
+      rule.warn(`规则需要 ${op.kind}，但没有注册异步解析器（AsyncOpRegistry 未初始化）`);
+      return '';
+    }
+    try {
+      return await resolver.resolve(op);
+    } catch (raw) {
+      rule.warn(`${op.kind} 执行失败：` + `${raw}`);
+      return '';
+    }
+  }
+
   getString(rule: string, mContent: ESObject | null = null): string {
     return this.applyTextDecoder(this.runString(this.splitSourceRule(rule), mContent, true));
   }
@@ -1816,8 +1979,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return this.get(rule);
     }
     if (mode === RuleMode.WebJs) {
-      this.warn('@webJs 需要后台 WebView，鸿蒙侧未实现，已跳过：' + clipText(rule));
-      return '';
+      return this.evalWebJsString(rule, content);
     }
     if (mode === RuleMode.Regex) {
       if (substituted) {
@@ -1837,7 +1999,111 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       }
       return groups.length > 0 ? groups[0] : '';
     }
-    return this.cssString(content, rule);
+    return this.evalCssString(rule, content);
+  }
+
+  /**
+   * CSS（Default 模式）单值求值：先按 `&&` / `||` / `%%` 分段。
+   *
+   * 为什么分段放在这一层：上游 `SourceRule.elementsRule` 是**每段**各自解析的，所以
+   * `@css:.a@text||@css:.b@text` 这种「每段都带前缀」的写法（工具生成的书源普遍如此）
+   * 上游能跑。本工程原先只在 CSS 引擎内部切 `||`，第二段带着 `@css:` 前缀被当选择器，
+   * 整条规则直接空。放到这里后每段递归走完整管线，前缀 / `@js:` / `##` 替换都按段处理。
+   *
+   * 只对 Default 模式分段：`@js:` 里的 `&&` / `||` 是 JS 运算符，绝不能切。
+   */
+  private evalCssString(rule: string, content: ESObject): string {
+    const split: RuleSplitResult = RuleSplitter.splitElements(rule);
+    if (split.size() <= 1) {
+      return this.cssString(content, rule);
+    }
+    const combiner: RuleCombiner = split.combiner();
+    const parts: string[] = [];
+    for (let i = 0; i < split.rules.length; i++) {
+      const seg: string = split.rules[i].trim();
+      if (seg.length === 0) {
+        continue;
+      }
+      const temp: string = this.getString(seg, content);
+      if (temp.length > 0) {
+        parts.push(temp);
+        if (combiner === RuleCombiner.OR) {
+          break;
+        }
+      }
+    }
+    return parts.join('\n');
+  }
+
+  /**
+   * `@webJs` 的尽力求值。
+   *
+   * 上游把 webJs 脚本丢进 BackstageWebView：真 WebView 载入 baseUrl + 页面 HTML，
+   * 后台线程 runBlocking 跑脚本，result 以 JSON 变量传进去
+   * （AnalyzeRule.getWebJsResult → BackstageWebView）。鸿蒙这边 AnalyzeRule 是**同步**
+   * 调用链，接不了异步 WebView，所以不能照搬。
+   *
+   * 但相当一部分 @webJs 脚本根本不碰 DOM —— 书源作者只是借这个槽位跑 JS、
+   * 用 java.* 助手或者纯字符串处理（`result.match(...)`、`result.split(...)`）。
+   * 这类在同步解释器里能跑出**和上游一致**的结果，白捡。
+   *
+   * 用到 document / window 的脚本会在解释器里抛错，evalJS 内部已 catch 并记 warning，
+   * 这里返回空值 —— 与改动前行为相同，只是原因写得更准确。
+   *
+   * 刻意不伪造 DOM：假 document 返回的值会让书源"看起来成功"却抓到错内容，
+   * 那比空值更难排查。
+   */
+  private evalWebJsString(rule: string, content: ESObject): string {
+    const text: string = (rule === null || rule === undefined) ? '' : `${rule}`.trim();
+    if (text.length === 0) {
+      return '';
+    }
+    // ① 预取结果优先：解析前由 WebJsPrefetch 用后台 WebView 跑过
+    const prefetched: string | undefined = this.webJsResults.get(text);
+    if (prefetched !== undefined) {
+      return prefetched;
+    }
+    // ② 没预取：退回同步求值 —— DOM-free 的脚本（纯字符串/正则处理）照样能跑
+    const out: string = this.evalJS(text, content);
+    if (out.length === 0) {
+      this.warn('@webJs 没有预取结果，同步解释器也跑不出值（脚本依赖 document/window）：'
+        + clipText(text));
+    }
+    return out;
+  }
+
+  /**
+   * `@webJs` 的多值版本。
+   *
+   * 上游对 webJs 的列表结果是 `GSON.fromJsonArray<String>(...)` 再取，
+   * 也就是说脚本应当返回 JSON 数组文本；不是 JSON 数组时按行拆（与 @js 同款兜底）。
+   */
+  private evalWebJsStringList(rule: string, content: ESObject): string[] {
+    const raw: string = this.evalWebJsString(rule, content);
+    const trimmed: string = raw.trim();
+    if (trimmed.length === 0) {
+      return [];
+    }
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed: ESObject = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          const out: string[] = [];
+          const list: ESObject[] = parsed as ESObject[];
+          for (let i = 0; i < list.length; i++) {
+            const item: ESObject = list[i];
+            if (item === null || item === undefined) {
+              continue;
+            }
+            out.push(`${item}`);
+          }
+          return out;
+        }
+      } catch (e) {
+        // 不是合法 JSON 数组：当普通文本按行拆（下面统一处理）
+      }
+    }
+    return AnalyzeRule.splitLines(raw);
   }
 
   // ── 8.2 按模式求值：多值 ──
@@ -1862,8 +2128,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (mode === RuleMode.WebJs) {
-      this.warn('@webJs 需要后台 WebView，鸿蒙侧未实现，已跳过：' + clipText(rule));
-      return [];
+      return this.evalWebJsStringList(rule, content);
     }
     if (mode === RuleMode.Regex) {
       if (substituted) {
@@ -1891,7 +2156,56 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       }
       return out;
     }
-    return this.cssStringList(content, rule);
+    return this.evalCssStringList(rule, content);
+  }
+
+  /**
+   * CSS 多值求值：与 evalCssString 同一套 `&&` / `||` / `%%` 分段规则。
+   * `||` 取首个非空组、`%%` 逐下标交错、`&&` 顺序拼接（对齐上游 RuleSplitResult.combine）。
+   */
+  private evalCssStringList(rule: string, content: ESObject): string[] {
+    const split: RuleSplitResult = RuleSplitter.splitElements(rule);
+    if (split.size() <= 1) {
+      return this.cssStringList(content, rule);
+    }
+    const groups: string[][] = [];
+    for (let i = 0; i < split.rules.length; i++) {
+      const seg: string = split.rules[i].trim();
+      if (seg.length === 0) {
+        continue;
+      }
+      const temp: string[] = this.getStringList(seg, content);
+      if (temp.length > 0) {
+        groups.push(temp);
+      }
+    }
+    return AnalyzeRule.combineStringGroups(split.combiner(), groups);
+  }
+
+  /** 字符串组按组合语义合并（OR 取首组 / MERGE 逐下标交错 / AND 顺序拼接） */
+  private static combineStringGroups(combiner: RuleCombiner, groups: string[][]): string[] {
+    const out: string[] = [];
+    if (groups.length === 0) {
+      return out;
+    }
+    if (combiner === RuleCombiner.OR) {
+      AnalyzeRule.appendAll(out, groups[0]);
+      return out;
+    }
+    if (combiner === RuleCombiner.MERGE) {
+      for (let i = 0; i < groups[0].length; i++) {
+        for (let g = 0; g < groups.length; g++) {
+          if (i < groups[g].length) {
+            out.push(groups[g][i]);
+          }
+        }
+      }
+      return out;
+    }
+    for (let g = 0; g < groups.length; g++) {
+      AnalyzeRule.appendAll(out, groups[g]);
+    }
+    return out;
   }
 
   // ── 8.3 按模式求值：节点集 ──
@@ -1947,7 +2261,9 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (mode === RuleMode.WebJs) {
-      this.warn('@webJs 需要后台 WebView，鸿蒙侧未实现，已跳过：' + clipText(rule));
+      // 这里上游拿到的是 JSON 对象再转成节点树，鸿蒙侧没有 WebView 也就没有真实节点，
+      // 用 JSON 硬造 HtmlNode 会让后续 @css/@xpath 在假节点上跑出静默错值 —— 宁可空。
+      this.warn('@webJs 的节点模式需要后台 WebView（本工程未实现），已跳过：' + clipText(rule));
       return [];
     }
     return AnalyzeRule.nodesToEs(this.cssNodeList(content, rule));
@@ -2242,12 +2558,33 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
       return out;
     }
     if (rule === 'html') {
-      // 上游先删 script/style 再取 outerHtml
+      /**
+       * 对齐上游：取 outerHtml 前先剔掉 script / style。
+       *
+       * **与上游的两处关键差异：**
+       *
+       * ① **不原地改文档。** 上游写的是 `elements.select("script").remove()` ——
+       *    删的是**活文档里的节点**，于是同一次解析里后面的字段就再也读不到
+       *    script/style 里的内容（书源常见：简介用 `@html`，封面地址在 script 的
+       *    JSON 里 → 封面永远空）。这里改成「先序列化、再按标签文本剔除」，
+       *    同一份文档反复取不同字段互不影响。
+       *
+       * ② **节点自身是 script/style 时整段保留。** 书源读页面里嵌的 JSON
+       *    （`<script type="application/ld+json">{...}</script>`）的标准写法就是
+       *    `@css:script.xxx@html@js:result.replace(/<[^>]+>/g,'')`：
+       *    先拿到整段带标签的原文、再用 @js 去标签。若把自身内容也剔掉，
+       *    这条链永远得到空串 —— 那类书源会整页读不出数据。
+       *    「剔除」只针对**后代**里的 script/style（上游语义真正想清掉的是页面脚本）。
+       */
       const parts: string[] = [];
       for (let i = 0; i < nodes.length; i++) {
-        nodes[i].select('script').remove();
-        nodes[i].select('style').remove();
-        const html: string = nodes[i].outerHtml();
+        const raw: string = nodes[i].outerHtml();
+        // 用序列化结果的前缀判断节点自身是不是 script/style（不碰 tagName 字段）
+        const head8: string = raw.slice(0, 8).toLowerCase();
+        const keepRaw: boolean = head8.startsWith('<script') || head8.startsWith('<style');
+        const html: string = keepRaw
+          ? raw
+          : raw.replace(HTML_SCRIPT_BLOCK, '').replace(HTML_STYLE_BLOCK, '');
         if (html.length > 0) {
           parts.push(html);
         }

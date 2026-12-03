@@ -20,6 +20,17 @@ export interface HttpProvider {
   /** 同步 POST；失败返回空串 */
   syncPost(url: string, body: string, headers: string[], timeoutMs: number): string;
 
+  /**
+   * 同步取**原始字节**（字体 / 图片等二进制内容）。
+   *
+   * 文本接口 syncGet 走的是 UTF-8 字符串通道，TTF 里 0x80 以上的字节会被替换成
+   * U+FFFD —— 字体解析必然失败。所以二进制必须单独一条：实现方用 native 的
+   * syncRequestBase64 拿 base64 再解回字节。
+   *
+   * @returns 成功返回字节；失败 / 环境不支持返回 null（调用方按"取不到"处理）
+   */
+  syncGetBytes(url: string, headers: string[], timeoutMs: number): Uint8Array | null;
+
   /** 当前环境有没有可用的 HTTP 能力（没注入时上层可据此提示用户） */
   available(): boolean;
 }

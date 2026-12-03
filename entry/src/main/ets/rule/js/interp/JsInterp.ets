@@ -1,3 +1,4 @@
+
 /**
  * @js 解释器 · 求值核心。
  *
@@ -22,9 +23,102 @@ import {
 } from './JsValue';
 import { JsBuiltins } from './JsBuiltins';
 import { Codec } from '../../../utils/Codec';
+import { PrefsSettingsStore } from '../../../utils/PrefsSettingsStore';
+import { JsAsyncCache, JsAsyncOp, JsAsyncPendingError } from './JsAsyncOp';
+import { JsFileApi } from '../JsFileApi';
+import { ZipNative } from '../ZipNative';
 import { Crypto } from '../../../utils/Crypto';
 import { RuleHost } from './RuleHost';
 import { HttpProvider } from './HttpProvider';
+import { TtfDecoder, TtfDecodeMap, TtfParseResult } from '../../TtfDecoder';
+import { s2t as cjkS2t, t2s as cjkT2s } from '../../../utils/CjkConvert';
+
+/**
+ * ═══════════ 字体反爬句柄（java.queryTTF / java.replaceFont） ═══════════
+ *
+ * 上游把字体解析包成一个 Java 对象 QueryTTF，书源只做两件事：
+ *     var f1 = java.queryTTF(b64);                       // 打乱字体（页面内嵌）
+ *     var f2 = java.queryTTF("https://.../SourceHanSans.ttf");  // 基准字体
+ *     result = java.replaceFont(result, f1, f2, true);   // 反查还原
+ * 它没有任何公开方法（查过 QueryTTF.java：全是字段 + 解析），只当 handle 传回去。
+ *
+ * 所以这里不需要给解释器新增"宿主对象"类型：handle 就是普通 JsValue 对象，
+ * 只带一个 __ttf 键指向登记表里的解析结果。
+ *
+ * **取值限制（与 FontAntiCrawler 现状一致）**：同步求值里只能解析
+ * 内嵌 base64 / data:URI 的字体 —— 远端地址要在 JS 里同步取二进制，
+ * 而 java.ajax 走的 SyncHttp 只回 UTF-8 文本（二进制会损坏）。
+ * 远端字体取不到时返回 null（上游解析失败同样返回 null），
+ * 书源里 `if (f1 && f2)` 的写法会自然跳过，不会把错值当成功。
+ */
+const TTF_DECODERS: Map<string, TtfDecoder> = new Map<string, TtfDecoder>();
+const TTF_HANDLE_BY_SPEC: Map<string, string> = new Map<string, string>();
+const TTF_MAPS: Map<string, TtfDecodeMap> = new Map<string, TtfDecodeMap>();
+/** 同时保留的字体句柄上限：书源一条规则最多两三个，超了按最旧淘汰 */
+const TTF_HANDLE_CAP: number = 8;
+
+let ttfHandleSeq: number = 0;
+
+/** 从 spec 里取出 base64：支持 `data:font/ttf;base64,xxxx` 与裸 base64；其余返回空 */
+function extractFontBase64(spec: string): string {
+  const text: string = spec.trim();
+  if (text.length === 0) {
+    return '';
+  }
+  const cut: number = text.indexOf('base64,');
+  if (cut >= 0) {
+    return text.substring(cut + 'base64,'.length).trim();
+  }
+  // 远端地址 / 本地路径：同步路径取不到字节，明确不认（不要错当 base64 去解）
+  const lower: string = text.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://') || lower.indexOf('://') > 0 ||
+    lower.startsWith('/') || lower.startsWith('file:')) {
+    return '';
+  }
+  // 裸 base64 粗略校验：只允许 base64 字符集
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(text)) {
+    return '';
+  }
+  return text.replace(/\s+/g, '');
+}
+
+/**
+ * 字体 spec → 缓存键。
+ *
+ * 不用 Crypto.digestHex：那玩意依赖 native 加密库，在 Node 单测里不可用；
+ * 早先的回退方案 `len`+长度会**撞键**（两个长度相同的字体 URL 会命中同一份缓存，
+ * 实测把"取不到字体"错判成"取到了"）。
+ * FNV-1a 32 位纯算术实现，字体串（base64 几百 KB / URL 几十字节）足够用，
+ * 再拼上长度进一步降低碰撞概率。
+ */
+function ttfSpecKey(spec: string): string {
+  let hash: number = 0x811c9dc5;
+  for (let i = 0; i < spec.length; i++) {
+    hash ^= spec.charCodeAt(i) & 0xff;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${spec.length}:${hash.toString(16)}`;
+}
+
+/** 造一个字体 handle（JsValue 对象，只带 __ttf 键） */
+function makeTtfHandle(key: string): JsValue {
+  const obj: Map<string, JsValue> = new Map<string, JsValue>();
+  obj.set('__ttf', JsValue.ofStr(key));
+  return JsValue.ofObject(obj);
+}
+
+/** 从 handle 里取登记键；不是 handle 就返回空串 */
+function ttfKeyOf(value: JsValue | null): string {
+  if (value === null || value.type !== JsType.OBJECT) {
+    return '';
+  }
+  const slot: JsValue | undefined = value.obj.get('__ttf');
+  if (slot === undefined || slot.type !== JsType.STRING) {
+    return '';
+  }
+  return slot.str;
+}
+
 
 /** 单次求值的最大语句/表达式执行步数（防死循环） */
 export const MAX_STEPS: number = 200000;
@@ -162,6 +256,8 @@ export class JsInterp {
    * 会让纯逻辑的解释器单测在 Node 里加载失败。没注入时网络方法明确降级。
    */
   private http: HttpProvider | null = null;
+  /** 当前脚本顶层作用域（java.getSource / getTag 读 source 绑定用） */
+  private scriptScope: JsScope | null = null;
   /** class 声明注册表：类名 → CLASS 节点（实例化与方法调用都从这里取 AST） */
   private classes: Map<string, JsNode> = new Map<string, JsNode>();
 
@@ -193,6 +289,20 @@ export class JsInterp {
   }
 
   /**
+   * 重放缓存（异步解释器用）：非 null 表示当前处于"重放模式"。
+   *
+   * · `java.webView` 这类必须等异步的调用：命中缓存直接用，未命中则抛
+   *   `JsAsyncPendingError` 交给驱动层去真正执行（见 JsAsyncOp 的说明）；
+   * · `ajax/get/post`：重放模式下也走缓存，避免"重放 N 次 = 请求 N 次"。
+   */
+  private asyncCache: JsAsyncCache | null = null;
+
+  /** 设置重放缓存（null = 退出重放模式） */
+  setAsyncCache(cache: JsAsyncCache | null): void {
+    this.asyncCache = cache;
+  }
+
+  /**
    * 求值入口。
    *
    * @param script    JS 源码（`@js:` 之后的部分）
@@ -220,6 +330,9 @@ export class JsInterp {
     structured: boolean = false): string {
     this.steps = 0;
     this.depth = 0;
+    // java.getSource() / getTag() 要读 source 绑定；bindings 是声明在**脚本作用域**里
+    // 而不是 global 上，所以这里留一个引用（null = 当前没有脚本在跑）
+    this.scriptScope = scope;
     bindings.forEach((value: string, key: string): void => {
       // source / book / chapter 这类是对象绑定（书源里直接写 source.bookSourceName、
       // book.kind、chapter.title），不能当字符串塞进去。上游是把 Kotlin 对象直接
@@ -541,39 +654,56 @@ export class JsInterp {
         throw new JsThrown(value, `脚本抛出：${toJsString(value)}`);
       }
       case JsNodeType.TRY: {
+        /**
+         * try/catch/finally。子句由解析器写在 node.text 里（'c' / 'f' / 'cf'）。
+         *
+         * 两个必须做对的点：
+         *   ① 只有 finally 没有 catch 时，finally 块也要执行 —— 旧实现靠 parts.length
+         *      猜，这种情况会把 finally 当 catch 跳过（实测 `try{a}finally{b}` 里 b 不跑）；
+         *   ② return / break / continue 是控制流信号（异常实现），穿过 finally 时
+         *      必须先把 finally 跑完再抛回去，否则 `try{ return 1 } finally { cleanup() }`
+         *      的清理逻辑永远不执行。
+         */
+        const hasCatch: boolean = node.text.indexOf('c') >= 0;
+        const hasFinally: boolean = node.text.indexOf('f') >= 0;
+        const catchIndex: number = hasCatch ? 1 : -1;
+        const finallyIndex: number = hasFinally ? (hasCatch ? 2 : 1) : -1;
+
         let last: JsValue = JsValue.undefined();
+        let pending: Error | null = null;
         try {
           last = this.execStatement(node.children[0], scope);
-        } catch (raw) {
-          if (raw instanceof ReturnSignal || raw instanceof BreakSignal
-            || raw instanceof ContinueSignal) {
-            throw raw as Error;
-          }
-          let caught: JsValue = JsValue.ofStr(`${(raw as Error).message}`);
-          if (raw instanceof JsThrown) {
-            caught = (raw as JsThrown).value;
-          }
-          let handlerIndex: number = -1;
-          if (node.children.length >= 2) {
-            handlerIndex = 1;
-          }
-          if (handlerIndex >= 0) {
+        } catch (rawThrown) {
+          const raw: Error = rawThrown as Error;
+          const isControl: boolean = raw instanceof ReturnSignal || raw instanceof BreakSignal
+            || raw instanceof ContinueSignal;
+          if (isControl) {
+            pending = raw;                       // 控制流：等 finally 跑完再抛回去
+          } else if (hasCatch) {
+            let caught: JsValue = JsValue.ofStr(`${raw.message}`);
+            if (raw instanceof JsThrown) {
+              caught = (raw as JsThrown).value;
+            }
             const catchScope: JsScope = new JsScope(scope);
             const param: JsNode = node.parts.length > 0 ? node.parts[0] : new JsNode(JsNodeType.UNDEFINED);
             if (param.type === JsNodeType.IDENT) {
               catchScope.declare(param.text, caught);
             }
-            last = this.execStatement(node.children[handlerIndex], catchScope);
-          } else if (node.children.length >= 3) {
-            last = this.execStatement(node.children[2], scope);
+            try {
+              last = this.execStatement(node.children[catchIndex], catchScope);
+            } catch (rawInCatch) {
+              pending = rawInCatch as Error;
+            }
           } else {
-            throw raw as Error;
+            pending = raw;
           }
         }
-        // finally
-        const finallyIndex: number = node.parts.length >= 2 && node.children.length >= 3 ? 2 : -1;
         if (finallyIndex >= 0) {
+          // finally 里抛错会覆盖前面的结果（与 JS 语义一致）
           this.execStatement(node.children[finallyIndex], scope);
+        }
+        if (pending !== null) {
+          throw pending;
         }
         return last;
       }
@@ -645,6 +775,14 @@ export class JsInterp {
               for (let j = 0; j < spread.str.length; j++) {
                 items.push(JsValue.ofStr(spread.str.charAt(j)));
               }
+            } else if (spread.type === JsType.OBJECT) {
+              // `[...new Set(arr)]` / `[...map.keys()]`：展开集合对象
+              const inner: JsValue | undefined = spread.obj.get('__items');
+              if (inner !== undefined && inner.type === JsType.ARRAY) {
+                for (let j = 0; j < inner.arr.length; j++) {
+                  items.push(inner.arr[j]);
+                }
+              }
             }
           } else {
             items.push(this.evalExpr(item, scope));
@@ -687,7 +825,7 @@ export class JsInterp {
         // 内置命名空间成员：JSON.parse / Math.floor / java.md5Encode / String.fromCharCode …
         if (receiver.type === JsType.FUNCTION && receiver.native.length > 0) {
           const ns: string = receiver.native;
-          const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number'];
+          const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number', 'Date'];
           if (namespaces.indexOf(ns) >= 0) {
             return JsValue.ofNative(`${ns}.${node.text}`);
           }
@@ -1077,6 +1215,14 @@ export class JsInterp {
           for (let j = 0; j < spread.arr.length; j++) {
             args.push(spread.arr[j]);
           }
+        } else if (spread.type === JsType.OBJECT) {
+          // `[...new Set(arr)]` / `[...map.keys()]`：展开集合类对象
+          const inner: JsValue | undefined = spread.obj.get('__items');
+          if (inner !== undefined && inner.type === JsType.ARRAY) {
+            for (let j = 0; j < inner.arr.length; j++) {
+              args.push(inner.arr[j]);
+            }
+          }
         }
         continue;
       }
@@ -1110,7 +1256,7 @@ export class JsInterp {
         if (ns.startsWith('@sign|')) {
           return this.callSignHandle(ns, methodName, args);
         }
-        const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number'];
+        const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number', 'Date'];
         if (namespaces.indexOf(ns) >= 0) {
           return this.callNative(`${ns}.${methodName}`, args, receiver);
         }
@@ -1319,13 +1465,15 @@ export class JsInterp {
       }
       return this.instantiateClass(callee.native.substring(7), ctorArgs, scope);
     }
-    // new RegExp / new Array / new Object / new String / new Number / new Date
+    // new RegExp / new Array / new Object / new String / new Number / new Date / new Error
     if (callee.type === JsType.FUNCTION && callee.native.length > 0) {
       const name: string = callee.native;
-      if (name === 'RegExp') {
-        return this.callNative('RegExp', [], callee);
+      const builtinArgs: JsValue[] = [];
+      for (let i = 1; i < node.children.length; i++) {
+        builtinArgs.push(this.evalExpr(node.children[i], scope));
       }
-      return this.callNative(name, [], callee);
+      // 原先这里一律传空数组，导致 `new Date(ts)` / `new Error("msg")` 的实参全丢
+      return this.callNative(name, builtinArgs, callee);
     }
     // new 用户函数：执行并把返回对象化（子集里少见，按调用处理）
     return this.invokeFunction(callee, []);
@@ -1341,6 +1489,7 @@ export class JsInterp {
       'String.fromCharCode', 'Array.isArray', 'java'];
     const jsGlobals: string[] = ['parseInt', 'parseFloat', 'isNaN', 'isFinite', 'String',
       'Number', 'Boolean', 'Array', 'Object', 'RegExp', 'Date',
+      'Error', 'TypeError', 'RangeError', 'Set', 'Map',
       'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI'];
     for (let i = 0; i < jsGlobals.length; i++) {
       this.global.declare(jsGlobals[i], JsValue.ofNative(jsGlobals[i]));
@@ -1404,8 +1553,67 @@ export class JsInterp {
         return JsValue.ofRegex(src, flags);
       }
       case 'Date': {
-        // 只支持 Date.now()（书源里常见）
+        // 无参 → 当前时间；单参 → 毫秒或可解析的时间串（书源里 `new Date(ts)` 常见）
+        let ms: number = Date.now();
+        if (args.length > 0) {
+          if (args[0].type === JsType.NUMBER) {
+            ms = args[0].num;
+          } else {
+            const parsed: number = Date.parse(toJsString(args[0]));
+            ms = Number.isNaN(parsed) ? NaN : parsed;
+          }
+        }
+        // 返回实例对象（带 __ms），方法在 JsBuiltins.callDate 里分派；
+        // 这样 `new Date().getTime()` 这类写法才有意义（原先只返回数字）
+        const inst: Map<string, JsValue> = new Map<string, JsValue>();
+        inst.set('__ms', JsValue.ofNum(ms));
+        return JsValue.ofObject(inst);
+      }
+      case 'Date.now': {
         return JsValue.ofNum(Date.now());
+      }
+      case 'Set': {
+        // 用普通对象承载（不引新的 JsType）：__kind 标识类型、__items 存元素、size 随改随更
+        const items: JsValue[] = [];
+        if (args.length > 0) {
+          const src: JsValue = args[0];
+          if (src.type === JsType.ARRAY) {
+            for (let i = 0; i < src.arr.length; i++) {
+              JsInterp.setAdd(items, src.arr[i]);
+            }
+          } else if (src.type === JsType.OBJECT && src.obj.get('__kind') !== undefined) {
+            const inner: JsValue | undefined = src.obj.get('__items');
+            if (inner !== undefined && inner.type === JsType.ARRAY) {
+              for (let i = 0; i < inner.arr.length; i++) {
+                JsInterp.setAdd(items, inner.arr[i]);
+              }
+            }
+          }
+        }
+        const setObj: Map<string, JsValue> = new Map<string, JsValue>();
+        setObj.set('__kind', JsValue.ofStr('set'));
+        setObj.set('__items', JsValue.ofArray(items));
+        setObj.set('size', JsValue.ofNum(items.length));
+        return JsValue.ofObject(setObj);
+      }
+      case 'Map': {
+        const mapObj: Map<string, JsValue> = new Map<string, JsValue>();
+        mapObj.set('__kind', JsValue.ofStr('map'));
+        mapObj.set('__keys', JsValue.ofArray([]));
+        mapObj.set('__vals', JsValue.ofArray([]));
+        mapObj.set('size', JsValue.ofNum(0));
+        return JsValue.ofObject(mapObj);
+      }
+      case 'Error':
+      case 'TypeError':
+      case 'RangeError': {
+        // 上游 Rhino 里 Error 是对象，`e.message` 能取到；本工程原先拿不到（catch 里 e 只是字符串）
+        const msg: string = args.length > 0 ? toJsString(args[0]) : '';
+        const errObj: Map<string, JsValue> = new Map<string, JsValue>();
+        errObj.set('message', JsValue.ofStr(msg));
+        errObj.set('name', JsValue.ofStr(name));
+        errObj.set('stack', JsValue.ofStr(name + ': ' + msg));
+        return JsValue.ofObject(errObj);
       }
       case 'encodeURIComponent': {
         const s: string = args.length > 0 ? toJsString(args[0]) : '';
@@ -1631,6 +1839,35 @@ export class JsInterp {
    * 这里**不走 JavaBridge**（那是给 ArkWeb 用的），直接用 utils/Codec 同步实现，
    * 保持与 WebView 版本同一套语义（md5 小写、base64 标准表、encodeURI 用 URLEncoder 语义）。
    */
+  /** Set 去重：按 JS 严格相等判断是否已存在 */
+  private static setHas(items: JsValue[], v: JsValue): boolean {
+    for (let i = 0; i < items.length; i++) {
+      if (jsEquals(items[i], v, false)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static setAdd(items: JsValue[], v: JsValue): void {
+    if (!JsInterp.setHas(items, v)) {
+      items.push(v);
+    }
+  }
+
+  /** 取当前脚本作用域里的 `source` 绑定（对象）；没有则 null */
+  private boundSource(): JsValue | null {
+    const scope: JsScope | null = this.scriptScope;
+    if (scope === null || !scope.has('source')) {
+      return null;
+    }
+    const src: JsValue = scope.get('source');
+    if (src.type !== JsType.OBJECT) {
+      return null;
+    }
+    return src;
+  }
+
   callJava(method: string, args: JsValue[]): JsValue {
     const arg0: string = args.length > 0 ? toJsString(args[0]) : '';
     switch (method) {
@@ -1676,6 +1913,161 @@ export class JsInterp {
         return JsValue.ofStr(arg0);
       case 'toNumChapter':
         return JsValue.ofStr(arg0);
+      // ── 文件族（同步 fs.*Sync，字节走 base64）──
+      case 'getFile':
+        // 上游返回 java.io.File；这里给 JSON 快照（属性可读、方法不可调）
+        return JsValue.ofStr(JsFileApi.statJson(arg0));
+      case 'readFile':
+        return JsValue.ofStr(JsFileApi.readBase64(arg0));
+      case 'readTxtFile':
+        return JsValue.ofStr(JsFileApi.readText(arg0, args.length > 1 ? toJsString(args[1]) : ''));
+      case 'deleteFile':
+        return JsValue.ofBool(JsFileApi.delete(arg0));
+      case 'existFile':
+      case 'fileExist':
+        return JsValue.ofBool(JsFileApi.exists(arg0));
+      case 'getTxtInFolder':
+        return JsValue.ofStr(JsFileApi.txtInFolder(arg0));
+      // ── 压缩包族（NDK zlib 同步解，cpp/zip_reader.cpp）──
+      case 'unzipFile':
+      case 'unArchiveFile':
+      case 'un7zFile':
+      case 'unrarFile': {
+        // 上游这三个**都指向 ArchiveUtils.deCompress**（按内容判格式），所以这里统一分派：
+        // zip → 解压；其它格式 → 明确报错（不静默返回空）
+        const zipPath: string = arg0.trim();
+        if (zipPath.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const dest: string = JsInterp.unzipDestOf(zipPath);
+        if (dest.length === 0) {
+          return JsValue.ofStr('');
+        }
+        if (!ZipNative.looksLikeZip(zipPath)) {
+          throw new JsEvalError(
+            `java.${method}() 只支持 zip（含伪装成 .rar/.7z 扩展名的 zip 包）；` +
+            '真正的 rar/7z 需要对应解码库，本工程没有（NDK 也没带 liblzma）');
+        }
+        const count: number = ZipNative.extractAll(zipPath, dest);
+        return JsValue.ofStr(count > 0 ? dest : '');
+      }
+      case 'getZipStringContent':
+      case 'getTxtFileInZip':
+      case 'get7zStringContent': {
+        // 上游签名：getZipStringContent(url, path[, charset])
+        //   url = http 地址（下载） / 十六进制串（内嵌）/ 本地路径；path = 包内路径
+        const bytes: Uint8Array = JsInterp.archiveBytesOf(arg0, this.http);
+        if (bytes.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const localPath: string = bytes.length === 0 ? arg0.trim() : '';
+        const raw: Uint8Array = JsInterp.zipEntryBytes(bytes, entryName, null, localPath);
+        if (raw.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const charset: string = args.length > 2 ? toJsString(args[2]).trim() : '';
+        if (charset.length > 0) {
+          try {
+            return JsValue.ofStr(Codec.decodeBytes(raw, charset));
+          } catch (raw2) {
+            // 落到下面的 utf-8
+          }
+        }
+        return JsValue.ofStr(Codec.utf8String(raw));
+      }
+      case 'getZipByteArrayContent':
+      case 'get7zByteArrayContent': {
+        const bytes: Uint8Array = JsInterp.archiveBytesOf(arg0, this.http);
+        if (bytes.length === 0) {
+          return JsValue.ofArray([]);
+        }
+        const entryName: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const localPath: string = bytes.length === 0 ? arg0.trim() : '';
+        const raw: Uint8Array = JsInterp.zipEntryBytes(bytes, entryName,
+          ['.jpg', '.jpeg', '.png', '.webp', '.gif'], localPath);
+        const arr: JsValue[] = [];
+        for (let i: number = 0; i < raw.length; i++) {
+          arr.push(JsValue.ofNum(raw[i]));
+        }
+        return JsValue.ofArray(arr);
+      }
+      case 'zipFileList':
+        return JsValue.ofStr(JSON.stringify(ZipNative.list(arg0)));
+      case 'getRarStringContent':
+      case 'getRarByteArrayContent':
+        // 上游靠 junrar；鸿蒙侧没有可用的 RAR 解码库，明确报错好过静默返回空
+        throw new JsEvalError(
+          `java.${method}() 需要 RAR 解码能力，本工程未内置（上游用 junrar）；` +
+          'RAR 格式的书源请改用 zip 资源或直接给出 http 地址');
+      case 'importScript':
+        throw new JsEvalError(
+          `java.${method}() 需要把外部脚本载入当前作用域，同步解释器没有这个能力；` +
+          '请把脚本内容内联到规则里');
+      case 'writeTxtFile':
+        // 上游没有这个；书源里偶见，按同样语义支持（写文本）
+        return JsValue.ofBool(JsFileApi.writeBytes(arg0,
+          Codec.utf8Bytes(args.length > 1 ? toJsString(args[1]) : '')));
+      case 'downloadFile':
+        return this.javaDownloadFile(args);
+      case 'cacheFile':
+        // 上游 cacheFile(url[, saveTime]) 是带过期时间的下载缓存；这里等价于下载到缓存目录
+        return this.javaDownloadFile(args);
+      // ── 补齐上游其余 java.* 里能纯逻辑实现的部分 ──
+      case 'base64DecodeToByteArray': {
+        // 上游返回 ByteArray；这里按既有约定（strToBytes / hexDecodeToByteArray）
+        // 给数字数组 —— ArkWeb/解释器之间传字节只能这么传
+        const bytes: Uint8Array = Codec.base64DecodeBytes(arg0);
+        const arr: JsValue[] = [];
+        for (let i: number = 0; i < bytes.length; i++) {
+          arr.push(JsValue.ofNum(bytes[i]));
+        }
+        return JsValue.ofArray(arr);
+      }
+      case 's2t':
+        return JsValue.ofStr(cjkS2t(arg0));
+      case 't2s':
+        return JsValue.ofStr(cjkT2s(arg0));
+      // ── 阅读设置 / 主题（对齐上游 getReadBookConfig / getThemeMode 等）──
+      case 'getReadBookConfig':
+      case 'getReadBookConfigMap':
+        // 上游返回 durConfig 的 JSON / Map；这里给本应用**真正持久化的**阅读设置 JSON
+        return JsValue.ofStr(JsInterp.readingSettingsJson());
+      case 'getThemeMode': {
+        const mode: JsValue = JsInterp.readingSettingsField('themeMode');
+        return mode;
+      }
+      case 'getThemeConfig':
+      case 'getThemeConfigMap':
+        return JsValue.ofStr(JsInterp.readingSettingsJson());
+      case 'androidId':
+        // 鸿蒙没有 androidId；给设备标识，语义等价（个别源拿它做设备绑定）
+        return JsValue.ofStr(this.host === null ? '' : this.host.hostDeviceId());
+      case 'getSource': {
+        // 上游 java.getSource() 返回当前 BookSource；书源常写 java.getSource().getKey()
+        const src: JsValue | null = this.boundSource();
+        return src === null ? JsValue.null() : src;
+      }
+      case 'getTag': {
+        const src: JsValue | null = this.boundSource();
+        if (src === null) {
+          return JsValue.ofStr('');
+        }
+        const tag: JsValue | undefined = src.obj.get('bookSourceGroup');
+        return tag === undefined ? JsValue.ofStr('') : tag;
+      }
+      case 'setBaseUrl':
+        // 上游 java.setBaseUrl(url)：换掉后续相对地址的基址
+        if (this.host !== null && arg0.length > 0) {
+          this.host.hostInitUrl(arg0);
+        }
+        return JsValue.ofStr('');
+      // ── 字体反爬（对应上游 QueryTTF + JsExtensions.replaceFont）──
+      case 'queryTTF':
+      case 'queryBase64TTF':
+        return this.javaQueryTtf(args.length > 0 ? args[0] : null);
+      case 'replaceFont':
+        return this.javaReplaceFont(args);
       // ── 规则引擎桥接（对应上游 bindings["java"] = AnalyzeRule 实例）──
       case 'getString':
         return this.javaGetString(args);
@@ -1813,34 +2205,88 @@ export class JsInterp {
         console.warn(`[java.${method}] 需要 UI 上下文，同步规则求值中跳过（返回空串）`);
         return JsValue.ofStr('');
       // ── 明确不支持：静默给错值比抛错更难查 ──
-      case 'downloadFile':
-      case 'readTxtFile':
       case 'qread':
-        throw new JsEvalError(`java.${method}() 尚未实现（涉及文件/渠道特定能力）`);
+        throw new JsEvalError(`java.${method}() 尚未实现（起点渠道特定能力）`);
       case 'ajaxTestAll':
         return this.javaAjaxAll(args);
       // ═════════ WebView 系 ═════════
       //
-      // java.webView(html, url, js) 的语义是「把 html 塞进 WebView、执行 js、返回结果」。
-      // 同步求值器里做不到：ArkWeb 的 runJavaScript 只有回调形态，无法同步等结果，
-      // 而引擎这一层也没有 WebView 句柄。硬做只能返回错的空串，比抛错更难查。
+      // `java.webView` / `webViewGetSource` / `webViewGetOverrideUrl` / `startBrowserAwait`
+      // 都要在规则求值中途等异步结果。实现走**重放**（见文件下方"需要异步的能力"那组
+      // 分支与 JsAsyncOp 的说明）：同步入口会明确报错，异步入口
+      // （AnalyzeRule.getStringAsync）能真正跑到。
       //
-      // 但这条不完全是死路：书源里 webView 选项（{"url":..., "webView":true, "webJs":...}）
-      // 已经在 AnalyzeUrl.send() 里由 HiddenWebViewHost 真正渲染过了，webJs 也会执行，
-      // 所以大部分声明式用法不依赖这个 JS 方法。真正调用 java.webView() 的源
-      // （3 个源）会拿到明确错误。
-      case 'webView':
-        throw new JsEvalError(
-          'java.webView() 在同步规则求值里不可用（ArkWeb 只能异步执行 JS）。' +
-          '如果该源是为了渲染动态页面，用请求选项 {"webView":true,"webJs":"..."} 代替');
-      // java.startBrowserAwait(url, js) / startBrowser(url, js)：调起前台浏览器，
-      // 等用户操作完再执行 js 取结果。这需要真实 UI 交互，后台求值不可能完成。
-      case 'startBrowserAwait':
+      // 声明式用法（URL 选项 {"webView":true,"webJs":"..."}）不依赖这些方法：
+      // AnalyzeUrl.send() 里由 HiddenWebViewHost 渲染并执行 webJs。
       case 'startBrowser':
-      case 'showBrowser':
+      case 'showBrowser': {
+        // 上游：打开前台浏览器让用户手动登录，cookie 落盘后后续请求自动带上。
+        // 这里同样**不等待**用户操作（要等的是 startBrowserAwait，那个同步求值里做不到）。
+        const url: string = arg0.trim();
+        if (url.length === 0) {
+          return JsValue.ofStr('');
+        }
+        this.requireHost(method).hostOpenBrowser(url, args.length > 1 ? toJsString(args[1]) : '');
+        return JsValue.ofStr('');
+      }
+      // ── 需要异步的能力（WebView / 等用户操作）──
+      // 走"重放"机制：同步求值跑到这里 → 抛 JsAsyncPendingError →
+      // 驱动层（AnalyzeRule.getStringAsync）真正执行后再重放整段规则（见 JsAsyncOp 注释）
+      case 'webView': {
+        // 上游：webView(html, url, js[, cacheFirst])
+        const html: string = arg0;
+        const url: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const js: string = args.length > 2 ? toJsString(args[2]) : '';
+        const cacheFirst: string = args.length > 3 ? toJsString(args[3]) : '';
+        if (url.length === 0 && html.length === 0) {
+          return JsValue.ofStr('');
+        }
+        return this.awaitAsync('webView', url, js, html, '', cacheFirst);
+      }
+      case 'webViewGetSource': {
+        // 上游：webViewGetSource(html, url, js, sourceRegex, ...) —— 拿页面源码再按正则取
+        const html: string = arg0;
+        const url: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const js: string = args.length > 2 ? toJsString(args[2]) : '';
+        const sourceRegex: string = args.length > 3 ? toJsString(args[3]) : '';
+        if (url.length === 0 && html.length === 0) {
+          return JsValue.ofStr('');
+        }
+        const page: string = this.awaitAsync('webViewSource', url, js, html, '', sourceRegex).str;
+        if (sourceRegex.length === 0 || page.length === 0) {
+          return JsValue.ofStr(page);
+        }
+        // 取第一个匹配（有捕获组返回组 1，与上游正则习惯一致）
+        try {
+          const re: RegExp = new RegExp(sourceRegex);
+          const m: RegExpMatchArray | null = page.match(re);
+          if (m === null) {
+            return JsValue.ofStr('');
+          }
+          return JsValue.ofStr(m.length > 1 ? m[1] : m[0]);
+        } catch (raw) {
+          return JsValue.ofStr('');
+        }
+      }
+      case 'webViewGetOverrideUrl': {
+        // 上游用来抓 WebView 跳转后的真实地址
+        const html: string = arg0;
+        const url: string = args.length > 1 ? toJsString(args[1]).trim() : '';
+        const js: string = args.length > 2 ? toJsString(args[2]) : '';
+        const extra: string = args.length > 3 ? toJsString(args[3]) : '';
+        if (url.length === 0 && html.length === 0) {
+          return JsValue.ofStr('');
+        }
+        return this.awaitAsync('webViewOverrideUrl', url, js, html, '', extra);
+      }
+      case 'startBrowserAwait':
+        // 上游等用户在前台浏览器操作完再返回页面内容；解析器目前返回空（见 resolveAsyncOp）
+        return this.awaitAsync('browserAwait', arg0.trim(),
+          args.length > 2 ? toJsString(args[2]) : '', '',
+          args.length > 1 ? toJsString(args[1]) : '', '');
+      case 'getVerificationCode':
         throw new JsEvalError(
-          `java.${method}() 需要用户在前台浏览器里手动操作，规则求值中无法完成。` +
-          '请改用网页登录（书源登录页）或 {\"webView\":true} 选项');
+          `java.${method}() 需要识别图片验证码（上游接的是打码平台），本工程未接入`)
       // ── 网络（走 native 同步 HTTP）──
       case 'ajax':
       case 'connect':
@@ -1860,6 +2306,207 @@ export class JsInterp {
     }
   }
 
+  /**
+   * `java.downloadFile(url)` / `java.downloadFile(content, url)` / `java.cacheFile(url)`。
+   *
+   * 上游是同步阻塞下载并返回落盘路径；这里走 native 同步 HTTP（`syncGetBytes`），
+   * 已取到内容时直接把内容写盘（`downloadFile(content, url)` 那种重载）。
+   * 失败返回空串（书源会自行判断路径为空）。
+   * 过期时间（cacheFile 的第二个参数）没有实现 —— 缓存目录由系统清理，语义上够用。
+   */
+  private javaDownloadFile(args: JsValue[]): JsValue {
+    if (args.length === 0) {
+      return JsValue.ofStr('');
+    }
+    const first: string = toJsString(args[0]).trim();
+    if (first.length === 0) {
+      return JsValue.ofStr('');
+    }
+    // 两个参数的形态：downloadFile(content, url) —— 内容已在手上，直接写盘
+    if (args.length > 1) {
+      const url: string = toJsString(args[1]).trim();
+      const name: string = JsInterp.fileNameOfUrl(url);
+      return JsValue.ofStr(JsFileApi.saveToCache(name, Codec.utf8Bytes(first)));
+    }
+    // 一个参数：url，同步取字节
+    const impl: HttpProvider | null = this.http;
+    if (impl === null || !(first.startsWith('http://') || first.startsWith('https://'))) {
+      return JsValue.ofStr('');
+    }
+    const bytes: Uint8Array | null = impl.syncGetBytes(first, [], 60000);
+    if (bytes === null || bytes.length === 0) {
+      return JsValue.ofStr('');
+    }
+    return JsValue.ofStr(JsFileApi.saveToCache(JsInterp.fileNameOfUrl(first), bytes));
+  }
+
+  /**
+   * 本应用持久化的阅读设置 JSON（`getReadBookConfig` / `getThemeConfig` 用）。
+   *
+   * 为什么直接读 prefs 而不是走 RuleHost：设置是全局的、与书源无关，
+   * 而 AnalyzeRule 的宿主可能根本不在阅读页（搜索、发现、体检都会建 analyzer）。
+   * 注意 `'readingSettings'` 这个 key 与 `SettingsViewModel.SETTINGS_STORE_KEY` 同值 ——
+   * 这里刻意写字面量，避免 rule 层 import viewmodel 造成循环依赖。
+   */
+  private static readingSettingsJson(): string {
+    try {
+      if (!PrefsSettingsStore.isReady()) {
+        return '{}';
+      }
+      const blob: string = PrefsSettingsStore.readText('readingSettings', '');
+      if (blob.length === 0) {
+        return '{}';
+      }
+      JSON.parse(blob);      // 只返回合法 JSON，脏数据给 {}
+      return blob;
+    } catch (raw) {
+      return '{}';
+    }
+  }
+
+  /** 从阅读设置里取一个字段（取不到给空串；`themeMode` 这类字段书源只读） */
+  private static readingSettingsField(name: string): JsValue {
+    const blob: string = JsInterp.readingSettingsJson();
+    if (blob === '{}') {
+      return JsValue.ofStr('');
+    }
+    try {
+      const obj: Record<string, ESObject> = JSON.parse(blob) as Record<string, ESObject>;
+      const value: ESObject = obj[name];
+      if (value === undefined || value === null) {
+        return JsValue.ofStr('');
+      }
+      return JsValue.ofStr(`${value}`);
+    } catch (raw) {
+      return JsValue.ofStr('');
+    }
+  }
+
+  /**
+   * 压缩包字节来源（对齐上游 `getZipByteArrayContent` 的三种入参）：
+   *   · http(s) 地址 → 同步下载
+   *   · 十六进制串 → 直接还原（书源把 zip 内嵌在规则里时用）
+   *   · 本地路径 → 交给 native 直接读（不解码，省一次内存拷贝）
+   * 返回值：字节（本地路径情况返回空数组，由 `zipEntryBytes` 走文件分支）
+   */
+  private static archiveBytesOf(spec: string, http: HttpProvider | null): Uint8Array {
+    const s: string = spec.trim();
+    if (s.length === 0) {
+      return new Uint8Array(0);
+    }
+    if (s.startsWith('http://') || s.startsWith('https://')) {
+      if (http === null) {
+        return new Uint8Array(0);
+      }
+      const bytes: Uint8Array | null = http.syncGetBytes(s, [], 60000);
+      return bytes === null ? new Uint8Array(0) : bytes;
+    }
+    // 纯十六进制（偶数长度、只含 0-9a-fA-F）
+    if (s.length >= 8 && s.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(s)) {
+      try {
+        return Codec.fromHex(s);
+      } catch (raw) {
+        return new Uint8Array(0);
+      }
+    }
+    return new Uint8Array(0);
+  }
+
+  /**
+   * 从压缩包里取一个条目的字节。
+   * @param bytes      包字节（空数组表示走本地文件分支）
+   * @param entryName  包内路径；空串 = 取第一个符合 suffixes 的条目
+   * @param suffixes   条目名前缀筛选（entryName 为空时才用）
+   * @param localPath  本地包路径（bytes 为空时用）
+   */
+  private static zipEntryBytes(bytes: Uint8Array, entryName: string, suffixes: string[] | null,
+    localPath: string = ''): Uint8Array {
+    let path: string = localPath;
+    if (path.length === 0) {
+      if (bytes.length === 0) {
+        return new Uint8Array(0);
+      }
+      // native 侧只认路径：把内存里的包落到缓存目录再解（书源的包一般几百 KB~几 MB）
+      path = JsFileApi.saveToCache(`zip_${Date.now()}_${bytes.length}.zip`, bytes);
+      if (path.length === 0) {
+        return new Uint8Array(0);
+      }
+    }
+    let name: string = entryName;
+    if (name.length === 0) {
+      name = ZipNative.firstEntryOf(path, suffixes === null ? ['.txt'] : suffixes);
+    }
+    if (name.length === 0) {
+      return new Uint8Array(0);
+    }
+    return Codec.base64DecodeBytes(ZipNative.readEntryBase64(path, name));
+  }
+
+  /**
+   * `java.unzipFile` 的解压目标目录：`<zip 所在目录>/<zip 文件名去扩展名>/`。
+   * 上游解到临时目录并返回之；这里放在 zip 旁边，书源后续用 getTxtInFolder 读也直观。
+   */
+  private static unzipDestOf(zipPath: string): string {
+    const path: string = zipPath.trim();
+    if (path.length === 0) {
+      return '';
+    }
+    const slash: number = path.lastIndexOf('/');
+    const dir: string = slash >= 0 ? path.substring(0, slash) : '';
+    let name: string = slash >= 0 ? path.substring(slash + 1) : path;
+    const dot: number = name.lastIndexOf('.');
+    if (dot > 0) {
+      name = name.substring(0, dot);
+    }
+    if (name.length === 0) {
+      name = 'unzip';
+    }
+    return dir.length === 0 ? name : `${dir}/${name}`;
+  }
+
+  /** 从 URL 里取文件名（去查询串；没有就用时间戳） */
+  private static fileNameOfUrl(url: string): string {
+    const noQuery: string = url.split('?')[0];
+    const idx: number = noQuery.lastIndexOf('/');
+    const name: string = idx >= 0 ? noQuery.substring(idx + 1) : '';
+    if (name.length === 0) {
+      return `js_${Date.now()}.bin`;
+    }
+    try {
+      return decodeURIComponent(name);
+    } catch (raw) {
+      return name;
+    }
+  }
+
+  /**
+   * 登记一个"需要异步"的操作：
+   *   · 没在重放模式（同步入口调用）→ 明确报错，提示改用异步入口；
+   *   · 重放模式且缓存命中 → 直接返回上次算好的结果；
+   *   · 重放模式未命中 → 抛 `JsAsyncPendingError`，由驱动层去真正执行。
+   */
+  private awaitAsync(kind: string, url: string, js: string, html: string,
+    title: string, extra: string): JsValue {
+    const op: JsAsyncOp = new JsAsyncOp(kind, url, js, html, title, extra);
+    const cache: JsAsyncCache | null = this.asyncCache;
+    if (cache === null) {
+      throw new JsEvalError(
+        `java.${kind}() 需要异步执行能力，但当前是同步求值入口。` +
+        '请在规则解析里改用 AnalyzeRule.getStringAsync / getStringListAsync（异步入口），' +
+        '或把这段规则改写成 @webJs（解析前由后台 WebView 预取）');
+    }
+    const hit: string | undefined = cache.get(op.key);
+    if (hit !== undefined) {
+      return JsValue.ofStr(hit);
+    }
+    throw new JsAsyncPendingError(op);
+  }
+
+  /** 重放模式下的 HTTP 缓存键（同一请求在一次规则求值里只真的发一次） */
+  private httpCacheKey(method: string, url: string, headers: string[], body: string): string {
+    return `http\u0001${method}\u0001${url}\u0001${headers.join(',')}\u0001${body}`;
+  }
+
   /** 取规则引擎宿主；没有则抛错（不静默返回空串，免得书源悄悄拿到错值） */
   private requireHost(method: string): RuleHost {
     if (this.host === null) {
@@ -1869,6 +2516,145 @@ export class JsInterp {
   }
 
   /** java.getString(rule[, content]) —— 在上游是 AnalyzeRule.getString */
+  /**
+   * java.queryTTF(spec) —— 解析字体，返回可传给 replaceFont 的 handle。
+   *
+   * spec 支持三种形态：
+   *   · `data:font/ttf;base64,...` / 裸 base64 —— 页面内嵌字体（很多站点的做法）
+   *   · http(s) 地址 —— 基准字体（上游书源的 `java.queryTTF("https://.../SourceHanSansCN.ttf")`）
+   *     走注入的 HttpProvider.syncGetBytes（native 侧以 base64 回传，二进制不损坏）
+   *   · 本地路径等其他形态 —— 解释器没有文件句柄，返回 null
+   *
+   * 解析失败返回 null，与上游一致：书源里 `if (f1 && f2)` 会跳过，
+   * 不会把乱码当成功写进正文。
+   */
+  private javaQueryTtf(spec: JsValue | null): JsValue {
+    const raw: string = spec === null ? '' : toJsString(spec).trim();
+    if (raw.length === 0) {
+      return JsValue.null();
+    }
+    // 缓存键用摘要：spec 可能是一整个 base64 字体（几百 KB），直接当 key 太占内存
+    const specKey: string = ttfSpecKey(raw);
+    const hit: string | undefined = TTF_HANDLE_BY_SPEC.get(specKey);
+    if (hit !== undefined) {
+      return makeTtfHandle(hit);
+    }
+    const bytes: Uint8Array | null = this.fontBytes(raw);
+    if (bytes === null) {
+      console.warn(`[java.queryTTF] 取不到字体字节（内嵌 base64/不支持的文件路径，`
+        + `或远端字体请求失败），已按失败处理：${raw.substring(0, 64)}`);
+      return JsValue.null();
+    }
+    let parsed: TtfParseResult;
+    try {
+      parsed = TtfDecoder.parse(bytes);
+    } catch (e) {
+      return JsValue.null();
+    }
+    if (!parsed.ok || parsed.decoder === null) {
+      return JsValue.null();
+    }
+    ttfHandleSeq += 1;
+    const key: string = `t${ttfHandleSeq}`;
+    TTF_DECODERS.set(key, parsed.decoder);
+    TTF_HANDLE_BY_SPEC.set(specKey, key);
+    // 淘汰最旧（Map 保持插入顺序）：同时挂着的字体句柄不会超过 TTF_HANDLE_CAP 个
+    if (TTF_DECODERS.size > TTF_HANDLE_CAP) {
+      const oldest: string | undefined = TTF_DECODERS.keys().next().value;
+      if (oldest !== undefined) {
+        TTF_DECODERS.delete(oldest);
+        TTF_HANDLE_BY_SPEC.forEach((v: string, k: string) => {
+          if (v === oldest) {
+            TTF_HANDLE_BY_SPEC.delete(k);
+          }
+        });
+        TTF_MAPS.forEach((m: TtfDecodeMap, k: string) => {
+          if (k.startsWith(oldest + '|') || k.endsWith('|' + oldest)) {
+            TTF_MAPS.delete(k);
+          }
+        });
+      }
+    }
+    return makeTtfHandle(key);
+  }
+
+  /**
+   * spec → 字体字节。
+   *
+   * 内嵌 base64 / data:URI 就地解；http(s) 走注入的同步 HTTP（native 取原始字节）。
+   * 不注入 HttpProvider 时（Node 单测 / 引擎未接线）远端字体返回 null ——
+   * 明确降级，不返回空字体让上层误判。
+   */
+  private fontBytes(spec: string): Uint8Array | null {
+    const b64: string = extractFontBase64(spec);
+    if (b64.length > 0) {
+      try {
+        return TtfDecoder.base64ToBytes(b64);
+      } catch (e) {
+        return null;
+      }
+    }
+    const lower: string = spec.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      const impl: HttpProvider | null = this.http;
+      if (impl === null) {
+        return null;
+      }
+      // 字体文件通常 0.3~8MB，给足超时（这是同步调用，超时到了就放弃）
+      return impl.syncGetBytes(spec, [], 20000);
+    }
+    return null;
+  }
+
+  /**
+   * java.replaceFont(text, errorTTF, correctTTF[, filter])
+   *
+   * 对齐上游 JsExtensions.replaceFont：拿「打乱字体」里每个码点的字形轮廓，
+   * 去「基准字体」里反查同一轮廓对应的真实码点，逐个替换。
+   *   · filter=true  → 轮廓不存在的字符**删掉**（站点常塞一堆占位符）
+   *   · filter=false → 保留原样
+   * 上游在任一 handle 为空时原样返回文本；这里保持一致（不要让缺字体把正文吃没）。
+   *
+   * keepUnmapped 与 filter 是反义：filter=true 时 keepUnmapped=false。
+   */
+  private javaReplaceFont(args: JsValue[]): JsValue {
+    const text: string = args.length > 0 ? toJsString(args[0]) : '';
+    if (text.length === 0) {
+      return JsValue.ofStr('');
+    }
+    const errKey: string = ttfKeyOf(args.length > 1 ? args[1] : null);
+    const refKey: string = ttfKeyOf(args.length > 2 ? args[2] : null);
+    if (errKey.length === 0 || refKey.length === 0) {
+      return JsValue.ofStr(text);
+    }
+    const filter: boolean = args.length > 3 ? isTruthy(args[3]) : false;
+    const mapKey: string = errKey + '|' + refKey;
+    let map: TtfDecodeMap | undefined = TTF_MAPS.get(mapKey);
+    if (map === undefined) {
+      const errDecoder: TtfDecoder | undefined = TTF_DECODERS.get(errKey);
+      const refDecoder: TtfDecoder | undefined = TTF_DECODERS.get(refKey);
+      if (errDecoder === undefined || refDecoder === undefined) {
+        return JsValue.ofStr(text);
+      }
+      let built: TtfDecodeMap | null = null;
+      try {
+        built = errDecoder.buildDecodeMap(refDecoder, false);
+      } catch (e) {
+        built = null;
+      }
+      if (built === null || built.size() === 0) {
+        return JsValue.ofStr(text);
+      }
+      TTF_MAPS.set(mapKey, built);
+      map = built;
+    }
+    try {
+      return JsValue.ofStr(map.decodeText(text, !filter));
+    } catch (e) {
+      return JsValue.ofStr(text);
+    }
+  }
+
   private javaGetString(args: JsValue[]): JsValue {
     const host: RuleHost = this.requireHost('getString');
     const rule: string = args.length > 0 ? toJsString(args[0]) : '';
@@ -1954,6 +2740,26 @@ export class JsInterp {
     if (url.length === 0) {
       return JsValue.ofStr('');
     }
+    // 重放模式下 HTTP 也走缓存：否则一个含 webView 的规则重放 3 次就会请求 3 次
+    if (this.asyncCache !== null) {
+      const cacheKey: string = this.httpCacheKey('GET', url, [], '');
+      const cached: string | undefined = this.asyncCache.get(cacheKey);
+      if (cached !== undefined) {
+        return JsValue.ofStr(cached);
+      }
+      const fresh: JsValue = this.javaHttpGetUncached(args);
+      this.asyncCache.put(cacheKey, toJsString(fresh));
+      return fresh;
+    }
+    return this.javaHttpGetUncached(args);
+  }
+
+  /** javaHttpGet 的真实实现（缓存层在外面） */
+  private javaHttpGetUncached(args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    if (url.length === 0) {
+      return JsValue.ofStr('');
+    }
     let timeoutMs: number = 15000;
     let headers: string[] = [];
     if (args.length > 1 && !args[1].isNullish()) {
@@ -1973,6 +2779,24 @@ export class JsInterp {
 
   /** java.post(url, body[, headers]) */
   private javaHttpPost(args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    // 重放模式：POST 也缓存（同 URL+body 只发一次）
+    if (this.asyncCache !== null && url.length > 0) {
+      const body: string = args.length > 1 ? toJsString(args[1]) : '';
+      const cacheKey: string = this.httpCacheKey('POST', url, [], body);
+      const cached: string | undefined = this.asyncCache.get(cacheKey);
+      if (cached !== undefined) {
+        return JsValue.ofStr(cached);
+      }
+      const fresh: JsValue = this.javaHttpPostUncached(args);
+      this.asyncCache.put(cacheKey, toJsString(fresh));
+      return fresh;
+    }
+    return this.javaHttpPostUncached(args);
+  }
+
+  /** javaHttpPost 的真实实现（缓存层在外面） */
+  private javaHttpPostUncached(args: JsValue[]): JsValue {
     const url: string = args.length > 0 ? toJsString(args[0]) : '';
     const body: string = args.length > 1 ? toJsString(args[1]) : '';
     if (url.length === 0) {
@@ -2538,11 +3362,13 @@ function isJsonObjectText(text: string): boolean {
 
 export function evalJsSync(script: string, bindings: Map<string, string>,
   host: RuleHost | null = null, http: HttpProvider | null = null,
-  sharedVars: Map<string, string> | null = null): string {
+  sharedVars: Map<string, string> | null = null,
+  asyncCache: JsAsyncCache | null = null): string {
   const interp: JsInterp = new JsInterp();
   interp.setHost(host);
   interp.setHttpProvider(http);
   interp.setSharedVars(sharedVars);
+  interp.setAsyncCache(asyncCache);
   return interp.run(script, bindings);
 }
 
@@ -2555,10 +3381,12 @@ export function evalJsSync(script: string, bindings: Map<string, string>,
  */
 export function evalJsStructuredSync(script: string, bindings: Map<string, string>,
   host: RuleHost | null = null, http: HttpProvider | null = null,
-  sharedVars: Map<string, string> | null = null): string {
+  sharedVars: Map<string, string> | null = null,
+  asyncCache: JsAsyncCache | null = null): string {
   const interp: JsInterp = new JsInterp();
   interp.setHost(host);
   interp.setHttpProvider(http);
   interp.setSharedVars(sharedVars);
+  interp.setAsyncCache(asyncCache);
   return interp.run(script, bindings, true);
 }

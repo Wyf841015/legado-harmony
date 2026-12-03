@@ -204,9 +204,30 @@ const PRIVATE_GROUP_MASK: string =
 const PUBLIC_GROUP_MASK: string =
   '(SELECT COALESCE(SUM(groupId), 0) FROM book_groups WHERE groupId > 0 AND isPrivate = 0)';
 
-/** 公开书过滤，对应 BookDao.kt 的 PUBLIC_BOOK_FILTER */
+/**
+ * 公开书过滤，对应 BookDao.kt 的 PUBLIC_BOOK_FILTER。
+ *
+ * ⚠ 只过滤「私密分组」，**不含单本隐藏**（上游也是这么分的：单本私密由
+ * BookshelfViewModel 的 PrivateMarkers 在内存里判定，私密分组由本常量在 SQL 里判定）。
+ * 本工程的「隐藏」语义是把书移出公开书架（不是上游那种掩码卡片），
+ * 所以书架查询要用下面的 SHELF_VISIBLE_FILTER。
+ */
 const PUBLIC_BOOK_FILTER: string =
   '(`group` = 0 OR (`group` & ' + PRIVATE_GROUP_MASK + ') = 0)';
+
+/**
+ * 书架可见过滤 = 公开分组 + **未被单本隐藏**（books.isPrivate = 0）。
+ *
+ * 书架列表、书架计数、分组预览都用这个口径，三处必须一致 —— 否则会重现
+ * 「隐藏了但重启后又回到书架」「分组数量比列表里多」这类对不上的问题。
+ * 私密分组里的查询写成 `(分组是私密的 OR SHELF_VISIBLE_FILTER)`：进了私密分组
+ * 就允许看见隐藏书，公开分组则按可见口径过滤。
+ */
+const SHELF_VISIBLE_FILTER: string =
+  PUBLIC_BOOK_FILTER + ' AND COALESCE(isPrivate, 0) = 0';
+
+/** 单本隐藏的书（「显示隐藏的书」入口用；不进公开书架） */
+const HIDDEN_BOOK_FILTER: string = 'COALESCE(isPrivate, 0) = 1';
 
 /** 书架投影列，对应 BookDao.kt 里反复出现的那 26 列 SELECT 列表 */
 const SHELF_COLUMNS: string =
@@ -791,12 +812,29 @@ export class BookDao {
   /** 书架根：网络文本、未落入公开分组、网络未分组分组可见 */
   async flowRoot(): Promise<Book[]> {
     return this.queryBooks('select * from books where ' + COND_TEXT + ' and ' + COND_NOT_LOCAL
-      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + PUBLIC_BOOK_FILTER + ' and ' + COND_ROOT_EXTRA);
+      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + SHELF_VISIBLE_FILTER + ' and ' + COND_ROOT_EXTRA);
   }
 
   /** 全部书籍，按最近阅读时间倒序 */
   async flowAll(): Promise<Book[]> {
     return this.queryBooks('SELECT * FROM books order by durChapterTime desc');
+  }
+
+  /**
+   * 公开书架上的全部书（**书架可见口径**）。
+   *
+   * 与 `getAll()` 的区别：带上 `SHELF_VISIBLE_FILTER`（公开分组 + 未隐藏），把「只在私有分组里」
+   * 的书排除掉 —— 这些书在书架列表上看不见（`flowBookShelf*` 全部带这个过滤），
+   * 但 `SELECT * FROM books` 会读出来。
+   *
+   * 书架查重（搜索结果标「已在书架」）必须用这个口径，否则私有分组的书会让
+   * 搜索里同书的一整批都被标成已在书架，而用户在书架上根本看不到它们。
+   *
+   * 注意：notShelf 位（1024）的过滤仍在 TS 侧做（`filterNotShelfItem` 同一套语义），
+   * 因为 Kotlin 那边也是 SQL 不带条件、读出来再过滤。
+   */
+  async getAllPublic(): Promise<Book[]> {
+    return this.queryBooks('SELECT * FROM books WHERE ' + SHELF_VISIBLE_FILTER);
   }
 
   /** 全部书籍（Kotlin suspend fun getAll()） */
@@ -891,81 +929,81 @@ export class BookDao {
 
   async flowBookShelfRoot(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'where ' + COND_TEXT + ' and ' + COND_NOT_LOCAL
-      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + PUBLIC_BOOK_FILTER + ' and ' + COND_ROOT_EXTRA);
+      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + SHELF_VISIBLE_FILTER + ' and ' + COND_ROOT_EXTRA);
   }
 
   async flowBookShelf(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + PUBLIC_BOOK_FILTER + ' ORDER BY durChapterTime DESC');
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + SHELF_VISIBLE_FILTER + ' ORDER BY durChapterTime DESC');
   }
 
   async flowBookShelfAudio(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_AUDIO + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_AUDIO + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfLocal(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_LOCAL + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_LOCAL + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfNetNoGroup(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'where ' + COND_NET_NO_GROUP
-      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + PUBLIC_BOOK_FILTER);
+      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfLocalNoGroup(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'where ' + COND_LOCAL
-      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + PUBLIC_BOOK_FILTER);
+      + ' and ' + COND_NO_PUBLIC_GROUP + ' and ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfByUserGroup(group: number): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE (`group` & ?) > 0'
-      + ' AND ((SELECT isPrivate FROM book_groups WHERE groupId = ?) = 1 OR ' + PUBLIC_BOOK_FILTER + ')',
+      + ' AND ((SELECT isPrivate FROM book_groups WHERE groupId = ?) = 1 OR ' + SHELF_VISIBLE_FILTER + ')',
       [group, group]);
   }
 
   async flowBookShelfSearch(key: string): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT
       + "WHERE (name like '%'||?||'%' or author like '%'||?||'%' or originName like '%'||?||'%'"
-      + " or kind like '%'||?||'%' or customTag like '%'||?||'%') AND " + PUBLIC_BOOK_FILTER,
+      + " or kind like '%'||?||'%' or customTag like '%'||?||'%') AND " + SHELF_VISIBLE_FILTER,
       [key, key, key, key, key]);
   }
 
   async flowBookShelfUpdateError(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'where ' + COND_UPDATE_ERROR
-      + ' and ' + PUBLIC_BOOK_FILTER + ' order by durChapterTime desc');
+      + ' and ' + SHELF_VISIBLE_FILTER + ' order by durChapterTime desc');
   }
 
   async flowBookShelfUnread(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_UNREAD + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_UNREAD + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfReadFinished(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfReadFinishedUpdate(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND canUpdate = 1 AND '
-      + PUBLIC_BOOK_FILTER);
+      + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfReadFinishedComplete(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND canUpdate = 0 AND '
-      + PUBLIC_BOOK_FILTER);
+      + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfReading(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READING + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READING + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfManga(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_IMAGE + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_IMAGE + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfVideo(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_VIDEO + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_VIDEO + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   async flowBookShelfText(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_TEXT + ' AND ' + PUBLIC_BOOK_FILTER);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_TEXT + ' AND ' + SHELF_VISIBLE_FILTER);
   }
 
   /* ─────────── 单本 / 批量读取 ─────────── */
@@ -1024,6 +1062,17 @@ export class BookDao {
   async getShelfBookSummaries(): Promise<ShelfBookSummary[]> {
     return this.querySummaries('SELECT bookUrl, name, author, coverUrl, customCoverUrl, origin, originName, '
       + 'totalChapterNum, latestChapterTitle, durChapterTime FROM books WHERE ' + COND_NOT_SHELF);
+  }
+
+  /**
+   * 被单本隐藏的书（书架上看不见，但仍在库里）。
+   *
+   * 给书架的「显示隐藏的书」入口用：没有这个出口，隐藏就是单向操作，
+   * 用户永远找不回自己藏起来的书。
+   */
+  async flowHiddenBooks(): Promise<Book[]> {
+    return this.queryBooks('SELECT * FROM books WHERE ' + HIDDEN_BOOK_FILTER
+      + ' AND ' + COND_NOT_SHELF);
   }
 
   /** books 表的失效信号（书数），供 Repository 判断是否需要重查 */
@@ -1321,42 +1370,42 @@ export class BookDao {
 
   /** 公开书架书数 */
   async flowAllBookShelfCount(): Promise<number> {
-    return this.queryNumber('SELECT COUNT(*) FROM books WHERE ' + PUBLIC_BOOK_FILTER);
+    return this.queryNumber('SELECT COUNT(*) FROM books WHERE ' + SHELF_VISIBLE_FILTER);
   }
 
   /** 全部内置分组的书数（一条 UNION ALL，groupIds 与 BookGroup 常量一致） */
   async flowSystemGroupCounts(): Promise<GroupBookCount[]> {
     const sql = 'SELECT ' + BOOK_GROUP_ID_ALL + ' AS groupId, COUNT(*) AS count FROM books WHERE '
-      + PUBLIC_BOOK_FILTER
+      + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_ROOT + ', COUNT(*) FROM books WHERE ' + COND_TEXT
-      + ' AND ' + COND_NOT_LOCAL + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + COND_NOT_LOCAL + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + SHELF_VISIBLE_FILTER
       + ' AND ' + COND_ROOT_EXTRA
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_LOCAL + ', COUNT(*) FROM books WHERE ' + COND_LOCAL
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_AUDIO + ', COUNT(*) FROM books WHERE ' + COND_AUDIO
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_VIDEO + ', COUNT(*) FROM books WHERE ' + COND_VIDEO
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_NET_NONE + ', COUNT(*) FROM books WHERE ' + COND_NET_NO_GROUP
-      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_LOCAL_NONE + ', COUNT(*) FROM books WHERE ' + COND_LOCAL
-      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_MANGA + ', COUNT(*) FROM books WHERE ' + COND_IMAGE
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_TEXT + ', COUNT(*) FROM books WHERE ' + COND_TEXT
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_ERROR + ', COUNT(*) FROM books WHERE ' + COND_UPDATE_ERROR
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_UNREAD + ', COUNT(*) FROM books WHERE ' + COND_UNREAD
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_READING + ', COUNT(*) FROM books WHERE ' + COND_READING
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_READ_FINISHED + ', COUNT(*) FROM books WHERE ' + COND_READ_FINISHED
-      + ' AND ' + PUBLIC_BOOK_FILTER
+      + ' AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_READ_FINISHED_UPDATE + ', COUNT(*) FROM books WHERE '
-      + COND_READ_FINISHED + ' AND canUpdate = 1 AND ' + PUBLIC_BOOK_FILTER
+      + COND_READ_FINISHED + ' AND canUpdate = 1 AND ' + SHELF_VISIBLE_FILTER
       + ' UNION ALL SELECT ' + BOOK_GROUP_ID_READ_FINISHED_COMPLETE + ', COUNT(*) FROM books WHERE '
-      + COND_READ_FINISHED + ' AND canUpdate = 0 AND ' + PUBLIC_BOOK_FILTER;
+      + COND_READ_FINISHED + ' AND canUpdate = 0 AND ' + SHELF_VISIBLE_FILTER;
     const rs: relationalStore.ResultSet = await this.store.querySql(sql, []);
     const list: GroupBookCount[] = [];
     try {
@@ -1376,7 +1425,7 @@ export class BookDao {
   /** 用户分组书数（私密分组不过滤） */
   async flowUserGroupBookCount(groupId: number): Promise<number> {
     return this.queryNumber('SELECT COUNT(*) FROM books WHERE (`group` & ?) > 0'
-      + ' AND ((SELECT isPrivate FROM book_groups WHERE groupId = ?) = 1 OR ' + PUBLIC_BOOK_FILTER + ')',
+      + ' AND ((SELECT isPrivate FROM book_groups WHERE groupId = ?) = 1 OR ' + SHELF_VISIBLE_FILTER + ')',
       [groupId, groupId]);
   }
 
@@ -1424,83 +1473,83 @@ export class BookDao {
   }
 
   async flowBookShelfPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + PUBLIC_BOOK_FILTER + SHELF_PREVIEW_TAIL);
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + SHELF_VISIBLE_FILTER + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfRootPreview(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_TEXT + ' AND ' + COND_NOT_LOCAL
-      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + PUBLIC_BOOK_FILTER + ' AND ' + COND_ROOT_EXTRA
+      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + SHELF_VISIBLE_FILTER + ' AND ' + COND_ROOT_EXTRA
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfLocalPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_LOCAL + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_LOCAL + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfAudioPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_AUDIO + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_AUDIO + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfNetNoGroupPreview(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_NET_NO_GROUP
-      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + PUBLIC_BOOK_FILTER + SHELF_PREVIEW_TAIL);
+      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + SHELF_VISIBLE_FILTER + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfLocalNoGroupPreview(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_LOCAL
-      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + PUBLIC_BOOK_FILTER + SHELF_PREVIEW_TAIL);
+      + ' AND ' + COND_NO_PUBLIC_GROUP + ' AND ' + SHELF_VISIBLE_FILTER + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfMangaPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_IMAGE + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_IMAGE + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfVideoPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_VIDEO + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_VIDEO + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfTextPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_TEXT + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_TEXT + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfUpdateErrorPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_UPDATE_ERROR + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_UPDATE_ERROR + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfUnreadPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_UNREAD + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_UNREAD + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfReadingPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READING + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READING + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfReadFinishedPreview(): Promise<BookShelfItem[]> {
-    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND ' + PUBLIC_BOOK_FILTER
+    return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND ' + SHELF_VISIBLE_FILTER
       + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfReadFinishedUpdatePreview(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND canUpdate = 1 AND '
-      + PUBLIC_BOOK_FILTER + SHELF_PREVIEW_TAIL);
+      + SHELF_VISIBLE_FILTER + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfReadFinishedCompletePreview(): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE ' + COND_READ_FINISHED + ' AND canUpdate = 0 AND '
-      + PUBLIC_BOOK_FILTER + SHELF_PREVIEW_TAIL);
+      + SHELF_VISIBLE_FILTER + SHELF_PREVIEW_TAIL);
   }
 
   async flowBookShelfPreviewByUserGroup(groupId: number): Promise<BookShelfItem[]> {
     return this.queryShelf(SHELF_SELECT + 'WHERE (`group` & ?) > 0'
-      + ' AND ((SELECT isPrivate FROM book_groups WHERE groupId = ?) = 1 OR ' + PUBLIC_BOOK_FILTER + ')'
+      + ' AND ((SELECT isPrivate FROM book_groups WHERE groupId = ?) = 1 OR ' + SHELF_VISIBLE_FILTER + ')'
       + SHELF_PREVIEW_TAIL, [groupId, groupId]);
   }
 

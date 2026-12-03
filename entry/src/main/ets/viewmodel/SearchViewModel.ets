@@ -38,6 +38,7 @@ import { relationalStore } from '@kit.ArkData';
 import { BookSource, SearchRule, GROUP_SPLIT_REGEX, splitNotBlank } from '../core/BookSource';
 import { parseStringMap } from '../core/BaseSource';
 import { SearchBook } from '../core/SearchBook';
+import { Book } from '../core/Book';
 import { SearchKeyword } from '../core/SearchKeyword';
 import {
   BOOK_TYPE_AUDIO,
@@ -51,6 +52,7 @@ import { BookRepository } from '../data/repository/BookRepository';
 import { DbProvider } from '../data/db/DbProvider';
 import { TABLE_SEARCH_KEYWORD } from '../data/db/Schema';
 import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { JsObjects } from '../rule/js/JsObjects';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
@@ -1164,6 +1166,7 @@ export class SearchViewModel {
     }
     const rule = new AnalyzeRule(this.jsBridge);
     rule.setRuleName(source.bookSourceName);
+    JsObjects.inject(rule, source, null, null);
     // 注入源级 cookie / header：书源 @js 里的 java.getCookie()、java.getHeaderMap() 靠它
     injectSourceContext(rule, source);
     rule.setContent(resp.body, source.bookSourceUrl);
@@ -1300,10 +1303,29 @@ export class SearchViewModel {
 
   /** 书架查重：先按 bookUrl，再按「书名 + 作者」 */
   private isInShelf(book: SearchBook): boolean {
-    if (this.shelfUrls.has(book.bookUrl)) {
+    if (book.bookUrl.length > 0 && this.shelfUrls.has(book.bookUrl)) {
       return true;
     }
+    // 书名是空的候选不参与「同名同作者」判重：空键会跟任何空名书目互相命中
+    if (book.name.length === 0) {
+      return false;
+    }
     return this.shelfKeys.has(mergeKeyOf(book.name, book.author));
+  }
+
+  /**
+   * 取书架可见的书。
+   *
+   * 优先 `BookRepository.getPublicShelfBooks()`（公开分组 + 非 notShelf）；
+   * 拿不到该方法时退回 `getAllBooks()`（测试里的假仓储、老的实现）。
+   * 注意：这层兜底只是为了让注入点保持宽松，生产路径一定走前者。
+   */
+  private static async visibleShelfBooks(repo: BookRepository): Promise<Book[]> {
+    const anyRepo: ESObject = repo as ESObject;
+    if (typeof anyRepo.getPublicShelfBooks === 'function') {
+      return await repo.getPublicShelfBooks() as Book[];
+    }
+    return await repo.getAllBooks();
   }
 
   /** 载入书架查重索引（失败只记日志：查重不准不影响搜索） */
@@ -1315,10 +1337,27 @@ export class SearchViewModel {
       return;
     }
     try {
-      const books = await repo.getAllBooks();
+      // 用「书架可见」口径而不是全表：全表含私有分组与 notShelf 的书，
+      // 它们用户在书架上看不到，却会被判成「已在书架」（见 getPublicShelfBooks 注释）
+      const books = await SearchViewModel.visibleShelfBooks(repo);
       for (let i = 0; i < books.length; i++) {
-        this.shelfUrls.add(books[i].bookUrl);
-        this.shelfKeys.add(mergeKeyOf(books[i].name, books[i].author));
+        // ⚠ 必须跳过「不在书架」的书：books 表里有带 notShelf 位（1024）的行
+        // （缓存下载、从书单/发现打开但没加进书架的书等），书架列表本身是用
+        // BookDao.filterNotShelfItem 过滤掉的。这里若不过滤，那些书会让搜索结果
+        // 里**同书同源的一整批**都显示「已在书架」（用户看不到它们在书架里）。
+        if (books[i].isNotShelf()) {
+          continue;
+        }
+        // 空地址不参与按 URL 查重：库里若有 bookUrl 为空的行，不跳过的话
+        // 会把所有 bookUrl 为空的候选一并判成已在书架
+        if (books[i].bookUrl.length > 0) {
+          this.shelfUrls.add(books[i].bookUrl);
+        }
+        const key: string = mergeKeyOf(books[i].name, books[i].author);
+        // 书名都没解析出来的行同理不参与：'\u0001' 这种空键会误命中
+        if (books[i].name.length > 0) {
+          this.shelfKeys.add(key);
+        }
       }
     } catch (raw) {
       console.warn('[SearchViewModel] 书架查重索引载入失败：' + describeError(raw));

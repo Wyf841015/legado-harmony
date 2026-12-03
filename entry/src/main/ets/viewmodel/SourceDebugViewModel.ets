@@ -200,7 +200,7 @@ export class SourceDebugViewModel {
     const rs: SearchRule = source.ruleSearch;
     // bookList 单独先看：它取不到的话后面所有字段都注定为空
     const listOutcome = new RuleOutcome('书籍列表容器', rs.bookList);
-    SourceDebugViewModel.evalString(engine, rs.bookList, '', listOutcome);
+    await SourceDebugViewModel.evalString(engine, rs.bookList, '', listOutcome);
     report.outcomes.push(listOutcome);
 
     const pairs: RuleOutcome[] = [
@@ -219,7 +219,7 @@ export class SourceDebugViewModel {
       const full: string = rs.bookList.trim().length > 0 && pairs[i].rule.trim().length > 0
         ? `${rs.bookList}@${pairs[i].rule}`
         : pairs[i].rule;
-      SourceDebugViewModel.evalString(engine, full, '', pairs[i]);
+      await SourceDebugViewModel.evalString(engine, full, '', pairs[i]);
       report.outcomes.push(pairs[i]);
     }
 
@@ -320,7 +320,7 @@ export class SourceDebugViewModel {
     }
 
     const listOutcome = new RuleOutcome('文章列表容器', source.ruleArticles);
-    SourceDebugViewModel.evalString(engine, source.ruleArticles, '', listOutcome);
+    await SourceDebugViewModel.evalString(engine, source.ruleArticles, '', listOutcome);
     report.outcomes.push(listOutcome);
 
     const pairs: RuleOutcome[] = [
@@ -335,12 +335,12 @@ export class SourceDebugViewModel {
       const full: string = source.ruleArticles.trim().length > 0 && pairs[i].rule.trim().length > 0
         ? `${source.ruleArticles}@${pairs[i].rule}`
         : pairs[i].rule;
-      SourceDebugViewModel.evalString(engine, full, '', pairs[i]);
+      await SourceDebugViewModel.evalString(engine, full, '', pairs[i]);
       report.outcomes.push(pairs[i]);
     }
     // 正文规则单独（它在详情页上下文，不是列表上下文）
     const contentOutcome = new RuleOutcome('正文（详情页上下文）', source.ruleContent);
-    SourceDebugViewModel.evalString(engine, source.ruleContent, '', contentOutcome);
+    await SourceDebugViewModel.evalString(engine, source.ruleContent, '', contentOutcome);
     report.outcomes.push(contentOutcome);
 
     report.warnings = engine.getWarnings();
@@ -351,14 +351,22 @@ export class SourceDebugViewModel {
   }
 
   /** 单条规则求值（内部用；规则为空直接标记跳过） */
-  private static evalString(engine: AnalyzeRule, rule: string, ctx: string, out: RuleOutcome): void {
+  /**
+   * 单条规则求值。
+   *
+   * 用 `getStringAsync` 而不是 `getString`：规则里可能带 `java.webView` 族，
+   * 同步求值只会抛「需要异步」然后整条被记成失败 —— 而书源在真实搜索里是好的，
+   * 调试页却报错，会让人以为书源坏了。
+   */
+  private static async evalString(engine: AnalyzeRule, rule: string, ctx: string,
+    out: RuleOutcome): Promise<void> {
     if (rule.trim().length === 0) {
       out.ok = false;
       out.error = '未配置该规则';
       return;
     }
     try {
-      const v: string = engine.getString(rule, null);
+      const v: string = await engine.getStringAsync(rule, null);
       out.ok = true;
       out.value = clip(v !== null && v !== undefined ? v : '');
     } catch (raw) {

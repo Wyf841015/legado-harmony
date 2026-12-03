@@ -18,6 +18,7 @@ import { BookSource, ExploreRule } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
 import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
 import { injectSourceContext } from '../rule/engine/SourceContext';
+import { JsObjects } from '../rule/js/JsObjects';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import {
   SearchRequest, SearchResponse, SearchFetcher, AnalyzeUrlFetcher,
@@ -303,8 +304,18 @@ export class ExploreBooksViewModel {
 
   /** 组装请求（规则地址 + 源级请求头/变量） */
   private buildRequest(source: BookSource, page: number): SearchRequest {
+    return ExploreBooksViewModel.buildExploreRequest(source, this.ruleUrl(page), page);
+  }
+
+  /**
+   * 按**任意地址**组一个发现请求（不依赖本 VM 的 kindUrl/page 状态）。
+   *
+   * 抽出来的原因：`ruleBookInfo.relatedBooks` 里的每个模块给的就是一个**发现地址**，
+   * 上游同样复用发现链路（`WebBook.exploreBookWithResolvedUrl`）去解析它。
+   */
+  static buildExploreRequest(source: BookSource, ruleUrl: string, page: number): SearchRequest {
     const request: SearchRequest = new SearchRequest();
-    request.ruleUrl = this.ruleUrl(page);
+    request.ruleUrl = ruleUrl;
     request.sourceUrl = source.bookSourceUrl;
     request.sourceName = source.bookSourceName;
     request.page = page;
@@ -328,6 +339,16 @@ export class ExploreBooksViewModel {
    * bookList 规则：exploreRule 有就用它，空则回退 searchRule（上游 BookList 的行为）。
    */
   private parse(source: BookSource, resp: SearchResponse): SearchBook[] {
+    return ExploreBooksViewModel.parseExploreBooks(source, resp, this.jsBridge);
+  }
+
+  /**
+   * 解析发现页文档 → 书列表（纯函数，静态化后供关联书籍复用）。
+   *
+   * bookList 规则：exploreRule 有就用它，空则回退 searchRule（上游 BookList 的行为）。
+   */
+  static parseExploreBooks(source: BookSource, resp: SearchResponse,
+    jsBridge: JsBridgeLike | null): SearchBook[] {
     const books: SearchBook[] = [];
     const explore: ExploreRule = source.getExploreRule();
     let listRule: string = explore.bookList.trim();
@@ -342,9 +363,10 @@ export class ExploreBooksViewModel {
     if (listRule.startsWith('-') || listRule.startsWith('+')) {
       listRule = listRule.substring(1).trim();
     }
-    const rule: AnalyzeRule = new AnalyzeRule(this.jsBridge);
+    const rule: AnalyzeRule = new AnalyzeRule(jsBridge);
     rule.setRuleName(source.bookSourceName);
     injectSourceContext(rule, source);
+    JsObjects.inject(rule, source, null, null);
     rule.setContent(resp.body, source.bookSourceUrl);
     if (resp.finalUrl.length > 0) {
       rule.setRedirectUrl(resp.finalUrl);
@@ -357,7 +379,7 @@ export class ExploreBooksViewModel {
       if (name.length === 0) {
         continue;
       }
-      const bookUrl: string = this.readUrlField(rule, useExplore ? explore.bookUrl : source.ruleSearch.bookUrl, item);
+      const bookUrl: string = ExploreBooksViewModel.readUrlFieldFor(rule, useExplore ? explore.bookUrl : source.ruleSearch.bookUrl, item);
       if (bookUrl.length === 0) {
         continue;
       }
@@ -369,7 +391,7 @@ export class ExploreBooksViewModel {
       book.latestChapterTitle = rule.getString(
         useExplore ? explore.lastChapter : source.ruleSearch.lastChapter, item).trim();
       book.intro = rule.getString(useExplore ? explore.intro : source.ruleSearch.intro, item).trim();
-      book.coverUrl = this.readUrlField(rule, useExplore ? explore.coverUrl : source.ruleSearch.coverUrl, item);
+      book.coverUrl = ExploreBooksViewModel.readUrlFieldFor(rule, useExplore ? explore.coverUrl : source.ruleSearch.coverUrl, item);
       book.bookUrl = bookUrl;
       book.origin = source.bookSourceUrl;
       book.originName = source.bookSourceName;
@@ -384,8 +406,8 @@ export class ExploreBooksViewModel {
     return books;
   }
 
-  /** 地址型字段：取不到就当没有（不用 getStringAsUrl，它会回退成 baseUrl 造假地址） */
-  private readUrlField(rule: AnalyzeRule, ruleText: string, item: ESObject): string {
+  /** 地址型字段：取不到就当成没有（不用 getStringAsUrl，它会回退成 baseUrl 造假地址） */
+  private static readUrlFieldFor(rule: AnalyzeRule, ruleText: string, item: ESObject): string {
     const text: string = ruleText.trim();
     if (text.length === 0) {
       return '';

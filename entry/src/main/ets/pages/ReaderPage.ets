@@ -71,6 +71,8 @@ import { PageCharIndex } from '../core/PageCharIndex';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
+import { sharedDownloader } from '../viewmodel/DownloadViewModel';
+import { ChapterRef } from '../service/BookDownloader';
 import { ReadAloudSession, PageAloudListener, ReadAloudText } from '../playback/ReadAloudWiring';
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
@@ -90,6 +92,8 @@ import {
   ReadBookViewModel,
   TapZone
 } from '../viewmodel/ReadBookViewModel';
+import { ContentImages } from '../rule/js/ContentImages';
+import { ReaderImageLoader } from '../service/ReaderImageLoader';
 import { BookChapter } from '../core/BookChapter';
 import { ReaderTheme, ReaderThemeMode } from '../theme/ReaderTheme';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
@@ -514,6 +518,8 @@ export struct ReaderPage {
   @State private readerBgAlpha: number = 30;
   /** 阅读时常亮（离开页面要复位） */
   private keepScreenOn: boolean = true;
+  /** 沉浸模式（隐藏状态栏/导航栏）；进页面按设置恢复，离开复位 */
+  private immersiveOn: boolean = false;
   @State private translating: boolean = false;
   @State private translateTip: string = '';
   @State private translateText: string = '';
@@ -611,15 +617,37 @@ export struct ReaderPage {
   @State private hitFont: HitRect = new HitRect();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
+  /**
+   * 正文内嵌图：已取到的 PixelMap / 取图失败集合。
+   * 用 @State + 整体替换引用来触发重渲染（Map/Set 内部变更不被观察）。
+   */
+  @State private imagePixels: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  @State private imageFailures: Set<string> = new Set<string>();
+  /** 正在取图的 URL（普通字段，不需要触发渲染） */
+  private imagePending: Set<string> = new Set<string>();
 
   /**
    * 离开页面：一定要停掉自动翻页定时器。
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 正文图片：离开阅读页释放 PixelMap（一张大图几十 MB，不能带走整本书的图）
+    this.imagePixels = new Map<string, image.PixelMap>();
+    this.imageFailures = new Set<string>();
+    this.imagePending.clear();
+    ReaderImageLoader.clear();
     // 离开阅读页：朗读必须停（否则会在别的页面背后继续念，用户找不到关的地方）
     if (this.aloudSession !== null) {
       this.stopReadAloud();
+    }
+    // 离开阅读页必须复位沉浸模式，否则其他页面会顶到状态栏底下
+    if (this.immersiveOn) {
+      window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+        win.setWindowLayoutFullScreen(false).catch((raw: ESObject): void => {
+          console.error('[ReaderPage] 沉浸复位失败: ' + `${raw}`);
+        });
+      }).catch((): void => {
+      });
     }
     // 离开阅读页必须关掉常亮，否则系统会一直被这条请求占着
     if (this.keepScreenOn) {
@@ -661,6 +689,7 @@ export struct ReaderPage {
   aboutToAppear(): void {
     this.loadReaderBg();
     this.applyKeepScreenOn();
+    this.applyImmersive();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
     if (this.clockTimer < 0) {
@@ -3684,6 +3713,111 @@ export struct ReaderPage {
   /* ───────── 系统组件：Navigation 标题栏 + bindSheet 半模态 ───────── */
 
   /**
+   * 正文图片块。
+   *
+   * 三种状态都画出来，不靠"图没出来就当没有"：
+   *   · 已取到 → `Image(pixelMap)`，宽度铺满正文、高度按内容但夹到视口 45%
+   *     （真分页下页面高度固定，不夹会出现一张长图占满整屏、下面的字全被挤走）；
+   *   · 失败   → 一行"图片加载失败（点一下重试）"，点它清失败态重取；
+   *   · 加载中 → 转圈 + "图片加载中"。
+   *
+   * @param url 图片地址（已由 ContentImages 补全成绝对地址）
+   */
+  @Builder
+  imageBlockView(url: string, keyPrefix: string) {
+    Column() {
+      if (this.imagePixels.get(url) !== undefined) {
+        Image(this.imagePixels.get(url))
+          .width('100%')
+          .constraintSize({ maxHeight: this.viewportHeight * 0.45 })
+          .objectFit(ImageFit.Contain)
+          .borderRadius(4)
+          .onAppear(() => {
+            this.ensureImage(url);
+          })
+      } else if (this.imageFailures.has(url)) {
+        Row({ space: 6 }) {
+          Text('图片加载失败')
+            .fontSize(this.vm.bodyFontSize() * 0.85)
+            .fontColor(this.vm.textColor())
+            .opacity(0.55)
+          Text('重试')
+            .fontSize(this.vm.bodyFontSize() * 0.85)
+            .fontColor(this.vm.accentColor())
+            .onClick(() => {
+              this.retryImage(url);
+            })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .onAppear(() => {
+          // 失败态也要记账：不清空就永远不会重取
+        })
+      } else {
+        Row({ space: 8 }) {
+          LoadingProgress()
+            .width(18)
+            .height(18)
+            .color(this.vm.accentColor())
+          Text('图片加载中')
+            .fontSize(this.vm.bodyFontSize() * 0.85)
+            .fontColor(this.vm.textColor())
+            .opacity(0.55)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .onAppear(() => {
+          this.ensureImage(url);
+        })
+      }
+    }
+    .width('100%')
+    .padding({ top: 6, bottom: 6 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /** 取图（同一 URL 只发一次；结果写进 @State 触发重渲染） */
+  private ensureImage(url: string): void {
+    if (url.length === 0) {
+      return;
+    }
+    if (this.imagePixels.has(url) || this.imageFailures.has(url) || this.imagePending.has(url)) {
+      return;
+    }
+    this.imagePending.add(url);
+    ReaderImageLoader.load(url, this.vm.imagesSource(), this.vm.imagesBookJson())
+      .then((pixelMap: image.PixelMap | null): void => {
+        this.imagePending.delete(url);
+        if (pixelMap !== null) {
+          const next: Map<string, image.PixelMap> = new Map<string, image.PixelMap>(this.imagePixels);
+          next.set(url, pixelMap);
+          this.imagePixels = next;      // 整体替换：Map 内部变更不会被观察
+          return;
+        }
+        const failures: Set<string> = new Set<string>(this.imageFailures);
+        failures.add(url);
+        this.imageFailures = failures;
+      })
+      .catch((raw: ESObject): void => {
+        this.imagePending.delete(url);
+        const failures: Set<string> = new Set<string>(this.imageFailures);
+        failures.add(url);
+        this.imageFailures = failures;
+        console.warn('[ReaderPage] 正文图片加载失败 ' + url + '：' + `${raw}`);
+      });
+  }
+
+  /** 重试：清掉失败态重新取（同时清加载器里的失败记忆） */
+  private retryImage(url: string): void {
+    const failures: Set<string> = new Set<string>(this.imageFailures);
+    failures.delete(url);
+    this.imageFailures = failures;
+    this.imagePending.delete(url);
+    ReaderImageLoader.resetFailures();
+    this.ensureImage(url);
+  }
+
+  /**
    * 一段正文。
    *
    * 没有高亮命中时走原来的纯 Text 快路径（整章几千段，建 Span 有明显开销）；
@@ -3694,7 +3828,12 @@ export struct ReaderPage {
   paragraphView(paragraph: string, isTitle: boolean, keyPrefix: string,
     segStart: number = -1, segEnd: number = -1) {
     Column() {
-      Text() {
+      // 图片标记段（正文里的 <img>）：走独立渲染，不参与文字排版/高亮/选中
+      if (ContentImages.isMarker(paragraph)) {
+        this.imageBlockView(ContentImages.urlOf(paragraph), keyPrefix)
+      } else {
+        Column() {
+          Text() {
         if (this.hasMarkingIn(keyPrefix, paragraph, isTitle, segStart)) {
           // 有用户划线：按标记切分渲染（标记优先于书源高亮规则，两者不叠加）
           ForEach(this.markingFragmentsOf(keyPrefix, paragraph, isTitle, segStart),
@@ -3771,6 +3910,9 @@ export struct ReaderPage {
         }
         .width('100%')
         .justifyContent(FlexAlign.End)
+      }
+        }
+        .width('100%')
       }
     }
     .width('100%')
@@ -4124,6 +4266,18 @@ export struct ReaderPage {
       router.pushUrl({ url: 'pages/ReadRecordOverviewPage' })
         .catch((): void => {
         });
+    } else if (id === 'keep_screen_on') {
+      this.toggleKeepScreenOn();
+    } else if (id === 'full_screen') {
+      this.toggleImmersive();
+    } else if (id === 'replace_rule') {
+      this.openReplaceRules();
+    } else if (id === 'change_source') {
+      this.openChangeSource();
+    } else if (id === 'cache_chapter') {
+      this.cacheCurrentChapter();
+    } else if (id === 'cache_all') {
+      this.cacheWholeBook();
     } else if (id === 'theme' || id === 'font_family' || id === 'chinese_convert') {
       // 这三项要在设置面板里选具体值（主题枚举/字体名/繁简类型），
       // 直接轮转容易给错值，统一打开设置面板让用户挑。
@@ -5429,6 +5583,165 @@ export struct ReaderPage {
       }).catch((raw: ESObject): void => {
         console.error('[ReaderPage] 常亮开关读取失败: ' + `${raw}`);
       });
+  }
+
+  /**
+   * 常亮开关（阅读器动作 keep_screen_on）。
+   *
+   * 与 applyKeepScreenOn 的区别：那个是「进页面按设置恢复」，这个是用户当场切换。
+   * 切换后立刻写回设置，下次进阅读器仍是这个状态。
+   */
+  private toggleKeepScreenOn(): void {
+    const next: boolean = !this.keepScreenOn;
+    this.keepScreenOn = next;
+    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+      win.setWindowKeepScreenOn(next).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 常亮切换失败: ' + `${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+    });
+    AppPrefs.setNumber(getContext(this), 'setting.other.keepScreenOn.b', next ? 1 : 0)
+      .catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 常亮设置写回失败: ' + `${raw}`);
+      });
+    ToastHelper.short(next ? '已开启屏幕常亮' : '已关闭屏幕常亮');
+  }
+
+  /** 沉浸模式：隐藏状态栏与导航栏（阅读器动作 full_screen） */
+  private toggleImmersive(): void {
+    const next: boolean = !this.immersiveOn;
+    this.immersiveOn = next;
+    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+      win.setWindowLayoutFullScreen(next).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 沉浸模式切换失败: ' + `${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+    });
+    AppPrefs.setNumber(getContext(this), 'reader.immersive.b', next ? 1 : 0)
+      .catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 沉浸设置写回失败: ' + `${raw}`);
+      });
+    ToastHelper.short(next ? '已进入沉浸模式' : '已退出沉浸模式');
+  }
+
+  /** 进页面按设置恢复沉浸模式（与常亮同一套时序） */
+  private applyImmersive(): void {
+    AppPrefs.getNumber(getContext(this), 'reader.immersive.b', 0)
+      .then((v: number): void => {
+        this.immersiveOn = v !== 0;
+        window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+          win.setWindowLayoutFullScreen(this.immersiveOn).catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 沉浸模式恢复失败: ' + `${raw}`);
+          });
+        }).catch((raw: ESObject): void => {
+          console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+        });
+      }).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 沉浸设置读取失败: ' + `${raw}`);
+      });
+  }
+
+  /**
+   * 替换净化（阅读器动作 replace_rule）。
+   *
+   * 这里不重复实现一遍净化：净化在 `ReadBookViewModel` 取正文时已经做了，
+   * 缺的只是「让用户看见它到底有没有生效」的入口。所以给出本章生效/报错的条数，
+   * 再指向规则管理页。
+   */
+  private openReplaceRules(): void {
+    const names: string[] = this.vm.effectiveReplaceNames;
+    const errs: string[] = this.vm.effectiveReplaceErrors;
+    let msg: string = names.length > 0
+      ? `本章有 ${names.length} 条替换规则改动了文本：${names.join('、')}`
+      : '本章没有替换规则改动文本（可在「替换净化」里检查规则是否命中）';
+    if (errs.length > 0) {
+      msg += `；${errs.length} 条规则出错已跳过`;
+    }
+    ToastHelper.long(msg);
+    router.pushUrl({ url: 'pages/ReplaceRulePage' }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开替换规则页失败: ' + `${raw}`);
+    });
+  }
+
+  /**
+   * 缓存本章（阅读器动作 cache_chapter）。
+   *
+   * 不自己写一套下载：走 `sharedDownloader()` 单例 —— 下载管理页监控的就是同一份
+   * BookDownloader，否则阅读页发起的任务在下载页看不见进度。
+   */
+  private cacheCurrentChapter(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('还没有打开的书，无法缓存');
+      return;
+    }
+    const chapters: BookChapter[] = this.vm.chapters;
+    if (chapters.length === 0) {
+      ToastHelper.short('目录还没加载，先刷新目录');
+      return;
+    }
+    const idx: number = this.vm.chapterIndex;
+    if (idx < 0 || idx >= chapters.length) {
+      ToastHelper.short('当前章节不在目录里');
+      return;
+    }
+    const ch: BookChapter = chapters[idx];
+    if (ch.url.length === 0) {
+      ToastHelper.short('这一章没有正文地址（卷名/占位章），无需缓存');
+      return;
+    }
+    const one: ChapterRef[] = [{ index: ch.index, title: ch.title, url: ch.url }];
+    sharedDownloader().start(this.bookUrl, one);
+    ToastHelper.short(`开始缓存《${ch.title}》`);
+    router.pushUrl({ url: 'pages/DownloadPage' }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开下载页失败: ' + `${raw}`);
+    });
+  }
+
+  /**
+   * 缓存全本（阅读器动作 cache_all）。
+   *
+   * 交给 BookDownloader：已缓存的章节它在服务层跳过，这里不用先筛一遍
+   * （筛一遍反而要遍历磁盘，慢且容易和下载状态打架）。
+   */
+  private cacheWholeBook(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('还没有打开的书，无法缓存');
+      return;
+    }
+    const chapters: BookChapter[] = this.vm.chapters;
+    if (chapters.length === 0) {
+      ToastHelper.short('目录还没加载，先刷新目录');
+      return;
+    }
+    const refs: ChapterRef[] = [];
+    for (let i = 0; i < chapters.length; i++) {
+      if (chapters[i].url.length > 0) {
+        refs.push({ index: chapters[i].index, title: chapters[i].title, url: chapters[i].url });
+      }
+    }
+    if (refs.length === 0) {
+      ToastHelper.short('目录里没有可下载的章节');
+      return;
+    }
+    sharedDownloader().start(this.bookUrl, refs);
+    ToastHelper.short(`已开始缓存全书（${refs.length} 章，已缓存的会自动跳过）`);
+    router.pushUrl({ url: 'pages/DownloadPage' }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开下载页失败: ' + `${raw}`);
+    });
+  }
+
+  /** 换源（阅读器动作 change_source）：书名+作者走详情页的换源链路 */
+  private openChangeSource(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('还没有打开的书，无法换源');
+      return;
+    }
+    const params: Record<string, Object> = { 'bookUrl': this.bookUrl };
+    router.pushUrl({ url: 'pages/BookInfoPage', params: params }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开详情失败：' + `${raw}`);
+    });
   }
 
   /** 读取阅读背景图配置 */

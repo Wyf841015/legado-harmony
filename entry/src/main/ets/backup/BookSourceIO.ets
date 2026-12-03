@@ -29,7 +29,7 @@ import {
 import { JsonUtils } from '../utils/JsonUtils';
 import { FileUtils } from '../utils/FileUtils';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
-import { HttpClient } from '../net/HttpClient';
+import { HttpClient, StrResponse } from '../net/HttpClient';
 
 // ─────────────────────────── 常量 ───────────────────────────
 
@@ -616,31 +616,105 @@ export async function importBookSourcesFromInput(
   }
   // 网络 URL
   if (target.startsWith('http://') || target.startsWith('https://')) {
+    let text: string = '';
     try {
-      const text: string = fetcher !== undefined
-        ? await fetcher(target)
-        : await fetchTextForImport(target);
-      if (text.length === 0) {
-        const r = emptyParseResult();
-        r.failures.push({ index: 0, name: '', message: '网络书源内容为空' });
-        return r;
-      }
-      return parseBookSources(text);
+      text = fetcher !== undefined ? await fetcher(target) : await fetchTextForImport(target);
     } catch (e) {
       const r = emptyParseResult();
       const msg: string = e instanceof Error ? e.message : String(e);
       r.failures.push({ index: 0, name: '', message: `网络导入失败：${msg}` });
       return r;
     }
+    if (text.length === 0) {
+      const r = emptyParseResult();
+      r.failures.push({ index: 0, name: '', message: '网络书源内容为空（服务器返回 0 字节）' });
+      return r;
+    }
+    // 分享站有时把 JSON 包在 HTML 里（<pre>、脚本变量、或夹在一堆标签中间），
+    // 先把最外层的 JSON 抠出来再解析；抠不出来就带着响应特征报错，
+    // 别只丢一句「内容为空」让人猜。
+    const payload: string = extractJsonPayload(text);
+    if (payload.length === 0) {
+      const r = emptyParseResult();
+      const head: string = text.substring(0, 80).replace(/\s+/g, ' ');
+      r.failures.push({
+        index: 0, name: '',
+        message: `网络导入失败：响应里找不到 JSON（前 80 字：${head}）`
+      });
+      return r;
+    }
+    return parseBookSources(payload);
   }
   return importBookSourcesFromFile(target);
 }
 
-/** 生产网络读取：带 20s 超时，避免弱网卡死导入流程 */
-async function fetchTextForImport(url: string): Promise<string> {
-  // 用项目统一的 @ohos.net.http 客户端（ArkTS 非浏览器环境没有 fetch/Response 全局）。
-  // HttpClient 内部已处理 gzip / 超时 / header，避免再造一套网络栈。
-  return HttpClient.getText(url);
+/**
+ * 从响应体里抠出最外层 JSON。
+ *
+ * 书源分发渠道不止「直出 JSON」一种：
+ *   · 直出数组/对象            → 原样返回
+ *   · 包在 HTML 的 <pre> 里     → 抠 [ ... ] / { ... }
+ *   · 包在 `window.xx = [...]` 里 → 同样靠首尾括号定位
+ * 所以这里取「第一个 [ 或 {」到「最后一个 ] 或 }」，再交给 JSON.parse 判真伪
+ * （parseBookSources 内部会兜住解析失败）。
+ *
+ * 抠不出来返回空串，调用方据此报「响应里找不到 JSON + 响应开头」。
+ */
+export function extractJsonPayload(text: string): string {
+  const raw: string = text.trim();
+  if (raw.length === 0) {
+    return '';
+  }
+  const first: string = raw.charAt(0);
+  if (first === '[' || first === '{') {
+    return raw;
+  }
+  // 找第一个 '[' 或 '{'，谁在前用谁
+  const iArr: number = raw.indexOf('[');
+  const iObj: number = raw.indexOf('{');
+  let start: number = -1;
+  if (iArr >= 0 && iObj >= 0) {
+    start = iArr < iObj ? iArr : iObj;
+  } else if (iArr >= 0) {
+    start = iArr;
+  } else if (iObj >= 0) {
+    start = iObj;
+  }
+  if (start < 0) {
+    return '';
+  }
+  const openChar: string = raw.charAt(start);
+  const closeChar: string = openChar === '[' ? ']' : '}';
+  const end: number = raw.lastIndexOf(closeChar);
+  if (end <= start) {
+    return '';
+  }
+  return raw.substring(start, end + 1);
+}
+
+/**
+ * 生产网络读取。
+ *
+ * 为什么要自己拼 header 而不用 `HttpClient.getText`：
+ *   1. `getText` 在 `!resp.ok` 时直接返回 ''，HTTP 码与错误原因全丢，
+ *      调用方只能报「内容为空」——用户完全不知道是 404、403 还是超时；
+ *   2. 书源分享站（shuyuan-api 这类）对裸客户端 UA 有时会改写响应，
+ *      带上浏览器 UA / Accept 更稳。
+ */
+export async function fetchTextForImport(url: string): Promise<string> {
+  const headers: Map<string, string> = new Map<string, string>();
+  headers.set('User-Agent',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+    'Chrome/120.0.0.0 Mobile Safari/537.36');
+  headers.set('Accept', 'application/json, text/plain, */*');
+  headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
+  // HttpClient 内部已处理 gzip / 超时 / cookie，不另造网络栈
+  const resp: StrResponse = await HttpClient.get(url, headers);
+  if (!resp.ok) {
+    const why: string = resp.error.length > 0 ? resp.error : (`HTTP ${resp.code}`);
+    throw new Error(why);
+  }
+  return resp.body;
 }
 
 /** 导出裸数组到文件（原子写：先写 .tmp 再 rename） */

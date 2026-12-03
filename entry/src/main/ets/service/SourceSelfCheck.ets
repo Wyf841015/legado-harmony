@@ -25,6 +25,7 @@ import { common } from '@kit.AbilityKit';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
+import { JsObjects } from '../rule/js/JsObjects';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 
@@ -215,13 +216,18 @@ export class SourceSelfCheck {
     row.name = cut(source.bookSourceName, 24);
     const t0: number = Date.now();
 
+    // 校验用的关键字：书源把 checkKeyWord 写成固定词时用它替换
+    // （上游 BookSource.getCheckKeyword，调用点在 BookSourceCheckRepository.checkSearchBranch）。
+    // 有些源只对特定词出结果，用通用词校验会误判成「搜索失效」。
+    const word: string = source.getCheckKeyword(keyword);
+
     // ── ① 搜索 ──
     let searchBody: string = '';
     let firstBookUrl: string = '';
     let rule: AnalyzeRule | null = null;
     try {
       const params: AnalyzeUrlParams = {
-        key: keyword, page: 1, baseUrl: source.bookSourceUrl
+        key: word, page: 1, baseUrl: source.bookSourceUrl
       };
       params.jsEvaluator = SHARED_JS_EVALUATOR;
       const au: AnalyzeUrl = new AnalyzeUrl(source.searchUrl, params);
@@ -283,7 +289,7 @@ export class SourceSelfCheck {
         ? source.ruleBookInfo.tocUrl : '';
       // 详情页就是 bookUrl 本身；tocUrl 规则通常相对详情页求值
       const params: AnalyzeUrlParams = {
-        key: keyword, page: 1, baseUrl: firstBookUrl
+        key: word, page: 1, baseUrl: firstBookUrl
       };
       params.jsEvaluator = SHARED_JS_EVALUATOR;
       const au: AnalyzeUrl = new AnalyzeUrl(firstBookUrl, params);
@@ -298,6 +304,7 @@ export class SourceSelfCheck {
       const ar: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       ar.setRuleName(source.bookSourceName);
       injectSourceContext(ar, source);
+      JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : firstBookUrl);
       const bookName: string = ar.getString(source.ruleBookInfo.name).trim();
       row.hasInfo = bookName.length > 0;
@@ -322,7 +329,7 @@ export class SourceSelfCheck {
     // ── ③ 目录 ──
     let firstChapterUrl: string = '';
     try {
-      const params: AnalyzeUrlParams = { key: keyword, page: 1, baseUrl: tocUrl };
+      const params: AnalyzeUrlParams = { key: word, page: 1, baseUrl: tocUrl };
       params.jsEvaluator = SHARED_JS_EVALUATOR;
       const au: AnalyzeUrl = new AnalyzeUrl(tocUrl, params);
       au.parse();
@@ -336,6 +343,7 @@ export class SourceSelfCheck {
       const ar: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       ar.setRuleName(source.bookSourceName);
       injectSourceContext(ar, source);
+      JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : tocUrl);
       const chapters: ESObject[] = ar.getElements(source.ruleToc.chapterList);
       row.chapterCount = chapters.length;
@@ -362,7 +370,7 @@ export class SourceSelfCheck {
         row.elapsedMs = Date.now() - t0;
         return row;
       }
-      const params: AnalyzeUrlParams = { key: keyword, page: 1, baseUrl: firstChapterUrl };
+      const params: AnalyzeUrlParams = { key: word, page: 1, baseUrl: firstChapterUrl };
       params.jsEvaluator = SHARED_JS_EVALUATOR;
       const au: AnalyzeUrl = new AnalyzeUrl(firstChapterUrl, params);
       au.parse();
@@ -376,6 +384,7 @@ export class SourceSelfCheck {
       const ar: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
       ar.setRuleName(source.bookSourceName);
       injectSourceContext(ar, source);
+      JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : firstChapterUrl);
       const text: string = ar.getString(source.ruleContent.content);
       row.contentLength = text.trim().length;

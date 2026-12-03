@@ -22,6 +22,10 @@ import {
 import { CrashContext } from '../core/CrashLog';
 import { AbilityConstant, UIAbility, Want, common, bundleManager } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { router } from '@kit.ArkUI';
+import { BrowserLauncher } from '../rule/js/BrowserLauncher';
+import { AsyncOpRegistry } from '../rule/js/AsyncOpHost';
+import { WebViewAsyncOpResolver } from '../service/WebViewAsyncOpResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -58,6 +62,21 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // 书源脚本的 java.startBrowser：把「打开登录页」这件事注册给 UI 层
+    // （规则引擎不 import ArkUI，方向是 UI → rule，见 BrowserLauncher 注释）
+    BrowserLauncher.register((url: string, title: string): void => {
+      router.pushUrl({
+        url: 'pages/WebViewPage',
+        params: { url: url, title: title }
+      }).catch((raw: ESObject): void => {
+        console.warn('[EntryAbility] 打开登录页失败: ' + `${raw}`);
+      });
+
+    });
+
+    // 规则里的 java.webView 族：注册 WebView 实现（规则层只认 AsyncOpResolver 接口）
+    AsyncOpRegistry.register(new WebViewAsyncOpResolver());
+
     // 冷启动也要接 bookUrl：从桌面快捷方式直接打开某本书时，want 是从 onCreate
     // 进来的，根本不会走 onNewIntent —— 只在那儿处理等于冷启动必丢参数。
     this.stashBookUrl(want);

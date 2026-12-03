@@ -22,7 +22,7 @@ import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
-import { HttpClient, StrResponse } from '../net/HttpClient';
+import { fetchTextForImport, extractJsonPayload } from '../backup/BookSourceIO';
 import {
   importWithMerge, BookSourceMergeMode, BookSourceMergeResult
 } from '../backup/BookSourceIO';
@@ -128,21 +128,29 @@ struct ImportRemotePage {
     this.isBusy = true;
     this.statusText = '正在拉取…';
     try {
-      const resp: StrResponse = await HttpClient.get(target);
-      if (!resp.ok) {
+      // 与「书源页 → 导入」走同一套取回：带浏览器 UA/Accept（分享站对裸客户端
+      // UA 可能改写响应），失败时报 HTTP 码/超时原因而不是一句「内容为空」。
+      let fetched: string = '';
+      try {
+        fetched = await fetchTextForImport(target);
+      } catch (e) {
         this.statusText = '';
-        this.errorText = resp.code === 0
-          ? `网络请求失败：${resp.error}`
-          : `服务器返回 HTTP ${resp.code}`;
+        this.errorText = `网络请求失败：${e instanceof Error ? e.message : String(e)}`;
         return;
       }
-      if (resp.body.length === 0) {
+      if (fetched.length === 0) {
         this.statusText = '';
-        this.errorText = '响应内容为空';
+        this.errorText = '响应内容为空（服务器返回 0 字节）';
         return;
       }
-      this.statusText = `已拉取 ${resp.body.length} 字符（${resp.charset}），正在解析…`;
-      const body: string = resp.body;
+      // 分享站可能把 JSON 包在 HTML / JS 变量里，先抠最外层 JSON
+      const body: string = this.kind === 'booksource' ? extractJsonPayload(fetched) : fetched;
+      if (body.length === 0) {
+        this.statusText = '';
+        this.errorText = `响应里找不到 JSON（前 80 字：${fetched.substring(0, 80).replace(/\s+/g, ' ') }）`;
+        return;
+      }
+      this.statusText = `已拉取 ${fetched.length} 字符，正在解析…`;
       if (this.kind === 'booksource') {
         await this.importBookSources(body);
       } else {

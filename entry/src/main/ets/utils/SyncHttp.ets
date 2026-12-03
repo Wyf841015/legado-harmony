@@ -13,6 +13,7 @@
  */
 import entry from 'libentry.so';
 import { SettingsBridge, KEY_STRIP_REFERER, KEY_BLOCK_PRIVATE_NET } from './SettingsBridge';
+import { Codec } from './Codec';
 
 /** 请求选项（字段名与 napi_init.cpp 里读取的键一一对应） */
 export interface SyncHttpOptions {
@@ -179,6 +180,58 @@ export class SyncHttp {
     } catch (e) {
       const err = e as Error;
       return SyncHttpResult.failure(`[synchttp] 调用失败：${err.message}`);
+    }
+  }
+
+  /**
+   * 同步取原始字节。
+   *
+   * 走 native 的 syncRequestBase64：响应体在 C++ 侧按字节做 base64，过 UTF-8
+   * 边界不变形（syncRequest 的文本通道会把 0x80 以上字节替换成 U+FFFD，
+   * 字体/图片这类二进制拿到就是坏的）。
+   *
+   * @returns 成功返回字节；失败、被拦截、或 native 未提供该接口时返回 null
+   */
+  static requestBytes(options: SyncHttpOptions): Uint8Array | null {
+    const url: string = (options.url ?? '').trim();
+    if (url.length === 0) {
+      return null;
+    }
+    if (url.startsWith('https://') && !SyncHttp.isTlsAvailable()) {
+      return null;
+    }
+    if (SettingsBridge.bool(KEY_BLOCK_PRIVATE_NET, false) && isPrivateUrl(url)) {
+      return null;
+    }
+    const stripReferer: boolean = SettingsBridge.bool(KEY_STRIP_REFERER, false);
+    let headers: string[] = options.headers ?? [];
+    if (stripReferer && headers.length > 0) {
+      headers = headers.filter((h: string): boolean => !h.toLowerCase().startsWith('referer:'));
+    }
+    const payload: SyncHttpPayload = {
+      url: url,
+      method: options.method ?? 'GET',
+      body: options.body ?? '',
+      userAgent: (options.userAgent ?? '').length > 0 ? (options.userAgent as string) : DEFAULT_UA,
+      cookie: options.cookie ?? '',
+      referer: stripReferer ? '' : (options.referer ?? ''),
+      headers: headers,
+      timeoutMs: options.timeoutMs ?? 15000
+    };
+    try {
+      // native 未提供该接口时（例如旧的 .so 还热着）静默降级成"取不到"，
+      // 不要抛 —— 字体反爬本来就允许失败（返回 null 后书源会跳过去）
+      const bytesFn: ESObject = (entry as ESObject).syncRequestBase64;
+      if (typeof bytesFn !== 'function') {
+        return null;
+      }
+      const raw: string = `${(entry as ESObject).syncRequestBase64(payload)}`;
+      if (raw.length === 0 || raw.startsWith('[synchttp] ')) {
+        return null;
+      }
+      return Codec.base64DecodeBytes(raw);
+    } catch (e) {
+      return null;
     }
   }
 

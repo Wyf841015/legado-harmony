@@ -116,6 +116,13 @@ async function main() {
     ai_chat: 'openAiChatWithContext',
     source_debug: 'SourceDebugPage',
     read_stats: 'ReadRecordOverviewPage',
+    /* 2026-12-03 接线：以下 6 项此前标未实现，现已接 */
+    full_screen: 'toggleImmersive',
+    keep_screen_on: 'toggleKeepScreenOn',
+    replace_rule: 'openReplaceRules',
+    change_source: 'openChangeSource',
+    cache_chapter: 'cacheCurrentChapter',
+    cache_all: 'cacheWholeBook',
   };
   let lying = '';
   let checked = 0;
@@ -139,9 +146,12 @@ async function main() {
   /* 未实现的动作不能有实现痕迹（否则是标错了，会误灰显） */
   const NOT_IMPLEMENTED_IDS = READER_ACTIONS.filter((a) => !a.implemented).map((a) => a.id);
   ok(NOT_IMPLEMENTED_IDS.indexOf('progress_sync') >= 0, '进度同步标为未实现（GAP-P0-05）');
-  ok(NOT_IMPLEMENTED_IDS.indexOf('replace_rule') >= 0, '替换净化标为未实现');
-  ok(NOT_IMPLEMENTED_IDS.indexOf('cache_chapter') >= 0, '缓存本章标为未实现');
-  ok(NOT_IMPLEMENTED_IDS.length >= 5, '未实现项如实记录（' + NOT_IMPLEMENTED_IDS.length + ' 项）');
+  ok(NOT_IMPLEMENTED_IDS.indexOf('share') >= 0, '分享标为未实现');
+  /* 反向：替换净化与缓存本章已接线（2026-12-03），不能再标未实现，否则会误灰显 */
+  ok(NOT_IMPLEMENTED_IDS.indexOf('replace_rule') < 0, '替换净化已接线，不应再标未实现');
+  ok(NOT_IMPLEMENTED_IDS.indexOf('cache_chapter') < 0, '缓存本章已接线，不应再标未实现');
+  ok(NOT_IMPLEMENTED_IDS.indexOf('cache_all') < 0, '缓存全本已接线，不应再标未实现');
+  ok(NOT_IMPLEMENTED_IDS.length >= 2, '未实现项如实记录（' + NOT_IMPLEMENTED_IDS.length + ' 项）');
 
   /* ═══════════ 4. 注册表基础查询 ═══════════ */
   const reg = new ReaderActionRegistry();

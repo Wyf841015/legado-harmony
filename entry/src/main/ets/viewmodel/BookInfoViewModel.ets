@@ -21,10 +21,13 @@
  *     WebView、并发限流、目录翻页 nextTocUrl）。这里落地的是**规则主干**：
  *     AnalyzeUrl 解析 URL（含 {{key}}/{{page}}/选项段/相对地址补全）→ HttpClient 取页面 →
  *     AnalyzeRule 跑 ruleBookInfo / ruleToc。上游的特有能力现状：
- *       - `ruleBookInfo.init`（先取一次详情页地址）不实现，直接用 bookUrl 当详情页；
- *       - `ruleToc.nextTocUrl` 多页目录不实现，只取第一页（够详情页预览用）；
- *       - JS 规则：AnalyzeRule 不注入 JsEngine，`@js:` / `{{…}}` 会原样保留并记 warning。
- *     以上都在返回值里体现（目录条数就是第一页的条数），不假装成功。
+ *       - `ruleBookInfo.init` **已实现**（换解析根：容器 / 页面内嵌 JSON 两种写法，
+ *         见 applyBookInfoInit）。与上游唯一的差异：init 落空时不换根，退回原文档；
+ *       - `ruleToc.nextTocUrl` **已实现**多页目录合并（串行翻页 + 去重 + 页数上限
+ *         MAX_TOC_PAGES，见 mergeNextTocPages）；
+ *       - JS 规则：由 JsEvaluatorAdapter 注入同步解释器（SHARED_JS_EVALUATOR），
+ *         `@js:` 段可用；`@webJs:` 仍需后台 WebView，未实现。`{{…}}` 变量插值可用。
+ *     未实现的部分不假装成功：目录/正文翻页失败会保留已取到的部分并给出提示。
  *   · 换源：上游是 Flow + flatMapMerge 并发 + searchBooks 表缓存；这里是**顺序逐源搜索**
  *     （避免同时打十几个站点），结果只留在内存。评分口径是自研的（上游只有「收藏置顶 +
  *     源权重」两档，没有可迁移的相似度算法），规则集中在本文件的 scoreCandidate 里，
@@ -35,6 +38,12 @@
  */
 import { http } from '@kit.NetworkKit';
 import { BookRepository } from '../data/repository/BookRepository';
+import { AnalyzeUrlFetcher, SearchFetcher } from './SearchViewModel';
+import { RelatedBooks, RelatedBooksModule } from './RelatedBooks';
+import { ImageDecode } from '../rule/js/ImageDecode';
+import { JsObjects } from '../rule/js/JsObjects';
+import { SourceCallback } from '../rule/engine/SourceCallback';
+import { WebJsPrefetch } from '../rule/engine/WebJsPrefetch';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { ChapterRef } from '../service/BookDownloader';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
@@ -79,6 +88,16 @@ export const INTRO_MAX_LINES: number = 1000;
 /** 简介折叠时的行数 */
 export const INTRO_COLLAPSED_LINES: number = 4;
 
+/**
+ * 目录最多翻多少页（护栏）。
+ *
+ * 对齐上游 BookChapterList 的串行翻页，但上游没有页数上限 —— 它靠 `nextUrlList`
+ * 去重 + 协程取消来兜底。鸿蒙这边加上明确上限：规则写错的书源（比如
+ * `nextTocUrl` 一直返回同一个地址的变体）否则会无限发请求，把书源打进限流黑名单。
+ * 20 页 × 常见每页 100~2000 章，已远超「目录分 3~5 页」的实际上限。
+ */
+export const MAX_TOC_PAGES: number = 20;
+
 /** 书名匹配满分 */
 export const MATCH_NAME_WEIGHT: number = 60;
 /** 作者匹配满分 */
@@ -120,6 +139,15 @@ const BOOK_NAME_NOISE: string[] = [
 ];
 /** 作者里要剥掉的尾巴 */
 const AUTHOR_NOISE: string[] = ['著', '作', '编著', '编', '译', '原作', '作者'];
+
+/**
+ * 展示层清洗用的两条正则，逐字对齐上游 AppPattern：
+ *   nameRegex   = `\s+作\s*者.*|\s+\S+\s+著`
+ *   authorRegex = `^\s*作\s*者[:：\s]+|\s+著`
+ * 只处理「尾部粘了作者信息」这一种站点写法，不删书名本身的字样。
+ */
+const DISPLAY_NAME_NOISE: RegExp = /\s+作\s*者.*|\s+\S+\s+著/;
+const DISPLAY_AUTHOR_NOISE: RegExp = /^\s*作\s*者[:：\s]+|\s+著/;
 
 /** 章节标题里要剪掉的噪声（与 StringUtils.chapterNameKey 的口径不同：这里不删「第N章」） */
 const INTRO_TAG_PATTERN: RegExp = /<[^>]*>/g;
@@ -264,6 +292,15 @@ export class BookDetailDraft {
   tocUrl: string = '';
   /** 详情页实际地址（相对链接按它补全） */
   infoUrl: string = '';
+  /**
+   * 书源声明了 `ruleBookInfo.canReName` —— 允许用详情页的书名/作者覆盖已有值。
+   *
+   * 上游（BookInfo.kt:65）`mCanReName = canReName && !infoRule.canReName.isNullOrBlank()`：
+   * 只把该字段当**开关**看（内容本身不解析），没声明就保护用户已有的书名/作者不被改。
+   */
+  canReName: boolean = false;
+  /** `ruleBookInfo.downloadUrls` 解析结果（只对「只提供下载服务」的书生效，上游 isWebFile） */
+  downloadUrls: string[] = [];
 }
 
 /** 目录规则里的「卷名」形态：chapterName 规则本身的语义标记 */
@@ -294,6 +331,11 @@ export class BookInfoViewModel {
   private sourceRepo: BookSourceRepository | null = null;
   /** 取文通道（默认 AnalyzeUrl + HttpClient；测试注入假实现） */
   private fetcher: BookInfoHttp = new AnalyzeUrlHttp();
+  /**
+   * 关联书籍用的发现请求通道。与搜索/发现同一条链路（AnalyzeUrlFetcher），
+   * 保证 header / 源变量 / 限流口径一致。
+   */
+  private relatedFetcher: SearchFetcher = new AnalyzeUrlFetcher();
 
   /** 当前书实体（页面不展示但要原样带回的字段：group / readConfig / customTag …） */
   private book: Book | null = null;
@@ -367,6 +409,9 @@ export class BookInfoViewModel {
   loadError: string = '';
   /** 一次性提示（toast 用；页面读走后再调 clearNotice） */
   noticeText: string = '';
+  /** 关联书籍模块（ruleBookInfo.relatedBooks；空数组 = 该源没配或没取到） */
+  relatedModules: RelatedBooksModule[] = [];
+  isLoadingRelated: boolean = false;
 
   constructor(bookRepo: BookRepository | null = null, chapterRepo: ChapterRepository | null = null,
     sourceRepo: BookSourceRepository | null = null) {
@@ -572,6 +617,7 @@ export class BookInfoViewModel {
     this.searchedSourceCount = 0;
     this.totalSourceCount = 0;
     this.loadedOnce = false;
+    this.relatedModules = [];
     this.loadError = '';
     this.noticeText = '';
   }
@@ -628,9 +674,21 @@ export class BookInfoViewModel {
         return false;
       }
       this.currentSource = source;
-      const draft: BookDetailDraft = await this.fetchInfo(source, this.bookUrl, this.name, this.author);
+      const currentBook: Book | null = this.book;
+      const webFile: boolean = currentBook !== null && currentBook.isWebFile();
+      const draft: BookDetailDraft =
+        await this.fetchInfo(source, this.bookUrl, this.name, this.author, webFile);
       this.applyDraft(draft);
       this.loadedOnce = true;
+      if (webFile) {
+        // 上游 BookInfo.kt:168-180：只提供下载服务的站没有目录，改为取下载链接；
+        // 取不到就报错（上游 throw NoStackTraceException("下载链接为空")）
+        if (draft.downloadUrls.length === 0) {
+          this.loadError = '下载链接为空';
+          return false;
+        }
+        return true;
+      }
       if (refreshToc) {
         await this.loadToc();
       }
@@ -641,6 +699,39 @@ export class BookInfoViewModel {
     } finally {
       this.isLoadingInfo = false;
     }
+  }
+
+  /**
+   * 拉关联书籍（ruleBookInfo.relatedBooks）。
+   *
+   * 可选内容：失败/为空都不影响详情页，只是这一段不显示。单模块失败在
+   * RelatedBooks.load 内部被吞掉（与上游一致）。
+   */
+  async loadRelatedBooks(): Promise<void> {
+    const source: BookSource | null = this.currentSource;
+    if (source === null || this.isLocal) {
+      return;
+    }
+    if (source.getBookInfoRule().relatedBooks.trim().length === 0) {
+      return;
+    }
+    this.isLoadingRelated = true;
+    try {
+      const modules: RelatedBooksModule[] = await RelatedBooks.load(source, this.bookUrl,
+        this.relatedFetcher, SHARED_JS_EVALUATOR);
+      this.relatedModules = modules;
+    } catch (raw) {
+      // 关联书籍是可选内容，不让它把详情页拖成失败态
+      this.relatedModules = [];
+    } finally {
+      this.isLoadingRelated = false;
+    }
+  }
+
+  /** 当前书的下载地址（只对「只提供下载服务」的书有值） */
+  downloadUrlList(): string[] {
+    const book: Book | null = this.book;
+    return book === null ? [] : book.downloadUrls;
   }
 
   /**
@@ -699,7 +790,7 @@ export class BookInfoViewModel {
    * @param bookUrl 详情页地址（多数书源就是书籍地址）
    */
   private async fetchInfo(source: BookSource, bookUrl: string, bookName: string,
-    bookAuthor: string): Promise<BookDetailDraft> {
+    bookAuthor: string, forWebFile: boolean = false): Promise<BookDetailDraft> {
     const rule: BookInfoRule = source.ruleBookInfo;
     const resp: StrResponse = await this.fetcher.fetchText(bookUrl, source, '');
     if (!resp.ok) {
@@ -708,25 +799,131 @@ export class BookInfoViewModel {
     const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : bookUrl;
     const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
       bookName, bookAuthor, bookUrl);
-    return BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl);
+    // @js 规则里 book.xxx 的取值来源（此前从未注入，全是空对象）
+    JsObjects.inject(analyzer, source, this.book, null);
+    BookInfoViewModel.applyBookInfoInit(analyzer, rule.init, pageUrl);
+    return await BookInfoViewModel.parseBookInfo(analyzer, rule, pageUrl, forWebFile);
+  }
+
+  /**
+   * ruleBookInfo.init —— **换解析根**，不是「先请求一次拿详情页地址」。
+   *
+   * 上游语义（BookInfo.kt:58-61）：
+   * ```kotlin
+   * infoRule.init?.let { analyzeRule.setContent(analyzeRule.getElement(it)) }
+   * ```
+   * 即：用 init 规则从**当前已取到的文档**里取出一个子文档，把后续所有字段
+   * （name/author/intro/coverUrl/tocUrl…）的解析根换成它。不发第二个网络请求。
+   *
+   * 书源里的两种典型写法：
+   *   · 详情信息塞在 `<script>` 的 JSON 字面量里 → init 取那段 JSON，
+   *     后续字段规则写成 `$.book.name` 一类；
+   *   · 真正的信息在页面里某个特定容器/兄弟节点里 → init 取那个容器。
+   *
+   * 本工程此前把 init 注释成「先取一次详情页地址」并直接不实现，导致这类书源
+   * 详情页字段全空（书名/作者/简介/封面都可能读不出来）。
+   *
+   * **与上游的唯一差异**：init 取到空值时不切换解析根（上游会 `setContent(null)`
+   * 抛异常或切成空串，整页字段全废）。这里退回原文档继续解析 —— init 写错的源
+   * 至少还能读出一部分字段，比「什么都读不到」好排查。
+   *
+   * @returns 是否真的换了根（供调用方/测试断言）
+   */
+  static applyBookInfoInit(analyzer: AnalyzeRule, initRule: string, pageUrl: string): boolean {
+    const rule: string = initRule.trim();
+    if (rule.length === 0) {
+      return false;
+    }
+    /**
+     * 两条取值路径，按顺序试：
+     *
+     * ① `getElement`：规则选出的是一个**节点**（容器型 init 的常态）。
+     *    换来的是节点，后续 CSS/XPath 字段还能继续在子树里找。
+     * ② `getString`：规则末尾带 `@js`（去标签、JSON.parse 前的清洗等）时，
+     *    getElements 只能拿到 JS 的返回值而不是节点，此时用它拿**文本**。
+     *    换来的是字符串，下游字段按 JSON / 文本规则解析。
+     *
+     * 书源里读页面内嵌 JSON 的标准写法就是第 ② 条：
+     * `@css:script[type=application/ld+json]@html@js:result.replace(/<[^>]+>/g,'')`
+     */
+    let sub: ESObject = null;
+    try {
+      sub = analyzer.getElement(rule);
+    } catch (raw) {
+      sub = null;
+    }
+    if (!BookInfoViewModel.isBlankSubContent(sub)) {
+      try {
+        analyzer.setContent(sub, pageUrl);
+        return true;
+      } catch (raw) {
+        // 落到字符串路径
+      }
+    }
+    let text: string = '';
+    try {
+      text = analyzer.getString(rule);
+    } catch (raw) {
+      return false;
+    }
+    if (text.trim().length === 0) {
+      return false;
+    }
+    try {
+      analyzer.setContent(text, pageUrl);
+    } catch (raw) {
+      return false;
+    }
+    return true;
+  }
+
+  /** init 取到的子文档算不算空（null / 空串 / 空数组三种；节点对象视为非空） */
+  static isBlankSubContent(sub: ESObject): boolean {
+    if (sub === null || sub === undefined) {
+      return true;
+    }
+    if (typeof sub === 'string') {
+      return (sub as string).trim().length === 0;
+    }
+    if (Array.isArray(sub)) {
+      return (sub as ESObject[]).length === 0;
+    }
+    return false;
   }
 
   /**
    * 解析 ruleBookInfo（纯函数，可单测）。
    * 规则为空时**不覆盖**已有值（返回空串），由 applyDraft 决定保留旧值。
    */
-  static parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string): BookDetailDraft {
+  static async parseBookInfo(analyzer: AnalyzeRule, rule: BookInfoRule, pageUrl: string,
+    forWebFile: boolean = false): Promise<BookDetailDraft> {
     const draft: BookDetailDraft = new BookDetailDraft();
     draft.infoUrl = pageUrl;
-    draft.name = BookInfoViewModel.cleanText(analyzer.getString(rule.name));
-    draft.author = BookInfoViewModel.cleanText(analyzer.getString(rule.author));
-    draft.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind));
-    draft.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount));
-    draft.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro));
-    draft.latestChapterTitle = BookInfoViewModel.cleanText(analyzer.getString(rule.lastChapter));
-    const cover: string = analyzer.getString(rule.coverUrl).trim();
+    draft.canReName = rule.canReName.trim().length > 0;
+    if (forWebFile) {
+      // 上游走 getStringList(..., isUrl = true)：逐条补成绝对地址，空的丢掉
+      const raw: string[] = await analyzer.getStringListAsync(rule.downloadUrls);
+      for (let i = 0; i < raw.length; i++) {
+        const text: string = raw[i].trim();
+        if (text.length === 0) {
+          continue;
+        }
+        const abs: string = analyzer.getAbsoluteUrl(text);
+        if (abs.length > 0) {
+          draft.downloadUrls.push(abs);
+        }
+      }
+    }
+    draft.name = BookInfoViewModel.formatBookName(BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.name)));
+    draft.author = BookInfoViewModel.formatBookAuthor(
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.author)));
+    draft.kind = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.kind));
+    draft.wordCount = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.wordCount));
+    draft.intro = BookInfoViewModel.plainText(await analyzer.getStringAsync(rule.intro));
+    draft.latestChapterTitle = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.lastChapter));
+    const cover: string = (await analyzer.getStringAsync(rule.coverUrl)).trim();
     draft.coverUrl = cover.length > 0 ? analyzer.getAbsoluteUrl(cover) : '';
-    const toc: string = analyzer.getString(rule.tocUrl).trim();
+    const toc: string = (await analyzer.getStringAsync(rule.tocUrl)).trim();
     // 目录规则取不到就沿用详情页地址（书源惯例：详情页 = 目录页）
     draft.tocUrl = toc.length > 0 ? analyzer.getAbsoluteUrl(toc) : pageUrl;
     return draft;
@@ -742,7 +939,9 @@ export class BookInfoViewModel {
     let body: string = resp.body;
     let analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(body, pageUrl, source,
       this.name, this.author, bookUrl);
-    let list: BookChapter[] = BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
+    await BookInfoViewModel.prefetchWebJs(analyzer, source,
+      BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
+    let list: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
     // SPA 兜底：静态 HTML 里章节容器（如 #test）为空，章节靠 JS 渲染。
     // 判据：解析出的章节 URL 全部回落成 pageUrl（没拿到真实 href）。
     // 此时用 ArkWeb 渲染后取 DOM 重解析一次。
@@ -752,14 +951,138 @@ export class BookInfoViewModel {
         body = wf.html;
         pageUrl = wf.finalUrl.length > 0 ? wf.finalUrl : pageUrl;
         analyzer = BookInfoViewModel.buildAnalyzer(body, pageUrl, source, this.name, this.author, bookUrl);
-        const webviewList: BookChapter[] = BookInfoViewModel.parseChapters(analyzer,
+        await BookInfoViewModel.prefetchWebJs(analyzer, source,
+          BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
+        const webviewList: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer,
           source.ruleToc, bookUrl, pageUrl);
         if (webviewList.length > 0 && !webviewList.every((c: BookChapter): boolean => c.url === pageUrl)) {
-          return webviewList;
+          list = webviewList;
         }
       }
     }
-    return list;
+    const merged: BookChapter[] = await this.mergeNextTocPages(source, bookUrl, analyzer, pageUrl, list);
+    // 目录标题格式化（ruleToc.formatJs）：必须在翻页合并之后跑，否则后续页的标题没被格式化
+    BookInfoViewModel.applyFormatJs(analyzer, source.ruleToc, merged);
+    return merged;
+  }
+
+  /**
+   * 目录翻页：合并 ruleToc.nextTocUrl 指向的后续页。
+   *
+   * 对齐上游 BookChapterList.getChapterList（nextUrlList 串行翻页那段）：
+   *   ① 首页解析完，用 nextTocUrl 规则取「下一页地址」列表（可能多个）；
+   *   ② 排除当前页地址，其余进队列；
+   *   ③ 顺次取页 → 用同一套 toc 规则解析 → 追加 → 再取下一页地址；
+   *   ④ 已访问过的地址不再取（上游用 `nextUrlList.contains` 做同样的事）。
+   *
+   * 与上游的差异只有两处，都是护栏：
+   *   · 页数上限 MAX_TOC_PAGES（上游没有上限，靠协程取消兜底）；
+   *   · 多地址时**串行**而不是并发（上游 >1 个地址会并发拉）。串行的理由是：
+   *     并发拉目录页对书源压力最大且最容易被判为爬虫，而目录页总数通常 2~5 个，
+   *     串行慢不了多少。翻页日志里能看到实际页数。
+   *
+   * 合并后统一按 `url + 标题` 去重（分页边界常把同一章放两页），并重排 index ——
+   * 否则首页之后的章节 index 会重复，阅读器按 index 定位会跳错章。
+   */
+  private async mergeNextTocPages(source: BookSource, bookUrl: string, firstAnalyzer: AnalyzeRule,
+    firstPageUrl: string, firstList: BookChapter[]): Promise<BookChapter[]> {
+    const nextRule: string = source.ruleToc.nextTocUrl.trim();
+    if (nextRule.length === 0 || firstList.length === 0) {
+      return firstList;
+    }
+    const merged: BookChapter[] = firstList.slice();
+    const visited: Set<string> = new Set<string>();
+    visited.add(firstPageUrl);
+    const queue: string[] = BookInfoViewModel.collectNextUrls(firstAnalyzer, nextRule, firstPageUrl);
+    let pages: number = 1;
+    while (queue.length > 0 && pages < MAX_TOC_PAGES) {
+      const nextUrl: string = queue.shift() as string;
+      if (visited.has(nextUrl)) {
+        continue;
+      }
+      visited.add(nextUrl);
+      let resp: StrResponse;
+      try {
+        resp = await this.fetcher.fetchText(nextUrl, source, '');
+      } catch (raw) {
+        break;   // 后续页拉不到：保留已拿到的部分，不让整次目录加载失败
+      }
+      if (!resp.ok) {
+        break;
+      }
+      pages += 1;
+      const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : nextUrl;
+      const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
+        this.name, this.author, bookUrl);
+      const pageList: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer, source.ruleToc,
+        bookUrl, pageUrl);
+      for (let i = 0; i < pageList.length; i++) {
+        merged.push(pageList[i]);
+      }
+      const more: string[] = BookInfoViewModel.collectNextUrls(analyzer, nextRule, pageUrl);
+      for (let i = 0; i < more.length; i++) {
+        if (!visited.has(more[i]) && queue.indexOf(more[i]) < 0) {
+          queue.push(more[i]);
+        }
+      }
+    }
+    if (queue.length > 0) {
+      this.noticeText = `目录已翻 ${pages} 页（上限 ${MAX_TOC_PAGES}），后续章节未取；可到书源设置里检查「下一页目录」规则`;
+    }
+    return BookInfoViewModel.dedupeChapters(merged);
+  }
+
+  /**
+   * 取「下一页」地址列表。
+   *
+   * nextTocUrl / nextContentUrl 的规则值可能一次给出多个地址（`@js` 返回数组、
+   * 或 `&&`/`||` 组合规则），所以用 getStringList 而不是 getString。
+   * 相对地址按当前页绝对化；等于当前页的直接丢掉（上游同样排除 redirectUrl）。
+   */
+  static collectNextUrls(analyzer: AnalyzeRule, rule: string, pageUrl: string): string[] {
+    let raw: string[] = [];
+    try {
+      raw = analyzer.getStringList(rule);
+    } catch (rawErr) {
+      return [];
+    }
+    const out: string[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const text: string = raw[i].trim();
+      if (text.length === 0) {
+        continue;
+      }
+      let abs: string = text;
+      try {
+        abs = analyzer.getAbsoluteUrl(text);
+      } catch (rawErr) {
+        continue;
+      }
+      if (abs.length === 0 || abs === pageUrl) {
+        continue;
+      }
+      if (out.indexOf(abs) < 0) {
+        out.push(abs);
+      }
+    }
+    return out;
+  }
+
+  /** 章节去重（url + 标题）+ index 重排；保持首次出现的顺序 */
+  static dedupeChapters(list: BookChapter[]): BookChapter[] {
+    const seen: Set<string> = new Set<string>();
+    const out: BookChapter[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const chapter: BookChapter = list[i];
+      const key: string = chapter.url + '\u0001' + chapter.title;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      chapter.index = out.length;
+      out.push(chapter);
+    }
+    return out;
   }
 
   /**
@@ -768,10 +1091,62 @@ export class BookInfoViewModel {
    *   chapterList → 每项的 chapterName / chapterUrl 规则 → 绝对化 → 组装 BookChapter。
    * `ruleToc.isVolume` 配了时逐行求值：取到非空文本的那一行是卷名（isVolume = true）。
    */
-  static parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
-    pageUrl: string): BookChapter[] {
+  /**
+   * `ruleToc.formatJs`：逐章跑一段 JS 格式化标题（对齐上游 BookChapterList.getChapterList）。
+   *
+   * 上游绑定：gInt=0（原样提供）、index=i+1、title=当前标题、chapter=章节对象。
+   * 脚本返回值非空则替换标题；单章抛错只跳过这一章，不影响整份目录。
+   *
+   * 这类规则在书源里干的事：去掉标题尾巴上的更新时间/广告、把「第12章」补成
+   * 「第十二章」、剔除卷名行等。不做的话这些噪声会原样显示在目录里。
+   */
+  static applyFormatJs(analyzer: AnalyzeRule, rule: TocRule, list: BookChapter[]): void {
+    const formatJs: string = (rule.formatJs === null || rule.formatJs === undefined)
+      ? '' : rule.formatJs.trim();
+    if (formatJs.length === 0 || list.length === 0) {
+      return;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const chapter: BookChapter = list[i];
+      const vars: Map<string, string> = new Map<string, string>();
+      vars.set('gInt', '0');
+      vars.set('index', `${i + 1}`);
+      vars.set('title', chapter.title);
+      let formatted: string = '';
+      try {
+        formatted = analyzer.evalJSWithVars(formatJs, vars, null).trim();
+      } catch (e) {
+        formatted = '';
+      }
+      if (formatted.length > 0) {
+        chapter.title = formatted;
+      }
+    }
+  }
+
+  static async parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
+    pageUrl: string): Promise<BookChapter[]> {
     const out: BookChapter[] = [];
-    const listRule: string = rule.chapterList.trim();
+    /**
+     * 目录列表规则的前缀：`-` / `+`。
+     *
+     * 上游 BookChapterList 里这两个前缀是**排序意图标记**，不是规则的一部分：
+     *   · `-` → 站点给的是正序（旧→新），最终列表要**反序**（上游 `reverse = true`
+     *          时跳过 `chapterList.reverse()`，净效果就是相对默认反过来）
+     *   · `+` → 显式正序（与默认相同，只是写出来不歧义）
+     *
+     * 剥前缀本身就是个真 bug 修复：剥之前，以 `-` 开头的书源会把 `-` 当成
+     * 选择器/XPath 的一部分，一个章节都解析不出来。但**只剥不反序也不对** ——
+     * 那等于把上游的排序意图丢掉，用户看到的是倒着的目录。
+     */
+    let listRule: string = rule.chapterList.trim();
+    let reverseList: boolean = false;
+    if (listRule.startsWith('-')) {
+      reverseList = true;
+      listRule = listRule.substring(1).trim();
+    } else if (listRule.startsWith('+')) {
+      listRule = listRule.substring(1).trim();
+    }
     if (listRule.length === 0) {
       return out;
     }
@@ -779,14 +1154,14 @@ export class BookInfoViewModel {
     const namePlan: ChapterNamePlan = BookInfoViewModel.planChapterName(rule);
     for (let i = 0; i < elements.length; i++) {
       const element: ESObject = elements[i];
-      let title: string = BookInfoViewModel.cleanText(analyzer.getString(namePlan.nameRule, element));
+      let title: string = BookInfoViewModel.cleanText(await analyzer.getStringAsync(namePlan.nameRule, element));
       const volumeText: string = namePlan.isVolumeRow
-        ? BookInfoViewModel.cleanText(analyzer.getString(rule.isVolume, element)) : '';
+        ? BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.isVolume, element)) : '';
       const isVolume: boolean = volumeText.length > 0;
       if (isVolume && title.length === 0) {
         title = volumeText;
       }
-      const rawUrl: string = analyzer.getString(rule.chapterUrl, element).trim();
+      const rawUrl: string = (await analyzer.getStringAsync(rule.chapterUrl, element)).trim();
       const url: string = rawUrl.length > 0 ? analyzer.getAbsoluteUrl(rawUrl) : pageUrl;
       if (title.length === 0 && rawUrl.length === 0) {
         continue;
@@ -803,10 +1178,16 @@ export class BookInfoViewModel {
       chapter.baseUrl = pageUrl;
       chapter.index = out.length;
       chapter.isVolume = isVolume;
-      chapter.isVip = BookInfoViewModel.truthy(analyzer.getString(rule.isVip, element));
-      chapter.isPay = BookInfoViewModel.truthy(analyzer.getString(rule.isPay, element));
-      chapter.tag = BookInfoViewModel.cleanText(analyzer.getString(rule.updateTime, element));
+      chapter.isVip = BookInfoViewModel.truthy(await analyzer.getStringAsync(rule.isVip, element));
+      chapter.isPay = BookInfoViewModel.truthy(await analyzer.getStringAsync(rule.isPay, element));
+      chapter.tag = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.updateTime, element));
       out.push(chapter);
+    }
+    if (reverseList) {
+      out.reverse();
+      for (let i = 0; i < out.length; i++) {
+        out[i].index = i;
+      }
     }
     return out;
   }
@@ -821,11 +1202,28 @@ export class BookInfoViewModel {
   }
 
   /** 详情字段并进展示状态（空值不覆盖旧值，避免一次失败的解析把已有信息擦掉） */
+  /**
+   * 身份字段（书名/作者）要不要用详情页的值覆盖。
+   *
+   * 上游 BookInfo.kt:71-79：
+   * ```kotlin
+   * if (value.isNotEmpty() && (mCanReName || book.name.isEmpty())) book.name = value
+   * ```
+   * 没声明 `canReName` 的书源，**只能填空白**，不能改已有书名/作者 ——
+   * 否则每次刷新详情都可能把用户在书架里认的那本书改名。
+   */
+  static shouldApplyIdentity(canReName: boolean, current: string, incoming: string): boolean {
+    if (incoming.length === 0) {
+      return false;
+    }
+    return canReName || current.trim().length === 0;
+  }
+
   applyDraft(draft: BookDetailDraft): void {
-    if (draft.name.length > 0) {
+    if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, this.name, draft.name)) {
       this.name = draft.name;
     }
-    if (draft.author.length > 0) {
+    if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, this.author, draft.author)) {
       this.author = draft.author;
     }
     if (draft.kind.length > 0) {
@@ -846,11 +1244,14 @@ export class BookInfoViewModel {
     }
     const book: Book | null = this.book;
     if (book !== null) {
-      if (draft.name.length > 0) {
+      if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, book.name, draft.name)) {
         book.name = draft.name;
       }
-      if (draft.author.length > 0) {
+      if (BookInfoViewModel.shouldApplyIdentity(draft.canReName, book.author, draft.author)) {
         book.author = draft.author;
+      }
+      if (draft.downloadUrls.length > 0) {
+        book.downloadUrls = draft.downloadUrls.slice();
       }
       if (draft.coverUrl.length > 0) {
         book.coverUrl = draft.coverUrl;
@@ -1016,6 +1417,11 @@ export class BookInfoViewModel {
 
   async addToShelf(groupId: number = 0): Promise<boolean> {
     if (this.inBookshelf) {
+      return true;
+    }
+    // 书源事件回调（eventListener + callBackJs）：返回 true 表示脚本接管，跳过默认加书架
+    if (SourceCallback.takeOver(SourceCallback.ADD_BOOK_SHELF, this.currentSource, this.book, null)) {
+      this.inBookshelf = true;
       return true;
     }
     if (this.bookUrl.length === 0) {
@@ -1259,7 +1665,7 @@ export class BookInfoViewModel {
     const out: SourceCandidate[] = [];
     for (let i = 0; i < elements.length; i++) {
       const element: ESObject = elements[i];
-      const candidate: SourceCandidate | null = BookInfoViewModel.parseSearchItem(analyzer, rule,
+      const candidate: SourceCandidate | null = await BookInfoViewModel.parseSearchItem(analyzer, rule,
         element, source, respondTimeMs);
       if (candidate === null) {
         continue;
@@ -1270,10 +1676,11 @@ export class BookInfoViewModel {
   }
 
   /** 搜索结果里的一项 → 候选（纯函数；名字或地址缺失时返回 null） */
-  static parseSearchItem(analyzer: AnalyzeRule, rule: SearchRule, element: ESObject,
-    source: BookSource, respondTimeMs: number): SourceCandidate | null {
-    const name: string = BookInfoViewModel.cleanText(analyzer.getString(rule.name, element));
-    const rawUrl: string = analyzer.getString(rule.bookUrl, element).trim();
+  static async parseSearchItem(analyzer: AnalyzeRule, rule: SearchRule, element: ESObject,
+    source: BookSource, respondTimeMs: number): Promise<SourceCandidate | null> {
+    const name: string = BookInfoViewModel.formatBookName(
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.name, element)));
+    const rawUrl: string = (await analyzer.getStringAsync(rule.bookUrl, element)).trim();
     if (name.length === 0 || rawUrl.length === 0) {
       return null;
     }
@@ -1287,14 +1694,15 @@ export class BookInfoViewModel {
     candidate.sourceName = source.bookSourceName;
     candidate.originOrder = source.customOrder;
     candidate.name = name;
-    candidate.author = BookInfoViewModel.cleanText(analyzer.getString(rule.author, element));
-    candidate.kind = BookInfoViewModel.cleanText(analyzer.getString(rule.kind, element));
-    candidate.wordCount = BookInfoViewModel.cleanText(analyzer.getString(rule.wordCount, element));
-    candidate.intro = BookInfoViewModel.plainText(analyzer.getString(rule.intro, element));
+    candidate.author = BookInfoViewModel.formatBookAuthor(
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.author, element)));
+    candidate.kind = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.kind, element));
+    candidate.wordCount = BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.wordCount, element));
+    candidate.intro = BookInfoViewModel.plainText(await analyzer.getStringAsync(rule.intro, element));
     candidate.latestChapterTitle =
-      BookInfoViewModel.cleanText(analyzer.getString(rule.lastChapter, element));
+      BookInfoViewModel.cleanText(await analyzer.getStringAsync(rule.lastChapter, element));
     candidate.bookUrl = analyzer.getAbsoluteUrl(rawUrl);
-    const cover: string = analyzer.getString(rule.coverUrl, element).trim();
+    const cover: string = (await analyzer.getStringAsync(rule.coverUrl, element)).trim();
     candidate.coverUrl = cover.length > 0 ? analyzer.getAbsoluteUrl(cover) : '';
     candidate.respondTimeMs = respondTimeMs;
     return candidate;
@@ -1741,9 +2149,16 @@ export class BookInfoViewModel {
           return path;
         }
       }
-      const bytes: Uint8Array = await this.fetchBytes(url);
+      let bytes: Uint8Array = await this.fetchBytes(url);
       if (bytes.length === 0) {
         return '';
+      }
+      // 封面二次解密（上游 coverDecodeJs / ImageUtils.decode）。
+      // 解密失败返回 null → 退回原始字节，不能让一张封面把整页拖垮。
+      const decoded: Uint8Array | null = ImageDecode.evalDecode(this.currentSource, true, url,
+        bytes, BookInfoViewModel.bookJsonForJs(this.book));
+      if (decoded !== null) {
+        bytes = decoded;
       }
       const written: boolean = await FileUtils.writeBytes(path, bytes);
       if (!written) {
@@ -1756,6 +2171,53 @@ export class BookInfoViewModel {
       console.warn('[BookInfoViewModel] 封面缓存失败: ' + BookInfoViewModel.reasonOf(raw));
       return '';
     }
+  }
+
+  /**
+   * `@webJs` 预取（解析前跑 WebView，解析时查表）。
+   *
+   * 失败/没有 renderer 时静默跳过 —— 后续同步解析会退回老行为（DOM-free 脚本仍可跑）。
+   */
+  private static async prefetchWebJs(analyzer: AnalyzeRule, source: BookSource,
+    ruleTexts: string[], pageUrl: string): Promise<void> {
+    if (!WebJsPrefetch.has(ruleTexts)) {
+      return;
+    }
+    try {
+      const results: Map<string, string> =
+        await WebJsPrefetch.prepare(ruleTexts, pageUrl, source.getHeaderMap(DEFAULT_USER_AGENT));
+      if (results.size > 0) {
+        analyzer.setWebJsResults(results);
+      }
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] @webJs 预取失败: ' + BookInfoViewModel.reasonOf(raw));
+    }
+  }
+
+  /** 详情页这一轮可能用到的全部规则原文（`@webJs` 预取的输入） */
+  static bookInfoRuleTexts(rule: BookInfoRule): string[] {
+    return [rule.init, rule.name, rule.author, rule.kind, rule.wordCount, rule.intro,
+      rule.coverUrl, rule.lastChapter, rule.tocUrl, rule.canReName, rule.downloadUrls];
+  }
+
+  /** 目录页这一轮可能用到的全部规则原文 */
+  static tocRuleTexts(rule: TocRule): string[] {
+    return [rule.chapterList, rule.chapterName, rule.chapterUrl, rule.isVolume, rule.isVip,
+      rule.isPay, rule.nextTocUrl, rule.formatJs];
+  }
+
+  /** 给图片解密脚本的 `book` 绑定（只给脚本真会用到的那几个字段） */
+  static bookJsonForJs(book: Book | null): string {
+    if (book === null) {
+      return '';
+    }
+    return JSON.stringify({
+      'name': book.name,
+      'author': book.author,
+      'bookUrl': book.bookUrl,
+      'origin': book.origin,
+      'originName': book.originName,
+    });
   }
 
   /** 封面缓存路径（纯函数）：covers/<书名哈希>_<封面地址哈希>.<后缀> */
@@ -1934,6 +2396,32 @@ export class BookInfoViewModel {
     analyzer.put('baseUrl', pageUrl);
     analyzer.setContent(html, pageUrl);
     return analyzer;
+  }
+
+  /**
+   * 书名展示清洗（对齐上游 BookHelp.formatBookName + AppPattern.nameRegex）。
+   *
+   * 上游正则只有两条，很克制：`\s+作\s*者.*`（尾部「作者：…」）与 `\s+\S+\s+著`（「 xx 著」）。
+   * 之所以不在这里删「最新章节」一类字样：那是换源匹配的事（normalizeName 负责），
+   * 展示层擅自改书名会让用户对不上自己在站点上看到的标题。
+   *
+   * 应用点：详情页字段与搜索结果字段（两处都是"给用户看的原始书名"）。
+   */
+  static formatBookName(raw: string): string {
+    const text: string = raw === null || raw === undefined ? '' : raw;
+    if (text.length === 0) {
+      return '';
+    }
+    return text.replace(DISPLAY_NAME_NOISE, '').trim();
+  }
+
+  /** 作者展示清洗（对齐上游 BookHelp.formatBookAuthor + AppPattern.authorRegex） */
+  static formatBookAuthor(raw: string): string {
+    const text: string = raw === null || raw === undefined ? '' : raw;
+    if (text.length === 0) {
+      return '';
+    }
+    return text.replace(DISPLAY_AUTHOR_NOISE, '').trim();
   }
 
   /** 书名归一：去 HTML / 书名号 / 站点噪声 / 空白与分隔符，转小写 */

@@ -1,0 +1,162 @@
+/**
+ * 阅读器「更多」菜单里原来标「尚未实现」的动作要真能用
+ *
+ * 运行：node test/reader_actions_wired_test.js
+ *
+ * ## 背景
+ *
+ * `core/ReaderActions.ets` 的动作表用 `implemented` 控制灰显。此前有 8 项标 false，
+ * 其中 4 项的基础设施其实都在，只是没接线：
+ *   · 沉浸模式   —— ReaderPage 已有 window API 用法（EntryAbility 注释也指到阅读页）
+ *   · 屏幕常亮   —— `applyKeepScreenOn()` 早就在，缺的是用户当场切换的入口
+ *   · 替换净化   —— 净化本身在 ReadBookViewModel 取正文时就做了，缺的是「是否生效」的出口
+ *   · 换源       —— BookInfoViewModel 的换源链路完整
+ *
+ * 这套断言钉住：动作表标记、ReaderPage 里的实现方法、菜单分派、以及进/离页面的复位。
+ */
+
+'use strict';
+const __ROOT = require('path').join(__dirname, '..');
+const fs = require('fs');
+const path = require('path');
+const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
+const ETS = __ROOT + '/entry/src/main/ets';
+
+function transpile(file) {
+  const src = fs.readFileSync(file, 'utf8').replace(/^\s*@\w+(\([^)]*\))?\s*$/gm, '');
+  return ts.transpileModule(src, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+}
+const STUBS = {
+  '@kit.ArkTS': { util: { TextDecoder: { create: () => ({ decodeToString: (u8) => Buffer.from(u8).toString('utf8') }) } } },
+  '@kit.CryptoArchitectureKit': { cryptoFramework: {} },
+  '@kit.ArkData': { relationalStore: {} },
+  '@kit.NetworkKit': { http: { createHttp: () => ({ request: async () => ({ responseCode: 200, result: new ArrayBuffer(0), header: {} }), destroy() {} }) } },
+  '@kit.ArkUI': { router: {} },
+};
+const cache = new Map();
+function loadEts(file) {
+  if (cache.has(file)) return cache.get(file).exports;
+  const mod = { exports: {} };
+  cache.set(file, mod);
+  const req = (spec) => {
+    if (!spec.startsWith('.')) {
+      if (STUBS[spec] !== undefined) return STUBS[spec];
+      try { return require(spec); } catch (e) { return {}; }
+    }
+    let target = path.resolve(path.dirname(file), spec);
+    if (!target.endsWith('.ets')) target += '.ets';
+    if (!fs.existsSync(target)) return {};
+    return loadEts(target);
+  };
+  new Function('exports', 'module', 'require', transpile(file))(mod.exports, mod, req);
+  return mod.exports;
+}
+
+let pass = 0;
+let fail = 0;
+const ok = (name, cond, detail) => {
+  if (cond) { pass++; console.log(`  ✓ ${name}`); }
+  else { fail++; console.log(`  ✗ ${name}${detail === undefined ? '' : ' → ' + detail}`); }
+};
+
+(async () => {
+  const reader = fs.readFileSync(path.join(ETS, 'pages/ReaderPage.ets'), 'utf8');
+
+  console.log('== 1. 动作表标记（implemented 必须与实现同步）==');
+  {
+    const mod = loadEts(path.join(ETS, 'core/ReaderActions.ets'));
+    const byId = new Map();
+    for (const a of mod.READER_ACTIONS) byId.set(a.id, a);
+
+    const shouldBeOn = ['full_screen', 'keep_screen_on', 'replace_rule', 'change_source',
+      'cache_chapter', 'cache_all'];
+    for (const id of shouldBeOn) {
+      const a = byId.get(id);
+      ok(`${id} 存在且 implemented=true`, a !== undefined && a.implemented === true,
+        a === undefined ? '动作不存在' : `implemented=${a.implemented}`);
+      ok(`${id} 的说明不再写「尚未实现」`, a !== undefined && a.desc.indexOf('尚未实现') < 0,
+        a === undefined ? '' : a.desc);
+    }
+
+    // 仍未实现的项要如实保留（不能为了好看全改 true）
+    const restFalse = ['share', 'progress_sync', 'hide_status_bar'];
+    let stillFalse = 0;
+    for (const id of restFalse) {
+      const a = byId.get(id);
+      if (a !== undefined && a.implemented === false) stillFalse++;
+    }
+    ok('没有把未实现的项谎报为已实现', stillFalse >= 2, `实际仍有 ${stillFalse} 项标 false`);
+  }
+
+  console.log('\n== 2. ReaderPage 真的实现了这些方法 ==');
+  {
+    const checks = [
+      ['沉浸切换', /private toggleImmersive\(\): void \{/],
+      ['沉浸恢复', /private applyImmersive\(\): void \{/],
+      ['常亮切换', /private toggleKeepScreenOn\(\): void \{/],
+      ['替换净化入口', /private openReplaceRules\(\): void \{/],
+      ['换源入口', /private openChangeSource\(\): void \{/],
+      ['缓存本章', /private cacheCurrentChapter\(\): void \{/],
+      ['缓存全本', /private cacheWholeBook\(\): void \{/],
+    ];
+    for (const [label, re] of checks) ok(label, re.test(reader));
+
+    ok('沉浸用 setWindowLayoutFullScreen', /setWindowLayoutFullScreen/.test(reader));
+    ok('常亮用 setWindowKeepScreenOn', /setWindowKeepScreenOn/.test(reader));
+    ok('两处设置都写回 AppPrefs',
+      reader.indexOf("'reader.immersive.b'") >= 0 &&
+      reader.indexOf("'setting.other.keepScreenOn.b'") >= 0);
+  }
+
+  console.log('\n== 3. 菜单分派已接（点了有反应）==');
+  {
+    for (const id of ['full_screen', 'keep_screen_on', 'replace_rule', 'change_source',
+      'cache_chapter', 'cache_all']) {
+      ok(`onMoreAction 分派含 ${id}`, reader.indexOf(`id === '${id}'`) >= 0);
+    }
+  }
+
+  console.log('\n== 4. 进页面恢复 / 离页面复位（否则会影响别的页面）==');
+  {
+    ok('进页面调用 applyImmersive()', /this\.applyImmersive\(\);/.test(reader));
+    ok('离页面把沉浸关掉',
+      /setWindowLayoutFullScreen\(false\)/.test(reader),
+      '不关的话其他页面会顶到状态栏底下');
+    ok('离页面关常亮（原有行为保持）', /setWindowKeepScreenOn\(false\)/.test(reader));
+  }
+
+  console.log('\n== 5. 换源入口不会凭空造 bookUrl ==');
+  {
+    ok('bookUrl 为空时明确提示',
+      /还没有打开的书，无法换源/.test(reader));
+    ok('换源跳详情页（复用已有换源链路）',
+      /pages\/BookInfoPage/.test(reader));
+  }
+
+  console.log('\n== 6. 缓存走 sharedDownloader（否则下载页看不到进度）==');
+  {
+    ok('引入 sharedDownloader 单例', reader.indexOf("sharedDownloader") >= 0);
+    ok('用的是 sharedDownloader().start(',
+      /sharedDownloader\(\)\.start\(/.test(reader),
+      '自己 new 一个 BookDownloader 会让下载页监控不到');
+    ok('缓存本章只提交当前这一章',
+      /const one: ChapterRef\[\] = \[\{ index: ch\.index/.test(reader));
+    ok('缓存全本先跳过没有正文地址的章节',
+      /if \(chapters\[i\]\.url\.length > 0\)/.test(reader));
+    ok('两种缓存都会跳到下载页看进度',
+      (reader.match(/pages\/DownloadPage/g) || []).length >= 2);
+    ok('书/目录为空时给明确提示而不是静默失败',
+      reader.indexOf('目录还没加载，先刷新目录') >= 0 &&
+      reader.indexOf('还没有打开的书，无法缓存') >= 0);
+  }
+
+  console.log('\n' + '═'.repeat(56));
+  console.log(`断言：${pass} 通过 / ${fail} 失败`);
+  if (fail === 0) console.log('✓ 全部通过');
+  process.exit(fail === 0 ? 0 : 1);
+})().catch((e) => {
+  console.error('未捕获异常：', e);
+  process.exit(1);
+});

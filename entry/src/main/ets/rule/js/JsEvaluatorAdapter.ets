@@ -21,6 +21,7 @@ import { RuleHost } from './interp/RuleHost';
 import { HttpProvider } from './interp/HttpProvider';
 import { SyncHttp, SyncHttpOptions, SyncHttpResult } from '../../utils/SyncHttp';
 import { SettingsBridge, KEY_ENABLE_JS_ENGINE } from '../../utils/SettingsBridge';
+import { JsAsyncCache, JsAsyncPendingError } from './interp/JsAsyncOp';
 
 /**
  * 同步 @js 求值器。
@@ -31,6 +32,17 @@ import { SettingsBridge, KEY_ENABLE_JS_ENGINE } from '../../utils/SettingsBridge
 export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
   /** 是否在出错时抛出（默认 false：返回空串并记录，规则层自行降级） */
   private throwOnError: boolean = false;
+
+  /**
+   * 重放缓存（异步解释器的重放驱动会设置它）。
+   * 非 null 时解释器处于"重放模式"：`webView` 族查缓存/抛 pending，`ajax` 也走缓存。
+   */
+  private replayCache: JsAsyncCache | null = null;
+
+  /** 设置重放缓存（AnalyzeRule 的重放驱动调用） */
+  setReplayCache(cache: JsAsyncCache | null): void {
+    this.replayCache = cache;
+  }
 
   constructor(throwOnError: boolean = false) {
     this.throwOnError = throwOnError;
@@ -54,8 +66,12 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
     const ruleHost: RuleHost | null = (host === undefined) ? null : host;
     const vars: Map<string, string> | null = (sharedVars === undefined) ? null : sharedVars;
     try {
-      return evalJsSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER, vars);
+      return evalJsSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER, vars, this.replayCache);
     } catch (raw) {
+      // "需要异步"信号必须穿透：被降级成空串的话，重放驱动就永远接不到了
+      if (raw instanceof JsAsyncPendingError) {
+        throw raw;
+      }
       const err = raw as Error;
       if (this.throwOnError) {
         throw new Error(`@js 求值失败：${err.message}`);
@@ -80,8 +96,11 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
     const ruleHost: RuleHost | null = (host === undefined) ? null : host;
     try {
       return evalJsStructuredSync(script, prepared, ruleHost, SHARED_HTTP_PROVIDER,
-        (sharedVars === undefined) ? null : sharedVars);
+        (sharedVars === undefined) ? null : sharedVars, this.replayCache);
     } catch (raw) {
+      if (raw instanceof JsAsyncPendingError) {
+        throw raw;
+      }
       const err = raw as Error;
       if (this.throwOnError) {
         throw new Error(`@js 求值失败：${err.message}`);
@@ -144,6 +163,13 @@ export class SyncHttpProvider implements HttpProvider {
       return '';
     }
     return r.text;
+  }
+
+  syncGetBytes(url: string, headers: string[], timeoutMs: number): Uint8Array | null {
+    const opt: SyncHttpOptions = {
+      url: url, method: 'GET', headers: headers, timeoutMs: timeoutMs
+    };
+    return SyncHttp.requestBytes(opt);
   }
 
   syncPost(url: string, body: string, headers: string[], timeoutMs: number): string {
