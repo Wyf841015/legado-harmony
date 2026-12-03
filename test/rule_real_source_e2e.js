@@ -261,6 +261,33 @@ function main() {
     }
   }
 
+  /* ── URL 选项的三级 JSON 兜底（真实书源 190/1142 个选项段不规范） ── */
+  console.log('\n[6] URL 选项的宽松解析');
+  {
+    const { UrlOption } = loadEts('rule/engine/AnalyzeUrl.ets');
+    // ① 严格 JSON
+    const a = UrlOption.parse(',{"method":"POST","body":"q=1","charset":"gbk"}');
+    eq(a.method, 'POST', '严格 JSON：method');
+    eq(a.body, 'q=1', '严格 JSON：body');
+    eq(a.charset, 'gbk', '严格 JSON：charset');
+
+    // ② 全单引号
+    const b = UrlOption.parse(",{'method':'post','body':'searchkey={{key}}','charset':'gbk'}");
+    ok(b !== null && b.method.toLowerCase() === 'post', '全单引号：method');
+    eq(b.charset, 'gbk', '全单引号：charset');
+
+    // ③ 混合引号（单引号键 + 内含双引号的 JSON body）—— 这一档原来整个选项会被丢掉
+    const c = UrlOption.parse("{\n'method': 'POST',\n'body': '{\"keyword\":\"{{key}}\",\"page\":1}',\n'headers': {Referer: 'https://a.com'}\n}");
+    ok(c !== null, '混合引号：整体能解析（原来返回 null）');
+    eq(c.method, 'POST', '混合引号：method');
+    eq(c.body, '{"keyword":"{{key}}","page":1}', '混合引号：body 里的双引号没被破坏');
+    eq(c.headers.get('Referer'), 'https://a.com', '混合引号：嵌套 headers 的裸 key 也能取');
+
+    // ④ 裸 {{key}} 这种连 GSON 都解析不了的，仍然失败（与 legado 一致，不硬凑）
+    const d = UrlOption.parse(',{"method":"POST","body":{"keyword":{{key}}}}');
+    ok(d === null, '裸 {{key}} 值解析失败（GSON 同样失败，属书源自身错误）');
+  }
+
   report('真实书源端到端');
 }
 

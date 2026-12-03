@@ -55,6 +55,7 @@ import {
 } from '../../net/HttpClient';
 import { WebViewFetcher, WebViewFetchResult } from '../../net/WebViewFetcher';
 import { SourceVariableStore } from './SourceVariableStore';
+import { LenientJson } from '../../utils/LenientJson';
 
 /** 从书源 JSON 里提取出的并发率与限流 key */
 interface ConcurrentRateFromSource {
@@ -1151,17 +1152,31 @@ export class AnalyzeUrl {
     return out;
   }
 
-  /** 严格 + 轻度修复的 JSON 对象解析（书源里手写 JSON 常带小毛病） */
+  /**
+   * JSON 对象解析，三级兜底（对齐 legado 的 GSONStrict → GSON 宽松）：
+   *   ① 严格 JSON
+   *   ② repairJson 轻度修复（尾逗号 / 全单引号 / 裸 key）
+   *   ③ LenientJson 宽松解析（覆盖**单引号键 + 内含双引号的 body** 这种混合引号写法）
+   *
+   * 为什么要第 ③ 级：实测 3907 源合集里 1142 个 URL 选项段有 190 个不是严格 JSON，
+   * 其中 66 个是混合引号（`{'method':'POST','body':'{"a":1}'}`），
+   * repairJson 的「整体换引号」反而会毁掉 body 里的双引号。
+   * 解析不出来的后果是整个选项被丢掉 —— method/charset/body/headers 全没了，
+   * POST 变 GET，搜索必然失败。
+   */
   static parseJsonObjectLenient(text: string): Record<string, ESObject> | null {
     const strict: Record<string, ESObject> | null = JsonUtils.parseObject(text);
     if (strict !== null) {
       return strict;
     }
     const repaired: string = AnalyzeUrl.repairJson(text);
-    if (repaired === text) {
-      return null;
+    if (repaired !== text) {
+      const repairedObj: Record<string, ESObject> | null = JsonUtils.parseObject(repaired);
+      if (repairedObj !== null) {
+        return repairedObj;
+      }
     }
-    return JsonUtils.parseObject(repaired);
+    return LenientJson.parseObject(text);
   }
 
   /** 修复常见 JSON 毛病：尾逗号、单引号字符串、未加引号的键 */

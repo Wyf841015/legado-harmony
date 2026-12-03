@@ -24,16 +24,25 @@ const { loadEts } = U;
 
 const { RuleSplitter } = loadEts('rule/engine/RuleAnalyzer.ets');
 const { RuleAnalyzer } = loadEts('rule/engine/RuleAnalyzer.ets');
+const { AnalyzeRule } = loadEts('rule/engine/AnalyzeRule.ets');
+const { SyncJsEvaluator } = loadEts('rule/js/JsEvaluatorAdapter.ets');
 const { CssSelector } = loadEts('rule/html/CssSelector.ets');
 const { XPath } = loadEts('rule/xpath/XPath.ets');
 const { JsonPath } = loadEts('rule/jsonpath/JsonPath.ets');
 const { JsParser } = loadEts('rule/js/interp/JsParser.ets');
 
-const CORPORA = [
+/**
+ * 语料列表。命令行传文件会**覆盖**默认列表：
+ *   node test/rule_corpus_audit.js /tmp/srccorpus/xxx.json [...]
+ */
+const DEFAULT_CORPORA = [
   ['Orokapei/Legado', '/tmp/srccorpus/Legado.json'],
   ['rektparty/AllBooksource', '/tmp/srccorpus/AllBooksource.json'],
   ['legado/default', '/vol2/1000/legado-ref/app/src/main/assets/defaultData/bookSources.json'],
 ];
+const CORPORA = process.argv.length > 2
+  ? process.argv.slice(2).map((f) => [require('path').basename(f), f])
+  : DEFAULT_CORPORA;
 
 /** 需要审计的规则字段（URL 类单独处理） */
 const RULE_FIELDS = [
@@ -57,6 +66,14 @@ const TAIL_FIELDS = new Set([
   'text', 'owntext', 'html', 'all', 'content', 'textnodes', 'owntextnodes',
   'href', 'src', 'value', 'title', 'alt', 'data', 'ownhtml',
 ]);
+
+/**
+ * 分段必须用**引擎自己的** splitSourceRule —— 它在按 '@' 切之前已经
+ * absorbPutRules 抽走 `@put:{…}`、并抽出 `<js>` / `@js:` 段。
+ * 审计脚本自己按 '@' 切的话，`ruleBookInfo.init` 那种多行 @put 会碎成几十片，
+ * 满屏假失败（第一版就是这么翻的）。
+ */
+const auditEngine = new AnalyzeRule(new SyncJsEvaluator(false));
 
 const stats = {
   sources: 0,
@@ -155,9 +172,7 @@ function flatten(obj, prefix, out) {
  */
 function auditRule(rule) {
   const bad = [];
-  // ① 先把 {{…}} 内嵌规则整块抽出来**再**按 '@' 切段。
-  //    顺序反了就会被切成 `{{` / `css:meta[...] ` / `content}}` 三片（脚本第一版踩过）。
-  //    内嵌规则本身还是一条规则，递归审计。
+  // ① {{内嵌规则}}：我们引擎在 runString 层处理，分段器不拆，这里单独递归
   let masked = String(rule);
   const inners = [];
   let guard = 0;
@@ -175,175 +190,248 @@ function auditRule(rule) {
     if (text.length === 0) {
       continue;
     }
-    for (const sub of auditRule(text)) {
-      bad.push(sub);
+    // `{{…}}` 里既可能是**规则**，也可能是 **JS 表达式**（这本书源合集两种都大量用）：
+    //   {{@@.channel@text}}          规则（以 @ 开头）
+    //   {{$.novelIntroShort##。$}}   JSONPath + 替换
+    //   {{'\n'+'\u200b'}}          JS 字符串拼接
+    //   {{/开启购买/.test(x)?a:b}}    JS 正则 + 三元
+    // 判据：先当规则审，规则审不过再当 JS 审；两者都不过才算失败。
+    const asRule = auditRule(text);
+    if (asRule.length === 0) {
+      continue;
+    }
+    try {
+      new JsParser('(function(){return (' + text + ')\n})');
+      bump(used, 'js-inline', text.slice(0, 48));
+    } catch (e) {
+      // 退一步：语句序列形态
+      try {
+        new JsParser('(function(){' + text + '\n})');
+        bump(used, 'js-inline', text.slice(0, 48));
+      } catch (e2) {
+        for (const sub of asRule) {
+          bad.push(sub);
+        }
+      }
     }
   }
 
+  // ② 用真实引擎分段
   let segs = [];
   try {
-    segs = RuleSplitter.split(masked, ['@'], false, true).rules;
+    segs = auditEngine.splitSourceRule(masked, false);
   } catch (e) {
-    return [{ engine: 'split', seg: masked.slice(0, 60), err: String(e && e.message) }];
+    return [{ engine: 'split', seg: masked.slice(0, 60), err: String((e && e.message) || e) }];
   }
-  if (segs.length === 0) {
-    segs = [masked];
-  }
-  for (const raw of segs) {
-    const seg = String(raw).trim();
-    if (seg.length === 0 || seg === '\u0001') {
+  for (const sr of segs) {
+    const seg = String(sr.rule === undefined ? '' : sr.rule).trim();
+    if (seg.length === 0) {
       continue;
     }
-    // URL 的选项后缀 `,{"webView":true}`、纯 URL、`put:{...}` 都不是选择器
-    if (/^,\s*\{/.test(seg) || /^https?::?\/\//i.test(seg) || /^\{/.test(seg)) {
+    const mode = sr.mode;
+    // Mode: Default=0 XPath=1 Json=2 Js=3 Regex=4 WebJs=5
+    if (mode === 5) {
       stats.skipped++;
-      continue;
-    }
-    if (/^(put|get)\s*:/.test(seg)) {
-      continue;
-    }
-    // 段里可能「选择器 + JS 段」粘连（`//h1/text()<js>…</js>`）。
-    // JS 段单独当 JS 审，前面那截按选择器审。
-    const jsInline = seg.match(/<js>([\s\S]*?)<\/js>/i);
-    if (jsInline !== null) {
-      const selPart = seg.slice(0, jsInline.index).trim();
-      const jsPart = jsInline[1];
-      if (selPart.length > 0) {
-        for (const sub of auditRule(selPart)) {
-          bad.push(sub);
-        }
-      }
-      try {
-        new JsParser('(function(){' + jsPart + '\n})');
-        bump(used, 'js', jsPart.trim().slice(0, 48));
-      } catch (e) {
-        bad.push({ engine: 'js', seg: jsPart.trim().slice(0, 90),
-          err: String((e && e.message) || e).slice(0, 110) });
-      }
-      continue;
-    }
-    const atJsIdx = seg.toLowerCase().indexOf('js:', Math.max(0, seg.indexOf('@')));
-    if (seg.toLowerCase().indexOf('@js:') >= 0) {
-      const cut = seg.toLowerCase().indexOf('@js:');
-      const selPart = seg.slice(0, cut).trim();
-      const jsPart = seg.slice(cut + 4);
-      if (selPart.length > 0) {
-        for (const sub of auditRule(selPart)) {
-          bad.push(sub);
-        }
-      }
-      try {
-        new JsParser('(function(){' + jsPart + '\n})');
-        bump(used, 'js', jsPart.trim().slice(0, 48));
-      } catch (e) {
-        bad.push({ engine: 'js', seg: jsPart.trim().slice(0, 90),
-          err: String((e && e.message) || e).slice(0, 110) });
-      }
-      continue;
-    }
-    // 组合规则 `&&` / `||` / `%%` 各自是独立规则，拆开分别审
-    if (/&&|\|\||%%/.test(seg)) {
-      for (const part of seg.split(/&&|\|\||%%/)) {
-        const one = part.trim();
-        if (one.length > 0) {
-          for (const sub of auditRule(one)) {
-            bad.push(sub);
-          }
-        }
-      }
-      continue;
+      continue;  // WebJs：鸿蒙侧无对应能力，文档已登记
     }
     stats.segments++;
-    const low = seg.toLowerCase();
-    let engine = 'css';
-    let body = seg;
-    // 注意：RuleSplitter 的 trimFirst 会把前导 '@' 吃掉，所以既认 'css:' 也认 '@css:'
-    if (low.startsWith('css:')) {
-      engine = 'css';
-      body = seg.slice(4);
-    } else if (low.startsWith('xpath:')) {
-      engine = 'xpath';
-      body = seg.slice(6);
-    } else if (low.startsWith('json:')) {
-      engine = 'json';
-      body = seg.slice(5);
-    } else if (low.startsWith('js:')) {
-      engine = 'js';
-      body = seg.slice(3);
-    } else if (low.startsWith('@js:')) {
-      engine = 'js';
-      body = seg.slice(4);
-    } else if (low.startsWith('<js>')) {
-      engine = 'js';
-      body = seg;
-    } else if (low.startsWith('//') || low.startsWith('(/') || low.startsWith('./')) {
-      engine = 'xpath';
-    } else if (low.startsWith('$.') || low.startsWith('$[') || low.startsWith('$..')) {
-      engine = 'json';
-    } else if (low.startsWith(':')) {
-      engine = 'regex';
-      body = seg;
-    }
-    // 字段访问符（`@css:a @text` 切出来的裸词）
-    if (engine === 'css' && TAIL_FIELDS.has(low)) {
+    if (mode === 3) {
+      // JS 段：当函数体解析（书源里多是语句序列 + 末尾表达式）
+      try {
+        new JsParser('(function(){' + seg + '\n})');
+        bump(used, 'js', seg.slice(0, 48));
+      } catch (e) {
+        bad.push({ engine: 'js', seg: seg.slice(0, 90),
+          err: String((e && e.message) || e).slice(0, 110) });
+      }
       continue;
     }
-    // `XX##正则##替换`
-    let selector = body;
-    const hashIdx = selector.indexOf('##');
-    if (hashIdx > 0) {
-      selector = selector.slice(0, hashIdx);
-    }
-    // legado 的元素列表索引语法（AnalyzeByJSoup.ElementsSingle）：
-    //   `rule!0` / `rule!-1`   排除
-    //   `rule.0` / `rule.-1`   选择（结果集下标）
-    //   `rule.0:2` / `rule[0,2]` / `rule[0:3:2]` / `rule[!0,1]`  区间/步长/多下标/排除
-    // 这些都不是选择器的一部分，剥掉再编译。
-    const idxExpr = /(!|\.)(-?\d+(:-?\d+)*(:-?\d+)?|\[-?\d*(:-?\d+)*(:-?\d+)?(,.*)?\])$/;
-    if (engineHintCss(selector) && idxExpr.test(selector)) {
-      selector = selector.replace(idxExpr, '');
-    }
-    // legado 的下标切片写法 `rule:0:2`（按结果集下标截取），剥掉再编译
-    const sliceMatch = selector.match(/^(.*?):(-?\d+)(:(-?\d+))?$/);
-    if (sliceMatch !== null && !/\]$/.test(sliceMatch[1])) {
-      selector = sliceMatch[1];
-    }
-    if (engine === 'css' || engine === 'xpath' || engine === 'json') {
-      const atIdx = selector.lastIndexOf('@');
-      if (atIdx > 0) {
-        selector = selector.slice(0, atIdx);
-      }
-      selector = selector.trim();
-      if (selector.length === 0 || selector.indexOf('\u0001') >= 0) {
-        continue;
-      }
-    }
-    try {
-      if (engine === 'css') {
-        CssSelector.compile(selector);
-      } else if (engine === 'xpath') {
-        XPath.compile(selector);
-      } else if (engine === 'json') {
-        JsonPath.compile(selector);
-      } else if (engine === 'js') {
-        const src = body.indexOf('<js>') === 0
-          ? body.replace(/^<js>/, '').replace(/<\/js>$/, '')
-          : body;
-        new JsParser('(function(){' + src + '\n})');
-      } else if (engine === 'regex') {
-        const parts = seg.split('##');
+    if (mode === 4) {
+      // 正则链：只校验 `##` 之间的正则合法
+      const parts = seg.split('##');
+      try {
         for (let i = 1; i < parts.length; i += 2) {
           new RegExp(parts[i]);
         }
+        bump(used, 'regex', seg.slice(0, 48));
+      } catch (e) {
+        bad.push({ engine: 'regex', seg: seg.slice(0, 90),
+          err: String((e && e.message) || e).slice(0, 110) });
       }
-      const token = engine === 'css' ? firstToken(selector) : '';
-      bump(used, token.length === 0 ? engine : engine + '|' + token, selector.slice(0, 48));
-    } catch (e) {
-      const msg = String((e && e.message) || e);
-      bad.push({ engine, seg: seg.slice(0, 90), err: msg.slice(0, 110) });
+      continue;
+    }
+    // ③ 选择器段：先按组合符拆（`&&` / `||` / `%%`），各自独立
+    const parts = splitTopLevel(seg);
+    for (const one of parts) {
+      const r = auditSelector(one);
+      if (r !== null) {
+        bad.push(r);
+      }
     }
   }
   return bad;
+}
+
+/** 按组合符拆（引号/括号内不拆） */
+function splitTopLevel(seg) {
+  const out = [];
+  let buf = '';
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg.charAt(i);
+    if (quote !== '') {
+      buf += c;
+      if (c === quote && seg.charAt(i - 1) !== '\\') {
+        quote = '';
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      buf += c;
+      continue;
+    }
+    if (c === '[' || c === '(' || c === '{') {
+      depth++;
+    } else if (c === ']' || c === ')' || c === '}') {
+      depth--;
+    }
+    if (depth === 0) {
+      const two = seg.substr(i, 2);
+      if (two === '&&' || two === '||' || two === '%%') {
+        out.push(buf);
+        buf = '';
+        i++;
+        continue;
+      }
+    }
+    buf += c;
+  }
+  out.push(buf);
+  return out.filter((x) => x.trim().length > 0);
+}
+
+/** 分析单个选择器段；返回失败对象或 null */
+function auditSelector(rawSeg) {
+  let seg = rawSeg.trim();
+  if (seg.length === 0 || seg === '\u0001') {
+    return null;
+  }
+  const low = seg.toLowerCase();
+  // 非选择器：URL 选项 JSON / 纯 URL / put,get
+  if (/^,\s*\{/.test(seg) || /^https?::?\/\//i.test(seg) || /^\{/.test(seg)) {
+    stats.skipped++;
+    return null;
+  }
+  if (/^(put|get)\s*:/.test(seg)) {
+    return null;
+  }
+  // `##正则##替换###`：没有选择器部分，只有替换链 —— 按正则审，不按选择器审
+  if (seg.startsWith('##')) {
+    const parts = seg.split('##');
+    try {
+      for (let i = 1; i < parts.length; i += 2) {
+        new RegExp(parts[i]);
+      }
+      bump(used, 'regex-only', seg.slice(0, 48));
+      return null;
+    } catch (e) {
+      return { engine: 'regex', seg: seg.slice(0, 90),
+        err: String((e && e.message) || e).slice(0, 110) };
+    }
+  }
+  // 单独的 `+` / `-` 不是选择器（真实源里有这种占位/无意义值，legado 同样取不到东西）
+  if (seg === '+' || seg === '-') {
+    stats.skipped++;
+    return null;
+  }
+  let engine = 'css';
+  let body = seg;
+  if (low.startsWith('@css:') || low.startsWith('css:')) {
+    engine = 'css';
+    body = seg.replace(/^@?css:/i, '');
+  } else if (low.startsWith('@xpath:') || low.startsWith('xpath:')) {
+    engine = 'xpath';
+    body = seg.replace(/^@?xpath:/i, '');
+  } else if (low.startsWith('@json:') || low.startsWith('json:')) {
+    engine = 'json';
+    body = seg.replace(/^@?json:/i, '');
+  } else if (low.startsWith('//') || low.startsWith('(/') || low.startsWith('./')) {
+    engine = 'xpath';
+  } else if (low.startsWith('$.') || low.startsWith('$[') || low.startsWith('$..')) {
+    engine = 'json';
+  } else if (low.startsWith(':')) {
+    return null;  // 正则链，由 mode 分支处理
+  }
+  if (engine === 'css' && TAIL_FIELDS.has(low)) {
+    return null;
+  }
+  // `##正则##替换` 的替换部分不参与选择器编译
+  let selector = body;
+  const hashIdx = selector.indexOf('##');
+  if (hashIdx > 0) {
+    selector = selector.slice(0, hashIdx);
+  }
+  // `@` 之后全是「后续段」：可能是字段访问符（@text/@href），
+  // 也可能是多级元素链（`h3@a@href`、`h4@tag.a@href`）。
+  // 所以从**第一个**顶层 @ 处截断 —— 只砍最后一个会把 `h3@a` 当选择器。
+  if (engine === 'css' || engine === 'xpath' || engine === 'json') {
+    const atIdx = firstTopLevelAt(selector);
+    if (atIdx > 0) {
+      selector = selector.slice(0, atIdx);
+    }
+    selector = selector.trim();
+    if (selector.length === 0 || selector.indexOf('\u0001') >= 0) {
+      return null;
+    }
+  }
+  // 元素列表索引语法（`!0` / `.0` / `[0,2]` / `0:2` / `[0:3:2]`）不是选择器
+  const idxExpr = /(!|\.)(-?\d+(:-?\d+)*(:-?\d+)?|\[-?\d*(:-?\d+)*(:-?\d+)?(,.*)?\])$/;
+  if (engine === 'css' && idxExpr.test(selector)) {
+    selector = selector.replace(idxExpr, '');
+  }
+  try {
+    if (engine === 'css') {
+      CssSelector.compile(selector);
+    } else if (engine === 'xpath') {
+      XPath.compile(selector);
+    } else {
+      JsonPath.compile(selector);
+    }
+    const token = engine === 'css' ? firstToken(selector) : '';
+    bump(used, token.length === 0 ? engine : engine + '|' + token, selector.slice(0, 48));
+    return null;
+  } catch (e) {
+    return { engine, seg: seg.slice(0, 90), err: String((e && e.message) || e).slice(0, 110) };
+  }
+}
+
+/** 找第一个「不在引号/括号内」的 '@'；没有返回 -1 */
+function firstTopLevelAt(sel) {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel.charAt(i);
+    if (quote !== '') {
+      if (c === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === '[' || c === '(') {
+      depth++;
+    } else if (c === ']' || c === ')') {
+      depth--;
+    } else if (c === '@' && depth === 0) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /** 这一段的写法看起来是不是 CSS 选择器（用于决定要不要剥索引后缀） */
@@ -355,6 +443,59 @@ function firstToken(sel) {
   // 取选择器里出现的伪类，用来统计真实书源用到哪些伪类
   const m = sel.match(/:([a-zA-Z-]+)/g);
   return m === null ? '' : m.join(',');
+}
+
+/**
+ * 求值冒烟：把规则**真的求值**一遍（给一份通用 HTML/JSON 内容）。
+ *
+ * 为什么需要它：编译通过 ≠ 求值不崩。CSS/XPath/JSONPath 编译期能过的规则，
+ * 求值期仍可能因为 IndexSelector 越界、JsonPath 脚本下标、JS 运行期错误而抛异常。
+ * 这里不判对错（没有真实页面，取空是正常的），只看**有没有抛**。
+ */
+function evalSmoke(sources, samplePerSource) {
+  const analyzer = new AnalyzeRule(new SyncJsEvaluator(false));
+  const HTML = '<html><body><div id="c" class="item"><h3><a href="/b/1">标题A</a></h3>'
+    + '<p>正文一</p><p>正文二</p><img src="/i.jpg"></div>'
+    + '<ul class="list"><li class="x">甲</li><li class="x">乙</li></ul></body></html>';
+  const JSONC = '{"code":0,"data":{"list":[{"name":"A","id":1},{"name":"B","id":2}],"total":2}}';
+  let evaluated = 0;
+  let thrown = 0;
+  const errs = new Map();
+  for (const src of sources) {
+    const rules = collectRules(src).filter(([f]) => !SKIP_FIELD_RE.test(f));
+    const picked = samplePerSource > 0 && rules.length > samplePerSource
+      ? rules.slice(0, samplePerSource) : rules;
+    for (const [field, ruleStr] of picked) {
+      // 同一书源里既能是 HTML 也能是 JSON，两种都试（用书源名/字段记录来源）
+      for (const content of [HTML, JSONC]) {
+        evaluated++;
+        try {
+          analyzer.setContent(content, 'https://site.com/x');
+          analyzer.getString(ruleStr);
+        } catch (e) {
+          thrown++;
+          const msg = String((e && e.message) || e).slice(0, 100);
+          const info = errs.get(msg);
+          if (info === undefined) {
+            errs.set(msg, { count: 1, sample: (src.bookSourceName || '?') + ' :: ' + field
+              + ' :: ' + ruleStr.slice(0, 70) });
+          } else {
+            info.count++;
+          }
+        }
+      }
+    }
+  }
+  console.log('\n' + '═'.repeat(76));
+  console.log(`求值冒烟：${evaluated} 次求值 / 抛异常 ${thrown} 次（${errs.size} 种）`);
+  console.log('═'.repeat(76));
+  if (errs.size > 0) {
+    Array.from(errs.entries()).sort((a, b) => b[1].count - a[1].count).slice(0, 25)
+      .forEach(([msg, info], i) => {
+        console.log(`\n${i + 1}. ×${info.count}  ${msg}`);
+        console.log('     · ' + info.sample);
+      });
+  }
 }
 
 function main() {
@@ -406,6 +547,25 @@ function main() {
       console.log(`\n${i + 1}. ×${info.count}  ${key}`);
       info.samples.forEach((s) => console.log('     · ' + s));
     });
+  }
+
+  const evalArg = process.argv.find((a) => a.startsWith('--eval='));
+  if (evalArg !== undefined) {
+    const n = Number(evalArg.split('=')[1]) || 0;
+    const all = [];
+    for (const [, file] of CORPORA) {
+      if (!fs.existsSync(file)) {
+        continue;
+      }
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const list = Array.isArray(data) ? data : (Array.isArray(data.bookSources) ? data.bookSources : [data]);
+      for (const src of list) {
+        if (src && typeof src === 'object') {
+          all.push(src);
+        }
+      }
+    }
+    evalSmoke(all, n);
   }
 
   console.log('\n【真实书源用到的 CSS 伪类】（证明覆盖面）');
