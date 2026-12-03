@@ -86,6 +86,24 @@ export const BACKUP_SETTING_DEFS: BackupSettingDef[] = [
 ];
 
 /** 数据端口：备份采集 + 恢复落库（默认实现委托 BackupManager + 真实 DAO） */
+/**
+ * 数组长度（容错）。
+ * 进度文案里想写「正在恢复书签（128 条）」，但备份文件/快照来自各种版本，
+ * 个别键可能是 undefined 或不是数组 —— 计数这种纯展示的事绝不能把恢复搞挂。
+ */
+function countOf(value: ESObject): number {
+  if (Array.isArray(value)) {
+    return (value as ESObject[]).length;
+  }
+  return 0;
+}
+
+/**
+ * 进度回调：页面注入，用来把「现在在做什么」显示出来。
+ * 备份/恢复里最慢的是网络与逐表写库，没有反馈时用户只能干等，还以为卡死了。
+ */
+export type BackupProgress = (step: string) => void;
+
 export interface BackupDataPort {
   collect(): Promise<BackupSnapshot>;
   restoreSources(snap: BackupSnapshot, mode: BookSourceMergeMode): Promise<BookSourceMergeResult>;
@@ -323,6 +341,8 @@ export class BackupViewModel {
 
   // ── UI 状态 ──
   busy: boolean = false;
+  /** 最近一步进度文案（页面也可直接读；真正驱动界面的是 onStep 回调） */
+  progressText: string = '';
   errorText: string = '';
   toastText: string = '';
 
@@ -331,8 +351,16 @@ export class BackupViewModel {
     this.filePort = filePort;
   }
 
+  /** 上报一步进度（没注入回调时只留字段，不报错） */
+  private report(onStep: BackupProgress | undefined, text: string): void {
+    this.progressText = text;
+    if (onStep !== undefined) {
+      onStep(text);
+    }
+  }
+
   /** 采集 + 序列化 + 落盘；返回文件路径（错误落 errorText，busy 全程托管） */
-  async createBackup(nowMs: number): Promise<void> {
+  async createBackup(nowMs: number, onStep?: BackupProgress): Promise<void> {
     if (this.busy) {
       return;
     }
@@ -343,12 +371,14 @@ export class BackupViewModel {
         this.toastText = '备份范围全关了，至少保留一类数据';
         return;
       }
+      this.report(onStep, '正在收集要备份的数据…');
       const collected: BackupSnapshot = await this.dataPort.collect();
       const snap: BackupSnapshot = applyBackupScope(collected, this.backupScope);
       if (snap.isEmpty()) {
         this.toastText = '当前没有可备份的数据（书源/书籍/规则都是空的）';
         return;
       }
+      this.report(onStep, '正在生成备份文件…');
       const text: string = BackupManager.serialize(snap, true);
       const name: string = backupFileName(nowMs, this.wdDeviceName);
       const path: string = await this.filePort.saveText(name, text);
@@ -363,7 +393,7 @@ export class BackupViewModel {
   }
 
   /** 读取备份文本 → 解析 → 预览字段（不落库） */
-  async previewBackup(path: string): Promise<void> {
+  async previewBackup(path: string, onStep?: BackupProgress): Promise<void> {
     if (this.busy || path.length === 0) {
       return;
     }
@@ -371,8 +401,11 @@ export class BackupViewModel {
     this.errorText = '';
     this.resetPreview();
     try {
+      this.report(onStep, '正在读取备份文件…');
       const text: string = await this.filePort.readText(path);
+      this.report(onStep, '正在解析备份内容…');
       this.applyParsed(BackupManager.parse(text));
+      this.report(onStep, '解析完成');
     } catch (raw) {
       this.errorText = '读取备份失败：' + String(raw);
     } finally {
@@ -436,7 +469,7 @@ export class BackupViewModel {
   }
 
   /** 执行恢复（危险操作：页面二次确认后调用；预览快照为空时拒绝并提示） */
-  async restore(): Promise<void> {
+  async restore(onStep?: BackupProgress): Promise<void> {
     if (this.previewSnapshot === null) {
       this.toastText = '请先解析备份文件';
       return;
@@ -452,16 +485,25 @@ export class BackupViewModel {
     this.errorText = '';
     try {
       const snap: BackupSnapshot = this.previewSnapshot;
+      // 逐类上报：恢复里最耗时的是逐条 insert，一类数据几千条时能等十几秒，
+      // 不告诉用户在做什么，看起来就像卡死了。
+      this.report(onStep, `正在恢复书源（${countOf(snap.bookSources)} 个）…`);
       const merge: BookSourceMergeResult =
         await this.dataPort.restoreSources(snap, this.sourceMergeMode);
       const s: RestoreSummary = summaryFromMerge(merge);
+      this.report(onStep, `正在恢复书架（${countOf(snap.books)} 本）…`);
       s.booksRestored = await this.dataPort.restoreBooks(snap);
+      this.report(onStep, `正在恢复替换规则（${countOf(snap.replaceRules)} 条）…`);
       s.rulesRestored = await this.dataPort.restoreRules(snap);
       // v2 四类。顺序放在书籍之后：书签/阅读记录都以书名+作者为业务键，
       // 书先进库，统计页打开时关联得上。
+      this.report(onStep, `正在恢复书签（${countOf(snap.bookmarks)} 条）…`);
       s.bookmarksRestored = await this.dataPort.restoreBookmarks(snap);
+      this.report(onStep, '正在恢复阅读记录…');
       s.readRecordsRestored = await this.dataPort.restoreReadRecords(snap);
+      this.report(onStep, `正在恢复 RSS 订阅（${countOf(snap.rssSources)} 个）…`);
       s.rssRestored = await this.dataPort.restoreRssSources(snap);
+      this.report(onStep, '正在恢复应用设置…');
       s.settingsRestored = await this.dataPort.restoreSettings(snap);
       if (snap.bookGroups.length > 0) {
         s.groupsNote = `（分组 ${snap.bookGroups.length} 个未落库）`;
@@ -686,7 +728,7 @@ export class BackupViewModel {
     }
   }
 
-  async webDavBackup(nowMs: number): Promise<void> {
+  async webDavBackup(nowMs: number, onStep?: BackupProgress): Promise<void> {
     // 同 webDavCheck：首页点「备份」时页面刚创建，设置可能还没读回来
     await this.ensureWebDavPrefsLoaded();
     const formError: string = this.webDavFormError();
@@ -711,6 +753,7 @@ export class BackupViewModel {
         this.toastText = '备份范围全关了，至少保留一类数据';
         return;
       }
+      this.report(onStep, '正在收集要备份的数据…');
       const wdCollected: BackupSnapshot = await this.dataPort.collect();
       const snap: BackupSnapshot = applyBackupScope(wdCollected, this.backupScope);
       if (snap.isEmpty()) {
@@ -721,6 +764,7 @@ export class BackupViewModel {
       // 远端文件名必须走 BackupManager 的口径（连字符 + 版本 + 设备名）：
       // 早先这里用本地的 backupFileName()（下划线、无设备名），
       // 而远端列表按 BACKUP_FILE_PREFIX 筛选，传上去的文件永远列不出来。
+      this.report(onStep, '正在上传到 WebDAV…');
       const name: string = BackupManager.defaultFileName(nowMs, this.wdDeviceName);
       const result: WebDavResult = await this.webDavPort.uploadSnapshot(cfg, name, snap);
       if (!result.ok) {
@@ -739,7 +783,7 @@ export class BackupViewModel {
   }
 
   /** 云恢复：下载远端备份 → 走与本地相同的预览（确认后走 restore()） */
-  async webDavPullPreview(fileName: string): Promise<void> {
+  async webDavPullPreview(fileName: string, onStep?: BackupProgress): Promise<void> {
     // 这几条提前返回以前只弹个 toast 或干脆静默，界面上的 previewError 还是空的，
     // 于是兜底文案「远端备份解析失败」把真正的原因盖掉了 —— 用户只看到「解析失败」，
     // 我们这边也拿不到任何线索。现在每条都写进 previewError。
@@ -775,7 +819,9 @@ export class BackupViewModel {
     this.resetPreview();
     try {
       const cfg: WebDavConfig = this.webDavConfig();
+      this.report(onStep, `正在下载远端备份（${fileName}）…`);
       const parsed: BackupParseResult = await this.webDavPort.downloadSnapshot(cfg, fileName);
+      this.report(onStep, '正在解析备份内容…');
       this.applyParsed(parsed);
       if (!parsed.ok && this.previewError.length === 0) {
         // 兜底：任何一条失败路径都不该留下空原因

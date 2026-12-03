@@ -41,6 +41,10 @@ struct BackupPage {
 
   @State private backupPathInput: string = '';
   @State private showRestoreConfirm: boolean = false;
+  /** 当前操作到哪一步 + 已等待秒数（VM 回调上报） */
+  @State private progressText: string = '';
+  @State private progressElapsed: number = 0;
+  private progressTimer: number = -1;
   /** WebDAV 密码是否明文显示（默认遮住） */
   @State private wdPasswordVisible: boolean = false;
   // 备份范围放页面 @State 而不是 BackupViewModel 字段：BackupViewModel 没有
@@ -156,15 +160,57 @@ struct BackupPage {
     }
   }
 
+  private beginProgress(first: string): void {
+    this.progressText = first;
+    this.progressElapsed = 0;
+    this.stopProgressTimer();
+    this.progressTimer = setInterval((): void => {
+      this.progressElapsed = this.progressElapsed + 1;
+    }, 1000);
+  }
+
+  private endProgress(): void {
+    this.stopProgressTimer();
+    this.progressText = '';
+    this.progressElapsed = 0;
+  }
+
+  private stopProgressTimer(): void {
+    if (this.progressTimer >= 0) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = -1;
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopProgressTimer();
+  }
+
   private doBackup(): void {
     this.syncBackupScope();
-    this.vm.createBackup(Date.now());
-    ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '备份中…');
+    this.beginProgress('正在准备备份…');
+    this.vm.createBackup(Date.now(), (step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
+      this.endProgress();
+      ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '备份完成');
+    }).catch((raw: ESObject): void => {
+      this.endProgress();
+      ToastHelper.short('备份失败：' + `${raw}`);
+    });
   }
 
   private doPreview(): void {
-    this.vm.previewBackup(this.backupPathInput);
-    ToastHelper.short(this.vm.previewOk ? '解析成功，请确认后恢复' : '解析失败');
+    this.beginProgress('正在读取备份文件…');
+    this.vm.previewBackup(this.backupPathInput, (step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
+      this.endProgress();
+      ToastHelper.short(this.vm.previewOk ? '解析成功，请确认后恢复' : '解析失败');
+    }).catch((raw: ESObject): void => {
+      this.endProgress();
+      ToastHelper.short('解析失败：' + `${raw}`);
+    });
   }
 
   private doPickMode(index: number): void {
@@ -180,8 +226,16 @@ struct BackupPage {
 
   private doRestore(): void {
     this.showRestoreConfirm = false;
-    this.vm.restore();
-    ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '恢复中…');
+    this.beginProgress('正在恢复…');
+    this.vm.restore((step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
+      this.endProgress();
+      ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '恢复完成');
+    }).catch((raw: ESObject): void => {
+      this.endProgress();
+      ToastHelper.short('恢复失败：' + `${raw}`);
+    });
   }
 
   private modeLabel(index: number): string {
@@ -211,13 +265,33 @@ struct BackupPage {
           Text('备份与恢复').fontSize(20).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.font_primary'))
           Blank()
-          Text(this.vm.busy ? '处理中…' : '')
+          Text(this.progressText.length > 0 ? `处理中 ${this.progressElapsed}s` : '')
             .fontSize(14).fontColor($r('app.color.font_tertiary'))
         }
         .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
         // 沉浸光感（HarmonyOS 7）：顶部悬浮 ULTRA_THIN + 兜底底色
         .backgroundColor($r('app.color.comp_background_primary'))
         .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+
+        // 操作进度：告诉用户在做什么、等了多少秒（短操作一闪而过，长操作不至于像卡死）
+        if (this.progressText.length > 0) {
+          Row() {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color($r('app.color.font_secondary'))
+            Text(`${this.progressText}（已等待 ${this.progressElapsed} 秒）`)
+              .fontSize(13)
+              .fontColor($r('app.color.font_secondary'))
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .margin({ left: 6 })
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 16, right: 16, bottom: 8 })
+        }
 
         if (this.vm.errorText.length > 0) {
           Text(this.vm.errorText).fontSize(14).fontColor($r('app.color.danger'))
@@ -430,7 +504,14 @@ struct BackupPage {
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
                     this.syncBackupScope();
-                    this.vm.webDavBackup(Date.now());
+                    this.beginProgress('正在准备上传…');
+                    this.vm.webDavBackup(Date.now(), (step: string): void => {
+                      this.progressText = step;
+                    }).then((): void => {
+                      this.endProgress();
+                    }).catch((): void => {
+                      this.endProgress();
+                    });
                     ToastHelper.short(this.vm.toastText.length > 0
                       ? this.vm.toastText : '上传中…');
                   })
@@ -456,7 +537,14 @@ struct BackupPage {
                   }
                   .width('100%').padding({ top: 8, bottom: 8 })
                   .onClick((): void => {
-                    this.vm.webDavPullPreview(entry.name);
+                    this.beginProgress('正在下载远端备份…');
+                    this.vm.webDavPullPreview(entry.name, (step: string): void => {
+                      this.progressText = step;
+                    }).then((): void => {
+                      this.endProgress();
+                    }).catch((): void => {
+                      this.endProgress();
+                    });
                     ToastHelper.short(this.vm.previewOk ? '已拉取预览' : '拉取中…');
                   })
                 }, (entry: WebDavEntry): string => entry.name)

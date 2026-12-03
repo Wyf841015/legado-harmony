@@ -104,6 +104,11 @@ export struct HomePage {
   @State private restoreConfirmName: string = '';
   /** 错误详情对话框文本（'' = 关闭） */
   @State private errorDetail: string = '';
+  /** 备份/恢复进行到哪一步了（VM 通过回调上报） */
+  @State private progressText: string = '';
+  /** 已经等了多久（秒）。有秒数用户才判断得出「在跑」还是「卡死了」 */
+  @State private progressElapsed: number = 0;
+  private progressTimer: number = -1;
   /** WebDAV 远端备份列表 */
   @State private wdList: string[] = [];
 
@@ -273,6 +278,11 @@ export struct HomePage {
 
       if (this.showLayoutSheet) {
         this.layoutSheet()
+      }
+
+      // 操作进行中：显示「在做什么 + 等了多久」，用户不会以为点了没反应
+      if (this.backupBusy) {
+        this.progressOverlay()
       }
 
       if (this.errorDetail.length > 0) {
@@ -909,11 +919,44 @@ export struct HomePage {
 
   /* ─────────── 备份 / 恢复动作 ─────────── */
 
+  /** 开始一轮带进度的操作 */
+  private beginProgress(first: string): void {
+    this.progressText = first;
+    this.progressElapsed = 0;
+    this.stopProgressTimer();
+    this.progressTimer = setInterval((): void => {
+      this.progressElapsed = this.progressElapsed + 1;
+    }, 1000);
+  }
+
+  /** 结束一轮操作（成功失败都要调，否则遮罩会一直盖着） */
+  private endProgress(): void {
+    this.stopProgressTimer();
+    this.progressText = '';
+    this.progressElapsed = 0;
+  }
+
+  private stopProgressTimer(): void {
+    if (this.progressTimer >= 0) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = -1;
+    }
+  }
+
+  aboutToDisappear(): void {
+    // 页面被销毁时把秒表停掉，否则定时器会一直跑
+    this.stopProgressTimer();
+  }
+
   private doLocalBackup(): void {
     this.showBackupSheet = false;
     this.backupBusy = true;
-    this.bvm.createBackup(Date.now()).then((): void => {
+    this.beginProgress('正在准备备份…');
+    this.bvm.createBackup(Date.now(), (step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
       this.backupBusy = false;
+      this.endProgress();
       if (this.bvm.errorText.length > 0) {
         this.errorDetail = this.bvm.errorText;
         return;
@@ -922,6 +965,7 @@ export struct HomePage {
       this.reloadBackupTime();
     }).catch((raw: ESObject): void => {
       this.backupBusy = false;
+      this.endProgress();
       this.errorDetail = '本地备份失败：' + `${raw}`;
     });
   }
@@ -929,8 +973,12 @@ export struct HomePage {
   private doWebDavBackup(): void {
     this.showBackupSheet = false;
     this.backupBusy = true;
-    this.bvm.webDavBackup(Date.now()).then((): void => {
+    this.beginProgress('正在准备上传…');
+    this.bvm.webDavBackup(Date.now(), (step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
       this.backupBusy = false;
+      this.endProgress();
       if (this.bvm.errorText.length > 0) {
         this.errorDetail = this.bvm.errorText;
         return;
@@ -939,6 +987,7 @@ export struct HomePage {
       this.reloadBackupTime();
     }).catch((raw: ESObject): void => {
       this.backupBusy = false;
+      this.endProgress();
       this.errorDetail = 'WebDAV 备份失败：' + `${raw}`;
     });
   }
@@ -954,8 +1003,12 @@ export struct HomePage {
         return;
       }
       this.backupBusy = true;
-      this.bvm.previewBackup(uris[0]).then((): void => {
+      this.beginProgress('正在读取备份文件…');
+      this.bvm.previewBackup(uris[0], (step: string): void => {
+        this.progressText = step;
+      }).then((): void => {
         this.backupBusy = false;
+        this.endProgress();
         if (!this.bvm.previewOk) {
           this.errorDetail = this.bvm.previewError.length > 0 ? this.bvm.previewError : '备份文件解析失败';
           return;
@@ -963,6 +1016,7 @@ export struct HomePage {
         this.restoreConfirmName = this.bvm.previewDescribe;
       }).catch((raw: ESObject): void => {
         this.backupBusy = false;
+        this.endProgress();
         this.errorDetail = '读取备份失败：' + `${raw}`;
       });
     }).catch((raw: ESObject): void => {
@@ -973,11 +1027,13 @@ export struct HomePage {
   /** 拉取 WebDAV 远端备份列表供选择 */
   private loadWebDavList(): void {
     this.backupBusy = true;
+    this.beginProgress('正在连接 WebDAV…');
     // 先清空：留着上一轮的列表，用户会在新的 webDavCheck 还没回来时就去点，
     // 撞上 VM 的 busy 守卫（体感「点了没反应 / 说上一个操作还在进行」）
     this.wdList = [];
     this.bvm.webDavCheck().then((): void => {
       this.backupBusy = false;
+      this.endProgress();
       if (this.bvm.errorText.length > 0) {
         this.errorDetail = this.bvm.errorText;
         return;
@@ -1001,14 +1057,20 @@ export struct HomePage {
       }
     }).catch((raw: ESObject): void => {
       this.backupBusy = false;
+      this.endProgress();
       this.errorDetail = '连接 WebDAV 失败：' + `${raw}`;
     });
   }
 
   private pickWebDavBackup(fileName: string): void {
     this.backupBusy = true;
-    this.bvm.webDavPullPreview(fileName).then((): void => {
+    this.wdList = [];
+    this.beginProgress('正在下载远端备份…');
+    this.bvm.webDavPullPreview(fileName, (step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
       this.backupBusy = false;
+      this.endProgress();
       if (!this.bvm.previewOk) {
         // 依次退：预览原因 → 传输层原因 → 兜底。少退一层就会出现
         // 「界面上只有『远端备份解析失败』，真实原因其实已经拿到了」。
@@ -1023,6 +1085,7 @@ export struct HomePage {
       this.wdList = [];
     }).catch((raw: ESObject): void => {
       this.backupBusy = false;
+      this.endProgress();
       this.errorDetail = '下载备份失败：' + `${raw}`;
     });
   }
@@ -1030,8 +1093,12 @@ export struct HomePage {
   private doRestore(): void {
     this.restoreConfirmName = '';
     this.backupBusy = true;
-    this.bvm.restore().then((): void => {
+    this.beginProgress('正在恢复…');
+    this.bvm.restore((step: string): void => {
+      this.progressText = step;
+    }).then((): void => {
       this.backupBusy = false;
+      this.endProgress();
       if (this.bvm.errorText.length > 0) {
         this.errorDetail = this.bvm.errorText;
         return;
@@ -1041,6 +1108,7 @@ export struct HomePage {
         .then(() => this.vm.refresh()).then(() => this.syncStats()).catch((): void => {});
     }).catch((raw: ESObject): void => {
       this.backupBusy = false;
+      this.endProgress();
       this.errorDetail = '恢复失败：' + `${raw}`;
     });
   }
@@ -1165,6 +1233,38 @@ export struct HomePage {
     .onClick((): void => {
       this.wdList = [];
     })
+  }
+
+  @Builder
+  progressOverlay() {
+    Column() {
+      Column() {
+        LoadingProgress()
+          .width(40)
+          .height(40)
+          .color(this.colors.primary)
+        Text(this.progressText.length > 0 ? this.progressText : '正在处理…')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.onSurface)
+          .textAlign(TextAlign.Center)
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 14 })
+        Text(`已等待 ${this.progressElapsed} 秒`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 8 })
+      }
+      .width(260)
+      .padding({ left: 20, right: 20, top: 24, bottom: 24 })
+      .borderRadius(MD3_RADIUS_LARGE)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .alignItems(HorizontalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.scrim'))
   }
 
   @Builder

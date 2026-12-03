@@ -644,4 +644,51 @@ class FakeWebDavPort {
     await vm.webDavBackup(1);
     checkContains('webdav-guard', '未装配提示', vm.toastText, '未装配');
   }
+
+  /* ═══════════ 进度上报：不能让用户干等 ═══════════ */
+  {
+    // 快照要造实的（空快照会让 createBackup 提前返回，测不到上报）
+    const port = new FakeDataPort(makeSnapshot(4, 3, 2, 5, 1764000000000));
+    const file = new FakeFilePort();
+    const vm = new BVM.BackupViewModel(port, file);
+
+    const bSteps = [];
+    await vm.createBackup(1764000000000, (t) => bSteps.push(t));
+    checkTrue('progress', '本地备份上报了步骤', bSteps.length >= 2);
+    checkContains('progress', '备份步骤说在收集数据', bSteps.join('|'), '收集');
+    checkContains('progress', '备份步骤说在生成文件', bSteps.join('|'), '生成');
+
+    const saved = file.saveCalls[0][0];
+    const pSteps = [];
+    await vm.previewBackup('backup/' + saved, (t) => pSteps.push(t));
+    checkTrue('progress', '预览上报了步骤', pSteps.length >= 2);
+    checkContains('progress', '预览步骤提到读取', pSteps.join('|'), '读取');
+    checkContains('progress', '预览步骤提到解析', pSteps.join('|'), '解析');
+
+    const dSteps = [];
+    await vm.restore((t) => dSteps.push(t));
+    checkTrue('progress', '恢复按类别上报步骤', dSteps.length >= 6);
+    checkContains('progress', '第一个类别是书源', dSteps[0], '书源');
+    checkContains('progress', '最后一步是设置', dSteps[dSteps.length - 1], '设置');
+    checkTrue('progress', 'progressText 留了最后一步', vm.progressText.length > 0);
+
+    // 远端：下载 → 解析 两步都要报
+    const vm2 = new BVM.BackupViewModel(new FakeDataPort(null), new FakeFilePort());
+    vm2.wdBaseUrl = 'https://dav.example.com';
+    vm2.wdUsername = 'u';
+    vm2.wdPassword = 'p';
+    const wd = new FakeWebDavPort();
+    vm2.setWebDavPort(wd);
+    await vm2.webDavCheck();
+    const rSteps = [];
+    await vm2.webDavPullPreview(wd.backupNames[0], (t) => rSteps.push(t));
+    checkTrue('progress', '远端拉取上报了步骤', rSteps.length >= 2);
+    checkContains('progress', '拉取步骤提到下载', rSteps.join('|'), '下载');
+    checkContains('progress', '拉取步骤提到解析', rSteps.join('|'), '解析');
+
+    // 不注入回调也不能崩（老调用点）
+    const vm3 = new BVM.BackupViewModel(new FakeDataPort(makeSnapshot(1, 1, 1, 1, 1)), new FakeFilePort());
+    await vm3.createBackup(1);
+    checkTrue('progress', '不传回调也能跑', vm3.progressText.length > 0);
+  }
 })();

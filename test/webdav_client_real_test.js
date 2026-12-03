@@ -16,7 +16,46 @@ const http = require('http');
 const ts = require(__ROOT + '/.compiler/node_modules/ohos-typescript');
 
 const ETS = __ROOT + '/entry/src/main/ets';
-const BASE = 'http://127.0.0.1:8899/dav/wyf/backup';
+const PORT = Number(process.env.FAKE_WEBDAV_PORT || 8899);
+const BASE = `http://127.0.0.1:${PORT}/dav/wyf/backup`;
+const { spawn } = require('child_process');
+let server = null;
+
+/** 起假 WebDAV（已在跑就复用） */
+async function ensureServer() {
+  const net = require('net');
+  const alive = await new Promise((resolve) => {
+    const s = net.connect(PORT, '127.0.0.1');
+    s.once('connect', () => { s.destroy(); resolve(true); });
+    s.once('error', () => resolve(false));
+    s.setTimeout(800, () => { s.destroy(); resolve(false); });
+  });
+  if (alive) {
+    return;
+  }
+  const script = path.join(__dirname, 'fixtures/fake_webdav.py');
+  server = spawn('python3', [script, String(PORT)], { stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const up = await new Promise((resolve) => {
+      const s = net.connect(PORT, '127.0.0.1');
+      s.once('connect', () => { s.destroy(); resolve(true); });
+      s.once('error', () => resolve(false));
+      s.setTimeout(500, () => { s.destroy(); resolve(false); });
+    });
+    if (up) {
+      return;
+    }
+  }
+  throw new Error('假 WebDAV 服务端起不来（' + script + '）');
+}
+
+function stopServer() {
+  if (server !== null) {
+    try { server.kill(); } catch (e) { /* 忽略 */ }
+    server = null;
+  }
+}
 const USER = 'wyf';
 const PWD = 'secret';
 
@@ -130,6 +169,7 @@ function loadEts(file) {
 }
 
 async function main() {
+  await ensureServer();
   const BM = loadEts(path.join(ETS, 'backup/BackupManager.ets'));
   const { WebDavClient, WebDavConfig, BackupManager } = BM;
 
@@ -217,9 +257,11 @@ async function main() {
 }
 
 main().then(() => {
+  stopServer();
   console.log(`\n═════ ${pass} 通过 / ${fail} 失败 ═════`);
   process.exit(fail === 0 ? 0 : 1);
 }, (err) => {
+  stopServer();
   console.log('\n脚本异常: ' + (err && err.stack ? err.stack : err));
   process.exit(2);
 });
