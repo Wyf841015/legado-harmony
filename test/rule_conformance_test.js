@@ -170,6 +170,22 @@ function main() {
     '若已支持请删除该登记');
   console.log('   已登记未支持：' + EXPECTED_UNSUPPORTED.join('；'));
 
+  /* ── 第二轮补齐的 JS 能力（含两条原本「静默给错值」的） ── */
+  console.log('\n[+] 第二轮补齐：Object/Array 静态方法 + instanceof + delete');
+  eq(js('Object.fromEntries([["a",1]]).a', undefined), '1', 'Object.fromEntries');
+  eq(js('Array.of(1,2).length', undefined), '2', 'Array.of');
+  eq(js('[1,2].flatMap(x=>[x,x]).length', undefined), '4', 'Array.prototype.flatMap 展开一层');
+  eq(js('Object.is(NaN,NaN)', undefined), 'true', 'Object.is(NaN,NaN) 为真');
+  eq(js('Object.is(0,-0)', undefined), 'false', 'Object.is(0,-0) 为假');
+  // 下面两条曾经是「占位实现」：不报错，但结果永远是 false / 永远不删
+  eq(js('[] instanceof Array', undefined), 'true', 'instanceof Array');
+  eq(js('({}) instanceof Object', undefined), 'true', 'instanceof Object');
+  eq(js('"a" instanceof Array', undefined), 'false', 'instanceof 类型不符为假');
+  eq(js('(()=>{let x={a:1};delete x.a;return JSON.stringify(x)})()', undefined), '{}',
+    'delete 真的删掉对象键');
+  eq(js('(()=>{let a=[1,2];delete a[0];return a.length+":"+typeof a[0]})()', undefined),
+    '2:undefined', 'delete 数组项留洞（长度不变）');
+
   report('书源解析能力对照');
 }
 

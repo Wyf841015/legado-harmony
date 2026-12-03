@@ -15,7 +15,7 @@ import {
   JsValue, JsType, toNumber, toJsString, isTruthy, jsEquals, arrayJoin, typeOf, cloneValue,
   numberToJsString, stringToNumber
 } from './JsValue';
-import { JsInterp } from './JsInterp';
+import { JsInterp, JsEvalError } from './JsInterp';
 
 /** 回调调用器（解释器注入：执行用户函数/箭头函数） */
 export type JsCallbackInvoker = (fn: JsValue, args: JsValue[]) => JsValue;
@@ -33,7 +33,7 @@ const STRING_METHODS: string[] = [
 const ARRAY_METHODS: string[] = [
   'join', 'slice', 'concat', 'map', 'filter', 'forEach', 'reduce', 'reduceRight',
   'indexOf', 'lastIndexOf', 'includes', 'find', 'findIndex', 'some', 'every',
-  'push', 'pop', 'shift', 'unshift', 'sort', 'reverse', 'flat', 'fill', 'at',
+  'push', 'pop', 'shift', 'unshift', 'sort', 'reverse', 'flat', 'flatMap', 'fill', 'at',
   'toString', 'keys', 'values', 'entries'
 ];
 
@@ -760,6 +760,24 @@ export class JsBuiltins {
       case 'flat': {
         const depth: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 1;
         return JsValue.ofArray(flatten(items, depth <= 0 ? 0 : depth));
+      }
+      case 'flatMap': {
+        if (args.length === 0 || args[0].type !== JsType.FUNCTION) {
+          throw new JsEvalError('Array.prototype.flatMap 需要函数参数');
+        }
+        const out: JsValue[] = [];
+        for (let i = 0; i < receiver.arr.length; i++) {
+          const r: JsValue = invoke(args[0], [receiver.arr[i], JsValue.ofNum(i), receiver]);
+          // flatMap = map 之后展开一层
+          if (r.type === JsType.ARRAY) {
+            for (const item of r.arr) {
+              out.push(item);
+            }
+          } else {
+            out.push(r);
+          }
+        }
+        return JsValue.ofArray(out);
       }
       case 'fill': {
         if (args.length === 0) {

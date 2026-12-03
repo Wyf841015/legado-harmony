@@ -958,8 +958,32 @@ export class JsInterp {
         return JsValue.ofStr(typeOf(value));
       case 'void':
         return JsValue.undefined();
-      case 'delete':
+      case 'delete': {
+        // 原来是 `return ofBool(true)` 占位 —— 键根本没删掉，属于「静默错」。
+        // 支持 delete obj.key / delete obj["key"] / delete arr[i]
+        const target: JsNode = node.children[0];
+        // 注意 AST 形状：`.a` 是 MEMBER（children=[对象]，属性名在 text），
+        // `[i]` 是 INDEX（children=[对象, 下标]）。只按 children.length 判会漏掉 MEMBER。
+        const isMember: boolean = target.type === JsNodeType.MEMBER && target.children.length === 1;
+        const isIndex: boolean = target.type === JsNodeType.INDEX && target.children.length === 2;
+        if (isMember || isIndex) {
+          const base: JsValue = this.evalExpr(target.children[0], scope);
+          const key: string = isMember ? target.text : toJsString(this.evalExpr(target.children[1], scope));
+          if (base.type === JsType.OBJECT) {
+            return JsValue.ofBool(base.obj.delete(key));
+          }
+          if (base.type === JsType.ARRAY) {
+            const idx: number = Number(key);
+            if (Number.isInteger(idx) && idx >= 0 && idx < base.arr.length) {
+              // 数组 delete 语义是留洞（长度不变、该项变 undefined），跟 JS 一致
+              base.arr[idx] = JsValue.undefined();
+              return JsValue.ofBool(true);
+            }
+            return JsValue.ofBool(false);
+          }
+        }
         return JsValue.ofBool(true);
+      }
       default:
         throw new JsEvalError(`不支持的一元运算符：${node.text}`);
     }
@@ -1062,8 +1086,46 @@ export class JsInterp {
         }
         return JsValue.ofBool(false);
       }
-      case 'instanceof':
-        return JsValue.ofBool(false);
+      case 'instanceof': {
+        // 原来是 `return ofBool(false)` 占位 —— `[] instanceof Array` 直接给 false，
+        // 属于「静默错」：不报错，但依赖它的规则会悄悄跑偏。
+        // 解释器没有真正的原型链，按右侧构造器名 + 左边值的类型判，够书源用。
+        const rhs: JsNode = node.children[1];
+        const ctor: string = rhs.type === JsNodeType.IDENT ? rhs.text : toJsString(right);
+        switch (ctor) {
+          case 'Array':
+            return JsValue.ofBool(left.type === JsType.ARRAY);
+          case 'Object':
+            // JS 里数组/函数也是 Object 的实例
+            return JsValue.ofBool(left.type === JsType.OBJECT || left.type === JsType.ARRAY
+              || left.type === JsType.FUNCTION || left.type === JsType.REGEX);
+          case 'String':
+            return JsValue.ofBool(left.type === JsType.STRING);
+          case 'Number':
+            return JsValue.ofBool(left.type === JsType.NUMBER);
+          case 'Boolean':
+            return JsValue.ofBool(left.type === JsType.BOOLEAN);
+          case 'Function':
+            return JsValue.ofBool(left.type === JsType.FUNCTION);
+          case 'RegExp':
+            return JsValue.ofBool(left.type === JsType.REGEX);
+          case 'Error':
+            return JsValue.ofBool(left.type === JsType.OBJECT
+              && left.obj.has('message') && left.obj.has('stack') === false ? true
+                : left.type === JsType.OBJECT && left.obj.has('message'));
+          case 'Date':
+            // 本解释器的 Date 是带 __ms 的普通对象
+            return JsValue.ofBool(left.type === JsType.OBJECT && left.obj.has('__ms'));
+          case 'Map':
+            return JsValue.ofBool(left.type === JsType.OBJECT
+              && left.obj.has('__kind') && toJsString(left.obj.get('__kind') as JsValue) === 'map');
+          case 'Set':
+            return JsValue.ofBool(left.type === JsType.OBJECT
+              && left.obj.has('__kind') && toJsString(left.obj.get('__kind') as JsValue) === 'set');
+          default:
+            return JsValue.ofBool(false);
+        }
+      }
       default:
         throw new JsEvalError(`不支持的二元运算符：${op}`);
     }
@@ -1672,6 +1734,53 @@ export class JsInterp {
         return JsValue.ofArray(chars);
       }
       return JsValue.ofArray([]);
+    }
+    if (name === 'Array.of') {
+      return JsValue.ofArray(args.slice());
+    }
+    if (name === 'Object.is') {
+      const a: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+      const b: JsValue = args.length > 1 ? args[1] : JsValue.undefined();
+      // Object.is 的两个特例：NaN 相等、+0 与 -0 不等
+      if (a.type === JsType.NUMBER && b.type === JsType.NUMBER) {
+        if (Number.isNaN(a.num) && Number.isNaN(b.num)) {
+          return JsValue.ofBool(true);
+        }
+        if (a.num === 0 && b.num === 0) {
+          return JsValue.ofBool(1 / a.num === 1 / b.num);
+        }
+        return JsValue.ofBool(a.num === b.num);
+      }
+      if (a.type !== b.type) {
+        return JsValue.ofBool(false);
+      }
+      if (a.type === JsType.UNDEFINED || a.type === JsType.NULL) {
+        return JsValue.ofBool(true);
+      }
+      if (a.type === JsType.STRING) {
+        return JsValue.ofBool(a.str === b.str);
+      }
+      if (a.type === JsType.BOOLEAN) {
+        return JsValue.ofBool(a.bool === b.bool);
+      }
+      // 对象/数组/函数按引用比较（解释器里就是同一实例）
+      return JsValue.ofBool(a === b);
+    }
+    if (name === 'Object.fromEntries') {
+      const src: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+      const out: Map<string, JsValue> = new Map<string, JsValue>();
+      if (src.type === JsType.ARRAY) {
+        for (const pair of src.arr) {
+          if (pair.type === JsType.ARRAY && pair.arr.length >= 2) {
+            out.set(toJsString(pair.arr[0]), pair.arr[1]);
+          }
+        }
+      } else if (src.type === JsType.OBJECT) {
+        src.obj.forEach((v: JsValue, k: string) => {
+          out.set(k, v);
+        });
+      }
+      return JsValue.ofObject(out);
     }
     if (name === 'Object.keys') {
       const out: JsValue[] = [];
