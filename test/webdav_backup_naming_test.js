@@ -196,7 +196,7 @@ console.log('\n[6b] webDavPullPreview 的每条提前返回都写 previewError')
   const body = vmSrc.slice(i, i + 3200);
   // 4 条提前返回：忙 / 没选文件 / 设置不全 / 端口为空
   const branches = [
-    ['忙', '上一个操作还在进行'],
+    ['忙', '前一个操作超过 12 秒还没结束'],
     ['没选文件', '没有选中要恢复的备份文件'],
     ['设置不全', 'WebDAV 设置不完整'],
     ['端口为空', 'WebDAV 未装配（内部错误：端口为空）'],
@@ -209,6 +209,26 @@ console.log('\n[6b] webDavPullPreview 的每条提前返回都写 previewError')
   ok(peCount >= 4, '至少 4 处写 previewError（含兜底）', peCount);
   ok(body.indexOf("'远端备份解析失败（未提供原因）'") >= 0, '空原因兜底');
   ok(body.indexOf('await this.ensureWebDavPrefsLoaded()') > 0, '拉取前也先懒加载设置');
+  ok(body.indexOf('waitBusyClear(12000)') > 0, 'busy 时排队等待，不直接丢掉这次点击');
+  ok(vmSrc.indexOf('private async waitBusyClear(') > 0, 'VM 有 waitBusyClear 实现');
+  ok(vmSrc.indexOf('function sleepMs(') > 0, '有 sleepMs 工具');
+
+  // 三处入口都用排队代替静默 return
+  for (const fn of ['async webDavCheck(', 'async webDavBackup(', 'async webDavPullPreview(']) {
+    const j = vmSrc.indexOf(fn);
+    const seg = vmSrc.slice(j, j + 1200);
+    ok(seg.indexOf('waitBusyClear(12000)') > 0, `${fn.trim()} 撞 busy 时排队`);
+    ok(!/if \(this\.busy\) \{\s*return;\s*\}/.test(seg), `${fn.trim()} 里不再有静默 return`);
+  }
+
+  // 首页先清旧列表，避免点上一轮残留项
+  const hpFull = require('fs').readFileSync(
+    require('path').join(__dirname, '../entry/src/main/ets/pages/HomePage.ets'), 'utf8');
+  const lIdx = hpFull.indexOf('private loadWebDavList(');
+  const lBody = hpFull.slice(lIdx, lIdx + 600);
+  ok(lBody.indexOf('this.wdList = [];') > 0, '打开前先清空 wdList');
+  ok(lBody.indexOf('this.bvm.webDavCheck()') > lBody.indexOf('this.wdList = [];'),
+    '先清空再发起连接（顺序不能反）');
 }
 
 /* ═══════════ 6c. 异常也必须落到界面读的字段（真因：写进了没人读的 wdLastError） ═══════════ */

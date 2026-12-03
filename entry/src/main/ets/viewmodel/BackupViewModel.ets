@@ -285,6 +285,18 @@ export function summaryFromMerge(result: BookSourceMergeResult): RestoreSummary 
   return s;
 }
 
+/**
+ * 等一会儿。ArkTS 没有内置 sleep，这里用 Promise 包一层 setTimeout。
+ * 只用于「等正在进行的网络操作结束」，不参与业务时序。
+ */
+function sleepMs(ms: number): Promise<void> {
+  return new Promise<void>((resolve: () => void): void => {
+    setTimeout((): void => {
+      resolve();
+    }, ms);
+  });
+}
+
 export class BackupViewModel {
   private dataPort: BackupDataPort;
   private filePort: BackupFilePort;
@@ -599,7 +611,10 @@ export class BackupViewModel {
       this.toastText = formError;
       return;
     }
-    if (this.busy) {
+    // 撞 busy 原来是静默 return（点「连接」没反应）；改成排队等前一个操作
+    if (!(await this.waitBusyClear(12000))) {
+      this.wdCheckMessage = '前一个操作超过 12 秒还没结束，请稍后再试';
+      this.errorText = this.wdCheckMessage;
       return;
     }
     if (this.webDavPort === null) {
@@ -632,6 +647,25 @@ export class BackupViewModel {
   }
 
   /** 云备份：采集当前数据 → 上传（文件名复用本地命名习惯） */
+  /**
+   * 等当前正在进行的操作结束。
+   *
+   * 为什么排队而不是直接拒绝：用户点那一下的瞬间，后台可能正有个 webDavCheck
+   * （打开恢复列表时触发）或上传在跑，而列表/按钮并没有禁用态。直接 return 或
+   * 报「上一个操作还在进行」等于把一次正常点击丢掉；正确做法是等它结束再接着做。
+   *
+   * 返回 true = 等到空闲；false = 超时（这时才该报错）。
+   */
+  private async waitBusyClear(timeoutMs: number): Promise<boolean> {
+    const step: number = 120;
+    let waited: number = 0;
+    while (this.busy && waited < timeoutMs) {
+      await sleepMs(step);
+      waited += step;
+    }
+    return !this.busy;
+  }
+
   /** preferences 用的 context（页面注入；为 null 时跳过时间戳记录，不影响备份本身） */
   private prefsCtx: common.Context | null = null;
 
@@ -660,7 +694,10 @@ export class BackupViewModel {
       this.toastText = formError;
       return;
     }
-    if (this.busy) {
+    // 同上：撞 busy 原来静默 return，用户体感「点了备份没反应」
+    if (!(await this.waitBusyClear(12000))) {
+      this.errorText = '前一个操作超过 12 秒还没结束，请稍后再试';
+      this.toastText = this.errorText;
       return;
     }
     if (this.webDavPort === null) {
@@ -706,9 +743,10 @@ export class BackupViewModel {
     // 这几条提前返回以前只弹个 toast 或干脆静默，界面上的 previewError 还是空的，
     // 于是兜底文案「远端备份解析失败」把真正的原因盖掉了 —— 用户只看到「解析失败」，
     // 我们这边也拿不到任何线索。现在每条都写进 previewError。
-    if (this.busy) {
+    // 等前一个操作结束（打开恢复列表时的 webDavCheck 常还在跑），别把这次点击丢掉
+    if (!(await this.waitBusyClear(12000))) {
       this.previewOk = false;
-      this.previewError = '上一个操作还在进行，请稍后再试';
+      this.previewError = '前一个操作超过 12 秒还没结束，请稍后再试';
       this.toastText = this.previewError;
       return;
     }

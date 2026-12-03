@@ -973,11 +973,22 @@ export struct HomePage {
   /** 拉取 WebDAV 远端备份列表供选择 */
   private loadWebDavList(): void {
     this.backupBusy = true;
+    // 先清空：留着上一轮的列表，用户会在新的 webDavCheck 还没回来时就去点，
+    // 撞上 VM 的 busy 守卫（体感「点了没反应 / 说上一个操作还在进行」）
+    this.wdList = [];
     this.bvm.webDavCheck().then((): void => {
       this.backupBusy = false;
       if (this.bvm.errorText.length > 0) {
         this.errorDetail = this.bvm.errorText;
         return;
+      }
+      if (!this.bvm.wdChecked) {
+        const why: string = this.bvm.wdCheckMessage.length > 0
+          ? this.bvm.wdCheckMessage : this.bvm.wdLastError;
+        if (why.length > 0) {
+          this.errorDetail = why;
+          return;
+        }
       }
       const names: string[] = [];
       const entries: WebDavEntry[] = this.bvm.wdBackups;
