@@ -429,7 +429,7 @@ export class SourceRule {
   }
 
   /** 抽 `@put:{...}`（AnalyzeRule.splitPutRule）：从规则里删掉并把键值放进 putMap */
-  private static splitPutRule(ruleStr: string, putMap: Map<string, string>): string {
+  static splitPutRule(ruleStr: string, putMap: Map<string, string>): string {
     let text: string = ruleStr;
     const re: RegExp = new RegExp(PUT_PATTERN_SRC, 'gi');
     const matches: string[] = [];
@@ -1017,6 +1017,16 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
 
   // ── 规则缓存与替换执行器 ──
   private ruleCache: Map<string, SourceRule[]> = new Map<string, SourceRule[]>();
+  /**
+   * `@put:{key:rule}` 攒下的待写变量。
+   *
+   * 这里必须在 **AnalyzeRule** 上有一份：`@put` 往往写在规则中段
+   * （`.item@put:{k:.item@data-id}@text`），要在按 `@` 分段之前就抽走，
+   * 否则会被切成 `put:{...}` 碎片。抽完的规则在求值前统一跑一遍写入变量。
+   */
+  private putMap: Map<string, string> = new Map<string, string>();
+  /** applyPutRules 的递归保护：put 的规则里可能又带 @get，避免自激 */
+  private putRunning: boolean = false;
   private replaceRunner: RegexRuleRunner = new RegexRuleRunner();
 
   constructor(jsBridge: JsBridgeLike | null = null) {
@@ -1568,10 +1578,38 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
    *
    * @param allInOne true 时 `:` 开头视为「整条当正则」（上游 allInOne 语义）
    */
+  /** 抽走规则里的 `@put:{...}`，返回去掉这些片段的规则串 */
+  private absorbPutRules(ruleStr: string): string {
+    if (ruleStr.indexOf('@put:') < 0) {
+      return ruleStr;
+    }
+    const stripped: string = SourceRule.splitPutRule(ruleStr, this.putMap);
+    // 抽完可能留下多余的分隔符（`.a@put:{k:r}@text` → `.a@text`）
+    return stripped.split('@@').join('@');
+  }
+
+  /**
+   * 把攒下的 `@put` 规则按**当前内容**求值，写进变量表。
+   * 三条流水线开头各调一次；没有 @put 时零开销。
+   */
+  private applyPutRules(): void {
+    if (this.putMap.size === 0 || this.putRunning) {
+      return;
+    }
+    this.putRunning = true;
+    try {
+      this.putRule(this.putMap);
+    } finally {
+      this.putRunning = false;
+    }
+  }
+
   splitSourceRule(ruleStr: string, allInOne: boolean = false): SourceRule[] {
     if (ruleStr === null || ruleStr === undefined || ruleStr.length === 0) {
       return [];
     }
+    // `@put:{...}` 必须在按 `@` 分段**之前**抽走（见 putMap 字段注释）
+    ruleStr = this.absorbPutRules(ruleStr);
     const cacheKey: string = (allInOne ? 'A|' : 'N|') + ruleStr;
     const cached: SourceRule[] | undefined = this.ruleCache.get(cacheKey);
     if (cached !== undefined) {
@@ -1823,6 +1861,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
 
   /** 单值流水线 */
   private runString(ruleList: SourceRule[], mContent: ESObject | null, unescape: boolean): string {
+    this.applyPutRules();
     let result: ESObject = (mContent === null || mContent === undefined) ? this.content : mContent;
     if (result === null || result === undefined || ruleList.length === 0) {
       return '';
@@ -1870,6 +1909,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
 
   /** 多值流水线 */
   private runList(ruleList: SourceRule[], mContent: ESObject | null): ESObject {
+    this.applyPutRules();
     let result: ESObject = (mContent === null || mContent === undefined) ? this.content : mContent;
     if (result === null || result === undefined || ruleList.length === 0) {
       return null;
@@ -1913,6 +1953,7 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
 
   /** 节点集流水线 */
   private runNodes(ruleList: SourceRule[], mContent: ESObject | null): ESObject {
+    this.applyPutRules();
     let result: ESObject = (mContent === null || mContent === undefined) ? this.content : mContent;
     if (result === null || result === undefined || ruleList.length === 0) {
       return null;

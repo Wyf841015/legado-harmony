@@ -1721,6 +1721,27 @@ export class JsInterp {
       return JsValue.ofNum(jsParseInt(args.length > 0 ? toJsString(args[0]) : '',
         args.length > 1 ? toNumber(args[1]) : 0));
     }
+    // Number 命名空间的其余静态方法：Rhino 里都是标准 ES5/ES6，书源会用来做数值校验
+    if (name === 'Number.parseFloat') {
+      return JsValue.ofNum(jsParseFloat(args.length > 0 ? toJsString(args[0]) : ''));
+    }
+    if (name === 'Number.isInteger') {
+      const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+      return JsValue.ofBool(v.type === JsType.NUMBER && Number.isFinite(v.num)
+        && Math.trunc(v.num) === v.num);
+    }
+    if (name === 'Number.isFinite') {
+      const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+      return JsValue.ofBool(v.type === JsType.NUMBER && Number.isFinite(v.num));
+    }
+    if (name === 'Number.isNaN') {
+      const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+      return JsValue.ofBool(v.type === JsType.NUMBER && Number.isNaN(v.num));
+    }
+    if (name === 'Number.isSafeInteger') {
+      const v: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
+      return JsValue.ofBool(v.type === JsType.NUMBER && Number.isSafeInteger(v.num));
+    }
     // JSON.xxx / Math.xxx / java.xxx 走带点形式
     if (name.indexOf('JSON.') === 0) {
       return this.callJson(name.substring(5), args);

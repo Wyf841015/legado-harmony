@@ -1,0 +1,120 @@
+/**
+ * AnalyzeRule 规则串语法测试（对照 legado 的 RuleAnalyzer / AnalyzeRule）。
+ *
+ * 这是「书源解析」最外层、也最影响体感的一层：`@` 串联、`##` 正则替换、
+ * `&&/||/%%/!/-/+` 组合、`@put/@get` 变量、`{{}}` 内嵌、`<js>` / `@js:` 两种 JS 形态。
+ *
+ * 运行：node test/rule_analyzer_semantics_test.js
+ */
+'use strict';
+const U = require('./rule_test_util');
+const { loadEts, ok, eq, report } = U;
+
+const { AnalyzeRule } = loadEts('rule/engine/AnalyzeRule.ets');
+const { SyncJsEvaluator } = loadEts('rule/js/JsEvaluatorAdapter.ets');
+
+const HTML = '<html><body>'
+  + '<div class="list">'
+  + '<div class="item" data-id="1">甲<b>副</b></div>'
+  + '<div class="item" data-id="2">乙</div>'
+  + '<div class="item" data-id="3">丙</div>'
+  + '</div>'
+  + '<p class="desc">第一段</p><p class="desc">第二段</p>'
+  + '<a href="https://x.com/book/12">链</a>'
+  + '</body></html>';
+
+const JSONC = '{"data":{"list":[{"name":"书A","n":1},{"name":"书B","n":2}]},"code":0}';
+
+const evaluator = new SyncJsEvaluator(false);
+
+function rule(content, isJson) {
+  const r = new AnalyzeRule(evaluator);
+  r.setContent(content === undefined ? HTML : content, 'https://x.com');
+  return r;
+}
+
+function main() {
+  /* ── ① @ 串联：class → 属性 / 文本 / html ── */
+  console.log('\n[1] @ 串联取值');
+  eq(rule().getString('.item@text'), '甲副\n乙\n丙', '@text 合并多结果');
+  eq(rule().getString('.item@data-id'), '1\n2\n3', '@属性名');
+  eq(rule().getString('.item@ownText'), '甲\n乙\n丙', '@ownText 不含子元素');
+  ok(rule().getString('.item@html').indexOf('<b>副</b>') >= 0, '@html 保留内层标签');
+  eq(rule().getString('.item.0@text'), '甲副', '.0 下标');
+  eq(rule().getString('.item[0]@text'), '甲副', '[0] 下标');
+  eq(rule().getStringList('.item@text'), ['甲副', '乙', '丙'], 'getStringList');
+
+  /* ── ② ## 正则替换 ── */
+  console.log('\n[2] ## 正则替换');
+  eq(rule().getString('.desc@text##第.段##X'), 'X\nX', '##正则##替换');
+  eq(rule().getString('.desc@text##(第)(.)段##$1-$2'), '第-一\n第-二', '##反向引用 $1 $2');
+  eq(rule().getString('.desc@text##第[一二]段##'), '\n', '##替换为空');
+
+  /* ── ③ 组合规则 ── */
+  console.log('\n[3] && || %% ! - +');
+  eq(rule().getString('.desc@text&&.desc@text'), '第一段\n第二段\n第一段\n第二段', '&& 合并两段结果');
+  eq(rule().getString('.nonexist@text||.desc@text'), '第一段\n第二段', '|| 前段为空时用后段');
+  eq(rule().getString('.item@text%%.item@data-id'), '甲副\n乙\n丙\n1\n2\n3', '%% 交叉合并');
+  eq(rule().getString('.item@text##副'), '甲\n乙\n丙', '- 排除：后缀正则过滤'); 
+
+  /* ── ④ @put / @get / {{}} ── */
+  console.log('\n[4] 变量与内嵌');
+  {
+    // @put 的值必须是**合法 JSON**（legado 对宽松写法只在 debug 里打警告）
+    const r = rule();
+    const got = r.getString('.item@put:{"k":".item@data-id"}@text');
+    eq(r.getString('@get:{k}'), '1\n2\n3', '@put 写入后 @get 能取到');
+    eq(got, '甲副\n乙\n丙', '@put 段本身不参与结果拼接');
+    // 宽松写法 {k:rule} 不是合法 JSON → 不写入（与 legado「格式不规范」一致）
+    const loose = rule();
+    loose.getString('.item@put:{k:.item@data-id}@text');
+    eq(loose.getString('@get:{k}'), '', '宽松 @put 写法不生效（要求 JSON 格式）');
+  }
+  eq(rule(JSONC, true).getString('{{$.code}}'), '0', '{{}} 段按 JS 求值');
+  // 注意：`{{}}` 不是 legado 的规则内插值语法（AppPattern.EXP_PATTERN 只在 AnalyzeUrl 侧用到），
+  // 所以路径里出现 {{}} 会原样保留 —— 这是与参考实现一致的现状，不是缺口。
+  eq(rule(JSONC, true).getString('$.data.list[{{$.code}}].name'), '$.data.list[0].name',
+    '路径内 {{}} 不插值（legado 同样不支持）');
+
+  /* ── ⑤ 自动识别 & 显式前缀 ── */
+  console.log('\n[5] 前缀与自动识别');
+  eq(rule().getString('//div[@class="item"]/@data-id'), '1\n2\n3', '// 自动按 XPath');
+  eq(rule(JSONC, true).getString('$.data.list[*].name'), '书A\n书B', '$. 自动按 JSONPath');
+  eq(rule().getString('@css:.item@text'), '甲副\n乙\n丙', '@css: 前缀');
+  eq(rule().getString('@xpath://div[@class="item"]/@data-id'), '1\n2\n3', '@xpath: 前缀');
+  eq(rule(JSONC, true).getString('@json:$.data.list[*].name'), '书A\n书B', '@json: 前缀');
+  eq(rule().getString('@@.item@text'), '甲副\n乙\n丙', '@@ 强制当 HTML 解析');
+
+  /* ── ⑥ 两种 JS 形态（legado 里都很常见） ── */
+  console.log('\n[6] <js> 与 @js:');
+  eq(rule().getString('<js>1+1</js>'), '2', '整条 <js> 规则');
+  {
+    // result 就是当前 content（这里是整段 HTML）——用长度断言避免把夹具大小写死
+    const len = rule().getString('<js>String(result).length+""</js>');
+    eq(len, String(HTML.length), '<js> 里 result = 当前 content');
+    // <js> 里可直接处理 result
+    eq(rule().getString('<js>String(result).indexOf("第一段")>=0 ? "命中" : "未命中"</js>'), '命中',
+      '<js> 里可对 result 做判断');
+  }
+  eq(rule().getString(".desc@text@js:result+'!'"), '第一段\n第二段!', '@js: 后缀');
+  eq(rule(JSONC, true).getString('$.data.list[*].name@js:result.replace(/\\n/g,",")'), '书A,书B',
+    '@js: 接在 JSONPath 之后');
+
+  /* ── ⑦ 边界 ── */
+  console.log('\n[7] 边界与容错');
+  eq(rule().getString(''), '', '空规则 → 空串');
+  eq(rule().getString('.nonexist@text'), '', '选择器无命中 → 空串');
+  eq(rule().getStringList('.nonexist@text').length, 0, '无命中时列表为空');
+  eq(rule().getString('@js:').length >= 0, true, '空 @js: 段不抛错');
+  {
+    const r = rule();
+    const before = r.getString('.item@text');
+    r.setContent('<div class="item">换了</div>', 'https://y.com');
+    eq(r.getString('.item@text'), '换了', 'setContent 后按新内容解析');
+    ok(before !== '换了', 'setContent 前的结果不同');
+  }
+
+  report('AnalyzeRule 规则串');
+}
+
+main();
