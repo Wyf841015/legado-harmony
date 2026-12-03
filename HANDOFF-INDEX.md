@@ -33,14 +33,18 @@
 > `HomePage` 4 处裸 `HIcon` 接宽高改 `Stack` 定框（齿轮、阅读目标铅笔、组件面板上/下移）。
 > 根因、修复点与装机后检查表见 VERIFY **§23**。最新 HAP 10:53 构建，**未装机**（设备 10:45 断连）。
 > 全量基线更新为 **104 文件 / 6891 通过 / 3 失败**（新映射使符号测试 100→104 断言；失败构成不变）。
-> 该提交**只在本地**：GitHub 推送被本地代理挡（CONNECT 502），网络恢复先 `git push origin master`。
+> ~~该提交**只在本地**：GitHub 推送被本地代理挡（CONNECT 502），网络恢复先 `git push origin master`。~~
+> → 已推送（12-03 12:07，`13f5d79..19655dd`）；本机推送排障见 **§7.1**。
 >
 > **12-03 11:05 增量（Windows）**：`HIcon` 根节点从裸 `SymbolGlyph`/`Path` 改为**定死 `iconSize` 的 Stack**，
 > 裸 `HIcon` 接 `.width()/.height()` 的**51 处 / 40 文件**一次性收口（§23.3 的遗留清零，**调用点零改动**）：
 > 调用方宽高只放大点击区 / 圆底，字形恒居中；`Path` 兜底分支也不会再被外部尺寸拉伸。
 > 新增回归 `test/hicon_frame_test.js`（7/0），`booksource_layout_test` 63/0。
 > 全量基线 **105 文件 / 6899 通过 / 3 失败**（失败构成不变：2 条中文 ICU 排序 + 1 条 Windows 路径）。
-> 最新 HAP 11:08 构建（19,883,315 B，已签名），**未装机**（设备仍 `[Empty]`）。
+> 最新 HAP 11:08 构建（19,883,315 B，已签名），**12:05 已装机**（设备 `4DT0224C18033421`，
+> `bm dump` 的 `updateTime=1796270705142`）；首页顶栏齿轮/更多按钮已用 `dumpLayout` 量测居中
+> （Stack 与 SymbolGlyph 中心偏差 ≤0.5px），**§24.5 其余 3 项待验**，证据在
+> `verify-evidence/legado-harmony-20261203-1200/`。该提交已推送（12:07，`13f5d79..19655dd`）。
 > 装机后必看 4 点见 VERIFY **§24.5**（基线视觉偏移、返回键触控区观感、拖拽把手热区、三处圆底同心）。
 > **编译环境坑**：必须用 DevEco 自带 hvigor + `DEVECO_SDK_HOME`（`command-line-tools` 的 hvigor 会报 00306042）；
 > `CompileArkTS` 一次清理 ≥50 个中间 `.ts` 会触发本机 safe-delete 拦截（表现为 COMPILE RESULT:FAIL），
@@ -339,6 +343,31 @@ Windows 侧已验过其中一部分（见上表），Linux 侧一次都没上机
 - [x] 硬阻塞单列 §4，签名口令未写入本文
 - [x] 旧文档标为历史存档并说明原因，未删除
 - [x] 签名口令未写入本文
+
+### 7.1 本机推送排障（Windows，2026-12-03 12:07 实测）
+
+本机 git 推送 GitHub 会失败两次叠加，**不是账号或权限问题**：
+
+1. `C:\Windows\System32\drivers\etc\hosts` 第 24 行把 `github.com` 钉在 **`20.205.243.166`**，该 IP 当前 443 不通
+   （`/dev/tcp` 探测 closed；同文件里 GitHub520 段的其他条目用的是 `140.82.x`，是通的）。
+   无管理员权限改 hosts，`curl --resolve` 也不被 git 支持。
+2. 环境变量 `https_proxy`（本机当前 `127.0.0.1:4298`）对 `github.com` 返回
+   `CONNECT tunnel failed, response 502`，但对 `api.github.com` 放行 —— 所以不能指望代理。
+
+**可用解法（纯本地 TCP 中继，不改系统配置、不关证书校验）**：`.workbuddy/tmp/gh_relay.js`
+监听 `127.0.0.1:18080`，把 `CONNECT` 隧道原样转发到 `140.82.112.3:443`；
+TLS 仍由 git 与 GitHub 直连协商（SNI=github.com，证书正常校验）。
+
+```bash
+node .workbuddy/tmp/gh_relay.js &      # 另开一个终端常驻
+export GIT_TERMINAL_PROMPT=0
+env -u https_proxy -u HTTPS_PROXY git \
+  -c http.proxy=http://127.0.0.1:18080 -c http.version=HTTP/1.1 \
+  push origin master
+```
+
+备用 IP：`140.82.113.3`、`140.82.114.3`（`GH_UPSTREAM=140.82.113.3 node .workbuddy/tmp/gh_relay.js`）。
+`ls-remote` / `fetch` 同样走这条通道。用完 `curl -x http://127.0.0.1:18080 https://github.com` 应返回 200。
 
 ---
 
