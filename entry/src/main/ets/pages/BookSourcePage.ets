@@ -1383,6 +1383,7 @@ struct BookSourcePage {
               .width(WEIGHT_TEXT_WIDTH)
               .height(WEIGHT_BTN_SIZE)
               .maxLines(1)
+              .textAlign(TextAlign.Center)
               .onClick(() => {
                 if (this.vm.isEditMode) {
                   return;

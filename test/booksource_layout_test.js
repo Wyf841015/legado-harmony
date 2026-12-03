@@ -33,7 +33,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ETS = __ROOT + '/entry/src/main/ets';
-const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
+const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8').replace(/\r\n/g, '\n');
 
 let pass = 0;
 let fail = 0;
@@ -208,7 +208,12 @@ const icon = read('ui/HarmonyIcon.ets');
       continue;
     }
     // 同一行已闭合且下一行直接 .width( → 裸图标被塞尺寸
-    if (/HIcon\(\{[^\n]*\}\)\s*$/.test(lines[i]) && (lines[i + 1] || '').trim().startsWith('.width(')) {
+    // 只有「独占一行 + 下一行 .width( + 再下一行没有 .height(」才算裸图标被塞尺寸；
+    // 给了 height 的（如拖拽把手）字形不会被拉伸，属合法写法。
+    const nextLine = (lines[i + 1] || '').trim();
+    const afterNext = (lines[i + 2] || '').trim();
+    if (/HIcon\(\{[^\n]*\}\)\s*$/.test(lines[i]) && nextLine.startsWith('.width(')
+      && !afterNext.startsWith('.height(')) {
       bad.push(i + 1);
     }
   }

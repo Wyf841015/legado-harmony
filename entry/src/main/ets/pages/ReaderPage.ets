@@ -5672,7 +5672,8 @@ export struct ReaderPage {
    * BookDownloader，否则阅读页发起的任务在下载页看不见进度。
    */
   private cacheCurrentChapter(): void {
-    if (this.bookUrl.length === 0) {
+    // 必须用 vm.bookUrl：页面自身的 bookUrl 是从未赋值的预留字段，恒为 ''。
+    if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('还没有打开的书，无法缓存');
       return;
     }
@@ -5692,7 +5693,7 @@ export struct ReaderPage {
       return;
     }
     const one: ChapterRef[] = [{ index: ch.index, title: ch.title, url: ch.url }];
-    sharedDownloader().start(this.bookUrl, one);
+    sharedDownloader().start(this.vm.bookUrl, one);
     ToastHelper.short(`开始缓存《${ch.title}》`);
     router.pushUrl({ url: 'pages/DownloadPage' }).catch((raw: ESObject): void => {
       console.error('[ReaderPage] 打开下载页失败: ' + `${raw}`);
@@ -5706,7 +5707,8 @@ export struct ReaderPage {
    * （筛一遍反而要遍历磁盘，慢且容易和下载状态打架）。
    */
   private cacheWholeBook(): void {
-    if (this.bookUrl.length === 0) {
+    // 同 cacheCurrentChapter：用 vm.bookUrl，页面预留字段恒为空。
+    if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('还没有打开的书，无法缓存');
       return;
     }
@@ -5725,7 +5727,7 @@ export struct ReaderPage {
       ToastHelper.short('目录里没有可下载的章节');
       return;
     }
-    sharedDownloader().start(this.bookUrl, refs);
+    sharedDownloader().start(this.vm.bookUrl, refs);
     ToastHelper.short(`已开始缓存全书（${refs.length} 章，已缓存的会自动跳过）`);
     router.pushUrl({ url: 'pages/DownloadPage' }).catch((raw: ESObject): void => {
       console.error('[ReaderPage] 打开下载页失败: ' + `${raw}`);
@@ -5734,11 +5736,12 @@ export struct ReaderPage {
 
   /** 换源（阅读器动作 change_source）：书名+作者走详情页的换源链路 */
   private openChangeSource(): void {
-    if (this.bookUrl.length === 0) {
+    // 同缓存入口：用 vm.bookUrl，页面预留字段恒为空。
+    if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('还没有打开的书，无法换源');
       return;
     }
-    const params: Record<string, Object> = { 'bookUrl': this.bookUrl };
+    const params: Record<string, Object> = { 'bookUrl': this.vm.bookUrl };
     router.pushUrl({ url: 'pages/BookInfoPage', params: params }).catch((raw: ESObject): void => {
       ToastHelper.short('打开详情失败：' + `${raw}`);
     });

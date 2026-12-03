@@ -152,6 +152,23 @@ const ok = (name, cond, detail) => {
       reader.indexOf('还没有打开的书，无法缓存') >= 0);
   }
 
+  console.log('\n== 7. 三个接线动作必须读 vm.bookUrl（不是空的预留字段）==');
+  {
+    // 真机踩坑：页面自身的 bookUrl 是 @Entry 预留字段，恒为 ''；
+    // 真正打开的书在 vm.bookUrl。用错字段会让换源/缓存全部走「还没有打开的书」。
+    for (const name of ['cacheCurrentChapter', 'cacheWholeBook', 'openChangeSource']) {
+      const start = reader.indexOf(`private ${name}(`);
+      ok(`${name} 存在`, start >= 0);
+      if (start < 0) continue;
+      const next = reader.indexOf('\n  private ', start + 10);
+      const body = reader.slice(start, next < 0 ? reader.length : next);
+      ok(`${name} 不读空的 this.bookUrl`,
+        !/this\.bookUrl\b/.test(body),
+        '页面预留字段恒为空，读了就永远提示「还没有打开的书」');
+      ok(`${name} 用 this.vm.bookUrl`, /this\.vm\.bookUrl/.test(body));
+    }
+  }
+
   console.log('\n' + '═'.repeat(56));
   console.log(`断言：${pass} 通过 / ${fail} 失败`);
   if (fail === 0) console.log('✓ 全部通过');
