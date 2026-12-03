@@ -21,11 +21,11 @@
  *       存在性：[?(@.isbn)]
  *       字面量：数字 / '字符串' / "字符串" / true / false / null / /正则/i / [a,b]
  *   尾部函数 .length() .size() .keys() .first() .last() .min() .max() .sum() .avg()
- *   脚本下标 [(@.length-1)] —— 只认 length 减常数这一种形式
+ *   脚本下标 [(@.length-1)] / [(@.任意表达式)] —— 交给 @js 解释器求值，`@` 代表当前容器
  *
  * 明确不支持（返回空结果，不猜）：
  *   · jsonpath 的写操作（set/put/delete/add）与 Configuration（JsonProvider/indent/选项）
- *   · 任意脚本表达式（[(@.a + @.b)]），只支持 [(@.length-N)]
+ *   · 写操作相关的脚本（只读求值，表达式里不能改 JSON）
  *   · 上游 AnalyzeByJSonPath 里的 RuleAnalyzer 拆分（&& / || / %% 与 {$..} 内嵌规则）——
  *     那是 AnalyzeRule 的职责，本文件只负责"一条 JSONPath → 值"；过滤器内部的 && / || 例外
  *
@@ -41,6 +41,7 @@
  */
 
 import { JsonUtils } from '../../utils/JsonUtils';
+import { evalJsSync } from '../js/interp/JsInterp';
 
 /** 路径步骤种类 */
 export enum JPKind {
@@ -56,8 +57,10 @@ export enum JPKind {
   FILTER = 4,
   /** .length() 等尾部函数 */
   FUNCTION = 5,
-  /** [(@.length-1)] */
-  LAST_INDEX = 6
+  /** [(@.length-1)] —— 快路径：只算倒数第几个，不跑 JS */
+  LAST_INDEX = 6,
+  /** [(@.任意表达式)] —— 通用脚本下标，交给 @js 解释器算 */
+  SCRIPT_INDEX = 7
 }
 
 /** 过滤器表达式节点种类 */
@@ -151,6 +154,8 @@ export class JPSegment {
   filter: JPExpr | null = null;
   /** LAST_INDEX：倒数第几个（0 = 最后一个） */
   lastOffset: number = 0;
+  /** SCRIPT_INDEX：括号内的脚本表达式（`@` 代表当前数组/对象） */
+  script: string = '';
 }
 
 /** 操作数求值结果：exists=false 表示"路径取不到"，与"值恰好是 null"区分开 */
@@ -405,6 +410,15 @@ export class JsonPathParser {
       const seg: JPSegment = new JPSegment();
       seg.kind = JPKind.LAST_INDEX;
       seg.lastOffset = scriptOffset;
+      return seg;
+    }
+    // 通用脚本下标：`[(任意表达式)]`。快路径没命中才走这里，
+    // 所以最常见的 `[(@.length-1)]` 仍然零开销。
+    const body: string = JsonPathParser.scriptIndexBody(inner);
+    if (body.length > 0) {
+      const seg: JPSegment = new JPSegment();
+      seg.kind = JPKind.SCRIPT_INDEX;
+      seg.script = body;
       return seg;
     }
     if (inner.indexOf(':') >= 0 && JsonPathParser.isSliceBody(inner)) {
@@ -1032,6 +1046,24 @@ export class JsonPathParser {
     return n - 1;
   }
 
+  /**
+   * 剥出 `[(...)]` 里的表达式文本；不是脚本下标返回 ''。
+   *
+   * 判据与 parseScriptIndex 的前置一致：整段被一对圆括号包住。
+   * 注意排除 `[?(@.x)]`（过滤器）—— 那种以 `?` 开头，上面已经先处理掉了。
+   */
+  static scriptIndexBody(inner: string): string {
+    const s: string = inner.trim();
+    if (s.length < 3 || s.charAt(0) !== '(' || s.charAt(s.length - 1) !== ')') {
+      return '';
+    }
+    const body: string = s.substring(1, s.length - 1).trim();
+    if (body.length === 0) {
+      return '';
+    }
+    return body;
+  }
+
   /** 引号是否成对（用于剥掉过滤器最外层括号的误判） */
   static isBalancedParens(s: string): boolean {
     let depth: number = 0;
@@ -1421,6 +1453,9 @@ export class JsonPath {
     if (seg.kind === JPKind.LAST_INDEX) {
       return JsonPath.collectLastIndex(nodes, seg);
     }
+    if (seg.kind === JPKind.SCRIPT_INDEX) {
+      return JsonPath.collectScriptIndex(nodes, seg);
+    }
     if (seg.kind === JPKind.FUNCTION) {
       return JsonPath.applyFunction(nodes, seg);
     }
@@ -1601,6 +1636,58 @@ export class JsonPath {
       }
     }
     return out;
+  }
+
+  /**
+   * `[(@.表达式)]`：脚本下标。
+   *
+   * 语义对齐 jayway 的 `evalScriptIndex`：对每个当前容器求值一次表达式，
+   * 结果当数组下标用；负数从末尾算（-1 = 最后一个）。
+   * 表达式里 `@` 代表**当前容器自身**（不是父级），这是 jayway 的约定。
+   *
+   * 求值交给 @js 解释器：`@` → `__jp_cur`，容器以 JSON 文本注入。
+   * 拿不到数字 / 越界 / 表达式非法 → 跳过该容器（不抛错，与其它取值失败一致）。
+   */
+  private static collectScriptIndex(nodes: ESObject[], seg: JPSegment): ESObject[] {
+    const out: ESObject[] = [];
+    for (let n = 0; n < nodes.length; n++) {
+      const node: ESObject = nodes[n];
+      if (!Array.isArray(node)) {
+        continue;
+      }
+      const arr: ESObject[] = node as ESObject[];
+      const idx: number = JsonPath.evalScriptIndexExpr(seg.script, arr);
+      if (idx === Number.MIN_SAFE_INTEGER) {
+        continue;
+      }
+      const real: number = idx < 0 ? arr.length + idx : idx;
+      if (real >= 0 && real < arr.length) {
+        out.push(arr[real]);
+      }
+    }
+    return out;
+  }
+
+  /** 跑一条脚本下标表达式，返回整数下标；失败返回 MIN_SAFE_INTEGER 作哨兵 */
+  private static evalScriptIndexExpr(script: string, current: ESObject[]): number {
+    const replaced: string = script.split('@').join('__jp_cur');
+    const code: string = 'var __jp_cur = JSON.parse(__jp_json);\n'
+      + 'var __jp_v = (' + replaced + ');\n'
+      + 'String(__jp_v);';
+    let text: string = '';
+    try {
+      const bindings: Map<string, string> = new Map<string, string>();
+      bindings.set('__jp_json', JSON.stringify(current));
+      text = evalJsSync(code, bindings);
+    } catch (raw) {
+      // 表达式非法（书源里可能是拼错）：当作取不到，不影响整条规则
+      return Number.MIN_SAFE_INTEGER;
+    }
+    const num: number = Number.parseInt(text.trim(), 10);
+    if (Number.isNaN(num)) {
+      return Number.MIN_SAFE_INTEGER;
+    }
+    return Math.trunc(num);
   }
 
   /** `[(@.length-1)]`：倒数第 N 个 */
