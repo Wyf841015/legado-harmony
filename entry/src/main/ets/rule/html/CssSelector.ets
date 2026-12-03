@@ -10,13 +10,15 @@
  *
  * 支持范围（以 AnalyzeByJSoup.kt 实际会喂进来的书源规则为准，不追求 100% CSS3）：
  *   标签 / `*` / `.class` / `#id`
- *   [a] [a=b] [a!=b] [a^=b] [a$=b] [a*=b] [a~=b]（jsoup 里 ~= 是**正则**，这里正则与
- *   整词匹配取或，兼容 CSS 写法；属性值比较按 jsoup 的忽略大小写语义；`[a!=b]` 把缺失属性
+ *   [a] [a=b] [a!=b] [a^=b] [a$=b] [a*=b] [a~=b]（jsoup 里 ~= 是**纯正则**：值按正则
+ *   字面量原样保留、不做 CSS 转义，编译失败才退回整词匹配；属性值比较按 jsoup 的
+ *   忽略大小写语义；`[a!=b]` 把缺失属性
  *   当 '' 参与比较，故不含该属性的元素也会命中 —— 与 jsoup AttributeWithValueNot 一致）
  *   后代（空格）/ 子（>）/ 相邻兄弟（+）/ 一般兄弟（~）/ 逗号分组（结果按组顺序去重合并）
  *   :nth-child(an+b) :nth-last-child(an+b) :first-child :last-child :only-child
  *   :nth-of-type(an+b) :first-of-type :last-of-type :only-of-type :empty :root
- *   :contains(text) :containsOwn(text) :not(sel) :has(sel)
+ *   :contains(text) :containsOwn(text) :matches(regex) :matchesOwn(regex)
+ *   :containsData(text) :not(sel) :has(sel)
  *   :eq(n) :lt(n) :gt(n) —— jsoup 的 IndexEquals / IndexLessThan / IndexGreaterThan，
  *     语义是**元素兄弟下标**（elementSiblingIndex）比较，不是「结果集下标」。书源规则里
  *     `div.item:eq(0)` = 每个父节点下的第一个 item，必须按这个语义实现，否则与 legado 不一致。
@@ -48,6 +50,8 @@ export interface CssSelectableNode {
   text(): string;
   /** 仅直接子文本 */
   ownText(): string;
+  /** 原始数据：script/style 文本、注释等（对应 jsoup 的 Element.data()） */
+  data(): string;
   parentNode(): CssSelectableNode | null;
   childNodes(): CssSelectableNode[];
   /** 在元素兄弟中的下标（0 起） */
@@ -324,6 +328,62 @@ export class ContainsTextSelector implements SimpleSelector {
       return false;
     }
     const haystack: string = this.own ? node.ownText() : node.text();
+    return normaliseForSearch(haystack).toLowerCase().indexOf(this.needle) >= 0;
+  }
+}
+
+/** `:matches` / `:matchesOwn` / `:containsData` 三种伪类的匹配目标 */
+export enum TextMatchTarget {
+  /** element.text()：自身+子孙文本（jsoup :matches） */
+  TEXT = 0,
+  /** element.ownText()：仅直接文本（jsoup :matchesOwn） */
+  OWN_TEXT = 1,
+  /** element.data()：script/style 文本与注释（jsoup :containsData） */
+  DATA = 2
+}
+
+/**
+ * jsoup 的三个文本伪类。
+ *
+ *   · `:matches(regex)`      → TEXT     + 正则 find（jsoup 里大小写敏感）
+ *   · `:matchesOwn(regex)`   → OWN_TEXT + 正则 find
+ *   · `:containsData(text)`  → DATA     + 字面量子串包含（忽略大小写，同 jsoup ContainsData）
+ *
+ * 非法正则不抛错：退化成字面量包含，宁可多匹配一点，也不让整条书源规则失效。
+ */
+export class TextMatchSelector implements SimpleSelector {
+  private readonly target: TextMatchTarget;
+  private readonly regex: RegExp | null;
+  private readonly needle: string;
+
+  constructor(target: TextMatchTarget, arg: string, regexSource: boolean) {
+    this.target = target;
+    let compiled: RegExp | null = null;
+    if (regexSource) {
+      try {
+        compiled = new RegExp(arg);
+      } catch (error) {
+        compiled = null;
+      }
+    }
+    this.regex = compiled;
+    this.needle = normaliseForSearch(arg).toLowerCase();
+  }
+
+  matches(node: CssSelectableNode): boolean {
+    let haystack: string = node.text();
+    if (this.target === TextMatchTarget.OWN_TEXT) {
+      haystack = node.ownText();
+    } else if (this.target === TextMatchTarget.DATA) {
+      haystack = node.data();
+    }
+    if (this.regex !== null) {
+      this.regex.lastIndex = 0;
+      return this.regex.test(haystack);
+    }
+    if (this.needle.length === 0) {
+      return false;
+    }
     return normaliseForSearch(haystack).toLowerCase().indexOf(this.needle) >= 0;
   }
 }
@@ -991,6 +1051,21 @@ export class SelectorParser {
           throw new Error('CSS :containsOwn 缺少参数: "' + source + '"');
         }
         return new ContainsTextSelector(unquote(trimmedArg), true);
+      case 'matches':
+        if (!hasArg) {
+          throw new Error('CSS :matches 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.TEXT, trimmedArg, true);
+      case 'matchesown':
+        if (!hasArg) {
+          throw new Error('CSS :matchesOwn 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.OWN_TEXT, trimmedArg, true);
+      case 'containsdata':
+        if (!hasArg) {
+          throw new Error('CSS :containsData 缺少参数: "' + source + '"');
+        }
+        return new TextMatchSelector(TextMatchTarget.DATA, unquote(trimmedArg, true), false);
       case 'not':
         if (!hasArg) {
           throw new Error('CSS :not 缺少参数: "' + source + '"');
@@ -1048,8 +1123,14 @@ function isIdentStopChar(ch: string): boolean {
     || ch === '*' || ch === '(' || ch === '=' || ch === '|';
 }
 
-/** 去掉包裹的引号并解转义 */
-function unquote(text: string): string {
+/**
+ * 去掉包裹的引号；`keepEscapes` 为 true 时**不反转义**。
+ *
+ * 为什么要这个开关：CSS 的 `[attr=it\w]` 里反斜杠是转义符，要解；
+ * 但 jsoup 的 `[attr~=regex]` 值是**正则字面量**，反斜杠是正则语义（\w \d \.），
+ * 解掉就变成 `itw` 了 —— 书源里 `[href~=/book/\d+]` 这类规则会静默失效。
+ */
+function unquote(text: string, keepEscapes: boolean = false): string {
   let value: string = text;
   if (value.length >= 2) {
     const first: string = value.charAt(0);
@@ -1057,6 +1138,9 @@ function unquote(text: string): string {
     if ((first === '"' && last === '"') || (first === '\'' && last === '\'')) {
       value = value.substring(1, value.length - 1);
     }
+  }
+  if (keepEscapes) {
+    return value;
   }
   let out: string = '';
   for (let i = 0; i < value.length; i++) {
@@ -1131,7 +1215,9 @@ function buildAttributeSelector(inner: string, whole: string): SimpleSelector {
   if (key.length === 0) {
     throw new Error('CSS 属性选择器缺少属性名: "' + whole + '"');
   }
-  return new AttributeSelector(key, unquote(rawValue), kind);
+  // REGEX 分支：值按正则字面量原样保留（不解 CSS 转义）；其余按 CSS 语义解转义
+  const keepEscapes: boolean = kind === AttributeMatchKind.REGEX;
+  return new AttributeSelector(key, unquote(rawValue, keepEscapes), kind);
 }
 
 /** 解析 `:eq(n)` / `:lt(n)` / `:gt(n)` 的下标（允许负数） */
