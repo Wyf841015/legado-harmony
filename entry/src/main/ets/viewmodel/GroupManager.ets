@@ -18,12 +18,15 @@ export class GroupRow {
   groupName: string = '';
   order: number = 0;
   isBuiltIn: boolean = false;
+  isPrivate: boolean = false;
 
-  constructor(groupId: number, groupName: string, order: number, isBuiltIn: boolean) {
+  constructor(groupId: number, groupName: string, order: number, isBuiltIn: boolean,
+    isPrivate: boolean = false) {
     this.groupId = groupId;
     this.groupName = groupName;
     this.order = order;
     this.isBuiltIn = isBuiltIn;
+    this.isPrivate = isPrivate;
   }
 }
 
@@ -59,7 +62,37 @@ export class GroupManager {
     } finally {
       cursor.close();
     }
+    // 私密标记单独查：老库若没有 isPrivate 列也不影响上面的分组列表
+    const flags: Map<number, boolean> = await this.readPrivateFlags();
+    for (const row of out) {
+      row.isPrivate = flags.get(row.groupId) === true;
+    }
     return out;
+  }
+
+  /** 读各分组的私密标记。任何异常都降级为「全部公开」，绝不阻断分组列表 */
+  private async readPrivateFlags(): Promise<Map<number, boolean>> {
+    const flags: Map<number, boolean> = new Map<number, boolean>();
+    let cursor: relationalStore.ResultSet | null = null;
+    try {
+      cursor = await this.store.querySql(
+        `select groupId, isPrivate from ${TABLE_BOOK_GROUP}`, []);
+      const idIdx: number = cursor.getColumnIndex('groupId');
+      const privIdx: number = cursor.getColumnIndex('isPrivate');
+      if (idIdx < 0 || privIdx < 0) {
+        return flags;
+      }
+      while (cursor.goToNextRow()) {
+        flags.set(cursor.getLong(idIdx), cursor.getLong(privIdx) !== 0);
+      }
+    } catch (e) {
+      // 老库无 isPrivate 列或查询失败：保持空表，UI 按公开处理
+    } finally {
+      if (cursor !== null) {
+        cursor.close();
+      }
+    }
+    return flags;
   }
 
   /** 新建自定义分组：groupId = max(现有自定义 id) + 1 */
@@ -107,6 +140,19 @@ export class GroupManager {
     }
   }
 
+  /** 设/取消私密（仅自定义分组）。私密分组的书在书架默认视图隐藏，需二次确认展开 */
+  async setPrivate(id: number, isPrivate: boolean): Promise<void> {
+    if (id < 0) {
+      throw new Error('内置分组不可设为私密');
+    }
+    const sql: string = `update ${TABLE_BOOK_GROUP} set isPrivate = ? where groupId = ?`;
+    try {
+      await this.store.executeSql(sql, [isPrivate ? 1 : 0, id]);
+    } catch (e) {
+      throw new Error('设置私密失败：' + GroupManager.reasonOf(e as ESObject));
+    }
+  }
+
   /** 删除（仅自定义分组；书籍不动） */
   async remove(id: number): Promise<void> {
     if (id < 0) {
@@ -118,6 +164,19 @@ export class GroupManager {
     } catch (e) {
       throw new Error('删除分组失败：' + GroupManager.reasonOf(e as ESObject));
     }
+  }
+
+  /**
+   * 纯函数：该行是否处于「改名」编辑态。
+   *
+   * ⚠️ 哨兵值必须用 0，不能用 -1：内置分组的 groupId 是负数，其中
+   * 「全部」正好是 -1（Schema.ets 的内置种子数据），用 -1 当「无编辑中」
+   * 会让「全部」这一行永久被判为编辑态 —— 表现为分组管理页里「全部」
+   * 变成一个空输入框 + 保存按钮，名字和「内置」标签都消失，
+   * 点保存还会抛「内置分组不可改名」。
+   */
+  static isEditingRow(editingId: number, row: GroupRow): boolean {
+    return editingId > 0 && row.groupId > 0 && editingId === row.groupId;
   }
 
   /** 纯函数：计算下一个 groupId（供测试，不碰 DB） */

@@ -379,6 +379,104 @@ V-6 缓存全本：❌ 失败（下载页出现 312 章任务但有 5 章失败�
 - **外部干扰**：验证期间微信语音通话会把应用切后台，恢复用 `aa start`，勿挂断用户通话。
 - **判活**：每步操作前先 `snapshot_display` 或 dumpLayout 确认页面状态，别信上一步的假设——本轮多次「菜单没开就点击」浪费了时间。
 
+
+### 6.6 V-4 接续结果（2026-12-03 16:50，Windows 机器）
+
+**结论：⚠️ 仍未验通 webView 链路 —— 前置测试源的 searchUrl 规则求值为空，不是应用 bug。**
+
+- 设备现状变化：书源总数已从交接时 **2922 → 3718**（期间导入了大批书源），
+  但 `V4WebViewTest` **仍在**设备上（书源管理页可见，目标源选择器可选中）。
+- 重连后装了 **16:36 新包**（含 `9fb9dac` 液态玻璃根因修复），
+  `bm dump updateTime = 1796286990103`（16:36:30），已排除旧包。
+- 按 §6.2 步骤：进规则调试页 → 目标源选 `V4WebViewTest` → 关键词 `test` → 点「开始」。
+- **实际结果**（`v4_byuser.jpeg`）：
+  ```
+  ⚠ 调试中止
+  URL 规则求值结果为空
+  执行步骤：✗ 生成搜索 URL  1ms
+    结果为空
+    规则：https://www.baidu.com/s?wd={{key}}
+  ```
+- **归因**：`SourceDebugViewModel.debugBookSource()` 第 140 行 `getRequestUrl()` 返回空串触发中止。
+  源码已确认 `{{key}}` → `test` 替换链路正常（AnalyzeUrl.ets:517/567 的 `simplePlaceholder`），
+  关键词 `kw` 也在第 133 行正确传入。**问题在该测试源本身**：§6.1 已声明它「webView 规则缺 html 参数段」，
+  `searchUrl` 字段虽显示地址但存储不完整，调试器拿不到可解析的 url。
+- **判定**：这**不能**算 V-4 通过（没走到 webView 异步求值那步），也**不能**算应用 bug
+  （调试器行为符合源码：URL 空就中止并明确报错）。按「不编造结论」记为 **未验通，缺完整前置数据**。
+- **要验通需要一个 searchUrl 字段完整的 webView 测试源**（含合法 searchUrl + webView 规则 + html 参数段）。
+  下一位接手 若有真机，先重建测试源再按 §6.2 重跑。
+- 证据：`verify-evidence/legado-harmony-20261202/v4_byuser.jpeg`、`v4_byuser.json`。
+
+**清理状态**：测试源 `V4WebViewTest` **未删除**（书源库已变成 3718，不是交接时的 2922，
+盲目恢复到 2921 会误删用户期间导入的书源）。留给下一位接手确认后再处理。真机收尾 `aa force-stop`。
+
+
+### 6.7 V-7 接续结果（2026-12-03 16:57，Windows 机器）—— 根因已更正
+
+> ⚠️ **本节原结论「按钮被布局挤出屏幕」不成立，已作废**。原判断基于改错了文件：
+> 书架「⋯ → 分组管理」实际路由到 **`pages/GroupManagePage.ets`**，
+> 不是 `BookGroupPage.ets`（后者是设置里的另一个入口，本身实现正常）。
+> 当时在 `GroupManagePage` 上看到「只有改名/删除」是**事实**，但原因是**这个页面根本没实现私密入口**，
+> 不是四个按钮被挤掉两个。真正的修复见 §6.8。
+
+- 原记录保留价值：确认了「书架 → ⋯ → 分组管理」的导航路径，以及自定义分组排在列表末尾。
+
+### 6.8 分组私密开关：修复与真机验证（2026-12-03 18:15，Windows 机器）
+
+**结论：✅ 已修复并真机验通 —— 私密开关可点、双向切换、即时刷新、重启后持久化，全部通过。**
+
+一共三个独立问题，缺一不可：
+
+**① 本页没有私密入口（功能缺失）**
+- `viewmodel/GroupManager.ets`：`GroupRow` 加 `isPrivate`；新增 `setPrivate(id, isPrivate)`
+  （内置组 `groupId<0` 抛错拒绝）；`list()` **主查询保持原样**，私密标记走**独立查询**
+  `readPrivateFlags()`，该查询失败或老库无 `isPrivate` 列时降级为「全部公开」，
+  **绝不阻断分组列表**（避免一处查询失败拖垮整页）。
+- `pages/GroupManagePage.ets`：自定义分组行在「改名」前加「私密 / 公开」按钮
+  （私密态用 error 色）+ `togglePrivate()`（成功后 reload + Toast）。
+
+**②「全部」分组被误判为编辑态（真 UI bug，影响所有用户）**
+- `editingId` 默认值是 **-1**，而 `Schema.ets:1738` 内置分组「全部」的 `groupId` 就是 **-1**。
+  判定 `editingId === row.groupId` 让「全部」**永远处于编辑态**：分组管理页里它显示成
+  **一个空的灰输入框 + 保存按钮**，名字和「内置」标签全部消失；点保存会走
+  `saveRename(-1)` 抛「内置分组不可改名」。
+- 修复：哨兵改为 **0**（自定义 id 从 1 起、内置为负，0 不撞任何分组），
+  判定收进可测纯函数 `GroupManager.isEditingRow(editingId, row)`（要求两个 id 都 > 0）。
+- 真机复验：`m1.json` 中「全部」恢复为 `全部` + `内置`，位置在「视频」与「本地」之间（与 `order=-10` 一致）。
+
+**③ 切换后按钮不刷新（ArkUI ForEach 的 key 坑）**
+- 现象：点「公开」，Toast 已提示「已设为私密分组」，但按钮仍显示「公开」；**退出页面重进**才变「私密」。
+  这条正好证明**数据写入和读取都是对的**，问题只在重绘。
+- 根因：`ForEach` 的 key 只有 `groupId`，key 不变 ArkUI 就不重建该行；
+  `GroupRow` 是普通类（非 `@Observed`），行内字段变化不会驱动重绘。
+- 修复：key 改为 `` `${row.groupId}-${row.isPrivate ? 1 : 0}` ``。真机复验：点完即时变，无需退出。
+
+**⚠️ 装机踩坑（下一位接手先读这条）**
+`hdc install -r` 在**版本号低于设备已装版本**时会返回
+`error: install version downgrade. code:9568263`，但 **hdc 仍打印 `AppMod finish`、退出码 0**，
+看上去像成功。本轮因此连续误判 4 次「代码没生效」，白改了两轮。
+- 判定方法：看完整输出里有没有 `install bundle successfully.`，没有就是没装上。
+- 纪律：`app.json5` 的 `versionCode` **不得低于设备已装版本**，也不要「先升再回退」——
+  回退后再构建就是降级包，必装不上。本轮已 1000001 → **1000002**（`versionName` 1.0.1 → 1.0.2），
+  **该版本号保留，不要改回 1000001**。
+
+**真机验证证据**（`verify-evidence/legado-harmony-20261202/`）：
+| 文件 | 证明什么 |
+| --- | --- |
+| `m1.json` | 「全部」分组恢复正常显示（名字 + 内置 标签） |
+| `m4.json` → `n2.json` | 点「公开」后**同一页面内**即时变「私密」 |
+| `n3.json` | 反向「私密 → 公开」同样即时生效 |
+| `n5.json` | 测试分组已清理，`V7chk` 剩余 0 条 |
+
+**新增单测**：`test/group_private_test.js`（**22 断言全通过**）——默认值、`setPrivate` 的 SQL 形状与
+内置组守卫、私密标记合并、**查询失败降级**、**老库无列降级**、`isEditingRow` 的 -1 撞值回归。
+全量 `node test/run-all.js`：107 文件 / 6937 通过 / 3 失败（仍是 Windows 上的 ICU 中文排序与路径差异，
+`book_source_viewmodel` / `bookshelf_viewmodel` / `js_file_api`，非本轮回归）。
+
+**仍未验**：V-7 的原始口径 ——「私密分组里的书在**搜索结果**中不显示『已在书架』角标」。
+现在私密分组已经能造出来，但还缺「把书归入该分组」这一步（`GroupManagePage` 只做分组 CRUD，
+归组入口在别处），属下一步。
+
 ### 6.5 本轮新增/修改的文件（已全部提交）
 
 - 代码修复：`ReaderPage.ets`（bookUrl bug）+ `reader_actions_wired_test.js`（+9 条）→ 提交 `33543b9`。

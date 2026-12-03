@@ -38,7 +38,7 @@ struct GroupManagePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
   @State private groups: GroupRow[] = [];
   @State private newName: string = '';
-  @State private editingId: number = -1;
+  @State private editingId: number = 0; // 0 = 无编辑中（内置分组是负数，「全部」就是 -1，绝不能用 -1 当哨兵）
   @State private editingName: string = '';
   @State private isLoading: boolean = true;
 
@@ -107,11 +107,25 @@ struct GroupManagePage {
     const mgr: GroupManager = this.manager;
     const name: string = this.editingName.trim();
     mgr.rename(id, name).then((): void => {
-      this.editingId = -1;
+      this.editingId = 0;
       this.reload();
       ToastHelper.short('已重命名');
     }).catch((e: Error): void => {
       ToastHelper.long('重命名失败：' + e.message);
+    });
+  }
+
+  private togglePrivate(row: GroupRow): void {
+    if (this.manager === null || row.isBuiltIn) {
+      return;
+    }
+    const mgr: GroupManager = this.manager;
+    const next: boolean = !row.isPrivate;
+    mgr.setPrivate(row.groupId, next).then((): void => {
+      this.reload();
+      ToastHelper.short(next ? `已设为私密分组「${row.groupName}」` : `已取消私密「${row.groupName}」`);
+    }).catch((e: Error): void => {
+      ToastHelper.long('设置私密失败：' + e.message);
     });
   }
 
@@ -187,7 +201,7 @@ struct GroupManagePage {
           Column() {
             ForEach(this.groups, (row: GroupRow): void => {
               Row() {
-                if (this.editingId === row.groupId) {
+                if (GroupManager.isEditingRow(this.editingId, row)) {
                   TextInput({ text: this.editingName })
                     .fontSize(HMOS_FONT_BODY_M)
                     .fontColor(this.colors.onSurface)
@@ -206,6 +220,11 @@ struct GroupManagePage {
                     .fontColor(this.colors.onSurface)
                     .layoutWeight(1)
                   if (!row.isBuiltIn) {
+                    Text(row.isPrivate ? '私密' : '公开')
+                      .fontSize(HMOS_FONT_BODY_S)
+                      .fontColor(row.isPrivate ? this.colors.error : this.colors.onSurfaceVariant)
+                      .padding({ left: 8 })
+                      .onClick(() => { this.togglePrivate(row); })
                     Text('改名')
                       .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.colors.primary)
@@ -232,7 +251,10 @@ struct GroupManagePage {
               .borderRadius(HMOS_RADIUS_CARD)
               .backgroundColor(this.colors.surfaceContainerLow)
               .margin({ bottom: 6 })
-            }, (row: GroupRow): string => `${row.groupId}`)
+            // key 必须带上 isPrivate：GroupRow 是普通类（非 @Observed），
+            // 只靠 groupId 作 key 时，切换私密后 key 不变 → ArkUI 不重建该行，
+            // 标签会一直停在旧值（真机实测：Toast 已提示成功，按钮仍是「公开」）
+            }, (row: GroupRow): string => `${row.groupId}-${row.isPrivate ? 1 : 0}`)
           }
           .width('100%')
           .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
