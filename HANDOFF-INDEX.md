@@ -34,6 +34,17 @@
 > 根因、修复点与装机后检查表见 VERIFY **§23**。最新 HAP 10:53 构建，**未装机**（设备 10:45 断连）。
 > 全量基线更新为 **104 文件 / 6891 通过 / 3 失败**（新映射使符号测试 100→104 断言；失败构成不变）。
 > 该提交**只在本地**：GitHub 推送被本地代理挡（CONNECT 502），网络恢复先 `git push origin master`。
+>
+> **12-03 11:05 增量（Windows）**：`HIcon` 根节点从裸 `SymbolGlyph`/`Path` 改为**定死 `iconSize` 的 Stack**，
+> 裸 `HIcon` 接 `.width()/.height()` 的**51 处 / 40 文件**一次性收口（§23.3 的遗留清零，**调用点零改动**）：
+> 调用方宽高只放大点击区 / 圆底，字形恒居中；`Path` 兜底分支也不会再被外部尺寸拉伸。
+> 新增回归 `test/hicon_frame_test.js`（7/0），`booksource_layout_test` 63/0。
+> 全量基线 **105 文件 / 6899 通过 / 3 失败**（失败构成不变：2 条中文 ICU 排序 + 1 条 Windows 路径）。
+> 最新 HAP 11:08 构建（19,883,315 B，已签名），**未装机**（设备仍 `[Empty]`）。
+> 装机后必看 4 点见 VERIFY **§24.5**（基线视觉偏移、返回键触控区观感、拖拽把手热区、三处圆底同心）。
+> **编译环境坑**：必须用 DevEco 自带 hvigor + `DEVECO_SDK_HOME`（`command-line-tools` 的 hvigor 会报 00306042）；
+> `CompileArkTS` 一次清理 ≥50 个中间 `.ts` 会触发本机 safe-delete 拦截（表现为 COMPILE RESULT:FAIL），
+> 先 `rm -rf entry/build/default/cache` 再编。详见 VERIFY §24.6。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 

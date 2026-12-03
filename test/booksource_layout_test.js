@@ -11,10 +11,10 @@
  * 三个都是布局属性缺失 / 用错导致，没有逻辑参与，所以只能靠静态断言 +
  * 逐条核对尺寸链来防回归（真机观感仍需上机看）：
  *
- *   ① HIcon 渲染的是裸 SymbolGlyph / Path —— 直接给它 width/height
- *      **只会撑开布局，字形不会居中**。HarmonyIcon 源码里自己就写着
- *      「需要居中的场景（如圆形图标按钮）由调用方用 Stack 包裹」。
- *      行内两个权重按钮 + 多选勾选框都得用 Stack 定框。→ 现象 3 的根因
+ *   ① HIcon 早期渲染的是裸 SymbolGlyph / Path —— 直接给它 width/height
+ *      只会撑开布局，字形不会居中。2026-12-03 已在 HIcon 内部改为一层定死
+ *      iconSize 的 Stack（字形居中），此处保留行内 Stack 只为显式给定点击区尺寸。
+ *      权重按钮 + 多选勾选框仍断言 Stack 定框。→ 现象 3 的根因
  *
  *   ② 权重数字只给了 width 没给 height，正文按自身行高排，
  *      和两侧 28×28 的方框基线对不上。→ 现象 1 的一半
@@ -64,13 +64,23 @@ function blockAfter(src, marker, span) {
 const page = read('pages/BookSourcePage.ets');
 const icon = read('ui/HarmonyIcon.ets');
 
-/* ═══════════ 0. 前提：HIcon 确实不居中（否则本测试的前提就变了） ═══════════ */
+/* ═══════════ 0. 前提：HIcon 自己定框居中（调用方再给宽高也安全） ═══════════ */
 
 {
-  ok(icon.indexOf('需要居中的场景') >= 0,
-    'HarmonyIcon 里仍明确写着「需居中的场景由调用方用 Stack 包裹」');
-  // HIcon 根组件是裸 SymbolGlyph / Path，不能靠外部 width/height 居中
-  const buildBody = icon.substring(icon.indexOf('build() {'), icon.indexOf('build() {') + 1400);
+  // 2026-12-03 变更：HIcon 根节点从裸 SymbolGlyph 改为定死 iconSize 的 Stack，
+  // 字形在框内居中。调用方再给 .width()/.height()（撑点击区、加圆形底）只放大
+  // 这层 Stack，不会再让图标贴左上。原断言「由调用方用 Stack 包裹」已作废。
+  const rawBuild = icon.substring(icon.indexOf('export struct HIcon'));
+  // 剥掉 // 注释行再断言：HIcon 的注释里就写着「没有 .width('100%') 撑满父 Row」，
+  // 直接搜裸字符串会命中注释造成假失败
+  const buildBody = rawBuild
+    .split('\n')
+    .map(l => l.replace(/^\s*\/\/.*$/, ''))
+    .join('\n');
+  ok(/build\(\)\s*\{\s*Stack\(\)\s*\{/.test(buildBody), 'HIcon 根节点是定框 Stack');
+  ok(buildBody.indexOf('.width(this.iconSize)') >= 0 &&
+    buildBody.indexOf('.height(this.iconSize)') >= 0,
+    'HIcon 定框 Stack 显式给定 iconSize 宽高');
   ok(buildBody.indexOf('SymbolGlyph(symbolOf(') >= 0, 'HIcon 走 SymbolGlyph 渲染');
   ok(buildBody.indexOf('Path({ commands:') >= 0, 'HIcon 兜底走 Path 渲染');
   // 只看属性调用形态 .width('100%')；HIcon 的注释里本就写着「不包 width('100%') 容器」，

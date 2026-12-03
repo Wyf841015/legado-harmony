@@ -205,22 +205,34 @@ export struct HIcon {
   @Prop color: ResourceColor = HMOS_FONT_PRIMARY_LIGHT;
 
   build() {
-    // 系统组件：SymbolGlyph（HarmonyOS Symbol 图标，单色渲染跟随主题色）
-    // 注意：根组件保持裸 SymbolGlyph/Path、不包 width('100%') 容器——
-    // 列表项右侧箭头是裸用 HIcon（无外部固定尺寸），100% 会撑满父 Row 挤掉标题文字。
-    // 需要居中的场景（如圆形图标按钮）由调用方用 Stack 包裹，见 DiscoveryPage.topBar。
-    if (hasSymbol(this.name)) {
-      SymbolGlyph(symbolOf(this.name))
-        .fontSize(this.iconSize)
-        .fontColor([this.color])
-        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-        .accessibilityLevel('no')
-    } else {
-      // 兜底：未映射到系统符号的图标继续用 24×24 矢量路径
-      Path({ commands: iconPath(this.name) })
-        .width(this.iconSize)
-        .height(this.iconSize)
-        .fill(this.color)
+    // 根节点用 Stack 定死 iconSize × iconSize 的框，字形在框内居中。
+    //
+    // 为什么必须定框（真机 12-02 / 12-03 连续两轮报障）：
+    //   1) 裸 SymbolGlyph 是行内文本类组件。调用方再给 .width()/.height()（撑触控区
+    //      或圆形底）时，字体框被拉大，字形仍按基线排在左上角 —— 26 个页面的
+    //      「返回」按钮在 40×40 命中区里图标全贴左上，首页齿轮、阅读目标铅笔同理。
+    //   2) Path 兜底分支更糟：它自带 width/height(iconSize)，调用方的 .width(40)
+    //      直接覆盖成 40，24×24 的路径坐标被拉伸变形。
+    //   定框后，调用方的 .width()/.height() 只作用于这层 Stack（放大点击区），
+    //   字形永远居中，且没有 .width('100%') 撑满父 Row 挤掉标题的副作用
+    //   （Stack 宽度固定为 iconSize，不随父容器拉伸）。
+    Stack() {
+      if (hasSymbol(this.name)) {
+        SymbolGlyph(symbolOf(this.name))
+          .fontSize(this.iconSize)
+          .fontColor([this.color])
+          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          .accessibilityLevel('no')
+      } else {
+        // 兜底：未映射到系统符号的图标继续用 24×24 矢量路径
+        Path({ commands: iconPath(this.name) })
+          .width(this.iconSize)
+          .height(this.iconSize)
+          .fill(this.color)
+          .accessibilityLevel('no')
+      }
     }
+    .width(this.iconSize)
+    .height(this.iconSize)
   }
 }
