@@ -516,6 +516,8 @@ export struct ReaderPage {
   @State private readerBgAlpha: number = 30;
   /** 阅读时常亮（离开页面要复位） */
   private keepScreenOn: boolean = true;
+  /** 沉浸模式（隐藏状态栏/导航栏）；进页面按设置恢复，离开复位 */
+  private immersiveOn: boolean = false;
   @State private translating: boolean = false;
   @State private translateTip: string = '';
   @State private translateText: string = '';
@@ -636,6 +638,15 @@ export struct ReaderPage {
     if (this.aloudSession !== null) {
       this.stopReadAloud();
     }
+    // 离开阅读页必须复位沉浸模式，否则其他页面会顶到状态栏底下
+    if (this.immersiveOn) {
+      window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+        win.setWindowLayoutFullScreen(false).catch((raw: ESObject): void => {
+          console.error('[ReaderPage] 沉浸复位失败: ' + `${raw}`);
+        });
+      }).catch((): void => {
+      });
+    }
     // 离开阅读页必须关掉常亮，否则系统会一直被这条请求占着
     if (this.keepScreenOn) {
       window.getLastWindow(getContext(this)).then((win: window.Window): void => {
@@ -676,6 +687,7 @@ export struct ReaderPage {
   aboutToAppear(): void {
     this.loadReaderBg();
     this.applyKeepScreenOn();
+    this.applyImmersive();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
     if (this.clockTimer < 0) {
@@ -4252,6 +4264,14 @@ export struct ReaderPage {
       router.pushUrl({ url: 'pages/ReadRecordOverviewPage' })
         .catch((): void => {
         });
+    } else if (id === 'keep_screen_on') {
+      this.toggleKeepScreenOn();
+    } else if (id === 'full_screen') {
+      this.toggleImmersive();
+    } else if (id === 'replace_rule') {
+      this.openReplaceRules();
+    } else if (id === 'change_source') {
+      this.openChangeSource();
     } else if (id === 'theme' || id === 'font_family' || id === 'chinese_convert') {
       // 这三项要在设置面板里选具体值（主题枚举/字体名/繁简类型），
       // 直接轮转容易给错值，统一打开设置面板让用户挑。
@@ -5557,6 +5577,98 @@ export struct ReaderPage {
       }).catch((raw: ESObject): void => {
         console.error('[ReaderPage] 常亮开关读取失败: ' + `${raw}`);
       });
+  }
+
+  /**
+   * 常亮开关（阅读器动作 keep_screen_on）。
+   *
+   * 与 applyKeepScreenOn 的区别：那个是「进页面按设置恢复」，这个是用户当场切换。
+   * 切换后立刻写回设置，下次进阅读器仍是这个状态。
+   */
+  private toggleKeepScreenOn(): void {
+    const next: boolean = !this.keepScreenOn;
+    this.keepScreenOn = next;
+    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+      win.setWindowKeepScreenOn(next).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 常亮切换失败: ' + `${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+    });
+    AppPrefs.setNumber(getContext(this), 'setting.other.keepScreenOn.b', next ? 1 : 0)
+      .catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 常亮设置写回失败: ' + `${raw}`);
+      });
+    ToastHelper.short(next ? '已开启屏幕常亮' : '已关闭屏幕常亮');
+  }
+
+  /** 沉浸模式：隐藏状态栏与导航栏（阅读器动作 full_screen） */
+  private toggleImmersive(): void {
+    const next: boolean = !this.immersiveOn;
+    this.immersiveOn = next;
+    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+      win.setWindowLayoutFullScreen(next).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 沉浸模式切换失败: ' + `${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+    });
+    AppPrefs.setNumber(getContext(this), 'reader.immersive.b', next ? 1 : 0)
+      .catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 沉浸设置写回失败: ' + `${raw}`);
+      });
+    ToastHelper.short(next ? '已进入沉浸模式' : '已退出沉浸模式');
+  }
+
+  /** 进页面按设置恢复沉浸模式（与常亮同一套时序） */
+  private applyImmersive(): void {
+    AppPrefs.getNumber(getContext(this), 'reader.immersive.b', 0)
+      .then((v: number): void => {
+        this.immersiveOn = v !== 0;
+        window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+          win.setWindowLayoutFullScreen(this.immersiveOn).catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 沉浸模式恢复失败: ' + `${raw}`);
+          });
+        }).catch((raw: ESObject): void => {
+          console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+        });
+      }).catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 沉浸设置读取失败: ' + `${raw}`);
+      });
+  }
+
+  /**
+   * 替换净化（阅读器动作 replace_rule）。
+   *
+   * 这里不重复实现一遍净化：净化在 `ReadBookViewModel` 取正文时已经做了，
+   * 缺的只是「让用户看见它到底有没有生效」的入口。所以给出本章生效/报错的条数，
+   * 再指向规则管理页。
+   */
+  private openReplaceRules(): void {
+    const names: string[] = this.vm.effectiveReplaceNames;
+    const errs: string[] = this.vm.effectiveReplaceErrors;
+    let msg: string = names.length > 0
+      ? `本章有 ${names.length} 条替换规则改动了文本：${names.join('、')}`
+      : '本章没有替换规则改动文本（可在「替换净化」里检查规则是否命中）';
+    if (errs.length > 0) {
+      msg += `；${errs.length} 条规则出错已跳过`;
+    }
+    ToastHelper.long(msg);
+    router.pushUrl({ url: 'pages/ReplaceRulePage' }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 打开替换规则页失败: ' + `${raw}`);
+    });
+  }
+
+  /** 换源（阅读器动作 change_source）：书名+作者走详情页的换源链路 */
+  private openChangeSource(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('还没有打开的书，无法换源');
+      return;
+    }
+    const params: Record<string, Object> = { 'bookUrl': this.bookUrl };
+    router.pushUrl({ url: 'pages/BookInfoPage', params: params }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开详情失败：' + `${raw}`);
+    });
   }
 
   /** 读取阅读背景图配置 */

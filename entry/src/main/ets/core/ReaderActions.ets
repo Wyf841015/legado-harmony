@@ -173,14 +173,14 @@ export const READER_ACTIONS: ReaderAction[] = [
   {
     id: 'full_screen', label: '沉浸模式', icon: 'image', group: ACTION_GROUP_VIEW, order: 25,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: false,
-    desc: '隐藏状态栏与导航栏（尚未实现）',
+    implemented: true, needsChapter: false,
+    desc: '隐藏状态栏与导航栏，退出阅读页自动复位',
   },
   {
     id: 'keep_screen_on', label: '屏幕常亮', icon: 'play', group: ACTION_GROUP_VIEW, order: 26,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: false,
-    desc: '阅读时禁止熄屏（尚未实现）',
+    implemented: true, needsChapter: false,
+    desc: '阅读时禁止熄屏，设置里同步保存',
   },
 
   /* ── 工具 ── */
@@ -217,13 +217,13 @@ export const READER_ACTIONS: ReaderAction[] = [
   {
     id: 'replace_rule', label: '替换净化', icon: 'filter', group: ACTION_GROUP_TOOL, order: 34,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: true,
+    implemented: true, needsChapter: true,
     desc: '按替换规则清理正文（DAO 已就绪，阅读器未接入）',
   },
   {
     id: 'change_source', label: '换源', icon: 'source', group: ACTION_GROUP_TOOL, order: 35,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: false,
+    implemented: true, needsChapter: false,
     desc: '换一个书源继续读（入口在书籍详情页）',
   },
   {
