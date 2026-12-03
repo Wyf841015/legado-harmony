@@ -419,14 +419,29 @@ export class JsBuiltins {
     const global: boolean = all || flags.indexOf('g') >= 0;
     const re: RegExp = this.makeRegex(pattern.regexSource, flags, global);
     if (replacement.type === JsType.FUNCTION) {
-      return s.replace(re, (...matchArgs: string[]): string => {
+      return s.replace(re, (...matchArgs: ESObject[]): string => {
         const callArgs: JsValue[] = [];
         for (let i = 0; i < matchArgs.length; i++) {
           const a: ESObject = matchArgs[i];
-          if (typeof a === 'number') {
+          if (a === null || a === undefined) {
+            callArgs.push(JsValue.undefined());
+          } else if (typeof a === 'number') {
             callArgs.push(JsValue.ofNum(a as number));
+          } else if (typeof a === 'string') {
+            callArgs.push(JsValue.ofStr(a as string));
           } else {
-            callArgs.push(JsValue.ofStr(a === undefined ? '' : `${a}`));
+            // 命名捕获组：回调最后多一个 groups 对象（ES2018）。
+            // 原来这里直接 `${a}` 字符串化 → 「Cannot convert object to primitive value」，
+            // 带命名组的 replace 回调整条规则直接炸。这里转成 JS 对象传进去。
+            const rec: Record<string, ESObject> = a as Record<string, ESObject>;
+            const m: Map<string, JsValue> = new Map<string, JsValue>();
+            const keys: string[] = Object.keys(rec);
+            for (let k = 0; k < keys.length; k++) {
+              const v: ESObject = rec[keys[k]];
+              m.set(keys[k], v === undefined || v === null
+                ? JsValue.undefined() : JsValue.ofStr(`${v}`));
+            }
+            callArgs.push(JsValue.ofObject(m));
           }
         }
         return toJsString(invoke(replacement, callArgs));

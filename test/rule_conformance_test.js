@@ -139,6 +139,11 @@ function main() {
   eq(js("result.replace(/\\s+/g,'');", ' a b '), 'ab', 'S replace 正则');
   eq(js("result.replace(/a/g, function(m){return m.toUpperCase();});", 'aba'), 'AbA', 'S replace 回调');
   eq(js("result.replace(/(\\d+)/,'[$1]');", 'abc123'), 'abc[123]', 'S replace $1 反向引用');
+  // 命名捕获组 + 回调（ES2018）：回调最后多一个 groups 对象，原来字符串化会抛
+  eq(js("result.replace(/(?<n>\\d+)/, function(m, num){return '['+num+']';});", 'abc123'),
+    'abc[123]', 'S 命名组 replace 回调');
+  eq(js("result.replace(/(?<n>\\d+)/, function(m, p1, off, str, g){return g.n;});", 'abc123'),
+    'abc123', 'S 回调可取 groups 对象');
   eq(js("result.split(',').map(function(s){return s.trim();}).join('|');", ' a , b '), 'a|b', 'S split/map/join');
   eq(js("result.match(/\\d+/g).join(',');", 'a1b22'), '1,22', 'S match');
   eq(js("['a','bb'].filter(function(x){return x.length>1;}).join('');"), 'bb', 'S filter');
