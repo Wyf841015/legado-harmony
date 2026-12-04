@@ -3945,6 +3945,21 @@ export struct ReaderPage {
       }
       .width('100%')
       .fontSize(this.vm.bodyFontSize())
+      // 章节标题压成一行：像「第一章 为什么悟道的是王阳明」这种长标题在窄屏上折行后，
+      // 第二行常常只剩一个字（孤字行），很难看；中文没有孤行控制（orphans），
+      // 所以用自适应字号把它收进一行。
+      //
+      // 字号上限刻意等于正文：分页器（repaginate → paginate）是按 bodyFontSize
+      // 统一测量所有段落的，标题若渲染得比测量值大，那一页就会装不下、底线被切断。
+      // 只允许往下缩（实际高度 ≤ 测量高度）才安全。标题的识别度靠居中 + 加粗给。
+      .maxLines(isTitle ? 1 : 999999)
+      .minFontSize(isTitle ? this.vm.bodyFontSize() - 4 : 0)
+      .maxFontSize(isTitle ? this.vm.bodyFontSize() : 1000)
+      .heightAdaptivePolicy(isTitle
+        ? TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST
+        : TextHeightAdaptivePolicy.MAX_LINES_FIRST)
+      // 标题居中 + 加粗：原来标题和正文只差一个颜色，视觉上几乎分不出是标题
+      .fontWeight(isTitle ? FontWeight.Medium : FontWeight.Normal)
       .lineHeight(this.vm.bodyLineHeight())
       .letterSpacing(this.vm.bodyLetterSpacing())
       .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
@@ -3959,7 +3974,7 @@ export struct ReaderPage {
       .onTextSelectionChange((start: number, end: number): void => {
         this.onParagraphSelected(paragraph, start, end, segStart);
       })
-      .textAlign(TextAlign.Start)
+      .textAlign(isTitle ? TextAlign.Center : TextAlign.Start)
 
       // 段评气泡（bubble.package / forceSoftware）：该段有段评数时显示气泡
       if (cachedReviewCount(paragraph) > 0) {
