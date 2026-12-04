@@ -168,7 +168,7 @@ export struct AloudFloatBar {
     .borderRadius(CAPSULE_H / 2)
     .backgroundColor(this.barBackground())
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
-    .shadow({ radius: 16, color: 0x33000000, offsetX: 0, offsetY: 4 })
+    .shadow({ radius: 16, color: this.withAlpha(0x000000, 0.2), offsetX: 0, offsetY: 4 })
     // 页面内拖动：父容器不动，offsetX/offsetY 是稳定的累计位移
     .offset({ x: this.dragDx, y: this.dragDy })
     .gesture(
