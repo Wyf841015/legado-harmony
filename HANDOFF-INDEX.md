@@ -69,8 +69,9 @@
 > 每源 `syncResults()`（filtered + setCells + onDataReloaded）；③ `recount()` 每源全表 O(n)
 > 在取消密集结算时退化成 O(n²)。修法：VM 攒批 flush + finished 增量、页面 listener 按批
 > sync、每源面板只渲染 80 行，见 VERIFY **§9**。第一次只修 ① 真机仍被杀（11:29:55），
-> 补上 ②③ 后 `search_viewmodel_test` **221/0**，新包装机 PID `51784`，第二轮全量复验
-> 以 `.workbuddy/search_final.log` 为准（进行中）。
+> 补上 ②③ 后 `search_viewmodel_test` **221/0**，新包装机 PID `51784`，第二轮全量复验**通过**：
+> 正常扫描进度稳定爬升；关键场景「中途取消 → 3000+ 源几毫秒内密集结算」进度冲到 3717/3717、
+> 进程全程存活、无 THREAD_BLOCK（见 VERIFY §9.7）。提交 `f5b96d8`。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 
