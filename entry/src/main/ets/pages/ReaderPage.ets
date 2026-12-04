@@ -2737,7 +2737,33 @@ export struct ReaderPage {
    * 会话复用 playback/ReadAloudWiring 的 ReadAloudSession —— 合成、缓存、预取、
    * 跨章都在那里，这里只做「页面绑定」：状态回调 → @State，位置回调 → 划线文本。
    */
-  private async openReadAloud(): Promise<void> {
+  /**
+   * 打开朗读播放页（沉浸式播放器）。
+   *
+   * 早先这里是「页内朗读」：会话、控制条、正文划线都在阅读页里完成，不跳页。
+   * 现在改成跳独立播放页 —— 那边有封面、章节、进度和完整的传输控制，
+   * 比在阅读页顶部挤一条控制条清楚得多。
+   *
+   * 页内朗读的实现没有删，改名保留在 `startInPageAloud()`（带正文划线和翻页跟读），
+   * 将来若要回到「边看边听」直接改回调用它即可。
+   *
+   * 章节号带上（播放页从这一章开始）；段位置不传，从本章开头读更符合预期。
+   */
+  private openReadAloud(): void {
+    if (this.vm.bookUrl.length === 0) {
+      ToastHelper.short('书籍信息还没加载好，稍后再试');
+      return;
+    }
+    const chapter: number = this.vm.chapterIndex;
+    router.pushUrl({
+      url: 'pages/ReadAloudPage',
+      params: { bookUrl: this.vm.bookUrl, chapterIndex: chapter }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开朗读失败: ' + `${raw}`);
+    });
+  }
+
+  private async startInPageAloud(): Promise<void> {
     if (this.vm.bookUrl.length === 0) {
       ToastHelper.short('书籍信息还没加载好，稍后再试');
       return;
