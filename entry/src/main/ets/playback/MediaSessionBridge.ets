@@ -15,6 +15,8 @@
  */
 
 import { avSession } from '@kit.AVSessionKit';
+import { image } from '@kit.ImageKit';
+import { http } from '@kit.NetworkKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { wantAgent } from '@kit.AbilityKit';
@@ -93,6 +95,8 @@ export class MediaSessionBridge {
   private session: avSession.AVSession | null = null;
   private errorText: string = '';
   private ffCb: (() => void) | null = null;
+  private coverCacheUrl: string = '';
+  private coverCache: image.PixelMap | null = null;
   private rewCb: (() => void) | null = null;
   /** 已设入系统队列的章节数（0 = 未设） */
   private queueSize: number = 0;
@@ -224,6 +228,9 @@ export class MediaSessionBridge {
       const created: avSession.AVSession = await avSession.createAVSession(context, tag, 'audio');
       this.bindHooks(created, hooks);
       await created.activate();
+      // 注：AVSession 侧没有 getValidCommands / validCommandChange（都在
+      // AVSessionController 上），应用无法查询系统认了哪些命令，只能靠
+      // 各回调里打日志反推。
       this.session = created;
       this.errorText = '';
       // 会话建好后再申请长时任务：顺序反了的话，系统会先因"无音频会话"拒绝
@@ -238,7 +245,8 @@ export class MediaSessionBridge {
   }
 
   /** 元数据：书名 + 章节名（锁屏卡片标题/副标题） */
-  async setMetadata(bookUrl: string, bookTitle: string, chapterTitle: string): Promise<void> {
+  async setMetadata(bookUrl: string, bookTitle: string, chapterTitle: string,
+    cover?: image.PixelMap | null): Promise<void> {
     const session: avSession.AVSession | null = this.session;
     if (session === null) {
       return;
@@ -250,6 +258,11 @@ export class MediaSessionBridge {
       // 声明是音频类内容，媒体中心据此选卡片样式
       avQueueName: bookTitle
     };
+    // 封面：实况窗/锁屏卡片左侧那张图。系统只认 PixelMap 或本地 URI，
+    // 网络 http 地址传进去不会加载，所以调用方负责先解成 PixelMap。
+    if (cover !== undefined && cover !== null) {
+      metadata.mediaImage = cover;
+    }
     try {
       await session.setAVMetadata(metadata);
     } catch (raw) {
@@ -317,6 +330,53 @@ export class MediaSessionBridge {
     } catch (raw) {
       this.errorText = MediaSessionBridge.reasonOf(raw);
     }
+  }
+
+  /**
+   * 把封面地址解成 PixelMap（系统卡片只认这个或本地 URI）。
+   *
+   * 网络封面必须自己下：`mediaImage` 传 http 地址系统不会去拉。
+   * 结果按 URL 缓存 —— 换章会反复走这里，不能每次都下载+解码。
+   */
+  async loadCover(coverUrl: string): Promise<image.PixelMap | null> {
+    if (coverUrl.length === 0) {
+      return null;
+    }
+    if (this.coverCacheUrl === coverUrl && this.coverCache !== null) {
+      return this.coverCache;
+    }
+    let pixelMap: image.PixelMap | null = null;
+    try {
+      if (coverUrl.startsWith('file://') || coverUrl.startsWith('/data')) {
+        const src: image.ImageSource = image.createImageSource(coverUrl);
+        pixelMap = await src.createPixelMap();
+        src.release();
+      } else if (coverUrl.startsWith('http')) {
+        const request: http.HttpRequest = http.createHttp();
+        try {
+          const response: http.HttpResponse = await request.request(coverUrl, {
+            method: http.RequestMethod.GET,
+            expectDataType: http.HttpDataType.ARRAY_BUFFER,
+            connectTimeout: 8000,
+            readTimeout: 8000
+          });
+          const body: ArrayBuffer | string = response.result as ArrayBuffer | string;
+          if (response.responseCode === 200 && body instanceof ArrayBuffer) {
+            const src: image.ImageSource = image.createImageSource(body);
+            pixelMap = await src.createPixelMap();
+            src.release();
+          }
+        } finally {
+          request.destroy();
+        }
+      }
+    } catch (raw) {
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+      pixelMap = null;
+    }
+    this.coverCacheUrl = coverUrl;
+    this.coverCache = pixelMap;
+    return pixelMap;
   }
 
   /** 当前队列长度（0 = 没设过，卡片不会出现上一章/下一章） */

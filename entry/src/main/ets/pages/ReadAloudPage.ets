@@ -60,6 +60,7 @@ import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
+import { image } from '@kit.ImageKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
@@ -150,6 +151,8 @@ export struct ReadAloudPage {
   private mediaSession: MediaSessionBridge = MediaSessionBridge.shared();
   /** 上一次写进媒体卡片的章节名（只在章节变化时重设元数据） */
   private lastMediaChapter: string = '';
+  /** 上次推给系统的书名（DB 书名后到时要能补推） */
+  private lastMediaBook: string = '';
   /** 当前段在章内的下标（0 基）与段总数 */
   @State private segmentIndex: number = -1;
   @State private segmentTotal: number = 0;
@@ -270,6 +273,11 @@ export struct ReadAloudPage {
     if (live !== null) {
       AppStorage.setOrCreate<boolean>('aloudFloatPlaying', live.isPlaying());
       AppStorage.setOrCreate<string>('aloudFloatCover', this.coverUrl);
+      // 书名/封面到手了 → 补推一次元数据（实况窗的书名与封面来自这里）。
+      // 这里是 then 回调（loadBookMeta 不是 async），所以只发不等。
+      this.pushMediaMetadata().catch((raw: ESObject): void => {
+        console.warn('[ReadAloud] 补推媒体元数据失败: ' + `${raw}`);
+      });
       AppStorage.setOrCreate<string>('aloudFloatBook', this.bookName);
       // 浮动条点封面要能回到播放页，需要 bookUrl 作参数
       AppStorage.setOrCreate<string>('aloudFloatBookUrl', this.bookUrl);
@@ -1105,11 +1113,18 @@ export struct ReadAloudPage {
     if (!this.mediaSession.isActive()) {
       return;
     }
-    if (this.chapterTitle.length === 0 || this.chapterTitle === this.lastMediaChapter) {
+    // 书名/封面是异步从 DB 取的，可能比第一帧元数据晚到 —— 只比章节名的话，
+    // 这次补推会被判成「没变化」而跳过，实况窗就一直是 URL 末段那个名字。
+    const titleNow: string = this.bookTitle();
+    if (this.chapterTitle.length === 0
+      || (this.chapterTitle === this.lastMediaChapter && titleNow === this.lastMediaBook)) {
       return;
     }
     this.lastMediaChapter = this.chapterTitle;
-    await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle);
+    this.lastMediaBook = titleNow;
+    // 封面：系统卡片只认 PixelMap，网络地址要先解出来（内部按 URL 缓存）
+    const cover: image.PixelMap | null = await this.mediaSession.loadCover(this.coverUrl);
+    await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle, cover);
     await this.pushMediaQueue();
   }
 
@@ -1144,8 +1159,17 @@ export struct ReadAloudPage {
     await this.mediaSession.setQueue(this.bookTitle(), titles);
   }
 
-  /** 书名：路由参数只带 bookUrl，这里取路径末段做展示名（取不到就退化为「朗读」） */
+  /**
+   * 书名。
+   *
+   * 优先用 `loadBookMeta()` 从 DB 取到的真实书名 —— 之前只从 bookUrl 末段
+   * 截取，拿到的是 `xxx.epub` 或一串 URL 编码，实况窗上显示的就不是书名。
+   * 兜底顺序：DB 书名 → URL 末段 → 「朗读」。
+   */
   private bookTitle(): string {
+    if (this.bookName.length > 0) {
+      return this.bookName;
+    }
     const url: string = this.bookUrl;
     if (url.length === 0) {
       return '朗读';
