@@ -120,6 +120,23 @@ struct MangaReaderPage {
   private prefetching: boolean = false;
   /** 已经渲染到的最远页（决定续预取起点） */
   private seenIndex: number = 0;
+  /**
+   * 列表**首个可见页**。
+   *
+   * 存进度只能存这个，不能存 `seenIndex` —— 后者是"滚到过的最远页"，
+   * 一屏显示 3-4 页时它比真实阅读位置靠后一屏，恢复时就会多进一屏
+   * （用户报的"重新打开会多进 3 张图"）。
+   * `seenIndex` 继续只用于预取：它是"最远到过哪"，正好适合判断该拉哪些图。
+   */
+  private visibleStart: number = 0;
+  /**
+   * 进度已就绪 = 恢复流程走完，可以开始往库里写。
+   *
+   * 没有它的话：进页面 → List 先报 onScrollIndex(0,…) → visibleStart=0
+   * → 用户还没滚到恢复位就退出 → saveProgress(true) 把 0 写进库，
+   * 真实进度被自己的初始状态覆盖掉。
+   */
+  private progressReady: boolean = false;
   /** 列表滚动器：恢复上次读到的页需要它 */
   private listScroller: Scroller = new Scroller();
   /** 待恢复的页序号（-1 = 不需要恢复） */
@@ -205,13 +222,18 @@ struct MangaReaderPage {
     if (dao === null || this.bookUrl.length === 0) {
       return;
     }
+    // 恢复流程未走完，此时 visibleStart 还是初始 0，写进去就是自毁进度
+    if (!this.progressReady) {
+      return;
+    }
     const now: number = Date.now();
     if (!force && now - this.lastProgressSave < PROGRESS_SAVE_MS) {
       return;
     }
     this.lastProgressSave = now;
-    // durChapterPos 记"本章第几页"（seenIndex 是滚到过的最远页）
-    dao.upReadProgress(this.bookUrl, this.chapterIndex, this.seenIndex, now)
+    // durChapterPos 记"本章顶部可见的是第几页" —— 恢复时把这页对到屏幕顶部，
+    // 位置才和离开时一致。
+    dao.upReadProgress(this.bookUrl, this.chapterIndex, this.visibleStart, now)
       .catch((e: Error): void => {
         console.warn('[MangaReader] 进度落盘失败: ' + e.message);
       });
@@ -356,11 +378,18 @@ struct MangaReaderPage {
         this.resumePage = -1;
         setTimeout((): void => {
           try {
-            this.listScroller.scrollToIndex(target);
+            // ScrollAlign.START：把目标页对到屏幕顶部，与保存时的语义一致
+            this.listScroller.scrollToIndex(target, false, ScrollAlign.START);
+            this.visibleStart = target;
           } catch (e) {
             console.warn('[MangaReader] 恢复页位失败: ' + `${e}`);
           }
+          // 定位落地之后才允许写库
+          this.progressReady = true;
         }, 120);
+      } else {
+        // 不需要恢复（从参数进 / 没有历史进度）→ 立刻可以写
+        this.progressReady = true;
       }
 
       // ⑤ 装配加载器并预取首屏（图片落盘后重看不重复下载）
@@ -685,6 +714,17 @@ struct MangaReaderPage {
           .scrollBar(BarState.Off)
           // 放大状态下禁掉列表滚动：否则双指缩放时列表也在滚，图片跟着位移
           // —— 用户看到的就是"缩放后图片消失/乱跳"。
+          // start = 首个可见页，end = 末个可见页。
+          // 存进度用 start（顶部页），预取用 end（最远页）—— 两者语义不同。
+          .onScrollIndex((start: number, end: number): void => {
+            if (start !== this.visibleStart) {
+              this.visibleStart = start;
+              this.saveProgress(false);
+            }
+            if (end > this.seenIndex) {
+              this.seenIndex = end;
+            }
+          })
           .enableScrollInteraction(!this.isAnyZoomed())
           // 实测尺寸：缩放后平移的可视余量按它算
           .onAreaChange((oldV: Area, newV: Area): void => {
