@@ -191,13 +191,14 @@ export struct AloudFloatBar {
         this.onToggle();
       })
 
-      // 关闭：结束朗读
+      // 关闭：与播放键**同一套圆形语言** —— 同尺寸、同形状，只是配色弱一档。
+      // 之前用无底色 X 配实色播放键，两者形态不在一个体系里，看着不像一组。
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'xmark', iconSize: 18, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'xmark', iconSize: 20, color: this.colors.onSurfaceVariant })
       }
       .width(BTN_SIZE)
       .height(BTN_SIZE)
-      .backgroundColor(Color.Transparent)
+      .backgroundColor(this.withAlpha(this.colors.surfaceContainerHighest, 0.75))
       .margin({ right: 6 })
       .accessibilityDescription('停止朗读并关闭')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -235,6 +236,17 @@ export struct AloudFloatBar {
  */
 @Builder
 export function aloudFloatOverlayBuilder(): void {
-  AloudFloatBar()
-    .margin({ right: 16, bottom: 120 })
+  // ⚠ OverlayManager 默认把节点**居中**放在页面上（官方文档明确写了），
+  // 直接给胶囊加 margin 是没用的 —— 它会飘在正文正中间挡字。
+  // 所以外面包一层全屏 Stack，把胶囊推到右下角。
+  //
+  // 这层必须 hitTestBehavior(Transparent)：否则它铺满屏幕后会吃掉所有点击，
+  // 页面上的按钮、翻页手势全都会失效。
+  Stack({ alignContent: Alignment.BottomEnd }) {
+    AloudFloatBar()
+      .margin({ right: 16, bottom: 120 })
+  }
+  .width('100%')
+  .height('100%')
+  .hitTestBehavior(HitTestMode.Transparent)
 }
