@@ -123,20 +123,21 @@ struct AloudFloatPage {
     // 毛玻璃：透出底下正文又有质感。子窗口若不支持模糊，会退化成半透明色，仍然可读
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
     .shadow({ radius: 18, color: this.shadowColor(), offsetX: 0, offsetY: 4 })
-    .gesture(
-      // 拖动交给系统：startMoving 由窗口系统直接跟着手指移动整个子窗口。
-      // 手动坐标换算在这里没有任何可靠依据（globalX 单位不明、offsetX 在被
-      // 拖动的窗口里会自我反馈），所以不做自己算位移这件事。
-      PanGesture({ fingers: 1, distance: 4 })
-        .onActionStart((): void => {
-          AloudFloatWindow.startMoving().catch((): void => {
-          });
-        })
-        .onActionEnd((): void => {
-          // 系统挪完后把位置落盘（下次 show 回到这里）
-          AloudFloatWindow.savePosition(getContext(this));
-        })
-    )
+    // 拖动交给系统：startMoving 让窗口系统自己跟着手指移动整个子窗口。
+    //
+    // ⚠ 必须挂在 onTouch 的 Down 上，不能等 PanGesture 的 onActionStart：
+    // 手势要识别到移动 4vp 才触发，那时按下事件早就过去了，系统拖动进不去 ——
+    // 真机实测 startMoving 5ms 就返回（begin → done），窗口纹丝不动。
+    // onTouch 是冒泡的，子 Button 的 onClick 照常工作。
+    .onTouch((event: TouchEvent): void => {
+      if (event.type === TouchType.Down) {
+        AloudFloatWindow.startMoving().catch((): void => {
+        });
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        // 抬手才落盘：拖动过程中每次写会疯狂打盘
+        AloudFloatWindow.savePosition(getContext(this));
+      }
+    })
   }
 
   /* ── 交互 ── */

@@ -272,17 +272,18 @@ export class AloudFloatWindow {
       hilog.warn(DOMAIN, TAG, 'startMoving: window is null');
       return;
     }
-    hilog.info(DOMAIN, TAG, 'startMoving: begin');
     try {
+      const before: string = AloudFloatWindow.rectText(win);
       // ⚠ 拖动前必须临时可获焦。
       // 这个窗口平时设成 setWindowFocusable(false)（否则会抢走阅读页的输入
       // 焦点），但系统拖动要求窗口能接收焦点事件 —— 不可获焦时 startMoving
       // 直接不生效，表现就是「完全拖不动」。
-      // 拖动结束在 finally 里恢复，不长期占焦点。
       await win.setWindowFocusable(true);
+      hilog.info(DOMAIN, TAG, 'startMoving: begin, before=%{public}s', before);
       await win.startMoving();
+      const after: string = AloudFloatWindow.rectText(win);
       AloudFloatWindow.syncPositionFromWindow(win);
-      hilog.info(DOMAIN, TAG, 'startMoving: done');
+      hilog.info(DOMAIN, TAG, 'startMoving: done, after=%{public}s', after);
     } catch (raw) {
       const reason: ESObject = raw as ESObject;
       hilog.error(DOMAIN, TAG, 'startMoving failed: %{public}s', JSON.stringify(reason));
@@ -291,6 +292,16 @@ export class AloudFloatWindow {
         await win.setWindowFocusable(false);
       } catch (e) {
       }
+    }
+  }
+
+  /** 窗口矩形转字符串（日志用，避免 %f 这种不支持的格式符） */
+  private static rectText(win: window.Window): string {
+    try {
+      const r: window.Rect = win.getWindowProperties().windowRect;
+      return r.left + ',' + r.top + ' ' + r.width + 'x' + r.height;
+    } catch (e) {
+      return '(unreadable)';
     }
   }
 
