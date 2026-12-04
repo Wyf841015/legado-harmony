@@ -24,7 +24,10 @@
  */
 
 import { HIcon } from '../ui/HarmonyIcon';
-import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import {
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_CARD, HMOS_GAP_CARD,
+  HMOS_FONT_SUBTITLE_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M
+} from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -54,6 +57,8 @@ import {
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
+import { BookDao } from '../data/dao/BookDao';
+import { Book } from '../core/Book';
 import { CastSyntaxConfig, decodeCastSyntax } from '../core/CastSyntax';
 import { CastVoiceBinding, CastRuleSpec } from '../core/CastMarkup';
 import { RegexCastRuleDao, VoicePoolDao, VoiceBindingDao, VoiceBindingRow } from '../data/dao/VoiceDao';
@@ -85,6 +90,8 @@ const CHIP_FONT_SIZE: number = 12;
 const PAGE_PADDING: number = 16;
 const HEADER_HEIGHT: number = 56;
 const CONTROL_BUTTON_SIZE: number = 52;
+/** 书封宽高比（宽/高）：3:4 规格 */
+const COVER_ASPECT: number = 0.72;
 const CONTROL_BUTTON_MAIN_SIZE: number = 64;
 const PROGRESS_HEIGHT: number = 6;
 const CHIP_RADIUS: number = 999;
@@ -125,6 +132,10 @@ export struct ReadAloudPage {
   @State private finished: boolean = false;
   /** 当前章标题 / 章序号文案 */
   @State private chapterTitle: string = '';
+  /** 书名 / 作者 / 封面：沉浸式播放页要展示，从 bookUrl 查库补上（路由只带 url） */
+  @State private bookName: string = '';
+  @State private bookAuthor: string = '';
+  @State private coverUrl: string = '';
   @State private chapterNumber: string = '';
   /** 当前章序号（下载音频用） */
   @State private currentChapterIndex: number = 0;
@@ -241,6 +252,33 @@ export struct ReadAloudPage {
    *   参数 → 引擎列表 → 打开书（目录）→ 建会话 → 从阅读位置开始播。
    * 任何一步失败都落到 `bootFailed + errorText`，页面显示可读原因与重试按钮。
    */
+  /**
+   * 查书籍元数据（封面 / 书名 / 作者）。
+   *
+   * 朗读页从路由只拿到 bookUrl，但沉浸式播放页要展示封面和书名。
+   * 不阻塞 boot：查不到就用「书名首字」占位，朗读本身不受影响。
+   */
+  private loadBookMeta(): void {
+    const url: string = this.bookUrl;
+    if (url.length === 0) {
+      return;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      return new BookDao(store).getBook(url);
+    }).then((book: Book | null) => {
+      if (book === null) {
+        return;
+      }
+      this.bookName = book.name;
+      this.bookAuthor = book.author;
+      // 自定义封面优先，与书架展示口径一致
+      this.coverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
+    }).catch((raw: ESObject): void => {
+      // 封面缺失不该拦住朗读
+      console.warn('[ReadAloud] 书籍元数据读取失败: ' + `${raw}`);
+    });
+  }
+
   private async boot(): Promise<void> {
     this.loading = true;
     this.bootFailed = false;
@@ -249,6 +287,7 @@ export struct ReadAloudPage {
     this.bookUrl = params.bookUrl;
     this.startChapter = params.chapterIndex;
     this.startSegment = params.segmentIndex;
+    this.loadBookMeta();
 
     const store: TtsEngineStore = TtsEngineStore.shared();
     try {
@@ -1149,53 +1188,245 @@ export struct ReadAloudPage {
     return this.secondaryTextColor();
   }
 
+  /**
+   * 沉浸式顶部栏（替代系统标题栏）。
+   *
+   * 播放页要的是「一眼看到封面和当前在听什么」，标题栏的标题+返回箭头属于导航信息，
+   * 在这里让位给内容 —— 只留收起箭头、中间一行状态、右边引擎入口。
+   */
   @Builder
-  navTitle() {
-    Row({ space: 4 }) {
+  topBar() {
+    Row() {
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
+        HIcon({ name: 'chevron_down', iconSize: 24, color: this.colors.onSurface })
       }
       .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(Color.Transparent)
-      .accessibilityDescription('返回')
+      .accessibilityDescription('收起')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.shutdown();
         router.back();
       })
 
-      Column() {
-        Text('朗读')
-          .fontSize(PAGE_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-        Text(this.chapterNumber + ' · ' + ReadAloudText.stateLabel(this.stateValue))
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .maxLines(1)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-    }
-    .alignItems(VerticalAlign.Center)
-    .padding({ left: 4 })
-  }
+      Blank()
 
-  @Builder
-  navMenus() {
-    Button() {
+      Text(this.chapterNumber + ' · ' + ReadAloudText.stateLabel(this.stateValue))
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .maxLines(1)
+
+      Blank()
+
       Text('引擎')
         .fontSize(SECTION_FONT_SIZE)
         .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 12 })
+        .textAlign(TextAlign.Center)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .accessibilityDescription('朗读引擎设置')
+        .onClick((): void => {
+          this.openEngineSettings();
+        })
     }
-    .height(MD3_TOUCH_TARGET_MIN)
-    .padding({ left: 12, right: 12 })
-    .backgroundColor(this.pressedColor(this.colors.primary))
+    .width('100%')
+    .height(MD3_TOUCH_TARGET_MIN + 8)
+    .padding({ left: 8, right: 8 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 无封面占位字：书名首字（去书名号/引号；代理对不切半） */
+  private coverInitial(): string {
+    let text: string = this.bookName.length > 0 ? this.bookName : this.chapterTitle;
+    text = text.replace(/^[《「『（(【\["'“”\s]+/, '');
+    if (text.length === 0) {
+      return '书';
+    }
+    const first: number = text.charCodeAt(0);
+    if (first >= 0xD800 && first <= 0xDBFF && text.length > 1) {
+      return text.substring(0, 2);
+    }
+    return text.substring(0, 1);
+  }
+
+  /** 副标题：书名 · 作者（缺哪个省哪个） */
+  private bookSubtitle(): string {
+    if (this.bookName.length === 0) {
+      return this.bookAuthor;
+    }
+    return this.bookAuthor.length > 0 ? this.bookName + ' · ' + this.bookAuthor : this.bookName;
+  }
+
+  /** 沉浸式封面：有封面用封面，没有用书名首字占位（不引入新资源） */
+  @Builder
+  coverHero() {
+    Column() {
+      if (this.coverUrl.length > 0) {
+        Image(this.coverUrl)
+          .width('56%')
+          .aspectRatio(COVER_ASPECT)
+          .objectFit(ImageFit.Cover)
+          .borderRadius(HMOS_RADIUS_CARD)
+          .shadow({
+            radius: 20,
+            color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.32),
+            offsetX: 0,
+            offsetY: 8
+          })
+      } else {
+        Column() {
+          Text(this.coverInitial())
+            .fontSize(52)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.colors.onPrimaryContainer)
+        }
+        .width('56%')
+        .aspectRatio(COVER_ASPECT)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.colors.primaryContainer)
+        .borderRadius(HMOS_RADIUS_CARD)
+        .shadow({
+          radius: 20,
+          color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.32),
+          offsetX: 0,
+          offsetY: 8
+        })
+      }
+    }
+    .width('100%')
+    .padding({ top: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
+    .justifyContent(FlexAlign.Center)
+  }
+
+  /** 章节信息：当前章标题 + 书名/作者 + 回到阅读 */
+  @Builder
+  chapterInfo() {
+    Column() {
+      Text(this.chapterTitle.length > 0 ? this.chapterTitle : '未命名章节')
+        .fontSize(HMOS_FONT_SUBTITLE_L)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .textAlign(TextAlign.Center)
+
+      Row({ space: 6 }) {
+        Blank()
+
+        Text(this.bookSubtitle())
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+
+        HIcon({ name: 'book', iconSize: 18, color: this.colors.primary })
+          .width(28)
+          .height(28)
+          .accessibilityDescription('打开阅读')
+          .onClick((): void => {
+            this.openBookForRead();
+          })
+
+        Blank()
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 6 })
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+  }
+
+  /** 从朗读页回到阅读页同一章 */
+  private openBookForRead(): void {
+    if (this.bookUrl.length === 0) {
+      return;
+    }
+    const chapter: number = this.startChapter;
+    this.shutdown();
+    router.pushUrl({
+      url: 'pages/ReaderPage',
+      params: { bookUrl: this.bookUrl, chapterIndex: chapter, chapterTitle: this.chapterTitle }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开阅读失败: ' + `${raw}`);
+    });
+  }
+
+  /**
+   * 传输控制：一行 5 个（上一章 / 上一段 / 播放暂停 / 下一段 / 下一章）。
+   *
+   * 参考主流有声书播放器的排布。注意这里**没有 ±15 秒**：
+   * 朗读是实时 TTS 逐段合成播放，音频不是可随机定位的文件，按秒 seek 做不到。
+   * 用「上一段 / 下一段」顶上 —— 语义等价（跳过一小段），且真的可用。
+   */
+  @Builder
+  transportBar() {
+    Row() {
+      this.transportButton('chevron_left', '上一章', this.controlsEnabled(), (): void => {
+        this.switchChapter(-1);
+      })
+
+      this.transportButton('back', '上一段', this.controlsEnabled(), (): void => {
+        this.onPrevious();
+      })
+
+      Text(this.mainButtonLabel())
+        .fontSize(SECTION_FONT_SIZE + 1)
+        .fontColor(this.mainButtonForeground())
+        .width(CONTROL_BUTTON_MAIN_SIZE)
+        .height(CONTROL_BUTTON_MAIN_SIZE)
+        .textAlign(TextAlign.Center)
+        .borderRadius(CONTROL_BUTTON_MAIN_SIZE / 2)
+        .backgroundColor(this.mainButtonColor())
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .accessibilityDescription(this.mainButtonLabel())
+        .onClick((): void => {
+          this.onToggle();
+        })
+
+      this.transportButton('play', '下一段', this.controlsEnabled(), (): void => {
+        this.onNext();
+      })
+
+      this.transportButton('chevron_right', '下一章', this.controlsEnabled(), (): void => {
+        this.switchChapter(1);
+      })
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.SpaceBetween)
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4, right: 4 })
+  }
+
+  /** 传输控制里的小按钮（图标 + 小字，44vp 热区） */
+  @Builder
+  transportButton(icon: string, label: string, isEnabled: boolean, action: () => void) {
+    Column({ space: 2 }) {
+      HIcon({
+        name: icon,
+        iconSize: 22,
+        color: isEnabled ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant)
+      })
+      Text(label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(isEnabled ? this.secondaryTextColor() : this.disabledColor(this.secondaryTextColor()))
+        .maxLines(1)
+    }
+    .width(56)
+    .height(MD3_TOUCH_TARGET_MIN + 8)
+    .justifyContent(FlexAlign.Center)
     .borderRadius(MD3_RADIUS_MEDIUM)
     .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+    .accessibilityDescription(label)
     .onClick((): void => {
-      this.openEngineSettings();
+      if (isEnabled) {
+        action();
+      }
     })
   }
 
@@ -1209,6 +1440,8 @@ export struct ReadAloudPage {
   build() {
     Navigation() {
     Column() {
+
+      this.topBar()
 
       if (this.loading) {
         LoadingView({
@@ -1241,14 +1474,9 @@ export struct ReadAloudPage {
     .backgroundColor(this.colors.background)
 
     }
-    .hideTitleBar(false)
+    // 沉浸式：不要系统标题栏，顶部自绘一行（收起 + 状态 + 引擎入口）
+    .hideTitleBar(true)
     .hideBackButton(true)
-    .title(this.navTitle, {
-      // Navigation 标题栏是沉浸光感（液态玻璃）少数「普通组件也能生效」的位置之一
-      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-    })
-    .menus(this.navMenus)
-    .titleMode(NavigationTitleMode.Mini)
     .mode(NavigationMode.Stack)
     .navBarWidth('100%')
   }
@@ -1289,11 +1517,16 @@ export struct ReadAloudPage {
   readerBody() {
     Scroll() {
       Column({ space: PARAGRAPH_GAP }) {
-        this.nowPlayingCard()
+        // 播放器主区：封面 → 章节 → 进度 → 传输控制 → 辅助
+        this.coverHero()
+        this.chapterInfo()
         this.progressSection()
-        this.controlBar()
-        this.chapterBar()
+        this.transportBar()
+        this.auxBar()
+        // 以下是信息/配置区，往下滚才见，不抢首屏
+        this.nowPlayingCard()
         this.speedVolumeSection()
+        this.segmentList()
         this.audioDownloadCard()
         this.engineSection()
         if (this.errorText.length > 0) {
@@ -1306,7 +1539,6 @@ export struct ReadAloudPage {
             .width('100%')
             .padding({ left: 4, right: 4 })
         }
-        this.segmentList()
       }
       .width('100%')
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 32 })
@@ -1406,45 +1638,30 @@ export struct ReadAloudPage {
     .width('100%')
   }
 
-  /* ── 控制按钮：上一段 / 播放暂停 / 下一段 / 停止 ── */
+  /**
+   * 辅助栏：定时关闭 + 停止。
+   *
+   * 这两个原来分别在 chapterBar / controlBar 里，重排成播放器布局后
+   * 章级导航并进了 transportBar，定时和停止收在这里，功能一个不少。
+   */
   @Builder
-  controlBar() {
+  auxBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 24, color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
-        .width(CONTROL_BUTTON_SIZE)
-        .height(CONTROL_BUTTON_SIZE)
-        .borderRadius(CONTROL_BUTTON_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          if (this.controlsEnabled()) {
-            this.onPrevious();
-          }
-        })
-
-      Text(this.mainButtonLabel())
-        .fontSize(SECTION_FONT_SIZE + 1)
-        .fontColor(this.mainButtonForeground())
-        .width(CONTROL_BUTTON_MAIN_SIZE)
-        .height(CONTROL_BUTTON_MAIN_SIZE)
+      // 定时按钮兼任倒计时显示：开启后直接看得到还剩多久，不用再点开面板确认
+      Text(this.sleepButtonText())
+        .fontSize(META_FONT_SIZE + 1)
+        .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
+          ? this.colors.primary : this.colors.onSurfaceVariant)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 14, right: 14 })
         .textAlign(TextAlign.Center)
-        .borderRadius(CONTROL_BUTTON_MAIN_SIZE / 2)
-        .backgroundColor(this.mainButtonColor())
-        .margin({ left: 18, right: 18 })
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
+          ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : this.colors.surfaceContainerHigh)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .accessibilityDescription('定时关闭')
         .onClick((): void => {
-          this.onToggle();
-        })
-
-      HIcon({ name: 'play', iconSize: 24, color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
-        .width(CONTROL_BUTTON_SIZE)
-        .height(CONTROL_BUTTON_SIZE)
-        .borderRadius(CONTROL_BUTTON_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .accessibilityDescription('下一章')
-        .onClick((): void => {
-          if (this.controlsEnabled()) {
-            this.onNext();
-          }
+          this.sleepPanelVisible = !this.sleepPanelVisible;
         })
 
       Blank()
@@ -1457,139 +1674,15 @@ export struct ReadAloudPage {
         .textAlign(TextAlign.Center)
         .borderRadius(MD3_RADIUS_MEDIUM)
         .backgroundColor(this.colors.errorContainer)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .accessibilityDescription('停止朗读')
         .onClick((): void => {
           this.onStop();
         })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
-    .margin({ top: 4 })
-  }
-
-  /* ── 章节导航 + 定时关闭 ── */
-  @Builder
-  chapterBar() {
-    Column() {
-      Row() {
-        Text('上一章')
-          .fontSize(META_FONT_SIZE + 1)
-          .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 12, right: 12 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .onClick((): void => {
-            if (this.controlsEnabled()) {
-              this.switchChapter(-1);
-            }
-          })
-
-        Blank()
-
-        // 定时按钮兼任倒计时显示：开启后直接看得到还剩多久，不用再点开面板确认
-        Text(this.sleepButtonText())
-          .fontSize(META_FONT_SIZE + 1)
-          .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-            ? this.colors.primary : this.colors.onSurfaceVariant)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 14, right: 14 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-            ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : this.colors.surfaceContainerHigh)
-          .onClick((): void => {
-            this.sleepPanelVisible = !this.sleepPanelVisible;
-          })
-
-        Blank()
-
-        Text('下一章')
-          .fontSize(META_FONT_SIZE + 1)
-          .fontColor(this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant))
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 12, right: 12 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .onClick((): void => {
-            if (this.controlsEnabled()) {
-              this.switchChapter(1);
-            }
-          })
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      // 定时选项做成内联展开而不是浮层：这里在 Scroll 里，浮层要再套一层 Stack，
-      // 而选项总共就四个，摊开比盖住正文更好用。
-      if (this.sleepPanelVisible) {
-        Row({ space: 8 }) {
-          Text('15 分')
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .layoutWeight(1)
-            .height(MD3_TOUCH_TARGET_MIN - 8)
-            .textAlign(TextAlign.Center)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.startSleepTimer(15);
-            })
-          Text('30 分')
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .layoutWeight(1)
-            .height(MD3_TOUCH_TARGET_MIN - 8)
-            .textAlign(TextAlign.Center)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.startSleepTimer(30);
-            })
-          Text('60 分')
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .layoutWeight(1)
-            .height(MD3_TOUCH_TARGET_MIN - 8)
-            .textAlign(TextAlign.Center)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.startSleepTimer(60);
-            })
-          Text('本章后停')
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.tertiary)
-            .layoutWeight(1)
-            .height(MD3_TOUCH_TARGET_MIN - 8)
-            .textAlign(TextAlign.Center)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.10))
-            .onClick((): void => {
-              this.startSleepAtChapterEnd();
-            })
-          if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
-            Text('取消')
-              .fontSize(META_FONT_SIZE)
-              .fontColor(this.colors.error)
-              .layoutWeight(1)
-              .height(MD3_TOUCH_TARGET_MIN - 8)
-              .textAlign(TextAlign.Center)
-              .borderRadius(MD3_RADIUS_MEDIUM)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-              .onClick((): void => {
-                this.cancelSleepTimer();
-                this.sleepPanelVisible = false;
-                ToastHelper.short('已取消定时关闭');
-              })
-          }
-        }
-        .width('100%')
-        .margin({ top: 6 })
-      }
-    }
-    .width('100%')
+    .padding({ left: 4, right: 4 })
   }
 
   /* ── 语速 / 音量 ── */
