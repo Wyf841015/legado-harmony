@@ -172,29 +172,38 @@ struct RssSourceEditPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      this.tabChips()
+    Navigation() {
+      Column() {
+        this.tabChips()
 
-      Scroll() {
-        Column() {
-          if (this.activeTab === 0) { this.basicCard() }
-          if (this.activeTab === 1) { this.discoverCard() }
-          if (this.activeTab === 2) { this.itemRuleCard() }
-          if (this.activeTab === 3) { this.contentRuleCard() }
-          Blank().height(HMOS_GAP_SECTION)
+        Scroll() {
+          Column() {
+            if (this.activeTab === 0) { this.basicCard() }
+            if (this.activeTab === 1) { this.discoverCard() }
+            if (this.activeTab === 2) { this.itemRuleCard() }
+            if (this.activeTab === 3) { this.contentRuleCard() }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.isNew ? '新建订阅源' : '编辑订阅源', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
   @Builder
@@ -219,22 +228,15 @@ struct RssSourceEditPage {
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 6 })
   }
 
+  /**
+   * 标题栏右侧内容（原自绘顶栏的右侧操作）。
+   *
+   * 自绘顶栏拿不到系统返回手势与标题动效，且 `.systemMaterial()` 挂在普通 Row 上
+   * 不生效（`Material inactive: out of scope`）；改由 Navigation 标题栏承载。
+   */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text(this.isNew ? '新建订阅源' : '编辑订阅源')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
+  navMenus() {
+    Row({ space: 8 }) {
       Text('更多')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -270,12 +272,9 @@ struct RssSourceEditPage {
           this.save();
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /* ─────────── 基本信息 ─────────── */

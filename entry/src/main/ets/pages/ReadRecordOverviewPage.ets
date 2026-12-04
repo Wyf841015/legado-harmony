@@ -18,7 +18,7 @@
 import { router } from '@kit.ArkUI';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
-  HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG } from '../theme/HmosTokens';
+  HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
 import { ReadRecordViewModel } from '../viewmodel/ReadRecordViewModel';
 import { DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
@@ -111,28 +111,15 @@ struct ReadRecordOverviewPage {
     return max;
   }
 
+  /**
+   * 标题栏右侧内容（原自绘顶栏的右侧操作）。
+   *
+   * 自绘顶栏拿不到系统返回手势与标题动效，且 `.systemMaterial()` 挂在普通 Row 上
+   * 不生效（`Material inactive: out of scope`）；改由 Navigation 标题栏承载。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'chevron_left', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(CIRCLE_BTN_SIZE)
-      .height(CIRCLE_BTN_SIZE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .accessibilityDescription('返回')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        router.back();
-      })
-
-      Text('阅读概览')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 12 })
-        .layoutWeight(1)
-
+  navMenus() {
+    Row({ space: 8 }) {
       Button('记录')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
@@ -143,12 +130,9 @@ struct ReadRecordOverviewPage {
           router.back();
         })
     }
-    .width('100%')
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    // 沉浸光感（HarmonyOS 7）：顶栏 ULTRA_THIN + 兜底底色（材质生效时底色被忽略）
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 汇总卡：三格横排 */
@@ -309,58 +293,67 @@ struct ReadRecordOverviewPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      if (this.vm.overviewLoading) {
-        Column() {
-          LoadingProgress()
-            .width(40)
-            .height(40)
-            .color(this.colors.primary)
-          Text('统计中…')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .margin({ top: 8 })
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-      } else if (this.errorText.length > 0) {
-        Column() {
-          Text('统计失败')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-          Text(this.errorText)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .margin({ top: 6 })
-            .textAlign(TextAlign.Center)
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .padding(PAGE_PADDING)
-        .justifyContent(FlexAlign.Center)
-      } else {
-        Scroll() {
+        if (this.vm.overviewLoading) {
           Column() {
-            this.summaryCard()
-            Column().height(HMOS_GAP_CARD)
-            this.heatmap()
-            Column().height(HMOS_GAP_CARD)
-            this.rankingCard()
+            LoadingProgress()
+              .width(40)
+              .height(40)
+              .color(this.colors.primary)
+            Text('统计中…')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 8 })
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 24 })
+          .justifyContent(FlexAlign.Center)
+        } else if (this.errorText.length > 0) {
+          Column() {
+            Text('统计失败')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+            Text(this.errorText)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 6 })
+              .textAlign(TextAlign.Center)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .padding(PAGE_PADDING)
+          .justifyContent(FlexAlign.Center)
+        } else {
+          Scroll() {
+            Column() {
+              this.summaryCard()
+              Column().height(HMOS_GAP_CARD)
+              this.heatmap()
+              Column().height(HMOS_GAP_CARD)
+              this.rankingCard()
+            }
+            .width('100%')
+            .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 24 })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('阅读概览', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }

@@ -263,24 +263,15 @@ struct BookGroupPage {
     }
   }
 
+  /**
+   * 标题栏右侧内容（原自绘顶栏的右侧操作）。
+   *
+   * 自绘顶栏拿不到系统返回手势与标题动效，且 `.systemMaterial()` 挂在普通 Row 上
+   * 不生效（`Material inactive: out of scope`）；改由 Navigation 标题栏承载。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Text('书架分组')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontColor(this.colors.onSurface)
-        .layoutWeight(1)
-        .margin({ left: 8 })
+  navMenus() {
+    Row({ space: 8 }) {
       Text('标签规则')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
@@ -291,12 +282,9 @@ struct BookGroupPage {
           router.pushUrl({ url: 'pages/HighlightGroupRulePage' });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder
@@ -408,114 +396,123 @@ struct BookGroupPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      Scroll() {
-        Column() {
-          // 新建
+    Navigation() {
+      Column() {
+        Scroll() {
           Column() {
-            Text('新建分组')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.tertiary)
+            // 新建
+            Column() {
+              Text('新建分组')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.tertiary)
+                .width('100%')
+                .margin({ bottom: 8 })
+              Row() {
+                TextInput({ text: this.newName, placeholder: '分组名，如 玄幻小说' })
+                  .height(40)
+                  .layoutWeight(1)
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .onChange((v: string): void => {
+                    this.newName = v;
+                  })
+                Button('新建')
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
+                  .height(38)
+                  .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                  .margin({ left: 8 })
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                  .onClick((): void => {
+                    this.createGroup();
+                  })
+              }
               .width('100%')
-              .margin({ bottom: 8 })
-            Row() {
-              TextInput({ text: this.newName, placeholder: '分组名，如 玄幻小说' })
-                .height(40)
-                .layoutWeight(1)
-                .fontSize(HMOS_FONT_BODY_S)
-                .onChange((v: string): void => {
-                  this.newName = v;
-                })
-              Button('新建')
-                .buttonStyle(ButtonStyleMode.EMPHASIZED)
-                .height(38)
-                .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .margin({ left: 8 })
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
-                  this.createGroup();
-                })
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
-            .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .padding(HMOS_GAP_CARD)
-          .borderRadius(HMOS_RADIUS_CARD)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .alignItems(HorizontalAlign.Start)
+            .padding(HMOS_GAP_CARD)
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .alignItems(HorizontalAlign.Start)
 
-          // 自动分组
-          Column() {
-            Text('按标签规则自动分组')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.tertiary)
-              .width('100%')
-              .margin({ bottom: 6 })
-            Text('把「标签分组规则」应用到全库：命中的书追加对应分组位，'
-              + '手动归的组不受影响（只增不减）。规则里写了新分组名会自动建组。')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .lineHeight(18)
-            Button(this.busy ? '处理中…' : '立即应用')
-              .buttonStyle(ButtonStyleMode.EMPHASIZED)
-              .height(38)
-              .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .width('100%')
-              .margin({ top: 10 })
-              .enabled(!this.busy)
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => {
-                this.applyTagRules();
-              })
-          }
-          .width('100%')
-          .padding(HMOS_GAP_CARD)
-          .margin({ top: HMOS_GAP_CARD })
-          .borderRadius(HMOS_RADIUS_CARD)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .alignItems(HorizontalAlign.Start)
-
-          // 列表
-          Column() {
-            Text(this.counts)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .margin({ bottom: 6 })
-            if (this.groups.length === 0) {
-              Text('还没有自定义分组。上面建一个，或者在「标签规则」里定规则后回来点「立即应用」。')
+            // 自动分组
+            Column() {
+              Text('按标签规则自动分组')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.tertiary)
+                .width('100%')
+                .margin({ bottom: 6 })
+              Text('把「标签分组规则」应用到全库：命中的书追加对应分组位，'
+                + '手动归的组不受影响（只增不减）。规则里写了新分组名会自动建组。')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.onSurfaceVariant)
                 .width('100%')
                 .lineHeight(18)
-            } else {
-              ForEach(this.groups, (group: BookGroup) => {
-                this.groupRow(group)
-              }, (group: BookGroup) => `g-${group.groupId}`)
+              Button(this.busy ? '处理中…' : '立即应用')
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
+                .height(38)
+                .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                .width('100%')
+                .margin({ top: 10 })
+                .enabled(!this.busy)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => {
+                  this.applyTagRules();
+                })
             }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .margin({ top: HMOS_GAP_CARD })
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .alignItems(HorizontalAlign.Start)
+
+            // 列表
+            Column() {
+              Text(this.counts)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ bottom: 6 })
+              if (this.groups.length === 0) {
+                Text('还没有自定义分组。上面建一个，或者在「标签规则」里定规则后回来点「立即应用」。')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .width('100%')
+                  .lineHeight(18)
+              } else {
+                ForEach(this.groups, (group: BookGroup) => {
+                  this.groupRow(group)
+                }, (group: BookGroup) => `g-${group.groupId}`)
+              }
+            }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .margin({ top: HMOS_GAP_CARD })
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .alignItems(HorizontalAlign.Start)
+
+            Blank().height(HMOS_GAP_SECTION)
           }
           .width('100%')
-          .padding(HMOS_GAP_CARD)
-          .margin({ top: HMOS_GAP_CARD })
-          .borderRadius(HMOS_RADIUS_CARD)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .alignItems(HorizontalAlign.Start)
-
-          Blank().height(HMOS_GAP_SECTION)
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Auto)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('书架分组', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }
