@@ -2587,6 +2587,7 @@ export struct ReaderPage {
           .margin({ left: 10 })
           .enabled(!this.translating)
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.retranslateChapter().catch((e: Error) => {
               this.translateTip = `重新翻译失败：${e.message}`;

@@ -842,6 +842,7 @@ struct ReplaceRulePage {
           .textAlign(TextAlign.Center)
           .borderRadius(15)
           .backgroundColor(this.colors.surfaceContainerHigh)
+          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.renamingGroup = '';
             this.renameInput = '';
@@ -873,6 +874,7 @@ struct ReplaceRulePage {
       .textAlign(TextAlign.Center)
       .borderRadius(15)
       .backgroundColor(this.vm.activeGroup === group ? this.colors.primary : this.colors.surfaceContainerHigh)
+      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .onClick((): void => {
         this.vm.setActiveGroup(group);
       })

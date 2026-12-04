@@ -416,6 +416,7 @@ struct RssSourceManagePage {
             .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(this.groupFilter === name ? this.colors.primary
               : this.colors.surfaceContainerHigh)
+            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .onClick((): void => {
               this.applyGroupFilter(name);
             })
@@ -427,6 +428,7 @@ struct RssSourceManagePage {
           .padding({ left: 12, right: 12 })
           .borderRadius(HMOS_RADIUS_FULL)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.groupOldName = '';
             this.groupNewName = '';
@@ -506,6 +508,7 @@ struct RssSourceManagePage {
       .padding({ left: 12, right: 12 })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .onClick(action)
   }
 
@@ -748,6 +751,7 @@ struct RssSourceManagePage {
               .borderRadius(HMOS_RADIUS_BUTTON)
               .backgroundColor(this.colors.primary)
               .margin({ left: 8 })
+              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .onClick((): void => {
                 const from: string = this.groupOldName;
                 const to: string = this.groupNewName.trim();

@@ -228,6 +228,7 @@ struct BookReadConfigPage {
             .backgroundColor(current === values[i] ? this.colors.primary
               : this.colors.surfaceContainerHigh)
             .margin({ right: 6, bottom: 6 })
+            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .onClick((): void => {
               if (which === 1) {
                 this.cfg.playMode = values[i];

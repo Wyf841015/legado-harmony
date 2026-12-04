@@ -418,6 +418,7 @@ struct BookLorePage {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Center)
+        .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .onClick((): void => {
           this.activeTab = t.key;
         })

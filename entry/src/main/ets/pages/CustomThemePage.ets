@@ -659,6 +659,7 @@ struct CustomThemePage {
           .height(32)
           .backgroundColor(this.colors.primary)
           .fontColor(this.colors.onPrimary)
+          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.pickBackgroundImage().catch((raw: ESObject): void => {
               ToastHelper.short(`选图失败：${raw}`);
@@ -671,6 +672,7 @@ struct CustomThemePage {
             .margin({ left: 8 })
             .backgroundColor(this.colors.surfaceContainerHigh)
             .fontColor(this.colors.onSurface)
+            .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .onClick((): void => {
               this.clearBackgroundImage().catch((raw: ESObject): void => {
                 ToastHelper.short(`清除失败：${raw}`);

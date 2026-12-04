@@ -467,6 +467,7 @@ struct BackupPage {
                   .height(40)
                   .padding({ left: 10, right: 10 })
                   .textAlign(TextAlign.Center)
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .onClick((): void => { this.wdPasswordVisible = !this.wdPasswordVisible; })
               }.width('100%').margin({ top: 8 })
               TextInput({ text: this.vm.wdRemoteDir, placeholder: '远端目录（默认 backup）' })

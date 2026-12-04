@@ -425,6 +425,7 @@ export struct DiscoveryPage {
       .margin({ right: 8, bottom: 6 })
       .borderRadius(HMOS_RADIUS_TAG)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+      .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .onClick((): void => {
         this.openKind(row, kind);
       })

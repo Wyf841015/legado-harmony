@@ -21,9 +21,8 @@ import {
   effectToStyle, styleDisplayColor,
 } from '../core/MarkingModels';
 import {
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
-} from '../theme/HmosTokens';
+  HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN
+} from '../theme/HmosTokens';;
 
 /** 全局色板缓存键（与 BottomSheet / 各页面保持一致） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -216,6 +215,7 @@ export struct MarkingSheet {
                 .height(30)
                 .padding({ left: 10, right: 10 })
                 .borderRadius(15)
+                .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .onClick(() => {
                   this.onEffect(e);
                 })

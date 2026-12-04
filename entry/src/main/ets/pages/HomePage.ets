@@ -786,6 +786,7 @@ export struct HomePage {
           .borderRadius(HMOS_RADIUS_BUTTON)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
           .enabled(!this.backupBusy)
+          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.showBackupSheet = true;
           })
@@ -799,6 +800,7 @@ export struct HomePage {
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
           .margin({ left: 8 })
           .enabled(!this.backupBusy)
+          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             this.showRestoreSheet = true;
           })

@@ -1178,6 +1178,7 @@ struct OnlineImportPage {
           .height(30)
           .borderRadius(HMOS_RADIUS_BUTTON)
           .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
             router.pushUrl({ url: this.targetPage }).catch((): void => {});
           })

@@ -287,6 +287,7 @@ struct VideoPlayPage {
       .borderRadius(HMOS_RADIUS_TAG)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
       .margin({ right: 8 })
+      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .onClick(action)
   }
 

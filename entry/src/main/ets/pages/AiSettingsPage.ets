@@ -818,6 +818,7 @@ struct AiSettingsPage {
                 .textAlign(TextAlign.Center)
                 .borderRadius(HMOS_RADIUS_BUTTON)
                 .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+                .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .onClick((): void => {
                   this.testConnection();
                 })
@@ -830,6 +831,7 @@ struct AiSettingsPage {
                 .borderRadius(HMOS_RADIUS_BUTTON)
                 .backgroundColor(this.colors.primary)
                 .margin({ left: 8 })
+                .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .onClick((): void => {
                   this.syncModels();
                 })
