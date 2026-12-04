@@ -30,6 +30,7 @@ import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/Loca
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { FileUtils } from '../utils/FileUtils';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -421,6 +422,9 @@ struct ImportLocalPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Navigation() {
       Column() {
@@ -459,6 +463,7 @@ struct ImportLocalPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.background)
+      .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
     }
     .hideTitleBar(false)
     .title('导入本地书籍', {

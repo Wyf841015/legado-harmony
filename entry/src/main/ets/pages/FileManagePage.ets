@@ -12,6 +12,7 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { FileUtils } from '../utils/FileUtils';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_DISPLAY_S, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
@@ -59,6 +60,9 @@ struct FileManagePage {
     }
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Stack() {
       Navigation() {
@@ -91,6 +95,7 @@ struct FileManagePage {
         .width('100%')
         .height('100%')
         .backgroundColor(this.colors.background)
+        .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
       }
       .hideTitleBar(false)
       .title('文件管理', {
