@@ -326,6 +326,9 @@ export class SanitizedAloudListener implements ReadAloudListener {
     const mapped: MediaPlaybackState = state === ReadAloudState.PLAYING
       ? MediaPlaybackState.PLAYING
       : (state === ReadAloudState.PAUSED ? MediaPlaybackState.PAUSED : MediaPlaybackState.STOPPED);
+    // 记下来：位置变化时（onPositionChanged）要用同一个状态去推 elapsedTime，
+    // 否则会拿默认的 PAUSED 把正在播的状态盖掉。
+    this.mappedState = mapped;
     // activeItemId = 当前章在队列里的下标，系统据此知道「上一章/下一章」往哪跳
     MediaSessionBridge.shared()
       .setState(mapped, this.positionProvider(), this.speedOf(), this.chapterOf()).catch((): void => {
@@ -345,6 +348,13 @@ export class SanitizedAloudListener implements ReadAloudListener {
   private assetIdProvider: () => string;
   /** 上次推给系统的章节标题（判重） */
   private lastChapterTitle: string = '';
+  /** 最近一次映射出的播放状态（位置推送时复用） */
+  private mappedState: MediaPlaybackState = MediaPlaybackState.PAUSED;
+
+  /** 内部监听器当前映射出的播放状态（供位置推送复用） */
+  private stateOfInner(): MediaPlaybackState {
+    return this.mappedState;
+  }
 
   /** 当前章下标（未注入返回 -1，调用方据此跳过 activeItemId） */
   private chapterOf(): number {
@@ -363,6 +373,15 @@ export class SanitizedAloudListener implements ReadAloudListener {
     //
     // 不能只靠页面推：朗读在后台跑，用户回书架后播放页已销毁，那时切章
     // （自动播下一章、或按实况窗的下一章）卡片标题会一直停在旧章节名。
+    // 位置变了就推一次播放状态 —— `position.elapsedTime` + `updateTime` 是
+    // 系统据以推算「当前时间」的唯一依据。只在状态切换时推的话，卡片上的
+    // 时间会一直停在起播那一刻。
+    if (position.isValid()) {
+      MediaSessionBridge.shared()
+        .setState(this.stateOfInner(), this.positionProvider(), this.speedOf(), this.chapterOf())
+        .catch((): void => {
+        });
+    }
     if (position.chapterIndex >= 0 && position.chapterTitle !== this.lastChapterTitle) {
       this.lastChapterTitle = position.chapterTitle;
       const book: string = this.bookNameProvider();
@@ -384,6 +403,18 @@ export class SanitizedAloudListener implements ReadAloudListener {
     this.inner.onChapterEndCb(chapterIndex);
   }
 }
+
+/**
+ * 快进/快退的放大系数。
+ *
+ * 系统卡片的快进快退固定按 15 秒算，但朗读的段平均只有 3 秒左右，15 秒只
+ * 对应 4-5 句 —— 小说跳几句等于没跳。放 4 倍后一次约 60 秒、20 段上下，
+ * 听感上才是一次真正的"往前拨"。
+ */
+const SKIP_SCALE: number = 4;
+
+/** 快进/快退至少跨这么多段（章很短时也要看得出变化） */
+const MIN_SKIP_SEGMENTS: number = 6;
 
 /**
  * 中文 TTS 正常语速下每秒朗读的字数。
@@ -585,9 +616,16 @@ export class ReadAloudSession {
     if (totalMs <= 0) {
       return 1;
     }
+    // 系统给的 15 秒直接换算只有 4-5 段（章内每段约 3 秒），小说里就是两三句
+    // 话，跳过去上下文还连着，听感上等于没跳。乘一个放大系数，让一次快进
+    // 覆盖约一章的 1/10，才明显听得出位置变了。
     const perSegMs: number = totalMs / segCount;
-    const steps: number = Math.round((seconds * 1000) / perSegMs);
-    return steps < 1 ? 1 : steps;
+    const raw: number = ((seconds * SKIP_SCALE) * 1000) / perSegMs;
+    const steps: number = Math.round(raw);
+    if (steps < MIN_SKIP_SEGMENTS) {
+      return MIN_SKIP_SEGMENTS;
+    }
+    return steps;
   }
 
   /** 倍速（异常值退回 1.0，避免除零） */

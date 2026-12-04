@@ -1084,7 +1084,8 @@ export struct ReadAloudPage {
       }
       const steps: number = live.segmentsForSeconds(seconds);
       const nextIndex: number = live.currentIndex() + steps;
-      console.info('[ReadAloudPage] fastForward ' + `${seconds}` + 's → +' + `${steps}` + '段');
+      console.info('[ReadAloudPage] fastForward ' + `${seconds}` + 's → +' + `${steps}` + '段'
+        + '（' + `${live.currentIndex()}` + '→' + `${live.currentIndex() + steps}` + '）');
       if (nextIndex >= live.segmentCount()) {
         // 冲到本章末尾 → 交给"下一章"，别静默什么都不做
         live.switchChapter(1).catch((raw: ESObject): void => {
@@ -1109,7 +1110,8 @@ export struct ReadAloudPage {
       }
       const steps: number = live.segmentsForSeconds(seconds);
       const prevIndex: number = live.currentIndex() - steps;
-      console.info('[ReadAloudPage] rewind ' + `${seconds}` + 's → -' + `${steps}` + '段');
+      console.info('[ReadAloudPage] rewind ' + `${seconds}` + 's → -' + `${steps}` + '段'
+        + '（' + `${live.currentIndex()}` + '→' + `${live.currentIndex() - steps}` + '）');
       if (prevIndex < 0) {
         // 退过本章开头 → 交给"上一章"
         live.switchChapter(-1).catch((raw: ESObject): void => {
