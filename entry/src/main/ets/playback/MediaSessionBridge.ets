@@ -94,7 +94,7 @@ export class MediaSessionBridge {
 
   private session: avSession.AVSession | null = null;
   private errorText: string = '';
-  private ffCb: (() => void) | null = null;
+  private ffCb: ((time?: number) => void) | null = null;
   /** 本章估算时长（给进度条） */
   private durationMs: number = 0;
   private lastState: MediaPlaybackState = MediaPlaybackState.STOPPED;
@@ -103,15 +103,17 @@ export class MediaSessionBridge {
   private lastActiveItem: number | undefined = undefined;
   private coverCacheUrl: string = '';
   private coverCache: image.PixelMap | null = null;
-  private rewCb: (() => void) | null = null;
+  /** 最近一次成功解出的封面（会话层补推元数据时复用） */
+  private lastCover: image.PixelMap | null = null;
+  private rewCb: ((time?: number) => void) | null = null;
   /** 已设入系统队列的章节数（0 = 未设） */
   private queueSize: number = 0;
   /** 已注册的回调（destroy 时按引用注销，避免残留回调打到已销毁的会话） */
-  private playCb: ((info: avSession.CommandInfo) => void) | null = null;
+  private playCb: (() => void) | null = null;
   private pauseCb: (() => void) | null = null;
   private stopCb: (() => void) | null = null;
-  private nextCb: ((info: avSession.CommandInfo) => void) | null = null;
-  private prevCb: ((info: avSession.CommandInfo) => void) | null = null;
+  private nextCb: (() => void) | null = null;
+  private prevCb: (() => void) | null = null;
   /**
    * 是否已申请到长时任务。
    *
@@ -193,18 +195,22 @@ export class MediaSessionBridge {
     this.prevCb = (): void => {
       hooks.onPrevious();
     };
-    this.ffCb = (): void => {
+    this.ffCb = (time?: number): void => {
       hooks.onFastForward();
     };
-    this.rewCb = (): void => {
+    this.rewCb = (time?: number): void => {
       hooks.onRewind();
     };
     try {
-      session.onPlay(this.playCb);
+      // 全部用事件式 on('xxx')，**不要**用 onPlay / onPlayNext 这类快捷方法。
+      // lxmusic-harmony 的播控全部走事件式；快捷方法和 setMediaCenterControlType
+      // 声明出来的控件对不上，点击不会回调到应用。
+      session.on('play', this.playCb);
       session.on('pause', this.pauseCb);
       session.on('stop', this.stopCb);
-      session.onPlayNext(this.nextCb);
-      session.onPlayPrevious(this.prevCb);
+      session.on('playNext', this.nextCb);
+      session.on('playPrevious', this.prevCb);
+      // fastForward / rewind 回调带 time 参数，签名必须收下
       session.on('fastForward', this.ffCb);
       session.on('rewind', this.rewCb);
     } catch (raw) {
@@ -216,7 +222,7 @@ export class MediaSessionBridge {
   private unbindHooks(session: avSession.AVSession): void {
     try {
       if (this.playCb !== null) {
-        session.offPlay(this.playCb);
+        session.off('play', this.playCb);
       }
       if (this.pauseCb !== null) {
         session.off('pause', this.pauseCb);
@@ -225,10 +231,10 @@ export class MediaSessionBridge {
         session.off('stop', this.stopCb);
       }
       if (this.nextCb !== null) {
-        session.offPlayNext(this.nextCb);
+        session.off('playNext', this.nextCb);
       }
       if (this.prevCb !== null) {
-        session.offPlayPrevious(this.prevCb);
+        session.off('playPrevious', this.prevCb);
       }
       if (this.ffCb !== null) {
         session.off('fastForward', this.ffCb);
@@ -321,8 +327,13 @@ export class MediaSessionBridge {
     // 队列/播放列表形态用 avQueueImage），只填一个会出现「有的地方有图
     // 有的地方没有」。
     if (cover !== undefined && cover !== null) {
-      metadata.mediaImage = cover;
-      metadata.avQueueImage = cover;
+      this.lastCover = cover;
+    }
+    // 会话层（页面销毁后仍在跑）补推元数据时拿不到封面，复用上一次解好的图，
+    // 否则切章会把卡片上的封面顶掉变成灰块。
+    if (this.lastCover !== null) {
+      metadata.mediaImage = this.lastCover;
+      metadata.avQueueImage = this.lastCover;
     }
     try {
       await session.setAVMetadata(metadata);

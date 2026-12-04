@@ -303,12 +303,17 @@ export class SanitizedAloudListener implements ReadAloudListener {
 
   constructor(inner: PageAloudListener, configOf: () => TtsEngineConfig | null,
     speedProvider?: () => number, chapterProvider?: () => number,
-    positionProvider?: () => number) {
+    positionProvider?: () => number, bookNameProvider?: () => string,
+    durationProvider?: () => number, assetIdProvider?: () => string) {
     this.inner = inner;
     this.configOf = configOf;
     this.speedProvider = speedProvider === undefined ? (): number => 1.0 : speedProvider;
     this.chapterProvider = chapterProvider === undefined ? (): number => -1 : chapterProvider;
     this.positionProvider = positionProvider === undefined ? (): number => 0 : positionProvider;
+    this.bookNameProvider = bookNameProvider === undefined ? (): string => '' : bookNameProvider;
+    this.durationProvider = durationProvider === undefined ? (): number => 0 : durationProvider;
+    this.assetIdProvider = assetIdProvider === undefined
+      ? (): string => 'legado-unknown-book' : assetIdProvider;
   }
 
   onStateChanged(state: ReadAloudState): void {
@@ -328,6 +333,19 @@ export class SanitizedAloudListener implements ReadAloudListener {
     });
   }
 
+  /**
+   * 会话层推元数据要用的三个值。
+   *
+   * 用基础类型 provider 而不是 `() => ReadAloudSession`：这个类定义在
+   * `ReadAloudSession` 之前，引用后者是前向引用，ArkTS 编译器不认
+   * （报 No overload matches this call）。
+   */
+  private bookNameProvider: () => string;
+  private durationProvider: () => number;
+  private assetIdProvider: () => string;
+  /** 上次推给系统的章节标题（判重） */
+  private lastChapterTitle: string = '';
+
   /** 当前章下标（未注入返回 -1，调用方据此跳过 activeItemId） */
   private chapterOf(): number {
     return this.chapterProvider();
@@ -341,6 +359,21 @@ export class SanitizedAloudListener implements ReadAloudListener {
 
   onPositionChanged(position: ReadAloudPosition): void {
     this.inner.onPositionCb(position);
+    // 章节变了就更新系统卡片的标题。
+    //
+    // 不能只靠页面推：朗读在后台跑，用户回书架后播放页已销毁，那时切章
+    // （自动播下一章、或按实况窗的下一章）卡片标题会一直停在旧章节名。
+    if (position.chapterIndex >= 0 && position.chapterTitle !== this.lastChapterTitle) {
+      this.lastChapterTitle = position.chapterTitle;
+      const book: string = this.bookNameProvider();
+      const durationMs: number = this.durationProvider();
+      const assetId: string = this.assetIdProvider();
+      MediaSessionBridge.shared()
+        .setMetadata(assetId, book, position.chapterTitle, null, durationMs)
+        .catch((): void => {
+        });
+      MediaSessionBridge.shared().updateDuration(durationMs);
+    }
   }
 
   onError(message: string): void {
@@ -885,7 +918,9 @@ export class ReadAloudSession {
       ctrl.setListener(new SanitizedAloudListener(listener, (): TtsEngineConfig | null => {
         return this.engine;
       }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex(),
-      (): number => this.estimatedPositionMs()));
+      (): number => this.estimatedPositionMs(),
+      (): string => this.vm.bookName, (): number => this.estimatedDurationMs(),
+      (): string => this.bookUrl.length > 0 ? this.bookUrl : 'legado-unknown-book'));
     }
   }
 
@@ -993,7 +1028,9 @@ export class ReadAloudSession {
     ctrl.setListener(new SanitizedAloudListener(this.listener, (): TtsEngineConfig | null => {
       return this.engine;
     }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex(),
-      (): number => this.estimatedPositionMs()));
+      (): number => this.estimatedPositionMs(),
+      (): string => this.vm.bookName, (): number => this.estimatedDurationMs(),
+      (): string => this.bookUrl.length > 0 ? this.bookUrl : 'legado-unknown-book'));
     // 正文里的角色标记（默认 <<张三（男青年）>>）不念出来：剥掉再送 TTS
     ctrl.setSpeakText((raw: string): string => this.speakText(raw));
     // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）
