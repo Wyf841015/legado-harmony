@@ -937,7 +937,23 @@ export class ReadBookViewModel {
   }
 
   /** 清空状态（重开前的复位） */
+  /**
+   * 当前 chapterIndex 是否来自一次**成功的**章节加载。
+   *
+   * 为什么需要它：`resetAll()` 会把 chapterIndex 清成 0，随后 `loadChapter`
+   * 才把它改成真实章节。如果这一章因为书源失效/断网/正文为空而加载失败，
+   * chapterIndex 就一直停在 0 —— 此时退出阅读页，`saveProgress` 会把 0
+   * 写进库，**覆盖掉上一次的正确进度**。下次进书就永远回到第 1 章。
+   *
+   * 现场证据（books 表）：某本书 `durChapterIndex = 0` 而
+   * `durChapterTitle = 第五十九章 ...`。因为 `updateReadProgress` 只写
+   * index/pos/time、不写 title（title 只在变化时整行更新），所以索引被 0
+   * 覆盖了、标题还留着旧值 —— 这两列不一致就是覆盖发生的指纹。
+   */
+  private progressValid: boolean = false;
+
   private resetAll(): void {
+    this.progressValid = false;
     this.book = null;
     this.bookUrl = '';
     this.bookName = '';
@@ -1038,8 +1054,11 @@ export class ReadBookViewModel {
       const processed: ParagraphText | null = this.produceParagraphs(chapter, raw);
       this.mark('7c:paragraphs=' + (processed === null ? -1 : processed.indented.length));
       if (processed === null) {
+        // 正文为空也算「定位成功」：章节本身是对的，只是没内容。
+        // 进度要如实记到这一章，不能留在 0。
         this.chapterIndex = target;
         this.chapterTitle = chapter.title;
+        this.progressValid = true;
         this.paragraphs = [];
         this.chapterCharCount = 0;
         this.durChapterPos = 0;
@@ -1052,6 +1071,7 @@ export class ReadBookViewModel {
       }
       this.chapterIndex = target;
       this.chapterTitle = this.displayTitleOf(chapter);
+      this.progressValid = true;
       this.durChapterPos = restorePos
         ? clampNumber(this.pendingRestorePos >= 0 ? this.pendingRestorePos : this.durChapterPos,
           0, processed.charCount)
@@ -2065,6 +2085,11 @@ export class ReadBookViewModel {
   async saveProgress(force: boolean): Promise<void> {
     const book = this.book;
     if (book === null || this.chapterCount === 0) {
+      return;
+    }
+    // 没有一次成功的章节加载 → chapterIndex 还是 resetAll 留下的 0。
+    // 这时候写库等于用「第 1 章」覆盖用户真实的阅读位置，宁可这次不存。
+    if (!this.progressValid) {
       return;
     }
     const now: number = Date.now();
