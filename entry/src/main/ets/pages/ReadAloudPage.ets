@@ -1137,6 +1137,15 @@ export struct ReadAloudPage {
     this.toastSessionError(session);
   }
 
+  /** 当前引擎名（引擎入口行显示用；没配引擎时给占位而不是空白） */
+  private currentEngineName(): string {
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine === null || engine.name.length === 0) {
+      return '未配置';
+    }
+    return engine.name;
+  }
+
   /** 去引擎设置页 */
   private openEngineSettings(): void {
     router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((raw: ESObject): void => {
@@ -1370,18 +1379,33 @@ export struct ReadAloudPage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
   }
 
-  /** 从朗读页回到阅读页同一章 */
+  /**
+   * 返回书籍（回到阅读页）。
+   *
+   * 用 `router.back()`，而不是 pushUrl 一个新的 ReaderPage。
+   *
+   * 朗读页本来就是从阅读页 push 上来的（`ReaderPage.openReadAloud`），
+   * 再 push 一个 ReaderPage 会叠出第二个阅读页实例 —— 返回要按两次、
+   * 整本书重新加载、原来读到的那一页也丢了。之前「点返回书籍出错」就是这么来的。
+   *
+   * 兜底：栈里确实没有上一页时（比如以后从通知栏直接进朗读页）才 push 新的。
+   */
   private openBookForRead(): void {
     if (this.bookUrl.length === 0) {
       return;
     }
     const chapter: number = this.startChapter;
     this.shutdown();
+    // 注意：router.getLength() 返回的是 string（鸿蒙这个 API 的类型如此），要先转数字
+    if (Number(router.getLength()) > 1) {
+      router.back();
+      return;
+    }
     router.pushUrl({
       url: 'pages/ReaderPage',
       params: { bookUrl: this.bookUrl, chapterIndex: chapter, chapterTitle: this.chapterTitle }
     }).catch((raw: ESObject): void => {
-      ToastHelper.short('打开阅读失败: ' + `${raw}`);
+      ToastHelper.short('打开阅读失败: ' + TtsEngineStore.reasonOf(raw));
     });
   }
 
@@ -1769,19 +1793,31 @@ export struct ReadAloudPage {
   @Builder
   engineSection() {
     Column() {
-      DropDownMenu({
-        label: '朗读引擎',
-        groups: this.engineMenuGroups(),
-        selectedIds: this.engineMenuSelectedIds(),
-        multiSelect: false,
-        expanded: $engineMenuExpanded,
-        colors: this.colors,
-        showReset: false,
-        onSelect: (e: DropDownSelectEvent): void => {
-          this.onEngineSelect(e);
-        },
+      // 朗读引擎：整行可点，进引擎设置页。
+      //
+      // 原来这里是个下拉菜单，只能在已配置的引擎之间切换，而引擎的增删改都在
+      // 设置页（TtsEnginePage）—— 两处都能「选引擎」，用户在播放页切完还得再
+      // 去设置页管理，是分裂的。现在播放页只负责显示「当前用哪个」，管理统一走设置页。
+      Row() {
+        Text('朗读引擎')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+        Blank()
+        Text(this.currentEngineName())
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .textAlign(TextAlign.End)
+          .layoutWeight(1)
+          .margin({ right: 4 })
+        HIcon({ name: 'chevron_right', iconSize: 18, color: this.secondaryTextColor() })
+      }
+      .width('100%')
+      .height(MD3_TOUCH_TARGET_MIN)
+      .onClick((): void => {
+        this.openEngineSettings();
       })
-        .width('100%')
 
       if (this.voices.length > 0) {
         Column() {
