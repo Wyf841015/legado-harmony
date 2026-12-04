@@ -686,6 +686,16 @@ export class NoopSearchListener implements SearchListener {
 @Observed
 export class SearchViewModel {
 
+  /**
+   * UI 刷新节流：每结束多少个源才把 sources/results 整体交给 @Observed 一次。
+   *
+   * 原来每源结束都 `slice()` 两个数组，全扫几千源时会产生几千次 ArkUI 整表重建，
+   * 真机上表现为主线程被连续占用超过 6s 后被系统杀掉（THREAD_BLOCK_6S）。
+   * 与在线体检的 ONLINE_LINE_FLUSH_EVERY 同款做法：攒够一批再提交，收尾强制 flush。
+   * listener 的逐源快照仍然每源一次，逐步返回的语义与单测契约不变。
+   */
+  static readonly UI_FLUSH_EVERY: number = 12;
+
   /* ── 注入的依赖 ── */
 
   private sourceRepository: BookSourceRepository | null = null;
@@ -755,6 +765,8 @@ export class SearchViewModel {
   private lastSummary: SearchSummary = new SearchSummary();
   /** 本轮使用的信号量（每轮重建，保证峰值统计只反映本轮） */
   private sem: Semaphore = new Semaphore(SEARCH_DEFAULT_CONCURRENCY);
+  /** 距上次把 sources/results 交给 @Observed 以来结束的源数（UI 批量刷新节流） */
+  private sinceUiFlush: number = 0;
 
   constructor(sourceRepository: BookSourceRepository | null = null,
     bookRepository: BookRepository | null = null) {
@@ -1022,6 +1034,8 @@ export class SearchViewModel {
     this.runningSources = 0;
     const finalState: number = this.cancelRequested ? SearchState.CANCELLED : SearchState.FINISHED;
     this.setState(finalState);
+    // 收尾强制把攒在缓冲里的最后一批结果交给 UI（节流可能导致最后 <12 个源没提交）
+    this.flushUiArrays();
     this.lastSummary = this.buildSummary(finalState);
     await this.saveKeyword(word);
     this.notifyFinished();
@@ -1035,6 +1049,7 @@ export class SearchViewModel {
     }
     this.cancelRequested = true;
     this.setState(SearchState.CANCELLED);
+    this.flushUiArrays();
     this.publishResults();
   }
 
@@ -1073,8 +1088,9 @@ export class SearchViewModel {
     }
 
     row.status = SearchSourceStatus.RUNNING;
-    this.recount();
-    this.publishSources();
+    // 进入 RUNNING 不 recount / 不 slice sources：两者全表 O(n) 在每个源起跑时都会
+    // 退化成 O(n²)，是主线程卡死热点。row 是原地修改对象，批量提交时会一并带到 UI；
+    // runningSources 在 flush 时由 recount() 精确对账。
 
     const started: number = Date.now();
     let resp: SearchResponse;
@@ -1404,6 +1420,8 @@ export class SearchViewModel {
       if (book.origin.length > 0) {
         this.shelfSourceKeys.add(shelfKeyOf(book.origin, book.bookUrl));
       }
+      // 单次操作：立即提交，让「已在书架」徽标马上刷新
+      this.flushUiArrays();
       this.publishResults();
       return true;
     } catch (raw) {
@@ -1488,6 +1506,7 @@ export class SearchViewModel {
     this.rawBooks = new Map<string, SearchBook>();
     this.cellIndex = new Map<string, number>();
     this.rawBookCount = 0;
+    this.sinceUiFlush = 0;
     this.lastSummary = new SearchSummary();
   }
 
@@ -1513,11 +1532,21 @@ export class SearchViewModel {
         this.failedSources.push(row.name);
       }
     }
-    this.recount();
-    this.publishSources();
+    // finished 每源增量更新（O(1)）：快照 snapshot.finished 每源要精确，
+    // 而 recount() 全表 O(n) 在取消时几千源密集结算会退化成 O(n²) CPU 热点。
+    // running / 成功失败等计数在 flush 时由 recount() 精确对账（收尾/取消必 flush）。
+    this.finishedSources = this.finishedSources + 1;
+    // 列表不再每源 slice / 全表 recount：全扫几千源时每源整表重建 + O(n) 计数
+    // 会卡死主线程。攒够 UI_FLUSH_EVERY 个源才对账 + 提交一次；收尾/取消强制 flush。
+    this.sinceUiFlush = this.sinceUiFlush + 1;
+    if (this.sinceUiFlush >= SearchViewModel.UI_FLUSH_EVERY) {
+      this.recount();
+      this.flushUiArrays();
+    }
     if (this.listener !== null) {
       this.listener.onSourceSettled(row);
     }
+    // 快照仍每源推一次（逐步返回语义 + 单测断言），只是不再附带数组 slice
     this.publishResults();
   }
 
@@ -1557,14 +1586,34 @@ export class SearchViewModel {
     this.failedSources = failedNames;
   }
 
-  /** 通知进度行变化（数组整体替换，否则 @Observed 看不到） */
+  /**
+   * 批量把 sources/results 交给 @Observed。
+   *
+   * 两个数组的元素都是原地修改的（row.status / cell.absorb），ArkUI 只有在
+   * 顶层数组引用被替换时才会重建视图。所以这里只做「整体替换」这一件事，
+   * 调用方负责节流：settle() 攒批、收尾/取消强制 flush。
+   */
+  flushUiArrays(): void {
+    if (this.sinceUiFlush === 0 && this.results.length === 0 && this.sources.length === 0) {
+      return;
+    }
+    this.sinceUiFlush = 0;
+    // 对账一次：增量计数只保证 finished/running 精确，成功/失败/空/失败源名靠这里补全
+    this.recount();
+    this.sources = this.sources.slice();
+    this.results = this.results.slice();
+  }
+
+  /**
+   * 进度行整体替换：保留方法供「起跑时一次性铺行」使用。
+   * 逐源结束走 settle() 里的节流分支，不再调这里。
+   */
   private publishSources(): void {
     this.sources = this.sources.slice();
   }
 
-  /** 通知结果集变化（数组整体替换 + listener 快照） */
+  /** 推一次结果快照（每源调用，含当前计数；不再附带数组 slice） */
   private publishResults(): void {
-    this.results = this.results.slice();
     const callback: SearchListener | null = this.listener;
     if (callback === null) {
       return;

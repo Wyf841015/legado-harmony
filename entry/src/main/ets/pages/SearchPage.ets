@@ -94,6 +94,13 @@ const BADGE_HEIGHT: number = 18;
 const BADGE_PADDING_H: number = 6;
 /** 每源状态面板最大高度（vp） */
 const SOURCE_PANEL_MAX_HEIGHT: number = 240;
+/**
+ * 每源状态面板最多渲染多少行。
+ * 面板本身只有 240vp（一屏几行），全扫几千源时把全部行铺进 ForEach 会
+ * 在主线程上堆出几千个组件，是 THREAD_BLOCK_6S 的放大器。这里只留失败行
+ * （用户要看原因）+ 最近结束的行，其余行仍留在 vm.sources 里供计数使用。
+ */
+const SOURCE_PANEL_MAX_ROWS: number = 80;
 /** 进度条高度（vp） */
 const PROGRESS_BAR_HEIGHT: number = 3;
 /** 历史下拉最多展示条数 */
@@ -246,6 +253,14 @@ class PageSearchListener implements SearchListener {
   private onResults: () => void;
   /** 搜索收尾 → 提示 + 收面板 */
   private onDone: (summary: SearchSummary) => void;
+  /**
+   * 距上次真正同步结果列表的通知数。
+   * VM 的快照仍每源推一次（逐步返回语义），但 syncResults() 会 filteredResults() 遍历
+   * 全部结果 + setCells() 复制 + onDataReloaded() 让 LazyForEach 整表重建；全扫几千源、
+   * 尤其取消后源在几毫秒内密集结算时，每通知都同步会把主线程卡死（THREAD_BLOCK_6S）。
+   * 这里按批节流，收尾/取消强制同步一次保证最终状态完整。
+   */
+  private pendingSyncs: number = 0;
 
   constructor(onResults: () => void, onDone: (summary: SearchSummary) => void) {
     this.onResults = onResults;
@@ -261,11 +276,18 @@ class PageSearchListener implements SearchListener {
   }
 
   onResultsChanged(snapshot: SearchSnapshot): void {
-    console.info(`[SearchPage] 逐步返回 ${snapshot.finished}/${snapshot.total} 源，${snapshot.resultCount} 本`);
-    this.onResults();
+    this.pendingSyncs = this.pendingSyncs + 1;
+    if (this.pendingSyncs >= SearchViewModel.UI_FLUSH_EVERY) {
+      this.pendingSyncs = 0;
+      console.info(`[SearchPage] 逐步返回 ${snapshot.finished}/${snapshot.total} 源，${snapshot.resultCount} 本`);
+      this.onResults();
+    }
   }
 
   onSearchFinished(summary: SearchSummary): void {
+    // 收尾强制同步一次（攒不满一批的尾巴也要落到列表）
+    this.pendingSyncs = 0;
+    console.info(`[SearchPage] 搜索收尾 ${summary.totalSources} 源，${summary.totalBooks} 本`);
     this.onResults();
     this.onDone(summary);
   }
@@ -342,6 +364,30 @@ struct SearchPage {
   /** 把 ViewModel 的结果整体搬进数据源（唯一的数据通路，页面不自己拼数组） */
   private syncResults(): void {
     this.resultSource.setCells(this.vm.filteredResults());
+  }
+
+  /**
+   * 每源面板的可见行：失败行（要看原因）在前，再补最近结束的行。
+   * 全扫几千源时只渲染有限行，避免 ForEach 一次构建几千个组件卡死主线程。
+   * 行对象是原地修改的，截断只影响显示，不影响 vm.sources 的计数/汇总。
+   */
+  private visibleSourceRows(): SearchSourceRow[] {
+    const rows: SearchSourceRow[] = this.vm.sources;
+    if (rows.length <= SOURCE_PANEL_MAX_ROWS) {
+      return rows;
+    }
+    const shown: SearchSourceRow[] = [];
+    for (let i = 0; i < rows.length && shown.length < SOURCE_PANEL_MAX_ROWS; i++) {
+      if (rows[i].status === SearchSourceStatus.FAILED) {
+        shown.push(rows[i]);
+      }
+    }
+    for (let i = rows.length - 1; i >= 0 && shown.length < SOURCE_PANEL_MAX_ROWS; i--) {
+      if (shown.indexOf(rows[i]) < 0) {
+        shown.push(rows[i]);
+      }
+    }
+    return shown;
   }
 
   /** 搜索收尾：刷新列表 + 收面板 + 一次汇总提示 */
@@ -859,7 +905,7 @@ struct SearchPage {
   sourcePanel() {
     Scroll() {
       Column() {
-        ForEach(this.vm.sources, (row: SearchSourceRow) => {
+        ForEach(this.visibleSourceRows(), (row: SearchSourceRow) => {
           MdListItem({
             title: row.name,
             subtitle: row.statusText(),

@@ -1037,6 +1037,86 @@ console.log('\n[11] listener 可选 / 其他小逻辑');
   eq(cell.mergeKey(), mergeKeyOf(cell.name, ''), 'mergeKey 与 author 一致');
 }
 
+/* ═══════════════════════ 测试 12：UI 刷新节流（THREAD_BLOCK_6S 回归） ═══════════════════════ */
+console.log('\n[12] UI 刷新节流：逐源快照不变 / 数组提交按批');
+{
+  const N = 30;
+  const { sources, plan } = manySources(N);
+  for (const url of Object.keys(plan)) {
+    plan[url].delayMs = 2;
+  }
+  const { fetcher } = fakeFetcher(plan);
+  const vm = new SearchViewModel(fakeSourceRepo(sources), null);
+  vm.setFetcher(fetcher);
+
+  // hook 住「把数组交给 @Observed」的动作，统计它被触发了几次
+  const realFlush = vm.flushUiArrays.bind(vm);
+  let flushCalls = 0;
+  vm.flushUiArrays = () => {
+    flushCalls = flushCalls + 1;
+    realFlush();
+  };
+
+  const rec = recordingListener();
+  vm.setListener(rec.listener);
+  const summary = await vm.search('节流');
+
+  eq(summary.state, SearchState.FINISHED, '全源结束');
+  eq(summary.totalBooks, N, '结果完整');
+  eq(vm.results.length, N, '结果数组完整');
+  eq(rec.log.settled.length, N, 'onSourceSettled 仍每源一次');
+  eq(rec.log.snapshots.length, N, 'onResultsChanged 仍每源一次（逐步返回语义不变）');
+  eq(rec.log.snapshots[N - 1].count, N, '最后一次快照含全部结果');
+  ok(flushCalls >= 1, '至少提交一次（收尾强制 flush）');
+  ok(flushCalls <= Math.ceil(N / SearchViewModel.UI_FLUSH_EVERY) + 2,
+    `数组提交被节流：${N} 源只提交 ${flushCalls} 次（阈值 ${SearchViewModel.UI_FLUSH_EVERY}）`);
+  eq(vm.finishedSources, N, '完成计数准确');
+}
+
+/* ═══════════════════════ 测试 13：取消时密集结算不触发 O(n²) 全表重算 ═══════════════════════ */
+console.log('\n[13] 取消时几千源密集结算：计数对账 + 提交按批');
+{
+  const N = 800;
+  const { sources, plan } = manySources(N);
+  for (const url of Object.keys(plan)) {
+    plan[url].delayMs = 8;
+  }
+  const { fetcher } = fakeFetcher(plan);
+  const vm = new SearchViewModel(fakeSourceRepo(sources), null);
+  vm.setFetcher(fetcher);
+
+  const realFlush = vm.flushUiArrays.bind(vm);
+  let flushCalls = 0;
+  vm.flushUiArrays = () => {
+    flushCalls = flushCalls + 1;
+    realFlush();
+  };
+
+  const task = vm.search('密集取消');
+  // 让起跑后再取消：所有在飞源会在几毫秒内密集结算为 SKIPPED
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  vm.cancel();
+  const summary = await task;
+
+  eq(summary.state, SearchState.CANCELLED, '取消态汇总');
+  eq(vm.finishedSources, N, '全部源都被结算（含跳过的）');
+  eq(vm.runningSources, 0, '收尾无在飞');
+  eq(vm.successCount + skippedCount(vm), N, '成功 + 跳过 = 全部源');
+  ok(flushCalls <= Math.ceil(N / SearchViewModel.UI_FLUSH_EVERY) + 4,
+    `密集结算提交仍按批：${N} 源只提交 ${flushCalls} 次`);
+  ok(flushCalls >= 1, '至少一次提交');
+}
+
+function skippedCount(vm) {
+  let n = 0;
+  for (const row of vm.sources) {
+    if (row.status === SearchSourceStatus.SKIPPED) {
+      n = n + 1;
+    }
+  }
+  return n;
+}
+
 }
 
 main().then(() => {

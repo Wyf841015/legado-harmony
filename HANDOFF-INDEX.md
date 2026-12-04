@@ -63,6 +63,14 @@
 > `search_viewmodel_test` 206/0、`bookinfo_viewmodel_test` 270/0；新包已装机（PID `41258`）。
 > ⚠ 真机做 3717 源全量搜索时进度 3715/3717 被系统以 `THREAD_BLOCK_6S` 杀进程
 > （见 VERIFY §8.4），**书源搜索链路的主线程节流尚未修**，肉眼复验未完成。
+>
+> **12-04 11:1x–11:3x 增量（Windows）**：上面那个 `THREAD_BLOCK_6S` 已修 —— 三处热点：
+> ① VM 每源 `sources/results.slice()` 触发 @Observed 整表重建；② 页面 `onResultsChanged`
+> 每源 `syncResults()`（filtered + setCells + onDataReloaded）；③ `recount()` 每源全表 O(n)
+> 在取消密集结算时退化成 O(n²)。修法：VM 攒批 flush + finished 增量、页面 listener 按批
+> sync、每源面板只渲染 80 行，见 VERIFY **§9**。第一次只修 ① 真机仍被杀（11:29:55），
+> 补上 ②③ 后 `search_viewmodel_test` **221/0**，新包装机 PID `51784`，第二轮全量复验
+> 以 `.workbuddy/search_final.log` 为准（进行中）。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 

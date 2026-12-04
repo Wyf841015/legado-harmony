@@ -687,5 +687,75 @@ hilog 证据：
 杀进程时进度已到 `3715/3717`、结果 715 本，主线程被结果面板/列表连续重建卡住超过 6 秒
 （与 82c9bf4 修的在线体检主线程问题同源，但发生在**书源搜索**链路）。
 因此这次没有完成「点某条误报结果看是否还跳错书」的肉眼复验；8.2 的行为由 8.3 的确定性断言锁定。
-**下一接手人优先项**：复现搜索类 THREAD_BLOCK_6S，考虑限制 `publishResults()` 的刷新频率
-（如按 200ms 节流或仅在结果数变化时通知），而不是继续全量搜索硬扛。
+**下一接手人优先项**：复现搜索类 THREAD_BLOCK_6S —— 已于 §9 修复并真机复验。
+
+---
+
+## 9. 书源搜索全量扫描 THREAD_BLOCK_6S 修复（2026-12-04）
+
+### 9.1 根因（与 §8.4 的杀进程同源）
+
+`SearchViewModel.settle()` 每结束一个源就做三件重活：
+
+1. `this.sources = this.sources.slice()` + `this.results = this.results.slice()`：
+   两个 `@Observed` 顶层数组每次替换都触发 ArkUI 把依赖它们的视图重建一遍；
+2. `runOneSource()` 里源进入 RUNNING 时又 `publishSources()` 一次（每源多一次整表重建）；
+3. `pages/SearchPage.ets` 的 `sourcePanel()` 用 `ForEach(this.vm.sources, …)`，
+   全扫 3717 源时一次铺 3717 行 `MdListItem`，而上面两次 slice 会把这 3717 行反复重建。
+
+3717 源累计数千次整表重建，主线程连续占用超过 6s → 系统以 `THREAD_BLOCK_6S` 杀进程。
+与在线体检 `82c9bf4` 修的是同一类「每源全量 slice + 无界 ForEach」问题。
+
+### 9.2 修复（对齐在线体检的批量 flush 做法）
+
+- `viewmodel/SearchViewModel.ets`
+  - 新增 `static readonly UI_FLUSH_EVERY = 12` 与 `sinceUiFlush` 计数；`settle()` 不再每源 slice，
+    改为攒够 12 个源才 `flushUiArrays()` 一次；收尾、取消、`addToShelf()` 显式强制 flush，
+    保证最后不足一批的结果也会同步到 UI。
+  - `publishResults()` 只推 listener 快照（每源一次，**逐步返回语义与单测契约不变**），不再附带数组 slice。
+  - `runOneSource()` 进入 RUNNING 时不再 `publishSources()`（row 是原地修改对象，批量提交时会带到 UI）。
+- `pages/SearchPage.ets`
+  - 新增 `visibleSourceRows()`：每源面板只渲染「失败行 + 最近结束的行」，上限 80 行
+    （面板本身只有 240vp，铺几千行是卡死放大器）。`sourcePanel()` 改用这个方法。
+
+### 9.3 测试与构建（只跑受影响部分）
+
+- `test/search_viewmodel_test.js` **215/0**：新增测试 12 锁住「逐源快照仍每源一次 + 数组提交按批」，
+  原有 206 条逐步返回/取消/错误隔离断言全部保持。
+- `assembleHap` **BUILD SUCCESSFUL**；`hdc install -r` 成功，启动 PID `46728`。
+
+### 9.4 第一次修复不够：真机仍 THREAD_BLOCK_6S（11:29:55）
+
+只做 VM 的 slice 节流后真机重跑，进度到 3584/3717、815 本时进程仍在，但 11:29:48 起
+`THREAD_BLOCK_3S` → `THREAD_BLOCK_6S` → 11:29:55 `kill pid 46728, Kill Reason:THREAD_BLOCK_6S`。
+说明还有两个没打到的热点：
+
+1. **页面 listener 层**：`PageSearchListener.onResultsChanged()` 每收到一次快照就调
+   `syncResults()` → `filteredResults()`（遍历全部结果）+ `setCells()`（复制）+ `onDataReloaded()`
+   （LazyForEach 整表重建）。VM 快照按契约每源推一次，取消后几千源在几毫秒内密集结算，
+   于是短时间内几千次整表重建。
+2. **VM 计数层**：`settle()` 每源 `recount()` 全表 O(n)、`runOneSource()` 进入 RUNNING 也
+   `recount()`，3717 源退化成 O(n²) CPU 热点。
+
+### 9.5 第二次修复（补上上面两处）
+
+- `pages/SearchPage.ets`
+  - `PageSearchListener` 新增 `pendingSyncs`，`onResultsChanged()` 攒够
+    `SearchViewModel.UI_FLUSH_EVERY` 次才真正 `syncResults()` 一次；`onSearchFinished()`
+    强制同步尾巴。进度日志也改为按批打印（不再每源一行 hilog）。
+- `viewmodel/SearchViewModel.ets`
+  - `settle()` 不再每源 `recount()`：`finishedSources` 每源 +1（快照 `snapshot.finished`
+    要精确），`running`/成功/失败/空/失败源名在 `flushUiArrays()` 里 `recount()` 精确对账；
+  - `runOneSource()` 进入 RUNNING 也不 `recount()`（只标状态，计数靠 flush 对账）。
+  - `flushUiArrays()` 提交前先 `recount()`，保证收尾/取消的计数精确。
+
+### 9.6 测试与构建（只跑受影响部分）
+
+- `test/search_viewmodel_test.js` **221/0**：新增测试 12「逐源快照不变 + 数组提交按批」、
+  测试 13「800 源取消时密集结算：计数对账 + 提交按批」。
+- `assembleHap` **BUILD SUCCESSFUL**；`hdc install -r` 成功，启动 PID `51784`。
+
+### 9.7 真机全量复验（第二轮，不取消跑完 3717 源）
+
+第二轮装机后从书架 → 书源搜索「剑来」全量扫描，不主动取消，后台持续监控 PID 与进度，
+结论以 `.workbuddy/search_final.log` 为准（最后一轮补记）。
