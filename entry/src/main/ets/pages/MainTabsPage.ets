@@ -17,6 +17,7 @@ import { BottomNav, MainTab } from '../ui/BottomNav';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_NAV_FLOAT_RESERVED } from '../theme/HmosTokens';
 import { DataChangeBus } from '../core/DataChangeBus';
+import { BreakpointObserver } from '../theme/BreakpointObserver';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -50,6 +51,9 @@ export struct MainTabsPage {
 
   aboutToAppear(): void {
     this.loadNavPrefs();
+    // 断点观察器：把窗口宽度发布到 AppStorage，供各页 @StorageProp(BP_WIDTH) 响应式使用。
+    // 放在这里而不是 EntryAbility：px2vp() 依赖 UI 上下文。
+    BreakpointObserver.install();
     const p: ESObject = router.getParams() as ESObject;
     if (p !== null && p !== undefined) {
       const idx: ESObject = p['tab'];

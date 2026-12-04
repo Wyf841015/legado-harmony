@@ -56,6 +56,7 @@ import {
   READER_PARAGRAPH_SPACING_MAX,
   READER_PARAGRAPH_SPACING_MIN,
 } from '../theme/ReaderTheme';
+import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens, MD3_STATE_PRESS_OPACITY,
   MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_RADIUS_FULL, MD3_TOUCH_TARGET_MIN,
   MD3_ELEVATION_LEVEL1 } from '../theme/ThemeTokens';
@@ -74,8 +75,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
-} from '../theme/HmosTokens';
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET, HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
 
 /** 全局色板缓存键（与 ui/ 下 11 个组件、其它页面同一口径） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -1323,6 +1323,20 @@ struct SettingsPage {
     .backgroundColor(this.scrimColor())
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 发布；宽屏时限宽居中，避免平板被拉满 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
+  /** 内容区最大宽度：手机不限制；≥600vp 限 640；≥840vp 限 760（系统规范大屏正文宽上限） */
+  private contentMaxWidth(): number {
+    if (this.winWidth >= HMOS_BREAKPOINT_MD) {
+      return 760;
+    }
+    if (this.winWidth >= HMOS_BREAKPOINT_SM) {
+      return 640;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  }
+
   build() {
     Navigation() {
     Stack() {
@@ -1355,6 +1369,8 @@ struct SettingsPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.background)
+      // 宽屏限宽 + 居中（Stack 默认 alignContent=Center）：平板上设置项不再被拉到满宽
+      .constraintSize({ maxWidth: this.contentMaxWidth() })
 
       if (this.showResetConfirm) {
         this.resetConfirmOverlay()
@@ -1362,6 +1378,7 @@ struct SettingsPage {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.colors.background)
 
     }
     .hideTitleBar(false)
