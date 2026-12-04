@@ -37,12 +37,10 @@ import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO, ALL_BOOK_TYPE 
 import { bookTypeOfSourceType } from '../viewmodel/SearchViewModel';
 import { BookChapter } from '../core/BookChapter';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { readerRouteOf } from '../utils/ReaderRoute';
@@ -931,7 +929,7 @@ struct TocPage {
       }
         .width(20)
         .height(20)
-        .borderRadius(8)
+        .borderRadius(HMOS_RADIUS_SMALL)
         .borderWidth(this.selectedIndices.indexOf(c.index) >= 0 ? 0 : 1)
         .borderColor(this.colors.outline)
         .backgroundColor(this.selectedIndices.indexOf(c.index) >= 0

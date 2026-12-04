@@ -28,11 +28,9 @@ import { DbProvider } from '../data/db/DbProvider';
 import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -294,7 +292,7 @@ struct BookInfoEditPage {
           Image(this.fCustomCover)
             .width(40)
             .height(56)
-            .borderRadius(4)
+            .borderRadius(HMOS_RADIUS_TAG)
             .objectFit(ImageFit.Cover)
             .margin({ left: 8 })
             .alt($r('app.media.app_icon'))

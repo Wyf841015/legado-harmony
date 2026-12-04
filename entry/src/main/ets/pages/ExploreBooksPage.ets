@@ -15,11 +15,9 @@ import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_M,
-  HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_FULL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M,
+  HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL,
+  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { ExploreBooksViewModel, ExploreBookRow, ExploreBooksStatus } from '../viewmodel/ExploreBooksViewModel';
@@ -240,7 +238,7 @@ struct ExploreBooksPage {
         Image(row.book.coverUrl)
           .width(48)
           .height(64)
-          .borderRadius(8)
+          .borderRadius(HMOS_RADIUS_SMALL)
           .objectFit(ImageFit.Cover)
           .alt($r('app.media.app_icon'))
       } else {
@@ -251,7 +249,7 @@ struct ExploreBooksPage {
         }
         .width(48)
         .height(64)
-        .borderRadius(8)
+        .borderRadius(HMOS_RADIUS_SMALL)
         .backgroundColor(this.colors.surfaceContainerHighest)
       }
 

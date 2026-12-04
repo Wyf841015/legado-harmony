@@ -18,6 +18,10 @@ import { CookieStore } from '../net/CookieStore';
 import { HttpClient } from '../net/HttpClient';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
+import {
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
+} from '../theme/HmosTokens';
 
 /** 表单行（对应上游 RowUi） */
 class LoginField {
@@ -207,7 +211,7 @@ struct SourceLoginFormPage {
           .onClick((): void => { router.back(); })
         Blank()
         Text(`${this.sourceName} 登录`)
-          .fontSize(16)
+          .fontSize(HMOS_FONT_BODY_L)
           .fontWeight(FontWeight.Medium)
         Blank()
         Text('').width(32)
@@ -218,10 +222,10 @@ struct SourceLoginFormPage {
       if (this.parseError.length > 0) {
         Column() {
           Text(this.parseError)
-            .fontSize(14)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor('#ef4444')
           Text('该源的自定义登录表单无法解析，请改用网页登录')
-            .fontSize(12)
+            .fontSize(HMOS_FONT_BODY_S)
             .fontColor('#888888')
             .margin({ top: 6 })
         }
@@ -252,7 +256,7 @@ struct SourceLoginFormPage {
                       .width('100%')
                   } else if (f.type === 'toggle') {
                     Row() {
-                      Text(f.name).fontSize(14)
+                      Text(f.name).fontSize(HMOS_FONT_BODY_M)
                       Blank()
                       Toggle({ type: ToggleType.Switch, isOn: (this.values.get(f.name) ?? '') === 'true' })
                         .onChange((on: boolean): void => {

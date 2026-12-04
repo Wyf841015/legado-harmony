@@ -44,11 +44,9 @@ import {
 import fs from '@ohos.file.fs';
 import { FileUtils } from '../utils/FileUtils';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M,
-  HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
+  HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -487,7 +485,7 @@ struct MangaReaderPage {
                   .objectFit(ImageFit.Contain)
                   .interpolation(this.interpolation())
                   .alt($r('app.media.app_icon'))
-                  .borderRadius(4)
+                  .borderRadius(HMOS_RADIUS_TAG)
                   // 「自动裁白边」：开启时放大 4% 并用父容器 clip 裁掉四周扫描留白
                   // （对有装订白边的扫描页效果明显；无白边页仅轻微裁切）
                   .clip(this.cropBorders)

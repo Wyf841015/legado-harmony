@@ -287,7 +287,7 @@ struct DictRulePage {
         .fontColor(this.colors.onSurfaceVariant)
       Blank()
       Text('导入')
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(32)
         .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -297,7 +297,7 @@ struct DictRulePage {
           this.importRules();
         })
       Text('导出')
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(32)
         .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -307,7 +307,7 @@ struct DictRulePage {
           this.exportRules();
         })
       Text(this.vm.isMultiSelect ? '完成' : '多选')
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(32)
         .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })

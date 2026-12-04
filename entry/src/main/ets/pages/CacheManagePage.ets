@@ -27,11 +27,9 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT,
-  HMOS_MARGIN_SIDE,
-  HMOS_TOUCH_TARGET_MIN
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
+  HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 
 @Entry
@@ -236,7 +234,7 @@ struct CacheManagePage {
           .fontColor($r('app.color.font_primary'))
         Blank()
         Text(this.vm.busy ? '处理中…' : `${this.vm.bookCount} 本 · ${this.vm.sizeText}`)
-          .fontSize(14).fontColor($r('app.color.font_tertiary'))
+          .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.font_tertiary'))
       }
       .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
       // 沉浸光感（HarmonyOS 7）：顶部悬浮组件 ULTRA_THIN；不支持的设备自动回落到 backgroundColor
@@ -244,7 +242,7 @@ struct CacheManagePage {
       .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       if (this.vm.errorText.length > 0) {
-        Text(this.vm.errorText).fontSize(14).fontColor($r('app.color.danger'))
+        Text(this.vm.errorText).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.danger'))
           .width('100%').padding({ left: 16, right: 16, bottom: 8 })
       }
 
@@ -253,16 +251,16 @@ struct CacheManagePage {
           // ── 概览卡 ──
           Column() {
             Row() {
-              Text('总占用').fontSize(14).fontColor($r('app.color.text2'))
+              Text('总占用').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
               Blank()
-              Text(this.vm.sizeText).fontSize(16).fontWeight(FontWeight.Medium)
+              Text(this.vm.sizeText).fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
             }.width('100%')
             Row() {
               Text(`书籍 ${this.vm.bookCount} · 章节 ${this.vm.chapterCount}`)
-                .fontSize(14).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text3'))
               Blank()
-              Text(`配额 ${this.vm.quotaText}`).fontSize(14).fontColor($r('app.color.text3'))
+              Text(`配额 ${this.vm.quotaText}`).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text3'))
             }.width('100%').margin({ top: 6 })
             Progress({ value: this.vm.usagePercent, total: 100, type: ProgressType.Linear })
               .width('100%').margin({ top: 10 })
@@ -271,12 +269,12 @@ struct CacheManagePage {
           }
           .width('100%').padding(16)
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
 
           // ── 孤立缓存维护卡（删书不会删缓存，这些只能在这里清）──
           Column() {
             Row() {
-              Text('孤立缓存').fontSize(16).fontWeight(FontWeight.Medium)
+              Text('孤立缓存').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
               Blank()
               Button(this.orphanScanning ? '扫描中…' : '扫描')
@@ -293,7 +291,7 @@ struct CacheManagePage {
             Text(this.orphanTip.length > 0
               ? this.orphanTip
               : '已从书架删除的书，其章节缓存不会自动清理，长期占用空间')
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor($r('app.color.text3'))
               .width('100%')
               .margin({ top: 6 })
@@ -301,12 +299,12 @@ struct CacheManagePage {
             if (this.orphanScan !== null && this.orphanScan.hasOrphans()) {
               Row() {
                 Text(`共 ${this.orphanScan.orphans.length} 本 · ${formatBytes(this.orphanScan.orphanBytes())}`)
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor($r('app.color.text2'))
                 Blank()
                 Text(selectedUrls(this.orphanScan.orphans).length === this.orphanScan.orphans.length
                   ? '取消全选' : '全选')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor($r('app.color.brand'))
                   .height(32)
                   .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -338,12 +336,12 @@ struct CacheManagePage {
                     })
                   Column() {
                     Text(row.displayName())
-                      .fontSize(14)
+                      .fontSize(HMOS_FONT_BODY_M)
                       .fontColor($r('app.color.text1'))
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                     Text(`${row.chapterCount} 章 · ${formatBytes(row.bytes)}`)
-                      .fontSize(12)
+                      .fontSize(HMOS_FONT_BODY_S)
                       .fontColor($r('app.color.text3'))
                   }
                   .alignItems(HorizontalAlign.Start)
@@ -373,7 +371,7 @@ struct CacheManagePage {
             // meta 缺失的目录：bookUrl 判断不出来，不擅自删
             if (this.orphanScan !== null && this.orphanScan.unknown.length > 0) {
               Text(`${this.orphanScan.unknown.length} 个缓存目录缺少元数据，无法判断属于哪本书，已跳过（不自动删除）`)
-                .fontSize(12)
+                .fontSize(HMOS_FONT_BODY_S)
                 .fontColor($r('app.color.text3'))
                 .width('100%')
                 .margin({ top: 8 })
@@ -381,18 +379,18 @@ struct CacheManagePage {
           }
           .width('100%').padding(16)
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
           .margin({ top: 12 })
 
           // ── 清理设置卡 ──
           Column() {
-            Text('按时间清理').fontSize(16).fontWeight(FontWeight.Medium)
+            Text('按时间清理').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text1'))
             Row() {
               TextInput({ text: this.ageInput, placeholder: '30' })
                 .type(InputType.Number).width(120).height(40)
                 .onChange((value: string): void => { this.doApplyAge(value); })
-              Text('天前的章节缓存').fontSize(14).fontColor($r('app.color.text2'))
+              Text('天前的章节缓存').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
                 .margin({ left: 8 })
               Blank()
               Button('清理').height(40)
@@ -404,13 +402,13 @@ struct CacheManagePage {
 
             Divider().margin({ top: 12, bottom: 12 }).color($r('app.color.border'))
 
-            Text('配额上限（0 = 不限制）').fontSize(16).fontWeight(FontWeight.Medium)
+            Text('配额上限（0 = 不限制）').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text1'))
             Row() {
               TextInput({ text: this.quotaInput, placeholder: '0' })
                 .type(InputType.Number).width(120).height(40)
                 .onChange((value: string): void => { this.doApplyQuota(value); })
-              Text('MB').fontSize(14).fontColor($r('app.color.text2')).margin({ left: 8 })
+              Text('MB').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2')).margin({ left: 8 })
               Blank()
               Button('执行').height(40)
               .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -423,10 +421,10 @@ struct CacheManagePage {
 
             Row() {
               Text(`保护名单 ${this.vm.protectedUrls.length} 本`)
-                .fontSize(14).fontColor($r('app.color.text2'))
+                .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
               Blank()
               Button('自动清理', { type: ButtonType.Normal })
-                .height(40).borderRadius(20)
+                .height(40).borderRadius(HMOS_RADIUS_BUTTON)
                 .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.brand_bg'))
                 .fontColor($r('app.color.brand'))
@@ -434,7 +432,7 @@ struct CacheManagePage {
                 .margin({ right: 10 })
                 .onClick((): void => { this.doAutoTrim(); })
               Button('全部清理', { type: ButtonType.Normal })
-                .height(40).borderRadius(20)
+                .height(40).borderRadius(HMOS_RADIUS_BUTTON)
                 .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .backgroundColor($r('app.color.warn_bg'))
                 .fontColor($r('app.color.warn'))
@@ -444,7 +442,7 @@ struct CacheManagePage {
           }
           .width('100%').padding(16).margin({ top: 12 })
           .backgroundColor($r('app.color.card_bg'))
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
 
           // ── 搜索 + 筛选 ──
           Row() {
@@ -454,7 +452,7 @@ struct CacheManagePage {
                 this.searchInput = value;
                 this.vm.setSearchText(value);
               })
-            Text('仅未保护').fontSize(14).fontColor($r('app.color.text2'))
+            Text('仅未保护').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
               .margin({ left: 12 })
             Toggle({ type: ToggleType.Switch, isOn: this.vm.onlyUnprotected })
               .onChange((isOn: boolean): void => { this.vm.setOnlyUnprotected(isOn); })
@@ -463,20 +461,20 @@ struct CacheManagePage {
 
           // ── 书列表 ──
           if (this.vm.rows.length === 0) {
-            Text('暂无缓存').fontSize(14).fontColor($r('app.color.text3'))
+            Text('暂无缓存').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text3'))
               .width('100%').textAlign(TextAlign.Center).margin({ top: 32 })
           } else {
             ForEach(this.vm.rows, (row: CacheBookRow) => {
               Row() {
                 Column() {
-                  Text(row.bookName).fontSize(16).fontColor($r('app.color.text1'))
+                  Text(row.bookName).fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.text1'))
                     .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                   Text(`${row.sizeText} · ${row.chapterCount} 章`)
-                    .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 4 })
+                    .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 4 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
                 Button(row.protected ? '取消保护' : '保护')
-                  .height(36).fontSize(14)
+                  .height(36).fontSize(HMOS_FONT_BODY_M)
                   .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.fill'))
                   .fontColor(row.protected ? $r('app.color.warn') : $r('app.color.text2'))
@@ -484,7 +482,7 @@ struct CacheManagePage {
                   .onClick((): void => { this.doToggleProtect(row); })
 
                 Button('清理')
-                  .height(36).fontSize(14).margin({ left: 8 })
+                  .height(36).fontSize(HMOS_FONT_BODY_M).margin({ left: 8 })
                   .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.danger'))
                   .opacity(row.protected ? 0.4 : 1)
@@ -494,7 +492,7 @@ struct CacheManagePage {
               .width('100%').padding(12)
               .margin({ top: 8 })
               .backgroundColor($r('app.color.card_bg'))
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
             }, (row: CacheBookRow): string => row.bookUrl)
           }
         }
@@ -536,20 +534,20 @@ struct CacheManagePage {
   confirmClearAllOverlay() {
     Column() {
       Column() {
-        Text('清理全部缓存').fontSize(18).fontWeight(FontWeight.Bold)
+        Text('清理全部缓存').fontSize(HMOS_FONT_SUBTITLE_L).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text1')).margin({ bottom: 8 })
         Text(`将删除 ${this.vm.rows.length} 本书未受保护的章节缓存，正文需重新联网获取。`)
-          .fontSize(14).fontColor($r('app.color.text2')).margin({ bottom: 16 })
+          .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2')).margin({ bottom: 16 })
         Row() {
           Text('取消')
-            .fontSize(16).fontColor($r('app.color.brand'))
+            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.fill'))
             .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
             .onClick((): void => { this.showClearAllConfirm = false; })
           Text('清理')
-            .fontSize(16).fontColor($r('app.color.danger'))
+            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.danger'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.warn_bg'))

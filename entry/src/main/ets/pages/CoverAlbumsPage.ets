@@ -461,7 +461,7 @@ struct CoverAlbumsPage {
           .height(30)
           .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .padding({ left: 12, right: 12 })
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
           .backgroundColor(this.colors.primary)
           .onClick((): void => {
             this.importImages();
@@ -653,7 +653,7 @@ struct CoverAlbumsPage {
                 .width(22)
                 .height(22)
                 .responseRegion({ x: 0, y: -11, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .borderRadius(8)
+                .borderRadius(HMOS_RADIUS_SMALL)
                 .backgroundColor($r('app.color.scrim'))
                 .margin({ top: 4, right: 4 })
                 .accessibilityDescription('删除图片')

@@ -43,6 +43,10 @@ import { Book } from '../core/Book';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { readerRouteOfFlags } from '../utils/ReaderRoute';
+import {
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
+} from '../theme/HmosTokens';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 /* 单本书长按菜单的动作序号（@Builder 不能收函数，靠序号分派） */
@@ -1077,7 +1081,7 @@ export struct BookshelfPage {
             Row()
               .width(tab.groupId === this.vm.groupId ? 24 : 0)
               .height(2)
-              .borderRadius(4)
+              .borderRadius(HMOS_RADIUS_TAG)
               .backgroundColor(this.colors.primary)
               .margin({ top: 4 })
           }
@@ -1208,7 +1212,7 @@ export struct BookshelfPage {
             .height(BADGE_SIZE + 2)
             .constraintSize({ minWidth: BADGE_SIZE + 6 })
             .padding({ left: 4, right: 4 })
-            .borderRadius(8)
+            .borderRadius(HMOS_RADIUS_SMALL)
             .textAlign(TextAlign.Center)
             .position({ x: '100%', y: 0 })
             .translate({ x: -BADGE_SIZE - 8, y: 4 })
@@ -1227,7 +1231,7 @@ export struct BookshelfPage {
               .width(24)
               .height(24)
               .backgroundColor(this.colors.primary)
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
               .position({ x: 6, y: 6 })
           }
         }

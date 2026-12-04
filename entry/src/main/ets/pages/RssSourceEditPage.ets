@@ -15,11 +15,9 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { RssViewModel } from '../viewmodel/RssViewModel';
 import { RssSource } from '../core/RssSource';
@@ -204,12 +202,12 @@ struct RssSourceEditPage {
     Row() {
       ForEach(['基本', '发现', '条目', '正文'], (label: string, index: number) => {
         Text(label)
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(index === this.activeTab ? this.colors.primary : this.colors.onSurfaceVariant)
           .backgroundColor(index === this.activeTab
             ? this.colors.secondaryContainer : Color.Transparent)
           .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .onClick((): void => {

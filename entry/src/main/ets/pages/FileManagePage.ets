@@ -13,12 +13,10 @@ import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { FileUtils } from '../utils/FileUtils';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_DISPLAY_S,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_DISPLAY_S, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { FileManageViewModel, FileRow, FileGroup, BreadcrumbItem } from '../viewmodel/FileManageViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -303,7 +301,7 @@ struct FileManagePage {
     Row() {
       Column() {
         Text(row.isDir ? '\u25B8' : '\u25A4')
-          .fontSize(18)
+          .fontSize(HMOS_FONT_SUBTITLE_L)
           .fontColor(row.isDir ? this.colors.primary : this.colors.onSurfaceVariant)
       }
       .width(32)

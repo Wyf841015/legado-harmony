@@ -20,11 +20,9 @@ import { common } from '@kit.AbilityKit';
 import { RssSource } from '../core/RssSource';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_SECTION, HMOS_GAP_CARD,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_BODY_M,
-  HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_SMALL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -517,7 +515,7 @@ export struct RssPage {
       }
       .width(72)
       .height(72)
-      .borderRadius(32)
+      .borderRadius(HMOS_RADIUS_SHEET)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
       .margin({ bottom: 16 })
       .animation({ duration: 150, curve: Curve.FastOutSlowIn })

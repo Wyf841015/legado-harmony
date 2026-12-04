@@ -72,6 +72,10 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import {
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
+} from '../theme/HmosTokens';
 
 /** 全局色板缓存键（与 ui/ 下 11 个组件、其它页面同一口径） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -710,11 +714,11 @@ struct SettingsPage {
         Row() {
           Column() {
             Text('自定义主题')
-              .fontSize(16)
+              .fontSize(HMOS_FONT_BODY_L)
               .fontColor(this.colors.onSurface)
               .width('100%')
             Text('用种子色调出自己的配色（可保存多套）')
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.colors.onSurfaceVariant)
               .width('100%')
               .margin({ top: 2 })

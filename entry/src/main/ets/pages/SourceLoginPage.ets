@@ -392,7 +392,7 @@ struct SourceLoginPage {
         .height(30)
         .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 12, right: 12 })
-        .borderRadius(16)
+        .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .margin({ right: 6 })
         .onClick((): void => {

@@ -20,6 +20,10 @@ import {
   MARK_SOLID, MARKING_EFFECTS, MARKING_DEFAULT_COLOR,
   effectToStyle, styleDisplayColor,
 } from '../core/MarkingModels';
+import {
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
+} from '../theme/HmosTokens';
 
 /** 全局色板缓存键（与 BottomSheet / 各页面保持一致） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -233,7 +237,7 @@ export struct MarkingSheet {
 
           // 备注
           TextArea({ text: this.note, placeholder: '写点笔记（可留空，留空就是纯划线）' })
-            .fontSize(14)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.onSurface)
             .placeholderColor(this.colors.onSurfaceVariant)
             .backgroundColor(this.colors.surfaceContainerHigh)
@@ -250,11 +254,11 @@ export struct MarkingSheet {
           Row({ space: 10 }) {
             if (this.isEditing) {
               Text('删除')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.colors.error)
                 .height(MD3_TOUCH_TARGET_MIN)
                 .padding({ left: 16, right: 16 })
-                .borderRadius(20)
+                .borderRadius(HMOS_RADIUS_BUTTON)
                 .border({ width: 1, color: this.colors.error })
                 .onClick(() => {
                   this.onDelete();
@@ -262,14 +266,14 @@ export struct MarkingSheet {
             }
             Blank()
             Text(this.busy ? '保存中…' : '保存')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.colors.onPrimary)
               .backgroundColor(this.selectedText.length === 0 || this.busy
                 ? this.colors.surfaceContainerHigh : this.colors.primary)
               .opacity(this.selectedText.length === 0 || this.busy ? 0.5 : 1)
               .height(MD3_TOUCH_TARGET_MIN)
               .padding({ left: 24, right: 24 })
-              .borderRadius(20)
+              .borderRadius(HMOS_RADIUS_BUTTON)
               .onClick(() => {
                 if (this.selectedText.length === 0 || this.busy) {
                   return;

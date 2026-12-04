@@ -21,9 +21,9 @@
 import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
-import {
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_CAPTION_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -2425,7 +2425,7 @@ export struct ReaderPage {
         Row() {
           LoadingProgress().width(22).height(22)
           Text('查询中…')
-            .fontSize(14)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.vm.secondaryColor())
             .margin({ left: 8 })
         }
@@ -2435,10 +2435,10 @@ export struct ReaderPage {
       } else if (this.dictNoDictionary) {
         Column() {
           Text('还没有启用任何字典')
-            .fontSize(14)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.vm.textColor())
           Text('到「我的 → 规则 → 字典规则」里启用或新建一条，再回来长按选中文字查词')
-            .fontSize(12)
+            .fontSize(HMOS_FONT_BODY_S)
             .fontColor(this.vm.secondaryColor())
             .textAlign(TextAlign.Center)
             .margin({ top: 6 })
@@ -2449,11 +2449,11 @@ export struct ReaderPage {
       } else if (this.dictEntries.length === 0) {
         Column() {
           Text(this.dictSummary)
-            .fontSize(14)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.vm.textColor())
           ForEach(this.dictErrors, (e: string) => {
             Text(e)
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.vm.secondaryColor())
               .margin({ top: 4 })
           }, (e: string) => `dict-err-${e}`)
@@ -2468,25 +2468,25 @@ export struct ReaderPage {
               Column() {
                 Row() {
                   Text(entry.word)
-                    .fontSize(16)
+                    .fontSize(HMOS_FONT_BODY_L)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.vm.textColor())
                   if (entry.extra.length > 0) {
                     Text(entry.extra)
-                      .fontSize(12)
+                      .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.vm.secondaryColor())
                       .margin({ left: 8 })
                   }
                   Blank()
                   Text(entry.dictName)
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.vm.secondaryColor())
                 }
                 .width('100%')
 
                 ForEach(entry.lines, (line: string, li: number) => {
                   Text(line)
-                    .fontSize(14)
+                    .fontSize(HMOS_FONT_BODY_M)
                     .fontColor(this.vm.textColor())
                     .width('100%')
                     .margin({ top: 4 })
@@ -2495,7 +2495,7 @@ export struct ReaderPage {
               .width('100%')
               .padding(10)
               .backgroundColor(this.vm.panelColor())
-              .borderRadius(8)
+              .borderRadius(HMOS_RADIUS_SMALL)
               .alignItems(HorizontalAlign.Start)
             }
           }, (entry: DictEntryView, index: number) => `entry-${index}-${entry.dictName}`)
@@ -2507,7 +2507,7 @@ export struct ReaderPage {
         // 失败信息不藏起来：部分字典失败时用户要能看到哪个失败了
         if (this.dictErrors.length > 0) {
           Text(this.dictErrors.join('；'))
-            .fontSize(12)
+            .fontSize(HMOS_FONT_BODY_S)
             .fontColor(this.vm.secondaryColor())
             .width('100%')
             .maxLines(2)
@@ -2521,11 +2521,11 @@ export struct ReaderPage {
         Row({ space: 8 }) {
           ForEach(this.dictCandidates, (cand: string) => {
             Text(cand)
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(cand === this.dictWord ? this.vm.accentColor() : this.vm.secondaryColor())
               .padding({ left: 8, right: 8, top: 4, bottom: 4 })
               .backgroundColor(this.vm.panelColor())
-              .borderRadius(8)
+              .borderRadius(HMOS_RADIUS_SMALL)
               .onClick(() => {
                 this.lookupWord(cand);
               })
@@ -2545,7 +2545,7 @@ export struct ReaderPage {
     Column() {
       Row() {
         Text('目标语言')
-          .fontSize(14)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.vm.secondaryColor())
         Blank()
         Select(TARGET_LANGUAGES.map((lang) => {
@@ -2598,7 +2598,7 @@ export struct ReaderPage {
 
       if (this.translateTip.length > 0) {
         Text(this.translateTip)
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
           .width('100%')
           .padding({ left: 16, right: 16, top: 8 })
@@ -2610,7 +2610,7 @@ export struct ReaderPage {
           Column() {
             ForEach(splitTranslatedLines(this.translateText), (line: string, i: number) => {
               Text(line)
-                .fontSize(16)
+                .fontSize(HMOS_FONT_BODY_L)
                 .fontColor(this.vm.textColor())
                 .width('100%')
                 .lineHeight(24)
@@ -3203,7 +3203,7 @@ export struct ReaderPage {
       Row({ space: 6 }) {
         HIcon({ name: 'drag_handle', iconSize: 16, color: Md3ColorScheme.withAlpha(this.vm.secondaryColor(), 0.7) })
         Text(this.aloudError.length > 0 ? this.aloudError : this.aloudStatusText())
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.aloudError.length > 0 ? '#E5484D' : this.vm.secondaryColor())
           .layoutWeight(1)
           .maxLines(this.aloudBarCollapsed ? 1 : 2)
@@ -3269,7 +3269,7 @@ export struct ReaderPage {
 
       Row() {
         Text('语速')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
         AppSlider({
           value: $aloudSpeed,
@@ -3283,14 +3283,14 @@ export struct ReaderPage {
         })
           .layoutWeight(1)
         Text(this.aloudSpeed.toFixed(1) + 'x')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.accentColor())
       }
       .width('100%')
 
       Row() {
         Text('音量')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
         AppSlider({
           value: $aloudVolume,
@@ -3304,7 +3304,7 @@ export struct ReaderPage {
         })
           .layoutWeight(1)
         Text(Math.round(this.aloudVolume * 100) + '%')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.accentColor())
       }
       .width('100%')
@@ -3312,36 +3312,36 @@ export struct ReaderPage {
       // 章节导航 + 定时（旧独立朗读页的 chapterBar，移植到页内控制条）
       Row({ space: 6 }) {
         Text('上一章')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
-          .borderRadius(8)
+          .borderRadius(HMOS_RADIUS_SMALL)
           .backgroundColor(this.vm.dividerColor())
           .onClick((): void => {
             this.switchAloudChapter(-1);
           })
         Text(this.sleepButtonText())
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
             ? this.vm.accentColor() : this.vm.secondaryColor())
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
-          .borderRadius(8)
+          .borderRadius(HMOS_RADIUS_SMALL)
           .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
             ? this.vm.dividerColor() : this.vm.backgroundColor())
           .onClick((): void => {
             this.sleepPanelVisible = !this.sleepPanelVisible;
           })
         Text('下一章')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .padding({ top: 6, bottom: 6 })
-          .borderRadius(8)
+          .borderRadius(HMOS_RADIUS_SMALL)
           .backgroundColor(this.vm.dividerColor())
           .onClick((): void => {
             this.switchAloudChapter(1);
@@ -3352,29 +3352,29 @@ export struct ReaderPage {
       if (this.sleepPanelVisible) {
         Row({ space: 6 }) {
           Text('15 分')
-            .fontSize(12).fontColor(this.vm.accentColor()).layoutWeight(1)
+            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
-            .borderRadius(8).backgroundColor(this.vm.dividerColor())
+            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
             .onClick((): void => { this.startSleepTimer(15); })
           Text('30 分')
-            .fontSize(12).fontColor(this.vm.accentColor()).layoutWeight(1)
+            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
-            .borderRadius(8).backgroundColor(this.vm.dividerColor())
+            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
             .onClick((): void => { this.startSleepTimer(30); })
           Text('60 分')
-            .fontSize(12).fontColor(this.vm.accentColor()).layoutWeight(1)
+            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
-            .borderRadius(8).backgroundColor(this.vm.dividerColor())
+            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
             .onClick((): void => { this.startSleepTimer(60); })
           Text('本章后停')
-            .fontSize(12).fontColor(this.vm.accentColor()).layoutWeight(1)
+            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
-            .borderRadius(8).backgroundColor(this.vm.dividerColor())
+            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
             .onClick((): void => { this.startSleepAtChapterEnd(); })
           if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
             Text('取消')
-              .fontSize(12).fontColor('#E5484D').layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
-              .borderRadius(8).backgroundColor(this.vm.dividerColor())
+              .fontSize(HMOS_FONT_BODY_S).fontColor('#E5484D').layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 5, bottom: 5 })
+              .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
               .onClick((): void => {
                 this.cancelSleepTimer();
                 this.sleepPanelVisible = false;
@@ -3748,7 +3748,7 @@ export struct ReaderPage {
           .width('100%')
           .constraintSize({ maxHeight: this.viewportHeight * 0.45 })
           .objectFit(ImageFit.Contain)
-          .borderRadius(4)
+          .borderRadius(HMOS_RADIUS_TAG)
           .onAppear(() => {
             this.ensureImage(url);
           })
@@ -3921,7 +3921,7 @@ export struct ReaderPage {
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .backgroundColor(bubbleStyle().color)
             .opacity(bubbleStyle().alpha)
-            .borderRadius(8)
+            .borderRadius(HMOS_RADIUS_SMALL)
             // 强制软件渲染：关闭硬件叠加（部分机型气泡残影时打开）
             .renderGroup(!forceSoftwareBubble())
         }
@@ -4898,12 +4898,12 @@ export struct ReaderPage {
   navTitle() {
     Column() {
       Text(this.vm.bookName)
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .fontColor(this.vm.panelForeground())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       Text(this.vm.chapterPositionText())
-        .fontSize(12)
+        .fontSize(HMOS_FONT_BODY_S)
         .fontColor(this.vm.secondaryColor())
     }
     .alignItems(HorizontalAlign.Center)
@@ -4915,7 +4915,7 @@ export struct ReaderPage {
     Row({ space: 2 }) {
       Button('目录')
         .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -4924,7 +4924,7 @@ export struct ReaderPage {
         })
       Button('朗读')
         .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -4933,7 +4933,7 @@ export struct ReaderPage {
         })
       Button('Aa')
         .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .fontColor(this.vm.panelForeground())
         .height(TOUCH_TARGET)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -5000,11 +5000,11 @@ export struct ReaderPage {
           if (this.tocTab === 0) {
           Row() {
             Text(this.vm.chapterPositionText())
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.vm.secondaryColor())
             Blank()
             Text('刷新目录')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.vm.accentColor())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
@@ -5015,7 +5015,7 @@ export struct ReaderPage {
               })
             // 原来孤零零一个「缓存」，看不出是正文来源还是可点的动作
             Text('正文：' + this.vm.contentSourceText())
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.vm.secondaryColor())
           }
           .width('100%')
@@ -5024,7 +5024,7 @@ export struct ReaderPage {
           // 「刷新目录」只重解析章节列表，正文仍读缓存；正文错乱时要的是下面这个
           Row() {
             Text(this.refreshChapterTip.length > 0 ? this.refreshChapterTip : '正文错乱/遇到防盗版段落时用')
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.vm.secondaryColor())
               .layoutWeight(1)
               .maxLines(1)
@@ -5033,7 +5033,7 @@ export struct ReaderPage {
               // 之前只有「禁用书源」一条路，点了就回不来 —— 按钮文案变成「已禁用」
               // 并且点不动，用户只能去书源管理里手动开回来。这里做成双向开关。
               Text(this.sourceEnabled ? '禁用书源' : '启用书源')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.sourceEnabled ? this.vm.secondaryColor() : this.vm.accentColor())
                 .height(TOUCH_TARGET)
                 .padding({ left: 8, right: 8 })
@@ -5047,7 +5047,7 @@ export struct ReaderPage {
             }
             // 用浏览器打开当前章节（上游 use_browser_open）
             Text('浏览器')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.vm.accentColor())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
@@ -5055,7 +5055,7 @@ export struct ReaderPage {
                 this.openChapterInBrowser();
               })
             Text(this.refreshingChapter ? '重取中…' : '重取本章')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
@@ -5072,7 +5072,7 @@ export struct ReaderPage {
               ListItem() {
                 Row() {
                   Text(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
-                    .fontSize(16)
+                    .fontSize(HMOS_FONT_BODY_L)
                     .fontColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
                       ? this.vm.accentColor()
                       : (isChapterTitle(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
@@ -5113,10 +5113,10 @@ export struct ReaderPage {
     if (this.bookMarks.length === 0) {
       Column() {
         Text('还没有书签')
-          .fontSize(14)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.vm.secondaryColor())
         Text('在阅读页菜单点「书签」即可给当前位置做标记')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
           .margin({ top: 8 })
       }
@@ -5139,7 +5139,7 @@ export struct ReaderPage {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .layoutWeight(1)
                 Text(formatBookmarkTime(mark.time))
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.secondaryColor())
                 HIcon({ name: 'xmark', iconSize: 16, color: this.vm.secondaryColor() })
                   .width(TOUCH_TARGET)
@@ -5152,7 +5152,7 @@ export struct ReaderPage {
               .width('100%')
               if (mark.bookText.length > 0) {
                 Text(mark.bookText.replace(/\s+/g, ' '))
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.secondaryColor())
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5183,11 +5183,11 @@ export struct ReaderPage {
             // 字号
             Row() {
               Text('字号')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
               Text('A-')
-                .fontSize(16)
+                .fontSize(HMOS_FONT_BODY_L)
                 .fontColor(this.vm.textColor())
                 .width(TOUCH_TARGET)
                 .height(TOUCH_TARGET)
@@ -5196,12 +5196,12 @@ export struct ReaderPage {
                   this.changeFontSize(-FONT_SIZE_STEP);
                 })
               Text(`${this.vm.bodyFontSize()}`)
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
                 .width(40)
                 .textAlign(TextAlign.Center)
               Text('A+')
-                .fontSize(16)
+                .fontSize(HMOS_FONT_BODY_L)
                 .fontColor(this.vm.textColor())
                 .width(TOUCH_TARGET)
                 .height(TOUCH_TARGET)
@@ -5216,11 +5216,11 @@ export struct ReaderPage {
             Column() {
               Row() {
                 Text('行距')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.textColor())
                 Blank()
                 Text(`${this.vm.lineSpacing.toFixed(1)} 倍`)
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.secondaryColor())
               }
               .width('100%')
@@ -5240,11 +5240,11 @@ export struct ReaderPage {
             Column() {
               Row() {
                 Text('段距')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.textColor())
                 Blank()
                 Text(`${this.vm.paragraphGap()} vp`)
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.secondaryColor())
               }
               .width('100%')
@@ -5272,7 +5272,7 @@ export struct ReaderPage {
                       color: this.vm.themeMode === mode ? this.vm.accentColor() : this.vm.dividerColor()
                     })
                   Text(this.themeLabel(mode))
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.vm.secondaryColor())
                     .margin({ top: 4 })
                 }
@@ -5288,12 +5288,12 @@ export struct ReaderPage {
             Row() {
               ForEach(this.vm.fontOptions(), (option: object, index: number) => {
                 Text(`${this.vm.fontOptions()[index].label}`)
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.fontFamily === this.vm.fontOptions()[index].family
                     ? this.vm.backgroundColor() : this.vm.textColor())
                   .backgroundColor(this.vm.fontFamily === this.vm.fontOptions()[index].family
                     ? this.vm.accentColor() : this.vm.panelColor())
-                  .borderRadius(16)
+                  .borderRadius(HMOS_RADIUS_CARD)
                   .height(28)
                   .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 12, right: 12 })
@@ -5308,17 +5308,17 @@ export struct ReaderPage {
             // 繁简
             Row() {
               Text('繁简')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
               ForEach([0, 1, 2], (type: number) => {
                 Text(type === 0 ? '原文' : (type === 1 ? '简体' : '繁体'))
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.chineseConvert === type
                     ? this.vm.backgroundColor() : this.vm.textColor())
                   .backgroundColor(this.vm.chineseConvert === type
                     ? this.vm.accentColor() : this.vm.panelColor())
-                  .borderRadius(16)
+                  .borderRadius(HMOS_RADIUS_CARD)
                   .height(28)
                   .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 12, right: 12 })
@@ -5334,18 +5334,18 @@ export struct ReaderPage {
             if (shouldOfferCharset(this.vm.isLocalBook)) {
               Row() {
                 Text('本地书编码')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.textColor())
                 Blank()
                 Text(charsetLabel(this.vm.bookCharset))
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.accentColor())
                   .margin({ right: 8 })
                 Button(this.charsetBusy ? '切换中…' : '换编码')
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(34)
                   .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.accentColor())
                   .enabled(!this.charsetBusy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -5358,7 +5358,7 @@ export struct ReaderPage {
 
               if (this.charsetTip.length > 0) {
                 Text(this.charsetTip)
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.secondaryColor())
                   .width('100%')
                   .margin({ top: 2 })
@@ -5369,11 +5369,11 @@ export struct ReaderPage {
             Column() {
               Row() {
                 Text('护眼滤光')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.textColor())
                 if (this.eyeActive) {
                   Text('生效中')
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.vm.accentColor())
                     .margin({ left: 8 })
                 }
@@ -5390,7 +5390,7 @@ export struct ReaderPage {
               if (this.eyeOn) {
                 Row() {
                   Text('强度')
-                    .fontSize(14)
+                    .fontSize(HMOS_FONT_BODY_M)
                     .fontColor(this.vm.secondaryColor())
                   Slider({ value: this.eyeIntensity, min: 0, max: 100, step: 5 })
                     .layoutWeight(1)
@@ -5402,7 +5402,7 @@ export struct ReaderPage {
                       this.persistEye();
                     })
                   Text(`${this.eyeIntensity}`)
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.vm.secondaryColor())
                     .width(30)
                     .textAlign(TextAlign.End)
@@ -5413,7 +5413,7 @@ export struct ReaderPage {
 
                 Row() {
                   Text('跟随深色')
-                    .fontSize(14)
+                    .fontSize(HMOS_FONT_BODY_M)
                     .fontColor(this.vm.secondaryColor())
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.eyeAutoNight })
@@ -5429,7 +5429,7 @@ export struct ReaderPage {
 
                 Row() {
                   Text('限定时段')
-                    .fontSize(14)
+                    .fontSize(HMOS_FONT_BODY_M)
                     .fontColor(this.vm.secondaryColor())
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.eyeSchedule })
@@ -5447,7 +5447,7 @@ export struct ReaderPage {
                   Row() {
                     TextInput({ text: this.eyeStart, placeholder: '22:00' })
                       .height(34)
-                      .fontSize(14)
+                      .fontSize(HMOS_FONT_BODY_M)
                       .layoutWeight(1)
                       .onChange((v: string): void => {
                         this.eyeStart = v;
@@ -5455,12 +5455,12 @@ export struct ReaderPage {
                         this.persistEye();
                       })
                     Text('到')
-                      .fontSize(12)
+                      .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.vm.secondaryColor())
                       .margin({ left: 8, right: 8 })
                     TextInput({ text: this.eyeEnd, placeholder: '07:00' })
                       .height(34)
-                      .fontSize(14)
+                      .fontSize(HMOS_FONT_BODY_M)
                       .layoutWeight(1)
                       .onChange((v: string): void => {
                         this.eyeEnd = v;
@@ -5472,7 +5472,7 @@ export struct ReaderPage {
                   .margin({ top: 6 })
                   .alignItems(VerticalAlign.Center)
                   Text('支持跨零点（如 22:00 到 07:00）；时间写错时按「不限制时段」处理')
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.vm.secondaryColor())
                     .width('100%')
                     .margin({ top: 4 })
@@ -5484,11 +5484,11 @@ export struct ReaderPage {
             // 自动翻页：开关 + 间隔（间隔用 Button 循环，同翻页动画的理由）
             Row() {
               Text('自动翻页')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               if (this.autoTurnOn) {
                 Text(`每 ${this.autoTurnSeconds} 秒`)
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.secondaryColor())
                   .margin({ left: 8 })
               }
@@ -5498,7 +5498,7 @@ export struct ReaderPage {
                   .buttonStyle(ButtonStyleMode.NORMAL)
                   .height(34)
                   .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.accentColor())
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
@@ -5517,14 +5517,14 @@ export struct ReaderPage {
             // 翻页动画档位（设置页的分段/菜单控件在真机点不动，这里用 Button 循环）
             Row() {
               Text('翻页动画')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
               Button(this.pageFlipLabelOf(this.pageFlip))
                 .buttonStyle(ButtonStyleMode.NORMAL)
                 .height(34)
                 .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.accentColor())
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
@@ -5536,7 +5536,7 @@ export struct ReaderPage {
             // 正文净化 / 重新分段
             Row() {
               Text('替换净化')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               // 生效角标（上游 replace_badge）：本章真正改动过文本的规则条数。
               // 没有它，用户开了净化也看不出是否起作用（规则写错时静默不生效）
@@ -5544,12 +5544,12 @@ export struct ReaderPage {
                 Text(this.vm.effectiveReplaceNames.length > 0
                   ? `${this.vm.effectiveReplaceNames.length} 条生效`
                   : '本章 0 条命中')
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.effectiveReplaceNames.length > 0
                     ? this.vm.accentColor() : this.vm.secondaryColor())
                   .backgroundColor(this.vm.effectiveReplaceNames.length > 0
                     ? 0x22FF9800 : 0x00000000)
-                  .borderRadius(8)
+                  .borderRadius(HMOS_RADIUS_SMALL)
                   .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                   .margin({ left: 8 })
               }
@@ -5564,7 +5564,7 @@ export struct ReaderPage {
 
             Row() {
               Text('重新分段')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
               Toggle({ type: ToggleType.Switch, isOn: this.vm.reSegmentEnabled })
@@ -6009,7 +6009,7 @@ export struct ReaderPage {
         Column() {
           Column() {
             Text('确认跳章')
-              .fontSize(16)
+              .fontSize(HMOS_FONT_BODY_L)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.vm.panelForeground())
               .margin({ bottom: 10 })
@@ -6092,7 +6092,7 @@ export struct ReaderPage {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
               Text('关闭')
-                .fontSize(12)
+                .fontSize(HMOS_FONT_BODY_S)
                 .fontColor(this.vm.panelForeground())
                 .opacity(0.7)
                 .height(TOUCH_TARGET)
@@ -6113,7 +6113,7 @@ export struct ReaderPage {
                   .opacity(act.implemented ? 1 : MORE_DISABLED_OPACITY)
                   .height(TOUCH_TARGET)
                   .padding({ left: 12, right: 12 })
-                  .borderRadius(16)
+                  .borderRadius(HMOS_RADIUS_CARD)
                   .backgroundColor(act.implemented
                     ? Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.12)
                     : Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5))
@@ -6128,7 +6128,7 @@ export struct ReaderPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           .backgroundColor(this.vm.panelColor())
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
           .margin({ left: 16, right: 16, bottom: 24 })
         }
         .width('100%')

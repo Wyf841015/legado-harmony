@@ -20,12 +20,10 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { FileUtils } from '../utils/FileUtils';
 import { flush, logDir } from '../service/AppLogger';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_TAG
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -229,7 +227,7 @@ struct AboutPage {
             }
             .width(72)
             .height(72)
-            .borderRadius(20)
+            .borderRadius(HMOS_RADIUS_BUTTON)
             .backgroundColor(this.colors.primary)
             .justifyContent(FlexAlign.Center)
 

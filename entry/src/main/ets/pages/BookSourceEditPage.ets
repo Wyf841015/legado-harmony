@@ -18,7 +18,8 @@
  *      这套控件在真机上能点（bindMenu/SegmentButton 点不动）
  */
 import { router } from '@kit.ArkUI';
-import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_SMALL, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { relationalStore } from '@kit.ArkData';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
   BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO, createBookSource } from '../core/BookSource';
@@ -257,7 +258,7 @@ struct BookSourceEditPage {
   editTopBar() {
     Row() {
       Text('返回')
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width(56)
         .height(HMOS_TOUCH_TARGET_MIN)
@@ -266,13 +267,13 @@ struct BookSourceEditPage {
           router.back();
         })
       Text(this.isNew ? '新建书源' : '编辑书源')
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
         .textAlign(TextAlign.Center)
       Text('更多')
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .width(56)
         .textAlign(TextAlign.End)
@@ -313,7 +314,7 @@ struct BookSourceEditPage {
           .backgroundColor(index === this.activeTab
             ? this.colors.secondaryContainer : Color.Transparent)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .onClick((): void => {
@@ -371,7 +372,7 @@ struct BookSourceEditPage {
     Column() {
       Column() {
         Text('书源变量')
-          .fontSize(16)
+          .fontSize(HMOS_FONT_BODY_L)
           .fontColor(this.colors.onSurface)
           .margin({ bottom: 12 })
         TextInput({ placeholder: '变量名', text: this.varKey })
@@ -399,7 +400,7 @@ struct BookSourceEditPage {
       }
       .width('86%')
       .padding(20)
-      .borderRadius(16)
+      .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(this.colors.surfaceContainerHigh)
     }
     .width('100%')
@@ -414,12 +415,12 @@ struct BookSourceEditPage {
   cardTitle(title: string, subtitle: string) {
     Column() {
       Text(title)
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .fontWeight(FontWeight.Medium)
         .width('100%')
       if (subtitle.length > 0) {
         Text(subtitle)
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .opacity(0.6)
           .width('100%')
           .margin({ top: 2 })
@@ -439,12 +440,12 @@ struct BookSourceEditPage {
   basicField(label: string, hint: string, value: string, which: number) {
     Column() {
       Text(label)
-        .fontSize(12)
+        .fontSize(HMOS_FONT_BODY_S)
         .opacity(0.7)
         .width('100%')
       TextInput({ text: value, placeholder: hint })
         .height(36)
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .width('100%')
         .margin({ top: 2 })
         .onChange((v: string): void => {
@@ -476,12 +477,12 @@ struct BookSourceEditPage {
   ruleField(label: string, hint: string, value: string, section: number, ruleKey: string) {
     Column() {
       Text(label)
-        .fontSize(12)
+        .fontSize(HMOS_FONT_BODY_S)
         .opacity(0.7)
         .width('100%')
       TextInput({ text: value, placeholder: hint })
         .height(36)
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .width('100%')
         .margin({ top: 2 })
         .onChange((v: string): void => {
@@ -515,7 +516,7 @@ struct BookSourceEditPage {
         .fontSize(13)
         .fontColor(this.colors.onSurface)
         .backgroundColor(this.colors.surfaceContainer)
-        .borderRadius(8)
+        .borderRadius(HMOS_RADIUS_SMALL)
         .margin({ top: 4 })
         .onChange((v: string): void => {
           if (which === 6) {
@@ -537,11 +538,11 @@ struct BookSourceEditPage {
     Column() {
       Row() {
         Text(`${this.openSection === index ? '▾' : '▸'} ${title}`)
-          .fontSize(14)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontWeight(FontWeight.Medium)
           .layoutWeight(1)
         Text(`${this.filledCount(fields, map)}/${fields.length} 已填`)
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .opacity(0.6)
       }
       .width('100%')
@@ -580,7 +581,7 @@ struct BookSourceEditPage {
         Column() {
           if (this.loadError.length > 0) {
             Text(this.loadError)
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.colors.error)
               .width('100%')
               .padding(12)
@@ -596,16 +597,16 @@ struct BookSourceEditPage {
 
             Row() {
               Text('类型')
-                .fontSize(12)
+                .fontSize(HMOS_FONT_BODY_S)
                 .opacity(0.7)
               Blank()
               Text(TYPE_LABELS[this.typeIndex])
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .height(34)
                 .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .padding({ left: 12, right: 12 })
                 .backgroundColor(this.colors.surfaceContainerHigh)
-                .borderRadius(16)
+                .borderRadius(HMOS_RADIUS_CARD)
                 .onClick(() => {
                   this.typeIndex = (this.typeIndex + 1) % TYPE_LABELS.length;
                 })
@@ -615,14 +616,14 @@ struct BookSourceEditPage {
 
             Row() {
               Text('权重')
-                .fontSize(12)
+                .fontSize(HMOS_FONT_BODY_S)
                 .opacity(0.7)
               Blank()
               TextInput({ text: this.weightText, placeholder: '0' })
                 .type(InputType.Number)
                 .width(90)
                 .height(34)
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .textAlign(TextAlign.End)
                 .onChange((v: string): void => {
                   this.weightText = v;
@@ -633,7 +634,7 @@ struct BookSourceEditPage {
 
             Row() {
               Text('启用')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.sourceEnabled })
                 .onChange((on: boolean): void => {
@@ -645,7 +646,7 @@ struct BookSourceEditPage {
 
             Row() {
               Text('参与发现')
-                .fontSize(14)
+                .fontSize(HMOS_FONT_BODY_M)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.enabledExplore })
                 .onChange((on: boolean): void => {
@@ -683,10 +684,10 @@ struct BookSourceEditPage {
             Row() {
               Column() {
                 Text('事件监听')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.colors.onSurface)
                 Text('书源需要接收事件回调时开启')
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.colors.onSurfaceVariant)
               }
               .layoutWeight(1)
@@ -702,10 +703,10 @@ struct BookSourceEditPage {
             Row() {
               Column() {
                 Text('自定义按钮')
-                  .fontSize(14)
+                  .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.colors.onSurface)
                 Text('允许书源在详情页追加自定义操作')
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.colors.onSurfaceVariant)
               }
               .layoutWeight(1)

@@ -17,11 +17,8 @@ import {
 } from '../service/CrashRecorder';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
-import {
-  HMOS_TITLE_BAR_HEIGHT,
-  HMOS_MARGIN_SIDE,
-  HMOS_TOUCH_TARGET_MIN
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_MARGIN_SIDE,
+  HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 @Entry
@@ -173,7 +170,7 @@ struct CrashReportPage {
         Blank()
         if (this.records.length > 0) {
           Text('清空')
-            .fontSize(14)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor($r('app.color.danger'))
             .height(40)
             .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -190,14 +187,14 @@ struct CrashReportPage {
 
       if (!this.recordingEnabled) {
         Text('「禁用崩溃上报」已开启：新的崩溃不会被记录（已有记录仍可查看）')
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor($r('app.color.warning'))
           .width('100%')
           .padding({ left: 16, right: 16, top: 8, bottom: 4 })
       }
 
       Text(this.summaryText)
-        .fontSize(14)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor($r('app.color.text3'))
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -207,13 +204,13 @@ struct CrashReportPage {
         Column() {
           Row() {
             Text(this.detailName)
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor($r('app.color.text2'))
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('复制')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor($r('app.color.brand'))
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -222,7 +219,7 @@ struct CrashReportPage {
                 this.copyDetail();
               })
             Text('返回列表')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor($r('app.color.text3'))
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -237,7 +234,7 @@ struct CrashReportPage {
 
           Scroll() {
             Text(this.detailText)
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontFamily('monospace')
               .fontColor($r('app.color.text1'))
               .width('100%')
@@ -252,7 +249,7 @@ struct CrashReportPage {
       } else if (this.loading) {
         Column() {
           LoadingProgress().width(28).height(28)
-          Text('读取中…').fontSize(14).fontColor($r('app.color.text3')).margin({ top: 8 })
+          Text('读取中…').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text3')).margin({ top: 8 })
         }
         .width('100%')
         .layoutWeight(1)
@@ -261,11 +258,11 @@ struct CrashReportPage {
         Column() {
           HIcon({ name: 'check', iconSize: 40, color: $r('app.color.text3') })
           Text('没有崩溃记录')
-            .fontSize(16)
+            .fontSize(HMOS_FONT_BODY_L)
             .fontColor($r('app.color.text2'))
             .margin({ top: 10 })
           Text('应用崩溃时会在这里留一份记录，方便排查；只存本机，不上报')
-            .fontSize(12)
+            .fontSize(HMOS_FONT_BODY_S)
             .fontColor($r('app.color.text3'))
             .textAlign(TextAlign.Center)
             .margin({ top: 6 })
@@ -281,13 +278,13 @@ struct CrashReportPage {
               Row() {
                 Column() {
                   Text(record.displayReason())
-                    .fontSize(14)
+                    .fontSize(HMOS_FONT_BODY_M)
                     .fontColor($r('app.color.text1'))
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .width('100%')
                   Text(`${record.timeText()} · ${formatSize(record.bytes)}`)
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor($r('app.color.text3'))
                     .margin({ top: 4 })
                 }
@@ -295,7 +292,7 @@ struct CrashReportPage {
                 .layoutWeight(1)
 
                 Text('删除')
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.danger'))
                   .height(36)
                   .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -307,7 +304,7 @@ struct CrashReportPage {
               .width('100%')
               .padding(12)
               .backgroundColor($r('app.color.card_bg'))
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
               .onClick((): void => {
                 this.openDetail(record);
               })
@@ -320,7 +317,7 @@ struct CrashReportPage {
 
         // 目录位置说明：用户要取证时需要知道文件在哪
         Text(`记录目录：${crashDir().length > 0 ? crashDir() : '（沙箱未就绪）'}`)
-          .fontSize(12)
+          .fontSize(HMOS_FONT_BODY_S)
           .fontColor($r('app.color.text3'))
           .width('100%')
           .padding({ left: 16, right: 16, top: 6, bottom: 10 })

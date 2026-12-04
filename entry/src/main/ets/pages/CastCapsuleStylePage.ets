@@ -270,7 +270,7 @@ struct CastCapsuleStylePage {
         .height(30)
         .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 12, right: 12 })
-        .borderRadius(16)
+        .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
           this.resetAll();
@@ -324,7 +324,7 @@ struct CastCapsuleStylePage {
           // 音色池
           if (this.showPool) {
             Text('默认音色')
-              .fontSize(12)
+              .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
                 ? Md3ColorScheme.withAlpha(HMOS_FONT_PRIMARY_DARK, 0.8) : this.colors.onSurfaceVariant)
               .margin({ left: 6 })
@@ -388,7 +388,7 @@ struct CastCapsuleStylePage {
               Column()
                 .width(12)
                 .height(12)
-                .borderRadius(8)
+                .borderRadius(HMOS_RADIUS_SMALL)
                 .backgroundColor(hexColor(c.value))
                 .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2) })
                 .margin({ right: 4 })
@@ -400,7 +400,7 @@ struct CastCapsuleStylePage {
           .height(28)
           .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .padding({ left: 10, right: 10 })
-          .borderRadius(16)
+          .borderRadius(HMOS_RADIUS_CARD)
           .backgroundColor(this.bgColor === c.value
             ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12)
             : this.colors.surfaceContainer)

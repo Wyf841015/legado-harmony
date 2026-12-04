@@ -791,7 +791,7 @@ struct CloudTtsEnginesPage {
                   .height(28)
                   .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 10, right: 10 })
-                  .borderRadius(16)
+                  .borderRadius(HMOS_RADIUS_CARD)
                   .backgroundColor(this.fProviderIdx === idx ? this.colors.primary : this.colors.surfaceContainer)
                   .margin({ right: 6, bottom: 6 })
                   .onClick((): void => {

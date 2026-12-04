@@ -25,11 +25,9 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT,
-  HMOS_MARGIN_SIDE,
-  HMOS_TOUCH_TARGET_MIN
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
+  HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL,
+  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 
 @Entry
@@ -266,7 +264,7 @@ struct BackupPage {
             .fontColor($r('app.color.font_primary'))
           Blank()
           Text(this.progressText.length > 0 ? `处理中 ${this.progressElapsed}s` : '')
-            .fontSize(14).fontColor($r('app.color.font_tertiary'))
+            .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.font_tertiary'))
         }
         .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
         // 沉浸光感（HarmonyOS 7）：顶部悬浮 ULTRA_THIN + 兜底底色
@@ -294,7 +292,7 @@ struct BackupPage {
         }
 
         if (this.vm.errorText.length > 0) {
-          Text(this.vm.errorText).fontSize(14).fontColor($r('app.color.danger'))
+          Text(this.vm.errorText).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.danger'))
             .width('100%').padding({ left: 16, right: 16, bottom: 8 })
         }
 
@@ -302,10 +300,10 @@ struct BackupPage {
           Column() {
             // ── 备份卡 ──
             Column() {
-              Text('备份').fontSize(16).fontWeight(FontWeight.Medium)
+              Text('备份').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
               Text('采集书源 / 书架 / 分组 / 替换规则 / 书签 / 阅读记录 / RSS / 应用设置，序列化为 JSON 存到应用目录 backup/。')
-                .fontSize(12).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
 
               // 备份范围：关掉的类别不进快照。放在按钮上方而不是藏进子页，
@@ -325,12 +323,12 @@ struct BackupPage {
 
               if (this.excludedScopeText().length > 0) {
                 Text(this.excludedScopeText())
-                  .fontSize(12).fontColor($r('app.color.warn'))
+                  .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.warn'))
                   .margin({ top: 6 })
               }
 
               Button('立即备份', { type: ButtonType.Normal })
-                .height(44).borderRadius(20).width('100%')
+                .height(44).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
                 .backgroundColor($r('app.color.brand'))
                 .fontColor($r('app.color.scrim'))
                 .margin({ top: 12 })
@@ -338,9 +336,9 @@ struct BackupPage {
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.doBackup(); })
               if (this.vm.lastSavedName.length > 0) {
-                Text(`最近备份：${this.vm.lastSavedName}`).fontSize(12)
+                Text(`最近备份：${this.vm.lastSavedName}`).fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.text2')).margin({ top: 8 })
-                Text(this.vm.lastSavedPath).fontSize(12)
+                Text(this.vm.lastSavedPath).fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.text3'))
                   .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                   .margin({ top: 2 })
@@ -348,14 +346,14 @@ struct BackupPage {
             }
             .width('100%').padding(16)
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(16)
+            .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 恢复卡 ──
             Column() {
-              Text('恢复').fontSize(16).fontWeight(FontWeight.Medium)
+              Text('恢复').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
               Text('输入备份文件路径（应用 backup/ 目录内），先解析预览再恢复。')
-                .fontSize(12).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
               Row() {
                 TextInput({ text: this.backupPathInput, placeholder: 'backup/legado_backup_….json' })
@@ -374,33 +372,33 @@ struct BackupPage {
               if (this.vm.previewOk) {
                 Column() {
                   Row() {
-                    Text(`版本 ${this.vm.previewVersion}`).fontSize(14)
+                    Text(`版本 ${this.vm.previewVersion}`).fontSize(HMOS_FONT_BODY_M)
                       .fontColor($r('app.color.text2'))
                     Blank()
-                    Text(this.vm.previewTime).fontSize(14).fontColor($r('app.color.text2'))
+                    Text(this.vm.previewTime).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
                   }.width('100%')
-                  Text(this.vm.previewDescribe).fontSize(14)
+                  Text(this.vm.previewDescribe).fontSize(HMOS_FONT_BODY_M)
                     .fontColor($r('app.color.text1')).margin({ top: 6 })
                   if (this.vm.previewError.length > 0) {
-                    Text(this.vm.previewError).fontSize(12)
+                    Text(this.vm.previewError).fontSize(HMOS_FONT_BODY_S)
                       .fontColor($r('app.color.warn')).margin({ top: 6 })
                   }
                 }
                 .width('100%').padding(12).margin({ top: 10 })
                 .backgroundColor($r('app.color.fill'))
-                .borderRadius(8)
+                .borderRadius(HMOS_RADIUS_SMALL)
               } else if (this.vm.previewError.length > 0) {
-                Text(this.vm.previewError).fontSize(12)
+                Text(this.vm.previewError).fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.danger')).margin({ top: 8 })
               }
 
               // 冲突策略
-              Text('书源冲突策略').fontSize(14).fontWeight(FontWeight.Medium)
+              Text('书源冲突策略').fontSize(HMOS_FONT_BODY_M).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1')).margin({ top: 14 })
               Row({ space: 8 }) {
                 ForEach([0, 1, 2], (index: number) => {
                   Button(this.modeLabel(index), { type: ButtonType.Normal })
-                    .height(36).layoutWeight(1).borderRadius(20)
+                    .height(36).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                     .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                     .backgroundColor(index === this.mergeModeIndex
                       ? $r('app.color.brand') : $r('app.color.fill'))
@@ -411,10 +409,10 @@ struct BackupPage {
                 }, (index: number): string => String(index))
               }.width('100%').margin({ top: 8 })
               Text(this.vm.sourceMergeModeLabel() + '；书籍按 bookUrl 覆盖；规则按 id 恢复。')
-                .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 6 })
+                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 6 })
 
               Button('恢复到设备', { type: ButtonType.Normal })
-                .height(44).borderRadius(20).width('100%')
+                .height(44).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
                 .backgroundColor($r('app.color.warn_bg'))
                 .fontColor($r('app.color.warn'))
                 .margin({ top: 12 })
@@ -425,14 +423,14 @@ struct BackupPage {
             }
             .width('100%').padding(16).margin({ top: 12 })
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(16)
+            .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 恢复结果 ──
             if (this.vm.summary !== null) {
               Column() {
-                Text('恢复结果').fontSize(16).fontWeight(FontWeight.Medium)
+                Text('恢复结果').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.text1'))
-                Text(this.vm.summary.text()).fontSize(14)
+                Text(this.vm.summary.text()).fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.summary.isEmpty()
                     ? $r('app.color.text3') : $r('app.color.success'))
                   .margin({ top: 6 })
@@ -440,15 +438,15 @@ struct BackupPage {
               .width('100%').padding(16).margin({ top: 12 })
               .alignItems(HorizontalAlign.Start)
               .backgroundColor($r('app.color.card_bg'))
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
             }
 
             // ── WebDAV 云备份卡 ──
             Column() {
-              Text('WebDAV 云备份').fontSize(16).fontWeight(FontWeight.Medium)
+              Text('WebDAV 云备份').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
               if (this.vm.wdLastError.length > 0) {
-                Text(this.vm.wdLastError).fontSize(12).fontColor($r('app.color.danger'))
+                Text(this.vm.wdLastError).fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.danger'))
                   .margin({ top: 4 })
               }
               TextInput({ text: this.vm.wdBaseUrl, placeholder: 'https://dav.example.com/dav' })
@@ -464,7 +462,7 @@ struct BackupPage {
                   .onChange((value: string): void => { this.vm.wdPassword = value; })
                 // 密码可见切换：坚果云等会生成一长串应用密码，看不见根本没法核对
                 Text(this.wdPasswordVisible ? '隐藏' : '显示')
-                  .fontSize(12)
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.brand'))
                   .height(40)
                   .padding({ left: 10, right: 10 })
@@ -480,7 +478,7 @@ struct BackupPage {
 
               Row({ space: 8 }) {
                 Button('测试连接', { type: ButtonType.Normal })
-                  .height(40).layoutWeight(1).borderRadius(20)
+                  .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.fill'))
                   .fontColor($r('app.color.text1'))
@@ -488,7 +486,7 @@ struct BackupPage {
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.runWebDavCheck(); })
                 Button('保存设置', { type: ButtonType.Normal })
-                  .height(40).layoutWeight(1).borderRadius(20)
+                  .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.fill'))
                   .fontColor($r('app.color.text1'))
@@ -496,7 +494,7 @@ struct BackupPage {
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.doSaveWebDavPrefs(); })
                 Button('上传备份', { type: ButtonType.Normal })
-                  .height(40).layoutWeight(1).borderRadius(20)
+                  .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .backgroundColor($r('app.color.brand'))
                   .fontColor($r('app.color.scrim'))
@@ -519,20 +517,20 @@ struct BackupPage {
               .width('100%').margin({ top: 10 })
 
               if (this.vm.wdCheckMessage.length > 0) {
-                Text(this.vm.wdCheckMessage).fontSize(12)
+                Text(this.vm.wdCheckMessage).fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.wdChecked ? $r('app.color.success') : $r('app.color.warn'))
                   .margin({ top: 6 })
               }
 
               if (this.vm.wdBackups.length > 0) {
                 Text('远端备份（点击拉取预览，确认后在上面的恢复卡里执行）')
-                  .fontSize(12).fontColor($r('app.color.text3')).margin({ top: 8 })
+                  .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 8 })
                 ForEach(this.vm.wdBackups, (entry: WebDavEntry) => {
                   Row() {
-                    Text(entry.name).fontSize(14).fontColor($r('app.color.text1'))
+                    Text(entry.name).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text1'))
                       .layoutWeight(1).maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text(formatBackupTime(entry.lastModified)).fontSize(12)
+                    Text(formatBackupTime(entry.lastModified)).fontSize(HMOS_FONT_BODY_S)
                       .fontColor($r('app.color.text3'))
                   }
                   .width('100%').padding({ top: 8, bottom: 8 })
@@ -552,11 +550,11 @@ struct BackupPage {
             }
             .width('100%').padding(16).margin({ top: 12 })
             .backgroundColor($r('app.color.card_bg'))
-            .borderRadius(16)
+            .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 说明 ──
             Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 的地址 / 账号 / 密码 / 远端目录 / 设备名都会保存，下次进入自动填好。密码存在应用私有目录内，界面以圆点遮码显示，不写日志、不随备份导出。')
-              .fontSize(12).fontColor($r('app.color.text3'))
+              .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
               .width('100%').margin({ top: 16 }).lineHeight(18)
           }
           .width('100%').padding({ left: 16, right: 16, bottom: 24 })
@@ -607,22 +605,22 @@ struct BackupPage {
   confirmRestoreOverlay() {
     Column() {
       Column() {
-        Text('确认恢复').fontSize(18).fontWeight(FontWeight.Bold)
+        Text('确认恢复').fontSize(HMOS_FONT_SUBTITLE_L).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text1')).margin({ bottom: 8 })
         Text(`${this.vm.previewDescribe}\n书源冲突策略：${this.vm.sourceMergeModeLabel()}。`
           + '同名书源/书籍将被覆盖，此操作不可撤销。')
-          .fontSize(14).fontColor($r('app.color.text2'))
+          .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
           .margin({ bottom: 16 }).lineHeight(20)
         Row() {
           Text('取消')
-            .fontSize(16).fontColor($r('app.color.brand'))
+            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.fill'))
             .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
             .onClick((): void => { this.showRestoreConfirm = false; })
           Text('恢复')
-            .fontSize(16).fontColor($r('app.color.scrim'))
+            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.scrim'))
             .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
             .textAlign(TextAlign.Center)
             .backgroundColor($r('app.color.warn'))

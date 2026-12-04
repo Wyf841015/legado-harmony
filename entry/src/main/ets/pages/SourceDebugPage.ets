@@ -324,7 +324,7 @@ struct SourceDebugPage {
         .height(30)
         .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .padding({ left: 16, right: 16 })
-        .borderRadius(16)
+        .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.running ? this.colors.surfaceContainerHigh : this.colors.primary)
         .onClick((): void => {
           this.runDebug().catch((e: Error) => {
@@ -494,7 +494,7 @@ struct SourceDebugPage {
         Column() {
           Row() {
             Text(s.ok ? '\u2713' : '\u2715')
-              .fontSize(14)
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.okColor(s.ok))
               .width(18)
             Text(s.title)

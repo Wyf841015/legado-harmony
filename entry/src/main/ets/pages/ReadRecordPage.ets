@@ -18,12 +18,10 @@ import { DbProvider } from '../data/db/DbProvider';
 import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_DISPLAY_S,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_SMALL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_DISPLAY_S, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import {
   ReadRecordViewModel, ReadRecordRow, READ_RECORD_VIEW_LABELS, READ_RECORD_VIEW_BOOK
@@ -380,7 +378,7 @@ struct ReadRecordPage {
       // 封面占位（阅读记录无封面字段，用首字）
       Column() {
         Text(row.bookName.length > 0 ? row.bookName.substring(0, 1) : '?')
-          .fontSize(18)
+          .fontSize(HMOS_FONT_SUBTITLE_L)
           .fontColor(this.colors.onSecondaryContainer)
       }
       .width(40)

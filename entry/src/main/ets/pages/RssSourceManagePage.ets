@@ -847,7 +847,7 @@ struct RssSourceManagePage {
         } else {
           Column() {
             Text(row.name.length > 0 ? row.name.substring(0, 1) : '?')
-              .fontSize(16)
+              .fontSize(HMOS_FONT_BODY_L)
               .fontColor(this.colors.onSecondaryContainer)
           }
           .width(32)

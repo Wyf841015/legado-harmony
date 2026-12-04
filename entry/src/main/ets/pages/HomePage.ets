@@ -30,12 +30,10 @@ import {
   loadHomeLayout, saveHomeLayout
 } from '../viewmodel/HomeCardLayout';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_DISPLAY_S, HMOS_FONT_TITLE_M,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+  HMOS_FONT_DISPLAY_S, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HomeViewModel } from '../viewmodel/HomeViewModel';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
@@ -357,7 +355,7 @@ export struct HomePage {
               .width(32)
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .opacity(idx === 0 ? 0.35 : 1)
               .accessibilityDescription('上移')
@@ -372,7 +370,7 @@ export struct HomePage {
               .width(32)
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .margin({ left: 6 })
               .opacity(idx === this.draft.order.length - 1 ? 0.35 : 1)
@@ -613,7 +611,7 @@ export struct HomePage {
     } else {
       Column() {
         Text(row.recordName.length > 0 ? row.recordName.substring(0, 1) : '?')
-          .fontSize(18)
+          .fontSize(HMOS_FONT_SUBTITLE_L)
           .fontColor(this.colors.onSecondaryContainer)
       }
       .width(w)

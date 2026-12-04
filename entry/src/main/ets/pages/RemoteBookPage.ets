@@ -31,12 +31,10 @@ import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/Loca
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M,
-  HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG,
+  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -307,7 +305,7 @@ struct RemoteBookPage {
         .margin({ left: 8 })
       if (this.connected) {
         Text(this.loading ? '…' : '\u21BB')
-          .fontSize(18)
+          .fontSize(HMOS_FONT_SUBTITLE_L)
           .fontColor(this.colors.onSurfaceVariant)
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
@@ -480,7 +478,7 @@ struct RemoteBookPage {
   entryRow(row: RemoteEntryRow) {
     Row() {
       Text(row.isDir ? '\uD83D\uDCC1' : (row.importable ? '\uD83D\uDCD6' : '\u2022'))
-        .fontSize(16)
+        .fontSize(HMOS_FONT_BODY_L)
         .width(24)
       Column() {
         Text(row.name)

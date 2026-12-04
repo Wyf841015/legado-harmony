@@ -915,7 +915,7 @@ struct AiProfilesPage {
                     .height(28)
                     .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                     .padding({ left: 12, right: 12 })
-                    .borderRadius(16)
+                    .borderRadius(HMOS_RADIUS_CARD)
                     .backgroundColor(this.fTaskType === t ? this.colors.primary : this.colors.surfaceContainer)
                     .margin({ right: 6, bottom: 6 })
                     .onClick((): void => {

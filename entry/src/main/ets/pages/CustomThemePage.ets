@@ -295,7 +295,7 @@ struct CustomThemePage {
             .width(30)
             .height(30)
             .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .borderRadius(16)
+            .borderRadius(HMOS_RADIUS_CARD)
             .backgroundColor(c)
             .margin({ right: 8 })
             .onClick((): void => {
@@ -383,7 +383,7 @@ struct CustomThemePage {
             Column()
               .width(28)
               .height(28)
-              .borderRadius(16)
+              .borderRadius(HMOS_RADIUS_CARD)
               .backgroundColor(entry.seed | 0xFF000000)
             Column() {
               Text(entry.name)

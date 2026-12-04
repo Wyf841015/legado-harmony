@@ -14,10 +14,9 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_M,
-  HMOS_FONT_CAPTION_M, HMOS_FONT_BODY_M, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_FULL
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M,
+  HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_TITLE_BAR_HEIGHT,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { relationalStore } from '@kit.ArkData';
@@ -555,7 +554,7 @@ struct RssReadPage {
             if (!this.useWeb || this.htmlDoc.length === 0) {
               Text(this.body)
                 .width('100%')
-                .fontSize(16)
+                .fontSize(HMOS_FONT_BODY_L)
                 .lineHeight(28)
                 .fontColor(this.colors.onSurface)
                 .textAlign(TextAlign.Start)

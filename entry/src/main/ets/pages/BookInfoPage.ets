@@ -49,6 +49,10 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { sharedDownloader, ChapterRef } from '../viewmodel/DownloadViewModel';
 import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 import { readerRouteOf } from '../utils/ReaderRoute';
+import {
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
+} from '../theme/HmosTokens';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -1014,7 +1018,7 @@ export struct BookInfoPage {
               .layoutWeight(1)
             if (item.isVip) {
               Text('VIP')
-                .fontSize(12)
+                .fontSize(HMOS_FONT_BODY_S)
                 .fontColor(this.colors.error)
             }
           }
@@ -1318,14 +1322,14 @@ export struct BookInfoPage {
 
                 Row({ space: 8 }) {
                   Text(item.chapterCountText())
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.tertiaryColor())
                   Text(item.respondTimeText())
-                    .fontSize(12)
+                    .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.tertiaryColor())
                   if (item.latestChapterTitle.length > 0) {
                     Text(item.latestChapterTitle)
-                      .fontSize(12)
+                      .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.tertiaryColor())
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })

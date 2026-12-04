@@ -259,7 +259,7 @@ struct BookmarkPage {
       Row() {
         Column() {
           Text(row.bookName.length > 0 ? row.bookName.substring(0, 1) : '?')
-            .fontSize(16)
+            .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onSecondaryContainer)
         }
         .width(32)
