@@ -27,6 +27,7 @@ import { CharacterProfileDao } from '../data/dao/BookLoreDao';
 import { ReadAloudVoiceDao } from '../data/dao/TtsDao';
 import { ReadAloudSpeech } from '../core/ReadAloudSpeech';
 import { BookCharacterProfile } from '../core/BookKnowledge';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
@@ -237,6 +238,9 @@ struct BookVoiceCastingPage {
       });
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Stack() {
       Navigation() {
@@ -265,6 +269,7 @@ struct BookVoiceCastingPage {
         .width('100%')
         .height('100%')
         .backgroundColor(this.colors.background)
+        .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
       }
       .hideTitleBar(false)
       .title(this.navTitle, {

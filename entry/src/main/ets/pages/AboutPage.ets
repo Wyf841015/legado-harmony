@@ -19,6 +19,7 @@ import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { FileUtils } from '../utils/FileUtils';
 import { flush, logDir } from '../service/AppLogger';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
@@ -213,6 +214,9 @@ struct AboutPage {
       ToastHelper.short(`保存日志失败：${raw instanceof Error ? raw.message : `${raw}`}`);
     }
   }
+
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   build() {
     // 外层 Stack 只为承载赞助二维码浮层（浮层要盖住整个页面）
@@ -421,6 +425,7 @@ struct AboutPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.background)
+      .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
     }
     .hideTitleBar(false)
     .title('关于', {

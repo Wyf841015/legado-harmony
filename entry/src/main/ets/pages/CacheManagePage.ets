@@ -24,6 +24,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
   MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -215,6 +216,9 @@ struct CacheManagePage {
       this.vm.setQuotaMb(n);
     }
   }
+
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   build() {
     Stack() {
@@ -503,6 +507,7 @@ struct CacheManagePage {
       }
       .width('100%').height('100%')
       .backgroundColor($r('app.color.page_bg'))
+      .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
       // ── 全部清理二次确认（遮罩层） ──
       if (this.showClearAllConfirm) {

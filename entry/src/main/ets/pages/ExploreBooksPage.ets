@@ -18,6 +18,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M,
   HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL,
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { ExploreBooksViewModel, ExploreBookRow, ExploreBooksStatus } from '../viewmodel/ExploreBooksViewModel';
@@ -382,6 +383,9 @@ struct ExploreBooksPage {
     .padding({ top: 8, bottom: 24 })
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       // 后台 WebView 宿主：发现页的 exploreUrl 也可能带 webView:true
@@ -414,5 +418,6 @@ struct ExploreBooksPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.surface)
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

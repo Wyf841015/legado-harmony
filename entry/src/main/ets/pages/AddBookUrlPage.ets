@@ -15,6 +15,7 @@ import {
   HMOS_FONT_TITLE_S, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -46,6 +47,9 @@ struct AddBookUrlPage {
       ToastHelper.long('打开搜索失败：' + e.message);
     });
   }
+
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   build() {
     Column() {
@@ -98,5 +102,6 @@ struct AddBookUrlPage {
     .height('100%')
     .backgroundColor(this.colors.surface)
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

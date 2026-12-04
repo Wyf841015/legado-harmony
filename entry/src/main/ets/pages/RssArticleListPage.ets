@@ -22,6 +22,7 @@ import {
   HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
   HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { RssArticleListViewModel, RssArticleStatus } from '../viewmodel/RssArticleListViewModel';
@@ -449,6 +450,9 @@ struct RssArticleListPage {
     .alignItems(HorizontalAlign.Center)
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Stack() {
       Column() {
@@ -477,6 +481,7 @@ struct RssArticleListPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors.surface)
+      .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
       // 阅读记录抽屉（用已有 BottomSheet 承载，不用自定义浮层）
       BottomSheet({

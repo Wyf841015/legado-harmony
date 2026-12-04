@@ -1,3 +1,4 @@
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 /**
  * 隐私（设置 → 隐私）。
  *
@@ -13,6 +14,9 @@ import { SETTINGS_PRIVATE_GROUPS } from '../settings/SettingsPageDefs';
 @Entry
 @Component
 struct SettingsPrivatePage {
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       SettingsListShell({
@@ -22,5 +26,6 @@ struct SettingsPrivatePage {
     }
     .width('100%')
     .height('100%')
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

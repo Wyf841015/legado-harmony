@@ -33,6 +33,7 @@ import {
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ToastHelper } from '../ui/ToastHelper';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { ThemeTokens } from '../theme/ThemeTokens';
 import { SourceVariableStore } from '../rule/engine/SourceVariableStore';
@@ -574,6 +575,9 @@ struct BookSourceEditPage {
     return n;
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       this.editTopBar()
@@ -777,5 +781,6 @@ struct BookSourceEditPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.surface)
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

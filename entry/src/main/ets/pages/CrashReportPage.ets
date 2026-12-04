@@ -19,6 +19,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_MARGIN_SIDE,
   HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 @Entry
@@ -151,6 +152,9 @@ struct CrashReportPage {
     ToastHelper.short(`已清空 ${n} 条`);
     await this.reload();
   }
+
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   build() {
     Column() {
@@ -328,5 +332,6 @@ struct CrashReportPage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.comp_background_primary'))
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

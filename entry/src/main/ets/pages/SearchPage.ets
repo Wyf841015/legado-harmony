@@ -1,3 +1,4 @@
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 /**
  * 搜索页 —— 只做属性绑定与事件转发
  *
@@ -1028,6 +1029,9 @@ struct SearchPage {
     .edgeEffect(EdgeEffect.Spring)
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       // 后台 WebView 宿主：searchUrl 里带 webView:true 的书源需要它渲染动态页面，
@@ -1168,5 +1172,6 @@ struct SearchPage {
     .height('100%')
     .backgroundColor(this.colors.background)
     .alignItems(HorizontalAlign.Start)
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

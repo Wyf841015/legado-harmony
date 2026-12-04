@@ -1,3 +1,4 @@
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 /**
  * 书源自定义登录表单（对应上游 loginUi）。
  *
@@ -200,6 +201,9 @@ struct SourceLoginFormPage {
     }
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       Row() {
@@ -300,6 +304,7 @@ struct SourceLoginFormPage {
     .width('100%')
     .height('100%')
     .backgroundColor('#fafafa')
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 
   private indexOfValue(f: LoginField): number {

@@ -14,6 +14,7 @@ import { SettingsListShell } from '../ui/SettingsListShell';
 import { SETTINGS_BUBBLE_GROUPS } from '../settings/SettingsPageDefs';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BubblePackageManager } from '../service/BubblePackageManager';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_FONT_CAPTION_L, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
 
 @Entry
@@ -59,6 +60,9 @@ struct SettingsBubblePage {
     }
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       Row() {
@@ -92,5 +96,6 @@ struct SettingsBubblePage {
     }
     .width('100%')
     .height('100%')
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

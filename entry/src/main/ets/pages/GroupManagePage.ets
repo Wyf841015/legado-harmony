@@ -22,6 +22,7 @@ import {
   HMOS_FONT_TITLE_S, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD
 } from '../theme/HmosTokens';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -141,6 +142,9 @@ struct GroupManagePage {
       ToastHelper.long('删除失败：' + e.message);
     });
   }
+
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   build() {
     Column() {
@@ -266,5 +270,6 @@ struct GroupManagePage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.surface)
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

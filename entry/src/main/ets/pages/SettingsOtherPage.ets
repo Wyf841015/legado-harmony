@@ -1,3 +1,4 @@
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 /**
  * 其它设置（设置 → 其它设置）。
  *
@@ -13,6 +14,9 @@ import { SETTINGS_OTHER_GROUPS } from '../settings/SettingsPageDefs';
 @Entry
 @Component
 struct SettingsOtherPage {
+  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
   build() {
     Column() {
       SettingsListShell({
@@ -22,5 +26,6 @@ struct SettingsOtherPage {
     }
     .width('100%')
     .height('100%')
+    .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }
