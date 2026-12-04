@@ -333,6 +333,8 @@ export class ReadAloudSession {
   private vm: ReadBookViewModel = new ReadBookViewModel();
   private chapterSource: ReaderChapterSource;
   private sink: AvPlayerSink;
+  /** 是否已经 release 过（release 之后一切操作都无意义） */
+  private released: boolean = false;
   private controller: ReadAloudController | null = null;
   private listener: PageAloudListener;
   private cache: SpeechCache | null = null;
@@ -736,7 +738,16 @@ export class ReadAloudSession {
   }
 
   /** 页面临走：停播 + 释放播放器 + 清缓存引用 */
+  /** 是否已释放（供全局持有者判断「这个会话还能不能用」） */
+  isReleased(): boolean {
+    return this.released;
+  }
+
   async release(): Promise<void> {
+    if (this.released) {
+      return;
+    }
+    this.released = true;
     const ctrl: ReadAloudController | null = this.controller;
     if (ctrl !== null) {
       ctrl.stop();

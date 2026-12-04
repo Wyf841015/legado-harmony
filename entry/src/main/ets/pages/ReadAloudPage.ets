@@ -481,6 +481,13 @@ export struct ReadAloudPage {
     if (session === null) {
       return;
     }
+    // 这个会话可能同时被全局持有。必须通过 holder 释放，否则 holder 里会
+    // 残留一个「已释放」的会话：owns() 仍返回 true，重进播放页会接管它，
+    // 用户一按播放就收到「播放器已释放，无法继续播放」。
+    if (AloudSessionHolder.get() === session) {
+      await AloudSessionHolder.release();
+      return;
+    }
     await session.release();
   }
 
@@ -1460,7 +1467,11 @@ export struct ReadAloudPage {
       return;
     }
     const chapter: number = this.startChapter;
-    this.shutdown();
+    // 这里**不**释放会话：返回书籍 = 收起播放器，声音继续，
+    // 由浮动条或通知栏控制。这也正是「后台播放」的意义所在。
+    // （之前这里调 shutdown()，既停了不该停的播放，又留下一个「已释放」的
+    //   会话在 AloudSessionHolder 里 —— 重进播放页接管它，一按播放就报
+    //   「播放器已释放，无法继续播放」。）
     // 注意：router.getLength() 返回的是 string（鸿蒙这个 API 的类型如此），要先转数字
     if (Number(router.getLength()) > 1) {
       router.back();

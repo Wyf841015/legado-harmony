@@ -29,16 +29,30 @@ export class AloudSessionHolder {
   /** 当前会话对应的书（用于判断「重进播放页能不能复用」） */
   private static currentBookUrl: string = '';
 
-  /** 取当前会话（没有则 null） */
+  /**
+   * 取当前会话（没有、或已释放则 null）。
+   *
+   * 已释放的一律当空处理 —— 这是最后一道安全网。历史上出过「holder 里残留
+   * 一个已 release 的会话，重进播放页接管它，一按播放就报
+   * 『播放器已释放，无法继续播放』」。与其在每个调用点判断，不如在这里堵死。
+   */
   static get(): ReadAloudSession | null {
-    return AloudSessionHolder.current;
+    const session: ReadAloudSession | null = AloudSessionHolder.current;
+    if (session === null) {
+      return null;
+    }
+    if (session.isReleased()) {
+      AloudSessionHolder.current = null;
+      AloudSessionHolder.currentBookUrl = '';
+      return null;
+    }
+    return session;
   }
 
-  /** 当前会话是不是这本书的 */
+  /** 当前会话是不是这本书的（已释放的不算） */
   static owns(bookUrl: string): boolean {
-    return AloudSessionHolder.current !== null
-      && bookUrl.length > 0
-      && AloudSessionHolder.currentBookUrl === bookUrl;
+    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    return session !== null && bookUrl.length > 0 && AloudSessionHolder.currentBookUrl === bookUrl;
   }
 
   /** 接管一个会话（页面创建后立刻调用） */
@@ -47,9 +61,9 @@ export class AloudSessionHolder {
     AloudSessionHolder.currentBookUrl = session === null ? '' : bookUrl;
   }
 
-  /** 是否正在持有会话 */
+  /** 是否正在持有一个还能用的会话 */
   static has(): boolean {
-    return AloudSessionHolder.current !== null;
+    return AloudSessionHolder.get() !== null;
   }
 
   /**
@@ -66,6 +80,12 @@ export class AloudSessionHolder {
     }
     // 长时任务一并收掉：不收会一直挂一条「正在后台播放」通知。
     // 这里而不是页面里做，是因为「停止」可能是浮动条触发的，那时页面早没了。
-    await MediaSessionBridge.releaseKeepAlive();
+    //
+    // 但要看一眼期间有没有新会话顶上来：换书时旧会话的 release 是异步飞的，
+    // 新会话此刻可能已经开始播、长时任务也已经重新申请了 —— 这时再收，
+    // 等于把新会话的长时任务掐掉，切到后台就被冻结。
+    if (AloudSessionHolder.current === null) {
+      await MediaSessionBridge.releaseKeepAlive();
+    }
   }
 }
