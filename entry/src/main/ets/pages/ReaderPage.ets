@@ -18,6 +18,7 @@
  * 因此本页**不使用 Scroller**：进度靠 ViewModel 累计 onScroll 的增量，
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
+import { rlog } from '../utils/DebugLog';
 import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
@@ -630,7 +631,10 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
-    // 正文图片：离开阅读页释放 PixelMap（一张大图几十 MB，不能带走整本书的图）
+    // 折页快照：离开阅读页必须释放（整屏 PixelMap，不 release 只能等 GC）
+    this.discardSnapshot();
+    // 正文图片：真正的 release 在 ReaderImageLoader.clear()（它拥有所有权）；
+    // 这里换空 Map 只是丢页面对它的引用 —— 不能在这里再 release 一次，会重复释放。
     this.imagePixels = new Map<string, image.PixelMap>();
     this.imageFailures = new Set<string>();
     this.imagePending.clear();
@@ -897,7 +901,7 @@ export struct ReaderPage {
     const duration: number = end - start;
     if (duration < MIN_READ_SESSION_MS) {
       // 不满一段就先攒着，起点不动，等下次连上一起算
-      console.info('[READTIME] 会话过短，跳过 duration=' + duration);
+      rlog('[READTIME] 会话过短，跳过 duration=' + duration);
       return;
     }
     // 先推进起点，避免保存失败导致同一段被重复累加
@@ -918,7 +922,7 @@ export struct ReaderPage {
     session.words = this.vm.chapterIndex;
     try {
       const saved: boolean = await repo.saveSession(session);
-      console.info('[READTIME] 落盘 duration=' + duration + 'ms saved=' + saved
+      rlog('[READTIME] 落盘 duration=' + duration + 'ms saved=' + saved
         + ' ch=' + this.vm.chapterIndex + ' book=' + this.vm.bookName);
     } catch (raw) {
       console.warn('[READTIME] 保存失败: ' + `${raw}`);
@@ -939,11 +943,11 @@ export struct ReaderPage {
     this.autoSaveTimer = setTimeout((): void => {
       this.autoSaveTimer = -1;
       if (this.pages.length === 0) {
-        console.info('[AUTOSAVE] skip pages=0');
+        rlog('[AUTOSAVE] skip pages=0');
         return;
       }
       this.syncProgressPos();
-      console.info('[AUTOSAVE] fire ch=' + this.vm.chapterIndex + ' pos=' + this.vm.durChapterPos
+      rlog('[AUTOSAVE] fire ch=' + this.vm.chapterIndex + ' pos=' + this.vm.durChapterPos
         + ' page=' + this.pageIndex);
       this.vm.saveProgress(false).catch((raw: ESObject): void => {
         console.warn('[ReaderPage] 自动保存进度失败: ' + `${raw}`);
@@ -1024,7 +1028,7 @@ export struct ReaderPage {
       return;
     }
     const zone: TapZone = this.vm.tapZoneOf(x / safeWidth);
-    console.info('[TURN] tap zone=' + zone + ' off=' + Math.round(this.currentOffsetY()) +
+    rlog('[TURN] tap zone=' + zone + ' off=' + Math.round(this.currentOffsetY()) +
       ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.pageFlip +
       ' content=' + Math.round(this.contentHeight));
     if (zone === TapZone.MENU) {
@@ -1136,6 +1140,25 @@ export struct ReaderPage {
     return PageCurlGeometry.cornerY(forward, capturedY, this.viewportHeight);
   }
 
+  /**
+   * 释放当前页快照。
+   *
+   * PixelMap 是**原生内存**：一屏 RGBA 在 1080×2340 上约 10MB、1260×2840 上约 14MB。
+   * 只把字段置 null 不算回收，要等 GC finalizer，大对象滞后明显。
+   * 而翻页是最高频操作 —— 长章连续翻页时这些「已无用但未释放」的整屏图会迅速堆积
+   * （翻 50 页就是 500MB 级）。所以每次丢弃都要显式 release()。
+   *
+   * AppStorage 那份引用（折页层通过 @StorageLink 拿）也要一起清掉。
+   */
+  private discardSnapshot(): void {
+    if (this.curlSnapshot !== null) {
+      this.curlSnapshot.release().catch((): void => {
+      });
+      this.curlSnapshot = null;
+    }
+    AppStorage.setOrCreate('readerCurlSnapshot', null);
+  }
+
   /** 抓当前页快照：折页层拿它做贴图（失败就退化成无特效，不阻断翻页） */
   private capturePageSnapshot(): void {
     componentSnapshot.get('readerPageSurface')
@@ -1144,7 +1167,7 @@ export struct ReaderPage {
         // 折页层通过 @StorageLink 拿这张图（普通成员传不过去，见 PageCurlOverlay 注释）
         AppStorage.setOrCreate('readerCurlSnapshot', pm);
         this.curlSnapshotRev = this.curlSnapshotRev + 1;
-        console.info('[CURL] snapshot ok rev=' + this.curlSnapshotRev);
+        rlog('[CURL] snapshot ok rev=' + this.curlSnapshotRev);
       })
       .catch((raw: ESObject): void => {
         console.warn('[TURN] snapshot failed: ' + `${raw}`);
@@ -1191,7 +1214,7 @@ export struct ReaderPage {
     const span: number = Math.hypot(this.viewportWidth, this.viewportHeight);
     const duration: number = Math.max(
       PageCurlGeometry.settleDurationForTravel(travel, span), 1);
-    console.info('[TURN] curl settle commit=' + commit + ' from=' + Math.round(this.curlTouchX) +
+    rlog('[TURN] curl settle commit=' + commit + ' from=' + Math.round(this.curlTouchX) +
       ',' + Math.round(this.curlTouchY) + ' to=' + Math.round(targetX) + ',' + Math.round(targetY) +
       ' travel=' + Math.round(travel) + ' dur=' + duration);
     this.getUIContext().animateTo({
@@ -1332,12 +1355,12 @@ export struct ReaderPage {
       // 章末不做章内动画，交给上层去 goNext（handleContentTap / onAutoTurnTick）
       return false;
     }
-    console.info('[TURN] start forward=' + forward + ' from=' + Math.round(from) +
+    rlog('[TURN] start forward=' + forward + ' from=' + Math.round(from) +
       ' target=' + Math.round(target) + ' dur=' + this.turnDuration(this.viewportWidth));
     // 卷曲族：先把快照抓下来（此时邻页还没显示，快照才是「干净」的当前页），
     // 再置 turnDir 让邻页出现在底下，最后收尾折出去
     if (this.isCurlMode()) {
-      this.curlSnapshot = null;
+      this.discardSnapshot();
       this.capturePageSnapshot();
       this.turnToOffset = target;
       this.turnProgress = 1;
@@ -1397,7 +1420,7 @@ export struct ReaderPage {
   private commitTurn(): void {
     const target: number = this.turnToOffset;
     const forward: boolean = this.turnDir > 0;
-    console.info('[TURN] commit -> ' + Math.round(target));
+    rlog('[TURN] commit -> ' + Math.round(target));
     this.turnProgress = 0;
     this.turnDir = 0;
     this.gotoPageOffset(target);
@@ -1460,7 +1483,7 @@ export struct ReaderPage {
       this.turnProgress = 0;
       return;
     }
-    console.info('[TURN] dragEnd dir=' + this.turnDir + ' p=' + this.turnProgress.toFixed(2) +
+    rlog('[TURN] dragEnd dir=' + this.turnDir + ' p=' + this.turnProgress.toFixed(2) +
       ' v=' + Math.round(velocityX) + ' target=' + Math.round(this.turnToOffset));
     const velocityCommits: boolean = this.turnDir > 0 ? velocityX <= -900 : velocityX >= 900;
     const commit: boolean = this.turnProgress >= 0.35 || velocityCommits;
@@ -1553,7 +1576,7 @@ export struct ReaderPage {
     const velocityCommits: boolean = this.turnDir > 0 ? event.velocityX <= -900 : event.velocityX >= 900;
     const commit: boolean = ratio >= 0.35 || velocityCommits ||
       Math.abs(event.offsetX) >= this.viewportWidth * 0.35;
-    console.info('[TURN] curlEnd dir=' + this.turnDir + ' ratio=' + ratio.toFixed(2) +
+    rlog('[TURN] curlEnd dir=' + this.turnDir + ' ratio=' + ratio.toFixed(2) +
       ' v=' + Math.round(event.velocityX) + ' commit=' + commit);
     this.settleCurl(commit);
   }
@@ -2673,7 +2696,7 @@ export struct ReaderPage {
       mark.chapterIndex = this.vm.chapterIndex;
       // 存当前页的起始字符位置（不是 durChapterPos，翻页模式下它不更新）
       mark.chapterPos = this.currentPageCharPos();
-      console.info('[BOOKMARK] save ch=' + this.vm.chapterIndex + ' page=' + this.pageIndex
+      rlog('[BOOKMARK] save ch=' + this.vm.chapterIndex + ' page=' + this.pageIndex
         + ' pages=' + this.pages.length + ' pos=' + mark.chapterPos
         + ' durPos=' + this.vm.durChapterPos);
       mark.chapterName = this.vm.chapterTitle;
@@ -2746,7 +2769,7 @@ export struct ReaderPage {
       this.aloudStart = position.start;
       this.aloudEnd = position.end;
       const hit: number = this.countAloudHits();
-      console.info(`[ALOUD-POS] start=${position.start} end=${position.end} `
+      rlog(`[ALOUD-POS] start=${position.start} end=${position.end} `
         + `pages=${this.pages.length} page=${this.pageIndex} hits=${hit} `
         + `text=${position.text.substring(0, 12)}`);
       this.pushAloudMediaMetadata(position.chapterTitle);
@@ -2791,7 +2814,7 @@ export struct ReaderPage {
     // 表现就是「点朗读总是从本章第一句开始」）。段索引要等章节加载 + 切句才知道，
     // 所以走 startAt(章内字符偏移)，由 controller 内部换算。
     const startOffset: number = this.charPosAtPageStart(this.pageIndex);
-    console.info(`[ALOUD-START] page=${this.pageIndex}/${this.pages.length - 1} offset=${startOffset}`);
+    rlog(`[ALOUD-START] page=${this.pageIndex}/${this.pages.length - 1} offset=${startOffset}`);
     const started: boolean = await session.startAt(engine, this.vm.chapterIndex, startOffset,
       this.aloudSpeed, engine.defaultVoice());
     if (!started) {
@@ -3062,7 +3085,7 @@ export struct ReaderPage {
     // 刚被手动翻页同步过：这段时间内的 position 回调由同步本身引起，不能再拿来翻页，
     // 否则「新页首行的段起始于上一页」会让阅读区在两页之间来回震荡
     if (Date.now() < this.aloudSyncUntil) {
-      console.info(`[ALOUD-FOLLOW] suppressed start=${position.start}`);
+      rlog(`[ALOUD-FOLLOW] suppressed start=${position.start}`);
       return;
     }
     if (position.chapterIndex >= 0 && position.chapterIndex !== this.vm.chapterIndex) {
@@ -3073,7 +3096,7 @@ export struct ReaderPage {
     // 段首还在上一页时算出的页号 == 当前页，会直接 return，导致读到下一页却不翻页。
     // position.start 是 SpeechSplitter 在「段落.join('\n')」上的偏移，与分页坐标系一致。
     const page: number = this.pageIndexAtCharPos(position.start);
-    console.info(`[ALOUD-FOLLOW] start=${position.start} targetPage=${page} curPage=${this.pageIndex}`);
+    rlog(`[ALOUD-FOLLOW] start=${position.start} targetPage=${page} curPage=${this.pageIndex}`);
     if (page === this.pageIndex) {
       return;
     }
@@ -3553,7 +3576,7 @@ export struct ReaderPage {
     }).then((): void => {
       this.loadBookMarks();
       ToastHelper.short('已删除书签');
-      console.info('[BOOKMARK] delete ch=' + mark.chapterIndex + ' time=' + mark.time);
+      rlog('[BOOKMARK] delete ch=' + mark.chapterIndex + ' time=' + mark.time);
     }).catch((raw: ESObject): void => {
       ToastHelper.short('删除失败：' + `${raw}`);
       console.warn('[BOOKMARK] 删除失败: ' + `${raw}`);
@@ -3562,13 +3585,13 @@ export struct ReaderPage {
 
   /** 跳到书签所在位置 */
   private jumpToBookmark(mark: Bookmark): void {
-    console.info('[BOOKMARK] tap ch=' + mark.chapterIndex + ' pos=' + mark.chapterPos
+    rlog('[BOOKMARK] tap ch=' + mark.chapterIndex + ' pos=' + mark.chapterPos
       + ' cur=' + this.vm.chapterIndex + ' chapters=' + this.vm.chapterCount);
     this.sheetVisible = false;
     this.menuVisible = false;
     this.vm.jumpToChapterPos(mark.chapterIndex, mark.chapterPos)
       .then((ok: boolean): void => {
-        console.info('[BOOKMARK] jump result=' + ok + ' now=' + this.vm.chapterIndex
+        rlog('[BOOKMARK] jump result=' + ok + ' now=' + this.vm.chapterIndex
           + ' err=' + this.vm.errorText);
         // 必须重排：jumpToChapterPos 只换数据，不重新分页也不更新 contentHeight，
         // 漏了这一步就是「章号变了但页面还是原来那屏」。
@@ -3633,10 +3656,11 @@ export struct ReaderPage {
   }
 
   private changeFontSize(step: number): void {
-    // 字号变了每页能放的字就变了，必须重排（保住百分比位置）
+    // 字号变了每页能放的字就变了，必须重排（保住百分比位置）。
+    // 调字号时用户习惯连点（调到舒服为止），同步整章重排会一路顿挫 ——
+    // 所以走节流，停手 150ms 后统一排一次（contentHeight 在节流回调里同步）。
     this.vm.stepFontSize(step);
-    this.repaginate(true);
-    this.contentHeight = this.totalPages() * this.viewportHeight;
+    this.repaginateDebounced();
   }
 
   /** 繁简切换（VM 内部会重算段落，保持章节与位置） */
@@ -4639,22 +4663,6 @@ export struct ReaderPage {
     } else {
       this.pageIndex = 0;
     }
-    // 诊断：把分页用的尺子和实际可用高度一起打出来，便于比对是否排满
-    let firstPageH: number = 0;
-    if (measured.length > 0) {
-      try {
-        const m: UcTextMeasurer = new UcTextMeasurer(this.getUIContext().getMeasureUtils());
-        for (let i = 0; i < measured[0].length; i++) {
-          firstPageH += m.measureHeight(measured[0][i], opt.fontSize, opt.lineHeight,
-            opt.pageWidth, opt.letterSpacing);
-        }
-      } catch (e) {
-      }
-    }
-    console.info('[PAGE] repaginate pages=' + total + ' idx=' + this.pageIndex
-      + ' usableH=' + Math.round(usableH) + ' vh=' + Math.round(this.viewportHeight)
-      + ' w=' + Math.round(usableW) + ' fs=' + opt.fontSize + ' lh=' + opt.lineHeight
-      + ' p0h=' + Math.round(firstPageH) + ' p0n=' + (measured.length > 0 ? measured[0].length : 0));
   }
 
   /** 换章之后统一收尾：重新分页 + 回到第 1 页 + 同步虚拟内容高 */
@@ -4666,7 +4674,7 @@ export struct ReaderPage {
     this.initMarking().catch((raw: ESObject): void => {
       console.error('[MARK] 加载失败: ' + `${raw}`);
     });
-    console.info('[PAGE] chapter loaded pages=' + this.totalPages());
+    rlog('[PAGE] chapter loaded pages=' + this.totalPages());
   }
 
   /**
@@ -4692,7 +4700,7 @@ export struct ReaderPage {
       } catch (e) {
       }
     }, 60);
-    console.info('[PAGE] restore pos=' + pos + ' -> page=' + this.pageIndex);
+    rlog('[PAGE] restore pos=' + pos + ' -> page=' + this.pageIndex);
   }
 
   /**
@@ -5962,7 +5970,7 @@ export struct ReaderPage {
             this.curlStartY = y;
             // 卷曲族：趁邻页还没显示先抓好快照，避免快照把邻页也拍进去
             if (this.isCurlMode()) {
-              this.curlSnapshot = null;
+              this.discardSnapshot();
               this.capturePageSnapshot();
             }
           })

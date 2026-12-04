@@ -127,6 +127,16 @@ export class ReaderImageLoader {
 
   /** 清空（退出阅读页时调用，避免带走整本书的图） */
   static clear(): void {
+    // 逐张显式释放：PixelMap 是原生内存（一张大图几十 MB），只清 Map 等于只丢引用，
+    // 要等 GC finalizer 才回收，大对象滞后明显。put() 的淘汰路径本来就是 release 的，
+    // 这里原先漏了 —— 退出阅读页时最多会留下 24 张整图在那等回收。
+    ReaderImageLoader.cache.forEach((pm: image.PixelMap): void => {
+      try {
+        pm.release();
+      } catch (raw) {
+        // release 失败不影响功能（可能已被淘汰路径释放过）
+      }
+    });
     ReaderImageLoader.cache.clear();
     ReaderImageLoader.order = [];
     ReaderImageLoader.loading.clear();

@@ -21,6 +21,7 @@
  * 所以凡是「会算错」的东西都在本文件里：三路章节加载链、进度换算、段落切分、
  * 替换净化、繁简转换、点击分区判定。ReaderPage 的 build() 只做绑定。
  */
+import { rlog } from '../utils/DebugLog';
 import { HighlightRule } from '../core/HighlightRule';
 import { HighlightSpan, splitByHighlightRules } from '../core/HighlightSpans';
 import { HighlightRuleDao } from '../data/dao/RuleStyleDao';
@@ -541,7 +542,7 @@ export class ReadBookViewModel {
   /** 阶段埋点：同时更新界面字段和 hilog（真机出问题时 hilog 能直接看到走到哪） */
   private mark(stage: string): void {
     this.debugStage = stage;
-    console.info('[LEGADO-STAGE] ' + stage);
+    rlog('[LEGADO-STAGE] ' + stage);
   }
   /** 最近一次提示（预取失败之类的软错误，不阻塞阅读） */
   noticeText: string = '';
@@ -2169,7 +2170,7 @@ export class ReadBookViewModel {
       svm.setFontId(fontIdOfFamily(this.fontFamily));
       svm.setReaderThemeMode(this.themeMode);
       svm.save();
-      console.info('[SETTINGS] saved fs=' + this.fontSize + ' ls=' + this.lineSpacing +
+      rlog('[SETTINGS] saved fs=' + this.fontSize + ' ls=' + this.lineSpacing +
         ' ps=' + this.paragraphSpacing + ' pad=' + this.pagePadding +
         ' indent=' + this.firstLineIndent + ' ready=' + PrefsSettingsStore.isReady());
     } catch (raw) {
