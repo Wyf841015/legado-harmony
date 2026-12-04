@@ -1092,8 +1092,14 @@ export struct ReadAloudPage {
         });
         return;
       }
-      live.seekToSegment(nextIndex).catch((raw: ESObject): void => {
-        console.warn('[ReadAloudPage] 播控快进失败: ' + TtsEngineStore.reasonOf(raw));
+      live.seekToSegment(nextIndex).then((ok: boolean): void => {
+        console.info('[ReadAloudPage] 快进到段 ' + `${nextIndex}` + ' ok=' + `${ok}`
+          + ' 段数=' + `${live.segmentCount()}`);
+        if (!ok) {
+          console.warn('[ReadAloudPage] 快进失败 lastError=' + live.lastError());
+        }
+      }).catch((raw: ESObject): void => {
+        console.warn('[ReadAloudPage] 播控快进异常: ' + TtsEngineStore.reasonOf(raw));
       });
     };
     hooks.onRewind = (seconds: number): void => {
@@ -1111,8 +1117,14 @@ export struct ReadAloudPage {
         });
         return;
       }
-      live.seekToSegment(prevIndex).catch((raw: ESObject): void => {
-        console.warn('[ReadAloudPage] 播控快退失败: ' + TtsEngineStore.reasonOf(raw));
+      live.seekToSegment(prevIndex).then((ok: boolean): void => {
+        console.info('[ReadAloudPage] 快退到段 ' + `${prevIndex}` + ' ok=' + `${ok}`
+          + ' 段数=' + `${live.segmentCount()}`);
+        if (!ok) {
+          console.warn('[ReadAloudPage] 快退失败 lastError=' + live.lastError());
+        }
+      }).catch((raw: ESObject): void => {
+        console.warn('[ReadAloudPage] 播控快退异常: ' + TtsEngineStore.reasonOf(raw));
       });
     };
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;

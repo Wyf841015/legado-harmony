@@ -525,10 +525,16 @@ export class ReadAloudController {
     const token: number = this.runToken;
     this.clearPrefetch();
     this.cursor = ReadAloudController.clampIndex(segmentIndex, 0, this.segments.length - 1);
+    // 先把位置通知出去，**再**合成。
+    //
+    // 原来只在这里 state 不是 PLAYING 时才 notifyPosition()，于是播放中跳段
+    // 界面纹丝不动，要等 TTS 合成完（1-3 秒）才看得出变化。用户以为没反应就
+    // 连点，每次点击都 ++runToken 把上一次的合成作废 —— 结果是永远播不出来
+    // 任何一段，体感就是"快进快退完全没作用"。
+    this.notifyPosition();
     if (this.state === ReadAloudState.PLAYING) {
       return await this.playCurrent(token);
     }
-    this.notifyPosition();
     return true;
   }
 
