@@ -180,25 +180,34 @@ export class MediaSessionBridge {
    */
   private bindHooks(session: avSession.AVSession, hooks: MediaSessionHooks): void {
     this.unbindHooks(session);
+    // 回调第一行就打日志：按钮没反应时能立刻分清是「系统没把点击发过来」
+    // 还是「发过来了但执行出错」。
     this.playCb = (): void => {
+      console.info('[MediaSession] ⇢ play');
       hooks.onPlay();
     };
     this.pauseCb = (): void => {
+      console.info('[MediaSession] ⇢ pause');
       hooks.onPause();
     };
     this.stopCb = (): void => {
+      console.info('[MediaSession] ⇢ stop');
       hooks.onStop();
     };
     this.nextCb = (): void => {
+      console.info('[MediaSession] ⇢ playNext');
       hooks.onNext();
     };
     this.prevCb = (): void => {
+      console.info('[MediaSession] ⇢ playPrevious');
       hooks.onPrevious();
     };
     this.ffCb = (time?: number): void => {
+      console.info('[MediaSession] ⇢ fastForward time=' + `${time}`);
       hooks.onFastForward();
     };
     this.rewCb = (time?: number): void => {
+      console.info('[MediaSession] ⇢ rewind time=' + `${time}`);
       hooks.onRewind();
     };
     try {
@@ -213,8 +222,10 @@ export class MediaSessionBridge {
       // fastForward / rewind 回调带 time 参数，签名必须收下
       session.on('fastForward', this.ffCb);
       session.on('rewind', this.rewCb);
+      console.info('[MediaSession] 播控回调已注册: play/pause/stop/playNext/playPrevious/fastForward/rewind');
     } catch (raw) {
       this.errorText = MediaSessionBridge.reasonOf(raw);
+      console.error('[MediaSession] 播控回调注册失败: ' + this.errorText);
     }
   }
 
@@ -277,6 +288,13 @@ export class MediaSessionBridge {
       const created: avSession.AVSession = await avSession.createAVSession(context, tag, 'audio');
       this.bindHooks(created, hooks);
       await created.activate();
+      // 打印 sessionId：媒体中心按钮若连到别的（残留）会话上，点击就不会回调
+      // 到这里，这条日志是排查该情形的唯一线索。
+      try {
+        console.info('[MediaSession] sessionId=' + created.sessionId + ' tag=' + tag);
+      } catch (raw) {
+        console.warn('[MediaSession] sessionId 读取失败');
+      }
       // 必须在 activate **之后**声明：会话没激活时，播控中心相关的声明会被
       // 会话服务拒掉（lxmusic-harmony 的注释也明确写了这一点）。
       await this.declareControls(created);

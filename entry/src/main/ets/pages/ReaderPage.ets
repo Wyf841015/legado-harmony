@@ -459,7 +459,15 @@ export struct ReaderPage {
    * 媒体会话：熄屏/切后台能不能继续播，取决于系统是否认这里是"媒体播放"。
    * 没有它时真机表现是「熄屏 30 秒后朗读停住」（实测：熄屏 3 分钟无新合成）。
    */
-  private aloudMedia: MediaSessionBridge = new MediaSessionBridge();
+  /**
+   * 媒体会话**必须**用全局单例。
+   *
+   * 原来这里是 `new MediaSessionBridge()`，于是阅读页和播放页各有一个实例，
+   * 却共用同一个 session tag（`legado-read-aloud`）。系统只保留一个，媒体
+   * 卡片（实况窗）可能连到阅读页那个 —— 按钮点下去不回调到正在播放的那个，
+   * 表现就是「按钮全都没反应」。
+   */
+  private aloudMedia: MediaSessionBridge = MediaSessionBridge.shared();
   /** 上一次写进锁屏卡片的章节名（只在换章时重写元数据） */
   private aloudMediaChapter: string = '';
   /* 沉浸阅读时顶栏永久隐藏，时间和电量只能靠底栏自己画（参考微信读书的底栏信息条） */
@@ -3088,9 +3096,14 @@ export struct ReaderPage {
       });
     }
     this.aloudMediaChapter = '';
-    this.aloudMedia.destroy().catch((raw: ESObject): void => {
-      console.error('[ReaderPage] 释放媒体会话失败: ' + `${raw}`);
-    });
+    // 只有确实没有朗读会话在用，才撤媒体会话。
+    // 否则在播放页后台朗读时回到阅读页、这里一停就会把全局 session 干掉，
+    // 系统卡片还在但点击无人接收。
+    if (AloudSessionHolder.get() === null) {
+      this.aloudMedia.destroy().catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 释放媒体会话失败: ' + `${raw}`);
+      });
+    }
   }
 
   /** 倍速调整（对下一段生效，与朗读页口径一致） */

@@ -1047,7 +1047,11 @@ export struct ReadAloudPage {
       });
     };
     hooks.onNext = (): void => {
+      console.info('[ReadAloudPage] onNext → 会话');
       const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live === null) {
+        console.warn('[ReadAloudPage] onNext: 会话为空，无法切章');
+      }
       if (live !== null) {
         live.next().catch((raw: ESObject): void => {
           console.warn('[ReadAloudPage] 播控下一章失败: ' + TtsEngineStore.reasonOf(raw));
@@ -1055,7 +1059,11 @@ export struct ReadAloudPage {
       }
     };
     hooks.onPrevious = (): void => {
+      console.info('[ReadAloudPage] onPrevious → 会话');
       const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live === null) {
+        console.warn('[ReadAloudPage] onPrevious: 会话为空，无法切章');
+      }
       if (live !== null) {
         live.previous().catch((raw: ESObject): void => {
           console.warn('[ReadAloudPage] 播控上一章失败: ' + TtsEngineStore.reasonOf(raw));
@@ -1064,6 +1072,7 @@ export struct ReadAloudPage {
     };
     // 快进/快退键 → 段级跳转（听书的天然粒度是句段，不是章）
     hooks.onFastForward = (): void => {
+      console.info('[ReadAloudPage] onFastForward → 会话');
       const live: ReadAloudSession | null = AloudSessionHolder.get();
       if (live === null) {
         return;
@@ -1081,6 +1090,7 @@ export struct ReadAloudPage {
       });
     };
     hooks.onRewind = (): void => {
+      console.info('[ReadAloudPage] onRewind → 会话');
       const live: ReadAloudSession | null = AloudSessionHolder.get();
       if (live === null) {
         return;
