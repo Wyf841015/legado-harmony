@@ -373,11 +373,18 @@ export struct ReadAloudPage {
       this.setupMediaSession();
       return;
     }
-    // 换了另一本书：把旧会话收掉，避免两路声音叠在一起
+    // 换了另一本书：先把旧会话收掉，并**等它把进度存完**，再起新会话。
+    //
+    // 用户规则：后台听着 A，在 B 上点朗读 → 保存 A 的播放进度，然后开始播 B。
+    // 所以这里必须 await：release() 内部会 await 最后一笔进度落盘。
+    // 不等待的话，B 起播和 A 存盘会并发，A 的位置可能写到一半就被新会话的
+    // 状态盖掉（两本书共用同一套 durChapter 字段之外的时序问题）。
     if (live !== null) {
-      AloudSessionHolder.release().catch((raw: ESObject): void => {
+      try {
+        await AloudSessionHolder.release();
+      } catch (raw) {
         console.warn('[ReadAloudPage] 换书时释放旧会话失败: ' + TtsEngineStore.reasonOf(raw));
-      });
+      }
     }
 
     const session: ReadAloudSession = new ReadAloudSession(this.listener);

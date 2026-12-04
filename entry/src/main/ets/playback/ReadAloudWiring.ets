@@ -811,7 +811,8 @@ export class ReadAloudSession {
       return;
     }
     this.progressTimer = setInterval((): void => {
-      this.flushProgress();
+      this.flushProgress().catch((): void => {
+      });
     }, 3000);
   }
 
@@ -822,7 +823,7 @@ export class ReadAloudSession {
    * （返回书籍、切到别的 app），存盘不能依赖页面存活。
    * `progressSink` 只用于页面侧联动（比如阅读页跟着翻页）。
    */
-  private flushProgress(): void {
+  private async flushProgress(): Promise<void> {
     const chapter: number = this.currentChapterIndex();
     const offset: number = this.currentCharOffset();
     if (chapter < 0 || offset < 0) {
@@ -834,29 +835,31 @@ export class ReadAloudSession {
     this.persistedChapter = chapter;
     this.persistedOffset = offset;
     const title: string = this.position().chapterTitle;
-    this.persistProgress(chapter, offset, title);
     const sink: ((chapterIndex: number, charOffset: number, chapterTitle: string) => void) | null =
       this.progressSink;
     if (sink !== null) {
       sink(chapter, offset, title);
     }
+    // 返回 Promise：换书时要「旧书存完再开新书」，调用方需要能等它
+    await this.persistProgress(chapter, offset, title);
   }
 
   /**
    * 写库。走 BookDao 而不是 ViewModel：ViewModel 是页面级对象，页面销毁后
    * 它未必还能用，而后台播放恰恰是页面已经不在的时候。
    */
-  private persistProgress(chapter: number, offset: number, title: string): void {
+  private async persistProgress(chapter: number, offset: number, title: string): Promise<void> {
     const url: string = this.bookUrl;
     if (url.length === 0) {
       return;
     }
-    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
-      return new BookDao(store).upReadAloudProgress(url, chapter, offset, title, Date.now());
-    }).catch((raw: ESObject): void => {
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      await new BookDao(store).upReadAloudProgress(url, chapter, offset, title, Date.now());
+    } catch (raw) {
       // 存盘失败不该打断朗读，但必须留痕，否则「进度不保存」无从排查
       console.warn('[Aloud] 朗读进度保存失败 ' + url + ': ' + `${raw}`);
-    });
+    }
   }
 
   private stopProgressPersist(): void {
@@ -871,8 +874,9 @@ export class ReadAloudSession {
       return;
     }
     this.released = true;
-    // 释放前把最后位置推一次 —— 不然「听到哪」会丢掉最后这几秒的推进
-    this.flushProgress();
+    // 释放前把最后位置存完（await）—— 换书场景依赖这一点：
+    // 必须先确认旧书进度落盘，才允许新书开始播
+    await this.flushProgress();
     this.stopProgressPersist();
     const ctrl: ReadAloudController | null = this.controller;
     if (ctrl !== null) {
