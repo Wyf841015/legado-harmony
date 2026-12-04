@@ -62,6 +62,8 @@ const EXPANDED_W: number = PAD + COVER_SIZE + GAP * 6 + BTN_SIZE * 5 + CLOSE_SIZ
 const SKIP_SECONDS: number = 15;
 /** 弹簧动画时长（毫秒） */
 const ANIM_MS: number = 320;
+/** 与会话对齐播放状态的间隔（毫秒） */
+const SYNC_INTERVAL_MS: number = 1500;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -101,6 +103,8 @@ export struct AloudFloatBar {
   private baseDy: number = 0;
   /** 手势过程中是否真的移动过 —— 移动过就不算点击，避免拖完误触展开 */
   private moved: boolean = false;
+  /** 状态同步定时器句柄（-1 = 未启动） */
+  private syncTimer: number = -1;
 
   private withAlpha(color: number, alpha: number): number {
     const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
@@ -114,6 +118,20 @@ export struct AloudFloatBar {
 
   aboutToAppear(): void {
     this.syncPlaying();
+    // 每 1.5 秒跟会话对一次状态。
+    //
+    // 只靠点击后回正是不够的：朗读自己在后台播完一章自动进下一章、用户从
+    // 播放页或系统卡片按了暂停，这些都不经过这个组件，图标会一直停在旧状态。
+    this.syncTimer = setInterval((): void => {
+      this.syncPlaying();
+    }, SYNC_INTERVAL_MS);
+  }
+
+  aboutToDisappear(): void {
+    if (this.syncTimer >= 0) {
+      clearInterval(this.syncTimer);
+      this.syncTimer = -1;
+    }
   }
 
   /** 回到播放页（全局浮层没有宿主页面，只能自己起跳） */
@@ -160,11 +178,19 @@ export struct AloudFloatBar {
     return AloudSessionHolder.get();
   }
 
+  /**
+   * 播放 / 暂停。
+   *
+   * **先翻图标再等应答**：`toggle()` 要等 TTS 引擎真正起停（几百毫秒），
+   * 期间按钮还显示旧图标，用户会以为没点上而反复戳。这里乐观更新，
+   * 失败或状态被引擎改写时再以会话为准回正。
+   */
   private onToggle(): void {
     const session: ReadAloudSession | null = this.session();
     if (session === null) {
       return;
     }
+    this.playing = !this.playing;
     session.toggle().then((): void => {
       this.syncPlaying();
     }).catch((): void => {
@@ -259,19 +285,32 @@ export struct AloudFloatBar {
       .scale({ x: this.coverScale, y: this.coverScale })
       .margin({ left: PAD })
       .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
-      .onClick((): void => {
-        // 拖动过就不当点击（否则拖完松手会顺手展开）
-        if (this.moved) {
-          return;
-        }
-        this.toggleExpanded();
-      })
-      // 长按封面直接回播放页：收起态下没有别的入口，长按是隐藏但顺手的通道
+      // 单击展开/收起，双击回播放页。
+      //
+      // 必须用 GestureGroup(Exclusive) 而不是 onClick + TapGesture：两者并存时
+      // 双击会连带触发单击，于是"双击回播放页"的过程里胶囊先弹开一下再跳页。
+      // Exclusive 下双击成立就吃掉单击。
+      //
+      // 代价：单击要等双击判定超时（约 300ms）才生效，展开手感会稍钝。这是
+      // 双击语义的固有成本，用户明确要双击就接受它。
       .gesture(
-        LongPressGesture({ repeat: false, duration: 500 })
-          .onAction((): void => {
-            this.onOpenPlayer();
-          })
+        GestureGroup(GestureMode.Exclusive,
+          TapGesture({ count: 2 })
+            .onAction((): void => {
+              if (this.moved) {
+                return;
+              }
+              this.onOpenPlayer();
+            }),
+          TapGesture({ count: 1 })
+            .onAction((): void => {
+              // 拖动过就不当点击（否则拖完松手会顺手展开）
+              if (this.moved) {
+                return;
+              }
+              this.toggleExpanded();
+            })
+        )
       )
 
       // ── 展开态：5 个播控键 + 一个弱化关闭 ──
