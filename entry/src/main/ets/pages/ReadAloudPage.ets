@@ -1137,7 +1137,12 @@ export struct ReadAloudPage {
     this.toastSessionError(session);
   }
 
-  /** 当前引擎名（引擎入口行显示用；没配引擎时给占位而不是空白） */
+  /**
+   * 当前引擎名（没配引擎时给占位而不是空白）。
+   *
+   * 顶栏右上角改成纯图标后暂时没有调用点 —— 故意留着：
+   * 引擎名是唯一能看出「当前用哪个 TTS」的信息，将来若要显示在别处直接用。
+   */
   private currentEngineName(): string {
     const engine: TtsEngineConfig | null = this.currentEngine();
     if (engine === null || engine.name.length === 0) {
@@ -1236,20 +1241,16 @@ export struct ReadAloudPage {
         .layoutWeight(1)
         .textAlign(TextAlign.Center)
 
-      // 右上角：语音引擎入口。直接显示当前用哪个引擎，点进去管理。
-      Row({ space: 2 }) {
-        Text(this.currentEngineName())
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 92 })
-        HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.primary })
+      // 右上角：语音引擎入口，一个图标（和左侧返回书籍对称）。
+      // 用 audio 图标而不是齿轮：这里代表「声音/朗读引擎」，不是「设置」。
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: 'audio', iconSize: 22, color: this.colors.primary })
       }
+      .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)
-      .padding({ left: 8, right: 8 })
-      .borderRadius(MD3_RADIUS_MEDIUM)
+      .backgroundColor(Color.Transparent)
       .accessibilityDescription('朗读引擎设置')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.openEngineSettings();
       })
