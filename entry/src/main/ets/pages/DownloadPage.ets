@@ -30,8 +30,6 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITL
 struct DownloadPage {
   @State private vm: DownloadViewModel = new DownloadViewModel(sharedDownloader());
 
-  /** 取消下载二次确认（Stack 遮罩自绘） */
-  @State private showCancelConfirm: boolean = false;
 
   aboutToAppear(): void {
     this.vm.refresh();
@@ -71,10 +69,6 @@ struct DownloadPage {
    * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
    */
   onBackPress(): boolean {
-    if (this.showCancelConfirm) {
-      this.showCancelConfirm = false;
-      return true;
-    }
     return false;
   }
 
@@ -237,10 +231,6 @@ struct DownloadPage {
       .backgroundColor($r('app.color.page_bg'))
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
-      // ── 取消下载二次确认（遮罩层） ──
-      if (this.showCancelConfirm) {
-        this.confirmCancelOverlay();
-      }
     }
     .width('100%').height('100%')
   }
@@ -266,43 +256,4 @@ struct DownloadPage {
   }
 
 
-  @Builder
-  confirmCancelOverlay() {
-    Column() {
-      Column() {
-        Text('取消下载').fontSize(HMOS_FONT_SUBTITLE_L).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text1')).margin({ bottom: 8 })
-        Text('将取消剩余章节的下载（已完成的章节缓存保留）。')
-          .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2')).margin({ bottom: 16 })
-        Row() {
-          Text('继续下载')
-            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
-            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor($r('app.color.fill'))
-            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-            .onClick((): void => { this.showCancelConfirm = false; })
-          Text('取消下载')
-            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.danger'))
-            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor($r('app.color.warn_bg'))
-            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.showCancelConfirm = false;
-              this.vm.cancel();
-              ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '已取消');
-            })
-        }.width('100%')
-      }
-      .width('82%').padding(24)
-      .backgroundColor($r('app.color.card_bg'))
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%').height('100%')
-    .backgroundColor($r('app.color.scrim'))
-    .justifyContent(FlexAlign.Center)
-    .onClick((): void => { this.showCancelConfirm = false; })
-  }
 }

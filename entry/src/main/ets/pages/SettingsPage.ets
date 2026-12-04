@@ -18,7 +18,7 @@
  *
  * 两处 ArkUI 组件层声明不在本工程类型集里，处理方式与其它页面一致：
  *   · CustomDialogController（AppDialog 需要它注入）→ 恢复默认的确认弹窗用页面内 Stack 遮罩自绘；
- *     真机接入完整 SDK 后把 resetConfirmOverlay 换成 AppDialog 即可，配色口径已对齐。
+ *     「恢复默认」二次确认已改用系统 AlertDialog.show（原自绘 resetConfirmOverlay 已删除）。
  *   · 相册选图走 @kit.MediaLibraryKit 的 photoAccessHelper.PhotoViewPicker（API 26 静态形态），
  *     取消/无权限时静默回滚，不弹异常。
  */
@@ -143,8 +143,6 @@ struct SettingsPage {
   /** 阅读背景色 ColorPicker 的选中色（= 当前阅读背景色） */
   @State private backgroundSwatch: number = 0;
 
-  /** 恢复默认的确认浮层是否展开 */
-  @State private showResetConfirm: boolean = false;
   /**
    * 重绘信号：SettingsViewModel 的属性变更不保证被 build 观察到
    * （通过方法读值时不建立依赖），所以所有 setter 都顺手 +1，
@@ -435,12 +433,10 @@ struct SettingsPage {
 
   /** 关闭恢复默认的确认浮层 */
   private closeResetConfirm(): void {
-    this.showResetConfirm = false;
   }
 
   /** 确认恢复默认（落盘 + 重新换肤 + 镜像对齐） */
   private confirmReset(): void {
-    this.showResetConfirm = false;
     this.vm.resetToDefaults();
     this.syncFromVm();
     ToastHelper.short('已恢复默认设置');
@@ -1272,56 +1268,6 @@ struct SettingsPage {
     });
   }
 
-  @Builder
-  resetConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('恢复默认设置')
-          .fontSize(SECTION_TITLE_FONT_SIZE + 2)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text('字号、排版、主题、翻页方式与繁简转换都会回到出厂值，确定吗？')
-          .fontSize(META_FONT_SIZE + 1)
-          .fontColor(this.secondaryTextColor())
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(SECTION_TITLE_FONT_SIZE + 1)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick(() => {
-              this.closeResetConfirm();
-            })
-          Text('恢复')
-            .fontSize(SECTION_TITLE_FONT_SIZE + 1)
-            .fontColor(this.colors.onError)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.error)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick(() => {
-              this.confirmReset();
-            })
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
-  }
 
   /** 当前窗口宽度（vp），由 BreakpointObserver 发布；宽屏时限宽居中，避免平板被拉满 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
@@ -1344,10 +1290,6 @@ struct SettingsPage {
    * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
    */
   onBackPress(): boolean {
-    if (this.showResetConfirm) {
-      this.showResetConfirm = false;
-      return true;
-    }
     return false;
   }
 
@@ -1386,9 +1328,6 @@ struct SettingsPage {
       // 宽屏限宽 + 居中（Stack 默认 alignContent=Center）：平板上设置项不再被拉到满宽
       .constraintSize({ maxWidth: this.contentMaxWidth() })
 
-      if (this.showResetConfirm) {
-        this.resetConfirmOverlay()
-      }
     }
     .width('100%')
     .height('100%')
