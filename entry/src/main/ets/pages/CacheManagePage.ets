@@ -42,8 +42,6 @@ struct CacheManagePage {
   @State private ageInput: string = '30';
   @State private quotaInput: string = '0';
   @State private searchInput: string = '';
-  /** 全部清理二次确认（Stack 遮罩自绘，见 BookshelfPage 同款模式） */
-  @State private showClearAllConfirm: boolean = false;
   /** 孤立缓存维护：扫描结果与忙碌态 */
   @State private orphanScan: OrphanScanResult | null = null;
   @State private orphanScanning: boolean = false;
@@ -157,7 +155,6 @@ struct CacheManagePage {
   }
 
   private doClearAll(): void {
-    this.showClearAllConfirm = false;
     this.vm.clearAll();
     ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '清理完成');
   }
@@ -219,20 +216,6 @@ struct CacheManagePage {
 
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
-
-  /**
-   * 返回键：逐层关闭自绘弹窗，都关完了才交还系统。
-   *
-   * 自绘 Overlay 不进系统弹窗栈，不拦截的话按返回会直接退出当前页，
-   * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
-   */
-  onBackPress(): boolean {
-    if (this.showClearAllConfirm) {
-      this.showClearAllConfirm = false;
-      return true;
-    }
-    return false;
-  }
 
   build() {
     Stack() {
@@ -523,10 +506,6 @@ struct CacheManagePage {
       .backgroundColor($r('app.color.page_bg'))
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
-      // ── 全部清理二次确认（遮罩层） ──
-      if (this.showClearAllConfirm) {
-        this.confirmClearAllOverlay();
-      }
     }
     .width('100%').height('100%')
   }
@@ -548,40 +527,4 @@ struct CacheManagePage {
     });
   }
 
-
-  @Builder
-  confirmClearAllOverlay() {
-    Column() {
-      Column() {
-        Text('清理全部缓存').fontSize(HMOS_FONT_SUBTITLE_L).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text1')).margin({ bottom: 8 })
-        Text(`将删除 ${this.vm.rows.length} 本书未受保护的章节缓存，正文需重新联网获取。`)
-          .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2')).margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
-            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor($r('app.color.fill'))
-            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-            .onClick((): void => { this.showClearAllConfirm = false; })
-          Text('清理')
-            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.danger'))
-            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor($r('app.color.warn_bg'))
-            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-            .margin({ left: 12 })
-            .onClick((): void => { this.doClearAll(); })
-        }.width('100%')
-      }
-      .width('82%').padding(24)
-      .backgroundColor($r('app.color.card_bg'))
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%').height('100%')
-    .backgroundColor($r('app.color.scrim'))
-    .justifyContent(FlexAlign.Center)
-    .onClick((): void => { this.showClearAllConfirm = false; })
-  }
 }
