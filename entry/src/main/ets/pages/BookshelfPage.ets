@@ -19,7 +19,7 @@
  * 两处 ArkUI 组件层声明不在本工程类型集里（.compiler/types 只覆盖 @ohos.* 模块层），
  * 处理方式与 P3 组件一致：不用它们，改用 token 自绘，真机行为等价：
  *   · CustomDialogController（AppDialog 需要它注入）→ 确认弹窗用页面内 Stack 遮罩自绘；
- *     真机编译接入完整 SDK 后，把 confirmOverlay 换成 AppDialog 即可，配色口径已对齐。
+ *     删除确认已改用系统 AlertDialog.show（原自绘 confirmOverlay 已删除）。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
 import { router } from '@kit.ArkUI';
@@ -145,8 +145,6 @@ export struct BookshelfPage {
   /** 「显示隐藏的书」弹窗（隐藏必须可逆：没有出口就等于单向删除） */
   @State private showHiddenBooks: boolean = false;
   @State private hiddenRows: Book[] = [];
-  /** 删除确认浮层是否展开 */
-  @State private showDeleteConfirm: boolean = false;
   /* 长按单本书弹出的操作菜单（viewmodel 里 deleteBook/pinBook/hideBook 早就有，之前一直没接） */
   @State private showBookActions: boolean = false;
   @State private actionBookUrl: string = '';
@@ -830,10 +828,8 @@ export struct BookshelfPage {
   private confirmDeleteNow(): void {
     const task: Promise<number> = this.vm.deleteSelected();
     task.then((removed: number): void => {
-      this.showDeleteConfirm = false;
       ToastHelper.short(`已删除 ${removed} 本`);
     }).catch((raw: ESObject): void => {
-      this.showDeleteConfirm = false;
       this.reportError(raw);
     });
   }
@@ -927,6 +923,7 @@ export struct BookshelfPage {
             { value: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
             { value: '更新目录', action: () => { this.refreshToc(); } },
             { value: '布局设置', action: () => { this.showLayoutPanel = true; } },
+            { value: '排序与筛选', action: () => { this.showSortPanel = true; } },
             { value: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
             { value: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
             { value: '选择模式', action: () => { this.vm.enterEditMode(); } },
@@ -1077,9 +1074,6 @@ export struct BookshelfPage {
 
       if (this.showSortPanel) {
         this.sortOverlay()
-      }
-      if (false) {
-        this.confirmOverlay()
       }
       if (this.showLayoutPanel) {
         this.layoutOverlay()
@@ -2105,55 +2099,4 @@ export struct BookshelfPage {
     })
   }
 
-  /* ── 删除确认浮层（真机接入完整 SDK 后可换成 ui/AppDialog） ── */
-  @Builder
-  confirmOverlay() {
-    Column() {
-      Column() {
-        Text('删除书籍')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除选中的 ${this.vm.selectedCount} 本？目录与阅读进度一并删除。`)
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick(() => {
-              this.showDeleteConfirm = false;
-            })
-          Text('删除')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onError)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.error)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick(() => {
-              this.confirmDeleteNow();
-            })
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
-  }
 }
