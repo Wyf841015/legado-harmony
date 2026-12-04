@@ -364,11 +364,14 @@ const {
 } = vmMod;
 const { AnalyzeRule } = loadEts(path.join(ETS, 'rule/engine/AnalyzeRule.ets'));
 const { BookRepository } = loadEts(path.join(ETS, 'data/repository/BookRepository.ets'));
-const { Book, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT } = loadEts(path.join(ETS, 'core/Book.ets'));
+const {
+  Book, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO, BOOK_TYPE_VIDEO
+} = loadEts(path.join(ETS, 'core/Book.ets'));
 const { BookChapter } = loadEts(path.join(ETS, 'core/BookChapter.ets'));
 const { SearchBook } = loadEts(path.join(ETS, 'core/SearchBook.ets'));
-const { createSearchRule, createBookInfoRule, createTocRule, BOOK_SOURCE_TYPE_TEXT } =
-  loadEts(path.join(ETS, 'core/BookSource.ets'));
+const {
+  BookSource, createSearchRule, createBookInfoRule, createTocRule, BOOK_SOURCE_TYPE_TEXT
+} = loadEts(path.join(ETS, 'core/BookSource.ets'));
 
 console.log('载入：BookInfoViewModel ' + (typeof BookInfoViewModel === 'function' ? 'OK' : 'FAIL')
   + ' / AnalyzeRule ' + (typeof AnalyzeRule === 'function' ? 'OK' : 'FAIL')
@@ -960,6 +963,43 @@ async function main() {
   eq(bookFromSearch.durChapterIndex, 0, '新书阅读进度归零');
   eq(bookFromSearch.lastCheckCount, 0, '新书新章数归零');
   eq(bookFromSearch.type, BOOK_TYPE_TEXT, 'type 是文本位');
+
+  /* ── 上架 type 必须按**书源类型**给（漫画源 → IMAGE）──
+   * 旧实现 shelfBookType 硬编码 `isLocal ? 256 : 8`，漫画书被写成 TEXT，
+   * 打开章节就走文字阅读器，图片地址被当文本显示（用户实测现象）。 */
+  eq(BookInfoViewModel.shelfBookType(false, 0), BOOK_TYPE_TEXT, '文本源上架 → TEXT');
+  eq(BookInfoViewModel.shelfBookType(false, 2), BOOK_TYPE_IMAGE, '图片源上架 → IMAGE（漫画）');
+  eq(BookInfoViewModel.shelfBookType(false, 1), BOOK_TYPE_AUDIO, '音频源上架 → AUDIO');
+  eq(BookInfoViewModel.shelfBookType(false, 4), BOOK_TYPE_VIDEO, '视频源上架 → VIDEO');
+  eq(BookInfoViewModel.shelfBookType(true, 2), BOOK_TYPE_LOCAL, '本地书不看书源类型');
+  eq(BookInfoViewModel.shelfBookType(false), BOOK_TYPE_TEXT, '缺省 sourceType → TEXT');
+
+  /* ── resyncBookType：历史书架里 type 已是 TEXT 的漫画书要能纠正回来 ── */
+  {
+    const comicSource = new BookSource();
+    comicSource.bookSourceType = 2;   // 图片源
+    const legacy = new Book();
+    legacy.origin = 'https://comic.test';
+    legacy.type = BOOK_TYPE_TEXT | 1024;   // 旧版写死的 TEXT + 未上架位
+    BookInfoViewModel.resyncBookType(legacy, comicSource);
+    eq(legacy.type, BOOK_TYPE_IMAGE | 1024, 'TEXT 被换成 IMAGE，其它位保留');
+    ok((legacy.type & BOOK_TYPE_TEXT) === 0, 'TEXT 位已清掉（不是或上去）');
+    ok((legacy.type & 1024) > 0, 'NOT_SHELF 位不受影响');
+
+    // 本地书不动
+    const local = new Book();
+    local.origin = 'loc_book';
+    local.type = BOOK_TYPE_LOCAL | BOOK_TYPE_TEXT;
+    BookInfoViewModel.resyncBookType(local, comicSource);
+    eq(local.type, BOOK_TYPE_LOCAL | BOOK_TYPE_TEXT, '本地书不被书源类型改写');
+
+    // source 为 null（书源被删）不动
+    const orphan = new Book();
+    orphan.origin = 'https://x.test';
+    orphan.type = BOOK_TYPE_TEXT;
+    BookInfoViewModel.resyncBookType(orphan, null);
+    eq(orphan.type, BOOK_TYPE_TEXT, '书源不存在时保持原样');
+  }
 
   // 本地书上架走 shelfBookOfState（并清掉 NOT_SHELF 位）
   const localBase = new Book();

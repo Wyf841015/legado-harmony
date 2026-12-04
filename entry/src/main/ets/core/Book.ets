@@ -186,6 +186,23 @@ export class Book extends BaseBook {
     return (this.type & bookType) > 0;
   }
 
+  /** 上游 Book.addType：`type = type or it` */
+  addType(bookType: number): void {
+    this.type = this.type | bookType;
+  }
+
+  /**
+   * 上游 Book.removeAllBookType()：清掉所有「可从书源转换」的类型位
+   * （text|image|audio|video|webFile），保留 local/archive/notShelf/updateError。
+   *
+   * 用途：详情页刷新时按**当前书源**重设类型 —— 上游 getBookInfoAwait 就是
+   * `removeAllBookType() + addType(bookSource.getBookType())`。
+   * 不清掉就重设的话，旧书一旦被写成 TEXT 就永远变不回漫画（见 BookInfoViewModel）。
+   */
+  removeAllBookType(): void {
+    this.type = this.type & ~ALL_BOOK_TYPE;
+  }
+
   /**
    * 是否本地书。上游逻辑：type 为 0（老数据）时靠 origin 判定，
    * 否则看 local 位。

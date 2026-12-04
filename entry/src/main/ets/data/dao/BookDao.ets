@@ -1228,6 +1228,16 @@ export class BookDao {
     return affected;
   }
 
+  /**
+   * 只改 type 列。
+   *
+   * 不能用 update()：那是按主键的**全字段**写入，会用内存快照盖掉
+   * 并发写回的阅读进度（upWordCount 那条注释踩过同一个坑）。
+   */
+  async updateBookType(bookUrl: string, type: number): Promise<void> {
+    await this.exec('update books set type = ? where bookUrl = ?', [type, bookUrl]);
+  }
+
   /** @Delete（按主键 bookUrl 删除） */
   async delete(books: Book[]): Promise<void> {
     if (books.length === 0) {

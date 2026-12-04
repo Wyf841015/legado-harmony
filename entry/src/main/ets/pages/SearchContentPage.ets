@@ -33,6 +33,9 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { readerRouteOf } from '../utils/ReaderRoute';
+import { BookDao } from '../data/dao/BookDao';
+import { Book } from '../core/Book';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -74,6 +77,9 @@ struct SearchContentPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private bookUrl: string = '';
+  /** 书籍类型位（点章节时选阅读器路由用） */
+  private bookType: number = 0;
+  private bookDao: BookDao | null = null;
   @State private bookName: string = '';
   @State private keyword: string = '';
   @State private hits: ContentHit[] = [];
@@ -99,7 +105,12 @@ struct SearchContentPage {
     }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.chapterDao = new BookChapterDao(store);
-      return this.chapterDao.getChapterCount(this.bookUrl);
+      this.bookDao = new BookDao(store);
+      return this.bookDao.getBook(this.bookUrl);
+    }).then((b: Book | null) => {
+      // 点章节时要按类型选阅读器（漫画/视频/音频各走各的），先把 type 读出来
+      this.bookType = b === null ? 0 : b.type;
+      return this.chapterDao === null ? 0 : this.chapterDao.getChapterCount(this.bookUrl);
     }).then((n: number) => {
       this.total = n;
       this.statusText = `共 ${n} 章，仅搜索已缓存章节`;
@@ -262,7 +273,7 @@ struct SearchContentPage {
               .backgroundColor(this.colors.surfaceContainerLow)
               .onClick((): void => {
                 router.pushUrl({
-                  url: 'pages/ReaderPage',
+                  url: readerRouteOf(this.bookType),
                   params: { bookUrl: this.bookUrl, chapterIndex: h.chapterIndex }
                 }).catch((e: Error) => {
                   ToastHelper.short(`打开失败：${e.message}`);

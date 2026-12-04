@@ -29,6 +29,7 @@ import {
   ReadRecordViewModel, ReadRecordRow, READ_RECORD_VIEW_LABELS, READ_RECORD_VIEW_BOOK
 } from '../viewmodel/ReadRecordViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
+import { readerRouteOf } from '../utils/ReaderRoute';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -458,7 +459,7 @@ struct ReadRecordPage {
         return;
       }
       const params: Record<string, ESObject> = { 'bookUrl': book.bookUrl };
-      const options: router.RouterOptions = { url: 'pages/ReaderPage', params: params };
+      const options: router.RouterOptions = { url: readerRouteOf(book.type), params: params };
       router.pushUrl(options).catch((raw: ESObject): void => {
         ToastHelper.short('打开阅读页失败：' + `${raw}`);
       });

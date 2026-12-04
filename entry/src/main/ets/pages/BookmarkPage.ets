@@ -23,6 +23,11 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { BookmarkViewModel, BookmarkRow } from '../viewmodel/BookmarkViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
+import { readerRouteOf } from '../utils/ReaderRoute';
+import { BookDao } from '../data/dao/BookDao';
+import { Book } from '../core/Book';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -342,10 +347,18 @@ struct BookmarkPage {
           'chapterIndex': row.chapterIndex,
           'chapterPos': row.chapterPos
         };
-        router.pushUrl({ url: 'pages/ReaderPage', params: params })
-          .catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
-          });
+        // 书签只知道 bookUrl，类型得现查一次：漫画书跳文字阅读器会只显示图片地址
+        DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+          const dao: BookDao = new BookDao(store);
+          return dao.getBook(row.bookUrl);
+        }).then((b: Book | null) => {
+          router.pushUrl({ url: readerRouteOf(b === null ? 0 : b.type), params: params })
+            .catch((e: Error) => {
+              ToastHelper.short(`打开失败：${e.message}`);
+            });
+        }).catch((e: Error) => {
+          ToastHelper.short(`打开失败：${e.message}`);
+        });
       } else {
         ToastHelper.short('该书已不在书架');
       }

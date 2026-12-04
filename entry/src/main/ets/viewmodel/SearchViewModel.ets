@@ -134,7 +134,9 @@ export function bookTypeOfSourceType(sourceType: number): number {
     return BOOK_TYPE_IMAGE;
   }
   if (sourceType === 3) {
-    return BOOK_TYPE_WEB_FILE;
+    // 上游 BookSource.getBookType()：file → BookType.text or BookType.webFile
+    // 只给 webFile 不给 text 的话，这类书会被判成「非文本」，正文阅读器不认。
+    return BOOK_TYPE_TEXT | BOOK_TYPE_WEB_FILE;
   }
   if (sourceType === 4) {
     return BOOK_TYPE_VIDEO;

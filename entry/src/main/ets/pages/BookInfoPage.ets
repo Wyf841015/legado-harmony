@@ -48,6 +48,7 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
 import { sharedDownloader, ChapterRef } from '../viewmodel/DownloadViewModel';
 import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
+import { readerRouteOf } from '../utils/ReaderRoute';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -395,8 +396,8 @@ export struct BookInfoPage {
       ToastHelper.short('还没有目录，先刷新试试');
       return;
     }
-    // 音频书 → 音频播放页；其余 → 文字阅读页
-    const route: string = this.vm.isAudioBook() ? 'pages/AudioPlayPage' : 'pages/ReaderPage';
+    // 按类型分发：漫画 → 漫画阅读器、视频 → 播放器、音频 → 音频播放页、其余 → 文字阅读器
+    const route: string = readerRouteOf(this.vm.bookTypeBits());
     router.pushUrl({ url: route, params: { bookUrl: this.vm.bookUrl } });
   }
 
@@ -428,7 +429,10 @@ export struct BookInfoPage {
     if (this.vm.bookUrl.length === 0) {
       return;
     }
-    router.pushUrl({ url: 'pages/ReaderPage', params: { bookUrl: this.vm.bookUrl, chapterIndex: item.chapterIndex } });
+    router.pushUrl({
+      url: readerRouteOf(this.vm.bookTypeBits()),
+      params: { bookUrl: this.vm.bookUrl, chapterIndex: item.chapterIndex }
+    });
   }
 
   /** 打开换源弹层：第一次展开时触发搜索 */

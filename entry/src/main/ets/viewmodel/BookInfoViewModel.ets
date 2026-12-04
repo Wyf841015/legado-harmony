@@ -38,7 +38,7 @@
  */
 import { http } from '@kit.NetworkKit';
 import { BookRepository } from '../data/repository/BookRepository';
-import { AnalyzeUrlFetcher, SearchFetcher } from './SearchViewModel';
+import { AnalyzeUrlFetcher, SearchFetcher, bookTypeOfSourceType } from './SearchViewModel';
 import { RelatedBooks, RelatedBooksModule } from './RelatedBooks';
 import { ImageDecode } from '../rule/js/ImageDecode';
 import { JsObjects } from '../rule/js/JsObjects';
@@ -1487,14 +1487,29 @@ export class BookInfoViewModel {
     searchBook.intro = this.introText;
     searchBook.latestChapterTitle = this.latestChapterTitle;
     searchBook.tocUrl = this.bookTocUrl();
-    searchBook.type = BookInfoViewModel.shelfBookType(this.isLocal);
+    const sourceType: number = this.currentSource === null ? 0 : this.currentSource.bookSourceType;
+    searchBook.type = BookInfoViewModel.shelfBookType(this.isLocal, sourceType);
     searchBook.time = Date.now();
     return searchBook;
   }
 
-  /** 上架用的 type 位：本地书 = LOCAL|TEXT，网络书 = TEXT（都不带 NOT_SHELF） */
-  static shelfBookType(isLocal: boolean): number {
-    return isLocal ? 256 : 8;
+  /**
+   * 上架用的 type 位（都不带 NOT_SHELF）。
+   *
+   * 旧实现硬编码 `isLocal ? 256 : 8`，**把书源类型整个丢掉** ——
+   * 漫画书源（bookSourceType=2）的书因此被写成 TEXT(8)，打开章节时
+   * 走文字阅读器，图片地址被当文本显示（用户实测现象）。
+   *
+   * 现在对齐上游 BookSource.getBookType()：按书源类型给位，
+   * file 类型是 text|webFile（见 SearchViewModel.bookTypeOfSourceType）。
+   *
+   * @param sourceType 书源 bookSourceType（0 文本 / 1 音频 / 2 图片 / 3 文件 / 4 视频）
+   */
+  static shelfBookType(isLocal: boolean, sourceType: number = 0): number {
+    if (isLocal) {
+      return 256;
+    }
+    return bookTypeOfSourceType(sourceType);
   }
 
   /**
@@ -1525,6 +1540,32 @@ export class BookInfoViewModel {
     }
     book.type = book.type & ~BOOK_TYPE_NOT_SHELF;
     return book;
+  }
+
+  /**
+   * 按当前书源重设「可从书源转换」的类型位。
+   *
+   * 上游 getBookInfoAwait 每次刷新详情都做
+   * `book.removeAllBookType(); book.addType(bookSource.getBookType())`，
+   * 所以旧书被写成 TEXT 之后，只要刷新详情/换源就会纠正回漫画。
+   * 不做这一步的话，历史书架里 type 已经是 8 的漫画书永远变不回来。
+   *
+   * 本地书不动（它的类型由导入流程决定，PDF = IMAGE）。
+   */
+  static resyncBookType(book: Book, source: BookSource | null): void {
+    if (source === null || book.isLocal()) {
+      return;
+    }
+    BookInfoViewModel.resyncBookTypeBySourceType(book, source.bookSourceType);
+  }
+
+  /** 同上，但直接给书源类型数字（换源时手上只有候选，还没有 BookSource 实体） */
+  static resyncBookTypeBySourceType(book: Book, sourceType: number): void {
+    if (book.isLocal()) {
+      return;
+    }
+    book.removeAllBookType();
+    book.addType(bookTypeOfSourceType(sourceType));
   }
 
   /* ═══════════ 换源：候选搜索 ═══════════ */
@@ -1602,6 +1643,14 @@ export class BookInfoViewModel {
   /** 是否图片书（漫画） */
   isImageBook(): boolean {
     return this.book !== null && (this.book.type & BOOK_TYPE_IMAGE) > 0;
+  }
+
+  /**
+   * 书的 type 位（给页面选阅读器路由用）。
+   * 没上架/没有实体时返回 0 → 走文字阅读器。
+   */
+  bookTypeBits(): number {
+    return this.book === null ? 0 : this.book.type;
   }
 
   /** 书的媒体类型位（音频/图片/视频书只能换同类源；文本源的类型是 0） */
@@ -2007,6 +2056,9 @@ export class BookInfoViewModel {
       if (oldBook === null) {
         throw new Error('换源失败：当前书实体丢失');
       }
+      // 换源后类型必须跟**新源**走：旧源是文字、新源是漫画时，
+      // 不重设就会继续用文字阅读器把图片地址当文本显示。
+      BookInfoViewModel.resyncBookType(nextBook, source);
       // ① 换行（旧 bookUrl 的孤儿章节由 replaceBook 清掉）
       await repo.replaceBook(oldBook, nextBook);
       // ② 新目录落库

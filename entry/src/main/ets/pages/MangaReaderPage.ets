@@ -29,6 +29,14 @@ import { DbProvider } from '../data/db/DbProvider';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
 import { BookChapter } from '../core/BookChapter';
 import { ChapterCache } from '../service/ChapterCache';
+import { BookDao } from '../data/dao/BookDao';
+import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { Book } from '../core/Book';
+import { BookSource } from '../core/BookSource';
+import { HttpClient, StrResponse } from '../net/HttpClient';
+import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
+import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
+import { injectSourceContext } from '../rule/engine/SourceContext';
 import { MangaPageParser, MangaPage } from '../comic/MangaPageParser';
 import {
   MangaLoader, MangaLoaderConfig, MangaPageLoad, HttpMangaImageFetcher
@@ -76,6 +84,8 @@ struct MangaReaderPage {
   @State private hasNext: boolean = false;
 
   private chapterDao: BookChapterDao | null = null;
+  private bookDao: BookDao | null = null;
+  private sourceDao: BookSourceDao | null = null;
   /** 页序号 → 本地缓存文件路径（下载落盘后可离线看，页与页之间不再重复请求） */
   @State private localPaths: Map<number, string> = new Map<number, string>();
 
@@ -94,6 +104,8 @@ struct MangaReaderPage {
   @State private preloadNext: boolean = true;
   /** 图片质量（对照上游 setting.manga.quality）：low / medium / high */
   @State private imageQuality: string = 'high';
+  /** 正在按书源规则抓正文（首次打开某一章时） */
+  @State private fetchingContent: boolean = false;
   /** 从右到左阅读（setting.manga.rightToLeft）：翻转图片列表的水平排列 */
   @State private rightToLeft: boolean = false;
   /** 自动裁白边（setting.manga.cropBorders）：裁掉扫描件四周留白 */
@@ -139,6 +151,8 @@ struct MangaReaderPage {
     }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.chapterDao = new BookChapterDao(store);
+      this.bookDao = new BookDao(store);
+      this.sourceDao = new BookSourceDao(store);
       return this.load();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
@@ -251,15 +265,21 @@ struct MangaReaderPage {
         }
       }
 
-      // ③ 正文（缓存里存的是含 <img> 的 HTML）
+      // ③ 正文：优先读缓存，没有就**自己按书源规则抓**并写回缓存。
+      //    （旧实现没有缓存就报错让用户「先去阅读页打开一次」—— 那是死循环：
+      //     漫画书根本不会走文字阅读器，永远等不到那次缓存。）
+      let content: string = '';
       const cached: boolean = await ChapterCache.has(this.bookUrl, this.chapterIndex);
-      if (!cached) {
-        this.loadError = '这一章还没有缓存内容\n先在阅读页打开一次，再回到这里看图';
-        return;
+      if (cached) {
+        content = await ChapterCache.readContent(this.bookUrl, this.chapterIndex);
       }
-      const content: string = await ChapterCache.readContent(this.bookUrl, this.chapterIndex);
       if (content.length === 0) {
-        this.loadError = '章节内容为空';
+        this.fetchingContent = true;
+        content = await this.fetchContentForManga();
+        this.fetchingContent = false;
+      }
+      if (content.length === 0) {
+        this.loadError = '抓不到这一章的内容\n书源可能已失效，或需要登录后才能看';
         return;
       }
 
@@ -283,6 +303,60 @@ struct MangaReaderPage {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
     } finally {
       this.isLoading = false;
+    }
+  }
+
+  /**
+   * 按书源 ruleContent 抓本章正文，并写进 ChapterCache（之后重看不再发请求）。
+   *
+   * 链路与 ReadBookViewModel.fetchRawForPrefetch 完全一致，不新造：
+   *   书源 → chapter.getAbsoluteURL() → HttpClient.get → AnalyzeRule.getStringAsync
+   *   → ChapterCache.write
+   *
+   * 漫画正文的三种形态（HTML / JSON / 纯文本一行一条）都交给 MangaPageParser，
+   * 这里只负责「把书源给的内容原样取回来」—— 不做任何清洗，避免把 <img> 洗掉。
+   */
+  private async fetchContentForManga(): Promise<string> {
+    if (this.bookDao === null || this.sourceDao === null || this.chapterDao === null) {
+      return '';
+    }
+    try {
+      const book: Book | null = await this.bookDao.getBook(this.bookUrl);
+      if (book === null || book.origin.length === 0) {
+        return '';
+      }
+      const source: BookSource | null = await this.sourceDao.getBookSource(book.origin);
+      if (source === null || source.ruleContent.content.length === 0) {
+        return '';
+      }
+      const chapter: BookChapter | null =
+        await this.chapterDao.getChapterByIndex(this.bookUrl, this.chapterIndex);
+      if (chapter === null) {
+        return '';
+      }
+      const url: string = chapter.getAbsoluteURL();
+      if (url.length === 0) {
+        return '';
+      }
+      const resp: StrResponse = await HttpClient.get(url);
+      if (!resp.ok) {
+        return '';
+      }
+      const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
+      analyzer.setVariableStore(chapter as RuleVariableStore);
+      injectSourceContext(analyzer, source);
+      analyzer.setContent(resp.body, url);
+      const text: string = await analyzer.getStringAsync(source.ruleContent.content);
+      if (text.length === 0) {
+        return '';
+      }
+      await ChapterCache.write(this.bookUrl, this.chapterIndex, chapter.title, chapter.url,
+        text, 'utf-8', book.name);
+      return text;
+    } catch (raw) {
+      console.warn('[MangaReaderPage] 抓正文失败：'
+        + (raw instanceof Error ? raw.message : String(raw)));
+      return '';
     }
   }
 
@@ -498,7 +572,8 @@ struct MangaReaderPage {
       } else {
         // 首次加载中
         Column() {
-          Text(this.isLoading ? '正在解析图片…' : '没有内容')
+          Text(this.fetchingContent ? '正在按书源规则抓取本章内容…'
+            : (this.isLoading ? '正在解析图片…' : '没有内容'))
             .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.onSurfaceVariant)
         }

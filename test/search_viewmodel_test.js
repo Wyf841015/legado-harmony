@@ -277,7 +277,9 @@ const {
   mergeKeyOf, bookTypeOfSourceType, compareSourceOrder, describeError,
 } = vmMod;
 const { BookSource, createSearchRule } = sourceMod;
-const { Book, BOOK_TYPE_TEXT, BOOK_TYPE_AUDIO } = bookMod;
+const {
+  Book, BOOK_TYPE_TEXT, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_VIDEO, BOOK_TYPE_WEB_FILE
+} = bookMod;
 const { SearchKeyword } = keywordMod;
 
 /* ═══════════ 6. 测试夹具 ═══════════ */
@@ -929,9 +931,14 @@ console.log('\n[9] 书架查重 / 加入书架 / 类型映射');
   eq(ok2, false, '无书籍仓储时返回 false');
   eq(noRepoVm.errorText, '书籍仓储不可用（数据库未初始化）', '无仓储文案');
 
-  // 类型映射
+  // 类型映射（对齐上游 BookSource.getBookType()）
   eq(bookTypeOfSourceType(0), BOOK_TYPE_TEXT, '文本源 → TEXT');
   eq(bookTypeOfSourceType(1), BOOK_TYPE_AUDIO, '音频源 → AUDIO');
+  eq(bookTypeOfSourceType(2), BOOK_TYPE_IMAGE, '图片源 → IMAGE（漫画走漫画阅读器）');
+  eq(bookTypeOfSourceType(3), BOOK_TYPE_TEXT | BOOK_TYPE_WEB_FILE,
+    '文件源 → TEXT|WEB_FILE（上游是 text or webFile，只给 webFile 会被判成非文本）');
+  eq(bookTypeOfSourceType(4), BOOK_TYPE_VIDEO, '视频源 → VIDEO');
+  eq(bookTypeOfSourceType(99), BOOK_TYPE_TEXT, '未知类型 → TEXT');
   eq(vm.sources.length, 3, '3 个源行');
 }
 

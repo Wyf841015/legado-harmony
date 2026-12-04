@@ -42,6 +42,7 @@ import { BookshelfIO, BookListImportResult, BookListItem } from '../backup/Books
 import { Book } from '../core/Book';
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
+import { readerRouteOfFlags } from '../utils/ReaderRoute';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 /* 单本书长按菜单的动作序号（@Builder 不能收函数，靠序号分派） */
@@ -623,8 +624,9 @@ export struct BookshelfPage {
   /** 点击书籍卡片 → 阅读页（此前是「阅读页尚未实现」Toast，ReaderPage 已实现却无入口） */
   private openBook(cell: ShelfBookCell): void {
     const params: Record<string, Object> = { 'bookUrl': cell.bookUrl };
-    // 音频书要进音频播放页（进文字阅读器只会是空白正文）
-    const route: string = cell.isAudio ? 'pages/AudioPlayPage' : 'pages/ReaderPage';
+    // 按类型分发：漫画 → 漫画阅读器、视频 → 播放器、音频 → 音频播放页、其余 → 文字阅读器。
+    // 以前只判 isAudio，漫画书会进文字阅读器把图片地址当文本显示。
+    const route: string = readerRouteOfFlags(cell.isImage, cell.isVideo, cell.isAudio);
     router.pushUrl({ url: route, params: params }).catch((e: Error): void => {
       ToastHelper.long(`打开失败：${e.message}`);
     });

@@ -33,7 +33,8 @@ import { BookDao } from '../data/dao/BookDao';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { BookSource } from '../core/BookSource';
 import { PayAction, PayKind, PayOutcome } from '../rule/engine/PayAction';
-import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO } from '../core/Book';
+import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO, ALL_BOOK_TYPE } from '../core/Book';
+import { bookTypeOfSourceType } from '../viewmodel/SearchViewModel';
 import { BookChapter } from '../core/BookChapter';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -44,6 +45,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { readerRouteOf } from '../utils/ReaderRoute';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -88,6 +90,8 @@ struct TocPage {
 
   @State private bookUrl: string = '';
   @State private bookName: string = '';
+  /** 书源地址（纠正历史书籍类型时要用它查书源） */
+  private bookOrigin: string = '';
   @State private chapters: BookChapter[] = [];
   /**
    * 目录数据源。目录动辄几千章：
@@ -173,11 +177,39 @@ struct TocPage {
       return this.bookDao.flowGetBook(this.bookUrl).then((b: Book | null): Promise<void> => {
         if (b !== null) {
           this.bookType = b.type;
+          this.bookOrigin = b.origin;
           if (this.bookName.length === 0) {
             this.bookName = b.name;
           }
         }
         return Promise.resolve();
+      }).then((): Promise<void> => {
+        // 兜底：历史书架里的漫画书 type 可能还是 TEXT(8) ——
+        // 旧版上架时把书源类型整个丢掉了（shelfBookType 硬编码 8）。
+        // 这里按书源类型纠正一次，并把纠正结果写回库里，避免每次进目录都判断。
+        if (this.sourceDao === null || this.bookDao === null) {
+          return Promise.resolve();
+        }
+        return this.sourceDao.getBookSource(this.bookOrigin).then((src: BookSource | null): Promise<void> => {
+          if (src === null) {
+            return Promise.resolve();
+          }
+          const want: number = bookTypeOfSourceType(src.bookSourceType);
+          if ((this.bookType & ALL_BOOK_TYPE) === (want & ALL_BOOK_TYPE)) {
+            return Promise.resolve();
+          }
+          const fixed: number = (this.bookType & ~ALL_BOOK_TYPE) | want;
+          this.bookType = fixed;
+          const dao: BookDao | null = this.bookDao;
+          if (dao === null) {
+            return Promise.resolve();
+          }
+          return dao.updateBookType(this.bookUrl, fixed).then((): void => {
+            // 静默纠正，不打扰用户
+          }).catch((): void => {
+            // 写不回库也不影响本次阅读：本次打开章节已经用对了路由
+          });
+        });
       });
     }).then((): Promise<void> => {
       return this.loadCacheBadges();
@@ -450,15 +482,8 @@ struct TocPage {
       ToastHelper.short('这是卷标题，请选择具体章节');
       return;
     }
-    // 按书籍类型分发：漫画 → 漫画阅读器；视频 → 视频播放器；其余 → 文字阅读器
-    let route: string = 'pages/ReaderPage';
-    if (this.bookType === BOOK_TYPE_IMAGE) {
-      route = 'pages/MangaReaderPage';
-    } else if (this.bookType === BOOK_TYPE_VIDEO) {
-      route = 'pages/VideoPlayPage';
-    } else if (this.bookType === BOOK_TYPE_AUDIO) {
-      route = 'pages/AudioPlayPage';
-    }
+    // 按书籍类型分发（与书架/详情/书签/阅读记录共用同一个决策，见 utils/ReaderRoute）
+    const route: string = readerRouteOf(this.bookType);
     router.pushUrl({
       url: route,
       params: { bookUrl: this.bookUrl, chapterIndex: c.index, chapterTitle: c.title }
