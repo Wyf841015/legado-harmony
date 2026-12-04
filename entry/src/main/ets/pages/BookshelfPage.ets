@@ -68,10 +68,10 @@ const COVER_ASPECT_RATIO: number = 0.72;
  * 顶栏标题字号。
  *
  * Mini 模式的标题区高度只有 56，20pt 的粗体挤在里面显得笨重（尤其首字是
- * 「书」这种方块字），压得整个顶栏很重。18 + Medium 在同样位置更清爽，
- * 和订阅/发现两页统一。
+ * 「书」这种方块字），压得整个顶栏很重。16 + Medium 是 Mini 标题栏的常规
+ * 尺寸，也落在工程既有的字号档位里（不为这一处多开一档）。
  */
-const PAGE_TITLE_FONT_SIZE: number = 18;
+const PAGE_TITLE_FONT_SIZE: number = 16;
 const PAGE_SUBTITLE_FONT_SIZE: number = 12;
 const CELL_TITLE_FONT_SIZE: number = 13;
 const CELL_META_FONT_SIZE: number = 11;
