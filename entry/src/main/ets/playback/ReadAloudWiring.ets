@@ -426,6 +426,35 @@ export class ReadAloudSession {
     return position.isValid() ? position.segmentIndex : -1;
   }
 
+  /**
+   * 当前朗读所在章节索引（-1 = 还没开始/无有效位置）
+   *
+   * 阅读页从播放页返回时要用它把显示位置对齐到朗读进度。
+   */
+  currentChapterIndex(): number {
+    const position: ReadAloudPosition = this.position();
+    return position.isValid() ? position.chapterIndex : -1;
+  }
+
+  /**
+   * 当前朗读在**章内的字符偏移**（与阅读页 `paragraphs.join('\n')` 同一坐标系）。
+   *
+   * 段索引要换算成字符偏移才能和阅读页的位置比较 —— 阅读页只知道字符偏移，
+   * 段是朗读侧切句的产物，两边唯一的公共坐标就是章内字符数。
+   */
+  currentCharOffset(): number {
+    const position: ReadAloudPosition = this.position();
+    if (!position.isValid()) {
+      return -1;
+    }
+    const segs: SpeechSegment[] = this.segments();
+    const idx: number = position.segmentIndex;
+    if (idx < 0 || idx >= segs.length) {
+      return -1;
+    }
+    return segs[idx].start;
+  }
+
   /** 当前段文本 */
   currentText(): string {
     return this.position().text;

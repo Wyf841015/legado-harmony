@@ -74,6 +74,8 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ChapterRef } from '../service/BookDownloader';
 import { ReadAloudSession, PageAloudListener, ReadAloudText } from '../playback/ReadAloudWiring';
+import { AloudSessionHolder } from '../playback/AloudSessionHolder';
+import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
@@ -724,6 +726,96 @@ export struct ReaderPage {
     if (this.bootStarted) {
       this.vm.loadHighlightRules().catch((): void => {});
     }
+    // 朗读在后台播着的时候回到阅读页：显示位置要跟上朗读进度，
+    // 否则会停在「上次阅读处」，和耳朵听到的对不上。
+    this.syncToAloudProgress();
+    // 在播就保证胶囊在场。之前 show() 全项目只有一个调用点
+    // （播放页 aboutToDisappear），从别的路径回来就永远不显示 ——
+    // 用户看到的就是「后台在播，但胶囊不见了」。
+    this.ensureAloudFloat();
+  }
+
+  /**
+   * 把阅读页的显示位置对齐到朗读的当前进度。
+   *
+   * 两台定位系统唯一的公共坐标是**章内字符偏移**：
+   * 朗读侧有段索引（切句产物），阅读页有 `pageSegRanges`（分页产物），
+   * 两边都建在 `paragraphs.join('\n')` 这个坐标系上。
+   *
+   * 只在「这本书有活跃朗读会话」时才动，朗读没在播时阅读页保持用户自己翻到的位置。
+   */
+  private syncToAloudProgress(): void {
+    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    if (session === null) {
+      return;
+    }
+    if (!AloudSessionHolder.owns(this.vm.bookUrl)) {
+      return;
+    }
+    const chapter: number = session.currentChapterIndex();
+    const offset: number = session.currentCharOffset();
+    if (chapter < 0 || offset < 0) {
+      return;
+    }
+    if (chapter !== this.vm.chapterIndex) {
+      // 跨章：走 ViewModel 的跳章 + 既有的切章收尾（内部会重新分页并定位到 durChapterPos）
+      if (this.chapterTurning) {
+        return;
+      }
+      this.chapterTurning = true;
+      this.vm.jumpToChapterPos(chapter, offset).then((jumped: boolean): void => {
+        this.chapterTurning = false;
+        if (jumped) {
+          this.afterChapterLoaded();
+        }
+      }).catch((): void => {
+        this.chapterTurning = false;
+      });
+      return;
+    }
+    // 同章：直接翻到包含该字符偏移的那一页
+    if (this.pages.length === 0) {
+      return;
+    }
+    const target: number = this.pageIndexForCharOffset(offset);
+    if (target >= 0 && target !== this.pageIndex) {
+      this.pageIndex = target;
+      this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    }
+  }
+
+  /**
+   * 朗读正在播就确保胶囊在屏上（幂等：已显示时 show() 自己会返回）。
+   *
+   * 胶囊是「全局朗读控制器」，只要会话活跃、且用户不在播放页，它就该在。
+   * 不能只在播放页退出那一刻调用 —— 那条路径失败（窗口创建异常）或被跳过，
+   * 用户就彻底失去控制入口，只能回播放页。
+   */
+  private ensureAloudFloat(): void {
+    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    if (session === null) {
+      return;
+    }
+    // 不要求 isPlaying：暂停态更需要胶囊 —— 否则用户没有任何入口恢复播放。
+    // 只有「没有会话」才不显示。
+    if (!AloudSessionHolder.owns(this.vm.bookUrl)) {
+      return;
+    }
+    AloudFloatWindow.show();
+  }
+
+  /** 章内字符偏移 → 页索引（找不到返回 -1） */
+  private pageIndexForCharOffset(offset: number): number {
+    for (let i = 0; i < this.pageSegRanges.length; i++) {
+      const ranges: Array<[number, number]> = this.pageSegRanges[i];
+      for (let j = 0; j < ranges.length; j++) {
+        const r: [number, number] = ranges[j];
+        if (offset >= r[0] && offset < r[1]) {
+          return i;
+        }
+      }
+    }
+    return -1;
   }
 
   /** 系统返回：先落盘进度再退出（返回 true 拦下这次返回，落盘完成后再 back） */

@@ -263,9 +263,8 @@ export struct ReadAloudPage {
       AppStorage.setOrCreate<string>('aloudFloatBook', this.bookName);
       // 浮动条点封面要能回到播放页，需要 bookUrl 作参数
       AppStorage.setOrCreate<string>('aloudFloatBookUrl', this.bookUrl);
-      if (live.isPlaying()) {
-        AloudFloatWindow.show();
-      }
+      // 有会话就显示胶囊，不限于正在播 —— 暂停态同样需要入口恢复
+      AloudFloatWindow.show();
     }
     this.session = null;
   }

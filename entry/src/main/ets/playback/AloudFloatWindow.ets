@@ -63,6 +63,8 @@ export class AloudFloatWindow {
   private static visible: boolean = false;
   /** 正在创建中，避免连点导致重复 createSubWindow */
   private static creating: boolean = false;
+  /** 上次创建是否失败（失败后允许下一次重试，但不做无限重连） */
+  private static createFailed: boolean = false;
   /** 胶囊当前左上角位置（px）与尺寸 —— 拖动时以它为基准算绝对位置 */
   private static posX: number = 0;
   private static posY: number = 0;
@@ -121,7 +123,9 @@ export class AloudFloatWindow {
       await AloudFloatWindow.requireWin().showWindow();
       AloudFloatWindow.visible = true;
     } catch (raw) {
-      hilog.warn(DOMAIN, TAG, 'show failed: %{public}s', JSON.stringify(raw));
+      // 失败必须留痕：胶囊是用户唯一的后台播控入口，静默失败等于功能消失
+      hilog.error(DOMAIN, TAG, 'show failed: %{public}s', JSON.stringify(raw));
+      AloudFloatWindow.createFailed = true;
     } finally {
       AloudFloatWindow.creating = false;
     }
