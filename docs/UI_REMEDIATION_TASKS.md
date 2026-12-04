@@ -147,3 +147,56 @@ P0：0 项   P1：0 项   P2：0 项
 | 5 | 间距只认 8 的倍数 | 官方 token 里 10/12/14/18/22/26 都合法，误报一片 |
 | 6 | lazy-list 用「ForEach≥3」 | 15 个页面常年报红，多为 tab 条/十来个选项 |
 | 7 | material-wiring 不区分 Navigation | 6 个用系统 Navigation 的页面被误判未接材质 |
+
+---
+
+## 2026-12-04 复核：审查报告 P0 里 T1–T10 未覆盖的三项
+
+前一轮 T1–T10 只覆盖了 P0-2/P0-6/P0-7 的一部分。对照
+`ui-audit-harmonyos7-2026-12.md` 逐项实测，还剩三项全局问题，本轮开始处理：
+
+| 项 | 原状实测 | 状态 |
+|---|---|---|
+| **P0-4 系统 Navigation** | 自绘 topBar 48 页 / Navigation 5 页 | ✅ **47/48 已换**，见下 |
+| **P0-1 断点/响应式** | `HMOS_BREAKPOINT` 0 处 / `GridRow` 0 页 / `mediaquery` 0 处 | ⬜ 未做 |
+| **P0-5 系统弹窗控件** | `bindSheet`/`bindPopup` 仅 1 页、`CustomDialog` 5 页 | ⬜ 未做 |
+| P0-2 `accessibilityGroup` 列表项分组 | 0 处 | ⬜ 未做 |
+| P0-7 动效 | `stateStyles` 24 页 / `swipeAction` 0 处 | 🔶 部分 |
+
+### P0-4 已完成 47/48
+
+改造后 Navigation 页面 **5 → 52**，自绘 topBar **48 → 1**。
+
+统一模式：
+
+```typescript
+Navigation() {
+  Column() { …原内容，删掉 this.topBar()… }
+}
+.hideTitleBar(false)
+.title('页面名', { systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR) })
+.menus(this.navMenus)          // 原右侧操作搬进 @Builder
+.titleMode(NavigationTitleMode.Mini)
+.mode(NavigationMode.Stack)
+.navBarWidth('100%')
+```
+
+三个分支处理：
+1. **标准结构**（build 首层即 Column）—— 直接包裹
+2. **Stack 包裹 + 浮层**（25 页，如 AboutPage 的赞助浮层）—— 把 Stack 内的 Column
+   原位换成 `Navigation(){Column}`，浮层**仍留 Stack 里当兄弟节点**，才能继续盖住标题栏
+3. **标题是 Column{主标题+副标题}**（书名/章节名）—— Navigation 的 `.title()`
+   **接受 CustomBuilder**，整块搬进 `@Builder navTitle()`，副标题原样保留
+4. 4 个底部 tab 页（HomePage/DiscoveryPage/RssPage/MyPage）加 `.hideBackButton(true)`
+
+**唯一保留自绘顶栏：`BookInfoPage`。** 它的 build 是
+`Stack{ 背景层(封面模糊+渐变遮罩) + 前景层 }`，顶栏浮在封面背景之上；
+换成系统标题栏会丢掉「封面铺底」的视觉，收益 < 破坏风险，故保留。
+
+### 材质（沉浸光感）仍待真机确认
+
+真机截图确认标题栏、返回箭头、标题字体全部正常，但**标题栏是纯色底、没有毛玻璃**。
+`materialFor()` 在 `isImmersiveMaterialSupported()` 为 false 或用户关了总开关时
+返回 undefined，走 `fallbackColor` 纯色兜底。排查入口现成：
+「自定义主题」页会直接显示 `diagnose()` 的一句话结论，指明是设备不支持 / 应用级
+DISABLE / 总开关关了 / 部位被单独关掉 / 低算力被策略关掉中的哪一层。
