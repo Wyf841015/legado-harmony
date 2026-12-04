@@ -479,6 +479,8 @@ export class ReadBookViewModel {
   bookUrl: string = '';
   bookName: string = '';
   bookAuthor: string = '';
+  /** 书籍封面（自定义封面优先，与播放页同一口径） */
+  bookCover: string = '';
   /** 是否本地书（决定正文走 TxtParser 还是书源） */
   isLocalBook: boolean = false;
   /** 书源 URL（网络书的 AnalyzeRule 上下文；本地书为空串） */
@@ -958,6 +960,7 @@ export class ReadBookViewModel {
     this.bookUrl = '';
     this.bookName = '';
     this.bookAuthor = '';
+    this.bookCover = '';
     this.isLocalBook = false;
     this.bookOrigin = '';
     this.chapters = [];
@@ -1004,6 +1007,8 @@ export class ReadBookViewModel {
     this.bookUrl = book.bookUrl;
     this.bookName = book.name;
     this.bookAuthor = book.author;
+    // 与播放页同口径：用户设过自定义封面就用它
+    this.bookCover = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
     this.isLocalBook = book.isLocal();
     this.bookOrigin = book.isLocal() ? '' : book.origin;
     const cfg: ReadConfig = book.readConfigObj();

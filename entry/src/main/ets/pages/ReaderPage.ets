@@ -6517,7 +6517,7 @@ export struct ReaderPage {
       // 朗读浮动胶囊（页面内浮层）
       if (this.aloudFloatShown) {
         AloudFloatBar({
-          coverUrl: '',
+          coverUrl: this.vm.bookCover,
           bookName: this.vm.bookName,
           onOpenPlayer: (): void => {
             this.openAloudPlayer();
