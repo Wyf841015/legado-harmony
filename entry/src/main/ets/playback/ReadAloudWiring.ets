@@ -245,6 +245,23 @@ export class PageAloudListener implements ReadAloudListener {
   onChapterEndCb: (chapterIndex: number) => void = (chapterIndex: number) => {
   };
 
+  /**
+   * 解绑：把所有回调换成空函数。
+   *
+   * 页面销毁时必须调 —— 否则会话还在播，回调继续往已销毁页面的 `@State` 上写，
+   * 轻则一堆告警、重则崩溃。解绑后会话照常播，只是没人听它的状态了。
+   */
+  detach(): void {
+    this.onStateCb = (state: ReadAloudState): void => {
+    };
+    this.onPositionCb = (position: ReadAloudPosition): void => {
+    };
+    this.onErrorCb = (message: string): void => {
+    };
+    this.onChapterEndCb = (chapterIndex: number): void => {
+    };
+  }
+
   onStateChanged(state: ReadAloudState): void {
     this.onStateCb(state);
   }

@@ -10,6 +10,7 @@
     "pages/SettingsPage",
     "pages/CustomThemePage",
     "pages/ReadAloudPage",
+    "pages/AloudFloatPage",
     "pages/TtsEnginePage",
     "pages/CacheManagePage",
     "pages/DownloadPage",

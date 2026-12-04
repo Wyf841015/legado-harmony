@@ -1,0 +1,135 @@
+/**
+ * 朗读浮动条的应用内子窗口管理。
+ *
+ * ## 为什么用子窗口
+ *
+ * 浮动条要在**任何页面**上方都能控制朗读：阅读页、书架、设置、扫描页……
+ * 页面内浮层做不到这一点 —— 它只属于自己那一个页面，翻到别处就没了。
+ * 子窗口（`windowStage.createSubWindow`）属于窗口栈，浮在主窗口之上，
+ * 与当前显示哪个页面无关。
+ *
+ * 这是**应用内**子窗口，不需要 SYSTEM_ALERT_WINDOW 之类的悬浮窗权限。
+ *
+ * ## 焦点
+ *
+ * `setWindowFocusable(false)` 是必须的：否则浮动条会抢输入焦点，
+ * 用户在阅读页翻页/输入时焦点被拽走，体验直接崩。
+ *
+ * ## 状态同步
+ *
+ * 主窗口写 AppStorage（`aloudFloatPlaying` / `aloudFloatCover` / `aloudFloatBook`），
+ * 浮动条页面用 `@StorageLink` 读 —— 单向数据流，不需要窗口间通信。
+ */
+
+import { window } from '@kit.ArkUI';
+import { display } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+
+const DOMAIN: number = 0x1A2B;
+const TAG: string = 'AloudFloatWindow';
+
+/** 子窗口名（同进程唯一） */
+const FLOAT_WIN_NAME: string = 'aloud_float_win';
+/** 胶囊尺寸（vp） */
+const FLOAT_WIDTH_VP: number = 168;
+const FLOAT_HEIGHT_VP: number = 56;
+/** 距屏幕右侧 / 底部的边距（vp） */
+const FLOAT_MARGIN_VP: number = 16;
+
+export class AloudFloatWindow {
+  private static win: window.Window | null = null;
+  private static visible: boolean = false;
+  /** 正在创建中，避免连点导致重复 createSubWindow */
+  private static creating: boolean = false;
+
+  /** 浮动条当前是否显示 */
+  static isVisible(): boolean {
+    return AloudFloatWindow.visible;
+  }
+
+  /**
+   * 显示浮动条。
+   *
+   * 幂等：已经显示时直接返回。没有 windowStage（理论上不会）或创建失败时静默降级 ——
+   * 浮动条是增强功能，不能因为它失败把朗读本身带崩。
+   */
+  static async show(): Promise<void> {
+    if (AloudFloatWindow.visible || AloudFloatWindow.creating) {
+      return;
+    }
+    const stage: window.WindowStage | undefined =
+      AppStorage.get<window.WindowStage>('mainWindowStage');
+    if (stage === undefined) {
+      hilog.warn(DOMAIN, TAG, 'no windowStage, skip float bar');
+      return;
+    }
+    AloudFloatWindow.creating = true;
+    try {
+      if (AloudFloatWindow.win === null) {
+        const sub: window.Window = await stage.createSubWindow(FLOAT_WIN_NAME);
+        AloudFloatWindow.win = sub;
+        await sub.setUIContent('pages/AloudFloatPage');
+        // 不抢焦点：否则阅读页翻页/输入时焦点被拽走
+        await sub.setWindowFocusable(false);
+        await AloudFloatWindow.layout(sub);
+      }
+      await AloudFloatWindow.requireWin().showWindow();
+      AloudFloatWindow.visible = true;
+    } catch (raw) {
+      hilog.warn(DOMAIN, TAG, 'show failed: %{public}s', JSON.stringify(raw));
+    } finally {
+      AloudFloatWindow.creating = false;
+    }
+  }
+
+  /**
+   * 隐藏浮动条。
+   *
+   * API 26 的 `window.Window` 上**没有** `hide()`（编译报
+   * `Property 'hide' does not exist on type 'Window'`），所以隐藏 = 销毁子窗口，
+   * 下次 show 时重建。重建代价约一百毫秒，但行为确定，比找替代 API 稳。
+   */
+  static async hide(): Promise<void> {
+    if (!AloudFloatWindow.visible) {
+      return;
+    }
+    await AloudFloatWindow.destroy();
+  }
+
+  /** 彻底销毁（退出朗读时调一次，释放窗口资源） */
+  static async destroy(): Promise<void> {
+    const win: window.Window | null = AloudFloatWindow.win;
+    AloudFloatWindow.win = null;
+    AloudFloatWindow.visible = false;
+    if (win === null) {
+      return;
+    }
+    try {
+      await win.destroyWindow();
+    } catch (raw) {
+      hilog.warn(DOMAIN, TAG, 'destroy failed: %{public}s', JSON.stringify(raw));
+    }
+  }
+
+  /** 摆放位置：右下角，避开底部导航条 */
+  private static async layout(win: window.Window): Promise<void> {
+    const density: number = display.getDefaultDisplaySync().densityPixels;
+    const screenW: number = display.getDefaultDisplaySync().width;
+    const screenH: number = display.getDefaultDisplaySync().height;
+    const w: number = Math.round(FLOAT_WIDTH_VP * density);
+    const h: number = Math.round(FLOAT_HEIGHT_VP * density);
+    const margin: number = Math.round(FLOAT_MARGIN_VP * density);
+    // 底部多留一档：避开系统手势条
+    const bottomGap: number = margin + Math.round(24 * density);
+    await win.resize(w, h);
+    await win.moveWindowTo(screenW - w - margin, screenH - h - bottomGap);
+  }
+
+  private static requireWin(): window.Window {
+    const win: window.Window | null = AloudFloatWindow.win;
+    if (win === null) {
+      throw new Error('float window not created');
+    }
+    return win;
+  }
+}

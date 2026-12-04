@@ -47,6 +47,16 @@ export enum MediaPlaybackState {
 }
 
 export class MediaSessionBridge {
+  /**
+   * 最近一个激活过的实例。
+   *
+   * 用途只有一个：朗读会话提升成全局以后，「停止朗读」可能发生在页面的
+   * `onStop`、也可能发生在浮动条的关闭按钮上 —— 后者所在的页面（播放页）
+   * 早就销毁了，拿不到它的实例。长时任务必须由这里统一收掉，
+   * 否则通知栏会一直挂着「正在后台播放」。
+   */
+  private static lastActive: MediaSessionBridge | null = null;
+
   private session: avSession.AVSession | null = null;
   private errorText: string = '';
   /** 已注册的回调（destroy 时按引用注销，避免残留回调打到已销毁的会话） */
@@ -226,14 +236,20 @@ export class MediaSessionBridge {
       await backgroundTaskManager.startBackgroundRunning(context,
         backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, agent);
       this.keepAlive = true;
+      MediaSessionBridge.lastActive = this;
     } catch (raw) {
       this.errorText = '申请音频长时任务失败：' + MediaSessionBridge.reasonOf(raw);
       console.warn('[MediaSessionBridge] ' + this.errorText);
     }
   }
 
-  /** 释放长时任务（不释放会一直挂着一条"正在后台播放"通知） */
-  private async stopKeepAlive(): Promise<void> {
+  /**
+   * 释放长时任务（不释放会一直挂着一条「正在后台播放」通知）。
+   *
+   * 原来是 private 且全项目没有调用点 —— 申请了就永远不停。朗读会话现在
+   * 脱离页面存活，「停止」可能由别的页面/浮动条触发，所以必须能外部调用。
+   */
+  async stopKeepAlive(): Promise<void> {
     if (!this.keepAlive) {
       return;
     }
@@ -248,6 +264,20 @@ export class MediaSessionBridge {
     } catch (raw) {
       console.warn('[MediaSessionBridge] 释放长时任务失败: ' + MediaSessionBridge.reasonOf(raw));
     }
+  }
+
+  /**
+   * 停掉最近一个激活实例的长时任务。
+   *
+   * 供 `AloudSessionHolder.release()` 调用 —— 那时播放页可能已经不在了。
+   */
+  static async releaseKeepAlive(): Promise<void> {
+    const bridge: MediaSessionBridge | null = MediaSessionBridge.lastActive;
+    MediaSessionBridge.lastActive = null;
+    if (bridge === null) {
+      return;
+    }
+    await bridge.stopKeepAlive();
   }
 
   /** 本类的播放态 → 系统枚举 */

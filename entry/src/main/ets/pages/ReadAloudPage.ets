@@ -54,6 +54,8 @@ import {
   ReadAloudSession,
   ReadAloudText,
 } from '../playback/ReadAloudWiring';
+import { AloudSessionHolder } from '../playback/AloudSessionHolder';
+import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
@@ -205,6 +207,8 @@ export struct ReadAloudPage {
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
   aboutToAppear(): void {
+    // 播放页自己有完整控制（进度/语速/章节），浮动条要让开，别叠两层按钮
+    AloudFloatWindow.hide();
     this.boot();
   }
 
@@ -235,14 +239,39 @@ export struct ReadAloudPage {
 
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
   aboutToDisappear(): void {
-    // 定时器必须先清：页面销毁后回调还会跑一次，那时 session 已经释放
+    // 定时器必须先清：页面销毁后回调还会跑一次，那时 session 已经不可用
     this.cancelSleepTimer();
-    this.shutdown();
+    // ⚠ 这里**不释放**朗读会话 —— 这正是「后台播放」：
+    // 退出播放页、回到阅读页、切到别的 tab，声音都继续。
+    // 只做两件事：
+    //   ① 解绑回调：否则会话还在播，回调继续往已销毁页面的 @State 上写
+    //   ② 撤掉媒体会话：它绑在当前窗口上，页面没了留着会泄漏。
+    //      后台播期间锁屏播控暂时不可用（已知取舍，会话本体还在播）
+    this.listener.detach();
+    this.mediaSession.destroy();
+    this.lastMediaChapter = '';
+    // 还在播 → 把控制权交给浮动条（后台播放的可视入口）。
+    // 状态先写 AppStorage，浮动条那边 @StorageLink 直接读。
+    const live: ReadAloudSession | null = this.session;
+    if (live !== null) {
+      AppStorage.setOrCreate<boolean>('aloudFloatPlaying', live.isPlaying());
+      AppStorage.setOrCreate<string>('aloudFloatCover', this.coverUrl);
+      AppStorage.setOrCreate<string>('aloudFloatBook', this.bookName);
+      if (live.isPlaying()) {
+        AloudFloatWindow.show();
+      }
+    }
+    this.session = null;
   }
 
-  /** 系统返回键：先停掉声音再退，避免退到阅读页还有人在念 */
+  /**
+   * 系统返回键：照常返回，但**不停**朗读。
+   *
+   * 原注释是「先停掉声音再退，避免退到阅读页还有人在念」—— 那是在没有后台
+   * 播放需求时的判断。现在要求后台继续播，返回就等于「收起播放器」，
+   * 声音留着，由浮动条或通知栏控制。
+   */
   onBackPress(): boolean {
-    this.shutdown();
     return false;
   }
 
@@ -311,8 +340,28 @@ export struct ReadAloudPage {
       return;
     }
 
+    // 已有同一本书的会话在播 → 接管它，不要从头再起一个
+    // （从阅读页/后台回到播放页时走这条：进度、播放状态原样接上）
+    const live: ReadAloudSession | null = AloudSessionHolder.get();
+    if (live !== null && AloudSessionHolder.owns(this.bookUrl)) {
+      this.session = live;
+      this.wireListener(live);
+      this.loading = false;
+      this.refreshFromSession();
+      this.setupMediaSession();
+      return;
+    }
+    // 换了另一本书：把旧会话收掉，避免两路声音叠在一起
+    if (live !== null) {
+      AloudSessionHolder.release().catch((raw: ESObject): void => {
+        console.warn('[ReadAloudPage] 换书时释放旧会话失败: ' + TtsEngineStore.reasonOf(raw));
+      });
+    }
+
     const session: ReadAloudSession = new ReadAloudSession(this.listener);
     this.session = session;
+    // 交给全局持有者 —— 页面销毁后它还要继续播，不能再跟着页面走
+    AloudSessionHolder.set(session, this.bookUrl);
     this.wireListener(session);
     // 多角色识别符号：有配置就剥掉标记再念（读不到就当没有，不影响朗读）
     const uiCtx = getContext(this) as common.Context;
@@ -901,10 +950,15 @@ export struct ReadAloudPage {
   /** 停止 */
   private onStop(): void {
     const session: ReadAloudSession | null = this.session;
-    if (session === null) {
-      return;
+    if (session !== null) {
+      session.stop();
     }
-    session.stop();
+    // 「停止」是唯一真正结束朗读的入口 —— 释放全局会话，后台也不再播。
+    // （退出页面 / 返回键都不调这里，那些只是收起播放器）
+    AloudSessionHolder.release().catch((raw: ESObject): void => {
+      console.warn('[ReadAloudPage] 释放会话失败: ' + TtsEngineStore.reasonOf(raw));
+    });
+    this.session = null;
     this.audioRatio = 0;
     this.refreshFromSession();
     this.syncMediaState(ReadAloudState.STOPPED);

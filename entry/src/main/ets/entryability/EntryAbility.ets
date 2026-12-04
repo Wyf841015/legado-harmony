@@ -278,6 +278,10 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    // 朗读浮动条要开应用内子窗口，需要 windowStage。
+    // 放 AppStorage 而不是搞个全局单例：子窗口的显示/隐藏都由 UI 层触发。
+    AppStorage.setOrCreate<window.WindowStage>('mainWindowStage', windowStage);
+
     // 沉浸材质用户配置：原来只在「自定义主题」页里 load，
     // 也就是冷启动时永远走 defaults()（= 开启），用户在设置页关掉后重启又变回开启，
     // 而先进设置页再返回其它页面又会突然全变纯色 —— 行为看着随机。
