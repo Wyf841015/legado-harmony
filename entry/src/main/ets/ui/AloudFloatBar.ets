@@ -64,6 +64,16 @@ const SKIP_SECONDS: number = 15;
 const ANIM_MS: number = 320;
 /** 与会话对齐播放状态的间隔（毫秒） */
 const SYNC_INTERVAL_MS: number = 1500;
+/**
+ * 封面自转的步进间隔与步长。
+ *
+ * 50ms × 3° = 60°/秒，6 秒一圈 —— 唱片那种慢速匀速感。
+ * 不用 animateTo(iterations:-1) 做无限动画：那个一旦启动没法中途停，
+ * 而这里必须能随播放/暂停随时停住。定时器 + 累加角度是可控的，
+ * 20fps 对一张圆形缩略图足够顺滑。
+ */
+const ROTATE_TICK_MS: number = 50;
+const ROTATE_STEP_DEG: number = 3;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -84,6 +94,8 @@ export struct AloudFloatBar {
   @State private expanded: boolean = false;
   /** 收起态封面缩略图的缩放，给展开时一点"呼吸"感 */
   @State private coverScale: number = 1.0;
+  /** 封面旋转角度（播放中持续自转，像唱片） */
+  @State private coverAngle: number = 0;
   /** 封面（页面内承载时宿主可传真实值；全局浮层留空则回落到 AppStorage） */
   @Prop coverUrl: string = '';
   @StorageLink(KEY_BOOK) private bookName: string = '';
@@ -105,6 +117,8 @@ export struct AloudFloatBar {
   private moved: boolean = false;
   /** 状态同步定时器句柄（-1 = 未启动） */
   private syncTimer: number = -1;
+  /** 封面旋转定时器句柄（-1 = 未转） */
+  private rotateTimer: number = -1;
 
   private withAlpha(color: number, alpha: number): number {
     const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
@@ -132,6 +146,7 @@ export struct AloudFloatBar {
       clearInterval(this.syncTimer);
       this.syncTimer = -1;
     }
+    this.stopRotation();
   }
 
   /** 回到播放页（全局浮层没有宿主页面，只能自己起跳） */
@@ -154,6 +169,8 @@ export struct AloudFloatBar {
   private syncPlaying(): void {
     const session: ReadAloudSession | null = AloudSessionHolder.get();
     this.playing = session !== null && session.isPlaying();
+    // 转不转跟着播放态走 —— 这个方法是所有状态变化的汇聚点
+    this.applyRotation();
   }
 
   /**
@@ -172,6 +189,33 @@ export struct AloudFloatBar {
       // 展开时封面略放大，收起时还原 —— 两段反向缩放让弹簧更有"弹出"的手感
       this.coverScale = this.expanded ? 1.06 : 1.0;
     });
+  }
+
+  /** 开始自转（已在转就不重复起） */
+  private startRotation(): void {
+    if (this.rotateTimer >= 0) {
+      return;
+    }
+    this.rotateTimer = setInterval((): void => {
+      this.coverAngle = (this.coverAngle + ROTATE_STEP_DEG) % 360;
+    }, ROTATE_TICK_MS);
+  }
+
+  /** 停住。不复位角度 —— 停在哪就从哪继续，突然归零会"跳"一下 */
+  private stopRotation(): void {
+    if (this.rotateTimer >= 0) {
+      clearInterval(this.rotateTimer);
+      this.rotateTimer = -1;
+    }
+  }
+
+  /** 按当前播放态决定转或不转（状态同步后调一次即可） */
+  private applyRotation(): void {
+    if (this.playing) {
+      this.startRotation();
+    } else {
+      this.stopRotation();
+    }
   }
 
   private session(): ReadAloudSession | null {
@@ -283,6 +327,8 @@ export struct AloudFloatBar {
       .backgroundColor(this.colors.secondaryContainer)
       .clip(true)
       .scale({ x: this.coverScale, y: this.coverScale })
+      // 自转：只有封面转，胶囊壳子不动
+      .rotate({ angle: this.coverAngle })
       .margin({ left: PAD })
       .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
       // 单击展开/收起，双击回播放页。
