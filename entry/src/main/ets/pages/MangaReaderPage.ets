@@ -537,7 +537,7 @@ struct MangaReaderPage {
                     // 正确做法是下面的 parallelGesture —— 并行识别、不独占触摸。
                     .parallelGesture(
                       GestureGroup(GestureMode.Parallel,
-                        PinchGesture({ fingers: 2 })
+                                                PinchGesture({ fingers: 2 })
                           .onActionStart((): void => {
                             this.zoomPageIndex = p.index;
                             this.zoomBaseScale = this.zoomScale;
@@ -552,22 +552,21 @@ struct MangaReaderPage {
                               this.resetZoom();
                             }
                           }),
-                        // 单指拖拽只在放大态生效。未放大时直接 return —— 因为整个
-                        // 手势树是 parallelGesture 挂的，它不会独占触摸，外层 List
-                        // 照样能滚，不需要把 PanGesture 摘下来。
-                        PanGesture({ fingers: 1 })
+                                                // 阈值刻意给到 30vp（默认 5）。未放大时 List 的滚动（阈值 5）先识别、
+                        // 先赢，图片上的滑动就是干净的翻页；放大之后 List 已被
+                        // enableScrollInteraction(false) 锁住，没有竞争者，30vp 也够灵敏。
+                        // 原来用默认阈值，两个手势同时够阈值 -> 赛跑 -> 时灵时不灵。
+                        PanGesture({ fingers: 1, distance: 30 })
                           .onActionUpdate((e: GestureEvent): void => {
                             if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
                               return;
                             }
-                            // 平移必须钳在放大出来的余量内。无界累加会把图推出
-                            // 可视区 —— 看起来就是"图片消失了"，松手也找不回来。
-                            this.zoomDx = this.clampPan(this.zoomDx + e.offsetX, this.zoomScale,
-                              this.listW);
-                            this.zoomDy = this.clampPan(this.zoomDy + e.offsetY, this.zoomScale,
-                              this.listH);
+                            // 平移必须钳在放大出来的余量内。无界累加会把图推出可视区
+                            // —— 看起来就是"图片消失了"，松手也找不回来。
+                            this.zoomDx = this.clampPan(this.zoomDx + e.offsetX, this.zoomScale, this.listW);
+                            this.zoomDy = this.clampPan(this.zoomDy + e.offsetY, this.zoomScale, this.listH);
                           }),
-                        TapGesture({ count: 2 })
+                                                TapGesture({ count: 2 })
                           .onAction((): void => {
                             if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
                               this.resetZoom();
