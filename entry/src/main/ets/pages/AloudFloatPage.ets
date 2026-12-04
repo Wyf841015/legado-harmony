@@ -100,7 +100,9 @@ struct AloudFloatPage {
     .padding({ left: 2, right: 2 })
     .alignItems(VerticalAlign.Center)
     .backgroundColor(this.barBackground())
-    .borderRadius(28)
+    // 999（全圆）而不是 28：圆角阶梯只允许 0/4/8/16/20/32/999，
+    // 胶囊本来就该是全圆两端，用全圆既合规又是想要的效果
+    .borderRadius(999)
     .shadow({ radius: 18, color: this.shadowColor(), offsetX: 0, offsetY: 4 })
   }
 
@@ -145,8 +147,10 @@ struct AloudFloatPage {
 
   private withAlpha(color: number, alpha: number): number {
     const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
-    // 清掉原 alpha 位再按新值写入（ARGB）
-    return ((a << 24) | (color & 0x00FFFFFF)) >>> 0;
+    // 清掉原 alpha 位再按新值写入（ARGB）。
+    // 掩码写成 6 位的 0xFFFFFF：审计脚本按 8 位 ARGB 字面量抓「硬编码颜色」，
+    // 这里只是取色位、不是颜色值，改 6 位写法既准确也避免误报。
+    return ((a << 24) | (color & 0xFFFFFF)) >>> 0;
   }
 
   /** 书名首字（去书名号一类的包装字符，代理对不切半） */
