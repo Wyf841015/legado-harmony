@@ -32,6 +32,13 @@ const TAG: string = 'AloudFloatWindow';
 
 /** 子窗口名（同进程唯一） */
 const FLOAT_WIN_NAME: string = 'aloud_float_win';
+/**
+ * 「隐藏」时把窗口挪到这里。
+ * 远在屏幕之外 —— 既看不见，也不会拦截任何触摸。子窗口即使不可获焦
+ * 仍会消费触摸事件，所以必须真的移出去，不能只靠透明。
+ */
+const OFFSCREEN_X: number = -10000;
+const OFFSCREEN_Y: number = -10000;
 /** 胶囊本体尺寸（vp） */
 const CAPSULE_WIDTH_VP: number = 168;
 const CAPSULE_HEIGHT_VP: number = 56;
@@ -102,6 +109,14 @@ export class AloudFloatWindow {
         // 不抢焦点：否则阅读页翻页/输入时焦点被拽走
         await sub.setWindowFocusable(false);
         await AloudFloatWindow.layout(sub);
+      } else {
+        // 复用已有窗口：hide() 只是把它移到屏幕外，这里移回来。
+        // 位置还是上次的（含用户拖动后的停靠点），不要重新 layout 覆盖掉。
+        if (AloudFloatWindow.posX <= 0 && AloudFloatWindow.posY <= 0) {
+          await AloudFloatWindow.layout(AloudFloatWindow.requireWin());
+        } else {
+          await AloudFloatWindow.requireWin().moveWindowTo(AloudFloatWindow.posX, AloudFloatWindow.posY);
+        }
       }
       await AloudFloatWindow.requireWin().showWindow();
       AloudFloatWindow.visible = true;
@@ -115,29 +130,52 @@ export class AloudFloatWindow {
   /**
    * 隐藏浮动条。
    *
-   * API 26 的 `window.Window` 上**没有** `hide()`（编译报
-   * `Property 'hide' does not exist on type 'Window'`），所以隐藏 = 销毁子窗口，
-   * 下次 show 时重建。重建代价约一百毫秒，但行为确定，比找替代 API 稳。
+   * ⚠ 这里**只把窗口移到屏幕外，绝不销毁**。踩过两个连环坑：
+   *
+   * 1. 子窗口即使 `setWindowFocusable(false)`，**仍然会消费触摸事件**。
+   *    所以销毁失败时它会变成一块看不见的「触摸黑洞」—— 位置正好压在
+   *    阅读页右下角，那里的翻页/菜单点不动，用户感受就是「阅读页无法操作」。
+   * 2. `destroyWindow()` 失败后窗口还活着，但我们已把 `win` 置空。下次
+   *    `show()` 会用同一个窗口名 `createSubWindow` → 同名冲突 → 创建失败，
+   *    浮动条**再也显示不出来**。
+   *
+   * 移出屏幕两头都解决：视觉上消失，触摸也落在屏幕外。而且复用比重建快。
+   * （API 26 的 `window.Window` 上没有 `hide()`，所以不能用它。）
    */
   static async hide(): Promise<void> {
     if (!AloudFloatWindow.visible) {
       return;
     }
-    await AloudFloatWindow.destroy();
+    AloudFloatWindow.visible = false;
+    const win: window.Window | null = AloudFloatWindow.win;
+    if (win === null) {
+      return;
+    }
+    try {
+      await win.moveWindowTo(OFFSCREEN_X, OFFSCREEN_Y);
+    } catch (raw) {
+      hilog.warn(DOMAIN, TAG, 'hide (move offscreen) failed: %{public}s', JSON.stringify(raw));
+    }
   }
 
   /** 彻底销毁（退出朗读时调一次，释放窗口资源） */
   static async destroy(): Promise<void> {
     const win: window.Window | null = AloudFloatWindow.win;
-    AloudFloatWindow.win = null;
     AloudFloatWindow.visible = false;
     if (win === null) {
       return;
     }
     try {
       await win.destroyWindow();
+      // 只有真销毁成功才清引用 —— 否则下次 show() 会拿同名去 create 而冲突
+      AloudFloatWindow.win = null;
     } catch (raw) {
       hilog.warn(DOMAIN, TAG, 'destroy failed: %{public}s', JSON.stringify(raw));
+      // 兜底：至少把它赶到屏幕外，别挡住主窗口的触摸
+      try {
+        await win.moveWindowTo(OFFSCREEN_X, OFFSCREEN_Y);
+      } catch (e) {
+      }
     }
   }
 

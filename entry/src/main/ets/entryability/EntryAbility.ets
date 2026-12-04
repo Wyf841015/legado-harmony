@@ -380,6 +380,10 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageDestroy(): void {
     hilog.info(DOMAIN, TAG, 'onWindowStageDestroy');
+    // 主窗口栈要销毁了，浮动条子窗口跟着真销毁一次（平时 hide() 只是移出屏幕，
+    // 靠这里收尾）。失败无所谓 —— 进程没了窗口也会被系统回收。
+    AloudFloatWindow.destroy().catch((): void => {
+    });
   }
 
   onDestroy(): void {
