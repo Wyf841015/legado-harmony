@@ -95,6 +95,12 @@ export class MediaSessionBridge {
   private session: avSession.AVSession | null = null;
   private errorText: string = '';
   private ffCb: (() => void) | null = null;
+  /** 本章估算时长（给进度条） */
+  private durationMs: number = 0;
+  private lastState: MediaPlaybackState = MediaPlaybackState.STOPPED;
+  private lastPositionMs: number = 0;
+  private lastSpeed: number = 1.0;
+  private lastActiveItem: number | undefined = undefined;
   private coverCacheUrl: string = '';
   private coverCache: image.PixelMap | null = null;
   private rewCb: (() => void) | null = null;
@@ -125,6 +131,43 @@ export class MediaSessionBridge {
   /** 是否已激活（媒体卡片可用） */
   isActive(): boolean {
     return this.session !== null;
+  }
+
+  /**
+   * 声明播控中心要显示哪些控制元素 —— **声明什么，播控中心就亮什么**。
+   *
+   * 这是「上一章/下一章/上一段/下一段/收藏/循环」按钮能出现的关键：
+   * 光注册 `onPlayNext` 之类的监听不够，系统不会替我们猜该显示几个键，
+   * 必须主动声明。API 26 起提供 `setMediaCenterControlType`。
+   */
+  private async declareControls(session: avSession.AVSession): Promise<void> {
+    const types: Array<avSession.AVMediaCenterControlType> = [
+      'playPrevious', 'playNext', 'rewind', 'fastForward'
+    ];
+    try {
+      await session.setMediaCenterControlType(types);
+      console.info('[MediaSession] 已声明播控中心控件: ' + JSON.stringify(types));
+    } catch (raw) {
+      // 低版本没有这个接口，退回「按已注册指令自动决定」
+      console.warn('[MediaSession] setMediaCenterControlType 不可用: '
+        + MediaSessionBridge.reasonOf(raw));
+    }
+  }
+
+  /** 外部同步本章时长（估算值，供进度条总长度） */
+  updateDuration(durationMs: number): void {
+    if (durationMs === this.durationMs) {
+      return;
+    }
+    this.durationMs = durationMs;
+    this.pushStateOnly();
+  }
+
+  /** 只重推当前状态（状态字段变了但播放态没变时用） */
+  private pushStateOnly(): void {
+    this.setState(this.lastState, this.lastPositionMs, this.lastSpeed, this.lastActiveItem)
+      .catch((): void => {
+      });
   }
 
   /**
@@ -228,6 +271,9 @@ export class MediaSessionBridge {
       const created: avSession.AVSession = await avSession.createAVSession(context, tag, 'audio');
       this.bindHooks(created, hooks);
       await created.activate();
+      // 必须在 activate **之后**声明：会话没激活时，播控中心相关的声明会被
+      // 会话服务拒掉（lxmusic-harmony 的注释也明确写了这一点）。
+      await this.declareControls(created);
       // 注：AVSession 侧没有 getValidCommands / validCommandChange（都在
       // AVSessionController 上），应用无法查询系统认了哪些命令，只能靠
       // 各回调里打日志反推。
@@ -308,6 +354,15 @@ export class MediaSessionBridge {
     if (activeItemId !== undefined && activeItemId >= 0) {
       playbackState.activeItemId = activeItemId;
     }
+    // duration 是进度条的总长度（AVPlaybackState 里确实有，别只看 AVMetadata）
+    if (this.durationMs > 0) {
+      playbackState.duration = this.durationMs;
+    }
+    // 记住最近一次的值，供 pushStateOnly 原样重推
+    this.lastState = state;
+    this.lastPositionMs = positionMs;
+    this.lastSpeed = speed;
+    this.lastActiveItem = activeItemId;
     try {
       await session.setAVPlaybackState(playbackState);
     } catch (raw) {

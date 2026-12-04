@@ -1127,6 +1127,8 @@ export struct ReadAloudPage {
     // 本章估算时长：字数 ÷ (每秒字数 × 倍速)，给副标题显示用
     const live: ReadAloudSession | null = AloudSessionHolder.get();
     const durationMs: number = live !== null ? live.estimatedDurationMs() : 0;
+    // AVPlaybackState.duration 才是进度条总长度（AVMetadata 里没有这个字段）
+    this.mediaSession.updateDuration(durationMs);
     await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle,
       cover, durationMs);
     await this.pushMediaQueue();
