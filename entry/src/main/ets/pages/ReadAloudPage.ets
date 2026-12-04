@@ -1124,7 +1124,11 @@ export struct ReadAloudPage {
     this.lastMediaBook = titleNow;
     // 封面：系统卡片只认 PixelMap，网络地址要先解出来（内部按 URL 缓存）
     const cover: image.PixelMap | null = await this.mediaSession.loadCover(this.coverUrl);
-    await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle, cover);
+    // 本章估算时长：字数 ÷ (每秒字数 × 倍速)，给副标题显示用
+    const live: ReadAloudSession | null = AloudSessionHolder.get();
+    const durationMs: number = live !== null ? live.estimatedDurationMs() : 0;
+    await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle,
+      cover, durationMs);
     await this.pushMediaQueue();
   }
 
@@ -1195,7 +1199,9 @@ export struct ReadAloudPage {
     } else if (state === ReadAloudState.PAUSED) {
       mapped = MediaPlaybackState.PAUSED;
     }
-    await this.mediaSession.setState(mapped, 0, this.speedValue);
+    const live: ReadAloudSession | null = AloudSessionHolder.get();
+    const positionMs: number = live !== null ? live.estimatedPositionMs() : 0;
+    await this.mediaSession.setState(mapped, positionMs, this.speedValue);
   }
 
   /** 会话有错就弹一下（成功路径不打扰） */

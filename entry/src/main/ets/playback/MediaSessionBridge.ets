@@ -246,15 +246,24 @@ export class MediaSessionBridge {
 
   /** 元数据：书名 + 章节名（锁屏卡片标题/副标题） */
   async setMetadata(bookUrl: string, bookTitle: string, chapterTitle: string,
-    cover?: image.PixelMap | null): Promise<void> {
+    cover?: image.PixelMap | null, durationMs?: number): Promise<void> {
     const session: avSession.AVSession | null = this.session;
     if (session === null) {
       return;
     }
+    // AVMetadata / AVPlaybackState 都**没有 duration 字段**，系统卡片画不出
+    // 总时长。只能把估算值写进副标题文本，当前时间则靠 position.elapsedTime
+    // 交给系统自己走。
+    let artistText: string = chapterTitle;
+    if (durationMs !== undefined && durationMs > 0) {
+      artistText = chapterTitle.length > 0
+        ? `${chapterTitle} · 本章约 ${MediaSessionBridge.formatDuration(durationMs)}`
+        : `本章约 ${MediaSessionBridge.formatDuration(durationMs)}`;
+    }
     const metadata: avSession.AVMetadata = {
       assetId: bookUrl.length > 0 ? bookUrl : 'legado-unknown-book',
       title: bookTitle.length > 0 ? bookTitle : '朗读',
-      artist: chapterTitle,
+      artist: artistText,
       // 声明是音频类内容，媒体中心据此选卡片样式
       avQueueName: bookTitle
     };
@@ -387,6 +396,17 @@ export class MediaSessionBridge {
     this.coverCache = pixelMap;
     console.info('[MediaSession] cover ' + (pixelMap !== null ? 'ok' : 'null') + ' <- ' + coverUrl);
     return pixelMap;
+  }
+
+  /** 毫秒 → `12:30` / `1:02:30` */
+  static formatDuration(ms: number): string {
+    const total: number = Math.max(0, Math.round(ms / 1000));
+    const hours: number = Math.floor(total / 3600);
+    const minutes: number = Math.floor((total % 3600) / 60);
+    const seconds: number = total % 60;
+    const mm: string = minutes < 10 && hours > 0 ? `0${minutes}` : `${minutes}`;
+    const ss: string = seconds < 10 ? `0${seconds}` : `${seconds}`;
+    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
   /** 当前队列长度（0 = 没设过，卡片不会出现上一章/下一章） */

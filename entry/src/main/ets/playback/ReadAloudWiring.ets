@@ -298,13 +298,17 @@ export class SanitizedAloudListener implements ReadAloudListener {
   private speedProvider: () => number;
   /** 当前章下标来源（同样靠注入，避免循环依赖） */
   private chapterProvider: () => number;
+  /** 当前播放位置（毫秒）来源 —— 系统卡片进度条要用 */
+  private positionProvider: () => number;
 
   constructor(inner: PageAloudListener, configOf: () => TtsEngineConfig | null,
-    speedProvider?: () => number, chapterProvider?: () => number) {
+    speedProvider?: () => number, chapterProvider?: () => number,
+    positionProvider?: () => number) {
     this.inner = inner;
     this.configOf = configOf;
     this.speedProvider = speedProvider === undefined ? (): number => 1.0 : speedProvider;
     this.chapterProvider = chapterProvider === undefined ? (): number => -1 : chapterProvider;
+    this.positionProvider = positionProvider === undefined ? (): number => 0 : positionProvider;
   }
 
   onStateChanged(state: ReadAloudState): void {
@@ -318,7 +322,8 @@ export class SanitizedAloudListener implements ReadAloudListener {
       ? MediaPlaybackState.PLAYING
       : (state === ReadAloudState.PAUSED ? MediaPlaybackState.PAUSED : MediaPlaybackState.STOPPED);
     // activeItemId = 当前章在队列里的下标，系统据此知道「上一章/下一章」往哪跳
-    MediaSessionBridge.shared().setState(mapped, 0, this.speedOf(), this.chapterOf()).catch((): void => {
+    MediaSessionBridge.shared()
+      .setState(mapped, this.positionProvider(), this.speedOf(), this.chapterOf()).catch((): void => {
       // 系统侧失败不影响朗读本身
     });
   }
@@ -346,6 +351,14 @@ export class SanitizedAloudListener implements ReadAloudListener {
     this.inner.onChapterEndCb(chapterIndex);
   }
 }
+
+/**
+ * 中文 TTS 正常语速下每秒朗读的字数。
+ *
+ * 用来把「字数」换算成「时长」给系统媒体卡片。取 4.5 是普通话听感的常用
+ * 基准（约 270 字/分钟）；实际引擎会有偏差，但进度条不需要精确到秒。
+ */
+const BASE_CHARS_PER_SEC: number = 4.5;
 
 /* ══════════════════════════ 会话 ══════════════════════════ */
 
@@ -485,6 +498,50 @@ export class ReadAloudSession {
    * 段索引要换算成字符偏移才能和阅读页的位置比较 —— 阅读页只知道字符偏移，
    * 段是朗读侧切句的产物，两边唯一的公共坐标就是章内字符数。
    */
+  /**
+   * 当前章总字数。
+   *
+   * 取最后一段的 `end` 而不是把各段 text 长度相加：段是章节正文的连续切片
+   * （`text === content.substring(start, end)`），末段的 end 就是全文字数，
+   * 相加反而会把段间空白重复计入。
+   */
+  chapterCharCount(): number {
+    const segs: SpeechSegment[] = this.segments();
+    if (segs.length === 0) {
+      return 0;
+    }
+    return segs[segs.length - 1].end;
+  }
+
+  /**
+   * 估算本章总时长（毫秒）。
+   *
+   * 系统媒体卡片没有「时长」这个概念可直接填，靠字数 ÷ 每秒字数换算。
+   * 中文 TTS 正常语速实测约 4.5 字/秒，再乘当前倍速。
+   * 是**估算**：不同引擎、不同标点停顿会有出入，但用来画进度条够用。
+   */
+  estimatedDurationMs(): number {
+    const chars: number = this.chapterCharCount();
+    const cps: number = BASE_CHARS_PER_SEC * this.speedFactor();
+    return chars > 0 ? Math.round(chars / cps * 1000) : 0;
+  }
+
+  /** 估算当前播放位置（毫秒）：已念字数 ÷ 每秒字数 */
+  estimatedPositionMs(): number {
+    const offset: number = this.currentCharOffset();
+    if (offset <= 0) {
+      return 0;
+    }
+    const cps: number = BASE_CHARS_PER_SEC * this.speedFactor();
+    return Math.round(offset / cps * 1000);
+  }
+
+  /** 倍速（异常值退回 1.0，避免除零） */
+  private speedFactor(): number {
+    const speed: number = this.currentSpeed();
+    return speed > 0.1 ? speed : 1.0;
+  }
+
   currentCharOffset(): number {
     const position: ReadAloudPosition = this.position();
     if (!position.isValid()) {
@@ -827,7 +884,8 @@ export class ReadAloudSession {
     if (ctrl !== null) {
       ctrl.setListener(new SanitizedAloudListener(listener, (): TtsEngineConfig | null => {
         return this.engine;
-      }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex()));
+      }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex(),
+      (): number => this.estimatedPositionMs()));
     }
   }
 
@@ -934,7 +992,8 @@ export class ReadAloudSession {
       this.cache === null ? undefined : this.cache);
     ctrl.setListener(new SanitizedAloudListener(this.listener, (): TtsEngineConfig | null => {
       return this.engine;
-    }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex()));
+    }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex(),
+      (): number => this.estimatedPositionMs()));
     // 正文里的角色标记（默认 <<张三（男青年）>>）不念出来：剥掉再送 TTS
     ctrl.setSpeakText((raw: string): string => this.speakText(raw));
     // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）
