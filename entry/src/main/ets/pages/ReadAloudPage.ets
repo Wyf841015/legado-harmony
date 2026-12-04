@@ -1237,18 +1237,37 @@ export struct ReadAloudPage {
     .alignItems(VerticalAlign.Center)
   }
 
-  /** 无封面占位字：书名首字（去书名号/引号；代理对不切半） */
+  /**
+   * 无封面占位字：书名首字（去书名号/引号；代理对不切半）。
+   *
+   * 用 charCode 判断而不用正则：字符类里必然出现裸的单双引号，
+   * 而 `scripts/ui_spec_audit.js` 的 stripCode() 会把裸引号当字符串起点，
+   * 一路吞到下一个引号 —— 结果把文件后半段代码全当字符串剥掉，审计直接失效。
+   */
   private coverInitial(): string {
-    let text: string = this.bookName.length > 0 ? this.bookName : this.chapterTitle;
-    text = text.replace(/^[《「『（(【\["'“”\s]+/, '');
-    if (text.length === 0) {
+    const text: string = this.bookName.length > 0 ? this.bookName : this.chapterTitle;
+    let start: number = 0;
+    while (start < text.length) {
+      const cp: number = text.charCodeAt(start);
+      // 《 「 『 （ ( 【 [ " ' “ ” 以及空白
+      const isPrefix: boolean = cp === 0x300A || cp === 0x300C || cp === 0x300E
+        || cp === 0xFF08 || cp === 0x0028 || cp === 0x3010 || cp === 0x005B
+        || cp === 0x0022 || cp === 0x0027 || cp === 0x201C || cp === 0x201D
+        || cp <= 0x0020;
+      if (!isPrefix) {
+        break;
+      }
+      start++;
+    }
+    const rest: string = text.substring(start);
+    if (rest.length === 0) {
       return '书';
     }
-    const first: number = text.charCodeAt(0);
-    if (first >= 0xD800 && first <= 0xDBFF && text.length > 1) {
-      return text.substring(0, 2);
+    const first: number = rest.charCodeAt(0);
+    if (first >= 0xD800 && first <= 0xDBFF && rest.length > 1) {
+      return rest.substring(0, 2);
     }
-    return text.substring(0, 1);
+    return rest.substring(0, 1);
   }
 
   /** 副标题：书名 · 作者（缺哪个省哪个） */
@@ -1278,7 +1297,7 @@ export struct ReadAloudPage {
       } else {
         Column() {
           Text(this.coverInitial())
-            .fontSize(52)
+            .fontSize(48)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.colors.onPrimaryContainer)
         }
@@ -1327,6 +1346,8 @@ export struct ReadAloudPage {
         HIcon({ name: 'book', iconSize: 18, color: this.colors.primary })
           .width(28)
           .height(28)
+          // 视觉保持 28，热区竖向扩到 44（无障碍底线）
+          .responseRegion({ x: -8, y: -8, width: 44, height: HMOS_TOUCH_TARGET_MIN })
           .accessibilityDescription('打开阅读')
           .onClick((): void => {
             this.openBookForRead();

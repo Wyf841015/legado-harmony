@@ -335,7 +335,18 @@ const allCode = componentFiles.map((f) => ({ f, code: stripCode(fs.readFileSync(
 // 早先判据把它们全报成"未接材质"，是误报。
 const withTopBar = allCode.filter((x) => /HMOS_TITLE_BAR_HEIGHT|\btopBar\(/.test(x.code));
 const withMaterial = allCode.filter((x) => /systemMaterial|materialFor\(/.test(x.code));
+/**
+ * 自绘顶栏（`.hideTitleBar(true)`）豁免这条规则。
+ *
+ * 沉浸光感材质只对系统容器生效：Navigation / NavDestination 的标题栏、
+ * barPosition=End 的 Tabs 页签栏、弹窗类接口。页面自己画的 Row 不在作用域里，
+ * 调用 `.systemMaterial()` 会打 `Material inactive: out of scope` 并被静默忽略。
+ *
+ * 这类页面（如朗读页的沉浸式播放器）是刻意去掉标题栏的，不能要求它接材质。
+ */
+const isSelfDrawnTopBar = (code) => /hideTitleBar\(true\)/.test(code);
 const matMissing = withTopBar
+  .filter((x) => !isSelfDrawnTopBar(x.code))
   .map((x) => path.relative(ROOT, x.f))
   .filter((rel) => !withMaterial.some((y) => path.relative(ROOT, y.f) === rel));
 for (const rel of matMissing) {
