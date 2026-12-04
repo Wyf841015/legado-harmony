@@ -198,6 +198,7 @@ struct RssSourceManagePage {
               ListItem() {
                 this.emptyView()
               }
+              .accessibilityGroup(true)
             } else {
               LazyForEach(this.rowSource, (row: RssSourceRow) => {
                 ListItem() {
@@ -210,6 +211,7 @@ struct RssSourceManagePage {
                 Blank().height(HMOS_GAP_SECTION)
               }
             }
+            .accessibilityGroup(true)
           }
           .layoutWeight(1)
           .width('100%')

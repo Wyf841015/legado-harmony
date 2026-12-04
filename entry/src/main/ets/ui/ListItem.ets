@@ -186,6 +186,30 @@ export struct AppListItem {
     return this.value.length > 0;
   }
 
+  /**
+   * 无障碍朗读文本。
+   *
+   * 只读「标题，副标题，取值」三段。不写这个的话，读屏器会把 Column 里的每个
+   * Text、右侧箭头、图标 emoji 逐个念一遍（"书源管理" "3 个已启用" ">"），
+   * 一个设置项要滑三次才能略过。
+   */
+  private a11yText(): string {
+    const parts: string[] = [];
+    if (this.title.length > 0) {
+      parts.push(this.title);
+    }
+    if (this.subtitle.length > 0) {
+      parts.push(this.subtitle);
+    }
+    if (this.hasValue()) {
+      parts.push(this.value);
+    }
+    if (!this.isEnabled) {
+      parts.push('不可用');
+    }
+    return parts.join('，');
+  }
+
   /** 触控状态位：按下叠 state layer，抬起/取消清掉 */
   private updatePressed(pressed: boolean): void {
     if (!this.isEnabled) {
@@ -339,5 +363,9 @@ export struct AppListItem {
       width: { bottom: this.showDivider ? 1 : 0 },
       color: this.colors.outlineVariant,
     })
+    // 整项作为一个无障碍节点：读屏一次性念完「标题，副标题，取值」，
+    // 而不是把里面每个 Text / 箭头 / 图标逐个念
+    .accessibilityGroup(true)
+    .accessibilityText(this.a11yText())
   }
 }

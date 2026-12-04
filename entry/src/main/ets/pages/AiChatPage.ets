@@ -476,6 +476,7 @@ struct AiChatPage {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
+        .accessibilityGroup(true)
       }
       ForEach(this.vm.bubbles, (b: ChatBubble) => {
         ListItem() {
@@ -493,6 +494,7 @@ struct AiChatPage {
         ListItem() {
           this.pendingBubble()
         }
+        .accessibilityGroup(true)
       }
     }
     .layoutWeight(1)

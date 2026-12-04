@@ -236,6 +236,8 @@ export struct SettingsListShell {
             .width('100%')
             .height(HMOS_GAP_SECTION)
         }
+        // 纯留白占位：不该出现在无障碍焦点序列里
+        .accessibilityLevel('no')
       }
       .layoutWeight(1)
       .width('100%')

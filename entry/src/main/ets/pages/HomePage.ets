@@ -1239,6 +1239,7 @@ export struct HomePage {
                 this.pickWebDavBackup(name);
               })
             }
+            .accessibilityGroup(true)
           }, (name: string): string => name)
         }
         .constraintSize({ maxHeight: 320 })

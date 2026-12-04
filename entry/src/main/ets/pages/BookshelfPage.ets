@@ -1244,6 +1244,7 @@ export struct BookshelfPage {
             }
           })
         }
+        .accessibilityGroup(true)
       }, (cell: ShelfBookCell) => `${cell.bookUrl}#${cell.isSelected ? 1 : 0}`)
     }
     .layoutWeight(1)
@@ -1587,6 +1588,7 @@ export struct BookshelfPage {
                   this.togglePickerGroup(group);
                 })
               }
+              .accessibilityGroup(true)
             }, (group: BookGroup) => `${group.groupId}`)
           }
           .height(260)
@@ -1879,6 +1881,7 @@ export struct BookshelfPage {
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
               }
+              .accessibilityGroup(true)
             }, (book: Book) => book.bookUrl)
           }
           .height(240)

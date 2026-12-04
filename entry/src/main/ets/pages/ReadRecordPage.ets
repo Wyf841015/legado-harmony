@@ -132,9 +132,11 @@ struct ReadRecordPage {
             ListItem() {
               this.summaryCard()
             }
+            .accessibilityGroup(true)
             ListItem() {
               this.viewSwitch()
             }
+            .accessibilityGroup(true)
             if (this.vm.isMultiSelect) {
               ListItem() {
                 Row() {
@@ -173,6 +175,7 @@ struct ReadRecordPage {
               ListItem() {
                 this.emptyView()
               }
+              .accessibilityGroup(true)
             } else {
               LazyForEach(this.recordSource, (row: ReadRecordRow) => {
                 ListItem() {
@@ -185,6 +188,7 @@ struct ReadRecordPage {
                 Blank().height(HMOS_GAP_SECTION)
               }
             }
+            .accessibilityGroup(true)
           }
           .layoutWeight(1)
           .width('100%')

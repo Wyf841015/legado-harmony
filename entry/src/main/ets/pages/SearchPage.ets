@@ -1020,6 +1020,7 @@ struct SearchPage {
         ListItem() {
           this.resultRow(cell)
         }
+        .accessibilityGroup(true)
       }, (cell: SearchResultCell) => `${cell.origin}#${cell.bookUrl}#${cell.inShelf ? 1 : 0}`)
     }
     .layoutWeight(1)

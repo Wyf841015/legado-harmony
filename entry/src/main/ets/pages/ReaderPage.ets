@@ -2498,6 +2498,7 @@ export struct ReaderPage {
               .borderRadius(HMOS_RADIUS_SMALL)
               .alignItems(HorizontalAlign.Start)
             }
+            .accessibilityGroup(true)
           }, (entry: DictEntryView, index: number) => `entry-${index}-${entry.dictName}`)
         }
         .width('100%')
@@ -5093,6 +5094,7 @@ export struct ReaderPage {
                   this.pickChapter(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index);
                 })
               }
+              .accessibilityGroup(true)
             }, (chapter: BookChapter, index: number) => `toc-${chapter.index}-${index}`)
           }
           .width('100%')

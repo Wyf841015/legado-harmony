@@ -399,6 +399,7 @@ struct ExploreBooksPage {
             ListItem() {
               this.bookRow(row)
             }
+            .accessibilityGroup(true)
           }, (row: ExploreBookRow) => `${row.book.origin}-${row.book.bookUrl}`)
 
           ListItem() {

@@ -1347,6 +1347,7 @@ export struct BookInfoPage {
                 this.applyCandidate(index);
               })
             }
+            .accessibilityGroup(true)
           }, (item: SourceCandidate, index: number) => `cand-${index}-${item.bookUrl}`)
         }
         .width('100%')

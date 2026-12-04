@@ -559,6 +559,7 @@ struct MangaReaderPage {
                 }
                 .width('100%')
               }
+              .accessibilityGroup(true)
             }, (p: MangaPage) => `${p.index}|${p.url}`)
             ListItem() {
               this.bottomBar()
