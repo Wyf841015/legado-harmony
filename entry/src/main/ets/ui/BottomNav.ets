@@ -112,6 +112,11 @@ export struct BottomNav {
   onSelect: (tab: MainTab) => void = (tab: MainTab): void => {};
   /** 主题色板（页面传入，跟随换肤） */
   @Prop colors: Md3ColorScheme = defaultColors();
+  /**
+   * 是否竖排贴左侧（大屏模式）。
+   * 平板/折叠屏展开后底部通栏离拇指太远，按系统规范改成侧边竖排。
+   */
+  @Prop vertical: boolean = false;
   /** 底部安全区高度（vp） */
   @StorageLink('navigationBarHeightVp') private navInset: number = 0;
 
@@ -127,14 +132,20 @@ export struct BottomNav {
     // 悬浮胶囊形态：整条不再贴边通栏，而是浮在内容之上 ——
     // 左右各留 16vp、离手势条 12vp、满圆角，内容从下面透上来（毛玻璃负责柔化）。
     // 因此调用方必须把它叠在内容上层（Stack），不能再当占位元素排在 Column 末尾。
-    Row() {
+    //
+    // 大屏（≥600vp）改竖排贴左侧：平板/折叠屏展开后底部通栏离拇指太远，
+    // 侧边竖排才是系统规范的做法。tabItem 高度固定，所以这里只需换容器方向
+    // 和整体尺寸，项本身不用改。
+    Flex({
+      direction: this.vertical ? FlexDirection.Column : FlexDirection.Row,
+      alignItems: ItemAlign.Center
+    }) {
       ForEach(TABS, (def: TabDef) => {
         this.tabItem(def)
       }, (def: TabDef) => def.tab.toString())
     }
-    .width('100%')
-    .height(HMOS_NAV_FLOAT_HEIGHT)
-    .alignItems(VerticalAlign.Center)
+    .width(this.vertical ? HMOS_NAV_FLOAT_HEIGHT : '100%')
+    .height(this.vertical ? HMOS_NAV_FLOAT_HEIGHT * TABS.length : HMOS_NAV_FLOAT_HEIGHT)
     .borderRadius(HMOS_RADIUS_FULL)
     .clip(true)
     // 底色半透明（配合下面那层背景模糊做玻璃）。
@@ -151,11 +162,14 @@ export struct BottomNav {
       colorMode: ThemeColorMode.SYSTEM,
       scale: 1.0
     })
-    .margin({
-      left: HMOS_NAV_FLOAT_SIDE_MARGIN,
-      right: HMOS_NAV_FLOAT_SIDE_MARGIN,
-      bottom: HMOS_NAV_FLOAT_BOTTOM_GAP + this.barHeight()
-    })
+    .margin(this.vertical
+      // 竖排贴左侧、垂直居中（Stack alignContent=Start + 自身 margin 定位）
+      ? { left: HMOS_NAV_FLOAT_SIDE_MARGIN }
+      : {
+          left: HMOS_NAV_FLOAT_SIDE_MARGIN,
+          right: HMOS_NAV_FLOAT_SIDE_MARGIN,
+          bottom: HMOS_NAV_FLOAT_BOTTOM_GAP + this.barHeight()
+        })
     // 阴影 + 极细描边一起用：白底上单靠阴影几乎看不出来（7% 透明度在浅灰胶囊上完全糊掉），
     // 一道 1vp 的 6% 描边能把轮廓立起来，阴影负责「浮起」的错觉
     .border({ width: 1, color: '#1A000000' })

@@ -15,9 +15,9 @@ import { MyPage } from './MyPage';
 import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-import { HMOS_NAV_FLOAT_RESERVED } from '../theme/HmosTokens';
+import { HMOS_NAV_FLOAT_RESERVED, HMOS_BREAKPOINT_SM } from '../theme/HmosTokens';
 import { DataChangeBus } from '../core/DataChangeBus';
-import { BreakpointObserver } from '../theme/BreakpointObserver';
+import { BreakpointObserver, BP_WIDTH } from '../theme/BreakpointObserver';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -78,6 +78,18 @@ export struct MainTabsPage {
     });
   }
 
+  /** 当前窗口宽度（vp），由 BreakpointObserver 发布 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
+  /**
+   * 大屏是否改用侧边竖排导航。
+   * 平板/折叠屏展开后底部通栏离拇指太远，系统规范是侧边栏；
+   * 阈值与 HmosTokens 的 HMOS_BREAKPOINT_SM 一致（600vp）。
+   */
+  private isSideNav(): boolean {
+    return this.winWidth >= HMOS_BREAKPOINT_SM;
+  }
+
   /** 底栏隐藏时正文可占满，预留高度随之归零 */
   private navReserved(): number {
     return this.showBottomNav ? HMOS_NAV_FLOAT_RESERVED : 0;
@@ -117,7 +129,7 @@ export struct MainTabsPage {
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
+    Stack({ alignContent: this.isSideNav() ? Alignment.Start : Alignment.Bottom }) {
       Tabs({ barPosition: BarPosition.End, index: this.activeTab, controller: this.controller }) {
         TabContent() {
           Column() {
@@ -125,7 +137,8 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: this.navReserved() })
+          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -135,7 +148,8 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: this.navReserved() })
+          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -145,7 +159,8 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: this.navReserved() })
+          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -155,7 +170,8 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: this.navReserved() })
+          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
         }
         .tabBar('')
 
@@ -165,7 +181,8 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding({ bottom: this.navReserved() })
+          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
         }
         .tabBar('')
       }
@@ -188,6 +205,7 @@ export struct MainTabsPage {
           BottomNav({
             current: this.tabOfIndex(this.activeTab),
             colors: this.colors,
+            vertical: this.isSideNav(),
             onSelect: (tab: MainTab): void => {
               const i: number = this.indexOfTab(tab);
               if (i !== this.activeTab) {
