@@ -767,6 +767,27 @@ export class ReadAloudSession {
   }
 
   /** 页面临走：停播 + 释放播放器 + 清缓存引用 */
+  /**
+   * 换一个页面回调桥。
+   *
+   * 会话是全局存活的，而 listener 是**页面私有**的（`new PageAloudListener()`
+   * 每个页面实例一个）。页面销毁时 `detach()` 会把旧 listener 的回调清空，
+   * 但会话内部仍持有那个已经清空的引用 —— 于是重进播放页后，播放进度、段号、
+   * 播放状态统统不会再刷新到界面上（用户看到的就是「段不跟着播放变化」）。
+   *
+   * 接管一个已有会话时必须调这个，把回调重新指到新页面。
+   * 控制器侧还包了一层 SanitizedAloudListener，所以两处都要换。
+   */
+  rebindListener(listener: PageAloudListener): void {
+    this.listener = listener;
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl !== null) {
+      ctrl.setListener(new SanitizedAloudListener(listener, (): TtsEngineConfig | null => {
+        return this.engine;
+      }));
+    }
+  }
+
   /** 是否已释放（供全局持有者判断「这个会话还能不能用」） */
   isReleased(): boolean {
     return this.released;

@@ -236,6 +236,13 @@ export struct ReadAloudPage {
     if (this.session === null && this.engines.length > 0 && this.bookUrl.length > 0) {
       this.boot();
     }
+    // 从别的页面回来（不是首次 boot，页面实例还在）：aboutToDisappear 里
+    // listener 被 detach 过，会话仍指着那个已清空的旧引用 —— 不重绑的话
+    // 段号、进度、播放状态都不会再刷新到界面上。
+    if (this.session !== null) {
+      this.session.rebindListener(this.listener);
+      this.refreshFromSession();
+    }
   }
 
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
@@ -351,6 +358,11 @@ export struct ReadAloudPage {
     if (live !== null && AloudSessionHolder.owns(this.bookUrl)) {
       this.session = live;
       this.wireListener(live);
+      // 把会话的回调重新指到**本页面**的 listener 上。
+      // 旧页面的 listener 在 aboutToDisappear 里 detach() 过（回调已清空），
+      // 会话却还持有它 —— 不重绑的话进度/段号/状态全都刷新不到界面，
+      // 表现就是「播放页的段不跟随播放变化」。
+      live.rebindListener(this.listener);
       this.loading = false;
       this.refreshFromSession();
       this.setupMediaSession();
