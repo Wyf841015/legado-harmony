@@ -365,6 +365,33 @@ struct MangaReaderPage {
   }
 
   /** 还原缩放与平移 */
+  /**
+   * 把平移量钳在放大余量内。
+   *
+   * 放大 scale 倍时，图片相对视口多出来的部分是 (scale-1)/scale 的半幅，
+   * 超出这个范围就完全看不到图了。留一点余量是为了拖动时不至于"顶死"。
+   */
+  private clampPan(value: number, scale: number, axisWidth: number): number {
+    if (scale <= 1.01) {
+      return 0;
+    }
+    // 图片 `width('100%')` + Contain，显示宽度≈父容器宽度。放大 scale 倍后
+    // 相对视口多出来的量是 axisWidth*(scale-1)，居中时每边一半。
+    // translate 走的是变换前坐标系（vp），所以直接按这个余量钳即可。
+    const base: number = axisWidth > 0 ? axisWidth : 360;
+    const limit: number = (base * (scale - 1)) / 2;
+    return value > limit ? limit : (value < -limit ? -limit : value);
+  }
+
+  /** 列表实测尺寸（vp）：平移钳制要用，0 = 还没量到 */
+  @State private listW: number = 0;
+  @State private listH: number = 0;
+
+  /** 有没有任意一页处于放大态 */
+  private isAnyZoomed(): boolean {
+    return this.zoomPageIndex >= 0 && this.zoomScale > 1.01;
+  }
+
   private resetZoom(): void {
     this.zoomPageIndex = -1;
     this.zoomScale = 1;
@@ -503,10 +530,12 @@ struct MangaReaderPage {
                       x: this.isZoomed(p.index) ? this.zoomDx : 0,
                       y: this.isZoomed(p.index) ? this.zoomDy : 0
                     })
-                    // 让触摸透传：图片自身仍能收手势，但**外层 List 也能收到**。
-                    // 不加这个，图片会把滑动全吃掉 —— 用户只能在页面空白处滑动翻页。
-                    .hitTestBehavior(HitTestMode.Transparent)
-                    .gesture(
+                    // ⚠ 不要用 hitTestBehavior(HitTestMode.Transparent) 来解决
+                    // "图片上滑不动"：它让触摸同时流给父级 List，于是双指缩放时
+                    // 列表也在滚，图片被滚出屏幕/位置乱跳，表现为"缩放后图片消失"，
+                    // 而且滚动和缩放互相抢，时灵时不灵。
+                    // 正确做法是下面的 parallelGesture —— 并行识别、不独占触摸。
+                    .parallelGesture(
                       GestureGroup(GestureMode.Parallel,
                         PinchGesture({ fingers: 2 })
                           .onActionStart((): void => {
@@ -523,15 +552,20 @@ struct MangaReaderPage {
                               this.resetZoom();
                             }
                           }),
-                        // 单指拖拽只在放大态生效；未放大时直接不动，交给外层列表滚动
-                        // （真正的"透传"靠上面那个 hitTestBehavior(Transparent)）
+                        // 单指拖拽只在放大态生效。未放大时直接 return —— 因为整个
+                        // 手势树是 parallelGesture 挂的，它不会独占触摸，外层 List
+                        // 照样能滚，不需要把 PanGesture 摘下来。
                         PanGesture({ fingers: 1 })
                           .onActionUpdate((e: GestureEvent): void => {
                             if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
                               return;
                             }
-                            this.zoomDx += e.offsetX;
-                            this.zoomDy += e.offsetY;
+                            // 平移必须钳在放大出来的余量内。无界累加会把图推出
+                            // 可视区 —— 看起来就是"图片消失了"，松手也找不回来。
+                            this.zoomDx = this.clampPan(this.zoomDx + e.offsetX, this.zoomScale,
+                              this.listW);
+                            this.zoomDy = this.clampPan(this.zoomDy + e.offsetY, this.zoomScale,
+                              this.listH);
                           }),
                         TapGesture({ count: 2 })
                           .onAction((): void => {
@@ -575,6 +609,20 @@ struct MangaReaderPage {
           .lanes(this.doublePageLandscape && this.isLandscape ? 2 : 1)
           .padding({ left: 4, right: 4 })
           .scrollBar(BarState.Off)
+          // 放大状态下禁掉列表滚动：否则双指缩放时列表也在滚，图片跟着位移
+          // —— 用户看到的就是"缩放后图片消失/乱跳"。
+          .enableScrollInteraction(!this.isAnyZoomed())
+          // 实测尺寸：缩放后平移的可视余量按它算
+          .onAreaChange((oldV: Area, newV: Area): void => {
+            const w: number = Number(newV.width);
+            const h: number = Number(newV.height);
+            if (w > 0 && Math.abs(w - this.listW) > 1) {
+              this.listW = w;
+            }
+            if (h > 0 && Math.abs(h - this.listH) > 1) {
+              this.listH = h;
+            }
+          })
           .backgroundColor(this.colors.surfaceContainerLow)
         } else {
           // 首次加载中
@@ -582,8 +630,7 @@ struct MangaReaderPage {
             Text(this.fetchingContent ? '正在按书源规则抓取本章内容…'
               : (this.isLoading ? '正在解析图片…' : '没有内容'))
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.onSurfaceVariant)
-          }
+              .fontColor(this.colors.onSurfaceVariant)          }
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
