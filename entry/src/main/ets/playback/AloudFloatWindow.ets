@@ -250,6 +250,11 @@ export class AloudFloatWindow {
   }
 
   /** vp → px */
+  /** 当前屏幕像素密度（诊断/换算用） */
+  static currentDensity(): number {
+    return AloudFloatWindow.density;
+  }
+
   static vpToPx(vp: number): number {
     return vp * AloudFloatWindow.density;
   }

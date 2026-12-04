@@ -50,6 +50,9 @@ struct AloudFloatPage {
   private dragStartX: number = 0;
   private dragStartY: number = 0;
   private fingerStartX: number = 0;
+  /** 最后一次手指坐标（诊断用） */
+  private fingerEndX: number = 0;
+  private fingerEndY: number = 0;
   private fingerStartY: number = 0;
 
   build() {
@@ -150,6 +153,8 @@ struct AloudFloatPage {
             return;
           }
           // 新位置 = 窗口起点 + (当前手指屏幕坐标 − 按下时手指屏幕坐标)
+          this.fingerEndX = fingers[0].globalX;
+          this.fingerEndY = fingers[0].globalY;
           AloudFloatWindow.moveTo(
             this.dragStartX + AloudFloatWindow.vpToPx(fingers[0].globalX - this.fingerStartX),
             this.dragStartY + AloudFloatWindow.vpToPx(fingers[0].globalY - this.fingerStartY)
@@ -157,6 +162,16 @@ struct AloudFloatPage {
         })
         .onActionEnd((): void => {
           // 拖动结束才落盘：手势过程中每次 update 都写会疯狂打盘
+          // 顺带打一条汇总：用来核对 globalX 的真实单位/坐标系。
+          // 手在屏幕上移动的**物理距离**（px）应该 ≈ 窗口位移（px），
+          // 两边对不上就说明 globalX 不是我以为的 vp。
+          hilog.info(DOMAIN, TAG,
+            'drag end: finger vp Δ=(%{public}f, %{public}f) density=%{public}f window px Δ=(%{public}f, %{public}f)',
+            this.fingerEndX - this.fingerStartX,
+            this.fingerEndY - this.fingerStartY,
+            AloudFloatWindow.currentDensity(),
+            AloudFloatWindow.currentX() - this.dragStartX,
+            AloudFloatWindow.currentY() - this.dragStartY);
           AloudFloatWindow.savePosition(getContext(this));
         })
     )

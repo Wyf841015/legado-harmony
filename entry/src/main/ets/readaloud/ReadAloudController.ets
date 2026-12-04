@@ -931,6 +931,13 @@ export class ReadAloudController {
       && engineError.statusCode !== undefined) {
       const detail: string = engineError.detail !== undefined && engineError.detail.length > 0
         ? `（${engineError.detail}）` : '';
+      // statusCode === 0 表示「没走到 HTTP 层」（系统引擎失败 / 网络未发出），
+      // 这时拼 "HTTP 0" 是误导 —— 用户看到「系统朗读 合成失败：HTTP 0」完全
+      // 无从判断。改为露出引擎自己给的 message。
+      if (engineError.statusCode === 0 && engineError.message !== undefined
+        && engineError.message.length > 0) {
+        return `${engineError.engineName} 合成失败: ${engineError.message}${detail}`;
+      }
       return `${engineError.engineName} 合成失败: HTTP ${engineError.statusCode}${detail}`;
     }
     const err: Error = e as Error;
