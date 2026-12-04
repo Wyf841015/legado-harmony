@@ -57,6 +57,27 @@ export class MediaSessionBridge {
    */
   private static lastActive: MediaSessionBridge | null = null;
 
+  /**
+   * 全局共享实例。
+   *
+   * 原来是每个播放页 `new` 一个。这带来一个致命问题：**切到别的 App 时**
+   * 播放页的 `aboutToDisappear` 会把它 destroy 掉，AVSession 一撤，
+   * 系统就不再认为本应用在播音频，长时任务形同废纸 —— 后台播 30 秒左右被冻结。
+   *
+   * （改造前之所以能后台播，是因为会话和 AVSession 都还挂在没销毁的页面上。）
+   *
+   * 现在 AVSession 活到 `AloudSessionHolder.release()` 为止，与页面无关。
+   */
+  private static sharedInstance: MediaSessionBridge | null = null;
+
+  /** 取全局共享的媒体会话（首次调用时创建） */
+  static shared(): MediaSessionBridge {
+    if (MediaSessionBridge.sharedInstance === null) {
+      MediaSessionBridge.sharedInstance = new MediaSessionBridge();
+    }
+    return MediaSessionBridge.sharedInstance;
+  }
+
   private session: avSession.AVSession | null = null;
   private errorText: string = '';
   /** 已注册的回调（destroy 时按引用注销，避免残留回调打到已销毁的会话） */

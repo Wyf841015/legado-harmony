@@ -144,7 +144,8 @@ export struct ReadAloudPage {
   @State private audioDownloading: boolean = false;
   @State private audioTip: string = '';
   /** 媒体会话（锁屏/耳机/通知中心播控；建立失败只降级，不影响朗读） */
-  private mediaSession: MediaSessionBridge = new MediaSessionBridge();
+  // 全局共享：退出页面/切到别的 App 都不能撤它，否则后台播会被系统冻结
+  private mediaSession: MediaSessionBridge = MediaSessionBridge.shared();
   /** 上一次写进媒体卡片的章节名（只在章节变化时重设元数据） */
   private lastMediaChapter: string = '';
   /** 当前段在章内的下标（0 基）与段总数 */
@@ -244,11 +245,14 @@ export struct ReadAloudPage {
     // ⚠ 这里**不释放**朗读会话 —— 这正是「后台播放」：
     // 退出播放页、回到阅读页、切到别的 tab，声音都继续。
     // 只做两件事：
-    //   ① 解绑回调：否则会话还在播，回调继续往已销毁页面的 @State 上写
-    //   ② 撤掉媒体会话：它绑在当前窗口上，页面没了留着会泄漏。
-    //      后台播期间锁屏播控暂时不可用（已知取舍，会话本体还在播）
+    // 只解绑回调：否则会话还在播，回调继续往已销毁页面的 @State 上写。
+    //
+    // ⚠ 媒体会话**不能撤**。之前这里写了 `mediaSession.destroy()`，
+    // 结果切到别的 App 时 AVSession 被销毁 —— 系统不再认为本应用在播音频，
+    // 长时任务失效，几十秒后进程被冻结，声音就断了。
+    // 用户实测「改造前能后台播、改造后不能」就是这一行的锅。
+    // AVSession 现在归 MediaSessionBridge.shared() 管，活到 release 为止。
     this.listener.detach();
-    this.mediaSession.destroy();
     this.lastMediaChapter = '';
     // 还在播 → 把控制权交给浮动条（后台播放的可视入口）。
     // 状态先写 AppStorage，浮动条那边 @StorageLink 直接读。
@@ -257,6 +261,8 @@ export struct ReadAloudPage {
       AppStorage.setOrCreate<boolean>('aloudFloatPlaying', live.isPlaying());
       AppStorage.setOrCreate<string>('aloudFloatCover', this.coverUrl);
       AppStorage.setOrCreate<string>('aloudFloatBook', this.bookName);
+      // 浮动条点封面要能回到播放页，需要 bookUrl 作参数
+      AppStorage.setOrCreate<string>('aloudFloatBookUrl', this.bookUrl);
       if (live.isPlaying()) {
         AloudFloatWindow.show();
       }

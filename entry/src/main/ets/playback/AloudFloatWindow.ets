@@ -41,6 +41,13 @@ export class AloudFloatWindow {
   private static visible: boolean = false;
   /** 正在创建中，避免连点导致重复 createSubWindow */
   private static creating: boolean = false;
+  /** 胶囊当前左上角位置（px）与尺寸 —— 拖动时以它为基准算绝对位置 */
+  private static posX: number = 0;
+  private static posY: number = 0;
+  private static sizeW: number = 0;
+  private static sizeH: number = 0;
+  /** 屏幕像素密度（vp → px） */
+  private static density: number = 3.5;
 
   /** 浮动条当前是否显示 */
   static isVisible(): boolean {
@@ -111,6 +118,43 @@ export class AloudFloatWindow {
     }
   }
 
+  /** 胶囊左上角当前 x（px）——拖动起点用 */
+  static currentX(): number {
+    return AloudFloatWindow.posX;
+  }
+
+  /** 胶囊左上角当前 y（px）——拖动起点用 */
+  static currentY(): number {
+    return AloudFloatWindow.posY;
+  }
+
+  /** vp → px */
+  static vpToPx(vp: number): number {
+    return vp * AloudFloatWindow.density;
+  }
+
+  /**
+   * 把胶囊移到绝对位置（px），并夹在屏幕内。
+   *
+   * 夹边很有必要：用户拖到屏幕外就再也抓不回来了（子窗口不能靠系统手势找回）。
+   */
+  static moveTo(x: number, y: number): void {
+    const win: window.Window | null = AloudFloatWindow.win;
+    if (win === null) {
+      return;
+    }
+    const screen = display.getDefaultDisplaySync();
+    const maxX: number = screen.width - AloudFloatWindow.sizeW;
+    const maxY: number = screen.height - AloudFloatWindow.sizeH;
+    const nx: number = Math.max(0, Math.min(Math.round(x), Math.max(0, maxX)));
+    const ny: number = Math.max(0, Math.min(Math.round(y), Math.max(0, maxY)));
+    AloudFloatWindow.posX = nx;
+    AloudFloatWindow.posY = ny;
+    win.moveWindowTo(nx, ny).catch((raw: ESObject): void => {
+      hilog.warn(DOMAIN, TAG, 'move failed: %{public}s', JSON.stringify(raw));
+    });
+  }
+
   /** 摆放位置：右下角，避开底部导航条 */
   private static async layout(win: window.Window): Promise<void> {
     const density: number = display.getDefaultDisplaySync().densityPixels;
@@ -121,8 +165,13 @@ export class AloudFloatWindow {
     const margin: number = Math.round(FLOAT_MARGIN_VP * density);
     // 底部多留一档：避开系统手势条
     const bottomGap: number = margin + Math.round(24 * density);
+    AloudFloatWindow.density = density;
+    AloudFloatWindow.sizeW = w;
+    AloudFloatWindow.sizeH = h;
+    AloudFloatWindow.posX = screenW - w - margin;
+    AloudFloatWindow.posY = screenH - h - bottomGap;
     await win.resize(w, h);
-    await win.moveWindowTo(screenW - w - margin, screenH - h - bottomGap);
+    await win.moveWindowTo(AloudFloatWindow.posX, AloudFloatWindow.posY);
   }
 
   private static requireWin(): window.Window {

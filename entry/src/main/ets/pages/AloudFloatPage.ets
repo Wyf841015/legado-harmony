@@ -14,6 +14,7 @@ import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { TtsEngineStore } from '../playback/TtsEngineStore';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { window } from '@kit.ArkUI';
 
 const DOMAIN: number = 0x1A2B;
 const TAG: string = 'AloudFloatPage';
@@ -40,6 +41,9 @@ struct AloudFloatPage {
   @StorageLink('aloudFloatCover') private cover: string = '';
   /** 书名（只取首字做占位） */
   @StorageLink('aloudFloatBook') private bookName: string = '';
+  /** 拖动起点（窗口左上角，px） */
+  private dragStartX: number = 0;
+  private dragStartY: number = 0;
 
   build() {
     Row({ space: 4 }) {
@@ -64,6 +68,10 @@ struct AloudFloatPage {
       .clip(true)
       .backgroundColor(this.colors.secondaryContainer)
       .margin({ left: 4 })
+      .accessibilityDescription('回到播放页')
+      .onClick((): void => {
+        this.openPlayer();
+      })
 
       // 播放 / 暂停
       Button({ type: ButtonType.Circle }) {
@@ -103,7 +111,23 @@ struct AloudFloatPage {
     // 999（全圆）而不是 28：圆角阶梯只允许 0/4/8/16/20/32/999，
     // 胶囊本来就该是全圆两端，用全圆既合规又是想要的效果
     .borderRadius(999)
+    // 毛玻璃：透出底下正文又有质感。子窗口若不支持模糊，会退化成半透明色，仍然可读
+    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
     .shadow({ radius: 18, color: this.shadowColor(), offsetX: 0, offsetY: 4 })
+    .gesture(
+      PanGesture({ fingers: 1, distance: 4 })
+        .onActionStart((): void => {
+          this.dragStartX = AloudFloatWindow.currentX();
+          this.dragStartY = AloudFloatWindow.currentY();
+        })
+        .onActionUpdate((event: GestureEvent): void => {
+          // offsetX/offsetY 是从手势起点累计的 vp 位移 → 起点 + 位移 = 绝对位置
+          AloudFloatWindow.moveTo(
+            this.dragStartX + AloudFloatWindow.vpToPx(event.offsetX),
+            this.dragStartY + AloudFloatWindow.vpToPx(event.offsetY)
+          );
+        })
+    )
   }
 
   /* ── 交互 ── */
@@ -122,6 +146,36 @@ struct AloudFloatPage {
     });
   }
 
+  /**
+   * 回到播放页。
+   *
+   * 注意不能用 `router.pushUrl` —— 那是**子窗口自己**的路由栈，会在浮动条里
+   * 打开一个播放页（窗口只有 168×56，等于打不开）。必须走主窗口的 UIContext Router。
+   */
+  private openPlayer(): void {
+    const stage: window.WindowStage | undefined =
+      AppStorage.get<window.WindowStage>('mainWindowStage');
+    if (stage === undefined) {
+      return;
+    }
+    const bookUrl: string = AppStorage.get<string>('aloudFloatBookUrl') ?? '';
+    if (bookUrl.length === 0) {
+      return;
+    }
+    stage.getMainWindow().then((main: window.Window): void => {
+      // chapterIndex 传 -1：播放页 boot() 里发现同一本书已有会话会直接接管，
+      // 不会从头再起，所以没必要精确算出章节
+      main.getUIContext().getRouter().pushUrl({
+        url: 'pages/ReadAloudPage',
+        params: { bookUrl: bookUrl, chapterIndex: -1 }
+      }).catch((raw: ESObject): void => {
+        hilog.warn(DOMAIN, TAG, 'open player failed: %{public}s', TtsEngineStore.reasonOf(raw));
+      });
+    }).catch((raw: ESObject): void => {
+      hilog.warn(DOMAIN, TAG, 'getMainWindow failed: %{public}s', TtsEngineStore.reasonOf(raw));
+    });
+  }
+
   private onClose(): void {
     AloudSessionHolder.release().catch((raw: ESObject): void => {
       hilog.warn(DOMAIN, TAG, 'release failed: %{public}s', TtsEngineStore.reasonOf(raw));
@@ -137,8 +191,9 @@ struct AloudFloatPage {
   }
 
   private barBackground(): number {
-    // 半透明药丸：透出底下正文但足够盖住
-    return this.withAlpha(this.colors.surfaceContainerHigh, 0.96);
+    // 半透明药丸：配合 backgroundBlurStyle 用，颜色本身要够透，
+    // 否则模糊白做 —— 之前 0.96 几乎等于实色，用户反馈「有底色」
+    return this.withAlpha(this.colors.surfaceContainerHigh, 0.72);
   }
 
   private shadowColor(): number {
