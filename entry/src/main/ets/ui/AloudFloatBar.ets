@@ -1,15 +1,21 @@
 /**
- * 朗读浮动胶囊。
+ * 朗读浮动胶囊（弹簧收缩式）。
  *
- * ## 两种承载方式
+ * ## 两种形态
  *
- * 1. **页面内浮层**（阅读页）：作为普通子组件放在页面 Stack 里
- * 2. **全局浮层**（其余所有页面）：`OverlayManager.addComponentContent` 挂
- *    `ComponentContent` —— 在整个应用的所有页面上都可见，同时仍是 UI 树内
- *    组件，拖动跟手
+ * - **收起**：只剩封面圆圈（52×52）。全程不挡正文，是"在播"的最小提示。
+ * - **展开**：封面 + 播放暂停 / 上一章 / 下一章 / 快退 / 快进 + 关闭。
  *
- * 全局浮层用 `wrapBuilder` 构造，Builder 函数不能传页面态，所以这个组件
- * **不依赖宿主**：书名/封面从 AppStorage 取，播放状态从会话现读。
+ * 点封面切换两种形态，过渡用 `curves.springMotion` —— 照 lxmusic-harmony
+ * 的做法（`BottomBar.applyLayoutAnimated`）：`animateTo` 包住状态切换，
+ * 宽度、透明度、子组件的进出都按同一条弹簧曲线插值，所以是"弹出来"而不是
+ * "跳出来"。
+ *
+ * ## 为什么封面是唯一的开关
+ *
+ * 胶囊要能拖动，整条挂 `PanGesture`。若整条都能点，拖动结束会被判成点击
+ * （两者都是手指按下再抬起）。只把 onClick 挂在封面这一块，按钮各有自己的
+ * onClick 会吃掉点击，拖动则交给外层手势 —— 三个交互互不干扰。
  *
  * ## 为什么不继续用子窗口
  *
@@ -20,23 +26,16 @@
  * 调换过调用顺序、加过透明背景、加过失败兜底，四次都没能让它显示出来。
  * 页面内浮层走的是普通 ArkUI 组件树，没有窗口模块参与，确定性完全不同。
  *
- * 代价：浮层只属于它所在的那一个页面。所以用在**阅读页** ——
- * 用户听书时绝大多数时间都在阅读页看正文。
- *
- * ## 拖动
- *
- * 页面内拖动可以直接用 `event.offsetX/offsetY`：组件所在的父容器不动，
- * offset 是相对手势起点的稳定累计位移。（子窗口那套不行，因为移动的是
- * 窗口本身，坐标系跟着跑，会形成反馈回路。）
- *
  * ## 状态
  *
  * 全部从 `AloudSessionHolder` 现读，不做本地副本 —— 会话是唯一事实来源。
- * 播放状态变了靠父页面传入的 `playing` 刷新。
+ * 全局浮层用 `wrapBuilder` 构造，Builder 不能传参，所以书名/封面走
+ * AppStorage（播放时由会话侧写入）。
  */
 
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { ReadAloudSession } from '../playback/ReadAloudWiring';
+import { curves } from '@kit.ArkUI';
 import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -46,12 +45,23 @@ const KEY_BOOK: string = 'aloudFloatBook';
 const KEY_COVER: string = 'aloudFloatCover';
 const KEY_BOOK_URL: string = 'aloudFloatBookUrl';
 
-/** 胶囊本体尺寸（vp） */
-const CAPSULE_W: number = 132;
+/** 胶囊高度（两态一致，只有宽度变） */
 const CAPSULE_H: number = 52;
 const COVER_SIZE: number = 40;
 /** 比封面小一档：操作键是封面的附属，和封面等大会抢视觉 */
 const BTN_SIZE: number = 32;
+/** 关闭键再小一档，且无实色底 —— 它是"退出"，不该和播控键抢注意力 */
+const CLOSE_SIZE: number = 24;
+const GAP: number = 6;
+const PAD: number = 8;
+/** 收起态 = 封面直径 + 两侧留白 */
+const COLLAPSED_W: number = COVER_SIZE + PAD * 2;
+/** 展开态 = 留白 + 封面 + 6 段间距 + 5 个播控键 + 关闭键 + 留白 */
+const EXPANDED_W: number = PAD + COVER_SIZE + GAP * 6 + BTN_SIZE * 5 + CLOSE_SIZE + PAD;
+/** 快进/快退的秒数（与系统卡片按秒的语义保持一致） */
+const SKIP_SECONDS: number = 15;
+/** 弹簧动画时长（毫秒） */
+const ANIM_MS: number = 320;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -68,6 +78,10 @@ export struct AloudFloatBar {
    * 点击后自己翻转。
    */
   @State private playing: boolean = true;
+  /** 是否展开（弹簧切换到这一层状态） */
+  @State private expanded: boolean = false;
+  /** 收起态封面缩略图的缩放，给展开时一点"呼吸"感 */
+  @State private coverScale: number = 1.0;
   /** 封面（页面内承载时宿主可传真实值；全局浮层留空则回落到 AppStorage） */
   @Prop coverUrl: string = '';
   @StorageLink(KEY_BOOK) private bookName: string = '';
@@ -75,10 +89,6 @@ export struct AloudFloatBar {
   /** 点封面 → 回播放页（全局承载时走内建实现：Builder 传不进外部回调） */
   onOpenPlayer: () => void = (): void => {
     this.openPlayerBuiltin();
-  };
-  /** 点关闭 → 结束朗读 */
-  onClose: () => void = (): void => {
-    this.closeBuiltin();
   };
 
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
@@ -89,6 +99,8 @@ export struct AloudFloatBar {
   /** 手势开始时的位移基准 */
   private baseDx: number = 0;
   private baseDy: number = 0;
+  /** 手势过程中是否真的移动过 —— 移动过就不算点击，避免拖完误触展开 */
+  private moved: boolean = false;
 
   private withAlpha(color: number, alpha: number): number {
     const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
@@ -117,12 +129,6 @@ export struct AloudFloatBar {
     });
   }
 
-  /** 结束朗读。全局浮层自己不会被销毁，由 Overlay 侧的轮询发现无会话后移除 */
-  private closeBuiltin(): void {
-    AloudSessionHolder.release().catch((): void => {
-    });
-  }
-
   private effectiveCover(): string {
     return this.coverUrl.length > 0 ? this.coverUrl : this.storedCover;
   }
@@ -132,8 +138,30 @@ export struct AloudFloatBar {
     this.playing = session !== null && session.isPlaying();
   }
 
+  /**
+   * 展开 / 收起，弹簧过渡。
+   *
+   * `animateTo` 的闭包里只改状态，宽度、子组件的进出由框架按同一条曲线插值。
+   * 参数照 lxmusic-harmony 的 `springMotion(0.5, 0.7, 0.6)`：响应 0.5s、
+   * 阻尼 0.7（约一次轻微回弹）、重叠 0.6。
+   */
+  private toggleExpanded(): void {
+    this.getUIContext().animateTo({
+      duration: ANIM_MS,
+      curve: curves.springMotion(0.5, 0.7, 0.6)
+    }, (): void => {
+      this.expanded = !this.expanded;
+      // 展开时封面略放大，收起时还原 —— 两段反向缩放让弹簧更有"弹出"的手感
+      this.coverScale = this.expanded ? 1.06 : 1.0;
+    });
+  }
+
+  private session(): ReadAloudSession | null {
+    return AloudSessionHolder.get();
+  }
+
   private onToggle(): void {
-    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    const session: ReadAloudSession | null = this.session();
     if (session === null) {
       return;
     }
@@ -144,9 +172,70 @@ export struct AloudFloatBar {
     });
   }
 
+  private onChapter(delta: number): void {
+    const session: ReadAloudSession | null = this.session();
+    if (session === null) {
+      return;
+    }
+    session.switchChapter(delta).catch((): void => {
+    });
+  }
+
+  /**
+   * 快进 / 快退。
+   *
+   * 粒度是**段**，不是秒 —— 朗读的天然单位就是句段。秒数经
+   * `segmentsForSeconds` 折算（内含 ×4 放大，15 秒约 20 段），否则一次只
+   * 挪三四句，听感上等于没动。
+   */
+  private onSkip(forward: boolean): void {
+    const session: ReadAloudSession | null = this.session();
+    if (session === null) {
+      return;
+    }
+    const steps: number = session.segmentsForSeconds(SKIP_SECONDS);
+    const target: number = session.currentIndex() + (forward ? steps : -steps);
+    if (target >= session.segmentCount()) {
+      this.onChapter(1);
+      return;
+    }
+    if (target < 0) {
+      this.onChapter(-1);
+      return;
+    }
+    session.seekToSegment(target).catch((): void => {
+    });
+  }
+
+  private onStop(): void {
+    AloudSessionHolder.release().catch((): void => {
+    });
+  }
+
+  /** 播控键统一外观：圆形、弱底、无边框 */
+  @Builder
+  private controlButton(icon: string, desc: string, action: () => void, primary: boolean) {
+    Button({ type: ButtonType.Circle }) {
+      HIcon({
+        name: icon,
+        iconSize: 18,
+        color: primary ? this.colors.onPrimary : this.colors.onSurfaceVariant
+      })
+    }
+    .width(BTN_SIZE)
+    .height(BTN_SIZE)
+    .backgroundColor(primary ? this.colors.primary
+      : this.withAlpha(this.colors.surfaceContainerHighest, 0.6))
+    .accessibilityDescription(desc)
+    .stateStyles({ pressed: { opacity: 0.55 }, disabled: { opacity: 0.4 } })
+    .onClick((): void => {
+      action();
+    })
+  }
+
   build() {
-    Row({ space: 6 }) {
-      // 封面缩略图：点击回播放页
+    Row({ space: GAP }) {
+      // ── 封面：唯一的形态开关 ──
       Stack() {
         if (this.effectiveCover().length > 0) {
           Image(this.effectiveCover())
@@ -167,48 +256,61 @@ export struct AloudFloatBar {
       .borderRadius(COVER_SIZE / 2)
       .backgroundColor(this.colors.secondaryContainer)
       .clip(true)
-      .margin({ left: 8 })
-      .accessibilityDescription('回到播放页')
+      .scale({ x: this.coverScale, y: this.coverScale })
+      .margin({ left: PAD })
+      .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
       .onClick((): void => {
-        this.onOpenPlayer();
+        // 拖动过就不当点击（否则拖完松手会顺手展开）
+        if (this.moved) {
+          return;
+        }
+        this.toggleExpanded();
       })
+      // 长按封面直接回播放页：收起态下没有别的入口，长按是隐藏但顺手的通道
+      .gesture(
+        LongPressGesture({ repeat: false, duration: 500 })
+          .onAction((): void => {
+            this.onOpenPlayer();
+          })
+      )
 
-      // 不要 Blank()：它把按钮顶到最右，封面与按钮之间空出一大片，看着散。
-      // 按钮紧跟封面，间距交给 Row 的 space。
+      // ── 展开态：5 个播控键 + 一个弱化关闭 ──
+      if (this.expanded) {
+        this.controlButton(this.playing ? 'pause' : 'play',
+          this.playing ? '暂停朗读' : '继续朗读', (): void => {
+            this.onToggle();
+          }, true)
+        this.controlButton('skip_previous', '上一章', (): void => {
+          this.onChapter(-1);
+        }, false)
+        this.controlButton('skip_next', '下一章', (): void => {
+          this.onChapter(1);
+        }, false)
+        this.controlButton('chevron_left', '快退一段', (): void => {
+          this.onSkip(false);
+        }, false)
+        this.controlButton('chevron_right', '快进一段', (): void => {
+          this.onSkip(true);
+        }, false)
 
-      // 播放 / 暂停：实色圆底，压在正文上也醒目
-      Button({ type: ButtonType.Circle }) {
-        HIcon({
-          name: this.playing ? 'pause' : 'play',
-          iconSize: 19,
-          color: this.colors.onPrimary
+        // 关闭：无底色、更小，跟在最后。隐藏语义的「退出」不该和最常用的
+        // 播控键一样重。
+        Button({ type: ButtonType.Circle }) {
+          HIcon({ name: 'xmark', iconSize: 14, color: this.colors.onSurfaceVariant })
+        }
+        .width(CLOSE_SIZE)
+        .height(CLOSE_SIZE)
+        .backgroundColor(Color.Transparent)
+        .margin({ right: PAD })
+        .accessibilityDescription('停止朗读并关闭')
+        .stateStyles({ pressed: { opacity: 0.55 }, disabled: { opacity: 0.4 } })
+        .onClick((): void => {
+          this.onStop();
         })
       }
-      .width(BTN_SIZE)
-      .height(BTN_SIZE)
-      .backgroundColor(this.colors.primary)
-      .accessibilityDescription(this.playing ? '暂停朗读' : '继续朗读')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.onToggle();
-      })
-
-      // 关闭：与播放键**同一套圆形语言** —— 同尺寸、同形状，只是配色弱一档。
-      // 之前用无底色 X 配实色播放键，两者形态不在一个体系里，看着不像一组。
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'xmark', iconSize: 17, color: this.colors.onSurfaceVariant })
-      }
-      .width(BTN_SIZE)
-      .height(BTN_SIZE)
-      .backgroundColor(this.withAlpha(this.colors.surfaceContainerHighest, 0.75))
-      .margin({ right: 8 })
-      .accessibilityDescription('停止朗读并关闭')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.onClose();
-      })
     }
-    .width(CAPSULE_W)
+    // 宽度是弹簧的主角：收起 56 → 展开 276，中间由框架插值到整数帧
+    .width(this.expanded ? EXPANDED_W : COLLAPSED_W)
     .height(CAPSULE_H)
     .borderRadius(CAPSULE_H / 2)
     .backgroundColor(this.barBackground())
@@ -221,10 +323,20 @@ export struct AloudFloatBar {
         .onActionStart((): void => {
           this.baseDx = this.dragDx;
           this.baseDy = this.dragDy;
+          this.moved = false;
         })
         .onActionUpdate((event: GestureEvent): void => {
           this.dragDx = this.baseDx + event.offsetX;
           this.dragDy = this.baseDy + event.offsetY;
+          if (Math.abs(event.offsetX) > 4 || Math.abs(event.offsetY) > 4) {
+            this.moved = true;
+          }
+        })
+        .onActionEnd((): void => {
+          // 松手后短暂保留标记，等 onClick 读完再复位
+          setTimeout((): void => {
+            this.moved = false;
+          }, 120);
         })
     )
   }
