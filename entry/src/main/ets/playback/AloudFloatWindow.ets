@@ -98,34 +98,52 @@ export class AloudFloatWindow {
       return;
     }
     AloudFloatWindow.creating = true;
+    // 半成品窗口的临时引用：只有全部步骤成功才转正成 win。
+    // 失败必须把它销毁掉，否则下次同名 createSubWindow 会一直冲突。
+    let fresh: window.Window | null = null;
     try {
       if (AloudFloatWindow.win === null) {
-        const sub: window.Window = await stage.createSubWindow(FLOAT_WIN_NAME);
-        AloudFloatWindow.win = sub;
+        fresh = await stage.createSubWindow(FLOAT_WIN_NAME);
         // ⚠ 必须把窗口背景设成全透明。
         // 子窗口默认带白色背景，于是胶囊圆角之外全是白的 —— 用户看到的就是
         // 「一个白色长方形上面加个椭圆」。阅读页底栏那种悬浮观感，前提是
         // 窗口本身透明，只有胶囊自己画底色。
-        await sub.setWindowBackgroundColor('#00000000');
-        await sub.setUIContent('pages/AloudFloatPage');
+        await fresh.setWindowBackgroundColor('#00000000');
+        await fresh.setUIContent('pages/AloudFloatPage');
         // 不抢焦点：否则阅读页翻页/输入时焦点被拽走
-        await sub.setWindowFocusable(false);
-        await AloudFloatWindow.layout(sub);
+        await fresh.setWindowFocusable(false);
+        // ⚠⚠ 顺序不能反：**先 showWindow 再 resize / moveWindowTo**。
+        // 窗口还没显示时调这些会抛 1300002（窗口未找到），而这条链路上的
+        // 异常会让整个 show() 失败 —— 表现就是「胶囊从来没出现过」。
+        // 真机日志实证：show failed: {"code":1300002}
+        await fresh.showWindow();
+        await AloudFloatWindow.layout(fresh);
+        AloudFloatWindow.win = fresh;
+        fresh = null;
       } else {
         // 复用已有窗口：hide() 只是把它移到屏幕外，这里移回来。
-        // 位置还是上次的（含用户拖动后的停靠点），不要重新 layout 覆盖掉。
+        // 同样先确保它是显示态，再摆位置。
+        const win: window.Window = AloudFloatWindow.requireWin();
+        await win.showWindow();
         if (AloudFloatWindow.posX <= 0 && AloudFloatWindow.posY <= 0) {
-          await AloudFloatWindow.layout(AloudFloatWindow.requireWin());
+          await AloudFloatWindow.layout(win);
         } else {
-          await AloudFloatWindow.requireWin().moveWindowTo(AloudFloatWindow.posX, AloudFloatWindow.posY);
+          await win.moveWindowTo(AloudFloatWindow.posX, AloudFloatWindow.posY);
         }
       }
-      await AloudFloatWindow.requireWin().showWindow();
       AloudFloatWindow.visible = true;
     } catch (raw) {
       // 失败必须留痕：胶囊是用户唯一的后台播控入口，静默失败等于功能消失
       hilog.error(DOMAIN, TAG, 'show failed: %{public}s', JSON.stringify(raw));
       AloudFloatWindow.createFailed = true;
+      AloudFloatWindow.win = null;
+      if (fresh !== null) {
+        try {
+          await fresh.destroyWindow();
+        } catch (e) {
+          // 销毁也失败就只能留给系统回收了
+        }
+      }
     } finally {
       AloudFloatWindow.creating = false;
     }
