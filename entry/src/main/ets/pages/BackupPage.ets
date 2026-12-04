@@ -25,9 +25,9 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
-  HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL,
-  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_SUBTITLE_L, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 
 @Entry
@@ -279,7 +279,7 @@ struct BackupPage {
               .height(16)
               .color($r('app.color.font_secondary'))
             Text(`${this.progressText}（已等待 ${this.progressElapsed} 秒）`)
-              .fontSize(13)
+              .fontSize(HMOS_FONT_CAPTION_L)
               .fontColor($r('app.color.font_secondary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -586,7 +586,7 @@ struct BackupPage {
   scopeRow(label: string, checked: boolean) {
     Row() {
       Text(label)
-        .fontSize(13)
+        .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor($r('app.color.text1'))
         .layoutWeight(1)
       Checkbox({ name: label })

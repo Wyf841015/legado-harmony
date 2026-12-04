@@ -18,10 +18,9 @@ import { CookieStore } from '../net/CookieStore';
 import { HttpClient } from '../net/HttpClient';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
-import {
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_SUBTITLE_L, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG } from '../theme/HmosTokens';
 
 /** 表单行（对应上游 RowUi） */
 class LoginField {
@@ -205,7 +204,7 @@ struct SourceLoginFormPage {
     Column() {
       Row() {
         Text('返回')
-          .fontSize(15)
+          .fontSize(HMOS_FONT_SUBTITLE_M)
           .fontColor('#3b82f6')
           .responseRegion({ x: -8, y: -10, width: 44, height: 44 })
           .onClick((): void => { router.back(); })
@@ -238,7 +237,7 @@ struct SourceLoginFormPage {
               if (f.type !== 'button') {
                 Column({ space: 6 }) {
                   Text(f.viewName)
-                    .fontSize(13)
+                    .fontSize(HMOS_FONT_CAPTION_L)
                     .fontColor('#666666')
                     .width('100%')
                   if (f.type === 'select') {
@@ -280,7 +279,7 @@ struct SourceLoginFormPage {
 
             if (this.errorMsg.length > 0) {
               Text(this.errorMsg)
-                .fontSize(13)
+                .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor('#ef4444')
                 .width('100%')
             }

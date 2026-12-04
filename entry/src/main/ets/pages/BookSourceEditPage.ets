@@ -18,8 +18,8 @@
  *      这套控件在真机上能点（bindMenu/SegmentButton 点不动）
  */
 import { router } from '@kit.ArkUI';
-import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_RADIUS_CARD,
-  HMOS_RADIUS_SMALL, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { relationalStore } from '@kit.ArkData';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
   BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO, createBookSource } from '../core/BookSource';
@@ -309,7 +309,7 @@ struct BookSourceEditPage {
     Row() {
       ForEach(['基础', '规则', '高级'], (label: string, index: number) => {
         Text(label)
-          .fontSize(13)
+          .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(index === this.activeTab ? this.colors.primary : this.colors.onSurfaceVariant)
           .backgroundColor(index === this.activeTab
             ? this.colors.secondaryContainer : Color.Transparent)
@@ -507,13 +507,13 @@ struct BookSourceEditPage {
   advancedField(label: string, placeholder: string, value: string, which: number) {
     Column() {
       Text(label)
-        .fontSize(13)
+        .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
       TextArea({ text: value, placeholder: placeholder })
         .width('100%')
         .height(which === 3 ? 60 : 92)
-        .fontSize(13)
+        .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurface)
         .backgroundColor(this.colors.surfaceContainer)
         .borderRadius(HMOS_RADIUS_SMALL)

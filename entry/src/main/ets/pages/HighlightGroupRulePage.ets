@@ -503,7 +503,7 @@ struct HighlightGroupRulePage {
             .width(24)
             .height(24)
             .responseRegion({ x: 0, y: -10, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .borderRadius(12)
+            .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(c)
             .borderWidth(current === c ? 2 : 0)
             .borderColor(this.colors.primary)

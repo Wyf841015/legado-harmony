@@ -200,7 +200,7 @@ struct ReadRecordOverviewPage {
         ForEach(this.vm.dailies, (d: DailyReadTotal) => {
           Column() {
             Text(d.readTime > 0 ? d.readTimeText : '')
-              .fontSize(9)
+              .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.onPrimary)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Clip })

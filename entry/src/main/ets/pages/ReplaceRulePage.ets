@@ -840,7 +840,7 @@ struct ReplaceRulePage {
           .height(30)
           .padding({ left: 12, right: 12 })
           .textAlign(TextAlign.Center)
-          .borderRadius(15)
+          .borderRadius(HMOS_RADIUS_FULL)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
@@ -872,7 +872,7 @@ struct ReplaceRulePage {
       .height(30)
       .padding({ left: 12, right: 12 })
       .textAlign(TextAlign.Center)
-      .borderRadius(15)
+      .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.vm.activeGroup === group ? this.colors.primary : this.colors.surfaceContainerHigh)
       .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .onClick((): void => {

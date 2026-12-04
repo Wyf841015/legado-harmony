@@ -20,9 +20,9 @@ import {
   MARK_SOLID, MARKING_EFFECTS, MARKING_DEFAULT_COLOR,
   effectToStyle, styleDisplayColor,
 } from '../core/MarkingModels';
-import {
-  HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN
-} from '../theme/HmosTokens';;
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL,
+  HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';;
 
 /** 全局色板缓存键（与 BottomSheet / 各页面保持一致） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -170,7 +170,7 @@ export struct MarkingSheet {
           Row()
             .width(32)
             .height(4)
-            .borderRadius(2)
+            .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(this.colors.onSurfaceVariant)
             .opacity(0.4)
             .margin({ top: 8, bottom: 6 })
@@ -214,7 +214,7 @@ export struct MarkingSheet {
                 .backgroundColor(this.effect === e ? this.colors.primary : this.colors.surfaceContainerHigh)
                 .height(30)
                 .padding({ left: 10, right: 10 })
-                .borderRadius(15)
+                .borderRadius(HMOS_RADIUS_FULL)
                 .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .onClick(() => {
                   this.onEffect(e);
@@ -241,7 +241,9 @@ export struct MarkingSheet {
             .fontColor(this.colors.onSurface)
             .placeholderColor(this.colors.onSurfaceVariant)
             .backgroundColor(this.colors.surfaceContainerHigh)
-            .borderRadius(12)
+            // 输入框归 SMALL(8) 档：官方圆角阶梯只有 0/4/8/16/20/32/999，12 不在其中。
+            // 12 原本介于"图片 8"与"卡片 16"之间，没有语义依据。
+            .borderRadius(HMOS_RADIUS_SMALL)
             .height(NOTE_INPUT_HEIGHT)
             .width('100%')
             .margin({ top: 12 })

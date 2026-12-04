@@ -834,7 +834,7 @@ struct RssSourceManagePage {
           }
           .width(22)
           .height(22)
-          .borderRadius(11)
+          .borderRadius(HMOS_RADIUS_FULL)
           .borderWidth(2)
           .borderColor(this.isSelected(row.url) ? this.colors.primary : this.colors.outline)
           .backgroundColor(this.isSelected(row.url) ? this.colors.primary : Color.Transparent)

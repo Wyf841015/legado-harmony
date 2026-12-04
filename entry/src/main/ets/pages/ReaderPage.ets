@@ -22,8 +22,8 @@ import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_CAPTION_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG,
-  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -2622,7 +2622,7 @@ export struct ReaderPage {
               Divider().margin({ top: 12, bottom: 12 })
               ForEach(this.vm.paragraphs, (line: string, i: number) => {
                 Text(line)
-                  .fontSize(13)
+                  .fontSize(HMOS_FONT_CAPTION_L)
                   .fontColor(this.vm.secondaryColor())
                   .width('100%')
                   .lineHeight(20)
@@ -3099,7 +3099,7 @@ export struct ReaderPage {
     }
     .width(56)
     .height(56)
-    .borderRadius(28)
+    .borderRadius(HMOS_RADIUS_FULL)
     .backgroundColor(this.vm.accentColor())
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
@@ -3916,7 +3916,7 @@ export struct ReaderPage {
           Row({ space: 2 }) {
             HIcon({ name: 'message', iconSize: 11, color: bubbleStyle().textColor })
             Text(`${cachedReviewCount(paragraph)}`)
-              .fontSize(11)
+              .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(bubbleStyle().textColor)
           }
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -4212,7 +4212,7 @@ export struct ReaderPage {
           .fontSize(MORE_ROW_DESC_SIZE)
           .fontColor(this.vm.secondaryColor())
           .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-          .borderRadius(6)
+          .borderRadius(HMOS_RADIUS_TAG)
           .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.8) })
       }
     }
@@ -4965,7 +4965,7 @@ export struct ReaderPage {
           Row() {
             // 选中态原来只靠颜色区分，太弱；给当前页签加一条下划线
             Text('目录')
-              .fontSize(15)
+              .fontSize(HMOS_FONT_SUBTITLE_M)
               .fontColor(this.tocTab === 0 ? this.vm.accentColor() : this.vm.secondaryColor())
               .height(TOUCH_TARGET)
               .padding({ left: 16, right: 16 })
@@ -4977,7 +4977,7 @@ export struct ReaderPage {
                 this.tocTab = 0;
               })
             Text(`书签（${this.bookMarks.length}）`)
-              .fontSize(15)
+              .fontSize(HMOS_FONT_SUBTITLE_M)
               .fontColor(this.tocTab === 1 ? this.vm.accentColor() : this.vm.secondaryColor())
               .height(TOUCH_TARGET)
               .padding({ left: 16, right: 16 })
@@ -5133,7 +5133,7 @@ export struct ReaderPage {
             Column({ space: 4 }) {
               Row() {
                 Text(mark.chapterName.length > 0 ? mark.chapterName : '未命名章节')
-                  .fontSize(15)
+                  .fontSize(HMOS_FONT_SUBTITLE_M)
                   .fontColor(mark.chapterIndex === this.currentChapterIndex()
                     ? this.vm.accentColor() : this.vm.textColor())
                   .maxLines(1)
@@ -6015,12 +6015,12 @@ export struct ReaderPage {
               .fontColor(this.vm.panelForeground())
               .margin({ bottom: 10 })
             Text(`从第 ${this.vm.chapterIndex + 1} 章跳到第 ${this.pendingJump + 1} 章，跨度 ${Math.abs(this.pendingJump - this.vm.chapterIndex)} 章。`)
-              .fontSize(13)
+              .fontSize(HMOS_FONT_CAPTION_L)
               .fontColor(this.vm.secondaryColor())
               .margin({ bottom: 18 })
             Row() {
               Text('取消')
-                .fontSize(15)
+                .fontSize(HMOS_FONT_SUBTITLE_M)
                 .fontColor(this.vm.panelForeground())
                 .height(TOUCH_TARGET)
                 .layoutWeight(1)
@@ -6031,7 +6031,7 @@ export struct ReaderPage {
                   this.pendingJump = -1;
                 })
               Text('跳转')
-                .fontSize(15)
+                .fontSize(HMOS_FONT_SUBTITLE_M)
                 .fontColor(this.vm.accentColor())
                 .height(TOUCH_TARGET)
                 .layoutWeight(1)
@@ -6087,7 +6087,7 @@ export struct ReaderPage {
             Row({ space: 10 }) {
               Text(`「${this.pickedText.length > 16
                 ? this.pickedText.substring(0, 16) + '…' : this.pickedText}」`)
-                .fontSize(13)
+                .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.vm.secondaryColor())
                 .layoutWeight(1)
                 .maxLines(1)
@@ -6108,7 +6108,7 @@ export struct ReaderPage {
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(TEXT_SELECT_ACTIONS, (act: TextSelectAction) => {
                 Text(act.label)
-                  .fontSize(13)
+                  .fontSize(HMOS_FONT_CAPTION_L)
                   .fontColor(act.implemented
                     ? this.vm.panelForeground() : this.vm.secondaryColor())
                   .opacity(act.implemented ? 1 : MORE_DISABLED_OPACITY)

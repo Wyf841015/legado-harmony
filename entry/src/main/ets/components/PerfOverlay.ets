@@ -10,6 +10,9 @@
  */
 import { display } from '@kit.ArkUI';
 import { SettingsBridge, KEY_SHOW_PERF_OVERLAY } from '../utils/SettingsBridge';
+import {
+  HMOS_FONT_CAPTION_M, HMOS_RADIUS_TAG
+} from '../theme/HmosTokens';
 
 /** 采样窗口（ms） */
 const SAMPLE_WINDOW_MS: number = 1000;
@@ -67,15 +70,15 @@ export struct PerfOverlay {
     if (this.overlayOn) {
       Column() {
         Text(`FPS≈${this.fps}  刷新率 ${this.refreshRate > 0 ? this.refreshRate : '?'}`)
-          .fontSize(11)
+          .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor('#FFFFFF')
         Text(`运行 ${this.elapsedSec}s`)
-          .fontSize(11)
+          .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor('#FFFFFF')
       }
       .padding({ left: 8, right: 8, top: 4, bottom: 4 })
       .backgroundColor('#99000000')
-      .borderRadius(6)
+      .borderRadius(HMOS_RADIUS_TAG)
       .hitTestBehavior(HitTestMode.Transparent)
       .margin({ top: 40, right: 8 })
     }
