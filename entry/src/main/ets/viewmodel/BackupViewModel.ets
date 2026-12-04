@@ -116,6 +116,14 @@ export interface BackupDataPort {
   restoreSettings(snap: BackupSnapshot): Promise<number>;
 }
 
+/** buildBackupText 的返回：文件名 + 文本内容（失败时 text 为空、error 有值） */
+export class BackupTextResult {
+  ok: boolean = false;
+  name: string = '';
+  text: string = '';
+  error: string = '';
+}
+
 /** 文件端口：备份文本落盘 / 读取（默认实现写 filesDir/backup/） */
 export interface BackupFilePort {
   saveText(fileName: string, content: string): Promise<string>;
@@ -359,7 +367,43 @@ export class BackupViewModel {
     }
   }
 
-  /** 采集 + 序列化 + 落盘；返回文件路径（错误落 errorText，busy 全程托管） */
+  /**
+   * 采集 + 序列化，**不落盘**。页面用系统文件选择器自己选落点时调这个。
+   *
+   * 为什么要单独抽一个：`createBackup` 走 `filePort.saveText`，而默认装配是
+   * `MemoryBackupFilePort`（内存 Map）—— 备份根本没写到用户能访问的地方。
+   * 抽出来后页面可以拿 text 交给 picker 写到用户选的位置。
+   *
+   * @returns { name, text }；范围全关 / 没有数据时 text 为空串
+   */
+  async buildBackupText(nowMs: number, onStep?: BackupProgress): Promise<BackupTextResult> {
+    const out: BackupTextResult = new BackupTextResult();
+    try {
+      if (this.backupScope.isEmpty()) {
+        out.error = '备份范围全关了，至少保留一类数据';
+        return out;
+      }
+      this.report(onStep, '正在收集要备份的数据…');
+      const collected: BackupSnapshot = await this.dataPort.collect();
+      const snap: BackupSnapshot = applyBackupScope(collected, this.backupScope);
+      if (snap.isEmpty()) {
+        out.error = '当前没有可备份的数据（书源/书籍/规则都是空的）';
+        return out;
+      }
+      this.report(onStep, '正在生成备份文件…');
+      out.text = BackupManager.serialize(snap, true);
+      out.name = backupFileName(nowMs, this.wdDeviceName);
+      out.ok = out.text.length > 0;
+      if (!out.ok) {
+        out.error = '备份内容为空';
+      }
+    } catch (raw) {
+      out.error = '备份失败：' + String(raw);
+    }
+    return out;
+  }
+
+  /** 采集 + 序列化 + 落盘（走 filePort；默认装配是内存端口，仅用于应用内恢复） */
   async createBackup(nowMs: number, onStep?: BackupProgress): Promise<void> {
     if (this.busy) {
       return;
@@ -367,24 +411,16 @@ export class BackupViewModel {
     this.busy = true;
     this.errorText = '';
     try {
-      if (this.backupScope.isEmpty()) {
-        this.toastText = '备份范围全关了，至少保留一类数据';
+      const built: BackupTextResult = await this.buildBackupText(nowMs, onStep);
+      if (!built.ok) {
+        this.toastText = built.error;
+        this.errorText = built.error;
         return;
       }
-      this.report(onStep, '正在收集要备份的数据…');
-      const collected: BackupSnapshot = await this.dataPort.collect();
-      const snap: BackupSnapshot = applyBackupScope(collected, this.backupScope);
-      if (snap.isEmpty()) {
-        this.toastText = '当前没有可备份的数据（书源/书籍/规则都是空的）';
-        return;
-      }
-      this.report(onStep, '正在生成备份文件…');
-      const text: string = BackupManager.serialize(snap, true);
-      const name: string = backupFileName(nowMs, this.wdDeviceName);
-      const path: string = await this.filePort.saveText(name, text);
+      const path: string = await this.filePort.saveText(built.name, built.text);
       this.lastSavedPath = path;
-      this.lastSavedName = name;
-      this.toastText = `已备份到 ${name}`;
+      this.lastSavedName = built.name;
+      this.toastText = `已备份到 ${built.name}`;
     } catch (raw) {
       this.errorText = '备份失败：' + String(raw);
     } finally {

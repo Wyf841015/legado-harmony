@@ -18,13 +18,17 @@
 import { HIcon } from '../ui/HarmonyIcon';
 import { common } from '@kit.AbilityKit';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort, BackupScope,
-  DefaultWebDavPort, RestoreSummary, formatBackupTime } from '../viewmodel/BackupViewModel';
+  DefaultWebDavPort, RestoreSummary, formatBackupTime, BackupTextResult } from '../viewmodel/BackupViewModel';
 import { WebDavEntry } from '../backup/BackupManager';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { ToastHelper } from '../ui/ToastHelper';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
+
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_SUBTITLE_L, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -37,7 +41,6 @@ struct BackupPage {
     new BackupViewModel(new DefaultBackupDataPort(getContext(this) as common.UIAbilityContext),
       new MemoryBackupFilePort());
 
-  @State private backupPathInput: string = '';
   @State private showRestoreConfirm: boolean = false;
   /** 当前操作到哪一步 + 已等待秒数（VM 回调上报） */
   @State private progressText: string = '';
@@ -184,6 +187,97 @@ struct BackupPage {
     this.stopProgressTimer();
   }
 
+  /**
+   * 导出备份到用户选的位置。
+   *
+   * 「立即备份」走的是 `createBackup` → `filePort.saveText`，默认装配是
+   * `MemoryBackupFilePort`（内存 Map）—— 备份既没落盘，用户也拿不到文件。
+   * 这里用 buildBackupText 拿文本，交给系统文件选择器写到用户自己选的地方。
+   */
+  private exportBackupToFile(): void {
+    if (this.vm.busy) {
+      return;
+    }
+    this.vm.busy = true;
+    this.vm.errorText = '';
+    this.vm.buildBackupText(Date.now(), (step: string): void => {
+      this.progressText = step;
+    }).then((built: BackupTextResult): void => {
+      if (!built.ok) {
+        this.vm.busy = false;
+        this.vm.errorText = built.error;
+        ToastHelper.short(built.error);
+        return;
+      }
+      const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      opts.newFileNames = [built.name];
+      const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+      pickerInst.save(opts).then((uris: string[]): void => {
+        this.vm.busy = false;
+        if (uris.length === 0) {
+          return;                     // 用户取消，不是错误
+        }
+        const file: fs.File = fs.openSync(uris[0],
+          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try {
+          fs.writeSync(file.fd, built.text);
+        } finally {
+          fs.closeSync(file);
+        }
+        ToastHelper.long(`备份已导出（${Math.ceil(built.text.length / 1024)} KB）`);
+      }).catch((raw: ESObject): void => {
+        this.vm.busy = false;
+        ToastHelper.short(`导出失败：${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      this.vm.busy = false;
+      ToastHelper.short(`备份失败：${raw}`);
+    });
+  }
+
+  /**
+   * 从用户选的文件解析备份（替代手输沙箱路径）。
+   *
+   * 原来恢复要手输 `backup/legado_backup_….json` —— 那是应用沙箱内的路径，
+   * 用户在文件管理器里看不到，也无从得知该输什么。
+   */
+  private pickBackupFile(): void {
+    if (this.vm.busy) {
+      return;
+    }
+    const opts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['备份文件|.json'];
+    const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    pickerInst.select(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      let text: string = '';
+      try {
+        const file: fs.File = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+        try {
+          const stat: fs.Stat = fs.statSync(file.fd);
+          const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+          const readLen: number = fs.readSync(file.fd, buf);
+          const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+          text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+        } finally {
+          fs.closeSync(file);
+        }
+      } catch (raw) {
+        ToastHelper.short(`读取文件失败：${raw}`);
+        return;
+      }
+      // ViewModel 已有 previewText：直接吃文本，不用走 filePort
+      this.vm.previewText(text);
+      ToastHelper.short('已读取备份文件');
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`选择文件失败：${raw}`);
+    });
+  }
+
+
   private doBackup(): void {
     this.syncBackupScope();
     this.beginProgress('正在准备备份…');
@@ -195,19 +289,6 @@ struct BackupPage {
     }).catch((raw: ESObject): void => {
       this.endProgress();
       ToastHelper.short('备份失败：' + `${raw}`);
-    });
-  }
-
-  private doPreview(): void {
-    this.beginProgress('正在读取备份文件…');
-    this.vm.previewBackup(this.backupPathInput, (step: string): void => {
-      this.progressText = step;
-    }).then((): void => {
-      this.endProgress();
-      ToastHelper.short(this.vm.previewOk ? '解析成功，请确认后恢复' : '解析失败');
-    }).catch((raw: ESObject): void => {
-      this.endProgress();
-      ToastHelper.short('解析失败：' + `${raw}`);
     });
   }
 
@@ -302,7 +383,7 @@ struct BackupPage {
             Column() {
               Text('备份').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
-              Text('采集书源 / 书架 / 分组 / 替换规则 / 书签 / 阅读记录 / RSS / 应用设置，序列化为 JSON 存到应用目录 backup/。')
+              Text('采集书源 / 书架 / 分组 / 替换规则 / 书签 / 阅读记录 / RSS / 应用设置，序列化为 JSON。')
                 .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
 
@@ -327,21 +408,38 @@ struct BackupPage {
                   .margin({ top: 6 })
               }
 
-              Button('立即备份', { type: ButtonType.Normal })
-                .height(44).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor($r('app.color.brand'))
-                .fontColor($r('app.color.scrim'))
-                .margin({ top: 12 })
-                .enabled(!this.vm.busy)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.doBackup(); })
+              Row() {
+                Button('立即备份', { type: ButtonType.Normal })
+                  .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON)
+                  .layoutWeight(1)
+                  .backgroundColor($r('app.color.brand'))
+                  .fontColor($r('app.color.scrim'))
+                  .enabled(!this.vm.busy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                  .onClick((): void => { this.doBackup(); })
+                Button('导出到文件', { type: ButtonType.Normal })
+                  .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON)
+                  .layoutWeight(1).margin({ left: 8 })
+                  .backgroundColor($r('app.color.card_bg'))
+                  .fontColor($r('app.color.brand'))
+                  .enabled(!this.vm.busy)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                  .onClick((): void => { this.exportBackupToFile(); })
+              }
+              .width('100%')
+              .margin({ top: 12 })
+              Text('「导出到文件」会弹出系统文件选择器，位置由你自己定 —— 这样备份文件在文件管理器里能找到')
+                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .width('100%').margin({ top: 6 }).lineHeight(17)
               if (this.vm.lastSavedName.length > 0) {
                 Text(`最近备份：${this.vm.lastSavedName}`).fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.text2')).margin({ top: 8 })
-                Text(this.vm.lastSavedPath).fontSize(HMOS_FONT_BODY_S)
+                // 不给用户看 memory:// 这种内部地址 —— 它既不是文件也点不开，
+                // 展示出来只会让人以为备份"已经存好了"。要文件就用「导出到文件」。
+                Text('仅存在于应用内存中，退出应用即失效；要留文件请用「导出到文件」')
+                  .fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.text3'))
-                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .margin({ top: 2 })
+                  .width('100%').margin({ top: 2 }).lineHeight(17)
               }
             }
             .width('100%').padding(16)
@@ -352,21 +450,17 @@ struct BackupPage {
             Column() {
               Text('恢复').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
-              Text('输入备份文件路径（应用 backup/ 目录内），先解析预览再恢复。')
+              Text('选择备份文件（.json），先解析预览再恢复。')
                 .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
-              Row() {
-                TextInput({ text: this.backupPathInput, placeholder: 'backup/legado_backup_….json' })
-                  .height(40).layoutWeight(1)
-                  .onChange((value: string): void => { this.backupPathInput = value; })
-                Button('解析')
-                  .height(40).margin({ left: 8 })
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor($r('app.color.brand'))
-                  .enabled(this.backupPathInput.length > 0 && !this.vm.busy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.doPreview(); })
-              }.width('100%').margin({ top: 12 })
+              Button('选择备份文件…', { type: ButtonType.Normal })
+                .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
+                .backgroundColor($r('app.color.brand'))
+                .fontColor($r('app.color.scrim'))
+                .margin({ top: 12 })
+                .enabled(!this.vm.busy)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => { this.pickBackupFile(); })
 
               // 预览结果
               if (this.vm.previewOk) {
