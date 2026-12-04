@@ -503,6 +503,9 @@ struct MangaReaderPage {
                       x: this.isZoomed(p.index) ? this.zoomDx : 0,
                       y: this.isZoomed(p.index) ? this.zoomDy : 0
                     })
+                    // 让触摸透传：图片自身仍能收手势，但**外层 List 也能收到**。
+                    // 不加这个，图片会把滑动全吃掉 —— 用户只能在页面空白处滑动翻页。
+                    .hitTestBehavior(HitTestMode.Transparent)
                     .gesture(
                       GestureGroup(GestureMode.Parallel,
                         PinchGesture({ fingers: 2 })
@@ -520,9 +523,10 @@ struct MangaReaderPage {
                               this.resetZoom();
                             }
                           }),
+                        // 单指拖拽只在放大态生效；未放大时直接不动，交给外层列表滚动
+                        // （真正的"透传"靠上面那个 hitTestBehavior(Transparent)）
                         PanGesture({ fingers: 1 })
                           .onActionUpdate((e: GestureEvent): void => {
-                            // 只有放大状态下才让单指拖拽平移，否则会和列表滚动抢手势
                             if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
                               return;
                             }
