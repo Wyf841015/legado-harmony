@@ -167,6 +167,16 @@ export function mergeKeyOf(name: string, author: string): string {
   return compactForKey(name) + '\u0001' + compactForKey(author);
 }
 
+/**
+ * 书架身份键：书源地址 + 书籍详情地址。
+ *
+ * 同名同作者可能是不同书，同一详情地址也可能被多个源共用；
+ * 「已在书架」必须以「来源 + 地址」为准，不能用 mergeKeyOf 顶替。
+ */
+export function shelfKeyOf(origin: string, bookUrl: string): string {
+  return origin + '\u0001' + bookUrl;
+}
+
 /** 书源执行顺序：权重高的先跑，同权重按 customOrder，再按名称（对齐 BookSourceRepository.sortByWeight） */
 export function compareSourceOrder(a: BookSource, b: BookSource): number {
   let diff: number = b.weight - a.weight;
@@ -485,7 +495,7 @@ export class SearchResultCell {
   origins: string[] = [];
   /** 全部命中来源名（与 origins 同序） */
   originNames: string[] = [];
-  /** 是否已在书架（按 bookUrl 或 名+作者 查重） */
+  /** 是否已在书架（只按「来源 + 详情地址」精确查重） */
   inShelf: boolean = false;
   /** 代表来源的响应耗时（ms） */
   respondTime: number = 0;
@@ -729,10 +739,10 @@ export class SearchViewModel {
   private rawBooks: Map<string, SearchBook> = new Map();
   /** 归并键 → results 下标 */
   private cellIndex: Map<string, number> = new Map();
-  /** 书架查重：bookUrl 集合 */
+  /** 书架查重：bookUrl 集合（只在候选没带 origin 时兜底） */
   private shelfUrls: Set<string> = new Set();
-  /** 书架查重：name\u0001author 集合 */
-  private shelfKeys: Set<string> = new Set();
+  /** 书架查重：origin\u0001bookUrl 集合（精确身份，避免同名同址异源误判） */
+  private shelfSourceKeys: Set<string> = new Set();
   /** 取消标志位（只置位，不抛异常） */
   private cancelRequested: boolean = false;
   /** 轮次号：新一轮搜索让在飞的旧任务静默退出 */
@@ -1301,16 +1311,21 @@ export class SearchViewModel {
     return cell;
   }
 
-  /** 书架查重：先按 bookUrl，再按「书名 + 作者」 */
+  /**
+   * 书架查重：只认「来源 + 详情地址」。
+   *
+   * 以前这里还按「书名 + 作者」兜底，导致别的源的同名书、甚至同址异源的书
+   * 都显示「已在书架」，点进去又落到书架里那本书上。书名相同不等于同一本书。
+   */
   private isInShelf(book: SearchBook): boolean {
-    if (book.bookUrl.length > 0 && this.shelfUrls.has(book.bookUrl)) {
-      return true;
-    }
-    // 书名是空的候选不参与「同名同作者」判重：空键会跟任何空名书目互相命中
-    if (book.name.length === 0) {
+    if (book.bookUrl.length === 0) {
       return false;
     }
-    return this.shelfKeys.has(mergeKeyOf(book.name, book.author));
+    if (book.origin.length > 0) {
+      return this.shelfSourceKeys.has(shelfKeyOf(book.origin, book.bookUrl));
+    }
+    // 老数据 / 测试替身可能没带 origin，此时才退化为纯地址匹配
+    return this.shelfUrls.has(book.bookUrl);
   }
 
   /**
@@ -1332,7 +1347,7 @@ export class SearchViewModel {
   private async loadShelfIndex(): Promise<void> {
     const repo: BookRepository | null = this.bookRepository;
     this.shelfUrls = new Set<string>();
-    this.shelfKeys = new Set<string>();
+    this.shelfSourceKeys = new Set<string>();
     if (repo === null) {
       return;
     }
@@ -1348,15 +1363,14 @@ export class SearchViewModel {
         if (books[i].isNotShelf()) {
           continue;
         }
-        // 空地址不参与按 URL 查重：库里若有 bookUrl 为空的行，不跳过的话
+        // 空地址不参与查重：库里若有 bookUrl 为空的行，不跳过的话
         // 会把所有 bookUrl 为空的候选一并判成已在书架
         if (books[i].bookUrl.length > 0) {
           this.shelfUrls.add(books[i].bookUrl);
-        }
-        const key: string = mergeKeyOf(books[i].name, books[i].author);
-        // 书名都没解析出来的行同理不参与：'\u0001' 这种空键会误命中
-        if (books[i].name.length > 0) {
-          this.shelfKeys.add(key);
+          // 来源为空的历史行只能按地址兜底；正常行一律按「来源 + 地址」精确匹配
+          if (books[i].origin.length > 0) {
+            this.shelfSourceKeys.add(shelfKeyOf(books[i].origin, books[i].bookUrl));
+          }
         }
       }
     } catch (raw) {
@@ -1387,7 +1401,9 @@ export class SearchViewModel {
       await repo.addSearchBook(book, [], groupId);
       cell.inShelf = true;
       this.shelfUrls.add(book.bookUrl);
-      this.shelfKeys.add(mergeKeyOf(book.name, book.author));
+      if (book.origin.length > 0) {
+        this.shelfSourceKeys.add(shelfKeyOf(book.origin, book.bookUrl));
+      }
       this.publishResults();
       return true;
     } catch (raw) {

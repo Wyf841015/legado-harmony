@@ -885,12 +885,19 @@ console.log('\n[9] 书架查重 / 加入书架 / 类型映射');
   shelf0.name = '已在架';
   shelf0.author = '甲';
   shelf0.bookUrl = 'http://d0.test/b/1';
+  shelf0.origin = 'http://d0.test';
   const shelf1 = new Book();
   shelf1.name = '同名异址';
   shelf1.author = '乙';
-  shelf1.bookUrl = 'http://other.test/x'; // bookUrl 不同，但名+作者命中书架
+  shelf1.bookUrl = 'http://other.test/x';
+  shelf1.origin = 'http://other.test';
+  const shelf2 = new Book();
+  shelf2.name = '撞址异源';
+  shelf2.author = '丁';
+  shelf2.bookUrl = 'http://d2.test/b/3'; // 和「新书」同址，但来源不同
+  shelf2.origin = 'http://legacy.test';
 
-  const bookRepo = fakeBookRepo([shelf0, shelf1]);
+  const bookRepo = fakeBookRepo([shelf0, shelf1, shelf2]);
   const sources = [
     makeSource('http://d0.test', '源D0', { sourceType: 0 }),
     makeSource('http://d1.test', '源D1', { sourceType: 1 }),
@@ -905,9 +912,9 @@ console.log('\n[9] 书架查重 / 加入书架 / 类型映射');
   for (const c of vm.results) {
     byName[c.name] = c;
   }
-  eq(byName['已在架'].inShelf, true, 'bookUrl 命中书架');
-  eq(byName['同名异址'].inShelf, true, '名+作者命中书架');
-  eq(byName['新书'].inShelf, false, '新书不在书架');
+  eq(byName['已在架'].inShelf, true, '同源同址命中书架');
+  eq(byName['同名异址'].inShelf, false, '同名同作者但异源异址不算在架');
+  eq(byName['新书'].inShelf, false, '同址异源不算在架');
 
   const added = await vm.addToShelf(byName['新书'], 7);
   eq(added, true, '加入书架成功');

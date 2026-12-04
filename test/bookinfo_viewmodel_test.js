@@ -1573,6 +1573,18 @@ async function main() {
     eq(nd.author, '烽火戏诸侯', '详情页作者解析时即清洗');
   }
 
+  // ⑦ 搜索结果点进来时，URL 撞上书架里另一来源的书，必须按搜索候选打开
+  {
+    eq(BookInfoViewModel.shouldPreferSearchCandidate('https://shelf.com', 'https://search.com', '1'),
+      true, '同址异源 → 改用搜索候选');
+    eq(BookInfoViewModel.shouldPreferSearchCandidate('https://same.com', 'https://same.com', '1'),
+      false, '同源同址 → 保持书架实体（带阅读进度）');
+    eq(BookInfoViewModel.shouldPreferSearchCandidate('https://shelf.com', 'https://search.com', '0'),
+      false, '不是从搜索进来 → 不干预');
+    eq(BookInfoViewModel.shouldPreferSearchCandidate('https://shelf.com', '', '1'),
+      false, '搜索结果没带来源 → 不干预');
+  }
+
   /* ═══ 汇总 ═══ */
   console.log('\n' + '═'.repeat(60));
   console.log(`断言：${pass} 通过 / ${fail} 失败`);

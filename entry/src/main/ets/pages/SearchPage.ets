@@ -61,8 +61,11 @@ import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
 interface BookInfoRouteParams {
   bookUrl: string;
   origin: string;
+  originName: string;
   name: string;
   author: string;
+  /** '1' = 从搜索结果点进来：URL 撞上书架里的书时也要按这条结果的来源打开 */
+  fromSearch: string;
 }
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -464,8 +467,10 @@ struct SearchPage {
     const params: BookInfoRouteParams = {
       bookUrl: cell.bookUrl,
       origin: cell.origin,
+      originName: cell.originName,
       name: cell.name,
       author: cell.author,
+      fromSearch: '1',
     };
     const options: router.RouterOptions = { url: BOOK_INFO_PAGE_URL, params: params };
     router.pushUrl(options).catch((raw: ESObject): void => {

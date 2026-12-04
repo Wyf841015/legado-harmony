@@ -5,17 +5,20 @@
  *
  * ## 修的是什么
  *
- * 用户报：**书源搜索时很多书没在书架，却显示「已在书架」**。
+ * 用户报：**书源搜索时很多书没在书架，却显示「已在书架」；点进去还跳到书架里另一本书**。
  *
- * 根因不是匹配算法，是**查重索引的数据口径不对**：书架列表会把带 notShelf 位(1024)
- * 的书过滤掉（`BookDao.filterNotShelfItem`），而 `SearchViewModel.loadShelfIndex()`
- * 读的是 `SELECT * FROM books`（`getAllBooks`），把那些「在库里但不在书架」的书
- * （缓存下载、从书单/发现打开过但没加进书架的）也算进了查重集合。
+ * 两层根因：
+ *   1. 查重索引口径不对：书架列表会过滤 notShelf(1024) 与私有分组，
+ *      而旧实现读 `SELECT * FROM books`，把「在库里但不在书架」的书也算进去；
+ *   2. 查重键不对：旧实现除 bookUrl 外还按「书名 + 作者」命中，
+ *      并且只看地址不看来源 —— 别的源的同名书、同址异源的书都会误报在架，
+ *      点了就会落进书架里那本书（见 BookInfoPage 的 fromSearch 分支）。
  *
- * 这里钉住三条口径：
- *   1. 带 notShelf 位的书**不参与**查重；
- *   2. bookUrl 为空的书不参与按地址查重（否则会跟所有空地址候选互相命中）；
- *   3. 书名解析不出来的行不参与「同名同作者」查重（空键会误命中一片）。
+ * 这里钉住四条口径：
+ *   1. 带 notShelf 位 / 私有分组的书**不参与**查重；
+ *   2. bookUrl 为空的书不参与查重；
+ *   3. 只认「来源 + 详情地址」，同名同作者不再算在架；
+ *   4. 候选没带 origin 时才退化为纯地址匹配（兼容老数据 / 测试替身）。
  */
 
 'use strict';
@@ -71,24 +74,24 @@ function book(fields) {
   b.name = fields.name === undefined ? '' : fields.name;
   b.author = fields.author === undefined ? '' : fields.author;
   b.bookUrl = fields.bookUrl === undefined ? '' : fields.bookUrl;
-  b.origin = fields.origin === undefined ? 'https://a.com' : fields.origin;
+  b.origin = fields.origin === undefined ? '' : fields.origin;
   if (fields.notShelf === true) {
     b.type = BOOK_TYPE_NOT_SHELF;
   }
   return b;
 }
-const candidate = (name, author, bookUrl) => ({ name, author, bookUrl });
+const candidate = (name, author, bookUrl, origin = '') => ({ name, author, bookUrl, origin });
 
 /* ── 书架：正常书 + 三种"在库里但不算在架 / 无意义"的行 ── */
 const SHELF = [
-  book({ name: '剑来', author: '烽火戏诸侯', bookUrl: 'https://a.com/book/1' }),
-  book({ name: '诡秘之主', author: '', bookUrl: 'https://b.com/book/9' }),
+  book({ name: '剑来', author: '烽火戏诸侯', bookUrl: 'https://a.com/book/1', origin: 'https://a.com' }),
+  book({ name: '诡秘之主', author: '', bookUrl: 'https://b.com/book/9', origin: 'https://b.com' }),
   // 缓存下载 / 书单里打开过但没加书架：带 notShelf 位
-  book({ name: '万相之王', author: '天蚕土豆', bookUrl: 'https://c.com/book/7', notShelf: true }),
+  book({ name: '万相之王', author: '天蚕土豆', bookUrl: 'https://c.com/book/7', origin: 'https://c.com', notShelf: true }),
   // 脏数据：地址为空
-  book({ name: '无址书', author: '某人', bookUrl: '' }),
-  // 脏数据：书名空（键会退化成 '\u0001<author>'）
-  book({ name: '', author: '佚名', bookUrl: 'https://d.com/book/0' }),
+  book({ name: '无址书', author: '某人', bookUrl: '', origin: 'https://d.com' }),
+  // 脏数据：书名空
+  book({ name: '', author: '佚名', bookUrl: 'https://d.com/book/0', origin: 'https://d.com' }),
 ];
 
 const vm = new SearchViewModel(null, { getAllBooks: async () => SHELF });
@@ -96,11 +99,17 @@ const vm = new SearchViewModel(null, { getAllBooks: async () => SHELF });
 (async () => {
   await vm.loadShelfIndex();
 
-  console.log('\n== 1. 正常书照旧判在架 ==');
-  eq('同源同书 → 在架', vm.isInShelf(candidate('剑来', '烽火戏诸侯', 'https://a.com/book/1')), true);
-  eq('别源同书（名+作者命中）→ 在架', vm.isInShelf(candidate('剑来', '烽火戏诸侯', 'https://x.com/1')), true);
-  eq('书架里作者为空的书，同书同作者也命中',
-    vm.isInShelf(candidate('诡秘之主', '', 'https://y.com/2')), true);
+  console.log('\n== 1. 只按「来源 + 地址」判在架 ==');
+  eq('同源同址 → 在架',
+    vm.isInShelf(candidate('剑来', '烽火戏诸侯', 'https://a.com/book/1', 'https://a.com')), true);
+  eq('同名同作者但别源异址 → 不在架（本次修复点）',
+    vm.isInShelf(candidate('剑来', '烽火戏诸侯', 'https://x.com/1', 'https://x.com')), false);
+  eq('同址但来源不同 → 不在架（点进去不该跳到书架那本）',
+    vm.isInShelf(candidate('剑来', '烽火戏诸侯', 'https://a.com/book/1', 'https://x.com')), false);
+  eq('书架里作者为空的书，同源同址仍命中',
+    vm.isInShelf(candidate('诡秘之主', '', 'https://b.com/book/9', 'https://b.com')), true);
+  eq('候选没带 origin 时退化为地址匹配',
+    vm.isInShelf(candidate('剑来', '烽火戏诸侯', 'https://a.com/book/1')), true);
 
   console.log('\n== 2. notShelf 的书不该算「已在书架」（本次修复点）==');
   eq('与 notShelf 书同源同址 → 不在架',
@@ -126,8 +135,8 @@ const vm = new SearchViewModel(null, { getAllBooks: async () => SHELF });
   {
     // 私有分组里的书：书架列表看不到（SQL 层 PUBLIC_BOOK_FILTER 过滤），
     // 但 SELECT * FROM books 能读到。真实过滤在 SQL 里，这里用仓储替身模拟。
-    const privateBook = book({ name: '私密书', author: '神秘人', bookUrl: 'https://p.com/1' });
-    const publicBook = book({ name: '公开书', author: '某人', bookUrl: 'https://q.com/2' });
+    const privateBook = book({ name: '私密书', author: '神秘人', bookUrl: 'https://p.com/1', origin: 'https://p.com' });
+    const publicBook = book({ name: '公开书', author: '某人', bookUrl: 'https://q.com/2', origin: 'https://q.com' });
 
     let usedPublicMethod = false;
     const repoWithPublic = {
@@ -138,9 +147,10 @@ const vm = new SearchViewModel(null, { getAllBooks: async () => SHELF });
     const vm2 = new SearchViewModel(null, repoWithPublic);
     await vm2.loadShelfIndex();
     eq('用了 getPublicShelfBooks 这个口径', usedPublicMethod, true);
-    eq('公开书 → 在架', vm2.isInShelf(candidate('公开书', '某人', 'https://q.com/2')), true);
+    eq('公开书 → 在架',
+      vm2.isInShelf(candidate('公开书', '某人', 'https://q.com/2', 'https://q.com')), true);
     eq('私有分组的书 → 不在架（书架上看不到）',
-      vm2.isInShelf(candidate('私密书', '神秘人', 'https://p.com/1')), false);
+      vm2.isInShelf(candidate('私密书', '神秘人', 'https://p.com/1', 'https://p.com')), false);
 
     // 老实现 / 只有 getAllBooks 的仓储：仍要能工作（兜底）
     let usedFallback = false;

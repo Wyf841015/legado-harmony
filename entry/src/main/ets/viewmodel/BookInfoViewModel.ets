@@ -558,6 +558,20 @@ export class BookInfoViewModel {
     return true;
   }
 
+  /**
+   * 从搜索结果进详情时，是否该按「搜索候选」打开而不是书架实体。
+   *
+   * 搜索结果的详情地址可能撞上书架里另一来源的书（不同源共用同一个 URL）。
+   * 此时若读库命中了那个书架实体，就不能直接用它 —— 书名/作者/目录都会是另一本。
+   */
+  static shouldPreferSearchCandidate(shelfOrigin: string, routeOrigin: string,
+    fromSearch: string): boolean {
+    if (fromSearch !== '1' || routeOrigin.length === 0) {
+      return false;
+    }
+    return shelfOrigin !== routeOrigin;
+  }
+
   /** 实体 → 展示字段（唯一的入口，避免各处漏字段） */
   applyBookEntity(book: Book): void {
     this.book = book;

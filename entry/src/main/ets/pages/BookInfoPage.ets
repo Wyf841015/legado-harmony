@@ -230,10 +230,25 @@ export struct BookInfoPage {
         this.openFromRouteCandidate(url);
         return;
       }
+      // 搜索结果的详情地址可能撞上书架里另一来源的书：此时按搜索结果的来源打开，
+      // 不能把用户带进书架里那本书（书名/作者/目录都会错）。
+      if (this.shouldOpenAsSearchCandidate()) {
+        this.openFromRouteCandidate(url);
+        return;
+      }
       this.afterLoaded();
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
     });
+  }
+
+  /**
+   * 从书源搜索点进详情时，是否需要改走「搜索候选」而不是书架实体。
+   * 判据只有一条：路由带来的来源与刚读到的书架书来源不一致。
+   */
+  private shouldOpenAsSearchCandidate(): boolean {
+    return BookInfoViewModel.shouldPreferSearchCandidate(
+      this.vm.origin, this.routeParam('origin'), this.routeParam('fromSearch'));
   }
 
   /** 书架里没有这本书时，尝试用路由参数当「未上架的搜索结果」打开 */

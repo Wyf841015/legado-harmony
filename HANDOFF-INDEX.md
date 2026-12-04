@@ -56,6 +56,13 @@
 > 修的那四类资源问题。已在 `JsBuiltins` 给 `indexOf/lastIndexOf/includes` 加 4M 字符上限
 > 与 `[JS-OOM-GUARD]` 日志；新包装机后全扫 3718 源完成、PID 存活，见 VERIFY §7。
 > 只跑 `rule_analyzer_semantics_test` 41/0、`online_check_test` 70/0。
+>
+> **12-04 11:0x 增量（Windows）**：书源搜索「已在书架」误报 + 点进书架另一本书已修 ——
+> 查重只认「来源 + 详情地址」（`shelfKeyOf`），搜索结果点详情带 `fromSearch/originName`，
+> 同址异源时改按搜索候选打开，见 VERIFY **§8**。只跑 `shelf_badge_test` 17/0、
+> `search_viewmodel_test` 206/0、`bookinfo_viewmodel_test` 270/0；新包已装机（PID `41258`）。
+> ⚠ 真机做 3717 源全量搜索时进度 3715/3717 被系统以 `THREAD_BLOCK_6S` 杀进程
+> （见 VERIFY §8.4），**书源搜索链路的主线程节流尚未修**，肉眼复验未完成。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 

@@ -637,3 +637,55 @@ V-6 缓存全本：❌ 失败（下载页出现 312 章任务但有 5 章失败�
 2. 若有 `[JS-OOM-GUARD]`，记录其 `receiver/needle` 长度和当时正在跑的书源，再考虑给
    `HttpClient` 加响应体字节上限（本次未做，避免一次改多处影响阅读/下载链路）。
 3. 不要把 `自动禁用` 打开跑全扫，除非准备处理上千源被禁用的副作用。
+
+## 8. 书源搜索「已在书架」误报 / 点进别的书（2026-12-04 11:0x，Windows 机器）
+
+### 8.1 用户现象与代码根因
+
+用户报：**从书架页进入「书源搜索」，部分结果显示「已在书架」，实际不在；
+点进去却打开书架里的另一本书。**
+
+代码里有两个独立但同向的错：
+
+1. `SearchViewModel.isInShelf()` 除 `bookUrl` 外还用 `mergeKeyOf(name, author)` 兜底，
+   且 `bookUrl` 匹配不带来源 —— 别的源的同名书、同址异源的书都会被标成在架。
+2. `BookInfoPage.boot()` 只按 `bookUrl` 调 `vm.openBook()`；只要搜索结果的地址撞上书架实体，
+   就直接展示书架那本（来源、书名、作者、目录全可能是另一本），即使这次是从搜索点进来的。
+
+### 8.2 修复
+
+- `viewmodel/SearchViewModel.ets`
+  - 新增 `shelfKeyOf(origin, bookUrl)`，查重索引同时建「来源 + 地址」精确集合；
+  - `isInShelf()` 只认精确身份；仅当候选没带 `origin` 时才退化为纯地址匹配（兼容老数据/测试替身）；
+  - 不再用「书名 + 作者」判断在架。
+- `pages/SearchPage.ets`：路由参数补 `originName` 与 `fromSearch: '1'`。
+- `viewmodel/BookInfoViewModel.ets` / `pages/BookInfoPage.ets`：
+  新增 `shouldPreferSearchCandidate(shelfOrigin, routeOrigin, fromSearch)`；
+  从搜索进来且来源与命中的书架实体不一致时，改走 `openCandidate()`，
+  用这条搜索结果自带的来源/书名/作者现拉详情，不再跳到书架里那本。
+
+### 8.3 测试与构建（只跑受影响部分）
+
+- `test/shelf_badge_test.js` **17/0**：同源同址在架；同名异源、同址异源、notShelf、私有分组都不在架。
+- `test/search_viewmodel_test.js` **206/0**：原「名+作者命中在架」断言已改为「不算在架」。
+- `test/bookinfo_viewmodel_test.js` **270/0**：新增 4 条 `shouldPreferSearchCandidate` 断言。
+- `assembleHap` **BUILD SUCCESSFUL**；`hdc install -r` 成功，启动 PID `41258`。
+
+### 8.4 真机状态与新增风险（未把徽标复验写成「已通过」）
+
+新包装机后从书架 → 搜索入口能正常进入 `SearchPage`，输入「剑来」后结果列表正常渲染、无崩溃。
+但随后做 3717 源全量搜索时应用被系统杀掉，**这不是本次徽标改动引入的编译/逻辑错误**，
+hilog 证据：
+
+```
+11:10:59.941 W AppDfr: submit reportAppFreeze, name:THREAD_BLOCK_3S, pid:39396
+11:11:06.542 W AppMS: will exit because THREAD_BLOCK_6S
+11:11:06.547 W AppMS: kill pid 39396, Kill Reason:Reason:THREAD_BLOCK_6S
+11:11:06.547 W APPSPAWN: com.wyf.legado with pid 39396 exit with signal:9
+```
+
+杀进程时进度已到 `3715/3717`、结果 715 本，主线程被结果面板/列表连续重建卡住超过 6 秒
+（与 82c9bf4 修的在线体检主线程问题同源，但发生在**书源搜索**链路）。
+因此这次没有完成「点某条误报结果看是否还跳错书」的肉眼复验；8.2 的行为由 8.3 的确定性断言锁定。
+**下一接手人优先项**：复现搜索类 THREAD_BLOCK_6S，考虑限制 `publishResults()` 的刷新频率
+（如按 200ms 节流或仅在结果数变化时通知），而不是继续全量搜索硬扛。
