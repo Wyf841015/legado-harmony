@@ -11,8 +11,6 @@
  *
  * 诚实边界：只支持 GET/HEAD、一次一连接、无鉴权（同一局域网内任何人都能访问）。
  */
-import { HIcon } from '../ui/HarmonyIcon';
-import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
 import { WebServiceManager } from '../service/WebServiceManager';
 import { WebServiceState, WebServiceLogLine } from '../service/WebServiceServer';
@@ -130,24 +128,16 @@ struct WebServicePage {
     }, 1000);
   }
 
+  /**
+   * 标题栏右侧内容。
+   *
+   * 原为自绘顶栏（Row + 返回键 + 标题）。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂在普通 Row 上不生效（`Material inactive: out of scope`）。
+   * 改由 Navigation 标题栏承载，材质挂在 `.title()` 的 options 上才真生效。
+   */
   @Builder
-  topBar() {
+  navMenus() {
     Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Text('Web 服务')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontColor(this.colors.onSurface)
-        .layoutWeight(1)
-        .margin({ left: 8 })
       Text(this.running ? '运行中' : '已停止')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.running ? this.colors.onPrimary : this.colors.onSurfaceVariant)
@@ -155,155 +145,161 @@ struct WebServicePage {
         .borderRadius(HMOS_RADIUS_TAG)
         .backgroundColor(this.running ? this.colors.primary : this.colors.surfaceContainerHigh)
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   build() {
-    Column() {
-      this.topBar()
-      Scroll() {
-        Column() {
-          // 开关与端口
+    Navigation() {
+      Column() {
+        Scroll() {
           Column() {
-            Row() {
-              Text('启用服务')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.colors.onSurface)
-                .layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: this.running })
-                .enabled(!this.busy)
-                .onChange((on: boolean): void => {
-                  if (on) {
-                    this.startService();
-                  } else {
-                    this.stopService();
-                  }
-                })
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            Row() {
-              Text('端口')
-                .fontSize(HMOS_FONT_BODY_S)
-                .fontColor(this.colors.onSurfaceVariant)
-              TextInput({ text: this.portText, placeholder: `${DEFAULT_WEB_PORT}` })
-                .type(InputType.Number)
-                .height(38)
-                .layoutWeight(1)
-                .margin({ left: 10 })
-                .enabled(!this.running)
-                .onChange((v: string): void => {
-                  this.portText = v;
-                })
-            }
-            .width('100%')
-            .margin({ top: 10 })
-            .alignItems(VerticalAlign.Center)
-
-            Text(this.statusText)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.running ? this.colors.primary : this.colors.onSurfaceVariant)
+            // 开关与端口
+            Column() {
+              Row() {
+                Text('启用服务')
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.running })
+                  .enabled(!this.busy)
+                  .onChange((on: boolean): void => {
+                    if (on) {
+                      this.startService();
+                    } else {
+                      this.stopService();
+                    }
+                  })
+              }
               .width('100%')
-              .margin({ top: 8 })
-            if (this.address.length > 0) {
-              Text(`电脑浏览器打开：${this.address}`)
+              .alignItems(VerticalAlign.Center)
+
+              Row() {
+                Text('端口')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.colors.onSurfaceVariant)
+                TextInput({ text: this.portText, placeholder: `${DEFAULT_WEB_PORT}` })
+                  .type(InputType.Number)
+                  .height(38)
+                  .layoutWeight(1)
+                  .margin({ left: 10 })
+                  .enabled(!this.running)
+                  .onChange((v: string): void => {
+                    this.portText = v;
+                  })
+              }
+              .width('100%')
+              .margin({ top: 10 })
+              .alignItems(VerticalAlign.Center)
+
+              Text(this.statusText)
                 .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.onSurface)
+                .fontColor(this.running ? this.colors.primary : this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ top: 8 })
+              if (this.address.length > 0) {
+                Text(`电脑浏览器打开：${this.address}`)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurface)
+                  .width('100%')
+                  .margin({ top: 4 })
+              }
+              Text(`已处理请求 ${this.handled} 次`)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
                 .width('100%')
                 .margin({ top: 4 })
             }
-            Text(`已处理请求 ${this.handled} 次`)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .margin({ top: 4 })
-          }
-          .width('100%')
-          .padding(HMOS_GAP_CARD)
-          .borderRadius(HMOS_RADIUS_CARD)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .alignItems(HorizontalAlign.Start)
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .alignItems(HorizontalAlign.Start)
 
-          // 使用说明 + 安全提示
-          Column() {
-            Text('怎么用')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.tertiary)
-              .width('100%')
-              .margin({ bottom: 6 })
-            Text('1. 打开上面的开关（或在「我的」页直接开）\n'
-              + '2. 手机与电脑连同一个局域网（同一路由器）\n'
-              + '3. 电脑浏览器访问上面显示的地址，就能看到书架并点开读')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .lineHeight(19)
-            Text('注意：本服务没有登录校验，同一局域网内的任何人只要知道地址都能访问。'
-              + '不用时请关掉开关（离开本页服务仍会继续运行，「我的」页可随时关）。'
-              + '只支持浏览，不能在网页上改数据。')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.error)
-              .width('100%')
-              .lineHeight(19)
-              .margin({ top: 8 })
-          }
-          .width('100%')
-          .padding(HMOS_GAP_CARD)
-          .margin({ top: HMOS_GAP_CARD })
-          .borderRadius(HMOS_RADIUS_CARD)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .alignItems(HorizontalAlign.Start)
-
-          // 最近请求（自查通不通）
-          Column() {
-            Text('最近请求')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.tertiary)
-              .width('100%')
-              .margin({ bottom: 6 })
-            if (this.logs.length === 0) {
-              Text('还没有请求。开关打开后，用电脑浏览器访问一次，这里会出现记录。')
+            // 使用说明 + 安全提示
+            Column() {
+              Text('怎么用')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.tertiary)
+                .width('100%')
+                .margin({ bottom: 6 })
+              Text('1. 打开上面的开关（或在「我的」页直接开）\n'
+                + '2. 手机与电脑连同一个局域网（同一路由器）\n'
+                + '3. 电脑浏览器访问上面显示的地址，就能看到书架并点开读')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.onSurfaceVariant)
                 .width('100%')
-                .lineHeight(18)
-            } else {
-              ForEach(this.logs, (line: WebServiceLogLine, i: number) => {
-                Text(line.text)
+                .lineHeight(19)
+              Text('注意：本服务没有登录校验，同一局域网内的任何人只要知道地址都能访问。'
+                + '不用时请关掉开关（离开本页服务仍会继续运行，「我的」页可随时关）。'
+                + '只支持浏览，不能在网页上改数据。')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.error)
+                .width('100%')
+                .lineHeight(19)
+                .margin({ top: 8 })
+            }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .margin({ top: HMOS_GAP_CARD })
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .alignItems(HorizontalAlign.Start)
+
+            // 最近请求（自查通不通）
+            Column() {
+              Text('最近请求')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.tertiary)
+                .width('100%')
+                .margin({ bottom: 6 })
+              if (this.logs.length === 0) {
+                Text('还没有请求。开关打开后，用电脑浏览器访问一次，这里会出现记录。')
                   .fontSize(HMOS_FONT_CAPTION_M)
                   .fontColor(this.colors.onSurfaceVariant)
                   .width('100%')
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .margin({ bottom: 4 })
-              }, (line: WebServiceLogLine, i: number) => `log-${line.at}-${i}`)
+                  .lineHeight(18)
+              } else {
+                ForEach(this.logs, (line: WebServiceLogLine, i: number) => {
+                  Text(line.text)
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .width('100%')
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .margin({ bottom: 4 })
+                }, (line: WebServiceLogLine, i: number) => `log-${line.at}-${i}`)
+              }
             }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .margin({ top: HMOS_GAP_CARD })
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
+            .alignItems(HorizontalAlign.Start)
+
+            Blank().height(HMOS_GAP_SECTION)
           }
           .width('100%')
-          .padding(HMOS_GAP_CARD)
-          .margin({ top: HMOS_GAP_CARD })
-          .borderRadius(HMOS_RADIUS_CARD)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .alignItems(HorizontalAlign.Start)
-
-          Blank().height(HMOS_GAP_SECTION)
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Auto)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('Web 服务', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }
