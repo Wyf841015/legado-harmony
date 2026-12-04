@@ -32,6 +32,8 @@ const xpStr = (p) => XPath.selectString(root, p);
 const xpNum = (p) => XPath.selectNumber(root, p, 0);
 const jp = (p) => JsonPath.select(FIXTURE_JSON, p);
 const js = (code, result) => evalJsSync(code, new Map([['result', result === undefined ? '' : result]]));
+/** 额外绑定（book/chapter/source 是对象绑定，需各自传 JSON 文本） */
+const jsB = (code, extra) => evalJsSync(code, new Map(Object.entries(extra)));
 
 function main() {
   /* ═════════ CSS（jsoup 选择器）═════════ */
@@ -185,6 +187,33 @@ function main() {
     'delete 真的删掉对象键');
   eq(js('(()=>{let a=[1,2];delete a[0];return a.length+":"+typeof a[0]})()', undefined),
     '2:undefined', 'delete 数组项留洞（长度不变）');
+
+  /* ── Java/Kotlin 集合风格：书源把 result 当 ArrayList/Map 用的写法 ──
+     真实书源里大量出现 `list.size()` / `list.get(i)` / `map.size()`，
+     原先只有 `.length`，会直接抛「不支持的方法调用」。 */
+  console.log('\n[+] Java 集合风格方法（size / get / isEmpty / toArray）');
+  eq(js('[1,2,3].size()', undefined), '3', 'array.size()');
+  eq(js('[1,2,3].get(1)', undefined), '2', 'array.get(i)');
+  eq(js('[1,2,3].get(9)', undefined), '', 'array.get 越界返回 undefined');
+  eq(js('[].isEmpty()', undefined), 'true', 'array.isEmpty() 空');
+  eq(js('[1].isEmpty()', undefined), 'false', 'array.isEmpty() 非空');
+  eq(js('[1,2].toArray().join("-")', undefined), '1-2', 'array.toArray()');
+  eq(js('"ab".toArray().join("_")', undefined), 'a_b', 'string.toArray() 拆字符');
+  eq(js('new Set([1,2,3]).size()', undefined), '3', 'Set.size() 可当方法调');
+  eq(js('new Set([1,2,3]).size', undefined), '3', 'Set.size 也可当属性读');
+  eq(js('({a:1,b:2}).size()', undefined), '2', '普通对象 size() 退化为键数');
+  // source/book/chapter 的 getVariable：三个对象都要有（原来只有 source 挂了这个方法）
+  const OBJ_BIND = {
+    source: '{"bookSourceName":"测试源","bookSourceUrl":"https://x.test"}',
+    book: '{"name":"剑来","author":"烽火戏诸侯"}',
+    chapter: '{"title":"第1章","index":0}',
+  };
+  eq(jsB('typeof source.getVariable', OBJ_BIND), 'function', 'source.getVariable 存在');
+  eq(jsB('typeof book.getVariable', OBJ_BIND), 'function', 'book.getVariable 存在');
+  eq(jsB('typeof chapter.getVariable', OBJ_BIND), 'function', 'chapter.getVariable 存在');
+  // 共享变量表里没有时回退到对象自身字段
+  eq(jsB('book.getVariable("name")', OBJ_BIND), '剑来', 'book.getVariable 回退到 book.name');
+  eq(jsB('chapter.getVariable("title")', OBJ_BIND), '第1章', 'chapter.getVariable 回退到 chapter.title');
 
   report('书源解析能力对照');
 }

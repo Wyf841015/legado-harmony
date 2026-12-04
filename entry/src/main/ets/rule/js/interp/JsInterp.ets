@@ -341,14 +341,16 @@ export class JsInterp {
       if (OBJECT_BINDING_KEYS.indexOf(key) >= 0 && isJsonObjectText(value)) {
         try {
           const obj: JsValue = fromNative(JSON.parse(value) as ESObject);
-          if (key === 'source' && obj.type === JsType.OBJECT) {
-            // 上游 source 是 BookSource 对象，书源会直接调它的方法。
-            // 这里把常用方法挂成 native 函数，调用走 callSource → 共享变量表。
-            const methods: string[] = [
-              'getKey', 'put', 'get', 'getVariable', 'setVariable', 'getString'
-            ];
+          if (obj.type === JsType.OBJECT) {
+            // 上游 source/book/chapter 都是 Java 对象，书源会直接调它们的方法
+            // （`book.getVariable(k)`、`chapter.getVariable(k)` 均实测出现）。
+            // 这里把同名方法挂成 native 函数，按前缀路由到 callObjectBinding：
+            // 先查书源共享变量表（source 语义），查不到再退回该对象自身字段。
+            const methods: string[] = key === 'source'
+              ? ['getKey', 'put', 'get', 'getVariable', 'setVariable', 'getString']
+              : ['getVariable', 'setVariable', 'put', 'get', 'getString'];
             for (let i = 0; i < methods.length; i++) {
-              obj.obj.set(methods[i], JsValue.ofNative('source.' + methods[i]));
+              obj.obj.set(methods[i], JsValue.ofNative(key + '.' + methods[i]));
             }
           }
           scope.declare(key, obj);
@@ -1862,7 +1864,13 @@ export class JsInterp {
       return this.callJava(name.substring(5), args);
     }
     if (name.indexOf('source.') === 0) {
-      return this.callSource(name.substring(7), args);
+      return this.callObjectBinding('source', name.substring(7), args);
+    }
+    if (name.indexOf('book.') === 0) {
+      return this.callObjectBinding('book', name.substring(5), args);
+    }
+    if (name.indexOf('chapter.') === 0) {
+      return this.callObjectBinding('chapter', name.substring(8), args);
     }
     throw new JsEvalError(`不支持的内置函数：${name}`);
   }
@@ -1874,7 +1882,18 @@ export class JsInterp {
    * put/get/getVariable/setVariable 读写书源级变量表 —— 与 java.put/java.get 同一份，
    * 这样 searchUrl 段的 `source.put(...)` 到了 bookList 段也能 get 到。
    */
-  private callSource(method: string, args: JsValue[]): JsValue {
+  /**
+   * `source.xxx()` / `book.xxx()` / `chapter.xxx()` 的统一实现。
+   *
+   * 上游这三个都是 Java 对象，书源会直接调 `getVariable(k)` / `put(k,v)`。
+   * 本工程只有一份「书源共享变量表」（source 语义），所以：
+   *   ① `getVariable` / `get` / `getString` 先查共享表；
+   *   ② 查不到再退回**该对象自身的同名字段**（`book.name`、`chapter.title` …），
+   *      因为 `book.getVariable('name')` 这类写法在真实书源里就是取字段；
+   *   ③ `put` / `setVariable` 一律写共享表（章节级变量与书源级共用一张表，
+   *      上游是分开的，但书源实测不依赖二者隔离）。
+   */
+  private callObjectBinding(kind: string, method: string, args: JsValue[]): JsValue {
     const key: string = args.length > 0 ? toJsString(args[0]) : '';
     const vars: Map<string, string> | null = this.sharedVars;
     switch (method) {
@@ -1882,7 +1901,13 @@ export class JsInterp {
         return JsValue.ofStr(vars === null ? '' : (vars.get('@sourceKey') || ''));
       case 'get':
       case 'getVariable':
-        return JsValue.ofStr(vars === null ? '' : (vars.get(key) || ''));
+      case 'getString': {
+        const shared: string | undefined = vars === null ? undefined : vars.get(key);
+        if (shared !== undefined && shared.length > 0) {
+          return JsValue.ofStr(shared);
+        }
+        return JsValue.ofStr(this.objectField(kind, key));
+      }
       case 'put':
       case 'setVariable': {
         const value: string = args.length > 1 ? toJsString(args[1]) : '';
@@ -1891,11 +1916,26 @@ export class JsInterp {
         }
         return JsValue.ofStr(value);
       }
-      case 'getString':
-        return JsValue.ofStr(vars === null ? '' : (vars.get(key) || ''));
       default:
         return JsValue.ofStr('');
     }
+  }
+
+  /** 从当前脚本作用域取 source/book/chapter 的字段值（取不到返回空串） */
+  private objectField(kind: string, field: string): string {
+    const scope: JsScope | null = this.scriptScope;
+    if (scope === null || field.length === 0) {
+      return '';
+    }
+    if (!scope.has(kind)) {
+      return '';
+    }
+    const obj: JsValue = scope.get(kind);
+    if (obj === null || obj === undefined || obj.type !== JsType.OBJECT) {
+      return '';
+    }
+    const v: JsValue | undefined = obj.obj.get(field);
+    return v === undefined ? '' : toJsString(v);
   }
 
   /** JSON.parse / stringify */

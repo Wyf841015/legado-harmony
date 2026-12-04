@@ -34,7 +34,9 @@ const STRING_METHODS: string[] = [
   'startsWith', 'endsWith', 'slice', 'substring', 'substr', 'split', 'replace',
   'replaceAll', 'trim', 'trimStart', 'trimEnd', 'toUpperCase', 'toLowerCase',
   'toLocaleUpperCase', 'toLocaleLowerCase', 'repeat', 'padStart', 'padEnd',
-  'match', 'matchAll', 'search', 'concat', 'toString', 'valueOf', 'at', 'localeCompare'
+  'match', 'matchAll', 'search', 'concat', 'toString', 'valueOf', 'at', 'localeCompare',
+  // Kotlin `String.toCharArray()` 风格：书源里对字符串调 toArray() 取字符数组
+  'toArray'
 ];
 
 /** 方法表：数组方法 */
@@ -42,11 +44,17 @@ const ARRAY_METHODS: string[] = [
   'join', 'slice', 'concat', 'map', 'filter', 'forEach', 'reduce', 'reduceRight',
   'indexOf', 'lastIndexOf', 'includes', 'find', 'findIndex', 'some', 'every',
   'push', 'pop', 'shift', 'unshift', 'sort', 'reverse', 'flat', 'flatMap', 'fill', 'at',
-  'toString', 'keys', 'values', 'entries'
+  'toString', 'keys', 'values', 'entries',
+  // Java/Kotlin 集合风格：书源常把 result 当 ArrayList 用
+  // （`list.size()` / `list.get(i)` / `list.isEmpty()` / `list.toArray()`）
+  'size', 'toArray', 'get', 'isEmpty'
 ];
 
 /** 方法表：对象方法 */
 const OBJECT_METHODS: string[] = ['hasOwnProperty', 'toString', 'valueOf', 'propertyIsEnumerable',
+  // Java Map/Set 风格：`map.size()`。注意 new Set()/new Map() 已把 size 做成**属性**，
+  // 书源两种写法都有（`s.size` 与 `s.size()`），callObject 里两者都接受。
+  'size',
   // Date 实例（本解释器的 Date 是一个带 __ms 的普通对象，见 JsInterp.newBuiltin 的 Date 分支）
   'getTime', 'getFullYear', 'getMonth', 'getDate', 'getDay', 'getHours', 'getMinutes',
   'getSeconds', 'getMilliseconds', 'toISOString', 'toJSON',
@@ -197,6 +205,14 @@ export class JsBuiltins {
   private callString(s: string, method: string, args: JsValue[],
     invoke: JsCallbackInvoker): JsValue {
     switch (method) {
+      // Kotlin `String.toCharArray()`：书源把字符串当字符集合用
+      case 'toArray': {
+        const out: JsValue[] = [];
+        for (let i = 0; i < s.length; i++) {
+          out.push(JsValue.ofStr(s.charAt(i)));
+        }
+        return JsValue.ofArray(out);
+      }
       case 'charAt': {
         const i: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
         return JsValue.ofStr(i >= 0 && i < s.length ? s.charAt(i) : '');
@@ -570,6 +586,23 @@ export class JsBuiltins {
     invoke: JsCallbackInvoker): JsValue {
     const items: JsValue[] = receiver.arr;
     switch (method) {
+      // Java ArrayList 风格：`list.size()`。书源把 result 当 List 用时直接调方法，
+      // 本解释器只有 `.length` 属性，会报「不支持的方法调用：array.size()」。
+      case 'size':
+        return JsValue.ofNum(items.length);
+      // Java ArrayList.get(i)：越界返回 undefined（不抛错，书源普遍不判界）
+      case 'get': {
+        const idx: number = args.length > 0 ? Math.trunc(toNumber(args[0])) : 0;
+        if (!Number.isFinite(idx) || idx < 0 || idx >= items.length) {
+          return JsValue.undefined();
+        }
+        return items[idx];
+      }
+      case 'isEmpty':
+        return JsValue.ofBool(items.length === 0);
+      // Kotlin `List.toArray()` / `toTypedArray()`：返回自身内容的新数组（浅拷贝）
+      case 'toArray':
+        return JsValue.ofArray(items.slice());
       case 'join': {
         const sep: string = args.length > 0 && !args[0].isUndefined() ? toJsString(args[0]) : ',';
         return JsValue.ofStr(arrayJoin(items, sep));
@@ -1114,6 +1147,22 @@ export class JsBuiltins {
       if (out !== null) {
         return out;
       }
+    }
+    // Java Map/Set 风格：`map.size()`。new Set()/new Map() 把 size 做成了**属性**，
+    // 书源里 `s.size` 与 `s.size()` 两种写法都有，这里都要给结果。
+    if (method === 'size') {
+      const prop: JsValue | undefined = receiver.obj.get('size');
+      if (prop !== undefined && prop.type === JsType.NUMBER) {
+        return prop;
+      }
+      // 普通对象退化成 Java Map 语义：键个数（跳过 __ 开头的内部槽）
+      let n: number = 0;
+      receiver.obj.forEach((v: JsValue, k: string): void => {
+        if (!k.startsWith('__')) {
+          n += 1;
+        }
+      });
+      return JsValue.ofNum(n);
     }
     if (method === 'hasOwnProperty') {
       const key: string = args.length > 0 ? toJsString(args[0]) : '';
