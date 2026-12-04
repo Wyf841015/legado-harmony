@@ -409,6 +409,11 @@ export struct ReaderPage {
   private pageSegRanges: Array<Array<[number, number]>> = [];
   /** 朗读浮动胶囊是否显示（页面内浮层：子窗口 moveWindowTo 跨进程有延迟，拖不跟手） */
   @State private aloudFloatShown: boolean = false;
+  /** 跟随记录：上一次已跟到的朗读位置（没推进就不动界面） */
+  private aloudSyncedChapter: number = -1;
+  private aloudSyncedOffset: number = -1;
+  /** 朗读进度跟随定时器 */
+  private aloudSyncTimer: number = -1;
   /** 控制条是否展开 */
   @State private aloudPanelOpen: boolean = false;
   /** 浮动按钮拖拽偏移（相对初始右下角位置） */
@@ -635,6 +640,7 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    this.stopAloudSync();
     // 折页快照：离开阅读页必须释放（整屏 PixelMap，不 release 只能等 GC）
     this.discardSnapshot();
     // 正文图片：真正的 release 在 ReaderImageLoader.clear()（它拥有所有权）；
@@ -733,6 +739,7 @@ export struct ReaderPage {
     // 朗读在后台播着的时候回到阅读页：显示位置要跟上朗读进度，
     // 否则会停在「上次阅读处」，和耳朵听到的对不上。
     this.syncToAloudProgress();
+    this.startAloudSync();
     // 在播就保证胶囊在场。之前 show() 全项目只有一个调用点
     // （播放页 aboutToDisappear），从别的路径回来就永远不显示 ——
     // 用户看到的就是「后台在播，但胶囊不见了」。
@@ -750,10 +757,11 @@ export struct ReaderPage {
    */
   private syncToAloudProgress(): void {
     const session: ReadAloudSession | null = AloudSessionHolder.get();
-    if (session === null) {
-      return;
-    }
-    if (!AloudSessionHolder.owns(this.vm.bookUrl)) {
+    if (session === null || !AloudSessionHolder.owns(this.vm.bookUrl)) {
+      // 这本书没在朗读 → 解除门禁，阅读页自己说了算
+      this.vm.aloudChapterIndex = -1;
+      this.aloudSyncedChapter = -1;
+      this.aloudSyncedOffset = -1;
       return;
     }
     const chapter: number = session.currentChapterIndex();
@@ -761,6 +769,15 @@ export struct ReaderPage {
     if (chapter < 0 || offset < 0) {
       return;
     }
+    // 朗读章告知 ViewModel：朗读停在别的章时，阅读页退出不许用旧位置覆盖
+    this.vm.aloudChapterIndex = chapter;
+    // 朗读位置没推进 → 不动界面。否则用户手动翻页会被每 2 秒拽回朗读处，
+    // 变成"翻不动"。只有朗读真的往前走时才跟随。
+    if (chapter === this.aloudSyncedChapter && offset === this.aloudSyncedOffset) {
+      return;
+    }
+    this.aloudSyncedChapter = chapter;
+    this.aloudSyncedOffset = offset;
     if (chapter !== this.vm.chapterIndex) {
       // 跨章：走 ViewModel 的跳章 + 既有的切章收尾（内部会重新分页并定位到 durChapterPos）
       if (this.chapterTurning) {
@@ -811,6 +828,29 @@ export struct ReaderPage {
     this.aloudFloatShown = false;
     AloudSessionHolder.release().catch((): void => {
     });
+  }
+
+  /**
+   * 开/关"跟随朗读进度"的定时器。
+   *
+   * 朗读位置变化没有回调（ReadAloudListener 只有状态与错误），所以轮询。
+   * 2 秒粒度对"眼睛跟上耳朵"够用，又不至于频繁打断分页。
+   */
+  private startAloudSync(): void {
+    if (this.aloudSyncTimer >= 0) {
+      return;
+    }
+    this.aloudSyncTimer = setInterval((): void => {
+      this.syncToAloudProgress();
+      this.ensureAloudFloat();
+    }, 2000);
+  }
+
+  private stopAloudSync(): void {
+    if (this.aloudSyncTimer >= 0) {
+      clearInterval(this.aloudSyncTimer);
+      this.aloudSyncTimer = -1;
+    }
   }
 
   private ensureAloudFloat(): void {

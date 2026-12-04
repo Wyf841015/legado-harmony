@@ -953,6 +953,16 @@ export class ReadBookViewModel {
    * 覆盖了、标题还留着旧值 —— 这两列不一致就是覆盖发生的指纹。
    */
   private progressValid: boolean = false;
+  /**
+   * 朗读当前所在章（-1 = 这本书没在朗读）。
+   *
+   * 朗读和阅读共用 durChapterIndex/durChapterPos 同一组落盘字段，所以两边
+   * 必须有一个"谁说了算"。朗读是连续推进的，它写进去的位置永远是最新的；
+   * 阅读页内存里的 chapterIndex 可能还停在用户上次翻到的地方。朗读章与
+   * 阅读页章不一致时，`saveProgress` 必须放弃写入，否则一退出阅读页就把
+   * 朗读刚存好的进度覆盖回去了。
+   */
+  aloudChapterIndex: number = -1;
 
   private resetAll(): void {
     this.progressValid = false;
@@ -2097,6 +2107,10 @@ export class ReadBookViewModel {
     if (!this.progressValid) {
       return;
     }
+    // 朗读正停在别的章 → 真实阅读位置以朗读为准，这里存会把它覆盖掉
+    if (this.aloudChapterIndex >= 0 && this.aloudChapterIndex !== this.chapterIndex) {
+      return;
+    }
     const now: number = Date.now();
     if (!force && now - this.lastSaveTime < PROGRESS_AUTOSAVE_MS) {
       return;
@@ -2114,6 +2128,35 @@ export class ReadBookViewModel {
     await repo.updateReadProgress(book.bookUrl, this.chapterIndex, this.durChapterPos, now);
     if (titleChanged) {
       await repo.updateBook(book);
+    }
+  }
+
+  /**
+   * 朗读进度落盘。
+   *
+   * 与阅读进度共用 `durChapterIndex` / `durChapterPos` —— 同一本书的"读到哪"
+   * 只有一个位置，朗读和阅读不该各存一份。落盘走 `updateReadAloudProgress`
+   * （顺带把 durChapterTitle 一起更新，阅读进度那条链路不写标题）。
+   *
+   * 不修改 `this.chapterIndex` / `this.durChapterPos`：阅读页的内存态由它自己
+   * 的翻页流程维护，跨章的情况由阅读页决定要不要真跳过去。
+   */
+  async saveAloudProgress(chapterIndex: number, charOffset: number, chapterTitle: string): Promise<void> {
+    const book = this.book;
+    if (book === null || chapterIndex < 0 || charOffset < 0) {
+      return;
+    }
+    if (this.chapterCount > 0 && chapterIndex >= this.chapterCount) {
+      return;
+    }
+    const now: number = Date.now();
+    const repo: BookRepository = this.requireBookRepo();
+    try {
+      await repo.updateReadAloudProgress(this.bookUrl, chapterIndex, charOffset, chapterTitle, now);
+      this.lastReadTime = now;
+    } catch (raw) {
+      // 存盘失败不影响播放，但不能静默：写一条提示便于用户/日志定位
+      this.noticeText = '朗读进度保存失败：' + reasonOf(raw);
     }
   }
 

@@ -16,6 +16,8 @@
  */
 
 import { BookChapter } from '../core/BookChapter';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookDao } from '../data/dao/BookDao';
 import { ReadBookViewModel } from '../viewmodel/ReadBookViewModel';
 import {
   ReadAloudChapter,
@@ -34,7 +36,6 @@ import {
   AudioDownloadService, AudioDownloadResult, ChapterAudioProgress, ReadAloudAudioDownloadDao
 } from '../data/dao/ReadAloudAudioDownloadDao';
 import { relationalStore } from '@kit.ArkData';
-import { DbProvider } from '../data/db/DbProvider';
 import { TtsEngineStore } from './TtsEngineStore';
 import { TtsEngineConfig } from './TtsEngineStore';
 import { TtsEngineKind } from '../readaloud/TtsEngine';
@@ -356,6 +357,17 @@ export class ReadAloudSession {
   /** 页面可挂：段内进度变化 */
   onAudioProgress: (ratio: number) => void = (ratio: number) => {
   };
+
+  /**
+   * 页面可挂：朗读位置变化（用于落盘）。
+   *
+   * 为什么放在会话里定时推、而不是等页面来取：朗读会在后台继续，页面可能
+   * 早就没了（返回书籍 / 切到别的 app）。存盘不能依赖页面存活。
+   */
+  progressSink: ((chapterIndex: number, charOffset: number, chapterTitle: string) => void) | null = null;
+  private progressTimer: number = -1;
+  private persistedChapter: number = -1;
+  private persistedOffset: number = -1;
 
   /**
    * @param listener 页面回调桥
@@ -793,11 +805,75 @@ export class ReadAloudSession {
     return this.released;
   }
 
+  /** 开始定时落盘（start/startAt 之后调用；重复调用无副作用） */
+  private startProgressPersist(): void {
+    if (this.progressTimer >= 0) {
+      return;
+    }
+    this.progressTimer = setInterval((): void => {
+      this.flushProgress();
+    }, 3000);
+  }
+
+  /**
+   * 把当前位置落盘，并通知页面（位置没变则不做事，避免每 3 秒白写一次库）。
+   *
+   * 落盘由**会话自己**完成，不走页面回调：朗读在后台继续时页面可能早就销毁了
+   * （返回书籍、切到别的 app），存盘不能依赖页面存活。
+   * `progressSink` 只用于页面侧联动（比如阅读页跟着翻页）。
+   */
+  private flushProgress(): void {
+    const chapter: number = this.currentChapterIndex();
+    const offset: number = this.currentCharOffset();
+    if (chapter < 0 || offset < 0) {
+      return;
+    }
+    if (chapter === this.persistedChapter && offset === this.persistedOffset) {
+      return;
+    }
+    this.persistedChapter = chapter;
+    this.persistedOffset = offset;
+    const title: string = this.position().chapterTitle;
+    this.persistProgress(chapter, offset, title);
+    const sink: ((chapterIndex: number, charOffset: number, chapterTitle: string) => void) | null =
+      this.progressSink;
+    if (sink !== null) {
+      sink(chapter, offset, title);
+    }
+  }
+
+  /**
+   * 写库。走 BookDao 而不是 ViewModel：ViewModel 是页面级对象，页面销毁后
+   * 它未必还能用，而后台播放恰恰是页面已经不在的时候。
+   */
+  private persistProgress(chapter: number, offset: number, title: string): void {
+    const url: string = this.bookUrl;
+    if (url.length === 0) {
+      return;
+    }
+    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      return new BookDao(store).upReadAloudProgress(url, chapter, offset, title, Date.now());
+    }).catch((raw: ESObject): void => {
+      // 存盘失败不该打断朗读，但必须留痕，否则「进度不保存」无从排查
+      console.warn('[Aloud] 朗读进度保存失败 ' + url + ': ' + `${raw}`);
+    });
+  }
+
+  private stopProgressPersist(): void {
+    if (this.progressTimer >= 0) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = -1;
+    }
+  }
+
   async release(): Promise<void> {
     if (this.released) {
       return;
     }
     this.released = true;
+    // 释放前把最后位置推一次 —— 不然「听到哪」会丢掉最后这几秒的推进
+    this.flushProgress();
+    this.stopProgressPersist();
     const ctrl: ReadAloudController | null = this.controller;
     if (ctrl !== null) {
       ctrl.stop();
@@ -829,6 +905,9 @@ export class ReadAloudSession {
     // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）
     ctrl.setSpeakVoice((raw: string): string => this.voiceFor(raw));
     this.controller = ctrl;
+    // 控制器就绪 → 开始定时把位置推给页面落盘（后台播放时页面可能已销毁，
+    // 存盘不能依赖页面存活；startProgressPersist 幂等）
+    this.startProgressPersist();
     return ctrl;
   }
 
