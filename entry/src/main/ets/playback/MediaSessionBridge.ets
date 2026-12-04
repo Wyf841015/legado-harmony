@@ -258,10 +258,16 @@ export class MediaSessionBridge {
       // 声明是音频类内容，媒体中心据此选卡片样式
       avQueueName: bookTitle
     };
-    // 封面：实况窗/锁屏卡片左侧那张图。系统只认 PixelMap 或本地 URI，
-    // 网络 http 地址传进去不会加载，所以调用方负责先解成 PixelMap。
+    // 封面：实况窗/锁屏卡片左侧那张图。
+    //
+    // 系统只认 PixelMap 或本地 URI，**传 http 地址不会去拉**，所以调用方
+    // 负责先解成 PixelMap。
+    // 两个字段都填：不同卡片形态取的不一样（媒体中心用 mediaImage，
+    // 队列/播放列表形态用 avQueueImage），只填一个会出现「有的地方有图
+    // 有的地方没有」。
     if (cover !== undefined && cover !== null) {
       metadata.mediaImage = cover;
+      metadata.avQueueImage = cover;
     }
     try {
       await session.setAVMetadata(metadata);
@@ -365,6 +371,9 @@ export class MediaSessionBridge {
             const src: image.ImageSource = image.createImageSource(body);
             pixelMap = await src.createPixelMap();
             src.release();
+          } else {
+            // 防盗链/404 都会走到这里：封面不显示时先看这条
+            console.warn('[MediaSession] 封面下载失败 code=' + response.responseCode);
           }
         } finally {
           request.destroy();
@@ -376,6 +385,7 @@ export class MediaSessionBridge {
     }
     this.coverCacheUrl = coverUrl;
     this.coverCache = pixelMap;
+    console.info('[MediaSession] cover ' + (pixelMap !== null ? 'ok' : 'null') + ' <- ' + coverUrl);
     return pixelMap;
   }
 
