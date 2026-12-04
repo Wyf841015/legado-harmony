@@ -93,7 +93,6 @@ const CONTROL_BUTTON_SIZE: number = 52;
 /** 书封宽高比（宽/高）：3:4 规格 */
 const COVER_ASPECT: number = 0.72;
 const CONTROL_BUTTON_MAIN_SIZE: number = 64;
-const PROGRESS_HEIGHT: number = 6;
 const CHIP_RADIUS: number = 999;
 const CHIP_PADDING_H: number = 10;
 const SEGMENT_ROW_RADIUS: number = 8;
@@ -1549,13 +1548,17 @@ export struct ReadAloudPage {
         // 播放器主区：封面 → 章节 → 进度 → 传输控制 → 辅助
         this.coverHero()
         this.chapterInfo()
+        // 语速/音量提到内容上方：调这两个是听书时最高频的操作，
+        // 埋在分段列表下面要滚半天才够得到。
+        this.speedVolumeSection()
         this.progressSection()
         this.transportBar()
         this.auxBar()
         // 以下是信息/配置区，往下滚才见，不抢首屏
         this.nowPlayingCard()
-        this.speedVolumeSection()
-        this.segmentList()
+        // 全文分段列表按需求隐藏：108 段全铺出来把页面拉得很长，
+        // 定位用上面的滑块就够。需要时把下面这行取消注释即可恢复。
+        // this.segmentList()
         this.audioDownloadCard()
         this.engineSection()
         if (this.errorText.length > 0) {
@@ -1625,6 +1628,13 @@ export struct ReadAloudPage {
 
   /* ── 段进度条 + 段定位 ── */
   @Builder
+  /**
+   * 进度 + 定位（合并成一个滑块）。
+   *
+   * 原来这里是三样东西在表达同一件事：进度文字、独立 Progress 条、「定位到段」滑块。
+   * 现在并成一个可拖拽滑块 —— 轨道本身就是播放进度，拖它就是定位，
+   * 上方只留一行文字读数。少占一档高度，也不会出现「进度条和滑块位置对不上」。
+   */
   progressSection() {
     Column() {
       Row() {
@@ -1638,17 +1648,10 @@ export struct ReadAloudPage {
       }
       .width('100%')
 
-      Progress({ value: this.segmentPercent, total: 100, type: ProgressType.Linear })
-        .width('100%')
-        .height(PROGRESS_HEIGHT)
-        .color(this.colors.primary)
-        .backgroundColor(this.colors.surfaceVariant)
-        .borderRadius(PROGRESS_HEIGHT / 2)
-        .margin({ top: 6 })
-
       AppSlider({
         value: $seekValue,
-        title: '定位到段',
+        // 标题置空：读数已经在上面那行，没必要再画一遍「定位到段」
+        title: '',
         min: 1,
         max: this.seekMax(),
         step: 1,
@@ -1662,7 +1665,7 @@ export struct ReadAloudPage {
         },
       })
         .width('100%')
-        .margin({ top: 4 })
+        .margin({ top: 2 })
     }
     .width('100%')
   }
