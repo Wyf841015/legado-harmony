@@ -1226,14 +1226,15 @@ export struct ReadAloudPage {
         this.openBookForRead();
       })
 
-      Blank()
-
+      // 中间状态用 layoutWeight 撑开，不用两个 Blank ——
+      // Blank 会平分剩余空间，两侧元素窄的时候会被按到接近 0 宽
       Text(this.chapterNumber + ' · ' + ReadAloudText.stateLabel(this.stateValue))
         .fontSize(META_FONT_SIZE)
         .fontColor(this.secondaryTextColor())
         .maxLines(1)
-
-      Blank()
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
 
       // 右上角：语音引擎入口。直接显示当前用哪个引擎，点进去管理。
       Row({ space: 2 }) {
@@ -1256,7 +1257,21 @@ export struct ReadAloudPage {
     .width('100%')
     .height(MD3_TOUCH_TARGET_MIN + 8)
     .padding({ left: 8, right: 8 })
+    // 沉浸模式（hideTitleBar(true)）下内容会顶到状态栏下面，
+    // 顶栏不让开就会被系统状态栏盖住 —— 表现是「顶栏那块位置全是白的，图标和文字都不见」。
+    .margin({ top: this.topInsetVp() })
     .alignItems(VerticalAlign.Center)
+  }
+
+  /**
+   * 顶部系统状态栏高度（vp）。
+   *
+   * EntryAbility 启动时已把 `statusBarHeightVp` 写进 AppStorage，一直没人用 ——
+   * 自绘顶栏的页面需要它来避开状态栏。拿不到时退回 0（不偏移，不会把内容顶出屏幕）。
+   */
+  private topInsetVp(): number {
+    const h: number | undefined = AppStorage.get<number>('statusBarHeightVp');
+    return h !== undefined && h > 0 ? h : 0;
   }
 
   /**
