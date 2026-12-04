@@ -1337,6 +1337,20 @@ struct SettingsPage {
     return Number.MAX_SAFE_INTEGER;
   }
 
+  /**
+   * 返回键：逐层关闭自绘弹窗，都关完了才交还系统。
+   *
+   * 自绘 Overlay 不进系统弹窗栈，不拦截的话按返回会直接退出当前页，
+   * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
+   */
+  onBackPress(): boolean {
+    if (this.showResetConfirm) {
+      this.showResetConfirm = false;
+      return true;
+    }
+    return false;
+  }
+
   build() {
     Navigation() {
     Stack() {
