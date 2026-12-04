@@ -32,9 +32,17 @@ const TAG: string = 'AloudFloatWindow';
 
 /** 子窗口名（同进程唯一） */
 const FLOAT_WIN_NAME: string = 'aloud_float_win';
-/** 胶囊尺寸（vp） */
-const FLOAT_WIDTH_VP: number = 168;
-const FLOAT_HEIGHT_VP: number = 56;
+/** 胶囊本体尺寸（vp） */
+const CAPSULE_WIDTH_VP: number = 168;
+const CAPSULE_HEIGHT_VP: number = 56;
+/**
+ * 阴影留白（vp）。窗口必须比胶囊大一圈，否则胶囊的 shadow 会被窗口边界
+ * 直接裁掉 —— 看起来就是「贴纸边缘被切平」，不像阅读页底栏那样浮起来。
+ */
+const SHADOW_PAD_VP: number = 10;
+/** 子窗口尺寸 = 胶囊 + 两侧阴影留白 */
+const FLOAT_WIDTH_VP: number = CAPSULE_WIDTH_VP + SHADOW_PAD_VP * 2;
+const FLOAT_HEIGHT_VP: number = CAPSULE_HEIGHT_VP + SHADOW_PAD_VP * 2;
 /** 距屏幕右侧 / 底部的边距（vp） */
 const FLOAT_MARGIN_VP: number = 16;
 
@@ -85,6 +93,11 @@ export class AloudFloatWindow {
       if (AloudFloatWindow.win === null) {
         const sub: window.Window = await stage.createSubWindow(FLOAT_WIN_NAME);
         AloudFloatWindow.win = sub;
+        // ⚠ 必须把窗口背景设成全透明。
+        // 子窗口默认带白色背景，于是胶囊圆角之外全是白的 —— 用户看到的就是
+        // 「一个白色长方形上面加个椭圆」。阅读页底栏那种悬浮观感，前提是
+        // 窗口本身透明，只有胶囊自己画底色。
+        await sub.setWindowBackgroundColor('#00000000');
         await sub.setUIContent('pages/AloudFloatPage');
         // 不抢焦点：否则阅读页翻页/输入时焦点被拽走
         await sub.setWindowFocusable(false);

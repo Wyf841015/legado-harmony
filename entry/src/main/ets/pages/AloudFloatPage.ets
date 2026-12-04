@@ -23,6 +23,11 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 封面缩略图直径（vp） */
 const COVER_SIZE: number = 40;
+/** 胶囊本体尺寸（vp）—— 与 AloudFloatWindow 的 CAPSULE_* 对应 */
+const CAPSULE_W: number = 168;
+const CAPSULE_H: number = 56;
+/** 阴影留白：窗口比胶囊大一圈，居中后四周留白给 shadow */
+const SHADOW_PAD: number = 10;
 /** 热区（无障碍底线 44vp 太高，这里胶囊本身就 56 高，够用） */
 const BTN_SIZE: number = 40;
 
@@ -113,6 +118,13 @@ struct AloudFloatPage {
     .height('100%')
     .padding({ left: 2, right: 2 })
     .alignItems(VerticalAlign.Center)
+    .width(CAPSULE_W)
+    .height(CAPSULE_H)
+    // 精确定位到窗口内 (SHADOW_PAD, SHADOW_PAD)：
+    // 窗口比胶囊大 SHADOW_PAD*2，四周的留白是给 shadow 的（否则被窗口裁掉）。
+    // 用 position 而不是 margin —— 页面根容器的默认对齐不可靠，居中与否取决于
+    // 外层隐式容器，position 是确定的。
+    .position({ x: SHADOW_PAD, y: SHADOW_PAD })
     .backgroundColor(this.barBackground())
     // 999（全圆）而不是 28：圆角阶梯只允许 0/4/8/16/20/32/999，
     // 胶囊本来就该是全圆两端，用全圆既合规又是想要的效果
