@@ -250,26 +250,34 @@ struct DictRulePage {
             this.batchBar()
           }
 
-          Scroll() {
-            Column() {
-              if (this.vm.isEmpty) {
+          // List 而非 Scroll+Column：ListView 会回收划出屏幕的子节点，
+          // Scroll+ForEach 是全部创建、一个都不回收（字典规则攒到几百条就明显卡）。
+          List() {
+            if (this.vm.isEmpty) {
+              ListItem() {
                 this.emptyView()
-              } else {
-                ForEach(this.vm.rows, (rule: DictRule, index: number) => {
-                  this.ruleCard(rule, index)
-                }, (rule: DictRule) =>
-                  `${rule.name}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.urlRule}`
-                  + `-${rule.showRule}-${rule.enabled ? 1 : 0}`)
               }
-              Blank().height(HMOS_GAP_SECTION)
+              .accessibilityGroup(true)
+            } else {
+              ForEach(this.vm.rows, (rule: DictRule, index: number) => {
+                ListItem() {
+                  this.ruleCard(rule, index)
+                }
+              }, (rule: DictRule) =>
+                `${rule.name}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.urlRule}`
+                + `-${rule.showRule}-${rule.enabled ? 1 : 0}`)
             }
-            .width('100%')
-            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+            ListItem() {
+              Row()
+                .width('100%')
+                .height(HMOS_GAP_SECTION)
+            }
+            .accessibilityLevel('no')
           }
           .layoutWeight(1)
           .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
           .scrollBar(BarState.Off)
-          .align(Alignment.Top)
         }
         .width('100%')
         .height('100%')

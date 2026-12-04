@@ -256,26 +256,35 @@ struct ReplaceRulePage {
             this.batchBar()
           }
 
-          Scroll() {
-            Column() {
+          // List 而非 Scroll+Column：ListView 回收划出屏幕的节点，
+          // Scroll+ForEach 是全量创建、一个不回收（长列表会卡）。
+          List() {
               if (this.vm.isEmpty) {
-                this.emptyView()
+                ListItem() {
+                  this.emptyView()
+                }
+                .accessibilityGroup(true)
               } else {
                 ForEach(this.vm.rows, (rule: ReplaceRuleRow, index: number) => {
-                  this.ruleCard(rule, index)
+                  ListItem() {
+                    this.ruleCard(rule, index)
+                  }
                 }, (rule: ReplaceRuleRow) =>
                   `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.name}-${rule.group}`
                   + `-${rule.pattern}-${rule.replacement}-${rule.isEnabled ? 1 : 0}`)
               }
-              Blank().height(HMOS_GAP_SECTION)
-            }
+              ListItem() {
+                Row()
+                  .width('100%')
+                  .height(HMOS_GAP_SECTION)
+              }
+              .accessibilityLevel('no')
             .width('100%')
-            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
           }
           .layoutWeight(1)
           .width('100%')
           .scrollBar(BarState.Off)
-          .align(Alignment.Top)
         }
         .width('100%')
         .height('100%')
