@@ -46,14 +46,6 @@ struct AloudFloatPage {
   @StorageLink('aloudFloatCover') private cover: string = '';
   /** 书名（只取首字做占位） */
   @StorageLink('aloudFloatBook') private bookName: string = '';
-  /** 拖动起点：窗口左上角（px）+ 手指按下时的屏幕坐标（vp） */
-  private dragStartX: number = 0;
-  private dragStartY: number = 0;
-  private fingerStartX: number = 0;
-  /** 最后一次手指坐标（诊断用） */
-  private fingerEndX: number = 0;
-  private fingerEndY: number = 0;
-  private fingerStartY: number = 0;
 
   build() {
     Row({ space: 4 }) {
@@ -132,46 +124,15 @@ struct AloudFloatPage {
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
     .shadow({ radius: 18, color: this.shadowColor(), offsetX: 0, offsetY: 4 })
     .gesture(
-      PanGesture({ fingers: 1, distance: 6 })
-        .onActionStart((event: GestureEvent): void => {
-          this.dragStartX = AloudFloatWindow.currentX();
-          this.dragStartY = AloudFloatWindow.currentY();
-          // ⚠ 必须记手指的**屏幕绝对坐标**，不能用 event.offsetX/offsetY。
-          // offsetX 是相对「手势起点在组件内」的位移，而这个组件所在的窗口
-          // 本身正在被我们移动 —— 组件跟着走、offset 又被重新计算，形成反馈回路，
-          // 表现就是「胶囊跟不上手、越拖越偏」。手指的 globalX/globalY 不受窗口
-          // 移动影响，用它算出来的位移才和手一致。
-          const fingers: FingerInfo[] = event.fingerList;
-          if (fingers.length > 0) {
-            this.fingerStartX = fingers[0].globalX;
-            this.fingerStartY = fingers[0].globalY;
-          }
-        })
-        .onActionUpdate((event: GestureEvent): void => {
-          const fingers: FingerInfo[] = event.fingerList;
-          if (fingers.length === 0) {
-            return;
-          }
-          // 新位置 = 窗口起点 + (当前手指屏幕坐标 − 按下时手指屏幕坐标)
-          this.fingerEndX = fingers[0].globalX;
-          this.fingerEndY = fingers[0].globalY;
-          AloudFloatWindow.moveTo(
-            this.dragStartX + AloudFloatWindow.vpToPx(fingers[0].globalX - this.fingerStartX),
-            this.dragStartY + AloudFloatWindow.vpToPx(fingers[0].globalY - this.fingerStartY)
-          );
+      // 拖动交给系统：startMoving 由窗口系统直接跟着手指移动整个子窗口。
+      // 手动坐标换算在这里没有任何可靠依据（globalX 单位不明、offsetX 在被
+      // 拖动的窗口里会自我反馈），所以不做自己算位移这件事。
+      PanGesture({ fingers: 1, distance: 4 })
+        .onActionStart((): void => {
+          AloudFloatWindow.startMoving();
         })
         .onActionEnd((): void => {
-          // 拖动结束才落盘：手势过程中每次 update 都写会疯狂打盘
-          // 顺带打一条汇总：用来核对 globalX 的真实单位/坐标系。
-          // 手在屏幕上移动的**物理距离**（px）应该 ≈ 窗口位移（px），
-          // 两边对不上就说明 globalX 不是我以为的 vp。
-          hilog.info(DOMAIN, TAG,
-            'drag end: finger vp Δ=(%{public}f, %{public}f) density=%{public}f window px Δ=(%{public}f, %{public}f)',
-            this.fingerEndX - this.fingerStartX,
-            this.fingerEndY - this.fingerStartY,
-            AloudFloatWindow.currentDensity(),
-            AloudFloatWindow.currentX() - this.dragStartX,
-            AloudFloatWindow.currentY() - this.dragStartY);
+          // 系统挪完后把位置落盘（下次 show 回到这里）
           AloudFloatWindow.savePosition(getContext(this));
         })
     )

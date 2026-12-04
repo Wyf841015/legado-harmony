@@ -228,6 +228,12 @@ export class AloudFloatWindow {
   /** 记住当前位置（拖动结束时调，不要在手势过程中调 —— 会疯狂写盘） */
   static async savePosition(ctx: common.Context): Promise<void> {
     try {
+      // 系统拖动（startMoving）之后 posX/posY 不会自己更新，
+      // 落盘前必须先从窗口读回真实位置，否则记住的还是拖动前的位置。
+      const live: window.Window | null = AloudFloatWindow.win;
+      if (live !== null) {
+        AloudFloatWindow.syncPositionFromWindow(live);
+      }
       const store: preferences.Preferences = await preferences.getPreferences(ctx, AloudFloatWindow.PREF_NAME);
       await store.put(AloudFloatWindow.KEY_X, AloudFloatWindow.posX);
       await store.put(AloudFloatWindow.KEY_Y, AloudFloatWindow.posY);
@@ -250,6 +256,39 @@ export class AloudFloatWindow {
   }
 
   /** vp → px */
+  /**
+   * 让**系统**接管窗口拖动。
+   *
+   * 手动算坐标这条路走不通：`FingerInfo.globalX` 的真实单位/坐标系没法从
+   * 文档确认（vp？px？相对窗口？），实测拖动不跟手；而 `event.offsetX` 在
+   * 被拖动的窗口里同样不可靠。`startMoving()` 是窗口系统提供的原生拖动，
+   * 由系统自己跟着手指走 —— 不存在坐标系换算，也不可能有反馈回路。
+   *
+   * 只对子窗口有效，且必须在触摸事件里调用。
+   */
+  static startMoving(): void {
+    const win: window.Window | null = AloudFloatWindow.win;
+    if (win === null) {
+      return;
+    }
+    win.startMoving().then((): void => {
+      // 拖动结束后系统已经把窗口挪好了，把最终位置记下来
+      AloudFloatWindow.syncPositionFromWindow(win);
+    }).catch((raw: ESObject): void => {
+      hilog.error(DOMAIN, TAG, 'startMoving failed: %{public}s', JSON.stringify(raw));
+    });
+  }
+
+  /** 拖动/系统移动后，把窗口真实位置同步到静态字段（供下次 show 与记忆使用） */
+  private static syncPositionFromWindow(win: window.Window): void {
+    try {
+      const rect: window.Rect = win.getWindowProperties().windowRect;
+      AloudFloatWindow.posX = rect.left;
+      AloudFloatWindow.posY = rect.top;
+    } catch (e) {
+    }
+  }
+
   /** 当前屏幕像素密度（诊断/换算用） */
   static currentDensity(): number {
     return AloudFloatWindow.density;
