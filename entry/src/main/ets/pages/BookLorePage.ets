@@ -343,6 +343,7 @@ struct BookLorePage {
     .borderRadius(HMOS_RADIUS_TAG)
     .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
     .enabled(!this.extracting)
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
     .onClick((): void => {
       this.runExtract();
     })

@@ -644,6 +644,7 @@ struct ImportLocalPage {
       .borderRadius(HMOS_RADIUS_BUTTON)
       .backgroundColor(this.colors.primary)
       .margin({ top: HMOS_GAP_CARD })
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.save();
       })

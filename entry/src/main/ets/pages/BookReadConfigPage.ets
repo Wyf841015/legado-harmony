@@ -26,8 +26,10 @@ import { ReadConfig, READ_CONFIG_UNSET, PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_
   PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX } from '../core/ReadConfig';
 import { BookDao } from '../data/dao/BookDao';
 import { DbProvider } from '../data/db/DbProvider';
-import { ToastHelper } from '../ui/ToastHelper';
+import { ToastHelper } from '../ui/ToastHelper';
+
 import { HIcon } from '../ui/HarmonyIcon';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
@@ -127,6 +129,7 @@ struct BookReadConfigPage {
       .height(CIRCLE_BTN_SIZE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .accessibilityDescription('返回')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         router.back();
       })
@@ -161,6 +164,9 @@ struct BookReadConfigPage {
     .width('100%')
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
     .alignItems(VerticalAlign.Center)
+    // 沉浸光感（HarmonyOS 7）：顶栏 ULTRA_THIN + 兜底底色（材质生效时底色被忽略）
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   /** 分组标题 */

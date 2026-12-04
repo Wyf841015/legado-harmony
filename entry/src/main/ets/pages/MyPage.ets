@@ -22,11 +22,10 @@ import { AppListItem } from '../ui/ListItem';
 import { ToastHelper } from '../ui/ToastHelper';
 import { WebServiceManager } from '../service/WebServiceManager';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_GAP_TEXT_V, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_FONT_BODY_L
-} from '../theme/HmosTokens';
+import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_GAP_TEXT_V, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
+  HMOS_RADIUS_CARD, HMOS_SCRIM_BASE, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -437,7 +436,7 @@ export struct MyPage {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor(Md3ColorScheme.withAlpha(0xFF000000, 0.6))
+        .backgroundColor(Md3ColorScheme.withAlpha(HMOS_SCRIM_BASE, 0.6))
         .onClick((): void => {
           this.closeSponsor();
         })

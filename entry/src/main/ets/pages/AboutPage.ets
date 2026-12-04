@@ -22,8 +22,10 @@ import { flush, logDir } from '../service/AppLogger';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT,
-  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_SCRIM_BASE,
+  HMOS_SCRIM_TEXT_PRIMARY, HMOS_SCRIM_TEXT_SECONDARY, HMOS_SCRIM_TEXT_TERTIARY,
+  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -426,7 +428,7 @@ struct AboutPage {
         Text(`${this.sponsorName(this.sponsorQr)}扫码赞助`)
           .fontSize(HMOS_FONT_TITLE_S)
           .fontWeight(FontWeight.Bold)
-          .fontColor(0xFFFFFFFF)
+          .fontColor(HMOS_SCRIM_TEXT_PRIMARY)
         Image(this.sponsorImage(this.sponsorQr))
           .width(SPONSOR_QR_WIDTH)
           .interpolation(ImageInterpolation.High)
@@ -434,18 +436,18 @@ struct AboutPage {
           .margin({ top: 20 })
         Text('长按二维码识别，或截图后用对应 App 扫码')
           .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(0xCCFFFFFF)
+          .fontColor(HMOS_SCRIM_TEXT_SECONDARY)
           .margin({ top: 16 })
         Text('点击任意处关闭')
           .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(0x99FFFFFF)
+          .fontColor(HMOS_SCRIM_TEXT_TERTIARY)
           .margin({ top: 6 })
       }
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
-      .backgroundColor(Md3ColorScheme.withAlpha(0xFF000000, SPONSOR_SCRIM))
+      .backgroundColor(Md3ColorScheme.withAlpha(HMOS_SCRIM_BASE, SPONSOR_SCRIM))
       .onClick((): void => {
         this.closeSponsor();
       })

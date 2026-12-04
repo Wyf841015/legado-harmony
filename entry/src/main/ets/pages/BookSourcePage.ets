@@ -885,11 +885,59 @@ struct BookSourcePage {
     });
   }
 
+  /**
+   * 导出书源：先让用户选保存位置，再写进去。
+   *
+   * 旧实现把 JSON 写到 `defaultJsonPath()`（应用沙箱 filesDir/bookSource/），
+   * 用户在文件管理器里根本看不到那个目录 —— 只能手输路径，而路径是沙箱内部路径，
+   * 输了也访问不到。改走 DocumentViewPicker：系统文件选择器，落点用户自己定。
+   *
+   * 这里用 fs.openSync(uri) 直写而不是 FileUtils.writeTextAtomic(path)：
+   * picker 给的是 `file://docs/...` URI，不是沙箱绝对路径，原子写那套
+   * （先 .tmp 再 rename）在 URI 上不成立。
+   */
   private doExport(): void {
-    const task: Promise<SourceExportOutcome> = this.vm.exportToFile(this.vm.exportPath);
-    task.then((outcome: SourceExportOutcome): void => {
-      ToastHelper.long(outcome.summaryText());
+    if (this.vm.exportBusy) {
+      return;
+    }
+    const targets: number = this.vm.selectedCount > 0
+      ? this.vm.selectedCount : this.vm.sources.length;
+    if (targets === 0) {
+      ToastHelper.short('没有可导出的书源');
+      return;
+    }
+    let json: string = '';
+    try {
+      json = this.vm.exportJsonText();
+    } catch (raw) {
+      this.reportError(raw);
+      return;
+    }
+    if (json.length === 0) {
+      ToastHelper.short('没有可导出的书源');
+      return;
+    }
+    this.vm.exportBusy = true;
+    const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    opts.newFileNames = [`bookSource_${Date.now()}.json`];
+    const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    pickerInst.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        this.vm.exportBusy = false;
+        return;                       // 用户取消了选择，不是错误
+      }
+      const file: fs.File = fs.openSync(uris[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, json);
+      } finally {
+        fs.closeSync(file);
+      }
+      this.vm.exportBusy = false;
+      this.vm.exportSummaryText = `已导出 ${targets} 个书源（${json.length} 字符）`;
+      ToastHelper.long(this.vm.exportSummaryText);
     }).catch((raw: ESObject): void => {
+      this.vm.exportBusy = false;
       this.reportError(raw);
     });
   }
@@ -1998,7 +2046,7 @@ struct BookSourcePage {
                   .fontSize(CHIP_FONT_SIZE)
                   .fontColor(this.colors.onSurface)
                   .width('100%')
-                  .padding({ top: 3, bottom: 3 })
+                  .padding({ top: 4, bottom: 4 })
               })
               if (this.vm.onlineCheckLines.length === 0) {
                 Text('尚未体检，或没有可体检的书源')
@@ -2340,16 +2388,13 @@ struct BookSourcePage {
           .width('100%')
           .margin({ bottom: 8 })
 
-        TextInput({ text: this.vm.exportPath, placeholder: '导出 JSON 的保存路径' })
-          .fontSize(ROW_META_FONT_SIZE)
-          .height(MD3_TOUCH_TARGET_MIN)
+        Text('点「导出到文件」后会弹出系统文件选择器，保存位置由你自己定')
+          .fontSize(CHIP_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .backgroundColor(this.colors.surfaceVariant)
-          .fontColor(this.colors.onSurface)
-          .placeholderColor(this.secondaryTextColor())
           .borderRadius(MD3_RADIUS_MEDIUM)
-          .onChange((value: string) => {
-            this.vm.setExportPath(value);
-          })
 
         Text(this.vm.exportSummaryText.length > 0 ? this.vm.exportSummaryText
           : '导出的 JSON 与 legado bookSource.json 同构，可直接互相导入')
@@ -2370,7 +2415,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.previewExport();
             })
-          Text(this.vm.exportBusy ? '导出中…' : '写文件')
+          Text(this.vm.exportBusy ? '导出中…' : '导出到文件')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onPrimary)
             .height(MD3_TOUCH_TARGET_MIN)

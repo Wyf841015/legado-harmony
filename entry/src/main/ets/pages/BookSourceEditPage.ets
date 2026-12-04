@@ -19,7 +19,8 @@
  */
 import { router } from '@kit.ArkUI';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_SCRIM_BASE, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+
 import { relationalStore } from '@kit.ArkData';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
   BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO, createBookSource } from '../core/BookSource';
@@ -405,7 +406,7 @@ struct BookSourceEditPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(0x33000000)
+    .backgroundColor(Md3ColorScheme.withAlpha(HMOS_SCRIM_BASE, 0.2))
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
     .onClick((): void => { this.showVarEditor = false; })

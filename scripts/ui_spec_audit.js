@@ -153,6 +153,7 @@ const HEXNUM_RE = /0x[0-9A-Fa-f]{8}\b/g;
  * 规范禁止的是「组件样式里写死颜色」，不是「调色板表里不能有颜色值」。
  */
 const PALETTE_FILES = [
+  'MarkingSheet.ets',               // 划线颜色预设色板（用户可选 8 色）
   'CustomThemePage.ets',            // 自定义主题预设色板
   'HighlightGroupRulePage.ets',     // 高亮分组预设色板
   'CastCapsuleStylePage.ets',       // 朗读气泡样式预览

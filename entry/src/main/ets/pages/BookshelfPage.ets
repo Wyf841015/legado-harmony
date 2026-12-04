@@ -47,6 +47,8 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
 } from '../theme/HmosTokens';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 /* 单本书长按菜单的动作序号（@Builder 不能收函数，靠序号分派） */
@@ -678,6 +680,50 @@ export struct BookshelfPage {
     }
     this.bookListJson = BookshelfIO.serialize(books);
     this.showBookListExport = true;
+  }
+
+  /**
+   * 书单导出到文件：弹系统文件选择器，位置由用户定。
+   *
+   * 原来只有「浮层里显示 JSON 文本 + 长按复制」一条路 —— 书架几百本书时
+   * JSON 有几十万字符，长按复制基本没法用，也存不到用户能找到的地方。
+   */
+  private exportBookshelfToFile(): void {
+    const books = this.vm.allVisibleBooks();
+    if (books.length === 0) {
+      ToastHelper.short('书架为空，无可导出的书单');
+      return;
+    }
+    let json: string = '';
+    try {
+      json = BookshelfIO.serialize(books);
+    } catch (raw) {
+      ToastHelper.short(`导出失败：${raw}`);
+      return;
+    }
+    if (json.length === 0) {
+      ToastHelper.short('书单序列化结果为空');
+      return;
+    }
+    const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    opts.newFileNames = [`bookshelf_${Date.now()}.json`];
+    const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    pickerInst.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;                       // 用户取消
+      }
+      const file: fs.File = fs.openSync(uris[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, json);
+      } finally {
+        fs.closeSync(file);
+      }
+      this.showBookListExport = false;
+      ToastHelper.long(`已导出 ${books.length} 本书到文件`);
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
   }
 
   /** 导入书单：粘贴书单 JSON → 解析预览 → 去重落库（上游 ImportSheet） */
@@ -1611,7 +1657,7 @@ export struct BookshelfPage {
           .fontColor(this.colors.onSurface)
           .width('100%')
           .margin({ bottom: 8 })
-        Text('下面是当前书架的书单 JSON，可长按复制保存到别处')
+        Text('下面是当前书架的书单 JSON；可长按复制，也可以点「导出到文件」自己选保存位置')
           .fontSize(CELL_META_FONT_SIZE)
           .fontColor(this.secondaryTextColor())
           .width('100%')
@@ -1628,16 +1674,29 @@ export struct BookshelfPage {
         .padding(8)
         .backgroundColor(this.colors.surfaceVariant)
         .borderRadius(MD3_RADIUS_MEDIUM)
-        Text('关闭')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onPrimary)
-          .backgroundColor(this.colors.primary)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .margin({ top: 12 })
-          .onClick(() => { this.showBookListExport = false; })
+        Row() {
+          Text('关闭')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .backgroundColor(this.colors.surfaceVariant)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .onClick(() => { this.showBookListExport = false; })
+          Text('导出到文件')
+            .fontSize(SECTION_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .margin({ left: 12 })
+            .onClick(() => { this.exportBookshelfToFile(); })
+        }
+        .width('100%')
+        .margin({ top: 12 })
       }
       .width('86%')
       .padding(PAGE_PADDING)

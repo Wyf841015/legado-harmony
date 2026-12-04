@@ -33,6 +33,26 @@ export const HMOS_ALERT_LIGHT: number = 0xFFED6F21;
 export const HMOS_ALERT_DARK: number = 0xFFDB6B42;
 
 /**
+ * 全屏遮罩（scrim）配色 —— **不跟主题走**，所以不能塞进 ColorScheme。
+ *
+ * 遮罩的语义是「把下层内容压暗」，压暗只能用黑：换成主题色的话，
+ * 浅色主题的浅色遮罩根本压不住内容，浮层会透出底下的字。
+ *
+ * 遮罩上的文字同理必须恒为白：浅色主题的正文色是深色，
+ * 深色字压在黑遮罩上直接看不见（AboutPage 赞助浮层踩过）。
+ *
+ * 用法：`Md3ColorScheme.withAlpha(HMOS_SCRIM_BASE, 0.6)` 配透明度，
+ * 别直接写 0x33000000 这种把 alpha 混进色值的魔数。
+ */
+export const HMOS_SCRIM_BASE: number = 0xFF000000;
+/** 遮罩上一级文字（标题） */
+export const HMOS_SCRIM_TEXT_PRIMARY: number = 0xFFFFFFFF;
+/** 遮罩上二级文字（说明） */
+export const HMOS_SCRIM_TEXT_SECONDARY: number = 0xCCFFFFFF;
+/** 遮罩上三级文字（弱提示） */
+export const HMOS_SCRIM_TEXT_TERTIARY: number = 0x99FFFFFF;
+
+/**
  * 文本层级透明度（四级 + 高亮）。鸿蒙用「同一 Primary 色 × 不同透明度」表达层级，
  * 而不是给每级配一个固定灰 —— 这样才能随主题色一起变。
  */
