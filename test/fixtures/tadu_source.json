@@ -1,0 +1,41 @@
+{
+  "bookSourceUrl": "https://m.tadu.com",
+  "bookSourceName": "塔读文学",
+  "bookSourceGroup": "塔读;正版",
+  "bookSourceType": 0,
+  "enabled": true,
+  "enabledExplore": false,
+  "bookSourceComment": "基于 m.tadu.com（移动版）。PC 版 www.tadu.com 详情/目录页实测 10 次只成功 3 次（随机 302 回首页），m 版搜索/目录/章节页 10/10 稳定。\n\n正文不在 HTML 里：<div id=\"partContent\"></div> 是空的，页面 JS 请求 #bookPartResourceUrl 指向的接口后填充，所以 content 规则必须走 java.ajax 二次请求。\n接口返回 {\"content\":\"…\"}（PC 版是 {\"status\":200,\"data\":{\"content\":\"…\"}}），规则里做了兼容。\n目录不在详情页里，要单独请求 /book/catalog/{bookId}。",
+  "searchUrl": "/search/getSearchResult?keyWord={{key}}",
+  "ruleSearch": {
+    "bookList": "class.rank-list@tag.a",
+    "name": "class.book_detail@tag.h2@text",
+    "author": "class.book_detail@tag.span@text##\\|.*$",
+    "kind": "class.book_detail@tag.span@text##^.*\\|",
+    "intro": "class.book_detail@tag.p@text",
+    "bookUrl": "href",
+    "coverUrl": "tag.img@data-src",
+    "lastChapter": ""
+  },
+  "ruleBookInfo": {
+    "init": "",
+    "name": "meta[property=og:novel:book_name]@content",
+    "author": "meta[property=og:novel:author]@content",
+    "kind": "meta[property=og:novel:category]@content",
+    "intro": "meta[property=og:description]@content##^简介：",
+    "coverUrl": "tag.img@data-src",
+    "tocUrl": "@js:\nvar m = baseUrl.match(/\\/book\\/(\\d+)/);\nresult = m ? 'https://m.tadu.com/book/catalog/' + m[1] : ''",
+    "lastChapter": "",
+    "wordCount": ""
+  },
+  "ruleToc": {
+    "chapterList": "class.chapter_ul@tag.li@tag.a",
+    "chapterName": "tag.p@text",
+    "chapterUrl": "href",
+    "nextTocUrl": ""
+  },
+  "ruleContent": {
+    "content": "#bookPartResourceUrl@value@js:\nvar u = result.indexOf('http') === 0 ? result : 'https://m.tadu.com' + result;\nvar o = JSON.parse(java.ajax(u));\nresult = (o.data ? o.data.content : o.content) || ''",
+    "nextContentUrl": ""
+  }
+}
