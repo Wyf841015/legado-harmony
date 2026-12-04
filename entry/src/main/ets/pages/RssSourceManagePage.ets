@@ -182,6 +182,31 @@ struct RssSourceManagePage {
     return false;
   }
 
+  /**
+   * 列表项左滑露出的「删除」按钮。
+   *
+   * 只填 deleteUrl / deleteName，复用页面已有的二次确认遮罩 ——
+   * 滑动删除是破坏性操作，不能滑一下就删掉。
+   */
+  @Builder
+  deleteSwipeAction(row: RssSourceRow) {
+    Row() {
+      HIcon({ name: 'trash', iconSize: 20, color: this.colors.onError })
+      Text('删除')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onError)
+        .margin({ left: 4 })
+    }
+    .width(88)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.colors.error)
+    .onClick(() => {
+      this.deleteUrl = row.url;
+      this.deleteName = row.name;
+    })
+  }
+
   build() {
     Stack() {
       Navigation() {
@@ -204,6 +229,8 @@ struct RssSourceManagePage {
                 ListItem() {
                   this.sourceCard(row)
                 }
+                // 左滑显示删除（走二次确认，不直接删）
+                .swipeAction({ end: this.deleteSwipeAction.bind(this, row) })
               }, (row: RssSourceRow) => `${row.url}|${row.enabled}`)
             }
             ListItem() {
@@ -211,7 +238,7 @@ struct RssSourceManagePage {
                 Blank().height(HMOS_GAP_SECTION)
               }
             }
-            .accessibilityGroup(true)
+            .accessibilityLevel('no')
           }
           .layoutWeight(1)
           .width('100%')

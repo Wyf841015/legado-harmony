@@ -1244,7 +1244,6 @@ export struct BookshelfPage {
             }
           })
         }
-        .accessibilityGroup(true)
       }, (cell: ShelfBookCell) => `${cell.bookUrl}#${cell.isSelected ? 1 : 0}`)
     }
     .layoutWeight(1)

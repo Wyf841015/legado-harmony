@@ -116,6 +116,26 @@ struct ReadRecordPage {
     return false;
   }
 
+  /** 左滑露出的「删除」按钮：只填待删状态，复用已有二次确认遮罩 */
+  @Builder
+  deleteSwipeAction(row: ReadRecordRow) {
+    Row() {
+      HIcon({ name: 'trash', iconSize: 20, color: this.colors.onError })
+      Text('删除')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onError)
+        .margin({ left: 4 })
+    }
+    .width(88)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.colors.error)
+    .onClick(() => {
+      this.deleteName = row.bookName;
+      this.deleteAuthor = row.bookAuthor;
+    })
+  }
+
   build() {
     Stack() {
       Navigation() {
@@ -181,6 +201,7 @@ struct ReadRecordPage {
                 ListItem() {
                   this.recordCard(row)
                 }
+                .swipeAction({ end: this.deleteSwipeAction.bind(this, row) })
               }, (row: ReadRecordRow) => `${row.bookName}|${row.bookAuthor}|${row.lastReadMs}`)
             }
             ListItem() {
@@ -188,7 +209,7 @@ struct ReadRecordPage {
                 Blank().height(HMOS_GAP_SECTION)
               }
             }
-            .accessibilityGroup(true)
+            .accessibilityLevel('no')
           }
           .layoutWeight(1)
           .width('100%')
