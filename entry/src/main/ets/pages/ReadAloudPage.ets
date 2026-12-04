@@ -208,7 +208,7 @@ export struct ReadAloudPage {
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
   aboutToAppear(): void {
-    // 播放页自己有完整控制（进度/语速/章节），浮动条要让开，别叠两层按钮
+    // 播放页自己有完整控制（进度/语速/章节），浮动条要让开，别叠两层
     AloudFloatWindow.hide();
     this.boot();
   }

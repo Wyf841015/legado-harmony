@@ -120,11 +120,7 @@ struct AloudFloatPage {
     .alignItems(VerticalAlign.Center)
     .width(CAPSULE_W)
     .height(CAPSULE_H)
-    // 精确定位到窗口内 (SHADOW_PAD, SHADOW_PAD)：
-    // 窗口比胶囊大 SHADOW_PAD*2，四周的留白是给 shadow 的（否则被窗口裁掉）。
-    // 用 position 而不是 margin —— 页面根容器的默认对齐不可靠，居中与否取决于
-    // 外层隐式容器，position 是确定的。
-    .position({ x: SHADOW_PAD, y: SHADOW_PAD })
+    // 窗口本身就是胶囊尺寸 + 圆角，这里铺满即可，不用 position 留白
     .backgroundColor(this.barBackground())
     // 999（全圆）而不是 28：圆角阶梯只允许 0/4/8/16/20/32/999，
     // 胶囊本来就该是全圆两端，用全圆既合规又是想要的效果

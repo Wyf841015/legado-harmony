@@ -47,9 +47,9 @@ const CAPSULE_HEIGHT_VP: number = 56;
  * 直接裁掉 —— 看起来就是「贴纸边缘被切平」，不像阅读页底栏那样浮起来。
  */
 const SHADOW_PAD_VP: number = 10;
-/** 子窗口尺寸 = 胶囊 + 两侧阴影留白 */
-const FLOAT_WIDTH_VP: number = CAPSULE_WIDTH_VP + SHADOW_PAD_VP * 2;
-const FLOAT_HEIGHT_VP: number = CAPSULE_HEIGHT_VP + SHADOW_PAD_VP * 2;
+/** 子窗口尺寸 = 胶囊本体（不留阴影留白：阴影在窗口内本来就画不出来，白占地方） */
+const FLOAT_WIDTH_VP: number = CAPSULE_WIDTH_VP;
+const FLOAT_HEIGHT_VP: number = CAPSULE_HEIGHT_VP;
 /** 距屏幕右侧 / 底部的边距（vp） */
 const FLOAT_MARGIN_VP: number = 16;
 
@@ -104,11 +104,17 @@ export class AloudFloatWindow {
     try {
       if (AloudFloatWindow.win === null) {
         fresh = await stage.createSubWindow(FLOAT_WIN_NAME);
-        // ⚠ 必须把窗口背景设成全透明。
-        // 子窗口默认带白色背景，于是胶囊圆角之外全是白的 —— 用户看到的就是
-        // 「一个白色长方形上面加个椭圆」。阅读页底栏那种悬浮观感，前提是
-        // 窗口本身透明，只有胶囊自己画底色。
-        await fresh.setWindowBackgroundColor('#00000000');
+        // ⚠ 这里**不能**调 setWindowBackgroundColor('#00000000')。
+        // 试过一次：加上它之后窗口再也创建不出来，hilog 一路
+        // `show failed: {"code":1300002}` —— 用户看到的「胶囊不见」就是从
+        // 这一步开始的（在它之前的版本胶囊是能正常显示的）。
+        // 白底问题改用**窗口圆角**解决：窗口切成胶囊形状，它自己的底色就成了
+        // 胶囊底，圆角之外没有多余的白色矩形。
+        // 圆角 API 若不可用（异常）也只是退化成方角，不影响显示。
+        try {
+          await fresh.setWindowCornerRadius(Math.round(CAPSULE_HEIGHT_VP / 2));
+        } catch (e) {
+        }
         await fresh.setUIContent('pages/AloudFloatPage');
         // 不抢焦点：否则阅读页翻页/输入时焦点被拽走
         await fresh.setWindowFocusable(false);

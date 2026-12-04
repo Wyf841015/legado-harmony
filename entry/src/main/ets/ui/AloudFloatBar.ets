@@ -1,0 +1,186 @@
+/**
+ * 朗读浮动胶囊（**页面内浮层**，不是子窗口）。
+ *
+ * ## 为什么放弃子窗口
+ *
+ * 之前用 `windowStage.createSubWindow` 做跨页面浮层，在这台真机上
+ * `createSubWindow` / `showWindow` 一路返回 `1300002`（窗口未找到），
+ * 调换过调用顺序、加过透明背景、加过失败兜底，四次都没能让它显示出来。
+ * 页面内浮层走的是普通 ArkUI 组件树，没有窗口模块参与，确定性完全不同。
+ *
+ * 代价：浮层只属于它所在的那一个页面。所以用在**阅读页** ——
+ * 用户听书时绝大多数时间都在阅读页看正文。
+ *
+ * ## 拖动
+ *
+ * 页面内拖动可以直接用 `event.offsetX/offsetY`：组件所在的父容器不动，
+ * offset 是相对手势起点的稳定累计位移。（子窗口那套不行，因为移动的是
+ * 窗口本身，坐标系跟着跑，会形成反馈回路。）
+ *
+ * ## 状态
+ *
+ * 全部从 `AloudSessionHolder` 现读，不做本地副本 —— 会话是唯一事实来源。
+ * 播放状态变了靠父页面传入的 `playing` 刷新。
+ */
+
+import { AloudSessionHolder } from '../playback/AloudSessionHolder';
+import { ReadAloudSession } from '../playback/ReadAloudWiring';
+import { HIcon } from './HarmonyIcon';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/** 胶囊本体尺寸（vp） */
+const CAPSULE_W: number = 168;
+const CAPSULE_H: number = 56;
+const COVER_SIZE: number = 40;
+const BTN_SIZE: number = 40;
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+@Component
+export struct AloudFloatBar {
+  /**
+   * 播放态由组件自己维护，不从父页面传。
+   *
+   * 朗读在后台跑，状态变化不经过页面刷新；靠 @Prop 单向下发的话，用户点过
+   * 暂停之后父页面不知道，图标会一直停在"暂停"上。这里自己读会话、
+   * 点击后自己翻转。
+   */
+  @State private playing: boolean = true;
+  /** 封面地址（空则用书名首字） */
+  @Prop coverUrl: string = '';
+  @Prop bookName: string = '';
+  /** 点胶囊本体 → 回播放页 */
+  onOpenPlayer: () => void = (): void => {
+  };
+  /** 点关闭 → 结束朗读 */
+  onClose: () => void = (): void => {
+  };
+
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** 拖动位移（vp）——相对初始停靠点 */
+  @State private dragDx: number = 0;
+  @State private dragDy: number = 0;
+  /** 手势开始时的位移基准 */
+  private baseDx: number = 0;
+  private baseDy: number = 0;
+
+  private withAlpha(color: number, alpha: number): number {
+    const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+    return ((a << 24) | (color & 0xFFFFFF)) >>> 0;
+  }
+
+  private barBackground(): number {
+    // 半透明药丸：太实会挡住正文（用户反馈过「有底色」），太透图标又糊
+    return this.withAlpha(this.colors.surfaceContainerHigh, 0.72);
+  }
+
+  aboutToAppear(): void {
+    this.syncPlaying();
+  }
+
+  private syncPlaying(): void {
+    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    this.playing = session !== null && session.isPlaying();
+  }
+
+  private onToggle(): void {
+    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    if (session === null) {
+      return;
+    }
+    session.toggle().then((): void => {
+      this.syncPlaying();
+    }).catch((): void => {
+      this.syncPlaying();
+    });
+  }
+
+  build() {
+    Row({ space: 4 }) {
+      // 封面缩略图：点击回播放页
+      Stack() {
+        if (this.coverUrl.length > 0) {
+          Image(this.coverUrl)
+            .width(COVER_SIZE)
+            .height(COVER_SIZE)
+            .borderRadius(COVER_SIZE / 2)
+            .objectFit(ImageFit.Cover)
+            .draggable(false)
+        } else {
+          Text(this.bookName.length > 0 ? this.bookName.substring(0, 1) : '书')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.colors.onSecondaryContainer)
+        }
+      }
+      .width(COVER_SIZE)
+      .height(COVER_SIZE)
+      .borderRadius(COVER_SIZE / 2)
+      .backgroundColor(this.colors.secondaryContainer)
+      .clip(true)
+      .margin({ left: 8 })
+      .accessibilityDescription('回到播放页')
+      .onClick((): void => {
+        this.onOpenPlayer();
+      })
+
+      Blank()
+
+      // 播放 / 暂停：实色圆底，压在正文上也醒目
+      Button({ type: ButtonType.Circle }) {
+        HIcon({
+          name: this.playing ? 'pause' : 'play',
+          iconSize: 24,
+          color: this.colors.onPrimary
+        })
+      }
+      .width(BTN_SIZE)
+      .height(BTN_SIZE)
+      .backgroundColor(this.colors.primary)
+      .accessibilityDescription(this.playing ? '暂停朗读' : '继续朗读')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick((): void => {
+        this.onToggle();
+      })
+
+      // 关闭：结束朗读
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: 'xmark', iconSize: 18, color: this.colors.onSurfaceVariant })
+      }
+      .width(BTN_SIZE)
+      .height(BTN_SIZE)
+      .backgroundColor(Color.Transparent)
+      .margin({ right: 6 })
+      .accessibilityDescription('停止朗读并关闭')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick((): void => {
+        this.onClose();
+      })
+    }
+    .width(CAPSULE_W)
+    .height(CAPSULE_H)
+    .borderRadius(CAPSULE_H / 2)
+    .backgroundColor(this.barBackground())
+    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
+    .shadow({ radius: 16, color: 0x33000000, offsetX: 0, offsetY: 4 })
+    // 页面内拖动：父容器不动，offsetX/offsetY 是稳定的累计位移
+    .offset({ x: this.dragDx, y: this.dragDy })
+    .gesture(
+      PanGesture({ fingers: 1, distance: 6 })
+        .onActionStart((): void => {
+          this.baseDx = this.dragDx;
+          this.baseDy = this.dragDy;
+        })
+        .onActionUpdate((event: GestureEvent): void => {
+          this.dragDx = this.baseDx + event.offsetX;
+          this.dragDy = this.baseDy + event.offsetY;
+        })
+    )
+  }
+}

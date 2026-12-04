@@ -695,6 +695,8 @@ export struct ReaderPage {
     this.loadReaderBg();
     this.applyKeepScreenOn();
     this.applyImmersive();
+    // 首次进页面就把胶囊状态定下来（从播放页返回走的是 onPageShow）
+    this.ensureAloudFloat();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
     if (this.clockTimer < 0) {
@@ -793,12 +795,9 @@ export struct ReaderPage {
    */
   private ensureAloudFloat(): void {
     const session: ReadAloudSession | null = AloudSessionHolder.get();
-    if (session === null) {
-      return;
-    }
     // 不要求 isPlaying：暂停态更需要胶囊 —— 否则用户没有任何入口恢复播放。
-    // 只有「没有会话」才不显示。
-    if (!AloudSessionHolder.owns(this.vm.bookUrl)) {
+    // 只有「这本书没有活跃会话」才不显示。
+    if (session === null || !AloudSessionHolder.owns(this.vm.bookUrl)) {
       return;
     }
     AloudFloatWindow.show();
@@ -5929,6 +5928,8 @@ export struct ReaderPage {
   }
 
   build() {
+    // 朗读浮动胶囊挂在这一层：页面内浮层，不依赖子窗口
+    Stack({ alignContent: Alignment.BottomEnd }) {
     // 顶栏用系统 Navigation 标题栏（命中测试与安全区由框架负责），
     // 目录/设置用系统半模态 bindSheet，不再自定义浮层与坐标分发。
     Column() {
@@ -6496,5 +6497,6 @@ export struct ReaderPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
+    }
   }
 }

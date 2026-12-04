@@ -714,6 +714,8 @@ export class TtsEngineStore {
     if (this.selectedEngineKey.length === 0) {
       this.selectedEngineKey = normalized.engineKey;
     }
+    // 配置改了 → 丢掉旧实例，下次按新配置重建（否则改 URL/音色不生效）
+    this.invalidateEngine(normalized.engineKey);
     this.loaded = true;
     return await this.persist();
   }
@@ -727,6 +729,7 @@ export class TtsEngineStore {
       }
     }
     this.engines = kept;
+    this.invalidateEngine(engineKey);
     if (this.selectedEngineKey === engineKey) {
       this.selectedEngineKey = '';
     }
@@ -796,8 +799,37 @@ export class TtsEngineStore {
   /** 内置系统引擎的固定 key（与 readaloud/SystemTtsEngine 的常量保持一致） */
   static readonly SYSTEM_ENGINE_KEY: string = 'system:builtin';
 
+  /**
+   * 引擎实例复用表（key = engineKey）。
+   *
+   * 为什么必须复用：每次 `createEngine` 都会在**系统侧**新起一个 TTS 实例，
+   * 每个实例占 ArkTS worker。之前每次进播放页都新建会话 → 新引擎，
+   * 旧会话又因为后台播放不释放，实例只增不减 —— 真机日志里 TTS 服务报
+   * `Cannot attach current thread, reached the limit of EAWorkers`，
+   * 之后就一路「系统 TTS 合成失败」。
+   *
+   * 全局同时只有一个活跃朗读会话，复用同一个引擎实例是安全的。
+   */
+  private engineCache: Map<string, TtsEngine> = new Map<string, TtsEngine>();
+
+  /** 配置改了就把对应引擎实例丢掉，下次按新配置重建 */
+  invalidateEngine(engineKey: string): void {
+    this.engineCache.delete(engineKey);
+  }
+
   /** 配置 → TtsEngine 实例（传输层按响应格式选，见 transportFormatFor） */
   createEngine(config: TtsEngineConfig): TtsEngine {
+    const cached: TtsEngine | undefined = this.engineCache.get(config.engineKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const created: TtsEngine = this.buildEngine(config);
+    this.engineCache.set(config.engineKey, created);
+    return created;
+  }
+
+  /** 真正 new 一个引擎（createEngine 的缓存未命中路径） */
+  private buildEngine(config: TtsEngineConfig): TtsEngine {
     if (config.kind === TtsEngineKind.SYSTEM) {
       const factory: (() => TtsEngine) | null = TtsEngineStore.systemEngineFactory;
       if (factory === null) {
