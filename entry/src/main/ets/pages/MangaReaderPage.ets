@@ -444,176 +444,188 @@ struct MangaReaderPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      if (this.loadError.length > 0) {
-        Column() {
-          HIcon({ name: 'picture', iconSize: 48, color: this.colors.onSurfaceVariant })
-            .margin({ bottom: 12 })
-          Text(this.loadError)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .textAlign(TextAlign.Center)
-          Text('重试')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .padding({ left: 20, right: 20 })
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-            .margin({ top: 16 })
-            .onClick((): void => {
-              this.load().catch((e: Error) => {
-                ToastHelper.short(`重试失败：${e.message}`);
-              });
-            })
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-        .padding(HMOS_MARGIN_SIDE)
-      } else if (this.pages.length > 0) {
-        // 竖向连续滚动（条漫模式）
-        List() {
-          ForEach(this.pages, (p: MangaPage) => {
-            ListItem() {
-              Column() {
-                Image(this.srcOf(p))
-                  .width('100%')
-                  .objectFit(ImageFit.Contain)
-                  .interpolation(this.interpolation())
-                  .alt($r('app.media.app_icon'))
-                  .borderRadius(HMOS_RADIUS_TAG)
-                  // 「自动裁白边」：开启时放大 4% 并用父容器 clip 裁掉四周扫描留白
-                  // （对有装订白边的扫描页效果明显；无白边页仅轻微裁切）
-                  .clip(this.cropBorders)
-                  .scale({
-                    x: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
-                      * (this.rightToLeft ? -1 : 1),
-                    // 「从右到左」：水平镜像翻转；竖屏条漫下即把页序/画面左右对调
-                    y: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
-                  })
-                  .translate({
-                    x: this.isZoomed(p.index) ? this.zoomDx : 0,
-                    y: this.isZoomed(p.index) ? this.zoomDy : 0
-                  })
-                  .gesture(
-                    GestureGroup(GestureMode.Parallel,
-                      PinchGesture({ fingers: 2 })
-                        .onActionStart((): void => {
-                          this.zoomPageIndex = p.index;
-                          this.zoomBaseScale = this.zoomScale;
-                        })
-                        .onActionUpdate((e: GestureEvent): void => {
-                          const next: number = this.zoomBaseScale * e.scale;
-                          this.zoomScale = next < 1 ? 1 : (next > MAX_ZOOM ? MAX_ZOOM : next);
-                        })
-                        .onActionEnd((): void => {
-                          // 缩回 1 倍就顺手把平移也归零，避免图留在屏幕外
-                          if (this.zoomScale <= 1.01) {
-                            this.resetZoom();
-                          }
-                        }),
-                      PanGesture({ fingers: 1 })
-                        .onActionUpdate((e: GestureEvent): void => {
-                          // 只有放大状态下才让单指拖拽平移，否则会和列表滚动抢手势
-                          if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
-                            return;
-                          }
-                          this.zoomDx += e.offsetX;
-                          this.zoomDy += e.offsetY;
-                        }),
-                      TapGesture({ count: 2 })
-                        .onAction((): void => {
-                          if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
-                            this.resetZoom();
-                          } else {
-                            this.zoomPageIndex = p.index;
-                            this.zoomScale = 2;
-                            this.zoomDx = 0;
-                            this.zoomDy = 0;
-                          }
-                        })
-                    )
-                  )
-                  .onComplete((): void => {
-                    // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
-                    if (p.index >= this.seenIndex) {
-                      this.seenIndex = p.index;
-                      // 开关关闭时只记位不预取，省流量
-                      if (this.preloadNext) {
-                        this.prefetchFrom(p.index);
-                      }
-                    }
-                  })
-                Text(`${p.index + 1} / ${this.pages.length}`)
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.35))
-                  .margin({ top: 4, bottom: 8 })
-              }
-              .width('100%')
-            }
-          }, (p: MangaPage) => `${p.index}|${p.url}`)
-          ListItem() {
-            this.bottomBar()
+        if (this.loadError.length > 0) {
+          Column() {
+            HIcon({ name: 'picture', iconSize: 48, color: this.colors.onSurfaceVariant })
+              .margin({ bottom: 12 })
+            Text(this.loadError)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .textAlign(TextAlign.Center)
+            Text('重试')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.primary)
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .padding({ left: 20, right: 20 })
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+              .margin({ top: 16 })
+              .onClick((): void => {
+                this.load().catch((e: Error) => {
+                  ToastHelper.short(`重试失败：${e.message}`);
+                });
+              })
           }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .padding(HMOS_MARGIN_SIDE)
+        } else if (this.pages.length > 0) {
+          // 竖向连续滚动（条漫模式）
+          List() {
+            ForEach(this.pages, (p: MangaPage) => {
+              ListItem() {
+                Column() {
+                  Image(this.srcOf(p))
+                    .width('100%')
+                    .objectFit(ImageFit.Contain)
+                    .interpolation(this.interpolation())
+                    .alt($r('app.media.app_icon'))
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    // 「自动裁白边」：开启时放大 4% 并用父容器 clip 裁掉四周扫描留白
+                    // （对有装订白边的扫描页效果明显；无白边页仅轻微裁切）
+                    .clip(this.cropBorders)
+                    .scale({
+                      x: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
+                        * (this.rightToLeft ? -1 : 1),
+                      // 「从右到左」：水平镜像翻转；竖屏条漫下即把页序/画面左右对调
+                      y: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
+                    })
+                    .translate({
+                      x: this.isZoomed(p.index) ? this.zoomDx : 0,
+                      y: this.isZoomed(p.index) ? this.zoomDy : 0
+                    })
+                    .gesture(
+                      GestureGroup(GestureMode.Parallel,
+                        PinchGesture({ fingers: 2 })
+                          .onActionStart((): void => {
+                            this.zoomPageIndex = p.index;
+                            this.zoomBaseScale = this.zoomScale;
+                          })
+                          .onActionUpdate((e: GestureEvent): void => {
+                            const next: number = this.zoomBaseScale * e.scale;
+                            this.zoomScale = next < 1 ? 1 : (next > MAX_ZOOM ? MAX_ZOOM : next);
+                          })
+                          .onActionEnd((): void => {
+                            // 缩回 1 倍就顺手把平移也归零，避免图留在屏幕外
+                            if (this.zoomScale <= 1.01) {
+                              this.resetZoom();
+                            }
+                          }),
+                        PanGesture({ fingers: 1 })
+                          .onActionUpdate((e: GestureEvent): void => {
+                            // 只有放大状态下才让单指拖拽平移，否则会和列表滚动抢手势
+                            if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
+                              return;
+                            }
+                            this.zoomDx += e.offsetX;
+                            this.zoomDy += e.offsetY;
+                          }),
+                        TapGesture({ count: 2 })
+                          .onAction((): void => {
+                            if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
+                              this.resetZoom();
+                            } else {
+                              this.zoomPageIndex = p.index;
+                              this.zoomScale = 2;
+                              this.zoomDx = 0;
+                              this.zoomDy = 0;
+                            }
+                          })
+                      )
+                    )
+                    .onComplete((): void => {
+                      // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
+                      if (p.index >= this.seenIndex) {
+                        this.seenIndex = p.index;
+                        // 开关关闭时只记位不预取，省流量
+                        if (this.preloadNext) {
+                          this.prefetchFrom(p.index);
+                        }
+                      }
+                    })
+                  Text(`${p.index + 1} / ${this.pages.length}`)
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.35))
+                    .margin({ top: 4, bottom: 8 })
+                }
+                .width('100%')
+              }
+            }, (p: MangaPage) => `${p.index}|${p.url}`)
+            ListItem() {
+              this.bottomBar()
+            }
+          }
+          .layoutWeight(1)
+          .width('100%')
+          // 「横屏双页」：横屏且开关开启时两列并排（lanes=2），否则单列
+          .lanes(this.doublePageLandscape && this.isLandscape ? 2 : 1)
+          .padding({ left: 4, right: 4 })
+          .scrollBar(BarState.Off)
+          .backgroundColor(this.colors.surfaceContainerLow)
+        } else {
+          // 首次加载中
+          Column() {
+            Text(this.fetchingContent ? '正在按书源规则抓取本章内容…'
+              : (this.isLoading ? '正在解析图片…' : '没有内容'))
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurfaceVariant)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
         }
-        .layoutWeight(1)
-        .width('100%')
-        // 「横屏双页」：横屏且开关开启时两列并排（lanes=2），否则单列
-        .lanes(this.doublePageLandscape && this.isLandscape ? 2 : 1)
-        .padding({ left: 4, right: 4 })
-        .scrollBar(BarState.Off)
-        .backgroundColor(this.colors.surfaceContainerLow)
-      } else {
-        // 首次加载中
-        Column() {
-          Text(this.fetchingContent ? '正在按书源规则抓取本章内容…'
-            : (this.isLoading ? '正在解析图片…' : '没有内容'))
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text(this.chapterTitle.length > 0 ? this.chapterTitle : '漫画阅读')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+  navTitle() {
+    Column() {
+      Text(this.chapterTitle.length > 0 ? this.chapterTitle : '漫画阅读')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+      if (this.pages.length > 0) {
+        Text(`${this.pages.length} 页 · 第 ${this.chapterIndex + 1} 章`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
-        if (this.pages.length > 0) {
-          Text(`${this.pages.length} 页 · 第 ${this.chapterIndex + 1} 章`)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -630,12 +642,9 @@ struct MangaReaderPage {
           });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

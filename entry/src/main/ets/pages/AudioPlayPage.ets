@@ -332,43 +332,30 @@ struct AudioPlayPage {
     await this.boot();
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，所以副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Column() {
-        Text('音频书')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontColor(this.colors.onSurface)
+  navTitle() {
+    Column() {
+      Text('音频书')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      if (this.chapterTitle.length > 0) {
+        Text(this.chapterTitle)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        if (this.chapterTitle.length > 0) {
-          Text(this.chapterTitle)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 8 })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -562,75 +549,83 @@ struct AudioPlayPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      if (this.loading) {
-        Column() {
-          LoadingProgress()
-            .width(40)
-            .height(40)
-            .color(this.colors.primary)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.errorText.length > 0) {
-        Column() {
-          Text(this.errorText)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.error)
-            .textAlign(TextAlign.Center)
-            .width('100%')
-          if (this.mediaUrl.length > 0) {
-            Button('用浏览器打开')
-              .buttonStyle(ButtonStyleMode.NORMAL)
-              .height(40)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .margin({ top: 12 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => {
-                router.pushUrl({
-                  url: 'pages/WebViewPage',
-                  params: { url: this.mediaUrl, title: this.chapterTitle }
-                }).catch((e: Error) => {
-                  ToastHelper.short(`打开失败：${e.message}`);
-                });
-              })
-          }
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .padding(HMOS_MARGIN_SIDE)
-      } else {
-        Scroll() {
+        if (this.loading) {
           Column() {
-            this.coverArea()
-            this.controls()
-            if (this.mediaUrl.length > 0) {
-              Text(this.mediaUrl)
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.onSurfaceVariant)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-                .margin({ top: HMOS_GAP_CARD })
-                .copyOption(CopyOptions.LocalDevice)
-            }
-            Blank().height(HMOS_GAP_SECTION)
+            LoadingProgress()
+              .width(40)
+              .height(40)
+              .color(this.colors.primary)
           }
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else if (this.errorText.length > 0) {
+          Column() {
+            Text(this.errorText)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.error)
+              .textAlign(TextAlign.Center)
+              .width('100%')
+            if (this.mediaUrl.length > 0) {
+              Button('用浏览器打开')
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .height(40)
+                .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                .margin({ top: 12 })
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => {
+                  router.pushUrl({
+                    url: 'pages/WebViewPage',
+                    params: { url: this.mediaUrl, title: this.chapterTitle }
+                  }).catch((e: Error) => {
+                    ToastHelper.short(`打开失败：${e.message}`);
+                  });
+                })
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .padding(HMOS_MARGIN_SIDE)
+        } else {
+          Scroll() {
+            Column() {
+              this.coverArea()
+              this.controls()
+              if (this.mediaUrl.length > 0) {
+                Text(this.mediaUrl)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                  .margin({ top: HMOS_GAP_CARD })
+                  .copyOption(CopyOptions.LocalDevice)
+              }
+              Blank().height(HMOS_GAP_SECTION)
+            }
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }

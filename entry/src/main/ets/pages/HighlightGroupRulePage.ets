@@ -377,24 +377,15 @@ struct HighlightGroupRulePage {
 
   /* ══════════════ UI ══════════════ */
 
+  /**
+   * 标题栏右侧内容（原自绘顶栏的右侧操作）。
+   *
+   * 自绘顶栏拿不到系统返回手势与标题动效，且 `.systemMaterial()` 挂在普通 Row 上
+   * 不生效（`Material inactive: out of scope`）；改由 Navigation 标题栏承载。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Text('高亮与自动分组')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontColor(this.colors.onSurface)
-        .layoutWeight(1)
-        .margin({ left: 8 })
+  navMenus() {
+    Row({ space: 8 }) {
       Text('分组管理')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
@@ -405,12 +396,9 @@ struct HighlightGroupRulePage {
           router.pushUrl({ url: 'pages/BookGroupPage' });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder
@@ -1012,28 +1000,37 @@ struct HighlightGroupRulePage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      this.tabBar()
-      Scroll() {
-        Column() {
-          if (this.tab === 0) {
-            this.tagTab()
-          } else {
-            this.hlTab()
+    Navigation() {
+      Column() {
+        this.tabBar()
+        Scroll() {
+          Column() {
+            if (this.tab === 0) {
+              this.tagTab()
+            } else {
+              this.hlTab()
+            }
+            Blank().height(HMOS_GAP_SECTION)
           }
-          Blank().height(HMOS_GAP_SECTION)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Auto)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('高亮与自动分组', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }

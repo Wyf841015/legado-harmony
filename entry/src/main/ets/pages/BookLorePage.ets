@@ -286,42 +286,51 @@ struct BookLorePage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      if (this.extractMsg.length > 0) {
-        Text(this.extractMsg)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.extractMsg.indexOf('失败') >= 0 ? this.colors.error : this.colors.onSurfaceVariant)
-          .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6, bottom: 6 })
-      }
-      this.tabBar()
-
-      Scroll() {
-        Column() {
-          if (this.activeTab === 'character') {
-            this.characterTab()
-          } else if (this.activeTab === 'knowledge') {
-            this.knowledgeTab()
-          } else if (this.activeTab === 'event') {
-            this.eventTab()
-          } else {
-            this.relationTab()
-          }
-          Blank().height(HMOS_GAP_SECTION)
+        if (this.extractMsg.length > 0) {
+          Text(this.extractMsg)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.extractMsg.indexOf('失败') >= 0 ? this.colors.error : this.colors.onSurfaceVariant)
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6, bottom: 6 })
         }
+        this.tabBar()
+
+        Scroll() {
+          Column() {
+            if (this.activeTab === 'character') {
+              this.characterTab()
+            } else if (this.activeTab === 'knowledge') {
+              this.knowledgeTab()
+            } else if (this.activeTab === 'event') {
+              this.eventTab()
+            } else {
+              this.relationTab()
+            }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
   /** 顶栏的 AI 抽取按钮（抽取中显示转圈，抽完显示结果摘要） */
@@ -349,34 +358,37 @@ struct BookLorePage {
     })
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text('叙事资料')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
+  navTitle() {
+    Column() {
+      Text('叙事资料')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      if (this.bookName.length > 0) {
+        Text(this.bookName)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        if (this.bookName.length > 0) {
-          Text(this.bookName)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       this.extractButton()
       Text(this.isLoading ? '…' : '\u21BB')
         .fontSize(HMOS_FONT_SUBTITLE_L)
@@ -395,12 +407,9 @@ struct BookLorePage {
           });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

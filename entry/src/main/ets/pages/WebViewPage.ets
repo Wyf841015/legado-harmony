@@ -148,162 +148,173 @@ struct WebViewPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      if (this.progress > 0 && this.progress < 100) {
-        Progress({ value: this.progress, total: 100, type: ProgressType.Linear })
-          .width('100%')
-          .height(2)
-          .color(this.colors.primary)
-      }
+    Navigation() {
+      Column() {
+        if (this.progress > 0 && this.progress < 100) {
+          Progress({ value: this.progress, total: 100, type: ProgressType.Linear })
+            .width('100%')
+            .height(2)
+            .color(this.colors.primary)
+        }
 
-      if (this.targetUrl.length === 0) {
-        // 通用浏览器模式：先输地址
-        Column() {
-          Text('\u{1F310}')
-            .fontSize(48)
-            .fontColor(this.colors.onSurfaceVariant)
-            .margin({ bottom: 12 })
-          Text('打开一个网页')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onSurface)
-            .margin({ bottom: 12 })
-          TextInput({ text: this.inputUrl, placeholder: 'https://example.com' })
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-            .placeholderColor(this.colors.onSurfaceVariant)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .width('100%')
-            .onChange((v: string): void => {
-              this.inputUrl = v;
-            })
-          Text('打开')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .width('100%')
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ top: 12 })
-            .onClick((): void => {
-              let u: string = this.inputUrl.trim();
-              if (u.length === 0) {
-                ToastHelper.short('请输入地址');
-                return;
-              }
-              if (!u.toLowerCase().startsWith('http://') && !u.toLowerCase().startsWith('https://')) {
-                u = `https://${u}`;
-              }
-              this.errorText = '';
-              this.currentUrl = u;
-              this.targetUrl = u;
-            })
-          Text('用途：书源登录、规则调试，或单纯浏览网页。\n带 Cookie 保存需求的场景（如 SourceLogin）会复用本页。')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .margin({ top: 16 })
-            .lineHeight(17)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-        .padding(HMOS_MARGIN_SIDE)
-      } else if (this.errorText.length > 0) {
-        Column() {
-          HIcon({ name: 'exclamationmark_triangle', iconSize: 48, color: this.colors.onSurfaceVariant })
-            .margin({ bottom: 10 })
-          Text(this.errorText)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .textAlign(TextAlign.Center)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-        .padding(HMOS_MARGIN_SIDE)
-      } else {
-        Web({ src: this.targetUrl, controller: this.controller })
+        if (this.targetUrl.length === 0) {
+          // 通用浏览器模式：先输地址
+          Column() {
+            Text('\u{1F310}')
+              .fontSize(48)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ bottom: 12 })
+            Text('打开一个网页')
+              .fontSize(HMOS_FONT_BODY_L)
+              .fontColor(this.colors.onSurface)
+              .margin({ bottom: 12 })
+            TextInput({ text: this.inputUrl, placeholder: 'https://example.com' })
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .placeholderColor(this.colors.onSurfaceVariant)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .width('100%')
+              .onChange((v: string): void => {
+                this.inputUrl = v;
+              })
+            Text('打开')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onPrimary)
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .width('100%')
+              .textAlign(TextAlign.Center)
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(this.colors.primary)
+              .margin({ top: 12 })
+              .onClick((): void => {
+                let u: string = this.inputUrl.trim();
+                if (u.length === 0) {
+                  ToastHelper.short('请输入地址');
+                  return;
+                }
+                if (!u.toLowerCase().startsWith('http://') && !u.toLowerCase().startsWith('https://')) {
+                  u = `https://${u}`;
+                }
+                this.errorText = '';
+                this.currentUrl = u;
+                this.targetUrl = u;
+              })
+            Text('用途：书源登录、规则调试，或单纯浏览网页。\n带 Cookie 保存需求的场景（如 SourceLogin）会复用本页。')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .textAlign(TextAlign.Center)
+              .width('100%')
+              .margin({ top: 16 })
+              .lineHeight(17)
+          }
           .width('100%')
           .layoutWeight(1)
-          .javaScriptAccess(true)
-          .domStorageAccess(true)
-          .fileAccess(false)
-          .imageAccess(true)
-          .mixedMode(MixedMode.Compatible)
-          // ⚠️ 用 onOverrideUrlLoading 而不是 onLoadIntercept：
-          // 后者对「初始 loadUrl」也会回调（官方文档：LoadUrl 和 iframe 加载时
-          // onLoadIntercept 会正常回调），回调异常会让首次加载卡在空白页。
-          // onOverrideUrlLoading 只在页内导航时触发，挡不到首页加载。
-          .onOverrideUrlLoading((request) => {
-            try {
-              return this.handleLink(request.getRequestUrl());
-            } catch (raw) {
-              console.error('[WEBVIEW] onOverrideUrlLoading 异常，放行: ' + `${raw}`);
-              return false;
-            }
-          })
-          .onProgressChange((e) => {
-            this.progress = e.newProgress;
-          })
-          .onPageEnd(() => {
-            this.progress = 100;
-            this.currentUrl = this.controller.getUrl();
-            this.errorText = '';
-            // 开了 cookieKey 的页面，加载完自动尝试存一次（登录成功后返回列表即生效）
-            if (this.cookieKey.length > 0) {
-              this.saveCookies();
-            }
-          })
-          .onErrorReceive((e) => {
-            if (e !== undefined && e.request !== undefined) {
-              this.errorText = `加载失败：${e.error.getErrorInfo()}（${e.error.getErrorCode()}）`;
-            }
-          })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .padding(HMOS_MARGIN_SIDE)
+        } else if (this.errorText.length > 0) {
+          Column() {
+            HIcon({ name: 'exclamationmark_triangle', iconSize: 48, color: this.colors.onSurfaceVariant })
+              .margin({ bottom: 10 })
+            Text(this.errorText)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .padding(HMOS_MARGIN_SIDE)
+        } else {
+          Web({ src: this.targetUrl, controller: this.controller })
+            .width('100%')
+            .layoutWeight(1)
+            .javaScriptAccess(true)
+            .domStorageAccess(true)
+            .fileAccess(false)
+            .imageAccess(true)
+            .mixedMode(MixedMode.Compatible)
+            // ⚠️ 用 onOverrideUrlLoading 而不是 onLoadIntercept：
+            // 后者对「初始 loadUrl」也会回调（官方文档：LoadUrl 和 iframe 加载时
+            // onLoadIntercept 会正常回调），回调异常会让首次加载卡在空白页。
+            // onOverrideUrlLoading 只在页内导航时触发，挡不到首页加载。
+            .onOverrideUrlLoading((request) => {
+              try {
+                return this.handleLink(request.getRequestUrl());
+              } catch (raw) {
+                console.error('[WEBVIEW] onOverrideUrlLoading 异常，放行: ' + `${raw}`);
+                return false;
+              }
+            })
+            .onProgressChange((e) => {
+              this.progress = e.newProgress;
+            })
+            .onPageEnd(() => {
+              this.progress = 100;
+              this.currentUrl = this.controller.getUrl();
+              this.errorText = '';
+              // 开了 cookieKey 的页面，加载完自动尝试存一次（登录成功后返回列表即生效）
+              if (this.cookieKey.length > 0) {
+                this.saveCookies();
+              }
+            })
+            .onErrorReceive((e) => {
+              if (e !== undefined && e.request !== undefined) {
+                this.errorText = `加载失败：${e.error.getErrorInfo()}（${e.error.getErrorCode()}）`;
+              }
+            })
+        }
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text(this.pageTitle.length > 0 ? this.pageTitle : '网页')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
+  navTitle() {
+    Column() {
+      Text(this.pageTitle.length > 0 ? this.pageTitle : '网页')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+      if (this.currentUrl.length > 0) {
+        Text(this.currentUrl)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        if (this.currentUrl.length > 0) {
-          Text(this.currentUrl)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -345,11 +356,8 @@ struct WebViewPage {
           } }
         ])
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 }

@@ -147,24 +147,15 @@ struct CustomThemePage {
     }
   }
 
+  /**
+   * 标题栏右侧内容（原自绘顶栏的右侧操作）。
+   *
+   * 自绘顶栏拿不到系统返回手势与标题动效，且 `.systemMaterial()` 挂在普通 Row 上
+   * 不生效（`Material inactive: out of scope`）；改由 Navigation 标题栏承载。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Text('自定义主题')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontColor(this.colors.onSurface)
-        .layoutWeight(1)
-        .margin({ left: 8 })
+  navMenus() {
+    Row({ space: 8 }) {
       Text(this.dark ? '暗色预览' : '亮色预览')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -175,12 +166,9 @@ struct CustomThemePage {
           this.dark = !this.dark;
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 实时预览：用一个卡片把关键色都摆出来 */
@@ -806,30 +794,39 @@ struct CustomThemePage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      Scroll() {
-        Column() {
-          this.materialSection()
-          this.bgSection()
-          this.navSection()
-          this.previewCard()
-          this.slidersCard()
-          this.actionsCard()
-          this.listCard()
-          Blank().height(HMOS_GAP_SECTION)
+        Scroll() {
+          Column() {
+            this.materialSection()
+            this.bgSection()
+            this.navSection()
+            this.previewCard()
+            this.slidersCard()
+            this.actionsCard()
+            this.listCard()
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Auto)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('自定义主题', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }

@@ -19,7 +19,7 @@ import { router } from '@kit.ArkUI';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG,
-  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_TOUCH_TARGET_MIN, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
 import { Book } from '../core/Book';
 import { ReadConfig, READ_CONFIG_UNSET, PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE,
   PAGE_ANIM_COVER, PAGE_ANIM_SLIDE, PAGE_ANIM_SIMULATION, PAGE_ANIM_SCROLL, PAGE_ANIM_FADE,
@@ -119,36 +119,33 @@ struct BookReadConfigPage {
     }
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'chevron_left', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(CIRCLE_BTN_SIZE)
-      .height(CIRCLE_BTN_SIZE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .accessibilityDescription('返回')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        router.back();
-      })
+  navTitle() {
+    Column() {
+      Text('阅读设置')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+      Text(this.bookTitle.length > 0 ? this.bookTitle : '本书')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
 
-      Column() {
-        Text('阅读设置')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors.onSurface)
-        Text(this.bookTitle.length > 0 ? this.bookTitle : '本书')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 12 })
-
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       Button(this.saving ? '保存中' : '保存')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onPrimary)
@@ -162,12 +159,9 @@ struct BookReadConfigPage {
           });
         })
     }
-    .width('100%')
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    // 沉浸光感（HarmonyOS 7）：顶栏 ULTRA_THIN + 兜底底色（材质生效时底色被忽略）
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 分组标题 */
@@ -253,130 +247,139 @@ struct BookReadConfigPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      if (this.loading) {
-        Column() {
-          LoadingProgress()
-            .width(40)
-            .height(40)
-            .color(this.colors.primary)
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-      } else if (this.errorText.length > 0) {
-        Column() {
-          Text(this.errorText)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-      } else {
-        Scroll() {
+        if (this.loading) {
           Column() {
-            this.sectionTitle('翻页与排版')
-            Column() {
-              this.chipRow('翻页动画', PAGE_ANIM_LABELS, PAGE_ANIMS, this.cfg.pageAnim, 2)
-              this.switchRow('拆分长章节', '超长章节按段落切开，避免单页过长', this.cfg.splitLongChapter, 4)
-              this.switchRow('重新分段', '按当前排版重新切分段落', this.cfg.reSegment, 3)
-              this.switchRow('使用替换规则', '阅读时应用「替换净化」规则', this.cfg.useReplaceRule, 2)
-              this.switchRow('反向目录', '目录从后往前排（部分日轻习惯）', this.cfg.reverseToc, 1)
-            }
-            .width('100%')
-            .padding(HMOS_GAP_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-            .borderRadius(HMOS_RADIUS_CARD)
-
-            this.sectionTitle('听书与自动播放')
-            Column() {
-              this.chipRow('自动播放模式', PLAY_MODE_LABELS, PLAY_MODES, this.cfg.playMode, 1)
-              Row() {
-                Text('有声增益')
-                  .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor(this.colors.onSurface)
-                  .layoutWeight(1)
-                Text(this.cfg.audioGain >= 0 ? `${this.cfg.audioGain}` : '跟随全局')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                Slider({
-                  value: this.cfg.audioGain >= 0 ? this.cfg.audioGain : 0,
-                  min: 0,
-                  max: 100,
-                  step: 1
-                })
-                  .width(140)
-                  .margin({ left: 8 })
-                  .onChange((v: number): void => {
-                    this.cfg.audioGain = Math.round(v);
-                  })
-              }
-              .width('100%')
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .alignItems(VerticalAlign.Center)
-            }
-            .width('100%')
-            .padding(HMOS_GAP_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-            .borderRadius(HMOS_RADIUS_CARD)
-
-            this.sectionTitle('引擎')
-            Column() {
-              Row() {
-                Text('TTS 引擎')
-                  .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor(this.colors.onSurface)
-                  .layoutWeight(1)
-                Text(this.cfg.ttsEngine.length > 0 ? this.cfg.ttsEngine : '跟随全局')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%')
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .alignItems(VerticalAlign.Center)
-
-              Row() {
-                Text('图片样式')
-                  .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor(this.colors.onSurface)
-                  .layoutWeight(1)
-                Text(this.cfg.imageStyle.length > 0 ? this.cfg.imageStyle : '默认')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%')
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .alignItems(VerticalAlign.Center)
-            }
-            .width('100%')
-            .padding(HMOS_GAP_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-            .borderRadius(HMOS_RADIUS_CARD)
-
-            Text('这些设置只对本书生效；全局默认在「设置 → 阅读」。')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .margin({ top: 12, bottom: 24 })
+            LoadingProgress()
+              .width(40)
+              .height(40)
+              .color(this.colors.primary)
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+          .justifyContent(FlexAlign.Center)
+        } else if (this.errorText.length > 0) {
+          Column() {
+            Text(this.errorText)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurfaceVariant)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+        } else {
+          Scroll() {
+            Column() {
+              this.sectionTitle('翻页与排版')
+              Column() {
+                this.chipRow('翻页动画', PAGE_ANIM_LABELS, PAGE_ANIMS, this.cfg.pageAnim, 2)
+                this.switchRow('拆分长章节', '超长章节按段落切开，避免单页过长', this.cfg.splitLongChapter, 4)
+                this.switchRow('重新分段', '按当前排版重新切分段落', this.cfg.reSegment, 3)
+                this.switchRow('使用替换规则', '阅读时应用「替换净化」规则', this.cfg.useReplaceRule, 2)
+                this.switchRow('反向目录', '目录从后往前排（部分日轻习惯）', this.cfg.reverseToc, 1)
+              }
+              .width('100%')
+              .padding(HMOS_GAP_CARD)
+              .backgroundColor(this.colors.surfaceContainerLow)
+              .borderRadius(HMOS_RADIUS_CARD)
+
+              this.sectionTitle('听书与自动播放')
+              Column() {
+                this.chipRow('自动播放模式', PLAY_MODE_LABELS, PLAY_MODES, this.cfg.playMode, 1)
+                Row() {
+                  Text('有声增益')
+                    .fontSize(HMOS_FONT_BODY_S)
+                    .fontColor(this.colors.onSurface)
+                    .layoutWeight(1)
+                  Text(this.cfg.audioGain >= 0 ? `${this.cfg.audioGain}` : '跟随全局')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                  Slider({
+                    value: this.cfg.audioGain >= 0 ? this.cfg.audioGain : 0,
+                    min: 0,
+                    max: 100,
+                    step: 1
+                  })
+                    .width(140)
+                    .margin({ left: 8 })
+                    .onChange((v: number): void => {
+                      this.cfg.audioGain = Math.round(v);
+                    })
+                }
+                .width('100%')
+                .height(HMOS_TOUCH_TARGET_MIN)
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(HMOS_GAP_CARD)
+              .backgroundColor(this.colors.surfaceContainerLow)
+              .borderRadius(HMOS_RADIUS_CARD)
+
+              this.sectionTitle('引擎')
+              Column() {
+                Row() {
+                  Text('TTS 引擎')
+                    .fontSize(HMOS_FONT_BODY_S)
+                    .fontColor(this.colors.onSurface)
+                    .layoutWeight(1)
+                  Text(this.cfg.ttsEngine.length > 0 ? this.cfg.ttsEngine : '跟随全局')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .width('100%')
+                .height(HMOS_TOUCH_TARGET_MIN)
+                .alignItems(VerticalAlign.Center)
+
+                Row() {
+                  Text('图片样式')
+                    .fontSize(HMOS_FONT_BODY_S)
+                    .fontColor(this.colors.onSurface)
+                    .layoutWeight(1)
+                  Text(this.cfg.imageStyle.length > 0 ? this.cfg.imageStyle : '默认')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .width('100%')
+                .height(HMOS_TOUCH_TARGET_MIN)
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(HMOS_GAP_CARD)
+              .backgroundColor(this.colors.surfaceContainerLow)
+              .borderRadius(HMOS_RADIUS_CARD)
+
+              Text('这些设置只对本书生效；全局默认在「设置 → 阅读」。')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ top: 12, bottom: 24 })
+            }
+            .width('100%')
+            .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }

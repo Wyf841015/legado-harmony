@@ -403,186 +403,184 @@ struct VideoPlayPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      if (this.isLoading) {
-        Column() {
-          Text('加载中…')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-      } else if (this.playable) {
-        Column() {
-          ForEach([this.speed], (rate: number) => {
-            Video({
-              src: this.mediaUrl, controller: this.videoController,
-              currentProgressRate: rate
-            })
-            .width('100%')
-            .height('auto')
-            .aspectRatio(16 / 9)
-            .controls(true)
-            .autoPlay(false)
-            .objectFit(ImageFit.Contain)
-            .backgroundColor(Color.Black)
-            .borderRadius(HMOS_RADIUS_CARD)
-            .onPrepared((event: PreparedInfo): void => {
-              this.duration = event.duration;
-              this.restorePosition();
-            })
-            .onUpdate((event: PlaybackInfo): void => {
-              this.seconds = event.time;
-              this.persistPosition(false);
-            })
-            .onFinish((): void => {
-              // 播完把进度归零，下次从头看
-              this.persistPosition(true);
-            })
-            .onError((): void => {
-              this.errorText = '播放失败：地址可能已失效，或需要登录/Referer';
-              this.playable = false;
-            })
-          }, (rate: number) => `video-${rate}`)
-          Row() {
-            Text(`${formatClock(this.seconds)} / ${formatClock(this.duration)}`)
-              .fontSize(HMOS_FONT_CAPTION_M)
+        if (this.isLoading) {
+          Column() {
+            Text('加载中…')
+              .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.colors.onSurfaceVariant)
-            Blank()
-            ForEach([0.75, 1, 1.25, 1.5, 2], (rate: number) => {
-              Text(`${rate}x`)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.playable) {
+          Column() {
+            ForEach([this.speed], (rate: number) => {
+              Video({
+                src: this.mediaUrl, controller: this.videoController,
+                currentProgressRate: rate
+              })
+              .width('100%')
+              .height('auto')
+              .aspectRatio(16 / 9)
+              .controls(true)
+              .autoPlay(false)
+              .objectFit(ImageFit.Contain)
+              .backgroundColor(Color.Black)
+              .borderRadius(HMOS_RADIUS_CARD)
+              .onPrepared((event: PreparedInfo): void => {
+                this.duration = event.duration;
+                this.restorePosition();
+              })
+              .onUpdate((event: PlaybackInfo): void => {
+                this.seconds = event.time;
+                this.persistPosition(false);
+              })
+              .onFinish((): void => {
+                // 播完把进度归零，下次从头看
+                this.persistPosition(true);
+              })
+              .onError((): void => {
+                this.errorText = '播放失败：地址可能已失效，或需要登录/Referer';
+                this.playable = false;
+              })
+            }, (rate: number) => `video-${rate}`)
+            Row() {
+              Text(`${formatClock(this.seconds)} / ${formatClock(this.duration)}`)
                 .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.speed === rate ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(this.speed === rate ? this.colors.primary
-                  : this.colors.surfaceContainerHigh)
-                .margin({ left: 4 })
-                .onClick((): void => {
-                  // 倍速写在 VideoOptions 里，改它必须重建组件 → 记住当前进度再切
-                  this.resumeSeconds = this.seconds;
-                  this.restored = false;
-                  this.speed = rate;
-                  ToastHelper.short(`倍速 ${rate}x`);
-                })
-            }, (rate: number) => `rate-${rate}`)
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center)
-          .margin({ top: 8 })
+                .fontColor(this.colors.onSurfaceVariant)
+              Blank()
+              ForEach([0.75, 1, 1.25, 1.5, 2], (rate: number) => {
+                Text(`${rate}x`)
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.speed === rate ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                  .borderRadius(HMOS_RADIUS_TAG)
+                  .backgroundColor(this.speed === rate ? this.colors.primary
+                    : this.colors.surfaceContainerHigh)
+                  .margin({ left: 4 })
+                  .onClick((): void => {
+                    // 倍速写在 VideoOptions 里，改它必须重建组件 → 记住当前进度再切
+                    this.resumeSeconds = this.seconds;
+                    this.restored = false;
+                    this.speed = rate;
+                    ToastHelper.short(`倍速 ${rate}x`);
+                  })
+              }, (rate: number) => `rate-${rate}`)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 8 })
 
-          // 播放地址相关动作（对照上游 copy_play_url / open_other_video_player）
-          Row() {
-            this.actionChip('复制地址', (): void => {
-              this.copyPlayUrl();
-            })
-            this.actionChip('其他播放器', (): void => {
-              this.openWithExternalPlayer();
-            })
-            this.actionChip('上一章', (): void => {
-              this.jumpChapter(-1);
-            })
-            this.actionChip('下一章', (): void => {
-              this.jumpChapter(1);
-            })
-          }
-          .width('100%')
-          .margin({ top: 8 })
-
-          Text(this.mediaUrl)
-            .fontSize(HMOS_FONT_BODY_S)
-            .fontColor(this.colors.onSurfaceVariant)
-            .maxLines(3)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            // 播放地址相关动作（对照上游 copy_play_url / open_other_video_player）
+            Row() {
+              this.actionChip('复制地址', (): void => {
+                this.copyPlayUrl();
+              })
+              this.actionChip('其他播放器', (): void => {
+                this.openWithExternalPlayer();
+              })
+              this.actionChip('上一章', (): void => {
+                this.jumpChapter(-1);
+              })
+              this.actionChip('下一章', (): void => {
+                this.jumpChapter(1);
+              })
+            }
             .width('100%')
             .margin({ top: 8 })
-          if (this.candidates.length > 0) {
-            this.candidateList()
-          }
-        }
-        .width('100%')
-        .padding(HMOS_MARGIN_SIDE)
-      } else if (this.needsExtract) {
-        // 章节 url 是播放页 → 提供「从页面里找播放地址」入口
-        Column() {
-          this.extractCard()
-          if (this.candidates.length > 0) {
-            this.candidateList()
-          }
-        }
-        .width('100%')
-        .padding(HMOS_MARGIN_SIDE)
-      } else {
-        Column() {
-          HIcon({ name: 'play_fill', iconSize: 48, color: this.colors.onSurfaceVariant })
-            .margin({ bottom: 12 })
-          Text(this.errorText.length > 0 ? this.errorText : '无法播放')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .textAlign(TextAlign.Center)
-          if (this.mediaUrl.length > 0) {
+
             Text(this.mediaUrl)
               .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.colors.onSurfaceVariant)
-              .maxLines(4)
+              .maxLines(3)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .textAlign(TextAlign.Center)
               .width('100%')
-              .margin({ top: 12 })
-              .padding(HMOS_GAP_CARD)
-              .borderRadius(HMOS_RADIUS_CARD)
-              .backgroundColor(this.colors.surfaceContainerLow)
-              .copyOption(CopyOptions.LocalDevice)
+              .margin({ top: 8 })
+            if (this.candidates.length > 0) {
+              this.candidateList()
+            }
           }
+          .width('100%')
+          .padding(HMOS_MARGIN_SIDE)
+        } else if (this.needsExtract) {
+          // 章节 url 是播放页 → 提供「从页面里找播放地址」入口
+          Column() {
+            this.extractCard()
+            if (this.candidates.length > 0) {
+              this.candidateList()
+            }
+          }
+          .width('100%')
+          .padding(HMOS_MARGIN_SIDE)
+        } else {
+          Column() {
+            HIcon({ name: 'play_fill', iconSize: 48, color: this.colors.onSurfaceVariant })
+              .margin({ bottom: 12 })
+            Text(this.errorText.length > 0 ? this.errorText : '无法播放')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .textAlign(TextAlign.Center)
+            if (this.mediaUrl.length > 0) {
+              Text(this.mediaUrl)
+                .fontSize(HMOS_FONT_BODY_S)
+                .fontColor(this.colors.onSurfaceVariant)
+                .maxLines(4)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .textAlign(TextAlign.Center)
+                .width('100%')
+                .margin({ top: 12 })
+                .padding(HMOS_GAP_CARD)
+                .borderRadius(HMOS_RADIUS_CARD)
+                .backgroundColor(this.colors.surfaceContainerLow)
+                .copyOption(CopyOptions.LocalDevice)
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .padding(HMOS_MARGIN_SIDE)
         }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-        .padding(HMOS_MARGIN_SIDE)
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，所以副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text(this.chapterTitle.length > 0 ? this.chapterTitle : '视频播放')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        Text('视频章节')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width('100%')
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
+  navTitle() {
+    Column() {
+      Text(this.chapterTitle.length > 0 ? this.chapterTitle : '视频播放')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+      Text('视频章节')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .alignItems(HorizontalAlign.Start)
   }
 }

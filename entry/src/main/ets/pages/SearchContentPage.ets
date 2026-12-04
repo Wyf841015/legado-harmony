@@ -215,122 +215,120 @@ struct SearchContentPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      this.searchBar()
-      this.statusBar()
+    Navigation() {
+      Column() {
+        this.searchBar()
+        this.statusBar()
 
-      Scroll() {
-        Column() {
-          if (this.hits.length === 0) {
-            Column() {
-              Stack() {
-                  HIcon({ name: 'search', iconSize: 20,
-                    color: this.colors.onSurfaceVariant })
-                }
-                .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-                .margin({ bottom: 12 })
-              Text(this.searched
-                ? '没有命中\n试试更短的关键词，或先把更多章节缓存到本地'
-                : '在章节正文里搜索\n只搜索已缓存章节（缓存是文件粒度，未缓存的需要先打开一次）')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.colors.onSurfaceVariant)
-            }
-            .width('100%')
-            .padding({ top: 72 })
-            .alignItems(HorizontalAlign.Center)
-          } else {
-            ForEach(this.hits, (h: ContentHit, idx: number) => {
+        Scroll() {
+          Column() {
+            if (this.hits.length === 0) {
               Column() {
-                Row() {
-                  Text(h.chapterTitle.length > 0 ? h.chapterTitle : `第 ${h.chapterIndex + 1} 章`)
-                    .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor(this.colors.primary)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-                  Text(`${h.count} 处`)
-                    .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor(this.colors.onSurfaceVariant)
-                    .height(20)
-                    .padding({ left: 6, right: 6 })
-                    .borderRadius(HMOS_RADIUS_TAG)
-                    .backgroundColor(this.colors.surfaceContainerHigh)
-                }
-                .width('100%')
-                Text(h.snippet)
+                Stack() {
+                    HIcon({ name: 'search', iconSize: 20,
+                      color: this.colors.onSurfaceVariant })
+                  }
+                  .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+                  .margin({ bottom: 12 })
+                Text(this.searched
+                  ? '没有命中\n试试更短的关键词，或先把更多章节缓存到本地'
+                  : '在章节正文里搜索\n只搜索已缓存章节（缓存是文件粒度，未缓存的需要先打开一次）')
                   .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.colors.onSurface)
-                  .maxLines(3)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-                  .margin({ top: 6 })
+                  .fontColor(this.colors.onSurfaceVariant)
               }
               .width('100%')
-              .padding(HMOS_GAP_CARD)
-              .margin({ bottom: 8 })
-              .borderRadius(HMOS_RADIUS_CARD)
-              .backgroundColor(this.colors.surfaceContainerLow)
-              .onClick((): void => {
-                router.pushUrl({
-                  url: readerRouteOf(this.bookType),
-                  params: { bookUrl: this.bookUrl, chapterIndex: h.chapterIndex }
-                }).catch((e: Error) => {
-                  ToastHelper.short(`打开失败：${e.message}`);
-                });
-              })
-            }, (h: ContentHit) => `${h.chapterIndex}|${h.snippet}`)
+              .padding({ top: 72 })
+              .alignItems(HorizontalAlign.Center)
+            } else {
+              ForEach(this.hits, (h: ContentHit, idx: number) => {
+                Column() {
+                  Row() {
+                    Text(h.chapterTitle.length > 0 ? h.chapterTitle : `第 ${h.chapterIndex + 1} 章`)
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.primary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1)
+                    Text(`${h.count} 处`)
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.onSurfaceVariant)
+                      .height(20)
+                      .padding({ left: 6, right: 6 })
+                      .borderRadius(HMOS_RADIUS_TAG)
+                      .backgroundColor(this.colors.surfaceContainerHigh)
+                  }
+                  .width('100%')
+                  Text(h.snippet)
+                    .fontSize(HMOS_FONT_BODY_M)
+                    .fontColor(this.colors.onSurface)
+                    .maxLines(3)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                    .margin({ top: 6 })
+                }
+                .width('100%')
+                .padding(HMOS_GAP_CARD)
+                .margin({ bottom: 8 })
+                .borderRadius(HMOS_RADIUS_CARD)
+                .backgroundColor(this.colors.surfaceContainerLow)
+                .onClick((): void => {
+                  router.pushUrl({
+                    url: readerRouteOf(this.bookType),
+                    params: { bookUrl: this.bookUrl, chapterIndex: h.chapterIndex }
+                  }).catch((e: Error) => {
+                    ToastHelper.short(`打开失败：${e.message}`);
+                  });
+                })
+              }, (h: ContentHit) => `${h.chapterIndex}|${h.snippet}`)
+            }
+            Blank().height(HMOS_GAP_SECTION)
           }
-          Blank().height(HMOS_GAP_SECTION)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
+  /**
+   * 标题栏（含副标题）。
+   *
+   * 原为自绘顶栏里的 Column{主标题 + 副标题}。自绘顶栏拿不到系统返回手势与标题动效，
+   * 且 `.systemMaterial()` 挂普通 Row 不生效（`Material inactive: out of scope`）。
+   * Navigation 的 .title() 接受 CustomBuilder，所以副标题原样保留、信息不丢。
+   */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text('正文搜索')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
+  navTitle() {
+    Column() {
+      Text('正文搜索')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      if (this.bookName.length > 0) {
+        Text(this.bookName)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        if (this.bookName.length > 0) {
-          Text(this.bookName)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder

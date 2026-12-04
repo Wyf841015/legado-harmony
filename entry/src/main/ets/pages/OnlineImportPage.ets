@@ -902,68 +902,49 @@ struct OnlineImportPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      Scroll() {
-        Column() {
-          this.infoCard()
-          if (this.statusText.length > 0) {
-            this.statusCard()
+    Navigation() {
+      Column() {
+        Scroll() {
+          Column() {
+            this.infoCard()
+            if (this.statusText.length > 0) {
+              this.statusCard()
+            }
+            if (this.errorText.length > 0) {
+              this.errorCard()
+            }
+            if (this.showPreview) {
+              this.previewCard()
+            }
+            if (this.resultText.length > 0) {
+              this.resultCard()
+            }
+            if (this.canImport && !this.showPreview) {
+              this.actionCard()
+            }
+            this.noteCard()
+            Blank().height(HMOS_GAP_SECTION)
           }
-          if (this.errorText.length > 0) {
-            this.errorCard()
-          }
-          if (this.showPreview) {
-            this.previewCard()
-          }
-          if (this.resultText.length > 0) {
-            this.resultCard()
-          }
-          if (this.canImport && !this.showPreview) {
-            this.actionCard()
-          }
-          this.noteCard()
-          Blank().height(HMOS_GAP_SECTION)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Off)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Off)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.title, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
-  @Builder
-  topBar() {
-    Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(CIRCLE_BTN_SIZE)
-      .height(CIRCLE_BTN_SIZE)
-      .borderRadius(HMOS_RADIUS_BUTTON)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Text(this.title)
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
-    }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
-  }
 
   @Builder
   infoCard() {
