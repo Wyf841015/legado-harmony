@@ -53,7 +53,9 @@ import {
   ReadAloudRouteParams,
   ReadAloudSession,
   ReadAloudText,
+  ReaderChapterSource
 } from '../playback/ReadAloudWiring';
+import { BookChapter } from '../core/BookChapter';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { common } from '@kit.AbilityKit';
@@ -1052,6 +1054,41 @@ export struct ReadAloudPage {
         });
       }
     };
+    // 快进/快退键 → 段级跳转（听书的天然粒度是句段，不是章）
+    hooks.onFastForward = (): void => {
+      const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live === null) {
+        return;
+      }
+      const nextIndex: number = live.currentIndex() + 1;
+      if (nextIndex >= live.segmentCount()) {
+        // 已经是本章最后一段 → 交给"下一章"，别静默什么都不做
+        live.next().catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控下一段（跨章）失败: ' + TtsEngineStore.reasonOf(raw));
+        });
+        return;
+      }
+      live.seekToSegment(nextIndex).catch((raw: ESObject): void => {
+        console.warn('[ReadAloudPage] 播控下一段失败: ' + TtsEngineStore.reasonOf(raw));
+      });
+    };
+    hooks.onRewind = (): void => {
+      const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live === null) {
+        return;
+      }
+      const prevIndex: number = live.currentIndex() - 1;
+      if (prevIndex < 0) {
+        // 本章第一段 → 退到上一章开头
+        live.previous().catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控上一段（跨章）失败: ' + TtsEngineStore.reasonOf(raw));
+        });
+        return;
+      }
+      live.seekToSegment(prevIndex).catch((raw: ESObject): void => {
+        console.warn('[ReadAloudPage] 播控上一段失败: ' + TtsEngineStore.reasonOf(raw));
+      });
+    };
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     const ok: boolean = await this.mediaSession.start(context, hooks);
     if (!ok) {
@@ -1073,6 +1110,38 @@ export struct ReadAloudPage {
     }
     this.lastMediaChapter = this.chapterTitle;
     await this.mediaSession.setMetadata(this.bookUrl, this.bookTitle(), this.chapterTitle);
+    await this.pushMediaQueue();
+  }
+
+  /**
+   * 把全书章节设成系统播放队列。
+   *
+   * **这是「上一章 / 下一章」按钮能出现在实况窗/锁屏卡片上的前提**：
+   * AVSession 只有在既有播放队列、又有 playNext/playPrevious 监听时，
+   * 才会把这两个命令算进 validCommands。光注册监听、不给队列，系统认为
+   * 没有可跳目标，按钮不渲染。
+   *
+   * 队列内容不变就不重复设（全书 148 章每次推送都是无用开销）。
+   */
+  private async pushMediaQueue(): Promise<void> {
+    if (!this.mediaSession.isActive() || this.mediaSession.queueLength() > 0) {
+      return;
+    }
+    const session: ReadAloudSession | null = AloudSessionHolder.get();
+    if (session === null) {
+      return;
+    }
+    const total: number = session.getChapterSource().chapterCount();
+    if (total <= 0) {
+      return;
+    }
+    const source: ReaderChapterSource = session.getChapterSource();
+    const titles: string[] = [];
+    for (let i = 0; i < total; i++) {
+      const chapter: BookChapter | null = source.chapterAt(i);
+      titles.push(chapter !== null ? source.displayTitle(chapter) : '');
+    }
+    await this.mediaSession.setQueue(this.bookTitle(), titles);
   }
 
   /** 书名：路由参数只带 bookUrl，这里取路径末段做展示名（取不到就退化为「朗读」） */

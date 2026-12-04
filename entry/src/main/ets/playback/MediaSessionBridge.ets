@@ -25,6 +25,18 @@ export class MediaSessionHooks {
   /** 播放（系统要求开始播放） */
   onPlay: () => void = (): void => {
   };
+  /**
+   * 「快进 / 快退」键。
+   *
+   * 系统卡片的按键集合是固定的（play/pause/stop/playNext/playPrevious/
+   * fastForward/rewind…），没有「上一段/下一段」这种粒度。这里把
+   * fastForward/rewind 映射成**段级**跳转 —— 朗读的天然粒度就是句段，
+   * 比按章跳更贴合听书习惯。
+   */
+  onFastForward: () => void = (): void => {
+  };
+  onRewind: () => void = (): void => {
+  };
   /** 暂停 */
   onPause: () => void = (): void => {
   };
@@ -80,6 +92,10 @@ export class MediaSessionBridge {
 
   private session: avSession.AVSession | null = null;
   private errorText: string = '';
+  private ffCb: (() => void) | null = null;
+  private rewCb: (() => void) | null = null;
+  /** 已设入系统队列的章节数（0 = 未设） */
+  private queueSize: number = 0;
   /** 已注册的回调（destroy 时按引用注销，避免残留回调打到已销毁的会话） */
   private playCb: ((info: avSession.CommandInfo) => void) | null = null;
   private pauseCb: (() => void) | null = null;
@@ -130,12 +146,20 @@ export class MediaSessionBridge {
     this.prevCb = (): void => {
       hooks.onPrevious();
     };
+    this.ffCb = (): void => {
+      hooks.onFastForward();
+    };
+    this.rewCb = (): void => {
+      hooks.onRewind();
+    };
     try {
       session.onPlay(this.playCb);
       session.on('pause', this.pauseCb);
       session.on('stop', this.stopCb);
       session.onPlayNext(this.nextCb);
       session.onPlayPrevious(this.prevCb);
+      session.on('fastForward', this.ffCb);
+      session.on('rewind', this.rewCb);
     } catch (raw) {
       this.errorText = MediaSessionBridge.reasonOf(raw);
     }
@@ -159,6 +183,12 @@ export class MediaSessionBridge {
       if (this.prevCb !== null) {
         session.offPlayPrevious(this.prevCb);
       }
+      if (this.ffCb !== null) {
+        session.off('fastForward', this.ffCb);
+      }
+      if (this.rewCb !== null) {
+        session.off('rewind', this.rewCb);
+      }
     } catch (raw) {
       // 解绑失败不影响后续绑定，但留痕
       this.errorText = MediaSessionBridge.reasonOf(raw);
@@ -168,6 +198,8 @@ export class MediaSessionBridge {
     this.stopCb = null;
     this.nextCb = null;
     this.prevCb = null;
+    this.ffCb = null;
+    this.rewCb = null;
   }
 
   /**
@@ -225,8 +257,14 @@ export class MediaSessionBridge {
     }
   }
 
-  /** 播放态 + 进度 + 倍速 */
-  async setState(state: MediaPlaybackState, positionMs: number, speed: number): Promise<void> {
+  /**
+   * 播放态 + 进度 + 倍速。
+   *
+   * @param activeItemId 当前在队列里的位置（章节下标）。给了系统才知道
+   *   「上一章/下一章」该跳到哪一项，不给就只是状态更新。
+   */
+  async setState(state: MediaPlaybackState, positionMs: number, speed: number,
+    activeItemId?: number): Promise<void> {
     const session: avSession.AVSession | null = this.session;
     if (session === null) {
       return;
@@ -239,11 +277,51 @@ export class MediaSessionBridge {
         updateTime: Date.now()
       }
     };
+    if (activeItemId !== undefined && activeItemId >= 0) {
+      playbackState.activeItemId = activeItemId;
+    }
     try {
       await session.setAVPlaybackState(playbackState);
     } catch (raw) {
       this.errorText = MediaSessionBridge.reasonOf(raw);
     }
+  }
+
+  /**
+   * 设置播放队列 = 全书章节。
+   *
+   * **这是「上一章 / 下一章」按钮出现在系统卡片上的前提**：AVSession 只有在
+   * 既有播放队列、又注册了 `playNext` / `playPrevious` 监听时，才会把这两个
+   * 命令算进 validCommands，卡片才渲染对应按钮。只注册监听、不设队列，
+   * 系统认为没有可跳的目标，按钮不会出来。
+   */
+  async setQueue(bookTitle: string, chapterTitles: string[]): Promise<void> {
+    const session: avSession.AVSession | null = this.session;
+    if (session === null || chapterTitles.length === 0) {
+      return;
+    }
+    try {
+      const items: avSession.AVQueueItem[] = [];
+      for (let i = 0; i < chapterTitles.length; i++) {
+        const raw: string = chapterTitles[i];
+        const description: avSession.AVMediaDescription = {
+          assetId: `chapter-${i}`,
+          title: raw.length > 0 ? raw : `第 ${i + 1} 章`,
+          subtitle: bookTitle
+        };
+        items.push({ itemId: i, description: description });
+      }
+      await session.setAVQueueItems(items);
+      await session.setAVQueueTitle(bookTitle);
+      this.queueSize = items.length;
+    } catch (raw) {
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+  }
+
+  /** 当前队列长度（0 = 没设过，卡片不会出现上一章/下一章） */
+  queueLength(): number {
+    return this.queueSize;
   }
 
   /** 释放会话（页面销毁 / 停止朗读时调用） */
@@ -255,6 +333,7 @@ export class MediaSessionBridge {
     }
     // 解绑逻辑与重绑共用一份，避免两处走偏（注销失败不影响销毁）
     this.unbindHooks(session);
+    this.queueSize = 0;
     await this.stopKeepAlive();
     try {
       await session.deactivate();

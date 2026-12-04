@@ -296,12 +296,15 @@ export class SanitizedAloudListener implements ReadAloudListener {
   private configOf: () => TtsEngineConfig | null;
   /** 倍速来源（由会话注入；不注入按 1.0，避免为了读倍速引入循环依赖） */
   private speedProvider: () => number;
+  /** 当前章下标来源（同样靠注入，避免循环依赖） */
+  private chapterProvider: () => number;
 
   constructor(inner: PageAloudListener, configOf: () => TtsEngineConfig | null,
-    speedProvider?: () => number) {
+    speedProvider?: () => number, chapterProvider?: () => number) {
     this.inner = inner;
     this.configOf = configOf;
     this.speedProvider = speedProvider === undefined ? (): number => 1.0 : speedProvider;
+    this.chapterProvider = chapterProvider === undefined ? (): number => -1 : chapterProvider;
   }
 
   onStateChanged(state: ReadAloudState): void {
@@ -314,9 +317,15 @@ export class SanitizedAloudListener implements ReadAloudListener {
     const mapped: MediaPlaybackState = state === ReadAloudState.PLAYING
       ? MediaPlaybackState.PLAYING
       : (state === ReadAloudState.PAUSED ? MediaPlaybackState.PAUSED : MediaPlaybackState.STOPPED);
-    MediaSessionBridge.shared().setState(mapped, 0, this.speedOf()).catch((): void => {
+    // activeItemId = 当前章在队列里的下标，系统据此知道「上一章/下一章」往哪跳
+    MediaSessionBridge.shared().setState(mapped, 0, this.speedOf(), this.chapterOf()).catch((): void => {
       // 系统侧失败不影响朗读本身
     });
+  }
+
+  /** 当前章下标（未注入返回 -1，调用方据此跳过 activeItemId） */
+  private chapterOf(): number {
+    return this.chapterProvider();
   }
 
   /** 倍速（未注入或取值异常时退回 1.0） */
@@ -818,7 +827,7 @@ export class ReadAloudSession {
     if (ctrl !== null) {
       ctrl.setListener(new SanitizedAloudListener(listener, (): TtsEngineConfig | null => {
         return this.engine;
-      }, (): number => this.currentSpeed()));
+      }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex()));
     }
   }
 
@@ -925,7 +934,7 @@ export class ReadAloudSession {
       this.cache === null ? undefined : this.cache);
     ctrl.setListener(new SanitizedAloudListener(this.listener, (): TtsEngineConfig | null => {
       return this.engine;
-    }, (): number => this.currentSpeed()));
+    }, (): number => this.currentSpeed(), (): number => this.currentChapterIndex()));
     // 正文里的角色标记（默认 <<张三（男青年）>>）不念出来：剥掉再送 TTS
     ctrl.setSpeakText((raw: string): string => this.speakText(raw));
     // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）
