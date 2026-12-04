@@ -27,6 +27,7 @@ import { BrowserLauncher } from '../rule/js/BrowserLauncher';
 import { AsyncOpRegistry } from '../rule/js/AsyncOpHost';
 import { WebViewAsyncOpResolver } from '../service/WebViewAsyncOpResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { window } from '@kit.ArkUI';
 import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -306,6 +307,14 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'loadContent ok');
+      // 朗读胶囊的全局浮层：拿**主窗口**的 UIContext 挂在应用级 OverlayManager 上，
+      // 这样它在所有页面之上都可见。attach 内部会起轮询按会话状态自动显隐。
+      try {
+        const mainWin: window.Window = windowStage.getMainWindowSync();
+        AloudFloatOverlay.attach(mainWin.getUIContext());
+      } catch (raw) {
+        hilog.error(DOMAIN, TAG, 'AloudFloatOverlay attach failed: %{public}s', JSON.stringify(raw));
+      }
     });
 
     // 窗口与系统条：**不做**全屏布局。

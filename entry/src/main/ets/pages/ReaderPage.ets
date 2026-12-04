@@ -75,7 +75,6 @@ import { sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ChapterRef } from '../service/BookDownloader';
 import { ReadAloudSession, PageAloudListener, ReadAloudText } from '../playback/ReadAloudWiring';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
-import { AloudFloatBar } from '../ui/AloudFloatBar';
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
@@ -407,8 +406,6 @@ export struct ReaderPage {
    * 在 repaginate 里按切分顺序累加生成；非 @State（随 pages 一起被读取，重排时整体替换）。
    */
   private pageSegRanges: Array<Array<[number, number]>> = [];
-  /** 朗读浮动胶囊是否显示（页面内浮层：子窗口 moveWindowTo 跨进程有延迟，拖不跟手） */
-  @State private aloudFloatShown: boolean = false;
   /** 跟随记录：上一次已跟到的朗读位置（没推进就不动界面） */
   private aloudSyncedChapter: number = -1;
   private aloudSyncedOffset: number = -1;
@@ -703,8 +700,6 @@ export struct ReaderPage {
     this.loadReaderBg();
     this.applyKeepScreenOn();
     this.applyImmersive();
-    // 首次进页面就把胶囊状态定下来（从播放页返回走的是 onPageShow）
-    this.ensureAloudFloat();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
     if (this.clockTimer < 0) {
@@ -743,7 +738,6 @@ export struct ReaderPage {
     // 在播就保证胶囊在场。之前 show() 全项目只有一个调用点
     // （播放页 aboutToDisappear），从别的路径回来就永远不显示 ——
     // 用户看到的就是「后台在播，但胶囊不见了」。
-    this.ensureAloudFloat();
   }
 
   /**
@@ -806,31 +800,6 @@ export struct ReaderPage {
   }
 
   /**
-   * 朗读正在播就确保胶囊在屏上（幂等：已显示时 show() 自己会返回）。
-   *
-   * 胶囊是「全局朗读控制器」，只要会话活跃、且用户不在播放页，它就该在。
-   * 不能只在播放页退出那一刻调用 —— 那条路径失败（窗口创建异常）或被跳过，
-   * 用户就彻底失去控制入口，只能回播放页。
-   */
-  /** 点胶囊封面 → 回播放页 */
-  private openAloudPlayer(): void {
-    if (this.vm.bookUrl.length === 0) {
-      return;
-    }
-    router.pushUrl({
-      url: 'pages/ReadAloudPage',
-      params: { bookUrl: this.vm.bookUrl, chapterIndex: this.vm.chapterIndex }
-    });
-  }
-
-  /** 点胶囊关闭 → 结束朗读 */
-  private closeAloudFloat(): void {
-    this.aloudFloatShown = false;
-    AloudSessionHolder.release().catch((): void => {
-    });
-  }
-
-  /**
    * 开/关"跟随朗读进度"的定时器。
    *
    * 朗读位置变化没有回调（ReadAloudListener 只有状态与错误），所以轮询。
@@ -842,7 +811,6 @@ export struct ReaderPage {
     }
     this.aloudSyncTimer = setInterval((): void => {
       this.syncToAloudProgress();
-      this.ensureAloudFloat();
     }, 2000);
   }
 
@@ -853,12 +821,13 @@ export struct ReaderPage {
     }
   }
 
-  private ensureAloudFloat(): void {
-    const session: ReadAloudSession | null = AloudSessionHolder.get();
-    // 不要求 isPlaying：暂停态更需要胶囊 —— 否则用户没有任何入口恢复播放。
-    // 只有「这本书没有活跃会话」才不显示。
-    this.aloudFloatShown = session !== null && AloudSessionHolder.owns(this.vm.bookUrl);
-  }
+  /**
+   * 朗读正在播就确保胶囊在屏上（幂等：已显示时 show() 自己会返回）。
+   *
+   * 胶囊是「全局朗读控制器」，只要会话活跃、且用户不在播放页，它就该在。
+   * 不能只在播放页退出那一刻调用 —— 那条路径失败（窗口创建异常）或被跳过，
+   * 用户就彻底失去控制入口，只能回播放页。
+   */
 
   /** 章内字符偏移 → 页索引（找不到返回 -1） */
   private pageIndexForCharOffset(offset: number): number {
@@ -6554,20 +6523,6 @@ export struct ReaderPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
-      // 朗读浮动胶囊（页面内浮层）
-      if (this.aloudFloatShown) {
-        AloudFloatBar({
-          coverUrl: this.vm.bookCover,
-          bookName: this.vm.bookName,
-          onOpenPlayer: (): void => {
-            this.openAloudPlayer();
-          },
-          onClose: (): void => {
-            this.closeAloudFloat();
-          }
-        })
-        .margin({ right: 16, bottom: 120 })
-      }
     }
   }
 }

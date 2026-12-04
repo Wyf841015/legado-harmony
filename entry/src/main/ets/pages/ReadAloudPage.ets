@@ -55,6 +55,7 @@ import {
   ReadAloudText,
 } from '../playback/ReadAloudWiring';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
+import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
@@ -207,8 +208,8 @@ export struct ReadAloudPage {
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
   aboutToAppear(): void {
-    // 播放页自己有完整控制（进度/语速/章节），不需要浮动条；
-    // 浮动胶囊现在是阅读页的页面内浮层，这里不用管
+    // 播放页自己有完整控制（进度/语速/章节），收起全局胶囊，避免叠两层
+    AloudFloatOverlay.setSuppressed(true);
     this.boot();
   }
 
@@ -246,6 +247,7 @@ export struct ReadAloudPage {
 
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
   aboutToDisappear(): void {
+    AloudFloatOverlay.setSuppressed(false);
     // 定时器必须先清：页面销毁后回调还会跑一次，那时 session 已经不可用
     this.cancelSleepTimer();
     // ⚠ 这里**不释放**朗读会话 —— 这正是「后台播放」：
@@ -269,7 +271,7 @@ export struct ReadAloudPage {
       AppStorage.setOrCreate<string>('aloudFloatBook', this.bookName);
       // 浮动条点封面要能回到播放页，需要 bookUrl 作参数
       AppStorage.setOrCreate<string>('aloudFloatBookUrl', this.bookUrl);
-      // 浮动胶囊由阅读页 onPageShow 自己显示（页面内浮层）
+      // 离开播放页 → 放开抑制，全局胶囊会由轮询重新挂上
     }
     this.session = null;
   }
@@ -311,8 +313,13 @@ export struct ReadAloudPage {
       }
       this.bookName = book.name;
       this.bookAuthor = book.author;
+      // 立刻写 AppStorage：全局胶囊（OverlayManager）没有页面态，只能从这里取。
+      // 不写的话，一直停在播放页期间胶囊显示的是「书」占位字。
+      AppStorage.setOrCreate<string>('aloudFloatBook', book.name);
+      AppStorage.setOrCreate<string>('aloudFloatBookUrl', this.bookUrl);
       // 自定义封面优先，与书架展示口径一致
       this.coverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
+      AppStorage.setOrCreate<string>('aloudFloatCover', this.coverUrl);
     }).catch((raw: ESObject): void => {
       // 封面缺失不该拦住朗读
       console.warn('[ReadAloud] 书籍元数据读取失败: ' + `${raw}`);

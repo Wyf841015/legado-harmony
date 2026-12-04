@@ -1,5 +1,17 @@
 /**
- * 朗读浮动胶囊（**页面内浮层**，不是子窗口）。
+ * 朗读浮动胶囊。
+ *
+ * ## 两种承载方式
+ *
+ * 1. **页面内浮层**（阅读页）：作为普通子组件放在页面 Stack 里
+ * 2. **全局浮层**（其余所有页面）：`OverlayManager.addComponentContent` 挂
+ *    `ComponentContent` —— 在整个应用的所有页面上都可见，同时仍是 UI 树内
+ *    组件，拖动跟手
+ *
+ * 全局浮层用 `wrapBuilder` 构造，Builder 函数不能传页面态，所以这个组件
+ * **不依赖宿主**：书名/封面从 AppStorage 取，播放状态从会话现读。
+ *
+ * ## 为什么不继续用子窗口
  *
  * ## 为什么放弃子窗口
  *
@@ -29,6 +41,10 @@ import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
+const KEY_BOOK: string = 'aloudFloatBook';
+const KEY_COVER: string = 'aloudFloatCover';
+const KEY_BOOK_URL: string = 'aloudFloatBookUrl';
 
 /** 胶囊本体尺寸（vp） */
 const CAPSULE_W: number = 168;
@@ -51,14 +67,17 @@ export struct AloudFloatBar {
    * 点击后自己翻转。
    */
   @State private playing: boolean = true;
-  /** 封面地址（空则用书名首字） */
+  /** 封面（页面内承载时宿主可传真实值；全局浮层留空则回落到 AppStorage） */
   @Prop coverUrl: string = '';
-  @Prop bookName: string = '';
-  /** 点胶囊本体 → 回播放页 */
+  @StorageLink(KEY_BOOK) private bookName: string = '';
+  @StorageLink(KEY_COVER) private storedCover: string = '';
+  /** 点封面 → 回播放页（全局承载时走内建实现：Builder 传不进外部回调） */
   onOpenPlayer: () => void = (): void => {
+    this.openPlayerBuiltin();
   };
   /** 点关闭 → 结束朗读 */
   onClose: () => void = (): void => {
+    this.closeBuiltin();
   };
 
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
@@ -84,6 +103,29 @@ export struct AloudFloatBar {
     this.syncPlaying();
   }
 
+  /** 回到播放页（全局浮层没有宿主页面，只能自己起跳） */
+  private openPlayerBuiltin(): void {
+    const url: string = AppStorage.get<string>(KEY_BOOK_URL) ?? '';
+    if (url.length === 0) {
+      return;
+    }
+    this.getUIContext().getRouter().pushUrl({
+      url: 'pages/ReadAloudPage',
+      params: { bookUrl: url }
+    }).catch((): void => {
+    });
+  }
+
+  /** 结束朗读。全局浮层自己不会被销毁，由 Overlay 侧的轮询发现无会话后移除 */
+  private closeBuiltin(): void {
+    AloudSessionHolder.release().catch((): void => {
+    });
+  }
+
+  private effectiveCover(): string {
+    return this.coverUrl.length > 0 ? this.coverUrl : this.storedCover;
+  }
+
   private syncPlaying(): void {
     const session: ReadAloudSession | null = AloudSessionHolder.get();
     this.playing = session !== null && session.isPlaying();
@@ -105,8 +147,8 @@ export struct AloudFloatBar {
     Row({ space: 4 }) {
       // 封面缩略图：点击回播放页
       Stack() {
-        if (this.coverUrl.length > 0) {
-          Image(this.coverUrl)
+        if (this.effectiveCover().length > 0) {
+          Image(this.effectiveCover())
             .width(COVER_SIZE)
             .height(COVER_SIZE)
             .borderRadius(COVER_SIZE / 2)
@@ -183,4 +225,16 @@ export struct AloudFloatBar {
         })
     )
   }
+}
+
+/**
+ * 全局浮层的 Builder。
+ *
+ * 必须是顶层 `@Builder`：`wrapBuilder` / `ComponentContent` 不收成员方法，
+ * 也没法传参 —— 这正是这个胶囊坚持自包含的原因。
+ */
+@Builder
+export function aloudFloatOverlayBuilder(): void {
+  AloudFloatBar()
+    .margin({ right: 16, bottom: 120 })
 }
