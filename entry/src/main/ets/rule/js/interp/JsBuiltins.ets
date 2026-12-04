@@ -20,6 +20,14 @@ import { JsInterp, JsEvalError } from './JsInterp';
 /** 回调调用器（解释器注入：执行用户函数/箭头函数） */
 export type JsCallbackInvoker = (fn: JsValue, args: JsValue[]) => JsValue;
 
+/**
+ * String#indexOf / #includes 在 ArkTS 上会把长字符串整段复制成连续 buffer。
+ * 在线体检全扫时遇到病态书源，一次 indexOf 就会申请 300MB+ 直接 OOM 退出。
+ * 超过 4M 字符（8MB 内存）的扫描直接按“未命中”返回并留日志，不让解释器
+ * 把整个 App 拖死；真实章节正文不会到这个量级。
+ */
+const MAX_STRING_SCAN_CHARS: number = 4 * 1024 * 1024;
+
 /** 方法表：字符串方法 */
 const STRING_METHODS: string[] = [
   'charAt', 'charCodeAt', 'codePointAt', 'indexOf', 'lastIndexOf', 'includes',
@@ -210,15 +218,30 @@ export class JsBuiltins {
       }
       case 'indexOf': {
         const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        if (s.length > MAX_STRING_SCAN_CHARS || needle.length > MAX_STRING_SCAN_CHARS) {
+          console.warn('[JS-OOM-GUARD] indexOf 超长字符串已跳过: receiver=' + s.length
+            + ' needle=' + needle.length);
+          return JsValue.ofNum(-1);
+        }
         const from: number = args.length > 1 ? Math.trunc(toNumber(args[1])) : 0;
         return JsValue.ofNum(s.indexOf(needle, from < 0 ? 0 : from));
       }
       case 'lastIndexOf': {
         const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        if (s.length > MAX_STRING_SCAN_CHARS || needle.length > MAX_STRING_SCAN_CHARS) {
+          console.warn('[JS-OOM-GUARD] lastIndexOf 超长字符串已跳过: receiver=' + s.length
+            + ' needle=' + needle.length);
+          return JsValue.ofNum(-1);
+        }
         return JsValue.ofNum(s.lastIndexOf(needle));
       }
       case 'includes': {
         const needle: string = toJsString(args.length > 0 ? args[0] : JsValue.undefined());
+        if (s.length > MAX_STRING_SCAN_CHARS || needle.length > MAX_STRING_SCAN_CHARS) {
+          console.warn('[JS-OOM-GUARD] includes 超长字符串已跳过: receiver=' + s.length
+            + ' needle=' + needle.length);
+          return JsValue.ofBool(false);
+        }
         return JsValue.ofBool(s.indexOf(needle) >= 0);
       }
       case 'startsWith': {

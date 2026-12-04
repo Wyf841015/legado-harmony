@@ -49,6 +49,13 @@
 > **编译环境坑**：必须用 DevEco 自带 hvigor + `DEVECO_SDK_HOME`（`command-line-tools` 的 hvigor 会报 00306042）；
 > `CompileArkTS` 一次清理 ≥50 个中间 `.ts` 会触发本机 safe-delete 拦截（表现为 COMPILE RESULT:FAIL），
 > 先 `rm -rf entry/build/default/cache` 再编。详见 VERIFY §24.6。
+>
+> **12-04 10:5x 增量（Windows）**：在线体检「跑一会退出」定位到第二个根因 ——
+> 书源 JS 的 `String#indexOf` 在 1.6 亿字符上申请 307MB 连续 buffer，触发不可捕获
+> `OutOfMemoryError`（hilog 栈：`JsBuiltins.ets:214` ← `checkContent:757`），不是 82c9bf4
+> 修的那四类资源问题。已在 `JsBuiltins` 给 `indexOf/lastIndexOf/includes` 加 4M 字符上限
+> 与 `[JS-OOM-GUARD]` 日志；新包装机后全扫 3718 源完成、PID 存活，见 VERIFY §7。
+> 只跑 `rule_analyzer_semantics_test` 41/0、`online_check_test` 70/0。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 

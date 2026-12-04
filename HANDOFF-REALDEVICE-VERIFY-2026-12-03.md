@@ -587,3 +587,53 @@ V-6 缓存全本：❌ 失败（下载页出现 312 章任务但有 5 章失败�
 4. **v1 兼容**：拿一份旧版（v1）备份导入 → 应能正常预览与恢复，不报版本错误。
 5. **阅读记录回灌**：换机/清库后恢复备份 → 阅读统计页（`ReadRecordOverviewPage`）的天粒度
    记录与恢复前一致。
+
+## 7. 在线体检导致 APP 退出：第二轮根因与修复（2026-12-04 10:4x，Windows 机器）
+
+### 7.1 可观测证据（不是推断）
+
+设备 `4DT0224C18033421`，旧进程 PID `15846`。`hilog -x` 抓到：
+
+```
+12-04 10:43:12.653 E C03F00/ArkCompiler: ThrowOutOfMemoryError:2149 OutOfMemory
+  when trying to allocate 321913072 bytes function name: SharedHeap::AllocateHugeObject,
+  shared heap oom
+12-04 10:43:12.743 E C01317/AppKit: com.wyf.legado is about to exit due to RuntimeError
+  Error type:OutOfMemoryError   isUncatchable=1  foreground=1
+  at callString (JsBuiltins.ets:214:32)        // s.indexOf(needle, from)
+  at evalCall / evalJsSync / evalJS
+  at checkContent (OnlineSourceChecker.ets:757:32)
+12-04 10:43:12.799 W APPSPAWN: com.wyf.legado with pid 15846 exit with code:254
+```
+
+结论：这不是前一轮 82c9bf4 修的「结果面板 / 未捕获拒绝 / 桶表 / 主线程」问题，而是**书源 JS 规则在一次
+`String#indexOf` 上让 ArkTS 申请 321,913,072 字节（约 307 MB）连续 buffer**，触发不可捕获的
+`OutOfMemoryError`，系统直接杀进程。栈落在正文检查 `car.getString(source.ruleContent.content)`。
+
+### 7.2 修复（一处，止血优先）
+
+`entry/src/main/ets/rule/js/interp/JsBuiltins.ets`：`indexOf` / `lastIndexOf` / `includes`
+在调用 ArkTS 原生字符串扫描前先查长度；receiver 或 needle 超过 `4 * 1024 * 1024` 字符
+（约 8 MB 内存）时打 `[JS-OOM-GUARD]` 日志并分别返回 `-1` / `-1` / `false`。
+真实章节正文不会到 4M 字符；病态书源最多得到一条「正文取到空文本/解析异常」，不再拖死整个 App。
+
+配套单测：`test/rule_analyzer_semantics_test.js` 新增 3 条超长字符串断言。
+**只跑受影响测试**：`rule_analyzer_semantics_test` 41/0，`online_check_test` 70/0；未跑全量。
+
+### 7.3 真机复验（新包已装机）
+
+- 构建：`assembleHap` BUILD SUCCESSFUL；`hdc install -r` 成功；启动 PID `34418`。
+- 条件保持与出问题那次一致：超时 15s、线程 8、最多 0=全部、关键词 `斗破`、正文检查开、
+  **不通过自动禁用关闭**（避免污染书源库）。
+- 10:54 开始全扫；期间进程 PID 始终存活；面板最终 `进度 3718/3718`，摘要
+  `[ONCHECK] === 汇总 total=3718 正文 7/3718(133失败) ===`，无 `Kill Reason:Js Error`、
+  无 `OutOfMemoryError`。
+- 本次未再出现 `[JS-OOM-GUARD]`（病态源这次没返回超长串，属于间歇性），但 4M 阈值
+  已由单测锁定；后续若再遇到同栈 OOM，优先看 hilog 里的 `[JS-OOM-GUARD]` 行。
+
+### 7.4 后续防复发
+
+1. 若再复现，`hilog -x | grep -E 'JS-OOM-GUARD|OutOfMemoryError|checkContent'` 先定界。
+2. 若有 `[JS-OOM-GUARD]`，记录其 `receiver/needle` 长度和当时正在跑的书源，再考虑给
+   `HttpClient` 加响应体字节上限（本次未做，避免一次改多处影响阅读/下载链路）。
+3. 不要把 `自动禁用` 打开跑全扫，除非准备处理上千源被禁用的副作用。

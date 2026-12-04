@@ -122,6 +122,15 @@ function main() {
     ok(before !== '换了', 'setContent 前的结果不同');
   }
 
+  // 在线体检真机 OOM：病态书源让 indexOf 在 1.6 亿字符上复制出 300MB 连续 buffer。
+  // 超长扫描必须走安全兜底，不能让原生字符串方法把进程打挂。
+  {
+    const huge = 'x'.repeat(4 * 1024 * 1024 + 1);
+    eq(rule(huge).getString('<js>result.indexOf("缺")</js>'), '-1', '超长 indexOf 安全返回 -1');
+    eq(rule(huge).getString('<js>result.lastIndexOf("缺")</js>'), '-1', '超长 lastIndexOf 安全返回 -1');
+    eq(rule(huge).getString('<js>result.includes("缺")</js>'), 'false', '超长 includes 安全返回 false');
+  }
+
   report('AnalyzeRule 规则串');
 }
 
