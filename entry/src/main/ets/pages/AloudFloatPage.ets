@@ -129,7 +129,8 @@ struct AloudFloatPage {
       // 拖动的窗口里会自我反馈），所以不做自己算位移这件事。
       PanGesture({ fingers: 1, distance: 4 })
         .onActionStart((): void => {
-          AloudFloatWindow.startMoving();
+          AloudFloatWindow.startMoving().catch((): void => {
+          });
         })
         .onActionEnd((): void => {
           // 系统挪完后把位置落盘（下次 show 回到这里）

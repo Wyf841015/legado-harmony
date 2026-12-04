@@ -266,17 +266,32 @@ export class AloudFloatWindow {
    *
    * 只对子窗口有效，且必须在触摸事件里调用。
    */
-  static startMoving(): void {
+  static async startMoving(): Promise<void> {
     const win: window.Window | null = AloudFloatWindow.win;
     if (win === null) {
+      hilog.warn(DOMAIN, TAG, 'startMoving: window is null');
       return;
     }
-    win.startMoving().then((): void => {
-      // 拖动结束后系统已经把窗口挪好了，把最终位置记下来
+    hilog.info(DOMAIN, TAG, 'startMoving: begin');
+    try {
+      // ⚠ 拖动前必须临时可获焦。
+      // 这个窗口平时设成 setWindowFocusable(false)（否则会抢走阅读页的输入
+      // 焦点），但系统拖动要求窗口能接收焦点事件 —— 不可获焦时 startMoving
+      // 直接不生效，表现就是「完全拖不动」。
+      // 拖动结束在 finally 里恢复，不长期占焦点。
+      await win.setWindowFocusable(true);
+      await win.startMoving();
       AloudFloatWindow.syncPositionFromWindow(win);
-    }).catch((raw: ESObject): void => {
-      hilog.error(DOMAIN, TAG, 'startMoving failed: %{public}s', JSON.stringify(raw));
-    });
+      hilog.info(DOMAIN, TAG, 'startMoving: done');
+    } catch (raw) {
+      const reason: ESObject = raw as ESObject;
+      hilog.error(DOMAIN, TAG, 'startMoving failed: %{public}s', JSON.stringify(reason));
+    } finally {
+      try {
+        await win.setWindowFocusable(false);
+      } catch (e) {
+      }
+    }
   }
 
   /** 拖动/系统移动后，把窗口真实位置同步到静态字段（供下次 show 与记忆使用） */
