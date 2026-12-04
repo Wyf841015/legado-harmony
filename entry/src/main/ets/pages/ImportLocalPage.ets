@@ -422,69 +422,53 @@ struct ImportLocalPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
+    Navigation() {
+      Column() {
 
-      Scroll() {
-        Column() {
-          this.pickCard()
-          this.batchCard()
-          this.remoteCard()
+        Scroll() {
+          Column() {
+            this.pickCard()
+            this.batchCard()
+            this.remoteCard()
 
-          if (this.phase === ImportPhase.PARSING) {
-            this.hintCard('正在解析目录…', '大文件（几十 MB 的 TXT / EPUB）需要几秒')
-          } else if (this.phase === ImportPhase.PARSED) {
-            this.infoCard()
-            if (this.warnings.length > 0) {
-              this.warningCard()
+            if (this.phase === ImportPhase.PARSING) {
+              this.hintCard('正在解析目录…', '大文件（几十 MB 的 TXT / EPUB）需要几秒')
+            } else if (this.phase === ImportPhase.PARSED) {
+              this.infoCard()
+              if (this.warnings.length > 0) {
+                this.warningCard()
+              }
+              this.saveButton()
+            } else if (this.phase === ImportPhase.SAVING) {
+              this.hintCard('正在写入书籍与目录…', '章节很多时会稍慢')
+            } else if (this.errorText.length > 0) {
+              this.errorCard()
             }
-            this.saveButton()
-          } else if (this.phase === ImportPhase.SAVING) {
-            this.hintCard('正在写入书籍与目录…', '章节很多时会稍慢')
-          } else if (this.errorText.length > 0) {
-            this.errorCard()
+
+            this.formatsCard()
+            Blank().height(HMOS_GAP_SECTION)
           }
-
-          this.formatsCard()
-          Blank().height(HMOS_GAP_SECTION)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('导入本地书籍', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 
-  @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('导入本地书籍')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
-    }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
-  }
 
   @Builder
   pickCard() {
