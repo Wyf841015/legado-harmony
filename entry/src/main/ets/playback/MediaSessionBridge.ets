@@ -108,6 +108,69 @@ export class MediaSessionBridge {
   }
 
   /**
+   * 把播控回调挂到会话上（先解绑旧的，避免同一个会话上叠两份）。
+   *
+   * 每次 start 都要走这里：系统播控按钮只认最后一次注册的回调，
+   * 而会话是长生命周期的单例，不重绑就会一直指向第一次的 hooks。
+   */
+  private bindHooks(session: avSession.AVSession, hooks: MediaSessionHooks): void {
+    this.unbindHooks(session);
+    this.playCb = (): void => {
+      hooks.onPlay();
+    };
+    this.pauseCb = (): void => {
+      hooks.onPause();
+    };
+    this.stopCb = (): void => {
+      hooks.onStop();
+    };
+    this.nextCb = (): void => {
+      hooks.onNext();
+    };
+    this.prevCb = (): void => {
+      hooks.onPrevious();
+    };
+    try {
+      session.onPlay(this.playCb);
+      session.on('pause', this.pauseCb);
+      session.on('stop', this.stopCb);
+      session.onPlayNext(this.nextCb);
+      session.onPlayPrevious(this.prevCb);
+    } catch (raw) {
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+  }
+
+  /** 解绑当前回调（会话即将销毁或准备重绑时调用） */
+  private unbindHooks(session: avSession.AVSession): void {
+    try {
+      if (this.playCb !== null) {
+        session.offPlay(this.playCb);
+      }
+      if (this.pauseCb !== null) {
+        session.off('pause', this.pauseCb);
+      }
+      if (this.stopCb !== null) {
+        session.off('stop', this.stopCb);
+      }
+      if (this.nextCb !== null) {
+        session.offPlayNext(this.nextCb);
+      }
+      if (this.prevCb !== null) {
+        session.offPlayPrevious(this.prevCb);
+      }
+    } catch (raw) {
+      // 解绑失败不影响后续绑定，但留痕
+      this.errorText = MediaSessionBridge.reasonOf(raw);
+    }
+    this.playCb = null;
+    this.pauseCb = null;
+    this.stopCb = null;
+    this.nextCb = null;
+    this.prevCb = null;
+  }
+
+  /**
    * 建立会话并激活。
    * @param context Ability 上下文（页面里用 getContext(this) as common.UIAbilityContext）
    * @param hooks 播控回调
@@ -116,30 +179,18 @@ export class MediaSessionBridge {
   async start(context: common.UIAbilityContext, hooks: MediaSessionHooks,
     tag: string = 'legado-read-aloud'): Promise<boolean> {
     if (this.session !== null) {
+      // 会话还在，但**回调必须换成这一次的**。
+      //
+      // 原来这里直接 return true，回调还挂在建会话那一次的 hooks 上。
+      // 换书 / 重进播放页时旧会话已经释放，系统卡片（含顶部实况窗）上的
+      // 播放、暂停、上一章、下一章全都打到一个死对象上 —— 表现就是
+      // 「实况窗的按钮点了没反应」。
+      this.bindHooks(this.session, hooks);
       return true;
     }
     try {
       const created: avSession.AVSession = await avSession.createAVSession(context, tag, 'audio');
-      this.playCb = (): void => {
-        hooks.onPlay();
-      };
-      this.pauseCb = (): void => {
-        hooks.onPause();
-      };
-      this.stopCb = (): void => {
-        hooks.onStop();
-      };
-      this.nextCb = (): void => {
-        hooks.onNext();
-      };
-      this.prevCb = (): void => {
-        hooks.onPrevious();
-      };
-      created.onPlay(this.playCb);
-      created.on('pause', this.pauseCb);
-      created.on('stop', this.stopCb);
-      created.onPlayNext(this.nextCb);
-      created.onPlayPrevious(this.prevCb);
+      this.bindHooks(created, hooks);
       await created.activate();
       this.session = created;
       this.errorText = '';
@@ -202,30 +253,8 @@ export class MediaSessionBridge {
     if (session === null) {
       return;
     }
-    try {
-      if (this.playCb !== null) {
-        session.offPlay(this.playCb);
-      }
-      if (this.pauseCb !== null) {
-        session.off('pause', this.pauseCb);
-      }
-      if (this.stopCb !== null) {
-        session.off('stop', this.stopCb);
-      }
-      if (this.nextCb !== null) {
-        session.offPlayNext(this.nextCb);
-      }
-      if (this.prevCb !== null) {
-        session.offPlayPrevious(this.prevCb);
-      }
-    } catch (raw) {
-      // 注销失败不影响销毁
-    }
-    this.playCb = null;
-    this.pauseCb = null;
-    this.stopCb = null;
-    this.nextCb = null;
-    this.prevCb = null;
+    // 解绑逻辑与重绑共用一份，避免两处走偏（注销失败不影响销毁）
+    this.unbindHooks(session);
     await this.stopKeepAlive();
     try {
       await session.deactivate();

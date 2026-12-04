@@ -37,6 +37,7 @@ import {
 } from '../data/dao/ReadAloudAudioDownloadDao';
 import { relationalStore } from '@kit.ArkData';
 import { TtsEngineStore } from './TtsEngineStore';
+import { MediaSessionBridge, MediaPlaybackState } from './MediaSessionBridge';
 import { TtsEngineConfig } from './TtsEngineStore';
 import { TtsEngineKind } from '../readaloud/TtsEngine';
 import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
@@ -293,14 +294,35 @@ export class SanitizedAloudListener implements ReadAloudListener {
   private inner: PageAloudListener;
   /** 取当前引擎配置（脱敏要用它的 apiKey 做整串替换） */
   private configOf: () => TtsEngineConfig | null;
+  /** 倍速来源（由会话注入；不注入按 1.0，避免为了读倍速引入循环依赖） */
+  private speedProvider: () => number;
 
-  constructor(inner: PageAloudListener, configOf: () => TtsEngineConfig | null) {
+  constructor(inner: PageAloudListener, configOf: () => TtsEngineConfig | null,
+    speedProvider?: () => number) {
     this.inner = inner;
     this.configOf = configOf;
+    this.speedProvider = speedProvider === undefined ? (): number => 1.0 : speedProvider;
   }
 
   onStateChanged(state: ReadAloudState): void {
     this.inner.onStateCb(state);
+    // 状态同时推给系统媒体会话（顶部实况窗 / 锁屏卡片）。
+    //
+    // 不能只靠页面推：朗读是后台播放，用户回书架后播放页已销毁，
+    // 那时暂停/继续就没人通知系统了 —— 卡片上的按键会一直停在旧状态
+    // （暂停了却还显示暂停键），看着像「按钮没生效」。
+    const mapped: MediaPlaybackState = state === ReadAloudState.PLAYING
+      ? MediaPlaybackState.PLAYING
+      : (state === ReadAloudState.PAUSED ? MediaPlaybackState.PAUSED : MediaPlaybackState.STOPPED);
+    MediaSessionBridge.shared().setState(mapped, 0, this.speedOf()).catch((): void => {
+      // 系统侧失败不影响朗读本身
+    });
+  }
+
+  /** 倍速（未注入或取值异常时退回 1.0） */
+  private speedOf(): number {
+    const speed: number = this.speedProvider();
+    return speed > 0 ? speed : 1.0;
   }
 
   onPositionChanged(position: ReadAloudPosition): void {
@@ -796,7 +818,7 @@ export class ReadAloudSession {
     if (ctrl !== null) {
       ctrl.setListener(new SanitizedAloudListener(listener, (): TtsEngineConfig | null => {
         return this.engine;
-      }));
+      }, (): number => this.currentSpeed()));
     }
   }
 
@@ -903,7 +925,7 @@ export class ReadAloudSession {
       this.cache === null ? undefined : this.cache);
     ctrl.setListener(new SanitizedAloudListener(this.listener, (): TtsEngineConfig | null => {
       return this.engine;
-    }));
+    }, (): number => this.currentSpeed()));
     // 正文里的角色标记（默认 <<张三（男青年）>>）不念出来：剥掉再送 TTS
     ctrl.setSpeakText((raw: string): string => this.speakText(raw));
     // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）

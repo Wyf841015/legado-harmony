@@ -1012,24 +1012,45 @@ export struct ReadAloudPage {
       return;
     }
     const hooks: MediaSessionHooks = new MediaSessionHooks();
+    // ⚠ 播控回调**必须**转发到全局会话，不能闭包 this（播放页）。
+    //
+    // 朗读是后台播放：用户回书架后这个页面已经销毁，而媒体会话和顶部实况窗
+    // 都还在。回调如果指向 this，按下去就是打在一个死对象上 —— 表现正是
+    // 「实况窗的按钮点了没反应」。
     hooks.onPlay = (): void => {
-      if (!this.playing) {
-        this.onToggle();
+      const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live !== null && !live.isPlaying()) {
+        live.resume().catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控恢复失败: ' + TtsEngineStore.reasonOf(raw));
+        });
       }
     };
     hooks.onPause = (): void => {
-      if (this.playing) {
-        this.onToggle();
+      const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live !== null && live.isPlaying()) {
+        live.pause();
       }
     };
     hooks.onStop = (): void => {
-      this.onStop();
+      AloudSessionHolder.release().catch((raw: ESObject): void => {
+        console.warn('[ReadAloudPage] 播控停止失败: ' + TtsEngineStore.reasonOf(raw));
+      });
     };
     hooks.onNext = (): void => {
-      this.onNext();
+      const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live !== null) {
+        live.next().catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控下一章失败: ' + TtsEngineStore.reasonOf(raw));
+        });
+      }
     };
     hooks.onPrevious = (): void => {
-      this.onPrevious();
+      const live: ReadAloudSession | null = AloudSessionHolder.get();
+      if (live !== null) {
+        live.previous().catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控上一章失败: ' + TtsEngineStore.reasonOf(raw));
+        });
+      }
     };
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     const ok: boolean = await this.mediaSession.start(context, hooks);
