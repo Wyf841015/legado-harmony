@@ -315,10 +315,29 @@ export struct AloudFloatBar {
 
       // ── 展开态：5 个播控键 + 一个弱化关闭 ──
       if (this.expanded) {
-        this.controlButton(this.playing ? 'pause' : 'play',
-          this.playing ? '暂停朗读' : '继续朗读', (): void => {
-            this.onToggle();
-          }, true)
+        // ⚠ 播放键必须**内联**写，不能走 @Builder。
+        //
+        // @Builder 的参数是**按值**传的：`this.playing ? 'pause' : 'play'`
+        // 在 Builder 调用那一刻就固定下来了，之后 `playing` 再变也不会重建
+        // 那一块 —— 表现就是点了播放/暂停图标不动，得等展开收缩（整块重建）
+        // 才更新。只有这个键的图标依赖状态，其余四个都是常量，可以继续走
+        // Builder。
+        Button({ type: ButtonType.Circle }) {
+          HIcon({
+            name: this.playing ? 'pause' : 'play',
+            iconSize: 18,
+            color: this.colors.onPrimary
+          })
+        }
+        .width(BTN_SIZE)
+        .height(BTN_SIZE)
+        .backgroundColor(this.colors.primary)
+        .accessibilityDescription(this.playing ? '暂停朗读' : '继续朗读')
+        .stateStyles({ pressed: { opacity: 0.55 }, disabled: { opacity: 0.4 } })
+        .onClick((): void => {
+          this.onToggle();
+        })
+
         this.controlButton('skip_previous', '上一章', (): void => {
           this.onChapter(-1);
         }, false)
