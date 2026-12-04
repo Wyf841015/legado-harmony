@@ -1415,6 +1415,7 @@ export struct ReadAloudPage {
         .height(CONTROL_BUTTON_SIZE)
         .borderRadius(CONTROL_BUTTON_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('返回')
         .onClick((): void => {
           if (this.controlsEnabled()) {
             this.onPrevious();
@@ -1439,6 +1440,7 @@ export struct ReadAloudPage {
         .height(CONTROL_BUTTON_SIZE)
         .borderRadius(CONTROL_BUTTON_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('下一章')
         .onClick((): void => {
           if (this.controlsEnabled()) {
             this.onNext();
@@ -1699,6 +1701,7 @@ export struct ReadAloudPage {
         .width(32)
         .height(32)
         .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .accessibilityDescription('关闭')
         .onClick((): void => {
           this.errorText = '';
         })

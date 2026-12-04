@@ -146,6 +146,7 @@ struct ExploreBooksPage {
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
       .borderRadius(HMOS_RADIUS_FULL)
+      .accessibilityDescription('返回')
       .onClick((): void => {
         router.back();
       })

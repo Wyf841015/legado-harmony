@@ -397,6 +397,7 @@ struct SourceDebugPage {
       .borderRadius(HMOS_RADIUS_BUTTON)
       .backgroundColor(this.colors.surfaceContainer)
       .alignItems(VerticalAlign.Center)
+      .accessibilityDescription('展开')
       .onClick((): void => {
         if (this.picks.length === 0) {
           ToastHelper.short(this.activeTab === 'book' ? '还没有导入书源' : '还没有订阅源');
@@ -772,6 +773,7 @@ struct SourceDebugPage {
               .width('100%')
               .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
               .alignItems(VerticalAlign.Center)
+              .accessibilityDescription('确认')
               .onClick((): void => {
                 this.selectedIndex = idx;
                 this.showPicker = false;

@@ -50,8 +50,8 @@
 | 能力 | 有该能力的页面 | 评价 |
 |---|---|---|
 | **断点 / 响应式**（GridRow/GridCol/mediaquery） | **0 / 77（0%）** | ✗ 完全没有 |
-| **安全区避让**（expandSafeArea/avoidArea） | **1 / 77（1%）** | ✗ 几乎没有 |
-| **无障碍**（accessibilityText/Group/id） | **3 / 77（3%）** | ✗ 严重缺失 |
+| 安全区避让 | — | ✓ **已做**（见下方「审计修正」） |
+| 无障碍语义（accessibilityDescription/Text） | **54 / 77（70%）** | ✓ 较好，缺口是 32 个图标按钮 |
 | **fontFamily**（HarmonyOS Sans） | 3 / 77（3%） | ✗ 未显式指定 |
 | **半模态 / 弹窗**（bindSheet/CustomDialog/bindPopup） | 6 / 77（7%） | ✗ 极少 |
 | **系统导航**（Navigation/Tabs） | 11 / 77（14%） | ✗ 大量自绘 |
@@ -96,7 +96,7 @@
 
 **结论：问题不在 token 数值，在「落地率」与「缺失能力」。**
 
-### 45 个页面同时缺响应式 + 无障碍 + 动效（58%）
+### 45 个页面同时缺响应式 + 动效（无障碍口径修正后重算）
 
 ```
 AboutPage AddBookUrlPage AiSettingsPage AudioPlayPage BackupPage BookGroupPage
@@ -125,24 +125,48 @@ SettingsTranslationPage SourceLoginFormPage TtsEnginePage VideoPlayPage WebServi
 3. 100 处固定宽度 vp 改为百分比或 `layoutWeight`
 4. 阅读器/漫画/视频页做横竖屏与折叠屏适配（沉浸式页面超 2s 自动隐藏导航条）
 
-### P0-2 无障碍 3% —— 上架与体验标准的硬性项
+### P0-2 无障碍 —— 真实缺口是 32 个图标按钮（已修）
 
-**现状**：只有 3 个页面有 `accessibilityText` / `accessibilityGroup` / `.id()`。
+> **审计修正**：初版报告写「无障碍 3%」是**错的**。脚本只搜了 `accessibilityText` /
+> `accessibilityGroup` / `.id()`，漏了 `accessibilityDescription`（实际 105 处、53 页在用）。
+> 真实覆盖 **54/77（70%）**。
 
-**建议**：
-- 图标按钮（`HIcon` + `onClick`）必须加 `.accessibilityText('返回')` —— 纯图标无文字，读屏无法朗读
-- 列表项加 `.accessibilityGroup(true)` + `.accessibilityText(摘要)`
-- 装饰性图片 `.accessibilityLevel('no')`
-- 已有 44vp 触控 token，达标；但 **258 处 `height < 44vp`** 需逐个确认是否可点击
+**真实缺口**（已在本轮修完）：
+- 143 个图标按钮（HIcon + onClick）中 **32 个缺读屏语义** —— 纯图标无文字，读屏念不出
+- `accessibilityGroup` **0 处**（列表项未分组，读屏会逐个子元素念）
+- `accessibilityText` 仅 1 处（纯图标按钮更该用它）
 
-### P0-3 安全区避让 1% —— 官方明确要求
+**已做的修法**：
+1. 32 个按钮补 `.accessibilityDescription()`，语义按图标名查表（back→返回、close→关闭、
+   search→搜索、add→添加、check→确认、arrow_up→上移…）
+2. `ReaderPage.aloudHeaderButton` **加 label 参数** —— 图标名是动态的（展开/收起是同一按钮两种状态），
+   写死图标名会让读屏念出 "expand_more"，语义必须跟状态走
+3. 21 个「容器内已有 Text」的按钮**正确跳过**（读屏能念文字）
+4. 装饰性指示箭头（列表项右侧 chevron_right，旁边有标题文字）不补语义 —— 补了反而重复朗读
 
-**现状**：只有 1 个页面处理了 `expandSafeArea` / `avoidArea`。
+**仍未做**：`accessibilityGroup` 列表项分组（需逐页判断，收益低于图标按钮）
 
-**建议**：
-- 底部页签/工具栏/悬浮按钮自动抬高避让导航条（`HMOS_NAV_FLOAT_RESERVED=76` 已有常量）
-- 沉浸式页面（ReaderPage / MangaReaderPage / VideoPlayPage / AudioPlayPage）用 `expandSafeArea` + 超 2s 隐藏导航条
-- 顶部标题栏避让状态栏/挖孔
+### P0-3 安全区 —— 报告误判，实际已做
+
+> **审计修正**：初版写「安全区 1%」是**错的**。`EntryAbility.ets:300-318` 有明确的真机验证决策：
+
+```
+// 窗口与系统条：**不做**全屏布局。
+// 真机实测：setWindowLayoutFullScreen(true) 会让页面内容顶到状态栏下方，
+// 标题与状态栏图标重叠、右侧「排序/搜索」等入口被状态栏盖住看不见。
+// 全屏布局要求每个页面自己避让安全区（padding），本工程 11 个页面均未实现，
+// 因此改为让系统自动避让（内容从系统条下方开始），系统条用页面背景色保持视觉连续。
+```
+
+这是**真机踩过坑后的正确决策**，不是遗漏：
+- 全局 `setWindowLayoutFullScreen(false)` → 系统自动避让
+- 记录 `statusBarHeightVp` 到 AppStorage，供需要真沉浸的页面用
+- `applySystemBar` 让系统条背景跟随主题，保持视觉连续
+- **ReaderPage 已实现完整沉浸**：`setWindowLayoutFullScreen` 进出切换（5634/5653 行）、
+  `resolveTouchOffset()` 状态栏触摸补偿（997 行，真机发现窗口顶部 95px 是系统触摸死区）、
+  `navInsetVp()` 底部导航条避让
+
+**本项无需改动。**
 
 ### P0-4 自绘 topBar 62% —— 应换系统 `Navigation`
 

@@ -412,6 +412,7 @@ struct BookVoiceCastingPage {
         .width('100%')
         .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
         .alignItems(VerticalAlign.Center)
+        .accessibilityDescription('查看详情')
         .onClick((): void => {
           this.openEditor('character', c.id, c.name);
         })
@@ -559,6 +560,7 @@ struct BookVoiceCastingPage {
                 .backgroundColor(this.edVoiceId === v.speakerId
                   ? Md3ColorScheme.withAlpha(this.colors.primary, 0.10)
                   : Color.Transparent)
+                .accessibilityDescription('确认')
                 .onClick((): void => {
                   this.edVoiceId = v.speakerId;
                 })

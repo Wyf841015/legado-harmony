@@ -304,6 +304,7 @@ export struct DiscoveryPage {
         })
       if (this.keyword.length > 0) {
         HIcon({ name: 'close', iconSize: 16, color: this.colors.onSurfaceVariant })
+          .accessibilityDescription('搜索')
           .onClick((): void => {
             this.keyword = '';
             this.vm.setKeyword('');

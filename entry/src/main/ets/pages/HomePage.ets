@@ -360,6 +360,7 @@ export struct HomePage {
               .borderRadius(16)
               .backgroundColor(this.colors.surfaceContainerHigh)
               .opacity(idx === 0 ? 0.35 : 1)
+              .accessibilityDescription('上移')
               .onClick((): void => {
                 if (this.draft.moveUp(cardId)) {
                   this.draft = this.draft.clone();
@@ -375,6 +376,7 @@ export struct HomePage {
               .backgroundColor(this.colors.surfaceContainerHigh)
               .margin({ left: 6 })
               .opacity(idx === this.draft.order.length - 1 ? 0.35 : 1)
+              .accessibilityDescription('下移')
               .onClick((): void => {
                 if (this.draft.moveDown(cardId)) {
                   this.draft = this.draft.clone();
@@ -1215,6 +1217,7 @@ export struct HomePage {
               .width('100%')
               .height(HMOS_TOUCH_TARGET_MIN)
               .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+              .accessibilityDescription('查看详情')
               .onClick((): void => {
                 this.pickWebDavBackup(name);
               })

@@ -296,6 +296,7 @@ struct RemoteBookPage {
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
       .borderRadius(HMOS_RADIUS_FULL)
+      .accessibilityDescription('返回')
       .onClick((): void => {
         router.back();
       })
@@ -357,6 +358,7 @@ struct RemoteBookPage {
                   .constraintSize({ maxWidth: 150 })
                 HIcon({ name: 'xmark', iconSize: HMOS_FONT_CAPTION_L, color: this.colors.onSurfaceVariant })
                   .padding({ left: 6, right: 2 })
+                  .accessibilityDescription('关闭')
                   .onClick((): void => {
                     this.removeServer(server);
                   })

@@ -126,6 +126,7 @@ struct BookReadConfigPage {
       .width(CIRCLE_BTN_SIZE)
       .height(CIRCLE_BTN_SIZE)
       .backgroundColor(this.colors.surfaceContainerHigh)
+      .accessibilityDescription('返回')
       .onClick((): void => {
         router.back();
       })

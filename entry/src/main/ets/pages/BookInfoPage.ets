@@ -669,6 +669,7 @@ export struct BookInfoPage {
       HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
+        .accessibilityDescription('返回')
         .onClick(() => {
           router.back();
         })

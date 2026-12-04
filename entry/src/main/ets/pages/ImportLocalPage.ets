@@ -512,6 +512,7 @@ struct ImportLocalPage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
     .alignItems(HorizontalAlign.Center)
+    .accessibilityDescription('添加')
     .onClick((): void => {
       if (this.phase !== ImportPhase.PARSING && this.phase !== ImportPhase.SAVING) {
         this.pickAndParse().catch((e: Error) => {

@@ -3209,7 +3209,8 @@ export struct ReaderPage {
           .maxLines(this.aloudBarCollapsed ? 1 : 2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         this.aloudHeaderButton(this.aloudBarCollapsed ? 'expand_more' : 'expand_less',
-          this.vm.secondaryColor(), (): void => {
+          this.vm.secondaryColor(), this.aloudBarCollapsed ? '展开控制条' : '收起控制条',
+          (): void => {
             if (Date.now() - this.aloudBarDragEndAt < 300) {
               return;
             }
@@ -3218,7 +3219,7 @@ export struct ReaderPage {
               this.shrinkDecision.reset();
             }
           })
-        this.aloudHeaderButton('close', this.vm.accentColor(), (): void => {
+        this.aloudHeaderButton('close', this.vm.accentColor(), '停止朗读', (): void => {
           if (Date.now() - this.aloudBarDragEndAt < 300) {
             return;
           }
@@ -3427,15 +3428,21 @@ export struct ReaderPage {
     .onClick(action)
   }
 
-  /** 控制条标题栏的图标按钮（收起/展开/关闭） */
+  /**
+   * 控制条标题栏的图标按钮（收起/展开/关闭）。
+   *
+   * label 是读屏语义：图标名是动态的（展开/收起是同一个按钮的两种状态），
+   * 写死成图标名会让读屏念出 "expand_more"。语义必须跟着状态走。
+   */
   @Builder
-  aloudHeaderButton(icon: string, tint: ResourceColor, action: () => void) {
+  aloudHeaderButton(icon: string, tint: ResourceColor, label: string, action: () => void) {
     Stack() {
       HIcon({ name: icon, iconSize: 18, color: tint })
     }
     .width(ALOUD_HEADER_BTN_SIZE)
     .height(ALOUD_HEADER_BTN_SIZE)
     .borderRadius(ALOUD_HEADER_BTN_SIZE / 2)
+    .accessibilityDescription(label)
     .onClick(action)
   }
 
@@ -5137,6 +5144,7 @@ export struct ReaderPage {
                 HIcon({ name: 'xmark', iconSize: 16, color: this.vm.secondaryColor() })
                   .width(TOUCH_TARGET)
                   .height(TOUCH_TARGET)
+                  .accessibilityDescription('关闭')
                   .onClick(() => {
                     this.deleteBookmark(mark);
                   })

@@ -671,6 +671,7 @@ struct AiSettingsPage {
                 .padding({ top: 10, bottom: 10 })
               }
               .width('100%')
+              .accessibilityDescription('确认')
               .onClick((): void => {
                 this.modelName = m.modelId;
                 this.showModelPicker = false;

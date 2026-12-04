@@ -1019,6 +1019,7 @@ export struct TtsEnginePage {
             .width(36)
             .height(36)
             .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+            .accessibilityDescription('关闭')
             .onClick((): void => {
               this.closeEditor();
             })

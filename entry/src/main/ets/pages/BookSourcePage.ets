@@ -1296,6 +1296,7 @@ struct BookSourcePage {
           .height(WEIGHT_BTN_SIZE)
           .alignContent(Alignment.Center)
           .responseRegion({ x: -6, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('筛选')
           .onClick(() => {
             this.vm.toggleSelect(row.bookSourceUrl);
           })
@@ -1376,6 +1377,7 @@ struct BookSourcePage {
             .borderRadius(MD3_RADIUS_SMALL)
             .backgroundColor(this.pressedColor(this.colors.onSurface))
             .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+            .accessibilityDescription('关闭')
             .onClick(() => {
               this.changeWeight(row.bookSourceUrl, false);
             })

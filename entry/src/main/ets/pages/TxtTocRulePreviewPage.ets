@@ -447,6 +447,7 @@ struct TxtTocRulePreviewPage {
           .width('100%')
           .padding({ top: 8, bottom: 8 })
           .alignItems(VerticalAlign.Center)
+          .accessibilityDescription('确认')
           .onClick((): void => {
             const picked: ParserTocRule | null = r.rule;
             if (picked === null) {
