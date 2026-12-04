@@ -1053,7 +1053,9 @@ export struct ReadAloudPage {
         console.warn('[ReadAloudPage] onNext: 会话为空，无法切章');
       }
       if (live !== null) {
-        live.next().catch((raw: ESObject): void => {
+        // ⚠ next() 是**下一段**，不是下一章。实况窗的「下一首」对应下一章，
+        // 走 switchChapter；段级留给 fastForward。
+        live.switchChapter(1).catch((raw: ESObject): void => {
           console.warn('[ReadAloudPage] 播控下一章失败: ' + TtsEngineStore.reasonOf(raw));
         });
       }
@@ -1065,7 +1067,8 @@ export struct ReadAloudPage {
         console.warn('[ReadAloudPage] onPrevious: 会话为空，无法切章');
       }
       if (live !== null) {
-        live.previous().catch((raw: ESObject): void => {
+        // 同上：previous() 是上一**段**，上一章要走 switchChapter(-1)
+        live.switchChapter(-1).catch((raw: ESObject): void => {
           console.warn('[ReadAloudPage] 播控上一章失败: ' + TtsEngineStore.reasonOf(raw));
         });
       }

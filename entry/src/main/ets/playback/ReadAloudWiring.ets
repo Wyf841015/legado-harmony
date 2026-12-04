@@ -801,6 +801,43 @@ export class ReadAloudSession {
     }
   }
 
+  /**
+   * 上/下一章。
+   *
+   * 切章必须重新 `start`：`start` 本来就用 chapterIndex 定位，复用它比在会话里
+   * 再维护一套游标状态更不容易出偏差。
+   *
+   * 之所以放在会话上而不是播放页：实况窗的上一首/下一首在**后台**按，那时
+   * 播放页可能已经销毁了，页面上的 `switchChapter` 根本调不到。
+   *
+   * engine / speed / voice 全部沿用会话里已有的值，不回头问页面要。
+   */
+  async switchChapter(delta: number): Promise<boolean> {
+    const current: number = this.currentChapterIndex();
+    if (current < 0) {
+      return false;
+    }
+    const total: number = this.chapterSource.chapterCount();
+    const target: number = current + delta;
+    if (target < 0) {
+      this.lastErrorText = '已经是第一章';
+      return false;
+    }
+    if (total > 0 && target >= total) {
+      this.lastErrorText = '已经是最后一章';
+      return false;
+    }
+    // 用会话自己存的引擎：start() 时就记下来了，不需要回头问页面/监听器
+    const engine: TtsEngineConfig | null = this.engine;
+    if (engine === null) {
+      this.lastErrorText = '没有可用的朗读引擎';
+      return false;
+    }
+    // 新章节从第一段开始，不复用原段下标
+    this.stop();
+    return await this.start(engine, target, 0, this.speed, this.voice);
+  }
+
   /** 上一段（本章第一段时跳上一章末尾） */
   async previous(): Promise<boolean> {
     const ctrl: ReadAloudController | null = this.controller;
