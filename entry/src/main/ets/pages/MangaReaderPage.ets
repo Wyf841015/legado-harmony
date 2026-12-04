@@ -67,6 +67,8 @@ class MangaParams {
 
 /** 最大缩放倍数（上游 MangaReaderScreen 同量级） */
 const MAX_ZOOM: number = 4;
+/** 漫画进度落盘节流（毫秒）。翻页密集时别每页都写库 */
+const PROGRESS_SAVE_MS: number = 5000;
 
 @Entry
 @Component
@@ -118,6 +120,12 @@ struct MangaReaderPage {
   private prefetching: boolean = false;
   /** 已经渲染到的最远页（决定续预取起点） */
   private seenIndex: number = 0;
+  /** 列表滚动器：恢复上次读到的页需要它 */
+  private listScroller: Scroller = new Scroller();
+  /** 待恢复的页序号（-1 = 不需要恢复） */
+  private resumePage: number = -1;
+  /** 上次进度落盘时间（节流用） */
+  private lastProgressSave: number = 0;
 
   /** 首次显示紧跟 aboutToAppear，跳过一次，避免开页查两遍库 */
   private firstShowHandled: boolean = false;
@@ -135,6 +143,11 @@ struct MangaReaderPage {
     this.loadMangaPrefs();
   }
 
+  aboutToDisappear(): void {
+    // 退出必须立即写：节流窗口内离开的话，这次阅读位置就丢了
+    this.saveProgress(true);
+  }
+
   aboutToAppear(): void {
     this.loadMangaPrefs();
     this.detectOrientation();
@@ -148,14 +161,60 @@ struct MangaReaderPage {
       this.loadError = '缺少 bookUrl 参数';
       return;
     }
-    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+    // 没带 chapterIndex 说明是从书架/详情页直接点进来的 —— 要接着上次读。
+    // 带了就用传进来的章（目录、翻章跳转都走这条）。
+    const fromParam: boolean = params !== undefined && params !== null
+      && params.chapterIndex !== undefined;
+
+    DbProvider.awaitStore().then(async (store: relationalStore.RdbStore): Promise<void> => {
       this.chapterDao = new BookChapterDao(store);
       this.bookDao = new BookDao(store);
       this.sourceDao = new BookSourceDao(store);
-      return this.load();
+      if (!fromParam) {
+        const book: Book | null = await this.bookDao.getBook(this.bookUrl);
+        if (book !== null) {
+          if (book.durChapterIndex > 0) {
+            this.chapterIndex = book.durChapterIndex;
+          }
+          // 页位留到图片加载完再滚 —— 那时 List 才有足够高度的内容
+          if (book.durChapterPos > 0) {
+            this.resumePage = book.durChapterPos;
+          }
+        }
+      }
+      await this.load();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
+  }
+
+  /**
+   * 漫画阅读进度落盘。
+   *
+   * 写的是 `books` 表的 `durChapterIndex` / `durChapterPos` / `durChapterTime`
+   * —— 与文字阅读、朗读**共用同一组字段**（同一本书"读到哪"只有一个位置）。
+   *
+   * `durChapterTime` 是整个链路的关键：书架「最近阅读」和「最新或阅读」两种
+   * 排序都读它。以前漫画从不写这三个字段，所以漫画既不能断点续读，在书架
+   * 里也永远排在最后。
+   *
+   * @param force true = 立即写（退出页面/切章时），false = 受 5 秒节流
+   */
+  private saveProgress(force: boolean): void {
+    const dao: BookDao | null = this.bookDao;
+    if (dao === null || this.bookUrl.length === 0) {
+      return;
+    }
+    const now: number = Date.now();
+    if (!force && now - this.lastProgressSave < PROGRESS_SAVE_MS) {
+      return;
+    }
+    this.lastProgressSave = now;
+    // durChapterPos 记"本章第几页"（seenIndex 是滚到过的最远页）
+    dao.upReadProgress(this.bookUrl, this.chapterIndex, this.seenIndex, now)
+      .catch((e: Error): void => {
+        console.warn('[MangaReader] 进度落盘失败: ' + e.message);
+      });
   }
 
   /**
@@ -289,6 +348,20 @@ struct MangaReaderPage {
         return;
       }
       this.pages = parsed;
+      // 图片列表就绪再把滚动条拉到上次读到的页。
+      // 必须在这一步之后做：List 要先把 item 建出来、量出高度，
+      // scrollToIndex 才有落点（提前调用会滚到 0）。
+      if (this.resumePage >= 0) {
+        const target: number = this.resumePage;
+        this.resumePage = -1;
+        setTimeout((): void => {
+          try {
+            this.listScroller.scrollToIndex(target);
+          } catch (e) {
+            console.warn('[MangaReader] 恢复页位失败: ' + `${e}`);
+          }
+        }, 120);
+      }
 
       // ⑤ 装配加载器并预取首屏（图片落盘后重看不重复下载）
       const loader: MangaLoader = this.ensureLoader();
@@ -507,7 +580,7 @@ struct MangaReaderPage {
           .padding(HMOS_MARGIN_SIDE)
         } else if (this.pages.length > 0) {
           // 竖向连续滚动（条漫模式）
-          List() {
+          List({ scroller: this.listScroller }) {
             ForEach(this.pages, (p: MangaPage) => {
               ListItem() {
                 Column() {
@@ -583,6 +656,8 @@ struct MangaReaderPage {
                       // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
                       if (p.index >= this.seenIndex) {
                         this.seenIndex = p.index;
+                        // 读到新的一页就试着落盘（5 秒节流，不会每页都写）
+                        this.saveProgress(false);
                         // 开关关闭时只记位不预取，省流量
                         if (this.preloadNext) {
                           this.prefetchFrom(p.index);
