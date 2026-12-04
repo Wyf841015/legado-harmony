@@ -220,37 +220,46 @@ struct HighlightTagRulePage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
-        this.searchBar()
-        if (this.vm.isMultiSelect) {
-          this.batchBar()
-        }
-
-        Scroll() {
-          Column() {
-            if (this.vm.isEmpty) {
-              this.emptyView()
-            } else {
-              ForEach(this.vm.rows, (rule: HighlightTagRule, index: number) => {
-                this.ruleCard(rule, index)
-              }, (rule: HighlightTagRule) =>
-                `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.title}`
-                + `-${rule.pattern}-${rule.order}-${rule.enabled ? 1 : 0}`)
-            }
-            Blank().height(HMOS_GAP_SECTION)
+      Navigation() {
+        Column() {
+          this.searchBar()
+          if (this.vm.isMultiSelect) {
+            this.batchBar()
           }
+
+          Scroll() {
+            Column() {
+              if (this.vm.isEmpty) {
+                this.emptyView()
+              } else {
+                ForEach(this.vm.rows, (rule: HighlightTagRule, index: number) => {
+                  this.ruleCard(rule, index)
+                }, (rule: HighlightTagRule) =>
+                  `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.title}`
+                  + `-${rule.pattern}-${rule.order}-${rule.enabled ? 1 : 0}`)
+              }
+              Blank().height(HMOS_GAP_SECTION)
+            }
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title('标签规则', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showEditor) {
         this.editorOverlay()
@@ -262,25 +271,13 @@ struct HighlightTagRulePage {
     .height('100%')
   }
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('标签规则')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
+  navMenus() {
+    Row({ space: 8 }) {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Blank()
       Text('导入')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
@@ -325,12 +322,9 @@ struct HighlightTagRulePage {
           this.openNew();
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

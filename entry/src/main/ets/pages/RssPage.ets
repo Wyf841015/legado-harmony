@@ -135,36 +135,46 @@ export struct RssPage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        if (this.vm.isSearch) {
-          this.searchBar()
-        }
-
-        Scroll() {
-          Column() {
-            // 上游快捷入口是 Grid 的固定 item，不随订阅源过滤结果消失
-            this.quickEntriesRow()
-            if (this.vm.isEmpty) {
-              this.emptyView()
-            } else {
-              this.grid()
-            }
-            Blank().height(HMOS_GAP_SECTION)
+          if (this.vm.isSearch) {
+            this.searchBar()
           }
-          .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
 
-}
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+          Scroll() {
+            Column() {
+              // 上游快捷入口是 Grid 的固定 item，不随订阅源过滤结果消失
+              this.quickEntriesRow()
+              if (this.vm.isEmpty) {
+                this.emptyView()
+              } else {
+                this.grid()
+              }
+              Blank().height(HMOS_GAP_SECTION)
+            }
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
+
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.colors.background)
+      }
+      .hideTitleBar(false)
+      .title(this.navTitle, {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .hideBackButton(true)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.deleteUrl.length > 0) {
         this.deleteConfirmOverlay()
@@ -178,24 +188,26 @@ export struct RssPage {
 
   /* ─────────── 标题栏 ─────────── */
 
+  /** 标题栏（含副标题，原自绘顶栏的 Column） */
   @Builder
-  topBar() {
-    Row() {
-      Column() {
-        Text('订阅')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-        // 副标题 = 当前分组（'' → 全部），对照上游 subtitle
-        Text(this.vm.groupLabel())
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ top: 2 })
-      }
-      .alignItems(HorizontalAlign.Start)
+  navTitle() {
+    Column() {
+      Text('订阅')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+      // 副标题 = 当前分组（'' → 全部），对照上游 subtitle
+      Text(this.vm.groupLabel())
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
 
-      Blank()
-
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       // 搜索
       Stack() {
           HIcon({ name: 'search', iconSize: 20,
@@ -208,7 +220,6 @@ export struct RssPage {
         .onClick((): void => {
           this.vm.toggleSearch();
         })
-
       // 更多：订阅源管理入口
       Stack() {
           HIcon({ name: 'more', iconSize: 20,
@@ -220,12 +231,9 @@ export struct RssPage {
         .accessibilityDescription('更多菜单')
         .bindMenu(this.moreMenu())
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /**

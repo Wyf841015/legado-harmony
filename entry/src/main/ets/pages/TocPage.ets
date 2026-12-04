@@ -492,53 +492,62 @@ struct TocPage {
 
   build() {
     Stack() {
-    Column() {
-      this.topBar()
-      this.searchBar()
+    Navigation() {
+      Column() {
+        this.searchBar()
 
-      // 注意：这里**不能**再套一层 Scroll —— LazyForEach 只在可滚动容器自身
-      // （List/Grid/Swiper/WaterFlow）里才会按需创建节点，被外层 Scroll 包住时
-      // 框架会把所有项一次性建出来（等于退回 ForEach），几千章目录照样卡。
-      if (this.chapters.length === 0) {
-        Column() {
-          HIcon({ name: 'list', iconSize: 24, color: $r('app.color.font_primary') })
-            .margin({ bottom: 12 })
-          Text(this.keyword.trim().length > 0
-            ? '没有匹配的章节'
-            : '还没有目录\n回到书籍详情刷新一次试试')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .textAlign(TextAlign.Center)
+        // 注意：这里**不能**再套一层 Scroll —— LazyForEach 只在可滚动容器自身
+        // （List/Grid/Swiper/WaterFlow）里才会按需创建节点，被外层 Scroll 包住时
+        // 框架会把所有项一次性建出来（等于退回 ForEach），几千章目录照样卡。
+        if (this.chapters.length === 0) {
+          Column() {
+            HIcon({ name: 'list', iconSize: 24, color: $r('app.color.font_primary') })
+              .margin({ bottom: 12 })
+            Text(this.keyword.trim().length > 0
+              ? '没有匹配的章节'
+              : '还没有目录\n回到书籍详情刷新一次试试')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ top: 96 })
+          .alignItems(HorizontalAlign.Center)
+        } else {
+          List({ scroller: this.listScroller }) {
+            LazyForEach(this.chapterSource, (c: BookChapter) => {
+              ListItem() {
+                this.chapterRow(c)
+              }
+            }, (c: BookChapter) => `${c.url}|${c.index}|${this.selectedIndices.indexOf(c.index)}`)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: HMOS_MARGIN_SIDE + HMOS_GAP_CARD, right: HMOS_MARGIN_SIDE + HMOS_GAP_CARD, top: HMOS_GAP_CARD })
+          .borderRadius(HMOS_RADIUS_CARD)
+          .backgroundColor(this.colors.surfaceContainerLow)
+          .scrollBar(BarState.Auto)
+          .margin({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
         }
-        .width('100%')
-        .layoutWeight(1)
-        .padding({ top: 96 })
-        .alignItems(HorizontalAlign.Center)
-      } else {
-        List({ scroller: this.listScroller }) {
-          LazyForEach(this.chapterSource, (c: BookChapter) => {
-            ListItem() {
-              this.chapterRow(c)
-            }
-          }, (c: BookChapter) => `${c.url}|${c.index}|${this.selectedIndices.indexOf(c.index)}`)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .padding({ left: HMOS_MARGIN_SIDE + HMOS_GAP_CARD, right: HMOS_MARGIN_SIDE + HMOS_GAP_CARD, top: HMOS_GAP_CARD })
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(this.colors.surfaceContainerLow)
-        .scrollBar(BarState.Auto)
-        .margin({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-      }
-      Blank().height(HMOS_GAP_SECTION)
+        Blank().height(HMOS_GAP_SECTION)
 
-      if (this.selecting) {
-        this.selectionBar()
+        if (this.selecting) {
+          this.selectionBar()
+        }
       }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
 
       // 更多菜单（底部弹出）
       if (this.showMore) {
@@ -741,37 +750,33 @@ struct TocPage {
     .backgroundColor(this.colors.surface)
   }
 
+  /** 标题栏（含副标题，原自绘顶栏的 Column） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text('目录')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
+  navTitle() {
+    Column() {
+      Text('目录')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      if (this.bookName.length > 0 || this.chapterCount > 0) {
+        Text(this.chapterCount > 0
+          ? `${this.bookName} · ${this.chapterCount} 章${this.volumeCount > 0 ? ` / ${this.volumeCount} 卷` : ''}`
+          : this.bookName)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        if (this.bookName.length > 0 || this.chapterCount > 0) {
-          Text(this.chapterCount > 0
-            ? `${this.bookName} · ${this.chapterCount} 章${this.volumeCount > 0 ? ` / ${this.volumeCount} 卷` : ''}`
-            : this.bookName)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       Text(this.reversed ? '倒序' : '正序')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -785,7 +790,6 @@ struct TocPage {
           this.reversed = !this.reversed;
           this.syncVisible();
         })
-
       Stack() {
         HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
       }
@@ -796,7 +800,6 @@ struct TocPage {
       .onClick((): void => {
         this.showMore = true;
       })
-
       Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -813,12 +816,9 @@ struct TocPage {
           });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

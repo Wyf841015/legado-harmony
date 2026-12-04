@@ -100,82 +100,91 @@ struct ReadRecordPage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        if (this.vm.isSearch) {
-          this.searchBar()
-        }
+          if (this.vm.isSearch) {
+            this.searchBar()
+          }
 
-        // 总览卡和记录放在同一个 List 里：
-        //   · 总览卡作为第一个 ListItem，仍随列表一起滚（视觉不变）
-        //   · 记录走 LazyForEach —— 不能套 Scroll，套了 LazyForEach 就失效（全量建节点）
-        List() {
-          ListItem() {
-            this.summaryCard()
-          }
-          ListItem() {
-            this.viewSwitch()
-          }
-          if (this.vm.isMultiSelect) {
+          // 总览卡和记录放在同一个 List 里：
+          //   · 总览卡作为第一个 ListItem，仍随列表一起滚（视觉不变）
+          //   · 记录走 LazyForEach —— 不能套 Scroll，套了 LazyForEach 就失效（全量建节点）
+          List() {
             ListItem() {
-              Row() {
-                Text(`已选 ${this.vm.selectedCount()} 条`)
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .layoutWeight(1)
-                Text('全选')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.primary)
-                  .padding({ left: 8, right: 8 })
-                  .onClick(() => this.vm.selectAll())
-                Text('取消')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.primary)
-                  .padding({ left: 8, right: 8 })
-                  .onClick(() => this.vm.clearSelection())
-                Text('删除')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.vm.selectedCount() > 0 ? this.colors.error
-                    : this.colors.onSurfaceVariant)
-                  .padding({ left: 8 })
-                  .onClick(() => {
-                    if (this.vm.selectedCount() > 0) {
-                      this.vm.deleteSelected().then((): void => {
-                        this.afterVm();
-                      });
-                    }
-                  })
-              }
-              .width('100%')
-              .padding({ top: 8, bottom: 8 })
+              this.summaryCard()
             }
-          }
-          if (this.vm.isEmpty) {
             ListItem() {
-              this.emptyView()
+              this.viewSwitch()
             }
-          } else {
-            LazyForEach(this.recordSource, (row: ReadRecordRow) => {
+            if (this.vm.isMultiSelect) {
               ListItem() {
-                this.recordCard(row)
+                Row() {
+                  Text(`已选 ${this.vm.selectedCount()} 条`)
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .layoutWeight(1)
+                  Text('全选')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.primary)
+                    .padding({ left: 8, right: 8 })
+                    .onClick(() => this.vm.selectAll())
+                  Text('取消')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.primary)
+                    .padding({ left: 8, right: 8 })
+                    .onClick(() => this.vm.clearSelection())
+                  Text('删除')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.vm.selectedCount() > 0 ? this.colors.error
+                      : this.colors.onSurfaceVariant)
+                    .padding({ left: 8 })
+                    .onClick(() => {
+                      if (this.vm.selectedCount() > 0) {
+                        this.vm.deleteSelected().then((): void => {
+                          this.afterVm();
+                        });
+                      }
+                    })
+                }
+                .width('100%')
+                .padding({ top: 8, bottom: 8 })
               }
-            }, (row: ReadRecordRow) => `${row.bookName}|${row.bookAuthor}|${row.lastReadMs}`)
-          }
-          ListItem() {
-            Column() {
-              Blank().height(HMOS_GAP_SECTION)
+            }
+            if (this.vm.isEmpty) {
+              ListItem() {
+                this.emptyView()
+              }
+            } else {
+              LazyForEach(this.recordSource, (row: ReadRecordRow) => {
+                ListItem() {
+                  this.recordCard(row)
+                }
+              }, (row: ReadRecordRow) => `${row.bookName}|${row.bookAuthor}|${row.lastReadMs}`)
+            }
+            ListItem() {
+              Column() {
+                Blank().height(HMOS_GAP_SECTION)
+              }
             }
           }
+          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          .scrollBar(BarState.Off)
         }
-        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
-        .scrollBar(BarState.Off)
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title('阅读记录', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.deleteName.length > 0) {
         this.deleteConfirmOverlay()
@@ -189,22 +198,10 @@ struct ReadRecordPage {
 
   /* ─────────── 标题栏 ─────────── */
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('阅读记录')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
+  navMenus() {
+    Row({ space: 8 }) {
       Text(this.vm.isMultiSelect ? '完成' : '多选')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
@@ -255,12 +252,9 @@ struct ReadRecordPage {
           } }
         ])
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

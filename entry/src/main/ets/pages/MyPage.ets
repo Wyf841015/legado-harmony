@@ -255,86 +255,95 @@ export struct MyPage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        Scroll() {
-          Column() {
-            // ── Web 服务卡片（对齐上游 WebServiceSettingBlock） ──
+          Scroll() {
             Column() {
-              AppListItem({
-                title: 'Web 服务',
-                subtitle: this.webServiceOn && this.webServiceAddress.length > 0
-                  ? this.webServiceAddress : '用浏览器写源或看书',
-                iconText: '\u2318',
-                showDivider: false,
-                colors: this.colors,
-                onItemClick: (): void => {
-                  this.go('pages/WebServicePage');
-                },
-                trailingSlot: (): void => {
-                  this.webToggle()
+              // ── Web 服务卡片（对齐上游 WebServiceSettingBlock） ──
+              Column() {
+                AppListItem({
+                  title: 'Web 服务',
+                  subtitle: this.webServiceOn && this.webServiceAddress.length > 0
+                    ? this.webServiceAddress : '用浏览器写源或看书',
+                  iconText: '\u2318',
+                  showDivider: false,
+                  colors: this.colors,
+                  onItemClick: (): void => {
+                    this.go('pages/WebServicePage');
+                  },
+                  trailingSlot: (): void => {
+                    this.webToggle()
+                  }
+                })
+                // 上游 AnimatedVisibility(visible = isWebServiceRun)：开服务后才出现
+                if (this.webServiceOn) {
+                  Row() {
+                    Text('复制地址')
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(this.colors.primary)
+                      .height(HMOS_TOUCH_TARGET_MIN)
+                      .layoutWeight(1)
+                      .textAlign(TextAlign.Center)
+                      .borderRadius(HMOS_RADIUS_BUTTON)
+                      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+                      .onClick((): void => {
+                        this.copyWebAddress();
+                      })
+                    Text('浏览器打开')
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(this.colors.primary)
+                      .height(HMOS_TOUCH_TARGET_MIN)
+                      .layoutWeight(1)
+                      .textAlign(TextAlign.Center)
+                      .borderRadius(HMOS_RADIUS_BUTTON)
+                      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+                      .margin({ left: 12 })
+                      .onClick((): void => {
+                        this.openWebAddress();
+                      })
+                  }
+                  .width('100%')
+                  .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
                 }
-              })
-              // 上游 AnimatedVisibility(visible = isWebServiceRun)：开服务后才出现
-              if (this.webServiceOn) {
-                Row() {
-                  Text('复制地址')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .fontColor(this.colors.primary)
-                    .height(HMOS_TOUCH_TARGET_MIN)
-                    .layoutWeight(1)
-                    .textAlign(TextAlign.Center)
-                    .borderRadius(HMOS_RADIUS_BUTTON)
-                    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-                    .onClick((): void => {
-                      this.copyWebAddress();
-                    })
-                  Text('浏览器打开')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .fontColor(this.colors.primary)
-                    .height(HMOS_TOUCH_TARGET_MIN)
-                    .layoutWeight(1)
-                    .textAlign(TextAlign.Center)
-                    .borderRadius(HMOS_RADIUS_BUTTON)
-                    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-                    .margin({ left: 12 })
-                    .onClick((): void => {
-                      this.openWebAddress();
-                    })
-                }
-                .width('100%')
-                .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
               }
+              .width('100%')
+              .borderRadius(HMOS_RADIUS_CARD)
+              .backgroundColor(this.colors.surfaceContainerLow)
+              .clip(true)
+
+              this.sectionTitle('规则')
+              this.menuCard(this.ruleItems())
+
+              this.sectionTitle('其它')
+              this.menuCard(this.otherItems())
+
+              Blank().height(HMOS_GAP_SECTION)
             }
             .width('100%')
-            .borderRadius(HMOS_RADIUS_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-            .clip(true)
-
-            this.sectionTitle('规则')
-            this.menuCard(this.ruleItems())
-
-            this.sectionTitle('其它')
-            this.menuCard(this.otherItems())
-
-            Blank().height(HMOS_GAP_SECTION)
+            // 底部导航是 Stack 叠加层，Scroll 必须留出它 + 安全区的高度，
+            // 否则最后一项（缓存管理）会被底栏盖住（真机 P0）。
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 88 })
           }
+          .layoutWeight(1)
           .width('100%')
-          // 底部导航是 Stack 叠加层，Scroll 必须留出它 + 安全区的高度，
-          // 否则最后一项（缓存管理）会被底栏盖住（真机 P0）。
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 88 })
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
 
-        // ── 底部 5 项导航 ──
-}
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+          // ── 底部 5 项导航 ──
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.colors.background)
+      }
+      .hideTitleBar(false)
+      .title('我的', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .hideBackButton(true)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showExitConfirm) {
         this.exitConfirmOverlay()
@@ -366,23 +375,6 @@ export struct MyPage {
     })
   }
 
-  @Builder
-  topBar() {
-    Row() {
-      Text('我的')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-      Blank()
-    }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    // 顶部悬浮组件 → 沉浸光感 ULTRA_THIN（规范）
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
-  }
 
   @Builder
   sectionTitle(text: string) {

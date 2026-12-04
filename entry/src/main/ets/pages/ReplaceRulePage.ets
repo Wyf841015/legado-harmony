@@ -215,45 +215,54 @@ struct ReplaceRulePage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        if (this.vm.isSearch) {
-          this.searchBar()
-        }
-        // 分组 Tab：只有真的存在分组时才出现。没建过分组的用户看到一条
-        // 只有一个「全部」的空条只会困惑。
-        if (this.vm.groupTabs.length > 0) {
-          this.groupTabsBar()
-        }
-        if (this.vm.isMultiSelect) {
-          this.batchBar()
-        }
-
-        Scroll() {
-          Column() {
-            if (this.vm.isEmpty) {
-              this.emptyView()
-            } else {
-              ForEach(this.vm.rows, (rule: ReplaceRuleRow, index: number) => {
-                this.ruleCard(rule, index)
-              }, (rule: ReplaceRuleRow) =>
-                `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.name}-${rule.group}`
-                + `-${rule.pattern}-${rule.replacement}-${rule.isEnabled ? 1 : 0}`)
-            }
-            Blank().height(HMOS_GAP_SECTION)
+          if (this.vm.isSearch) {
+            this.searchBar()
           }
+          // 分组 Tab：只有真的存在分组时才出现。没建过分组的用户看到一条
+          // 只有一个「全部」的空条只会困惑。
+          if (this.vm.groupTabs.length > 0) {
+            this.groupTabsBar()
+          }
+          if (this.vm.isMultiSelect) {
+            this.batchBar()
+          }
+
+          Scroll() {
+            Column() {
+              if (this.vm.isEmpty) {
+                this.emptyView()
+              } else {
+                ForEach(this.vm.rows, (rule: ReplaceRuleRow, index: number) => {
+                  this.ruleCard(rule, index)
+                }, (rule: ReplaceRuleRow) =>
+                  `${rule.id}-${this.vm.isSelected(rule) ? 1 : 0}-${rule.name}-${rule.group}`
+                  + `-${rule.pattern}-${rule.replacement}-${rule.isEnabled ? 1 : 0}`)
+              }
+              Blank().height(HMOS_GAP_SECTION)
+            }
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title('替换净化', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showOnlineImport) {
         this.onlineImportOverlay()
@@ -273,23 +282,11 @@ struct ReplaceRulePage {
 
   /* ─────────── 标题栏 ─────────── */
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
+  navMenus() {
+    Row({ space: 8 }) {
       // 返回
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('替换净化')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
       Stack() {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -363,12 +360,9 @@ struct ReplaceRulePage {
           this.openNew();
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 导出全部替换规则为 JSON（对照上游 export） */

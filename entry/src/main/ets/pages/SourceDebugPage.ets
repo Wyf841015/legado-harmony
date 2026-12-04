@@ -239,57 +239,66 @@ struct SourceDebugPage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
-        this.tabBar()
+      Navigation() {
+        Column() {
+          this.tabBar()
 
-        Scroll() {
-          Column() {
-            this.inputCard()
+          Scroll() {
+            Column() {
+              this.inputCard()
 
-            if (this.running) {
-              Column() {
-                LoadingProgress().width(36).height(36).color(this.colors.primary)
-                Text('正在跑规则…')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .margin({ top: 8 })
+              if (this.running) {
+                Column() {
+                  LoadingProgress().width(36).height(36).color(this.colors.primary)
+                  Text('正在跑规则…')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .margin({ top: 8 })
+                }
+                .width('100%')
+                .padding({ top: 32, bottom: 32 })
+                .alignItems(HorizontalAlign.Center)
+              } else if (this.hasRun) {
+                if (this.report.fatal.length > 0) {
+                  this.fatalCard()
+                }
+                if (this.report.steps.length > 0) {
+                  this.stepsCard()
+                }
+                if (this.report.outcomes.length > 0) {
+                  this.outcomesCard()
+                }
+                if (this.report.warnings.length > 0) {
+                  this.warningsCard()
+                }
+                if (this.report.rawBody.length > 0) {
+                  this.rawCard()
+                }
               }
-              .width('100%')
-              .padding({ top: 32, bottom: 32 })
-              .alignItems(HorizontalAlign.Center)
-            } else if (this.hasRun) {
-              if (this.report.fatal.length > 0) {
-                this.fatalCard()
-              }
-              if (this.report.steps.length > 0) {
-                this.stepsCard()
-              }
-              if (this.report.outcomes.length > 0) {
-                this.outcomesCard()
-              }
-              if (this.report.warnings.length > 0) {
-                this.warningsCard()
-              }
-              if (this.report.rawBody.length > 0) {
-                this.rawCard()
-              }
+
+              this.noteCard()
+              Blank().height(HMOS_GAP_SECTION)
             }
-
-            this.noteCard()
-            Blank().height(HMOS_GAP_SECTION)
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title('规则调试', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showPicker) {
         this.pickerOverlay()
@@ -302,22 +311,10 @@ struct SourceDebugPage {
     .height('100%')
   }
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('规则调试')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
+  navMenus() {
+    Row({ space: 8 }) {
       Text('开始')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.running ? this.colors.onSurfaceVariant : this.colors.onPrimary)
@@ -332,12 +329,9 @@ struct SourceDebugPage {
           });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

@@ -158,45 +158,54 @@ struct RssSourceManagePage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
-        this.searchBar()
-        if (this.groupChips.length > 0) {
-          this.groupFilterRow()
-        }
+      Navigation() {
+        Column() {
+          this.searchBar()
+          if (this.groupChips.length > 0) {
+            this.groupFilterRow()
+          }
 
-        // 不能套 Scroll：LazyForEach 只有在可滚动容器自身里才按需创建，
-        // 被 Scroll 包住时框架会把全部源一次性建出来（等于退回 ForEach）
-        List() {
-          if (this.vm.isEmpty) {
-            ListItem() {
-              this.emptyView()
-            }
-          } else {
-            LazyForEach(this.rowSource, (row: RssSourceRow) => {
+          // 不能套 Scroll：LazyForEach 只有在可滚动容器自身里才按需创建，
+          // 被 Scroll 包住时框架会把全部源一次性建出来（等于退回 ForEach）
+          List() {
+            if (this.vm.isEmpty) {
               ListItem() {
-                this.sourceCard(row)
+                this.emptyView()
               }
-            }, (row: RssSourceRow) => `${row.url}|${row.enabled}`)
-          }
-          ListItem() {
-            Column() {
-              Blank().height(HMOS_GAP_SECTION)
+            } else {
+              LazyForEach(this.rowSource, (row: RssSourceRow) => {
+                ListItem() {
+                  this.sourceCard(row)
+                }
+              }, (row: RssSourceRow) => `${row.url}|${row.enabled}`)
+            }
+            ListItem() {
+              Column() {
+                Blank().height(HMOS_GAP_SECTION)
+              }
             }
           }
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
-        .scrollBar(BarState.Off)
+          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+          .scrollBar(BarState.Off)
 
-        if (this.selectedUrls.length > 0) {
-          this.batchBar()
+          if (this.selectedUrls.length > 0) {
+            this.batchBar()
+          }
         }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title('订阅源管理', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showImport) {
         this.importOverlay()
@@ -216,25 +225,13 @@ struct RssSourceManagePage {
 
   /* ─────────── 标题栏 ─────────── */
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('订阅源管理')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
+  navMenus() {
+    Row({ space: 8 }) {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Blank()
       Text('调试')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
@@ -287,12 +284,9 @@ struct RssSourceManagePage {
           this.goEdit('');
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder

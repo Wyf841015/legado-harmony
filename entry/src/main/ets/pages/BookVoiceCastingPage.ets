@@ -239,32 +239,41 @@ struct BookVoiceCastingPage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        Scroll() {
-          Column() {
-            this.fixedCard()
-            if (this.characters.length > 0) {
-              this.characterCard()
+          Scroll() {
+            Column() {
+              this.fixedCard()
+              if (this.characters.length > 0) {
+                this.characterCard()
+              }
+              if (this.bindings.length > 0) {
+                this.bindingListCard()
+              }
+              this.noteCard()
+              Blank().height(HMOS_GAP_SECTION)
             }
-            if (this.bindings.length > 0) {
-              this.bindingListCard()
-            }
-            this.noteCard()
-            Blank().height(HMOS_GAP_SECTION)
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title(this.navTitle, {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showEditor) {
         this.editorOverlay()
@@ -274,32 +283,29 @@ struct BookVoiceCastingPage {
     .height('100%')
   }
 
+  /** 标题栏（含副标题，原自绘顶栏的 Column） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Column() {
-        Text('语音旁白')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-        Text(this.bookName.length > 0 ? this.bookName : `${this.bindings.length} 条绑定`)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 4 })
+  navTitle() {
+    Column() {
+      Text('语音旁白')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      Text(this.bookName.length > 0 ? this.bookName : `${this.bindings.length} 条绑定`)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -316,12 +322,9 @@ struct BookVoiceCastingPage {
           });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /* ─────────── 旁白 / 默认 ─────────── */

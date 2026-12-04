@@ -126,42 +126,52 @@ export struct DiscoveryPage {
 
   build() {
     Stack() {
-    Column() {
-      this.topBar()
-      this.groupBar()
-      // showSearch 之前只有「切换」没有「渲染」—— searchBar() 定义了却从未被调用，
-      // 点顶部搜索按钮只是把布尔翻来翻去，界面毫无变化（就是「搜索没反应」）。
-      if (this.showSearch) {
-        Row() {
-          this.searchBar()
-        }
-        .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
-      }
-
-      Scroll() {
-        Column() {
-          if (this.vm.isEmpty) {
-            this.emptyView()
-          } else {
-            ForEach(this.vm.rows, (row: ExploreSourceRow) => {
-              this.sourceCard(row)
-            }, (row: ExploreSourceRow) => `${row.url}#${row.expanded ? 1 : 0}`)
+    Navigation() {
+      Column() {
+        this.groupBar()
+        // showSearch 之前只有「切换」没有「渲染」—— searchBar() 定义了却从未被调用，
+        // 点顶部搜索按钮只是把布尔翻来翻去，界面毫无变化（就是「搜索没反应」）。
+        if (this.showSearch) {
+          Row() {
+            this.searchBar()
           }
-          Blank().height(HMOS_GAP_SECTION)
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
         }
-        .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
-      }
-      .layoutWeight(1)
-      .width('100%')
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
 
-}
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+        Scroll() {
+          Column() {
+            if (this.vm.isEmpty) {
+              this.emptyView()
+            } else {
+              ForEach(this.vm.rows, (row: ExploreSourceRow) => {
+                this.sourceCard(row)
+              }, (row: ExploreSourceRow) => `${row.url}#${row.expanded ? 1 : 0}`)
+            }
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+    }
+    .hideTitleBar(false)
+    .title(this.navTitle, {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .hideBackButton(true)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
 
       if (this.deleteUrl.length > 0) {
         this.deleteConfirmOverlay()
@@ -175,23 +185,25 @@ export struct DiscoveryPage {
 
   /* ─────────── 标题栏 ─────────── */
 
+  /** 标题栏（含副标题，原自绘顶栏的 Column） */
   @Builder
-  topBar() {
-    Row() {
-      Column() {
-        Text('发现')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-        Text(this.vm.groupLabel())
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ top: 2 })
-      }
-      .alignItems(HorizontalAlign.Start)
+  navTitle() {
+    Column() {
+      Text('发现')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+      Text(this.vm.groupLabel())
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
 
-      Blank()
-
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  @Builder
+  navMenus() {
+    Row({ space: 8 }) {
       // 圆形图标按钮：用 Stack 包裹 HIcon 让 20vp 图标居中于 36vp 底色。
       // 不能再改 HIcon 内部组件做居中（会给全项目 135 处裸用 HIcon 加 100% 容器，
       // 撑满父 Row 挤掉列表文字）；也不加历史上有事件的 .animation()。
@@ -246,12 +258,9 @@ export struct DiscoveryPage {
         });
       })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 进某个源的发现列表（不带分类 = 用它自己的 exploreUrl） */

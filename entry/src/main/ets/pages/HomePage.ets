@@ -226,51 +226,61 @@ export struct HomePage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        Scroll() {
-          Column() {
-            // 卡片按用户保存的顺序/显隐渲染（首页组件管理）
-            ForEach(this.layout.order, (cardId: number) => {
-              if (this.layout.isVisible(cardId)) {
-                if (cardId === HomeCardId.RECENT) {
-                  // 「隐藏最近阅读」开关：隐私模式下不渲染该卡片（首页组件显隐之上再叠加）
-                  if (!SettingsBridge.bool(KEY_HIDE_RECENT, false)) {
-                    this.recentCard()
+          Scroll() {
+            Column() {
+              // 卡片按用户保存的顺序/显隐渲染（首页组件管理）
+              ForEach(this.layout.order, (cardId: number) => {
+                if (this.layout.isVisible(cardId)) {
+                  if (cardId === HomeCardId.RECENT) {
+                    // 「隐藏最近阅读」开关：隐私模式下不渲染该卡片（首页组件显隐之上再叠加）
+                    if (!SettingsBridge.bool(KEY_HIDE_RECENT, false)) {
+                      this.recentCard()
+                    }
+                  } else if (cardId === HomeCardId.STATS) {
+                    Row() {
+                      this.statCard({ glyph: 'book', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
+                        route: 'pages/ReadRecordPage' })
+                      Blank().width(HMOS_GAP_CARD)
+                      this.statCard({ glyph: 'clock', label: '阅读时长', value: this.stTimeValue,
+                        unit: this.stTimeUnit, route: 'pages/ReadRecordPage' })
+                    }
+                    .width('100%')
+                    .margin({ top: HMOS_GAP_CARD })
+                  } else if (cardId === HomeCardId.GOAL) {
+                    this.goalCard()
+                  } else if (cardId === HomeCardId.BACKUP) {
+                    this.backupCard()
                   }
-                } else if (cardId === HomeCardId.STATS) {
-                  Row() {
-                    this.statCard({ glyph: 'book', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
-                      route: 'pages/ReadRecordPage' })
-                    Blank().width(HMOS_GAP_CARD)
-                    this.statCard({ glyph: 'clock', label: '阅读时长', value: this.stTimeValue,
-                      unit: this.stTimeUnit, route: 'pages/ReadRecordPage' })
-                  }
-                  .width('100%')
-                  .margin({ top: HMOS_GAP_CARD })
-                } else if (cardId === HomeCardId.GOAL) {
-                  this.goalCard()
-                } else if (cardId === HomeCardId.BACKUP) {
-                  this.backupCard()
                 }
-              }
-            }, (cardId: number) => `${cardId}-${this.layout.isVisible(cardId)}`)
+              }, (cardId: number) => `${cardId}-${this.layout.isVisible(cardId)}`)
 
-            Blank().height(HMOS_GAP_SECTION)
+              Blank().height(HMOS_GAP_SECTION)
+            }
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
 
-}
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.colors.background)
+      }
+      .hideTitleBar(false)
+      .title('首页', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .hideBackButton(true)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.showGoalEditor) {
         this.goalEditorOverlay()
@@ -427,14 +437,10 @@ export struct HomePage {
 
   /* ─────────── 标题栏（首页 + 齿轮 + 更多） ─────────── */
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
-      Text('首页')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-      Blank()
+  navMenus() {
+    Row({ space: 8 }) {
       // 齿轮 = 首页组件（上游 home_dashboard_settings）
       // HIcon 渲染的是裸 SymbolGlyph，直接给它宽高只会撑开布局、字形不居中，
       // 圆形按钮场景必须 Stack 定框（与 DiscoveryPage.topBar 同款写法）。
@@ -478,12 +484,9 @@ export struct HomePage {
           } }
         ])
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /* ─────────── 最近阅读 ─────────── */

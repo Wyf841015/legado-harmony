@@ -334,33 +334,42 @@ struct SourceLoginPage {
 
   build() {
     Stack() {
-      Column() {
-        this.topBar()
+      Navigation() {
+        Column() {
 
-        Scroll() {
-          Column() {
-            this.summaryCard()
+          Scroll() {
+            Column() {
+              this.summaryCard()
 
-            if (this.rows.length === 0) {
-              this.emptyCard()
-            } else {
-              ForEach(this.rows, (r: LoginRow) => {
-                this.sourceCard(r)
-              }, (r: LoginRow) => r.url)
+              if (this.rows.length === 0) {
+                this.emptyCard()
+              } else {
+                ForEach(this.rows, (r: LoginRow) => {
+                  this.sourceCard(r)
+                }, (r: LoginRow) => r.url)
+              }
+              Blank().height(HMOS_GAP_SECTION)
             }
-            Blank().height(HMOS_GAP_SECTION)
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+        .height('100%')
+        .backgroundColor(this.colors.background)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .hideTitleBar(false)
+      .title('书源登录', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
 
       if (this.clearUrl.length > 0) {
         this.clearOverlay()
@@ -370,22 +379,10 @@ struct SourceLoginPage {
     .height('100%')
   }
 
+  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
-  topBar() {
-    Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
-          router.back();
-        })
-      Text('书源登录')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.colors.onSurface)
-        .margin({ left: 4 })
-      Blank()
+  navMenus() {
+    Row({ space: 8 }) {
       Text(this.onlyLoginSources ? '全部' : '仅需登录')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -417,12 +414,9 @@ struct SourceLoginPage {
           });
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder
