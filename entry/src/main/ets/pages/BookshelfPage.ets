@@ -64,7 +64,14 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 封面宽高比（封面高 = 宽 / 0.72） */
 const COVER_ASPECT_RATIO: number = 0.72;
 /** 标题字号 / 副标题字号（fp） */
-const PAGE_TITLE_FONT_SIZE: number = 20;
+/**
+ * 顶栏标题字号。
+ *
+ * Mini 模式的标题区高度只有 56，20pt 的粗体挤在里面显得笨重（尤其首字是
+ * 「书」这种方块字），压得整个顶栏很重。18 + Medium 在同样位置更清爽，
+ * 和订阅/发现两页统一。
+ */
+const PAGE_TITLE_FONT_SIZE: number = 18;
 const PAGE_SUBTITLE_FONT_SIZE: number = 12;
 const CELL_TITLE_FONT_SIZE: number = 13;
 const CELL_META_FONT_SIZE: number = 11;
@@ -898,12 +905,14 @@ export struct BookshelfPage {
           this.vm.exitEditMode();
         })
       } else {
+        // 透明底：之前用 surfaceContainerHigh 铺了个实心圆，在纸色背景上像贴了
+        // 两个白点，比旁边的文字抢眼。订阅页一直是纯图标，这里对齐。
         Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
         }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(this.colors.surfaceContainerHigh)
+        .backgroundColor(Color.Transparent)
         .accessibilityDescription('搜索')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
@@ -911,11 +920,11 @@ export struct BookshelfPage {
         })
 
         Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
         }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(this.colors.surfaceContainerHigh)
+        .backgroundColor(Color.Transparent)
         .accessibilityDescription('更多菜单')
         .bindMenu([
 { value: '全局搜索', action: () => { this.openSourceSearch(); } },

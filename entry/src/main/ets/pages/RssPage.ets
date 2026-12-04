@@ -193,8 +193,8 @@ export struct RssPage {
   navTitle() {
     Column() {
       Text('订阅')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
+        .fontSize(18)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.colors.onSurface)
       // 副标题 = 当前分组（'' → 全部），对照上游 subtitle
       Text(this.vm.groupLabel())

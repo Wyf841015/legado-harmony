@@ -307,14 +307,6 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'loadContent ok');
-      // 朗读胶囊的全局浮层：拿**主窗口**的 UIContext 挂在应用级 OverlayManager 上，
-      // 这样它在所有页面之上都可见。attach 内部会起轮询按会话状态自动显隐。
-      try {
-        const mainWin: window.Window = windowStage.getMainWindowSync();
-        AloudFloatOverlay.attach(mainWin.getUIContext());
-      } catch (raw) {
-        hilog.error(DOMAIN, TAG, 'AloudFloatOverlay attach failed: %{public}s', JSON.stringify(raw));
-      }
     });
 
     // 窗口与系统条：**不做**全屏布局。
@@ -329,6 +321,17 @@ export default class EntryAbility extends UIAbility {
         hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen failed: %{public}s', e.message);
       });
       EntryAbility.applySystemBar(win, EntryAbility.currentDark());
+      // 朗读胶囊的全局浮层：拿**主窗口**的 UIContext 挂到应用级 OverlayManager。
+      //
+      // ⚠ 必须在这里挂，不能放在 loadContent 回调里用 getMainWindowSync()：
+      // 那个回调触发时窗口上下文还没真正就绪，取到的 UIContext 里挂 overlay
+      // 不会报错、但浮层永远出不来（表现为「所有页面都看不到胶囊」）。
+      try {
+        AloudFloatOverlay.attach(win.getUIContext());
+        hilog.info(DOMAIN, TAG, 'AloudFloatOverlay attached');
+      } catch (raw) {
+        hilog.error(DOMAIN, TAG, 'AloudFloatOverlay attach failed: %{public}s', JSON.stringify(raw));
+      }
       // 记录系统条高度：供后续需要真沉浸（贴边显示）的页面自行加 padding 使用
       try {
         const sys: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);

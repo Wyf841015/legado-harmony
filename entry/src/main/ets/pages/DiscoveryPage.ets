@@ -190,8 +190,8 @@ export struct DiscoveryPage {
   navTitle() {
     Column() {
       Text('发现')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Bold)
+        .fontSize(18)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.colors.onSurface)
       Text(this.vm.groupLabel())
         .fontSize(HMOS_FONT_CAPTION_M)

@@ -44,6 +44,7 @@ export class AloudFloatOverlay {
   static attach(uiCtx: UIContext): void {
     AloudFloatOverlay.uiCtx = uiCtx;
     AloudFloatOverlay.startAutoSync();
+    hilog.info(DOMAIN, TAG, 'attach ok: UIContext 已注入，开始 2s 轮询');
   }
 
   /** 开始按会话状态自动显示/移除 */
@@ -58,10 +59,15 @@ export class AloudFloatOverlay {
 
   /** 会话在就挂上，会话没了就摘掉（两个方向都幂等） */
   private static sync(): void {
-    const alive: boolean = AloudSessionHolder.get() !== null && !AloudFloatOverlay.suppressed;
-    if (alive && AloudFloatOverlay.content === null) {
+    const hasSession: boolean = AloudSessionHolder.get() !== null;
+    const alive: boolean = hasSession && !AloudFloatOverlay.suppressed;
+    // 只在状态发生切换时打日志，避免每 2 秒刷屏
+    const shown: boolean = AloudFloatOverlay.content !== null;
+    if (alive && !shown) {
+      hilog.info(DOMAIN, TAG, 'sync: 会话在，挂上胶囊');
       AloudFloatOverlay.show();
-    } else if (!alive && AloudFloatOverlay.content !== null) {
+    } else if (!alive && shown) {
+      hilog.info(DOMAIN, TAG, 'sync: 会话没了或被抑制，移除胶囊');
       AloudFloatOverlay.hide();
     }
   }
