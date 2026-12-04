@@ -2755,9 +2755,13 @@ export struct ReaderPage {
       return;
     }
     const chapter: number = this.vm.chapterIndex;
+    // 当前页第一段在章内的字符起点 —— 播放页据此「从当前页接着读」。
+    // 段序号在这里算不出来（要等对方加载 + 切句），所以传字符偏移。
+    // -1（该页没有可定位的段）时对方退回章首，不会读错位置。
+    const charOffset: number = this.segRangeAt(this.pageIndex, 0)[0];
     router.pushUrl({
       url: 'pages/ReadAloudPage',
-      params: { bookUrl: this.vm.bookUrl, chapterIndex: chapter }
+      params: { bookUrl: this.vm.bookUrl, chapterIndex: chapter, charOffset: charOffset }
     }).catch((raw: ESObject): void => {
       ToastHelper.short('打开朗读失败: ' + `${raw}`);
     });

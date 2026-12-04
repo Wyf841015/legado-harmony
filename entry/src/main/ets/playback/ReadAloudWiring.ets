@@ -57,6 +57,14 @@ export class ReadAloudRouteParams {
   chapterIndex: number = -1;
   /** 从第几段开始（0 = 章首） */
   segmentIndex: number = 0;
+  /**
+   * 从章内第几个字符开始（-1 = 不用，按 segmentIndex 走）。
+   *
+   * 阅读页只知道「当前页第一段在章内的字符偏移」，算不出段序号
+   * （段要等章节加载 + 切句后才有），所以传偏移、由会话侧换算。
+   * 有这个参数才能「从当前页接着读」，否则只能从章首开始。
+   */
+  charOffset: number = -1;
 
   /**
    * 从 router.getParams() 的结果里取参数。
@@ -77,6 +85,7 @@ export class ReadAloudRouteParams {
     if (params.segmentIndex < 0) {
       params.segmentIndex = 0;
     }
+    params.charOffset = ReadAloudRouteParams.intOf(record['charOffset'], -1);
     return params;
   }
 

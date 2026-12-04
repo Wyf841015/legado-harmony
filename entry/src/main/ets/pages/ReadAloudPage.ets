@@ -200,6 +200,8 @@ export struct ReadAloudPage {
   private bookUrl: string = '';
   private startChapter: number = -1;
   private startSegment: number = 0;
+  /** 章内字符偏移（-1 = 不用）：阅读页传过来，用于「从当前页接着读」 */
+  private startCharOffset: number = -1;
 
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
@@ -287,6 +289,7 @@ export struct ReadAloudPage {
     this.bookUrl = params.bookUrl;
     this.startChapter = params.chapterIndex;
     this.startSegment = params.segmentIndex;
+    this.startCharOffset = params.charOffset;
     this.loadBookMeta();
 
     const store: TtsEngineStore = TtsEngineStore.shared();
@@ -337,8 +340,13 @@ export struct ReadAloudPage {
     this.voices = engine.voices;
     this.voiceIndex = 0;
     this.seekValue = 1;
-    const started: boolean = await session.start(engine, this.startChapter, this.startSegment,
-      this.speedValue, this.currentVoice());
+    // 有字符偏移就从偏移处开始（阅读页「从当前页接着读」）；
+    // 没传（如从目录直接进）才按段序号走，等价于原来的章首语义。
+    const started: boolean = this.startCharOffset >= 0
+      ? await session.startAt(engine, this.startChapter, this.startCharOffset,
+        this.speedValue, this.currentVoice())
+      : await session.start(engine, this.startChapter, this.startSegment,
+        this.speedValue, this.currentVoice());
     this.loading = false;
     this.refreshFromSession();
     if (started) {
