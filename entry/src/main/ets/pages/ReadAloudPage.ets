@@ -55,7 +55,6 @@ import {
   ReadAloudText,
 } from '../playback/ReadAloudWiring';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
-import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
@@ -208,8 +207,8 @@ export struct ReadAloudPage {
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
   aboutToAppear(): void {
-    // 播放页自己有完整控制（进度/语速/章节），浮动条要让开，别叠两层
-    AloudFloatWindow.hide();
+    // 播放页自己有完整控制（进度/语速/章节），不需要浮动条；
+    // 浮动胶囊现在是阅读页的页面内浮层，这里不用管
     this.boot();
   }
 
@@ -270,8 +269,7 @@ export struct ReadAloudPage {
       AppStorage.setOrCreate<string>('aloudFloatBook', this.bookName);
       // 浮动条点封面要能回到播放页，需要 bookUrl 作参数
       AppStorage.setOrCreate<string>('aloudFloatBookUrl', this.bookUrl);
-      // 有会话就显示胶囊，不限于正在播 —— 暂停态同样需要入口恢复
-      AloudFloatWindow.show();
+      // 浮动胶囊由阅读页 onPageShow 自己显示（页面内浮层）
     }
     this.session = null;
   }

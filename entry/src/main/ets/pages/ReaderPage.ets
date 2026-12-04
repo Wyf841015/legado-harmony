@@ -75,7 +75,7 @@ import { sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ChapterRef } from '../service/BookDownloader';
 import { ReadAloudSession, PageAloudListener, ReadAloudText } from '../playback/ReadAloudWiring';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
-import { AloudFloatWindow } from '../playback/AloudFloatWindow';
+import { AloudFloatBar } from '../ui/AloudFloatBar';
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
@@ -407,6 +407,8 @@ export struct ReaderPage {
    * 在 repaginate 里按切分顺序累加生成；非 @State（随 pages 一起被读取，重排时整体替换）。
    */
   private pageSegRanges: Array<Array<[number, number]>> = [];
+  /** 朗读浮动胶囊是否显示（页面内浮层：子窗口 moveWindowTo 跨进程有延迟，拖不跟手） */
+  @State private aloudFloatShown: boolean = false;
   /** 控制条是否展开 */
   @State private aloudPanelOpen: boolean = false;
   /** 浮动按钮拖拽偏移（相对初始右下角位置） */
@@ -793,14 +795,29 @@ export struct ReaderPage {
    * 不能只在播放页退出那一刻调用 —— 那条路径失败（窗口创建异常）或被跳过，
    * 用户就彻底失去控制入口，只能回播放页。
    */
+  /** 点胶囊封面 → 回播放页 */
+  private openAloudPlayer(): void {
+    if (this.vm.bookUrl.length === 0) {
+      return;
+    }
+    router.pushUrl({
+      url: 'pages/ReadAloudPage',
+      params: { bookUrl: this.vm.bookUrl, chapterIndex: this.vm.chapterIndex }
+    });
+  }
+
+  /** 点胶囊关闭 → 结束朗读 */
+  private closeAloudFloat(): void {
+    this.aloudFloatShown = false;
+    AloudSessionHolder.release().catch((): void => {
+    });
+  }
+
   private ensureAloudFloat(): void {
     const session: ReadAloudSession | null = AloudSessionHolder.get();
     // 不要求 isPlaying：暂停态更需要胶囊 —— 否则用户没有任何入口恢复播放。
     // 只有「这本书没有活跃会话」才不显示。
-    if (session === null || !AloudSessionHolder.owns(this.vm.bookUrl)) {
-      return;
-    }
-    AloudFloatWindow.show();
+    this.aloudFloatShown = session !== null && AloudSessionHolder.owns(this.vm.bookUrl);
   }
 
   /** 章内字符偏移 → 页索引（找不到返回 -1） */
@@ -6497,6 +6514,20 @@ export struct ReaderPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
+      // 朗读浮动胶囊（页面内浮层）
+      if (this.aloudFloatShown) {
+        AloudFloatBar({
+          coverUrl: '',
+          bookName: this.vm.bookName,
+          onOpenPlayer: (): void => {
+            this.openAloudPlayer();
+          },
+          onClose: (): void => {
+            this.closeAloudFloat();
+          }
+        })
+        .margin({ right: 16, bottom: 120 })
+      }
     }
   }
 }
