@@ -5,8 +5,6 @@
  *   `<<张三（男青年）>>说道：「来了。」`
  * 改完立即整组校验，非法保留原值并给原因，合法才落盘（与上游 CastSyntaxStore.save 同语义）。
  */
-import { HIcon } from '../ui/HarmonyIcon';
-import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { AppPrefs } from '../utils/AppPrefs';
@@ -19,7 +17,7 @@ import {
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
+  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
@@ -83,39 +81,31 @@ struct MultiRoleRecognitionPage {
     ToastHelper.short('已恢复默认符号');
   }
 
+  /**
+   * 标题栏右侧菜单。
+   *
+   * 原来这里是自绘顶栏（Row + 返回键 + 标题 + 恢复默认）。
+   * 自绘顶栏拿不到系统返回手势/标题动效，且 `.systemMaterial()` 挂在普通 Row 上
+   * **不生效**（系统日志 `Material inactive: out of scope`）。
+   * 改为 Navigation 标题栏承载：标题走 `.title()`、右侧操作走 `.menus()`，
+   * 材质挂在 title 的 options 上才真正生效。
+   */
   @Builder
-  topBar() {
-    Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
-      })
-      Text('多角色识别符号')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontColor(this.colors.onSurface)
-        .layoutWeight(1)
-        .margin({ left: 8 })
+  navMenus() {
+    Row({ space: 8 }) {
       Text('恢复默认')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
         .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 10, right: 10 })
+        .accessibilityDescription('恢复默认符号')
         .onClick((): void => {
           this.resetToDefault();
         })
     }
-    .width('100%')
-    .height(HMOS_TITLE_BAR_HEIGHT)
-    .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.colors.surface)
-    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder
@@ -236,25 +226,34 @@ struct MultiRoleRecognitionPage {
   }
 
   build() {
-    Column() {
-      this.topBar()
-      Scroll() {
-        Column() {
-          this.formCard()
-          this.previewCard()
-          this.helpCard()
-          Blank().height(HMOS_GAP_SECTION)
+    Navigation() {
+      Column() {
+        Scroll() {
+          Column() {
+            this.formCard()
+            this.previewCard()
+            this.helpCard()
+            Blank().height(HMOS_GAP_SECTION)
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
       .width('100%')
-      .scrollBar(BarState.Auto)
-      .align(Alignment.Top)
+      .height('100%')
+      .backgroundColor(this.colors.background)
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.colors.background)
+    .hideTitleBar(false)
+    .title('多角色识别符号', {
+      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+    })
+    .menus(this.navMenus)
+    .titleMode(NavigationTitleMode.Mini)
+    .mode(NavigationMode.Stack)
+    .navBarWidth('100%')
   }
 }
