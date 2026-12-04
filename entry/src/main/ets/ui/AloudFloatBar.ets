@@ -47,10 +47,11 @@ const KEY_COVER: string = 'aloudFloatCover';
 const KEY_BOOK_URL: string = 'aloudFloatBookUrl';
 
 /** 胶囊本体尺寸（vp） */
-const CAPSULE_W: number = 168;
-const CAPSULE_H: number = 56;
+const CAPSULE_W: number = 132;
+const CAPSULE_H: number = 52;
 const COVER_SIZE: number = 40;
-const BTN_SIZE: number = 40;
+/** 比封面小一档：操作键是封面的附属，和封面等大会抢视觉 */
+const BTN_SIZE: number = 32;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -144,7 +145,7 @@ export struct AloudFloatBar {
   }
 
   build() {
-    Row({ space: 4 }) {
+    Row({ space: 6 }) {
       // 封面缩略图：点击回播放页
       Stack() {
         if (this.effectiveCover().length > 0) {
@@ -172,13 +173,14 @@ export struct AloudFloatBar {
         this.onOpenPlayer();
       })
 
-      Blank()
+      // 不要 Blank()：它把按钮顶到最右，封面与按钮之间空出一大片，看着散。
+      // 按钮紧跟封面，间距交给 Row 的 space。
 
       // 播放 / 暂停：实色圆底，压在正文上也醒目
       Button({ type: ButtonType.Circle }) {
         HIcon({
           name: this.playing ? 'pause' : 'play',
-          iconSize: 24,
+          iconSize: 19,
           color: this.colors.onPrimary
         })
       }
@@ -194,12 +196,12 @@ export struct AloudFloatBar {
       // 关闭：与播放键**同一套圆形语言** —— 同尺寸、同形状，只是配色弱一档。
       // 之前用无底色 X 配实色播放键，两者形态不在一个体系里，看着不像一组。
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'xmark', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'xmark', iconSize: 17, color: this.colors.onSurfaceVariant })
       }
       .width(BTN_SIZE)
       .height(BTN_SIZE)
       .backgroundColor(this.withAlpha(this.colors.surfaceContainerHighest, 0.75))
-      .margin({ right: 6 })
+      .margin({ right: 8 })
       .accessibilityDescription('停止朗读并关闭')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
