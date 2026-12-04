@@ -1213,17 +1213,17 @@ export struct ReadAloudPage {
   @Builder
   topBar() {
     Row() {
+      // 左上角：返回书籍（回原来的阅读页，位置不丢）
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'chevron_down', iconSize: 24, color: this.colors.onSurface })
+        HIcon({ name: 'book', iconSize: 22, color: this.colors.onSurface })
       }
       .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(Color.Transparent)
-      .accessibilityDescription('收起')
+      .accessibilityDescription('返回书籍')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
-        this.shutdown();
-        router.back();
+        this.openBookForRead();
       })
 
       Blank()
@@ -1235,17 +1235,23 @@ export struct ReadAloudPage {
 
       Blank()
 
-      Text('引擎')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .accessibilityDescription('朗读引擎设置')
-        .onClick((): void => {
-          this.openEngineSettings();
-        })
+      // 右上角：语音引擎入口。直接显示当前用哪个引擎，点进去管理。
+      Row({ space: 2 }) {
+        Text(this.currentEngineName())
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 92 })
+        HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.primary })
+      }
+      .height(MD3_TOUCH_TARGET_MIN)
+      .padding({ left: 8, right: 8 })
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .accessibilityDescription('朗读引擎设置')
+      .onClick((): void => {
+        this.openEngineSettings();
+      })
     }
     .width('100%')
     .height(MD3_TOUCH_TARGET_MIN + 8)
@@ -1348,32 +1354,15 @@ export struct ReadAloudPage {
         .width('100%')
         .textAlign(TextAlign.Center)
 
-      Row({ space: 6 }) {
-        Blank()
-
-        Text(this.bookSubtitle())
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.secondaryTextColor())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-
-        HIcon({ name: 'book', iconSize: 18, color: this.colors.primary })
-          .width(28)
-          .height(28)
-          // 视觉保持 28，热区竖向扩到 44（无障碍底线）
-          .responseRegion({ x: -8, y: -8, width: 44, height: HMOS_TOUCH_TARGET_MIN })
-          .accessibilityDescription('打开阅读')
-          .onClick((): void => {
-            this.openBookForRead();
-          })
-
-        Blank()
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-      .margin({ top: 6 })
+      // 返回书籍的入口已经挪到顶栏左上角，这里只留书名·作者，不再放重复按钮
+      Text(this.bookSubtitle())
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.secondaryTextColor())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .textAlign(TextAlign.Center)
+        .margin({ top: 6 })
     }
     .width('100%')
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
@@ -1793,32 +1782,7 @@ export struct ReadAloudPage {
   @Builder
   engineSection() {
     Column() {
-      // 朗读引擎：整行可点，进引擎设置页。
-      //
-      // 原来这里是个下拉菜单，只能在已配置的引擎之间切换，而引擎的增删改都在
-      // 设置页（TtsEnginePage）—— 两处都能「选引擎」，用户在播放页切完还得再
-      // 去设置页管理，是分裂的。现在播放页只负责显示「当前用哪个」，管理统一走设置页。
-      Row() {
-        Text('朗读引擎')
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-        Blank()
-        Text(this.currentEngineName())
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .textAlign(TextAlign.End)
-          .layoutWeight(1)
-          .margin({ right: 4 })
-        HIcon({ name: 'chevron_right', iconSize: 18, color: this.secondaryTextColor() })
-      }
-      .width('100%')
-      .height(MD3_TOUCH_TARGET_MIN)
-      .onClick((): void => {
-        this.openEngineSettings();
-      })
-
+      // 引擎入口在顶栏右上角，这里只留音色选择（当前引擎的音色，就地切换有意义）
       if (this.voices.length > 0) {
         Column() {
           Text('音色')
