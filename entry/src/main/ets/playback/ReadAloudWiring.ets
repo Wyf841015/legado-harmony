@@ -569,6 +569,27 @@ export class ReadAloudSession {
     return Math.round(offset / cps * 1000);
   }
 
+  /**
+   * 按秒数折算成「跳几段」。
+   *
+   * 系统的快进/快退是**按秒**的（回调固定带 `time=15`），而朗读的天然粒度
+   * 是段。用本章的平均段长换算：一次 15 秒大约跨 5-8 段，肉眼才看得出变化
+   * —— 只挪一段的话体感等于没反应。
+   */
+  segmentsForSeconds(seconds: number): number {
+    const segCount: number = this.segmentCount();
+    if (segCount <= 0) {
+      return 1;
+    }
+    const totalMs: number = this.estimatedDurationMs();
+    if (totalMs <= 0) {
+      return 1;
+    }
+    const perSegMs: number = totalMs / segCount;
+    const steps: number = Math.round((seconds * 1000) / perSegMs);
+    return steps < 1 ? 1 : steps;
+  }
+
   /** 倍速（异常值退回 1.0，避免除零） */
   private speedFactor(): number {
     const speed: number = this.currentSpeed();

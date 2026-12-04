@@ -1073,41 +1073,46 @@ export struct ReadAloudPage {
         });
       }
     };
-    // 快进/快退键 → 段级跳转（听书的天然粒度是句段，不是章）
-    hooks.onFastForward = (): void => {
-      console.info('[ReadAloudPage] onFastForward → 会话');
+    // 快进/快退键 → 段级跳转。
+    //
+    // 系统这两键是**按秒**的（回调固定 time=15），只挪一段的话体感等于没反应，
+    // 所以按本章平均段长把 15 秒折算成「跳几段」（15 秒约 5-8 段）。
+    hooks.onFastForward = (seconds: number): void => {
       const live: ReadAloudSession | null = AloudSessionHolder.get();
       if (live === null) {
         return;
       }
-      const nextIndex: number = live.currentIndex() + 1;
+      const steps: number = live.segmentsForSeconds(seconds);
+      const nextIndex: number = live.currentIndex() + steps;
+      console.info('[ReadAloudPage] fastForward ' + `${seconds}` + 's → +' + `${steps}` + '段');
       if (nextIndex >= live.segmentCount()) {
-        // 已经是本章最后一段 → 交给"下一章"，别静默什么都不做
-        live.next().catch((raw: ESObject): void => {
-          console.warn('[ReadAloudPage] 播控下一段（跨章）失败: ' + TtsEngineStore.reasonOf(raw));
+        // 冲到本章末尾 → 交给"下一章"，别静默什么都不做
+        live.switchChapter(1).catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控快进（跨章）失败: ' + TtsEngineStore.reasonOf(raw));
         });
         return;
       }
       live.seekToSegment(nextIndex).catch((raw: ESObject): void => {
-        console.warn('[ReadAloudPage] 播控下一段失败: ' + TtsEngineStore.reasonOf(raw));
+        console.warn('[ReadAloudPage] 播控快进失败: ' + TtsEngineStore.reasonOf(raw));
       });
     };
-    hooks.onRewind = (): void => {
-      console.info('[ReadAloudPage] onRewind → 会话');
+    hooks.onRewind = (seconds: number): void => {
       const live: ReadAloudSession | null = AloudSessionHolder.get();
       if (live === null) {
         return;
       }
-      const prevIndex: number = live.currentIndex() - 1;
+      const steps: number = live.segmentsForSeconds(seconds);
+      const prevIndex: number = live.currentIndex() - steps;
+      console.info('[ReadAloudPage] rewind ' + `${seconds}` + 's → -' + `${steps}` + '段');
       if (prevIndex < 0) {
-        // 本章第一段 → 退到上一章开头
-        live.previous().catch((raw: ESObject): void => {
-          console.warn('[ReadAloudPage] 播控上一段（跨章）失败: ' + TtsEngineStore.reasonOf(raw));
+        // 退过本章开头 → 交给"上一章"
+        live.switchChapter(-1).catch((raw: ESObject): void => {
+          console.warn('[ReadAloudPage] 播控快退（跨章）失败: ' + TtsEngineStore.reasonOf(raw));
         });
         return;
       }
       live.seekToSegment(prevIndex).catch((raw: ESObject): void => {
-        console.warn('[ReadAloudPage] 播控上一段失败: ' + TtsEngineStore.reasonOf(raw));
+        console.warn('[ReadAloudPage] 播控快退失败: ' + TtsEngineStore.reasonOf(raw));
       });
     };
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;

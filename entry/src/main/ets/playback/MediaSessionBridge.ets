@@ -35,9 +35,11 @@ export class MediaSessionHooks {
    * fastForward/rewind 映射成**段级**跳转 —— 朗读的天然粒度就是句段，
    * 比按章跳更贴合听书习惯。
    */
-  onFastForward: () => void = (): void => {
+  /** 快进（系统给秒数，默认 15） */
+  onFastForward: (seconds: number) => void = (seconds: number): void => {
   };
-  onRewind: () => void = (): void => {
+  /** 快退（系统给秒数，默认 15） */
+  onRewind: (seconds: number) => void = (seconds: number): void => {
   };
   /** 暂停 */
   onPause: () => void = (): void => {
@@ -59,6 +61,9 @@ export enum MediaPlaybackState {
   PAUSED = 'paused',
   STOPPED = 'stopped',
 }
+
+/** 系统卡片快进/快退不带时间时用的默认秒数 */
+const DEFAULT_SKIP_SECONDS: number = 15;
 
 export class MediaSessionBridge {
   /**
@@ -162,11 +167,17 @@ export class MediaSessionBridge {
       return;
     }
     this.durationMs = durationMs;
+    console.info('[MediaSession] playbackState.duration=' + durationMs + 'ms');
     this.pushStateOnly();
   }
 
   /** 只重推当前状态（状态字段变了但播放态没变时用） */
   private pushStateOnly(): void {
+    // 还没开始播放时不要用占位状态去推：系统收到 STOPPED 会把进度条清掉，
+    // 之后真正的 duration 就再也画不出来。
+    if (this.lastState === MediaPlaybackState.STOPPED && this.durationMs <= 0) {
+      return;
+    }
     this.setState(this.lastState, this.lastPositionMs, this.lastSpeed, this.lastActiveItem)
       .catch((): void => {
       });
@@ -204,11 +215,11 @@ export class MediaSessionBridge {
     };
     this.ffCb = (time?: number): void => {
       console.info('[MediaSession] ⇢ fastForward time=' + `${time}`);
-      hooks.onFastForward();
+      hooks.onFastForward(time !== undefined && time > 0 ? time : DEFAULT_SKIP_SECONDS);
     };
     this.rewCb = (time?: number): void => {
       console.info('[MediaSession] ⇢ rewind time=' + `${time}`);
-      hooks.onRewind();
+      hooks.onRewind(time !== undefined && time > 0 ? time : DEFAULT_SKIP_SECONDS);
     };
     try {
       // 全部用事件式 on('xxx')，**不要**用 onPlay / onPlayNext 这类快捷方法。
@@ -337,6 +348,16 @@ export class MediaSessionBridge {
       // 声明是音频类内容，媒体中心据此选卡片样式
       avQueueName: bookTitle
     };
+    // duration 两个地方都要填，SDK 注释里写得很清楚：
+    //   AVMetadata.duration      —— "used to automatically calculate playback
+    //                                position"（毫秒），系统靠它推算进度
+    //   AVPlaybackState.duration —— 进度条的总长度（毫秒）
+    // 只填后者时进度条画不出来，因为系统拿不到总长。
+    if (durationMs !== undefined && durationMs > 0) {
+      metadata.duration = durationMs;
+      this.durationMs = durationMs;
+      console.info('[MediaSession] metadata.duration=' + durationMs + 'ms');
+    }
     // 封面：实况窗/锁屏卡片左侧那张图。
     //
     // 系统只认 PixelMap 或本地 URI，**传 http 地址不会去拉**，所以调用方
