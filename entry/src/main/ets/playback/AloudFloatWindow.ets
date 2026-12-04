@@ -24,6 +24,8 @@
 import { window } from '@kit.ArkUI';
 import { display } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { preferences } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
 
 const DOMAIN: number = 0x1A2B;
 const TAG: string = 'AloudFloatWindow';
@@ -37,6 +39,11 @@ const FLOAT_HEIGHT_VP: number = 56;
 const FLOAT_MARGIN_VP: number = 16;
 
 export class AloudFloatWindow {
+  /** preferences 库名与位置 key */
+  private static readonly PREF_NAME: string = 'aloud_float_window';
+  private static readonly KEY_X: string = 'pos_x';
+  private static readonly KEY_Y: string = 'pos_y';
+
   private static win: window.Window | null = null;
   private static visible: boolean = false;
   /** 正在创建中，避免连点导致重复 createSubWindow */
@@ -48,6 +55,9 @@ export class AloudFloatWindow {
   private static sizeH: number = 0;
   /** 屏幕像素密度（vp → px） */
   private static density: number = 3.5;
+  /** 上次停靠位置（px）；-1 表示还没记录过 */
+  private static savedX: number = -1;
+  private static savedY: number = -1;
 
   /** 浮动条当前是否显示 */
   static isVisible(): boolean {
@@ -118,6 +128,38 @@ export class AloudFloatWindow {
     }
   }
 
+  /**
+   * 读上次停靠位置。应用启动时调一次即可（存进静态字段，show() 直接用）。
+   *
+   * 用 preferences 而不是自己写文件：这是纯 UI 状态，只有一个 key 对，
+   * 不需要事务也不需要跨线程。
+   */
+  static async loadSavedPosition(ctx: common.Context): Promise<void> {
+    try {
+      const store: preferences.Preferences = await preferences.getPreferences(ctx, AloudFloatWindow.PREF_NAME);
+      const x: number = await store.get(AloudFloatWindow.KEY_X, -1) as number;
+      const y: number = await store.get(AloudFloatWindow.KEY_Y, -1) as number;
+      AloudFloatWindow.savedX = x;
+      AloudFloatWindow.savedY = y;
+    } catch (raw) {
+      hilog.warn(DOMAIN, TAG, 'loadSavedPosition failed: %{public}s', JSON.stringify(raw));
+    }
+  }
+
+  /** 记住当前位置（拖动结束时调，不要在手势过程中调 —— 会疯狂写盘） */
+  static async savePosition(ctx: common.Context): Promise<void> {
+    try {
+      const store: preferences.Preferences = await preferences.getPreferences(ctx, AloudFloatWindow.PREF_NAME);
+      await store.put(AloudFloatWindow.KEY_X, AloudFloatWindow.posX);
+      await store.put(AloudFloatWindow.KEY_Y, AloudFloatWindow.posY);
+      await store.flush();
+      AloudFloatWindow.savedX = AloudFloatWindow.posX;
+      AloudFloatWindow.savedY = AloudFloatWindow.posY;
+    } catch (raw) {
+      hilog.warn(DOMAIN, TAG, 'savePosition failed: %{public}s', JSON.stringify(raw));
+    }
+  }
+
   /** 胶囊左上角当前 x（px）——拖动起点用 */
   static currentX(): number {
     return AloudFloatWindow.posX;
@@ -168,8 +210,16 @@ export class AloudFloatWindow {
     AloudFloatWindow.density = density;
     AloudFloatWindow.sizeW = w;
     AloudFloatWindow.sizeH = h;
-    AloudFloatWindow.posX = screenW - w - margin;
-    AloudFloatWindow.posY = screenH - h - bottomGap;
+    // 有记住的位置就用它（用户上次拖到哪就在哪），否则贴右下角
+    const rememberedX: number = AloudFloatWindow.savedX;
+    const rememberedY: number = AloudFloatWindow.savedY;
+    if (rememberedX >= 0 && rememberedY >= 0) {
+      AloudFloatWindow.posX = Math.max(0, Math.min(Math.round(rememberedX), Math.max(0, screenW - w)));
+      AloudFloatWindow.posY = Math.max(0, Math.min(Math.round(rememberedY), Math.max(0, screenH - h)));
+    } else {
+      AloudFloatWindow.posX = screenW - w - margin;
+      AloudFloatWindow.posY = screenH - h - bottomGap;
+    }
     await win.resize(w, h);
     await win.moveWindowTo(AloudFloatWindow.posX, AloudFloatWindow.posY);
   }

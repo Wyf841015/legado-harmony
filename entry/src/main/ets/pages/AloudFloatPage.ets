@@ -41,9 +41,11 @@ struct AloudFloatPage {
   @StorageLink('aloudFloatCover') private cover: string = '';
   /** 书名（只取首字做占位） */
   @StorageLink('aloudFloatBook') private bookName: string = '';
-  /** 拖动起点（窗口左上角，px） */
+  /** 拖动起点：窗口左上角（px）+ 手指按下时的屏幕坐标（vp） */
   private dragStartX: number = 0;
   private dragStartY: number = 0;
+  private fingerStartX: number = 0;
+  private fingerStartY: number = 0;
 
   build() {
     Row({ space: 4 }) {
@@ -74,16 +76,20 @@ struct AloudFloatPage {
       })
 
       // 播放 / 暂停
+      //
+      // 给了实色圆底（primary）而不是透明：药丸底已经降到 0.30 很透，
+      // 图标若再直接压在正文上会糊成一片。这也是参考图里的样子 ——
+      // 黑色实心播放键，一眼就能看到主操作。
       Button({ type: ButtonType.Circle }) {
         HIcon({
           name: this.playing ? 'pause' : 'play',
           iconSize: 24,
-          color: this.colors.onSurface
+          color: this.colors.onPrimary
         })
       }
       .width(BTN_SIZE)
       .height(BTN_SIZE)
-      .backgroundColor(Color.Transparent)
+      .backgroundColor(this.colors.primary)
       .accessibilityDescription(this.playing ? '暂停朗读' : '继续朗读')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
@@ -115,17 +121,35 @@ struct AloudFloatPage {
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
     .shadow({ radius: 18, color: this.shadowColor(), offsetX: 0, offsetY: 4 })
     .gesture(
-      PanGesture({ fingers: 1, distance: 4 })
-        .onActionStart((): void => {
+      PanGesture({ fingers: 1, distance: 6 })
+        .onActionStart((event: GestureEvent): void => {
           this.dragStartX = AloudFloatWindow.currentX();
           this.dragStartY = AloudFloatWindow.currentY();
+          // ⚠ 必须记手指的**屏幕绝对坐标**，不能用 event.offsetX/offsetY。
+          // offsetX 是相对「手势起点在组件内」的位移，而这个组件所在的窗口
+          // 本身正在被我们移动 —— 组件跟着走、offset 又被重新计算，形成反馈回路，
+          // 表现就是「胶囊跟不上手、越拖越偏」。手指的 globalX/globalY 不受窗口
+          // 移动影响，用它算出来的位移才和手一致。
+          const fingers: FingerInfo[] = event.fingerList;
+          if (fingers.length > 0) {
+            this.fingerStartX = fingers[0].globalX;
+            this.fingerStartY = fingers[0].globalY;
+          }
         })
         .onActionUpdate((event: GestureEvent): void => {
-          // offsetX/offsetY 是从手势起点累计的 vp 位移 → 起点 + 位移 = 绝对位置
+          const fingers: FingerInfo[] = event.fingerList;
+          if (fingers.length === 0) {
+            return;
+          }
+          // 新位置 = 窗口起点 + (当前手指屏幕坐标 − 按下时手指屏幕坐标)
           AloudFloatWindow.moveTo(
-            this.dragStartX + AloudFloatWindow.vpToPx(event.offsetX),
-            this.dragStartY + AloudFloatWindow.vpToPx(event.offsetY)
+            this.dragStartX + AloudFloatWindow.vpToPx(fingers[0].globalX - this.fingerStartX),
+            this.dragStartY + AloudFloatWindow.vpToPx(fingers[0].globalY - this.fingerStartY)
           );
+        })
+        .onActionEnd((): void => {
+          // 拖动结束才落盘：手势过程中每次 update 都写会疯狂打盘
+          AloudFloatWindow.savePosition(getContext(this));
         })
     )
   }
@@ -191,9 +215,10 @@ struct AloudFloatPage {
   }
 
   private barBackground(): number {
-    // 半透明药丸：配合 backgroundBlurStyle 用，颜色本身要够透，
-    // 否则模糊白做 —— 之前 0.96 几乎等于实色，用户反馈「有底色」
-    return this.withAlpha(this.colors.surfaceContainerHigh, 0.72);
+    // 药丸底色要够透。0.96 → 0.72 用户仍反馈「有底色」（截图里白得看不见正文），
+    // 再降到 0.30：配合 backgroundBlurStyle，正文透得出来但仍然能托住图标。
+    // 子窗口若不支持模糊，0.30 会偏透 —— 图标另有自己的底色保证可读。
+    return this.withAlpha(this.colors.surfaceContainerHigh, 0.30);
   }
 
   private shadowColor(): number {

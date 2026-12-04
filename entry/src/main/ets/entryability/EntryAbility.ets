@@ -28,6 +28,7 @@ import { AsyncOpRegistry } from '../rule/js/AsyncOpHost';
 import { WebViewAsyncOpResolver } from '../service/WebViewAsyncOpResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { SourceSelfCheck } from '../service/SourceSelfCheck';
@@ -281,6 +282,11 @@ export default class EntryAbility extends UIAbility {
     // 朗读浮动条要开应用内子窗口，需要 windowStage。
     // 放 AppStorage 而不是搞个全局单例：子窗口的显示/隐藏都由 UI 层触发。
     AppStorage.setOrCreate<window.WindowStage>('mainWindowStage', windowStage);
+    // 读一次浮动胶囊上次停靠的位置（用户拖到哪，下次就还在哪）。
+    // 放这里而不是浮动条页面里：show() 之前就要知道位置，否则会先在默认
+    // 右下角闪一下再跳过去。
+    AloudFloatWindow.loadSavedPosition(this.context).catch((): void => {
+    });
 
     // 沉浸材质用户配置：原来只在「自定义主题」页里 load，
     // 也就是冷启动时永远走 defaults()（= 开启），用户在设置页关掉后重启又变回开启，
