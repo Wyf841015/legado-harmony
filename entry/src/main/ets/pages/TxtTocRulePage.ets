@@ -14,6 +14,7 @@ import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { ToastHelper } from '../ui/ToastHelper';
+import { ArrayDataSource } from '../ui/LazyData';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -43,6 +44,16 @@ struct TxtTocRulePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: TxtTocRuleViewModel = new TxtTocRuleViewModel(null);
+
+  /**
+   * LazyForEach 数据源。
+   *
+   * `LazyForEach(this.rowSource, …)` 会把每一条都建成节点（首帧卡 + 内存高）；
+   * LazyForEach 只建可视区 + 少量缓冲。fallback 用空 TxtTocRule 兜底 —— 数据收缩的
+   * 同一帧框架可能仍按旧索引来取，返回 undefined 会崩。
+   */
+  private rowSource: ArrayDataSource<TxtTocRule> =
+    new ArrayDataSource<TxtTocRule>([], (): TxtTocRule => new TxtTocRule());
 
   @State private showEditor: boolean = false;
   @State private isNew: boolean = true;
@@ -84,13 +95,21 @@ struct TxtTocRulePage {
       TxtTocRuleViewModel.create().then((vm: TxtTocRuleViewModel) => {
         this.vm = vm;
         return vm.load();
+      }).then((): void => {
+        this.syncSource();
       }).catch((e: Error) => {
         ToastHelper.short(`加载失败：${e.message}`);
       });
   
   }
 
+  /** 把 vm.rows 推进数据源；所有改动 rows 的路径都过 afterVm / reloadPage */
+  private syncSource(): void {
+    this.rowSource.setItems(this.vm.rows);
+  }
+
   private afterVm(): void {
+    this.syncSource();
     if (this.vm.lastMessage.length > 0) {
       ToastHelper.short(this.vm.lastMessage);
     }
@@ -261,7 +280,7 @@ struct TxtTocRulePage {
                 }
                 .accessibilityGroup(true)
               } else {
-                ForEach(this.vm.rows, (rule: TxtTocRule, index: number) => {
+                LazyForEach(this.rowSource, (rule: TxtTocRule, index: number) => {
                   ListItem() {
                     this.ruleCard(rule, index)
                   }

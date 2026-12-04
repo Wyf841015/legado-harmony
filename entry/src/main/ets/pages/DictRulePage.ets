@@ -14,6 +14,7 @@ import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { ToastHelper } from '../ui/ToastHelper';
+import { ArrayDataSource } from '../ui/LazyData';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -59,6 +60,18 @@ struct DictRulePage {
   /* 删除确认 */
   @State private deleteName: string = '';
 
+  /**
+   * LazyForEach 数据源。
+   *
+   * 字典规则可能上千条，`ForEach 直接吃 vm.rows 数组` 会一次性把每一条都建成节点
+   * （首帧卡 + 内存高）。换成 LazyForEach 后只建可视区 + 少量缓冲。
+   * fallback 用空 DictRule 兜底：数据收缩的同一帧框架可能仍按旧索引来取，
+   * 返回 undefined 会直接崩。
+   * key 必须稳定且带状态位 —— 勾选/启用状态变了要重建那一行。
+   */
+  private ruleSource: ArrayDataSource<DictRule> =
+    new ArrayDataSource<DictRule>([], (): DictRule => new DictRule());
+
   /** 首次进入时框架会调；「从子页返回」时由 onPageShow 调同一条链路 */
   aboutToAppear(): void {
     this.reloadPage();
@@ -86,13 +99,21 @@ struct DictRulePage {
       DictRuleViewModel.create().then((vm: DictRuleViewModel) => {
         this.vm = vm;
         return vm.load();
+      }).then((): void => {
+        this.syncSource();
       }).catch((e: Error) => {
         ToastHelper.short(`加载失败：${e.message}`);
       });
   
   }
 
+  /** 把 vm.rows 推进数据源；所有改动 rows 的路径都过 afterVm / reloadPage */
+  private syncSource(): void {
+    this.ruleSource.setItems(this.vm.rows);
+  }
+
   private afterVm(): void {
+    this.syncSource();
     if (this.vm.lastMessage.length > 0) {
       ToastHelper.short(this.vm.lastMessage);
     }
@@ -259,7 +280,7 @@ struct DictRulePage {
               }
               .accessibilityGroup(true)
             } else {
-              ForEach(this.vm.rows, (rule: DictRule, index: number) => {
+              LazyForEach(this.ruleSource, (rule: DictRule, index: number) => {
                 ListItem() {
                   this.ruleCard(rule, index)
                 }
