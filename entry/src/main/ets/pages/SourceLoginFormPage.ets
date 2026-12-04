@@ -288,6 +288,7 @@ struct SourceLoginFormPage {
               .width('100%')
               .height(46)
               .enabled(!this.submitting)
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => { this.submit(); })
           }
           .width('100%')

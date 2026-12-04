@@ -138,6 +138,7 @@ struct ReadRecordOverviewPage {
         .fontColor(this.colors.primary)
         .height(CIRCLE_BTN_SIZE)
         .backgroundColor(this.colors.surfaceContainerHigh)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           router.back();
         })

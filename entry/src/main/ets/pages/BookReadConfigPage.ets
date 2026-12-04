@@ -155,6 +155,7 @@ struct BookReadConfigPage {
         .height(CIRCLE_BTN_SIZE)
         .backgroundColor(this.colors.primary)
         .enabled(!this.saving)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           this.save().catch((raw: ESObject): void => {
             ToastHelper.short(`保存失败：${raw}`);

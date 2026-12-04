@@ -2173,6 +2173,7 @@ struct BookSourcePage {
           .margin({ top: 8 })
           .backgroundColor(this.colors.surfaceVariant)
           .fontColor(this.colors.primary)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick(() => {
             this.pickSourceFile();
           })

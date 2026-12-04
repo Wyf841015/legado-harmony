@@ -660,6 +660,7 @@ struct CustomThemePage {
           .backgroundColor(this.colors.primary)
           .fontColor(this.colors.onPrimary)
           .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.pickBackgroundImage().catch((raw: ESObject): void => {
               ToastHelper.short(`选图失败：${raw}`);
