@@ -12,6 +12,7 @@
  */
 
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { QQRecommendViewModel } from '../viewmodel/QQRecommendViewModel';
 import { QQBook, QQGroup, QQNews } from '../core/qqrecommend/QQRecommendParser';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -71,6 +72,21 @@ export struct RecommendPage {
     if (!ok && this.vm.error.length > 0 && !this.vm.hasCache()) {
       ToastHelper.short(this.vm.error);
     }
+  }
+
+  /** 用系统浏览器打开资讯原文 */
+  private openNews(url: string): void {
+    if (!url.startsWith('https://') && !url.startsWith('http://')) {
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: url
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开资讯失败：${e.message}`);
+    });
   }
 
   /** 带书名跳书源搜索页 */
@@ -409,36 +425,56 @@ export struct RecommendPage {
     Column() {
       this.sectionTitle('新书速递', '')
       ForEach(this.vm.newsList(), (n: QQNews, idx: number) => {
-        Column() {
-          Text(n.title)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.onSurface)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-          if (n.summary.length > 0) {
-            Text(n.summary)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
+        Row() {
+          if (n.coverUrl.length > 0) {
+            Image(n.coverUrl)
+              .width(52)
+              .height(70)
+              .borderRadius(HMOS_RADIUS_SMALL)
+              .objectFit(ImageFit.Cover)
+              .alt(n.title.substring(0, 1))
+              .syncLoad(false)
+          } else {
+            // 资讯类（无 bid）：用图标占位，保持卡片高度一致
+            Column()
+              .width(52)
+              .height(70)
+              .borderRadius(HMOS_RADIUS_SMALL)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+          }
+          Column() {
+            Text(n.title)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.onSurface)
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
-              .margin({ top: 4 })
+            Text(n.bid.length > 0 ? '点击搜索此书' : '点击查看相关资讯')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.primary)
+              .margin({ top: 6 })
           }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          .margin({ left: 12 })
         }
         .width('100%')
         .padding(HMOS_GAP_CARD)
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
         .margin({ bottom: 8 })
-        // 标题可能是书名也可能是资讯；只从含书名号的文案提取，其余忽略
+        .stateStyles({ pressed: { opacity: 0.7 } })
         .onClick((): void => {
-          const m = /《([^》]+)》/.exec(n.title);
-          if (m !== null) {
-            this.searchBook(m[1]);
+          if (n.bid.length > 0) {
+            // 书籍：带书名跳书源搜索
+            this.searchBook(n.title);
+          } else if (n.url.length > 0) {
+            // 资讯：用系统浏览器打开原文
+            this.openNews(n.url);
           }
         })
+        .accessibilityDescription(n.bid.length > 0 ? `搜索《${n.title}》` : `打开资讯 ${n.title}`)
       }, (n: QQNews, idx: number) => `${idx}-${n.title}`)
     }
     .width('100%')

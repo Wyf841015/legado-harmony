@@ -99,6 +99,10 @@ ok('封面URL规则', P.buildCoverUrl('45420986')==='https://wfqqreader-12523178
 ok('非法bid无封面', P.buildCoverUrl('abc')==='');
 ok('数据带封面URL', data!==null && data.hot.every(b=>b.coverUrl.startsWith('https://wfqqreader')));
 ok('不落地简介文本', data!==null && !JSON.stringify(data).includes('陆江仙'));
+ok('新书有 bid', data!==null && data.news.filter(n=>n.bid.length>0).length>=2, data?data.news.map(n=>n.bid):[]);
+ok('新书标题去括号', data!==null && data.news.some(n=>n.title==='大生意人'), data?data.news.map(n=>n.title):[]);
+ok('新书有封面', data!==null && data.news.some(n=>n.coverUrl.startsWith('https://wfqqreader')));
+ok('新书不落地 content', data!==null && !JSON.stringify(data.news).includes('罗峰带着界兽'));
 ok('残缺返回null', P.parseQQRecommend('window.__NUXT__=(function(){return 1})()')===null);
 console.log('\n通过 '+pass+'/'+(pass+fail));
 process.exit(fail>0?1:0);

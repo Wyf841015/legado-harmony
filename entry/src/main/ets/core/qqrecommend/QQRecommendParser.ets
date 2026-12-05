@@ -40,8 +40,11 @@ export interface QQGroup {
 }
 
 export interface QQNews {
+  /** 清洗后的书名（去掉「（主演同名剧原著小说）」等括号说明） */
   title: string;
-  summary: string;
+  /** 书籍 ID（从 destUrl 的 /book-detail/<bid> 提取；资讯类为空） */
+  bid: string;
+  coverUrl: string;
   url: string;
 }
 
@@ -88,8 +91,13 @@ export function buildExtractScript(expr: string): string {
     'for(var i=0;i<__t.length;i++){var g=__t[i]||[];for(var j=0;j<g.length;j++){var b=g[j];if(b&&b.title){__r.push({k:"hot",g:i,t:b.title,a:b.author||"",id:String(b.bid||"")})}}}';
   const rankLoop: string =
     'for(var m=0;m<__rk.length;m++){var grp=__rk[m]||{};var cols=grp.columns||[];for(var n=0;n<cols.length;n++){var col=cols[n]||{};var books=(col.data&&col.data.books)||[];for(var p=0;p<books.length;p++){var q=books[p];if(q&&q.title){__r.push({k:"rank",g:(grp.title||"" )+"·"+(col.name||""),t:q.title,a:q.author||"",id:String(q.bid||"")})}}}}';
+  // 新书速递：从 destUrl 提 bid（纯字符串操作，避免依赖 JsInterp 正则），标题去全角括号说明。
+  // 合规：不抓 content（版权简介文本），与热门/榜单保持一致。
   const newsLoop: string =
-    'var __nw=__d.newsData||[];for(var x=0;x<__nw.length;x++){var w=__nw[x];if(w&&w.title){__r.push({k:"news",t:w.title,i:(w.content||"").slice(0,60),u:w.destUrl||""})}}';
+    'var __nw=__d.newsData||[];for(var x=0;x<__nw.length;x++){var w=__nw[x];if(w&&w.title){'
+    + 'var t=w.title||"";var p=t.indexOf("（");if(p>0){t=t.substring(0,p)}'
+    + 'var u=w.destUrl||"";var bid="";var k=u.indexOf("/book-detail/");if(k>=0){var rest=u.substring(k+13);var e=rest.indexOf("/");if(e<0){e=rest.length}bid=rest.substring(0,e)}'
+    + '__r.push({k:"news",t:t,id:bid,u:u})}}';
   return 'var __D=' + expr + ';'
     + 'var __r=[];'
     + 'var __d=(__D&&__D.data&&__D.data[0])||{};'
@@ -149,7 +157,13 @@ export function parseQQRecommend(html: string): QQRecommendData | null {
       continue;
     }
     if (kind === 'news') {
-      news.push({ title: title, summary: String(o['i'] ?? ''), url: String(o['u'] ?? '') });
+      const bid: string = String(o['id'] ?? '');
+      news.push({
+        title: title,
+        bid: bid,
+        coverUrl: buildCoverUrl(bid),
+        url: String(o['u'] ?? '')
+      });
       continue;
     }
     const book: QQBook = {
