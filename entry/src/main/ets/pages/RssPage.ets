@@ -20,7 +20,7 @@ import { common } from '@kit.AbilityKit';
 import { RssSource } from '../core/RssSource';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
@@ -195,16 +195,16 @@ export struct RssPage {
     // 副标题 = 当前分组（'' → 全部），保持原字号，移到标题右侧。
     Row({ space: 8 }) {
       Text('订阅')
-        .fontSize(HMOS_FONT_TITLE_S)
+        .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
       Text(this.vm.groupLabel())
-        // 副标题字号 = 标题的一半（20 / 2 = 10），跟着标题走而非写死档位
-        .fontSize(HMOS_FONT_TITLE_S / 2)
+        // 副标题字号 = 标题的一半（24 / 2 = 12），跟着标题走而非写死档位
+        .fontSize(HMOS_FONT_TITLE_M / 2)
         .fontColor(this.colors.onSurfaceVariant)
     }
     .height('100%')
-    .alignItems(VerticalAlign.Center)
+    .alignItems(VerticalAlign.Bottom)
   }
 
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */

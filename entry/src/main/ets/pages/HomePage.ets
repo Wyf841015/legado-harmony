@@ -463,7 +463,7 @@ export struct HomePage {
   navTitle() {
     Row() {
       Text('首页')
-        .fontSize(HMOS_FONT_TITLE_S)
+        .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
     }

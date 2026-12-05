@@ -192,16 +192,16 @@ export struct DiscoveryPage {
     // 副标题保持原字号，但移到标题**右侧** —— 不再占一整行把顶栏撑高。
     Row({ space: 8 }) {
       Text('发现')
-        .fontSize(HMOS_FONT_TITLE_S)
+        .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
       Text(this.vm.groupLabel())
-        // 副标题字号 = 标题的一半（20 / 2 = 10），跟着标题走而非写死档位
-        .fontSize(HMOS_FONT_TITLE_S / 2)
+        // 副标题字号 = 标题的一半（24 / 2 = 12），跟着标题走而非写死档位
+        .fontSize(HMOS_FONT_TITLE_M / 2)
         .fontColor(this.colors.onSurfaceVariant)
     }
     .height('100%')
-    .alignItems(VerticalAlign.Center)
+    .alignItems(VerticalAlign.Bottom)
   }
 
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */

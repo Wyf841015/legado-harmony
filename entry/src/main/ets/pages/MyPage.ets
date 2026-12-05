@@ -22,7 +22,7 @@ import { AppListItem } from '../ui/ListItem';
 import { ToastHelper } from '../ui/ToastHelper';
 import { WebServiceManager } from '../service/WebServiceManager';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
+import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_GAP_TEXT_V, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
   HMOS_RADIUS_CARD, HMOS_SCRIM_BASE, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
@@ -276,7 +276,7 @@ export struct MyPage {
   navTitle() {
     Row() {
       Text('我的')
-        .fontSize(HMOS_FONT_TITLE_S)
+        .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
     }

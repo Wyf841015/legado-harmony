@@ -44,7 +44,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { readerRouteOfFlags } from '../utils/ReaderRoute';
 import {
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
 } from '../theme/HmosTokens';
 import { picker } from '@kit.CoreFileKit';
@@ -880,7 +880,7 @@ export struct BookshelfPage {
     // 上游固定标题「书架」；多选态切到「已选 N 项」
     Row() {
       Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
-        .fontSize(HMOS_FONT_TITLE_S)
+        .fontSize(HMOS_FONT_TITLE_M)
         .fontColor(this.colors.onSurface)
         .fontWeight(FontWeight.Bold)
         .maxLines(1)
