@@ -14,6 +14,7 @@ import { BookItem, BookGroup } from '../core/qqrecommend/MultiSourceParser';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HIcon } from '../ui/HarmonyIcon';
+import { BookCoverView } from '../ui/BookCoverView';
 import {
   HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M,
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
@@ -26,6 +27,8 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const SOURCE_BADGE_SIZE: number = 36;
 const BOOK_COVER_WIDTH: number = 58;
 const BOOK_COVER_HEIGHT: number = 78;
+const HOT_CARD_WIDTH: number = 148;
+const HOT_CARD_HEIGHT: number = 182;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -85,6 +88,7 @@ export struct RecommendPage {
               Column() {
                 this.searchHint()
                 this.statusLine()
+                this.hotSection()
                 this.categoryTabs()
                 this.bookList()
                 this.sourceNote()
@@ -219,6 +223,97 @@ export struct RecommendPage {
     .margin({ top: 12 })
   }
 
+  /** 热门推荐：QQ 读书风格横滑大图标卡片 */
+  @Builder
+  hotSection() {
+    Column() {
+      Row() {
+        Text('热门推荐')
+          .fontSize(HMOS_FONT_SUBTITLE_L)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Text('多书站 · 按热度')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+
+      Scroll() {
+        Row({ space: 12 }) {
+          ForEach(this.hotBooks(), (b: BookItem, idx: number) => {
+            this.hotCard(b, idx)
+          }, (b: BookItem, idx: number) => `${b.source}-${b.title}-${idx}`)
+        }
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .margin({ top: 12 })
+    }
+    .width('100%')
+    .margin({ top: HMOS_GAP_SECTION })
+  }
+
+  /** 热门书籍（从统一「热门推荐」类取前 8 本） */
+  private hotBooks(): BookItem[] {
+    for (let i = 0; i < this.vm.groups.length; i++) {
+      if (this.vm.groups[i].category === '热门推荐') {
+        return this.vm.groups[i].books.slice(0, 8);
+      }
+    }
+    return [];
+  }
+
+  @Builder
+  hotCard(b: BookItem, idx: number) {
+    Column() {
+      Stack() {
+        BookCoverView({
+          url: b.cover, title: b.title, colors: this.colors,
+          coverWidth: HOT_CARD_WIDTH - 16, coverHeight: 118
+        })
+        // 来源角标
+        Text(b.source.substring(0, 1).toUpperCase())
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onPrimary)
+          .width(SOURCE_BADGE_SIZE)
+          .height(SOURCE_BADGE_SIZE)
+          .borderRadius(HMOS_RADIUS_SMALL)
+          .backgroundColor(this.colors.primary)
+          .textAlign(TextAlign.Center)
+          .align(Alignment.TopStart)
+      }
+      .width(HOT_CARD_WIDTH - 16)
+      .height(118)
+      .alignContent(Alignment.TopStart)
+
+      Text(b.title)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .margin({ top: 8 })
+      Text(b.author.length > 0 ? b.author : b.sourceName)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .maxLines(1)
+        .width('100%')
+        .margin({ top: 2 })
+    }
+    .width(HOT_CARD_WIDTH)
+    .height(HOT_CARD_HEIGHT)
+    .padding(8)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .stateStyles({ pressed: { opacity: 0.7 } })
+    .onClick((): void => { this.searchBook(b.title); })
+    .accessibilityDescription(`搜索《${b.title}》`)
+  }
+
   /** 分类 Tab：横滑，当前类下划线 */
   @Builder
   categoryTabs() {
@@ -271,21 +366,10 @@ export struct RecommendPage {
   bookRow(b: BookItem, idx: number) {
     Row() {
       Stack() {
-        if (b.cover.length > 0) {
-          Image(b.cover)
-            .width(BOOK_COVER_WIDTH)
-            .height(BOOK_COVER_HEIGHT)
-            .borderRadius(HMOS_RADIUS_SMALL)
-            .objectFit(ImageFit.Cover)
-            .alt(b.title.substring(0, 1))
-            .syncLoad(false)
-        } else {
-          Column()
-            .width(BOOK_COVER_WIDTH)
-            .height(BOOK_COVER_HEIGHT)
-            .borderRadius(HMOS_RADIUS_SMALL)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-        }
+        BookCoverView({
+          url: b.cover, title: b.title, colors: this.colors,
+          coverWidth: BOOK_COVER_WIDTH, coverHeight: BOOK_COVER_HEIGHT
+        })
         // 来源徽标（左上角，一眼看出书来自哪个站）
         Text(b.source.substring(0, 1).toUpperCase())
           .fontSize(HMOS_FONT_CAPTION_M)

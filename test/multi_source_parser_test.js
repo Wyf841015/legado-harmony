@@ -92,7 +92,8 @@ const read = (name) => fs.readFileSync(F + 'src_' + name + '.html', 'utf8');
 console.log('== QQ 读书 ==');
 const qq = P.parseQQ(read('qq'));
 ok('解析成功', qq.ok && qq.groups.length >= 2, qq.groups.length);
-ok('每类 ≤4 本', qq.groups.every(g => g.books.length <= 4), qq.groups.map(g => g.books.length));
+ok('每类 ≤10 本', qq.groups.every(g => g.books.length <= 10), qq.groups.map(g => g.books.length));
+ok('QQ 有热度', qq.groups.some(g => g.books.some(b => b.heat > 0)));
 ok('书名非空', qq.groups.every(g => g.books.every(b => b.title.length > 0 && b.source === 'qq')));
 
 console.log('== 七猫 ==');
@@ -112,14 +113,22 @@ const db = P.parseDouban(read('douban'));
 ok('解析成功', db.ok && db.groups.length === 1, db.groups.length);
 ok('书名非空', db.groups[0].books.every(b => b.title.length > 0 && b.source === 'douban'));
 ok('有封面', db.groups[0].books.every(b => b.cover.startsWith('http')));
-ok('每类 ≤4 本', db.groups[0].books.length <= 4, db.groups[0].books.length);
+ok('每类 ≤10 本', db.groups[0].books.length <= 10, db.groups[0].books.length);
 
 console.log('== 聚合 ==');
 const agg = P.aggregate([qq, qm, fq, db]);
-ok('聚合类别 ≥4', agg.length >= 4, agg.map(g => g.category));
+ok('统一分类 3 类', agg.length === 3 && agg.every(g => ['热门推荐','榜单','新书速递'].includes(g.category)), agg.map(g => g.category));
 ok('无失效源污染', agg.every(g => g.books.every(b => b.source.length > 0)));
 const sources = new Set(agg.flatMap(g => g.books.map(b => b.source)));
 ok('覆盖 ≥3 个源', sources.size >= 3, [...sources]);
+const hot = agg.find(g => g.category === '热门推荐');
+ok('热门类聚合多源', hot !== undefined && new Set(hot.books.map(b => b.source)).size >= 3, hot ? [...new Set(hot.books.map(b=>b.source))] : []);
+ok('热门类数量 >10', hot !== undefined && hot.books.length > 10, hot ? hot.books.length : 0);
+// 热度降序：有热度的项在前且递减
+if (hot) {
+  const heats = hot.books.map(b => b.heat).filter(h => h >= 0);
+  ok('热度降序', heats.every((h,i) => i===0 || heats[i-1] >= h), heats.slice(0,6));
+}
 
 console.log('== 容错 ==');
 ok('空 HTML 全失败', [P.parseQQ(''), P.parseQimao(''), P.parseFanqie(''), P.parseDouban('')].every(r => !r.ok));

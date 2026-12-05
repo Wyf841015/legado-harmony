@@ -24,8 +24,10 @@ export interface BookItem {
   author: string;
   /** 封面 URL（站点原始地址，可能为空） */
   cover: string;
-  /** 分类标签（热门/榜单/新书…由各站自己定义） */
+  /** 分类标签（统一后的类别：热门推荐/榜单/新书速递…） */
   category: string;
+  /** 热度值（>-1 可排序；无热度为 -1） */
+  heat: number;
 }
 
 /** 单一站点的解析结果 */
@@ -44,7 +46,7 @@ export interface BookGroup {
 }
 
 /** 每站每类取前几本 */
-export const PER_SOURCE_PER_GROUP: number = 4;
+export const PER_SOURCE_PER_GROUP: number = 10;
 
 /** 站点信息表 */
 export const SOURCE_NAMES: Map<string, string> = new Map<string, string>([
@@ -53,6 +55,32 @@ export const SOURCE_NAMES: Map<string, string> = new Map<string, string>([
   ['fanqie', '番茄小说'],
   ['qimao', '七猫免费小说'],
 ]);
+
+/**
+ * 统一分类：把各站语义相近的类别映射到统一大类，实现「每个分类聚合多源」。
+ * 返回 '' 表示该类别不纳入聚合首页。
+ */
+export function normalizeCategory(raw: string): string {
+  if (raw.indexOf('热门') >= 0 || raw.indexOf('人气') >= 0
+      || raw.indexOf('推荐') >= 0 || raw.indexOf('编辑') >= 0
+      || raw.indexOf('本周') >= 0 || raw.indexOf('豆瓣') >= 0) {
+    return '热门推荐';
+  }
+  if (raw.indexOf('榜') >= 0 || raw.indexOf('男生') >= 0 || raw.indexOf('女生') >= 0
+      || raw.indexOf('出版') >= 0) {
+    return '榜单';
+  }
+  if (raw.indexOf('新书') >= 0 || raw.indexOf('签约') >= 0) {
+    return '新书速递';
+  }
+  return raw;
+}
+
+/** 把各站原始类别归一化（解析时用） */
+function norm(raw: string): string {
+  const n: string = normalizeCategory(raw);
+  return n.length > 0 ? n : raw;
+}
 
 /** 截断数组 */
 function take<T>(arr: T[], n: number): T[] {
@@ -125,6 +153,7 @@ function parseBooksJson(raw: string, source: string, category: string): BookItem
       author: String(o['a'] ?? ''),
       cover: String(o['c'] ?? ''),
       category: category,
+      heat: Number(o['h'] ?? -1),
     });
   }
   return out;
@@ -138,7 +167,7 @@ function nuxtScript(expr: string, pathExpr: string): string {
     + 'var __r=[];'
     + 'for(var i=0;i<__a.length&&__r.length<' + PER_SOURCE_PER_GROUP + ';i++){'
     + 'var b=__a[i];if(b&&b.title){'
-    + '__r.push({t:b.title,a:b.author||"",c:(b.image_link||b.avatar||b.cover||"")})}}'
+    + '__r.push({t:b.title,a:b.author||"",c:(b.image_link||b.avatar||b.cover||""),h:(b.readingNum||b.number||0)})}}'
     + 'JSON.stringify(__r);';
 }
 
@@ -152,13 +181,13 @@ export function parseQQ(html: string): SourceResult {
   // QQ 的 topData 是二维数组（男/女/出版），取每组前 N
   const hot: BookItem[] = parseBooksJson(
     runExtract(nuxtScript(expr, '((__D.data&&__D.data[0]&&__D.data[0].topData&&__D.data[0].topData[0])||[])')),
-    'qq', '热门推荐');
+    'qq', norm('热门推荐'));
   if (hot.length > 0) {
     groups.push({ category: '热门推荐', books: hot });
   }
   const rank: BookItem[] = parseBooksJson(
     runExtract(nuxtScript(expr, '((__D.data&&__D.data[0]&&__D.data[0].rankData&&__D.data[0].rankData[0]&&__D.data[0].rankData[0].columns&&__D.data[0].rankData[0].columns[0]&&__D.data[0].rankData[0].columns[0].data&&__D.data[0].rankData[0].columns[0].data.books)||[])')),
-    'qq', '榜单');
+    'qq', norm('榜单'));
   if (rank.length > 0) {
     groups.push({ category: '榜单', books: rank });
   }
@@ -180,9 +209,9 @@ export function parseQimao(html: string): SourceResult {
   ];
   for (let i = 0; i < paths.length; i++) {
     const books: BookItem[] = parseBooksJson(
-      runExtract(nuxtScript(expr, paths[i][1])), 'qimao', paths[i][0]);
+      runExtract(nuxtScript(expr, paths[i][1])), 'qimao', norm(paths[i][0]));
     if (books.length > 0) {
-      groups.push({ category: paths[i][0], books: books });
+      groups.push({ category: norm(paths[i][0]), books: books });
     }
   }
   return { source: 'qimao', sourceName: '七猫免费小说', ok: groups.length > 0, error: '', groups: groups };
@@ -253,11 +282,11 @@ export function parseFanqie(html: string): SourceResult {
       books.push({
         source: 'fanqie', sourceName: '番茄小说', title: title,
         author: String(b['author'] ?? ''), cover: String(b['thumbUri'] ?? ''),
-        category: keys[i][0],
+        category: norm(keys[i][0]), heat: -1,
       });
     }
     if (books.length > 0) {
-      groups.push({ category: keys[i][0], books: books });
+      groups.push({ category: norm(keys[i][0]), books: books });
     }
   }
   return { source: 'fanqie', sourceName: '番茄小说', ok: groups.length > 0, error: '', groups: groups };
@@ -271,17 +300,21 @@ export function parseDouban(html: string): SourceResult {
   while (m !== null && books.length < PER_SOURCE_PER_GROUP) {
     books.push({
       source: 'douban', sourceName: '豆瓣读书',
-      title: m[2], author: '', cover: m[1], category: '豆瓣热门',
+      title: m[2], author: '', cover: m[1], category: '热门推荐', heat: -1,
     });
     m = re.exec(html);
   }
-  const groups: BookGroup[] = books.length > 0 ? [{ category: '豆瓣热门', books: books }] : [];
+  const groups: BookGroup[] = books.length > 0 ? [{ category: '热门推荐', books: books }] : [];
   return { source: 'douban', sourceName: '豆瓣读书', ok: books.length > 0, error: '', groups: groups };
 }
 
-/** 按类别聚合多源结果：每个类别下，把各源的书轮流拼接（A源1本→B源1本→…） */
+/**
+ * 按统一类别聚合多源结果：
+ *   · 各源语义相近的类别已归一到同一 name（热门推荐/榜单/新书速递）
+ *   · 同类下汇总所有源的书，实现「每个分类聚合多源」
+ *   · 排序：有热度的按降序排前；无热度的随机打散排后
+ */
 export function aggregate(results: SourceResult[]): BookGroup[] {
-  // category -> BookItem[]
   const buckets: Map<string, BookItem[]> = new Map<string, BookItem[]>();
   for (let i = 0; i < results.length; i++) {
     const r: SourceResult = results[i];
@@ -294,7 +327,6 @@ export function aggregate(results: SourceResult[]): BookGroup[] {
       if (list === undefined) {
         buckets.set(grp.category, grp.books.slice());
       } else {
-        // 同一类别：按源轮流插（保证多源混合，而非某源独占前几）
         for (let b = 0; b < grp.books.length; b++) {
           list.push(grp.books[b]);
         }
@@ -303,7 +335,25 @@ export function aggregate(results: SourceResult[]): BookGroup[] {
   }
   const out: BookGroup[] = [];
   buckets.forEach((books: BookItem[], category: string): void => {
-    out.push({ category: category, books: books });
+    // 有热度降序在前；无热度随机在后
+    const withHeat: BookItem[] = [];
+    const noHeat: BookItem[] = [];
+    for (let i = 0; i < books.length; i++) {
+      if (books[i].heat >= 0) {
+        withHeat.push(books[i]);
+      } else {
+        noHeat.push(books[i]);
+      }
+    }
+    withHeat.sort((a: BookItem, b: BookItem): number => b.heat - a.heat);
+    // Fisher-Yates 洗牌（无热度项）
+    for (let i = noHeat.length - 1; i > 0; i--) {
+      const j: number = Math.floor(Math.random() * (i + 1));
+      const tmp: BookItem = noHeat[i];
+      noHeat[i] = noHeat[j];
+      noHeat[j] = tmp;
+    }
+    out.push({ category: category, books: withHeat.concat(noHeat) });
   });
   return out;
 }
