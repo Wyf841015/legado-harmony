@@ -55,7 +55,11 @@ export class AutoBackupService {
   /** 距上次备份是否已达间隔 */
   static async shouldBackup(ctx: common.Context, nowMs: number): Promise<boolean> {
     const interval: number = await AppPrefs.getNumber(ctx, PREF_AUTO_INTERVAL_MS, DEFAULT_AUTO_INTERVAL_MS);
-    const last: number = await AppPrefs.getNumber(ctx, PREF_LAST_BACKUP_AT, 0);
+    // 与手动备份 markBackedUp / 首页 HomeViewModel 同口径：时间戳以字符串落盘。
+    // 用 getNumber 读字符串会拿到默认值 0，导致每次都误判「从未备份」。
+    const rawLast: string = await AppPrefs.getString(ctx, PREF_LAST_BACKUP_AT, '');
+    const parsedLast: number = rawLast.length > 0 ? Number(rawLast) : 0;
+    const last: number = Number.isFinite(parsedLast) ? parsedLast : 0;
     if (interval <= 0) {
       return true;
     }
@@ -121,7 +125,7 @@ export class AutoBackupService {
         (entries): string[] => entries.map((e): string => e.name));
       out.ran = true;
       if (existing.includes(name)) {
-        await AppPrefs.setNumber(ctx, PREF_LAST_BACKUP_AT, nowMs);
+        await AppPrefs.setString(ctx, PREF_LAST_BACKUP_AT, `${nowMs}`);
         out.success = true;
         out.message = '当天已有备份，跳过上传';
         return out;
@@ -134,7 +138,7 @@ export class AutoBackupService {
         out.message = '上传失败：' + result.message;
         return out;
       }
-      await AppPrefs.setNumber(ctx, PREF_LAST_BACKUP_AT, nowMs);
+      await AppPrefs.setString(ctx, PREF_LAST_BACKUP_AT, `${nowMs}`);
       out.success = true;
       out.message = '已自动备份：' + name;
     } catch (raw) {
