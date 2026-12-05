@@ -44,7 +44,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { readerRouteOfFlags } from '../utils/ReaderRoute';
 import {
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
 } from '../theme/HmosTokens';
 import { picker } from '@kit.CoreFileKit';
@@ -71,7 +71,6 @@ const COVER_ASPECT_RATIO: number = 0.72;
  * 「书」这种方块字），压得整个顶栏很重。16 + Medium 是 Mini 标题栏的常规
  * 尺寸，也落在工程既有的字号档位里（不为这一处多开一档）。
  */
-const PAGE_TITLE_FONT_SIZE: number = 16;
 const PAGE_SUBTITLE_FONT_SIZE: number = 12;
 const CELL_TITLE_FONT_SIZE: number = 13;
 const CELL_META_FONT_SIZE: number = 11;
@@ -880,7 +879,7 @@ export struct BookshelfPage {
   navTitle() {
     // 上游固定标题「书架」；多选态切到「已选 N 项」
     Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
-      .fontSize(PAGE_TITLE_FONT_SIZE)
+      .fontSize(HMOS_FONT_TITLE_S)
       .fontColor(this.colors.onSurface)
       .fontWeight(FontWeight.Medium)
       .maxLines(1)

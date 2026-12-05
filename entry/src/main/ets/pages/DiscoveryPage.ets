@@ -188,16 +188,19 @@ export struct DiscoveryPage {
   /** 标题栏（含副标题，原自绘顶栏的 Column） */
   @Builder
   navTitle() {
-    Column() {
+    // 标题字号与首页的系统 Mini 标题对齐（20vp 档）。
+    // 副标题保持原字号，但移到标题**右侧** —— 不再占一整行把顶栏撑高。
+    Row({ space: 8 }) {
       Text('发现')
-        .fontSize(16)
+        .fontSize(HMOS_FONT_TITLE_S)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.colors.onSurface)
       Text(this.vm.groupLabel())
-        .fontSize(HMOS_FONT_CAPTION_M)
+        // 副标题字号 = 标题的一半（20 / 2 = 10），跟着标题走而非写死档位
+        .fontSize(HMOS_FONT_TITLE_S / 2)
         .fontColor(this.colors.onSurfaceVariant)
     }
-    .alignItems(HorizontalAlign.Start)
+    .alignItems(VerticalAlign.Center)
   }
 
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
