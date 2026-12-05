@@ -67,6 +67,7 @@ import {
   TocRule,
 } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
+import { BookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
@@ -374,6 +375,12 @@ export class BookInfoViewModel {
   introExpanded: boolean = false;
   /** 是否可展开（超长才显示按钮） */
   introCanExpand: boolean = false;
+
+  /* ── 豆瓣资料（按书名查，获取不到字段显示「无」） ── */
+  /** 豆瓣元数据（null = 没查到 / 未查） */
+  doubanMeta: BookMeta | null = null;
+  /** 是否正在查豆瓣 */
+  doubanLoading: boolean = false;
 
   /* ── 目录预览 ── */
   previewChapters: TocPreviewItem[] = [];
@@ -2343,6 +2350,37 @@ export class BookInfoViewModel {
     } finally {
       request.destroy();
     }
+  }
+
+  /* ═══════════ 豆瓣资料 ═══════════ */
+
+  /**
+   * 按当前书名查豆瓣完整资料（搜索页 + 详情页）。
+   * 在详情解析完成后由页面调用一次；查不到静默（页面不显示豆瓣块）。
+   */
+  async loadDoubanMeta(): Promise<void> {
+    const title: string = this.name.trim();
+    if (title.length === 0 || this.doubanLoading) {
+      return;
+    }
+    this.doubanLoading = true;
+    try {
+      this.doubanMeta = await fetchBookMetaFull(title);
+    } catch (e) {
+      this.doubanMeta = null;
+    } finally {
+      this.doubanLoading = false;
+    }
+  }
+
+  /** 豆瓣字段展示值：空 → 「无」 */
+  static doubanValue(v: string): string {
+    return v.length > 0 ? v : '无';
+  }
+
+  /** 豆瓣评分展示值：0 → 「无」 */
+  static doubanRating(v: number): string {
+    return v > 0 ? v.toFixed(1) : '无';
   }
 
   /* ═══════════ 展示派生（都放这里，build() 只读） ═══════════ */

@@ -27,7 +27,23 @@ export interface BookMeta {
   ratingCount: number;
   /** 豆瓣详情页 URL */
   url: string;
+  /* ── 详情页扩展字段（获取不到为 ''，页面显示「无」） ── */
+  /** 出版社 */
+  publisher: string;
+  /** 出版时间 */
+  publishDate: string;
+  /** ISBN */
+  isbn: string;
+  /** 装帧 */
+  binding: string;
+  /** 定价 */
+  price: string;
+  /** 丛书 */
+  series: string;
+  /** 原作名 */
+  originalTitle: string;
 }
+
 
 /** 豆瓣默认封面（要过滤，避免显示统一灰图） */
 const DOUBAN_DEFAULT_COVER: string = 'book-default-lpic.gif';
@@ -129,6 +145,8 @@ export function parseDoubanMeta(html: string, query: string): BookMeta[] {
       rating: rating,
       ratingCount: ratingCount,
       url: String(it['url'] ?? ''),
+      publisher: '', publishDate: '', isbn: '', binding: '',
+      price: '', series: '', originalTitle: '',
     });
     if (out.length >= 5) {
       break;
@@ -162,6 +180,55 @@ export function pickBest(list: BookMeta[], query: string): BookMeta | null {
   return null;
 }
 
+/**
+ * 从豆瓣详情页 id="info" 区提取一个字段值。
+ * 格式：<span class="pl">出版社:</span> <a ...>江苏凤凰文艺出版社</a> <br>
+ * 或：<span class="pl">出版时间:</span> 2025-8<br>
+ * 用非贪婪匹配取 pl 标签后到 <br> 之间的文本，去掉 HTML 标签。
+ */
+export function extractInfoField(html: string, label: string): string {
+  // labels 可能是 "出版社:" / "出版时间:" / "ISBN:" 等
+  const re: RegExp = new RegExp('<span[^>]*class="pl"[^>]*>\\s*' + label +
+    '\\s*:?\\s*</span>([\\s\\S]*?)(?:<br\\s*/?>|</div>)', 'i');
+  const m: RegExpMatchArray | null = html.match(re);
+  if (m === null || m.length < 2) {
+    return '';
+  }
+  // 去 HTML 标签 + &nbsp; + 折叠空白
+  const raw: string = m[1]
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return raw;
+}
+
+/**
+ * 解析豆瓣详情页 HTML → 扩展元数据（合并进已有 BookMeta）。
+ * 纯函数，可测试。只取事实性字段，不取简介正文。
+ */
+export function mergeDoubanDetail(meta: BookMeta, html: string): BookMeta {
+  const out: BookMeta = {
+    query: meta.query, title: meta.title, author: meta.author, cover: meta.cover,
+    rating: meta.rating, ratingCount: meta.ratingCount, url: meta.url,
+    publisher: '', publishDate: '', isbn: '', binding: '',
+    price: '', series: '', originalTitle: '',
+  };
+  out.publisher = extractInfoField(html, '出版社');
+  out.publishDate = extractInfoField(html, '出版时间');
+  out.isbn = extractInfoField(html, 'ISBN');
+  out.binding = extractInfoField(html, '装帧');
+  out.price = extractInfoField(html, '定价');
+  out.series = extractInfoField(html, '丛书');
+  out.originalTitle = extractInfoField(html, '原作名');
+  return out;
+}
+
+/** 详情页地址（由搜索结果的 url 直接取；这里兜底拼一个） */
+export function doubanDetailUrl(id: string): string {
+  return 'https://book.douban.com/subject/' + id + '/';
+}
+
 /** 按书名查豆瓣元数据（网络 + 解析） */
 export async function fetchBookMeta(title: string): Promise<BookMeta | null> {
   if (title.length === 0) {
@@ -176,4 +243,25 @@ export async function fetchBookMeta(title: string): Promise<BookMeta | null> {
   } catch (e) {
     return null;
   }
+}
+
+/**
+ * 按书名查豆瓣完整元数据（搜索页 + 详情页两跳）。
+ * 第一跳拿书名/作者/评分/封面/详情页 URL；第二跳进详情页补出版社/ISBN 等。
+ * 第二跳失败不影响第一跳结果（扩展字段留空，页面显示「无」）。
+ */
+export async function fetchBookMetaFull(title: string): Promise<BookMeta | null> {
+  const base: BookMeta | null = await fetchBookMeta(title);
+  if (base === null || base.url.length === 0) {
+    return base;
+  }
+  try {
+    const resp: StrResponse = await HttpClient.get(base.url);
+    if (resp.ok && resp.body.length > 0) {
+      return mergeDoubanDetail(base, resp.body);
+    }
+  } catch (e) {
+    // 详情页失败不影响基础元数据
+  }
+  return base;
 }

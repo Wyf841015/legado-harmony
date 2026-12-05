@@ -293,6 +293,10 @@ export struct BookInfoPage {
     this.vm.loadRelatedBooks().catch((raw: ESObject): void => {
       console.warn('[BookInfoPage] 关联书籍加载失败: ' + describe(raw));
     });
+    // 豆瓣资料是可选内容：按书名查，失败不影响详情页
+    this.vm.loadDoubanMeta().catch((raw: ESObject): void => {
+      console.warn('[BookInfoPage] 豆瓣资料加载失败: ' + describe(raw));
+    });
   }
 
   /** 提示队列：把 VM 攒下的一次性提示弹出来 */
@@ -610,6 +614,9 @@ export struct BookInfoPage {
               this.cacheActionRow()
               if (this.showIntro) {
                 this.introBlock()
+              }
+              if (this.vm.doubanMeta !== null) {
+                this.doubanBlock()
               }
               this.tocPreviewBlock()
               if (this.vm.downloadUrlList().length > 0) {
@@ -972,6 +979,105 @@ export struct BookInfoPage {
     .alignItems(HorizontalAlign.Start)
     .backgroundColor(this.cardColor())
     .borderRadius(MD3_RADIUS_LARGE)
+  }
+
+  /** 豆瓣资料的一行：标签 + 值（值为空显示「无」） */
+  @Builder
+  doubanRow(label: string, value: string) {
+    Row() {
+      Text(label)
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.tertiaryColor())
+        .width(64)
+      Text(BookInfoViewModel.doubanValue(value))
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(value.length > 0 ? this.colors.onSurfaceVariant : this.tertiaryColor())
+        .layoutWeight(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .maxLines(1)
+    }
+    .width('100%')
+    .height(24)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 豆瓣资料：按书名查的事实性字段（评分/作者/出版社/ISBN…），查不到的显示「无」 */
+  @Builder
+  doubanBlock() {
+    Column({ space: 4 }) {
+      Row() {
+        Text('豆瓣资料')
+          .fontSize(SECTION_TITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Text('在豆瓣查看 ›')
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 12 })
+          .onClick(() => {
+            this.openDoubanUrl();
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 评分行（单独强调）
+      Row() {
+        Text('豆瓣评分')
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+          .width(64)
+        Text(this.vm.doubanMeta !== null
+          ? BookInfoViewModel.doubanRating(this.vm.doubanMeta.rating) : '无')
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.vm.doubanMeta !== null && this.vm.doubanMeta.rating > 0
+            ? '#E8A33D' : this.tertiaryColor())
+        if (this.vm.doubanMeta !== null && this.vm.doubanMeta.rating > 0) {
+          Text(`(${this.vm.doubanMeta.ratingCount} 人评价)`)
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.tertiaryColor())
+            .margin({ left: 8 })
+        }
+      }
+      .width('100%')
+      .height(32)
+      .alignItems(VerticalAlign.Center)
+
+      if (this.vm.doubanMeta !== null) {
+        this.doubanRow('作者', this.vm.doubanMeta.author);
+        this.doubanRow('出版社', this.vm.doubanMeta.publisher);
+        this.doubanRow('出版时间', this.vm.doubanMeta.publishDate);
+        this.doubanRow('ISBN', this.vm.doubanMeta.isbn);
+        this.doubanRow('装帧', this.vm.doubanMeta.binding);
+        this.doubanRow('定价', this.vm.doubanMeta.price);
+        this.doubanRow('丛书', this.vm.doubanMeta.series);
+        this.doubanRow('原作名', this.vm.doubanMeta.originalTitle);
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(this.cardColor())
+    .borderRadius(MD3_RADIUS_LARGE)
+  }
+
+  /** 打开豆瓣详情页（系统浏览器） */
+  private openDoubanUrl(): void {
+    const url: string = this.vm.doubanMeta !== null ? this.vm.doubanMeta.url : '';
+    if (url.length === 0) {
+      ToastHelper.short('暂无豆瓣链接');
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: url
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开浏览器失败：${e.message}`);
+    });
   }
 
   /** 目录预览：最近 N 章（切窗在 VM 的 buildPreview） */
