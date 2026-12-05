@@ -216,7 +216,7 @@ export struct SettingsListShell {
           ListItemGroup({ header: this.groupHeader(g) }) {
             ForEach(g.items, (it: SettingItem) => {
               ListItem() {
-                this.itemRow(it, true)
+                this.itemRow(it)
               }
             }, (it: SettingItem) => `${g.title}|${it.label}`)
           }
@@ -265,7 +265,7 @@ export struct SettingsListShell {
 
   /** 单行：按 kind 分发 */
   @Builder
-  itemRow(it: SettingItem, isLast: boolean) {
+  itemRow(it: SettingItem) {
     Column() {
       Row() {
         Column() {
@@ -352,10 +352,6 @@ export struct SettingsListShell {
           })
       }
 
-      if (!isLast) {
-        Divider()
-          .color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
-      }
     }
     .width('100%')
   }
