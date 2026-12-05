@@ -1676,7 +1676,7 @@ export struct ReadAloudPage {
         this.switchChapter(-1);
       })
 
-      this.transportButton('back', '上一段', this.controlsEnabled(), (): void => {
+      this.transportButton('skip_previous', '上一段', this.controlsEnabled(), (): void => {
         this.onPrevious();
       })
 
@@ -1694,7 +1694,7 @@ export struct ReadAloudPage {
           this.onToggle();
         })
 
-      this.transportButton('play', '下一段', this.controlsEnabled(), (): void => {
+      this.transportButton('skip_next', '下一段', this.controlsEnabled(), (): void => {
         this.onNext();
       })
 
