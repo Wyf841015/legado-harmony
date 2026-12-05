@@ -2365,7 +2365,14 @@ export class BookInfoViewModel {
     }
     this.doubanLoading = true;
     try {
-      this.doubanMeta = await fetchBookMetaFull(title);
+      const meta: BookMeta | null = await fetchBookMetaFull(title);
+      this.doubanMeta = meta;
+      // 豆瓣兜底封面：当前书没有封面时，用豆瓣封面回填（详情页显示 + 加入书架都受益）
+      if (meta !== null && meta.cover.length > 0 && this.coverUrl.trim().length === 0) {
+        this.coverUrl = meta.cover;
+        // afterLoaded 里首个 downloadCover 可能在回填前就因空 URL 返回了，这里补一次
+        this.downloadCover().catch((): void => { /* 缓存失败不影响远程直连显示 */ });
+      }
     } catch (e) {
       this.doubanMeta = null;
     } finally {
