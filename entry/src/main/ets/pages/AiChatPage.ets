@@ -514,7 +514,6 @@ struct AiChatPage {
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
           .width('100%')
-          .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
         Text(b.timeText)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(b.isMine
@@ -525,46 +524,22 @@ struct AiChatPage {
           .margin({ top: 4 })
         // 推理轨迹：上游 AiMessagePart.Reasoning，本工程按同一 partsJson 分段落库
         if (b.reasoning.length > 0) {
-          // 整卡可点：onClick 挂最外层 Column + Block 热区，箭头用纯 Text
-          // 仍是气泡 Column 内的子 Column，width('100%') 相对气泡列。
-          Column({ space: 4 }) {
-            Row() {
-              Text('深度思考')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(b.isMine
-                  ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
-                  : this.colors.primary)
-              Blank()
-              Text(this.reasoningExpanded(b.id) ? '▴' : '▾')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(b.isMine
-                  ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
-                  : this.colors.primary)
-            }
+          Text(this.reasoningExpanded(b.id) ? b.reasoning : b.reasoning.substring(0, 80) + '…')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(b.isMine
+              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
+              : this.colors.onSurfaceVariant)
             .width('100%')
-            .height(32)
-            .alignItems(VerticalAlign.Center)
-            if (this.reasoningExpanded(b.id)) {
-              Text(b.reasoning)
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(b.isMine
-                  ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
-                  : this.colors.onSurfaceVariant)
-                .width('100%')
-            }
-          }
-          .width('100%')
-          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-          .margin({ top: 6 })
-          .borderRadius(HMOS_RADIUS_SMALL)
-          .backgroundColor(b.isMine
-            ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.12)
-            : Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, 0.08))
-          .hitTestBehavior(HitTestMode.Block)
-          .onClick((): void => {
-            this.toggleReasoning(b.id);
-          })
+            .maxLines(this.reasoningExpanded(b.id) ? 20 : 2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 6 })
+          Text(this.reasoningExpanded(b.id) ? '收起思考过程' : '展开思考过程')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+            .margin({ top: 2 })
+            .onClick((): void => {
+              this.toggleReasoning(b.id);
+            })
         }
         Row() {
           Text('复制')
@@ -639,6 +614,8 @@ struct AiChatPage {
     .width('100%')
     .padding({ bottom: 10 })
   }
+
+
 
   /* ─────────── 工具调用确认卡片 ─────────── */
 
