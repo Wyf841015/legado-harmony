@@ -191,7 +191,7 @@ export struct RssPage {
   /** 标题栏（含副标题，原自绘顶栏的 Column） */
   @Builder
   navTitle() {
-    // 标题字号与首页的系统 Mini 标题对齐（20vp 档）。
+    // 标题与首页同规格；Row 整体垂直居中，副标题用 alignSelf 贴底对齐。
     // 副标题 = 当前分组（'' → 全部），保持原字号，移到标题右侧。
     Row({ space: 8 }) {
       Text('订阅')
@@ -202,9 +202,11 @@ export struct RssPage {
         // 副标题字号 = 标题的一半（24 / 2 = 12），跟着标题走而非写死档位
         .fontSize(HMOS_FONT_TITLE_M / 2)
         .fontColor(this.colors.onSurfaceVariant)
+        // 副标题单独贴底，与标题下沿对齐（Row 整体仍是居中）
+        .alignSelf(ItemAlign.End)
     }
     .height('100%')
-    .alignItems(VerticalAlign.Bottom)
+    .alignItems(VerticalAlign.Center)
   }
 
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
