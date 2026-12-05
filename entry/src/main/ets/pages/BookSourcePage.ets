@@ -1518,6 +1518,9 @@ struct BookSourcePage {
             } else {
               this.vm.selectAll();
             }
+            // 三者内部都走 rebuildVisible() 整体替换 vm.rows，
+            // LazyForEach 只认 rowSource，必须同步，否则列表不刷新
+            this.syncRows();
           })
         Text('反选')
           .fontSize(ROW_META_FONT_SIZE)
@@ -1526,6 +1529,7 @@ struct BookSourcePage {
           .height(MD3_TOUCH_TARGET_MIN)
           .onClick(() => {
             this.vm.invertSelection();
+            this.syncRows();
           })
         Text('启用')
           .fontSize(ROW_META_FONT_SIZE)
