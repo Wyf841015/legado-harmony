@@ -1,0 +1,4274 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" class="ua-windows ua-webkit book-new-nav">
+  <head>
+    <meta charset="utf-8">
+    <meta name="google-site-verification" content="ok0wCgT20tBBgo9_zat2iAcimtN4Ftf5ccsh092Xeyw" />
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta name="referrer" content="always">
+    <meta name="renderer" content="webkit">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+    <meta http-equiv="Expires" content="Sun, 6 Mar 2005 01:00:00 GMT">
+    
+  <meta http-equiv="mobile-agent" content="format=xhtml; url=https://m.douban.com/book/">
+  <meta name="keywords" content="豆瓣读书,新书速递,畅销书,书评,书单"/>
+  <meta name="description" content="记录你读过的、想读和正在读的书，顺便打分，添加标签及个人附注，写评论。根据你的口味，推荐适合的书给你。" />
+  <meta name="verify-v1" content="EYARGSAVd5U+06FeTmxO8Mj28Fc/hM/9PqMfrlMo8YA=">
+  <meta property="wb:webmaster" content="7c86191e898cd20d">
+  <meta property="qc:admins" content="1520412177364752166375">
+
+    <title>
+    豆瓣读书
+</title>
+    <link rel="shortcut icon" href="https://img3.doubanio.com/favicon.ico"
+      type="image/x-icon">
+    <script src="https://asset.doubanio.com/cuphead/vendors/js/jquery-1.10.2.min.c3a7b608ebfa.js"></script>
+    <script>
+      var Douban = {}, Book = {}
+    </script>
+    <script src="https://asset.doubanio.com/cuphead/book-static/lib/get_cookie.js"></script>
+    <script>
+!function(doc){
+
+var setCookie = function(dict, days, path) {
+  var date = new Date(), expires, key;
+  days = days || 30;
+  path = path || '/';
+  date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+  expires = '; expires=' + date.toGMTString();
+  for (key in dict){
+    doc.cookie = key + '=' + dict[key] + expires + '; path=' + path;
+  }
+},
+
+getCookie = function(name) {
+  var na = name + '=', c, i, len, ca = doc.cookie.split(';');
+  for (i = 0, len = ca.length; i < len; i++) {
+    c = ca[i].replace(/^\s+|\s+$/g, '');
+    if (c.indexOf(na) == 0) {
+      return c.substring(na.length, c.length).replace(/\"/g, '');
+    }
+  }
+  return null;
+},
+
+origWrite = doc.write,
+
+whiteList = {
+  'douban.com': 1,
+  'douban.fm': 1,
+  'google.com': 1,
+  'google.cn': 1,
+  'googleapis.com': 1,
+  'gmaptiles.co.kr': 1,
+  'gstatic.com': 1,
+  'gstatic.cn': 1,
+  'google-analytics.com': 1,
+  'googleadservices.com': 1
+},
+
+report = function(reason, env) {
+  var img = new Image();
+  img.onload = function(){};
+  img.src = 'https://www.douban.com/j/except_report?kind=ra022&reason='
+    + encodeURIComponent(reason)
+    + '&environment=' + encodeURIComponent(env);
+},
+
+write = function(value) {
+  try {
+    origWrite.call(doc, value);
+  } catch (_e) {
+    origWrite(value);
+  }
+},
+
+_RE_SCRIPTS = /<script.*?src\=["']?([^"'\s>]+)/ig,
+_RE_DOMAIN = /http:\/\/(.+?)\.([^\/]+).+/i;
+
+doc.writeln = doc.write = function(value) {
+  var fileUrl = _RE_SCRIPTS.exec(value), fileDomain;
+
+  // 若不是打印script跳过
+  if (!fileUrl) {
+    write(value);
+    return;
+  }
+
+  // 若是本地地址跳过
+  fileDomain = _RE_DOMAIN.exec(fileUrl[1]);
+  if (!fileDomain) {
+    write(value);
+    return;
+  }
+
+  // 白名单域下文件跳过
+  if (whiteList[fileDomain[2]]) {
+    write(value);
+    return;
+  }
+
+  if (getCookie('hj') === 'tqs') {
+    return;
+  }
+
+  // 被劫持状态
+  report(fileUrl[1], location.href);
+
+  // 保存状态并自动刷新页面
+  setCookie({'hj': 'tqs'}, 1);
+  setTimeout(function() {
+    location.replace(location.href);
+  }, 50);
+};
+
+}(document);
+</script>
+
+    
+  
+  <link href="https://asset.doubanio.com/cuphead/vendors/css/douban.d574f4d637c8.css" rel="stylesheet" type="text/css">
+  <link href="https://asset.doubanio.com/cuphead/book-static/common/master.6198c.css" rel="stylesheet" type="text/css">
+
+  <link href="https://asset.doubanio.com/cuphead/book-static/base/init.e399f.css" rel="stylesheet">
+  <style type="text/css"></style>
+  <script>var _head_start = new Date();</script>
+  
+
+  
+  <link rel="stylesheet" href="https://asset.doubanio.com/cuphead/book-static/home/index.57cb1.css">
+  <link href="https://asset.doubanio.com/cuphead/book-static/other/rank_and_tags.a70a3.css" rel="stylesheet"/>
+  <script type='text/javascript'>
+    var _vds = _vds || [];
+    (function(){ _vds.push(['setAccountId', '22c937bbd8ebd703f2d8e9445f7dfd03']);
+        _vds.push(['setCS1','user_id','0']);
+            (function() {var vds = document.createElement('script');
+                vds.type='text/javascript';
+                vds.async = true;
+                vds.src = ('https:' == document.location.protocol ? 'https://' : 'http://') + 'dn-growing.qbox.me/vds.js';
+                var s = document.getElementsByTagName('script')[0];
+                s.parentNode.insertBefore(vds, s);
+            })();
+    })();
+</script>
+
+  
+  <script type='text/javascript'>
+    var _vwo_code=(function(){
+      var account_id=249272,
+          settings_tolerance=2000,
+          library_tolerance=2500,
+          use_existing_jquery=false,
+          // DO NOT EDIT BELOW THIS LINE
+          f=false,d=document;return{use_existing_jquery:function(){return use_existing_jquery;},library_tolerance:function(){return library_tolerance;},finish:function(){if(!f){f=true;var a=d.getElementById('_vis_opt_path_hides');if(a)a.parentNode.removeChild(a);}},finished:function(){return f;},load:function(a){var b=d.createElement('script');b.src=a;b.type='text/javascript';b.innerText;b.onerror=function(){_vwo_code.finish();};d.getElementsByTagName('head')[0].appendChild(b);},init:function(){settings_timer=setTimeout('_vwo_code.finish()',settings_tolerance);var a=d.createElement('style'),b='body{opacity:0 !important;filter:alpha(opacity=0) !important;background:none !important;}',h=d.getElementsByTagName('head')[0];a.setAttribute('id','_vis_opt_path_hides');a.setAttribute('type','text/css');if(a.styleSheet)a.styleSheet.cssText=b;else a.appendChild(d.createTextNode(b));h.appendChild(a);this.load('//dev.visualwebsiteoptimizer.com/j.php?a='+account_id+'&u='+encodeURIComponent(d.URL)+'&r='+Math.random());return settings_timer;}};}());_vwo_settings_timer=_vwo_code.init();
+  </script>
+
+
+  <script></script>
+  <link rel="stylesheet" href="https://img3.doubanio.com/misc/mixed_static/435c7e082914e093.css">
+
+  </head>
+  <body>
+    
+  <script>var _body_start = new Date();</script>
+  
+  
+
+
+
+    <link href="//asset.doubanio.com/cuphead/nav/2.0.1/shire/bundle.css" rel="stylesheet" type="text/css">
+
+
+
+<div id="db-global-nav" class="global-nav">
+  <div class="bd">
+    
+<div class="top-nav-info">
+  <a href="https://accounts.douban.com/passport/login?source=book" class="nav-login" rel="nofollow">登录/注册</a>
+</div>
+
+
+    <div class="top-nav-doubanapp">
+  <a href="https://www.douban.com/doubanapp/app?channel=top-nav" class="lnk-doubanapp">下载豆瓣客户端</a>
+  <div id="doubanapp-tip">
+    <a href="https://www.douban.com/doubanapp/app?channel=qipao" class="tip-link">豆瓣 <span class="version">6.0</span> 全新发布</a>
+    <a href="javascript: void 0;" class="tip-close">×</a>
+  </div>
+  <div id="top-nav-appintro" class="more-items">
+    <p class="appintro-title">豆瓣</p>
+    <p class="qrcode">扫码直接下载</p>
+    <div class="download">
+      <a href="https://www.douban.com/doubanapp/redirect?channel=top-nav&direct_dl=1&download=iOS">iPhone</a>
+      <span>·</span>
+      <a href="https://www.douban.com/doubanapp/redirect?channel=top-nav&direct_dl=1&download=Android" class="download-android">Android</a>
+    </div>
+  </div>
+</div>
+
+    
+
+
+<div class="global-nav-items">
+  <ul>
+    <li class="">
+      <a href="https://www.douban.com" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-main&quot;,&quot;uid&quot;:&quot;0&quot;}">豆瓣</a>
+    </li>
+    <li class="on">
+      <a href="https://book.douban.com"  data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-book&quot;,&quot;uid&quot;:&quot;0&quot;}">读书</a>
+    </li>
+    <li class="">
+      <a href="https://movie.douban.com" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-movie&quot;,&quot;uid&quot;:&quot;0&quot;}">电影</a>
+    </li>
+    <li class="">
+      <a href="https://music.douban.com" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-music&quot;,&quot;uid&quot;:&quot;0&quot;}">音乐</a>
+    </li>
+    <li class="">
+      <a href="https://www.douban.com/podcast/" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-podcast&quot;,&quot;uid&quot;:&quot;0&quot;}">播客</a>
+    </li>
+    <li class="">
+      <a href="https://www.douban.com/location" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-location&quot;,&quot;uid&quot;:&quot;0&quot;}">同城</a>
+    </li>
+    <li class="">
+      <a href="https://www.douban.com/group" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-group&quot;,&quot;uid&quot;:&quot;0&quot;}">小组</a>
+    </li>
+    <li class="">
+      <a href="https://read.douban.com&#47;?dcs=top-nav&amp;dcm=douban" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-read&quot;,&quot;uid&quot;:&quot;0&quot;}">阅读</a>
+    </li>
+    <li class="">
+      <a href="https://fm.douban.com&#47;?from_=shire_top_nav" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-fm&quot;,&quot;uid&quot;:&quot;0&quot;}">FM</a>
+    </li>
+    <li class="">
+      <a href="https://time.douban.com&#47;?dt_time_source=douban-web_top_nav" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-time&quot;,&quot;uid&quot;:&quot;0&quot;}">时间</a>
+    </li>
+    <li class="">
+      <a href="https://market.douban.com&#47;?utm_campaign=douban_top_nav&amp;utm_source=douban&amp;utm_medium=pc_web" target="_blank" data-moreurl-dict="{&quot;from&quot;:&quot;top-nav-click-market&quot;,&quot;uid&quot;:&quot;0&quot;}">豆品</a>
+    </li>
+  </ul>
+</div>
+
+  </div>
+</div>
+<script>
+  ;window._GLOBAL_NAV = {
+    DOUBAN_URL: "https://www.douban.com",
+    N_NEW_NOTIS: 0,
+    N_NEW_DOUMAIL: 0
+  };
+</script>
+
+
+
+    <script src="//asset.doubanio.com/cuphead/nav/2.0.1/shire/bundle.js" defer="defer"></script>
+
+
+
+
+  
+
+
+    <link href="//asset.doubanio.com/cuphead/nav/2.0.1/book/bundle.css" rel="stylesheet" type="text/css">
+
+
+
+
+<div id="db-nav-book" class="nav">
+  <div class="nav-wrap">
+  <div class="nav-primary">
+    <div class="nav-logo">
+      <a href="https:&#47;&#47;book.douban.com">豆瓣读书</a>
+    </div>
+    <div class="nav-search">
+      <form action="https:&#47;&#47;search.douban.com&#47;book&#47;subject_search" method="get">
+        <fieldset>
+          <legend>搜索：</legend>
+          <label for="inp-query">
+          </label>
+          <div class="inp"><input id="inp-query" name="search_text" size="22" maxlength="60" placeholder="书名、作者、ISBN" value=""></div>
+          <div class="inp-btn"><input type="submit" value="搜索"></div>
+          <input type="hidden" name="cat" value="1001" />
+        </fieldset>
+      </form>
+    </div>
+  </div>
+  </div>
+  <div class="nav-secondary">
+    
+
+<div class="nav-items">
+  <ul>
+    <li    ><a href="https://book.douban.com/cart/"
+     >购书单</a>
+    </li>
+    <li    ><a href="https://read.douban.com/ebooks/?dcs=book-nav&dcm=douban"
+            target="_blank"
+     >电子图书</a>
+    </li>
+    <li    ><a href="https://book.douban.com/annual/2025/?fullscreen=1&dt_from=navigation"
+            target="_blank"
+     >2025年度榜单</a>
+    </li>
+    <li    ><a href="https://c9.douban.com/app/standbyme-2025/?autorotate=false&fullscreen=true&hidenav=true&monitor_screenshot=true&dt_from=web_navigation"
+            target="_blank"
+     >2025年度报告</a>
+    </li>
+  </ul>
+</div>
+
+    <a href="https://book.douban.com/annual/2025/?fullscreen=1&&dt_from=book_navigation" class="bookannual"></a>
+  </div>
+</div>
+
+<script id="suggResult" type="text/x-jquery-tmpl">
+  <li data-link="{{= url}}">
+            <a href="{{= url}}" onclick="moreurl(this, {from:'book_search_sugg', query:'{{= keyword }}', subject_id:'{{= id}}', i: '{{= index}}', type: '{{= type}}'})">
+            <img src="{{= pic}}" width="40" />
+            <div>
+                <em>{{= title}}</em>
+                {{if year}}
+                    <span>{{= year}}</span>
+                {{/if}}
+                <p>
+                {{if type == "b"}}
+                    {{= author_name}}
+                {{else type == "a" }}
+                    {{if en_name}}
+                        {{= en_name}}
+                    {{/if}}
+                {{/if}}
+                 </p>
+            </div>
+        </a>
+        </li>
+  </script>
+
+
+
+
+    <script src="//asset.doubanio.com/cuphead/nav/2.0.1/book/bundle.js" defer="defer"></script>
+
+
+
+
+  <div id="wrapper">
+    
+  <!-- douban ad begin -->
+  <div id="dale_book_home_top_super_banner" class="ad-placeholder" style="margin: -18px 0 0;">
+  </div>
+  <!-- douban ad end -->
+
+    
+  <div id="content">
+    
+
+    <div class="grid-16-8 clearfix">
+      
+      <div class="article">
+  
+  
+  <div class="section books-express">
+    <div class="hd">
+      <h2>
+        <span class="title">新书速递</span>
+        <div class="tags">
+            <span class="item active" data-tag="全部">全部</span>
+            <span class="item " data-tag="文学">文学</span>
+            <span class="item " data-tag="小说">小说</span>
+            <span class="item " data-tag="历史文化">历史文化</span>
+            <span class="item " data-tag="社会纪实">社会纪实</span>
+            <span class="item " data-tag="科学新知">科学新知</span>
+            <span class="item " data-tag="艺术设计">艺术设计</span>
+            <span class="item " data-tag="商业经管">商业经管</span>
+            <span class="item " data-tag="绘本漫画">绘本漫画</span>
+        </div>
+        <span class="link-more">
+          <a href="/latest?subcat=全部" target=_blank>更多»</a>
+        </span>
+      </h2>
+    </div>
+    <div class="bd">
+      <div class="carousel">
+        <div class="slide-list">
+          
+  
+    <ul class="list-col list-col5 list-express slide-item">
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38596791/?icn=index-latestbook-subject" title="个体生活">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35639373.jpg" alt="个体生活">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38596791/?icn=index-latestbook-subject" title="个体生活：一项哲学挑战">个体生活：一项哲学挑战</a>
+              </div>
+              <div class="author">
+                [德] 吕迪格尔·萨弗兰斯基
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  个体生活：一项哲学挑战
+                </h4>
+                <p>
+                  <span class="author">
+                    [德] 吕迪格尔·萨弗兰斯基
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    商务印书馆
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  🌟从路德到卢梭，从克尔凯郭尔到海德格尔，纵览中世纪到二十世纪末的独特思想个体，应对社会处境，反思信仰本质，向内探寻自我
+🌟思想家追寻个体性的心灵记录，现代人理解孤独感的思想鉴镜
+【内容简介】
+面对过剩信息的全面裹挟，寄身在网络蜂群中的我们，还能否从那些不合群的文人与哲人 身上学到独立之道？
+曾为荷尔德林、尼采、海德格尔等人作传的萨弗兰斯基，如今将...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38176014/?icn=index-latestbook-subject" title="咚咚吊桥，坠落">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35659678.jpg" alt="咚咚吊桥，坠落">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38176014/?icn=index-latestbook-subject" title="咚咚吊桥，坠落">咚咚吊桥，坠落</a>
+              </div>
+              <div class="author">
+                [日] 绫辻行人
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  咚咚吊桥，坠落
+                </h4>
+                <p>
+                  <span class="author">
+                    [日] 绫辻行人
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    新星出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ◎新本格推理旗手 绫辻行人
+集***诡计之大成的经典短篇集
+◎1999年度本格推理BEST10榜单 第3位
+◎异想天开设诡局 妙笔惊醒梦中人
+------------------------------------------------
+★内容介绍
+推理作家绫辻行人所面对的，无一不是棘手难解的谜题。在无人能渡的“咚咚桥”对岸，在烈焰燃烧的“茫茫森林”深处，在出版社的晚秋欢聚会上，在表面幸福平和的家族内部，在悬疑节目的拍摄现场…...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38644894/?icn=index-latestbook-subject" title="穷亲戚">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35646548.jpg" alt="穷亲戚">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38644894/?icn=index-latestbook-subject" title="穷亲戚">穷亲戚</a>
+              </div>
+              <div class="author">
+                [俄] 柳德米拉·乌利茨卡娅
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  穷亲戚
+                </h4>
+                <p>
+                  <span class="author">
+                    [俄] 柳德米拉·乌利茨卡娅
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    湖南文艺出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ◆贫穷不是耻辱而是处境，残疾不是缺陷而是形态……在被定义的界限之外，编织关于弱者的“神学”
+◆一部苏联日常生活的微观史，一代边缘者的生存史诗，一本被低估的俄罗斯当代文学遗珠
+【编辑推荐】
+★ 诺贝尔文学奖热门人选、俄罗斯女性文学领军者乌利茨卡娅文学生涯首部作品集，1993年由法国伽利玛出版社首版
+☆ 以冷静克制的笔触，书写处在贫穷、残疾与孤独中的“被拣...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38632499/?icn=index-latestbook-subject" title="白痴">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35707014.jpg" alt="白痴">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38632499/?icn=index-latestbook-subject" title="白痴">白痴</a>
+              </div>
+              <div class="author">
+                [俄]陀思妥耶夫斯基
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  白痴
+                </h4>
+                <p>
+                  <span class="author">
+                    [俄]陀思妥耶夫斯基
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    江苏凤凰文艺出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  后浪插图经典，名家名译名画
+收录传世插画，精心打磨译本
+“美可以拯救世界。”
+人类灵魂的伟大审问者——陀思妥耶夫斯基
+倾注自己的生命体验与神启时刻
+献出这部天才的创造：
+理想与幻梦崩解之际
+仍为不曾泯灭的美交付真心。
+翻译家耿济之经典译本，搭配美国艺术家精美插画
+特别收录陀翁手稿
+布面精装+函套，随书附赠人物表
+🌊
+编辑推荐：
+❖陀思妥耶夫斯基四大代表作之一，陀翁...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38991222/?icn=index-latestbook-subject" title="身体与命运">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35663390.jpg" alt="身体与命运">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38991222/?icn=index-latestbook-subject" title="身体与命运：明代的相术">身体与命运：明代的相术</a>
+              </div>
+              <div class="author">
+                王兴
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  身体与命运：明代的相术
+                </h4>
+                <p>
+                  <span class="author">
+                    王兴
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    复旦大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本书以明代（1368—1644）的相术文献为研究对象，探讨相术知识的形成、转化及其背后的知识与技术背景。通过对相关文本进行人类学解读，并结合对相术实践及其解释逻辑的分析，作者揭示了明代相术所建构的身体话语与现代学术意义上的身体观之间的显著差异。书中着重考察身体形貌、命运判断与宇宙秩序之间的关联，阐明相术如何通过对面部特征、身体形态等外在征象的观...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38369053/?icn=index-latestbook-subject" title="乌云之下">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35659677.jpg" alt="乌云之下">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38369053/?icn=index-latestbook-subject" title="乌云之下">乌云之下</a>
+              </div>
+              <div class="author">
+                赵婧怡
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  乌云之下
+                </h4>
+                <p>
+                  <span class="author">
+                    赵婧怡
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    新星出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ◎本格推理与社会派结合的野心之作
+◎丈夫的离奇消失，小镇被打破的日常，指向十六年前的两起命案......
+◎乌云之下 命运如天光
+◎两本日记 多重视角 细密伏线
+◎“原来人是可以拥有这种表情的，一种看得到未来的表情。”
+------------------------------------------------
+★内容介绍
+乔佳锐的丈夫突然失踪了。
+可是临时取消的婚纱摄影、提前准备的生日礼物、预付的捐款……种种迹象表明丈夫的...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38546845/?icn=index-latestbook-subject" title="格陵兰的非洲人">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35658875.jpg" alt="格陵兰的非洲人">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38546845/?icn=index-latestbook-subject" title="格陵兰的非洲人">格陵兰的非洲人</a>
+              </div>
+              <div class="author">
+                [多哥] 戴戴-米歇尔·克波马西
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  格陵兰的非洲人
+                </h4>
+                <p>
+                  <span class="author">
+                    [多哥] 戴戴-米歇尔·克波马西
+                  </span>
+                  /
+                  <span class="year">
+                    2026
+                  </span>
+                  /
+                  <span class="publisher">
+                    上海文艺出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ★ 一本从非洲出发、穿越半个地球，至今仍在被世界重新发现的旅行文学经典
+★  “一本拥有邪典地位的书……”——《孤独星球》（Lonely Planet）
+★   英国顶级旅行文学奖“托马斯·库克旅行文学奖” 决选作品
+★  NYRB Classics选目，Penguin Modern Classics选目
+★   Goodreads高分（4.11/5）旅行文学
+★  爱读传记、回忆录、历险记的读者一定会喜欢，纯虚构作品的爱好者也...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38414683/?icn=index-latestbook-subject" title="文学理论">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35636357.jpg" alt="文学理论">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38414683/?icn=index-latestbook-subject" title="文学理论">文学理论</a>
+              </div>
+              <div class="author">
+                [美] 勒内·韦勒克&nbsp;/&nbsp;[美] 奥斯汀·沃伦
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  文学理论
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 勒内·韦勒克&nbsp;/&nbsp;[美] 奥斯汀·沃伦
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    北京联合出版公司
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  【编辑推荐】
+★ 由韦勒克和沃伦合著的《文学理论》是20世纪西方文学研究的经典之作。
+★ 书中对文学基本概念与问题的界定、梳理和探讨，对文学“内部研究”的强调，在文学研究领域产生了极大的影响，被誉为“打开经典的经典”“文学批评的批评”。
+★ 它不是某一种流派 的宣言，而是一整套“怎么研究文学”的方法论地图：先问“文学是什么”，再辨“文学理论、批评与文...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38934013/?icn=index-latestbook-subject" title="我，外省青年">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35657704.jpg" alt="我，外省青年">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38934013/?icn=index-latestbook-subject" title="我，外省青年">我，外省青年</a>
+              </div>
+              <div class="author">
+                周凯莉
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  我，外省青年
+                </h4>
+                <p>
+                  <span class="author">
+                    周凯莉
+                  </span>
+                  /
+                  <span class="year">
+                    2027-1
+                  </span>
+                  /
+                  <span class="publisher">
+                    花城出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  🚄一部关于个人命运与时代变迁的非虚构社会自传。
+🏃‍♂️我们被卷入大城市的激湍，一边失去，一边成为自己。
+💬那些离开家乡、奔赴远方，却始终无法真正“留下”的年轻人，最终走向何处？
+作者周凯莉以记者的敏锐和作家的温情，从“我”出发，写下一个80后女性从县城到北京，亲历教育竞争、媒体转型、互联网与资本浪潮的生命历程，将三十年来的社会转型、城市变迁与...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38602738/?icn=index-latestbook-subject" title="乱神夜谭">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35680042.jpg" alt="乱神夜谭">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38602738/?icn=index-latestbook-subject" title="乱神夜谭">乱神夜谭</a>
+              </div>
+              <div class="author">
+                孙愚火
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  乱神夜谭
+                </h4>
+                <p>
+                  <span class="author">
+                    孙愚火
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    新星出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  《乱神夜谭》是漫画家孙愚火创作的妖怪漫画，共收录23则漫画故事，植根于《搜神记》《广异记》《酉阳杂俎》等古典志怪文本，以现代感的灵动笔触与明快叙事，勾勒出既古意盎然又生机勃勃的奇幻绘卷。
+书中的主角，是那些行走于人间烟火处的小妖怪：会跳舞的树叶、好攀比的量人蛇、可助眠的梦魇怪……它们或软萌，或诡谲，或可爱，构筑出百转千回的故事世界。其中有枕...
+                </p>
+              </div>
+            </div>
+          </li>
+    </ul>
+    <ul class="list-col list-col5 list-express slide-item">
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38676228/?icn=index-latestbook-subject" title="北风吹响羊骨头">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35690825.jpg" alt="北风吹响羊骨头">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38676228/?icn=index-latestbook-subject" title="北风吹响羊骨头">北风吹响羊骨头</a>
+              </div>
+              <div class="author">
+                任丽平
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  北风吹响羊骨头
+                </h4>
+                <p>
+                  <span class="author">
+                    任丽平
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    光启书局
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ◆内容简介
+我在蒙古国待了一年，放羊、拾粪，坐着二手车东飘西荡。
+我来到清朝漠北的政治中心，在残垣断壁间捡起一块“中国制造”的瓷片；为了寻找《燕然山铭》，我闯进戈壁，在一座不起眼的山丘上摸到了千年前的刻痕；哈拉哈河畔，二战的硝烟已经散去，这里的夜市有着中国的味道，纪念碑下是热闹的烟火人间。
+生活在历史留下的河道中继续流淌。我恰巧路过，留下了小小...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38991971/?icn=index-latestbook-subject" title="他者的单语状况，或起源的补缀">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35672490.jpg" alt="他者的单语状况，或起源的补缀">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38991971/?icn=index-latestbook-subject" title="他者的单语状况，或起源的补缀">他者的单语状况，或起源的补缀</a>
+              </div>
+              <div class="author">
+                [法]雅克·德里达
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  他者的单语状况，或起源的补缀
+                </h4>
+                <p>
+                  <span class="author">
+                    [法]雅克·德里达
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    西北大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  该书篇幅虽短小精炼，却是一份对于理解德里达这位“后结构主义”思想家不可或缺的重要文献。在这个带有半自传性质的理论文本中，德里达回顾了自己的童年生活，考察了母语内部必然包含的差异和他异性，并由此解构了种种以单一语言为基础的共同体叙事和身份同一性话语。“我只使用一种语言，而它不是我自己的”——这句萦绕在整个文本之中的断语不仅邀请读者进入德里达...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38913931/?icn=index-latestbook-subject" title="假如中医是只猫">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35673015.jpg" alt="假如中医是只猫">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38913931/?icn=index-latestbook-subject" title="假如中医是只猫">假如中医是只猫</a>
+              </div>
+              <div class="author">
+                阿喵
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  假如中医是只猫
+                </h4>
+                <p>
+                  <span class="author">
+                    阿喵
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    湖南科学技术出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  这是一本“毛茸茸”的中医入门漫画科普书，一本会卖萌的养生指南。本书借用小猫的视角将晦涩负责的中医理论转化为可感可知的生活场景，用趣味故事讲知识，通俗易懂，适合多年龄段读者均可受益，零基础也能轻松打开传统医学的入门通道。
+全书以五大模块以此讲清阴阳、气血运行、五脏协作、常见病症和养生方案，帮助读者搭建清晰的中医认知框架和日常调理思路。全书共近...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38420908/?icn=index-latestbook-subject" title="家国天下">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35694569.jpg" alt="家国天下">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38420908/?icn=index-latestbook-subject" title="家国天下：明代分封制度下山西宗室的权势网络研究">家国天下：明代分封制度下山西宗室的权势网络研究</a>
+              </div>
+              <div class="author">
+                吕双
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  家国天下：明代分封制度下山西宗室的权势网络研究
+                </h4>
+                <p>
+                  <span class="author">
+                    吕双
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    中国社会科学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  明初在特殊政治军事环境下再行分封制，用于管理封地王府、宗室及附庸群体（王府官、护卫、姻亲）。分封制与行政制度、军事制度并行，以王府为中心，权势向周边辐射，并因环境差异对地方产生不同程度的影响。本书聚焦于宗室人口众多的山西，呈现明代山西在多元治理体系并行的情况下，宗室作为地方重要权势群体，如何在人际、寺庙和文化网络经营等方面与朝廷、地方官、...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38532617/?icn=index-latestbook-subject" title="地图谜案">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35706233.jpg" alt="地图谜案">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38532617/?icn=index-latestbook-subject" title="地图谜案">地图谜案</a>
+              </div>
+              <div class="author">
+                [日] 雨穴
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  地图谜案
+                </h4>
+                <p>
+                  <span class="author">
+                    [日] 雨穴
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    浙江人民出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ★编辑推荐
+★风靡全球悬疑作家、《怪屋谜案》作者雨穴全新力作重磅来袭！
+日本国民级推理小说，雨穴2025年底最新作震撼推出！席卷日本——日本亚马逊3100＋评论4.7星高分；万众期待——豆瓣图书条目1400+读者评价。
+★单月爆卖70万册、创下日本销量奇迹！雨穴作品累计销量已突破1000万册，《地图谜案》日本上市1个月销量即超过70万册，刷新雨穴作品销售纪录。累计7...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38567087/?icn=index-latestbook-subject" title="洛夫戴先生的小出游">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35616554.jpg" alt="洛夫戴先生的小出游">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38567087/?icn=index-latestbook-subject" title="洛夫戴先生的小出游">洛夫戴先生的小出游</a>
+              </div>
+              <div class="author">
+                [英] 伊夫林·沃
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  洛夫戴先生的小出游
+                </h4>
+                <p>
+                  <span class="author">
+                    [英] 伊夫林·沃
+                  </span>
+                  /
+                  <span class="year">
+                    2026-9
+                  </span>
+                  /
+                  <span class="publisher">
+                    海峡文艺出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  🎭英国文学最具摧毁力、成果最显著的讽刺小说大师之一
+伊夫林·沃短篇小说精选集
+🌟国内首次译介
+🗡️八个黑色幽默故事，刺破文明表象，直视荒诞本质
+👀看见《故园风雨后》之外的伊夫林·沃
+——谐谑、讽刺、毒舌、残忍，却不减半分优雅
+~~~
+本书是英国讽刺艺术大师伊夫林·沃的小 说精选集，收录八篇充满惊悚反转的幽默故事：
+一个满怀抱负的小说家，一头扎进浮华的电影圈，...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38923787/?icn=index-latestbook-subject" title="贝琳达的玫瑰花">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35688078.jpg" alt="贝琳达的玫瑰花">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38923787/?icn=index-latestbook-subject" title="贝琳达的玫瑰花">贝琳达的玫瑰花</a>
+              </div>
+              <div class="author">
+                [意]伊塔洛·卡尔维诺 编著
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  贝琳达的玫瑰花
+                </h4>
+                <p>
+                  <span class="author">
+                    [意]伊塔洛·卡尔维诺 编著
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    中国中福会出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  “卡尔维诺意大利童话”系列以卡尔维诺编著的1956年版《意大利童话》为基础，从浩繁的意大利民间故事中精选篇目，收入15册。这些古老的故事并非由卡尔维诺简单地整理和记录，而是以作家的敏锐目光重新聆听民间叙事，在忠于传统的同时赋予它们流畅、明快而富有文学质感的语言。那些流传于乡野、口耳相传的故事，经由卡尔维诺之手重新焕发生命力，呈现出意大利民间文...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39010165/?icn=index-latestbook-subject" title="与神为邻">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35675370.jpg" alt="与神为邻">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39010165/?icn=index-latestbook-subject" title="与神为邻：寻访山西守庙人">与神为邻：寻访山西守庙人</a>
+              </div>
+              <div class="author">
+                刘旭
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  与神为邻：寻访山西守庙人
+                </h4>
+                <p>
+                  <span class="author">
+                    刘旭
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    中国文联出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  这是一部深度讲述山西守庙人群体生活的非虚构文学作品。
+在山西访古的旅程中，古老的建筑、雕塑、壁画总能给人以无限的震撼与感动，这些国宝得以穿越时光展现在我们眼前，离不开守庙人群体数十年如一日的坚守，是他们的日夜相伴，成全了我们的一眼千年。
+什么样的机缘下，选择这份工作？孤独和重复的日常，何以坚持数十年？庙里有什么鲜为人知的趣事？在守庙人的身份之...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38999492/?icn=index-latestbook-subject" title="特洛伊妇女">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35671195.jpg" alt="特洛伊妇女">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38999492/?icn=index-latestbook-subject" title="特洛伊妇女">特洛伊妇女</a>
+              </div>
+              <div class="author">
+                [加] 安妮·卡森
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  特洛伊妇女
+                </h4>
+                <p>
+                  <span class="author">
+                    [加] 安妮·卡森
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    四川人民出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  🌟 2026年诺贝尔文学奖得主跨界合作漫画
+🌟 2021年《纽约时报》最佳图像小说
+🌟 以现代漫画风格颠覆性重写古希腊经典悲剧
+🌟 当特洛伊陷落、男性被屠杀，女性如何面对被奴役的命运？
+……………………
+这部漫画书是诗人兼古典学者安妮·卡森与视觉艺术家罗莎娜·布鲁诺充满想象力的一次跨界合作，重写了欧里庇得斯经典悲剧《特洛伊妇女》，讲述特洛伊被洗劫、男性全被屠杀...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39056438/?icn=index-latestbook-subject" title="其实你没那么需要心理学">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35710099.jpg" alt="其实你没那么需要心理学">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39056438/?icn=index-latestbook-subject" title="其实你没那么需要心理学">其实你没那么需要心理学</a>
+              </div>
+              <div class="author">
+                [美] 乔·努奇
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  其实你没那么需要心理学
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 乔·努奇
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    北京联合出版公司
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  心理健康去污名化是时代的进步，但当“抑郁”“焦虑”“创伤”沦为流量密码，社交媒体上出现了一大批“空谈专家”，关于心理学的信息也越来越难辨真伪。美国心理治疗师乔·努奇在这本书里大胆开麦，他从心理健康、心理治疗、精神疾病诊断、创伤疗愈、人际关系等七个方面入手，结合真实案例和心理学实验，拆解了40个在网络上病毒式传播的心理健康认知误区。在他看来...
+                </p>
+              </div>
+            </div>
+          </li>
+    </ul>
+    <ul class="list-col list-col5 list-express slide-item">
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39020656/?icn=index-latestbook-subject" title="赤道人间">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35684266.jpg" alt="赤道人间">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39020656/?icn=index-latestbook-subject" title="赤道人间：与援非医疗队共度370天">赤道人间：与援非医疗队共度370天</a>
+              </div>
+              <div class="author">
+                陆西
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  赤道人间：与援非医疗队共度370天
+                </h4>
+                <p>
+                  <span class="author">
+                    陆西
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    北京联合出版公司
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  摇摇欲坠的医疗系统
+难以弥合的文化错位
+身后是踌躇满志的中国医生，
+身前是毫无章法的当地规则，
+她是唯一的连接者。
+————————
+✨【内容简介】
+这是一部以女性翻译视角切入的援非纪实作品。2024至2025年，作者陆西随中国第24批援乌医疗队驻守乌干达，度过370个 日夜。她不是医生，却站在手术室、诊室与谈判桌之间，成为中国医生与当地规则之间唯一的连接者。她记...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38645415/?icn=index-latestbook-subject" title="跨区域">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35669198.jpg" alt="跨区域">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38645415/?icn=index-latestbook-subject" title="跨区域：一部全球化的文学史">跨区域：一部全球化的文学史</a>
+              </div>
+              <div class="author">
+                [德] 奥特玛·埃特
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  跨区域：一部全球化的文学史
+                </h4>
+                <p>
+                  <span class="author">
+                    [德] 奥特玛·埃特
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    南京大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  # 聚焦动荡时代人类生存的根本问题
+# 以文学作为方法，探索人类该如何在这个星球上和平共处
+【图书简介】
+奥特玛·埃特是欧洲文学研究界罕见的学术明星，其学术成就横跨拉美文学、欧洲文学和跨区域研究等多个领域。本书是其跨区域研究的代表性著作，挑战传统的国界和地理限制，审视全球化和文学之间的深层关联，探讨文学作品如何反映全球化带来的社会、文化、经济和政治...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38651061/?icn=index-latestbook-subject" title="都是普鲁斯特的错">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35680807.jpg" alt="都是普鲁斯特的错">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38651061/?icn=index-latestbook-subject" title="都是普鲁斯特的错">都是普鲁斯特的错</a>
+              </div>
+              <div class="author">
+                [意] 路易吉·马莱巴
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  都是普鲁斯特的错
+                </h4>
+                <p>
+                  <span class="author">
+                    [意] 路易吉·马莱巴
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    人民文学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  《都是普鲁斯特的错》一书出版于1988年，收录了路易吉•马莱巴的二十八个短篇小说。在这些故事里，马莱巴借助梦境、臆想和幻觉，用滑稽幽默的语言，寄寓意于荒诞之中，营造出一个迷乱、虚幻和现实交织的世界，在令人哑然失笑的同时，也感悟到身处物欲横流的现代社会中的无奈、失意与惶惑。
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39041664/?icn=index-latestbook-subject" title="北洋县官">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35697137.jpg" alt="北洋县官">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39041664/?icn=index-latestbook-subject" title="北洋县官：1912—1928年的县知事群像">北洋县官：1912—1928年的县知事群像</a>
+              </div>
+              <div class="author">
+                杜佩红
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  北洋县官：1912—1928年的县知事群像
+                </h4>
+                <p>
+                  <span class="author">
+                    杜佩红
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    江苏人民出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  1912—1928年，北洋政权更迭如走马灯，县官们的命运随之沉浮：有人留任，有人逃亡；有人腾达，有人落魄。本书借助大量人事统计与原始文献，还原了这些北洋县官的本来面貌——他们从何而来？权力几何？任期多长？因何而去？时代的变革，制度与现实的落差，尽在县官的宦途起落里徐徐展露。全书基于扎实史料，不做空泛议论，呈现出真实的北洋基层官场，为理解近代中国...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39019798/?icn=index-latestbook-subject" title="寻宋">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35703054.jpg" alt="寻宋">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39019798/?icn=index-latestbook-subject" title="寻宋：读史访古十万里">寻宋：读史访古十万里</a>
+              </div>
+              <div class="author">
+                吴铮强
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  寻宋：读史访古十万里
+                </h4>
+                <p>
+                  <span class="author">
+                    吴铮强
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10-30
+                  </span>
+                  /
+                  <span class="publisher">
+                    重庆出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本书是浙江大学历史学教授吴铮强撰写的宋代历史考察著作。作者根据宋史中人物、事件、制度、职官等线索，寻访宋代遗存，通过实地走访封丘陈桥驿、太原晋祠、延安嘉岭山等20余处历史遗迹，结合碑刻、建筑、文物等物质遗存与地方文献，探索突破传统士大夫书写框架的宋史叙述新路径。
+作者历时多年完成数十次专题考察，行程覆盖全国十余省份，在晋祠宋代铁人、赣州古城...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38589692/?icn=index-latestbook-subject" title="赌徒">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35636993.jpg" alt="赌徒">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38589692/?icn=index-latestbook-subject" title="赌徒">赌徒</a>
+              </div>
+              <div class="author">
+                [俄]陀思妥耶夫斯基
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  赌徒
+                </h4>
+                <p>
+                  <span class="author">
+                    [俄]陀思妥耶夫斯基
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11-1
+                  </span>
+                  /
+                  <span class="publisher">
+                    文汇出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  在命运的赌桌前，每个人都押上了自己的灵魂。
+有人等待一场遗产继承，有人押注一段婚姻，有人企图用奢靡换取尊严，年轻的家庭教师阿列克谢则走上轮盘赌桌，试图以一次豪赌改变命运。他深爱将军的继女波琳娜，却始终无法摆脱身份与金钱带来的隔阂。他在轮盘赌桌前体验到财富暴涨的狂喜，也一步步陷入无法自拔的迷狂……
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38676351/?icn=index-latestbook-subject" title="深空探测小史">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35688970.jpg" alt="深空探测小史">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38676351/?icn=index-latestbook-subject" title="深空探测小史：一部未完待续的人类“走出地球”奋斗史">深空探测小史：一部未完待续的人类“走出地球”奋斗史</a>
+              </div>
+              <div class="author">
+                [美] 凯莱布·沙夫
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  深空探测小史：一部未完待续的人类“走出地球”奋斗史
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 凯莱布·沙夫
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    中信出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ★中国科学院国家天文台研究员苟利军，NASA前航天员迈克·马西米诺、《第一性原理》作者马库斯·乔恩倾情赞誉
+★回顾人类如何用近百年的时间抵达太空，追问生命在近40亿年的进化后为何注定要离开地球，展望生命在太空“播散”的未来。人类正在成为第一批尝试离开地球的生命，但这一次，我们不再是“发现”新世界，而是“创造”新世界。
+★翻开本书，你会看到——
+◇阿...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38618806/?icn=index-latestbook-subject" title="陆上行舟">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35667630.jpg" alt="陆上行舟">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38618806/?icn=index-latestbook-subject" title="陆上行舟：穿越拉美毒品世界">陆上行舟：穿越拉美毒品世界</a>
+              </div>
+              <div class="author">
+                刘骁骞
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  陆上行舟：穿越拉美毒品世界
+                </h4>
+                <p>
+                  <span class="author">
+                    刘骁骞
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    湖南文艺出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ※ 资深驻外记者刘骁骞豆瓣8.6分高口碑非虚构代表作
+※ 沉淀十年全新修订，新增长篇后记
+※ 提名“2020书业年度评选”年度社科类图书
+■ 一个中国记者的拉美冒险，以生命抵达真相现场。
+驻外记者刘骁骞在巴西生活近十年，深入毒品网络腹地，亲历贫民窟、枪支黑市与缉毒现场。他探访可卡因加工窝点、暗访枪支黑市、随军警进入贫民窟清剿、跟着凶案调查警探值夜班、勇闯毒品...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38553880/?icn=index-latestbook-subject" title="布考斯基传">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35635584.jpg" alt="布考斯基传">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38553880/?icn=index-latestbook-subject" title="布考斯基传：锁在疯狂生活怀中">布考斯基传：锁在疯狂生活怀中</a>
+              </div>
+              <div class="author">
+                [英] 霍华德·索内斯
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  布考斯基传：锁在疯狂生活怀中
+                </h4>
+                <p>
+                  <span class="author">
+                    [英] 霍华德·索内斯
+                  </span>
+                  /
+                  <span class="year">
+                    2026-9
+                  </span>
+                  /
+                  <span class="publisher">
+                    广西师范大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  📮从大萧条到上世纪末，从“邮差”到“桂冠诗人”
+🕶️以详尽资料再现酷老头布考斯基的一生
+🗽触摸美国现代文化史的多面风景
+【内容简介】
+美国作家查尔斯·布考斯基以酒精为底色写作诗歌和小说，赢得了许多狂热的读者和现代经典作家的地位，其主要作品有《爱是地狱冥犬》《邮差》等。本书详尽叙述了布考斯基的生平与文学创作，从现场的视角发掘了这位传奇作家的奇妙人生...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/37502399/?icn=index-latestbook-subject" title="汉画像的世界">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35725489.jpg" alt="汉画像的世界">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/37502399/?icn=index-latestbook-subject" title="汉画像的世界：图像与谶纬美学">汉画像的世界：图像与谶纬美学</a>
+              </div>
+              <div class="author">
+                朱存明 等
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  汉画像的世界：图像与谶纬美学
+                </h4>
+                <p>
+                  <span class="author">
+                    朱存明 等
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    商务印书馆
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ※ 走进汉画像的世界，解密汉画像的谶纬美学特征
+本书是关于汉代谶纬的图像美学问题的专题研究。谶纬的审美特征体现在它的形象性、理想性、祥瑞性上。本书借助美术考古学、艺术人类学、艺术美学、视觉文化理论等理论与方法，对中国古老的谶纬观进行了新的阐释。利用多重证据法，解读谶纬中的图像与文字表现的意义世界。采用“知识考古学”的方法，先对搜集的资料进行...
+                </p>
+              </div>
+            </div>
+          </li>
+    </ul>
+    <ul class="list-col list-col5 list-express slide-item">
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38615078/?icn=index-latestbook-subject" title="越界">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35630172.jpg" alt="越界">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38615078/?icn=index-latestbook-subject" title="越界">越界</a>
+              </div>
+              <div class="author">
+                [爱尔兰]路易丝·肯尼迪
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  越界
+                </h4>
+                <p>
+                  <span class="author">
+                    [爱尔兰]路易丝·肯尼迪
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    中信出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  “我们完蛋了，
+除此之外一切都好。”
+***
+贝尔法斯特近郊，人们起床，前往工作、学校、教堂、酒吧，背景音是不断传来的暴力新闻：又一枚炸弹爆炸，又一个人被杀。24岁的库什拉就在镇上过着看似平静的生活，白天在教区学校上课，晚上则在家里的酒吧帮忙。某天在酒吧里，她遇到了律师迈克尔，那些她自以为永不会触碰的界线无意间就被越了过去——一段禁忌关系随之萌生。
+...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/37470541/?icn=index-latestbook-subject" title="威尼斯的石头">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35690644.jpg" alt="威尼斯的石头">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/37470541/?icn=index-latestbook-subject" title="威尼斯的石头：基础，大海的故事，衰落">威尼斯的石头：基础，大海的故事，衰落</a>
+              </div>
+              <div class="author">
+                [英] 约翰·罗斯金
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  威尼斯的石头：基础，大海的故事，衰落
+                </h4>
+                <p>
+                  <span class="author">
+                    [英] 约翰·罗斯金
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    上海三联书店
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本书是19世纪英国著名艺术评论家罗斯金的代表作，也是艺术史、建筑研究史上的经典著作。罗斯金以近百万字、百余张手绘图稿，系统而深入地研究了世界上最具魅力的城市之一——威尼斯的建筑，内容涉及建筑原理、美学理念、艺术风格的流变，以及工匠的精神状态和工作伦理对于建筑的影响等，并结合历史、文化、社会、政治等因素就这些建筑风格的演变做出了深刻的反思性...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/37231916/?icn=index-latestbook-subject" title="孔子与中国之道">
+                <img src="https://img2.doubanio.com/view/subject/s/public/s35646361.jpg" alt="孔子与中国之道">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/37231916/?icn=index-latestbook-subject" title="孔子与中国之道">孔子与中国之道</a>
+              </div>
+              <div class="author">
+                [美] 顾立雅
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  孔子与中国之道
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 顾立雅
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    重庆出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本书是一部全方位展现真实孔子及其思想的传记作品。作者对记载孔子的各类文献进行了细致考据，结合孔子所处的时代背景，从教育家、学者、哲学家、改革者等多个维度，系统呈现孔子的思想内核；更以深入的心理分析，从“人 的视角还原孔子作为凡人的喜怒哀乐。
+顾立雅细致考证了孔子及其思想被 “神化” 的完整历程：先秦时期，墨家、法家、道家思想如何逐步渗入儒家学说...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38592511/?icn=index-latestbook-subject" title="没有男人的艺术史">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35675314.jpg" alt="没有男人的艺术史">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38592511/?icn=index-latestbook-subject" title="没有男人的艺术史">没有男人的艺术史</a>
+              </div>
+              <div class="author">
+                [英] 凯蒂·赫塞尔
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  没有男人的艺术史
+                </h4>
+                <p>
+                  <span class="author">
+                    [英] 凯蒂·赫塞尔
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    北京日报出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本书是世界艺术史领域的颠覆之作，旨在纠正艺术史中长期存在的性别失衡，揭开被遮蔽的“另一半”。本书作为女性艺术通史著作，深入挖掘了从16世纪文艺复兴至当下的女性艺术发展史，收录170余位被忽略的女艺术家及300多件经典作品，涵盖绘画、雕塑、摄影、行为艺术等多个领域。
+本书立足女性视角，呈现传统艺术史著作忽略的“另一半”，包括文艺复兴时期成功的画家索...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39000303/?icn=index-latestbook-subject" title="未失之物的经济学">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35672456.jpg" alt="未失之物的经济学">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39000303/?icn=index-latestbook-subject" title="未失之物的经济学">未失之物的经济学</a>
+              </div>
+              <div class="author">
+                [加] 安妮·卡森
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  未失之物的经济学
+                </h4>
+                <p>
+                  <span class="author">
+                    [加] 安妮·卡森
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    四川人民出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  🌟 2026诺贝尔文学奖得主代表性诗学散文
+🌟 穿越两千年的诗歌对话：古希腊诗人西莫尼德斯 × 犹太诗人保罗·策兰
+🌟 在语言的损失中寻找未曾失去之物，在词语泛滥的时代重新探讨语言的价值
+……………………
+一个词语的价值是什么？当它被言说、被铭记、被遗忘、被交易时，我们究竟失去了什么，又获得了什么？
+在《未失之物的经济学》中，安妮·卡森将古希腊诗人西莫尼德斯...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38686545/?icn=index-latestbook-subject" title="美味的毒药">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35674524.jpg" alt="美味的毒药">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38686545/?icn=index-latestbook-subject" title="美味的毒药">美味的毒药</a>
+              </div>
+              <div class="author">
+                [美]诺亚·怀特曼
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  美味的毒药
+                </h4>
+                <p>
+                  <span class="author">
+                    [美]诺亚·怀特曼
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    湖南文艺出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  从香料到恶习讲述大自然毒素的故事
+《自然》杂志、诺奖得主詹妮弗·杜德娜等盛赞的自然历史类科普书
+《纽约时报》《新科学人》《科学美国人》《科克斯书评》《出版商周刊》推荐
+——————————————————————————————————
+🌶️编辑推荐：
+咖啡、辣椒、致幻蘑菇——这些让人上瘾的东西，原本都是植物和真菌的武器。进化生物学家诺亚·怀特曼追...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38649814/?icn=index-latestbook-subject" title="一个人的地球派对">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35678954.jpg" alt="一个人的地球派对">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38649814/?icn=index-latestbook-subject" title="一个人的地球派对">一个人的地球派对</a>
+              </div>
+              <div class="author">
+                徐雯
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  一个人的地球派对
+                </h4>
+                <p>
+                  <span class="author">
+                    徐雯
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    文汇出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  “我将时间视为唯一拥有之物，而不是生与死的过渡。”
+·
+◎内容简介
+一个人，没有固定工作、固定居所，没有温饱以外的钱，没有社交，全部家当只有两个背包，一个20L的挂在胸前，一个68L的背在身后——从27岁到35岁，徐雯就这样在旅途上过了八年。
+一年四季在“T恤+卫衣+冲锋衣+羽绒服”的组合中做加减法；发明出了“方便面煮粥”这种大型碳水炸弹；睡过两百家青旅，...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38423926/?icn=index-latestbook-subject" title="京都动画纵火案">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35694570.jpg" alt="京都动画纵火案">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38423926/?icn=index-latestbook-subject" title="京都动画纵火案">京都动画纵火案</a>
+              </div>
+              <div class="author">
+                日本《朝日新闻》采访组
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  京都动画纵火案
+                </h4>
+                <p>
+                  <span class="author">
+                    日本《朝日新闻》采访组
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    中信出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  2019年7月，位于京都市伏见区的京都动画第一工作室发生纵火杀人事件。这起致36人死亡、32人受伤的恐怖袭击事件为什么会发生？本书通过证词及独立访谈，对被告青叶真司所犯的案件事实进行了调查，并提供了学者和社会活动家的视角，为如何防止此类恶行案件发生提供了一种学理方向。
+═══════════════════════════════════
+轰动世界...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38615559/?icn=index-latestbook-subject" title="请勿打扰">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35669519.jpg" alt="请勿打扰">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38615559/?icn=index-latestbook-subject" title="请勿打扰：日常生活中的声音控制">请勿打扰：日常生活中的声音控制</a>
+              </div>
+              <div class="author">
+                [美] 麦克·哈古德
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  请勿打扰：日常生活中的声音控制
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 麦克·哈古德
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    东方出版中心
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  通勤路上，戴上降噪耳机，便能把地铁的轰鸣挡在耳外；办公室里，点开音乐软件，耳边的旋律足以覆盖同事的交谈；深夜难眠，打开白噪声应用，让连绵的雨声压低脑海中挥之不去的杂音……现代生活中，我们一次次借助声音技术为自己划出一小块“不被打扰”的空间，我们也越来越擅长营造属于自己的静谧时刻。
+《请勿打扰：日常生活中的声音控制》追踪人们如何用声音制造安静...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38522388/?icn=index-latestbook-subject" title="何以近代">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35642992.jpg" alt="何以近代">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38522388/?icn=index-latestbook-subject" title="何以近代：概念史视野下的千年变局">何以近代：概念史视野下的千年变局</a>
+              </div>
+              <div class="author">
+                李恭忠
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  何以近代：概念史视野下的千年变局
+                </h4>
+                <p>
+                  <span class="author">
+                    李恭忠
+                  </span>
+                  /
+                  <span class="year">
+                    2026-9
+                  </span>
+                  /
+                  <span class="publisher">
+                    上海人民出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本书以概念史方法为核心，通过关键概念（如“变局”“共和”“民族”等）的生成与演变，探讨近代中国文明转型的深层逻辑。全书采用跨学科视角，结合思想史、社会史、文化史等，聚焦知识体系、话语体系的生成与变革，围绕“何以近代”“何以体系”“何以中国”等核心问题，分析文化变革与知识体系的互动。
+书中以“社会”“民族”“历史”等概念为切入点，探讨近代中国...
+                </p>
+              </div>
+            </div>
+          </li>
+    </ul>
+    <ul class="list-col list-col5 list-express slide-item">
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38238934/?icn=index-latestbook-subject" title="某种物质的爱">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35675313.jpg" alt="某种物质的爱">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38238934/?icn=index-latestbook-subject" title="某种物质的爱">某种物质的爱</a>
+              </div>
+              <div class="author">
+                [韩] 千先兰
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  某种物质的爱
+                </h4>
+                <p>
+                  <span class="author">
+                    [韩] 千先兰
+                  </span>
+                  /
+                  <span class="year">
+                    2026-11
+                  </span>
+                  /
+                  <span class="publisher">
+                    广西师范大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  我爱的人，决定了我的性别？
+好莱坞与国际出版巨头同时看中，“韩国文学之未来”千先兰短篇代表作简中首版。
+首刷限定“星球之雨”圆点贴💧
+——————————————————————————
+【内容简介】
+YES24科幻榜连续霸榜50周，一种接近体温的书写。
+我们终其一生，都像彼此的外星人，
+在无法互译的世界里，小心交换情感。
+“阅读千先兰的小说，就像潜入大海深...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38553964/?icn=index-latestbook-subject" title="欧亚用兵之道">
+                <img src="https://img2.doubanio.com/view/subject/s/public/s35688121.jpg" alt="欧亚用兵之道">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38553964/?icn=index-latestbook-subject" title="欧亚用兵之道：7世纪隋唐王朝和拜占庭的军事实践">欧亚用兵之道：7世纪隋唐王朝和拜占庭的军事实践</a>
+              </div>
+              <div class="author">
+                [美] 葛德威
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  欧亚用兵之道：7世纪隋唐王朝和拜占庭的军事实践
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 葛德威
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    社会科学文献出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  传统观点认为，简单明了的“西方战争之道”与以谋略及迂回为特征的“东方用兵之道”泾渭分明。然而，葛德威揭示，7世纪隋唐王朝和拜占庭帝国的军事实践在武器、战术、后勤、战役组织、军事制度乃至宏观战略等方面有诸多相似之处。葛德威并未忽视隋唐王朝与拜占庭帝国间的诸多差异，但同时突出了两者在组织结构、战术部署——尤其是对战争采取极为谨慎的态度——等方...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38589755/?icn=index-latestbook-subject" title="自由交流">
+                <img src="https://img2.doubanio.com/view/subject/s/public/s35676301.jpg" alt="自由交流">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38589755/?icn=index-latestbook-subject" title="自由交流：布尔迪厄对话哈克">自由交流：布尔迪厄对话哈克</a>
+              </div>
+              <div class="author">
+                [法] 皮埃尔·布尔迪厄&nbsp;/&nbsp;[美] 汉斯·哈克
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  自由交流：布尔迪厄对话哈克
+                </h4>
+                <p>
+                  <span class="author">
+                    [法] 皮埃尔·布尔迪厄&nbsp;/&nbsp;[美] 汉斯·哈克
+                  </span>
+                  /
+                  <span class="year">
+                    2026-12
+                  </span>
+                  /
+                  <span class="publisher">
+                    南京大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  【编辑推荐】
+★资本时代，谁在定义艺术，谁在驯化思想？自主与批判如何可能？
+★布尔迪厄与哈克深度对谈重磅来袭，社会学与当代艺术的跨学科交锋，理解西方文化艺术与权力的必备读本。
+★资本×权力×媒体×舆论×创作
+★写给每一个追求独立思考的当代人。
+★一位是法国社会学大师，一位是直面企业权力与政治审查的当代艺术家，两人共同撕开艺术“自由”的表象。
+★一场横...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38552193/?icn=index-latestbook-subject" title="世界诞生之日">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35630176.jpg" alt="世界诞生之日">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38552193/?icn=index-latestbook-subject" title="世界诞生之日">世界诞生之日</a>
+              </div>
+              <div class="author">
+                [美] 厄休拉·勒古恩
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  世界诞生之日
+                </h4>
+                <p>
+                  <span class="author">
+                    [美] 厄休拉·勒古恩
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    北京联合出版公司
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  当性别、婚姻与所知的一切不同以往，
+我们还能否选择爱与自由？
+《世界诞生之日》为美国著名科幻作家厄休拉·勒古恩晚年重要的个人精选集，收录八则异星纪事。勒古恩在书中深入她一贯的科幻设定，开启浩瀚宇宙的宏大叙事，八个故事，是八次对人性的深度探查。
+在这里，性别可以流动，婚姻由四个人组成，男性被物化，女性掌控绝对权力。勒古恩以其标志性的想象力与深入洞...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38521378/?icn=index-latestbook-subject" title="志怪">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35669939.jpg" alt="志怪">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38521378/?icn=index-latestbook-subject" title="志怪：六朝志怪小说的诞生与发展">志怪：六朝志怪小说的诞生与发展</a>
+              </div>
+              <div class="author">
+                [日] 佐野诚子
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  志怪：六朝志怪小说的诞生与发展
+                </h4>
+                <p>
+                  <span class="author">
+                    [日] 佐野诚子
+                  </span>
+                  /
+                  <span class="year">
+                    2026-8
+                  </span>
+                  /
+                  <span class="publisher">
+                    上海古籍出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  编辑推荐：
+★ 一部六朝志怪的“变迁史”——从“子不语怪力乱神”的儒家传统出发，追问志怪为何被书写、为何最初被视作史书，又如何在唐代脱离史部、汇入中国“小说”史。
+★ 六朝志怪研究者佐野诚子在小南一郎等前辈学者的延长线上，首次系统论述志怪的诞生、发展。
+★ 细致解读《搜神记》《异苑》《冥祥记》等志怪文本，以“史书与六朝志怪的诞生”与“佛教志怪”为两...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38617182/?icn=index-latestbook-subject" title="生于女人">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35609118.jpg" alt="生于女人">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38617182/?icn=index-latestbook-subject" title="生于女人：母亲身份作为经验与规制">生于女人：母亲身份作为经验与规制</a>
+              </div>
+              <div class="author">
+                [美]艾德里安·里奇
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  生于女人：母亲身份作为经验与规制
+                </h4>
+                <p>
+                  <span class="author">
+                    [美]艾德里安·里奇
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10-1
+                  </span>
+                  /
+                  <span class="publisher">
+                    人民文学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  《生于女人：母亲身份作为经验与规制》是美国著名诗人、散文家、女权主义思想家艾德里安·里奇深具影响力的理论著作，20世纪第二波女性主义浪潮的奠基性文本。里奇从历史学、人类学、精神分析、文学等角度出发，结合自己作为女性、诗人、女性主义者和母亲的经历，对母亲身份（motherhood）背后的社会制度和观念制度进行了一次极具开创性意义的系统审视和梳理，既勾...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39001999/?icn=index-latestbook-subject" title="我在电诈园区当卧底">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35690944.jpg" alt="我在电诈园区当卧底">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39001999/?icn=index-latestbook-subject" title="我在电诈园区当卧底">我在电诈园区当卧底</a>
+              </div>
+              <div class="author">
+                没药花园
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  我在电诈园区当卧底
+                </h4>
+                <p>
+                  <span class="author">
+                    没药花园
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    民主与建设出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  ◎ 国内首部柬埔寨电诈园区逃生纪实
+◎ 电诈园区生死100天，我如何逃出生天？
+◎ 百万博主“没药花园”深度参与救助，多位受害者及被困者口述
+◎ 从被骗、被困、卧底到脱险的“猪仔”100天逃生记
+◎ 每个“杀猪盘” = 量身定制假人设 + “狗推”全员上阵 + 成套话术语库
+◎ 揭秘电诈园区“猪仔”到“狗推”驯化实录：拉手、聊手、盘哥、网管……
+◎ 拆解跨境“杀猪盘”全过程：...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38672682/?icn=index-latestbook-subject" title="浮生若梦：沈复和他的美学世界">
+                <img src="https://img3.doubanio.com/view/subject/s/public/s35627230.jpg" alt="浮生若梦：沈复和他的美学世界">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38672682/?icn=index-latestbook-subject" title="浮生若梦：沈复和他的美学世界：沈复和他的美学世界">浮生若梦：沈复和他的美学世界：沈复和他的美学世界</a>
+              </div>
+              <div class="author">
+                刘晗
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  浮生若梦：沈复和他的美学世界：沈复和他的美学世界
+                </h4>
+                <p>
+                  <span class="author">
+                    刘晗
+                  </span>
+                  /
+                  <span class="year">
+                    2026-9
+                  </span>
+                  /
+                  <span class="publisher">
+                    广西师范大学出版社
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  1.一部描绘沈复及其美学世界的文化随笔，围绕《浮生六记》一书，系统梳理沈复的人生轨迹、情感婚姻和生活美学。
+2.聚焦清代文人的日常生活图景，从饮食闲情、日用雅趣、文人雅集、山水游历等方面，细致解读插花、造园等中式传统美学，展现《浮生六记》这一雅致生活范本跨越百年的治愈力量。
+3.勾勒沈复的人生轨迹，展现其坚守诗意、苦中作乐的人生态度。从其出身幕僚之...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/38521453/?icn=index-latestbook-subject" title="清史">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35704176.jpg" alt="清史">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/38521453/?icn=index-latestbook-subject" title="清史">清史</a>
+              </div>
+              <div class="author">
+                阎崇年
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  清史
+                </h4>
+                <p>
+                  <span class="author">
+                    阎崇年
+                  </span>
+                  /
+                  <span class="year">
+                    2026-12
+                  </span>
+                  /
+                  <span class="publisher">
+                    生活·读书·新知三联书店
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  我国自一九四九年以来，出版了多部清史著作，或体量过于庞大，或文字甚为简略，或著于多人之手，或出于仓促之作，读者缺少一部个人撰写、贯穿全清一代、兼具学术性与可读性、字数适当的《清史》。阎崇年先生撰著《清史》的起意是在二○○四年，中经二十年的思考与准备，著者在《阎崇年文集》（二十六卷）出版后，才动笔始撰《清史》。阎先生以九旬高龄，夜以继日，寒...
+                </p>
+              </div>
+            </div>
+          </li>
+          
+  
+          <li>
+            <div class="cover">
+              <a href="https://book.douban.com/subject/39011559/?icn=index-latestbook-subject" title="中国县级党政体制研究">
+                <img src="https://img9.doubanio.com/view/subject/s/public/s35676544.jpg" alt="中国县级党政体制研究">
+              </a>
+            </div>
+            <div class="info">
+              <div class="title">
+                <a href="https://book.douban.com/subject/39011559/?icn=index-latestbook-subject" title="中国县级党政体制研究">中国县级党政体制研究</a>
+              </div>
+              <div class="author">
+                盛差偲
+              </div>
+              <div class="more-meta">
+                <h4 class="more-meta-title">
+                  中国县级党政体制研究
+                </h4>
+                <p>
+                  <span class="author">
+                    盛差偲
+                  </span>
+                  /
+                  <span class="year">
+                    2026-10
+                  </span>
+                  /
+                  <span class="publisher">
+                    三联书店（香港）有限公司
+                  </span>
+                </p>
+                <p class="abstract">
+                  
+                  本書聚焦於1949-1966年這一體制奠基的關鍵時期，深度剖析中國縣級黨政體制的運行邏輯與嬗變。作者立足於縣委常委會會議記錄等一手核心史料，生動再現了縣級黨政機的構成、縣委的決策經過、縣委對同級政府的領導機制、黨管幹部的縣域實踐，以及“文山會海”下，縣級幹部如何靈活落實上級指示。
+                </p>
+              </div>
+            </div>
+          </li>
+    </ul>
+
+        </div>
+      </div>
+      <div class="slide-controls">
+        <div class="slide-btns">
+          <a href="#" class="prev">&#8249;</a>
+        </div>
+        <ol class="slide-dots">
+          <li><a data-index="1" href="#"></a></li>
+          <li><a data-index="1" href="#"></a></li>
+          <li><a data-index="1" href="#"></a></li>
+          <li><a data-index="1" href="#"></a></li>
+          <li><a data-index="1" href="#"></a></li>
+        </ol>
+        <div class="slide-btns">
+          <a href="#" class="next">&#8250;</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  
+  
+  <div class="section books-activities">
+    <div class="hd">
+      <h2 class="">
+        <span class="title">读书活动</span>
+        <div class="tags">
+            <span class="item active"
+              >全部</span>
+            <span class="item "
+                data-kind="0"
+              >读书专题</span>
+            <span class="item "
+                data-kind="1"
+              >直播活动</span>
+            <span class="item "
+                data-kind="2"
+              >名家问答</span>
+            <span class="item "
+                data-kind="3"
+              >共读交流</span>
+            <span class="item "
+                data-kind="4"
+              >鉴书团</span>
+        </div>
+        <span class="link-more">
+          <a href="/activities?kind=None" target=_blank>更多»</a>
+        </span>
+      </h2>
+    </div>
+    <div class="bd">
+      <div class="carousel">
+        <div class="slide-list">
+          
+    <div class="slide-item">
+      <ul class="list-col list-activities">
+            <li>
+              
+  
+  <a href=https://www.douban.com/group/topic/505209481/?_spm_id=MjM0MDA4MTM&amp;_dtcc=1&amp;_i=4277391-uV5aAo
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img3.doubanio.com/mpic/book-activity-3d95ef1d7ecf4098956aa156a045eb72');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #7f6634 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          福柯的另一面：福柯诞辰百年纪念对谈｜董树宝×姜宇辉×王晨晨
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            直播活动
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-11-19</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+            <li>
+              
+  
+  <a href=https://www.douban.com/doubanapp/dispatch?uri=%2Ftopic%2F504064343%3F_spm_id%3DNjY4MzI1NzE&amp;_i=9332944085b8572&amp;dt_dapp=1
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img9.doubanio.com/mpic/book-activity-72794540941b421e94e85c22ba73fa76');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #686c7f 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          德国作家燕妮·埃彭贝克首答豆友问
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            名家问答
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-10-30 - 11-03</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+      </ul>
+    </div>
+    <div class="slide-item">
+      <ul class="list-col list-activities">
+            <li>
+              
+  
+  <a href=https://m.douban.com/page2/tOL064PqkDC3hN1?fullscreen=1
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img2.doubanio.com/mpic/book-activity-781fdc066730496abe7df2eb1b976511');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #7f6344 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          加拿大诗人安妮·卡森获诺贝尔文学奖
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            读书专题
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-10-08 - 10-12</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+            <li>
+              
+  
+  <a href=https://www.douban.com/group/topic/499854883/?_spm_id=MjIzMTA5Nzk0&amp;_i=9458335-uV5aAo,9972036-uV5aAo
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img2.doubanio.com/mpic/book-activity-42e25628bd844e028d6f7ad41dcb57d1');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #3f444c 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          人的语言没有开关：安妮·卡森最幽深的作品《夜》｜李骄阳×包慧怡×杨全强
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            直播活动
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-22</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+      </ul>
+    </div>
+    <div class="slide-item">
+      <ul class="list-col list-activities">
+            <li>
+              
+  
+  <a href=https://m.douban.com/page2/KlRONuSkfqa70Uj?fullscreen=1
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img3.doubanio.com/mpic/book-activity-087f13e45f2b4d58a4e44a2aee27377b');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #7f5526 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          黄昏朝里倾听｜第四届豆瓣读书诗歌节暨里尔克逝世百年纪念
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            读书专题
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-16 - 09-30</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+            <li>
+              
+  
+  <a href=https://www.douban.com/group/topic/500039320/?_spm_id=MTEzODk0NDA5&amp;_i=9627660-uV5aAo,9631698-uV5aAo
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img2.doubanio.com/mpic/book-activity-20494caafc63479e97ba8b4d956ffb81');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #7f7d7a 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          他山之石——语言、翻译与诗的发生｜西川×柯夏智×管力
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            直播活动
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-19</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+      </ul>
+    </div>
+    <div class="slide-item">
+      <ul class="list-col list-activities">
+            <li>
+              
+  
+  <a href=https://www.douban.com/group/topic/499330842/?_spm_id=NDQyMjc1OQ&amp;_i=88483572-TiX-V,9619593-uV5aAo
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img2.doubanio.com/mpic/book-activity-48389d78d5864c58974ab5c973a2c361');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #44484c 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          诗从何处起——里尔克的诗和他的世界｜张定浩×沈冲×韩继坤
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            直播活动
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-20</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+            <li>
+              
+  
+  <a href=https://www.douban.com/group/topic/499231864/?_spm_id=NDMzNjU5NTk#sep&amp;_i=87510852-TiX-V
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img3.doubanio.com/view/subject/m/public/s35341752.jpg');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, rgba(0, 0, 0, 1) 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          你是为这个地方而来｜《座头鲸来到香港》线上共读会
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            共读交流
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-16 - 09-23</time>
+
+          </span>
+        </div>
+      </div>
+        <div class="book-activity-subject">
+          <img src="https://img3.doubanio.com/view/subject/m/public/s35341752.jpg" alt=你是为这个地方而来｜《座头鲸来到香港》线上共读会>
+        </div>
+    </div>
+  </a>
+
+            </li>
+      </ul>
+    </div>
+    <div class="slide-item">
+      <ul class="list-col list-activities">
+            <li>
+              
+  
+  <a href=https://www.douban.com/group/topic/498967818/?_spm_id=NDMzNjU5NTk&amp;_i=84923882-TiX-V,84930292-TiX-V
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img9.doubanio.com/view/subject/m/public/s35538425.jpg');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #384c42 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          与万物同歌｜《草叶集》线上共读会
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            共读交流
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-24 - 09-30</time>
+
+          </span>
+        </div>
+      </div>
+        <div class="book-activity-subject">
+          <img src="https://img9.doubanio.com/view/subject/m/public/s35538425.jpg" alt=与万物同歌｜《草叶集》线上共读会>
+        </div>
+    </div>
+  </a>
+
+            </li>
+            <li>
+              
+  
+  <a href=https://www.douban.com/topic/498696632/?_spm_id=NjY4MzI1NzE&amp;_dtcc=1&amp;_i=82307842-TiX-V,84324302-TiX-V
+    target="_blank"
+    class="book-activity"
+    style="background-image: url('https://img3.doubanio.com/mpic/book-activity-1e6383ca05134e298081a3ea6898ce7a');background-size: cover;background-position: center;">
+      <i class="book-activity-mask" style="background-image: linear-gradient(135deg, #7f6474 0%, rgba(255, 255, 255, 0) 100%)"></i>
+    <div class="book-activity-main">
+      <div class="book-activity-info">
+        <p class="book-activity-title">
+          当小说家回望历史｜燕妮·埃彭贝克×童末×潘文捷
+        </p>
+        <div class="book-activity-ft">
+          <span class="book-activity-label">
+            直播活动
+          </span>
+          <span class="book-activity-time">
+            
+  
+      <time>2026-09-10</time>
+
+          </span>
+        </div>
+      </div>
+    </div>
+  </a>
+
+            </li>
+      </ul>
+    </div>
+
+        </div>
+      </div>
+      <div class="slide-controls">
+        <div class="slide-btns">
+          <a href="#" class="prev">&#8249;</a>
+        </div>
+        <ol class="slide-dots">
+            <li><a data-index="1" href="#" class=""></a></li>
+            <li><a data-index="1" href="#" class=""></a></li>
+            <li><a data-index="1" href="#" class=""></a></li>
+            <li><a data-index="1" href="#" class=""></a></li>
+            <li><a data-index="1" href="#" class=""></a></li>
+        </ol>
+        <div class="slide-btns">
+          <a href="#" class="next">&#8250;</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- douban ad begin -->
+  <div id="dale_book_home_left_top" class="ad-placeholder" style="margin:-30px 0 30px;"></div>
+  <!-- douban app end -->
+
+  
+    
+
+  <div class="section popular-books">
+    <div class="hd">
+      <h2>
+        <span>每月热门图书榜</span>
+        <span class="tags">
+          <span class="link-more">
+            <a href="/chart?subcat=all&icn=index-topchart-popular">全部</a>
+          </span>
+          <span class="link-more">
+            <a href="/chart?subcat=literary&icn=index-topchart-popular">文学</a>
+          </span>
+          <span class="link-more">
+            <a href="/chart?subcat=novel&icn=index-topchart-popular">小说</a>
+          </span>
+          <span class="link-more">
+            <a href="/chart?subcat=history&icn=index-topchart-popular">历史文化</a>
+          </span>
+          <span class="link-more">
+            <a href="/chart?subcat=social&icn=index-topchart-popular">社会纪实</a>
+          </span>
+          <span class="link-more">
+            <a href="/chart?subcat=art&icn=index-topchart-popular">艺术设计</a>
+          </span>
+          <span class="link-more">
+            <a href="/chart?subcat=comics&icn=index-topchart-popular">绘本漫画</a>
+          </span>
+        </span>
+        <span class="link-more" style="float: right;">
+          <a href="/chart?subcat=all&icn=index-topchart-popular">更多»</a>
+        </span>
+      </h2>
+    </div>
+    <div class="bd">
+      <ul class="list-col list-col2 list-summary s"
+        data-dstat-areaid="61" data-dstat-mode="click,expose">
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">1</strong>
+      
+<div class="trend-info">
+    <span class="trend equal"></span>
+
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38461487/?icn=index-topchart-subject">
+        <img src="https://img3.doubanio.com/view/subject/s/public/s35577760.jpg"
+          alt="落在我身上的雨">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38461487/?icn=index-topchart-subject">落在我身上的雨</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          9.1
+        </span>
+      </p>
+      <p class="author">
+        作者：陆庆屹
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">文学</span>
+           <span class="tag">连续上榜4个月</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">2</strong>
+      
+<div class="trend-info">
+    <span class="trend up"></span>
+
+      <span class="rank-value">10</span>
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38613720/?icn=index-topchart-subject">
+        <img src="https://img3.doubanio.com/view/subject/s/public/s35635029.jpg"
+          alt="空地">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38613720/?icn=index-topchart-subject">空地</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar40 star-img">
+        </span>
+        <span class="average-rating">
+          8.1
+        </span>
+      </p>
+      <p class="author">
+        作者：李颖迪
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">连续上榜2个月</span>
+           <span class="tag">小说</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">3</strong>
+      
+<div class="trend-info">
+    <span class="trend new"></span>
+
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38574975/?icn=index-topchart-subject">
+        <img src="https://img3.doubanio.com/view/subject/s/public/s35633503.jpg"
+          alt="万王之王">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38574975/?icn=index-topchart-subject">万王之王：伊朗1979</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          9.1
+        </span>
+      </p>
+      <p class="author">
+        作者：[波] 雷沙德·卡普希钦斯基
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">文学</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">4</strong>
+      
+<div class="trend-info">
+    <span class="trend up"></span>
+
+      <span class="rank-value">2</span>
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38901091/?icn=index-topchart-subject">
+        <img src="https://img9.doubanio.com/view/subject/s/public/s35636236.jpg"
+          alt="我的风暴，我的庇护所">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38901091/?icn=index-topchart-subject">我的风暴，我的庇护所</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar50 star-img">
+        </span>
+        <span class="average-rating">
+          9.3
+        </span>
+      </p>
+      <p class="author">
+        作者：[印度]阿兰达蒂·洛伊
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">文学</span>
+           <span class="tag">连续上榜2个月</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">5</strong>
+      
+<div class="trend-info">
+    <span class="trend down"></span>
+
+      <span class="rank-value">2</span>
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38510363/?icn=index-topchart-subject">
+        <img src="https://img2.doubanio.com/view/subject/s/public/s35597591.jpg"
+          alt="恐惧">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38510363/?icn=index-topchart-subject">恐惧</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          8.6
+        </span>
+      </p>
+      <p class="author">
+        作者：[奥地利] 斯蒂芬·茨威格
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">小说</span>
+           <span class="tag">连续上榜3个月</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">6</strong>
+      
+<div class="trend-info">
+    <span class="trend new"></span>
+
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38649814/?icn=index-topchart-subject">
+        <img src="https://img9.doubanio.com/view/subject/s/public/s35678954.jpg"
+          alt="一个人的地球派对">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38649814/?icn=index-topchart-subject">一个人的地球派对</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          8.9
+        </span>
+      </p>
+      <p class="author">
+        作者：徐雯
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">文学</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">7</strong>
+      
+<div class="trend-info">
+    <span class="trend down"></span>
+
+      <span class="rank-value">2</span>
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38420818/?icn=index-topchart-subject">
+        <img src="https://img3.doubanio.com/view/subject/s/public/s35538060.jpg"
+          alt="爱的辛劳">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38420818/?icn=index-topchart-subject">爱的辛劳：一名心理咨询师见证的欲望、创伤与人间</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          8.2
+        </span>
+      </p>
+      <p class="author">
+        作者：[美] 斯蒂芬·格罗斯
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">社会纪实</span>
+           <span class="tag">连续上榜5个月</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">8</strong>
+      
+<div class="trend-info">
+    <span class="trend new"></span>
+
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/37455862/?icn=index-topchart-subject">
+        <img src="https://img3.doubanio.com/view/subject/s/public/s35656780.jpg"
+          alt="涉过意识之流">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/37455862/?icn=index-topchart-subject">涉过意识之流</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          8.7
+        </span>
+      </p>
+      <p class="author">
+        作者：[荷] 杜布拉夫卡·乌格雷西奇
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">小说</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">9</strong>
+      
+<div class="trend-info">
+    <span class="trend down"></span>
+
+      <span class="rank-value">5</span>
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/38591875/?icn=index-topchart-subject">
+        <img src="https://img3.doubanio.com/view/subject/s/public/s35588579.jpg"
+          alt="恐龙的移动轨迹">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/38591875/?icn=index-topchart-subject">恐龙的移动轨迹</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar40 star-img">
+        </span>
+        <span class="average-rating">
+          7.9
+        </span>
+      </p>
+      <p class="author">
+        作者：[韩] 金和珍
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">小说</span>
+           <span class="tag">连续上榜4个月</span>
+      </p>
+    </div>
+  </li>
+
+            
+            
+  
+
+  <li>
+    <div class="rank-info">
+      <strong class="green-num-box">10</strong>
+      
+<div class="trend-info">
+    <span class="trend new"></span>
+
+</div>
+
+    </div>
+    <div class="cover">
+      <a onclick="moreurl(this, {from:'pop-all'})" href="https://book.douban.com/subject/37434517/?icn=index-topchart-subject">
+        <img src="https://img9.doubanio.com/view/subject/s/public/s35660096.jpg"
+          alt="素水">
+      </a>
+    </div>
+    <div class="info">
+      <h4 class="title">
+        <a onclick="moreurl(this, {from:'pop-all'})"
+          href="https://book.douban.com/subject/37434517/?icn=index-topchart-subject">素水</a>
+      </h4>
+      <p class="entry-star-small">
+        <span class="allstar45 star-img">
+        </span>
+        <span class="average-rating">
+          8.8
+        </span>
+      </p>
+      <p class="author">
+        作者：[加]安妮·卡森
+      </p>
+      <p class="book-list-classification">
+        
+      </p>
+      <p class="subject-tags">
+           <span class="tag">文学</span>
+      </p>
+    </div>
+  </li>
+
+      </ul>
+    </div>
+  </div>
+
+
+  
+    
+    
+
+    <div class="section book_information">
+        <div class="hd">
+            
+  <h2 class=''>
+    <span>图书资讯</span>
+  </h2>
+
+            <div class="slide-controls">
+                <ol class="slide-dots">
+                    <li><a data-index="1" href="#"></a></li>
+                    <li><a data-index="2" href="#"></a></li>
+                    <li><a data-index="3" href="#"></a></li>
+                    <li><a data-index="4" href="#"></a></li>
+                </ol>
+                <div class="slide-btns">
+                    <a href="#" class="prev information-prev">&#8249;</a>
+                    <a href="#" class="next information-next">&#8250;</a>
+                </div>
+            </div>
+        </div>
+        <div class="bd">
+            <div class="slide-block">
+                <ul class="col slide-list">
+                        <li class="slide-item info-block">
+                            <a href="https://www.douban.com/topic/507549507/?_spm_id=MTEzODk0NDA5">
+                                <div class="cover" style="background-image: url(https://img3.doubanio.com/view/subject/m/public/s35691962.jpg)"></div>
+                                <div class="content">
+                                    <span class="title">豆瓣一周新书精选｜潜入堂吉诃德、萨德、普鲁斯特的文字迷宫，呈现福柯对语言秩序及其边界的探索</span>
+                                    <span class="meta">豆瓣读书</span>
+                                    <p class="abstract">No.1
+《伟大的异乡人》
+本书首次将《伟大的异乡人》与《美丽的危险》两篇核心文本合刊出版，完整记录...</p>
+                                </div>
+                            </a>
+                        </li>
+                        <li class="slide-item info-block">
+                            <a href="https://www.douban.com/topic/506850364/?_spm_id=MTEzODk0NDA5">
+                                <div class="cover" style="background-image: url(https://img9.doubanio.com/view/subject/m/public/s35706466.jpg)"></div>
+                                <div class="content">
+                                    <span class="title">豆瓣一周新书精选｜赫拉巴尔最负盛名的中篇小说，将一个年轻人的隐秘欲望与时代动荡交织回响</span>
+                                    <span class="meta">豆瓣读书</span>
+                                    <p class="abstract">No.1
+《严密监视的列车》
+赫拉巴尔最负盛名的中篇小说全新译本，取材于他在“二战”期间的铁路工作经...</p>
+                                </div>
+                            </a>
+                        </li>
+                        <li class="slide-item info-block">
+                            <a href="https://www.douban.com/topic/506158742/?_spm_id=MTEzODk0NDA5">
+                                <div class="cover" style="background-image: url(https://img9.doubanio.com/view/subject/m/public/s35645394.jpg)"></div>
+                                <div class="content">
+                                    <span class="title">豆瓣一周新书精选｜美国当代文学祭司欧茨短篇小说精选集，揭开亲密关系背后的心理暗流</span>
+                                    <span class="meta">豆瓣读书</span>
+                                    <p class="abstract">No.1
+《情有可原》
+美国当代文学的女祭司、心理惊悚女王乔伊斯·卡罗尔·欧茨短篇小说精选集。十二篇...</p>
+                                </div>
+                            </a>
+                        </li>
+                        <li class="slide-item info-block">
+                            <a href="https://www.douban.com/topic/505434643/?_spm_id=MTEzODk0NDA5">
+                                <div class="cover" style="background-image: url(https://img3.doubanio.com/view/subject/m/public/s35673103.jpg)"></div>
+                                <div class="content">
+                                    <span class="title">豆瓣一周新书精选｜波伏瓦、薇依、阿伦特、安·兰德在黑暗时代如何思考自身命运与人类未来</span>
+                                    <span class="meta">豆瓣读书</span>
+                                    <p class="abstract">No.1
+《自由之火》
+交替讲述20世纪上半叶的四位著名女思想家、作家——西蒙娜·波伏瓦、西蒙娜·薇依...</p>
+                                </div>
+                            </a>
+                        </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+
+  
+
+    <div class="section ebook-area"></div>
+
+</div>
+      <div class="aside">
+        
+  <!-- douban ad begin -->
+  <div id="dale_book_home_top_right" class="s ad-placeholder"
+    data-dstat-areaid="51" data-dstat-mode="click,expose"
+    style="margin-top: 30px;"></div>
+  <!-- douban ad end -->
+
+  
+
+
+  <link rel="stylesheet" href="https://asset.doubanio.com/cuphead/vendors/css/ui/tag.a5002c095817.css">
+  
+
+    
+  <h2 class=''>
+    <span>热门标签</span>
+      <span class="link-more">
+        <a href="/tag/?view=type&amp;icn=index-sorttags-all"
+          >所有热门标签»</a>
+      </span>
+  </h2>
+
+    <ul class="hot-tags-col5 s" data-dstat-areaid="54" data-dstat-mode="click,expose">
+        
+    
+
+    <li>
+        <ul class="clearfix">
+            <li class="tag_title">
+                文学
+            </li>
+            <li>
+                <a href="/tag/%E5%B0%8F%E8%AF%B4" class="tag">小说</a>
+            </li>
+            <li>
+                <a href="/tag/%E9%9A%8F%E7%AC%94" class="tag">随笔</a>
+            </li>
+            <li>
+                <a href="/tag/%E6%97%A5%E6%9C%AC%E6%96%87%E5%AD%A6" class="tag">日本文学</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E6%95%A3%E6%96%87" class="tag">散文</a>
+            </li>
+            <li>
+                <a href="/tag/%E8%AF%97%E6%AD%8C" class="tag">诗歌</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%AB%A5%E8%AF%9D" class="tag">童话</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%90%8D%E8%91%97" class="tag">名著</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E6%B8%AF%E5%8F%B0" class="tag">港台</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/?view=type&amp;icn=index-sorttags-hot#文学" class="tag more_tag">更多»</a>
+            </li>
+        </ul>
+    </li>
+
+        
+    
+
+    <li>
+        <ul class="clearfix">
+            <li class="tag_title">
+                流行
+            </li>
+            <li>
+                <a href="/tag/%E6%BC%AB%E7%94%BB" class="tag">漫画</a>
+            </li>
+            <li>
+                <a href="/tag/%E6%8E%A8%E7%90%86" class="tag">推理</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%BB%98%E6%9C%AC" class="tag">绘本</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E7%A7%91%E5%B9%BB" class="tag">科幻</a>
+            </li>
+            <li>
+                <a href="/tag/%E9%9D%92%E6%98%A5" class="tag">青春</a>
+            </li>
+            <li>
+                <a href="/tag/%E8%A8%80%E6%83%85" class="tag">言情</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%A5%87%E5%B9%BB" class="tag">奇幻</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E6%AD%A6%E4%BE%A0" class="tag">武侠</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/?view=type&amp;icn=index-sorttags-hot#流行" class="tag more_tag">更多»</a>
+            </li>
+        </ul>
+    </li>
+
+        
+    
+
+    <li>
+        <ul class="clearfix">
+            <li class="tag_title">
+                文化
+            </li>
+            <li>
+                <a href="/tag/%E5%8E%86%E5%8F%B2" class="tag">历史</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%93%B2%E5%AD%A6" class="tag">哲学</a>
+            </li>
+            <li>
+                <a href="/tag/%E4%BC%A0%E8%AE%B0" class="tag">传记</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E8%AE%BE%E8%AE%A1" class="tag">设计</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%94%B5%E5%BD%B1" class="tag">电影</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%BB%BA%E7%AD%91" class="tag">建筑</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%9B%9E%E5%BF%86%E5%BD%95" class="tag">回忆录</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E9%9F%B3%E4%B9%90" class="tag">音乐</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/?view=type&amp;icn=index-sorttags-hot#文化" class="tag more_tag">更多»</a>
+            </li>
+        </ul>
+    </li>
+
+        
+    
+
+    <li>
+        <ul class="clearfix">
+            <li class="tag_title">
+                生活
+            </li>
+            <li>
+                <a href="/tag/%E6%97%85%E8%A1%8C" class="tag">旅行</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%8A%B1%E5%BF%97" class="tag">励志</a>
+            </li>
+            <li>
+                <a href="/tag/%E6%95%99%E8%82%B2" class="tag">教育</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E8%81%8C%E5%9C%BA" class="tag">职场</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%BE%8E%E9%A3%9F" class="tag">美食</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%81%A5%E5%BA%B7" class="tag">健康</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%81%B5%E4%BF%AE" class="tag">灵修</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E5%AE%B6%E5%B1%85" class="tag">家居</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/?view=type&amp;icn=index-sorttags-hot#生活" class="tag more_tag">更多»</a>
+            </li>
+        </ul>
+    </li>
+
+        
+    
+
+    <li>
+        <ul class="clearfix">
+            <li class="tag_title">
+                经管
+            </li>
+            <li>
+                <a href="/tag/%E7%BB%8F%E6%B5%8E%E5%AD%A6" class="tag">经济学</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%AE%A1%E7%90%86" class="tag">管理</a>
+            </li>
+            <li>
+                <a href="/tag/%E5%95%86%E4%B8%9A" class="tag">商业</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E9%87%91%E8%9E%8D" class="tag">金融</a>
+            </li>
+            <li>
+                <a href="/tag/%E8%90%A5%E9%94%80" class="tag">营销</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%90%86%E8%B4%A2" class="tag">理财</a>
+            </li>
+            <li>
+                <a href="/tag/%E8%82%A1%E7%A5%A8" class="tag">股票</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E4%BC%81%E4%B8%9A%E5%8F%B2" class="tag">企业史</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/?view=type&amp;icn=index-sorttags-hot#经管" class="tag more_tag">更多»</a>
+            </li>
+        </ul>
+    </li>
+
+        
+    
+
+    <li>
+        <ul class="clearfix">
+            <li class="tag_title">
+                科技
+            </li>
+            <li>
+                <a href="/tag/%E7%A7%91%E6%99%AE" class="tag">科普</a>
+            </li>
+            <li>
+                <a href="/tag/%E4%BA%92%E8%81%94%E7%BD%91" class="tag">互联网</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%BC%96%E7%A8%8B" class="tag">编程</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/%E4%BA%A4%E4%BA%92%E8%AE%BE%E8%AE%A1" class="tag">交互设计</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%AE%97%E6%B3%95" class="tag">算法</a>
+            </li>
+            <li>
+                <a href="/tag/%E9%80%9A%E4%BF%A1" class="tag">通信</a>
+            </li>
+            <li>
+                <a href="/tag/%E7%A5%9E%E7%BB%8F%E7%BD%91%E7%BB%9C" class="tag">神经网络</a>
+            </li>
+            <li class="last">
+                  <a href="/tag/?view=type&amp;icn=index-sorttags-hot#科技" class="tag more_tag">更多»</a>
+            </li>
+        </ul>
+    </li>
+
+    </ul>
+
+
+  
+<div class="section weekly-top">
+    <div class="hd">
+        <h2>畅销图书榜</h2>
+    </div>
+    <div class="bd">
+        
+            <ul class="list list-ranking">
+                
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=38461487&amp;isbn=7513364060&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">1.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/38461487/" class="name" target="_blank">落在我身上的雨</a>
+                        <div class="author">陆庆屹</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=2950&amp;pos=1&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787513364065uid%26p%3DJF8BASUJK1olWAcDUV1VCEwVCl8IH14SVQICUW4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYGUVlVDEsSHDZNRwYlL1BRICJHEjl3RRELElhLPRxfMwRDTkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAIGXF5YCEkfM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB28KGVwQXAEGEAYIOHsXM2w4RTUUWgJWUFsPWCVLSj8KTR9VDmgCV1daDksWAm84GVoUXwQyZG4cUU5BBRBPQF1cGHlUJhs0TT5zARBee1gcCnBLNlszCk0VaDRMaBNMKXl9E1YlQRxtM284G10VXzYDZA&amp;srcsubj=&amp;type=bkbuy&amp;subject=38461487" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=38461487&amp;isbn=7513364060&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=36666139&amp;isbn=7519135551&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">2.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/36666139/" class="name" target="_blank">如何做民族志研究</a>
+                        <div class="author">陈学金</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=2746&amp;pos=2&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787519135553uid%26p%3DJF8BASQJK1olWAcDUV1VCEwVCl8IHlkUVAUDXW4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYHVl9UC0oeHDZNRwYlDVtHEB5adBZ0WHVhSyljBlJGPFddTkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAUFV1ldD0wUM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB28AG1kRWQIAEAYIOHsXM2w4RTUUWgNXAFhYWiVLSmdVXgtVD2gCV1lfAEIXBGg4GVoUXwQyZG4-e0xrcyZVHSRdGg9-Chw-SCpMX2dsWlgSPgJcNDBfD05SXmljeRNAWgFLCTlYbiMnA18IHVsXbQcy&amp;srcsubj=&amp;type=bkbuy&amp;subject=36666139" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=36666139&amp;isbn=7519135551&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=38673122&amp;isbn=7577805017&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">3.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/38673122/" class="name" target="_blank">G.W.F.黑格尔</a>
+                        <div class="author">[德] 汉斯·弗里德里希·富尔达</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=7200&amp;pos=3&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787577805016uid%26p%3DJF8BASQJK1olWAcDUV1VCEwVCl8IHlIXVQEBVm4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYHXVxVD0gVHDZNRwYlHE5UK1dccRByXzdRUjlvFgNBBipfXkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAUBU1tdDk4UM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB2kOEloRXAYFEAYIOHsXM2w4RTUUDgZWU1YKDCVLSmdTRBpIXWgEUl1aD0weBl8KGloXXzYyZB0HaAlXAT1DQj9uFkR7DxY7TUNWSC1fWhhrLgcBNDBfCkxzSG1jRil9XwRQN1wKWB8nA18IHVsXbQcy&amp;srcsubj=&amp;type=bkbuy&amp;subject=38673122" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=38673122&amp;isbn=7577805017&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=38649814&amp;isbn=7549648808&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">4.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/38649814/" class="name" target="_blank">一个人的地球派对</a>
+                        <div class="author">徐雯</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=3540&amp;pos=4&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787549648801uid%26p%3DJF8BASUJK1olWAcDUV1VCEwVCl8IH18XWgMBVW4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYGUFxaDUgWHDZNRwYlJQRWNlskSSJydHVLeTgUGWBYVCwCTkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAMBXFhbD04WM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB2oAHF4cVAcCEAYIOHsXM2w4RTUUWgABAwoNCCVLSmdPWAFSXGgCV1haD0MVAmg4GVoUXwQyZG47WC4RcyYPXBpvVXsECjsjfQJUUxIOTFscXFwCJzszSg1DdyhLXhlJWlVLUzUcUgpOM284G10VXzYDZA&amp;srcsubj=&amp;type=bkbuy&amp;subject=38649814" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=38649814&amp;isbn=7549648808&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=38901091&amp;isbn=7513363811&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">5.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/38901091/" class="name" target="_blank">我的风暴，我的庇护所</a>
+                        <div class="author">[印度]阿兰达蒂·洛伊</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=3400&amp;pos=5&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787513363815uid%26p%3DJF8BASUJK1olWAcDUV1VCEwVCl8IH18VWQEGXW4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYGUF5ZD08eHDZNRwYlIHoBFywLWyByZwlKGDkRJHVqXAo1TkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAMDUlpUCEwRM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB28KGVwXVAYGEAYIOHsXM2w4RTUUWgIKBA1fCiVLSmdMTVpGXmgCV1hfAE0XBGg4GVoUXwQyZG4meytrc2hBRhx0GkZ-ChcuTSgVay90WQZRAHF0AT4zCkwSRjIOcDldCAEFHQQaaw5_M284G10VXzYDZA&amp;srcsubj=&amp;type=bkbuy&amp;subject=38901091" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=38901091&amp;isbn=7513363811&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=37668119&amp;isbn=702000220X&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">6.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/37668119/" class="name" target="_blank">红楼梦（下）</a>
+                        <div class="author">曹雪芹</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=2380&amp;pos=6&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787020002207uid%26p%3DJF8BASgJK1olVQMEV1dYDUITM28JG1oSWQAGVFpbD0oeMytXQwVKbV9HER8fA1UJWypcR0ROCBlQCgJDCEoXAmgMHV8VWQAFVVdCUQ5LXl98flt-WW9VXTw8XDJ-S2t-TzMLNgRiWFJtD04QBWgBGFwlXQIDUFptOEsWMy5mHl0RWQ4yVl5cCU4XC2gLGmsVWw4FUVtYC0ISBWwJK1sdWTbb1OmLqtnOneXdk8wlbTYBZAYfWxQfBWYOGlgUXAcBV19bTBNCM18IK1glA2gDU1tUXEpAAwFUUlNTBltWETBdC00eB2cOHV8lXwcDVlxtOHsWBw96XzldHkZEAQwvYQhyUSRvTglnKlJrDDchDyt5ATlRZRhCNmRfEi45Vzx8XjoOK1slXQACVm5cOA&amp;srcsubj=&amp;type=bkbuy&amp;subject=37668119" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=37668119&amp;isbn=702000220X&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=37343760&amp;isbn=7020192998&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">7.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/37343760/" class="name" target="_blank">轻盈的奉献</a>
+                        <div class="author">[意] 安东妮娅·波齐</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=3950&amp;pos=7&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787020192991uid%26p%3DJF8BASUJK1olWAcDUV1VCEwVCl8IHl4TWg8LVm4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYHUVhaAUIVHDZNRwYlXVtQXCQNFjxyBWxPWi9iA1paCTgIaEcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAYAUVxdDU0UM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRAmwJG1MWVQ4CEAYIOHsXM2w4RTUUWgABAV0JXSVLSmdcHAtTVWgCV1pZD0IeB2w4GVoUXwQyZG4beCtiUBtdSxluGUB3NBorXi5QYyl9fi9LWw4DEz4zChNJfz9dSFtNGHJ2AQ4-fxleM284G10VXzYDZA&amp;srcsubj=&amp;type=bkbuy&amp;subject=37343760" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=37343760&amp;isbn=7020192998&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=38941278&amp;isbn=7575429506&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">8.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/38941278/" class="name" target="_blank">向上的流动</a>
+                        <div class="author">金津</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=4828&amp;pos=8&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787575429504uid%26p%3DJF8BASUJK1olWAcDUV1VCEwVCl8IHlIXVQIEUm4ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYHXVxVDE0RHDZNRwYlHX1JMRYlYzV3eSdOcxBRIAUBVwkITkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAYHUVhUCEIfM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB2kMHlgdWQcHEAYIOHsXM2w4RTUUWgNXBg0ICSVLSmdcWRtOAmgCV1paDkkXC284GVoUXwQyZG47VU5vdydqcy0RI1F6DzxZbilcRjhweFl9NkR6N1szCitxVgduWSlgBU5KNgY7aQ1BM284G10VXzYDZA&amp;srcsubj=&amp;type=bkbuy&amp;subject=38941278" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=38941278&amp;isbn=7575429506&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=36657004&amp;isbn=7203128830&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">9.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/36657004/" class="name" target="_blank">暮日耀光</a>
+                        <div class="author">韦庆远</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=2900&amp;pos=9&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787203128830uid%26p%3DJF8BASoJK1olXQ4BVFdZDE8QAV8IGlsQVQMCXFlfCEIXCl9MRANLAjZbERscSkAJHTdNTwcKBlMdBgABFksWA2oAHlsdWgQCXV5UFxJSXzI4fCcVPQ5dPAs_Ugtscw13awwUK1BWJFJROEwSBGkPElgSbQYGVVpZOHsXAl9JdV0TXQAGU25fCEoWBm8AHFgUbQYEXFlYDUoTAWsNElwlXQ4GZIfdv521kbaWkY6dyjYyZF1tUAlEXGcOEl0WXAQCV1dUCkpTWzo4K1slXjZcOl9aDUJDAjgIdQdcVUJRXQcLZksUBWsNHFsXWjYAVV9fCnsnMytyexhPGnllECQtAAhrQxlwZTJzVUUHXQ4mXApVYwEKcDJmOn9JDgpeezJPSARrchwlXTYCUl5fOEon&amp;srcsubj=&amp;type=bkbuy&amp;subject=36657004" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=36657004&amp;isbn=7203128830&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+                <li class="item impression_track_chart" data-track="https://frodo.douban.com/rohirrim/tracking/impression?subject_id=25887924&amp;isbn=7532763692&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts">
+                    <span class="rank-num">10.</span>
+                    <div class="book-info">
+                        <a href="https://book.douban.com/subject/25887924/" class="name" target="_blank">卡拉马佐夫兄弟</a>
+                        <div class="author">[俄]陀思妥耶夫斯基</div>
+                    </div>
+                    <a href="https://book.douban.com/link2/?pre=0&amp;vendor=jingdong&amp;srcpage=bestseller&amp;price=4900&amp;pos=10&amp;url=https%3A%2F%2Funion-click.jd.com%2Fjdc%3Fe%3Disbn9787532763696uid%26p%3DJF8BASUJK1olWAcDUV1VCEwVCl8IGFISVAUDU24ZVxNJXF9RXh5UHw0cSgYYXBcIWDoXSQVJQwYBXVlUC0oQHDZNRwYlGAFhCS0lTyh0RWxrbBJzXV9jERsNTkcbM2gNHF0SVAUFZF5ZCU8TM18IGmtHM9604ob4uVfDqeDdk8wlXwYDVVtdAEwUAl8IHVMSWAUCVlleCU0eM28AH2vM3bHU9syElsHCi_g4K2sWbV5ABwFVDkIRB20LHVwXWg4FEAYIOHsXM2w4RTUUWgJWUFsPASVLSmdQXQsSHGgCV1pVD0MUAm04GVoUXwQyZG4hcStpWit2fyZDBmB8VwgOXTNqaAl2RSFXB3IEJj4zCihyZQtRSF1CK0JGKjomcDVDM284G10VXzYDZA&amp;srcsubj=&amp;type=bkbuy&amp;subject=25887924" target="_blank" onclick="track('https://frodo.douban.com/rohirrim/tracking/click?subject_id=25887924&amp;isbn=7532763692&amp;source=jingdong&amp;user_id=&amp;bid=IHG1ZbOX2TQ&amp;platform=pc&amp;location=vendor_charts')"><span class="buy-button">去购买</span></a>
+                </li>
+            </ul>
+    </div>
+</div>
+
+<script>
+  $(document).ready(function() {
+    $('.impression_track_chart').each(function(i, item) {
+      if (item) {
+        var itmbUrl = $(item)[0]['dataset']['track']
+        reportTrack(itmbUrl)
+      }
+    })
+  })
+
+  function track(url) {
+    reportTrack(url)
+  }
+
+  function reportTrack(url) {
+    if (!url) { return false }
+    $.ajax({ url: url, dataType: 'text/html' })
+  }
+</script>
+
+
+  <div class="block5">
+    
+  <h2 class=''>
+    <span>豆瓣图书250</span>
+      <span class="link-more">
+        <a href="/top250?icn=index-book250-all"
+          >更多»</a>
+      </span>
+  </h2>
+
+    
+    <div class="content clearfix s" id="book_rec"
+      data-dstat-areaid="58"
+      data-dstat-mode="click,expose">
+          
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1077847/?icn=index-book250-subject">
+          <img src="https://img9.doubanio.com/view/subject/s/public/s1953384.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1077847/?icn=index-book250-subject">
+          史记（全十册）
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/35587028/?icn=index-book250-subject">
+          <img src="https://img9.doubanio.com/view/subject/s/public/s35289336.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/35587028/?icn=index-book250-subject">
+          生死疲劳
+        </a>
+        <p class="extra-info">
+          
+  
+  <span class="meta-label">
+    有电子书
+  </span>
+
+        </p>
+      </dd>
+    </dl>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1068920/?icn=index-book250-subject">
+          <img src="https://img3.doubanio.com/view/subject/s/public/s1078958.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1068920/?icn=index-book250-subject">
+          飘
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+      <div class="clearfix rr" style="width:100%"></div>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/34998019/?icn=index-book250-subject">
+          <img src="https://img3.doubanio.com/view/subject/s/public/s33640730.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/34998019/?icn=index-book250-subject">
+          秋园
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/6388661/?icn=index-book250-subject">
+          <img src="https://img2.doubanio.com/view/subject/s/public/s6828981.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/6388661/?icn=index-book250-subject">
+          这些人，那些事
+        </a>
+        <p class="extra-info">
+          
+  
+  <span class="meta-label">
+    有电子书
+  </span>
+
+        </p>
+      </dd>
+    </dl>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/26210487/?icn=index-book250-subject">
+          <img src="https://img3.doubanio.com/view/subject/s/public/s27914268.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/26210487/?icn=index-book250-subject">
+          强风吹拂
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+      <div class="clearfix rr" style="width:100%"></div>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1203426/?icn=index-book250-subject">
+          <img src="https://img9.doubanio.com/view/subject/s/public/s1146614.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1203426/?icn=index-book250-subject">
+          人间词话
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1036613/?icn=index-book250-subject">
+          <img src="https://img9.doubanio.com/view/subject/s/public/s29574754.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1036613/?icn=index-book250-subject">
+          茶馆
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+    
+    <dl>
+      <dt>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1818347/?icn=index-book250-subject">
+          <img src="https://img3.doubanio.com/view/subject/s/public/s1683067.jpg" class="m_sub_img">
+        </a>
+      </dt>
+      <dd>
+        <a onclick="moreurl(this, {from:'top'})" href="https://book.douban.com/subject/1818347/?icn=index-book250-subject">
+          尼罗河上的惨案
+        </a>
+        <p class="extra-info">
+          
+  
+        </p>
+      </dd>
+    </dl>
+      <div class="clearfix rr" style="width:100%"></div>
+
+    </div>
+  </div>
+
+  
+  <div class="contact">
+    <h2>联系我们</h2>
+    <ul class="apply-links">
+      <li>
+        合作联系：<img src="https://asset.doubanio.com/cuphead/book-static/pics/home/email_book.png" />
+      </li>
+    </ul>
+  </div>
+
+
+  <div class="contact mod">
+      <h2>关注我们</h2>
+      <ul class="embassy-list clearfix">
+          <li>
+              <a href="https://site.douban.com/book/" target="_blank" class="icon-embassy-site"></a>
+              <a href="https://site.douban.com/book/" target="_blank" class="primary-link">豆瓣小站</a>
+          </li>
+          <li>
+              <a href="http://weibo.com/doubandushu" target="_blank" class="icon-embassy-weibo"></a>
+              <a href="http://weibo.com/doubandushu" target="_blank" class="primary-link">微博</a>
+          </li>
+          <li>
+              <a class="icon-embassy-weixin">
+                  <div class="hover"><img class="home-qrcode" src="https://asset.doubanio.com/cuphead/book-static/pics/home/home_qrcode@2x.jpg"></div>
+              </a>
+              <a class="primary-link" href="javascript:;">微信</a>
+          </li>
+      </ul>
+  </div>
+  <!-- douban app begin -->
+  <div class="s" data-dstat-areaid="60" data-dstat-mode="click,expose">
+    <!-- douban ad begin -->
+    <div id="dale_book_home_inner_middle"></div>
+    <!-- douban ad end -->
+  </div>
+  <!-- douban app end -->
+
+  <!-- douban ad begin -->
+  <div id="dale_book_home_bottem_right" class="ad-placeholder"></div>
+  <!-- douban ad end -->
+
+      </div>
+      <div class="extra">
+        
+      </div>
+    </div>
+  </div>
+
+    
+  <div id="footer">
+    
+<span id="icp" class="fleft gray-link">
+    &copy; 2005－2026 douban.com, all rights reserved 北京豆网科技有限公司
+</span>
+
+<a href="https://www.douban.com/hnypt/variformcyst.py" style="display: none;"></a>
+
+<span class="fright">
+    <a href="https://www.douban.com/about">关于豆瓣</a>
+    · <a href="https://www.douban.com/jobs">在豆瓣工作</a>
+    · <a href="https://www.douban.com/about?topic=contactus">联系我们</a>
+    · <a href="https://www.douban.com/about/legal">法律声明</a>
+    
+    · <a href="https://help.douban.com/?app=book" target="_blank">帮助中心</a>
+    · <a href="https://book.douban.com/library_invitation">图书馆合作</a>
+    · <a href="https://www.douban.com/doubanapp/">移动应用</a>
+</span>
+
+  </div>
+
+  </div>
+    
+
+  <!-- COLLECTED JS -->
+  <!-- mako -->
+  
+
+<script>
+  window.user_id = window.user_id || ''
+</script>
+<script src="https://asset.doubanio.com/cuphead/book-static/home/index.d9ac3.js"></script>
+  <!-- douban ad begin -->
+  
+  
+
+
+
+
+<script type="text/javascript">
+    (function (global) {
+        var newNode = global.document.createElement('script'),
+            existingNode = global.document.getElementsByTagName('script')[0],
+            adSource = '//erebor.douban.com/',
+            userId = '',
+            browserId = 'IHG1ZbOX2TQ',
+            criteria = '3:/',
+            preview = '',
+            debug = false,
+            adSlots = ['dale_book_home_top_right', 'dale_book_home_bottem_right', 'dale_book_home_top_super_banner', 'dale_book_home_left_top', 'dale_book_home_inner_middle'];
+
+        global.DoubanAdRequest = {src: adSource, uid: userId, bid: browserId, crtr: criteria, prv: preview, debug: debug};
+        global.DoubanAdSlots = (global.DoubanAdSlots || []).concat(adSlots);
+
+        newNode.setAttribute('type', 'text/javascript');
+        newNode.setAttribute('src', 'https://asset.doubanio.com/ghRUN1bHFBdC9kYWUvc3RhdGljbmcvZi9hZGpzLzY1OWViYjU1MzEyNWFiOGE4MjhlNDY5ZGJmMzM3ZDNjOWQwY2M0NjAvYWQucmVsZWFzZS5qcw');
+        newNode.setAttribute('async', true);
+        existingNode.parentNode.insertBefore(newNode, existingNode);
+    })(this);
+</script>
+
+  <!-- douban ad end -->
+
+  
+  
+  
+
+<script type="text/javascript">
+  var _paq = _paq || [];
+  _paq.push(['trackPageView']);
+  _paq.push(['enableLinkTracking']);
+  (function() {
+    var p=(('https:' == document.location.protocol) ? 'https' : 'http'), u=p+'://fundin.douban.com/';
+    _paq.push(['setTrackerUrl', u+'piwik']);
+    _paq.push(['setSiteId', '100001']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.type='text/javascript';
+    g.defer=true;
+    g.async=true;
+    g.src=p+'://s.doubanio.com/dae/fundin/piwik.js';
+    s.parentNode.insertBefore(g,s);
+  })();
+</script>
+
+<script type="text/javascript">
+var setMethodWithNs = function(namespace) {
+  var ns = namespace ? namespace + '.' : ''
+    , fn = function(string) {
+        if(!ns) {return string}
+        return ns + string
+      }
+  return fn
+}
+
+var gaWithNamespace = function(fn, namespace) {
+  var method = setMethodWithNs(namespace)
+  fn.call(this, method)
+}
+
+var _gaq = _gaq || []
+  , accounts = [
+      { id: 'UA-7019765-1', namespace: 'douban' }
+    , { id: 'UA-7019765-16', namespace: '' }
+    ]
+  , gaInit = function(account) {
+      gaWithNamespace(function(method) {
+        gaInitFn.call(this, method, account)
+      }, account.namespace)
+    }
+  , gaInitFn = function(method, account) {
+      _gaq.push([method('_setAccount'), account.id])
+
+      
+  _gaq.push([method('_addOrganic'), 'google', 'q'])
+  _gaq.push([method('_addOrganic'), 'baidu', 'wd'])
+  _gaq.push([method('_addOrganic'), 'soso', 'w'])
+  _gaq.push([method('_addOrganic'), 'youdao', 'q'])
+  _gaq.push([method('_addOrganic'), 'so.360.cn', 'q'])
+  _gaq.push([method('_addOrganic'), 'sogou', 'query'])
+  if (account.namespace) {
+    _gaq.push([method('_addIgnoredOrganic'), '豆瓣'])
+    _gaq.push([method('_addIgnoredOrganic'), 'douban'])
+    _gaq.push([method('_addIgnoredOrganic'), '豆瓣网'])
+    _gaq.push([method('_addIgnoredOrganic'), 'www.douban.com'])
+  }
+
+      if (account.namespace === 'douban') {
+        _gaq.push([method('_setDomainName'), '.douban.com'])
+      }
+
+        _gaq.push([method('_setCustomVar'), 1, 'responsive_view_mode', 'desktop', 3])
+
+        _gaq.push([method('_setCustomVar'), 2, 'login_status', '0', 2]);
+
+      _gaq.push([method('_trackPageview')])
+    }
+
+for(var i = 0, l = accounts.length; i < l; i++) {
+  var account = accounts[i]
+  gaInit(account)
+}
+
+
+;(function() {
+    var ga = document.createElement('script');
+    ga.src = ('https:' == document.location.protocol ? 'https://ssl' : 'http://www') + '.google-analytics.com/ga.js';
+    ga.setAttribute('async', 'true');
+    document.documentElement.firstChild.appendChild(ga);
+})()
+</script>
+
+
+
+
+
+
+
+
+
+  <!-- dae-web-book--default-f8f8c7bb6-s9znk-->
+
+  </body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
