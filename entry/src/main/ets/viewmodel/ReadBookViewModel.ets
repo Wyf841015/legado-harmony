@@ -153,7 +153,8 @@ function replaceAllLiteral(text: string, pattern: string, replacement: string): 
 }
 
 /**
- * 编译替换规则的正则，并强制带 `g`。
+ * 编译替换规则的正则，并强制带 `g`（正文净化的唯一编译路径）。
+ * 这是「一条净化规则替换正文所有匹配」的关键：flags 必含 g，去掉 g 就会退化成只替第一处。
  * 上游 ReplaceRule.regex 是 Kotlin 的 Regex（自带全局语义）；JS 侧必须显式加 `g`，
  * 否则 `String.replace` 只替第一处，净化规则会看起来「没生效」。
  * Java 的内联标志前缀 `(?m)(?s)(?i)` 剥出来转成 flags（与 core/ReplaceRule.compileRegex 同口径）。

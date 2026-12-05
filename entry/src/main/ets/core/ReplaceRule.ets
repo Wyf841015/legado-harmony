@@ -108,6 +108,14 @@ export class ReplaceRule {
    * Java 允许 `(?m) (?s) (?i)` 这类内联标志前缀，JS 不支持 → 这里把它们剥出来转成 flags。
    * 其余 Java 专有语法（如 `\p{Han}` 之外的 POSIX 类）仍可能编译失败，届时返回 null。
    */
+  /**
+   * ⚠️ 注意：本方法不带 `g` 标志（flags 只有 m/s/i），`String.replace` 只替换第一处。
+   * 正文/标题净化的实际路径**不调用本方法**：
+   *   · 正文 → viewmodel/ReadBookViewModel.compileRuleRegex()（强制 flags='g'）
+   *   · 标题 → BookChapter.ets L478 `new RegExp(rule.pattern, 'g')`
+   * 本方法保留仅为实体自洽（Kotlin regex by lazy 对应物），当前 ETS 源码零调用。
+   * 若要让正文支持「一条规则替换多处」，改的是 ReadBookViewModel 那处，别改这里。
+   */
   compileRegex(): RegExp | null {
     if (!this.isRegex || this.pattern.length === 0) {
       return null;
