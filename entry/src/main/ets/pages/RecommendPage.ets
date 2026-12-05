@@ -24,7 +24,6 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const SOURCE_BADGE_SIZE: number = 36;
 const BOOK_COVER_WIDTH: number = 58;
 const BOOK_COVER_HEIGHT: number = 78;
 const HOT_CARD_WIDTH: number = 148;
@@ -92,7 +91,7 @@ export struct RecommendPage {
                 this.categoryTabs()
                 this.bookList()
                 this.sourceNote()
-                Blank().height(HMOS_GAP_SECTION)
+                Blank().height(80)
               }
               .width('100%')
               .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
@@ -228,7 +227,7 @@ export struct RecommendPage {
   hotSection() {
     Column() {
       Row() {
-        Text('热门推荐')
+        Text('为你推荐')
           .fontSize(HMOS_FONT_SUBTITLE_L)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.colors.onSurface)
@@ -273,21 +272,9 @@ export struct RecommendPage {
           url: b.cover, title: b.title, colors: this.colors,
           coverWidth: HOT_CARD_WIDTH - 16, coverHeight: 118
         })
-        // 来源角标
-        Text(b.source.substring(0, 1).toUpperCase())
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onPrimary)
-          .width(SOURCE_BADGE_SIZE)
-          .height(SOURCE_BADGE_SIZE)
-          .borderRadius(HMOS_RADIUS_SMALL)
-          .backgroundColor(this.colors.primary)
-          .textAlign(TextAlign.Center)
-          .align(Alignment.TopStart)
       }
       .width(HOT_CARD_WIDTH - 16)
       .height(118)
-      .alignContent(Alignment.TopStart)
 
       Text(b.title)
         .fontSize(HMOS_FONT_BODY_M)
@@ -297,7 +284,7 @@ export struct RecommendPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
         .margin({ top: 8 })
-      Text(b.author.length > 0 ? b.author : b.sourceName)
+      Text(b.author.length > 0 ? (b.author + ' · ' + b.sourceName) : b.sourceName)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .maxLines(1)
@@ -370,17 +357,6 @@ export struct RecommendPage {
           url: b.cover, title: b.title, colors: this.colors,
           coverWidth: BOOK_COVER_WIDTH, coverHeight: BOOK_COVER_HEIGHT
         })
-        // 来源徽标（左上角，一眼看出书来自哪个站）
-        Text(b.source.substring(0, 1).toUpperCase())
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onPrimary)
-          .width(SOURCE_BADGE_SIZE)
-          .height(SOURCE_BADGE_SIZE)
-          .borderRadius(HMOS_RADIUS_SMALL)
-          .backgroundColor(this.colors.primary)
-          .textAlign(TextAlign.Center)
-          .align(Alignment.TopStart)
       }
       .width(BOOK_COVER_WIDTH)
       .height(BOOK_COVER_HEIGHT)

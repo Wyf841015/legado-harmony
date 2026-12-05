@@ -94,6 +94,7 @@ const qq = P.parseQQ(read('qq'));
 ok('解析成功', qq.ok && qq.groups.length >= 2, qq.groups.length);
 ok('每类 ≤10 本', qq.groups.every(g => g.books.length <= 10), qq.groups.map(g => g.books.length));
 ok('QQ 有热度', qq.groups.some(g => g.books.some(b => b.heat > 0)));
+ok('QQ 有封面', qq.groups.some(g => g.books.some(b => b.cover.startsWith('http'))), qq.groups.map(g=>g.books[0]?g.books[0].cover:''));
 ok('书名非空', qq.groups.every(g => g.books.every(b => b.title.length > 0 && b.source === 'qq')));
 
 console.log('== 七猫 ==');

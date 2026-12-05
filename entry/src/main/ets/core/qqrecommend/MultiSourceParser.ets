@@ -167,7 +167,10 @@ function nuxtScript(expr: string, pathExpr: string): string {
     + 'var __r=[];'
     + 'for(var i=0;i<__a.length&&__r.length<' + PER_SOURCE_PER_GROUP + ';i++){'
     + 'var b=__a[i];if(b&&b.title){'
-    + '__r.push({t:b.title,a:b.author||"",c:(b.image_link||b.avatar||b.cover||""),h:(b.readingNum||b.number||0)})}}'
+    + 'var bid=String(b.bid||"");'
+    + 'var cv=(b.image_link||b.avatar||b.cover||"");'
+    + 'if(!cv&&bid&&bid.length>3){cv="https://wfqqreader-1252317822.image.myqcloud.com/cover/"+bid.substring(bid.length-3)+"/"+bid+"/t5_"+bid+".jpg"}'
+    + '__r.push({t:b.title,a:b.author||"",c:cv,h:(b.readingNum||b.number||0)})}}'
     + 'JSON.stringify(__r);';
 }
 
