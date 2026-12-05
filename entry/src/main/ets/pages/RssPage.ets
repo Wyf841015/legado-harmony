@@ -22,7 +22,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
-  HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_FULL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -213,28 +213,32 @@ export struct RssPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      // 搜索
+      // 搜索（统一 36vp 圆形实心按钮，与首页/推荐/发现一致）
       Stack() {
-          HIcon({ name: 'search', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(HMOS_TOUCH_TARGET_MIN)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .accessibilityDescription('搜索')
-        .onClick((): void => {
-          this.vm.toggleSearch();
-        })
+        HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .accessibilityDescription('搜索')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick((): void => {
+        this.vm.toggleSearch();
+      })
       // 更多：订阅源管理入口
       Stack() {
-          HIcon({ name: 'more', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(HMOS_TOUCH_TARGET_MIN)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .accessibilityDescription('更多菜单')
-        .bindMenu(this.moreMenu())
+        HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .accessibilityDescription('更多菜单')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .bindMenu(this.moreMenu())
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

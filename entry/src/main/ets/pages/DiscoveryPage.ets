@@ -222,8 +222,8 @@ export struct DiscoveryPage {
       .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.colors.surfaceContainerHigh)
-      .margin({ left: 6 })
       .accessibilityDescription('搜索')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.showSearch = !this.showSearch;
         if (!this.showSearch) {
@@ -242,8 +242,8 @@ export struct DiscoveryPage {
       .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.colors.surfaceContainerHigh)
-      .margin({ left: 6 })
       .accessibilityDescription('切换分组')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.cycleGroup();
       })
@@ -256,8 +256,8 @@ export struct DiscoveryPage {
       .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.colors.surfaceContainerHigh)
-      .margin({ left: 6 })
       .accessibilityDescription('刷新')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.vm.refresh().catch((e: Error) => {
           ToastHelper.short(`刷新失败：${e.message}`);

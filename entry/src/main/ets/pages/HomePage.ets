@@ -478,14 +478,15 @@ export struct HomePage {
       // HIcon 渲染的是裸 SymbolGlyph，直接给它宽高只会撑开布局、字形不居中，
       // 圆形按钮场景必须 Stack 定框（与 DiscoveryPage.topBar 同款写法）。
       Stack() {
-        HIcon({ name: 'gearshape', iconSize: 18, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'gearshape', iconSize: 20, color: this.colors.onSurfaceVariant })
       }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
-        .margin({ right: 8 })
+        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('首页组件')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           this.draft = this.layout.clone();
           this.showLayoutSheet = true;
@@ -494,12 +495,13 @@ export struct HomePage {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
+        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('更多菜单')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .bindMenu([
           { value: '刷新数据', action: () => {
             this.vm.refresh().catch((e: Error) => {

@@ -45,7 +45,8 @@ import { relationalStore } from '@kit.ArkData';
 import { readerRouteOfFlags } from '../utils/ReaderRoute';
 import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET,
+  HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -907,27 +908,31 @@ export struct BookshelfPage {
           this.vm.exitEditMode();
         })
       } else {
-        // 透明底：之前用 surfaceContainerHigh 铺了个实心圆，在纸色背景上像贴了
-        // 两个白点，比旁边的文字抢眼。订阅页一直是纯图标，这里对齐。
-        Button({ type: ButtonType.Circle }) {
+        // 统一 36vp 圆形实心按钮（与首页/推荐/发现/订阅一致）；Stack 包 HIcon 保证居中
+        Stack() {
           HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
         }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(Color.Transparent)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('搜索')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
           this.toggleSearch();
         })
 
-        Button({ type: ButtonType.Circle }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
         }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(Color.Transparent)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('更多菜单')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .bindMenu([
 { value: '全局搜索', action: () => { this.openSourceSearch(); } },
 { value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
