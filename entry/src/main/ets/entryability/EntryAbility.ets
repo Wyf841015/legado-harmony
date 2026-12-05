@@ -27,6 +27,7 @@ import { BrowserLauncher } from '../rule/js/BrowserLauncher';
 import { AsyncOpRegistry } from '../rule/js/AsyncOpHost';
 import { WebViewAsyncOpResolver } from '../service/WebViewAsyncOpResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupService';
 import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { window } from '@kit.ArkUI';
 import { AloudFloatWindow } from '../playback/AloudFloatWindow';
@@ -388,6 +389,10 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     hilog.info(DOMAIN, TAG, 'onBackground');
     // 阅读进度的落库由 ReadBookViewModel 自己节流处理（3 秒），这里不插手
+    // 退出 App 自动备份（机会触发，参考 upstream legado MainActivity.onDestroy）
+    AutoBackupService.run(this.context, AutoBackupTrigger.APP_EXIT)
+      .then((out): void => { hilog.info(DOMAIN, TAG, 'autoBackup(exit): ' + out.message); })
+      .catch((raw: ESObject): void => { hilog.info(DOMAIN, TAG, 'autoBackup(exit) err: ' + `${raw}`); });
   }
 
   onWindowStageDestroy(): void {

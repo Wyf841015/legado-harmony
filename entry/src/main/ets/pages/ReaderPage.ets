@@ -19,6 +19,7 @@
  * 章节内位置恢复靠 `Scroll.initialOffset`（只在首次布局生效，语义正好匹配「开章定位」）。
  */
 import { rlog } from '../utils/DebugLog';
+import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupService';
 import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
@@ -645,6 +646,9 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 退出阅读页自动备份（机会触发，同 upstream ReadBookController.onPause）
+    AutoBackupService.run(getContext(this) as common.UIAbilityContext, AutoBackupTrigger.READ_EXIT)
+      .catch((raw: ESObject): void => { console.error('[ReaderPage] autoBackup err: ' + `${raw}`); });
     this.stopAloudSync();
     // 折页快照：离开阅读页必须释放（整屏 PixelMap，不 release 只能等 GC）
     this.discardSnapshot();

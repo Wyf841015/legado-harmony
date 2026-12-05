@@ -16,6 +16,8 @@
  */
 
 import { HIcon } from '../ui/HarmonyIcon';
+import { AutoBackupService, PREF_AUTO_BACKUP_ON, PREF_AUTO_ON_EXIT, PREF_AUTO_ON_READ_EXIT,
+  PREF_AUTO_INTERVAL_MS, AutoBackupTrigger } from '../backup/AutoBackupService';
 import { common } from '@kit.AbilityKit';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort, BackupScope,
   DefaultWebDavPort, RestoreSummary, formatBackupTime, BackupTextResult } from '../viewmodel/BackupViewModel';
@@ -49,6 +51,10 @@ struct BackupPage {
   private progressTimer: number = -1;
   /** WebDAV 密码是否明文显示（默认遮住） */
   @State private wdPasswordVisible: boolean = false;
+  /** 自动备份开关（总 / 退出 App / 退出阅读页） */
+  @State private autoOn: boolean = false;
+  @State private autoOnExit: boolean = true;
+  @State private autoOnReadExit: boolean = true;
   // 备份范围放页面 @State 而不是 BackupViewModel 字段：BackupViewModel 没有
   // @Observed，改 vm.backupScope.bookSources 这种嵌套属性不会触发刷新，
   // 勾选框会点了不动。备份前用 syncBackupScope() 一次性同步进 vm。
@@ -73,6 +79,11 @@ struct BackupPage {
     this.vm.loadWebDavPrefs().catch((raw: ESObject): void => {
       console.warn('[BackupPage] 读取 WebDAV 设置失败: ' + `${raw}`);
     });
+    // 回填自动备份开关
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AutoBackupService.isOn(ctx, PREF_AUTO_BACKUP_ON, false).then((v: boolean): void => { this.autoOn = v; });
+    AutoBackupService.isOn(ctx, PREF_AUTO_ON_EXIT, true).then((v: boolean): void => { this.autoOnExit = v; });
+    AutoBackupService.isOn(ctx, PREF_AUTO_ON_READ_EXIT, true).then((v: boolean): void => { this.autoOnReadExit = v; });
   }
 
   /**
@@ -659,6 +670,45 @@ struct BackupPage {
                     ToastHelper.short(this.vm.previewOk ? '已拉取预览' : '拉取中…');
                   })
                 }, (entry: WebDavEntry): string => entry.name)
+              }
+
+              // ── 自动备份设置 ──
+              Row() {
+                Text('自动备份').fontSize(HMOS_FONT_BODY_M).fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text1'))
+                Toggle({ type: ToggleType.Switch, isOn: this.autoOn })
+                  .onChange((v: boolean): void => {
+                    this.autoOn = v;
+                    const ctx = getContext(this) as common.UIAbilityContext;
+                    AutoBackupService.setOn(ctx, PREF_AUTO_BACKUP_ON, v);
+                  })
+              }
+              .width('100%').margin({ top: 14 })
+              if (this.autoOn) {
+                Row() {
+                  Text('退出 App 时自动备份').fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text2'))
+                    .layoutWeight(1)
+                  Toggle({ type: ToggleType.Switch, isOn: this.autoOnExit })
+                    .onChange((v: boolean): void => {
+                      this.autoOnExit = v;
+                      const ctx = getContext(this) as common.UIAbilityContext;
+                      AutoBackupService.setOn(ctx, PREF_AUTO_ON_EXIT, v);
+                    })
+                }
+                .width('100%').margin({ top: 6 })
+                Row() {
+                  Text('退出阅读页时自动备份').fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text2'))
+                    .layoutWeight(1)
+                  Toggle({ type: ToggleType.Switch, isOn: this.autoOnReadExit })
+                    .onChange((v: boolean): void => {
+                      this.autoOnReadExit = v;
+                      const ctx = getContext(this) as common.UIAbilityContext;
+                      AutoBackupService.setOn(ctx, PREF_AUTO_ON_READ_EXIT, v);
+                    })
+                }
+                .width('100%').margin({ top: 6 })
+                Text('距上次备份满 24 小时才触发；同一天已上传过则跳过。需先保存 WebDAV 设置。')
+                  .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 6 })
               }
             }
             .width('100%').padding(16).margin({ top: 12 })
