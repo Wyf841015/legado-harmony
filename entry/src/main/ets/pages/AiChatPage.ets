@@ -517,6 +517,7 @@ struct AiChatPage {
     .width(AVATAR_SIZE)
     .height(AVATAR_SIZE)
     .alignContent(Alignment.Center)
+    .flexShrink(0)
     .borderRadius(HMOS_RADIUS_FULL)
     .backgroundColor(mine ? this.colors.surfaceContainerHigh : this.colors.primary)
   }
@@ -539,6 +540,7 @@ struct AiChatPage {
             .fontSize(HMOS_FONT_BODY_M)
             .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
             .width('100%')
+            .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
           Text(b.timeText)
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(b.isMine
@@ -550,6 +552,8 @@ struct AiChatPage {
 
           // 推理轨迹：独立折叠卡片，不再与正文小字挤在一起
           if (b.reasoning.length > 0) {
+            // 整卡可点：onClick 挂最外层 Column + hitTestBehavior(Block)，
+            // 里面用纯 Text 箭头（不用裸 HIcon，避免图标吃掉点击）。
             Column({ space: 4 }) {
               Row() {
                 Text('深度思考')
@@ -559,18 +563,15 @@ struct AiChatPage {
                     ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
                     : this.colors.primary)
                 Blank()
-                HIcon({
-                  name: this.reasoningExpanded(b.id) ? 'expand_less' : 'expand_more',
-                  iconSize: 14,
-                  color: b.isMine
+                Text(this.reasoningExpanded(b.id) ? '▴' : '▾')
+                  .fontSize(HMOS_FONT_CAPTION_L)
+                  .fontColor(b.isMine
                     ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
-                    : this.colors.primary
-                })
+                    : this.colors.primary)
               }
               .width('100%')
-              .onClick((): void => {
-                this.toggleReasoning(b.id);
-              })
+              .height(32)
+              .alignItems(VerticalAlign.Center)
               if (this.reasoningExpanded(b.id)) {
                 Text(b.reasoning)
                   .fontSize(HMOS_FONT_CAPTION_M)
@@ -587,6 +588,10 @@ struct AiChatPage {
             .backgroundColor(b.isMine
               ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.12)
               : Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, 0.08))
+            .hitTestBehavior(HitTestMode.Block)
+            .onClick((): void => {
+              this.toggleReasoning(b.id);
+            })
           }
         }
         .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
@@ -625,7 +630,7 @@ struct AiChatPage {
         .justifyContent(b.isMine ? FlexAlign.End : FlexAlign.Start)
         .margin({ top: 4 })
       }
-      .constraintSize({ maxWidth: '76%' })
+      .constraintSize({ maxWidth: '70%' })
       if (b.isMine) {
         this.messageAvatar(true)
       }
@@ -656,7 +661,7 @@ struct AiChatPage {
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 4 })
       }
-      .constraintSize({ maxWidth: '76%' })
+      .constraintSize({ maxWidth: '70%' })
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
       .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(this.colors.surfaceContainerHigh)
