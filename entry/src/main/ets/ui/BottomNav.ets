@@ -36,6 +36,8 @@ export enum MainTab {
   DISCOVERY = 2,
   RSS = 3,
   MINE = 4,
+  /** 推荐（QQ 读书热门/榜单），展示在首页之后；枚举值追加避免改动现有值 */
+  RECOMMEND = 5,
 }
 
 /** 单个 tab 的静态描述 */
@@ -68,6 +70,7 @@ class TabDef {
 const TABS: TabDef[] = [
   // 路由为空串 = 该 tab 尚未移植，点击时给明确提示（不做无效跳转，避免白屏）
   new TabDef(MainTab.HOME, 'home', 'homeSelected', '首页', 'pages/HomePage'),
+  new TabDef(MainTab.RECOMMEND, 'star', 'star_fill', '推荐', 'pages/RecommendPage'),
   new TabDef(MainTab.SHELF, 'bookshelf', 'bookshelfSelected', '书架', 'pages/BookshelfPage'),
   new TabDef(MainTab.DISCOVERY, 'discover', 'discoverSelected', '发现', 'pages/DiscoveryPage'),
   new TabDef(MainTab.RSS, 'rss', 'rssSelected', '订阅', 'pages/RssPage'),

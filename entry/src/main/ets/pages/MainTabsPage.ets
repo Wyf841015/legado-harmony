@@ -8,6 +8,7 @@
  */
 import { router } from '@kit.ArkUI';
 import { HomePage } from './HomePage';
+import { RecommendPage } from './RecommendPage';
 import { BookshelfPage } from './BookshelfPage';
 import { DiscoveryPage } from './DiscoveryPage';
 import { RssPage } from './RssPage';
@@ -24,8 +25,8 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 @Entry
 @Component
 export struct MainTabsPage {
-  /** 0 首页 / 1 书架 / 2 发现 / 3 订阅 / 4 我的；默认书架 */
-  @State activeTab: number = 1;
+  /** 0 首页 / 1 推荐 / 2 书架 / 3 发现 / 4 订阅 / 5 我的；默认书架(2) */
+  @State activeTab: number = 2;
   private controller: TabsController = new TabsController();
   /** 主题色板（跟随换肤，底部导航与页面同源） */
   @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = ThemeTokens.forDark(false);
@@ -101,12 +102,15 @@ export struct MainTabsPage {
       return MainTab.HOME;
     }
     if (i === 1) {
-      return MainTab.SHELF;
+      return MainTab.RECOMMEND;
     }
     if (i === 2) {
-      return MainTab.DISCOVERY;
+      return MainTab.SHELF;
     }
     if (i === 3) {
+      return MainTab.DISCOVERY;
+    }
+    if (i === 4) {
       return MainTab.RSS;
     }
     return MainTab.MINE;
@@ -116,16 +120,19 @@ export struct MainTabsPage {
     if (tab === MainTab.HOME) {
       return 0;
     }
-    if (tab === MainTab.SHELF) {
+    if (tab === MainTab.RECOMMEND) {
       return 1;
     }
-    if (tab === MainTab.DISCOVERY) {
+    if (tab === MainTab.SHELF) {
       return 2;
     }
-    if (tab === MainTab.RSS) {
+    if (tab === MainTab.DISCOVERY) {
       return 3;
     }
-    return 4;
+    if (tab === MainTab.RSS) {
+      return 4;
+    }
+    return 5;
   }
 
   build() {
@@ -144,7 +151,17 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            BookshelfPage({ isActive: this.activeTab === 1 })
+            RecommendPage({ isActive: this.activeTab === 1 })
+          }
+          .width('100%')
+          .height('100%')
+          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+        }
+        .tabBar('')
+
+        TabContent() {
+          Column() {
+            BookshelfPage({ isActive: this.activeTab === 2 })
           }
           .width('100%')
           .height('100%')
@@ -155,7 +172,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            DiscoveryPage({ isActive: this.activeTab === 2 })
+            DiscoveryPage({ isActive: this.activeTab === 3 })
           }
           .width('100%')
           .height('100%')
@@ -166,7 +183,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            RssPage({ isActive: this.activeTab === 3 })
+            RssPage({ isActive: this.activeTab === 4 })
           }
           .width('100%')
           .height('100%')
@@ -177,7 +194,7 @@ export struct MainTabsPage {
 
         TabContent() {
           Column() {
-            MyPage({ isActive: this.activeTab === 4 })
+            MyPage({ isActive: this.activeTab === 5 })
           }
           .width('100%')
           .height('100%')
