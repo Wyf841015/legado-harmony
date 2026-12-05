@@ -534,6 +534,10 @@ struct AiChatPage {
         this.messageAvatar(false)
       }
       Column() {
+        // 关键：内容列给确定宽度 width('70%')（在方法末尾）。
+        // 之前用 constraintSize(maxWidth) 只是上限、Column 实际宽度由内容撑，
+        // 内部 width('100%') 会解析到外层 Row → 思考条/操作行横跨全屏、与气泡错位。
+        // 确定宽度后气泡/思考条/操作行都以同一宽度为基准，严格对齐。
         // 气泡正文：文字 + 时间，时间用与正文相同的对齐方向
         Column() {
           Text(b.text)
@@ -541,6 +545,7 @@ struct AiChatPage {
             .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
             .width('100%')
             .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
+            .copyOption(CopyOptions.InApp)
           Text(b.timeText)
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(b.isMine
@@ -594,6 +599,7 @@ struct AiChatPage {
             })
           }
         }
+        .width('100%')
         .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(b.isMine ? this.colors.primary : this.colors.surfaceContainerHigh)
@@ -630,7 +636,7 @@ struct AiChatPage {
         .justifyContent(b.isMine ? FlexAlign.End : FlexAlign.Start)
         .margin({ top: 4 })
       }
-      .constraintSize({ maxWidth: '70%' })
+      .width('70%')
       if (b.isMine) {
         this.messageAvatar(true)
       }
@@ -661,7 +667,7 @@ struct AiChatPage {
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 4 })
       }
-      .constraintSize({ maxWidth: '70%' })
+      .width('70%')
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
       .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(this.colors.surfaceContainerHigh)
