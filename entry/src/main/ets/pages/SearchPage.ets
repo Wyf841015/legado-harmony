@@ -42,6 +42,8 @@ import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
+import { BookCoverView } from '../ui/BookCoverView';
+import { fetchBookMeta } from '../core/bookmeta/DoubanBookMeta';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
 import {
@@ -333,6 +335,7 @@ struct SearchPage {
       },
       (summary: SearchSummary): void => {
         this.onSearchFinished(summary);
+        this.fillCoversFromDouban();
       },
     ));
     this.loadHistory();
@@ -365,6 +368,34 @@ struct SearchPage {
   /** 把 ViewModel 的结果整体搬进数据源（唯一的数据通路，页面不自己拼数组） */
   private syncResults(): void {
     this.resultSource.setCells(this.vm.filteredResults());
+  }
+
+  /**
+   * 豆瓣封面兜底：搜索收尾后，对前 10 本无封面的书按书名查豆瓣补 coverUrl。
+   * 限制数量 + 同书名去重，避免几千源全扫时发出海量请求。
+   */
+  private async fillCoversFromDouban(): Promise<void> {
+    const cells: SearchResultCell[] = this.vm.filteredResults();
+    const seen: Set<string> = new Set<string>();
+    const targets: SearchResultCell[] = [];
+    for (let i = 0; i < cells.length && targets.length < 10; i++) {
+      const c: SearchResultCell = cells[i];
+      if (c.coverUrl.length > 0 || c.name.length === 0 || seen.has(c.name)) {
+        continue;
+      }
+      seen.add(c.name);
+      targets.push(c);
+    }
+    if (targets.length === 0) {
+      return;
+    }
+    for (let i = 0; i < targets.length; i++) {
+      const meta = await fetchBookMeta(targets[i].name);
+      if (meta !== null && meta.cover.length > 0) {
+        targets[i].coverUrl = meta.cover;
+      }
+    }
+    this.syncResults();
   }
 
   /**
@@ -932,16 +963,23 @@ struct SearchPage {
   @Builder
   resultRow(cell: SearchResultCell) {
     Row() {
-      // 封面：不引网络图片组件（token 自绘 + 书名首字占位，缺图/加载中都不闪）
-      Stack() {
-        Text(cell.coverInitial())
-          .fontSize(COVER_INITIAL_FONT_SIZE)
-          .fontColor(this.coverInitialColor())
+      // 封面：有 URL 用 BookCoverView（onError 自动回首字）；无 URL 保持原自绘占位
+      if (cell.coverUrl.length > 0) {
+        BookCoverView({
+          url: cell.coverUrl, title: cell.name, colors: this.colors,
+          coverWidth: COVER_WIDTH, coverHeight: COVER_HEIGHT
+        })
+      } else {
+        Stack() {
+          Text(cell.coverInitial())
+            .fontSize(COVER_INITIAL_FONT_SIZE)
+            .fontColor(this.coverInitialColor())
+        }
+        .width(COVER_WIDTH)
+        .height(COVER_HEIGHT)
+        .backgroundColor(this.coverTint(cell))
+        .borderRadius(COVER_RADIUS)
       }
-      .width(COVER_WIDTH)
-      .height(COVER_HEIGHT)
-      .backgroundColor(this.coverTint(cell))
-      .borderRadius(COVER_RADIUS)
 
       Column() {
         Row() {
