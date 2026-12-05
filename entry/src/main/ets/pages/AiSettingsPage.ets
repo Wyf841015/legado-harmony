@@ -605,14 +605,14 @@ struct AiSettingsPage {
   limitsCard() {
     Column() {
       Row() {
-        Text('模型档案 / 提示词 / 摘要任务')
+        Text('AI 预设')
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
         HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
       }
       .width('100%')
-      Text('按模型配置上下文窗口与输出上限、管理提示词与任务预设')
+      Text('模型档案、提示词与摘要任务预设')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
@@ -626,11 +626,6 @@ struct AiSettingsPage {
     .onClick((): void => {
       router.pushUrl({ url: 'pages/AiProfilesPage', params: { tab: 'model' } }).catch(() => {});
     })
-    .width('100%')
-    .padding(HMOS_GAP_CARD)
-    .margin({ top: HMOS_GAP_CARD })
-    .borderRadius(HMOS_RADIUS_CARD)
-    .backgroundColor(this.colors.surfaceContainerLow)
   }
 
   /* ─────────── 编辑弹窗 ─────────── */
