@@ -515,6 +515,7 @@ struct AiChatPage {
           .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
           .constraintSize({ maxWidth: '100%' })
           .wordBreak(WordBreak.BREAK_ALL)
+          .textAlign(TextAlign.Start)
         Text(b.timeText)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(b.isMine
@@ -534,6 +535,7 @@ struct AiChatPage {
             // 思考文本是长串无换行内容，默认断行规则会把它当不可断词撑出气泡；
             // 强制任意字符断行 + 省略号，确保始终待在气泡宽度内。
             .wordBreak(WordBreak.BREAK_ALL)
+            .textAlign(TextAlign.Start)
             .maxLines(this.reasoningExpanded(b.id) ? 20 : 2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .margin({ top: 6 })
@@ -545,44 +547,44 @@ struct AiChatPage {
               this.toggleReasoning(b.id);
             })
         }
-        Row() {
-          Text('复制')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(b.isMine
-              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
-              : this.colors.primary)
-            .padding({ right: 12 })
-            .onClick((): void => {
-              this.copyText(b.text);
-            })
-          if (!b.isMine && b.parentMessageId.length > 0) {
-            Text('重新生成')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.primary)
-              .padding({ right: 12 })
-              .onClick((): void => {
-                this.vm.regenerateMessage(b.id).then((): void => {
-                  this.afterVm();
-                }).catch((e: Error): void => {
-                  ToastHelper.short(`重新生成失败：${e.message}`);
-                });
-              })
-          }
-          if (b.branchIndex > 0) {
-            Text(`第 ${b.branchIndex + 1} 版`)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(b.isMine
-                ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
-                : this.colors.onSurfaceVariant)
-          }
-        }
-        .width('100%')
-        .margin({ top: 6 })
       }
       .constraintSize({ maxWidth: '76%' })
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
       .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(b.isMine ? this.colors.primary : this.colors.surfaceContainerHigh)
+      Row() {
+        Text('复制')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(b.isMine
+            ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
+            : this.colors.primary)
+          .padding({ right: 12 })
+          .onClick((): void => {
+            this.copyText(b.text);
+          })
+        if (!b.isMine && b.parentMessageId.length > 0) {
+          Text('重新生成')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+            .padding({ right: 12 })
+            .onClick((): void => {
+              this.vm.regenerateMessage(b.id).then((): void => {
+                this.afterVm();
+              }).catch((e: Error): void => {
+                ToastHelper.short(`重新生成失败：${e.message}`);
+              });
+            })
+        }
+        if (b.branchIndex > 0) {
+          Text(`第 ${b.branchIndex + 1} 版`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(b.isMine
+              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
+              : this.colors.onSurfaceVariant)
+        }
+      }
+      .margin({ top: 4, left: b.isMine ? 0 : 0 })
+      .alignSelf(b.isMine ? ItemAlign.End : ItemAlign.Start)
       if (!b.isMine) {
         Blank()
       }
