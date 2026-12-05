@@ -513,7 +513,8 @@ struct AiChatPage {
         Text(b.text)
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
-          .width('100%')
+          .constraintSize({ maxWidth: '100%' })
+          .wordBreak(WordBreak.BREAK_ALL)
         Text(b.timeText)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(b.isMine
@@ -529,7 +530,10 @@ struct AiChatPage {
             .fontColor(b.isMine
               ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
               : this.colors.onSurfaceVariant)
-            .width('100%')
+            .constraintSize({ maxWidth: '100%' })
+            // 思考文本是长串无换行内容，默认断行规则会把它当不可断词撑出气泡；
+            // 强制任意字符断行 + 省略号，确保始终待在气泡宽度内。
+            .wordBreak(WordBreak.BREAK_ALL)
             .maxLines(this.reasoningExpanded(b.id) ? 20 : 2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .margin({ top: 6 })
