@@ -524,8 +524,6 @@ struct AiChatPage {
 
   @Builder
   bubble(b: ChatBubble) {
-    // 对齐基准是头像：AI 在左、我在右，气泡紧贴头像，另一侧 Blank 撑开。
-    // Row 用 VerticalAlign.Top —— 文字首行与头像顶部齐平，不再靠 Blank 左右推。
     Row({ space: 8 }) {
       if (b.isMine) {
         Blank()
@@ -534,81 +532,68 @@ struct AiChatPage {
         this.messageAvatar(false)
       }
       Column() {
-        // 关键：内容列给确定宽度 width('70%')（在方法末尾）。
-        // 之前用 constraintSize(maxWidth) 只是上限、Column 实际宽度由内容撑，
-        // 内部 width('100%') 会解析到外层 Row → 思考条/操作行横跨全屏、与气泡错位。
-        // 确定宽度后气泡/思考条/操作行都以同一宽度为基准，严格对齐。
-        // 气泡正文：文字 + 时间，时间用与正文相同的对齐方向
-        Column() {
-          Text(b.text)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
-            .width('100%')
-            .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
-            .copyOption(CopyOptions.InApp)
-          Text(b.timeText)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(b.isMine
-              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.7)
-              : this.colors.onSurfaceVariant)
-            .width('100%')
-            .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
-            .margin({ top: 4 })
-
-          // 推理轨迹：独立折叠卡片，不再与正文小字挤在一起
-          if (b.reasoning.length > 0) {
-            // 整卡可点：onClick 挂最外层 Column + hitTestBehavior(Block)，
-            // 里面用纯 Text 箭头（不用裸 HIcon，避免图标吃掉点击）。
-            Column({ space: 4 }) {
-              Row() {
-                Text('深度思考')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(b.isMine
-                    ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
-                    : this.colors.primary)
-                Blank()
-                Text(this.reasoningExpanded(b.id) ? '▴' : '▾')
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(b.isMine
-                    ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
-                    : this.colors.primary)
-              }
-              .width('100%')
-              .height(32)
-              .alignItems(VerticalAlign.Center)
-              if (this.reasoningExpanded(b.id)) {
-                Text(b.reasoning)
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(b.isMine
-                    ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
-                    : this.colors.onSurfaceVariant)
-                  .width('100%')
-              }
+        Text(b.text)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(b.isMine ? this.colors.onPrimary : this.colors.onSurface)
+          .width('100%')
+          .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
+        Text(b.timeText)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(b.isMine
+            ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.7)
+            : this.colors.onSurfaceVariant)
+          .width('100%')
+          .textAlign(b.isMine ? TextAlign.End : TextAlign.Start)
+          .margin({ top: 4 })
+        // 推理轨迹：上游 AiMessagePart.Reasoning，本工程按同一 partsJson 分段落库
+        if (b.reasoning.length > 0) {
+          // 整卡可点：onClick 挂最外层 Column + Block 热区，箭头用纯 Text 不被图标吃点击。
+          // 仍是单层结构里的一个子 Column，width('100%') 相对气泡列 —— 不会横跨全屏。
+          Column({ space: 4 }) {
+            Row() {
+              Text('深度思考')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(b.isMine
+                  ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
+                  : this.colors.primary)
+              Blank()
+              Text(this.reasoningExpanded(b.id) ? '▴' : '▾')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(b.isMine
+                  ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
+                  : this.colors.primary)
             }
             .width('100%')
-            .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-            .margin({ top: 8 })
-            .borderRadius(HMOS_RADIUS_SMALL)
-            .backgroundColor(b.isMine
-              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.12)
-              : Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, 0.08))
-            .hitTestBehavior(HitTestMode.Block)
-            .onClick((): void => {
-              this.toggleReasoning(b.id);
-            })
+            .height(32)
+            .alignItems(VerticalAlign.Center)
+            if (this.reasoningExpanded(b.id)) {
+              Text(b.reasoning)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(b.isMine
+                  ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
+                  : this.colors.onSurfaceVariant)
+                .width('100%')
+            }
           }
+          .width('100%')
+          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+          .margin({ top: 6 })
+          .borderRadius(HMOS_RADIUS_SMALL)
+          .backgroundColor(b.isMine
+            ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.12)
+            : Md3ColorScheme.withAlpha(this.colors.onSurfaceVariant, 0.08))
+          .hitTestBehavior(HitTestMode.Block)
+          .onClick((): void => {
+            this.toggleReasoning(b.id);
+          })
         }
-        .width('100%')
-        .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(b.isMine ? this.colors.primary : this.colors.surfaceContainerHigh)
-
-        // 操作按钮移到气泡外，按消息方向对齐，避免和正文挤在一起
         Row() {
           Text('复制')
             .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.primary)
+            .fontColor(b.isMine
+              ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.85)
+              : this.colors.primary)
             .padding({ right: 12 })
             .onClick((): void => {
               this.copyText(b.text);
@@ -629,14 +614,18 @@ struct AiChatPage {
           if (b.branchIndex > 0) {
             Text(`第 ${b.branchIndex + 1} 版`)
               .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
+              .fontColor(b.isMine
+                ? Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.75)
+                : this.colors.onSurfaceVariant)
           }
         }
         .width('100%')
-        .justifyContent(b.isMine ? FlexAlign.End : FlexAlign.Start)
-        .margin({ top: 4 })
+        .margin({ top: 6 })
       }
-      .width('70%')
+      .constraintSize({ maxWidth: '76%' })
+      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(b.isMine ? this.colors.primary : this.colors.surfaceContainerHigh)
       if (b.isMine) {
         this.messageAvatar(true)
       }
@@ -667,7 +656,7 @@ struct AiChatPage {
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 4 })
       }
-      .width('70%')
+      .constraintSize({ maxWidth: '76%' })
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
       .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(this.colors.surfaceContainerHigh)
