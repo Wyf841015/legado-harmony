@@ -17,7 +17,8 @@ export interface QQBook {
   bid: string;
   title: string;
   author: string;
-  intro: string;
+  /** 封面地址（由 bid 按 QQ 读书 CDN 规则拼接，非抓取字段） */
+  coverUrl: string;
   /** '热门' / '男生精选·热门榜' / '女生精选·新书榜' 等分组标签 */
   group: string;
 }
@@ -42,6 +43,20 @@ export interface QQNews {
   title: string;
   summary: string;
   url: string;
+}
+
+/**
+ * QQ 读书封面 CDN 规则（实测 3 本书均 200）：
+ *   https://wfqqreader-1252317822.image.myqcloud.com/cover/{bid后3位}/{bid}/t5_{bid}.jpg
+ * bid 非法（非数字）时返回空串，UI 用占位图。
+ */
+export function buildCoverUrl(bid: string): string {
+  if (bid.length === 0 || !/^\d+$/.test(bid)) {
+    return '';
+  }
+  const suffix: string = bid.substring(bid.length - 3);
+  return 'https://wfqqreader-1252317822.image.myqcloud.com/cover/'
+    + suffix + '/' + bid + '/t5_' + bid + '.jpg';
 }
 
 /** 从 HTML 中提取 window.__NUXT__ 的 IIFE 表达式（到 </script> 为止） */
@@ -70,9 +85,9 @@ export function buildExtractScript(expr: string): string {
   // 注意：ohos-typescript 转译下 `+ // 行注释` 换行会把下一行字符串变成一元 +（NaN），
   // 因此所有注释都放在独立行，字符串拼接行之间不留行尾注释。
   const hotLoop: string =
-    'for(var i=0;i<__t.length;i++){var g=__t[i]||[];for(var j=0;j<g.length;j++){var b=g[j];if(b&&b.title){__r.push({k:"hot",g:i,t:b.title,a:b.author||"",id:String(b.bid||""),i:(b.intro||"").slice(0,80)})}}}';
+    'for(var i=0;i<__t.length;i++){var g=__t[i]||[];for(var j=0;j<g.length;j++){var b=g[j];if(b&&b.title){__r.push({k:"hot",g:i,t:b.title,a:b.author||"",id:String(b.bid||"")})}}}';
   const rankLoop: string =
-    'for(var m=0;m<__rk.length;m++){var grp=__rk[m]||{};var cols=grp.columns||[];for(var n=0;n<cols.length;n++){var col=cols[n]||{};var books=(col.data&&col.data.books)||[];for(var p=0;p<books.length;p++){var q=books[p];if(q&&q.title){__r.push({k:"rank",g:(grp.title||"" )+"·"+(col.name||""),t:q.title,a:q.author||"",id:String(q.bid||""),i:(q.intro||"").slice(0,80)})}}}}';
+    'for(var m=0;m<__rk.length;m++){var grp=__rk[m]||{};var cols=grp.columns||[];for(var n=0;n<cols.length;n++){var col=cols[n]||{};var books=(col.data&&col.data.books)||[];for(var p=0;p<books.length;p++){var q=books[p];if(q&&q.title){__r.push({k:"rank",g:(grp.title||"" )+"·"+(col.name||""),t:q.title,a:q.author||"",id:String(q.bid||"")})}}}}';
   const newsLoop: string =
     'var __nw=__d.newsData||[];for(var x=0;x<__nw.length;x++){var w=__nw[x];if(w&&w.title){__r.push({k:"news",t:w.title,i:(w.content||"").slice(0,60),u:w.destUrl||""})}}';
   return 'var __D=' + expr + ';'
@@ -141,7 +156,7 @@ export function parseQQRecommend(html: string): QQRecommendData | null {
       bid: String(o['id'] ?? ''),
       title: title,
       author: String(o['a'] ?? ''),
-      intro: String(o['i'] ?? ''),
+      coverUrl: buildCoverUrl(String(o['id'] ?? '')),
       group: String(o['g'] ?? ''),
     };
     if (kind === 'hot') {

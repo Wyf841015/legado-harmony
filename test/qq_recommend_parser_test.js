@@ -95,6 +95,10 @@ if(data){
   ok('作者非空', data.hot.every(b=>b.author.length>0));
   ok('耗时<3000ms', Date.now()-t0<3000, Date.now()-t0);
 }
+ok('封面URL规则', P.buildCoverUrl('45420986')==='https://wfqqreader-1252317822.image.myqcloud.com/cover/986/45420986/t5_45420986.jpg');
+ok('非法bid无封面', P.buildCoverUrl('abc')==='');
+ok('数据带封面URL', data!==null && data.hot.every(b=>b.coverUrl.startsWith('https://wfqqreader')));
+ok('不落地简介文本', data!==null && !JSON.stringify(data).includes('陆江仙'));
 ok('残缺返回null', P.parseQQRecommend('window.__NUXT__=(function(){return 1})()')===null);
 console.log('\n通过 '+pass+'/'+(pass+fail));
 process.exit(fail>0?1:0);

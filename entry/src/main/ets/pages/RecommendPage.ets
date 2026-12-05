@@ -101,6 +101,7 @@ export struct RecommendPage {
                 this.hotSection()
                 this.rankSection()
                 this.newsSection()
+                this.sourceNote()
                 Blank().height(HMOS_GAP_SECTION)
               }
               .width('100%')
@@ -245,20 +246,32 @@ export struct RecommendPage {
   hotCard(b: QQBook, idx: number) {
     Column() {
       Stack() {
+        // 色块底：封面加载前的占位，保持 QQ 读书彩色卡片的观感
         Column()
           .width('100%')
           .height(96)
           .borderRadius({ topLeft: HMOS_RADIUS_CARD, topRight: HMOS_RADIUS_CARD })
           .backgroundColor(this.colors.primary)
           .opacity(hotCardAlpha(idx))
-        Text(b.title.substring(0, 2))
-          .fontSize(30)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.primary)
+        if (b.coverUrl.length > 0) {
+          Image(b.coverUrl)
+            .width('100%')
+            .height(96)
+            .borderRadius({ topLeft: HMOS_RADIUS_CARD, topRight: HMOS_RADIUS_CARD })
+            .objectFit(ImageFit.Cover)
+            .alt(b.title.substring(0, 2))
+            .syncLoad(false)
+        } else {
+          Text(b.title.substring(0, 2))
+            .fontSize(30)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.colors.primary)
+        }
       }
       .width('100%')
       .height(96)
       .alignContent(Alignment.Center)
+      .clip(true)
 
       Text(b.title)
         .fontSize(HMOS_FONT_BODY_M)
@@ -351,6 +364,16 @@ export struct RecommendPage {
       .backgroundColor(idx < 3 ? this.colors.primary : this.colors.surfaceContainerHigh)
       .alignContent(Alignment.Center)
 
+      if (b.coverUrl.length > 0) {
+        Image(b.coverUrl)
+          .width(34)
+          .height(46)
+          .borderRadius(HMOS_RADIUS_SMALL)
+          .objectFit(ImageFit.Cover)
+          .alt(b.title.substring(0, 1))
+          .syncLoad(false)
+          .margin({ left: 8 })
+      }
       Column() {
         Text(b.title)
           .fontSize(HMOS_FONT_BODY_M)
@@ -420,6 +443,20 @@ export struct RecommendPage {
     }
     .width('100%')
     .margin({ top: HMOS_GAP_SECTION })
+  }
+
+  /** 数据来源标注（合规：明确告知内容来自 QQ 读书，非本应用自有数据） */
+  @Builder
+  sourceNote() {
+    Row() {
+      Text('数据来源：QQ 读书 · 书名与封面仅用于检索展示，版权归原作者及平台所有')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+        .width('100%')
+    }
+    .width('100%')
+    .padding({ top: HMOS_GAP_SECTION, bottom: HMOS_GAP_SECTION })
   }
 
   @Builder
