@@ -582,12 +582,12 @@ struct SearchPage {
     return this.vm.state !== SearchState.IDLE;
   }
 
-  /** 每源状态面板是否可见：搜索中强制可见，结束后由手动展开态决定 */
+  /** 每源状态面板是否可见：只由手动展开态决定（默认收起，搜索中也不自动展开） */
   private sourcesVisible(): boolean {
     if (this.vm.sources.length === 0) {
       return false;
     }
-    return this.showSourcePanel || this.vm.isSearching();
+    return this.showSourcePanel;
   }
 
   /** 搜索中是否可取消 */
@@ -1140,7 +1140,7 @@ struct SearchPage {
         this.progressBar()
       }
 
-      // ④ 每源状态面板（搜索中自动展开）
+      // ④ 每源状态面板（默认收起，点进度区「书源状态 ▾」展开）
       if (this.sourcesVisible()) {
         this.sourcePanel()
       }
