@@ -196,13 +196,14 @@ export struct RssPage {
     Row({ space: 8 }) {
       Text('订阅')
         .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Medium)
+        .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
       Text(this.vm.groupLabel())
         // 副标题字号 = 标题的一半（20 / 2 = 10），跟着标题走而非写死档位
         .fontSize(HMOS_FONT_TITLE_S / 2)
         .fontColor(this.colors.onSurfaceVariant)
     }
+    .height('100%')
     .alignItems(VerticalAlign.Center)
   }
 

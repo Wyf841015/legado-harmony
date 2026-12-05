@@ -287,7 +287,7 @@ export struct HomePage {
         .backgroundColor(this.colors.background)
       }
       .hideTitleBar(false)
-      .title('首页', {
+      .title(this.navTitle, {
         systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
       })
       .menus(this.navMenus)
@@ -452,6 +452,25 @@ export struct HomePage {
   /* ─────────── 标题栏（首页 + 齿轮 + 更多） ─────────── */
 
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
+  /**
+   * 顶部标题栏。
+   *
+   * 五个主页面（首页/书架/发现/订阅/我的）统一用自定义 Builder + 同一套
+   * 字号（HMOS_FONT_TITLE_S / Medium / onSurface），不再混用系统字符串标题
+   * —— 系统标题与自定义 Builder 的字号、左边距不同，肉眼就能看出高低错位。
+   */
+  @Builder
+  navTitle() {
+    Row() {
+      Text('首页')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+  }
+
   @Builder
   navMenus() {
     Row({ space: 8 }) {

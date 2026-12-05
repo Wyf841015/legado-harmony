@@ -878,13 +878,16 @@ export struct BookshelfPage {
   @Builder
   navTitle() {
     // 上游固定标题「书架」；多选态切到「已选 N 项」
-    Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
-      .fontSize(HMOS_FONT_TITLE_S)
-      .fontColor(this.colors.onSurface)
-      .fontWeight(FontWeight.Medium)
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .padding({ left: 16 })
+    Row() {
+      Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontColor(this.colors.onSurface)
+        .fontWeight(FontWeight.Bold)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
   }
 
   @Builder

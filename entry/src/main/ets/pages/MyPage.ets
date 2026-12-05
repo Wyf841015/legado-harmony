@@ -271,6 +271,19 @@ export struct MyPage {
     return false;
   }
 
+  /** 五个主页面统一标题栏规格：TITLE_S / Medium / onSurface */
+  @Builder
+  navTitle() {
+    Row() {
+      Text('我的')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.colors.onSurface)
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+  }
+
   build() {
     Stack() {
       Navigation() {
@@ -355,7 +368,7 @@ export struct MyPage {
         .backgroundColor(this.colors.background)
       }
       .hideTitleBar(false)
-      .title('我的', {
+      .title(this.navTitle, {
         systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
       })
       .hideBackButton(true)
