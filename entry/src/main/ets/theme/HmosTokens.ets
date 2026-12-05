@@ -25,8 +25,8 @@
  * 深色模式下同名 Token 对应不同数值 —— 页面通过 $r('app.color.*') 拿资源，
  * 这里的 number 形态供阅读器/动态计算等拿不到 Resource 的场景使用。
  */
-export const HMOS_BRAND_LIGHT: number = 0xFF0A59F7;
-export const HMOS_BRAND_DARK: number = 0xFF317AF7;
+export const HMOS_BRAND_LIGHT: number = 0xFF0B4CC4;
+export const HMOS_BRAND_DARK: number = 0xFF2E6BD1;
 export const HMOS_WARNING_LIGHT: number = 0xFFE84026;
 export const HMOS_WARNING_DARK: number = 0xFFD94838;
 export const HMOS_ALERT_LIGHT: number = 0xFFED6F21;
@@ -71,7 +71,7 @@ export const HMOS_FONT_TERTIARY_LIGHT: number = 0x66000000;
 export const HMOS_FONT_TERTIARY_DARK: number = 0x66FFFFFF;
 export const HMOS_FONT_FOURTH_LIGHT: number = 0x33000000;
 export const HMOS_FONT_FOURTH_DARK: number = 0x33FFFFFF;
-export const HMOS_FONT_EMPHASIZE_LIGHT: number = 0xFF0A59F7;
+export const HMOS_FONT_EMPHASIZE_LIGHT: number = 0xFF0B4CC4;
 export const HMOS_FONT_EMPHASIZE_DARK: number = 0xFF5EA1FF;
 
 /** 交互事件层不透明度（按压/悬浮/选中/禁用） */

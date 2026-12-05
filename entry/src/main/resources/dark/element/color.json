@@ -6,7 +6,7 @@
     },
     {
       "name": "brand",
-      "value": "#317AF7"
+      "value": "#2E6BD1"
     },
     {
       "name": "brand_active",
@@ -14,7 +14,7 @@
     },
     {
       "name": "brand_bg",
-      "value": "#29317AF7"
+      "value": "#292E6BD1"
     },
     {
       "name": "text1",
@@ -118,7 +118,7 @@
     },
     {
       "name": "comp_background_emphasize",
-      "value": "#29317AF7"
+      "value": "#292E6BD1"
     },
     {
       "name": "interactive_pressed",
@@ -134,7 +134,7 @@
     },
     {
       "name": "interactive_select",
-      "value": "#29317AF7"
+      "value": "#292E6BD1"
     },
     {
       "name": "divider",

@@ -405,7 +405,7 @@ export class Md3ColorScheme implements Md3Colors {
  */
 export class ThemeTokensLight {
   static readonly scheme: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF0A59F7,
+    primary: 0xFF0B4CC4,
     onPrimary: 0xFFFFFFFF,
     primaryContainer: 0xFFD6E8FF,
     onPrimaryContainer: 0xFF003199,
@@ -491,7 +491,7 @@ export class ThemeTokensDark {
     scrim: 0xFF000000,
     inverseSurface: 0xFFE6E0E9,
     inverseOnSurface: 0xFF322F35,
-    inversePrimary: 0xFF0A59F7,
+    inversePrimary: 0xFF0B4CC4,
     primaryFixed: 0xFFEADDFF,
     onPrimaryFixed: 0xFF21005D,
     primaryFixedDim: 0xFFD0BCFF,

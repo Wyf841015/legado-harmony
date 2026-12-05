@@ -1040,7 +1040,7 @@ export class SoraColorScheme {
 export class HmosColorScheme {
   /** 亮色方案（Compose lightColorScheme(...) 等价） */
   static readonly light: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF0A59F7,  // 主色
+    primary: 0xFF0B4CC4,  // 主色
     onPrimary: 0xFFFFFFFF,  // 主色前景
     primaryContainer: 0xFFD6E8FF,  // 主色容器
     onPrimaryContainer: 0xFF0847C4,  // 主色容器前景
@@ -1118,7 +1118,7 @@ export class HmosColorScheme {
     scrim: 0xFF000000,  // 模态遮罩
     inverseSurface: 0xFFE1E2E9,  // 反色表面
     inverseOnSurface: 0xFF2E3035,  // 反色表面前景
-    inversePrimary: 0xFF0A59F7,  // 反色主色
+    inversePrimary: 0xFF0B4CC4,  // 反色主色
     primaryFixed: 0xFFD6E8FF,  // 主色固定
     onPrimaryFixed: 0xFF001C38,  // 主色固定前景
     primaryFixedDim: 0xFF8FB8FF,  // 主色固定暗

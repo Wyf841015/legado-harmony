@@ -6,7 +6,7 @@
     },
     {
       "name": "brand",
-      "value": "#0A59F7"
+      "value": "#0B4CC4"
     },
     {
       "name": "brand_active",
@@ -14,7 +14,7 @@
     },
     {
       "name": "brand_bg",
-      "value": "#1F0A59F7"
+      "value": "#1F0B4CC4"
     },
     {
       "name": "text1",
@@ -86,7 +86,7 @@
     },
     {
       "name": "font_emphasize",
-      "value": "#0A59F7"
+      "value": "#0B4CC4"
     },
     {
       "name": "font_on_primary",
@@ -118,7 +118,7 @@
     },
     {
       "name": "comp_background_emphasize",
-      "value": "#1F0A59F7"
+      "value": "#1F0B4CC4"
     },
     {
       "name": "interactive_pressed",
@@ -134,7 +134,7 @@
     },
     {
       "name": "interactive_select",
-      "value": "#1F0A59F7"
+      "value": "#1F0B4CC4"
     },
     {
       "name": "divider",
