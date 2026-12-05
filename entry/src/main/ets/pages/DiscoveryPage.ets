@@ -222,6 +222,7 @@ export struct DiscoveryPage {
       .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.colors.surfaceContainerHigh)
+      .alignContent(Alignment.Center)
       .accessibilityDescription('搜索')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
@@ -242,6 +243,7 @@ export struct DiscoveryPage {
       .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.colors.surfaceContainerHigh)
+      .alignContent(Alignment.Center)
       .accessibilityDescription('切换分组')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
@@ -256,6 +258,7 @@ export struct DiscoveryPage {
       .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(this.colors.surfaceContainerHigh)
+      .alignContent(Alignment.Center)
       .accessibilityDescription('刷新')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {

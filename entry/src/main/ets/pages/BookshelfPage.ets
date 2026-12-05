@@ -44,7 +44,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { readerRouteOfFlags } from '../utils/ReaderRoute';
 import {
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L, HMOS_MARGIN_SIDE,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET,
   HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
@@ -916,6 +916,7 @@ export struct BookshelfPage {
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
+        .alignContent(Alignment.Center)
         .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('搜索')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -930,6 +931,7 @@ export struct BookshelfPage {
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
+        .alignContent(Alignment.Center)
         .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('更多菜单')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -951,8 +953,9 @@ export struct BookshelfPage {
         ])
       }
     }
+    .height('100%')
     .alignItems(VerticalAlign.Center)
-    .padding({ right: 8 })
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 下拉刷新：对齐上游 AppPullToRefresh —— 更新当前组目录（限量），失败不阻断 */

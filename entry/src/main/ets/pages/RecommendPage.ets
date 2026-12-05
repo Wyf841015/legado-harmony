@@ -135,7 +135,7 @@ export struct RecommendPage {
 
   @Builder
   navMenus() {
-    Row() {
+    Row({ space: 8 }) {
       Stack() {
         HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
       }
@@ -149,6 +149,9 @@ export struct RecommendPage {
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => { this.loadData(true); })
     }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder
