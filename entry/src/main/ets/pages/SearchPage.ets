@@ -67,6 +67,8 @@ interface BookInfoRouteParams {
   originName: string;
   name: string;
   author: string;
+  /** 搜索结果里的封面 URL（书源返回 / 豆瓣兜底），带去详情页避免加入书架后封面丢失 */
+  coverUrl: string;
   /** '1' = 从搜索结果点进来：URL 撞上书架里的书时也要按这条结果的来源打开 */
   fromSearch: string;
 }
@@ -548,6 +550,7 @@ struct SearchPage {
       originName: cell.originName,
       name: cell.name,
       author: cell.author,
+      coverUrl: cell.coverUrl,
       fromSearch: '1',
     };
     const options: router.RouterOptions = { url: BOOK_INFO_PAGE_URL, params: params };

@@ -269,6 +269,8 @@ export struct BookInfoPage {
     candidate.sourceName = this.routeParam('originName');
     candidate.name = this.routeParam('name');
     candidate.author = this.routeParam('author');
+    // 搜索结果自带的封面（书源返回 / 豆瓣兜底）带过来，避免加入书架后封面丢失
+    candidate.coverUrl = this.routeParam('coverUrl');
     const task: Promise<boolean> = this.vm.openCandidate(candidate);
     task.then((): void => {
       this.afterLoaded();
