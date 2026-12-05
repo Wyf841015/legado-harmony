@@ -36,8 +36,6 @@ import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
-/** 对话头像边长：与 18vp 图标成组，头像略大于图标一档 */
-const AVATAR_SIZE: number = 32;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -506,30 +504,10 @@ struct AiChatPage {
   }
 
   @Builder
-  messageAvatar(mine: boolean) {
-    Stack() {
-      HIcon({
-        name: mine ? 'person' : 'wand_and_stars',
-        iconSize: 18,
-        color: mine ? this.colors.onSurfaceVariant : this.colors.onPrimary
-      })
-    }
-    .width(AVATAR_SIZE)
-    .height(AVATAR_SIZE)
-    .alignContent(Alignment.Center)
-    .flexShrink(0)
-    .borderRadius(HMOS_RADIUS_FULL)
-    .backgroundColor(mine ? this.colors.surfaceContainerHigh : this.colors.primary)
-  }
-
-  @Builder
   bubble(b: ChatBubble) {
-    Row({ space: 8 }) {
+    Row() {
       if (b.isMine) {
         Blank()
-      }
-      if (!b.isMine) {
-        this.messageAvatar(false)
       }
       Column() {
         Text(b.text)
@@ -547,8 +525,8 @@ struct AiChatPage {
           .margin({ top: 4 })
         // 推理轨迹：上游 AiMessagePart.Reasoning，本工程按同一 partsJson 分段落库
         if (b.reasoning.length > 0) {
-          // 整卡可点：onClick 挂最外层 Column + Block 热区，箭头用纯 Text 不被图标吃点击。
-          // 仍是单层结构里的一个子 Column，width('100%') 相对气泡列 —— 不会横跨全屏。
+          // 整卡可点：onClick 挂最外层 Column + Block 热区，箭头用纯 Text
+          // 仍是气泡 Column 内的子 Column，width('100%') 相对气泡列。
           Column({ space: 4 }) {
             Row() {
               Text('深度思考')
@@ -626,23 +604,19 @@ struct AiChatPage {
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
       .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(b.isMine ? this.colors.primary : this.colors.surfaceContainerHigh)
-      if (b.isMine) {
-        this.messageAvatar(true)
-      }
       if (!b.isMine) {
         Blank()
       }
     }
     .width('100%')
-    .padding({ bottom: 12 })
-    .alignItems(VerticalAlign.Top)
+    .padding({ bottom: 10 })
   }
 
   /** 生成中占位气泡（对齐上游 setStreamingPlaceholder，明确非流式） */
+
   @Builder
   pendingBubble() {
-    Row({ space: 8 }) {
-      this.messageAvatar(false)
+    Row() {
       Column() {
         Row() {
           HIcon({ name: 'ellipsis_circle', iconSize: HMOS_FONT_BODY_M, color: this.colors.primary })
@@ -663,8 +637,7 @@ struct AiChatPage {
       Blank()
     }
     .width('100%')
-    .padding({ bottom: 12 })
-    .alignItems(VerticalAlign.Top)
+    .padding({ bottom: 10 })
   }
 
   /* ─────────── 工具调用确认卡片 ─────────── */
