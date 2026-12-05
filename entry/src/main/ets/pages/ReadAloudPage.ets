@@ -1672,11 +1672,11 @@ export struct ReadAloudPage {
   @Builder
   transportBar() {
     Row() {
-      this.transportButton('chevron_left', '上一章', this.controlsEnabled(), (): void => {
+      this.transportButton('skip_previous', '上一章', this.controlsEnabled(), (): void => {
         this.switchChapter(-1);
       })
 
-      this.transportButton('skip_previous', '上一段', this.controlsEnabled(), (): void => {
+      this.transportButton('chevron_left', '上一段', this.controlsEnabled(), (): void => {
         this.onPrevious();
       })
 
@@ -1694,11 +1694,11 @@ export struct ReadAloudPage {
           this.onToggle();
         })
 
-      this.transportButton('skip_next', '下一段', this.controlsEnabled(), (): void => {
+      this.transportButton('chevron_right', '下一段', this.controlsEnabled(), (): void => {
         this.onNext();
       })
 
-      this.transportButton('chevron_right', '下一章', this.controlsEnabled(), (): void => {
+      this.transportButton('skip_next', '下一章', this.controlsEnabled(), (): void => {
         this.switchChapter(1);
       })
     }
