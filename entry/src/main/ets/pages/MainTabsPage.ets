@@ -16,7 +16,10 @@ import { MyPage } from './MyPage';
 import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-import { HMOS_NAV_FLOAT_RESERVED, HMOS_BREAKPOINT_SM } from '../theme/HmosTokens';
+import {
+  HMOS_NAV_FLOAT_RESERVED, HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN,
+  HMOS_BREAKPOINT_SM, HMOS_GAP_CARD
+} from '../theme/HmosTokens';
 import { DataChangeBus } from '../core/DataChangeBus';
 import { BreakpointObserver, BP_WIDTH } from '../theme/BreakpointObserver';
 
@@ -96,6 +99,31 @@ export struct MainTabsPage {
     return this.showBottomNav ? HMOS_NAV_FLOAT_RESERVED : 0;
   }
 
+  /**
+   * 侧边导航模式下正文要留的**左侧宽度**（vp）。
+   *
+   * `HMOS_NAV_FLOAT_RESERVED`(76) 是给底部横条的「高度预留」，竖排时不够：
+   * 竖条自身 64vp + 左边距 24vp = 88vp，再留 16vp 呼吸位，否则空态文案会被压住
+   * （真机平板截图实测：导航压住「书架是空的」和「添加」按钮）。
+   */
+  private sideNavReserved(): number {
+    if (!this.showBottomNav) {
+      return 0;
+    }
+    return HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN + HMOS_GAP_CARD;
+  }
+
+  /** 正文避让：侧边导航让左边，底部导航让下边 */
+  private contentPadding(): Padding {
+    const pad: Padding = {};
+    if (this.isSideNav()) {
+      pad.left = this.sideNavReserved();
+      return pad;
+    }
+    pad.bottom = this.navReserved();
+    return pad;
+  }
+
   /** Tabs 下标 → 我们的 MainTab 枚举（两者顺序一致，但仍显式转换） */
   private tabOfIndex(i: number): MainTab {
     if (i === 0) {
@@ -145,7 +173,7 @@ export struct MainTabsPage {
           .width('100%')
           .height('100%')
           // 侧边导航时留白改在左侧（否则内容会被竖条压住）
-          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+          .padding(this.contentPadding())
         }
         .tabBar('')
 
@@ -155,7 +183,7 @@ export struct MainTabsPage {
           }
           .width('100%')
           .height('100%')
-          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+          .padding(this.contentPadding())
         }
         .tabBar('')
 
@@ -166,7 +194,7 @@ export struct MainTabsPage {
           .width('100%')
           .height('100%')
           // 侧边导航时留白改在左侧（否则内容会被竖条压住）
-          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+          .padding(this.contentPadding())
         }
         .tabBar('')
 
@@ -177,7 +205,7 @@ export struct MainTabsPage {
           .width('100%')
           .height('100%')
           // 侧边导航时留白改在左侧（否则内容会被竖条压住）
-          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+          .padding(this.contentPadding())
         }
         .tabBar('')
 
@@ -188,7 +216,7 @@ export struct MainTabsPage {
           .width('100%')
           .height('100%')
           // 侧边导航时留白改在左侧（否则内容会被竖条压住）
-          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+          .padding(this.contentPadding())
         }
         .tabBar('')
 
@@ -199,7 +227,7 @@ export struct MainTabsPage {
           .width('100%')
           .height('100%')
           // 侧边导航时留白改在左侧（否则内容会被竖条压住）
-          .padding(this.isSideNav() ? { left: this.navReserved() } : { bottom: this.navReserved() })
+          .padding(this.contentPadding())
         }
         .tabBar('')
       }
@@ -232,7 +260,16 @@ export struct MainTabsPage {
             }
           })
         }
-        .width('100%')
+        // ⚠ 竖排时**不能**给容器 100% 宽度：Column 默认水平居中，会把 64vp 的竖条
+        // 摆到屏幕正中（真机平板截图实测），而且全宽透明容器会拦截整屏点击。
+        // 容器宽度只取「竖条宽度 + 左边距」，配合 Stack 的 Alignment.Start 贴左。
+        // 横排时左右留白也在这层容器上做 padding（BottomNav 自身只留 bottom gap）：
+        // 「width('100%') + margin」会溢出，右边距被吞、最后一个 tab 被压窄。
+        .width(this.isSideNav() ? HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN : '100%')
+        .alignItems(this.isSideNav() ? HorizontalAlign.Start : HorizontalAlign.Center)
+        .padding(this.isSideNav()
+          ? {} as Padding
+          : { left: HMOS_NAV_FLOAT_SIDE_MARGIN, right: HMOS_NAV_FLOAT_SIDE_MARGIN } as Padding)
         .opacity(this.bottomNavOpacity / 100)
         .hitTestBehavior(this.bottomNavOpacity < 15 ? HitTestMode.Transparent : HitTestMode.Default)
       }

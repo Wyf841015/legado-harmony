@@ -168,11 +168,10 @@ export struct BottomNav {
     .margin(this.vertical
       // 竖排贴左侧、垂直居中（Stack alignContent=Start + 自身 margin 定位）
       ? { left: HMOS_NAV_FLOAT_SIDE_MARGIN }
-      : {
-          left: HMOS_NAV_FLOAT_SIDE_MARGIN,
-          right: HMOS_NAV_FLOAT_SIDE_MARGIN,
-          bottom: HMOS_NAV_FLOAT_BOTTOM_GAP + this.barHeight()
-        })
+      // 横排的左右留白由调用方容器的 padding 承担（见 MainTabsPage）：
+      // 「width('100%') + 左右 margin」会溢出容器，实测左边距生效、右边距被吞，
+      // 胶囊顶到屏幕右缘、最后一个 tab 被压窄（真机控件树 209px vs 131px）。
+      : { bottom: HMOS_NAV_FLOAT_BOTTOM_GAP + this.barHeight() })
     // 阴影 + 极细描边一起用：白底上单靠阴影几乎看不出来（7% 透明度在浅灰胶囊上完全糊掉），
     // 一道 1vp 的 6% 描边能把轮廓立起来，阴影负责「浮起」的错觉
     .border({ width: 1, color: '#1A000000' })
