@@ -112,6 +112,8 @@ export const TABLE_READ_ALOUD_VOICE: string = 'read_aloud_voices';
 /** legado BookVoiceBindingEntity.kt */
 export const TABLE_BOOK_VOICE_BINDING: string = 'book_voice_bindings';
 /** legado CoverAlbum（自定义封面相册；表为本工程新增，上游用 Room 表同名） */
+/** 豆瓣元数据缓存（首页「累计阅读书籍价格」用） */
+export const TABLE_DOUBAN_META_CACHE: string = 'douban_meta_cache';
 export const TABLE_COVER_ALBUM: string = 'cover_albums';
 /** legado CoverAlbumImage（相册内图片，按 dark 标记分浅色/深色两套） */
 export const TABLE_COVER_ALBUM_IMAGE: string = 'cover_album_images';
@@ -1647,7 +1649,20 @@ export const SQL_CREATE_INDEX_COVER_ALBUM_IMAGE_ALBUM: string =
 
 // ═══════════════════════ 组合执行入口 ═══════════════════════
 /** 全部建表语句（顺序执行即可，父表在前） */
+/** 豆瓣元数据缓存：首页「累计阅读书籍价格」靠它，避免每次进入都联网重拉 */
+export const SQL_CREATE_DOUBAN_META_CACHE: string =
+  'CREATE TABLE IF NOT EXISTS `douban_meta_cache` (' +
+  '  `query` TEXT NOT NULL PRIMARY KEY,' +
+  '  `title` TEXT NOT NULL DEFAULT \'\',' +
+  '  `author` TEXT NOT NULL DEFAULT \'\',' +
+  '  `price` TEXT NOT NULL DEFAULT \'\',' +
+  '  `priceValue` REAL NOT NULL DEFAULT 0,' +
+  '  `fetchedAt` INTEGER NOT NULL DEFAULT 0,' +
+  '  `failed` INTEGER NOT NULL DEFAULT 0' +
+  ')';
+
 export const ALL_CREATE_TABLE_SQL: string[] = [
+  SQL_CREATE_DOUBAN_META_CACHE,
   SQL_CREATE_BOOK,
   SQL_CREATE_BOOK_SERIES,
   SQL_CREATE_BOOK_GROUP,

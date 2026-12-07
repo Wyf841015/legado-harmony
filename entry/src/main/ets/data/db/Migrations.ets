@@ -73,6 +73,21 @@ export const MIGRATIONS: DbMigration[] = [
       'CREATE INDEX IF NOT EXISTS `index_coverAlbumImages_albumId` ' +
       'ON `cover_album_images`(`albumId`)'
     ]
+  },
+  {
+    version: 3,
+    description: '豆瓣元数据缓存：新增 douban_meta_cache（首页累计阅读价格）',
+    statements: [
+      'CREATE TABLE IF NOT EXISTS `douban_meta_cache` (' +
+      '  `query` TEXT NOT NULL PRIMARY KEY,' +
+      '  `title` TEXT NOT NULL DEFAULT \'\',' +
+      '  `author` TEXT NOT NULL DEFAULT \'\',' +
+      '  `price` TEXT NOT NULL DEFAULT \'\',' +
+      '  `priceValue` REAL NOT NULL DEFAULT 0,' +
+      '  `fetchedAt` INTEGER NOT NULL DEFAULT 0,' +
+      '  `failed` INTEGER NOT NULL DEFAULT 0' +
+      ')'
+    ]
   }
 ];
 

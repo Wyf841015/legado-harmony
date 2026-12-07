@@ -347,6 +347,32 @@ export class ReadRecordDao {
     return await this.scalarNum(sql, this.emptyArgs());
   }
 
+  /**
+   * 全部已读书的书名（按 (书名, 作者) 去重，与 observeTotalReadBookCount 同口径）。
+   *
+   * 用途：首页「累计阅读书籍价格」—— 要把这些书名逐本查豆瓣定价再求和。
+   * 只取 bookName：豆瓣查询只用书名，不需要作者（同名书豆瓣通常也是同一本）。
+   */
+  async observeAllReadBookNames(): Promise<string[]> {
+    const sql: string = 'SELECT bookName FROM ' + READ_RECORD_TABLE
+      + ' GROUP BY bookName, bookAuthor';
+    const out: string[] = await this.selectList(sql, this.emptyArgs(),
+      (rs: relationalStore.ResultSet, idx: Map<string, number>): string => {
+        const i: number | undefined = idx.get('bookName');
+        if (i === undefined || rs.isColumnNull(i)) {
+          return '';
+        }
+        return rs.getString(i);
+      });
+    const cleaned: string[] = [];
+    for (const name of out) {
+      if (name !== null && name !== undefined && name.trim().length > 0) {
+        cleaned.push(name.trim());
+      }
+    }
+    return cleaned;
+  }
+
   /** 某天的总阅读时长（毫秒） */
   async observeReadTimeByDate(date: string): Promise<number> {
     return await this.scalarNum(

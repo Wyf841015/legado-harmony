@@ -36,6 +36,8 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HomeViewModel } from '../viewmodel/HomeViewModel';
+import { PriceSum } from '../core/bookmeta/DoubanPriceAggregator';
+import { formatPriceSum } from '../core/bookmeta/BookPrice';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort,
   DefaultWebDavPort } from '../viewmodel/BackupViewModel';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
@@ -74,6 +76,9 @@ export struct HomePage {
   // 对象内部属性变化感知不到（要 @ObjectLink，但那边得是子组件）。
   // 所以统计值在这里镜像一份自己的 @State，loadDashboard 之后同步过来。
   @State private stBooks: number = 0;
+  /** 累计阅读书籍价格（豆瓣定价之和）：显示串 + 进度说明 */
+  @State private stPriceText: string = '—';
+  @State private stPriceHint: string = '';
   @State private stTimeValue: string = '0';
   @State private stTimeUnit: string = '分钟';
   @State private stTodayMin: number = 0;
@@ -174,8 +179,34 @@ export struct HomePage {
     this.stTodayMin = this.vm.todayMinutes();
     this.stGoalRatio = this.vm.goalRatio();
     this.stRecent = this.vm.recentBooks.slice();
+    this.syncPrice();
     console.info('[HOMEST] sync books=' + this.stBooks + ' time=' + this.stTimeValue + this.stTimeUnit
       + ' today=' + this.stTodayMin + ' ratio=' + this.stGoalRatio);
+  }
+
+  /**
+   * 价格卡的三态文案：
+   *   · 还没查过任何一本      → 「—」+「待统计」
+   *   · 正在后台补            → 「¥xx.xx」+「统计中 N/M」
+   *   · 全部有结论            → 「¥xx.xx」+「N 本有定价 / 共 M 本」
+   */
+  private syncPrice(): void {
+    const sum: PriceSum = this.vm.priceSum;
+    if (sum.total === 0) {
+      this.stPriceText = '—';
+      this.stPriceHint = '暂无已读书籍';
+      return;
+    }
+    this.stPriceText = `¥${formatPriceSum(sum.sum)}`;
+    if (this.vm.priceLoading && sum.pending > 0) {
+      this.stPriceHint = `统计中 ${sum.priced}/${sum.total}`;
+    } else if (sum.priced === 0) {
+      this.stPriceHint = '豆瓣无定价数据';
+    } else if (sum.pending > 0) {
+      this.stPriceHint = `${sum.priced} 本有定价 / 共 ${sum.total} 本`;
+    } else {
+      this.stPriceHint = `${sum.priced} 本有定价 / 共 ${sum.total} 本`;
+    }
   }
 
   private boot(): void {
@@ -187,6 +218,14 @@ export struct HomePage {
       return this.vm.loadDashboard();
     }).then(() => {
       this.syncStats();
+      // 价格统计单独跑：先出缓存结果，再后台补豆瓣（网络慢也不拖首页）
+      this.vm.onPriceUpdate = (): void => {
+        this.syncPrice();
+      };
+      this.vm.loadPriceSum().then((): void => {
+        this.syncPrice();
+      }).catch((): void => {
+      });
     }).catch((e: Error) => {
       ToastHelper.short(`首页数据加载失败：${e.message}`);
     });
@@ -263,6 +302,9 @@ export struct HomePage {
                     }
                     .width('100%')
                     .margin({ top: HMOS_GAP_CARD })
+
+                    // 累计阅读书籍价格：独立一行（用户要求放在上面两张卡下面）
+                    this.priceCard()
                   } else if (cardId === HomeCardId.GOAL) {
                     this.goalCard()
                   } else if (cardId === HomeCardId.BACKUP) {
@@ -673,6 +715,47 @@ export struct HomePage {
   // 参数必须是单个对象：@Builder 传多个值参数时是按值传递，参数变了
   // @Builder 内部不会重建 —— 首页统计会永远停在首帧的值。
   // 单参数传对象字面量才走按引用传递，才能跟着 @State 一起刷新。
+  @Builder
+  /**
+   * 「累计阅读书籍价格」卡：独立一行（整宽），与上面两张等宽统计卡区分开。
+   *
+   * 数值来自已读书籍的豆瓣定价之和；豆瓣定价是网络数据，所以副标题要说明
+   * 统计进度（「统计中」/「N 本有定价」），否则用户会以为数字不会变。
+   */
+  @Builder
+  priceCard() {
+    Row() {
+      HIcon({
+        name: 'book',
+        iconSize: 20,
+        color: this.colors.primary,
+      })
+      Column({ space: 2 }) {
+        Text('累计阅读书籍价格')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+        Text(this.stPriceText)
+          .fontSize(HMOS_FONT_TITLE_M)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+        if (this.stPriceHint.length > 0) {
+          Text(this.stPriceHint)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 10 })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .margin({ top: HMOS_GAP_CARD })
+    .borderRadius(MD3_RADIUS_LARGE)
+    .backgroundColor(this.colors.surfaceContainer)
+    .alignItems(VerticalAlign.Center)
+  }
+
   @Builder
   statCard($$: StatCardParams) {
     Row() {

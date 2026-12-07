@@ -17,6 +17,9 @@ import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReadRecordDao, HomeRecentBookRow } from '../data/dao/ReadRecordDao';
+import { DoubanMetaCacheDao, DoubanMetaCacheRow } from '../data/dao/DoubanMetaCacheDao';
+import { DoubanPriceAggregator, PriceSum } from '../core/bookmeta/DoubanPriceAggregator';
+import { BookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
 import {
   AppPrefs, PREF_READING_GOAL, PREF_LAST_BACKUP_AT, DEFAULT_READING_GOAL_MINUTES
 } from '../utils/AppPrefs';
@@ -60,6 +63,18 @@ export class HomeViewModel {
   /** 最近阅读（最多 RECENT_LIMIT 条） */
   recentBooks: HomeRecentBookRow[] = [];
 
+  /* ── 累计阅读书籍价格（豆瓣定价之和） ── */
+
+  /** 聚合结果（首屏来自缓存，后台补齐后刷新） */
+  priceSum: PriceSum = new PriceSum();
+  /** 价格统计是否还在后台补齐 */
+  priceLoading: boolean = false;
+  /**
+   * 统计进度回调（页面接到就实时刷新卡片）。
+   * priceSum 是普通字段，页面 @State 读不到它的变化，所以必须显式通知。
+   */
+  onPriceUpdate: (() => void) | null = null;
+
   /* ── 阅读目标 / 备份时间（preferences，见 utils/AppPrefs.ets） ── */
 
   /** 今日阅读目标（分钟），默认 30 */
@@ -74,14 +89,18 @@ export class HomeViewModel {
   loadedOnce: boolean = false;
   lastMessage: string = '';
 
-  constructor(recordDao: ReadRecordDao | null) {
+  /** 豆瓣缓存 DAO（价格统计用；可为 null，退化为"只显示已有缓存"） */
+  private metaCacheDao: DoubanMetaCacheDao | null;
+
+  constructor(recordDao: ReadRecordDao | null, metaCacheDao: DoubanMetaCacheDao | null = null) {
     this.recordDao = recordDao;
+    this.metaCacheDao = metaCacheDao;
   }
 
   /** 用 DbProvider 的 store 建可用实例 */
   static async create(): Promise<HomeViewModel> {
     const store: relationalStore.RdbStore = await DbProvider.awaitStore();
-    return new HomeViewModel(new ReadRecordDao(store));
+    return new HomeViewModel(new ReadRecordDao(store), new DoubanMetaCacheDao(store));
   }
 
   private requireDao(): ReadRecordDao {
@@ -120,6 +139,59 @@ export class HomeViewModel {
     } catch (raw) {
       this.lastMessage = `保存失败：${HomeViewModel.reasonOf(raw)}`;
       return false;
+    }
+  }
+
+  /**
+   * 累计阅读书籍价格：先出缓存结果（微秒级），再后台补齐缺失的书。
+   *
+   * 不放在 loadDashboard 里 await，是为了不拖慢首页其它统计：
+   * 首屏立刻拿到「已有缓存算出的数」，剩下的交给后台。
+   */
+  async loadPriceSum(): Promise<void> {
+    if (this.metaCacheDao === null) {
+      return;
+    }
+    try {
+      const titles: string[] = await this.requireDao().observeAllReadBookNames();
+      if (titles.length === 0) {
+        this.priceSum = new PriceSum();
+        return;
+      }
+      const cache: Map<string, DoubanMetaCacheRow> = await this.metaCacheDao.all();
+      const agg: DoubanPriceAggregator = new DoubanPriceAggregator(
+        cache, (title: string): Promise<BookMeta | null> => fetchBookMetaFull(title),
+        (row: DoubanMetaCacheRow): void => {
+          this.metaCacheDao?.put(row).catch((): void => {
+          });
+        });
+      this.priceSum = agg.computeFromCache(titles);
+      this.notifyPrice();
+      if (this.priceSum.pending === 0) {
+        return;
+      }
+      this.priceLoading = true;
+      const final: PriceSum = await agg.fetchMissing(titles, (sum: PriceSum): void => {
+        this.priceSum = sum;
+        this.notifyPrice();
+      });
+      this.priceSum = final;
+      this.notifyPrice();
+    } catch (raw) {
+      // 价格统计失败不影响首页其它卡片：留着上次的数或 0
+      console.warn('[HOME] 价格统计失败: ' + HomeViewModel.reasonOf(raw));
+    } finally {
+      this.priceLoading = false;
+    }
+  }
+
+  private notifyPrice(): void {
+    if (this.onPriceUpdate !== null) {
+      try {
+        this.onPriceUpdate();
+      } catch (e) {
+        // 页面回调异常不影响统计
+      }
     }
   }
 
