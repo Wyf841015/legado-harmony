@@ -92,6 +92,9 @@ export const EPUB_COVER_DIR_NAME: string = 'epub-cover';
 /** 封面文件名主干（后缀跟着原图走） */
 export const EPUB_COVER_FILE_BASE: string = 'cover';
 
+/** 正文图片输出目录名（与解压目录分开，解析完仍有效） */
+export const EPUB_IMAGE_DIR_NAME: string = 'epub-images';
+
 /** 首个 spine 项没有标题时的默认名（Kotlin 里也是硬编码「封面」） */
 export const EPUB_COVER_TITLE: string = '封面';
 
@@ -161,6 +164,10 @@ export interface EpubParseOptions {
   cleanupExtractDir?: boolean;
   /** 是否抽出封面文件（默认 true） */
   extractCover?: boolean;
+  /** 正文图片输出目录（默认 `<workDir>/epub-images`）。与解压目录分开，解析完仍有效 */
+  imageDir?: string;
+  /** 是否抽取正文里的图片到 imageDir（默认 true）。图片路径写进 EpubChapter.imagePaths */
+  extractImages?: boolean;
 }
 
 /** 章节。正文是纯文本，一段一行。 */
@@ -180,6 +187,8 @@ export class EpubChapter {
   fragmentId: string = '';
   /** 目录层级，0 为顶层（该章不在目录里也是 0） */
   level: number = 0;
+  /** 正文图片抽取后的绝对路径（按文档出现顺序）。imageDir 未配置或没图时为空数组 */
+  imagePaths: string[] = [];
 }
 
 /** 解析结果。章节列表与元数据都可直接交给 Repository 入库。 */
@@ -321,7 +330,9 @@ export class EpubParser {
       extractDir: FileUtils.getPath(base, [EPUB_EXTRACT_DIR_NAME]),
       coverDir: FileUtils.getPath(base, [EPUB_COVER_DIR_NAME]),
       cleanupExtractDir: true,
-      extractCover: true
+      extractCover: true,
+      imageDir: FileUtils.getPath(base, [EPUB_IMAGE_DIR_NAME]),
+      extractImages: true
     };
     return options;
   }
@@ -400,7 +411,7 @@ export class EpubParser {
     }
 
     // 6) spine 逐章解析
-    await EpubParser.readSpineChapters(pkg, toc, extractDir, result);
+    await EpubParser.readSpineChapters(pkg, toc, extractDir, result, opts);
 
     // 目录一条都没解析出来（或全书没章节）时，用章节标题兜底，保证 tocTitles 不空
     if (result.tocTitles.length === 0) {
@@ -884,7 +895,8 @@ export class EpubParser {
    * → 首个 spine 项叫「封面」，其余叫「第 N 章」。
    */
   static async readSpineChapters(
-    pkg: EpubPackage, toc: EpubTocEntry[], extractDir: string, result: EpubParseResult
+    pkg: EpubPackage, toc: EpubTocEntry[], extractDir: string, result: EpubParseResult,
+    opts?: EpubParseOptions
   ): Promise<void> {
     if (pkg.spineItems.length === 0) {
       EpubParser.warn(result.warnings, 'spine 为空，这本书没有可解析的正文');
@@ -916,6 +928,11 @@ export class EpubParser {
       if (EPUB_MAX_CHAPTER_CHARS > 0 && chapter.text.length > EPUB_MAX_CHAPTER_CHARS) {
         chapter.text = chapter.text.substring(0, EPUB_MAX_CHAPTER_CHARS);
         EpubParser.warn(result.warnings, '章节「' + title + '」超过 ' + EPUB_MAX_CHAPTER_CHARS + ' 字，已截断');
+      }
+      // 正文图片抽取：<img src>/<image href> 按章 XHTML 目录解析，复制到 imageDir
+      if (opts === undefined || opts.extractImages !== false) {
+        chapter.imagePaths = await EpubParser.extractChapterImages(
+          doc, pkg, item.archivePath, extractDir, opts, result.warnings);
       }
       result.chapters.push(chapter);
       index++;
@@ -1058,6 +1075,70 @@ export class EpubParser {
   }
 
   // ────────────────────────── 封面 ──────────────────────────
+
+  /**
+   * 抽一章正文里的图片到 imageDir，返回绝对路径数组（按文档出现顺序）。
+   * 图片不存在 / 复制失败只留 warning，不打断正文解析。
+   */
+  private static async extractChapterImages(
+    doc: HtmlNode, pkg: EpubPackage, chapterArchivePath: string,
+    extractDir: string, opts: EpubParseOptions | undefined, warnings: string[]
+  ): Promise<string[]> {
+    const out: string[] = [];
+    const imageDir: string = opts === undefined || opts.imageDir === undefined ? '' : opts.imageDir;
+    if (imageDir.length === 0) {
+      return out;
+    }
+    const imageNodes: HtmlNode[] = EpubParser.findByLocalName(doc, 'img');
+    const svgImages: HtmlNode[] = EpubParser.findByLocalName(doc, 'image');
+    for (let k = 0; k < svgImages.length; k++) {
+      imageNodes.push(svgImages[k]);
+    }
+    if (imageNodes.length === 0) {
+      return out;
+    }
+    if (!(await FileUtils.makeDirs(imageDir))) {
+      EpubParser.warn(warnings, '正文图片目录创建失败：' + imageDir);
+      return out;
+    }
+    const baseDir: string = EpubParser.dirOfArchivePath(chapterArchivePath);
+    let chapterNo: number = 0;
+    for (let k = 0; k < pkg.spineItems.length; k++) {
+      if (pkg.spineItems[k].archivePath === chapterArchivePath) {
+        chapterNo = k;
+        break;
+      }
+    }
+    for (let i = 0; i < imageNodes.length; i++) {
+      let src: string = EpubParser.attrOf(imageNodes[i], 'src');
+      if (src.length === 0) {
+        src = EpubParser.attrOf(imageNodes[i], 'href');
+      }
+      const parts: EpubHrefParts = EpubParser.splitHref(src);
+      if (parts.path.length === 0) {
+        continue;
+      }
+      const target: string = EpubParser.joinArchivePath(baseDir, parts.path);
+      const found: EpubManifestItem | undefined = pkg.byArchivePath.get(target.toLowerCase());
+      if (found === undefined || !found.isImage()) {
+        continue;
+      }
+      const srcAbs: string = EpubParser.absIn(extractDir, found.archivePath);
+      if (!(await FileUtils.isFile(srcAbs))) {
+        continue;
+      }
+      let ext: string = FileUtils.getExtension(found.archivePath).toLowerCase();
+      if (ext.length === 0 || ext.length > 5 || ext === 'ext') {
+        ext = 'jpg';
+      }
+      const dest: string = FileUtils.getPath(imageDir, [
+        'ch' + chapterNo + '_' + i + '.' + ext]);
+      if (await FileUtils.copy(srcAbs, dest)) {
+        out.push(dest);
+      }
+    }
+    return out;
+  }
 
   /**
    * 找封面并复制到独立目录，路径写进 `result.coverPath`。
@@ -1217,6 +1298,11 @@ export class EpubParser {
       chapter.tocLevel = src.level;
       chapter.startFragmentId = src.fragmentId;
       chapter.wordCount = StringUtils.wordCountFormat(StringUtils.charCount(src.text));
+      // 正文图片：抽出的本地路径序列化进 resourceUrl（DAO 有列、业务层目前只音频用，
+      // 文本章可安全复用）。阅读器/漫画通道可按 JSON 数组读取显示。
+      if (src.imagePaths.length > 0) {
+        chapter.resourceUrl = JSON.stringify(src.imagePaths);
+      }
       out.push(chapter);
     }
     return out;
@@ -1566,6 +1652,14 @@ export class EpubParser {
     const cover: boolean | undefined = options.extractCover;
     if (cover !== undefined) {
       base.extractCover = cover;
+    }
+    const imageDir: string | undefined = options.imageDir;
+    if (imageDir !== undefined) {
+      base.imageDir = imageDir;
+    }
+    const extractImages: boolean | undefined = options.extractImages;
+    if (extractImages !== undefined) {
+      base.extractImages = extractImages;
     }
     return base;
   }
