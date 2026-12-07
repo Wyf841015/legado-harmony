@@ -403,6 +403,7 @@ struct SourceLoginPage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -418,6 +419,7 @@ struct SourceLoginPage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -531,6 +533,7 @@ struct SourceLoginPage {
           .onClick((): void => {
             this.openLogin(r);
           })
+          .hoverEffect(HoverEffect.Highlight)
         if (r.hasCookie) {
           Text(`清除登录（${r.cookieLength} 字符）`)
             .fontSize(HMOS_FONT_CAPTION_L)
@@ -545,6 +548,7 @@ struct SourceLoginPage {
               this.clearUrl = r.url;
               this.clearName = r.name;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         Blank()
       }
@@ -580,6 +584,7 @@ struct SourceLoginPage {
         .onClick((): void => {
           router.pushUrl({ url: 'pages/BookSourcePage' }).catch(() => {});
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ top: 56, bottom: 56 })
@@ -614,6 +619,7 @@ struct SourceLoginPage {
               this.clearUrl = '';
               this.clearName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('清除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -626,6 +632,7 @@ struct SourceLoginPage {
             .onClick((): void => {
               this.doClear();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

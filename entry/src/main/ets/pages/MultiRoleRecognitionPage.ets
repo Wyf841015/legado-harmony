@@ -103,6 +103,7 @@ struct MultiRoleRecognitionPage {
         .onClick((): void => {
           this.resetToDefault();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

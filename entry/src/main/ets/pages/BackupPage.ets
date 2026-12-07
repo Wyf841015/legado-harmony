@@ -669,6 +669,7 @@ struct BackupPage {
                     });
                     ToastHelper.short(this.vm.previewOk ? '已拉取预览' : '拉取中…');
                   })
+                  .hoverEffect(HoverEffect.Highlight)
                 }, (entry: WebDavEntry): string => entry.name)
               }
 

@@ -464,6 +464,7 @@ struct CoverAlbumsPage {
           .onClick((): void => {
             this.openNewAlbum();
           })
+          .hoverEffect(HoverEffect.Highlight)
       } else {
         Text('导入图片')
           .fontSize(HMOS_FONT_CAPTION_L)
@@ -476,6 +477,7 @@ struct CoverAlbumsPage {
           .onClick((): void => {
             this.importImages();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .height('100%')
@@ -522,6 +524,7 @@ struct CoverAlbumsPage {
             .onClick((): void => {
               this.openNewAlbum();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .padding({ top: 56, bottom: 56 })
@@ -561,6 +564,7 @@ struct CoverAlbumsPage {
                 .onClick((): void => {
                   this.openRenameAlbum(r.album);
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Blank()
               Text('删除相册')
                 .fontSize(HMOS_FONT_CAPTION_L)
@@ -575,6 +579,7 @@ struct CoverAlbumsPage {
                   this.deleteId = r.album.id;
                   this.deleteLabel = r.album.name;
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .margin({ top: 8 })
@@ -587,6 +592,7 @@ struct CoverAlbumsPage {
           .onClick((): void => {
             this.enterAlbum(r.album);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (r: AlbumRow) => r.album.id)
       }
     }
@@ -623,6 +629,7 @@ struct CoverAlbumsPage {
               ToastHelper.short(`切换失败：${e.message}`);
             });
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (t: number) => `${t}`)
       }
       .width('100%')
@@ -670,6 +677,7 @@ struct CoverAlbumsPage {
                   this.deleteId = im.id;
                   this.deleteLabel = im.fileName;
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width(`${100 / GRID_COLS - 2}%`)
             .aspectRatio(0.75)
@@ -725,6 +733,7 @@ struct CoverAlbumsPage {
             .onClick((): void => {
               this.showAlbumEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -737,6 +746,7 @@ struct CoverAlbumsPage {
             .onClick((): void => {
               this.submitAlbum();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -780,6 +790,7 @@ struct CoverAlbumsPage {
               this.deleteId = '';
               this.deleteLabel = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -792,6 +803,7 @@ struct CoverAlbumsPage {
             .onClick((): void => {
               this.doDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

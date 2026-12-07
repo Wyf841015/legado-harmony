@@ -310,6 +310,7 @@ struct RemoteBookPage {
           .onClick((): void => {
             this.loadDir();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .height('100%')
@@ -351,6 +352,7 @@ struct RemoteBookPage {
                   .onClick((): void => {
                     this.removeServer(server);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }
               .padding({ left: 10, right: 8, top: 4, bottom: 4 })
               .margin({ right: 6 })
@@ -359,6 +361,7 @@ struct RemoteBookPage {
               .onClick((): void => {
                 this.applyServer(server);
               })
+              .hoverEffect(HoverEffect.Highlight)
             }, (server: Server, i: number) => `srv-${server.id}-${i}`)
           }
         }
@@ -451,6 +454,7 @@ struct RemoteBookPage {
             this.dir = parentDir(this.dir);
             this.loadDir();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       Text(this.dir.length === 0 ? '/' : `/${this.dir}`)
         .fontSize(HMOS_FONT_CAPTION_M)
@@ -516,6 +520,7 @@ struct RemoteBookPage {
         ToastHelper.short('这个文件不是支持的书籍格式');
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */

@@ -113,18 +113,40 @@ export class ReaderBarAnchor {
   infoBarHeight: number;
   /** 菜单展开时底栏面板高度（vp） */
   menuPanelHeight: number;
+  /**
+   * 折叠屏悬停半折态（窗口只剩上半屏）。
+   *
+   * 半折下窗口高度本来就腰斩，若还按常规把「信息条 + 完整菜单面板」都让出来，
+   * 正文只剩一条缝。此时按鸿蒙「上内容 / 下操作」的思路：
+   *   ① 信息条不再预留（让位给正文，操作一律贴底）；
+   *   ② 菜单面板最多占窗口一半，避免面板把正文全吃掉。
+   */
+  halfFolded: boolean;
 
   constructor(viewportWidth: number, viewportHeight: number, navInset: number,
-    infoBarHeight: number, menuPanelHeight: number) {
+    infoBarHeight: number, menuPanelHeight: number, halfFolded: boolean = false) {
     this.viewportWidth = viewportWidth;
     this.viewportHeight = viewportHeight;
     this.navInset = navInset;
     this.infoBarHeight = infoBarHeight;
     this.menuPanelHeight = menuPanelHeight;
+    this.halfFolded = halfFolded;
+  }
+
+  /** 菜单面板实际占高：半折时不超过窗口一半（否则正文被吃光） */
+  private effectiveMenuPanel(): number {
+    if (!this.halfFolded) {
+      return this.menuPanelHeight;
+    }
+    return Math.min(this.menuPanelHeight, Math.floor(this.viewportHeight / 2));
   }
 
   /** 底部可用区高度：菜单展开时让出整个面板，否则只让出信息条 */
   private reservedBottom(menuVisible: boolean): number {
+    if (this.halfFolded) {
+      // 半折：信息条不预留，操作区一律贴底
+      return this.navInset + (menuVisible ? this.effectiveMenuPanel() : 0);
+    }
     return this.navInset + (menuVisible ? this.menuPanelHeight : this.infoBarHeight);
   }
 

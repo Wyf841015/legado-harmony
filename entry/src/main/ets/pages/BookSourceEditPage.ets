@@ -268,6 +268,7 @@ struct BookSourceEditPage {
         .onClick((): void => {
           router.back();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text(this.isNew ? '新建书源' : '编辑书源')
         .fontSize(HMOS_FONT_BODY_L)
         .fontWeight(FontWeight.Medium)
@@ -322,6 +323,7 @@ struct BookSourceEditPage {
           .onClick((): void => {
             this.activeTab = index;
           })
+          .hoverEffect(HoverEffect.Highlight)
       })
     }
     .width('100%')
@@ -552,6 +554,7 @@ struct BookSourceEditPage {
       .onClick(() => {
         this.openSection = this.openSection === index ? -1 : index;
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       if (this.openSection === index) {
         ForEach(fields, (f: RuleField) => {
@@ -629,6 +632,7 @@ struct BookSourceEditPage {
                 .onClick(() => {
                   this.typeIndex = (this.typeIndex + 1) % TYPE_LABELS.length;
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .margin({ top: FIELD_GAP })

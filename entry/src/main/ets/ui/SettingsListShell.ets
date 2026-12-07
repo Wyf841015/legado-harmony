@@ -39,7 +39,7 @@ function defaultColors(): Md3ColorScheme {
 @Component
 export struct SettingsListShell {
   /** 页面标题 */
-  title: string = '';
+  @Prop title: string = '';
   /** 分组配置 */
   groups: SettingGroup[] = [];
 
@@ -196,6 +196,7 @@ export struct SettingsListShell {
           .onClick((): void => {
             router.back();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text(this.title)
           .fontSize(HMOS_FONT_TITLE_S)
           .fontWeight(FontWeight.Bold)
@@ -330,6 +331,7 @@ export struct SettingsListShell {
           });
         }
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       // 文本输入独占一行
       if (it.kind === SettingKind.TEXT) {

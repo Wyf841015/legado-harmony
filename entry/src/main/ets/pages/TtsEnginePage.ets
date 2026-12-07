@@ -715,6 +715,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.noticeText = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -807,6 +808,7 @@ export struct TtsEnginePage {
               this.testSystem();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
 
@@ -828,6 +830,7 @@ export struct TtsEnginePage {
           this.loadSystemVoices();
         }
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       if (this.showVoices) {
         if (this.systemVoices.length === 0) {
@@ -877,6 +880,7 @@ export struct TtsEnginePage {
                   this.choosePerson(v.person);
                 }
               })
+              .hoverEffect(HoverEffect.Highlight)
             }, (v: SystemVoiceInfo) => `${v.person}-${v.status}-${this.downloadingPerson === v.person ? this.downloadText : ''}`)
           }
           .width('100%')
@@ -923,6 +927,7 @@ export struct TtsEnginePage {
         .onClick((): void => {
           this.openCreate();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .layoutWeight(1)
@@ -997,6 +1002,7 @@ export struct TtsEnginePage {
         .onClick((): void => {
           this.openEdit(config);
         })
+        .hoverEffect(HoverEffect.Highlight)
 
         Column() {
           Toggle({ type: ToggleType.Switch, isOn: config.enabled })
@@ -1013,6 +1019,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.askDelete(config);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .alignItems(HorizontalAlign.End)
         .justifyContent(FlexAlign.Center)
@@ -1046,6 +1053,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.closeEditor();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
 
@@ -1268,6 +1276,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.onTest();
             })
+            .hoverEffect(HoverEffect.Highlight)
 
           Text('取消')
             .fontSize(SECTION_FONT_SIZE)
@@ -1281,6 +1290,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.closeEditor();
             })
+            .hoverEffect(HoverEffect.Highlight)
 
           Text('保存')
             .fontSize(SECTION_FONT_SIZE)
@@ -1294,6 +1304,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.onSave();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 8 })
@@ -1377,6 +1388,7 @@ export struct TtsEnginePage {
           .onClick((): void => {
             onPick(index);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }, (label: string, index: number) => `chip-${index}-${label}`)
     }
     .width('100%')
@@ -1444,6 +1456,7 @@ export struct TtsEnginePage {
               this.deleteVisible = false;
               this.deleteKey = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onError)
@@ -1456,6 +1469,7 @@ export struct TtsEnginePage {
             .onClick((): void => {
               this.onDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })

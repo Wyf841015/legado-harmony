@@ -25,8 +25,8 @@
  * 深色模式下同名 Token 对应不同数值 —— 页面通过 $r('app.color.*') 拿资源，
  * 这里的 number 形态供阅读器/动态计算等拿不到 Resource 的场景使用。
  */
-export const HMOS_BRAND_LIGHT: number = 0xFF0B4CC4;
-export const HMOS_BRAND_DARK: number = 0xFF2E6BD1;
+export const HMOS_BRAND_LIGHT: number = 0xFFB25534;
+export const HMOS_BRAND_DARK: number = 0xFFE8A184;
 export const HMOS_WARNING_LIGHT: number = 0xFFE84026;
 export const HMOS_WARNING_DARK: number = 0xFFD94838;
 export const HMOS_ALERT_LIGHT: number = 0xFFED6F21;
@@ -71,8 +71,8 @@ export const HMOS_FONT_TERTIARY_LIGHT: number = 0x66000000;
 export const HMOS_FONT_TERTIARY_DARK: number = 0x66FFFFFF;
 export const HMOS_FONT_FOURTH_LIGHT: number = 0x33000000;
 export const HMOS_FONT_FOURTH_DARK: number = 0x33FFFFFF;
-export const HMOS_FONT_EMPHASIZE_LIGHT: number = 0xFF0B4CC4;
-export const HMOS_FONT_EMPHASIZE_DARK: number = 0xFF5EA1FF;
+export const HMOS_FONT_EMPHASIZE_LIGHT: number = 0xFFB25534;
+export const HMOS_FONT_EMPHASIZE_DARK: number = 0xFFE8A184;
 
 /** 交互事件层不透明度（按压/悬浮/选中/禁用） */
 export const HMOS_INTERACTIVE_PRESSED: number = 0x1A;   // 10%
@@ -236,10 +236,17 @@ export const HMOS_CURVE_DECELERATE_Y2: number = 1.00;
 
 /* ═══════════════════════ 七、栅格 / 断点 ═══════════════════════ */
 
-/** 断点（vp）：< 600 手机 4 列 / 600–840 折叠&平板 8 列 / >= 840 大屏 12 列 */
+/**
+ * 断点（vp）—— 对齐官方「一多」五档：
+ *   xs < 320（分屏超窄 / 穿戴）· sm 320–600（手机竖屏）· md 600–840（折叠展开、平板竖屏）
+ *   lg 840–1440（平板横屏）· xl ≥ 1440（PC / 超大屏）
+ * 区间左闭右开。
+ */
+export const HMOS_BREAKPOINT_XS: number = 320;
 export const HMOS_BREAKPOINT_SM: number = 600;
 export const HMOS_BREAKPOINT_MD: number = 840;
 export const HMOS_BREAKPOINT_LG: number = 1080;
+export const HMOS_BREAKPOINT_XL: number = 1440;
 
 /** 栅格列数 */
 export const HMOS_COLUMNS_PHONE: number = 4;
@@ -266,11 +273,18 @@ export function hmosColumnsOf(windowWidthVp: number): number {
 
 /** 按窗口宽度取左右边缘间距 */
 export function hmosMarginOf(windowWidthVp: number): number {
+  if (windowWidthVp >= HMOS_BREAKPOINT_XL) {
+    return 48;
+  }
   if (windowWidthVp >= HMOS_BREAKPOINT_MD) {
     return 32;
   }
   if (windowWidthVp >= HMOS_BREAKPOINT_SM) {
     return 24;
+  }
+  if (windowWidthVp < HMOS_BREAKPOINT_XS) {
+    // 分屏超窄：左右各 12，避免内容被挤成一条
+    return 12;
   }
   return HMOS_MARGIN_SIDE;
 }

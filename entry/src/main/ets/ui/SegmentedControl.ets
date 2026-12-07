@@ -272,6 +272,7 @@ export struct SegmentedControl {
           .onClick(() => {
             this.handleSelect(index);
           })
+          .hoverEffect(HoverEffect.Highlight)
           .onTouch((event: TouchEvent) => {
             if (event.type === TouchType.Down) {
               this.updatePressed(index);

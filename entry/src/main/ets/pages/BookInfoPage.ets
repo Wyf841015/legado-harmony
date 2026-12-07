@@ -707,6 +707,7 @@ export struct BookInfoPage {
         .onClick(() => {
           router.back();
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text(this.vm.originName.length > 0 ? this.vm.originName : '书籍详情')
         .fontSize(AUTHOR_FONT_SIZE)
@@ -726,6 +727,7 @@ export struct BookInfoPage {
             params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('编辑')
         .fontSize(SMALL_FONT_SIZE)
@@ -738,6 +740,7 @@ export struct BookInfoPage {
             params: { bookUrl: this.vm.bookUrl }
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('资料')
         .fontSize(SMALL_FONT_SIZE)
@@ -750,6 +753,7 @@ export struct BookInfoPage {
             params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name, tab: 'character' }
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('搜索')
         .fontSize(SMALL_FONT_SIZE)
@@ -762,6 +766,7 @@ export struct BookInfoPage {
             params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('旁白')
         .fontSize(SMALL_FONT_SIZE)
@@ -774,6 +779,7 @@ export struct BookInfoPage {
             params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text(this.vm.isLoadingInfo ? '刷新中' : '刷新')
         .fontSize(SMALL_FONT_SIZE)
@@ -785,6 +791,7 @@ export struct BookInfoPage {
             this.reload();
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       HIcon({ name: 'ellipsis_circle', iconSize: 20, color: this.colors.primary })
         .width(MD3_TOUCH_TARGET_MIN)
@@ -793,6 +800,7 @@ export struct BookInfoPage {
         .onClick(() => {
           this.showMoreMenu = true;
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(TOP_BAR_HEIGHT)
@@ -900,6 +908,7 @@ export struct BookInfoPage {
           // 直接进阅读：既然已经在书架里，点它的自然预期就是接着看。
           this.startReading();
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('开始阅读')
         .fontSize(ACTION_FONT_SIZE)
@@ -913,6 +922,7 @@ export struct BookInfoPage {
         .onClick(() => {
           this.startReading();
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('换源')
         .fontSize(ACTION_FONT_SIZE)
@@ -925,6 +935,7 @@ export struct BookInfoPage {
         .onClick(() => {
           this.openSourceSheet();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -946,6 +957,7 @@ export struct BookInfoPage {
         .onClick(() => {
           this.startDownload('all');
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       Text('缓存未读')
         .fontSize(ACTION_FONT_SIZE)
@@ -959,6 +971,7 @@ export struct BookInfoPage {
         .onClick(() => {
           this.startDownload('unread');
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -983,6 +996,7 @@ export struct BookInfoPage {
             .onClick(() => {
               this.vm.toggleIntro();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -1041,6 +1055,7 @@ export struct BookInfoPage {
           .onClick(() => {
             this.openDoubanUrl();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -1157,6 +1172,7 @@ export struct BookInfoPage {
           .onClick(() => {
             this.openChapter(item);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (item: TocPreviewItem) => `toc-${item.chapterIndex}-${item.title}`)
       }
     }
@@ -1205,6 +1221,7 @@ export struct BookInfoPage {
         .onClick(() => {
           this.copyDownloadUrl(url);
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (url: string) => `dl-${url}`)
     }
     .width('100%')
@@ -1253,6 +1270,7 @@ export struct BookInfoPage {
           .onClick(() => {
             this.openRelatedBook(book);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (book: SearchBook) => `rel-${module.key}-${book.bookUrl}`)
       }, (module: RelatedBooksModule) => `relmod-${module.key}`)
     }
@@ -1340,7 +1358,7 @@ export struct BookInfoPage {
     .width('100%')
     .height(MD3_TOUCH_TARGET_MIN + 8)
     .padding({ left: 16, right: 16 })
-    .onClick(action)
+    .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   private copyText(text: string, hint: string): void {
@@ -1411,6 +1429,7 @@ export struct BookInfoPage {
               this.searchSources();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ left: 16, right: 8, bottom: 4 })
@@ -1475,6 +1494,7 @@ export struct BookInfoPage {
               .onClick(() => {
                 this.applyCandidate(index);
               })
+              .hoverEffect(HoverEffect.Highlight)
             }
             .accessibilityGroup(true)
           }, (item: SourceCandidate, index: number) => `cand-${index}-${item.bookUrl}`)

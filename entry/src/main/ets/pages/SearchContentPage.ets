@@ -283,6 +283,7 @@ struct SearchContentPage {
                     ToastHelper.short(`打开失败：${e.message}`);
                   });
                 })
+                .hoverEffect(HoverEffect.Highlight)
               }, (h: ContentHit) => `${h.chapterIndex}|${h.snippet}`)
             }
             Blank().height(HMOS_GAP_SECTION)
@@ -376,6 +377,7 @@ struct SearchContentPage {
             });
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })

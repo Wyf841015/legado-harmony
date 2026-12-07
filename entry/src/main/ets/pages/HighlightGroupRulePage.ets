@@ -17,7 +17,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import {
   HighlightRuleDao, TagGroupRuleDao, groupNameOfTags, toTagRuleSpecs, TagRuleSpec
-} from '../data/dao/RuleStyleDao';
+ } from '../data/dao/RuleStyleDao';
 import { HighlightRule, HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY,
   HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_SOLID, HIGHLIGHT_UNDERLINE_DASHED,
   HIGHLIGHT_UNDERLINE_WAVY, HIGHLIGHT_UNDERLINE_DOUBLE, HIGHLIGHT_UNDERLINE_SVG,
@@ -32,6 +32,8 @@ import {
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
+ ,
+  HMOS_BUTTON_HEIGHT_NORMAL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -396,6 +398,7 @@ struct HighlightGroupRulePage {
         .onClick((): void => {
           router.pushUrl({ url: 'pages/BookGroupPage' });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -426,6 +429,7 @@ struct HighlightGroupRulePage {
       .onClick((): void => {
         this.tab = index;
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -472,6 +476,7 @@ struct HighlightGroupRulePage {
           .onClick((): void => {
             onPick(i);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }, (label: string, i: number) => `${label}-${i}`)
     }
     .width('100%')
@@ -500,6 +505,7 @@ struct HighlightGroupRulePage {
             .onClick((): void => {
               onPick(c);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (c: number, i: number) => `${label}-${i}`)
         Text('不设')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -510,6 +516,7 @@ struct HighlightGroupRulePage {
           .onClick((): void => {
             onPick(0);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
     }
@@ -530,6 +537,7 @@ struct HighlightGroupRulePage {
       .onClick((): void => {
         this.showAdvanced = !this.showAdvanced;
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       if (this.showAdvanced) {
         this.fieldBox('SVG 下划线路径（下划线选 SVG 时生效）', this.hlUnderlineSvg, 'M 0 0 L 10 4', true,
@@ -646,7 +654,7 @@ struct HighlightGroupRulePage {
         Row() {
           Button(this.editingTagId > 0 ? '保存修改' : '添加')
             .buttonStyle(ButtonStyleMode.EMPHASIZED)
-            .height(38)
+            .height(HMOS_BUTTON_HEIGHT_NORMAL)
             .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -656,7 +664,7 @@ struct HighlightGroupRulePage {
           if (this.editingTagId > 0) {
             Button('取消')
               .buttonStyle(ButtonStyleMode.TEXTUAL)
-              .height(38)
+              .height(HMOS_BUTTON_HEIGHT_NORMAL)
               .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ left: 8 })
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -738,6 +746,7 @@ struct HighlightGroupRulePage {
                   this.tagGroup = rule.groupName;
                   this.tagOrder = `${rule.order}`;
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text('删除')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.error)
@@ -748,6 +757,7 @@ struct HighlightGroupRulePage {
                 .onClick((): void => {
                   this.deleteTagRule(rule);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .padding({ top: 8, bottom: 8 })
@@ -851,6 +861,7 @@ struct HighlightGroupRulePage {
               .onClick((): void => {
                 this.hlTextColor = c;
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (c: number, i: number) => `tc-${i}-${c}`)
           Text('不设')
             .fontSize(HMOS_FONT_CAPTION_M)
@@ -861,6 +872,7 @@ struct HighlightGroupRulePage {
             .onClick((): void => {
               this.hlTextColor = 0;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
 
@@ -883,6 +895,7 @@ struct HighlightGroupRulePage {
               .onClick((): void => {
                 this.hlBgColor = c;
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (c: number, i: number) => `bc-${i}-${c}`)
           Text('不设')
             .fontSize(HMOS_FONT_CAPTION_M)
@@ -893,6 +906,7 @@ struct HighlightGroupRulePage {
             .onClick((): void => {
               this.hlBgColor = 0;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
 
@@ -901,7 +915,7 @@ struct HighlightGroupRulePage {
         Row() {
           Button(this.editingHlId.length > 0 ? '保存修改' : '添加')
             .buttonStyle(ButtonStyleMode.EMPHASIZED)
-            .height(38)
+            .height(HMOS_BUTTON_HEIGHT_NORMAL)
             .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .layoutWeight(1)
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -911,7 +925,7 @@ struct HighlightGroupRulePage {
           if (this.editingHlId.length > 0) {
             Button('取消')
               .buttonStyle(ButtonStyleMode.TEXTUAL)
-              .height(38)
+              .height(HMOS_BUTTON_HEIGHT_NORMAL)
               .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .margin({ left: 8 })
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -973,6 +987,7 @@ struct HighlightGroupRulePage {
                 .onClick((): void => {
                   this.editHl(rule);
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text('删除')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.error)
@@ -983,6 +998,7 @@ struct HighlightGroupRulePage {
                 .onClick((): void => {
                   this.deleteHl(rule);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .padding({ top: 8, bottom: 8 })

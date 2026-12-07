@@ -151,6 +151,7 @@ struct SettingsSearchPage {
             .onClick((): void => {
               this.doSearch(s);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (s: string) => s)
       }
       .width('100%')
@@ -273,6 +274,7 @@ struct SettingsSearchPage {
         .onClick((): void => {
           this.open(e);
         })
+        .hoverEffect(HoverEffect.Highlight)
         if (idx < this.results.length - 1) {
           Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
         }

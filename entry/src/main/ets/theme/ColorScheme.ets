@@ -1037,107 +1037,115 @@ export class SoraColorScheme {
   }
 }
 
+/**
+ * 鸿蒙 7 预设（默认，displayName「鸿蒙7（黄栌橙）」）。
+ *
+ * 2026-12-07 全量主题改造：由「系统蓝 + 冷灰」改为
+ * 「黄栌橙品牌色 + 雪域灰中性 + 宇宙蓝信息色」，与 ThemeTokens 亮/暗基准逐字段对齐。
+ * 本套是**外壳实际生效的色板**（DEFAULT_COLOR_SCHEME_NAME = 'HMOS'），
+ * 改这里才会真正改变书架/详情/设置等界面的观感。
+ */
 export class HmosColorScheme {
   /** 亮色方案（Compose lightColorScheme(...) 等价） */
   static readonly light: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF0B4CC4,  // 主色
+    primary: 0xFFB25534,  // 主色（黄栌橙，品牌）
     onPrimary: 0xFFFFFFFF,  // 主色前景
-    primaryContainer: 0xFFD6E8FF,  // 主色容器
-    onPrimaryContainer: 0xFF0847C4,  // 主色容器前景
-    secondary: 0xFF44546B,  // 次色
+    primaryContainer: 0xFFFFE4D6,  // 主色容器
+    onPrimaryContainer: 0xFF5C2410,  // 主色容器前景
+    secondary: 0xFF0B4CC4,  // 次色（宇宙蓝，信息/链接）
     onSecondary: 0xFFFFFFFF,  // 次色前景
-    secondaryContainer: 0xFFD8E3F8,  // 次色容器
-    onSecondaryContainer: 0xFF3D4758,  // 次色容器前景
-    tertiary: 0xFF00796B,  // 第三色
+    secondaryContainer: 0xFFD6E8FF,  // 次色容器
+    onSecondaryContainer: 0xFF003199,  // 次色容器前景
+    tertiary: 0xFF7A5A3A,  // 第三色（暖褐，同族）
     onTertiary: 0xFFFFFFFF,  // 第三色前景
-    tertiaryContainer: 0xFFC8F2EC,  // 第三色容器
-    onTertiaryContainer: 0xFF004D42,  // 第三色容器前景
-    error: 0xFFBA1A1A,  // 错误色
+    tertiaryContainer: 0xFFEFE0CE,  // 第三色容器
+    onTertiaryContainer: 0xFF4A3520,  // 第三色容器前景
+    error: 0xFFE84026,  // 错误色
     onError: 0xFFFFFFFF,  // 错误色前景
     errorContainer: 0xFFFFDAD6,  // 错误容器
-    onErrorContainer: 0xFF93000A,  // 错误容器前景
-    background: 0xFFF8F9FF,  // 页面背景
-    onBackground: 0xFF191C20,  // 页面背景前景
-    surface: 0xFFF8F9FF,  // 表面
-    onSurface: 0xFF191C20,  // 表面前景
-    surfaceVariant: 0xFFDFE2EB,  // 表面变体
-    onSurfaceVariant: 0xFF43474E,  // 表面变体前景
-    outline: 0xFF73777F,  // 描边
-    outlineVariant: 0xFFC3C6CF,  // 弱描边
+    onErrorContainer: 0xFF410E0B,  // 错误容器前景
+    background: 0xFFF1F3F5,  // 页面背景（雪域灰）
+    onBackground: 0xFFE5000000,  // 页面背景前景
+    surface: 0xFFFFFFFF,  // 表面
+    onSurface: 0xFFE5000000,  // 表面前景
+    surfaceVariant: 0xFFEBEDF0,  // 表面变体
+    onSurfaceVariant: 0xFF616161,  // 表面变体前景
+    outline: 0xFF8C8C8C,  // 描边
+    outlineVariant: 0xFFDCDCDC,  // 弱描边
     scrim: 0xFF000000,  // 模态遮罩
-    inverseSurface: 0xFF2E3035,  // 反色表面
-    inverseOnSurface: 0xFFF0F0F7,  // 反色表面前景
-    inversePrimary: 0xFF8FB8FF,  // 反色主色
-    primaryFixed: 0xFFD6E8FF,  // 主色固定
-    onPrimaryFixed: 0xFF001C38,  // 主色固定前景
-    primaryFixedDim: 0xFF8FB8FF,  // 主色固定暗
-    onPrimaryFixedVariant: 0xFF0847C4,  // 主色固定变体前景
-    secondaryFixed: 0xFFD8E3F8,  // 次色固定
-    onSecondaryFixed: 0xFF111C2B,  // 次色固定前景
-    secondaryFixedDim: 0xFFBCC7DC,  // 次色固定暗
-    onSecondaryFixedVariant: 0xFF3D4758,  // 次色固定变体前景
-    tertiaryFixed: 0xFFC8F2EC,  // 第三色固定
-    onTertiaryFixed: 0xFF00332E,  // 第三色固定前景
-    tertiaryFixedDim: 0xFFA7E8DE,  // 第三色固定暗
-    onTertiaryFixedVariant: 0xFF004D42,  // 第三色固定变体前景
-    surfaceDim: 0xFFD9DAE0,  // 最暗表面
-    surfaceBright: 0xFFF8F9FF,  // 最亮表面
+    inverseSurface: 0xFF2E2E2E,  // 反色表面
+    inverseOnSurface: 0xFFF5F5F5,  // 反色表面前景
+    inversePrimary: 0xFFE8A184,  // 反色主色
+    primaryFixed: 0xFFFFE4D6,  // 主色固定
+    onPrimaryFixed: 0xFF5C2410,  // 主色固定前景
+    primaryFixedDim: 0xFFFFCDB8,  // 主色固定暗
+    onPrimaryFixedVariant: 0xFF8A3E22,  // 主色固定变体前景
+    secondaryFixed: 0xFFD6E8FF,  // 次色固定
+    onSecondaryFixed: 0xFF003199,  // 次色固定前景
+    secondaryFixedDim: 0xFFA8C7FF,  // 次色固定暗
+    onSecondaryFixedVariant: 0xFF0B4CC4,  // 次色固定变体前景
+    tertiaryFixed: 0xFFEFE0CE,  // 第三色固定
+    onTertiaryFixed: 0xFF4A3520,  // 第三色固定前景
+    tertiaryFixedDim: 0xFFDCC5A8,  // 第三色固定暗
+    onTertiaryFixedVariant: 0xFF6B4A2A,  // 第三色固定变体前景
+    surfaceDim: 0xFFE0E0E0,  // 最暗表面
+    surfaceBright: 0xFFFFFFFF,  // 最亮表面
     surfaceContainerLowest: 0xFFFFFFFF,  // 容器最低
-    surfaceContainerLow: 0xFFF2F3FA,  // 容器低
-    surfaceContainer: 0xFFEDEDF4,  // 容器
-    surfaceContainerHigh: 0xFFE7E8EE,  // 容器高
-    surfaceContainerHighest: 0xFFE1E2E9,  // 容器最高
+    surfaceContainerLow: 0xFFF5F6F7,  // 容器低
+    surfaceContainer: 0xFFEBEDF0,  // 容器
+    surfaceContainerHigh: 0xFFE0E2E5,  // 容器高
+    surfaceContainerHighest: 0xFFD8DADC,  // 容器最高
   });
 
   /** 暗色方案（Compose darkColorScheme(...) 等价） */
   static readonly dark: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF8FB8FF,  // 主色
-    onPrimary: 0xFF003199,  // 主色前景
-    primaryContainer: 0xFF0847C4,  // 主色容器
-    onPrimaryContainer: 0xFFD6E8FF,  // 主色容器前景
-    secondary: 0xFFBCC7DC,  // 次色
-    onSecondary: 0xFF263141,  // 次色前景
-    secondaryContainer: 0xFF3D4758,  // 次色容器
-    onSecondaryContainer: 0xFFD8E3F8,  // 次色容器前景
-    tertiary: 0xFFA7E8DE,  // 第三色
-    onTertiary: 0xFF00463D,  // 第三色前景
-    tertiaryContainer: 0xFF004D42,  // 第三色容器
-    onTertiaryContainer: 0xFFC8F2EC,  // 第三色容器前景
-    error: 0xFFFFB4AB,  // 错误色
-    onError: 0xFF690005,  // 错误色前景
-    errorContainer: 0xFF93000A,  // 错误容器
-    onErrorContainer: 0xFFFFDAD6,  // 错误容器前景
-    background: 0xFF111318,  // 页面背景
-    onBackground: 0xFFE1E2E9,  // 页面背景前景
-    surface: 0xFF111318,  // 表面
-    onSurface: 0xFFE1E2E9,  // 表面前景
-    surfaceVariant: 0xFF43474E,  // 表面变体
-    onSurfaceVariant: 0xFFC3C6CF,  // 表面变体前景
-    outline: 0xFF8D9199,  // 描边
-    outlineVariant: 0xFF43474E,  // 弱描边
+    primary: 0xFFE8A184,  // 主色
+    onPrimary: 0xFF3A1B0E,  // 主色前景
+    primaryContainer: 0xFF6B2E18,  // 主色容器
+    onPrimaryContainer: 0xFFFFD9C6,  // 主色容器前景
+    secondary: 0xFF7FB2FF,  // 次色（暗底信息色）
+    onSecondary: 0xFF00204E,  // 次色前景
+    secondaryContainer: 0xFF123A6B,  // 次色容器
+    onSecondaryContainer: 0xFFD6E8FF,  // 次色容器前景
+    tertiary: 0xFFC9A882,  // 第三色
+    onTertiary: 0xFF3A2812,  // 第三色前景
+    tertiaryContainer: 0xFF4A3520,  // 第三色容器
+    onTertiaryContainer: 0xFFEFE0CE,  // 第三色容器前景
+    error: 0xFFD94838,  // 错误色
+    onError: 0xFF3A0A06,  // 错误色前景
+    errorContainer: 0xFF8C1D18,  // 错误容器
+    onErrorContainer: 0xFFF9DEDC,  // 错误容器前景
+    background: 0xFF000000,  // 页面背景
+    onBackground: 0xFFFFFFFF,  // 页面背景前景
+    surface: 0xFF1A1A1A,  // 表面
+    onSurface: 0xFFFFFFFF,  // 表面前景
+    surfaceVariant: 0xFF262626,  // 表面变体
+    onSurfaceVariant: 0xFFA9A9A9,  // 表面变体前景
+    outline: 0xFF7A7A7E,  // 描边
+    outlineVariant: 0xFF3A3A3E,  // 弱描边
     scrim: 0xFF000000,  // 模态遮罩
-    inverseSurface: 0xFFE1E2E9,  // 反色表面
-    inverseOnSurface: 0xFF2E3035,  // 反色表面前景
-    inversePrimary: 0xFF0B4CC4,  // 反色主色
-    primaryFixed: 0xFFD6E8FF,  // 主色固定
-    onPrimaryFixed: 0xFF001C38,  // 主色固定前景
-    primaryFixedDim: 0xFF8FB8FF,  // 主色固定暗
-    onPrimaryFixedVariant: 0xFF0847C4,  // 主色固定变体前景
-    secondaryFixed: 0xFFD8E3F8,  // 次色固定
-    onSecondaryFixed: 0xFF111C2B,  // 次色固定前景
-    secondaryFixedDim: 0xFFBCC7DC,  // 次色固定暗
-    onSecondaryFixedVariant: 0xFF3D4758,  // 次色固定变体前景
-    tertiaryFixed: 0xFFC8F2EC,  // 第三色固定
-    onTertiaryFixed: 0xFF00332E,  // 第三色固定前景
-    tertiaryFixedDim: 0xFFA7E8DE,  // 第三色固定暗
-    onTertiaryFixedVariant: 0xFF004D42,  // 第三色固定变体前景
-    surfaceDim: 0xFF111318,  // 最暗表面
-    surfaceBright: 0xFF37393E,  // 最亮表面
-    surfaceContainerLowest: 0xFF0C0E13,  // 容器最低
-    surfaceContainerLow: 0xFF191C20,  // 容器低
-    surfaceContainer: 0xFF1D2024,  // 容器
-    surfaceContainerHigh: 0xFF282A2F,  // 容器高
-    surfaceContainerHighest: 0xFF32353A,  // 容器最高
+    inverseSurface: 0xFFE6E6E6,  // 反色表面
+    inverseOnSurface: 0xFF1A1A1A,  // 反色表面前景
+    inversePrimary: 0xFFB25534,  // 反色主色
+    primaryFixed: 0xFFFFE4D6,  // 主色固定
+    onPrimaryFixed: 0xFF5C2410,  // 主色固定前景
+    primaryFixedDim: 0xFFFFCDB8,  // 主色固定暗
+    onPrimaryFixedVariant: 0xFF8A3E22,  // 主色固定变体前景
+    secondaryFixed: 0xFFD6E8FF,  // 次色固定
+    onSecondaryFixed: 0xFF003199,  // 次色固定前景
+    secondaryFixedDim: 0xFFA8C7FF,  // 次色固定暗
+    onSecondaryFixedVariant: 0xFF0B4CC4,  // 次色固定变体前景
+    tertiaryFixed: 0xFFEFE0CE,  // 第三色固定
+    onTertiaryFixed: 0xFF4A3520,  // 第三色固定前景
+    tertiaryFixedDim: 0xFFDCC5A8,  // 第三色固定暗
+    onTertiaryFixedVariant: 0xFF6B4A2A,  // 第三色固定变体前景
+    surfaceDim: 0xFF000000,  // 最暗表面
+    surfaceBright: 0xFF333333,  // 最亮表面
+    surfaceContainerLowest: 0xFF000000,  // 容器最低
+    surfaceContainerLow: 0xFF141414,  // 容器低
+    surfaceContainer: 0xFF1A1A1A,  // 容器
+    surfaceContainerHigh: 0xFF262626,  // 容器高
+    surfaceContainerHighest: 0xFF303030,  // 容器最高
   });
 
   /** 按深浅色取方案 */
@@ -1311,7 +1319,7 @@ export class ColorSchemes {
   /** 全部预设（含亮/暗两套，供配色设置页直接渲染） */
   static presets(): ColorSchemePreset[] {
     return [
-      new ColorSchemePreset('HMOS', '鸿蒙7（系统蓝）', HmosColorScheme.light, HmosColorScheme.dark),
+      new ColorSchemePreset('HMOS', '鸿蒙7（黄栌橙）', HmosColorScheme.light, HmosColorScheme.dark),
       new ColorSchemePreset('August', 'August（陶土橙）', AugustColorScheme.light, AugustColorScheme.dark),
       new ColorSchemePreset('Carlotta', 'Carlotta（玫瑰粉）', CarlottaColorScheme.light, CarlottaColorScheme.dark),
       new ColorSchemePreset('Elink', 'Elink（水墨黑白）', ElinkColorScheme.light, ElinkColorScheme.dark),
@@ -1342,7 +1350,7 @@ export class ColorSchemes {
 
   /** 默认预设（GR） */
   static defaultPreset(): ColorSchemePreset {
-    return new ColorSchemePreset('HMOS', '鸿蒙7（系统蓝）', HmosColorScheme.light, HmosColorScheme.dark);
+    return new ColorSchemePreset('HMOS', '鸿蒙7（黄栌橙）', HmosColorScheme.light, HmosColorScheme.dark);
   }
 
   /** 按名取亮色方案 */

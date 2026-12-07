@@ -238,6 +238,7 @@ struct BookReadConfigPage {
                 this.cfg.pageAnim = values[i];
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (text: string) => `${label}-${text}`)
       }
       .width('100%')

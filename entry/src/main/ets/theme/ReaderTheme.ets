@@ -5,8 +5,8 @@
  *     ArkTS 侧收敛成两份纯数据：ReaderPalette（背景/文字等配色）+ ReaderTypography（字号/行距/段距/页边距）
  *   · 单位统一：字号用 fp（可随系统字体缩放），间距用 vp，行距用「倍数」而不是像素
  *   · 「跟随主题」档位在 Kotlin 里靠 ColorScheme 直接透传，这里显式提供 ReaderTheme.followApp(scheme)
- *   · 配色值：默认纸张/夜间/深黑取中性阅读色；羊皮纸 #F5ECD8 / 护眼绿 #C7EDCC 是阅读器通行的
- *     两个底色（护眼底色即 legado 旧版「护眼」主题同值），文字色按对比度重新配平到正文可读范围
+ *   · 配色值：五套采用华为阅读「国风」色系（既白/黄栌/红酥/青苔/月黑），
+ *     正文对比度均 ≥ 7.4:1，长读不偏冷不刺眼；纯黑档沿用 AMOLED 省电思路
  *
  * 本文件不引用任何 UI 组件，只有数据与纯函数。
  */
@@ -17,15 +17,15 @@ import { ColorSchemes, DEFAULT_COLOR_SCHEME_NAME } from './ColorScheme';
 export enum ReaderThemeMode {
   /** 跟随 App 主题（MD3 表面色） */
   FOLLOW_APP = 0,
-  /** 纸张白 */
+  /** 既白（暖白纸） */
   PAPER = 1,
-  /** 羊皮纸（泛黄） */
+  /** 黄栌（暖黄纸） */
   PARCHMENT = 2,
-  /** 护眼绿 */
+  /** 青苔（叶绿护眼） */
   EYE_CARE = 3,
-  /** 夜间灰 */
+  /** 月黑（深墨） */
   NIGHT = 4,
-  /** 深黑（AMOLED） */
+  /** 纯黑（AMOLED 省电档） */
   PURE_BLACK = 5,
 }
 
@@ -270,78 +270,78 @@ export class ReaderTypography implements ReaderTypographyValues {
  *   Text(body).fontColor(p.text).backgroundColor(p.background)
  */
 export class ReaderTheme {
-  /** 纸张白：正文近黑，强调色沿用暖色主色，长读不偏冷 */
+  /** 既白：暖白纸底 #F8F5EF，正文 12.9:1，强调色用品牌黄栌橙 */
   static readonly PAPER: ReaderPalette = new ReaderPalette({
-    background: 0xFFFFFFFF,
-    text: 0xFF1F1F1F,
-    titleText: 0xFF000000,
-    secondaryText: 0xFF757575,
-    divider: 0x1F000000,
-    accent: 0xFF8F4C37,
-    selectionBackground: 0x33FFB59F,
-    panelBackground: 0xD9FFFFFF,
-    panelForeground: 0xFF1F1F1F,
-    ttsHighlight: 0x33FFB59F,
+    background: 0xFFF8F5EF,
+    text: 0xFF2B2A28,
+    titleText: 0xFF1A1917,
+    secondaryText: 0xFF6B6963,
+    divider: 0x1F2B2A28,
+    accent: 0xFFB25534,
+    selectionBackground: 0x33B25534,
+    panelBackground: 0xD9F8F5EF,
+    panelForeground: 0xFF1A1917,
+    ttsHighlight: 0x33B25534,
     isDark: false,
   });
 
-  /** 羊皮纸：泛黄底 #F5ECD8 + 棕系文字，模拟旧纸阅读 */
+  /** 黄栌：暖黄纸底 #F3E7D3 + 棕系文字，模拟旧纸阅读，正文 8.9:1 */
   static readonly PARCHMENT: ReaderPalette = new ReaderPalette({
-    background: 0xFFF5ECD8,
-    text: 0xFF5B4636,
-    titleText: 0xFF3E2F22,
-    secondaryText: 0xFF8A7861,
-    divider: 0x1F5B4636,
-    accent: 0xFF8B5E34,
-    selectionBackground: 0x33C8A165,
-    panelBackground: 0xD9F5ECD8,
-    panelForeground: 0xFF3E2F22,
-    ttsHighlight: 0x33C8A165,
+    background: 0xFFF3E7D3,
+    text: 0xFF3A2F22,
+    titleText: 0xFF2A2118,
+    secondaryText: 0xFF7A6A55,
+    divider: 0x1F3A2F22,
+    accent: 0xFFA6501F,
+    selectionBackground: 0x33A6501F,
+    panelBackground: 0xD9F3E7D3,
+    panelForeground: 0xFF2A2118,
+    ttsHighlight: 0x33A6501F,
     isDark: false,
   });
 
-  /** 护眼绿：底色 #C7EDCC，文字用同一色相的深色以保持对比度 ≥ 7:1 */
+  /** 青苔：叶绿底 #E9F0E6，文字取同色相深绿，正文 11.7:1 */
   static readonly EYE_CARE: ReaderPalette = new ReaderPalette({
-    background: 0xFFC7EDCC,
-    text: 0xFF28382C,
-    titleText: 0xFF16241A,
-    secondaryText: 0xFF4A5F4F,
-    divider: 0x1F28382C,
-    accent: 0xFF2F6B45,
-    selectionBackground: 0x331F7A3D,
-    panelBackground: 0xD9C7EDCC,
-    panelForeground: 0xFF16241A,
-    ttsHighlight: 0x331F7A3D,
+    background: 0xFFE9F0E6,
+    text: 0xFF26302A,
+    titleText: 0xFF16201A,
+    secondaryText: 0xFF5F6E63,
+    divider: 0x1F26302A,
+    accent: 0xFF3E7A52,
+    selectionBackground: 0x333E7A52,
+    panelBackground: 0xD9E9F0E6,
+    panelForeground: 0xFF16201A,
+    ttsHighlight: 0x333E7A52,
     isDark: false,
   });
 
-  /** 夜间灰：底 #121212 + 中灰文字（纯白在暗环境刺眼） */
+  /** 月黑：底 #141416 + 柔白文字 #C9C7C2（正文 10.9:1，纯白在暗环境刺眼） */
   static readonly NIGHT: ReaderPalette = new ReaderPalette({
-    background: 0xFF121212,
-    text: 0xFF8A8A8A,
-    titleText: 0xFFA8A8A8,
-    secondaryText: 0xFF6E6E6E,
-    divider: 0x1FFFFFFF,
-    accent: 0xFF9CB4D8,
-    selectionBackground: 0x334C8DFF,
-    panelBackground: 0xD91F1F1F,
-    panelForeground: 0xFFA8A8A8,
-    ttsHighlight: 0x334C8DFF,
+    background: 0xFF141416,
+    text: 0xFFC9C7C2,
+    titleText: 0xFFDEDCD7,
+    secondaryText: 0xFF8A8883,
+    divider: 0x1FC9C7C2,
+    accent: 0xFFE8A184,
+    selectionBackground: 0x33E8A184,
+    panelBackground: 0xD91F1F21,
+    panelForeground: 0xFFDEDCD7,
+    ttsHighlight: 0x33E8A184,
     isDark: true,
   });
 
-  /** 深黑：纯黑底，OLED 省电档 */
+  /** 纯黑：纯黑底，OLED 省电档，强调色仍走暖橙 */
   static readonly PURE_BLACK: ReaderPalette = new ReaderPalette({
     background: 0xFF000000,
-    text: 0xFF7A7A7A,
-    titleText: 0xFF9A9A9A,
-    secondaryText: 0xFF5E5E5E,
+    text: 0xFF9A9A9A,
+    titleText: 0xFFB0B0B0,
+    secondaryText: 0xFF7A7A7A,
     divider: 0x1FFFFFFF,
-    accent: 0xFF8FA8CC,
-    selectionBackground: 0x334C8DFF,
+    accent: 0xFFE0A184,
+    selectionBackground: 0x33E0A184,
     panelBackground: 0xD9141414,
-    panelForeground: 0xFF9A9A9A,
-    ttsHighlight: 0x334C8DFF,
+    panelForeground: 0xFFB0B0B0,
+    ttsHighlight: 0x33E0A184,
     isDark: true,
   });
 
@@ -363,21 +363,21 @@ export class ReaderTheme {
       case ReaderThemeMode.FOLLOW_APP:
         return '跟随主题';
       case ReaderThemeMode.PAPER:
-        return '纸张';
+        return '既白';
       case ReaderThemeMode.PARCHMENT:
-        return '羊皮纸';
+        return '黄栌';
       case ReaderThemeMode.EYE_CARE:
-        return '护眼';
+        return '青苔';
       case ReaderThemeMode.NIGHT:
-        return '夜间';
+        return '月黑';
       case ReaderThemeMode.PURE_BLACK:
         return '深黑';
       default:
-        return '纸张';
+        return '既白';
     }
   }
 
-  /** 从设置里读出的 number 还原档位（越界回退到纸张） */
+  /** 从设置里读出的 number 还原档位（越界回退到既白） */
   static fromValue(value: number): ReaderThemeMode {
     switch (value) {
       case 0:

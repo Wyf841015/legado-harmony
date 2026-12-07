@@ -246,6 +246,7 @@ struct BookmarkPage {
         .onClick((): void => {
           this.vm.toggleSearch();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -366,6 +367,7 @@ struct BookmarkPage {
           this.editNote = row.content;
           this.showNoteEditor = true;
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       // 正文摘录
       if (row.excerpt.length > 0) {
@@ -409,6 +411,7 @@ struct BookmarkPage {
         ToastHelper.short('该书已不在书架');
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteTime = row.time;
       this.deleteBookName = row.bookName;
@@ -464,6 +467,7 @@ struct BookmarkPage {
             .onClick((): void => {
               this.showNoteEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -479,6 +483,7 @@ struct BookmarkPage {
                 this.afterVm();
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -528,6 +533,7 @@ struct BookmarkPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
           Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
           Text('删除这本书的全部书签')
             .fontSize(HMOS_FONT_BODY_L)
@@ -545,6 +551,7 @@ struct BookmarkPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
           Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
           Text('取消')
             .fontSize(HMOS_FONT_BODY_L)
@@ -555,6 +562,7 @@ struct BookmarkPage {
             .onClick((): void => {
               this.resetDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -601,6 +609,7 @@ struct BookmarkPage {
             .onClick((): void => {
               this.showClearConfirm = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('清空')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -618,6 +627,7 @@ struct BookmarkPage {
                 ToastHelper.short(`清空失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

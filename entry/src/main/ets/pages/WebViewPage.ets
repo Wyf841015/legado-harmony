@@ -205,6 +205,7 @@ struct WebViewPage {
                 this.currentUrl = u;
                 this.targetUrl = u;
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text('用途：书源登录、规则调试，或单纯浏览网页。\n带 Cookie 保存需求的场景（如 SourceLogin）会复用本页。')
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.onSurfaceVariant)
@@ -335,6 +336,7 @@ struct WebViewPage {
             ToastHelper.short(`刷新失败：${raw instanceof Error ? raw.message : String(raw)}`);
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })

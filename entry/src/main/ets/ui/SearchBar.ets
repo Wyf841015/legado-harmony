@@ -429,6 +429,7 @@ export struct SearchBar {
     .onClick(() => {
       this.handleHistoryTap(keyword, index);
     })
+    .hoverEffect(HoverEffect.Highlight)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.updateHistoryPressed(index);
@@ -457,6 +458,7 @@ export struct SearchBar {
             .onClick(() => {
               this.onHistoryClear();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -502,6 +504,7 @@ export struct SearchBar {
             .onClick(() => {
               this.handleCancel();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')

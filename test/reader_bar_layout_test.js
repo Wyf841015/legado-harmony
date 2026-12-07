@@ -180,6 +180,28 @@ eq(a.barX(true, false, 5), 16 + 16 + 5, '让位叠加拖拽偏移');
   ok(narrow.barY(true, true, false, 0, 0) > 0, '窄屏收纳条不出屏');
 }
 
+/* ═══════════ 2.5 折叠屏半折：上内容 / 下操作 ═══════════ */
+
+{
+  // 半折窗口：高度腰斩（典型 ~400vp），信息条不再留给正文
+  const half = new L.ReaderBarAnchor(700, 400, 0, 24, 84, true);
+  const normal = new L.ReaderBarAnchor(700, 400, 0, 24, 84, false);
+
+  ok(normal.fabY(false, 0) < half.fabY(false, 0),
+    '半折时 FAB 比常规更贴底（信息条不再占位）');
+  ok(half.fabY(false, 0) + 56 <= 400,
+    '半折 FAB 仍在窗口内');
+
+  // 菜单展开：半折面板不得超过窗口一半，否则正文被吃光
+  const halfFabOpen = half.fabY(true, 0);
+  ok(halfFabOpen > 400 * 0.35,
+    `半折菜单展开后正文仍有空间（FAB y=${halfFabOpen}）`);
+
+  // 极矮窗口：面板压缩后 FAB 不能跑出屏幕
+  const tiny = new L.ReaderBarAnchor(700, 240, 0, 24, 200, true);
+  ok(tiny.fabY(true, 0) > 0, '极矮半折窗口菜单展开时 FAB 不出屏');
+}
+
 /* ═══════════ 3. 与 ReaderPage 接线一致性（静态断言） ═══════════ */
 
 {
@@ -188,6 +210,9 @@ eq(a.barX(true, false, 5), 16 + 16 + 5, '让位叠加拖拽偏移');
   ok(rp.includes('shrinkDecision.onPageChanged(this.pageIndex, wide)'), '翻页喂给收缩决策');
   ok(rp.includes('this.barAnchor().fabY(this.menuVisible, this.fabOffsetY)'), 'FAB 锚点走新类');
   ok(rp.includes('this.barAnchor().barY('), '朗读条锚点走新类');
+  ok(rp.includes('private isHalfFolded(): boolean'), 'ReaderPage 有半折判定');
+  ok(rp.includes('this.isHalfFolded());'), '锚点构造传入半折标志');
+  ok(rp.includes("BP_FOLD, BpFold"), '折叠态订阅已接入');
   ok(rp.includes('position({ x: this.aloudBarX(), y: this.aloudBarY() })'), '控制条 position 用新锚点');
   ok(rp.includes('const minY: number = 60 - baseY;'), 'clampFab 改为相对贴底栏初始位置');
   ok(!rp.includes('height * 0.62 + this.fabOffsetY'), '旧的 height*0.62 锚点已移除');

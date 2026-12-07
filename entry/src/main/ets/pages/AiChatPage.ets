@@ -219,6 +219,7 @@ struct AiChatPage {
         .onClick((): void => {
           router.back();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('AI 对话')
         .fontSize(HMOS_FONT_TITLE_S)
         .fontWeight(FontWeight.Bold)
@@ -235,6 +236,7 @@ struct AiChatPage {
             this.vm.conversationSearch = '';
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('服务商')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -248,6 +250,7 @@ struct AiChatPage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('模型')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -257,6 +260,7 @@ struct AiChatPage {
           this.modelInput = this.vm.modelName;
           this.showModelEditor = true;
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -274,6 +278,7 @@ struct AiChatPage {
             ToastHelper.short(`新建失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)
@@ -324,6 +329,7 @@ struct AiChatPage {
         .onClick((): void => {
           this.vm.conversationSearch = '';
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
@@ -413,6 +419,7 @@ struct AiChatPage {
         ToastHelper.short(`打开失败：${e.message}`);
       });
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteId = c.id;
       this.deleteTitle = c.title;
@@ -431,6 +438,7 @@ struct AiChatPage {
         .onClick((): void => {
           this.vm.backToList();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text(this.vm.activeTitle)
         .fontSize(HMOS_FONT_TITLE_S)
         .fontWeight(FontWeight.Bold)
@@ -447,6 +455,7 @@ struct AiChatPage {
           this.renameId = this.vm.activeId;
           this.renameTitle = this.vm.activeTitle;
         })
+        .hoverEffect(HoverEffect.Highlight)
       if (this.vm.isSending) {
         Text(this.vm.isStreaming ? '流式生成中…' : '生成中…（非流式）')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -546,6 +555,7 @@ struct AiChatPage {
             .onClick((): void => {
               this.toggleReasoning(b.id);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .constraintSize({ maxWidth: '76%' })
@@ -562,6 +572,7 @@ struct AiChatPage {
           .onClick((): void => {
             this.copyText(b.text);
           })
+          .hoverEffect(HoverEffect.Highlight)
         if (!b.isMine && b.parentMessageId.length > 0) {
           Text('重新生成')
             .fontSize(HMOS_FONT_CAPTION_M)
@@ -574,6 +585,7 @@ struct AiChatPage {
                 ToastHelper.short(`重新生成失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         if (b.branchIndex > 0) {
           Text(`第 ${b.branchIndex + 1} 版`)
@@ -676,6 +688,7 @@ struct AiChatPage {
           .onClick((): void => {
             this.rejectToolCalls();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('允许执行')
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onPrimary)
@@ -685,6 +698,7 @@ struct AiChatPage {
           .onClick((): void => {
             this.confirmToolCalls();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .justifyContent(FlexAlign.End)
@@ -739,6 +753,7 @@ struct AiChatPage {
             });
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8, bottom: 8 })
@@ -782,6 +797,7 @@ struct AiChatPage {
             .onClick((): void => {
               this.showModelEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -799,6 +815,7 @@ struct AiChatPage {
                 ToastHelper.short(`保存失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
@@ -848,6 +865,7 @@ struct AiChatPage {
               this.renameId = '';
               this.renameTitle = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -868,6 +886,7 @@ struct AiChatPage {
                 ToastHelper.short(`重命名失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
@@ -911,6 +930,7 @@ struct AiChatPage {
               this.deleteId = '';
               this.deleteTitle = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -930,6 +950,7 @@ struct AiChatPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

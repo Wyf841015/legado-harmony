@@ -257,6 +257,7 @@ export struct AppDialog {
           .onClick(() => {
             this.handleConfirm();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')

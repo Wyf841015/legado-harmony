@@ -320,6 +320,7 @@ export struct MyPage {
                       .onClick((): void => {
                         this.copyWebAddress();
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                     Text('浏览器打开')
                       .fontSize(HMOS_FONT_CAPTION_M)
                       .fontColor(this.colors.primary)
@@ -332,6 +333,7 @@ export struct MyPage {
                       .onClick((): void => {
                         this.openWebAddress();
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                   }
                   .width('100%')
                   .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
@@ -489,6 +491,7 @@ export struct MyPage {
               .onClick((): void => {
                 this.openSponsor('wechat');
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text('支付宝')
               .fontSize(HMOS_FONT_BODY_L)
               .fontColor(this.colors.primary)
@@ -500,6 +503,7 @@ export struct MyPage {
               .onClick((): void => {
                 this.openSponsor('alipay');
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .margin({ top: 20 })
@@ -531,6 +535,7 @@ export struct MyPage {
               .onClick((): void => {
                 this.sponsorQr = '';
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           Text('关闭')
             .fontSize(HMOS_FONT_BODY_L)
@@ -541,6 +546,7 @@ export struct MyPage {
             .onClick((): void => {
               this.closeSponsor();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -580,6 +586,7 @@ export struct MyPage {
             .onClick((): void => {
               this.showExitConfirm = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('退出')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -592,6 +599,7 @@ export struct MyPage {
             .onClick((): void => {
               this.doExit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

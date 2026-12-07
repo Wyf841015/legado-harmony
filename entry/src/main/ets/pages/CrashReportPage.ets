@@ -167,7 +167,7 @@ struct CrashReportPage {
         .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .justifyContent(FlexAlign.Center)
         .accessibilityDescription('返回上一页')
-        .onClick((): void => { router.back(); })
+        .onClick((): void => { router.back(); }).hoverEffect(HoverEffect.Highlight)
 
         Text('崩溃报告').fontSize(20).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.font_primary'))
@@ -182,6 +182,7 @@ struct CrashReportPage {
             .onClick((): void => {
               this.confirmClearAll();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%').height(HMOS_TITLE_BAR_HEIGHT)
@@ -222,6 +223,7 @@ struct CrashReportPage {
               .onClick((): void => {
                 this.copyDetail();
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text('返回列表')
               .fontSize(HMOS_FONT_BODY_M)
               .fontColor($r('app.color.text3'))
@@ -232,6 +234,7 @@ struct CrashReportPage {
                 this.detailName = '';
                 this.detailText = '';
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 6 })
@@ -304,6 +307,7 @@ struct CrashReportPage {
                   .onClick((): void => {
                     this.confirmDelete(record.fileName);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }
               .width('100%')
               .padding(12)
@@ -312,6 +316,7 @@ struct CrashReportPage {
               .onClick((): void => {
                 this.openDetail(record);
               })
+              .hoverEffect(HoverEffect.Highlight)
             }
           }, (record: CrashRecord) => record.fileName)
         }

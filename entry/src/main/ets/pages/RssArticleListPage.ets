@@ -199,6 +199,7 @@ struct RssArticleListPage {
             .onClick((): void => {
               this.clearHistory();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -240,6 +241,7 @@ struct RssArticleListPage {
               .onClick((): void => {
                 this.openHistoryRow(row);
               })
+              .hoverEffect(HoverEffect.Highlight)
             }, (row: RssReadRecord, i: number) => `hist-${row.record}-${i}`)
           }
           .width('100%')
@@ -278,6 +280,7 @@ struct RssArticleListPage {
       .onClick((): void => {
         router.back();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Column() {
         Text(this.vm.sourceName.length > 0 ? this.vm.sourceName : '订阅文章')
@@ -303,6 +306,7 @@ struct RssArticleListPage {
           .onClick((): void => {
             this.doMarkAllRead();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
 
       Stack() {
@@ -316,6 +320,7 @@ struct RssArticleListPage {
       .onClick((): void => {
         this.openHistory();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
         if (this.vm.refreshing) {
@@ -335,6 +340,7 @@ struct RssArticleListPage {
       .onClick((): void => {
         this.doRefresh();
       })
+      .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)
@@ -388,6 +394,7 @@ struct RssArticleListPage {
             .onClick((): void => {
               this.toggleStar(article);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 6 })
@@ -404,6 +411,7 @@ struct RssArticleListPage {
     .onClick((): void => {
       this.openArticle(article);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 状态 ─────────── */

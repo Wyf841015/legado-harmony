@@ -394,6 +394,7 @@ export struct DropDownMenu {
     .onClick(() => {
       this.toggleExpanded();
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -415,6 +416,7 @@ export struct DropDownMenu {
           .onClick(() => {
             this.switchGroup(index);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }, (group: DropDownMenuGroup, index: number) => `${group.id}-${index}`)
     }
     .width('100%')
@@ -445,6 +447,7 @@ export struct DropDownMenu {
     .onClick(() => {
       this.handleOptionTap(option);
     })
+    .hoverEffect(HoverEffect.Highlight)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.updatePressed(option.id);
@@ -487,6 +490,7 @@ export struct DropDownMenu {
           .onClick(() => {
             this.handleReset();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')
@@ -519,6 +523,7 @@ export struct DropDownMenu {
               .onClick(() => {
                 this.handleOptionTap(o);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (o: DropDownOption) => g.id + '|' + o.id)
         }
       }, (g: DropDownMenuGroup) => g.id)
@@ -530,6 +535,7 @@ export struct DropDownMenu {
           .onClick(() => {
             this.handleReset();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
   }

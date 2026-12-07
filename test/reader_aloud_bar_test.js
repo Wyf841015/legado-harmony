@@ -276,10 +276,11 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
 {
   ok(rpSrc.indexOf('@State private aloudBarCollapsed') >= 0, '有收纳状态');
 
-  // 实测：收纳块开始 +1913、定时面板 +4911、收口 +6733（相对函数起点），
-  // 所以窗口必须给到 7000 以上，否则收口标记落在窗外假报失败
+  // 实测：收纳块开始 +948、定时面板 +5371、收口 +7518（相对函数起点）。
+  // 2026-12-07 全站补 hoverEffect 后整体后移约 800 字符，窗口给到 9000，
+  // 否则收口标记落在窗外会假报失败（这是断言窗口问题，不是代码回归）。
   const i = rpSrc.indexOf('aloudControlBar() {');
-  const bar = rpSrc.substring(i, i + 7200);
+  const bar = rpSrc.substring(i, i + 9000);
   ok(bar.indexOf('if (!this.aloudBarCollapsed) {') >= 0, '收纳时整段隐藏中部控件');
   ok(bar.indexOf('} // end if (!aloudBarCollapsed)') >= 0, '收纳块有明确收口注释');
 

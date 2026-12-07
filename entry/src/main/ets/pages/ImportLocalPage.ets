@@ -385,6 +385,7 @@ struct ImportLocalPage {
         ToastHelper.short(`打开失败：${e.message}`);
       });
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -527,6 +528,7 @@ struct ImportLocalPage {
         });
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder

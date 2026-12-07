@@ -40,7 +40,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -489,6 +490,7 @@ struct AiProfilesPage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -515,6 +517,7 @@ struct AiProfilesPage {
         .onClick((): void => {
           this.activeTab = t.key;
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (t: AiTab) => t.key)
     }
     .width('100%')
@@ -561,6 +564,7 @@ struct AiProfilesPage {
               .onClick((): void => {
                 this.openEditModel(m);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           Row() {
@@ -584,6 +588,7 @@ struct AiProfilesPage {
                 this.deleteId = m.id;
                 this.deleteName = m.displayName;
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .margin({ top: 8 })
@@ -654,6 +659,7 @@ struct AiProfilesPage {
                 .onClick((): void => {
                   this.openEditPrompt(p);
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text('删除')
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.error)
@@ -667,6 +673,7 @@ struct AiProfilesPage {
                   this.deleteId = p.id;
                   this.deleteName = p.name;
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .margin({ top: 8 })
@@ -742,6 +749,7 @@ struct AiProfilesPage {
               .onClick((): void => {
                 this.openEditTask(t);
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text('删除')
               .fontSize(HMOS_FONT_CAPTION_L)
               .fontColor(this.colors.error)
@@ -755,6 +763,7 @@ struct AiProfilesPage {
                 this.deleteId = t.id;
                 this.deleteName = t.name;
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .margin({ top: 8 })
@@ -845,6 +854,7 @@ struct AiProfilesPage {
                     .onClick((): void => {
                       this.fProviderId = p.id;
                     })
+                    .hoverEffect(HoverEffect.Highlight)
                 }, (p: AiProviderConfig): string => p.id)
               }
               .width('100%')
@@ -890,6 +900,7 @@ struct AiProfilesPage {
                     .onClick((): void => {
                       this.toggleCapability(cap);
                     })
+                    .hoverEffect(HoverEffect.Highlight)
                 }, (cap: string): string => cap)
               }
               .width('100%')
@@ -912,6 +923,7 @@ struct AiProfilesPage {
                     .onClick((): void => {
                       this.fReasoning = level;
                     })
+                    .hoverEffect(HoverEffect.Highlight)
                 }, (level: string): string => level)
               }
               .width('100%')
@@ -935,6 +947,7 @@ struct AiProfilesPage {
                     .onClick((): void => {
                       this.fTaskType = t;
                     })
+                    .hoverEffect(HoverEffect.Highlight)
                 }, (t: string) => t)
               }
               .width('100%')
@@ -981,6 +994,7 @@ struct AiProfilesPage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -993,11 +1007,13 @@ struct AiProfilesPage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -1058,6 +1074,7 @@ struct AiProfilesPage {
               this.deleteId = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -1070,6 +1087,7 @@ struct AiProfilesPage {
             .onClick((): void => {
               this.doDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

@@ -300,6 +300,7 @@ struct ImportRemotePage {
             .onClick((): void => {
               this.kind = o.key;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (o: KindOption) => o.key)
       }
       .width('100%')
@@ -324,6 +325,7 @@ struct ImportRemotePage {
             .onClick((): void => {
               this.mergeMode = o.mode;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (o: MergeOption) => `${o.mode}`)
       }
       .width('100%')
@@ -345,6 +347,7 @@ struct ImportRemotePage {
             });
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -416,6 +419,7 @@ struct ImportRemotePage {
           .onClick((): void => {
             router.pushUrl({ url: 'pages/BookSourcePage' }).catch(() => {});
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('去订阅源管理查看')
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.primary)
@@ -428,6 +432,7 @@ struct ImportRemotePage {
           .onClick((): void => {
             router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch(() => {});
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .margin({ top: 10 })

@@ -86,19 +86,19 @@ export struct LoadingView {
   /** 当前状态（页面持有） */
   @Prop state: LoadingState = LoadingState.LOADING;
   /** 主文案；空串时按 state 取默认中文文案 */
-  message: string = '';
+  @Prop message: string = '';
   /** 错误详情（仅 ERROR 态显示，最多 3 行，超出省略） */
-  detail: string = '';
+  @Prop detail: string = '';
   /** 空态的颜文字池（点一下随机换一个），空数组则不显示颜文字 */
   faces: string[] = DEFAULT_FACES;
   /** 空态引导按钮文案，空串则不显示 */
-  actionText: string = '';
+  @Prop actionText: string = '';
   /** 重试按钮文案（仅 ERROR 态） */
-  retryText: string = '重试';
+  @Prop retryText: string = '重试';
   /** ERROR 态是否显示重试按钮 */
-  showRetry: boolean = true;
+  @Prop showRetry: boolean = true;
   /** 紧凑模式：用于列表底部等窄空间（去掉颜文字、减小最小高度） */
-  compact: boolean = false;
+  @Prop compact: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   colors: Md3ColorScheme = defaultColors();
   /** 重试回调 */
@@ -210,6 +210,7 @@ export struct LoadingView {
     .onClick(() => {
       this.changeFace();
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -227,6 +228,7 @@ export struct LoadingView {
       .onClick(() => {
         this.handleButtonClick();
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   build() {

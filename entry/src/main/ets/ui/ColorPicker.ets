@@ -260,6 +260,7 @@ export struct AppColorPicker {
     .onClick(() => {
       this.handleSelect(color, fromRecent, index);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder

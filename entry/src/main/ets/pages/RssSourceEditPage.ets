@@ -227,6 +227,7 @@ struct RssSourceEditPage {
           .onClick((): void => {
             this.activeTab = index;
           })
+          .hoverEffect(HoverEffect.Highlight)
       })
     }
     .width('100%')
@@ -276,6 +277,7 @@ struct RssSourceEditPage {
         .onClick((): void => {
           this.save();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

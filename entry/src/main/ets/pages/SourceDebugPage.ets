@@ -36,7 +36,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -347,6 +348,7 @@ struct SourceDebugPage {
             ToastHelper.short(`调试失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -373,6 +375,7 @@ struct SourceDebugPage {
         .onClick((): void => {
           this.switchTab(t);
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (t: string) => t)
     }
     .width('100%')
@@ -419,6 +422,7 @@ struct SourceDebugPage {
         }
         this.showPicker = true;
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       if (this.activeTab === 'book') {
         TextInput({ text: this.keyword, placeholder: '搜索关键词，如：剑来' })
@@ -718,6 +722,7 @@ struct SourceDebugPage {
     .onClick((): void => {
       this.showRaw = !this.showRaw;
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -794,6 +799,7 @@ struct SourceDebugPage {
                 this.report = new DebugReport();
                 this.hasRun = false;
               })
+              .hoverEffect(HoverEffect.Highlight)
               if (idx < this.picks.length - 1) {
                 Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.06))
               }
@@ -816,8 +822,10 @@ struct SourceDebugPage {
           .onClick((): void => {
             this.showPicker = false;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)

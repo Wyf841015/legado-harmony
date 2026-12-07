@@ -138,7 +138,6 @@ export class ExploreViewModel {
 
   /* ── 状态 ── */
 
-  isLoading: boolean = false;
   loadError: string = '';
   loadedOnce: boolean = false;
   lastMessage: string = '';
@@ -146,6 +145,14 @@ export class ExploreViewModel {
   /** 搜索关键字（本地过滤） */
   keyword: string = '';
   isEmpty: boolean = false;
+  /**
+   * 是否正在加载（首次为 true）。
+   *
+   * 原来初值是 false 且页面从不读它 —— 打开发现页的首帧走的是
+   * 「不是空态 → 渲染 ForEach(rows=[])」，也就是**纯空白**，
+   * 用户看到的是一动不动的一张白板，自然以为卡死。
+   */
+  isLoading: boolean = true;
   emptyText: string = '当前没有发现源！';
 
   constructor(dao: BookSourceDao | null) {
@@ -190,7 +197,13 @@ export class ExploreViewModel {
     try {
       const dao: BookSourceDao = this.requireDao();
       this.sources = await dao.explorePartRows();
+      // 按展示名**一次性**排好：以前 rebuildVisible 每次（切分组/搜索/展开源）
+      // 都对全量做 localeCompare 排序，中文 ICU 比较在源多时是可感知的卡顿。
+      // 过滤不改变相对顺序，所以这里排一次就够了。
+      this.sources.sort((a: ExploreSourcePartRow, b: ExploreSourcePartRow): number =>
+        a.bookSourceName.localeCompare(b.bookSourceName));
       this.kindsCache.clear();
+      this.groupMembersCache.clear();
       this.dirty = false;
       this.lastSourceVersion = ver;
       this.loadedOnce = true;
@@ -225,7 +238,14 @@ export class ExploreViewModel {
   }
 
   /** 分组串 → 成员 */
+  /** 分组串解析缓存：源多时每个源都 split+trim 一次是白费（同分组串大量重复） */
+  private groupMembersCache: Map<string, string[]> = new Map<string, string[]>();
+
   private groupMembers(group: string): string[] {
+    const hit: string[] | undefined = this.groupMembersCache.get(group);
+    if (hit !== undefined) {
+      return hit;
+    }
     const out: string[] = [];
     const parts: string[] = group.split(/[,;，；]/);
     for (let i = 0; i < parts.length; i++) {
@@ -234,6 +254,7 @@ export class ExploreViewModel {
         out.push(t);
       }
     }
+    this.groupMembersCache.set(group, out);
     return out;
   }
 
@@ -384,7 +405,7 @@ export class ExploreViewModel {
       row.expanded = this.expandedUrl.length > 0 && this.expandedUrl === s.bookSourceUrl;
       rows.push(row);
     }
-    rows.sort((a: ExploreSourceRow, b: ExploreSourceRow): number => a.name.localeCompare(b.name));
+    // 不在这里排序：sources 已在 loadSources 里按名排好，过滤保持相对顺序
     this.rows = rows;
     this.isEmpty = rows.length === 0;
   }

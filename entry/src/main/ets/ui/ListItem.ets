@@ -92,34 +92,39 @@ function defaultColors(): Md3ColorScheme {
  */
 @Component
 export struct AppListItem {
-  /** 标题 */
-  title: string = '';
+  /**
+ * 注意（2026-12-07 修复）：所有会随父状态变化的字段都必须是 @Prop。
+ * 未装饰的成员在 ArkUI 里只在「组件创建」时赋值一次，父组件重建时复用旧值——
+ * 设置页「行距 1.9 倍」这类右侧数值文案曾经因此死活不刷新（滑条动了、文案不动）。
+ */
+/** 标题 */
+  @Prop title: string = '';
   /** 副标题（第二行小字），空串不占位 */
-  subtitle: string = '';
+  @Prop subtitle: string = '';
   /** 左侧图标资源；提供了就优先用图片，没有再回落到 iconText */
   iconRes?: ResourceStr;
   /** 左侧字形图标（emoji / 符号），空串则不占位 */
-  iconText: string = '';
+  @Prop iconText: string = '';
   /** HarmonyOS 7 矢量图标名；优先于 iconText（emoji 字形） */
-  iconName: string = '';
+  @Prop iconName: string = '';
   /** 图标前景色（仅字形图标生效），省略用 primary */
   iconColor?: number;
   /** 右侧取值文字（如「跟随系统」「3 个」），空串不占位 */
-  value: string = '';
+  @Prop value: string = '';
   /** 是否显示右侧箭头（表示点进去有下一级） */
-  showArrow: boolean = false;
+  @Prop showArrow: boolean = false;
   /** 是否显示底部分隔线 */
-  showDivider: boolean = false;
+  @Prop showDivider: boolean = false;
   /** 是否可交互：false 时置灰且不响应点击 */
-  isEnabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   /** 破坏性条目（删除/退出）标题用 error 色 */
-  destructive: boolean = false;
+  @Prop destructive: boolean = false;
   /**
    * 紧凑模式（对照上游 setting.other.compactList）：
    * 纵向内边距减半、最小高度降一档，一屏多显示几行。
    * 点击热区仍保留 44vp（MD3 无障碍底线），只是视觉更紧。
    */
-  dense: boolean = false;
+  @Prop dense: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   colors: Md3ColorScheme = defaultColors();
   /** 点击回调 */

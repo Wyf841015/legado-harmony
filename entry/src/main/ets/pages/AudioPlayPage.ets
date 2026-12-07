@@ -439,6 +439,7 @@ struct AudioPlayPage {
         .onClick((): void => {
           this.togglePlay();
         })
+        .hoverEffect(HoverEffect.Highlight)
         Blank()
         Button('下一章')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
@@ -472,6 +473,7 @@ struct AudioPlayPage {
                 this.applySpeed(p);
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (rate: number) => `audio-rate-${rate}`)
       }
       .width('100%')
@@ -495,6 +497,7 @@ struct AudioPlayPage {
             .onClick((): void => {
               this.setSleepTimer(mins);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (mins: number) => `sleep-${mins}`)
         if (this.sleepRemain > 0) {
           Blank()

@@ -147,7 +147,7 @@ export struct BottomSheet {
   /** 是否显示（页面持有；组件只读 + 回调，不反向赋值） */
   @Prop @Watch('onShowChanged') show: boolean = false;
   /** 标题，空串则不占头部 */
-  title: string = '';
+  @Prop title: string = '';
   /** 基础高度（vp）：也是初始停靠高度，上拉可在 maxHeightRatio 内继续变高 */
   sheetHeight: number = 360;
   /** 面板最大占屏比例 */
@@ -371,6 +371,7 @@ export struct BottomSheet {
           .onClick(() => {
             this.requestClose();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')

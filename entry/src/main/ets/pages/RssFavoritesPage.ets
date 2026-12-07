@@ -224,6 +224,7 @@ struct RssFavoritesPage {
             this.menuLink = link;
             this.menuTitle = '';
           })
+          .hoverEffect(HoverEffect.Highlight)
 
         Text('取消收藏')
           .fontSize(HMOS_FONT_BODY_L)
@@ -239,6 +240,7 @@ struct RssFavoritesPage {
             this.menuLink = '';
             this.menuTitle = '';
           })
+          .hoverEffect(HoverEffect.Highlight)
 
         Text('取消')
           .fontSize(HMOS_FONT_BODY_L)
@@ -251,6 +253,7 @@ struct RssFavoritesPage {
             this.menuLink = '';
             this.menuTitle = '';
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -266,6 +269,7 @@ struct RssFavoritesPage {
       this.menuLink = '';
       this.menuTitle = '';
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 分组名输入弹窗（加入 / 移出 / 修改共用） */
@@ -313,6 +317,7 @@ struct RssFavoritesPage {
               this.groupAction = '';
               this.groupDraft = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('确定')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -329,6 +334,7 @@ struct RssFavoritesPage {
               }
               this.applyGroup();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
@@ -346,6 +352,7 @@ struct RssFavoritesPage {
       this.groupAction = '';
       this.groupDraft = '';
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
@@ -499,6 +506,7 @@ struct RssFavoritesPage {
           .onClick((): void => {
             this.groupFilter = '';
           })
+          .hoverEffect(HoverEffect.Highlight)
         ForEach(this.groups, (g: string) => {
           Text(g)
             .fontSize(HMOS_FONT_CAPTION_L)
@@ -513,6 +521,7 @@ struct RssFavoritesPage {
             .onClick((): void => {
               this.groupFilter = g;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (g: string) => g)
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -591,6 +600,7 @@ struct RssFavoritesPage {
         ToastHelper.short('打开文章失败：' + `${raw}`);
       });
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.menuOrigin = s.origin;
       this.menuLink = s.link;
@@ -640,6 +650,7 @@ struct RssFavoritesPage {
               this.deleteLink = '';
               this.deleteTitle = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('取消收藏')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -652,6 +663,7 @@ struct RssFavoritesPage {
             .onClick((): void => {
               this.removeOne();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -691,6 +703,7 @@ struct RssFavoritesPage {
             .onClick((): void => {
               this.showClearConfirm = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('清空')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -713,6 +726,7 @@ struct RssFavoritesPage {
                 ToastHelper.short(`清空失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

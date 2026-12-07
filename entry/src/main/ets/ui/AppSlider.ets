@@ -480,6 +480,7 @@ export struct AppSlider {
     .onClick((event: ClickEvent) => {
       this.handleTrackTap(event.x);
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(
       // 手势只挂这条轨道，且限定横向：标题/气泡/上下留白不吃触摸，
       // 父级 Scroll 的竖向滑动不会被抢走

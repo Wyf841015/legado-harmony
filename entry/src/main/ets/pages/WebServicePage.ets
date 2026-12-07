@@ -16,12 +16,10 @@ import { WebServiceManager } from '../service/WebServiceManager';
 import { WebServiceState, WebServiceLogLine } from '../service/WebServiceServer';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+import {HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
-} from '../theme/HmosTokens';
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -185,7 +183,7 @@ struct WebServicePage {
                   .fontColor(this.colors.onSurfaceVariant)
                 TextInput({ text: this.portText, placeholder: `${DEFAULT_WEB_PORT}` })
                   .type(InputType.Number)
-                  .height(38)
+                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
                   .layoutWeight(1)
                   .margin({ left: 10 })
                   .enabled(!this.running)

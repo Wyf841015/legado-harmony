@@ -150,6 +150,7 @@ export struct MarkingSheet {
     .onClick(() => {
       this.onColor(c);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   build() {
@@ -189,6 +190,7 @@ export struct MarkingSheet {
               .onClick(() => {
                 this.onClose();
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .padding({ left: 16, right: 16 })
@@ -219,6 +221,7 @@ export struct MarkingSheet {
                 .onClick(() => {
                   this.onEffect(e);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }, (e: string) => `mk-eff-${e}`)
           }
           .width('100%')
@@ -265,6 +268,7 @@ export struct MarkingSheet {
                 .onClick(() => {
                   this.onDelete();
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             Blank()
             Text(this.busy ? '保存中…' : '保存')
@@ -282,6 +286,7 @@ export struct MarkingSheet {
                 }
                 this.onSave();
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 14, bottom: 16 })

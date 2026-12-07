@@ -267,6 +267,7 @@ struct VideoPlayPage {
         .onClick((): void => {
           this.playCandidate(c);
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (c: MediaCandidate, idx: number) => `cand-${idx}-${c.url.length}`)
     }
     .width('100%')
@@ -289,7 +290,7 @@ struct VideoPlayPage {
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
       .margin({ right: 8 })
       .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .onClick(action)
+      .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   /** 复制播放地址（上游 copy_play_url） */
@@ -473,6 +474,7 @@ struct VideoPlayPage {
                     this.speed = rate;
                     ToastHelper.short(`倍速 ${rate}x`);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }, (rate: number) => `rate-${rate}`)
             }
             .width('100%')

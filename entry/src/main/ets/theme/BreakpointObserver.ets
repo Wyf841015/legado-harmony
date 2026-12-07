@@ -21,7 +21,10 @@
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { HMOS_BREAKPOINT_MD, HMOS_BREAKPOINT_SM } from './HmosTokens';
+import {
+  HMOS_BREAKPOINT_XS, HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD, HMOS_BREAKPOINT_XL
+} from './HmosTokens';
+import { display } from '@kit.ArkUI';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'BreakpointObserver';
@@ -29,25 +32,24 @@ const TAG: string = 'BreakpointObserver';
 /** AppStorage 键：当前窗口宽度（vp） */
 export const BP_WIDTH: string = 'hmosWindowWidthVp';
 
-/** AppStorage 键：断点档位（0 手机 / 1 折叠·小平板 / 2 大屏） */
-export const BP_LEVEL: string = 'hmosBreakpointLevel';
+/**
+ * AppStorage 键：折叠屏形态（1=折叠 / 2=展开 / 3=悬停半折 / 0=非折叠设备）。
+ * 悬停态（半折）是平板/折叠屏里唯一**需要额外布局**的形态：
+ * 窗口只剩上半屏，内容必须上移、操作区下沉到下半屏，否则点不到。
+ */
+export const BP_FOLD: string = 'hmosFoldStatus';
 
-/** 断点档位取值 */
-export class BpLevel {
-  static readonly PHONE: number = 0;
-  static readonly TABLET: number = 1;
-  static readonly DESKTOP: number = 2;
+/** 折叠态取值（对齐 display.FoldStatus：1 FOLDED / 2 EXPANDED / 3 HALF_FOLDED） */
+export class BpFold {
+  static readonly NONE: number = 0;
+  static readonly FOLDED: number = 1;
+  static readonly EXPANDED: number = 2;
+  static readonly HALF_FOLDED: number = 3;
 }
 
-/** 按宽度算档位（与 HmosTokens 的 HMOS_BREAKPOINT_* 口径一致） */
-export function bpLevelOf(windowWidthVp: number): number {
-  if (windowWidthVp >= HMOS_BREAKPOINT_MD) {
-    return BpLevel.DESKTOP;
-  }
-  if (windowWidthVp >= HMOS_BREAKPOINT_SM) {
-    return BpLevel.TABLET;
-  }
-  return BpLevel.PHONE;
+/** 是否悬停半折（布局需要「上内容 / 下操作」的专用排布） */
+export function isHalfFolded(foldStatus: number): boolean {
+  return foldStatus === BpFold.HALF_FOLDED;
 }
 
 /**
@@ -61,11 +63,14 @@ export function bpLevelOf(windowWidthVp: number): number {
  * 手机返回 Number.MAX_SAFE_INTEGER（等于不限制），避免给窄屏加无谓的约束。
  */
 export function contentMaxWidthOf(windowWidthVp: number): number {
+  if (windowWidthVp >= HMOS_BREAKPOINT_XL) {
+    return 960;   // 超大屏（平板横屏顶格）：一行 ~34 字，仍在舒适区
+  }
   if (windowWidthVp >= HMOS_BREAKPOINT_MD) {
-    return 760;
+    return 840;   // 平板横屏：原来 760 偏窄，左右大片留白
   }
   if (windowWidthVp >= HMOS_BREAKPOINT_SM) {
-    return 640;
+    return 720;   // 折叠展开 / 平板竖屏：原来 640 偏窄
   }
   return Number.MAX_SAFE_INTEGER;
 }
@@ -75,6 +80,8 @@ export class BreakpointObserver {
   private static registeredWin: window.Window | null = null;
   /** 保存回调引用，便于未来解绑（窗口销毁时） */
   private static sizeHandler: ((size: window.Size) => void) | null = null;
+  /** 折叠态回调引用（解绑用） */
+  private static foldHandler: ((status: display.FoldStatus) => void) | null = null;
 
   /**
    * 注册窗口尺寸监听并把当前宽度写入 AppStorage。
@@ -104,6 +111,43 @@ export class BreakpointObserver {
     }).catch((e: BusinessError): void => {
       hilog.warn(DOMAIN, TAG, 'getLastWindow failed: %{public}s', e.message);
     });
+
+    BreakpointObserver.installFoldListener();
+  }
+
+  /**
+   * 折叠屏形态监听。
+   *
+   * 只做一件事：把 FoldStatus 发布到 `BP_FOLD`，页面据此决定是否走悬停态布局。
+   * 非折叠设备不会回调，`BP_FOLD` 保持 0（`BpFold.NONE`）。
+   * 全程 try/catch：老机型 / 模拟器上没有该事件也不能影响主流程。
+   */
+  private static installFoldListener(): void {
+    try {
+      const st: display.FoldStatus = display.getFoldStatus();
+      BreakpointObserver.publishFold(st);
+    } catch (e) {
+      const err = e as BusinessError;
+      hilog.info(DOMAIN, TAG, 'getFoldStatus 不可用（非折叠设备）：%{public}s', err.message);
+    }
+    BreakpointObserver.foldHandler = (status: display.FoldStatus): void => {
+      BreakpointObserver.publishFold(status);
+    };
+    try {
+      display.on('foldStatusChange', BreakpointObserver.foldHandler);
+    } catch (e) {
+      const err = e as BusinessError;
+      hilog.info(DOMAIN, TAG, 'on(foldStatusChange) 不可用：%{public}s', err.message);
+    }
+  }
+
+  /** 发布折叠态（值没变不写） */
+  private static publishFold(status: display.FoldStatus): void {
+    const v: number = status as number;
+    if (AppStorage.get<number>(BP_FOLD) !== v) {
+      AppStorage.setOrCreate<number>(BP_FOLD, v);
+      hilog.info(DOMAIN, TAG, '折叠态变化：%{public}d', v);
+    }
   }
 
   /** 窗口宽度（px）→ vp 后发布 */
@@ -130,10 +174,9 @@ export class BreakpointObserver {
     if (AppStorage.get<number>(BP_WIDTH) !== w) {
       AppStorage.setOrCreate<number>(BP_WIDTH, w);
     }
-    const lv: number = bpLevelOf(w);
-    if (AppStorage.get<number>(BP_LEVEL) !== lv) {
-      AppStorage.setOrCreate<number>(BP_LEVEL, lv);
-    }
+    // 断点档位不再单独发布：全工程只用 contentMaxWidthOf(宽度) 这一个入口，
+    // 多一套 BP_LEVEL 只会让后来人以为断点是三档（曾经就是三档）。
+
   }
 
   /** 解绑（一般不需要；窗口销毁/热重载时用） */
@@ -148,8 +191,18 @@ export class BreakpointObserver {
         hilog.warn(DOMAIN, TAG, 'off(windowSizeChange) failed: %{public}s', err.message);
       }
     }
+    const fold = BreakpointObserver.foldHandler;
+    if (fold !== null) {
+      try {
+        display.off('foldStatusChange', fold);
+      } catch (e) {
+        const err = e as BusinessError;
+        hilog.warn(DOMAIN, TAG, 'off(foldStatusChange) failed: %{public}s', err.message);
+      }
+    }
     BreakpointObserver.registeredWin = null;
     BreakpointObserver.sizeHandler = null;
+    BreakpointObserver.foldHandler = null;
     BreakpointObserver.installed = false;
   }
 }

@@ -56,7 +56,7 @@ import {
   READER_PARAGRAPH_SPACING_MAX,
   READER_PARAGRAPH_SPACING_MIN,
 } from '../theme/ReaderTheme';
-import { BP_WIDTH } from '../theme/BreakpointObserver';
+import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens, MD3_STATE_PRESS_OPACITY,
   MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_RADIUS_FULL, MD3_TOUCH_TARGET_MIN,
   MD3_ELEVATION_LEVEL1 } from '../theme/ThemeTokens';
@@ -214,6 +214,8 @@ struct SettingsPage {
 
   /** 字号步进器：每次 ± 都落盘（低频操作，写入成本可忽略） */
   private onFontSizeChange(value: number): void {
+    // 显式同步（与滑杆同一口径）；commit 里 syncFromVm 再按 normalize 后的权威值覆盖一次
+    this.fontSize = value;
     this.vm.setFontSize(value);
     this.commit();
   }
@@ -226,6 +228,9 @@ struct SettingsPage {
 
   /** 行距滑杆：拖动中只改内存，松手才落盘 */
   private onLineSpacingChange(event: SliderChangeEvent): void {
+    // 显式同步页面 state：右侧「1.9 倍」文案读的是 it，光写 vm 不会让文案变
+    // （@Link 回写实测没落到这里，别依赖它）
+    this.lineSpacing = event.value;
     this.bump();
     this.vm.setLineSpacing(event.value);
     if (event.finished) {
@@ -235,6 +240,7 @@ struct SettingsPage {
 
   /** 段距滑杆 */
   private onParagraphSpacingChange(event: SliderChangeEvent): void {
+    this.paragraphSpacing = event.value;
     this.bump();
     this.vm.setParagraphSpacing(event.value);
     if (event.finished) {
@@ -244,6 +250,7 @@ struct SettingsPage {
 
   /** 字间距滑杆 */
   private onLetterSpacingChange(event: SliderChangeEvent): void {
+    this.letterSpacing = event.value;
     this.bump();
     this.vm.setLetterSpacing(event.value);
     if (event.finished) {
@@ -253,6 +260,7 @@ struct SettingsPage {
 
   /** 页边距滑杆 */
   private onPagePaddingChange(event: SliderChangeEvent): void {
+    this.pagePadding = event.value;
     this.bump();
     this.vm.setPagePadding(event.value);
     if (event.finished) {
@@ -731,6 +739,7 @@ struct SettingsPage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
 
         MdListItem({
           title: '深色模式',
@@ -1022,6 +1031,7 @@ struct SettingsPage {
         .onClick(() => {
           this.stepFontSize(-1);
         })
+        .hoverEffect(HoverEffect.Highlight)
 
       NumberStepper({
         value: $fontSize,
@@ -1044,6 +1054,7 @@ struct SettingsPage {
         .onClick(() => {
           this.stepFontSize(1);
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .alignItems(VerticalAlign.Center)
   }
@@ -1090,6 +1101,7 @@ struct SettingsPage {
             .onClick(() => {
               this.onFontPick(index);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (choice: ReaderFontChoice, index: number) => `${index}-${choice.id}-${this.vm.fontIndex() === index ? 1 : 0}`)
       }
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
@@ -1272,15 +1284,14 @@ struct SettingsPage {
   /** 当前窗口宽度（vp），由 BreakpointObserver 发布；宽屏时限宽居中，避免平板被拉满 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
-  /** 内容区最大宽度：手机不限制；≥600vp 限 640；≥840vp 限 760（系统规范大屏正文宽上限） */
+  /**
+   * 内容区最大宽度 —— 直接复用全局口径 `contentMaxWidthOf`。
+   *
+   * 这里原来自己算过一份 640/760，与全局的 720/840 不一致：
+   * 平板上从设置页切到别的页，内容宽度会跳一下。统一到单一来源。
+   */
   private contentMaxWidth(): number {
-    if (this.winWidth >= HMOS_BREAKPOINT_MD) {
-      return 760;
-    }
-    if (this.winWidth >= HMOS_BREAKPOINT_SM) {
-      return 640;
-    }
-    return Number.MAX_SAFE_INTEGER;
+    return contentMaxWidthOf(this.winWidth);
   }
 
   /**

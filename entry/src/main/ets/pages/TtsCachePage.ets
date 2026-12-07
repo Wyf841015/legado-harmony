@@ -214,6 +214,7 @@ struct TtsCachePage {
         .onClick((): void => {
           this.refresh();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -324,6 +325,7 @@ struct TtsCachePage {
             .onClick((): void => {
               this.showConfirm = true;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -384,6 +386,7 @@ struct TtsCachePage {
             .onClick((): void => {
               this.showConfirm = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('清除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -396,6 +399,7 @@ struct TtsCachePage {
             .onClick((): void => {
               this.doClear();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

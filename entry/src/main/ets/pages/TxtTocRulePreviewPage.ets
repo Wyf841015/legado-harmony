@@ -332,6 +332,7 @@ struct TxtTocRulePreviewPage {
         .onClick((): void => {
           this.autoDetect();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -357,6 +358,7 @@ struct TxtTocRulePreviewPage {
             this.matchedVolumes = [];
             this.matchCount = 0;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .margin({ bottom: 6 })
@@ -461,6 +463,7 @@ struct TxtTocRulePreviewPage {
             this.recommendedText = '';
             this.runPreview(picked);
           })
+          .hoverEffect(HoverEffect.Highlight)
           if (idx < this.rules.length - 1) {
             Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
           }

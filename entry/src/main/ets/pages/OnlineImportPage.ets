@@ -1019,6 +1019,7 @@ struct OnlineImportPage {
           .onClick((): void => {
             this.selectAllRows(true);
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('全不选')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
@@ -1026,6 +1027,7 @@ struct OnlineImportPage {
           .onClick((): void => {
             this.selectAllRows(false);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -1070,6 +1072,7 @@ struct OnlineImportPage {
               .onClick((): void => {
                 this.setRowSelected(row.index, !this.previewRows[row.index].selected);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
@@ -1124,6 +1127,7 @@ struct OnlineImportPage {
               });
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('取消')
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurfaceVariant)
@@ -1137,6 +1141,7 @@ struct OnlineImportPage {
             this.showPreview = false;
             this.previewRows = [];
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .margin({ top: 12 })
@@ -1168,6 +1173,7 @@ struct OnlineImportPage {
           .onClick((): void => {
             router.pushUrl({ url: this.targetPage }).catch((): void => {});
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')
@@ -1196,6 +1202,7 @@ struct OnlineImportPage {
             });
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('复制链接')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -1208,6 +1215,7 @@ struct OnlineImportPage {
         .onClick((): void => {
           this.copyLink();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .margin({ top: HMOS_GAP_CARD })

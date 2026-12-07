@@ -140,15 +140,15 @@ struct RssReadPage {
   private static wrapHtml(fragment: string): string {
     const css: string = 'body{margin:0;padding:16px 16px 32px;font-size:17px;line-height:1.8;'
       + 'font-family:system-ui,-apple-system,"HarmonyOS Sans",sans-serif;'
-      + 'color:#1c1b1f;background:#fffdf7;word-wrap:break-word;overflow-wrap:break-word}'
+      + 'color:#2B2A28;background:#F8F5EF;word-wrap:break-word;overflow-wrap:break-word}'
       + 'img,video,iframe{max-width:100%;height:auto}'
-      + 'a{color:#1a73e8;text-decoration:none}'
+      + 'a{color:#B25534;text-decoration:none}'
       + 'pre{overflow-x:auto;padding:8px;border-radius:8px;background:rgba(0,0,0,0.05)}'
       + 'table{width:100%;border-collapse:collapse}'
       + 'td,th{border:1px solid rgba(0,0,0,0.12);padding:4px 8px}'
       + '@media (prefers-color-scheme: dark){'
-      + 'body{color:#e6e1e5;background:#141218}'
-      + 'a{color:#a8c7fa}'
+      + 'body{color:#C9C7C2;background:#141416}'
+      + 'a{color:#E8A184}'
       + 'td,th{border-color:rgba(255,255,255,0.16)}'
       + 'pre{background:rgba(255,255,255,0.08)}}';
     return '<!DOCTYPE html><html><head><meta charset="utf-8">'
@@ -339,6 +339,7 @@ struct RssReadPage {
       .onClick((): void => {
         router.back();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Text(this.title.length > 0 ? this.title : '文章')
         .fontSize(HMOS_FONT_TITLE_M)
@@ -364,6 +365,7 @@ struct RssReadPage {
           ToastHelper.short(`操作失败：${e.message}`);
         });
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
         HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
@@ -375,6 +377,7 @@ struct RssReadPage {
       .onClick((): void => {
         this.doRefresh();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
         HIcon({ name: 'open_in_new', iconSize: 20, color: this.colors.onSurfaceVariant })
@@ -386,6 +389,7 @@ struct RssReadPage {
       .onClick((): void => {
         this.openInBrowser();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
         HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
@@ -397,6 +401,7 @@ struct RssReadPage {
       .onClick((): void => {
         this.copyLink();
       })
+      .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)

@@ -561,7 +561,7 @@ function makeVm(withPublisher) {
   check(G, '选预设护眼 → 档位', vm.readerThemeMode, ReaderTheme.ReaderThemeMode.EYE_CARE);
   check(G, '选预设后关闭自定义', vm.useCustomBackground, false);
   check(G, '选预设后 hasCustomBackground', vm.hasCustomBackground(), false);
-  check(G, '背景文案', vm.backgroundLabel(), '护眼');
+  check(G, '背景文案', vm.backgroundLabel(), '青苔');
   vm.selectBackgroundAt(0);
   check(G, '选跟随主题 → 档位', vm.readerThemeMode, ReaderTheme.ReaderThemeMode.FOLLOW_APP);
   check(G, 'normalizeReaderThemeMode 越界', VM.normalizeReaderThemeMode(99),
@@ -594,7 +594,7 @@ function makeVm(withPublisher) {
   vm.setReaderThemeMode(ReaderTheme.ReaderThemeMode.NIGHT);
   check(G, '选预设主题关自定义', vm.useCustomBackground, false);
   check(G, '选预设主题生效', vm.readerThemeMode, ReaderTheme.ReaderThemeMode.NIGHT);
-  check(G, '主题文案', vm.readerThemeLabel(), '夜间');
+  check(G, '主题文案', vm.readerThemeLabel(), '月黑');
 
   // 预览配色与对比度
   const dark = vm.previewPalette();

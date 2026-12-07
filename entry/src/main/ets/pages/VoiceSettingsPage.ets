@@ -39,7 +39,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -447,6 +448,7 @@ struct VoiceSettingsPage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
       HIcon({ name: 'music', iconSize: 16, color: this.colors.onSurfaceVariant })
         .width(32)
         .height(32)
@@ -460,6 +462,7 @@ struct VoiceSettingsPage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -473,6 +476,7 @@ struct VoiceSettingsPage {
         .onClick((): void => {
           this.openEditor();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -499,6 +503,7 @@ struct VoiceSettingsPage {
         .onClick((): void => {
           this.activeTab = t.key;
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (t: VoiceTab) => t.key)
     }
     .width('100%')
@@ -591,6 +596,7 @@ struct VoiceSettingsPage {
               .onClick((): void => {
                 this.confirmDelete('pool', p.id, p.name);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
         }
         .width('100%')
@@ -601,6 +607,7 @@ struct VoiceSettingsPage {
         .onClick((): void => {
           this.togglePool(p);
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (p: VoicePool) => p.id)
     }
   }
@@ -658,6 +665,7 @@ struct VoiceSettingsPage {
                 .onClick((): void => {
                   this.confirmDelete('bgm', p.id, p.name);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
           }
           .width('100%')
@@ -668,6 +676,7 @@ struct VoiceSettingsPage {
           .onClick((): void => {
             this.toggleBgm(p);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (p: BgmPool) => p.id)
       }
 
@@ -769,6 +778,7 @@ struct VoiceSettingsPage {
               .onClick((): void => {
                 this.confirmDelete('cast', `${r.id}`, r.name);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .margin({ top: 8 })
@@ -828,6 +838,7 @@ struct VoiceSettingsPage {
               .onClick((): void => {
                 this.confirmDelete('effect', e.name, e.name);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
         }
         .width('100%')
@@ -866,6 +877,7 @@ struct VoiceSettingsPage {
           ToastHelper.short(`打开失败：${e.message}`);
         });
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
 
@@ -895,6 +907,7 @@ struct VoiceSettingsPage {
           ToastHelper.short(`打开失败：${e.message}`);
         });
       })
+      .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -1007,6 +1020,7 @@ struct VoiceSettingsPage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('创建')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1019,11 +1033,13 @@ struct VoiceSettingsPage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -1063,6 +1079,7 @@ struct VoiceSettingsPage {
               this.deleteId = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -1075,6 +1092,7 @@ struct VoiceSettingsPage {
             .onClick((): void => {
               this.doDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

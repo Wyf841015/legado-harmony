@@ -21,7 +21,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_TAG
+  HMOS_RADIUS_TAG,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { DictRuleViewModel } from '../viewmodel/SmallRuleViewModels';
@@ -341,6 +342,7 @@ struct DictRulePage {
         .onClick((): void => {
           this.importRules();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('导出')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
@@ -351,6 +353,7 @@ struct DictRulePage {
         .onClick((): void => {
           this.exportRules();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text(this.vm.isMultiSelect ? '完成' : '多选')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
@@ -361,6 +364,7 @@ struct DictRulePage {
         .onClick((): void => {
           this.vm.toggleMultiSelect();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -374,6 +378,7 @@ struct DictRulePage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -409,23 +414,28 @@ struct DictRulePage {
         .padding({ left: 8, right: 8 }).onClick((): void => {
           this.vm.selectAllVisible();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('取消').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
         .padding({ left: 8, right: 8 }).onClick((): void => {
           this.vm.clearSelection();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Blank()
       Text('启用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
         .padding({ left: 8, right: 8 }).onClick((): void => {
           this.vm.batchSetEnabled(true).then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('禁用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.onSurfaceVariant)
         .padding({ left: 8, right: 8 }).onClick((): void => {
           this.vm.batchSetEnabled(false).then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('删除').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.error)
         .padding({ left: 8, right: 8 }).onClick((): void => {
           this.vm.batchDelete().then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%').height(40)
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -491,6 +501,7 @@ struct DictRulePage {
           .onClick((): void => {
             this.vm.moveVisible(index, index - 1).then((): void => this.afterVm());
           })
+          .hoverEffect(HoverEffect.Highlight)
         Row({ space: 2 }) {
           HIcon({ name: 'arrow_down', iconSize: HMOS_FONT_CAPTION_M, color: this.colors.primary })
           Text('下移').fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.primary)
@@ -499,6 +510,7 @@ struct DictRulePage {
           .onClick((): void => {
             this.vm.moveVisible(index, index + 1).then((): void => this.afterVm());
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
     }
@@ -512,6 +524,7 @@ struct DictRulePage {
         this.openEdit(rule);
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
       if (!this.vm.isMultiSelect) {
         this.deleteName = rule.name;
@@ -592,6 +605,7 @@ struct DictRulePage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -604,11 +618,13 @@ struct DictRulePage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -669,6 +685,7 @@ struct DictRulePage {
             .onClick((): void => {
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -696,6 +713,7 @@ struct DictRulePage {
                 });
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

@@ -23,7 +23,8 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SHEET, HMOS_RADIUS_TAG,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL,
+  HMOS_RADIUS_TAG,
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -141,7 +142,11 @@ export struct DiscoveryPage {
 
         Scroll() {
           Column() {
-            if (this.vm.isEmpty) {
+            if (this.vm.isLoading && this.vm.rows.length === 0) {
+              // 首次进入：DB 打开 + 查询期间原来是一片空白（用户以为卡死）。
+              // 有旧数据时不走这里（切 Tab 回来刷新不该闪骨架）。
+              this.loadingSkeleton()
+            } else if (this.vm.isEmpty) {
               this.emptyView()
             } else {
               ForEach(this.vm.rows, (row: ExploreSourceRow) => {
@@ -325,6 +330,7 @@ export struct DiscoveryPage {
             this.keyword = '';
             this.vm.setKeyword('');
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')
@@ -356,6 +362,7 @@ export struct DiscoveryPage {
             .onClick((): void => {
               this.vm.setGroup(opt.group);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (opt: ExploreGroupOption) => opt.group.length === 0 ? '__all__' : opt.group)
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -394,6 +401,7 @@ export struct DiscoveryPage {
       .onClick((): void => {
         this.vm.toggleExpand(row.url);
       })
+      .hoverEffect(HoverEffect.Highlight)
       // duration 显式给，对齐 BookshelfPage/BookSourcePage 的真机经验：
       // 无参 LongPressGesture() 在 API 26 上不触发 onAction。
       .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
@@ -447,6 +455,7 @@ export struct DiscoveryPage {
       .onClick((): void => {
         this.openKind(row, kind);
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 长按菜单 ─────────── */
@@ -572,6 +581,7 @@ export struct DiscoveryPage {
               this.deleteUrl = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -591,6 +601,7 @@ export struct DiscoveryPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -607,9 +618,59 @@ export struct DiscoveryPage {
       this.deleteUrl = '';
       this.deleteName = '';
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 空状态 ─────────── */
+
+  /**
+   * 加载骨架：3 张占位卡片，形状对齐真实 sourceCard（圆角 16、行高一致）。
+   *
+   * 为什么不用居中转圈：这是卡片列表页，骨架能提前把「即将出现什么」交代清楚，
+   * 感知等待更短；且骨架不跳动（尺寸与真实卡片接近）。
+   */
+  @Builder
+  loadingSkeleton() {
+    Column({ space: HMOS_GAP_CARD }) {
+      ForEach([0, 1, 2], (i: number) => {
+        Row() {
+          // 图标位
+          Column()
+            .width(40)
+            .height(40)
+            .borderRadius(HMOS_RADIUS_SMALL)
+            .backgroundColor(this.colors.surfaceContainerHighest)
+          Column({ space: 8 }) {
+            Column()
+              .width(i === 1 ? '42%' : '58%')
+              .height(13)
+              .borderRadius(4)
+              .backgroundColor(this.colors.surfaceContainerHighest)
+            Column()
+              .width(i === 2 ? '30%' : '38%')
+              .height(10)
+              .borderRadius(4)
+              .backgroundColor(this.colors.surfaceContainerLow)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 12 })
+        }
+        .width('100%')
+        .padding(14)
+        .borderRadius(MD3_RADIUS_LARGE)
+        .backgroundColor(this.colors.surfaceContainer)
+        .alignItems(VerticalAlign.Center)
+      }, (i: number) => `sk-${i}`)
+
+      Text('正在加载发现源…')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ top: HMOS_GAP_CARD })
+    }
+    .width('100%')
+    .padding({ top: HMOS_GAP_CARD })
+  }
 
   @Builder
   emptyView() {

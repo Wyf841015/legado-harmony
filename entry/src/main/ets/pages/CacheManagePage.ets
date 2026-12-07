@@ -30,7 +30,9 @@ import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
   HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT,
-  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_TOUCH_TARGET_MIN,
+  HMOS_BUTTON_HEIGHT_NORMAL
+} from '../theme/HmosTokens';
 
 
 @Entry
@@ -320,6 +322,7 @@ struct CacheManagePage {
                     // 必须换成新对象：原地改字段 @State 不重渲染（见 core/CacheMaintenance 注释）
                     this.orphanScan = toggleAllRows(scan, !allSelected);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }
               .width('100%')
               .margin({ top: 8 })
@@ -354,7 +357,7 @@ struct CacheManagePage {
               }, (row: OrphanCacheRow, index: number) => `orphan-${index}-${row.dirName}`)
 
               Button(this.orphanDeleting ? '清理中…' : '清理所选')
-                .height(38)
+                .height(HMOS_BUTTON_HEIGHT_NORMAL)
                 .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .width('100%')
                 .enabled(!this.orphanDeleting)

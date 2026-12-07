@@ -340,6 +340,7 @@ struct BookVoiceCastingPage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -399,6 +400,7 @@ struct BookVoiceCastingPage {
     .onClick((): void => {
       this.openEditor(subjectType, '', label);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 角色 ─────────── */
@@ -438,6 +440,7 @@ struct BookVoiceCastingPage {
         .onClick((): void => {
           this.openEditor('character', c.id, c.name);
         })
+        .hoverEffect(HoverEffect.Highlight)
         if (idx < this.characters.length - 1) {
           Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
         }
@@ -502,6 +505,7 @@ struct BookVoiceCastingPage {
             .onClick((): void => {
               this.removeBinding(b);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .padding({ top: 6, bottom: 6 })
@@ -586,6 +590,7 @@ struct BookVoiceCastingPage {
                 .onClick((): void => {
                   this.edVoiceId = v.speakerId;
                 })
+                .hoverEffect(HoverEffect.Highlight)
               }, (v: ReadAloudSpeech) => v.id)
             }
             .width('100%')
@@ -640,6 +645,7 @@ struct BookVoiceCastingPage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -652,6 +658,7 @@ struct BookVoiceCastingPage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })

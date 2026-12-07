@@ -149,6 +149,7 @@ struct ExploreBooksPage {
       .onClick((): void => {
         router.back();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       Column() {
         Text(this.kindName.length > 0 ? this.kindName : (this.sourceName.length > 0 ? this.sourceName : '发现'))
@@ -176,6 +177,7 @@ struct ExploreBooksPage {
       .onClick((): void => {
         this.reload();
       })
+      .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)
@@ -212,6 +214,7 @@ struct ExploreBooksPage {
                   ToastHelper.short(`切换分类失败：${e.message}`);
                 });
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (kind: ExploreKindRow) => `${kind.name}-${kind.url}`)
         }
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -287,6 +290,7 @@ struct ExploreBooksPage {
     .onClick((): void => {
       this.openBook(row.book);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 作者 · 分类 · 字数（空字段不占位） */

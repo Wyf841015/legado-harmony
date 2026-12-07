@@ -26,6 +26,8 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
+import { BP_WIDTH } from '../theme/BreakpointObserver';
+import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -57,6 +59,38 @@ export struct RssPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
   @State private vm: RssViewModel = new RssViewModel(null);
+
+  /** 当前窗口宽度（vp）：订阅源网格按断点换列数 */
+  @StorageProp(BP_WIDTH) @Watch('onWidthChanged') winWidth: number = 360;
+
+  /** 网格列模板：只在窗口宽度跨档时重算，避免每帧拼字符串 */
+  @State private gridTpl: string = '1fr 1fr 1fr';
+
+  /**
+   * 订阅源网格列数：手机 3 / 折叠展开·平板竖 4 / 平板横屏 6。
+   * 原来写死 `'1fr 1fr 1fr'`，在 840vp 上每列 270vp，图标与文字被拉得极散。
+   */
+  private gridTemplate(): string {
+    let n: number = 3;
+    if (this.winWidth >= HMOS_BREAKPOINT_MD) {
+      n = 6;
+    } else if (this.winWidth >= HMOS_BREAKPOINT_SM) {
+      n = 4;
+    }
+    let t: string = '';
+    for (let i = 0; i < n; i++) {
+      t += (i === 0 ? '1fr' : ' 1fr');
+    }
+    return t;
+  }
+
+  /** 宽度跨档才重算列模板（@Watch 触发，不是每帧） */
+  private onWidthChanged(): void {
+    const next: string = this.gridTemplate();
+    if (next !== this.gridTpl) {
+      this.gridTpl = next;
+    }
+  }
   /** 长按操作菜单的目标订阅源（空串 = 菜单关闭） */
   @State private menuUrl: string = '';
   @State private menuName: string = '';
@@ -97,6 +131,8 @@ export struct RssPage {
   }
 
   aboutToAppear(): void {
+    // 首帧就要用对的列数：@Watch 只在宽度「变化」时触发，平板首次进入不会算
+    this.gridTpl = this.gridTemplate();
     this.boot();
   }
 
@@ -265,6 +301,7 @@ export struct RssPage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
         MenuItem() {
           Text('刷新')
         }
@@ -275,6 +312,7 @@ export struct RssPage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
       }
       MenuItemGroup({ header: '分组' }) {
         ForEach(this.vm.groupOptions, (opt: RssGroupOption): void => {
@@ -290,6 +328,7 @@ export struct RssPage {
             this.vm.setGroup(opt.group);
             this.afterVmChange();
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (opt: RssGroupOption): string => opt.group)
       }
     }
@@ -332,6 +371,7 @@ export struct RssPage {
           .onClick((): void => {
             this.vm.setKeyword('');
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')
@@ -373,7 +413,7 @@ export struct RssPage {
       }, (row: RssSourceRow) => row.url)
     }
     // 上游 Adaptive(minSize = 72.dp)：这里取 3 等分，最小项宽已远超 72vp
-    .columnsTemplate('1fr 1fr 1fr')
+    .columnsTemplate(this.gridTpl)
     .columnsGap(HMOS_GAP_CARD)
     .rowsGap(HMOS_GAP_CARD)
     .width('100%')
@@ -413,6 +453,7 @@ export struct RssPage {
         ToastHelper.short(`打开失败：${e.message}`);
       });
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /**
@@ -516,6 +557,7 @@ export struct RssPage {
       }
       this.openSource(row);
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.menuUrl = row.url;
       this.menuName = row.name;
@@ -599,6 +641,7 @@ export struct RssPage {
           this.menuUrl = '';
           this.menuName = '';
         })
+        .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -623,7 +666,7 @@ export struct RssPage {
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-      .onClick(action)
+      .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   /** 菜单动作分发（先取出目标 url 再清菜单态，避免读已清空的 @State） */
@@ -694,6 +737,7 @@ export struct RssPage {
               this.deleteUrl = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -714,6 +758,7 @@ export struct RssPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

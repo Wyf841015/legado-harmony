@@ -159,7 +159,7 @@ struct GroupManagePage {
           .fontColor(this.colors.primary)
           .height(HMOS_TOUCH_TARGET_MIN)
           .responseRegion({ x: -10, y: 0, width: 44, height: HMOS_TOUCH_TARGET_MIN })
-          .onClick(() => { router.back(); })
+          .onClick(() => { router.back(); }).hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .height(HMOS_TITLE_BAR_HEIGHT)
@@ -185,7 +185,7 @@ struct GroupManagePage {
           .height(HMOS_TOUCH_TARGET_MIN)
           .padding({ left: 16, right: 16 })
           .margin({ left: 8 })
-          .onClick(() => { this.addGroup(); })
+          .onClick(() => { this.addGroup(); }).hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_CARD })
@@ -217,7 +217,7 @@ struct GroupManagePage {
                     .fontSize(HMOS_FONT_BODY_S)
                     .fontColor(this.colors.primary)
                     .padding({ left: 8 })
-                    .onClick(() => { this.saveRename(row.groupId); })
+                    .onClick(() => { this.saveRename(row.groupId); }).hoverEffect(HoverEffect.Highlight)
                 } else {
                   Text(row.groupName)
                     .fontSize(HMOS_FONT_BODY_M)
@@ -228,7 +228,7 @@ struct GroupManagePage {
                       .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(row.isPrivate ? this.colors.error : this.colors.onSurfaceVariant)
                       .padding({ left: 8 })
-                      .onClick(() => { this.togglePrivate(row); })
+                      .onClick(() => { this.togglePrivate(row); }).hoverEffect(HoverEffect.Highlight)
                     Text('改名')
                       .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.colors.primary)
@@ -237,11 +237,12 @@ struct GroupManagePage {
                         this.editingId = row.groupId;
                         this.editingName = row.groupName;
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                     Text('删除')
                       .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.colors.error)
                       .padding({ left: 8 })
-                      .onClick(() => { this.removeGroup(row); })
+                      .onClick(() => { this.removeGroup(row); }).hoverEffect(HoverEffect.Highlight)
                   } else {
                     Text('内置')
                       .fontSize(HMOS_FONT_BODY_S)

@@ -200,7 +200,7 @@ export function pageFlipOptionOf(current: number): number {
 /** 繁简转换文案（顺序 = core/BookChapter 的 CHINESE_CONVERT_*） */
 export const SETTINGS_CHINESE_CONVERT_LABELS: string[] = ['不转换', '繁转简', '简转繁'];
 /** 阅读背景预设名（顺序 = backgroundPalette()） */
-export const SETTINGS_BACKGROUND_LABELS: string[] = ['跟随主题', '纸张', '羊皮纸', '护眼', '夜间', '深黑'];
+export const SETTINGS_BACKGROUND_LABELS: string[] = ['跟随主题', '既白', '黄栌', '青苔', '月黑', '纯黑'];
 
 /** 可选字体（family 传空串表示用系统默认字体） */
 export interface ReaderFontChoice {
@@ -1033,7 +1033,7 @@ export class SettingsViewModel {
 
   /**
    * 阅读背景预设色板（全部来自 theme 层 token，不新增任何色值字面量）：
-   *   0 跟随主题（surface）· 1 纸张 · 2 羊皮纸 · 3 护眼 · 4 夜间 · 5 深黑
+   *   0 跟随主题（surface）· 1 既白 · 2 黄栌 · 3 青苔 · 4 月黑 · 5 纯黑
    */
   backgroundPalette(): number[] {
     const scheme: Md3ColorScheme = this.currentScheme();

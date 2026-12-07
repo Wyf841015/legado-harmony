@@ -388,6 +388,7 @@ export struct HomePage {
                   this.draft = this.draft.clone();
                 }
               })
+              .hoverEffect(HoverEffect.Highlight)
             Stack() {
               HIcon({ name: 'arrow_down', iconSize: 18, color: this.colors.onSurface })
             }
@@ -404,6 +405,7 @@ export struct HomePage {
                   this.draft = this.draft.clone();
                 }
               })
+              .hoverEffect(HoverEffect.Highlight)
             Toggle({ type: ToggleType.Switch, isOn: this.draft.isVisible(cardId) })
               .margin({ left: 10 })
               .onChange((on: boolean): void => {
@@ -427,6 +429,7 @@ export struct HomePage {
             .onClick((): void => {
               this.draft = defaultHomeLayout();
             })
+            .hoverEffect(HoverEffect.Highlight)
           Button('保存')
             .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .height(40)
@@ -492,6 +495,7 @@ export struct HomePage {
           this.draft = this.layout.clone();
           this.showLayoutSheet = true;
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -609,6 +613,7 @@ export struct HomePage {
         ToastHelper.short('该书已不在书架');
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 其余最近阅读：小封面 + 单行书名 */
@@ -636,6 +641,7 @@ export struct HomePage {
         ToastHelper.short('该书已不在书架');
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 封面：有图用图，无图用首字占位 */
@@ -706,6 +712,7 @@ export struct HomePage {
         this.go($$.route);
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 今日阅读目标（环形进度 + 铅笔） ─────────── */
@@ -733,6 +740,7 @@ export struct HomePage {
           .onClick((): void => {
             this.openGoalEditor();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
 
@@ -814,6 +822,7 @@ export struct HomePage {
       .onClick((): void => {
         this.go('pages/BackupPage');
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       // 动作行：备份 / 恢复（上游 HomeIntent.BackupClick / RestoreClick）
       Row() {
@@ -830,6 +839,7 @@ export struct HomePage {
           .onClick((): void => {
             this.showBackupSheet = true;
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('恢复')
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.primary)
@@ -844,6 +854,7 @@ export struct HomePage {
           .onClick((): void => {
             this.showRestoreSheet = true;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 10 })
@@ -889,6 +900,7 @@ export struct HomePage {
           .onClick((): void => {
             this.showBackupSheet = false;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -930,6 +942,7 @@ export struct HomePage {
           .onClick((): void => {
             this.showRestoreSheet = false;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -960,7 +973,7 @@ export struct HomePage {
     }
     .width('100%')
     .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 10, bottom: 10 })
-    .onClick(action)
+    .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 备份 / 恢复动作 ─────────── */
@@ -1203,6 +1216,7 @@ export struct HomePage {
             .onClick((): void => {
               this.restoreConfirmName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('恢复')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1215,6 +1229,7 @@ export struct HomePage {
             .onClick((): void => {
               this.doRestore();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -1261,6 +1276,7 @@ export struct HomePage {
               .onClick((): void => {
                 this.pickWebDavBackup(name);
               })
+              .hoverEffect(HoverEffect.Highlight)
             }
             .accessibilityGroup(true)
           }, (name: string): string => name)
@@ -1275,6 +1291,7 @@ export struct HomePage {
           .onClick((): void => {
             this.wdList = [];
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -1350,6 +1367,7 @@ export struct HomePage {
             .onClick((): void => {
               this.resultDetail = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('复制')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1367,6 +1385,7 @@ export struct HomePage {
                 ToastHelper.short('复制失败');
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -1413,6 +1432,7 @@ export struct HomePage {
               this.errorDetail = '';
               this.bvm.errorText = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('复制')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1430,6 +1450,7 @@ export struct HomePage {
                 ToastHelper.short('复制失败');
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -1486,6 +1507,7 @@ export struct HomePage {
             .onClick((): void => {
               this.showGoalEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1498,6 +1520,7 @@ export struct HomePage {
             .onClick((): void => {
               this.saveGoal();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })

@@ -1176,6 +1176,7 @@ export struct BookshelfPage {
         .onClick(() => {
           this.openSourceSearch();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
@@ -1205,6 +1206,7 @@ export struct BookshelfPage {
           .onClick(() => {
             this.selectGroup(tab.groupId);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (tab: ShelfGroupTab) => `${tab.groupId}`)
       }
       .padding({ left: PAGE_PADDING + 4, right: PAGE_PADDING + 4 })
@@ -1240,6 +1242,7 @@ export struct BookshelfPage {
         .onClick(() => {
           this.onCellClick(cell);
         })
+        .hoverEffect(HoverEffect.Highlight)
         // duration 必须显式给：无参 LongPressGesture() 在 API 26 真机上不触发 onAction
         .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction(() => {
           this.onCellLongPress(cell);
@@ -1406,6 +1409,7 @@ export struct BookshelfPage {
               this.vm.selectAll();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('反选')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.colors.onSurface)
@@ -1415,6 +1419,7 @@ export struct BookshelfPage {
           .onClick(() => {
             this.vm.invertSelection();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('置顶')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1427,6 +1432,7 @@ export struct BookshelfPage {
               this.doPin();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('隐藏')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1439,6 +1445,7 @@ export struct BookshelfPage {
               this.doHide();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('分组')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 && this.customGroups().length > 0
@@ -1460,6 +1467,7 @@ export struct BookshelfPage {
               this.doRemoveFromGroup();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('删除')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.error
@@ -1472,6 +1480,7 @@ export struct BookshelfPage {
               this.showDeleteConfirmDialog();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .height(SELECTION_BAR_HEIGHT)
@@ -1508,6 +1517,7 @@ export struct BookshelfPage {
           .onClick(() => {
             this.showBookActions = false;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding(16)
@@ -1641,6 +1651,7 @@ export struct BookshelfPage {
           .onClick(() => {
             this.showGroupPicker = false;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding(16)
@@ -1655,6 +1666,7 @@ export struct BookshelfPage {
     .onClick(() => {
       this.showGroupPicker = false;
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ── 布局设置浮层（上游 ConfigSheet） ── */
@@ -1676,7 +1688,7 @@ export struct BookshelfPage {
             .height(MD3_TOUCH_TARGET_MIN)
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
-            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; })
+            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
           Text('网格')
             .fontSize(CELL_TITLE_FONT_SIZE)
             .fontColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.onPrimary : this.colors.onSurface)
@@ -1686,7 +1698,7 @@ export struct BookshelfPage {
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
             .margin({ left: 8 })
-            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; })
+            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         Text('网格列数：' + this.vm.gridColumns + '（跟随屏宽自动计算，切换列表/网格后生效）')
@@ -1703,7 +1715,7 @@ export struct BookshelfPage {
           .width('100%')
           .textAlign(TextAlign.Center)
           .margin({ top: 12 })
-          .onClick(() => { this.showLayoutPanel = false; })
+          .onClick(() => { this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
       }
       .width('86%')
       .padding(PAGE_PADDING)
@@ -1752,7 +1764,7 @@ export struct BookshelfPage {
             .height(MD3_TOUCH_TARGET_MIN)
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
-            .onClick(() => { this.showBookListExport = false; })
+            .onClick(() => { this.showBookListExport = false; }).hoverEffect(HoverEffect.Highlight)
           Text('导出到文件')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onPrimary)
@@ -1762,7 +1774,7 @@ export struct BookshelfPage {
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
             .margin({ left: 12 })
-            .onClick(() => { this.exportBookshelfToFile(); })
+            .onClick(() => { this.exportBookshelfToFile(); }).hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -1911,7 +1923,7 @@ export struct BookshelfPage {
                     .fontColor(this.colors.primary)
                     .height(MD3_TOUCH_TARGET_MIN)
                     .padding({ left: 10, right: 10 })
-                    .onClick(() => { this.unhideOne(book.bookUrl); })
+                    .onClick(() => { this.unhideOne(book.bookUrl); }).hoverEffect(HoverEffect.Highlight)
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
@@ -1931,7 +1943,7 @@ export struct BookshelfPage {
           .width('100%')
           .textAlign(TextAlign.Center)
           .margin({ top: 8 })
-          .onClick(() => { this.showHiddenBooks = false; })
+          .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
       }
       .width('86%')
       .padding(PAGE_PADDING)
@@ -1942,7 +1954,7 @@ export struct BookshelfPage {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .backgroundColor('#66000000')
-    .onClick(() => { this.showHiddenBooks = false; })
+    .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -1979,14 +1991,14 @@ export struct BookshelfPage {
             .height(MD3_TOUCH_TARGET_MIN)
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
-            .onClick(() => { this.showBookListImport = false; })
+            .onClick(() => { this.showBookListImport = false; }).hoverEffect(HoverEffect.Highlight)
           Text('预览')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onSurfaceVariant)
             .height(MD3_TOUCH_TARGET_MIN)
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
-            .onClick(() => { this.previewBookList(); })
+            .onClick(() => { this.previewBookList(); }).hoverEffect(HoverEffect.Highlight)
           Text('导入')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onPrimary)
@@ -1995,7 +2007,7 @@ export struct BookshelfPage {
             .height(MD3_TOUCH_TARGET_MIN)
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
-            .onClick(() => { this.confirmBookListImport(); })
+            .onClick(() => { this.confirmBookListImport(); }).hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -2135,6 +2147,7 @@ export struct BookshelfPage {
     .onClick(() => {
       this.showSortPanel = false;
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
 }

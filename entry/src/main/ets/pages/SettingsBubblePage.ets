@@ -75,6 +75,7 @@ struct SettingsBubblePage {
           .onClick((): void => {
             this.importPackages();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('导出气泡包 ZIP')
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor($r('app.color.font_primary'))
@@ -84,6 +85,7 @@ struct SettingsBubblePage {
           .onClick((): void => {
             this.exportPackages();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })

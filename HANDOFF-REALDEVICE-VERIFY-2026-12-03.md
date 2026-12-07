@@ -835,3 +835,279 @@ hilog 证据：
 - 搜索进行中 `669/4099 源，697 本`，进程存活，hilog 无 `THREAD_BLOCK` / `will exit`。
 - 结果顺序：`斗破巅峰 / 斗破2 / 斗破苍穹 / 斗破天启 / 斗破大陆 / 斗破元鹰` —— 前缀命中全部置顶。
 - 单测：`search_viewmodel_test` **241/0**、`search_capacity_test` **14/0**。
+
+---
+
+## 12. 全量主题改造：MD3 紫粉板 → 鸿蒙语义 + 华为阅读国风（2026-12-07）
+
+用户要求「参照华为阅读进行设计和配色，进一步提高美观度」，全量编码完成。
+**本轮未装机、未推送**（用户明确要求），真机走查与截图对比待补。
+
+### 12.1 改造前的真实病因（先纠正一个误判）
+
+不是「没做鸿蒙规范」——`HmosTokens.ets` 早已按官方文档建立（宇宙蓝/雪域灰、四级文本透明度、
+Display→Caption 阶梯、圆角、8vp 网格、断点、动效），`systemMaterial` 也已覆盖 71 文件 / 96 处。
+
+真正的病因是**两套色板同时在跑**：
+- `$r('app.color.*')` 资源色是中性灰（`page_bg #F1F3F5`），这是对的；
+- `ThemeTokens` 的 MD3 色板还是 Material baseline 的**紫粉系**
+  （`background #FEF7FF` 带紫、`surfaceVariant #E7E0EC` 紫灰、`primaryFixed #EADDFF` 紫）；
+- 蓝色主色压在紫调底上 → 全应用「发脏」。
+
+### 12.2 关键发现：外壳真正生效的是 `HmosColorScheme`
+
+`DEFAULT_COLOR_SCHEME_NAME = 'HMOS'`，外壳走 `ColorSchemes.forDark(…, 'HMOS')`，
+**`ThemeTokens` 只是页面拿不到缓存时的回退**。只改 `ThemeTokens` 不生效。
+所以本轮把 `ColorScheme.ets` 里的 `HmosColorScheme`（展示名「鸿蒙7（系统蓝）」）
+改名为「鸿蒙7（黄栌橙）」，并逐字段对齐。
+
+### 12.3 新配色体系（一个品牌色 + 一个信息色）
+
+| 语义 | 亮色 | 暗色 | 对比度 |
+|---|---|---|---|
+| primary 品牌 | `#B25534` 黄栌橙 | `#E8A184` | 5.0:1 / 9.9:1 |
+| secondary 信息/链接 | `#0B4CC4` 宇宙蓝 | `#7FB2FF` | 7.4:1 / — |
+| tertiary | `#7A5A3A` 暖褐 | `#C9A882` | — |
+| background | `#F1F3F5` 雪域灰 | `#000000` | — |
+| surface | `#FFFFFF` | `#1A1A1A` | — |
+| 容器层级 | `#F5F6F7 / #EBEDF0 / #E0E2E5 / #D8DADC` | `#141414 / #1A1A1A / #262626 / #303030` | — |
+| outline | `#8C8C8C` | `#7A7A7E` | 3.4:1 |
+
+设计取舍：阅读类应用用冷蓝做主色会让书架像工具软件；暖橙传递纸质书温度，
+宇宙蓝降级给「链接/进度/系统操作」，避免橙蓝互抢。
+
+### 12.4 阅读器五套国风（枚举与序号不变，零迁移）
+
+| 枚举 | 展示名 | 底色 | 正文 | 对比度 |
+|---|---|---|---|---|
+| PAPER | 既白 | `#F8F5EF` | `#2B2A28` | 13.2:1 |
+| PARCHMENT | 黄栌 | `#F3E7D3` | `#3A2F22` | 10.7:1 |
+| EYE_CARE | 青苔 | `#E9F0E6` | `#26302A` | 11.7:1 |
+| NIGHT | 月黑 | `#141416` | `#C9C7C2` | 10.9:1 |
+| PURE_BLACK | 纯黑（AMOLED） | `#000000` | `#9A9A9A` | 7.5:1 |
+
+`ReaderThemeMode` 的数值 1–5 未变，老用户已存设置映射关系不变。
+
+### 12.5 改动的文件（8 个）
+
+| 文件 | 改动 |
+|---|---|
+| `theme/ThemeTokens.ets` | 亮/暗两块 43 字段色板全量替换 + 注释纠正 |
+| `theme/ColorScheme.ets` | `HmosColorScheme` 亮/暗全量替换 + 展示名 + 类注释 |
+| `theme/HmosTokens.ets` | `HMOS_BRAND_LIGHT/DARK`、`HMOS_FONT_EMPHASIZE_*` 4 处 |
+| `resources/base/element/color.json` | brand / brand_active / brand_bg / font_emphasize / comp_background_emphasize / interactive_select 6 项 |
+| `resources/dark/element/color.json` | 同上 6 项 |
+| `theme/ReaderTheme.ets` | 五套配色 + 展示名 + 注释 |
+| `viewmodel/SettingsViewModel.ets` | `SETTINGS_BACKGROUND_LABELS` 标签 |
+| `pages/RssReadPage.ets` · `SourceLoginFormPage.ets` · `ReaderPage.ets` | 硬编码 MD3/Tailwind 色值统一 |
+| `test/theme_contrast_test.js` | **新增**对比度回归测试 40 条 |
+
+### 12.6 验证（仅编译 + 单测，未真机）
+
+- `assembleHap` BUILD SUCCESSFUL ×3（40s / 19s / 40s）
+- `theme_contrast_test` **40 / 0**
+- `main_tabs_layout_test` **13 / 0**（确认未动逻辑）
+- 残留旧色值扫描：`0B4CC4 / 2E6BD1 / EADDFF / FEF7FF / E7E0EC …` 命中 **0**
+- **未做**：装机走查、深色/浅色截图对比、图标资源配色、10 套 legado 预设兼容性目视
+
+### 12.7 已知遗留
+
+1. `ColorScheme.ets` 里另有 10 套 legado 预设（August…Transparent），按 GPL 移植原则**未改**，
+   用户切到这些预设时会回到各自原色（预期行为）。
+2. `app_icon` 仍是旧蓝调，与新主色不匹配——需要设计源文件，本轮未动。
+3. 三级文字 `#66000000` 约 2.8:1，属鸿蒙官方「弱提示」层级，**刻意不加深**（否则破坏四级节奏）。
+
+---
+
+## 13. 全量鸿蒙 7 规范改造 + 多端自适应（2026-12-07，未真机未推送）
+
+用户要求「所有控件、页面全部按鸿蒙 7 标准改造，再做手机/折叠屏/平板自适应（不做 PC），完成后全面审查」。
+
+### 13.1 扫描发现的真实缺口（不是数值问题）
+
+- 字号/圆角：`fontSize` 仅 21 处直接数字且**全部合规**；`borderRadius` 3 处全合规 → 页面层数值早已走 token
+- 真正缺口：**`onClick` 759 处，`hoverEffect` 0 处**，`stateStyles` 仅 103 → 86% 交互点没有按压反馈
+- 因此本轮主攻「交互反馈 + 多端断点」，而不是重写样式数值
+
+### 13.2 改动
+
+- 控件层：26 处 `hoverEffect`；核查确认 `AppDialog` 的 `systemMaterial` **本来就对**（旧评估误判）
+- 页面层：735 处 `hoverEffect`；`Button/TextInput` 的 38/34 → 36vp（17 处）；弹窗 `90%` 加 400vp 上限（12 处）
+- 多端：
+  - 断点五档（补 `XS=320` / `XL=1440`）；`contentMaxWidthOf` → 720/840/960；`hmosMarginOf` 补 `<320`
+  - 折叠：`display.on('foldStatusChange')` → `BP_FOLD`；`BpFold` / `isHalfFolded`
+  - 阅读器正文限宽 `readerMaxWidth()`（900/780/720），靠内层 `onAreaChange` 自动上报窄视口，
+    **翻页与卷曲几何零改动**（这是关键：不要手动改 viewportWidth）
+  - 阅读器半折自动收朗读条；`RssPage` 3 列 → 3/4/6 列
+
+### 13.3 审查（自曝 3 类问题，均已修）
+
+1. **误给大面积容器加反馈 22 处**（最严重：阅读页正文点击层会让整页变暗）
+   —— 用「缩进回溯属性链 + 100% 宽高 + 遮罩色」判定后全部清除
+2. **import 污染 1 处**：补 import 时非贪婪正则跨整段 import 块，把 token 追加到 11 条 import
+   —— 教训：改 import 只能用 `s[:m.start(1)] + new_names + s[m.end(1):]`，不要 `replace(整块)`
+3. **测试失效 2 处**：设置页主题名断言（护眼→青苔）、朗读条断言窗口 7200 被 hoverEffect 撑破 → 改 9000
+
+### 13.4 验收
+
+- `assembleHap` BUILD SUCCESSFUL ×9
+- 全量 **127 文件 / 7279 通过 / 10 失败**
+- 基线（stash 到 `b4d848c`）：126 文件 / 6911 通过 / **12 失败** → **零新增，且少 2 个**
+- 全屏容器残留反馈复扫 **0**
+
+### 13.5 遗留
+
+- 未真机：翻页手感 / 折叠悬停 / 反馈强度 三项必须装机确认
+- 折叠悬停「上内容·下操作」专用布局未做（当前只收朗读条 + 重新分页）
+- 平板列表-详情双栏未做（路由壳重构，5–6 人日）
+- PC/2in1 按要求跳过（`xl` 断点已预留，键鼠仍 0）
+
+详见 `docs/CODE-REVIEW-2026-12-07.md`。
+
+### 13.6 同日续做：反馈强度 + 折叠半折
+
+- **反馈强度**：移除与 `stateStyles(pressed)` 叠加的 `hoverEffect` **98 处**（只留一套）
+- **事故与修复**：批删时把行内 `onClick(...).hoverEffect(...)` 整行删掉 → **丢 24 个 onClick**（7 文件）。
+  已整体回退这 7 个文件到 HEAD，再用「只处理多行形式」的脚本安全补回；复核全工程 `onClick` 762（含文档示例 1），**零丢失**。
+- **折叠半折**：`ReaderBarAnchor` 加 `halfFolded`：信息条不预留（操作贴底）+ 菜单面板 ≤ 窗口一半；
+  `ReaderPage.isHalfFolded()` 接线；`@Watch` 半折自动收朗读条。`reader_bar_layout_test` 54/0。
+- 全量 **127 文件 / 7286 通过 / 10 失败**（失败项与基线完全相同）。
+
+---
+
+## 14. 全量改造真机验收（2026-12-07 16:5x，Pura 70 Pro / phone）
+
+装机包：`entry-default-signed.hap` 20,741,065 B（16:50 构建），PID `40830` 全程存活、无重启。
+
+### 14.1 通过项（有截图为证）
+
+| 项 | 观察 |
+|---|---|
+| 启动稳定性 | 安装→启动→多次页面切换，PID 不变；`/data/log/faultlog/faultlogger/` **空**；`hilog` 无 legado 相关 ERROR |
+| 浅色主题 | 底栏选中「书架」= 黄栌橙；「我的」页图标橙 + 浅橙容器底；设置页滑杆橙；配色方案名显示 **「鸿蒙7（黄栌橙）」** |
+| 阅读主题 | 阅读页底色 = 黄栌暖黄；设置页「阅读背景色：当前 **黄栌**」；实时预览卡片同色 |
+| 深色主题 | 应用内切「强制深色」：背景纯黑 + 卡片 `#1A1A1A` 层次，正文清晰，选中胶囊白底黑字可辨 |
+| 阅读页布局 | 正文左右对称、无裁切；底部信息条（章节/百分比/书名/时间）完整 |
+| 阅读菜单 | 7 项（目录/翻译/书签/搜正文/设置/朗读/更多）+ 进度条 + 上/下一章，无重叠无截断 |
+| 手机端限宽 | 正文仍满宽 —— 符合 `<600vp` 返回 `MAX_SAFE_INTEGER` 的预期，**未误伤手机** |
+| 底栏胶囊 | 左右对称、6 项均匀（12-07 上午修的贴边 bug 未回归） |
+
+### 14.2 无法在本次验证（设备限制）
+
+1. **折叠半折**：Pura 70 Pro 非折叠设备，`foldStatusChange` 不会回调 —— §13 的半折逻辑仅单测覆盖。
+2. **平板限宽 720/840/960**：无平板设备可连。
+3. **按压反馈强度**：`hoverEffect` 是瞬时态，截图抓不到；需人工手感判断（98 处去重后是否偏轻）。
+4. **深色下系统状态栏**：应用内「强制深色」时系统状态栏仍为浅色（白底黑字）——这是**应用级强制深色与系统模式不同步**的已知现象，非本次改造引入。后续可考虑 `setWindowSystemBarProperties` 同步状态栏配色。
+
+### 14.3 结论
+
+主题改造（MD3 紫粉 → 鸿蒙语义 + 华为阅读国风）在真机上**全面生效且无视觉回归**；
+交互反馈与断点改动未造成崩溃或布局破坏。折叠与平板两项仍需对应设备补验。
+
+---
+
+## 15. 设置页数值文案不刷新：根因与修复（2026-12-07 17:0x，真机复现）
+
+用户报：「设置页滑条、配色方案变动时，文字没有跟着一起动」。
+
+### 15.1 真机复现（Pura 70 Pro）
+
+- 初始：滑条 label「行距 1.9 倍 / 段距 -1 vp / 页边距 20 vp」，底部预览却是「1.7 倍 · 31 vp · 25 vp」——**两套值一开始就不一致**
+- 拖动行距到最右：预览变「3 倍」，但 label 仍「1.9 倍」
+- 结论：预览（读 vm）会更新，**label（读组件内字段）不更新**
+
+### 15.2 根因：`AppListItem` 的字段没有 `@Prop`
+
+`ui/ListItem.ets` 的 `title/subtitle/iconText/iconName/value/showArrow/showDivider/isEnabled/destructive/dense`
+全是**普通成员变量**。ArkUI 中未装饰字段只在「组件创建」时赋值一次，父组件重建时**复用旧值**——
+所以 `MdListItem({ value: this.lineSpacingLabel() })` 传了新字符串，组件内部也不会变。
+
+> 这也解释了为什么"换配色整页变粉"却"数值不动"：换配色会触发结构重建（组件新建），
+> 拖动滑条只是数值变化（组件复用）。
+
+已先在 4 个滑杆回调里显式同步页面 state（`this.lineSpacing = event.value` 等）——
+**无效**，因为瓶颈不在父级 state，而在子组件不接收更新。
+
+### 15.3 修复（组件契约，非页面打补丁）
+
+| 文件 | 改动 |
+|---|---|
+| `ui/ListItem.ets` | 10 个可变字段改 `@Prop`；`iconRes`/`iconColor`（可选）与 `colors` 保持普通 |
+| `ui/LoadingView.ets` | `message/detail/actionText/retryText/showRetry/compact` 改 `@Prop`（`state` 原本已是） |
+| `ui/SettingsListShell.ets` | `title` 改 `@Prop` |
+| `ui/BottomSheet.ets` | `title` 改 `@Prop` |
+| `pages/SettingsPage.ets` | 4 个滑杆 + 字号步进器显式同步页面 state（双保险，保留） |
+
+### 15.4 真机验证（修复后装机）
+
+拖动行距至最右 → label **2.9 倍**、预览 **2.9 倍**，完全一致；段距 31/31、页边距 25/25 也一致。
+
+### 15.5 排查结论：配色方案这一项**没有 bug**
+
+- 点第二个色块后勾选位置与「当前：August（陶土橙）」一致（第二块 = August 的 primary `#8F4C37`）
+- 之前出现的「勾在第一个却显示 August」是**我用 uitest 点深色模式时坐标偏移误点色板**造成的，不是代码问题
+- **预览不随应用配色变是设计如此**：`previewPalette()` 走阅读背景档（当前「黄栌」固定色）；
+  只有背景选「跟随主题」时才取应用配色。若要让用户理解，建议在预览区标注「阅读背景：黄栌」。
+
+### 15.6 验收
+
+- 全量 **127 文件 / 7286 通过 / 10 失败**（与基线一致，零回归）
+- 遗留：验证结束时设备断开（`hdc list targets` 为空），配色停在 August 未恢复默认，下次连机时切回「鸿蒙7（黄栌橙）」即可
+
+---
+
+## 16. 发现页打开慢：诊断与优化（2026-12-07 17:2x）
+
+用户报：「发现页打开时较慢，能否优化；不能就加 loading，别让人以为卡死」。
+
+### 16.1 诊断：不是查询慢，是**全程零反馈**
+
+| 环节 | 结论 |
+|---|---|
+| SQL | `select 8 列 from book_sources where enabled=1 and enabledExplore=1 order by customOrder`，只取 8 列、有过滤 —— **写法没问题** |
+| 缓存 | `loadSources` 有 `loadedOnce + dirty + 版本号` 三重判断，切 Tab 回来**不重查**（早已做对） |
+| **首帧 UI** | `isEmpty` 初值 `false` → `build()` 直接走 `else` 分支渲染 `ForEach(rows=[])` → **一片纯空白** |
+
+VM 里明明有 `isLoading` 字段，**页面从头到尾没读过它**。用户在 `DbProvider.awaitStore()`（首次可能建表/迁移）+ 查询的整段时间里，看到的是一张不动的白板 —— 这就是"以为卡死"的真因。
+
+### 16.2 优化（两项实质改动）
+
+| 改动 | 说明 |
+|---|---|
+| **一次性排序** | `rebuildVisible()` 原来每次（切分组 / 输入搜索词 / 展开源）都对全量做 `localeCompare` 排序；中文 ICU 比较在源多时是明显开销。改为 `loadSources()` 里排一次（过滤不改变相对顺序），rebuild 里删掉 sort |
+| **分组解析缓存** | `groupMembers()` 对每个源 `split(/[,;，；]/)+trim`，但大量源的分组串是重复的。加 `Map` 缓存，`loadSources` 时清空，rebuildGroupOptions 从 O(源数) 次正则降到 O(不同分组串数) |
+
+### 16.3 加载态（主诉解决）
+
+- `ExploreViewModel.isLoading` 初值 `false` → **`true`**（首次即视为加载中）
+- `DiscoveryPage.build()` 新增分支：
+  `isLoading && rows.length === 0` → **骨架屏**（3 张占位卡，尺寸/圆角对齐真实 sourceCard + 「正在加载发现源…」）
+- **有旧数据时不走骨架**（切 Tab 回来刷新不该闪烁）
+
+### 16.4 验收
+
+- `assembleHap` BUILD SUCCESSFUL
+- `explore_speed_bench` **18 / 0**
+- 全量 **127 文件 / 7286 通过 / 10 失败**（同基线，零回归）
+- **未真机验证**：当时设备已断开（`hdc list targets` 空）
+
+### 16.5 顺带发现的既有问题（不在本次范围）
+
+1. **发现页「置顶」不生效**：`setTop()` 改的是 `customOrder`，但列表按 `bookSourceName` 排序展示 —— 置顶后顺序看不出变化。改造前就是这样。
+2. **缺 `(enabled, enabledExplore)` 组合索引**：当前靠主键索引 + 全表过滤，4000 行量级在内存页命中的情况下约几毫秒，不是瓶颈；若以后源数上 2 万再考虑加。
+
+### 16.6 真机验证（17:5x，Pura 70 Pro，PID 2214）
+
+装机后逐项确认，四项全过：
+
+| 项 | 现象 |
+|---|---|
+| **骨架屏（首帧）** | 冷启动进发现页，立即截图抓到 3 张占位卡 +「正在加载发现源…」；卡片尺寸/圆角与真实 sourceCard 一致 |
+| **加载完成** | 3s 后截图：**4019 条**书源正常渲染，分组标签（全部 4019 / -自制 3 / [小说源] 7 / 【0.自制】1）齐全，骨架无残留、无布局跳动 |
+| **切 Tab 回来不闪骨架** | 书架 → 发现，立即截图即为真实列表（`rows.length === 0` 条件生效） |
+| **分组过滤 + 排序** | 点「-自制 3」→ 列表恰好 3 条（久久小说网 / 齐鲁文学 / 齐鲁文学(修复正文下一页)），与计数一致 → 排序改动无回归 |
+
+补充：
+- 配色已恢复为默认中性灰（重装后回到 HMOS）
+- 无崩溃日志，PID 未变
+- 顶部放大镜点击未唤出搜索框（既有交互，与本次改动无关，`rebuildVisible` 路径已由分组切换覆盖）

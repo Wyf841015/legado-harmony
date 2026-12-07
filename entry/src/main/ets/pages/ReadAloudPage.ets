@@ -24,10 +24,8 @@
  */
 
 import { HIcon } from '../ui/HarmonyIcon';
-import {
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_CARD, HMOS_GAP_CARD,
-  HMOS_FONT_SUBTITLE_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M
-} from '../theme/HmosTokens';
+import {HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_CARD, HMOS_GAP_CARD,
+  HMOS_FONT_SUBTITLE_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -749,7 +747,7 @@ export struct ReadAloudPage {
           .layoutWeight(1)
         Button(this.audioDownloading ? '合成中…' : '下载本章')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .height(34)
+          .height(HMOS_BUTTON_HEIGHT_NORMAL)
           .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .enabled(!this.audioDownloading)
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -1810,6 +1808,7 @@ export struct ReadAloudPage {
         .onClick((): void => {
           this.openEngineSettings();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .layoutWeight(1)
@@ -2065,6 +2064,7 @@ export struct ReadAloudPage {
                 .onClick((): void => {
                   this.onPickVoice(index);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }, (voice: string, index: number) => `voice-${index}-${voice}`)
           }
           .width('100%')
@@ -2094,6 +2094,7 @@ export struct ReadAloudPage {
         .onClick((): void => {
           this.errorText = '';
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding(10)
@@ -2141,6 +2142,7 @@ export struct ReadAloudPage {
         .onClick((): void => {
           this.onPickSegment(index);
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (segment: SpeechSegment, index: number) => ReadAloudText.segmentKey(segment))
     }
     .width('100%')

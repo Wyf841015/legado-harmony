@@ -23,9 +23,11 @@ import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupServic
 import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
-import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
-  HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL,
+  HMOS_DIALOG_MAX_WIDTH
+} from '../theme/HmosTokens';
 import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -113,6 +115,8 @@ import {
 } from '../core/ReaderActions';
 import { MarkingViewModel } from '../viewmodel/MarkingViewModel';
 import { MarkingSheet } from './MarkingSheet';
+import { BP_WIDTH, BP_FOLD, BpFold } from '../theme/BreakpointObserver';
+import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD, HMOS_BREAKPOINT_XL } from '../theme/HmosTokens';
 import {
   MarkingSpan, MarkingFragment, TextProcessStyle,
   MARK_SOLID, MARKING_DEFAULT_COLOR, UNDERLINE_NONE,
@@ -631,6 +635,39 @@ export struct ReaderPage {
   @State private hitToc: HitRect = new HitRect();
   @State private hitFont: HitRect = new HitRect();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
+
+  /** 当前窗口宽度（vp），用于大屏给正文限宽 */
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
+
+  /**
+   * 折叠屏形态（0 非折叠 / 1 折叠 / 2 展开 / 3 悬停半折）。
+   *
+   * 悬停态窗口只剩上半屏高度，正文会由 onAreaChange → repaginate 自动重排，
+   * 这里额外做两件事：① 半折时收起朗读条（否则它压在仅剩的正文上）；
+   * ② 展开/折叠切换后页码保持（repaginate 已有 keepPage，这里只兜底一次）。
+   */
+  @StorageProp(BP_FOLD) @Watch('onFoldStatusChanged') foldStatus: number = 0;
+
+  /**
+   * 平板/折叠屏展开后的正文最大宽度（vp）。
+   *
+   * 不限宽的话 1000vp 一行约 50 字——远超阅读舒适区（中文 28–35 字）。
+   * 780 − 左右边距 40 ≈ 740vp ≈ 33 字，正好落在舒适区。
+   * 限宽后 `viewportWidth` 由内层 Scroll 的 onAreaChange 自动上报窄宽度，
+   * 翻页/卷曲几何全部按窄视口重算，不需要改动画代码。
+   */
+  private readerMaxWidth(): number {
+    if (this.winWidth >= HMOS_BREAKPOINT_XL) {
+      return 900;
+    }
+    if (this.winWidth >= HMOS_BREAKPOINT_MD) {
+      return 780;
+    }
+    if (this.winWidth >= HMOS_BREAKPOINT_SM) {
+      return 720;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  }
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
   /**
    * 正文内嵌图：已取到的 PixelMap / 取图失败集合。
@@ -1941,6 +1978,19 @@ export struct ReaderPage {
     });
   }
 
+  /** 是否折叠屏悬停半折态（窗口只剩上半屏） */
+  private isHalfFolded(): boolean {
+    return this.foldStatus === BpFold.HALF_FOLDED;
+  }
+
+  /** 折叠屏形态变化 */
+  private onFoldStatusChanged(): void {
+    if (this.foldStatus === BpFold.HALF_FOLDED && this.aloudActive) {
+      // 半折：只剩半屏，朗读条会把正文挤没，直接收成一条
+      this.aloudBarCollapsed = true;
+    }
+  }
+
   private onViewportAreaChange(width: number, height: number): void {
     const changed: boolean = Math.abs(width - this.viewportWidth) > 2
       || Math.abs(height - this.viewportHeight) > 2;
@@ -2682,6 +2732,7 @@ export struct ReaderPage {
               .onClick(() => {
                 this.lookupWord(cand);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (cand: string) => `cand-${cand}`)
         }
         .width('100%')
@@ -2748,6 +2799,7 @@ export struct ReaderPage {
           })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .margin({ top: 10 })
 
       if (this.translateTip.length > 0) {
@@ -3314,6 +3366,7 @@ export struct ReaderPage {
       // 用户主动操作 → 清掉连翻计数，避免刚展开就被下一次翻页收走
       this.shrinkDecision.reset();
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(
       PanGesture({ fingers: 1 })
         .onActionStart((): void => {
@@ -3346,7 +3399,8 @@ export struct ReaderPage {
     // 信息条高度：top 6 + bottom 2 + 字号行高约 16 ≈ 24；菜单面板 = 底栏工具行 + 进度行
     const infoBar: number = 24;
     const menuPanel: number = BOTTOM_BAR_HEIGHT + 12;
-    return new ReaderBarAnchor(width, height, this.navInsetVp(), infoBar, menuPanel);
+    return new ReaderBarAnchor(width, height, this.navInsetVp(), infoBar, menuPanel,
+      this.isHalfFolded());
   }
 
   /** 浮动按钮 x（贴右边，可拖） */
@@ -3393,7 +3447,7 @@ export struct ReaderPage {
         HIcon({ name: 'drag_handle', iconSize: 16, color: Md3ColorScheme.withAlpha(this.vm.secondaryColor(), 0.7) })
         Text(this.aloudError.length > 0 ? this.aloudError : this.aloudStatusText())
           .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.aloudError.length > 0 ? '#E5484D' : this.vm.secondaryColor())
+          .fontColor(this.aloudError.length > 0 ? '#E84026' : this.vm.secondaryColor())
           .layoutWeight(1)
           .maxLines(this.aloudBarCollapsed ? 1 : 2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -3511,6 +3565,7 @@ export struct ReaderPage {
           .onClick((): void => {
             this.switchAloudChapter(-1);
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text(this.sleepButtonText())
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
@@ -3524,6 +3579,7 @@ export struct ReaderPage {
           .onClick((): void => {
             this.sleepPanelVisible = !this.sleepPanelVisible;
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('下一章')
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.vm.secondaryColor())
@@ -3535,6 +3591,7 @@ export struct ReaderPage {
           .onClick((): void => {
             this.switchAloudChapter(1);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
 
@@ -3544,31 +3601,32 @@ export struct ReaderPage {
             .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
             .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepTimer(15); })
+            .onClick((): void => { this.startSleepTimer(15); }).hoverEffect(HoverEffect.Highlight)
           Text('30 分')
             .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
             .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepTimer(30); })
+            .onClick((): void => { this.startSleepTimer(30); }).hoverEffect(HoverEffect.Highlight)
           Text('60 分')
             .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
             .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepTimer(60); })
+            .onClick((): void => { this.startSleepTimer(60); }).hoverEffect(HoverEffect.Highlight)
           Text('本章后停')
             .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
             .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
             .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepAtChapterEnd(); })
+            .onClick((): void => { this.startSleepAtChapterEnd(); }).hoverEffect(HoverEffect.Highlight)
           if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
             Text('取消')
-              .fontSize(HMOS_FONT_BODY_S).fontColor('#E5484D').layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
+              .fontSize(HMOS_FONT_BODY_S).fontColor('#E84026').layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
               .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
               .onClick((): void => {
                 this.cancelSleepTimer();
                 this.sleepPanelVisible = false;
                 ToastHelper.short('已取消定时关闭');
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
         }
         .width('100%')
@@ -3614,7 +3672,7 @@ export struct ReaderPage {
     // 不加深色圆底：标题栏的收起/关闭、更多菜单行都是裸图标，
     // 这里加圆会让一排里只有这四个像「按钮」，风格割裂（真机 12-02 用户反馈）。
     // Stack 保留 44vp 尺寸作为点击热区，视觉上是裸图标。
-    .onClick(action)
+    .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   /**
@@ -3632,7 +3690,7 @@ export struct ReaderPage {
     .height(ALOUD_HEADER_BTN_SIZE)
     .borderRadius(ALOUD_HEADER_BTN_SIZE / 2)
     .accessibilityDescription(label)
-    .onClick(action)
+    .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   /** 控制条 y：贴底栏、优先放按钮上方；空间不够挪到下方。再叠加用户拖拽的偏移 */
@@ -3954,6 +4012,7 @@ export struct ReaderPage {
             .onClick(() => {
               this.retryImage(url);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -4427,6 +4486,7 @@ export struct ReaderPage {
     .onClick(() => {
       this.onMoreAction(a.id);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /**
@@ -5164,6 +5224,7 @@ export struct ReaderPage {
               .onClick(() => {
                 this.tocTab = 0;
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text(`书签（${this.bookMarks.length}）`)
               .fontSize(HMOS_FONT_SUBTITLE_M)
               .fontColor(this.tocTab === 1 ? this.vm.accentColor() : this.vm.secondaryColor())
@@ -5177,6 +5238,7 @@ export struct ReaderPage {
                 this.tocTab = 1;
                 this.loadBookMarks();
               })
+              .hoverEffect(HoverEffect.Highlight)
             Blank()
           }
           .width('100%')
@@ -5202,6 +5264,7 @@ export struct ReaderPage {
                   console.error('[ReaderPage] 刷新目录失败: ' + `${raw}`);
                 });
               })
+              .hoverEffect(HoverEffect.Highlight)
             // 原来孤零零一个「缓存」，看不出是正文来源还是可点的动作
             Text('正文：' + this.vm.contentSourceText())
               .fontSize(HMOS_FONT_BODY_S)
@@ -5233,6 +5296,7 @@ export struct ReaderPage {
                     this.enableCurrentSource();
                   }
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             // 用浏览器打开当前章节（上游 use_browser_open）
             Text('浏览器')
@@ -5243,6 +5307,7 @@ export struct ReaderPage {
               .onClick(() => {
                 this.openChapterInBrowser();
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text(this.refreshingChapter ? '重取中…' : '重取本章')
               .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())
@@ -5251,6 +5316,7 @@ export struct ReaderPage {
               .onClick(() => {
                 this.refreshCurrentChapter();
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 8 })
@@ -5280,6 +5346,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.pickChapter(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index);
                 })
+                .hoverEffect(HoverEffect.Highlight)
               }
               .accessibilityGroup(true)
             }, (chapter: BookChapter, index: number) => `toc-${chapter.index}-${index}`)
@@ -5338,6 +5405,7 @@ export struct ReaderPage {
                   .onClick(() => {
                     this.deleteBookmark(mark);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }
               .width('100%')
               if (mark.bookText.length > 0) {
@@ -5356,6 +5424,7 @@ export struct ReaderPage {
             .onClick(() => {
               this.jumpToBookmark(mark);
             })
+            .hoverEffect(HoverEffect.Highlight)
           }
         }, (mark: Bookmark) => `bm-${mark.time}`)
       }
@@ -5385,6 +5454,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.changeFontSize(-FONT_SIZE_STEP);
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text(`${this.vm.bodyFontSize()}`)
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
@@ -5399,6 +5469,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.changeFontSize(FONT_SIZE_STEP);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
 
@@ -5470,6 +5541,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.changeTheme(mode);
                 })
+                .hoverEffect(HoverEffect.Highlight)
               }, (mode: ReaderThemeMode) => `theme-${mode}`)
             }
             .width('100%')
@@ -5491,6 +5563,7 @@ export struct ReaderPage {
                   .onClick(() => {
                     this.changeFontFamily(this.vm.fontOptions()[index].family);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }, (option: object, index: number) => `font-${index}`)
             }
             .width('100%')
@@ -5516,6 +5589,7 @@ export struct ReaderPage {
                   .onClick(() => {
                     this.changeChineseConvert(type);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }, (type: number) => `convert-${type}`)
             }
             .width('100%')
@@ -5533,7 +5607,7 @@ export struct ReaderPage {
                   .margin({ right: 8 })
                 Button(this.charsetBusy ? '切换中…' : '换编码')
                   .buttonStyle(ButtonStyleMode.NORMAL)
-                  .height(34)
+                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
                   .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.accentColor())
@@ -5636,7 +5710,7 @@ export struct ReaderPage {
                 if (this.eyeSchedule) {
                   Row() {
                     TextInput({ text: this.eyeStart, placeholder: '22:00' })
-                      .height(34)
+                      .height(HMOS_BUTTON_HEIGHT_NORMAL)
                       .fontSize(HMOS_FONT_BODY_M)
                       .layoutWeight(1)
                       .onChange((v: string): void => {
@@ -5649,7 +5723,7 @@ export struct ReaderPage {
                       .fontColor(this.vm.secondaryColor())
                       .margin({ left: 8, right: 8 })
                     TextInput({ text: this.eyeEnd, placeholder: '07:00' })
-                      .height(34)
+                      .height(HMOS_BUTTON_HEIGHT_NORMAL)
                       .fontSize(HMOS_FONT_BODY_M)
                       .layoutWeight(1)
                       .onChange((v: string): void => {
@@ -5686,7 +5760,7 @@ export struct ReaderPage {
               if (this.autoTurnOn) {
                 Button('换间隔')
                   .buttonStyle(ButtonStyleMode.NORMAL)
-                  .height(34)
+                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
                   .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.accentColor())
@@ -5712,7 +5786,7 @@ export struct ReaderPage {
               Blank()
               Button(this.pageFlipLabelOf(this.pageFlip))
                 .buttonStyle(ButtonStyleMode.NORMAL)
-                .height(34)
+                .height(HMOS_BUTTON_HEIGHT_NORMAL)
                 .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.accentColor())
@@ -5976,7 +6050,7 @@ export struct ReaderPage {
     // 顶栏用系统 Navigation 标题栏（命中测试与安全区由框架负责），
     // 目录/设置用系统半模态 bindSheet，不再自定义浮层与坐标分发。
     Column() {
-      Stack({ alignContent: Alignment.TopStart }) {
+      Stack({ alignContent: Alignment.Top }) {
       // ⓪ 背景图层：有图时铺满在最底层，透明度由设置控制（保证正文仍然清晰）
       if (this.readerBgImage.length > 0) {
         Image(this.readerBgImage)
@@ -5988,6 +6062,7 @@ export struct ReaderPage {
       }
       // ① 正文层（点击：左 = 上一章 / 中 = 显隐菜单 / 右 = 下一章）
       Stack() {
+        // 大屏限宽（readerMaxWidth）：正文居中，两侧留白，行宽回到舒适区
         // 下一页垫在当前页下面（覆盖效果要能露出它）
         // 前进/回翻都要垫一层邻页：Cover 的「当前页移走露出下一层」全靠它。
         // 原来只在 turnDir > 0 时画，回翻就成了一片空白（用户看到「回翻没动画」）。
@@ -6125,6 +6200,7 @@ export struct ReaderPage {
       }
       .width('100%')
       .height('100%')
+      .constraintSize({ maxWidth: this.readerMaxWidth() })
       .id('readerPageSurface')
       .backgroundColor(this.vm.backgroundColor())
       // 点击捕获必须和 PanGesture 在**同一层**：
@@ -6221,6 +6297,7 @@ export struct ReaderPage {
                 .onClick((): void => {
                   this.pendingJump = -1;
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text('跳转')
                 .fontSize(HMOS_FONT_SUBTITLE_M)
                 .fontColor(this.vm.accentColor())
@@ -6235,6 +6312,7 @@ export struct ReaderPage {
                     console.error('[ReaderPage] 跳章失败: ' + `${raw}`);
                   });
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
           }
@@ -6292,6 +6370,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.clearPickedText();
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
 
@@ -6313,6 +6392,7 @@ export struct ReaderPage {
                   .onClick(() => {
                     this.onTextAction(act.id);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }, (act: TextSelectAction) => `tsel-${act.id}-${act.implemented}`)
             }
             .width('100%')
@@ -6412,6 +6492,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.goPrev();
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Column() {
                 Progress({ value: this.progressValue(), total: 100, type: ProgressType.Linear })
                   .width('100%')
@@ -6436,6 +6517,7 @@ export struct ReaderPage {
                 .onClick(() => {
                   this.goNext();
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .height(BOTTOM_BAR_HEIGHT - 24)

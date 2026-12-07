@@ -504,6 +504,7 @@ struct CloudTtsEnginesPage {
         .onClick((): void => {
           this.importConfig();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('导出')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
@@ -512,6 +513,7 @@ struct CloudTtsEnginesPage {
         .onClick((): void => {
           this.exportConfig();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -525,6 +527,7 @@ struct CloudTtsEnginesPage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -640,6 +643,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.toggleEngine(b.engine as CloudTtsEngineEntity);
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('编辑')
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.primary)
@@ -652,6 +656,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.openEdit(b.engine as CloudTtsEngineEntity);
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('加音色')
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.tertiary)
@@ -664,6 +669,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.openVoiceNew(b.engine !== null ? b.engine.id : '');
             })
+            .hoverEffect(HoverEffect.Highlight)
           Blank()
           Text('删除')
             .fontSize(HMOS_FONT_CAPTION_L)
@@ -677,6 +683,7 @@ struct CloudTtsEnginesPage {
               this.deleteId = b.engine !== null ? b.engine.id : '';
               this.deleteName = b.engine !== null ? b.engine.name : '';
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 10 })
@@ -711,6 +718,7 @@ struct CloudTtsEnginesPage {
                 .onClick((): void => {
                   this.deleteVoice(v);
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .padding({ top: 4, bottom: 4 })
@@ -745,6 +753,7 @@ struct CloudTtsEnginesPage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ top: 56, bottom: 56 })
@@ -814,6 +823,7 @@ struct CloudTtsEnginesPage {
                   .onClick((): void => {
                     this.fProviderIdx = idx;
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }, (p: ProviderOption) => p.value)
             }
             .width('100%')
@@ -855,6 +865,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -867,6 +878,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -937,6 +949,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.showVoiceEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('添加')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -949,6 +962,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.submitVoice();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -992,6 +1006,7 @@ struct CloudTtsEnginesPage {
               this.deleteId = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -1004,6 +1019,7 @@ struct CloudTtsEnginesPage {
             .onClick((): void => {
               this.doDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

@@ -137,6 +137,7 @@ struct FileManagePage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -164,6 +165,7 @@ struct FileManagePage {
             .onClick((): void => {
               this.vm.switchGroup(g.key);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (g: FileGroup) => g.key)
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -197,6 +199,7 @@ struct FileManagePage {
           .onClick((): void => {
             this.vm.setKeyword('');
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')
@@ -230,6 +233,7 @@ struct FileManagePage {
                     this.afterVm();
                   }
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
           }, (crumb: BreadcrumbItem, i: number): string => `${crumb.path}|${i}`)
         }
@@ -350,6 +354,7 @@ struct FileManagePage {
         ToastHelper.short(`${row.name} · ${row.sizeText} · ${row.timeText}`);
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.deletePath = row.fullPath;
       this.deleteName = row.name;
@@ -399,6 +404,7 @@ struct FileManagePage {
             .onClick((): void => {
               this.resetDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -426,6 +432,7 @@ struct FileManagePage {
                 });
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

@@ -35,7 +35,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
+  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -383,6 +384,7 @@ struct RuleSubPage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -459,6 +461,7 @@ struct RuleSubPage {
         });
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteId = r.id;
       this.deleteName = r.name;
@@ -551,6 +554,7 @@ struct RuleSubPage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('添加')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -563,10 +567,12 @@ struct RuleSubPage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -591,6 +597,7 @@ struct RuleSubPage {
       .onClick((): void => {
         this.fType = type;
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 删除确认 ─────────── */
@@ -621,6 +628,7 @@ struct RuleSubPage {
               this.deleteId = 0;
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -645,6 +653,7 @@ struct RuleSubPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

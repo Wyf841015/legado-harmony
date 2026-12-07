@@ -411,6 +411,7 @@ struct BookLorePage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -437,6 +438,7 @@ struct BookLorePage {
         .onClick((): void => {
           this.activeTab = t.key;
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (t: LoreTab) => t.key)
     }
     .width('100%')
@@ -560,6 +562,7 @@ struct BookLorePage {
         .onClick((): void => {
           this.toggleCharacter(c);
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (c: BookCharacterProfile) => c.id)
     }
   }
@@ -622,6 +625,7 @@ struct BookLorePage {
         .onClick((): void => {
           this.expandedKnowledge = this.expandedKnowledge === k.id ? '' : k.id;
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (k: BookKnowledgeEntry) => k.id)
     }
   }
@@ -684,6 +688,7 @@ struct BookLorePage {
         .onClick((): void => {
           this.expandedEvent = this.expandedEvent === e.id ? '' : e.id;
         })
+        .hoverEffect(HoverEffect.Highlight)
       }, (e: BookCharacterEvent) => e.id)
     }
   }

@@ -21,12 +21,10 @@ import { BookGroup } from '../core/BookGroup';
 import { isGroupBit } from '../core/BookGroupBits';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+import {HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
-} from '../theme/HmosTokens';
+  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 /** 本组排序的可选方式（-1 跟随全局 / 0 最新阅读 / 1 书名 / 2 作者 / 3 手动） */
@@ -282,6 +280,7 @@ struct BookGroupPage {
         .onClick((): void => {
           router.pushUrl({ url: 'pages/HighlightGroupRulePage' });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -325,6 +324,7 @@ struct BookGroupPage {
           .onClick((): void => {
             this.saveRename(group);
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('取消')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
@@ -336,6 +336,7 @@ struct BookGroupPage {
             this.editingId = 0;
             this.editingName = '';
           })
+          .hoverEffect(HoverEffect.Highlight)
       } else {
         Text('改名')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -347,6 +348,7 @@ struct BookGroupPage {
             this.editingId = group.groupId;
             this.editingName = group.groupName;
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text(group.show ? '隐藏' : '显示')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
@@ -357,6 +359,7 @@ struct BookGroupPage {
           .onClick((): void => {
             this.toggleShow(group);
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('更多')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
@@ -389,6 +392,7 @@ struct BookGroupPage {
           .onClick((): void => {
             this.deleteGroup(group);
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
     }
     .width('100%')
@@ -421,7 +425,7 @@ struct BookGroupPage {
                   })
                 Button('新建')
                   .buttonStyle(ButtonStyleMode.EMPHASIZED)
-                  .height(38)
+                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
                   .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .margin({ left: 8 })
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -453,7 +457,7 @@ struct BookGroupPage {
                 .lineHeight(18)
               Button(this.busy ? '处理中…' : '立即应用')
                 .buttonStyle(ButtonStyleMode.EMPHASIZED)
-                .height(38)
+                .height(HMOS_BUTTON_HEIGHT_NORMAL)
                 .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .width('100%')
                 .margin({ top: 10 })

@@ -25,7 +25,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
+  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
@@ -356,6 +357,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.toggleSearch();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -414,6 +416,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -577,12 +580,14 @@ struct ReplaceRulePage {
             .onClick((): void => {
               this.vm.selectAllImportItems(true);
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('全不选')
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.primary)
             .onClick((): void => {
               this.vm.selectAllImportItems(false);
             })
+            .hoverEffect(HoverEffect.Highlight)
           Blank()
         }
         .width('100%')
@@ -648,6 +653,7 @@ struct ReplaceRulePage {
             .onClick((): void => {
               this.vm.cancelImport();
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('导入')
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.onPrimary)
@@ -661,6 +667,7 @@ struct ReplaceRulePage {
                 ToastHelper.short(this.vm.lastMessage);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 10, bottom: 10 })
@@ -711,6 +718,7 @@ struct ReplaceRulePage {
             .onClick((): void => {
               this.showOnlineImport = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text(this.onlineBusy ? '拉取中…' : '拉取')
             .fontSize(HMOS_FONT_CAPTION_L)
             .fontColor(this.colors.onPrimary)
@@ -724,6 +732,7 @@ struct ReplaceRulePage {
                 this.importFromUrl();
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -744,6 +753,7 @@ struct ReplaceRulePage {
       .onClick((): void => {
         this.vm.setImportMode(mode);
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /**
@@ -808,6 +818,7 @@ struct ReplaceRulePage {
                           }
                         });
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                     Text('取消')
                       .fontSize(HMOS_FONT_CAPTION_L)
                       .fontColor(this.colors.onSurfaceVariant)
@@ -820,6 +831,7 @@ struct ReplaceRulePage {
                         this.renamingGroup = '';
                         this.renameInput = '';
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                   }
                   .width('100%')
                   .padding({ top: 8, bottom: 8 })
@@ -839,6 +851,7 @@ struct ReplaceRulePage {
                         this.renamingGroup = g;
                         this.renameInput = g;
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                     Text('删除')
                       .fontSize(HMOS_FONT_CAPTION_L)
                       .fontColor(this.colors.error)
@@ -848,6 +861,7 @@ struct ReplaceRulePage {
                           ToastHelper.short(this.vm.lastMessage);
                         });
                       })
+                      .hoverEffect(HoverEffect.Highlight)
                   }
                   .width('100%')
                   .height(HMOS_TOUCH_TARGET_MIN)
@@ -897,6 +911,7 @@ struct ReplaceRulePage {
             this.renameInput = '';
             this.showGroupSheet = true;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
     }
@@ -927,6 +942,7 @@ struct ReplaceRulePage {
       .onClick((): void => {
         this.vm.setActiveGroup(group);
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 规则卡 ─────────── */
@@ -944,6 +960,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.selectAllVisible();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('反选')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -951,6 +968,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.invertSelection();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('取消')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -958,6 +976,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.clearSelection();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Blank()
       Text('启用')
         .fontSize(HMOS_FONT_CAPTION_L)
@@ -966,6 +985,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.batchSetEnabled(true).then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('禁用')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
@@ -973,6 +993,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.batchSetEnabled(false).then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
       // 置顶/置底：批量挪动是最常用的整理动作（新导入的一批规则要统一压到最前/最后）
       Text('置顶')
         .fontSize(HMOS_FONT_CAPTION_L)
@@ -981,6 +1002,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.batchMoveToEdge(true).then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('置底')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
@@ -988,6 +1010,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.batchMoveToEdge(false).then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('删除')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.error)
@@ -995,6 +1018,7 @@ struct ReplaceRulePage {
         .onClick((): void => {
           this.vm.batchDelete().then((): void => this.afterVm());
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(40)
@@ -1072,6 +1096,7 @@ struct ReplaceRulePage {
           .onClick((): void => {
             this.vm.moveVisible(index, index - 1).then((): void => this.afterVm());
           })
+          .hoverEffect(HoverEffect.Highlight)
         Row({ space: 2 }) {
           HIcon({ name: 'arrow_down', iconSize: HMOS_FONT_CAPTION_M, color: this.colors.primary })
           Text('下移')
@@ -1082,6 +1107,7 @@ struct ReplaceRulePage {
           .onClick((): void => {
             this.vm.moveVisible(index, index + 1).then((): void => this.afterVm());
           })
+          .hoverEffect(HoverEffect.Highlight)
         Blank()
       }
       .width('100%')
@@ -1096,6 +1122,7 @@ struct ReplaceRulePage {
         this.openEdit(rule);
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction((): void => {
       if (!this.vm.isMultiSelect) {
         this.deleteId = rule.id;
@@ -1212,6 +1239,7 @@ struct ReplaceRulePage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1224,11 +1252,13 @@ struct ReplaceRulePage {
             .onClick((): void => {
               this.submitEditor();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -1304,6 +1334,7 @@ struct ReplaceRulePage {
               this.deleteId = 0;
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -1332,6 +1363,7 @@ struct ReplaceRulePage {
                 });
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

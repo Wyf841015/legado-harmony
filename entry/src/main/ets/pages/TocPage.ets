@@ -648,7 +648,7 @@ struct TocPage {
     .width('100%')
     .height(HMOS_TOUCH_TARGET_MIN + 8)
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-    .onClick(action)
+    .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   /** 滚到当前阅读章节（上游 locate_current_reading） */
@@ -691,6 +691,7 @@ struct TocPage {
             this.selectedIndices = [];
             this.chapterSource.reload();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('反选')
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
@@ -700,6 +701,7 @@ struct TocPage {
           .onClick((): void => {
             this.invertSelection();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('选到末尾')
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
@@ -709,6 +711,7 @@ struct TocPage {
           .onClick((): void => {
             this.selectToEnd();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('全选未缓存')
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
@@ -727,6 +730,7 @@ struct TocPage {
             this.selectedIndices = picked;
             ToastHelper.short(`已选 ${picked.length} 章未缓存`);
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text(this.downloading
           ? '下载中…'
           : `下载选中 ${this.selectedIndices.length}`)
@@ -746,6 +750,7 @@ struct TocPage {
               this.downloadSelected();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8, bottom: 8 })
@@ -795,6 +800,7 @@ struct TocPage {
           this.reversed = !this.reversed;
           this.syncVisible();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
         HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
       }
@@ -805,6 +811,7 @@ struct TocPage {
       .onClick((): void => {
         this.showMore = true;
       })
+      .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'refresh', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -820,6 +827,7 @@ struct TocPage {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -895,6 +903,7 @@ struct TocPage {
             .onClick(() => {
               this.onPayTap(c);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         this.rowBadge(c)
       }
@@ -912,6 +921,7 @@ struct TocPage {
       }
       this.openChapter(c);
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(
       LongPressGesture({ repeat: false, duration: 500 }).onAction((): void => {
         // 长按进多选（卷名/无地址章不参与）

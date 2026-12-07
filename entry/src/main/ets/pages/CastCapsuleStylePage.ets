@@ -282,6 +282,7 @@ struct CastCapsuleStylePage {
         .onClick((): void => {
           this.resetAll();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -413,6 +414,7 @@ struct CastCapsuleStylePage {
             this.bgColor = c.value;
             this.saveNumber('bgColor', c.value);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }, (c: ColorOption) => `${c.value}`)
       }
       .width('100%')

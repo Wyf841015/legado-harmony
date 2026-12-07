@@ -205,6 +205,7 @@ struct RssSourceManagePage {
       this.deleteUrl = row.url;
       this.deleteName = row.name;
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   build() {
@@ -301,6 +302,7 @@ struct RssSourceManagePage {
             ToastHelper.short(`打开失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text(this.selectedUrls.length > 0 ? '取消' : '选择')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -309,6 +311,7 @@ struct RssSourceManagePage {
         .onClick((): void => {
           this.selectedUrls = this.selectedUrls.length > 0 ? [] : this.selectableUrls();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('导入')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -318,6 +321,7 @@ struct RssSourceManagePage {
           this.importText = '';
           this.showImport = true;
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('导出')
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
@@ -326,6 +330,7 @@ struct RssSourceManagePage {
         .onClick((): void => {
           this.exportRules();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -339,6 +344,7 @@ struct RssSourceManagePage {
         .onClick((): void => {
           this.goEdit('');
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -470,6 +476,7 @@ struct RssSourceManagePage {
             .onClick((): void => {
               this.applyGroupFilter(name);
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (name: string): string => name)
         Text('分组管理')
           .fontSize(HMOS_FONT_CAPTION_L)
@@ -484,6 +491,7 @@ struct RssSourceManagePage {
             this.groupNewName = '';
             this.showGroupSheet = true;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
     }
@@ -511,6 +519,7 @@ struct RssSourceManagePage {
           .onClick((): void => {
             this.selectedUrls = this.selectableUrls();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('反选')
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.primary)
@@ -518,6 +527,7 @@ struct RssSourceManagePage {
           .onClick((): void => {
             this.invertSelection();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6, bottom: 6 })
@@ -559,7 +569,7 @@ struct RssSourceManagePage {
       .borderRadius(HMOS_RADIUS_FULL)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
       .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .onClick(action)
+      .onClick(action).hoverEffect(HoverEffect.Highlight)
   }
 
   private doBatchEnabled(enabled: boolean): void {
@@ -633,6 +643,7 @@ struct RssSourceManagePage {
             .onClick((): void => {
               this.confirmBatchDelete = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -645,6 +656,7 @@ struct RssSourceManagePage {
             .onClick((): void => {
               this.doBatchDelete();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -695,6 +707,7 @@ struct RssSourceManagePage {
               this.batchGroupAction = '';
               this.batchGroupDraft = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('确定')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -707,6 +720,7 @@ struct RssSourceManagePage {
             .onClick((): void => {
               this.doBatchGroup();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
@@ -759,6 +773,7 @@ struct RssSourceManagePage {
                     this.groupOldName = name;
                     this.groupNewName = name;
                   })
+                  .hoverEffect(HoverEffect.Highlight)
                 Text('删除')
                   .fontSize(HMOS_FONT_CAPTION_L)
                   .fontColor(this.colors.error)
@@ -771,6 +786,7 @@ struct RssSourceManagePage {
                       ToastHelper.short(`删除失败：${e.message}`);
                     });
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }
               .width('100%')
               .height(HMOS_TOUCH_TARGET_MIN)
@@ -816,6 +832,7 @@ struct RssSourceManagePage {
                   ToastHelper.short(`重命名失败：${e.message}`);
                 });
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8 })
@@ -832,6 +849,7 @@ struct RssSourceManagePage {
             this.showGroupSheet = false;
             this.groupOldName = '';
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -846,6 +864,7 @@ struct RssSourceManagePage {
       this.showGroupSheet = false;
       this.groupOldName = '';
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 实际分组名（排除 5 个固定过滤项） */
@@ -971,6 +990,7 @@ struct RssSourceManagePage {
       }
       this.goEdit(row.url);
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       if (this.selectedUrls.length > 0) {
         this.toggleSelect(row.url);
@@ -1057,6 +1077,7 @@ struct RssSourceManagePage {
               this.showImport = false;
               this.importText = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('开始导入')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -1069,6 +1090,7 @@ struct RssSourceManagePage {
             .onClick((): void => {
               this.doImport();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
@@ -1112,6 +1134,7 @@ struct RssSourceManagePage {
               this.deleteUrl = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -1131,6 +1154,7 @@ struct RssSourceManagePage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

@@ -772,6 +772,7 @@ struct SearchPage {
               this.vm.typeFilter = FILTER_VALUES[i];
               this.refreshResultSource();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (label: string) => `f-${label}`)
         Row({ space: 2 }) {
           Text('精确')
@@ -790,6 +791,7 @@ struct SearchPage {
           this.vm.precisionSearch = !this.vm.precisionSearch;
           this.refreshResultSource();
         })
+        .hoverEffect(HoverEffect.Highlight)
       }
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
     }
@@ -823,6 +825,7 @@ struct SearchPage {
             .onClick(() => {
               this.handleHistoryClear();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .height(MD3_TOUCH_TARGET_MIN)
@@ -841,6 +844,7 @@ struct SearchPage {
               .onClick(() => {
                 this.pickWord(word);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (word: string) => `h-${word}`)
         }
         .width('100%')
@@ -866,6 +870,7 @@ struct SearchPage {
               .onClick(() => {
                 this.pickWord(word);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }, (word: string) => `hot-${word}`)
         }
         .width('100%')
@@ -902,6 +907,7 @@ struct SearchPage {
             .onClick(() => {
               this.handleCancel();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
 
         if (this.vm.sources.length > 0) {
@@ -913,6 +919,7 @@ struct SearchPage {
             .onClick(() => {
               this.toggleSourcePanel();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -1053,6 +1060,7 @@ struct SearchPage {
     .onClick(() => {
       this.openBook(cell);
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 结果列表（LazyForEach + 数据源：长列表只构建可见项） */
@@ -1133,6 +1141,7 @@ struct SearchPage {
         .onClick((): void => {
           this.showScopeSheet = true;
         })
+        .hoverEffect(HoverEffect.Highlight)
       }
 
       // ② 未搜索时的历史 / 热词

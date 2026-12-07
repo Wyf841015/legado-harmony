@@ -63,7 +63,7 @@ struct AddBookUrlPage {
           .fontColor(this.colors.primary)
           .height(HMOS_TOUCH_TARGET_MIN)
           .responseRegion({ x: -10, y: 0, width: 44, height: HMOS_TOUCH_TARGET_MIN })
-          .onClick(() => { router.back(); })
+          .onClick(() => { router.back(); }).hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .height(HMOS_TITLE_BAR_HEIGHT)
@@ -96,7 +96,7 @@ struct AddBookUrlPage {
         .width('100%')
         .textAlign(TextAlign.Center)
         .margin({ top: HMOS_GAP_CARD })
-        .onClick(() => { this.searchByUrl(); })
+        .onClick(() => { this.searchByUrl(); }).hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height('100%')

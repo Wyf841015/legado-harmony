@@ -166,6 +166,7 @@ struct CustomThemePage {
         .onClick((): void => {
           this.dark = !this.dark;
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -293,6 +294,7 @@ struct CustomThemePage {
               this.sat = hsl[1] * 100;
               this.light = hsl[2] * 100;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (c: number, idx: number) => `seed-${idx}`)
       }
       .width('100%')
@@ -405,6 +407,7 @@ struct CustomThemePage {
                 applyCustomTheme(entry.seed, this.dark);
                 ToastHelper.short(`已应用「${entry.name}」`);
               })
+              .hoverEffect(HoverEffect.Highlight)
             Text('删除')
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.error)
@@ -416,6 +419,7 @@ struct CustomThemePage {
               .onClick((): void => {
                 this.removeEntry(entry);
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .padding({ top: 8, bottom: 8 })
@@ -668,6 +672,7 @@ struct CustomThemePage {
                 ToastHelper.short(`清除失败：${raw}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
@@ -736,6 +741,7 @@ struct CustomThemePage {
               this.matIntensity = INTENSITY_VALUES[i];
               this.persistMaterialPrefs();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }, (label: string) => `intensity-${label}`)
       }
       .width('100%')

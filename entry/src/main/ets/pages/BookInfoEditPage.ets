@@ -29,9 +29,9 @@ import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
+import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -215,6 +215,7 @@ struct BookInfoEditPage {
         .onClick((): void => {
           this.save();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -276,7 +277,7 @@ struct BookInfoEditPage {
       Row() {
         Button('从相册选封面')
           .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(38)
+          .height(HMOS_BUTTON_HEIGHT_NORMAL)
           .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .layoutWeight(1)
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -285,7 +286,7 @@ struct BookInfoEditPage {
           })
         Button('清除')
           .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .height(38)
+          .height(HMOS_BUTTON_HEIGHT_NORMAL)
           .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .margin({ left: 8 })
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })

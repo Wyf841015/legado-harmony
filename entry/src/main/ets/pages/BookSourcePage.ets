@@ -19,7 +19,9 @@
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { HMOS_TOUCH_TARGET_MIN,
+  HMOS_DIALOG_MAX_WIDTH
+} from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
@@ -1358,6 +1360,7 @@ struct BookSourcePage {
         .onClick(() => {
           this.cleanGroups();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 6 })
@@ -1415,6 +1418,7 @@ struct BookSourcePage {
           .onClick(() => {
             this.vm.toggleSelect(row.bookSourceUrl);
           })
+          .hoverEffect(HoverEffect.Highlight)
         }
 
         Column() {
@@ -1464,6 +1468,7 @@ struct BookSourcePage {
         .onClick(() => {
           this.onRowClick(row);
         })
+        .hoverEffect(HoverEffect.Highlight)
         .gesture(
           LongPressGesture({ repeat: false, duration: ROW_LONG_PRESS_DURATION })
             .onAction(() => {
@@ -1496,6 +1501,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.changeWeight(row.bookSourceUrl, false);
             })
+            .hoverEffect(HoverEffect.Highlight)
 
             // 权重值：显式给 height，否则按自身行高排，与两侧 28×28 按钮基线对不齐
             Text(`${row.weight}`)
@@ -1511,6 +1517,7 @@ struct BookSourcePage {
                 }
                 this.vm.openWeightDialog(row.bookSourceUrl);
               })
+              .hoverEffect(HoverEffect.Highlight)
 
             // 权重加一。同样用 Stack 定框，且字号与左侧图标一致 ——
             // 原来是 Text('+') 用 SECTION_FONT_SIZE(15) 对着 iconSize 18，两边字形一大一小。
@@ -1528,6 +1535,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.changeWeight(row.bookSourceUrl, true);
             })
+            .hoverEffect(HoverEffect.Highlight)
           }
           .margin({ top: 2 })
           .alignItems(VerticalAlign.Center)
@@ -1570,6 +1578,7 @@ struct BookSourcePage {
             // LazyForEach 只认 rowSource，必须同步，否则列表不刷新
             this.syncRows();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('反选')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.colors.onSurface)
@@ -1579,6 +1588,7 @@ struct BookSourcePage {
             this.vm.invertSelection();
             this.syncRows();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('启用')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1590,6 +1600,7 @@ struct BookSourcePage {
               this.setSelectedEnabled(true);
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('禁用')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1601,6 +1612,7 @@ struct BookSourcePage {
               this.setSelectedEnabled(false);
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('改分组')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1612,6 +1624,7 @@ struct BookSourcePage {
               this.vm.openGroupDialog(SourceGroupDialogAction.SET_GROUP, '');
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('导出')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.colors.onSurface)
@@ -1620,6 +1633,7 @@ struct BookSourcePage {
           .onClick(() => {
             this.vm.openExportPanel();
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('删除')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.error
@@ -1631,6 +1645,7 @@ struct BookSourcePage {
               this.confirmDeleteVisible = true;
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .height(SELECTION_BAR_HEIGHT / 2)
@@ -1648,6 +1663,7 @@ struct BookSourcePage {
               this.setSelectedExplore(true);
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('禁止发现')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1659,6 +1675,7 @@ struct BookSourcePage {
               this.setSelectedExplore(false);
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
         Text('间隔体检')
           .fontSize(ROW_META_FONT_SIZE)
           .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
@@ -1670,6 +1687,7 @@ struct BookSourcePage {
               this.selectIntervalAndCheck();
             }
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .height(SELECTION_BAR_HEIGHT / 2)
@@ -1859,6 +1877,7 @@ struct BookSourcePage {
           .onClick(() => {
             this.closeActionSheet();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
       .backgroundColor(this.colors.surfaceContainerHigh)
@@ -1874,6 +1893,7 @@ struct BookSourcePage {
     .onClick(() => {
       this.closeActionSheet();
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ── 体检结果面板（按 level 分组，可折叠） ── */
@@ -1894,6 +1914,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.runCheck(this.vm.checkSelectedOnly);
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('关闭')
             .fontSize(ROW_META_FONT_SIZE)
             .fontColor(this.colors.onSurfaceVariant)
@@ -1902,6 +1923,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.vm.hideCheckPanel();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12, bottom: 4 })
@@ -1965,6 +1987,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.vm.hideOnlineCheckPanel();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12, bottom: 4 })
@@ -1994,6 +2017,7 @@ struct BookSourcePage {
                 this.reportError(raw);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
           if (this.vm.onlineCheckBusy) {
             Text('取消')
               .fontSize(ROW_META_FONT_SIZE)
@@ -2003,6 +2027,7 @@ struct BookSourcePage {
               .onClick(() => {
                 this.vm.cancelOnlineCheck();
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
         }
         .width('100%')
@@ -2167,6 +2192,7 @@ struct BookSourcePage {
       .onClick(() => {
         this.vm.toggleCheckGroup(level);
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       if (expanded) {
         Column() {
@@ -2265,6 +2291,7 @@ struct BookSourcePage {
                 .onClick(() => {
                   this.clearPickedFile();
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -2334,6 +2361,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.importDetailExpanded = !this.importDetailExpanded;
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
 
         // 逐条勾选预览（对齐上游 BatchImportDialog）：解析后先列出，默认只勾新增+更新
@@ -2348,12 +2376,12 @@ struct BookSourcePage {
                 .fontSize(CHIP_FONT_SIZE)
                 .fontColor(this.colors.primary)
                 .padding({ left: 6, right: 6 })
-                .onClick(() => this.vm.selectAllImportItems(true))
+                .onClick(() => this.vm.selectAllImportItems(true)).hoverEffect(HoverEffect.Highlight)
               Text('全不选')
                 .fontSize(CHIP_FONT_SIZE)
                 .fontColor(this.colors.primary)
                 .padding({ left: 6, right: 6 })
-                .onClick(() => this.vm.selectAllImportItems(false))
+                .onClick(() => this.vm.selectAllImportItems(false)).hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .margin({ top: 8, bottom: 4 })
@@ -2427,6 +2455,7 @@ struct BookSourcePage {
               this.clearPickedFile();
               this.vm.closeImportPanel();
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text(this.vm.importBusy ? '处理中…'
             : this.vm.importPreviewItems.length > 0 ? `确认导入 ${this.vm.selectedImportCount()} 条`
               : '解析并预览')
@@ -2448,11 +2477,13 @@ struct BookSourcePage {
                 }
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(PAGE_PADDING)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -2478,6 +2509,7 @@ struct BookSourcePage {
       .onClick(() => {
         this.vm.setImportMode(mode);
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ── 导出弹窗（文件路径 + 预览 + 结果） ── */
@@ -2525,6 +2557,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.previewExport();
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text(this.vm.exportBusy ? '导出中…' : '导出到文件')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onPrimary)
@@ -2540,6 +2573,7 @@ struct BookSourcePage {
                 this.doExport();
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
@@ -2553,8 +2587,10 @@ struct BookSourcePage {
           .onClick(() => {
             this.vm.closeExportPanel();
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(PAGE_PADDING)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -2602,6 +2638,7 @@ struct BookSourcePage {
             .onClick(() => {
               onCancel();
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('确定')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onPrimary)
@@ -2614,6 +2651,7 @@ struct BookSourcePage {
             .onClick(() => {
               onConfirm();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 16 })
@@ -2655,6 +2693,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.confirmDeleteVisible = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onError)
@@ -2667,6 +2706,7 @@ struct BookSourcePage {
             .onClick(() => {
               this.deleteSelected();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

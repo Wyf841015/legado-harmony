@@ -134,6 +134,7 @@ struct ReadRecordPage {
       this.deleteName = row.bookName;
       this.deleteAuthor = row.bookAuthor;
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   build() {
@@ -168,12 +169,12 @@ struct ReadRecordPage {
                     .fontSize(HMOS_FONT_CAPTION_M)
                     .fontColor(this.colors.primary)
                     .padding({ left: 8, right: 8 })
-                    .onClick(() => this.vm.selectAll())
+                    .onClick(() => this.vm.selectAll()).hoverEffect(HoverEffect.Highlight)
                   Text('取消')
                     .fontSize(HMOS_FONT_CAPTION_M)
                     .fontColor(this.colors.primary)
                     .padding({ left: 8, right: 8 })
-                    .onClick(() => this.vm.clearSelection())
+                    .onClick(() => this.vm.clearSelection()).hoverEffect(HoverEffect.Highlight)
                   Text('删除')
                     .fontSize(HMOS_FONT_CAPTION_M)
                     .fontColor(this.vm.selectedCount() > 0 ? this.colors.error
@@ -186,6 +187,7 @@ struct ReadRecordPage {
                         });
                       }
                     })
+                    .hoverEffect(HoverEffect.Highlight)
                 }
                 .width('100%')
                 .padding({ top: 8, bottom: 8 })
@@ -254,6 +256,7 @@ struct ReadRecordPage {
           this.vm.toggleMultiSelect();
           this.afterVm();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'search', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -268,6 +271,7 @@ struct ReadRecordPage {
         .onClick((): void => {
           this.vm.toggleSearch();
         })
+        .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
@@ -390,6 +394,7 @@ struct ReadRecordPage {
               ToastHelper.short('切换视图失败：' + `${raw}`);
             });
           })
+          .hoverEffect(HoverEffect.Highlight)
       })
     }
     .width('100%')
@@ -470,6 +475,7 @@ struct ReadRecordPage {
         this.openBookRecord(row);
       }
     })
+    .hoverEffect(HoverEffect.Highlight)
     .gesture(LongPressGesture().onAction((): void => {
       this.deleteName = row.bookName;
       this.deleteAuthor = row.bookAuthor;
@@ -547,6 +553,7 @@ struct ReadRecordPage {
               this.deleteName = '';
               this.deleteAuthor = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -576,6 +583,7 @@ struct ReadRecordPage {
                 });
               }
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }
@@ -617,6 +625,7 @@ struct ReadRecordPage {
             .onClick((): void => {
               this.showClearConfirm = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('清空')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -634,6 +643,7 @@ struct ReadRecordPage {
                 ToastHelper.short(`清空失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

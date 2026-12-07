@@ -74,6 +74,7 @@ struct AloudFloatPage {
       .onClick((): void => {
         this.openPlayer();
       })
+      .hoverEffect(HoverEffect.Highlight)
 
       // 播放 / 暂停
       //

@@ -601,6 +601,7 @@ struct MangaReaderPage {
                   ToastHelper.short(`重试失败：${e.message}`);
                 });
               })
+              .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
           .layoutWeight(1)
@@ -812,6 +813,7 @@ struct MangaReaderPage {
             ToastHelper.short(`重试失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -845,6 +847,7 @@ struct MangaReaderPage {
             ToastHelper.short('已经是第一章');
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
       Text('下一章')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.hasNext ? this.colors.onPrimary : this.colors.onSurfaceVariant)
@@ -861,6 +864,7 @@ struct MangaReaderPage {
             ToastHelper.short('已经是最后一章');
           }
         })
+        .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
     }

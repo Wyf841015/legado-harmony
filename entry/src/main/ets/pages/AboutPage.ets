@@ -283,6 +283,7 @@ struct AboutPage {
                   console.error('[AboutPage] 打开崩溃报告失败: ' + raw.message);
                 });
               })
+              .hoverEffect(HoverEffect.Highlight)
               Text('崩溃时会在本机留一份记录，方便排查；只存本机，不上报')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.onSurfaceVariant)
@@ -308,6 +309,7 @@ struct AboutPage {
                   ToastHelper.short('保存日志失败');
                 });
               })
+              .hoverEffect(HoverEffect.Highlight)
               Text('把应用日志导出到你选择的位置；详细日志需在设置里开启')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.onSurfaceVariant)
@@ -368,6 +370,7 @@ struct AboutPage {
                 .onClick((): void => {
                   this.openUrl('https://github.com/gedoor/legado');
                 })
+                .hoverEffect(HoverEffect.Highlight)
               // 上游主页与「本工程」分开列：读者容易把 gedoor/legado 当成这个 App 的仓库，
               // 反馈到上游去。这里明确给出本工程地址。
               Text('本工程仓库 · legado-harmony')
@@ -378,6 +381,7 @@ struct AboutPage {
                 .onClick((): void => {
                   this.openUrl('https://github.com/Wyf841015/legado-harmony');
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text('开源许可 · GPL-3.0')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.primary)
@@ -386,6 +390,7 @@ struct AboutPage {
                 .onClick((): void => {
                   this.openUrl('https://www.gnu.org/licenses/gpl-3.0.html');
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             .padding(HMOS_GAP_CARD)
@@ -483,6 +488,7 @@ struct AboutPage {
       .onClick((): void => {
         this.openSponsor(channel);
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
 

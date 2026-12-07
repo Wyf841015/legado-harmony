@@ -39,7 +39,8 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
+  HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
+  HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -450,6 +451,7 @@ struct AiSettingsPage {
         .onClick((): void => {
           this.openNew();
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -512,6 +514,7 @@ struct AiSettingsPage {
           .onClick((): void => {
             this.openEdit(c);
           })
+          .hoverEffect(HoverEffect.Highlight)
           .gesture(LongPressGesture().onAction((): void => {
             this.deleteId = c.id;
             this.deleteName = c.name;
@@ -567,6 +570,7 @@ struct AiSettingsPage {
           .onClick((): void => {
             this.showModelPicker = true;
           })
+          .hoverEffect(HoverEffect.Highlight)
       } else {
         Text('还没有模型档案，去「AI 模型档案」页拉取后可在这里选')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -591,6 +595,7 @@ struct AiSettingsPage {
             ToastHelper.short(`保存失败：${e.message}`);
           });
         })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -626,6 +631,7 @@ struct AiSettingsPage {
     .onClick((): void => {
       router.pushUrl({ url: 'pages/AiProfilesPage', params: { tab: 'model' } }).catch(() => {});
     })
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ─────────── 编辑弹窗 ─────────── */
@@ -689,6 +695,7 @@ struct AiSettingsPage {
                 this.showModelPicker = false;
                 ToastHelper.short(`已选模型 ${m.modelId}`);
               })
+              .hoverEffect(HoverEffect.Highlight)
             }, (m: AiModelProfile): string => `${m.id}`)
           }
           .width('100%')
@@ -709,6 +716,7 @@ struct AiSettingsPage {
           .onClick((): void => {
             this.showModelPicker = false;
           })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('86%')
       .padding(HMOS_MARGIN_SIDE)
@@ -753,6 +761,7 @@ struct AiSettingsPage {
                   .onClick((): void => {
                     this.applyPreset(p.id);
                   })
+                  .hoverEffect(HoverEffect.Highlight)
               }, (p: AiProviderPreset): string => p.id)
             }
             .width('100%')
@@ -834,6 +843,7 @@ struct AiSettingsPage {
                 .onClick((): void => {
                   this.testConnection();
                 })
+                .hoverEffect(HoverEffect.Highlight)
               Text('拉取模型并保存')
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.colors.onPrimary)
@@ -847,6 +857,7 @@ struct AiSettingsPage {
                 .onClick((): void => {
                   this.syncModels();
                 })
+                .hoverEffect(HoverEffect.Highlight)
             }
             .width('100%')
             if (this.testStatus.length > 0) {
@@ -882,6 +893,7 @@ struct AiSettingsPage {
             .onClick((): void => {
               this.showEditor = false;
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onPrimary)
@@ -894,11 +906,13 @@ struct AiSettingsPage {
             .onClick((): void => {
               this.submit();
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
         .margin({ top: 12 })
       }
       .width('90%')
+      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
       .padding(HMOS_MARGIN_SIDE)
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius(MD3_RADIUS_LARGE)
@@ -923,6 +937,7 @@ struct AiSettingsPage {
       .onClick((): void => {
         this.fAuthType = value;
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -939,6 +954,7 @@ struct AiSettingsPage {
       .onClick((): void => {
         this.fServiceType = value;
       })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -991,6 +1007,7 @@ struct AiSettingsPage {
               this.deleteId = '';
               this.deleteName = '';
             })
+            .hoverEffect(HoverEffect.Highlight)
           Text('删除')
             .fontSize(HMOS_FONT_BODY_L)
             .fontColor(this.colors.onError)
@@ -1015,6 +1032,7 @@ struct AiSettingsPage {
                 ToastHelper.short(`删除失败：${e.message}`);
               });
             })
+            .hoverEffect(HoverEffect.Highlight)
         }
         .width('100%')
       }

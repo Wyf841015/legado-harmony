@@ -141,6 +141,22 @@
 > **调试技巧**：设备有 `sqlite3` 且沙箱可读，可直接改库构造确定性场景
 > （`update books set coverUrl='' where name='xxx'`），不必靠 UI 操作凑数据。
 
+> **12-07 主题改造（Windows，全量编码完成，未真机未推送）**：MD3 紫粉板 → 鸿蒙语义 + 华为阅读国风。
+> **关键坑**：外壳真正生效的是 `ColorScheme.ets` 的 `HmosColorScheme`（`DEFAULT_COLOR_SCHEME_NAME='HMOS'`），
+> `ThemeTokens` 只是回退——只改后者不生效。新体系：primary `#B25534` 黄栌橙（5.0:1）、
+> secondary `#0B4CC4` 宇宙蓝（7.4:1）、background `#F1F3F5` 雪域灰（与资源 page_bg 同源）；
+> 阅读器五套改「既白/黄栌/青苔/月黑/纯黑」，正文 7.5–13.2:1，枚举序号不变零迁移。
+> 新增 `test/theme_contrast_test.js` **40/0**，`assembleHap` 通过。详见 VERIFY §12。
+
+> **12-07 全量规范改造 + 多端（Windows，未真机未推送）**：先扫描纠正判断——字号/圆角早已合规，
+> 真缺口是 **759 个 onClick 只有 0 个 hoverEffect**。故主攻交互反馈与断点：
+> 控件 +26、页面 +735 处 `hoverEffect`；`Button/TextInput` 38/34→36vp；弹窗 `90%` 加 400vp 上限；
+> 断点补 `XS=320`/`XL=1440`（五档）、`contentMaxWidthOf` 放宽到 720/840/960；
+> 折叠屏 `foldStatusChange`→`BP_FOLD`；阅读器正文限宽 900/780/720（靠 `onAreaChange` 自动上报，翻页几何不动）；
+> `RssPage` 3 列→3/4/6。
+> **审查自曝并修掉**：① 误加反馈 22 处（阅读页正文点击层会让整页变暗，最严重）；② import 污染 1 处；
+> ③ 测试失效 2 处。全量 **127 文件 / 7279 通过 / 10 失败**，基线 12 → **零新增**。详见 VERIFY §13。
+
 ## 0. 接手顺序（先做这个，再翻历史章节）
 
 Windows 侧历史三步（S1 图标 → S2 液态玻璃 → S3 测试修复）已完成，证据在 `HANDOFF-VERIFY.md` §22.1/§22.2/§22.3：
