@@ -42,6 +42,8 @@ export interface BookMeta {
   series: string;
   /** 原作名 */
   originalTitle: string;
+  /** 数据来源：豆瓣 / Bangumi（漫画走 Bangumi，UI 上显示对应来源） */
+  source: string;
 }
 
 
@@ -146,7 +148,7 @@ export function parseDoubanMeta(html: string, query: string): BookMeta[] {
       ratingCount: ratingCount,
       url: String(it['url'] ?? ''),
       publisher: '', publishDate: '', isbn: '', binding: '',
-      price: '', series: '', originalTitle: '',
+      price: '', series: '', originalTitle: '', source: '豆瓣',
     });
     if (out.length >= 5) {
       break;
@@ -212,7 +214,7 @@ export function mergeDoubanDetail(meta: BookMeta, html: string): BookMeta {
     query: meta.query, title: meta.title, author: meta.author, cover: meta.cover,
     rating: meta.rating, ratingCount: meta.ratingCount, url: meta.url,
     publisher: '', publishDate: '', isbn: '', binding: '',
-    price: '', series: '', originalTitle: '',
+    price: '', series: '', originalTitle: '', source: meta.source,
   };
   out.publisher = extractInfoField(html, '出版社');
   out.publishDate = extractInfoField(html, '出版时间');

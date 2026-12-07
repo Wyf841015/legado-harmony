@@ -1062,7 +1062,8 @@ export struct BookInfoPage {
 
       // 评分行（单独强调）
       Row() {
-        Text('豆瓣评分')
+        Text(this.vm.doubanMeta !== null
+          ? this.vm.doubanMeta.source + '评分' : '豆瓣评分')
           .fontSize(SMALL_FONT_SIZE)
           .fontColor(this.tertiaryColor())
           .width(64)
@@ -1105,7 +1106,8 @@ export struct BookInfoPage {
   private openDoubanUrl(): void {
     const url: string = this.vm.doubanMeta !== null ? this.vm.doubanMeta.url : '';
     if (url.length === 0) {
-      ToastHelper.short('暂无豆瓣链接');
+      ToastHelper.short(this.vm.doubanMeta !== null && this.vm.doubanMeta.source === 'Bangumi'
+        ? '暂无 Bangumi 链接' : '暂无豆瓣链接');
       return;
     }
     const ctx = getContext(this) as common.UIAbilityContext;

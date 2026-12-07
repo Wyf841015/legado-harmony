@@ -68,6 +68,7 @@ import {
 } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
 import { BookMeta, fetchBookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
+import { fetchBangumiMeta } from '../core/bookmeta/BangumiBookMeta';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
@@ -2401,7 +2402,14 @@ export class BookInfoViewModel {
     }
     this.doubanLoading = true;
     try {
-      const meta: BookMeta | null = await fetchBookMetaFull(title);
+      // 漫画在豆瓣经常没有条目/封面，优先 Bangumi；失败再退回豆瓣兜底
+      let meta: BookMeta | null = null;
+      if (this.isImageBook()) {
+        meta = await fetchBangumiMeta(title);
+      }
+      if (meta === null) {
+        meta = await fetchBookMetaFull(title);
+      }
       this.doubanMeta = meta;
       // 豆瓣兜底封面：封面为空 / 自动生成的占位图时回填（详情页显示 + 书架都受益）。
       // 已换成本地副本的书不再重下（否则每次进详情都白下一张图）。
