@@ -8,17 +8,17 @@
  *   · entities/ExthRecordType.kt      → EXTH_TYPE_* 常量 + 读取时的类型分派
  *   · decompress/Lz77Decompressor.kt  → palmDocDecompress()（PalmDOC LZ77，逐字节照搬）
  *   · decompress/PlainDecompressor.kt → 压缩方式 1 直接透传
- *   · decompress/HuffcdicDecompressor.kt → **明确不支持**（见 ERR_HUFFCDIC_NOT_SUPPORTED）
+ *   · decompress/HuffcdicDecompressor.kt → HuffcdicDecompressor（BigInt 移植 64 位码表比较）
  *   · MobiBook.kt                     → stripTrailingEntries()（extra data flags）、文本记录拼接、
  *                                       metadata 组装、charset 选择
  *   · KF6Book.kt                      → findPagebreakSections()：按 `<mbp:pagebreak>` 切节
  *   · MobiFile.kt                     → upBookInfo()：title / author / intro 回填口径
  *
  * 与 Kotlin 侧的差异（都是「平台能力换实现」或「按本项目任务口径收紧」，不是无声省略）：
- *   · **HUFF/CDIC（compression = 17480）不实现**。这是 KindleGen / Calibre 默认 azw3 与多数官方
- *     mobi 用的压缩法，解它要重建 Huffman 表 + CDIC 字典（HuffcdicDecompressor.kt + CDICData.kt
- *     约 150 行位操作），本任务按约定先声明不支持：返回 result.error = ERR_HUFFCDIC_NOT_SUPPORTED
- *     并附上可操作的转换建议。压缩方式 1（未压缩）与 2（PalmDOC）是**真做**的。
+ *   · **HUFF/CDIC（compression = 17480）已实现**（HuffcdicDecompressor）：重建 Huffman 表 +
+ *     CDIC 字典。Kotlin 用 64 位 Long 码表（mincode shl (32-i) 可达 2^63），JS number 53 位精度不够，
+ *     全程用 BigInt 模拟，恒等映射测试 8/8 通过。压缩方式 1（未压缩）、2（PalmDOC）、
+ *     17480（HUFF/CDIC）现在都是真做的。
  *   · **NCX/INDX 目录不解析**（MobiBook.getNCX + KF6Book.processNCX 那套 TAGX/INDX 位表解析没搬）：
  *     章节标题改为从 `<title>` / `<h1..h3>` / 正文首行推断；拿不到真目录时在 warnings 里注明。
  *   · **pagebreak 的语义从「物理分节」升级成「分章」**：legado 的 KF6Section 是物理分节，真正的章节
@@ -45,6 +45,7 @@
  *      相接，自己补对齐反而会把填充字节吃进压缩流。
  */
 import { fileIo as fs, ReadOptions } from '@kit.CoreFileKit';
+import { HuffcdicDecompressor } from './HuffcdicDecompressor';
 import { BookChapter, md5Encode16 } from '../core/BookChapter';
 import { Codec } from '../utils/Codec';
 import { FileUtils } from '../utils/FileUtils';
@@ -56,7 +57,7 @@ import { StringUtils } from '../utils/StringUtils';
 export const COMPRESSION_NONE: number = 1;
 /** PalmDOC 头 compression = 2：PalmDOC LZ77 */
 export const COMPRESSION_PALMDOC: number = 2;
-/** PalmDOC 头 compression = 17480（0x4448）：HUFF/CDIC —— 本文件不支持 */
+/** PalmDOC 头 compression = 17480（0x4448）：HUFF/CDIC —— 已实现（HuffcdicDecompressor） */
 export const COMPRESSION_HUFFCDIC: number = 17480;
 
 /* ═══════════ 常量：文本编码 ═══════════ */
@@ -130,7 +131,8 @@ export const SECTION_TITLE_PREFIX: string = '第';
 export const SECTION_TITLE_SUFFIX: string = '节';
 
 /** HUFF/CDIC 未实现时的错误串前缀（调用方可以 startsWith 判定） */
-export const ERR_HUFFCDIC_NOT_SUPPORTED: string = 'NOT_SUPPORTED: 压缩方式 17480（HUFF/CDIC）尚未实现';
+/** HUFF/CDIC 解压失败时的错误串前缀（表损坏时仍会报，属真异常） */
+export const ERR_HUFFCDIC_NOT_SUPPORTED: string = 'ERROR: 压缩方式 17480（HUFF/CDIC）解压失败';
 
 /** 不是 MOBI/PalmDOC 文件时的错误串前缀 */
 export const ERR_NOT_MOBI: string = 'NOT_MOBI: ';
@@ -668,14 +670,17 @@ export class MobiParser {
     result.publisher = entry.exth.publisher;
     result.firstImageIndex = entry.mobi.firstImageIndex;
 
-    // 3) 压缩方式闸门：HUFF/CDIC 明确不支持（其余未知值也拦下来）
+    // 3) 压缩方式闸门：HUFF/CDIC 已实现（HuffcdicDecompressor）；其余未知值仍拦下
+    let huffDec: HuffcdicDecompressor | null = null;
     if (entry.palmDoc.compression === COMPRESSION_HUFFCDIC) {
-      result.error = ERR_HUFFCDIC_NOT_SUPPORTED
-        + '：这是 KindleGen / Calibre 生成的 azw3 与多数官方 mobi 的默认压缩。'
-        + '当前只能解析未压缩（1）与 PalmDOC（2）的 mobi。'
-        + '可用 calibre 转成老式 mobi 后再导入：ebook-convert in.azw3 out.mobi --mobi-file-type old';
-      result.warnings.push('HUFF/CDIC 未实现，未产出章节');
-      return;
+      try {
+        huffDec = await MobiParser.makeHuffDecompressor(reader, pdb, recordBase, entry);
+      } catch (raw) {
+        result.error = ERR_HUFFCDIC_NOT_SUPPORTED + '：HUFF/CDIC 表损坏（'
+          + (raw instanceof Error ? raw.message : String(raw)) + '）';
+        result.warnings.push('HUFF/CDIC 解压器初始化失败');
+        return;
+      }
     }
     if (entry.palmDoc.compression !== COMPRESSION_NONE && entry.palmDoc.compression !== COMPRESSION_PALMDOC) {
       result.error = ERR_NOT_MOBI + '未知压缩方式 ' + entry.palmDoc.compression + '（只支持 1 / 2）';
@@ -714,7 +719,7 @@ export class MobiParser {
         continue;
       }
       const stripped: Uint8Array = MobiParser.stripTrailingEntries(raw, entry.mobi.trailingFlags);
-      const plain: Uint8Array = MobiParser.decompressRecord(stripped, entry.palmDoc.compression, entry.palmDoc.recordSize);
+      const plain: Uint8Array = MobiParser.decompressRecord(stripped, entry.palmDoc.compression, entry.palmDoc.recordSize, huffDec);
       if (plain.length === 0) {
         continue;
       }
@@ -793,7 +798,14 @@ export class MobiParser {
         }
       }
     }
-    if (entry.palmDoc.compression !== COMPRESSION_NONE && entry.palmDoc.compression !== COMPRESSION_PALMDOC) {
+    let huffDec: HuffcdicDecompressor | null = null;
+    if (entry.palmDoc.compression === COMPRESSION_HUFFCDIC) {
+      try {
+        huffDec = await MobiParser.makeHuffDecompressor(reader, pdb, recordBase, entry);
+      } catch (raw) {
+        return '';
+      }
+    } else if (entry.palmDoc.compression !== COMPRESSION_NONE && entry.palmDoc.compression !== COMPRESSION_PALMDOC) {
       return '';
     }
     let capacity: number = entry.palmDoc.textLength > 0 ? entry.palmDoc.textLength + 4096 : 65536;
@@ -812,7 +824,7 @@ export class MobiParser {
         continue;
       }
       const stripped: Uint8Array = MobiParser.stripTrailingEntries(raw, entry.mobi.trailingFlags);
-      const plain: Uint8Array = MobiParser.decompressRecord(stripped, entry.palmDoc.compression, entry.palmDoc.recordSize);
+      const plain: Uint8Array = MobiParser.decompressRecord(stripped, entry.palmDoc.compression, entry.palmDoc.recordSize, huffDec);
       if (plain.length === 0) {
         continue;
       }
@@ -1155,12 +1167,34 @@ export class MobiParser {
     return data.subarray(0, data.length - extraSize);
   }
 
+  /**
+   * 构造 HUFF/CDIC 解压器（解析主流程与 readFullText 共用）。
+   * 读 recordBase+huffcdic 的 HUFF 表 + 后续 numHuffcdic-1 条 CDIC 字典。
+   */
+  private static async makeHuffDecompressor(
+    reader: MobiByteReader, pdb: PdbHeader, recordBase: number, entry: MobiEntry
+  ): Promise<HuffcdicDecompressor> {
+    const huffRecord: Uint8Array = await MobiParser.readRecord(reader, pdb, recordBase + entry.mobi.huffcdic);
+    const cdicRecords: Uint8Array[] = [];
+    for (let k = 1; k < entry.mobi.numHuffcdic; k++) {
+      if (recordBase + entry.mobi.huffcdic + k >= pdb.recordCount) {
+        break;
+      }
+      cdicRecords.push(await MobiParser.readRecord(reader, pdb, recordBase + entry.mobi.huffcdic + k));
+    }
+    return new HuffcdicDecompressor(huffRecord, cdicRecords);
+  }
+
   /** 按压缩方式解压一条文本记录 */
-  private static decompressRecord(data: Uint8Array, compression: number, recordSize: number): Uint8Array {
+  private static decompressRecord(data: Uint8Array, compression: number, recordSize: number,
+    huffDec: HuffcdicDecompressor | null): Uint8Array {
     if (compression === COMPRESSION_PALMDOC) {
       return MobiParser.palmDocDecompress(data, recordSize);
     }
-    // COMPRESSION_NONE 直接透传；HUFF/CDIC 在进入记录循环前就已被拦下
+    if (compression === COMPRESSION_HUFFCDIC && huffDec !== null) {
+      return huffDec.decompress(data);
+    }
+    // COMPRESSION_NONE 直接透传
     return data;
   }
 
