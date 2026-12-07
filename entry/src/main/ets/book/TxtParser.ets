@@ -44,6 +44,17 @@ export const PREFACE_TITLE: string = '前言';
 /** 超长章节告警阈值（字数），任务约定 50 万 */
 export const DEFAULT_LONG_CHAPTER_THRESHOLD: number = 500000;
 
+/**
+ * P0 修复：超长章节按字节偏移拆成子章的目标大小（512KB）。
+ * 参考 legado 的 getSplitLongChapter()：10MB 单章一次读进内存会卡死/闪退，
+ * 拆成 512KB 的子章后每章只读一小段。
+ */
+export const SPLIT_CHAPTER_TARGET_BYTES: number = 512 * 1024;
+/** 只有超过这个字节数的章才拆（小于阈值不拆，避免正常长章被切碎） */
+export const SPLIT_CHAPTER_MIN_BYTES: number = 1024 * 1024;
+/** 拆章时读多少字节来找换行边界（够覆盖一个最长段落即可） */
+export const SPLIT_BOUNDARY_WINDOW: number = 4096;
+
 /** 分块读取的默认块大小：1MB（Kotlin 的 bufferSize 是 512000，这里略放大以减少 IO 次数） */
 export const DEFAULT_CHUNK_SIZE: number = 1 << 20;
 
@@ -116,6 +127,8 @@ export interface TxtParseOptions {
   dedupeSameTitle: boolean;
   /** 认定规则命中的最少匹配数（1 = 命中即用） */
   minTocMatches: number;
+  /** 是否把超长章节按字节偏移拆成子章（默认 true，防大文件卡死） */
+  splitLongChapter: boolean;
 }
 
 /** 解析结果。章节列表可直接交给 Repository 入库。 */
@@ -414,7 +427,8 @@ export class TxtParser {
       chunkSize: DEFAULT_CHUNK_SIZE,
       sampleBytes: DEFAULT_SAMPLE_BYTES,
       dedupeSameTitle: true,
-      minTocMatches: MIN_TOC_MATCHES
+      minTocMatches: MIN_TOC_MATCHES,
+      splitLongChapter: true
     };
     return options;
   }
@@ -485,6 +499,11 @@ export class TxtParser {
     }
     TxtParser.finishState(state, size);
     TxtParser.fillResult(result, state, opts);
+    // 5) 超长章拆成子章（P0：10MB 单章会卡死/闪退，参考 legado getSplitLongChapter）
+    if (opts.splitLongChapter) {
+      result.chapters = await TxtParser.splitLongChapters(
+        filePath, result.chapters, charset, opts.bookUrl, opts.bookName, result.warnings);
+    }
     return result;
   }
 
@@ -907,6 +926,84 @@ export class TxtParser {
    * 算进两个章节范围，这是「重复标题」这种脏数据下最保守的取舍，宁可多读也不丢。想关掉用
    * options.dedupeSameTitle = false。
    */
+/**
+ * P0 修复：把超长章按字节偏移拆成多个子章（对齐 legado getSplitLongChapter）。
+ *
+ * 原来「没有目录规则命中 → 全书一章」时，10MB 单章一次 readChapterContent 会把
+ * 10MB 全读成字符串再排版，直接卡死/闪退。拆成 512KB 子章后每章只读一小段。
+ *
+ * 切点对齐换行边界：在目标偏移附近读 SPLIT_BOUNDARY_WINDOW 字节，
+ * 找 >= 目标偏移的第一个换行之后的位置，避免把 UTF-8 多字节字符或一行切成两半。
+ */
+private static async splitLongChapters(
+  filePath: string,
+  chapters: BookChapter[],
+  charset: string,
+  bookUrl: string,
+  bookName: string,
+  warnings: string[]
+): Promise<BookChapter[]> {
+  const out: BookChapter[] = [];
+  const urlSeed: string = bookName.length > 0 ? bookName : bookUrl;
+  const utf16: boolean = TxtParser.isUtf16Le(charset) || TxtParser.isUtf16Be(charset);
+  for (let i = 0; i < chapters.length; i++) {
+    const ch: BookChapter = chapters[i];
+    const len: number = ch.end - ch.start;
+    if (len <= SPLIT_CHAPTER_MIN_BYTES || ch.isVolume) {
+      out.push(ch);
+      continue;
+    }
+    // 预估子章数，按目标大小均匀切
+    const count: number = Math.max(2, Math.ceil(len / SPLIT_CHAPTER_TARGET_BYTES));
+    let cursor: number = ch.start;
+    for (let part: number = 0; part < count; part++) {
+      const isLast: boolean = part === count - 1;
+      let partEnd: number = isLast ? ch.end : ch.start + Math.floor(len * (part + 1) / count);
+      if (!isLast && partEnd < ch.end) {
+        // 读切点附近找换行；窗口向前覆盖，取 >= 目标位的第一个行首
+        const winStart: number = Math.max(ch.start, partEnd - SPLIT_BOUNDARY_WINDOW / 2);
+        const winEnd: number = Math.min(ch.end, partEnd + SPLIT_BOUNDARY_WINDOW);
+        const win: Uint8Array = await TxtParser.readByteRange(filePath, winStart, winEnd);
+        const breaks: number[] = TxtParser.findLineBreaks(win, charset);
+        for (let b = 0; b < breaks.length; b++) {
+          const abs: number = winStart + breaks[b];
+          if (abs >= partEnd && abs < ch.end) {
+            partEnd = abs;
+            break;
+          }
+        }
+      }
+      if (partEnd <= cursor) {
+        partEnd = isLast ? ch.end : cursor + 1;
+      }
+      const sub: BookChapter = new BookChapter();
+      sub.title = ch.title + '（' + (part + 1) + '/' + count + '）';
+      sub.start = cursor;
+      sub.end = partEnd;
+      sub.bookUrl = bookUrl;
+      sub.baseUrl = ch.baseUrl;
+      sub.tocLevel = ch.tocLevel;
+      sub.isVolume = false;
+      sub.wordCount = StringUtils.wordCountFormat(Math.floor((partEnd - cursor) / (utf16 ? 2 : 3)));
+      sub.url = md5Encode16(urlSeed + out.length + sub.title);
+      out.push(sub);
+      cursor = partEnd;
+      if (cursor >= ch.end) {
+        break;
+      }
+    }
+    if (warnings.length < MAX_WARNINGS) {
+      warnings.push('章节「' + ch.title + '」超过 ' + SPLIT_CHAPTER_MIN_BYTES / 1024
+        + 'KB，已自动拆成 ' + count + ' 段以免阅读卡顿');
+    }
+  }
+  // 重新编号
+  for (let i = 0; i < out.length; i++) {
+    out[i].index = i;
+  }
+  return out;
+}
+
   private static fillResult(result: TxtParseResult, state: TxtParseState, options: TxtParseOptions): void {
     const kept: BookChapter[] = [];
     const keptChars: number[] = [];
@@ -1020,6 +1117,7 @@ export class TxtParser {
     base.sampleBytes = options.sampleBytes > 0 ? options.sampleBytes : DEFAULT_SAMPLE_BYTES;
     base.dedupeSameTitle = options.dedupeSameTitle;
     base.minTocMatches = options.minTocMatches > 0 ? options.minTocMatches : MIN_TOC_MATCHES;
+    base.splitLongChapter = options.splitLongChapter !== false;
     return base;
   }
 
