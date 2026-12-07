@@ -58,8 +58,17 @@ export function parseDangdangMeta(html: string, query: string): BookMeta[] {
     if (nameIdx >= 0) {
       const tm: RegExpExecArray | null = /<a[^>]+title="([^"]+)"/i.exec(b.slice(nameIdx));
       if (tm !== null) {
-        // 当把「书名：宣传语」拼在 title 里，冒号前才是书名
-        title = cleanText(tm[1]).split('：')[0].trim();
+        // 当当把「书名：宣传语 / 书名 [作者] 著 ISBN ...」都拼在 title 里，
+        // 按常见分隔符截断，只保留书名本身
+        let raw: string = cleanText(tm[1]);
+        const seps: string[] = ['：', ':', ' ', '[', '【', '（', '('];
+        for (let k = 0; k < seps.length; k++) {
+          const at: number = raw.indexOf(seps[k]);
+          if (at > 0) {
+            raw = raw.slice(0, at).trim();
+          }
+        }
+        title = raw;
       }
     }
     if (title.length === 0) {
@@ -67,7 +76,9 @@ export function parseDangdangMeta(html: string, query: string): BookMeta[] {
     }
 
     const im: RegExpExecArray | null = /<img[^>]+src=['"]([^'"]+)['"]/i.exec(b);
-    const cover: string = im === null ? '' : withScheme(im[1]);
+    const coverRaw: string = im === null ? '' : withScheme(im[1]);
+    // 当当无图时给的是相对占位图，别当成真封面
+    const cover: string = coverRaw.indexOf('url_none') >= 0 ? '' : coverRaw;
 
     // 定价用「定价」而不是现价，避免把折扣价当原价统计
     const pm: RegExpExecArray | null = /search_pre_price[^>]*>([^<]*)/i.exec(b);
