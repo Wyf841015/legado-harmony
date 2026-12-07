@@ -72,6 +72,18 @@
 > 补上 ②③ 后 `search_viewmodel_test` **221/0**，新包装机 PID `51784`，第二轮全量复验**通过**：
 > 正常扫描进度稳定爬升；关键场景「中途取消 → 3000+ 源几毫秒内密集结算」进度冲到 3717/3717、
 > 进程全程存活、无 THREAD_BLOCK（见 VERIFY §9.7）。提交 `f5b96d8`。
+>
+> **12-07 增量（Windows，版本 1.0.5）**：两块改动，均已装机复验。
+> ① **书源导入**：解析器支持紧凑型 JSON（单行压缩 / 一行一条 JSONL / `{...}{...}` 拼接 /
+> 注释与尾逗号 / BOM 零宽）；本地导入改为**只记选择、不写输入框**，弹窗显示解码后的**完整路径**，
+> 并修掉「要选两次文件才生效」（根因是程序化写 TextArea 触发 onChange 把 pickedSourceUri 清掉）。
+> 见 VERIFY §10；`source_import_compact_test` 31/0。
+> ② **搜索**：并发按设备能力自适应（`deviceInfo.performanceClass` HIGH/MEDIUM/LOW → 12/8/4，
+> 2in1/平板/手表等再修正，夹在 [3,24]，真机探测 HIGH+phone → 12，见 `SearchCapacity`）；
+> 启动卡顿用「搜索专用 DB 投影（只解析 ruleSearch，省 5/6 JSON.parse）+ 分片让出」解决，
+> 点热词后 **300ms 内已渲染搜索中界面**；结果按相关度排序（完全匹配 > 前缀 > 包含 > 子序列 >
+> 作者命中，同分来源多优先）。见 VERIFY §11；`search_viewmodel_test` 241/0、
+> `search_capacity_test` 14/0。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 

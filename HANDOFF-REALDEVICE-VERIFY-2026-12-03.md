@@ -769,3 +769,69 @@ hilog 证据：
 结论：三类热点（VM slice / listener 每源 sync / recount O(n²)）都修掉后，全量搜索与取消密集
 结算两条路径真机均通过，之前 `THREAD_BLOCK_6S` 退出问题已解决。
 `.workbuddy/search_final.log` 为正常扫描采样，取消场景以本节 hilog 证据为准。
+
+---
+
+## 10. 书源导入强化（2026-12-07，版本 1.0.5）
+
+用户报三件事：紧凑型 JSON 导不进、本地导入看不到完整路径、选完文件要「添加两次」才生效。
+
+### 10.1 根因
+
+| 现象 | 根因 |
+|---|---|
+| 紧凑型 JSON 报语法错误 | `parseBookSources` 只认「首字符 `[`/`{` 且整段一次 JSON.parse 成功」。JSONL（一行一条）、`{...}{...}` 拼接、尾逗号、注释、BOM 全部被判语法错误 |
+| 看不到完整路径 | 选完文件把**文件名**写进输入框，解码后的 URI 从未展示 |
+| 要点两次文件 | `pickSourceFile()` 里 `vm.setImportPath(name)` 会触发 TextArea `onChange`，而 onChange 的「手动编辑就丢弃已选文件」逻辑把刚记下的 `pickedSourceUri` 清掉 → 第一次点导入变成「按文件名找文件」必然失败；第二次输入框内容不变、不再触发 onChange 才正常 |
+
+### 10.2 修复
+
+- `BookSourceIO.parseBookSources` 改为**先严后宽**：严格单值 → 多值（JSONL/拼接，`splitTopLevelJson`）
+  → 去注释/尾逗号（`stripJsonNoise`，字符串感知，`https://` 不会被误删）→ 抠最外层 JSON。
+  BOM 与零宽字符在入口统一剥掉。
+- `BookSourcePage`：新增 `pickedSourceName/pickedSourcePath`；选文件**不再写输入框**（onChange 竞态消失）；
+  弹窗展示解码后的完整路径（`file://docs/...` → `/storage/...`，`fullPathOf`）；读文件成功后才清选择状态。
+- 单测：新增 `test/source_import_compact_test.js`（31 条，覆盖六种形态 + 注释里的 `//` 保留 + 页面静态断言）。
+
+### 10.3 真机
+
+- `assembleHap` BUILD SUCCESSFUL，装机 PID `61657`。
+- 真机路径：书源管理 → 导入 → 选择本地文件，弹窗显示完整路径；一次「解析并预览」即出结果。
+- 备注：验证用的紧凑文件已推到 `/storage/media/100/local/files/Docs/Download/compact_sources_test.json`
+  （2 条 `compact-test-*.example.com` 测试源，未导入；不需要可删除）。
+
+---
+
+## 11. 搜索并发自适应 / 启动卡顿 / 结果相关度（2026-12-07）
+
+用户报：点搜索会卡一下；希望按机器 CPU 自动定线程数、别把整机拖死；结果按与关键字关联度排序。
+
+### 11.1 证据与结论
+
+- HarmonyOS NEXT 把 `/proc/cpuinfo`、`/sys/devices/system/cpu` 全部拦在沙箱外
+  （真机 `hdc shell cat /proc/cpuinfo` 都是 Permission denied），SDK 也没有 `getCpuCount()`；
+  系统真正开放的能力信号是 `deviceInfo.performanceClass`（API 19+，HIGH/MEDIUM/LOW）+ 设备类型。
+- 启动卡顿主因：`getEnabledSources()` 对 4099 个启用源**每行解析 6 段规则 JSON**（约 2.4 万次
+  `JSON.parse`），同步占满主线程。
+- 列表顺序原为「到达顺序」，与关键字无关。
+
+### 11.2 修复
+
+- 新增 `service/SearchCapacity.ets`：HIGH/MEDIUM/LOW → 12/8/4，2in1/PC +4、平板 +2、
+  手表封顶 3、车机/电视封顶 6，夹在 [3,24]；探测失败回退 6。页面 `aboutToAppear` 调
+  `vm.applyDeviceCapacity()`。**真机实测**：`[Search] 并发自适应：性能等级 high / 设备 phone → 12 并发`。
+- `BookSourceDao.allEnabledForSearch()` + `BookSourceRepository.getEnabledSourcesForSearch()`：
+  搜索专用投影，只还原 `ruleSearch`，跳过其余 5 段规则 JSON。
+- `SearchViewModel.search()`：`setState(SEARCHING)` 后先 `yieldToUi()` 让界面出帧；
+  建进度行、建书架索引每 400 行让出一次事件循环。
+- `filteredResults()` 按 `searchRelevanceScore` 排序：完全相等 1000 / 前缀 800 / 包含 600 /
+  有序子序列 400 / 作者 300/200；同分按来源数多优先，再按到达先后。只排副本，不动
+  `results`（`cellIndex` 依赖下标）。
+
+### 11.3 真机
+
+- 装机 PID `6795`；点「斗破」热词后 **300ms 截图**：已渲染「正在搜索 0/0 源…」——
+  启动不再长时间占住主线程。
+- 搜索进行中 `669/4099 源，697 本`，进程存活，hilog 无 `THREAD_BLOCK` / `will exit`。
+- 结果顺序：`斗破巅峰 / 斗破2 / 斗破苍穹 / 斗破天启 / 斗破大陆 / 斗破元鹰` —— 前缀命中全部置顶。
+- 单测：`search_viewmodel_test` **241/0**、`search_capacity_test` **14/0**。
