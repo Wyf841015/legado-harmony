@@ -935,7 +935,7 @@ export class TxtParser {
  * 切点对齐换行边界：在目标偏移附近读 SPLIT_BOUNDARY_WINDOW 字节，
  * 找 >= 目标偏移的第一个换行之后的位置，避免把 UTF-8 多字节字符或一行切成两半。
  */
-private static async splitLongChapters(
+static async splitLongChapters(
   filePath: string,
   chapters: BookChapter[],
   charset: string,

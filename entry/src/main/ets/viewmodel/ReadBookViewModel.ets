@@ -49,6 +49,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
+import { TxtParser, SPLIT_CHAPTER_MIN_BYTES } from '../book/TxtParser';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, DEFAULT_USER_AGENT } from '../net/HttpClient';
@@ -712,6 +713,26 @@ export class ReadBookViewModel {
         }
       }
       this.mark('5:chapters=' + list.length);
+      // P0 兜底：DB 里是旧目录（新版拆章前的「全文」单章）时，打开仍会把
+      // 10MB 一次读进内存闪退。这里按字节区间即时拆一次，不入库只用于本次阅读。
+      if (book.isLocal() && book.bookUrl.length > 0 && list.length > 0) {
+        try {
+          const oversized: boolean = list.some((c: BookChapter): boolean =>
+            !c.isVolume && c.end - c.start > SPLIT_CHAPTER_MIN_BYTES);
+          if (oversized) {
+            const charset: string = book.charset.length > 0 ? book.charset : 'utf-8';
+            const tmpWarnings: string[] = [];
+            const split: BookChapter[] = await TxtParser.splitLongChapters(
+              book.bookUrl, list, charset, book.bookUrl, book.name, tmpWarnings);
+            if (split.length > list.length) {
+              this.mark('5b:split-toc ' + list.length + '->' + split.length);
+              list = split;
+            }
+          }
+        } catch (e) {
+          this.mark('5b:split-skip ' + reasonOf(e));
+        }
+      }
       // SPA 目录自愈：网络书的章节 URL 全等于书 URL（详情页）时，说明目录解析
       // 时静态 HTML 的章节容器为空、href 兜底成 pageUrl。用 ArkWeb 渲染后重拉。
       if (!book.isLocal() && list.length > 0 &&

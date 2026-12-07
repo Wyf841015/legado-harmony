@@ -23,6 +23,11 @@ if (!fs.existsSync(p)) {
 const size = fs.statSync(p).size;
 const count = Math.max(2, Math.ceil(size / TARGET));
 
+console.log('== 0. 文件结构（正常小说 20 章，非畸形重复标题） ==');
+const text = fs.readFileSync(p, 'utf8');
+const titleMatches = text.match(/^第\d+章 /gm) || [];
+ok('20 个章节标题', titleMatches.length === 20);
+
 console.log('== 1. 拆章触发条件 ==');
 ok('10MB 文件超过 1MB 阈值', size > MIN);
 ok('拆成 20 个子章', count === 20);
