@@ -430,6 +430,202 @@ function emptyParseResult(): BookSourceParseResult {
   return r;
 }
 
+/**
+ * 去不可见前缀：BOM（U+FEFF）、零宽空格/连接符（U+200B~U+200D、U+2060）。
+ *
+ * 有些编辑器（Windows 记事本存 UTF-8 BOM、网页复制）会在文件头或行首带这些字符，
+ * JSON.parse 一律报「Unexpected token」——用户看着文件没问题，实际第一个字符就不是 `[`。
+ */
+function stripInvisible(text: string): string {
+  let src: string = text;
+  while (src.length > 0) {
+    const c: number = src.charCodeAt(0);
+    if (c === 0xFEFF || c === 0x200B || c === 0x200C || c === 0x200D || c === 0x2060) {
+      src = src.substring(1);
+      continue;
+    }
+    break;
+  }
+  return src.replace(/\uFEFF/g, '');
+}
+
+/**
+ * 宽松清洗：去掉注释与尾逗号（**字符串内部不动**）。
+ *
+ * 只作为「严格解析失败」后的兜底，正常 JSON 不会被它改写 —— 书源里到处是
+ * `https://`，粗暴地按 `//` 切会把 URL 全毁掉，所以这里逐字符扫描并跟踪字符串状态。
+ * 尾逗号（`{...,}` / `[...,]`）是手改 JSON 最常见的错，JS 认、JSON.parse 不认。
+ */
+export function stripJsonNoise(text: string): string {
+  const out: string[] = [];
+  let i: number = 0;
+  let inStr: boolean = false;
+  let escaped: boolean = false;
+  while (i < text.length) {
+    const ch: string = text.charAt(i);
+    if (inStr) {
+      out.push(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out.push(ch);
+      i++;
+      continue;
+    }
+    if (ch === '/' && i + 1 < text.length) {
+      const next: string = text.charAt(i + 1);
+      if (next === '/') {
+        i += 2;
+        while (i < text.length && text.charAt(i) !== '\n') {
+          i++;
+        }
+        continue;
+      }
+      if (next === '*') {
+        i += 2;
+        while (i + 1 < text.length
+          && !(text.charAt(i) === '*' && text.charAt(i + 1) === '/')) {
+          i++;
+        }
+        i += 2;
+        continue;
+      }
+    }
+    if (ch === ',') {
+      // 尾逗号：逗号后只跟空白就到 } 或 ] —— 丢掉逗号
+      let j: number = i + 1;
+      while (j < text.length) {
+        const c: string = text.charAt(j);
+        if (c === ' ' || c === '\t' || c === '\r' || c === '\n') {
+          j++;
+          continue;
+        }
+        break;
+      }
+      if (j < text.length && (text.charAt(j) === '}' || text.charAt(j) === ']')) {
+        i++;
+        continue;
+      }
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join('');
+}
+
+/**
+ * 把一段文本里**并列的多个顶层 JSON 值**切开（字符串内部的括号不算）。
+ *
+ * 覆盖两种真实分发格式：
+ *   · JSON Lines：一行一条 `{...}\n{...}\n{...}`
+ *   · 紧凑拼接：`{...}{...}` 或 `[...][...]`（中间连逗号都没有）
+ * 返回按顺序切出的原文片段；一个完整值都切不出来时返回空数组。
+ */
+export function splitTopLevelJson(text: string): string[] {
+  const parts: string[] = [];
+  let depth: number = 0;
+  let start: number = -1;
+  let inStr: boolean = false;
+  let escaped: boolean = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch: string = text.charAt(i);
+    if (inStr) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      if (depth === 0) {
+        start = i;
+      }
+      depth++;
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && start >= 0) {
+          parts.push(text.substring(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+  }
+  return parts;
+}
+
+/** 严格解析：单个 JSON 值（数组或对象）；不是这两种形态返回 null */
+function parseSingleValue(src: string): ESObject[] | null {
+  const first: string = src.charAt(0);
+  if (first === '[') {
+    return JsonUtils.parseArray(src);
+  }
+  if (first === '{') {
+    const obj = JsonUtils.parseObject(src);
+    if (obj === null) {
+      return null;
+    }
+    const wrapped: ESObject[] | null = findWrapperArray(obj);
+    const out: ESObject[] = [];
+    if (wrapped !== null) {
+      for (let i = 0; i < wrapped.length; i++) {
+        out.push(wrapped[i]);
+      }
+      return out;
+    }
+    out.push(obj as ESObject);
+    return out;
+  }
+  return null;
+}
+
+/** 多值解析：JSON Lines / 拼接对象 / 拼接数组；数组片段会被摊平 */
+function parseMultiValue(src: string): ESObject[] | null {
+  const chunks: string[] = splitTopLevelJson(src);
+  if (chunks.length === 0) {
+    return null;
+  }
+  const out: ESObject[] = [];
+  let okCount: number = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const value: ESObject = JsonUtils.parseValue(chunks[i]);
+    if (value === null) {
+      continue;
+    }
+    if (Array.isArray(value)) {
+      const arr: ESObject[] = value as ESObject[];
+      for (let j = 0; j < arr.length; j++) {
+        out.push(arr[j]);
+      }
+      okCount++;
+      continue;
+    }
+    if (JsonUtils.isPlainObject(value)) {
+      out.push(value);
+      okCount++;
+    }
+  }
+  return okCount > 0 ? out : null;
+}
+
 /** 从顶层对象里找「装着书源的数组」字段（兼容 {bookSources:[...]} / {data:[...]} 这类包装） */
 function findWrapperArray(obj: Record<string, ESObject>): ESObject[] | null {
   const names: string[] = ['bookSources', 'bookSource', 'sources', 'data', 'list'];
@@ -452,55 +648,64 @@ function findWrapperArray(obj: Record<string, ESObject>): ESObject[] | null {
 /**
  * 解析书源 JSON 文本。
  *
- * 支持四种输入形态：
+ * 支持这些输入形态：
  *   1. 裸数组                 `[{...}, {...}]`            ← legado bookSource.json
  *   2. 单个书源对象           `{...}`
  *   3. 包装对象 + 数组字段     `{"bookSources": [...]}` / `{"data": "[{...}]"}`
  *   4. 带 version 的导出文件   `{"version": 1, "bookSources": [...]}`（见 exportSourcesFileJson）
+ *   5. **紧凑型**（本次补）：
+ *      · 单行压缩 JSON（任意空白位置都能缺）
+ *      · JSON Lines —— 一行一条 `{...}`，没有外层数组
+ *      · 直接拼接 —— `{...}{...}` / `[...][...]`
+ *      · 带注释 / 尾逗号的手改文件（字符串内的 `//` 不会被误删）
+ *      · 文件头带 BOM / 零宽字符
  *
  * 容错：任意一条坏数据只进 failures，不影响其他条目（对应需求「单个书源解析失败不影响其他」）。
  */
 export function parseBookSources(text: string): BookSourceParseResult {
   const result = emptyParseResult();
-  let src: string = text;
-  if (src.length > 0 && src.charCodeAt(0) === 0xFEFF) {
-    src = src.substring(1);
-  }
-  src = src.trim();
+  const src: string = stripInvisible(text === null || text === undefined ? '' : text).trim();
   if (src.length === 0) {
     const f: BookSourceParseFailure = { index: 0, name: '', message: '内容为空，没有可导入的书源' };
     result.failures.push(f);
     return result;
   }
 
-  let items: ESObject[] = [];
-  const first: string = src.charAt(0);
-  if (first === '[') {
-    const arr: ESObject[] | null = JsonUtils.parseArray(src);
-    if (arr === null) {
-      const f: BookSourceParseFailure = { index: 0, name: '', message: 'JSON 数组语法错误，无法解析' };
-      result.failures.push(f);
-      return result;
+  // 依次尝试，先严后宽：
+  //   ① 严格单值（裸数组 / 单对象 / 包装对象）
+  //   ② 多值（JSON Lines / 拼接）
+  //   ③ 去注释/尾逗号后再来一遍 ①②
+  let items: ESObject[] | null = parseSingleValue(src);
+  if (items === null) {
+    items = parseMultiValue(src);
+  }
+  if (items === null) {
+    const cleaned: string = stripJsonNoise(src).trim();
+    if (cleaned.length > 0 && cleaned !== src) {
+      items = parseSingleValue(cleaned);
+      if (items === null) {
+        items = parseMultiValue(cleaned);
+      }
     }
-    items = arr;
-  } else if (first === '{') {
-    const obj = JsonUtils.parseObject(src);
-    if (obj === null) {
-      const f: BookSourceParseFailure = { index: 0, name: '', message: 'JSON 对象语法错误，无法解析' };
-      result.failures.push(f);
-      return result;
+  }
+  if (items === null) {
+    // 文件前面带说明文字 / 包在代码块里：抠最外层 JSON 再试一次
+    const payload: string = extractJsonPayload(src);
+    if (payload.length > 0 && payload !== src) {
+      items = parseSingleValue(payload);
+      if (items === null) {
+        items = parseMultiValue(payload);
+      }
     }
-    const wrapped: ESObject[] | null = findWrapperArray(obj);
-    if (wrapped !== null) {
-      items = wrapped;
-    } else {
-      items.push(obj as ESObject);
-    }
-  } else {
-    const f: BookSourceParseFailure = {
-      index: 0, name: '', message: '既不是 JSON 数组也不是 JSON 对象，无法识别为书源文件'
-    };
-    result.failures.push(f);
+  }
+  if (items === null) {
+    const first: string = src.charAt(0);
+    const message: string = first === '['
+      ? 'JSON 数组语法错误，无法解析（支持紧凑格式/多行 JSON）'
+      : first === '{'
+        ? 'JSON 对象语法错误，无法解析（支持紧凑格式/多行 JSON）'
+        : '既不是 JSON 数组也不是 JSON 对象，无法识别为书源文件';
+    result.failures.push({ index: 0, name: '', message: message });
     return result;
   }
 

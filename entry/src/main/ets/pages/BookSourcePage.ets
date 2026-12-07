@@ -137,6 +137,30 @@ function tryRepository(): BookSourceRepository | null {
   }
 }
 
+/**
+ * picker 返回的 URI → 用户在文件管理器里看到的完整路径。
+ *
+ * 系统文件选择器给的是 `file://docs/storage/Users/currentUser/Download/x.json`
+ * 这类 URI（百分号编码），直接展示会有 `file://docs` 前缀和一串 `%E4%B8%AD`。
+ * `docs/` 段映射回 `/storage/…`，再做一次解码；解码失败就退回原串。
+ */
+function fullPathOf(uri: string): string {
+  let p: string = uri.trim();
+  if (p.startsWith('file://')) {
+    p = p.substring('file://'.length);
+  } else if (p.startsWith('docs://')) {
+    p = p.substring('docs://'.length);
+  }
+  if (p.startsWith('docs/')) {
+    p = '/' + p.substring('docs/'.length);
+  }
+  try {
+    return decodeURIComponent(p);
+  } catch (e) {
+    return p;
+  }
+}
+
 /** 异步动作的统一 catch（页面只负责提示，不吞错） */
 function reasonOf(raw: ESObject): string {
   const err = raw as Error;
@@ -156,8 +180,17 @@ struct BookSourcePage {
   /** 拖拽排序的源行 URL（同页传递，不走 UnifiedData；仅手动顺序模式可用） */
   private dragSourceUrl: string = '';
   @State private importDetailExpanded: boolean = false;
-  /** 选中的本地书源文件 URI（有值时导入走文件读取，不进输入框） */
+  /**
+   * 选中的本地书源文件 URI（有值时导入走文件读取，不进输入框）。
+   *
+   * 只由 pickSourceFile / 用户手动编辑输入框两条路径改动 —— 程序化改输入框已经
+   * 在下面被彻底移除（那是「要点两次才生效」的根因，见 pickSourceFile 注释）。
+   */
   @State private pickedSourceUri: string = '';
+  /** 已选文件名（展示用） */
+  @State private pickedSourceName: string = '';
+  /** 已选文件完整路径（展示用，解码后的可读路径） */
+  @State private pickedSourcePath: string = '';
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
   /** SegmentedControl 的下标（@Link 双向绑定，变化时同步给 VM） */
@@ -675,7 +708,7 @@ struct BookSourcePage {
     if (decision.supported && decision.intent.kind === KIND_BOOK_SOURCE) {
       // JSON 直接给原文；URL 给解析出的地址（scheme 里的 src 已解码）
       this.vm.importPath = decision.action === ACTION_IMPORT_JSON ? outcome.text : decision.intent.srcUrl;
-      this.pickedSourceUri = '';
+      this.clearPickedFile();
       this.vm.openImportPanel();
       ToastHelper.short(decision.hint);
       return;
@@ -771,12 +804,28 @@ struct BookSourcePage {
 
   /* ── 导入 / 导出 ── */
 
+  /** 清掉「已选本地文件」状态（用户手动编辑输入框 / 取消弹窗时调用） */
+  private clearPickedFile(): void {
+    this.pickedSourceUri = '';
+    this.pickedSourceName = '';
+    this.pickedSourcePath = '';
+  }
+
   /**
-   * 选本地书源文件并导入。
+   * 选本地书源文件（只记录选择，不立刻读内容）。
    *
-   * 直接把文件内容读出来塞进 importPath（裸 JSON 会走 importBookSourcesFromInput
-   * 的 JSON 分支），比把 file:// URI 交给 FileUtils 更稳 —— picker 给的是
-   * docs:// 形态的 URI，走文件存在性判断不一定通。
+   * ## 为什么不再往输入框里写文件名（用户报「要加两次文件才生效」的根因）
+   *
+   * 旧实现选完文件会 `vm.setImportPath(name)`，这个写入会触发 TextArea 的
+   * `onChange`；而 onChange 里「用户手动改了输入框 → 丢弃已选文件」的逻辑
+   * 会把刚记下的 pickedSourceUri 清掉。于是第一次点「解析并预览」实际走的是
+   * 「按路径导入 `xxx.json`」——那只是个文件名，必然「文件不存在」。
+   * 第二次选同一个文件时输入框内容没变化、不再触发 onChange，才恢复正常。
+   *
+   * 现在：选文件**只**更新 pickedSourceUri/名称/完整路径，输入框一个字都不写，
+   * 程序化写入引发的 onChange 也随之消失；只有用户真的动手输入才会丢弃已选文件。
+   *
+   * 内容读取推迟到「解析并预览」那一步（书源库可能几 MB，不能塞进输入框）。
    */
   private async pickSourceFile(): Promise<void> {
     try {
@@ -790,48 +839,61 @@ struct BookSourcePage {
         return;
       }
       const uri: string = selected[0];
-      // 只记 URI，不在这里读内容 —— 书源库可能有几 MB（实测 9.6MB / 1735 条），
-      // 读出来塞进 importPath 会被 TextArea 截断，随后 JSON.parse 报错。
-      // 读取推迟到「导入」那一步，直接交给解析器。
+      const fullPath: string = fullPathOf(uri);
+      const slash: number = fullPath.lastIndexOf('/');
+      const name: string = slash >= 0 ? fullPath.substring(slash + 1) : fullPath;
       this.pickedSourceUri = uri;
-      const slash: number = uri.lastIndexOf('/');
-      const rawName: string = slash >= 0 ? uri.substring(slash + 1) : uri;
-      let name: string = rawName;
-      try {
-        name = decodeURIComponent(rawName);
-      } catch (e) {
-        name = rawName;
-      }
-      // 文件名要显示出来 —— 之前清空输入框，选完文件看着像什么都没选
-      this.vm.setImportPath(name);
-      ToastHelper.short(`已选择 ${name}，点「导入」开始`);
-      console.info('[BookSource] 已选择本地书源文件: ' + name);
+      this.pickedSourceName = name;
+      this.pickedSourcePath = fullPath;
+      ToastHelper.short(`已选择 ${name}，点「解析并预览」`);
+      console.info('[BookSource] 已选择本地书源文件: ' + fullPath);
     } catch (raw) {
       ToastHelper.short('选择文件失败：' + `${raw}`);
       console.warn('[BookSource] 选择文件失败: ' + `${raw}`);
     }
   }
 
+  /**
+   * 读已选本地文件的内容；失败时提示并返回空串。
+   *
+   * 读成功就清掉「已选文件」状态 —— 后续「确认导入」用的是预览里已解析好的
+   * 书源对象，不再需要 URI；同时避免用户关掉弹窗后再次打开还带着旧文件。
+   */
+  private readPickedFileText(): string {
+    if (this.pickedSourceUri.length === 0) {
+      return '';
+    }
+    let text: string = '';
+    try {
+      const file = fs.openSync(this.pickedSourceUri, fs.OpenMode.READ_ONLY);
+      try {
+        const stat = fs.statSync(file.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(file.fd, buf);
+        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch (raw) {
+      ToastHelper.short('读取文件失败：' + `${raw}`);
+      console.warn('[BookSource] 读取文件失败: ' + `${raw}`);
+      return '';
+    }
+    this.clearPickedFile();
+    return text;
+  }
+
   /** 第一步：解析输入并生成逐条勾选预览（不写库） */
   private prepareImport(): void {
     let input: string = this.vm.importPath;
     if (this.pickedSourceUri.length > 0) {
-      try {
-        const file = fs.openSync(this.pickedSourceUri, fs.OpenMode.READ_ONLY);
-        try {
-          const stat = fs.statSync(file.fd);
-          const buf: ArrayBuffer = new ArrayBuffer(stat.size);
-          const readLen: number = fs.readSync(file.fd, buf);
-          const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
-          input = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
-        } finally {
-          fs.closeSync(file);
-        }
-      } catch (raw) {
-        ToastHelper.short('读取文件失败：' + `${raw}`);
+      const text: string = this.readPickedFileText();
+      if (text.length === 0) {
         return;
       }
-      this.pickedSourceUri = '';
+      input = text;
+      console.info('[BookSource] 从文件预览 chars=' + text.length);
     }
     this.vm.prepareImportPreview(input, false).then((count: number): void => {
       if (count === 0 && this.vm.importSummaryText.length > 0) {
@@ -856,26 +918,12 @@ struct BookSourcePage {
     let task: Promise<SourceImportOutcome>;
     if (this.pickedSourceUri.length > 0) {
       // 选中了本地文件：读内容直接喂解析器（不经过输入框，避免大文件被截断）
-      let text: string = '';
-      try {
-        const file = fs.openSync(this.pickedSourceUri, fs.OpenMode.READ_ONLY);
-        try {
-          const stat = fs.statSync(file.fd);
-          const buf: ArrayBuffer = new ArrayBuffer(stat.size);
-          const readLen: number = fs.readSync(file.fd, buf);
-          const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
-          text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
-        } finally {
-          fs.closeSync(file);
-        }
-      } catch (raw) {
-        ToastHelper.short('读取文件失败：' + `${raw}`);
-        console.warn('[BookSource] 读取文件失败: ' + `${raw}`);
+      const text: string = this.readPickedFileText();
+      if (text.length === 0) {
         return;
       }
       console.info('[BookSource] 从文件导入 chars=' + text.length);
       task = this.vm.importFromText(text, mode);
-      this.pickedSourceUri = '';
     } else {
       task = this.vm.importFromFile(this.vm.importPath, mode);
     }
@@ -1040,7 +1088,7 @@ struct BookSourcePage {
           {
             value: '导入',
             action: () => {
-              this.pickedSourceUri = '';
+              this.clearPickedFile();
               this.vm.openImportPanel();
             }
           },
@@ -2181,15 +2229,16 @@ struct BookSourcePage {
           .placeholderColor(this.secondaryTextColor())
           .borderRadius(MD3_RADIUS_MEDIUM)
           .onChange((value: string) => {
-            // 手改了输入框就不再按「已选文件」处理，否则导入的还是旧文件内容
+            // 只有**用户真的动手输入**才丢弃已选文件：页面自己不再程序化改输入框，
+            // 所以这里不会再把刚选好的文件误清掉（「点两次才生效」的根因）。
             if (this.pickedSourceUri.length > 0) {
-              this.pickedSourceUri = '';
+              this.clearPickedFile();
             }
             this.vm.setImportPath(value);
           })
 
         // 本地文件选择：手机上粘贴大段 JSON 不现实，走系统文件选择器直接读
-        Button('选择本地文件')
+        Button(this.pickedSourcePath.length > 0 ? '重新选择本地文件' : '选择本地文件')
           .fontSize(ROW_META_FONT_SIZE)
           .height(MD3_TOUCH_TARGET_MIN)
           .width('100%')
@@ -2200,6 +2249,40 @@ struct BookSourcePage {
           .onClick(() => {
             this.pickSourceFile();
           })
+
+        // 已选文件：显示**完整路径**（解码后），并说明它优先于上面的输入框
+        if (this.pickedSourcePath.length > 0) {
+          Column() {
+            Row() {
+              Text('已选文件（导入时优先使用）')
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.colors.primary)
+                .layoutWeight(1)
+              Text('清除')
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .onClick(() => {
+                  this.clearPickedFile();
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Text(this.pickedSourcePath)
+              .fontSize(CHIP_FONT_SIZE)
+              .fontColor(this.colors.onSurface)
+              .width('100%')
+              .margin({ top: 4 })
+              .copyOption(CopyOptions.LocalDevice)
+          }
+          .width('100%')
+          .padding(8)
+          .margin({ top: 8 })
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .borderRadius(CHIP_RADIUS)
+          .alignItems(HorizontalAlign.Start)
+        }
 
         Text('同源处理方式')
           .fontSize(ROW_META_FONT_SIZE)
@@ -2215,7 +2298,8 @@ struct BookSourcePage {
         .width('100%')
 
         Text(this.vm.importSummaryText.length > 0 ? this.vm.importSummaryText
-          : '支持书源 URL、粘贴 JSON 文本、legado bookSource.json（裸数组/单对象/带 version 包装）')
+          : '支持书源 URL、JSON 文本、legado bookSource.json（裸数组/单对象/带 version 包装/'
+            + '紧凑单行/一行一条/带注释与尾逗号）')
           .fontSize(CHIP_FONT_SIZE)
           .fontColor(this.vm.importSummaryText.length > 0 ? this.colors.onSurface
             : this.secondaryTextColor())
@@ -2339,6 +2423,8 @@ struct BookSourcePage {
             .backgroundColor(this.pressedColor(this.colors.primary))
             .borderRadius(MD3_RADIUS_MEDIUM)
             .onClick(() => {
+              // 关掉弹窗就把「已选文件」一并丢掉：下次打开不该带着上一次的文件
+              this.clearPickedFile();
               this.vm.closeImportPanel();
             })
           Text(this.vm.importBusy ? '处理中…'
