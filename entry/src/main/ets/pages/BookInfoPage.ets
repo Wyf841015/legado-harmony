@@ -1043,11 +1043,11 @@ export struct BookInfoPage {
   doubanBlock() {
     Column({ space: 4 }) {
       Row() {
-        Text('豆瓣资料')
+        Text((this.vm.doubanMeta !== null ? this.vm.doubanMeta.source : '豆瓣') + '资料')
           .fontSize(SECTION_TITLE_FONT_SIZE)
           .fontColor(this.colors.onSurface)
         Blank()
-        Text('在豆瓣查看 ›')
+        Text('在' + (this.vm.doubanMeta !== null ? this.vm.doubanMeta.source : '豆瓣') + '查看 ›')
           .fontSize(SMALL_FONT_SIZE)
           .fontColor(this.colors.primary)
           .height(MD3_TOUCH_TARGET_MIN)
@@ -1084,15 +1084,23 @@ export struct BookInfoPage {
       .height(32)
       .alignItems(VerticalAlign.Center)
 
+      // 只显示本次实际取数网站提供的字段：
+      //   豆瓣   → 作者/出版社/出版时间/ISBN/装帧/定价/丛书/原作名
+      //   Bangumi→ 作者/出版社/出版时间/定价/原作名（无 ISBN/装帧/丛书）
+      //   当当   → 作者/出版社/出版时间/定价（搜索页就这些）
       if (this.vm.doubanMeta !== null) {
         this.doubanRow('作者', this.vm.doubanMeta.author);
         this.doubanRow('出版社', this.vm.doubanMeta.publisher);
         this.doubanRow('出版时间', this.vm.doubanMeta.publishDate);
-        this.doubanRow('ISBN', this.vm.doubanMeta.isbn);
-        this.doubanRow('装帧', this.vm.doubanMeta.binding);
         this.doubanRow('定价', this.vm.doubanMeta.price);
-        this.doubanRow('丛书', this.vm.doubanMeta.series);
-        this.doubanRow('原作名', this.vm.doubanMeta.originalTitle);
+        if (this.vm.doubanMeta.source === '豆瓣') {
+          this.doubanRow('ISBN', this.vm.doubanMeta.isbn);
+          this.doubanRow('装帧', this.vm.doubanMeta.binding);
+          this.doubanRow('丛书', this.vm.doubanMeta.series);
+        }
+        if (this.vm.doubanMeta.source !== '当当') {
+          this.doubanRow('原作名', this.vm.doubanMeta.originalTitle);
+        }
       }
     }
     .width('100%')
