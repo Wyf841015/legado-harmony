@@ -55,6 +55,12 @@ import { HIcon } from '../ui/HarmonyIcon';
  * Image.onComplete 的回调参数（SDK 里是内联匿名类型，ArkTS 严格模式必须显式声明）。
  * 只用到 width/height —— 图片的**原始像素**尺寸，用来算宽高比。
  */
+/** 图片解码尺寸（sourceSize 用，ArkTS 要求显式类型） */
+interface ImageDecodeSize {
+  width: number;
+  height: number;
+}
+
 interface ImageLoadEvent {
   width: number;
   height: number;
@@ -618,6 +624,39 @@ struct MangaReaderPage {
     return Math.max(this.listW, this.listH * ratio);
   }
 
+  /**
+   * 按**当前这页实际显示多大**算解码尺寸，不再写死。
+   *
+   * 之前固定 4096 的问题：小图被无谓放大解码（浪费内存），超宽页又被限制
+   * 在 4096 导致横向滚动时模糊。现在：
+   *   · 普通页 → 解码到视口宽度（竖屏时就是屏宽），高度按图片比例
+   *   · 超宽页 → 解码到横向滚动后的真实显示宽度（listH × 宽高比）
+   *   · 只在超过纹理上限时才钳到上限（这是硬件约束，不是裁切）
+   */
+  private decodeSizeOf(index: number): ImageDecodeSize {
+    const ratio: number = this.ratioOf(index);
+    const out: ImageDecodeSize = { width: MAX_DECODE_SIDE, height: MAX_DECODE_SIDE };
+    if (this.listW <= 0 || this.listH <= 0) {
+      return out;
+    }
+    if (this.isWidePage(index)) {
+      // 按高度撑满后的显示宽度就是需要解码的宽度
+      out.width = Math.max(1, Math.min(MAX_DECODE_SIDE, Math.round(this.wideWidth(index))));
+      out.height = Math.max(1, Math.min(MAX_DECODE_SIDE, Math.round(this.listH)));
+      return out;
+    }
+    const w: number = Math.max(1, Math.min(MAX_DECODE_SIDE, Math.round(this.listW)));
+    if (ratio > 0) {
+      out.width = w;
+      out.height = Math.max(1, Math.min(MAX_DECODE_SIDE, Math.round(w / ratio)));
+    } else {
+      // 比例未知（图片还没加载完）→ 按视口高度给，首次加载后 onComplete 会重算
+      out.width = w;
+      out.height = Math.max(1, Math.min(MAX_DECODE_SIDE, Math.round(this.listH)));
+    }
+    return out;
+  }
+
   private hScrollerOf(index: number): Scroller {
     let sc: Scroller | undefined = this.hScrollers.get(index);
     if (sc === undefined) {
@@ -759,7 +798,7 @@ struct MangaReaderPage {
                       .width(this.wideWidth(p.index))
                       .height(this.listH)
                       .objectFit(ImageFit.Fill)
-                      .sourceSize({ width: MAX_DECODE_SIDE, height: MAX_DECODE_SIDE })
+                      .sourceSize(this.decodeSizeOf(p.index))
                     .onError((err: ImageError): void => {
                       this.imgError = '第 ' + (p.index + 1) + ' 页加载失败：' + err.message;
                     })
@@ -857,7 +896,7 @@ struct MangaReaderPage {
                   Image(this.srcOf(p))
                     .width('100%')
                     .objectFit(ImageFit.Contain)
-                    .sourceSize({ width: MAX_DECODE_SIDE, height: MAX_DECODE_SIDE })
+                    .sourceSize(this.decodeSizeOf(p.index))
                     .interpolation(this.interpolation())
                     .alt($r('app.media.app_icon'))
                     .borderRadius(HMOS_RADIUS_TAG)

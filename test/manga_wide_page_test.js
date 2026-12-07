@@ -18,10 +18,10 @@ function ok(name, cond) {
 }
 
 console.log('== 1. 渲染尺寸不超过纹理上限 ==');
-ok('区域渲染单边上限 4000（< 4096 纹理上限）',
-  /PDF_MAX_AREA_POINTS: number = 4000/.test(svc));
-ok('区域渲染优先于无参整页渲染',
-  svc.indexOf('renderByArea(page, pageIndex') < svc.indexOf('renderByPagePixelMap(page, pageIndex'));
+ok('完整页面渲染优先（不裁区域，避免截断）',
+  svc.indexOf('renderByPagePixelMap(page, pageIndex') < svc.indexOf('renderByArea(page, pageIndex'));
+ok('超限按比例等比缩放而非裁切', /await pixelMap\.scale\(k, k\)/.test(svc));
+ok('统一单边上限 4096（纹理上限）', /PDF_MAX_SIDE: number = 4096/.test(svc));
 ok('无参整页仍作为备选', /renderByPagePixelMap\(page, pageIndex, opts, warnings\)/.test(svc));
 ok('超限时按比例缩到上限内',
   /const k: number = PDF_MAX_AREA_POINTS \/ maxDim/.test(svc));
@@ -41,8 +41,10 @@ console.log('== 3. 加载失败可见 ==');
 ok('Image 加 onError', (page.match(/\.onError\(\(err: ImageError\)/g) || []).length === 2);
 ok('错误写进 @State 显示', /@State private imgError: string/.test(page));
 ok('页脚渲染错误文案', /Text\(this\.imgError\)/.test(page));
-ok('解码尺寸封顶 4096', /MAX_DECODE_SIDE: number = 4096/.test(page));
-ok('两处 Image 都有 sourceSize', (page.match(/\.sourceSize\(/g) || []).length === 2);
+ok('解码尺寸按显示尺寸自动算（非固定值）', /decodeSizeOf\(index: number\): ImageDecodeSize/.test(page));
+ok('普通页按视口宽度算解码尺寸', /Math\.min\(MAX_DECODE_SIDE, Math\.round\(this\.listW\)\)/.test(page));
+ok('超宽页按滚动后真实显示宽度算', /this\.wideWidth\(index\)/.test(page));
+ok('两处 Image 都用自动算的 sourceSize', (page.match(/\.sourceSize\(this\.decodeSizeOf\(p\.index\)\)/g) || []).length === 2);
 
 console.log('== 4. 空白判定仍生效 ==');
 ok('PNG 过小判空白', /PDF_MIN_PNG_BYTES/.test(svc));

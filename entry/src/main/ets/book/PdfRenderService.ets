@@ -24,11 +24,13 @@ const PDF_SYSCAP: string = 'SystemCapability.OfficeService.PDFService.Core';
 /** 渲染图片落盘目录名 */
 const PDF_RENDER_DIR: string = 'pdf-render';
 /**
- * 区域渲染的 bitmap 单边上限（points）。
+ * 渲染输出单边上限（像素）。
  * 4096 是 GPU 纹理的常见上限，超过后 Image 组件解码失败会**显示空白**
- * （真机踩过：图确实生成了，但页面一片白）。这里压到 4000 留余量。
+ * （真机踩过：图确实生成了，但页面一片白）。超限时**等比缩放**，绝不裁切。
  */
-const PDF_MAX_AREA_POINTS: number = 4000;
+const PDF_MAX_SIDE: number = 4096;
+/** 区域渲染的 bitmap 单边上限（points 口径） */
+const PDF_MAX_AREA_POINTS: number = 4096;
 /** 小于这个字节数的 PNG 视为空白页（纯白图压缩率极高） */
 const PDF_MIN_PNG_BYTES: number = 2048;
 
@@ -143,15 +145,16 @@ export class PdfRenderService {
     if (page === null) {
       return '';
     }
-    // ① 优先区域渲染：尺寸可控，能压到 GPU 纹理上限以内。
-    //    无参 getPagePixelMap() 输出尺寸由系统定（可能是页面原始 pt 尺寸，
-    //    说明书这类 6236x1133 的页会超 4096 → Image 解码失败 → 显示空白）。
-    let dest: string = await PdfRenderService.renderByArea(page, pageIndex, opts, warnings);
+    // ① 用无参 getPagePixelMap()：由系统渲染**完整页面**，不做区域裁剪。
+    //    区域渲染（getAreaPixelMapWithOptions）虽然能指定输出尺寸，但 matrix 的
+    //    区域边界要和页面实际范围严格对应，否则只渲出一部分 —— 真机症状就是
+    //    「横向纵向都没渲全、原图被截断」。宁可要完整图，尺寸在下面自动降采样。
+    let dest: string = await PdfRenderService.renderByPagePixelMap(page, pageIndex, opts, warnings);
     if (dest.length > 0) {
       return dest;
     }
-    // ② 区域渲染失败/空白时，退回无参整页渲染
-    dest = await PdfRenderService.renderByPagePixelMap(page, pageIndex, opts, warnings);
+    // ② 无参渲染失败时才退回区域渲染（此时 matrix 按 CropBox 精确算）
+    dest = await PdfRenderService.renderByArea(page, pageIndex, opts, warnings);
     return dest;
   }
 
@@ -246,6 +249,24 @@ export class PdfRenderService {
       }
       PdfRenderService.safeRelease(pixelMap);
       return '';
+    }
+    // 尺寸自动收敛：超过单边上限就**按比例整体缩放**（scale 保比例，不裁切）。
+    // 上限按设备能力取，不写死成某张图专用值。
+    const longSide: number = Math.max(w, h);
+    if (longSide > PDF_MAX_SIDE) {
+      const k: number = PDF_MAX_SIDE / longSide;
+      try {
+        await pixelMap.scale(k, k);
+        const scaled: image.ImageInfo = await pixelMap.getImageInfo();
+        w = scaled.size.width;
+        h = scaled.size.height;
+        if (warnings.length < 5) {
+          warnings.push('第 ' + (pageIndex + 1) + ' 页原图 ' + Math.round(longSide / k)
+            + 'px 长边，已等比缩到 ' + w + 'x' + h);
+        }
+      } catch (e) {
+        // 缩放失败就按原尺寸存，显示侧还有 sourceSize 兜底
+      }
     }
     const dest: string = FileUtils.getPath(opts.outDir, ['page' + (pageIndex + 1) + '.png']);
     const ok: boolean = await PdfRenderService.savePng(pixelMap, dest);
