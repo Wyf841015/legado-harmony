@@ -66,6 +66,12 @@ export class LocalBookTocResult {
   error: string = '';
   /** 解析过程产生的非致命警告（zip 重试、编码回退等） */
   warnings: string[] = [];
+  /**
+   * 是否图片书（应分发到 MangaReaderPage）。
+   * 由各格式按明确信号判定：UMD 看 kind=漫画、PDF 看 scanned+有内嵌图、
+   * EPUB 看「图多字少」（避免正文里几张插图的小说被误判成漫画）。
+   */
+  imageBook: boolean = false;
 }
 
 /** loadContent 失败时抛出的错误（消息带格式与原因，调用方直接展示） */
@@ -104,6 +110,8 @@ const EXT_TO_KIND: Map<string, LocalBookKind> = new Map<string, LocalBookKind>([
 
 /** EPUB 封面根目录名（`<filesDir>/book-cover/<md5(书路径)>/cover.jpg`，按书隔离） */
 const EPUB_COVER_ROOT: string = 'book-cover';
+/** 正文图片目录：按书 md5 隔离，避免多本 EPUB 的 ch0_0.jpg 互相覆盖 */
+const EPUB_IMAGE_ROOT: string = 'epub-images';
 
 export class LocalBookLoader {
   /** 按扩展名判定格式；大小写不敏感；带查询串/锚点的 URL 形态先剥掉 */
@@ -222,8 +230,12 @@ export class LocalBookLoader {
     // 且任何一次目录重建都会把旧书的封面一起抹掉（书架上变成空白框）。
     const workDir: string = FileUtils.getPath(FileUtils.filesDir(), ['epub-extract']);
     const coverDir: string = FileUtils.getPath(FileUtils.filesDir(), [EPUB_COVER_ROOT, Codec.md5(path)]);
+    const imageDir: string = FileUtils.getPath(FileUtils.filesDir(), [EPUB_IMAGE_ROOT, Codec.md5(path)]);
     const options: EpubParseOptions = EpubParser.defaultOptions(workDir);
     options.coverDir = coverDir;
+    // 覆盖默认的工作目录下路径：extractDir 与 imageDir 虽是兄弟目录不会被清理，
+    // 但默认值是全局共用的，多本书的 ch0_0.jpg 会互相覆盖。
+    options.imageDir = imageDir;
     const parsed = await EpubParser.parse(path, workDir, options);
     // EpubParser.parse 失败走 throw（EpubParseResult 无 error 字段），由 loadToc 外层 catch 收敛
     result.chapters = EpubParser.toBookChapters(parsed, path);
@@ -232,6 +244,20 @@ export class LocalBookLoader {
     result.intro = parsed.description;
     result.coverPath = parsed.coverPath;
     result.warnings = parsed.warnings;
+    // 图多字少 = 漫画型 EPUB；正文里偶尔有插图的小说不会命中
+    let images: number = 0;
+    let chars: number = 0;
+    let chaptersWithImages: number = 0;
+    for (let i = 0; i < parsed.chapters.length; i++) {
+      const ch: EpubChapter = parsed.chapters[i];
+      images += ch.imagePaths.length;
+      chars += ch.text.length;
+      if (ch.imagePaths.length > 0) {
+        chaptersWithImages++;
+      }
+    }
+    result.imageBook = chaptersWithImages > 0 && images >= parsed.chapters.length
+      && chars < images * 200;
     return result;
   }
 
@@ -260,6 +286,12 @@ export class LocalBookLoader {
     if (parsed.info.author.length > 0) {
       result.author = parsed.info.author;
     }
+    // 扫描件且确实抽到内嵌图片才走漫画页；有文本层的 PDF 仍走文字阅读器
+    let pdfImages: number = 0;
+    for (let i = 0; i < result.chapters.length; i++) {
+      pdfImages += result.chapters[i].resourceUrl.length > 0 ? 1 : 0;
+    }
+    result.imageBook = parsed.scanned && pdfImages > 0;
     return result;
   }
 
@@ -272,6 +304,7 @@ export class LocalBookLoader {
     result.chapters = parsed.chapters;
     result.title = parsed.info.title;
     result.author = parsed.info.author;
+    result.imageBook = parsed.isComic;
     return result;
   }
 

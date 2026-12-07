@@ -718,10 +718,15 @@ export class UmdParser {
     opts: UmdParseOptions,
     content: Uint8Array
   ): void {
-    const count: number = sawOffsets ? offsets.length : (sawTitles ? titles.length : 0);
+    // 漫画型：抽出的 JPG 按文档顺序连续排列，没有「哪几张属于哪一章」的信息，
+    // 强行按文本章节表切会让后续章没有图片。整本按一章处理最诚实。
+    const count: number = result.isComic ? 0
+      : (sawOffsets ? offsets.length : (sawTitles ? titles.length : 0));
     if (count <= 0) {
-      // 没有章节表：整本正文一章
-      result.warnings.push('UMD 没有章节表（0x83/0x84 段缺失），整本书按一章处理');
+      // 没有章节表（或漫画型）：整本正文一章
+      result.warnings.push(result.isComic
+        ? '漫画型 UMD 按整本一章处理（图片按顺序连续显示）'
+        : 'UMD 没有章节表（0x83/0x84 段缺失），整本书按一章处理');
       const whole: string = opts.extractText ? UmdParser.normalizeLineBreaks(result.content) : '';
       const chapter: BookChapter = new BookChapter();
       chapter.title = UMD_WHOLE_BOOK_TITLE;

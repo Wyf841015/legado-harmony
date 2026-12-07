@@ -315,6 +315,35 @@ struct MangaReaderPage {
     return local !== undefined && local.length > 0 ? `file://${local}` : p.url;
   }
 
+  /**
+   * 从章节 resourceUrl 读本地图片路径。
+   * EPUB / UMD / PDF 解析器把抽出的图片 JSON.stringify 后写进这个字段
+   * （DAO 有列、此前只有音频用），这里作为漫画阅读的「本地图片源」。
+   */
+  private static localChapterImages(chapter: BookChapter | null): string[] {
+    if (chapter === null || chapter.resourceUrl.length < 2
+      || chapter.resourceUrl.charAt(0) !== '[') {
+      return [];
+    }
+    try {
+      const arr: ESObject[] = JSON.parse(chapter.resourceUrl) as ESObject[];
+      if (!Array.isArray(arr)) {
+        return [];
+      }
+      const out: string[] = [];
+      for (let i = 0; i < arr.length; i++) {
+        const one: string = `${arr[i]}`;
+        if (one.length > 0) {
+          out.push(one);
+        }
+      }
+      return out;
+    } catch (e) {
+      console.warn('[MangaReader] resourceUrl 不是合法图片数组: ' + `${e}`);
+      return [];
+    }
+  }
+
   private async load(): Promise<void> {
     this.isLoading = true;
     this.loadError = '';
@@ -332,9 +361,11 @@ struct MangaReaderPage {
 
       // ② 章节自身信息（标题 + baseUrl）
       let baseUrl: string = '';
+      let curChapter: BookChapter | null = null;
       if (this.chapterDao !== null) {
         const cur: BookChapter | null = await this.chapterDao.getChapterByIndex(this.bookUrl, this.chapterIndex);
         if (cur !== null) {
+          curChapter = cur;
           if (this.chapterTitle.length === 0) {
             this.chapterTitle = cur.title;
           }
@@ -345,26 +376,34 @@ struct MangaReaderPage {
         }
       }
 
-      // ③ 正文：优先读缓存，没有就**自己按书源规则抓**并写回缓存。
-      //    （旧实现没有缓存就报错让用户「先去阅读页打开一次」—— 那是死循环：
-      //     漫画书根本不会走文字阅读器，永远等不到那次缓存。）
-      let content: string = '';
-      const cached: boolean = await ChapterCache.has(this.bookUrl, this.chapterIndex);
-      if (cached) {
-        content = await ChapterCache.readContent(this.bookUrl, this.chapterIndex);
+      // ③ 图片来源：本地解析器抽出的图片优先（章节 resourceUrl），
+      //    没有才走书源抓正文 + MangaPageParser。这样本地 EPUB/UMD/PDF 的
+      //    图片章不用联网、也不会被「书源 ruleContent 为空」判成抓不到内容。
+      const localImages: string[] = MangaReaderPage.localChapterImages(curChapter);
+      let parsed: MangaPage[] = [];
+      if (localImages.length > 0) {
+        // 图片已在磁盘，直接填 localPaths；srcOf() 会加 file:// 前缀渲染
+        for (let i = 0; i < localImages.length; i++) {
+          parsed.push(new MangaPage(i, `${localImages[i]}`));
+          this.localPaths.set(i, localImages[i]);
+        }
+      } else {
+        let content: string = '';
+        const cached: boolean = await ChapterCache.has(this.bookUrl, this.chapterIndex);
+        if (cached) {
+          content = await ChapterCache.readContent(this.bookUrl, this.chapterIndex);
+        }
+        if (content.length === 0) {
+          this.fetchingContent = true;
+          content = await this.fetchContentForManga();
+          this.fetchingContent = false;
+        }
+        if (content.length === 0) {
+          this.loadError = '抓不到这一章的内容\n书源可能已失效，或需要登录后才能看';
+          return;
+        }
+        parsed = MangaPageParser.parse(content, baseUrl);
       }
-      if (content.length === 0) {
-        this.fetchingContent = true;
-        content = await this.fetchContentForManga();
-        this.fetchingContent = false;
-      }
-      if (content.length === 0) {
-        this.loadError = '抓不到这一章的内容\n书源可能已失效，或需要登录后才能看';
-        return;
-      }
-
-      // ④ 解析图片地址（相对地址按章节 URL 补全）
-      const parsed: MangaPage[] = MangaPageParser.parse(content, baseUrl);
       if (parsed.length === 0) {
         this.loadError = '这一章没有解析到图片\n可能不是漫画章节，或图片地址需要登录后才可见';
         return;
@@ -392,14 +431,16 @@ struct MangaReaderPage {
         this.progressReady = true;
       }
 
-      // ⑤ 装配加载器并预取首屏（图片落盘后重看不重复下载）
-      const loader: MangaLoader = this.ensureLoader();
-      const urls: string[] = [];
-      for (let i = 0; i < parsed.length; i++) {
-        urls.push(parsed[i].url);
+      // ⑤ 网络书才装配下载器并预取首屏；本地图片已落盘，跳过 HTTP 下载
+      if (localImages.length === 0) {
+        const loader: MangaLoader = this.ensureLoader();
+        const urls: string[] = [];
+        for (let i = 0; i < parsed.length; i++) {
+          urls.push(parsed[i].url);
+        }
+        loader.setPages(urls);
+        this.prefetchFrom(0);
       }
-      loader.setPages(urls);
-      this.prefetchFrom(0);
     } catch (raw) {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
     } finally {

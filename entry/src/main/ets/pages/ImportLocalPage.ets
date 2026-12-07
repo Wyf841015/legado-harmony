@@ -249,7 +249,7 @@ struct ImportLocalPage {
     // 必须把 BOOK_TYPE_LOCAL 位或进去：上游是 `BookType.local or BookType.text`（264）。
     // 只写 BOOK_TYPE_TEXT(8) 的话 isLocal() 里 (type & 256) == 0 判不出本地书，
     // 阅读时就会拿书源去要正文 —— 本地书打开一片空白。
-    book.type = (this.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
+    book.type = (toc.imageBook ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
     book.charset = toc.charset;
     book.intro = toc.intro;
     // 本地提取的先用；TXT / MOBI / PDF / EPUB 无封面时按书名查豆瓣
@@ -324,7 +324,7 @@ struct ImportLocalPage {
           book.author = result.author;
           book.origin = BOOK_LOCAL_TAG;
           book.originName = '本地';
-          book.type = (result.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT)
+          book.type = (result.imageBook ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT)
             | BOOK_TYPE_LOCAL;
           book.charset = result.charset;
           book.intro = result.intro;
