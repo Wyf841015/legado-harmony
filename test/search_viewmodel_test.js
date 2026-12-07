@@ -275,6 +275,7 @@ const {
   AnalyzeUrlFetcher, MemorySearchKeywordStore, NoopSearchListener,
   SEARCH_DEFAULT_CONCURRENCY, SEARCH_MAX_CONCURRENCY, SEARCH_HISTORY_MAX,
   mergeKeyOf, bookTypeOfSourceType, compareSourceOrder, describeError,
+  SearchResultCell, searchRelevanceScore,
 } = vmMod;
 const { BookSource, createSearchRule } = sourceMod;
 const {
@@ -1122,6 +1123,59 @@ function skippedCount(vm) {
     }
   }
   return n;
+}
+
+console.log('\n[14] 结果相关度排序：越贴近关键字越靠前');
+{
+  // 分数分档本身
+  ok(searchRelevanceScore('斗破苍穹', '', '斗破苍穹') === 1000, '完全相等 = 1000');
+  ok(searchRelevanceScore('斗破苍穹外传', '', '斗破苍穹') > searchRelevanceScore('新斗破苍穹', '', '斗破苍穹'),
+    '前缀匹配高于中段包含');
+  ok(searchRelevanceScore('斗破苍穹', '', '斗破') > searchRelevanceScore('斗破苍穹外传', '', '斗破'),
+    '同样的前缀匹配，书名越短越靠前');
+  ok(searchRelevanceScore('斗破苍穹', '天蚕土豆', '天蚕土豆') > 0, '作者命中也有分');
+  ok(searchRelevanceScore('武动乾坤', '天蚕土豆', '斗破') === 0, '完全无关 = 0');
+  ok(searchRelevanceScore('斗破苍穹（精校版）', '', '斗破苍穹') >= 700,
+    '书名号/括号/空格不挡前缀匹配');
+  ok(searchRelevanceScore('斗破苍穹', '', '斗苍') > 0, '有序子序列也能命中（斗苍）');
+
+  // 列表排序：results 的原始顺序故意是乱的
+  const mk = (name, author, count) => {
+    const c = new SearchResultCell();
+    c.name = name;
+    c.author = author === undefined ? '' : author;
+    c.originCount = count === undefined ? 1 : count;
+    c.bookType = 8;
+    return c;
+  };
+  const vm2 = new SearchViewModel(fakeSourceRepo([]), null);
+  vm2.results = [
+    mk('武动乾坤', '天蚕土豆'),
+    mk('新斗破苍穹', '某人'),
+    mk('斗破苍穹外传', '某人'),
+    mk('斗破苍穹', '天蚕土豆'),
+  ];
+  vm2.keyword = '斗破苍穹';
+  const names = vm2.filteredResults().map((c) => c.name);
+  eq(names[0], '斗破苍穹', '完全匹配排第一');
+  eq(names[1], '斗破苍穹外传', '前缀匹配排第二');
+  eq(names[2], '新斗破苍穹', '包含匹配排第三');
+  eq(names[3], '武动乾坤', '无关的排最后');
+  eq(vm2.results[0].name, '武动乾坤', '不重排 results 本身（cellIndex 依赖下标）');
+
+  // 同分时来源多的优先（可用性更高），不能用原始书名长度二次排序
+  const vm3 = new SearchViewModel(fakeSourceRepo([]), null);
+  vm3.results = [mk('斗破天地', '某人', 1), mk('斗破苍穹', '天蚕土豆', 3)];
+  vm3.keyword = '斗破';
+  eq(vm3.filteredResults()[0].name, '斗破苍穹', '同分同长度时来源多的排前面');
+
+  // 类型筛选 / 精确搜索仍然生效
+  vm2.typeFilter = 8;
+  eq(vm2.filteredResults().length, 4, '类型筛选（全部文本）不误杀');
+  vm2.precisionSearch = true;
+  const precise = vm2.filteredResults().map((c) => c.name);
+  eq(precise.length, 1, '精确搜索只留完全同名');
+  eq(precise[0], '斗破苍穹', '精确搜索命中目标书');
 }
 
 }

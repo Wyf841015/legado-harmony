@@ -340,6 +340,38 @@ export class BookSourceDao {
     return bs;
   }
 
+  /**
+   * 搜索专用行映射：只还原搜索链路真正用到的字段。
+   *
+   * `readBookSource` 会为每行解析 6 段规则 JSON；全量搜索 3717 个源就是 2 万多次
+   * `JSON.parse`，这就是「点搜索后界面卡一下」的主因。搜索只用 ruleSearch
+   * （其余 5 段规则不参与列表搜索），跳过它们的解析能省掉约 5/6 的解析开销。
+   *
+   * 未读取的字段保持实体默认值 —— 搜索链路不读它们，行为与完整实体一致。
+   */
+  private readBookSourceForSearch(rs: relationalStore.ResultSet, idx: Map<string, number>): BookSource {
+    const bs = new BookSource();
+    bs.bookSourceUrl = readStr(rs, idx, 'bookSourceUrl');
+    bs.bookSourceName = readStr(rs, idx, 'bookSourceName');
+    bs.bookSourceGroup = readStr(rs, idx, 'bookSourceGroup');
+    bs.bookSourceType = readNum(rs, idx, 'bookSourceType');
+    bs.customOrder = readNum(rs, idx, 'customOrder');
+    bs.enabled = readBoolOr(rs, idx, 'enabled', true);
+    bs.jsLib = readStr(rs, idx, 'jsLib');
+    bs.enabledCookieJar = readBoolOr(rs, idx, 'enabledCookieJar', true);
+    bs.concurrentRate = readStr(rs, idx, 'concurrentRate');
+    bs.header = readStr(rs, idx, 'header');
+    bs.bookSourceComment = readStr(rs, idx, 'bookSourceComment');
+    bs.variableComment = readStr(rs, idx, 'variableComment');
+    bs.respondTime = readNumOr(rs, idx, 'respondTime', DEFAULT_RESPOND_TIME);
+    bs.weight = readNum(rs, idx, 'weight');
+    bs.exploreUrl = readStr(rs, idx, 'exploreUrl');
+    bs.searchUrl = readStr(rs, idx, 'searchUrl');
+    // 唯一需要完整还原的规则段
+    bs.setRuleSearchJson(readStr(rs, idx, 'ruleSearch'));
+    return bs;
+  }
+
   private readPart(rs: relationalStore.ResultSet, idx: Map<string, number>): BookSourcePartRow {
     const p = new BookSourcePartRow();
     p.bookSourceUrl = readStr(rs, idx, 'bookSourceUrl');
@@ -707,6 +739,18 @@ export class BookSourceDao {
     return await this.selectList(
       `select * from ${BOOK_SOURCE_TABLE} where enabled = 1 order by customOrder`,
       this.emptyArgs(), (rs, idx) => this.readBookSource(rs, idx));
+  }
+
+  /**
+   * 启用的书源（搜索专用投影）：只解析 ruleSearch，跳过其余 5 段规则 JSON。
+   *
+   * 用于「搜索全部书源」这种一次性拉几千行的场景 —— 完整映射的 JSON.parse
+   * 开销会阻塞 UI 线程，表现为点搜索后卡一下。搜索不读其它规则段，跳过安全。
+   */
+  async allEnabledForSearch(): Promise<BookSource[]> {
+    return await this.selectList(
+      `select * from ${BOOK_SOURCE_TABLE} where enabled = 1 order by customOrder`,
+      this.emptyArgs(), (rs, idx) => this.readBookSourceForSearch(rs, idx));
   }
 
   /** 启用的轻量行 */

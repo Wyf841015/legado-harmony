@@ -230,6 +230,21 @@ export class BookSourceRepository {
     }
   }
 
+  /**
+   * 已启用书源（搜索专用投影）。
+   *
+   * 与 `getEnabledSources()` 的差别：只解析 ruleSearch，跳过其余规则段的 JSON。
+   * 全量搜索时能省掉约 5/6 的 JSON.parse，避免点搜索后 UI 线程卡顿。
+   * 只能喂给搜索链路：详情/目录/正文还需要其它规则段，别拿它当通用实体用。
+   */
+  async getEnabledSourcesForSearch(): Promise<BookSource[]> {
+    try {
+      return await this.sourceDao.allEnabledForSearch();
+    } catch (raw) {
+      throw new Error('BookSourceRepository.getEnabledSourcesForSearch: ' + reasonOf(raw));
+    }
+  }
+
   /** 已启用书源（轻量投影） */
   async getEnabledSourceParts(): Promise<BookSourcePartRow[]> {
     try {

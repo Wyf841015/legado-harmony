@@ -331,6 +331,8 @@ struct SearchPage {
 
   aboutToAppear(): void {
     this.vm.setKeywordStore(RdbSearchKeywordStore.fromProvider());
+    // 按本机性能等级自动定并发（探不到就用默认 6）：避免小内存设备并发过高把整机拖死
+    this.vm.applyDeviceCapacity();
     this.vm.setListener(new PageSearchListener(
       (): void => {
         this.syncResults();

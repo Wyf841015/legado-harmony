@@ -58,12 +58,31 @@ import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
 import { Semaphore } from '../net/Semaphore';
+import { deviceSearchCapacity, DeviceSearchCapacity } from '../service/SearchCapacity';
 import { StringUtils } from '../utils/StringUtils';
 
 /* ═══════════════════════ 常量 ═══════════════════════ */
 
 /** 默认并发源数（legado `searchBookMulti` 的 defaultDispatcher 收敛值） */
 export const SEARCH_DEFAULT_CONCURRENCY: number = 6;
+
+/**
+ * 启动阶段的 UI 让路间隔：每处理这么多行就让出一次事件循环。
+ *
+ * 全量搜索要一次处理 3700+ 个源（建进度行、建书架索引），纯同步循环会把
+ * 主线程占满 —— 用户看到的就是「点搜索后卡一下」。分片 + setTimeout 让出，
+ * 总耗时几乎不变，但界面能持续响应（进度条不再是假的）。
+ */
+const STARTUP_YIELD_EVERY: number = 400;
+
+/** 让出一次事件循环（setTimeout 0 会排到下一个宏任务，ArkUI 得以绘制/响应手势） */
+function yieldToUi(): Promise<void> {
+  return new Promise<void>((resolve: () => void): void => {
+    setTimeout((): void => {
+      resolve();
+    }, 0);
+  });
+}
 /** 并发上限：再高对站点不礼貌，也没有收益（瓶颈在站点响应） */
 export const SEARCH_MAX_CONCURRENCY: number = 32;
 /** 搜索历史最多保留条数 */
@@ -177,6 +196,87 @@ export function mergeKeyOf(name: string, author: string): string {
  */
 export function shelfKeyOf(origin: string, bookUrl: string): string {
   return origin + '\u0001' + bookUrl;
+}
+
+/* ═══════════ 结果相关度 ═══════════ */
+
+/**
+ * 把书名/作者压成「只留文字数字」的匹配串：
+ * 去空白、全角/半角标点、书名号等。用户搜「斗破」时，「斗破苍穹（精校版）」里的
+ * 括号和空格不该把前缀匹配变成包含匹配。
+ */
+function matchTextOf(text: string): string {
+  let out: string = text.toLowerCase();
+  out = out.replace(/\s+/g, '');
+  out = out.replace(/[《》「」『』【】（）()\[\]<>，。：；！？·\-_'"“”]/g, '');
+  return out;
+}
+
+/** 关键字是否为书名的**有序子序列**（如「斗苍」命中「斗破苍穹」）；空串恒 false */
+function isSubsequence(key: string, text: string): boolean {
+  if (key.length === 0 || key.length > text.length) {
+    return false;
+  }
+  let j: number = 0;
+  for (let i = 0; i < text.length && j < key.length; i++) {
+    if (text.charAt(i) === key.charAt(j)) {
+      j++;
+    }
+  }
+  return j === key.length;
+}
+
+/**
+ * 搜索结果与关键字的相关度（越大越靠前）。
+ *
+ * 分档（压缩掉标点/空白后再比，大小写不敏感）：
+ *   书名完全等于关键字        1000
+ *   书名以关键字开头          800 起，书名越长越靠后（「斗破」>「斗破苍穹外传」）
+ *   书名包含关键字            600 起，命中位置越靠前越高
+ *   关键字是书名的有序子序列  400 起（「斗苍」→「斗破苍穹」）
+ *   作者完全等于 / 包含关键字 300 / 200（同名作者的书放后面，但仍排在无关书前）
+ *   其它                      0
+ *
+ * 只在书名/作者里找，不去简介里找：简介提到关键词的书往往和用户想要的不沾边。
+ */
+export function searchRelevanceScore(name: string, author: string, keyword: string): number {
+  const key: string = matchTextOf(keyword);
+  if (key.length === 0) {
+    return 0;
+  }
+  const title: string = matchTextOf(name);
+  const writer: string = matchTextOf(author);
+  if (title.length > 0) {
+    if (title === key) {
+      return 1000;
+    }
+    if (title.startsWith(key)) {
+      return 800 - Math.min(title.length - key.length, 100);
+    }
+    const at: number = title.indexOf(key);
+    if (at >= 0) {
+      return 600 - Math.min(at * 2, 100);
+    }
+    if (isSubsequence(key, title)) {
+      return 400 - Math.min((title.length - key.length) * 2, 100);
+    }
+  }
+  if (writer.length > 0) {
+    if (writer === key) {
+      return 300;
+    }
+    if (writer.indexOf(key) >= 0) {
+      return 200;
+    }
+  }
+  return 0;
+}
+
+/** 排序用的「单元格 + 分数 + 原始下标」（下标用于同分保持稳定顺序） */
+class ScoredResultCell {
+  cell: SearchResultCell = new SearchResultCell();
+  score: number = 0;
+  order: number = 0;
 }
 
 /** 书源执行顺序：权重高的先跑，同权重按 customOrder，再按名称（对齐 BookSourceRepository.sortByWeight） */
@@ -710,6 +810,9 @@ export class SearchViewModel {
   private listener: SearchListener | null = null;
   private concurrency: number = SEARCH_DEFAULT_CONCURRENCY;
 
+  /** 本机能力探测结果（页面进入时调 applyDeviceCapacity 填入） */
+  private capacity: DeviceSearchCapacity | null = null;
+
   /* ── 搜索态（页面绑这些） ── */
 
   /** 见 SearchState */
@@ -820,6 +923,24 @@ export class SearchViewModel {
   /** 当前并发设置 */
   getConcurrency(): number {
     return this.concurrency;
+  }
+
+  /**
+   * 按本机能力自适应并发（页面 aboutToAppear 调一次即可）。
+   *
+   * 探不到能力时保持原值，不会把用户/默认设置改坏；探测本身不抛。
+   */
+  applyDeviceCapacity(): DeviceSearchCapacity {
+    const cap: DeviceSearchCapacity = deviceSearchCapacity();
+    this.capacity = cap;
+    this.setConcurrency(cap.concurrency);
+    console.info('[Search] 并发自适应：' + cap.reason);
+    return cap;
+  }
+
+  /** 当前设备能力说明（未探测时返回空串，UI 可不显示） */
+  capacityText(): string {
+    return this.capacity === null ? '' : this.capacity.reason;
   }
 
   /* ═══════════ 关键字历史 ═══════════ */
@@ -967,10 +1088,13 @@ export class SearchViewModel {
     this.setState(SearchState.SEARCHING);
     this.searchStartedAt = Date.now();
 
+    // 先把「搜索中」这一帧交给 UI：下面读几千个书源是重活，不让界面看着像死了
+    await yieldToUi();
+
     // ① 取启用的书源（权重高的先跑）
     let enabled: BookSource[] = [];
     try {
-      enabled = await repo.getEnabledSources();
+      enabled = await SearchViewModel.enabledSourcesForSearch(repo);
     } catch (raw) {
       this.errorText = '读取书源失败：' + describeError(raw);
       this.setState(SearchState.FINISHED);
@@ -983,7 +1107,7 @@ export class SearchViewModel {
       return this.lastSummary;
     }
 
-    // ② 过滤分组 + 建进度行
+    // ② 过滤分组 + 建进度行（分片让出，避免 3700 行一次性占满主线程）
     const planned: BookSource[] = this.filterSources(enabled, group);
     const runnable: BookSource[] = [];
     const rows: SearchSourceRow[] = [];
@@ -997,6 +1121,9 @@ export class SearchViewModel {
         runnable.push(source);
       }
       rows.push(row);
+      if ((i + 1) % STARTUP_YIELD_EVERY === 0) {
+        await yieldToUi();
+      }
     }
     this.sources = rows;
     this.totalSources = rows.length;
@@ -1262,19 +1389,51 @@ export class SearchViewModel {
   /** 精确搜索：书名必须完全等于关键词（忽略大小写与首尾空白） */
   precisionSearch: boolean = false;
 
-  /** 按当前过滤条件筛过的结果 */
+  /**
+   * 按当前过滤条件筛过的结果，**按与关键字的相关度排序**（相关度高的在前）。
+   *
+   * 只对返回的副本排序，不动 this.results —— 后者被 cellIndex（归并去重）按下标
+   * 引用，重排会让后续 `results[existing]` 指错行。
+   */
   filteredResults(): SearchResultCell[] {
-    const out: SearchResultCell[] = [];
-    const key: string = this.keyword.trim().toLowerCase();
+    const key: string = this.keyword.trim();
+    const scored: ScoredResultCell[] = [];
     for (let i = 0; i < this.results.length; i++) {
       const cell: SearchResultCell = this.results[i];
       if (this.typeFilter > 0 && cell.bookType !== this.typeFilter) {
         continue;
       }
-      if (this.precisionSearch && key.length > 0 && cell.name.trim().toLowerCase() !== key) {
+      if (this.precisionSearch && key.length > 0 && cell.name.trim().toLowerCase() !== key.toLowerCase()) {
         continue;
       }
-      out.push(cell);
+      const item = new ScoredResultCell();
+      item.cell = cell;
+      item.score = searchRelevanceScore(cell.name, cell.author, key);
+      item.order = i;
+      scored.push(item);
+    }
+    if (key.length === 0 || scored.length <= 1) {
+      const plain: SearchResultCell[] = [];
+      for (let i = 0; i < scored.length; i++) {
+        plain.push(scored[i].cell);
+      }
+      return plain;
+    }
+    scored.sort((a: ScoredResultCell, b: ScoredResultCell): number => {
+      if (a.score !== b.score) {
+        return b.score - a.score;
+      }
+      // 同分：来源多的（在多个站都能读到，可用性更高）优先。
+      // 「书名长度」已经计进 score 的扣分里，这里不再用原始 length 二次比较 ——
+      // 原始书名可能带空格/书名号，会把同分的两条排出反直觉的顺序。
+      if (a.cell.originCount !== b.cell.originCount) {
+        return b.cell.originCount - a.cell.originCount;
+      }
+      return a.order - b.order;
+    });
+    const out: SearchResultCell[] = [];
+    for (let i = 0; i < scored.length; i++) {
+      out.push(scored[i].cell);
     }
     return out;
   }
@@ -1361,6 +1520,20 @@ export class SearchViewModel {
     return await repo.getAllBooks();
   }
 
+  /**
+   * 取启用书源：优先用「搜索投影」（只解析 ruleSearch），拿不到时退回完整读取。
+   *
+   * 兜底分支只是为了让测试里的假仓储（未实现新方法）继续可用；生产路径一定走
+   * 前者 —— 3700 个源 × 6 段规则 JSON 的解析正是点搜索后卡顿的来源。
+   */
+  private static async enabledSourcesForSearch(repo: BookSourceRepository): Promise<BookSource[]> {
+    const anyRepo: ESObject = repo as ESObject;
+    if (typeof anyRepo.getEnabledSourcesForSearch === 'function') {
+      return await repo.getEnabledSourcesForSearch() as BookSource[];
+    }
+    return await repo.getEnabledSources();
+  }
+
   /** 载入书架查重索引（失败只记日志：查重不准不影响搜索） */
   private async loadShelfIndex(): Promise<void> {
     const repo: BookRepository | null = this.bookRepository;
@@ -1374,6 +1547,10 @@ export class SearchViewModel {
       // 它们用户在书架上看不到，却会被判成「已在书架」（见 getPublicShelfBooks 注释）
       const books = await SearchViewModel.visibleShelfBooks(repo);
       for (let i = 0; i < books.length; i++) {
+        // 书架很大时同样分片让出（和建进度行一个道理）
+        if (i > 0 && i % STARTUP_YIELD_EVERY === 0) {
+          await yieldToUi();
+        }
         // ⚠ 必须跳过「不在书架」的书：books 表里有带 notShelf 位（1024）的行
         // （缓存下载、从书单/发现打开但没加进书架的书等），书架列表本身是用
         // BookDao.filterNotShelfItem 过滤掉的。这里若不过滤，那些书会让搜索结果
@@ -1448,7 +1625,8 @@ export class SearchViewModel {
     }
     let enabled: BookSource[] = [];
     try {
-      enabled = await repo.getEnabledSources();
+      // 也走搜索投影：分组选择器只读 bookSourceGroup，没必要解析全部规则
+      enabled = await SearchViewModel.enabledSourcesForSearch(repo);
     } catch (raw) {
       return [];
     }
