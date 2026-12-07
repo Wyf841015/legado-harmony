@@ -1288,11 +1288,10 @@ export struct ReaderPage {
    * 终点是扫过整页的左上远处（−w,−h），不是对角线镜像点 —— 后者折起区才半页。
    */
   private computeCurlMaxSpan(forward: boolean): number {
-    const overshoot: number = 1;
     const targetX: number = forward
-      ? -this.viewportWidth * overshoot
-      : this.viewportWidth * (1 + overshoot);
-    const targetY: number = -this.viewportHeight * overshoot;
+      ? -this.viewportWidth
+      : this.viewportWidth * 2;
+    const targetY: number = 1;
     const cornerX: number = forward ? this.viewportWidth : 0;
     const cornerY: number = this.curlCornerYFor(forward, this.viewportHeight / 2);
     const span: number = Math.hypot(targetX - cornerX, targetY - cornerY);
@@ -1378,30 +1377,43 @@ export struct ReaderPage {
       // 华为阅读式收尾：触点从当前位置继续扫到左上远处，折起区由「右下角一块」
       // 逐渐扩大到盖满整页 —— 观感就是一条斜带从右往左扫过、整页翻走消失。
       // 关键：终点必须越过左上角（−w,−h），只走到对角线镜像点的话折起区才半页。
-      const overshoot: number = 1;
+      // 终点：x 出到页外（左侧），y 停在顶边附近 —— 触点一旦 x<0，几何的
+      // start1 反解修正就不再生效，折起区直接铺满整页（实测 (-w,0.1) 覆盖四角）。
+      // y 不送负值：calculate 会把 y 夹到 [0.1,h-0.1]，送负值只会被夹，没意义。
       const targetX: number = this.curlForward
-        ? -this.viewportWidth * overshoot
-        : this.viewportWidth * (1 + overshoot);
-      const targetY: number = -this.viewportHeight * overshoot;
-      const travel: number =
-        Math.hypot(targetX - this.curlTouchX, targetY - this.curlTouchY);
+        ? -this.viewportWidth
+        : this.viewportWidth * 2;
+      const targetY: number = 1;
+      const startX: number = this.curlTouchX;
+      const startY: number = this.curlTouchY;
+      const travel: number = Math.hypot(targetX - startX, targetY - startY);
       const span: number = Math.hypot(this.viewportWidth, this.viewportHeight);
       const duration: number = Math.max(
         PageCurlGeometry.settleDurationForTravel(travel, span), 1);
-      rlog('[TURN] curl settle commit sweep to=' + Math.round(targetX) +
-        ',' + Math.round(targetY) + ' travel=' + Math.round(travel) + ' dur=' + duration);
-      this.getUIContext().animateTo({
-        duration: duration,
-        curve: Curve.FastOutSlowIn,
-        onFinish: (): void => {
-          this.curlActive = false;
+      rlog('[TURN] curl settle commit sweep from=' + Math.round(startX) +
+        ',' + Math.round(startY) + ' to=' + Math.round(targetX) + ',' + targetY +
+        ' travel=' + Math.round(travel) + ' dur=' + duration);
+      // 用逐帧定时器驱动，而不是 animateTo —— animateTo 的曲线插值在触点跨越
+      // 页内→页外时会被几何反解拉回，视觉上「翻到一半停住」。直线扫过更可靠。
+      const steps: number = Math.max(6, Math.min(20, Math.floor(duration / 24)));
+      const stepX: number = (targetX - startX) / steps;
+      const stepY: number = (targetY - startY) / steps;
+      let frame: number = 0;
+      const sweepTimer: number = setInterval((): void => {
+        frame = frame + 1;
+        if (frame >= steps) {
+          clearInterval(sweepTimer);
+          this.curlTouchX = targetX;
+          this.curlTouchY = targetY;
           this.curlSnapshotRev = this.curlSnapshotRev + 1;
+          this.curlActive = false;
           this.commitTurn();
+          return;
         }
-      }, () => {
-        this.curlTouchX = targetX;
-        this.curlTouchY = targetY;
-      });
+        this.curlTouchX = startX + stepX * frame;
+        this.curlTouchY = startY + stepY * frame;
+        this.curlSnapshotRev = this.curlSnapshotRev + 1;
+      }, Math.max(16, Math.floor(duration / steps)));
       return;
     }
 
