@@ -23,12 +23,14 @@ import { Codec } from '../utils/Codec';
 const PDF_SYSCAP: string = 'SystemCapability.OfficeService.PDFService.Core';
 /** 渲染图片落盘目录名 */
 const PDF_RENDER_DIR: string = 'pdf-render';
-/** 默认渲染宽度（像素）—— A4 宽约 1240，够看清 6pt 小字 */
-const PDF_DEFAULT_WIDTH: number = 1240;
-/** 单页渲染高度上限，防超长页面吃爆内存 */
-const PDF_MAX_HEIGHT: number = 8000;
+/** 渲染时把页面**短边**撑到的像素数（长边等比）—— 按短边定尺才对超长横向页友好 */
+const PDF_TARGET_SHORT_SIDE: number = 1600;
+/** 单边尺寸上限，防超长页面吃爆内存 */
+const PDF_MAX_DIMENSION: number = 12000;
 /** 单页像素上限（宽×高） */
 const PDF_MAX_PIXELS: number = 40000000;
+/** 小于这个字节数的 PNG 视为空白页（纯白图压缩率极高） */
+const PDF_MIN_PNG_BYTES: number = 2048;
 
 export class PdfRenderResult {
   /** 成功渲染出的图片路径（按页序） */
@@ -43,8 +45,8 @@ export class PdfRenderResult {
 export class PdfRenderOptions {
   /** 输出目录（默认 <filesDir>/pdf-render/<md5>） */
   outDir: string = '';
-  /** 渲染宽度（像素） */
-  width: number = PDF_DEFAULT_WIDTH;
+  /** 短边目标像素；0 = 用内置默认（PDF_TARGET_SHORT_SIDE） */
+  width: number = 0;
   /** 只渲染前 N 页（0 = 全部） */
   maxPages: number = 0;
   /** 灰度渲染（省内存，扫描件够用） */
@@ -141,7 +143,7 @@ export class PdfRenderService {
     if (page === null) {
       return '';
     }
-    // 按页面宽高比算输出尺寸（超长页面要压，否则位图巨大）
+    // 页面尺寸（pt）
     let pw: number = 595;
     let ph: number = 842;
     try {
@@ -154,18 +156,37 @@ export class PdfRenderService {
       pw = 595;
       ph = 842;
     }
-    const width: number = Math.max(64, Math.min(opts.width, PDF_MAX_PIXELS / Math.max(1, ph)));
-    let height: number = Math.round(width * ph / pw);
-    if (height > PDF_MAX_HEIGHT) {
-      height = PDF_MAX_HEIGHT;
+    // 按**短边**定尺：说明书这类超长横向页（如 6236x1133）若按宽度定尺，
+    // 高度会被压成 200 多像素，内容小到看不见。
+    const shortSide: number = Math.min(pw, ph);
+    let scale: number = opts.width > 0
+      ? opts.width / shortSide
+      : PDF_TARGET_SHORT_SIDE / shortSide;
+    let width: number = Math.max(1, Math.round(pw * scale));
+    let height: number = Math.max(1, Math.round(ph * scale));
+    // 单边上限 + 总像素上限
+    const maxDim: number = Math.max(width, height);
+    if (maxDim > PDF_MAX_DIMENSION) {
+      const k: number = PDF_MAX_DIMENSION / maxDim;
+      width = Math.max(1, Math.round(width * k));
+      height = Math.max(1, Math.round(height * k));
     }
-    if (height < 1) {
-      height = 1;
+    if (width * height > PDF_MAX_PIXELS) {
+      const k: number = Math.sqrt(PDF_MAX_PIXELS / (width * height));
+      width = Math.max(1, Math.round(width * k));
+      height = Math.max(1, Math.round(height * k));
     }
     let pixelMap: image.PixelMap | null = null;
     try {
-      // 单位矩阵 = 原始页面；位图尺寸由 width/height 决定，PDF Kit 内部做缩放
+      // ⚠️ PdfMatrix 是**渲染区域**（x/y 起点 + width/height 区域大小 + rotate），
+      // 不是线性变换矩阵。`new` 完不赋值 → 区域宽高为 0 → 渲染出**全空白图**
+      // （真机症状：漫画页显示「已缓存 1/1 页」但画面全白）。
       const matrix: pdfService.PdfMatrix = new pdfService.PdfMatrix();
+      matrix.x = 0;
+      matrix.y = 0;
+      matrix.width = pw;
+      matrix.height = ph;
+      matrix.rotate = pdfService.RotationAngle.ANGLE_0;
       const pixelOptions: pdfService.PixelOptions = new pdfService.PixelOptions();
       pixelOptions.isGray = opts.gray;
       pixelOptions.drawAnnotations = opts.drawAnnotations;
@@ -175,10 +196,35 @@ export class PdfRenderService {
       if (warnings.length < 30) {
         warnings.push('第 ' + (pageIndex + 1) + ' 页渲染失败：' + (raw as Error).message);
       }
-      return '';
+      pixelMap = null;
+    }
+    // 兜底：区域渲染没拿到图时，用无参整页渲染（API 12 起就有，尺寸由系统定）
+    if (pixelMap === null) {
+      try {
+        pixelMap = page.getPagePixelMap();
+      } catch (raw) {
+        if (warnings.length < 30) {
+          warnings.push('第 ' + (pageIndex + 1) + ' 页整页渲染也失败：' + (raw as Error).message);
+        }
+        return '';
+      }
     }
     if (pixelMap === null) {
       return '';
+    }
+    // 尺寸校验：0 尺寸或异常小的图必定是空白，直接判失败让上层走回退
+    try {
+      const info: image.ImageInfo = await pixelMap.getImageInfo();
+      if (info.size.width < 2 || info.size.height < 2) {
+        if (warnings.length < 30) {
+          warnings.push('第 ' + (pageIndex + 1) + ' 页渲染尺寸异常（'
+            + info.size.width + 'x' + info.size.height + '），已跳过');
+        }
+        pixelMap.release();
+        return '';
+      }
+    } catch (e) {
+      // 取不到信息就继续，交给 packing 失败兜底
     }
     const dest: string = FileUtils.getPath(opts.outDir, ['page' + (pageIndex + 1) + '.png']);
     const ok: boolean = await PdfRenderService.savePng(pixelMap, dest);
@@ -190,6 +236,16 @@ export class PdfRenderService {
     if (!ok) {
       if (warnings.length < 30) {
         warnings.push('第 ' + (pageIndex + 1) + ' 页写文件失败：' + dest);
+      }
+      return '';
+    }
+    // 空白检测：纯白/纯透明页 PNG 压缩后极小（几十到几百字节）。
+    // 真机踩过「已缓存 1/1 页但画面全白」，靠这一步把静默空白变成可见警告。
+    const bytes: number = await FileUtils.getLength(dest);
+    if (bytes < PDF_MIN_PNG_BYTES) {
+      if (warnings.length < 30) {
+        warnings.push('第 ' + (pageIndex + 1) + ' 页渲染结果是空白（PNG 仅 '
+          + bytes + ' 字节），已跳过');
       }
       return '';
     }

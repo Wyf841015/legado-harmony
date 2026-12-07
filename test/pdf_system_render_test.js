@@ -48,7 +48,15 @@ ok('页数上限防千页扫描书拖死', /PDF_RENDER_MAX_PAGES/.test(loader));
 
 console.log('== 4. 健壮性 ==');
 ok('单页失败只记 warning 不中断整本', /warnings\.push\('第 ' \+ \(pageIndex \+ 1\)/.test(svc));
-ok('超长页面限制高度', /PDF_MAX_HEIGHT/.test(svc));
+ok('超长页面限单边尺寸', /PDF_MAX_DIMENSION/.test(svc));
+// 真机回归：PdfMatrix 不赋值 → 区域宽高 0 → 渲染出全空白图（已缓存 N/N 页但画面全白）
+ok('PdfMatrix 显式填渲染区域（x/y/width/height/rotate）',
+  /matrix\.x = 0/.test(svc) && /matrix\.width = pw/.test(svc)
+  && /matrix\.height = ph/.test(svc) && /matrix\.rotate = pdfService\.RotationAngle\.ANGLE_0/.test(svc));
+ok('区域渲染拿不到图时回退无参 getPagePixelMap', /page\.getPagePixelMap\(\)/.test(svc));
+ok('渲染尺寸按短边撑开（超长横向页不会压成细条）', /PDF_TARGET_SHORT_SIDE/.test(svc));
+ok('空白页检测（PNG 过小判失败）', /PDF_MIN_PNG_BYTES/.test(svc));
+ok('PixelMap 尺寸异常直接跳过', /getImageInfo\(\)/.test(svc));
 ok('单页像素总量上限', /PDF_MAX_PIXELS/.test(svc));
 ok('PixelMap 用完 release', /pixelMap\.release\(\)/.test(svc));
 ok('Packer 用完 release', /packer\.release\(\)/.test(svc));
