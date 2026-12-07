@@ -726,6 +726,43 @@ export class ReadBookViewModel {
               book.bookUrl, list, charset, book.bookUrl, book.name, tmpWarnings);
             if (split.length > list.length) {
               this.mark('5b:split-toc ' + list.length + '->' + split.length);
+              // 进度迁移：旧目录的 (durChapterIndex, durChapterPos) 是按旧章存的，
+              // 拆分后章数变了。旧章 i 的正文被拆成连续几段，按「旧章内字符比例」
+              // 找到落在新章的哪一段，并把 pos 折算成段内偏移 ——
+              // 否则 index=0 会永远落在第 1 子章开头（用户实测「每次都是一节开头」）。
+              const oldIdx: number = book.durChapterIndex >= 0
+                && book.durChapterIndex < list.length ? book.durChapterIndex : 0;
+              const oldCh: BookChapter = list[oldIdx];
+              const oldBytes: number = Math.max(1, oldCh.end - oldCh.start);
+              // 旧章的总字符数用字节数按编码估算（同章内中文比例恒定，比例映射不受影响）
+              const bytesPerChar: number = ReadBookViewModel.bytesPerCharFor(charset);
+              const oldChars: number = Math.max(1, Math.floor(oldBytes / bytesPerChar));
+              const ratio: number = Math.max(0, Math.min(1, book.durChapterPos / oldChars));
+              const targetByte: number = oldCh.start + ratio * oldBytes;
+              // targetByte 正好等于最后一章 end（ratio=1）时，上面的 < 比较会落空，
+              // 必须显式钳到最后一章 —— 否则又回到第 0 章开头（用户实测的现象）。
+              let newIdx: number = targetByte >= split[split.length - 1].end
+                ? split.length - 1 : 0;
+              for (let k = 0; k < split.length; k++) {
+                if (targetByte >= split[k].start && targetByte < split[k].end) {
+                  newIdx = k;
+                  break;
+                }
+              }
+              const sub: BookChapter = split[newIdx];
+              const subBytes: number = Math.max(1, sub.end - sub.start);
+              book.durChapterIndex = newIdx;
+              book.durChapterPos = Math.floor(
+                ((targetByte - sub.start) / subBytes) * (subBytes / bytesPerChar));
+              this.mark('5b:progress-migrated -> ' + newIdx + '@' + book.durChapterPos);
+              // 一次性迁移：把拆分后的目录写回 DB，下次打开读到就是已拆的 20 章，
+              // 不再触发拆分/再迁移（否则每次打开都会按旧目录重新映射一遍）。
+              try {
+                await this.requireChapterRepo().replaceChapterList(book.bookUrl, split);
+                this.mark('5b:toc-persisted');
+              } catch (e) {
+                this.mark('5b:persist-skip ' + reasonOf(e));
+              }
               list = split;
             }
           }
@@ -2546,6 +2583,18 @@ export class ReadBookViewModel {
   }
 
   /** 当前章序号收敛到合法范围 */
+/** 估算编码下每个汉字平均字节数（仅用于进度比例映射，不要求精确） */
+private static bytesPerCharFor(charset: string): number {
+  const c: string = charset.toUpperCase().replace(/[-_]/g, '');
+  if (c === 'UTF16LE' || c === 'UTF16BE' || c === 'UTF16') {
+    return 2;
+  }
+  if (c === 'GBK' || c === 'GB2312' || c === 'BIG5' || c === 'GB18030') {
+    return 2;
+  }
+  return 3; // UTF-8 中文
+}
+
   private clampIndex(index: number): number {
     if (this.chapters.length === 0) {
       return 0;
