@@ -27,7 +27,9 @@ import { Book } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { Bookmark } from '../core/Bookmark';
 import { BookCharacterProfile, BookCharacterEvent, BookCharacterRelation,
-  BookKnowledgeEntry, BookOutlineNode } from '../core/BookKnowledge';
+  BookKnowledgeEntry, BookOutlineNode, BOOK_CHARACTER_STATUS_ACTIVE,
+  BOOK_CHARACTER_SOURCE_AI } from '../core/BookKnowledge';
+import { AI_MEMORY_GLOBAL_CONVERSATION } from '../core/AiMemory';
 import { ReadRecord } from '../core/ReadRecord';
 import { JsonUtils } from '../utils/JsonUtils';
 import {
@@ -36,6 +38,9 @@ import {
   TOOL_SAVE_AI_ARTIFACT, TOOL_GET_CHAPTER_WINDOW, TOOL_SEARCH_CHAPTER_CONTENT,
   TOOL_GET_AI_ARTIFACTS, TOOL_SEARCH_BOOK_CHARACTERS, TOOL_GET_CHARACTER_PROFILE,
   TOOL_SEARCH_BOOK_KNOWLEDGE, TOOL_GET_BOOK_OUTLINE, TOOL_RECALL_MEMORY,
+  TOOL_SAVE_BOOK_CHARACTER_PROFILE, TOOL_SAVE_BOOK_CHARACTER_EVENT,
+  TOOL_SAVE_BOOK_CHARACTER_RELATION, TOOL_SAVE_BOOK_KNOWLEDGE_ENTRY,
+  TOOL_SAVE_BOOK_OUTLINE_NODE, TOOL_SAVE_MEMORY, TOOL_DELETE_MEMORY,
   requiresConfirmation, isAvailableTool
 } from './AiToolCalling';
 
@@ -163,40 +168,60 @@ export class AiToolExecutor {
     }
   }
 
-  /** 写入工具：仅在用户确认后由 VM 调用。当前只实现 save_ai_artifact。 */
+  /** 写入工具：仅在用户确认后由 VM 调用。7 类写入 + 原有 AI 产物。 */
   async executeWrite(call: AiToolCall, store: relationalStore.RdbStore | null): Promise<AiToolResult> {
-    if (call.name !== TOOL_SAVE_AI_ARTIFACT || store === null) {
+    if (store === null) {
       return new AiToolResult(call.id, call.name,
-        resultJson(false, { 'error': '工具 ' + call.name + ' 的写入未接入' }), false);
+        resultJson(false, { 'error': '数据库未就绪' }), false);
+    }
+    if (!isAvailableTool(call.name) || !requiresConfirmation(call.name)) {
+      return new AiToolResult(call.id, call.name,
+        resultJson(false, { 'error': '工具 ' + call.name + ' 不是可确认的写入工具' }), false);
     }
     try {
-      const args: Record<string, ESObject> = argsOf(call);
-      const content: string = JsonUtils.getString(args, 'content', '');
-      if (content.length === 0) {
-        return new AiToolResult(call.id, call.name,
-          resultJson(false, { 'error': 'content 不能为空' }), false);
+      switch (call.name) {
+        case TOOL_SAVE_AI_ARTIFACT: return await this.writeAiArtifact(call, store);
+        case TOOL_SAVE_BOOK_CHARACTER_PROFILE: return await this.saveCharacterProfile(call);
+        case TOOL_SAVE_BOOK_CHARACTER_EVENT: return await this.saveCharacterEvent(call);
+        case TOOL_SAVE_BOOK_CHARACTER_RELATION: return await this.saveCharacterRelation(call);
+        case TOOL_SAVE_BOOK_KNOWLEDGE_ENTRY: return await this.saveKnowledgeEntry(call);
+        case TOOL_SAVE_BOOK_OUTLINE_NODE: return await this.saveOutlineNode(call, store);
+        case TOOL_SAVE_MEMORY: return await this.saveMemory(call, store);
+        case TOOL_DELETE_MEMORY: return await this.deleteMemory(call, store);
+        default:
+          return new AiToolResult(call.id, call.name,
+            resultJson(false, { 'error': '工具 ' + call.name + ' 的写入未接入' }), false);
       }
-      const now: number = Date.now();
-      const title: string = JsonUtils.getString(args, 'title', 'AI 产物');
-      // taskType 用对话摘要类型；有 bookName 时记进 remark 位（产物表没有独立书名列时用 content 前缀）
-      const bookName: string = JsonUtils.getString(args, 'bookName', '');
-      const outputText: string = bookName.length > 0
-        ? `关联书籍：《${bookName}》\n${content}` : content;
-      const sql: string = 'INSERT OR REPLACE INTO `ai_artifacts` ' +
-        '(`id`,`taskType`,`bookUrl`,`chapterIndex`,`contentHash`,`promptHash`,' +
-        '`modelProfileId`,`status`,`output`,`errorMessage`,`schemaVersion`,`createdAt`,`updatedAt`) ' +
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)';
-      const id: string = `artifact_${now}_${Math.floor(Math.random() * 100000)}`;
-      await store.executeSql(sql, [
-        id, 'ai_chat', '', -1, '', '', '', 2, outputText, '', 1, now, now
-      ]);
-      return new AiToolResult(call.id, call.name,
-        resultJson(true, { 'saved': true, 'id': id, 'title': title }), true);
     } catch (raw) {
       const msg: string = raw instanceof Error ? raw.message : String(raw);
       return new AiToolResult(call.id, call.name,
-        resultJson(false, { 'error': '保存失败：' + msg }), false);
+        resultJson(false, { 'error': '写入失败：' + msg }), false);
     }
+  }
+
+  /** 原有 AI 产物写入（从 executeWrite 抽出来，逻辑不变） */
+  private async writeAiArtifact(call: AiToolCall, store: relationalStore.RdbStore): Promise<AiToolResult> {
+    const args: Record<string, ESObject> = argsOf(call);
+    const content: string = JsonUtils.getString(args, 'content', '');
+    if (content.length === 0) {
+      return new AiToolResult(call.id, call.name,
+        resultJson(false, { 'error': 'content 不能为空' }), false);
+    }
+    const now: number = Date.now();
+    const title: string = JsonUtils.getString(args, 'title', 'AI 产物');
+    const bookName: string = JsonUtils.getString(args, 'bookName', '');
+    const outputText: string = bookName.length > 0
+      ? `关联书籍：《${bookName}》\n${content}` : content;
+    const sql: string = 'INSERT OR REPLACE INTO `ai_artifacts` ' +
+      '(`id`,`taskType`,`bookUrl`,`chapterIndex`,`contentHash`,`promptHash`,' +
+      '`modelProfileId`,`status`,`output`,`errorMessage`,`schemaVersion`,`createdAt`,`updatedAt`) ' +
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    const id: string = `artifact_${now}_${Math.floor(Math.random() * 100000)}`;
+    await store.executeSql(sql, [
+      id, 'ai_chat', '', -1, '', '', '', 2, outputText, '', 1, now, now
+    ]);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'id': id, 'title': title }), true);
   }
 
   private async searchBooks(call: AiToolCall): Promise<AiToolResult> {
@@ -731,6 +756,254 @@ export class AiToolExecutor {
     }
     return new AiToolResult(call.id, call.name,
       resultJson(true, { 'count': out.length, 'memories': out }), true);
+  }
+
+  private async saveCharacterProfile(call: AiToolCall): Promise<AiToolResult> {
+    const dao: CharacterProfileDao | null = this.characterDao;
+    if (dao === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '人物数据层未就绪' }), false);
+    }
+    const args: Record<string, ESObject> = argsOf(call);
+    const name: string = JsonUtils.getString(args, 'name', '').trim();
+    if (name.length === 0) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': 'name 不能为空' }), false);
+    }
+    const book: Book | null = await this.resolveBook(call, args);
+    if (book === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '找不到这本书' }), false);
+    }
+    const now: number = Date.now();
+    const c: BookCharacterProfile = new BookCharacterProfile();
+    c.id = JsonUtils.getString(args, 'id', '') || `char_${now}_${Math.floor(Math.random() * 100000)}`;
+    c.bookUrl = book.bookUrl;
+    c.name = name;
+    c.aliasesJson = JsonUtils.getString(args, 'aliasesJson', '[]');
+    c.tagsJson = JsonUtils.getString(args, 'tagsJson', '[]');
+    c.role = JsonUtils.getString(args, 'role', '');
+    c.personality = JsonUtils.getString(args, 'personality', '');
+    c.summary = JsonUtils.getString(args, 'summary', '');
+    c.confidence = JsonUtils.getFloat(args, 'confidence', 1);
+    c.status = BOOK_CHARACTER_STATUS_ACTIVE;
+    c.source = BOOK_CHARACTER_SOURCE_AI;
+    c.createdAt = now;
+    c.updatedAt = now;
+    await dao.insert(c);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'id': c.id, 'name': c.name }), true);
+  }
+
+  /** 事件/关系通用：把 characterId 或 characterName 解析成真实 id */
+  private async resolveCharacterId(args: Record<string, ESObject>): Promise<string> {
+    const id: string = JsonUtils.getString(args, 'characterId', '').trim();
+    if (id.length > 0) {
+      return id;
+    }
+    const name: string = JsonUtils.getString(args, 'characterName', '').trim().toLowerCase();
+    const dao: CharacterProfileDao | null = this.characterDao;
+    if (name.length === 0 || dao === null) {
+      return '';
+    }
+    const all: BookCharacterProfile[] = await dao.byBook('', false);
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].name.trim().toLowerCase() === name
+        || all[i].aliasesJson.toLowerCase().indexOf(name) >= 0) {
+        return all[i].id;
+      }
+    }
+    return '';
+  }
+
+  private async saveCharacterEvent(call: AiToolCall): Promise<AiToolResult> {
+    const dao: CharacterEventDao | null = this.eventDao;
+    if (dao === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '人物数据层未就绪' }), false);
+    }
+    const args: Record<string, ESObject> = argsOf(call);
+    const content: string = JsonUtils.getString(args, 'content', '').trim();
+    if (content.length === 0) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': 'content 不能为空' }), false);
+    }
+    const book: Book | null = await this.resolveBook(call, args);
+    if (book === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '找不到这本书' }), false);
+    }
+    const characterId: string = await this.resolveCharacterId(args);
+    if (characterId.length === 0) {
+      return new AiToolResult(call.id, call.name,
+        resultJson(false, { 'error': '找不到人物（给 characterId 或 characterName）' }), false);
+    }
+    const now: number = Date.now();
+    const e: BookCharacterEvent = new BookCharacterEvent();
+    e.id = `event_${now}_${Math.floor(Math.random() * 100000)}`;
+    e.bookUrl = book.bookUrl;
+    e.characterId = characterId;
+    e.chapterIndex = argInt(args, 'chapterIndex', -1);
+    e.chapterTitle = JsonUtils.getString(args, 'chapterTitle', '');
+    e.eventTimeText = JsonUtils.getString(args, 'eventTimeText', '');
+    e.content = content;
+    e.importance = argInt(args, 'importance', 0);
+    e.sourceTextHash = JsonUtils.getString(args, 'sourceTextHash', '');
+    e.evidenceJson = JsonUtils.getString(args, 'evidenceJson', '[]');
+    e.source = BOOK_CHARACTER_SOURCE_AI;
+    e.confidence = JsonUtils.getFloat(args, 'confidence', 1);
+    e.createdAt = now;
+    e.updatedAt = now;
+    await dao.insert(e);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'id': e.id }), true);
+  }
+
+  private async saveCharacterRelation(call: AiToolCall): Promise<AiToolResult> {
+    const dao: CharacterRelationDao | null = this.relationDao;
+    if (dao === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '人物数据层未就绪' }), false);
+    }
+    const args: Record<string, ESObject> = argsOf(call);
+    const type: string = JsonUtils.getString(args, 'relationType', '').trim();
+    if (type.length === 0) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': 'relationType 不能为空' }), false);
+    }
+    const book: Book | null = await this.resolveBook(call, args);
+    if (book === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '找不到这本书' }), false);
+    }
+    const fromArgs: Record<string, ESObject> = { 'characterId': args['fromCharacterId'],
+      'characterName': args['fromCharacterName'] };
+    const toArgs: Record<string, ESObject> = { 'characterId': args['toCharacterId'],
+      'characterName': args['toCharacterName'] };
+    const fromId: string = await this.resolveCharacterId(fromArgs);
+    const toId: string = await this.resolveCharacterId(toArgs);
+    if (fromId.length === 0 || toId.length === 0) {
+      return new AiToolResult(call.id, call.name,
+        resultJson(false, { 'error': '找不到起点或终点人物' }), false);
+    }
+    const now: number = Date.now();
+    const r: BookCharacterRelation = new BookCharacterRelation();
+    r.id = `rel_${now}_${Math.floor(Math.random() * 100000)}`;
+    r.bookUrl = book.bookUrl;
+    r.fromCharacterId = fromId;
+    r.toCharacterId = toId;
+    r.relationType = type;
+    r.summary = JsonUtils.getString(args, 'summary', '');
+    r.attitude = JsonUtils.getString(args, 'attitude', '');
+    r.evidenceJson = JsonUtils.getString(args, 'evidenceJson', '[]');
+    r.chapterIndex = argInt(args, 'chapterIndex', -1);
+    r.status = BOOK_CHARACTER_STATUS_ACTIVE;
+    r.source = BOOK_CHARACTER_SOURCE_AI;
+    r.confidence = JsonUtils.getFloat(args, 'confidence', 1);
+    r.createdAt = now;
+    r.updatedAt = now;
+    await dao.insert(r);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'id': r.id }), true);
+  }
+
+  private async saveKnowledgeEntry(call: AiToolCall): Promise<AiToolResult> {
+    const dao: KnowledgeEntryDao | null = this.knowledgeDao;
+    if (dao === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '知识数据层未就绪' }), false);
+    }
+    const args: Record<string, ESObject> = argsOf(call);
+    const title: string = JsonUtils.getString(args, 'title', '').trim();
+    const content: string = JsonUtils.getString(args, 'content', '').trim();
+    if (title.length === 0 || content.length === 0) {
+      return new AiToolResult(call.id, call.name,
+        resultJson(false, { 'error': 'title 和 content 不能为空' }), false);
+    }
+    const book: Book | null = await this.resolveBook(call, args);
+    if (book === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '找不到这本书' }), false);
+    }
+    const now: number = Date.now();
+    const k: BookKnowledgeEntry = new BookKnowledgeEntry();
+    k.id = `know_${now}_${Math.floor(Math.random() * 100000)}`;
+    k.bookUrl = book.bookUrl;
+    k.type = JsonUtils.getString(args, 'type', 'world_rule');
+    k.title = title;
+    k.keywordsJson = JsonUtils.getString(args, 'keywordsJson', '[]');
+    k.content = content;
+    k.scopeStartChapter = args['scopeStartChapter'] === undefined ? -1 : argInt(args, 'scopeStartChapter', -1);
+    k.scopeEndChapter = args['scopeEndChapter'] === undefined ? -1 : argInt(args, 'scopeEndChapter', -1);
+    k.priority = argInt(args, 'priority', 0);
+    k.evidenceJson = JsonUtils.getString(args, 'evidenceJson', '[]');
+    k.source = BOOK_CHARACTER_SOURCE_AI;
+    k.confidence = JsonUtils.getFloat(args, 'confidence', 1);
+    k.createdAt = now;
+    k.updatedAt = now;
+    await dao.insert(k);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'id': k.id }), true);
+  }
+
+  private async saveOutlineNode(call: AiToolCall, store: relationalStore.RdbStore): Promise<AiToolResult> {
+    const dao: OutlineNodeDao | null = this.outlineDao;
+    if (dao === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '大纲数据层未就绪' }), false);
+    }
+    const args: Record<string, ESObject> = argsOf(call);
+    const title: string = JsonUtils.getString(args, 'title', '').trim();
+    if (title.length === 0) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': 'title 不能为空' }), false);
+    }
+    const book: Book | null = await this.resolveBook(call, args);
+    if (book === null) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': '找不到这本书' }), false);
+    }
+    const now: number = Date.now();
+    const n: BookOutlineNode = new BookOutlineNode();
+    n.id = JsonUtils.getString(args, 'id', '') || `outline_${now}_${Math.floor(Math.random() * 100000)}`;
+    n.bookUrl = book.bookUrl;
+    n.parentId = JsonUtils.getString(args, 'parentId', '');
+    n.nodeType = JsonUtils.getString(args, 'nodeType', 'chapter');
+    n.title = title;
+    n.summary = JsonUtils.getString(args, 'summary', '');
+    n.startChapterIndex = args['startChapterIndex'] === undefined ? -1 : argInt(args, 'startChapterIndex', -1);
+    n.endChapterIndex = args['endChapterIndex'] === undefined ? -1 : argInt(args, 'endChapterIndex', -1);
+    n.order = argInt(args, 'order', 0);
+    n.source = BOOK_CHARACTER_SOURCE_AI;
+    n.confidence = JsonUtils.getFloat(args, 'confidence', 1);
+    n.createdAt = now;
+    n.updatedAt = now;
+    // OutlineNodeDao 只有 byBook（没有 insert），这里直接走表写入
+    const sql: string = 'INSERT OR REPLACE INTO `book_outline_nodes` ' +
+      '(`id`,`bookUrl`,`parentId`,`nodeType`,`title`,`summary`,`startChapterIndex`,' +
+      '`endChapterIndex`,`order`,`source`,`confidence`,`schemaVersion`,`createdAt`,`updatedAt`) ' +
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    await store.executeSql(sql, [n.id, n.bookUrl, n.parentId, n.nodeType, n.title, n.summary,
+      n.startChapterIndex, n.endChapterIndex, n.order, n.source, n.confidence, 1,
+      n.createdAt, n.updatedAt]);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'id': n.id }), true);
+  }
+
+  private async saveMemory(call: AiToolCall, store: relationalStore.RdbStore): Promise<AiToolResult> {
+    const args: Record<string, ESObject> = argsOf(call);
+    const key: string = JsonUtils.getString(args, 'key', '').trim();
+    const value: string = JsonUtils.getString(args, 'value', '').trim();
+    if (key.length === 0 || value.length === 0) {
+      return new AiToolResult(call.id, call.name,
+        resultJson(false, { 'error': 'key 和 value 不能为空' }), false);
+    }
+    const conversationId: string = JsonUtils.getString(args, 'conversationId', '')
+      || AI_MEMORY_GLOBAL_CONVERSATION;
+    await store.executeSql('INSERT OR REPLACE INTO `ai_memory` (`conversationId`,`key`,`value`,`updatedAt`) VALUES (?,?,?,?)',
+      [conversationId, key, value, Date.now()]);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'saved': true, 'key': key }), true);
+  }
+
+  private async deleteMemory(call: AiToolCall, store: relationalStore.RdbStore): Promise<AiToolResult> {
+    const args: Record<string, ESObject> = argsOf(call);
+    const key: string = JsonUtils.getString(args, 'key', '').trim();
+    if (key.length === 0) {
+      return new AiToolResult(call.id, call.name, resultJson(false, { 'error': 'key 不能为空' }), false);
+    }
+    const conversationId: string = JsonUtils.getString(args, 'conversationId', '')
+      || AI_MEMORY_GLOBAL_CONVERSATION;
+    await store.executeSql('DELETE FROM `ai_memory` WHERE `conversationId`=? AND `key`=?',
+      [conversationId, key]);
+    return new AiToolResult(call.id, call.name,
+      resultJson(true, { 'deleted': true, 'key': key }), true);
   }
 
 }

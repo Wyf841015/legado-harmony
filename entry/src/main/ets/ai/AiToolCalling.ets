@@ -154,6 +154,10 @@ function propInt(desc: string): string {
 }
 
 /** object schema：properties + required */
+function propNum(desc: string): string {
+  return '{"type":"number","description":' + JSON.stringify(desc) + '}';
+}
+
 function objectSchema(props: string[][], required: string[]): string {
   const parts: string[] = [];
   for (let i = 0; i < props.length; i++) {
@@ -320,6 +324,73 @@ export function availableTools(): AiToolDefinition[] {
     objectSchema([
       ['conversationId', propString('留空取全局记忆；传会话 id 取该会话的记忆')]
     ], [])));
+  // ── 写入类（需用户确认，executeWrite 才落库） ──
+  out.push(new AiToolDefinition(TOOL_SAVE_BOOK_CHARACTER_PROFILE,
+    '保存或更新某本书的人物设定。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')], ['bookName', propString('书名')],
+      ['id', propString('已有 id 时表示更新')], ['name', propString('人物名')],
+      ['aliasesJson', propString('别名数组的 JSON 字符串')],
+      ['tagsJson', propString('标签数组的 JSON 字符串')],
+      ['role', propString('male_lead/female_lead/male_supporting/female_supporting')],
+      ['personality', propString('性格描述')], ['summary', propString('简介')],
+      ['confidence', propNum('置信度 0~1')]
+    ], ['name'])));
+  out.push(new AiToolDefinition(TOOL_SAVE_BOOK_CHARACTER_EVENT,
+    '保存某个人物的事件/时间线条目。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')], ['bookName', propString('书名')],
+      ['characterId', propString('人物 id')], ['characterName', propString('id 缺失时用人物名')],
+      ['chapterIndex', propInt('事件所在章节下标')], ['chapterTitle', propString('章节标题')],
+      ['eventTimeText', propString('故事内时间')], ['content', propString('事件内容')],
+      ['importance', propInt('重要度')], ['evidenceJson', propString('证据数组 JSON 字符串')],
+      ['confidence', propNum('置信度 0~1')]
+    ], ['content'])));
+  out.push(new AiToolDefinition(TOOL_SAVE_BOOK_CHARACTER_RELATION,
+    '保存两个人物的有向关系。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')], ['bookName', propString('书名')],
+      ['fromCharacterId', propString('起点人物 id')], ['fromCharacterName', propString('起点人物名')],
+      ['toCharacterId', propString('终点人物 id')], ['toCharacterName', propString('终点人物名')],
+      ['relationType', propString('关系类型，如 恋人/师徒/敌对')],
+      ['summary', propString('关系说明')], ['attitude', propString('起点对终点的态度')],
+      ['chapterIndex', propInt('关系确立章节')], ['evidenceJson', propString('证据数组 JSON 字符串')],
+      ['confidence', propNum('置信度 0~1')]
+    ], ['relationType'])));
+  out.push(new AiToolDefinition(TOOL_SAVE_BOOK_KNOWLEDGE_ENTRY,
+    '保存世界观知识条目（规则/地点/势力/物品/术语等）。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')], ['bookName', propString('书名')],
+      ['type', propString('条目类型')], ['title', propString('条目标题')],
+      ['keywordsJson', propString('触发关键词数组 JSON 字符串')],
+      ['content', propString('条目内容')],
+      ['scopeStartChapter', propInt('适用起始章')], ['scopeEndChapter', propInt('适用结束章')],
+      ['priority', propInt('优先级')], ['evidenceJson', propString('证据数组 JSON 字符串')],
+      ['confidence', propNum('置信度 0~1')]
+    ], ['title', 'content'])));
+  out.push(new AiToolDefinition(TOOL_SAVE_BOOK_OUTLINE_NODE,
+    '保存书籍大纲节点（卷/篇章/章/场景）。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')], ['bookName', propString('书名')],
+      ['id', propString('已有 id 时表示更新')], ['parentId', propString('父节点 id')],
+      ['nodeType', propString('book/volume/arc/chapter/scene')],
+      ['title', propString('节点标题')], ['summary', propString('节点摘要')],
+      ['startChapterIndex', propInt('覆盖起始章')], ['endChapterIndex', propInt('覆盖结束章')],
+      ['order', propInt('同级排序')], ['confidence', propNum('置信度 0~1')]
+    ], ['title'])));
+  out.push(new AiToolDefinition(TOOL_SAVE_MEMORY,
+    '保存一条长期记忆（用户偏好/事实）。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['key', propString('记忆键，如 favorite_genre')],
+      ['value', propString('要记住的内容')],
+      ['conversationId', propString('留空为全局记忆')]
+    ], ['key', 'value'])));
+  out.push(new AiToolDefinition(TOOL_DELETE_MEMORY,
+    '删除一条已保存的记忆。写入类操作，需要用户确认后执行。',
+    objectSchema([
+      ['key', propString('要删除的记忆键')],
+      ['conversationId', propString('留空为全局记忆')]
+    ], ['key'])));
   return out;
 }
 
