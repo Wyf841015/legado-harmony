@@ -208,14 +208,7 @@ export class ExploreViewModel {
       // 展示顺序只按名称：customOrder 是导入时生成的**唯一**时间戳（实测 -2085959039 起），
       // 按它排等于按导入顺序排，会把名称顺序打乱 —— 不能拿它当排序键。
       // 「置顶」另走 pinnedUrls（见 setTop / pinnedRank）。
-      this.sources.sort((a: ExploreSourcePartRow, b: ExploreSourcePartRow): number => {
-        const ra: number = this.pinnedRank(a.bookSourceUrl);
-        const rb: number = this.pinnedRank(b.bookSourceUrl);
-        if (ra !== rb) {
-          return ra - rb;
-        }
-        return a.bookSourceName.localeCompare(b.bookSourceName);
-      });
+      this.sortSources();
       this.kindsCache.clear();
       this.groupMembersCache.clear();
       this.dirty = false;
@@ -478,6 +471,42 @@ export class ExploreViewModel {
   private pinnedRank(url: string): number {
     const i: number = this.pinnedUrls.indexOf(url);
     return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  }
+
+  /** 该源当前是否已置顶（菜单据此显示「置顶 / 取消置顶」） */
+  isPinned(url: string): boolean {
+    return this.pinnedUrls.indexOf(url) >= 0;
+  }
+
+  /**
+   * 取消置顶：只动 pinned 列表，不碰 DB 的 customOrder。
+   * 重排内存顺序即可（不重新查库，取消置顶不改变任何源数据）。
+   */
+  async unpin(url: string, ctx: common.Context): Promise<void> {
+    const next: string[] = this.pinnedUrls.filter((u: string): boolean => u !== url);
+    if (next.length === this.pinnedUrls.length) {
+      return;
+    }
+    this.pinnedUrls = next;
+    try {
+      await AppPrefs.setString(ctx, EXPLORE_PINNED_KEY, next.join('\n'));
+    } catch (e) {
+      // 存不下来只影响下次启动的顺序，本次展示仍然正确
+    }
+    this.sortSources();
+    this.rebuildVisible();
+  }
+
+  /** 排序：置顶优先，其余按名称（loadSources / unpin 共用） */
+  private sortSources(): void {
+    this.sources.sort((a: ExploreSourcePartRow, b: ExploreSourcePartRow): number => {
+      const ra: number = this.pinnedRank(a.bookSourceUrl);
+      const rb: number = this.pinnedRank(b.bookSourceUrl);
+      if (ra !== rb) {
+        return ra - rb;
+      }
+      return a.bookSourceName.localeCompare(b.bookSourceName);
+    });
   }
 
   /** 置顶一个发现源（上游 ExploreIntent.TopSource） */

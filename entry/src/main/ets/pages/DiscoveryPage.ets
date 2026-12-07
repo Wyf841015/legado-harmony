@@ -475,7 +475,12 @@ export struct DiscoveryPage {
           .width('100%')
           .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
 
-        this.menuRow('置顶', false, (): void => { this.runMenuAction('top'); })
+        // 已置顶的源给「取消置顶」，否则才给「置顶」——否则一旦置顶就再也撤不回来
+        if (this.vm.isPinned(this.menuUrl)) {
+          this.menuRow('取消置顶', false, (): void => { this.runMenuAction('unpin'); })
+        } else {
+          this.menuRow('置顶', false, (): void => { this.runMenuAction('top'); })
+        }
         this.menuRow('编辑', false, (): void => { this.runMenuAction('edit'); })
         this.menuRow('搜索', false, (): void => { this.runMenuAction('search'); })
         if (this.menuHasLogin) {
@@ -525,6 +530,12 @@ export struct DiscoveryPage {
         ToastHelper.short('已置顶');
       }).catch((e: Error) => {
         ToastHelper.short(`置顶失败：${e.message}`);
+      });
+    } else if (kind === 'unpin') {
+      this.vm.unpin(url, getContext(this)).then((): void => {
+        ToastHelper.short('已取消置顶');
+      }).catch((e: Error) => {
+        ToastHelper.short(`取消置顶失败：${e.message}`);
       });
     } else if (kind === 'edit') {
       const options: router.RouterOptions = {

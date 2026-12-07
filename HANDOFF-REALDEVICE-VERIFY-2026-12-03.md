@@ -1167,3 +1167,20 @@ select count(*), count(distinct customOrder), min, max from book_sources;
 
 注：验证过程在用户数据里留下了一条置顶（新笔趣阁）。当前没有「取消置顶」入口，
 如需恢复需清 preferences 的 `explore_pinned_urls`，或后续补一个取消项。
+
+### 17.4 补「取消置顶」（2026-12-07 18:1x）
+
+原缺口：一旦置顶就撤不回来（菜单只有 置顶/编辑/搜索/登录/刷新/删除）。
+
+实现：
+- `ExploreViewModel.isPinned(url)`：菜单据此在「置顶 / 取消置顶」之间切换
+- `ExploreViewModel.unpin(url, ctx)`：只从 `pinnedUrls` 移除并持久化，
+  **不碰 DB 的 customOrder**，也不需要重新查库 —— 抽了 `sortSources()` 重排 + `rebuildVisible()`
+- `DiscoveryPage.runMenuAction('unpin')`：Toast「已取消置顶」
+- `loadSources` 里原地的排序代码抽成 `sortSources()`，与 unpin 共用
+
+验收：`assembleHap` BUILD SUCCESSFUL；全量 **127 文件 / 7286 通过 / 10 失败**（同基线）。
+
+> **未完成**：验证时设备断开（`hdc list targets` 空，`hdc kill/start` 重启服务也检不到），
+> 因此 ① 新菜单项未经真机点验；② §17.3 留下的那条置顶（新笔趣阁）**仍在用户数据里**。
+> 下次连机后长按该源点「取消置顶」即可清除（或直接清 preferences 键 `explore_pinned_urls`）。
