@@ -51,6 +51,22 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
+/**
+ * Image.onComplete 的回调参数（SDK 里是内联匿名类型，ArkTS 严格模式必须显式声明）。
+ * 只用到 width/height —— 图片的**原始像素**尺寸，用来算宽高比。
+ */
+interface ImageLoadEvent {
+  width: number;
+  height: number;
+  componentWidth: number;
+  componentHeight: number;
+  loadingStatus: number;
+  contentWidth: number;
+  contentHeight: number;
+  contentOffsetX: number;
+  contentOffsetY: number;
+}
+
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -67,6 +83,12 @@ class MangaParams {
 
 /** 最大缩放倍数（上游 MangaReaderScreen 同量级） */
 const MAX_ZOOM: number = 4;
+/**
+ * 图片解码单边上限。GPU 纹理常见上限是 4096，超过后 Image 组件解码失败会
+ * **显示空白**（真机症状：图已生成、提示「已缓存 N/N 页」，但页面全白）。
+ * 渲染侧已把输出压到 ≤4000，这里再兜一道，兼容走「无参整页渲染」时的超大图。
+ */
+const MAX_DECODE_SIDE: number = 4096;
 /** 漫画进度落盘节流（毫秒）。翻页密集时别每页都写库 */
 const PROGRESS_SAVE_MS: number = 5000;
 
@@ -530,6 +552,81 @@ struct MangaReaderPage {
   @State private listW: number = 0;
   @State private listH: number = 0;
 
+  /**
+   * 每页图片的原始宽高比（w/h），按页索引存；0 = 还没拿到尺寸。
+   *
+   * 用途：说明书/扫描件这类**超长横向页**（实测有 6236x1133 的折叠说明书，
+   * 宽高比 5.5:1）按宽度适配会被压成很矮的一条，字完全看不清。拿到真实比例后
+   * 这类页改成「按可视高度撑满 + 横向滚动」，普通页仍按宽度适配（竖向由 List 滚）。
+   * 数组变化要整体替换引用，否则 @State 不触发重绘。
+   */
+  @State private imgRatios: number[] = [];
+  /**
+   * 图片加载失败信息（显示在页脚）。真机排查用：图片文件存在但显示空白时，
+   * Image 组件会给出具体原因（解码失败 / 路径不可读 / 尺寸超限等）。
+   */
+  @State private imgError: string = '';
+  /** 每页自己的横向滚动控制器（超宽页用） */
+  private hScrollers: Map<number, Scroller> = new Map<number, Scroller>();
+
+  private ratioOf(index: number): number {
+    return index >= 0 && index < this.imgRatios.length ? this.imgRatios[index] : 0;
+  }
+
+  /** 记录图片原始比例（onComplete 时调；同值不重复赋值，避免无谓重绘） */
+  private setRatio(index: number, w: number, h: number): void {
+    if (w <= 0 || h <= 0 || index < 0 || index > 50000) {
+      return;
+    }
+    const ratio: number = w / h;
+    if (index >= this.imgRatios.length) {
+      const next: number[] = this.imgRatios.slice();
+      while (next.length <= index) {
+        next.push(0);
+      }
+      next[index] = ratio;
+      this.imgRatios = next;
+      return;
+    }
+    const cur: number = this.imgRatios[index];
+    if (cur > 0 && Math.abs(cur - ratio) < 0.002) {
+      return;
+    }
+    const next: number[] = this.imgRatios.slice();
+    next[index] = ratio;
+    this.imgRatios = next;
+  }
+
+  /**
+   * 是否是「超宽页」：比视口明显更宽（留 10% 容差，避免 16:9 图误判）。
+   * 判不出来的（尺寸未到 / 视口未量）一律按普通页处理，走原来的宽度适配。
+   */
+  private isWidePage(index: number): boolean {
+    const ratio: number = this.ratioOf(index);
+    if (ratio <= 0 || this.listW <= 0 || this.listH <= 0) {
+      return false;
+    }
+    return ratio > (this.listW / this.listH) * 1.1;
+  }
+
+  /** 超宽页的显示宽度（vp）：按可视高度撑满后的等比宽度，可超出屏幕 → 横向滚动 */
+  private wideWidth(index: number): number {
+    const ratio: number = this.ratioOf(index);
+    if (ratio <= 0 || this.listH <= 0) {
+      return this.listW;
+    }
+    return Math.max(this.listW, this.listH * ratio);
+  }
+
+  private hScrollerOf(index: number): Scroller {
+    let sc: Scroller | undefined = this.hScrollers.get(index);
+    if (sc === undefined) {
+      sc = new Scroller();
+      this.hScrollers.set(index, sc);
+    }
+    return sc;
+  }
+
   /** 有没有任意一页处于放大态 */
   private isAnyZoomed(): boolean {
     return this.zoomPageIndex >= 0 && this.zoomScale > 1.01;
@@ -655,9 +752,112 @@ struct MangaReaderPage {
             ForEach(this.pages, (p: MangaPage) => {
               ListItem() {
                 Column() {
+                  if (this.isWidePage(p.index)) {
+                    // 超宽页（说明书/横向扫描件）：高度撑满一屏，横向滚动看全幅
+                    Scroll(this.hScrollerOf(p.index)) {
+                    Image(this.srcOf(p))
+                      .width(this.wideWidth(p.index))
+                      .height(this.listH)
+                      .objectFit(ImageFit.Fill)
+                      .sourceSize({ width: MAX_DECODE_SIDE, height: MAX_DECODE_SIDE })
+                    .onError((err: ImageError): void => {
+                      this.imgError = '第 ' + (p.index + 1) + ' 页加载失败：' + err.message;
+                    })
+                      .onError((err: ImageError): void => {
+                        this.imgError = '第 ' + (p.index + 1) + ' 页加载失败：' + err.message;
+                      })
+                      .interpolation(this.interpolation())
+                      .alt($r('app.media.app_icon'))
+                      .borderRadius(HMOS_RADIUS_TAG)
+                      // 「自动裁白边」：开启时放大 4% 并用父容器 clip 裁掉四周扫描留白
+                      // （对有装订白边的扫描页效果明显；无白边页仅轻微裁切）
+                      .clip(this.cropBorders)
+                      .scale({
+                        x: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
+                          * (this.rightToLeft ? -1 : 1),
+                        // 「从右到左」：水平镜像翻转；竖屏条漫下即把页序/画面左右对调
+                        y: (this.isZoomed(p.index) ? this.zoomScale : 1) * (this.cropBorders ? 1.04 : 1)
+                      })
+                      .translate({
+                        x: this.isZoomed(p.index) ? this.zoomDx : 0,
+                        y: this.isZoomed(p.index) ? this.zoomDy : 0
+                      })
+                      // ⚠ 不要用 hitTestBehavior(HitTestMode.Transparent) 来解决
+                      // "图片上滑不动"：它让触摸同时流给父级 List，于是双指缩放时
+                      // 列表也在滚，图片被滚出屏幕/位置乱跳，表现为"缩放后图片消失"，
+                      // 而且滚动和缩放互相抢，时灵时不灵。
+                      // 正确做法是下面的 parallelGesture —— 并行识别、不独占触摸。
+                      .parallelGesture(
+                        GestureGroup(GestureMode.Parallel,
+                                                  PinchGesture({ fingers: 2 })
+                            .onActionStart((): void => {
+                              this.zoomPageIndex = p.index;
+                              this.zoomBaseScale = this.zoomScale;
+                            })
+                            .onActionUpdate((e: GestureEvent): void => {
+                              const next: number = this.zoomBaseScale * e.scale;
+                              this.zoomScale = next < 1 ? 1 : (next > MAX_ZOOM ? MAX_ZOOM : next);
+                            })
+                            .onActionEnd((): void => {
+                              // 缩回 1 倍就顺手把平移也归零，避免图留在屏幕外
+                              if (this.zoomScale <= 1.01) {
+                                this.resetZoom();
+                              }
+                            }),
+                                                  // 阈值刻意给到 30vp（默认 5）。未放大时 List 的滚动（阈值 5）先识别、
+                          // 先赢，图片上的滑动就是干净的翻页；放大之后 List 已被
+                          // enableScrollInteraction(false) 锁住，没有竞争者，30vp 也够灵敏。
+                          // 原来用默认阈值，两个手势同时够阈值 -> 赛跑 -> 时灵时不灵。
+                          PanGesture({ fingers: 1, distance: 30 })
+                            .onActionUpdate((e: GestureEvent): void => {
+                              if (!this.isZoomed(p.index) || this.zoomScale <= 1.01) {
+                                return;
+                              }
+                              // 平移必须钳在放大出来的余量内。无界累加会把图推出可视区
+                              // —— 看起来就是"图片消失了"，松手也找不回来。
+                              this.zoomDx = this.clampPan(this.zoomDx + e.offsetX, this.zoomScale, this.listW);
+                              this.zoomDy = this.clampPan(this.zoomDy + e.offsetY, this.zoomScale, this.listH);
+                            }),
+                                                  TapGesture({ count: 2 })
+                            .onAction((): void => {
+                              if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
+                                this.resetZoom();
+                              } else {
+                                this.zoomPageIndex = p.index;
+                                this.zoomScale = 2;
+                                this.zoomDx = 0;
+                                this.zoomDy = 0;
+                              }
+                            })
+                        )
+                      )
+                      .onComplete((evt?: ImageLoadEvent): void => {
+                        // 记下图片原始宽高比：超长横向页（如 6236x1133 的折叠说明书）
+                        // 要靠它切成「按高度撑满 + 横向滚动」，否则按宽度适配只剩一条细缝
+                        if (evt !== undefined && evt.width > 0 && evt.height > 0) {
+                          this.setRatio(p.index, evt.width, evt.height);
+                        }
+                        // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
+                        if (p.index >= this.seenIndex) {
+                          this.seenIndex = p.index;
+                          // 读到新的一页就试着落盘（5 秒节流，不会每页都写）
+                          this.saveProgress(false);
+                          // 开关关闭时只记位不预取，省流量
+                          if (this.preloadNext) {
+                            this.prefetchFrom(p.index);
+                          }
+                        }
+                      })
+                    }
+                    .scrollable(ScrollDirection.Horizontal)
+                    .scrollBar(BarState.Off)
+                    .width('100%')
+                    .height(this.listH)
+                  } else {
                   Image(this.srcOf(p))
                     .width('100%')
                     .objectFit(ImageFit.Contain)
+                    .sourceSize({ width: MAX_DECODE_SIDE, height: MAX_DECODE_SIDE })
                     .interpolation(this.interpolation())
                     .alt($r('app.media.app_icon'))
                     .borderRadius(HMOS_RADIUS_TAG)
@@ -723,7 +923,12 @@ struct MangaReaderPage {
                           })
                       )
                     )
-                    .onComplete((): void => {
+                    .onComplete((evt?: ImageLoadEvent): void => {
+                      // 记下图片原始宽高比：超长横向页（如 6236x1133 的折叠说明书）
+                      // 要靠它切成「按高度撑满 + 横向滚动」，否则按宽度适配只剩一条细缝
+                      if (evt !== undefined && evt.width > 0 && evt.height > 0) {
+                        this.setRatio(p.index, evt.width, evt.height);
+                      }
                       // 滚动到第 N 页就把 N 之后一屏的图也拉下来（幂等，已在则空转）
                       if (p.index >= this.seenIndex) {
                         this.seenIndex = p.index;
@@ -735,6 +940,14 @@ struct MangaReaderPage {
                         }
                       }
                     })
+                  }
+                  if (this.imgError.length > 0) {
+                    Text(this.imgError)
+                      .fontSize(HMOS_FONT_CAPTION_L)
+                      .fontColor(this.colors.error)
+                      .margin({ top: 4 })
+                      .textAlign(TextAlign.Center)
+                  }
                   Text(`${p.index + 1} / ${this.pages.length}`)
                     .fontSize(HMOS_FONT_CAPTION_L)
                     .fontColor(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.35))

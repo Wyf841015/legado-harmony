@@ -26,7 +26,7 @@ console.log('== 1. 用系统 PDF Kit，不引 pdfium ==');
 ok('import @kit.PDFKit', /from '@kit\.PDFKit'/.test(svc));
 ok('用 pdfService.PdfDocument', /pdfService\.PdfDocument/.test(svc));
 ok('渲染用 getAreaPixelMapWithOptions（可指定尺寸）',
-  /getAreaPixelMapWithOptions\(matrix, width, height, pixelOptions\)/.test(svc));
+  /getAreaPixelMapWithOptions\(matrix, bw, bh, pixelOptions\)/.test(svc));
 ok('PixelMap 打包成 PNG 落盘', /image\/png/.test(svc) && /packing\(/.test(svc));
 // 注释里解释「为什么不用 pdfium」是正常的，这里只查有没有真的调用/包含
 ok('没有真正引入 pdfium（无 include / 无 napi 绑定）',
@@ -48,16 +48,17 @@ ok('页数上限防千页扫描书拖死', /PDF_RENDER_MAX_PAGES/.test(loader));
 
 console.log('== 4. 健壮性 ==');
 ok('单页失败只记 warning 不中断整本', /warnings\.push\('第 ' \+ \(pageIndex \+ 1\)/.test(svc));
-ok('超长页面限单边尺寸', /PDF_MAX_DIMENSION/.test(svc));
+ok('渲染单边尺寸封顶（GPU 纹理上限内）', /PDF_MAX_AREA_POINTS/.test(svc));
 // 真机回归：PdfMatrix 不赋值 → 区域宽高 0 → 渲染出全空白图（已缓存 N/N 页但画面全白）
 ok('PdfMatrix 显式填渲染区域（x/y/width/height/rotate）',
   /matrix\.x = 0/.test(svc) && /matrix\.width = pw/.test(svc)
   && /matrix\.height = ph/.test(svc) && /matrix\.rotate = pdfService\.RotationAngle\.ANGLE_0/.test(svc));
 ok('区域渲染拿不到图时回退无参 getPagePixelMap', /page\.getPagePixelMap\(\)/.test(svc));
-ok('渲染尺寸按短边撑开（超长横向页不会压成细条）', /PDF_TARGET_SHORT_SIDE/.test(svc));
+ok('超宽页显示改由 MangaReaderPage 横向滚动处理', /isWidePage/.test(
+  fs.readFileSync(path.join(E, 'pages/MangaReaderPage.ets'), 'utf8')));
 ok('空白页检测（PNG 过小判失败）', /PDF_MIN_PNG_BYTES/.test(svc));
 ok('PixelMap 尺寸异常直接跳过', /getImageInfo\(\)/.test(svc));
-ok('单页像素总量上限', /PDF_MAX_PIXELS/.test(svc));
+ok('区域渲染尺寸超限时按比例缩回', /PDF_MAX_AREA_POINTS \/ maxDim/.test(svc));
 ok('PixelMap 用完 release', /pixelMap\.release\(\)/.test(svc));
 ok('Packer 用完 release', /packer\.release\(\)/.test(svc));
 ok('密码/格式错误有中文提示', /需要密码/.test(svc) && /格式错误/.test(svc));

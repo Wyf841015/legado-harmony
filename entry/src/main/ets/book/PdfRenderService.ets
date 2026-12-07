@@ -23,12 +23,12 @@ import { Codec } from '../utils/Codec';
 const PDF_SYSCAP: string = 'SystemCapability.OfficeService.PDFService.Core';
 /** 渲染图片落盘目录名 */
 const PDF_RENDER_DIR: string = 'pdf-render';
-/** 渲染时把页面**短边**撑到的像素数（长边等比）—— 按短边定尺才对超长横向页友好 */
-const PDF_TARGET_SHORT_SIDE: number = 1600;
-/** 单边尺寸上限，防超长页面吃爆内存 */
-const PDF_MAX_DIMENSION: number = 12000;
-/** 单页像素上限（宽×高） */
-const PDF_MAX_PIXELS: number = 40000000;
+/**
+ * 区域渲染的 bitmap 单边上限（points）。
+ * 4096 是 GPU 纹理的常见上限，超过后 Image 组件解码失败会**显示空白**
+ * （真机踩过：图确实生成了，但页面一片白）。这里压到 4000 留余量。
+ */
+const PDF_MAX_AREA_POINTS: number = 4000;
 /** 小于这个字节数的 PNG 视为空白页（纯白图压缩率极高） */
 const PDF_MIN_PNG_BYTES: number = 2048;
 
@@ -45,7 +45,7 @@ export class PdfRenderResult {
 export class PdfRenderOptions {
   /** 输出目录（默认 <filesDir>/pdf-render/<md5>） */
   outDir: string = '';
-  /** 短边目标像素；0 = 用内置默认（PDF_TARGET_SHORT_SIDE） */
+  /** 区域渲染时的短边目标（points）；0 = 用页面原始尺寸（由系统按设备密度定像素） */
   width: number = 0;
   /** 只渲染前 N 页（0 = 全部） */
   maxPages: number = 0;
@@ -143,44 +143,68 @@ export class PdfRenderService {
     if (page === null) {
       return '';
     }
-    // 页面尺寸（pt）
+    // ① 优先区域渲染：尺寸可控，能压到 GPU 纹理上限以内。
+    //    无参 getPagePixelMap() 输出尺寸由系统定（可能是页面原始 pt 尺寸，
+    //    说明书这类 6236x1133 的页会超 4096 → Image 解码失败 → 显示空白）。
+    let dest: string = await PdfRenderService.renderByArea(page, pageIndex, opts, warnings);
+    if (dest.length > 0) {
+      return dest;
+    }
+    // ② 区域渲染失败/空白时，退回无参整页渲染
+    dest = await PdfRenderService.renderByPagePixelMap(page, pageIndex, opts, warnings);
+    return dest;
+  }
+
+  /** 方案 A：无参整页渲染（getPagePixelMap） */
+  private static async renderByPagePixelMap(page: pdfService.PdfPage, pageIndex: number,
+    opts: PdfRenderOptions, warnings: string[]): Promise<string> {
+    let pixelMap: image.PixelMap | null = null;
+    try {
+      pixelMap = page.getPagePixelMap();
+    } catch (raw) {
+      if (warnings.length < 30) {
+        warnings.push('第 ' + (pageIndex + 1) + ' 页整页渲染失败：' + (raw as Error).message);
+      }
+      return '';
+    }
+    return await PdfRenderService.finishPage(pixelMap, pageIndex, opts, warnings);
+  }
+
+  /** 方案 B：按区域渲染（getAreaPixelMapWithOptions），尺寸保守 */
+  private static async renderByArea(page: pdfService.PdfPage, pageIndex: number,
+    opts: PdfRenderOptions, warnings: string[]): Promise<string> {
     let pw: number = 595;
     let ph: number = 842;
     try {
       pw = page.getWidth();
       ph = page.getHeight();
     } catch (e) {
-      // 取不到尺寸就用 A4 默认值
+      // 取不到就用 A4
     }
     if (pw <= 0 || ph <= 0) {
       pw = 595;
       ph = 842;
     }
-    // 按**短边**定尺：说明书这类超长横向页（如 6236x1133）若按宽度定尺，
-    // 高度会被压成 200 多像素，内容小到看不见。
+    // bitmap 尺寸单位是 points：直接给页面原始尺寸（scale=1），由系统按设备密度
+    // 决定实际像素。要更大就给 opts.width（按短边比例放大），并封顶防爆内存。
     const shortSide: number = Math.min(pw, ph);
-    let scale: number = opts.width > 0
-      ? opts.width / shortSide
-      : PDF_TARGET_SHORT_SIDE / shortSide;
-    let width: number = Math.max(1, Math.round(pw * scale));
-    let height: number = Math.max(1, Math.round(ph * scale));
-    // 单边上限 + 总像素上限
-    const maxDim: number = Math.max(width, height);
-    if (maxDim > PDF_MAX_DIMENSION) {
-      const k: number = PDF_MAX_DIMENSION / maxDim;
-      width = Math.max(1, Math.round(width * k));
-      height = Math.max(1, Math.round(height * k));
+    let scale: number = 1;
+    if (opts.width > 0 && shortSide > 0) {
+      scale = opts.width / shortSide;
     }
-    if (width * height > PDF_MAX_PIXELS) {
-      const k: number = Math.sqrt(PDF_MAX_PIXELS / (width * height));
-      width = Math.max(1, Math.round(width * k));
-      height = Math.max(1, Math.round(height * k));
+    let bw: number = Math.round(pw * scale);
+    let bh: number = Math.round(ph * scale);
+    // 单边封顶（points 口径，按 3 倍密度折算仍在安全区）
+    const maxDim: number = Math.max(bw, bh);
+    if (maxDim > PDF_MAX_AREA_POINTS) {
+      const k: number = PDF_MAX_AREA_POINTS / maxDim;
+      bw = Math.max(1, Math.round(bw * k));
+      bh = Math.max(1, Math.round(bh * k));
     }
     let pixelMap: image.PixelMap | null = null;
     try {
       // ⚠️ PdfMatrix 是**渲染区域**（x/y 起点 + width/height 区域大小 + rotate），
-      // 不是线性变换矩阵。`new` 完不赋值 → 区域宽高为 0 → 渲染出**全空白图**
-      // （真机症状：漫画页显示「已缓存 1/1 页」但画面全白）。
+      // 不是线性变换矩阵。`new` 完不赋值 → 区域宽高 0 → 全空白图。
       const matrix: pdfService.PdfMatrix = new pdfService.PdfMatrix();
       matrix.x = 0;
       matrix.y = 0;
@@ -191,65 +215,65 @@ export class PdfRenderService {
       pixelOptions.isGray = opts.gray;
       pixelOptions.drawAnnotations = opts.drawAnnotations;
       pixelOptions.isTransparent = false;
-      pixelMap = page.getAreaPixelMapWithOptions(matrix, width, height, pixelOptions);
+      pixelMap = page.getAreaPixelMapWithOptions(matrix, bw, bh, pixelOptions);
     } catch (raw) {
       if (warnings.length < 30) {
-        warnings.push('第 ' + (pageIndex + 1) + ' 页渲染失败：' + (raw as Error).message);
+        warnings.push('第 ' + (pageIndex + 1) + ' 页区域渲染失败：' + (raw as Error).message);
       }
-      pixelMap = null;
+      return '';
     }
-    // 兜底：区域渲染没拿到图时，用无参整页渲染（API 12 起就有，尺寸由系统定）
-    if (pixelMap === null) {
-      try {
-        pixelMap = page.getPagePixelMap();
-      } catch (raw) {
-        if (warnings.length < 30) {
-          warnings.push('第 ' + (pageIndex + 1) + ' 页整页渲染也失败：' + (raw as Error).message);
-        }
-        return '';
-      }
-    }
+    return await PdfRenderService.finishPage(pixelMap, pageIndex, opts, warnings);
+  }
+
+  /** 统一收尾：尺寸校验 → 打包 PNG → 落盘 → 空白检测 */
+  private static async finishPage(pixelMap: image.PixelMap | null, pageIndex: number,
+    opts: PdfRenderOptions, warnings: string[]): Promise<string> {
     if (pixelMap === null) {
       return '';
     }
-    // 尺寸校验：0 尺寸或异常小的图必定是空白，直接判失败让上层走回退
+    let w: number = 0;
+    let h: number = 0;
     try {
       const info: image.ImageInfo = await pixelMap.getImageInfo();
-      if (info.size.width < 2 || info.size.height < 2) {
-        if (warnings.length < 30) {
-          warnings.push('第 ' + (pageIndex + 1) + ' 页渲染尺寸异常（'
-            + info.size.width + 'x' + info.size.height + '），已跳过');
-        }
-        pixelMap.release();
-        return '';
-      }
+      w = info.size.width;
+      h = info.size.height;
     } catch (e) {
-      // 取不到信息就继续，交给 packing 失败兜底
+      // 取不到就交给 packing 兜底
+    }
+    if (w > 0 && (w < 2 || h < 2)) {
+      if (warnings.length < 30) {
+        warnings.push('第 ' + (pageIndex + 1) + ' 页渲染尺寸异常（' + w + 'x' + h + '），已跳过');
+      }
+      PdfRenderService.safeRelease(pixelMap);
+      return '';
     }
     const dest: string = FileUtils.getPath(opts.outDir, ['page' + (pageIndex + 1) + '.png']);
     const ok: boolean = await PdfRenderService.savePng(pixelMap, dest);
-    try {
-      pixelMap.release();
-    } catch (e) {
-      // release 失败不影响结果
-    }
+    PdfRenderService.safeRelease(pixelMap);
     if (!ok) {
       if (warnings.length < 30) {
         warnings.push('第 ' + (pageIndex + 1) + ' 页写文件失败：' + dest);
       }
       return '';
     }
-    // 空白检测：纯白/纯透明页 PNG 压缩后极小（几十到几百字节）。
-    // 真机踩过「已缓存 1/1 页但画面全白」，靠这一步把静默空白变成可见警告。
     const bytes: number = await FileUtils.getLength(dest);
     if (bytes < PDF_MIN_PNG_BYTES) {
       if (warnings.length < 30) {
-        warnings.push('第 ' + (pageIndex + 1) + ' 页渲染结果是空白（PNG 仅 '
-          + bytes + ' 字节），已跳过');
+        warnings.push('第 ' + (pageIndex + 1) + ' 页渲染结果是空白（PNG 仅 ' + bytes
+          + ' 字节，' + w + 'x' + h + '），已跳过');
       }
+      await FileUtils.deletePath(dest, true);
       return '';
     }
     return dest;
+  }
+
+  private static safeRelease(pixelMap: image.PixelMap): void {
+    try {
+      pixelMap.release();
+    } catch (e) {
+      // ignore
+    }
   }
 
   /** PixelMap → PNG 文件 */
