@@ -1111,3 +1111,59 @@ VM 里明明有 `isLoading` 字段，**页面从头到尾没读过它**。用户
 - 配色已恢复为默认中性灰（重装后回到 HMOS）
 - 无崩溃日志，PID 未变
 - 顶部放大镜点击未唤出搜索框（既有交互，与本次改动无关，`rebuildVisible` 路径已由分组切换覆盖）
+
+---
+
+## 17. 两个后续修复（2026-12-07 17:5x）
+
+### 17.1 搜索按钮「没反应」—— 实际是好的，我查错了
+
+现象：点发现页顶部放大镜无反应，控件树里找不到输入框。
+
+加日志后确认：
+```
+[DISCOVERY] search click, before=false
+[DISCOVERY] search click, after=true
+AceStateStyle: Find customNode by self: DiscoveryPage
+```
+点击执行、`@State` 生效、页面重建都正常。真正原因是**我的检测方法错了**：
+`dumpLayout` 把 `TextInput` 的 placeholder 放在 `hint` 字段，而我只读了 `text`
+→ 误判"没渲染"。实际控件树里存在 `hint:筛选发现源`。
+
+**结论：搜索按钮无需修改**（调试日志已撤）。
+
+> 教训：`dumpLayout` 判断输入框要看 `hint`，不能只看 `text`。
+
+### 17.2 发现页「置顶」不生效 —— 已修
+
+**原因**：`setTop()` 改的是 `customOrder`，但列表按 `bookSourceName` 排序展示。
+
+**关键数据（真机 SQL 核对）**：
+```
+select count(*), count(distinct customOrder), min, max from book_sources;
+4100 | 1716 | -2085959039 | 1738
+```
+`customOrder` 混了两种语义：大量是导入时生成的**唯一**时间戳（-2e9 起），
+少量是正序号（1738）。**按它排序 = 按导入顺序排**，会打乱名称顺序 —— 所以
+"改成 customOrder 优先"的方案是错的（我试过，立即回滚）。
+
+**最终方案**：置顶改用**独立标记**，不动 DB 的 customOrder 语义。
+
+| 改动 | 说明 |
+|---|---|
+| `ExploreViewModel.pinnedUrls` | 置顶 url 列表（按置顶先后） |
+| `loadPinned(ctx)` | 从 `AppPrefs` 读（键 `explore_pinned_urls`，换行分隔） |
+| `setTop(url, ctx)` | 原 DB 写入保留 + 写入 pinned 队列首 + 持久化 |
+| 排序 | `pinnedRank` 优先，其余按 `bookSourceName`（仍在 `loadSources` 里一次性做，不回到每次 rebuild 排序） |
+| `DiscoveryPage.boot()` | 先 `await vm.loadPinned(ctx)` 再查源（排序要用） |
+
+### 17.3 真机验证
+
+| 项 | 结果 |
+|---|---|
+| 置顶生效 | 长按「（新笔趣阁）· 笔趣阁45」（原第 3 条）→ 置顶 → 它升到**第 1 条**，其余仍按名称排 |
+| 持久化 | force-stop + 重启后，该源**仍在第 1 位**（AppPrefs 写入成功） |
+| 回归 | 全量 **127 文件 / 7286 通过 / 10 失败**（同基线）；`explore_speed_bench` 18/0 |
+
+注：验证过程在用户数据里留下了一条置顶（新笔趣阁）。当前没有「取消置顶」入口，
+如需恢复需清 preferences 的 `explore_pinned_urls`，或后续补一个取消项。

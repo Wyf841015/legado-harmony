@@ -157,6 +157,12 @@
 > **审查自曝并修掉**：① 误加反馈 22 处（阅读页正文点击层会让整页变暗，最严重）；② import 污染 1 处；
 > ③ 测试失效 2 处。全量 **127 文件 / 7279 通过 / 10 失败**，基线 12 → **零新增**。详见 VERIFY §13。
 
+> **12-07 后续修复**：发现页加骨架屏（原来首帧渲染空 ForEach = 纯空白，用户以为卡死）；
+> 性能上把全量 `localeCompare` 排序挪到 loadSources 一次 + `groupMembers` 加缓存；
+> **置顶修好**（原改 customOrder 但按名称排序 → 无效果；customOrder 实测混了导入时间戳与正序号两种语义，
+> 不能当排序键，改用 AppPrefs 的 `explore_pinned_urls` 独立标记）。
+> 另：发现页「搜索按钮没反应」是**误判** —— `dumpLayout` 的输入框 placeholder 在 `hint` 字段而非 `text`。
+
 ## 0. 接手顺序（先做这个，再翻历史章节）
 
 Windows 侧历史三步（S1 图标 → S2 液态玻璃 → S3 测试修复）已完成，证据在 `HANDOFF-VERIFY.md` §22.1/§22.2/§22.3：

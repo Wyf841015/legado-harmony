@@ -98,8 +98,10 @@ export struct DiscoveryPage {
   }
 
   private boot(): void {
-    ExploreViewModel.create().then((vm: ExploreViewModel) => {
+    ExploreViewModel.create().then(async (vm: ExploreViewModel) => {
       this.vm = vm;
+      // 先读置顶列表，再查源：排序时要用到 pinnedRank
+      await vm.loadPinned(getContext(this));
       return vm.loadSources();
     }).catch((e: Error) => {
       ToastHelper.short(`发现源加载失败：${e.message}`);
@@ -519,7 +521,7 @@ export struct DiscoveryPage {
       return;
     }
     if (kind === 'top') {
-      this.vm.setTop(url).then((): void => {
+      this.vm.setTop(url, getContext(this)).then((): void => {
         ToastHelper.short('已置顶');
       }).catch((e: Error) => {
         ToastHelper.short(`置顶失败：${e.message}`);

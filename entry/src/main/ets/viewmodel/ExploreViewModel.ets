@@ -18,11 +18,16 @@
  * 「需 JS 引擎解析」，不静默失败、也不假装有分类。
  */
 import { relationalStore } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
+import { AppPrefs } from '../utils/AppPrefs';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { BookSource } from '../core/BookSource';
 import { ExploreSourcePartRow } from '../data/dao/BookSourceDao';
 import { DataChangeBus, DataChangeDomain } from '../core/DataChangeBus';
+
+/** preferences 键：发现页置顶源（按置顶先后，换行分隔） */
+const EXPLORE_PINNED_KEY: string = 'explore_pinned_urls';
 
 /** 分组筛选：全部 */
 export const EXPLORE_GROUP_ALL: string = '';
@@ -200,8 +205,17 @@ export class ExploreViewModel {
       // 按展示名**一次性**排好：以前 rebuildVisible 每次（切分组/搜索/展开源）
       // 都对全量做 localeCompare 排序，中文 ICU 比较在源多时是可感知的卡顿。
       // 过滤不改变相对顺序，所以这里排一次就够了。
-      this.sources.sort((a: ExploreSourcePartRow, b: ExploreSourcePartRow): number =>
-        a.bookSourceName.localeCompare(b.bookSourceName));
+      // 展示顺序只按名称：customOrder 是导入时生成的**唯一**时间戳（实测 -2085959039 起），
+      // 按它排等于按导入顺序排，会把名称顺序打乱 —— 不能拿它当排序键。
+      // 「置顶」另走 pinnedUrls（见 setTop / pinnedRank）。
+      this.sources.sort((a: ExploreSourcePartRow, b: ExploreSourcePartRow): number => {
+        const ra: number = this.pinnedRank(a.bookSourceUrl);
+        const rb: number = this.pinnedRank(b.bookSourceUrl);
+        if (ra !== rb) {
+          return ra - rb;
+        }
+        return a.bookSourceName.localeCompare(b.bookSourceName);
+      });
       this.kindsCache.clear();
       this.groupMembersCache.clear();
       this.dirty = false;
@@ -437,8 +451,37 @@ export class ExploreViewModel {
     this.groupOptions = options;
   }
 
+
+  /* ── 置顶（独立标记，不复用 customOrder） ── */
+
+  /**
+   * 置顶源（url，按置顶先后）。
+   *
+   * 为什么不复用 customOrder：实测 customOrder 混了两种语义 ——
+   * 大量是导入时生成的唯一时间戳（-2085959039 起），少量是正序号（1738），
+   * 按它排序等于按导入顺序排，会把「按名称展示」打乱。
+   * 所以置顶另记在本列表里，排序时 pinned 优先。
+   */
+  private pinnedUrls: string[] = [];
+
+  /** 从 preferences 读置顶列表（页面 boot 时调用一次） */
+  async loadPinned(ctx: common.Context): Promise<void> {
+    try {
+      const raw: string = await AppPrefs.getString(ctx, EXPLORE_PINNED_KEY, '');
+      this.pinnedUrls = raw.length === 0 ? [] : raw.split('\n').filter((u: string): boolean => u.length > 0);
+    } catch (e) {
+      this.pinnedUrls = [];
+    }
+  }
+
+  /** 置顶排名：越小越靠前；未置顶返回 MAX */
+  private pinnedRank(url: string): number {
+    const i: number = this.pinnedUrls.indexOf(url);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  }
+
   /** 置顶一个发现源（上游 ExploreIntent.TopSource） */
-  async setTop(url: string): Promise<void> {
+  async setTop(url: string, ctx: common.Context): Promise<void> {
     const dao: BookSourceDao = this.requireDao();
     let target: ExploreSourcePartRow | null = null;
     let minOrder: number = 0;
@@ -455,6 +498,13 @@ export class ExploreViewModel {
       return;
     }
     await dao.updateOrder(url, minOrder - 1);
+    // 展示层置顶：插到队首（去重），持久化；展示排序时 pinned 优先
+    this.pinnedUrls = [url].concat(this.pinnedUrls.filter((u: string): boolean => u !== url));
+    try {
+      await AppPrefs.setString(ctx, EXPLORE_PINNED_KEY, this.pinnedUrls.join('\n'));
+    } catch (e) {
+      // 存不下来只影响下次启动的置顶顺序，不影响本次展示
+    }
     this.dirty = true;
     await this.loadSources(true);
   }
