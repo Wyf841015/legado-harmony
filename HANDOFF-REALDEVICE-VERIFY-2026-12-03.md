@@ -1197,3 +1197,53 @@ select count(*), count(distinct customOrder), min, max from book_sources;
 | 稳定 | PID 未变，无崩溃 |
 
 **测试痕迹已清除**：§17.3 留下的那条置顶不再存在，用户数据恢复原状。
+
+---
+
+## 18. 书源解析能力实测：红果短剧源为何跑不了（2026-12-07 18:2x）
+
+用户问「https://shuyuan.nyasama.net/shuyuan/4d8e7bba9feeb5719681536bd6d7832d.json 能解析并获取内容吗」。
+该文件是 **11 条书源的合集**（不是单条），解压后 819 KB。
+
+### 18.1 结论速览
+
+| 环节 | 结论 | 依据 |
+|---|---|---|
+| 规则语法 | ✓ 引擎支持 | `SourceJsRuntimeImpl`（含 jsLib 共享作用域）+ `JavaBridge`（完整 `java.*`）已在 EntryAbility 注入 |
+| **搜索** | ✓ **实测通** | 本地跑签名 → POST 番茄 API → **HTTP 200 + code:0 + 20 条**，`bookList` 的 JS 正好遍历 `res.data.search_data`，字段全匹配 |
+| 详情 / 目录 | ✓ 大概率通 | JSON API + JSONPath 规则（`$.data.chapterListWithVolume[*].*`） |
+| **正文** | △ 能取到视频地址，但 | 内容是 **CENC 加密的短剧视频**，解密是纯 JS（`hgResolveCencVideo` 无 Java 依赖），最终**用 `java.startBrowser` 交外部浏览器播放** —— 阅读器里看不了文字 |
+| 其他 10 条 | 多数当前不可用 | `langge.uk` **502**、`vossh.com` **401 missing_token**、`zhuishushenqi` **403**；3 条 `type=4` 直播；1 条 `type=1` 音频 |
+
+### 18.2 发现并修复的引擎 bug（本轮真正的产出）
+
+`JsLexer.PUNCTUATORS` 表里**漏了 `&=` `|=` `^=`**（`&&= ||= ??= <<= >>= += -= *= /= %=` 都有），
+而 `JsParser.ASSIGN_OPS` 是全的。于是：
+
+```
+a &= b   → lexer 切成  a  &  =   → parser 看到孤立 "=" → 「无法解析的记号「=」」
+```
+
+红果短剧的 jsLib（45 KB，番茄签名算法）里正好有 `count &= 31`、`state[i] ^= ...`，
+**整段解析失败**，源完全不可用。
+
+**修复**：`JsLexer.ets` 的 PUNCTUATORS 补 `'&=', '|=', '^='`，并注明必须与 `ASSIGN_OPS` 对齐。
+**测试**：新增 `test/js_assign_ops_test.js`（25 条），含「三字符优先于两字符」的切分回归 + 两表对齐的静态断言。
+
+### 18.3 修完之后还差什么（未改，需决策）
+
+`MAX_STEPS = 200000` 步上限。该源的签名链是纯 JS 的 MD5+SM3+AES+XXTEA，实测需要约 **2000 万步**：
+
+| 步数上限 | 结果 |
+|---|---|
+| 200,000（现值） | ✗ 「脚本执行步数超过上限（200000），疑似死循环」 |
+| 20,000,000（临时试） | ✓ 成功，**耗时 1934 ms** |
+
+所以这类源要真正可用需要两件事：
+1. **放宽 MAX_STEPS**（会削弱死循环保护，需权衡；建议单独一个"重计算书源"档位，而不是全局放开）
+2. **避免同步阻塞 UI**：1.9 s 是 Node/V8 下的数字，ArkTS 解释器真机可能 2–4 s，必须确认搜索跑在 worker 线程
+
+### 18.4 验收
+
+- 全量 **127 文件 / 7286 通过 / 10 失败**（同基线，lexer 修复零回归）
+- 新增 `js_assign_ops_test.js`：**25 / 0**
