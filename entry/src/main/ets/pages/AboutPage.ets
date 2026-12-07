@@ -130,6 +130,8 @@ struct AboutPage {
       // 以下两项是真正的第三方开源组件，许可证义务见仓库 NOTICE.md
       new InfoLine('mbed TLS 3.6.2', 'Apache-2.0 OR GPL-2.0+'),
       new InfoLine('Material Icons', 'Apache-2.0'),
+      // 本地书解析：全部自研，未引入任何第三方解析库（详见 NOTICE.md §2.3）
+      new InfoLine('本地书格式解析', '自研：TXT / EPUB / MOBI / PDF / UMD / CBZ / FB2'),
     ];
   }
 

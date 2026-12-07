@@ -31,6 +31,35 @@
 
 ## 2. 第三方组件
 
+### 2.0 本地书格式解析器：全部自研，未引入第三方解析库
+
+`entry/src/main/ets/book/` 下的 TXT / EPUB / MOBI / PDF / UMD / CBZ / FB2 七个解析器
+**均为本工程自行实现**，没有引入任何外部解析库的代码，因此不产生新的许可证义务。
+
+实现依据（均为公开的**文件格式规范**，非他人代码）：
+
+| 格式 | 依据 |
+|---|---|
+| EPUB / CBZ | ZIP（PKWARE APPNOTE）+ OPF/OPS 规范；解压用鸿蒙原生 `@ohos.zlib` |
+| MOBI / AZW3 | MOBI 格式公开文档（PalmDOC / HUFF-CDIC 压缩算法说明） |
+| PDF | PDF 1.7 参考（ISO 32000-1）：xref/对象流、Flate/LZW/ASCIIHex/ASCII85/RunLength 解码、内容流文本抽取 |
+| UMD | 掌阅 UMD 格式的公开逆向说明（章节偏移 0x83/0x84、正文块 zlib、漫画 JPG 块） |
+| FB2 | FictionBook 2.0 公开 XML 规范；建树复用本工程自己的 `HtmlParser.parseXml` |
+
+**调研过但未引入的开源项目**（为避免版权纠纷，逐一记录取舍）：
+
+| 项目 | 许可证 | 结论 |
+|---|---|---|
+| hhk-png/lingo-reader | MIT | 支持 epub/mobi/azw3/fb2，TS 实现。**未引入**：FB2 只需 XML 解析，自研更轻，且避免移植引入的维护负担 |
+| chromium/pdfium | BSD-3-Clause | 完整的 PDF 渲染库（可解决「文字转曲/扫描件无法显示」）。**当前未引入**：需要 GN+ninja 交叉编译到 OHOS 并写 NAPI 桥接，工作量以人日计；许可证本身与本项目 GPL-3.0 兼容，将来需要 PDF 位图渲染时可引入 |
+| mupdf | AGPL-3.0 / 商业双许可 | **不引入**：AGPL 的传染性强于 GPL-3.0，对分发方式限制更多 |
+| yjh4866/UMDReader、rhythmkay/UMDParser、linpinger/umd2txt | **无 LICENSE** | **不引入**：仓库未声明许可证，按默认版权规则不可用于衍生作品 |
+| gnagy/mobi-java | **无 LICENSE** | 同上，不引入 |
+| marcelmay/lib-mobi | Apache-2.0 | **未引入**：只读 MOBI 头部元数据，本工程已有完整 MOBI 解析 |
+
+> 结论：当前版本**没有任何**本地书解析相关的第三方代码依赖。若将来引入（例如 pdfium），
+> 会在本节补充版权声明、许可证全文与修改说明，并在「关于」页同步展示。
+
 ### 2.1 mbed TLS 3.6.2
 
 | 项 | 内容 |

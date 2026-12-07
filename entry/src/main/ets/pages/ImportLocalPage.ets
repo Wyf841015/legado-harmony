@@ -152,7 +152,7 @@ struct ImportLocalPage {
       const ctx = getContext(this) as common.UIAbilityContext;
       const options = new picker.DocumentSelectOptions();
       options.maxSelectNumber = 1;
-      options.fileSuffixFilters = ['.txt', '.epub', '.mobi', '.pdf', '.umd', '.md'];
+      options.fileSuffixFilters = ['.txt', '.epub', '.mobi', '.pdf', '.umd', '.cbz', '.fb2', '.md'];
       const documentPicker = new picker.DocumentViewPicker(ctx);
       const selected: string[] = await documentPicker.select(options);
       if (selected.length === 0) {
@@ -297,7 +297,7 @@ struct ImportLocalPage {
       const ctx = getContext(this) as common.UIAbilityContext;
       const options = new picker.DocumentSelectOptions();
       options.maxSelectNumber = 20;
-      options.fileSuffixFilters = ['.txt', '.epub', '.mobi', '.pdf', '.umd', '.md'];
+      options.fileSuffixFilters = ['.txt', '.epub', '.mobi', '.pdf', '.umd', '.cbz', '.fb2', '.md'];
       const documentPicker = new picker.DocumentViewPicker(ctx);
       const selected: string[] = await documentPicker.select(options);
       if (selected.length === 0) {

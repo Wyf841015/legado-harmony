@@ -33,6 +33,8 @@ import { MobiParser } from './MobiParser';
 import { PdfParser } from './PdfParser';
 import { UmdParser } from './UmdParser';
 import { MarkdownParser } from './MarkdownParser';
+import { CbzParser, CbzParseOptions, CbzParseResult } from './CbzParser';
+import { Fb2Parser, Fb2ParseOptions, Fb2ParseResult } from './Fb2Parser';
 
 /** 本地书格式种类 */
 export enum LocalBookKind {
@@ -41,6 +43,10 @@ export enum LocalBookKind {
   MOBI = 'MOBI',
   PDF = 'PDF',
   UMD = 'UMD',
+  /** ZIP 打包的漫画（Comic Book ZIP） */
+  CBZ = 'CBZ',
+  /** FictionBook 2.0（XML 单文件） */
+  FB2 = 'FB2',
   MARKDOWN = 'MARKDOWN',
   /** 未识别扩展名（loadToc/loadContent 会直接报错而不是猜格式） */
   UNKNOWN = 'UNKNOWN'
@@ -90,6 +96,8 @@ const KIND_LABELS: Map<LocalBookKind, string> = new Map<LocalBookKind, string>([
   [LocalBookKind.MOBI, 'MOBI 电子书'],
   [LocalBookKind.PDF, 'PDF 文档'],
   [LocalBookKind.UMD, 'UMD 电子书'],
+  [LocalBookKind.CBZ, 'CBZ 漫画包'],
+  [LocalBookKind.FB2, 'FB2 电子书'],
   [LocalBookKind.MARKDOWN, 'Markdown 文档'],
   [LocalBookKind.UNKNOWN, '未知格式']
 ]);
@@ -104,6 +112,8 @@ const EXT_TO_KIND: Map<string, LocalBookKind> = new Map<string, LocalBookKind>([
   ['azw3', LocalBookKind.MOBI],
   ['pdf', LocalBookKind.PDF],
   ['umd', LocalBookKind.UMD],
+  ['cbz', LocalBookKind.CBZ],
+  ['fb2', LocalBookKind.FB2],
   ['md', LocalBookKind.MARKDOWN],
   ['markdown', LocalBookKind.MARKDOWN]
 ]);
@@ -162,6 +172,10 @@ export class LocalBookLoader {
           return await LocalBookLoader.loadPdfToc(path, result);
         case LocalBookKind.UMD:
           return await LocalBookLoader.loadUmdToc(path, result);
+        case LocalBookKind.CBZ:
+          return await LocalBookLoader.loadCbzToc(path, result);
+        case LocalBookKind.FB2:
+          return await LocalBookLoader.loadFb2Toc(path, result);
         case LocalBookKind.MARKDOWN:
           return await LocalBookLoader.loadMarkdownToc(path, result);
         default:
@@ -199,6 +213,8 @@ export class LocalBookLoader {
         return await PdfParser.readChapterContent(path, chapter, PdfParser.defaultOptions(path));
       case LocalBookKind.UMD:
         return await UmdParser.readChapterContent(path, chapter, UmdParser.defaultOptions(path));
+      case LocalBookKind.FB2:
+        return await Fb2Parser.readChapterContent(path, chapter, Fb2Parser.defaultOptions(path));
       case LocalBookKind.MARKDOWN: {
         const mdContent = await MarkdownParser.readChapterContent(
           path,
@@ -305,6 +321,46 @@ export class LocalBookLoader {
     result.title = parsed.info.title;
     result.author = parsed.info.author;
     result.imageBook = parsed.isComic;
+    return result;
+  }
+
+  /**
+   * CBZ：ZIP 漫画包。
+   * 图片搬到 `<filesDir>/cbz-images/<md5>/`，每章 resourceUrl 存图片路径 JSON，
+   * 与 EPUB/UMD/PDF 的图片通道同一口径（MangaReaderPage 直接读）。
+   */
+  private static async loadCbzToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    const options: CbzParseOptions = CbzParser.defaultOptions(path);
+    const parsed: CbzParseResult = await CbzParser.parseFile(path, options);
+    if (parsed.error.length > 0) {
+      result.error = parsed.error;
+      return result;
+    }
+    result.chapters = parsed.chapters;
+    result.title = parsed.title;
+    result.warnings = parsed.warnings;
+    result.imageBook = true;
+    return result;
+  }
+
+  /**
+   * FB2：XML 单文件电子书。
+   * 正文不缓存（FB2 是单文件 XML，没有字节偏移可切），readChapterContent 重新建树取该章。
+   */
+  private static async loadFb2Toc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+    const options: Fb2ParseOptions = Fb2Parser.defaultOptions(path);
+    const parsed: Fb2ParseResult = await Fb2Parser.parseFile(path, options);
+    if (parsed.error.length > 0) {
+      result.error = parsed.error;
+      return result;
+    }
+    result.chapters = parsed.chapters;
+    result.title = parsed.title;
+    result.author = parsed.author;
+    result.intro = parsed.intro;
+    result.coverPath = parsed.coverPath;
+    result.warnings = parsed.warnings;
+    result.imageBook = parsed.imageBook;
     return result;
   }
 
