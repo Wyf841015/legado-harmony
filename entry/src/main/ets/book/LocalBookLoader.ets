@@ -35,6 +35,7 @@ import { UmdParser } from './UmdParser';
 import { MarkdownParser } from './MarkdownParser';
 import { CbzParser, CbzParseOptions, CbzParseResult } from './CbzParser';
 import { Fb2Parser, Fb2ParseOptions, Fb2ParseResult } from './Fb2Parser';
+import { PdfRenderService, PdfRenderOptions, PdfRenderResult } from './PdfRenderService';
 
 /** 本地书格式种类 */
 export enum LocalBookKind {
@@ -120,6 +121,8 @@ const EXT_TO_KIND: Map<string, LocalBookKind> = new Map<string, LocalBookKind>([
 
 /** EPUB 封面根目录名（`<filesDir>/book-cover/<md5(书路径)>/cover.jpg`，按书隔离） */
 const EPUB_COVER_ROOT: string = 'book-cover';
+/** 扫描件 PDF 单本渲染页数上限（渲染是重活，防一本千页扫描书把首屏拖死） */
+const PDF_RENDER_MAX_PAGES: number = 500;
 /** 正文图片目录：按书 md5 隔离，避免多本 EPUB 的 ch0_0.jpg 互相覆盖 */
 const EPUB_IMAGE_ROOT: string = 'epub-images';
 
@@ -302,13 +305,51 @@ export class LocalBookLoader {
     if (parsed.info.author.length > 0) {
       result.author = parsed.info.author;
     }
-    // 扫描件且确实抽到内嵌图片才走漫画页；有文本层的 PDF 仍走文字阅读器
+    // 有文本层的 PDF 仍走文字阅读器（可搜索、可调字号，体验最好）
+    if (!parsed.scanned) {
+      return result;
+    }
+    // ── 扫描件 / 转曲稿：必须光栅化才能显示 ──
+    // 优先用系统 PDF Kit 整本渲染（页面完整）；能力缺失或渲染失败才退回「抽内嵌图片」。
+    if (PdfRenderService.isSupported()) {
+      const renderOptions: PdfRenderOptions = PdfRenderService.defaultOptions(path);
+      renderOptions.maxPages = PDF_RENDER_MAX_PAGES;
+      const rendered: PdfRenderResult = await PdfRenderService.renderAll(path, renderOptions);
+      if (rendered.paths.length > 0) {
+        result.chapters = LocalBookLoader.toPageChapters(rendered.paths, path);
+        result.imageBook = true;
+        for (let i = 0; i < rendered.warnings.length; i++) {
+          result.warnings.push(rendered.warnings[i]);
+        }
+        return result;
+      }
+      result.warnings.push('系统 PDF 渲染失败，退回内嵌图片：' + rendered.error);
+    } else {
+      result.warnings.push('当前设备不支持 PDF 渲染，退回内嵌图片');
+    }
+    // 回退路径：抽内嵌图片流（装饰图居多，但聊胜于无）
     let pdfImages: number = 0;
     for (let i = 0; i < result.chapters.length; i++) {
       pdfImages += result.chapters[i].resourceUrl.length > 0 ? 1 : 0;
     }
-    result.imageBook = parsed.scanned && pdfImages > 0;
+    result.imageBook = pdfImages > 0;
     return result;
+  }
+
+  /** 渲染出的每页图片 → 一章（PDF 按页翻，与漫画页的「一章一组图」口径一致） */
+  private static toPageChapters(paths: string[], bookUrl: string): BookChapter[] {
+    const chapters: BookChapter[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const ch: BookChapter = new BookChapter();
+      ch.index = i;
+      ch.bookUrl = bookUrl;
+      ch.title = '第 ' + (i + 1) + ' 页';
+      ch.url = Codec.md5(bookUrl + '#page' + i);
+      ch.resourceUrl = JSON.stringify([paths[i]]);
+      ch.wordCount = '1 图';
+      chapters.push(ch);
+    }
+    return chapters;
   }
 
   private static async loadUmdToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {

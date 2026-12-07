@@ -132,6 +132,7 @@ struct AboutPage {
       new InfoLine('Material Icons', 'Apache-2.0'),
       // 本地书解析：全部自研，未引入任何第三方解析库（详见 NOTICE.md §2.3）
       new InfoLine('本地书格式解析', '自研：TXT / EPUB / MOBI / PDF / UMD / CBZ / FB2'),
+      new InfoLine('PDF 光栅化', '鸿蒙系统 PDF Kit（非第三方库，不随应用分发）'),
     ];
   }
 

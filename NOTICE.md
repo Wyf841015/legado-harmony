@@ -31,6 +31,22 @@
 
 ## 2. 第三方组件
 
+### 2.4 PDF 光栅化：使用鸿蒙系统 PDF Kit（HMS），不引入 pdfium
+
+扫描件与「文字转曲」的印刷稿（内容流里没有 `/Font`，全是矢量描边路径）无法靠
+文本抽取显示，必须把页面光栅化成位图。本工程用鸿蒙系统自带的 PDF Kit 完成：
+
+| 项 | 内容 |
+|---|---|
+| 模块 | `@kit.PDFKit`（`pdfService.PdfDocument` / `PdfPage`） |
+| 关键 API | `getAreaPixelMapWithOptions(matrix, width, height, options)` 按指定尺寸渲染整页 |
+| 提供方 | 华为 HarmonyOS 系统能力（`SystemCapability.OfficeService.PDFService.Core`） |
+| 是否随本工程分发 | **否**。能力在设备系统侧，本工程只调用，不打包其代码 |
+| 许可证影响 | **无新增义务**。这是系统 API，不是嵌入的第三方库 |
+
+能力缺失时（旧设备或非 HarmonyOS 设备）自动回退到「抽内嵌图片流」路径，
+并在 `warnings` 里提示，不会让 PDF 打不开。
+
 ### 2.0 本地书格式解析器：全部自研，未引入第三方解析库
 
 `entry/src/main/ets/book/` 下的 TXT / EPUB / MOBI / PDF / UMD / CBZ / FB2 七个解析器
@@ -51,7 +67,7 @@
 | 项目 | 许可证 | 结论 |
 |---|---|---|
 | hhk-png/lingo-reader | MIT | 支持 epub/mobi/azw3/fb2，TS 实现。**未引入**：FB2 只需 XML 解析，自研更轻，且避免移植引入的维护负担 |
-| chromium/pdfium | BSD-3-Clause | 完整的 PDF 渲染库（可解决「文字转曲/扫描件无法显示」）。**当前未引入**：需要 GN+ninja 交叉编译到 OHOS 并写 NAPI 桥接，工作量以人日计；许可证本身与本项目 GPL-3.0 兼容，将来需要 PDF 位图渲染时可引入 |
+| chromium/pdfium | BSD-3-Clause | **未引入，已不需要**：PDF 光栅化改用鸿蒙系统 PDF Kit（见 §2.4）。pdfium 需 GN+ninja 交叉编译到 OHOS 并写 NAPI 桥接，工作量以人日计；系统能力已覆盖同等需求，故不做 |
 | mupdf | AGPL-3.0 / 商业双许可 | **不引入**：AGPL 的传染性强于 GPL-3.0，对分发方式限制更多 |
 | yjh4866/UMDReader、rhythmkay/UMDParser、linpinger/umd2txt | **无 LICENSE** | **不引入**：仓库未声明许可证，按默认版权规则不可用于衍生作品 |
 | gnagy/mobi-java | **无 LICENSE** | 同上，不引入 |
