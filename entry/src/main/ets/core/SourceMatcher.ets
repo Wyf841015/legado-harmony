@@ -14,6 +14,7 @@
  * 那段 JSON 是本应用的元信息，不是站点参数，带着它发请求必然 404。
  * 所以这里同时返回剥掉后缀的 `realBookUrl`。
  */
+import { safeCompile } from '../rule/SafeRegex';
 import { BookSource } from './BookSource';
 import { findUrlParamSeparator } from './BookChapter';
 
@@ -224,12 +225,9 @@ export function matchesPattern(url: string, pattern: string): boolean {
   if (url.length === 0 || pattern.length === 0) {
     return false;
   }
-  try {
-    const re: RegExp = new RegExp(pattern);
-    return re.test(url);
-  } catch (raw) {
-    return false;
-  }
+  // P1: 书源匹配规则走安全编译
+  const re: RegExp | null = safeCompile(pattern);
+  return re !== null && re.test(url);
 }
 
 /** 这个 URL 看起来能不能当书籍地址用（http/https） */

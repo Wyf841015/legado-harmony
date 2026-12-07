@@ -1,3 +1,4 @@
+import { safeCompile } from '../rule/SafeRegex';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
 
 /**
@@ -474,8 +475,13 @@ export class BookChapter extends RuleVariableEntity {
         continue;
       }
       try {
-        const replaced: string = rule.isRegex
-          ? displayTitle.replace(new RegExp(rule.pattern, 'g'), rule.replacement)
+        // P1: 用户替换规则走安全编译，高危正则跳过（原直接 new RegExp 绕过 ReDoS 闸门）
+        const safeRe: RegExp | null = rule.isRegex ? safeCompile(rule.pattern, 'g') : null;
+        if (rule.isRegex && safeRe === null) {
+          continue;
+        }
+        const replaced: string = safeRe !== null
+          ? displayTitle.replace(safeRe, rule.replacement)
           : replaceAllLiteral(displayTitle, rule.pattern, rule.replacement);
         // 替换成空白的规则不采用（legado: if (mDisplayTitle.isNotBlank()) displayTitle = it）
         if (replaced.trim().length > 0) {

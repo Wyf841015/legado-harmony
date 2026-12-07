@@ -13,6 +13,7 @@
  *   · 正则非法 → 跳过该条（不抛错，不能让一条坏规则让整章不显示）
  *   · targetScope：标题规则只作用于标题行，正文规则只作用于正文行，ALL 都作用
  */
+import { safeCompile } from '../rule/SafeRegex';
 import {
   HighlightRule, HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY,
   HIGHLIGHT_UNDERLINE_NONE
@@ -81,11 +82,9 @@ export function splitByHighlightRules(text: string, rules: HighlightRule[],
     if (pattern.length === 0) {
       continue;
     }
-    let re: RegExp;
-    try {
-      re = new RegExp(pattern, 'g');
-    } catch (e) {
-      // 非法正则：跳过这条规则（不能让坏规则让整段不显示）
+    // P1: 用户高亮规则走安全编译（原 try/catch 只防语法错，不防灾难性回溯）
+    const re: RegExp | null = safeCompile(pattern, 'g');
+    if (re === null) {
       continue;
     }
     let guard: number = 0;

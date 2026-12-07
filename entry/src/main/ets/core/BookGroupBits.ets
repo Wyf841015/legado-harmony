@@ -13,6 +13,7 @@
  *     不是把标签拼成一串再匹配 —— 否则 `^玄幻$` 这类带边界锚点的规则永远不命中
  *   · 一条书命中多条规则时**全部生效**（位或），不是只取第一条
  */
+import { safeCompile } from '../rule/SafeRegex';
 import { BookGroup } from './BookGroup';
 
 /** 允许的最大位值（64 位整数范围，留出最高位避免符号问题） */
@@ -127,10 +128,9 @@ export function matchedGroupBits(tags: string[], rules: CompiledTagRule[]): numb
     if (!isGroupBit(rule.groupId) || rule.pattern.length === 0) {
       continue;
     }
-    let re: RegExp;
-    try {
-      re = new RegExp(rule.pattern);
-    } catch (e) {
+    // P1: 书单分组规则走安全编译
+    const re: RegExp | null = safeCompile(rule.pattern);
+    if (re === null) {
       continue;
     }
     for (let j = 0; j < tags.length; j++) {

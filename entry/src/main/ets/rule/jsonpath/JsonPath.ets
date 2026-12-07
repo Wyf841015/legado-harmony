@@ -40,6 +40,7 @@
  * 唯一动态例外），公开 API 签名里不出现 any；所有取值前都做 typeof / Array.isArray 类型守卫。
  */
 
+import { safeCompile } from '../SafeRegex';
 import { JsonUtils } from '../../utils/JsonUtils';
 import { evalJsSync } from '../js/interp/JsInterp';
 
@@ -2014,13 +2015,9 @@ export class JsonPath {
   }
 
   private static matchRegex(text: string, pattern: string, flags: string): boolean {
-    try {
-      const re: RegExp = new RegExp(pattern, flags);
-      return re.test(text);
-    } catch (e) {
-      // 非法正则（书源里手写错误）按不匹配处理，不抛
-      return false;
-    }
+    // P1: 书源手写的正则走安全编译，拒绝灾难性回溯结构
+    const re: RegExp | null = safeCompile(pattern, flags);
+    return re !== null && re.test(text);
   }
 
   // ────────────────────────── 小工具 ──────────────────────────

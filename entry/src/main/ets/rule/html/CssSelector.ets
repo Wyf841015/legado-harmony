@@ -41,6 +41,8 @@
  *     不会产生 ArkTS 循环 import。
  *   · 纯字符串处理，不碰任何 ohos API。
  */
+import { safeCompile } from '../SafeRegex';
+
 
 /** 选择器引擎对 DOM 的最小契约（HtmlNode 实现它，本文件不反向依赖 HtmlNode） */
 export interface CssSelectableNode {
@@ -262,11 +264,8 @@ export class AttributeSelector implements SimpleSelector {
     this.kind = kind;
     let compiled: RegExp | null = null;
     if (kind === AttributeMatchKind.REGEX && value.length > 0) {
-      try {
-        compiled = new RegExp(value);
-      } catch (error) {
-        compiled = null;
-      }
+      // P1: 走公共安全编译，拒绝灾难性回溯结构（原 try/catch 只防语法错）
+      compiled = safeCompile(value);
     }
     this.regex = compiled;
   }
@@ -375,11 +374,8 @@ export class TextMatchSelector implements SimpleSelector {
     this.target = target;
     let compiled: RegExp | null = null;
     if (regexSource) {
-      try {
-        compiled = new RegExp(arg);
-      } catch (error) {
-        compiled = null;
-      }
+      // P1: 同上，:matches(regex) 也走安全编译
+      compiled = safeCompile(arg);
     }
     this.regex = compiled;
     this.needle = normaliseForSearch(arg).toLowerCase();

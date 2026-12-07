@@ -16,6 +16,8 @@
  * 抽不到就如实返回空数组，由调用方提示「可用浏览器打开该页」——不假装能播。
  */
 
+import { safeCompile } from '../rule/SafeRegex';
+
 /** 媒体扩展名（判定候选地址用） */
 export const MEDIA_EXTENSIONS: string[] = [
   '.m3u8', '.mp4', '.flv', '.mkv', '.webm', '.mov', '.mpd', '.ts',
@@ -109,10 +111,9 @@ function absolutize(url: string, pageUrl: string): string {
 /** 用正则取第一个捕获组的所有匹配 */
 function matchAllGroups(text: string, pattern: string, group: number): string[] {
   const out: string[] = [];
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern, 'gi');
-  } catch (e) {
+  // P1: 媒体 URL 提取规则走安全编译
+  const re: RegExp | null = safeCompile(pattern, 'gi');
+  if (re === null) {
     return out;
   }
   let m: RegExpExecArray | null = re.exec(text);
