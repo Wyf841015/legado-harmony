@@ -743,6 +743,7 @@ export struct ReaderPage {
     this.autoTurnOn = false;
     this.stopAutoTurnTimer();
     this.stopEyeTimer();
+    this.cancelCurlAnimations();
   }
 
   aboutToAppear(): void {
@@ -1260,6 +1261,12 @@ export struct ReaderPage {
   /** 手势起点（页内绝对坐标） */
   private curlStartX: number = 0;
   private curlStartY: number = 0;
+  /**
+   * P2 修复：扫页动画/延时收尾的定时器句柄。
+   * 原来是局部变量，离页/换章时取消不了，残余帧仍改 curlTouchX/Y 并 commitTurn。
+   */
+  private curlSweepTimer: number = -1;
+  private curlSettleTimer: number = -1;
 
   /**
    * 收尾目标跨度 = |settledTouch(committed) − corner|。
@@ -1399,10 +1406,12 @@ export struct ReaderPage {
       const stepX: number = (targetX - startX) / steps;
       const stepY: number = (targetY - startY) / steps;
       let frame: number = 0;
-      const sweepTimer: number = setInterval((): void => {
+      this.cancelCurlAnimations();
+      this.curlSweepTimer = setInterval((): void => {
         frame = frame + 1;
         if (frame >= steps) {
-          clearInterval(sweepTimer);
+          clearInterval(this.curlSweepTimer);
+          this.curlSweepTimer = -1;
           this.curlTouchX = targetX;
           this.curlTouchY = targetY;
           this.curlSnapshotRev = this.curlSnapshotRev + 1;
@@ -1539,6 +1548,24 @@ export struct ReaderPage {
    * 水平翻页：返回 true 表示已接管，调用方不要再走滚动路径。
    * 语义对齐上游 ReaderPageTransitionPolicy.release：进度 ≥ 0.35 或速度 ≥ 900 才提交。
    */
+  /** P2：取消未完成的翻页动画定时器（离页/换章/手动翻页时调用） */
+  private cancelCurlAnimations(): void {
+    const hadSweep: boolean = this.curlSweepTimer >= 0;
+    if (hadSweep) {
+      clearInterval(this.curlSweepTimer);
+      this.curlSweepTimer = -1;
+    }
+    if (this.curlSettleTimer >= 0) {
+      clearTimeout(this.curlSettleTimer);
+      this.curlSettleTimer = -1;
+    }
+    // 扫页被中途打断时收尾状态要复位，否则折页层停在中途那帧
+    if (hadSweep) {
+      this.curlActive = false;
+      this.curlSnapshotRev = this.curlSnapshotRev + 1;
+    }
+  }
+
   private startTurn(forward: boolean): boolean {
     if (this.pageFlip === PageFlipMode.SCROLL || this.turnDir !== 0) {
       return false;
@@ -1576,7 +1603,9 @@ export struct ReaderPage {
       this.curlTouchY = startY;
       this.curlActive = true;
       this.turnDir = forward ? 1 : -1;
-      setTimeout((): void => {
+      this.cancelCurlAnimations();
+      this.curlSettleTimer = setTimeout((): void => {
+        this.curlSettleTimer = -1;
         this.settleCurl(true);
       }, 24);
       return true;
@@ -2177,6 +2206,8 @@ export struct ReaderPage {
       return;
     }
     this.chapterTurning = true;
+    // P2：换章时取消未完成的翻页动画，避免残余帧 commitTurn 覆盖新章
+    this.cancelCurlAnimations();
     try {
       this.showChapterLoadingHint(this.vm.chapterIndex + 1);
       this.atChapterEnd = false;
