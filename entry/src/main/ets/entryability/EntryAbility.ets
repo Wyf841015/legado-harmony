@@ -16,6 +16,8 @@ import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { setSourceCache, setSourceJsRuntime } from '../core/BaseSource';
 import { PersistentSourceCache } from '../data/cache/PersistentSourceCache';
 import { SOURCE_JS_RUNTIME } from '../rule/js/SourceJsRuntimeImpl';
+import { AppPrefs, PREF_JS_HEAVY_SOURCES } from '../utils/AppPrefs';
+import { setStepLimit, stepLimitFor, MAX_STEPS } from '../rule/js/interp/JsInterp';
 import {
   installCrashHandler, setCrashContext, setCrashScene, loadSettingIntoFlag
 } from '../service/CrashRecorder';
@@ -98,6 +100,15 @@ export default class EntryAbility extends UIAbility {
     // 书源层的 JS 求值入口（getHeaderMap 的 @js 头规则 / login 脚本 / jsLib）。
     // 不注册时 BaseSource.evalJS 会抛 NOT_IMPLEMENTED，那些书源请求头会静默丢失。
     setSourceJsRuntime(SOURCE_JS_RUNTIME);
+
+    // 「允许重计算书源」：启动即应用，否则用户开了开关、重启后直接搜索仍按 20 万步跑，
+    // 那些纯 JS 算签名的源又会判死循环（设置页只在进页面时才应用一次）。
+    const heavyCtx: common.UIAbilityContext = this.context;
+    AppPrefs.getNumber(heavyCtx, PREF_JS_HEAVY_SOURCES, 0).then((v: number): void => {
+      setStepLimit(stepLimitFor(v > 0));
+    }).catch((): void => {
+      setStepLimit(MAX_STEPS);
+    });
 
     // 系统朗读引擎工厂注入：TtsEngineStore 刻意不 import CoreSpeechKit（它要能被 Node 测），
     // 由这里把「平台实现」交给它。注入点必须在任何朗读入口之前，所以放在 onCreate。

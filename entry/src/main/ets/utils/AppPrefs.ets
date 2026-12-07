@@ -29,6 +29,15 @@ export const PREF_LAST_BACKUP_AT: string = 'lastBackupAt';
 /** 翻页动画档位（0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画） */
 export const PREF_PAGE_FLIP_MODE: string = 'readerPageFlipMode';
 
+/**
+ * 「允许重计算书源」开关（0 关 / 1 开）。
+ *
+ * 关（默认）：JS 规则单次求值上限 20 万步，超了判死循环。
+ * 开：放宽到 2000 万步，让「纯 JS 算签名」的书源能跑完（实测一条搜索 ~1.9s）。
+ * 代价是死循环保护变弱，所以默认关、由用户显式开启。
+ */
+export const PREF_JS_HEAVY_SOURCES: string = 'jsHeavySources';
+
 /** 护眼（整屏滤光）：开关 / 强度 / 跟随深色 / 时段开关 / 起止时间 */
 export const PREF_EYE_ON: string = 'eyeProtectionOn';
 export const PREF_EYE_INTENSITY: string = 'eyeProtectionIntensity';

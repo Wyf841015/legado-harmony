@@ -23,7 +23,8 @@
  *     取消/无权限时静默回滚，不弹异常。
  */
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
-import { AppPrefs, PREF_PAGE_FLIP_MODE } from '../utils/AppPrefs';
+import { AppPrefs, PREF_PAGE_FLIP_MODE, PREF_JS_HEAVY_SOURCES } from '../utils/AppPrefs';
+import { setStepLimit, stepLimitFor } from '../rule/js/interp/JsInterp';
 import {
   DARK_MODE_LABELS,
   PAGE_FLIP_LABELS,
@@ -138,6 +139,8 @@ struct SettingsPage {
   @State private darkModeIndex: number = DarkModeSetting.FOLLOW_SYSTEM;
   @State private pageFlipIndex: number = PageFlipMode.COVER;
   @State private chineseConvertIndex: number = 0;
+  /** 「允许重计算书源」：0 关 / 1 开（放宽 JS 步数上限） */
+  @State private heavyJsIndex: number = 0;
   /** 配色方案 ColorPicker 的选中色（= 当前预设的代表色） */
   @State private schemeSwatch: number = 0;
   /** 阅读背景色 ColorPicker 的选中色（= 当前阅读背景色） */
@@ -158,6 +161,7 @@ struct SettingsPage {
     this.vm.load();
     this.vm.applyTheme();
     this.syncFromVm();
+    this.loadHeavyJsSetting();
   }
 
   aboutToDisappear(): void {
@@ -425,6 +429,30 @@ struct SettingsPage {
     const ctx = getContext(this) as common.UIAbilityContext;
     AppPrefs.setNumber(ctx, PREF_PAGE_FLIP_MODE, event.index).catch((): void => {
     });
+  }
+
+  /** 读取「允许重计算书源」并立即应用到 JS 解释器 */
+  private loadHeavyJsSetting(): void {
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    AppPrefs.getNumber(ctx, PREF_JS_HEAVY_SOURCES, 0).then((v: number): void => {
+      this.heavyJsIndex = v > 0 ? 1 : 0;
+      setStepLimit(stepLimitFor(this.heavyJsIndex > 0));
+    }).catch((): void => {
+      this.heavyJsIndex = 0;
+    });
+  }
+
+  /** 「允许重计算书源」切换：立即生效（不重启） */
+  private onHeavyJsChange(event: SegmentChangeEvent): void {
+    this.heavyJsIndex = event.index;
+    setStepLimit(stepLimitFor(event.index > 0));
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    AppPrefs.setNumber(ctx, PREF_JS_HEAVY_SOURCES, event.index).catch((): void => {
+    });
+    ToastHelper.short(event.index > 0
+      ? '已开启：部分书源搜索会慢几秒'
+      : '已关闭：恢复 20 万步上限');
+    this.bump();
   }
 
   /** 繁简转换分段切换 */
@@ -892,6 +920,26 @@ struct SettingsPage {
             colors: this.colors,
             onChange: (e: SegmentChangeEvent): void => {
               this.onChineseConvertChange(e);
+            },
+          })
+        }
+        .width('100%')
+        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 10 })
+
+        MdListItem({
+          title: '允许重计算书源',
+          subtitle: '部分书源用纯 JS 算签名，较慢；开启后放宽执行上限',
+          value: this.heavyJsIndex > 0 ? '已开启' : '已关闭',
+          showDivider: true,
+          colors: this.colors,
+        })
+        Column() {
+          SegmentedControl({
+            labels: ['关闭', '开启'],
+            selectedIndex: $heavyJsIndex,
+            colors: this.colors,
+            onChange: (e: SegmentChangeEvent): void => {
+              this.onHeavyJsChange(e);
             },
           })
         }

@@ -1184,6 +1184,8 @@ struct BookSourcePage {
               onAction: (): void => {
                 if (this.vm.keyword.length > 0) {
                   this.vm.clearKeyword();
+                  // 同样要同步数据源，否则清空搜索后列表仍停在「无结果」状态
+                  this.syncRows();
                 } else {
                   this.reload();
                 }
@@ -1281,6 +1283,10 @@ struct BookSourcePage {
           .layoutWeight(1)
           .onChange((value: string) => {
             this.vm.setKeyword(value);
+            // 必须同步数据源：LazyForEach 只认 rowSource，不会自己读 vm.rows。
+            // 漏这一行的症状是「计数变了（当前 N）、列表纹丝不动」——
+            // 分组/状态/排序那几个筛选都调了 syncRows，唯独关键词路径漏了。
+            this.syncRows();
           })
       }
       .width('100%')

@@ -123,6 +123,35 @@ function ttfKeyOf(value: JsValue | null): string {
 /** 单次求值的最大语句/表达式执行步数（防死循环） */
 export const MAX_STEPS: number = 200000;
 
+/**
+ * 「重计算源」放宽后的上限。
+ *
+ * 有些书源的 jsLib 是纯 JS 实现的加密算法（番茄签名的 MD5+SM3+AES+XXTEA），
+ * 实测一条搜索要 ~2000 万步、1.9s（Node/V8）。默认 20 万步会把它们判成死循环，
+ * 报「步数超过上限」——源直接不可用。
+ *
+ * 所以做成设置项：默认仍用 MAX_STEPS，用户显式打开「允许重计算书源」后才放大。
+ * 放大后死循环保护变弱，代价是卡住的时间上限从 ~20 万步变成 2000 万步，
+ * 所以必须由用户主动开启，不默认开。
+ */
+export const MAX_STEPS_HEAVY: number = 20000000;
+
+/** 当前生效的步数上限（设置页切换「重计算书源」时改它） */
+let gStepLimit: number = MAX_STEPS;
+
+export function setStepLimit(limit: number): void {
+  gStepLimit = limit > 0 ? limit : MAX_STEPS;
+}
+
+export function currentStepLimit(): number {
+  return gStepLimit;
+}
+
+/** 按开关状态取上限：heavy 为真走放宽值 */
+export function stepLimitFor(heavy: boolean): number {
+  return heavy ? MAX_STEPS_HEAVY : MAX_STEPS;
+}
+
 /** 最大函数递归深度 */
 export const MAX_DEPTH: number = 64;
 
@@ -400,8 +429,8 @@ export class JsInterp {
 
   private tick(): void {
     this.steps += 1;
-    if (this.steps > MAX_STEPS) {
-      throw new JsEvalError(`脚本执行步数超过上限（${MAX_STEPS}），疑似死循环`);
+    if (this.steps > gStepLimit) {
+      throw new JsEvalError(`脚本执行步数超过上限（${gStepLimit}），疑似死循环`);
     }
   }
 
@@ -482,7 +511,7 @@ export class JsInterp {
             break;
           }
           guards += 1;
-          if (guards > MAX_STEPS) {
+          if (guards > gStepLimit) {
             throw new JsEvalError('do-while 循环次数超过上限，疑似死循环');
           }
         }
@@ -533,7 +562,7 @@ export class JsInterp {
         while (isTruthy(this.evalExpr(node.children[0], scope))) {
           this.tick();
           guards += 1;
-          if (guards > MAX_STEPS) {
+          if (guards > gStepLimit) {
             throw new JsEvalError('while 循环次数超过上限，疑似死循环');
           }
           try {
@@ -562,7 +591,7 @@ export class JsInterp {
             break;
           }
           guards += 1;
-          if (guards > MAX_STEPS) {
+          if (guards > gStepLimit) {
             throw new JsEvalError('for 循环次数超过上限，疑似死循环');
           }
           try {
