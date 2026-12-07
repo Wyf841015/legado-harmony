@@ -96,6 +96,11 @@ export struct PageCurlOverlay {
    * 整页被压暗，翻完页屏幕就一直暗着（用户实测到的现象）。
    */
   @Prop @Watch('redraw') active: boolean = false;
+  /**
+   * 收尾滑出：0 = 折角跟手阶段；非 0 = 松手提交后整页滑出。
+   * 负值向左（下一页），正值向右（回翻上一页），单位是页宽的倍数。
+   */
+  @Prop @Watch('redraw') slideOut: number = 0;
 
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
@@ -151,7 +156,11 @@ export struct PageCurlOverlay {
     // 没传就退回对角线长度。用页宽/对角线归一都会让折页在中途被淡没。
     const maxSpan: number = this.maxSpan > 0 ? this.maxSpan : PageCurlShading.maxSpan(w, h);
     // 收尾淡出：折到接近终点时整层渐隐，取代原来「跨度够了就 return」的硬切
-    const fade: number = PageCurlShading.edgeFade(span, maxSpan);
+    let fade: number = PageCurlShading.edgeFade(span, maxSpan);
+    if (this.slideOut !== 0) {
+      // 滑出阶段别让整层淡没，否则「页面继续左移」会看到半透明纸
+      fade = Math.max(fade, 0.35);
+    }
     if (fade <= 0.002) {
       return;
     }
@@ -162,6 +171,11 @@ export struct PageCurlOverlay {
       return;
     }
     const pm: image.PixelMap = this.snapshot;
+    // 松手提交：整个折页绘制内容按 slideOut 平移，露出下面的邻页，
+    // 直到整页滑出屏幕左侧（回翻则右侧）。折角形态保留，观感连贯。
+    if (this.slideOut !== 0) {
+      ctx.translate(this.slideOut * w, 0);
+    }
     const progress: number = PageCurlShading.turnProgress(
       this.touchX, this.touchY, this.cornerX, this.cornerY, maxSpan);
 

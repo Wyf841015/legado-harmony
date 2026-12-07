@@ -1267,6 +1267,8 @@ export struct ReaderPage {
    * 折到终点时它正好归零，和 commitTurn 衔接得上。
    */
   @State curlMaxSpan: number = 0;
+  /** 松手提交后整页滑出进度：0=跟手折角，负值向左（下一页）/正值向右（回翻） */
+  @State curlSlideOut: number = 0;
 
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
@@ -1351,6 +1353,7 @@ export struct ReaderPage {
     this.curlMaxSpan = this.computeCurlMaxSpan(forward);
     this.curlTouchX = startX;
     this.curlTouchY = startY;
+    this.curlSlideOut = 0;
     this.curlActive = true;
     if (this.curlSnapshot === null) {
       this.capturePageSnapshot();
@@ -1366,44 +1369,55 @@ export struct ReaderPage {
     this.curlSnapshotRev = this.curlSnapshotRev + 1;
   }
 
-  /** 收尾：commit ? 折出屏幕后落页 : 折回原位 */
+  /** 收尾：commit ? 整页继续滑出直到消失 : 折回原位 */
   private settleCurl(commit: boolean): void {
-    // 提交时触点要走到「页角关于右上↔左下对角线的镜像点」（落在页面左侧外），
-    // 折线才会正好成为那条对角线，折起区从「右边一条」变成「右下半个页面」。
-    // 只动 x、y 停在底边的话，折线永远是竖的，顶部完全不参与。
+    if (commit) {
+      // 松手提交：保持当前折角形态，整页继续沿翻页方向滑出屏幕 —— 下一页
+      // 从下面完整露出，直到当前页全部移出左侧（回翻则右侧）。
+      const targetSlide: number = this.curlForward ? -1 : 1;
+      // 剩余滑出距离决定时长：拖得越靠边，收尾越快
+      const remain: number = this.curlForward
+        ? this.curlTouchX
+        : this.viewportWidth - this.curlTouchX;
+      const duration: number = Math.max(
+        PageCurlGeometry.settleDurationMillis(0, remain, this.viewportWidth), 1);
+      rlog('[TURN] curl settle commit slide=' + targetSlide +
+        ' fromX=' + Math.round(this.curlTouchX) + ' remain=' + Math.round(remain) +
+        ' dur=' + duration);
+      this.getUIContext().animateTo({
+        duration: duration,
+        curve: Curve.FastOutSlowIn,
+        onFinish: (): void => {
+          this.curlActive = false;
+          this.curlSlideOut = 0;
+          this.curlSnapshotRev = this.curlSnapshotRev + 1;
+          this.commitTurn();
+        }
+      }, () => {
+        this.curlSlideOut = targetSlide;
+      });
+      return;
+    }
+
+    // 取消：触点退回页角本身，折页自然收没
     const target: CurlPoint = PageCurlGeometry.settledTouch(
-      this.curlForward, commit, this.viewportWidth, this.viewportHeight);
-    const targetX: number = target.x;
-    const targetY: number = target.y;
-    // 时长按**二维位移 / 对角线**算：只按 x 距离会低估对角扫过所需时间
-    // （位移 200vp 的同时 y 要走一整屏高，否则动画一帧扫完、看不到转向对角）
+      this.curlForward, false, this.viewportWidth, this.viewportHeight);
     const travel: number =
-      Math.hypot(targetX - this.curlTouchX, targetY - this.curlTouchY);
+      Math.hypot(target.x - this.curlTouchX, target.y - this.curlTouchY);
     const span: number = Math.hypot(this.viewportWidth, this.viewportHeight);
     const duration: number = Math.max(
       PageCurlGeometry.settleDurationForTravel(travel, span), 1);
-    rlog('[TURN] curl settle commit=' + commit + ' from=' + Math.round(this.curlTouchX) +
-      ',' + Math.round(this.curlTouchY) + ' to=' + Math.round(targetX) + ',' + Math.round(targetY) +
-      ' travel=' + Math.round(travel) + ' dur=' + duration);
     this.getUIContext().animateTo({
       duration: duration,
       curve: Curve.FastOutSlowIn,
       onFinish: (): void => {
-        // 顺序很关键：必须先关特效层再切页。
-        // 反过来的话 commitTurn 触发的重绘里 curlActive 还是 true，
-        // 折起区已经折到屏幕外 → 整页被压暗，视觉上就是「翻完页屏幕变暗」。
         this.curlActive = false;
-        this.curlSnapshotRev = this.curlSnapshotRev + 1;
-        if (commit) {
-          this.commitTurn();
-        } else {
-          this.turnDir = 0;
-          this.turnProgress = 0;
-        }
+        this.turnDir = 0;
+        this.turnProgress = 0;
       }
     }, () => {
-      this.curlTouchX = targetX;
-      this.curlTouchY = targetY;
+      this.curlTouchX = target.x;
+      this.curlTouchY = target.y;
     });
   }
 
@@ -1736,6 +1750,7 @@ export struct ReaderPage {
       this.turnDir = 0;
       this.turnProgress = 0;
       this.curlActive = false;
+      this.curlSlideOut = 0;
       return;
     }
     // 折过去多少 = 触点到页角的距离 / 页宽；甩速够快直接提交（上游同一口径）
@@ -6270,7 +6285,8 @@ export struct ReaderPage {
           pageHeight: this.viewportHeight,
           backPaperColor: this.backPaperColor(),
           edgeHighlightColor: this.edgeHighlightColor(),
-          active: this.curlActive
+          active: this.curlActive,
+          slideOut: this.curlSlideOut
         })
       }
 
