@@ -32,7 +32,6 @@ import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
-import { WaveCurlOverlay } from '../ui/WaveCurlOverlay';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
@@ -1269,16 +1268,6 @@ export struct ReaderPage {
    */
   @State curlMaxSpan: number = 0;
 
-  /**
-   * iOS/Google 卷曲档的翻页进度：触点相对起手的水平位移 / 页宽。
-   * 原 SIMULATION 档仍然用触点绝对坐标走 PageCurlGeometry，不受影响。
-   */
-  private waveCurlProgress(): number {
-    const span: number = Math.max(this.viewportWidth, 1);
-    const dx: number = Math.abs(this.curlTouchX - this.curlStartX);
-    return Math.min(Math.max(dx / span, 0), 1);
-  }
-
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
     return this.pageFlip === PageFlipMode.SIMULATION
@@ -1312,7 +1301,9 @@ export struct ReaderPage {
       return this.viewportHeight;
     }
     if (this.pageFlip === PageFlipMode.GOOGLE_CURL) {
-      return 0;
+      // 原来这里返回 0（顶角）→ 回翻时折角落在 (0,0) 左上角，
+      // 整页贴图被挤到左上角一小块。真书是从底角往上掀，统一回到底部。
+      return this.viewportHeight;
     }
     return PageCurlGeometry.cornerY(forward, capturedY, this.viewportHeight);
   }
@@ -6267,33 +6258,20 @@ export struct ReaderPage {
 
       // ②.5 仿真折页层：盖在正文上，只画「被折起来的那部分」，其余透明露出邻页
       if (this.isCurlMode()) {
-        if (this.pageFlip === PageFlipMode.SIMULATION) {
-          PageCurlOverlay({
-            // snapshot 走 @StorageLink，不能当构造参数传（ArkTS 禁止初始化 @StorageLink）
-            snapshotRev: this.curlSnapshotRev,
-            touchX: this.curlTouchX,
-            touchY: this.curlTouchY,
-            cornerX: this.curlCornerX,
-            cornerY: this.curlCornerY,
-            maxSpan: this.curlMaxSpan,
-            pageWidth: this.viewportWidth,
-            pageHeight: this.viewportHeight,
-            backPaperColor: this.backPaperColor(),
-            edgeHighlightColor: this.edgeHighlightColor(),
-            active: this.curlActive
-          })
-        } else {
-          // iOS / Google 卷曲档：上游本来就是独立 renderer（逐列波浪+透视），
-          // 不再和 SIMULATION 共用折线几何
-          WaveCurlOverlay({
-            snapshotRev: this.curlSnapshotRev,
-            progress: this.waveCurlProgress(),
-            active: this.curlActive,
-            pageWidth: this.viewportWidth,
-            pageHeight: this.viewportHeight,
-            forward: this.curlForward
-          })
-        }
+        PageCurlOverlay({
+          // snapshot 走 @StorageLink，不能当构造参数传（ArkTS 禁止初始化 @StorageLink）
+          snapshotRev: this.curlSnapshotRev,
+          touchX: this.curlTouchX,
+          touchY: this.curlTouchY,
+          cornerX: this.curlCornerX,
+          cornerY: this.curlCornerY,
+          maxSpan: this.curlMaxSpan,
+          pageWidth: this.viewportWidth,
+          pageHeight: this.viewportHeight,
+          backPaperColor: this.backPaperColor(),
+          edgeHighlightColor: this.edgeHighlightColor(),
+          active: this.curlActive
+        })
       }
 
       // ②' 跳章确认（上游 confirm_skip_to_chapter）：进度条拖动跨度过大时先问一句
