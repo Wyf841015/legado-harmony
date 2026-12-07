@@ -1267,8 +1267,6 @@ export struct ReaderPage {
    * 折到终点时它正好归零，和 commitTurn 衔接得上。
    */
   @State curlMaxSpan: number = 0;
-  /** 松手提交后整页滑出进度：0=跟手折角，负值向左（下一页）/正值向右（回翻） */
-  @State curlSlideOut: number = 0;
 
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
@@ -1285,13 +1283,19 @@ export struct ReaderPage {
    * 三种共用同一套折页几何，差别只在页角与卷起方向 —— 与上游把三档拆成
    * 三个 renderer 但共用 PageCurlGeometry 的做法同构。
    */
-  /** 收尾目标跨度：折页层拿它归一化进度与淡出（终点处 fade 恰好归零） */
+  /**
+   * 收尾目标跨度：折页层拿它归一化进度与淡出（终点处 fade 恰好归零）。
+   * 终点是扫过整页的左上远处（−w,−h），不是对角线镜像点 —— 后者折起区才半页。
+   */
   private computeCurlMaxSpan(forward: boolean): number {
-    const target: CurlPoint = PageCurlGeometry.settledTouch(
-      forward, true, this.viewportWidth, this.viewportHeight);
+    const overshoot: number = 1;
+    const targetX: number = forward
+      ? -this.viewportWidth * overshoot
+      : this.viewportWidth * (1 + overshoot);
+    const targetY: number = -this.viewportHeight * overshoot;
     const cornerX: number = forward ? this.viewportWidth : 0;
     const cornerY: number = this.curlCornerYFor(forward, this.viewportHeight / 2);
-    const span: number = Math.hypot(target.x - cornerX, target.y - cornerY);
+    const span: number = Math.hypot(targetX - cornerX, targetY - cornerY);
     return span > 1 ? span : Math.hypot(this.viewportWidth, this.viewportHeight);
   }
 
@@ -1353,7 +1357,6 @@ export struct ReaderPage {
     this.curlMaxSpan = this.computeCurlMaxSpan(forward);
     this.curlTouchX = startX;
     this.curlTouchY = startY;
-    this.curlSlideOut = 0;
     this.curlActive = true;
     if (this.curlSnapshot === null) {
       this.capturePageSnapshot();
@@ -1369,32 +1372,35 @@ export struct ReaderPage {
     this.curlSnapshotRev = this.curlSnapshotRev + 1;
   }
 
-  /** 收尾：commit ? 整页继续滑出直到消失 : 折回原位 */
+  /** 收尾：commit ? 折缝扫过整页直到当前页消失 : 折回原位 */
   private settleCurl(commit: boolean): void {
     if (commit) {
-      // 松手提交：保持当前折角形态，整页继续沿翻页方向滑出屏幕 —— 下一页
-      // 从下面完整露出，直到当前页全部移出左侧（回翻则右侧）。
-      const targetSlide: number = this.curlForward ? -1 : 1;
-      // 剩余滑出距离决定时长：拖得越靠边，收尾越快
-      const remain: number = this.curlForward
-        ? this.curlTouchX
-        : this.viewportWidth - this.curlTouchX;
+      // 华为阅读式收尾：触点从当前位置继续扫到左上远处，折起区由「右下角一块」
+      // 逐渐扩大到盖满整页 —— 观感就是一条斜带从右往左扫过、整页翻走消失。
+      // 关键：终点必须越过左上角（−w,−h），只走到对角线镜像点的话折起区才半页。
+      const overshoot: number = 1;
+      const targetX: number = this.curlForward
+        ? -this.viewportWidth * overshoot
+        : this.viewportWidth * (1 + overshoot);
+      const targetY: number = -this.viewportHeight * overshoot;
+      const travel: number =
+        Math.hypot(targetX - this.curlTouchX, targetY - this.curlTouchY);
+      const span: number = Math.hypot(this.viewportWidth, this.viewportHeight);
       const duration: number = Math.max(
-        PageCurlGeometry.settleDurationMillis(0, remain, this.viewportWidth), 1);
-      rlog('[TURN] curl settle commit slide=' + targetSlide +
-        ' fromX=' + Math.round(this.curlTouchX) + ' remain=' + Math.round(remain) +
-        ' dur=' + duration);
+        PageCurlGeometry.settleDurationForTravel(travel, span), 1);
+      rlog('[TURN] curl settle commit sweep to=' + Math.round(targetX) +
+        ',' + Math.round(targetY) + ' travel=' + Math.round(travel) + ' dur=' + duration);
       this.getUIContext().animateTo({
         duration: duration,
         curve: Curve.FastOutSlowIn,
         onFinish: (): void => {
           this.curlActive = false;
-          this.curlSlideOut = 0;
           this.curlSnapshotRev = this.curlSnapshotRev + 1;
           this.commitTurn();
         }
       }, () => {
-        this.curlSlideOut = targetSlide;
+        this.curlTouchX = targetX;
+        this.curlTouchY = targetY;
       });
       return;
     }
@@ -1750,7 +1756,6 @@ export struct ReaderPage {
       this.turnDir = 0;
       this.turnProgress = 0;
       this.curlActive = false;
-      this.curlSlideOut = 0;
       return;
     }
     // 折过去多少 = 触点到页角的距离 / 页宽；甩速够快直接提交（上游同一口径）
@@ -6285,8 +6290,7 @@ export struct ReaderPage {
           pageHeight: this.viewportHeight,
           backPaperColor: this.backPaperColor(),
           edgeHighlightColor: this.edgeHighlightColor(),
-          active: this.curlActive,
-          slideOut: this.curlSlideOut
+          active: this.curlActive
         })
       }
 
