@@ -26,7 +26,9 @@
  *       - `ruleToc.nextTocUrl` **已实现**多页目录合并（串行翻页 + 去重 + 页数上限
  *         MAX_TOC_PAGES，见 mergeNextTocPages）；
  *       - JS 规则：由 JsEvaluatorAdapter 注入同步解释器（SHARED_JS_EVALUATOR），
- *         `@js:` 段可用；`@webJs:` 仍需后台 WebView，未实现。`{{…}}` 变量插值可用。
+ *         `@js:` 段可用；`@webJs:` **已实现**——隐藏 WebView 宿主（HiddenWebViewHost）
+ *         挂在本页/搜索/发现/阅读页上，WebViewFetcher 提供渲染结果，
+ *         WebJsPrefetch 预跑规则里的 webJs 段。`{{…}}` 变量插值可用。
  *     未实现的部分不假装成功：目录/正文翻页失败会保留已取到的部分并给出提示。
  *   · 换源：上游是 Flow + flatMapMerge 并发 + searchBooks 表缓存；这里是**顺序逐源搜索**
  *     （避免同时打十几个站点），结果只留在内存。评分口径是自研的（上游只有「收藏置顶 +
