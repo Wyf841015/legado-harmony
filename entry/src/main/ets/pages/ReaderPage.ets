@@ -2139,6 +2139,15 @@ export struct ReaderPage {
       this.goNext();
       return;
     }
+    // 自动翻页也要按用户选择的翻页动画走：startTurn 内部按 pageFlip 分流
+    // （覆盖/滑动/仿真卷曲/无动画），仿真档抓快照 + settleCurl 出动画。
+    if (this.startTurn(true)) {
+      return;
+    }
+    // 上一拍动画还没结束（turnDir≠0）：跳过这一拍，不用无动画跳页覆盖动画。
+    if (this.turnDir !== 0) {
+      return;
+    }
     this.turnPageForward();
   }
 
