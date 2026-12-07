@@ -15,7 +15,7 @@
  *     0x02..0x0B 是元数据（标题/作者/年/月/日/类型/出版社/零售商/正文总长度），
  *     0x83 章节偏移、0x84 章节标题、0x81 正文结束、0x82 封面、0x0C 文件结束；
  *     正文是若干 zlib 压缩块（每块以 0x24 开头）。本文件按这个真实布局实现，
- *     同时把「1=文本 2=漫画」这个**书籍类型**做成 isComic 判定（漫画类型直接报不支持）。
+ *     同时把「1=文本 2=漫画」做成 isComic 判定（漫画型 JPG 块抽到 imageDir，写进首章 resourceUrl）。
  *   · Kotlin 侧 UTF-16LE 解码交给 JVM 的 Charset；这里手写 decodeUtf16Le()，
  *     因为鸿蒙 util.TextDecoder 对 'utf-16le' 的支持在不同版本声明不一致，手写更确定。
  *   · 章节 start/end 语义在这里是**解压后正文的字节偏移**（UMD 的章节偏移表就是这么存的），
@@ -24,8 +24,8 @@
  *   · 加密/DRM：UMD 没有加密机制，不做相关分支；损坏文件一律「不抛、写 error/warnings」。
  *
  * 明确不支持（写清原因）：
- *   1) 漫画型 UMD（kind = 0x02）：内容是图片块而非文本，阅读器一期没有图片排版通道，
- *      直接以 error 报出，不做半成品解码。
+ *   1) 漫画型 UMD（kind = 0x02）：已支持——未引用的数据块是 JPG（不压缩），
+ *      原样抽到 imageDir/umd-images/<md5>/，路径 JSON 写进首章 resourceUrl。
  *   2) UMD 的 0x87（PageOffset）段：只是给分页器推荐的显示偏移，跳过不影响正文与目录
  *      （文献亦指出「这部分不写入也能正常解析」）。
  *   3) 正文里的 HTML 标签：UMD 正文是纯文本（最多夹 `<br>`），不做 HTML 渲染，
@@ -175,6 +175,10 @@ export interface UmdParseOptions {
   maxContentBytes: number;
   /** 是否顺带把每章正文解出来（false 时只出目录，省内存） */
   extractText: boolean;
+  /** 漫画图片输出目录（默认 <workDir>/umd-images）；漫画型 UMD 的 JPG 块复制到这里 */
+  imageDir?: string;
+  /** 是否抽取漫画图片（默认 true） */
+  extractImages?: boolean;
 }
 
 /** UMD 头部元数据 */
@@ -212,8 +216,10 @@ export class UmdParseResult {
   coverOffset: number = -1;
   /** 封面字节数（0 = 没有封面） */
   coverLength: number = 0;
-  /** 是否漫画型 UMD（漫画不支持，会同时写 error） */
+  /** 是否漫画型 UMD（图片块；已支持，图片路径见 imagePaths） */
   isComic: boolean = false;
+  /** 漫画型 UMD 的图片绝对路径（按出现顺序）；文本型为空 */
+  imagePaths: string[] = [];
   /** 告警：块解压失败、章节表缺失、正文长度与头部不符等 */
   warnings: string[] = [];
   /** 致命错误（不抛异常，写在这里）；空串 = 成功 */
@@ -282,12 +288,15 @@ export class UmdParser {
 
   /** 默认参数 */
   static defaultOptions(bookUrl: string): UmdParseOptions {
+    const imageDir: string = FileUtils.getPath(FileUtils.filesDir(), ['umd-images', Codec.md5(bookUrl)]);
     return {
       bookUrl: bookUrl,
       bookName: '',
       inflater: null,
       maxContentBytes: UMD_MAX_CONTENT_BYTES,
-      extractText: true
+      extractText: true,
+      imageDir: imageDir,
+      extractImages: true
     };
   }
 
@@ -368,11 +377,8 @@ export class UmdParser {
             result.info.kind = bytes[contentStart] & 0xFF;
           }
           if (result.info.kind === UMD_KIND_COMIC) {
-            // 漫画型：正文是图片块，后面的块全是 JPG，解析下去没有意义
+            // 漫画型：正文是 JPG 图片块（不压缩），继续扫描把图片抽到 imageDir
             result.isComic = true;
-            result.error = '漫画型 UMD 不支持：正文是图片块，阅读器一期没有图片排版通道';
-            result.warnings.push(result.error);
-            return result;
           }
         } else if (id >= UMD_META_TITLE && id <= UMD_META_RETAILER) {
           UmdParser.applyMetaText(id, bytes, contentStart, contentEnd, result.info);
@@ -426,17 +432,25 @@ export class UmdParser {
           || pageOffsetKeys.indexOf(randVal) >= 0) {
           // 正文索引块 / 页面偏移块：与阅读无关，跳过
         } else if (!bodyEnded && !overLimit) {
-          // 未被引用的数据块就是正文块（zlib 压缩的 UTF-16LE 正文）
-          const block: Uint8Array = await UmdParser.inflateOrWarn(
-            bytes.subarray(dataStart, dataEnd), opts, result);
-          if (block.length > 0) {
-            if (contentBytes + block.length > opts.maxContentBytes) {
-              result.warnings.push('正文解压后超过 ' + opts.maxContentBytes + ' 字节上限，后续块已丢弃');
-              overLimit = true;
-            } else {
-              chunks.push(block);
-              contentBytes += block.length;
-              result.blockCount++;
+          if (result.isComic) {
+            // 漫画型：未被引用的数据块是 JPG 图片（不压缩），直接落盘
+            if (opts.extractImages !== false && opts.imageDir !== undefined && opts.imageDir.length > 0) {
+              await UmdParser.saveComicImage(bytes.subarray(dataStart, dataEnd),
+                opts.imageDir, result.imagePaths.length, opts, result);
+            }
+          } else {
+            // 文本型：未被引用的数据块是 zlib 压缩的 UTF-16LE 正文
+            const block: Uint8Array = await UmdParser.inflateOrWarn(
+              bytes.subarray(dataStart, dataEnd), opts, result);
+            if (block.length > 0) {
+              if (contentBytes + block.length > opts.maxContentBytes) {
+                result.warnings.push('正文解压后超过 ' + opts.maxContentBytes + ' 字节上限，后续块已丢弃');
+                overLimit = true;
+              } else {
+                chunks.push(block);
+                contentBytes += block.length;
+                result.blockCount++;
+              }
             }
           }
         }
@@ -464,6 +478,12 @@ export class UmdParser {
 
     // ⑥ 章节表（正文按偏移表的**字节**偏移切，切完再解码，中文不会被切坏）
     UmdParser.fillChapters(result, offsets, titles, sawOffsets, sawTitles, opts, merged);
+    // 漫画型：抽出的 JPG 路径写进首章 resourceUrl（JSON），供上层图片通道读取；
+    // 文本型 imagePaths 为空，不动 resourceUrl。
+    if (result.isComic && result.imagePaths.length > 0 && result.chapters.length > 0) {
+      result.chapters[0].resourceUrl = JSON.stringify(result.imagePaths);
+      result.chapters[0].wordCount = StringUtils.wordCountFormat(result.imagePaths.length) + ' 图';
+    }
     return result;
   }
 
@@ -489,6 +509,30 @@ export class UmdParser {
       return '';
     }
     return UmdParser.chapterTextAt(result, chapter.index);
+  }
+
+  /**
+   * 漫画型 UMD 的图片块落盘：JPG 字节原样写 imageDir，路径追加到 out。
+   * 图片块不带扩展名，按 FF D8 魔数判定，是 JPG 就存 .jpg，否则存 .bin。
+   */
+  private static async saveComicImage(
+    bytes: Uint8Array, imageDir: string, index: number,
+    opts: UmdParseOptions, result: UmdParseResult
+  ): Promise<void> {
+    if (!(await FileUtils.makeDirs(imageDir))) {
+      if (result.warnings.length < 20) {
+        result.warnings.push('漫画图片目录创建失败：' + imageDir);
+      }
+      return;
+    }
+    const isJpg: boolean = bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8;
+    const ext: string = isJpg ? 'jpg' : 'bin';
+    const dest: string = FileUtils.getPath(imageDir, ['page' + index + '.' + ext]);
+    if (await FileUtils.writeBytes(dest, bytes)) {
+      result.imagePaths.push(dest);
+    } else if (result.warnings.length < 20) {
+      result.warnings.push('漫画图片写入失败：' + dest);
+    }
   }
 
   /** 取封面字节（按 coverOffset/coverLength 回读；没有封面返回空数组） */
@@ -915,6 +959,8 @@ export class UmdParser {
     base.maxContentBytes = options.maxContentBytes !== undefined && options.maxContentBytes > 0
       ? options.maxContentBytes : UMD_MAX_CONTENT_BYTES;
     base.extractText = options.extractText !== false;
+    base.imageDir = options.imageDir === undefined ? '' : options.imageDir;
+    base.extractImages = options.extractImages !== false;
     return base;
   }
 
