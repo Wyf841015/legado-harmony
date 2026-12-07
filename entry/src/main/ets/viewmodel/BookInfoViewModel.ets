@@ -67,7 +67,7 @@ import {
   TocRule,
 } from '../core/BookSource';
 import { SearchBook } from '../core/SearchBook';
-import { BookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
+import { BookMeta, fetchBookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
@@ -132,6 +132,20 @@ export const COVER_CONNECT_TIMEOUT_MS: number = 15000;
 export const COVER_READ_TIMEOUT_MS: number = 30000;
 /** 封面缓存子目录（相对 FileUtils.cacheDir()） */
 export const COVER_CACHE_DIR: string = 'covers';
+
+/**
+ * 「自动生成的占位封面」特征（统一小写比对）。
+ *
+ * 空 coverUrl 时 BookCoverView 画书名首字色块，那也是一种自动生成的占位；
+ * 此外书源/豆瓣常直接返回一张站点默认灰图（不是空串），这类封面同样不是真封面，
+ * 刷新时应尝试从网络换一张。只列具体组合，不用裸 `default` —— 会误伤
+ * `defaultcdn.com` 这类正常域名。
+ */
+const COVER_PLACEHOLDER_MARKERS: string[] = [
+  'book-default-lpic.gif', 'nocover', 'no_cover', 'noimage', 'no_image',
+  'nopic', 'no_pic', 'defaultcover', 'default_cover', 'cover_default',
+  'placeholder', 'blank.gif', 'grey.gif', 'gray.gif'
+];
 
 /** 书名里要剥掉的后缀噪声（站点标题党常见写法） */
 const BOOK_NAME_NOISE: string[] = [
@@ -405,6 +419,12 @@ export class BookInfoViewModel {
   cachedCoverPath: string = '';
   /** cachedCoverPath 对应的远程地址（地址变了要重下） */
   private cachedCoverSource: string = '';
+  /**
+   * 最近一次「本页自己写封面进库」的时间戳。
+   * 写库会广播 `dcb:books`，而详情页自己也订阅了它 —— 不认自己这一下就会
+   * reload → 补封面 → updateBook → 再广播，顶栏永远「刷新中」。
+   */
+  lastSelfCoverWriteAt: number = 0;
 
   /* ── 加载态 ── */
   isLoadingInfo: boolean = false;
@@ -1253,7 +1273,9 @@ export class BookInfoViewModel {
     if (draft.wordCount.length > 0) {
       this.wordCount = draft.wordCount;
     }
-    if (draft.coverUrl.length > 0) {
+    // 书源详情给的封面才采用；占位灰图（nocover / 豆瓣默认图）不覆盖 ——
+    // 否则刷新一次就把豆瓣兜底的真封面冲掉，退回站点默认图。
+    if (draft.coverUrl.length > 0 && !BookInfoViewModel.isPlaceholderCover(draft.coverUrl)) {
       this.coverUrl = draft.coverUrl;
     }
     if (draft.latestChapterTitle.length > 0) {
@@ -1274,7 +1296,7 @@ export class BookInfoViewModel {
       if (draft.downloadUrls.length > 0) {
         book.downloadUrls = draft.downloadUrls.slice();
       }
-      if (draft.coverUrl.length > 0) {
+      if (draft.coverUrl.length > 0 && !BookInfoViewModel.isPlaceholderCover(draft.coverUrl)) {
         book.coverUrl = draft.coverUrl;
       }
       if (draft.intro.length > 0) {
@@ -2201,6 +2223,15 @@ export class BookInfoViewModel {
     if (url.length === 0) {
       return '';
     }
+    // 已经是本地副本（应用网络封面后落库存的是 file:// 路径）：直接用，不再走网络
+    if (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) {
+      const localPath: string = url.indexOf('file://') === 0 ? url.substring(7) : url;
+      try {
+        return (await FileUtils.exist(localPath)) ? localPath : '';
+      } catch (raw) {
+        return '';
+      }
+    }
     // 「缓存远程封面」开关关闭：不落盘，返回空串让调用方直接用远程 URL
     if (!SettingsBridge.bool(KEY_COVER_CACHE_REMOTE, true)) {
       return '';
@@ -2331,6 +2362,11 @@ export class BookInfoViewModel {
         'user-agent': DEFAULT_USER_AGENT,
         'accept': accept,
       };
+      // 豆瓣图床有防盗链：不带 Referer 直接 418 + 0 字节（表现为封面永远空白）
+      const referer: string = BookInfoViewModel.coverReferer(url);
+      if (referer.length > 0) {
+        headers['referer'] = referer;
+      }
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
@@ -2367,17 +2403,153 @@ export class BookInfoViewModel {
     try {
       const meta: BookMeta | null = await fetchBookMetaFull(title);
       this.doubanMeta = meta;
-      // 豆瓣兜底封面：当前书没有封面时，用豆瓣封面回填（详情页显示 + 加入书架都受益）
-      if (meta !== null && meta.cover.length > 0 && this.coverUrl.trim().length === 0) {
-        this.coverUrl = meta.cover;
-        // afterLoaded 里首个 downloadCover 可能在回填前就因空 URL 返回了，这里补一次
-        this.downloadCover().catch((): void => { /* 缓存失败不影响远程直连显示 */ });
+      // 豆瓣兜底封面：封面为空 / 自动生成的占位图时回填（详情页显示 + 书架都受益）。
+      // 已换成本地副本的书不再重下（否则每次进详情都白下一张图）。
+      if (meta !== null && (await this.coverNeedsNetwork())) {
+        await this.applyNetworkCover(meta.cover);
       }
     } catch (e) {
       this.doubanMeta = null;
     } finally {
       this.doubanLoading = false;
     }
+  }
+
+  /**
+   * 顶栏「刷新」时补封面：只处理「封面为空 / 自动生成的占位图」，且用户没设自定义封面。
+   *
+   * 与 loadDoubanMeta 的分工：
+   *   · loadDoubanMeta 首次进页面跑一次，顺带取评分/出版社等资料，受 doubanLoading 节流；
+   *   · 本方法由刷新显式触发，不受节流限制，每次刷新都真的重新查一次网络，
+   *     且只关心封面（评分等资料不随刷新变化）。
+   * @returns 是否换到了新封面；任何失败静默，不阻塞刷新流程。
+   */
+  async refreshCoverFromNetwork(): Promise<boolean> {
+    if (this.customCoverUrl.length > 0) {
+      return false;
+    }
+    if (!(await this.coverNeedsNetwork())) {
+      return false;
+    }
+    const title: string = this.name.trim();
+    if (title.length === 0) {
+      return false;
+    }
+    try {
+      // 复用本页已查到的豆瓣资料，避免同一次打开里重复请求
+      let meta: BookMeta | null = this.doubanMeta;
+      if (meta === null) {
+        meta = await fetchBookMeta(title);
+        this.doubanMeta = meta;
+      }
+      if (meta === null) {
+        return false;
+      }
+      return await this.applyNetworkCover(meta.cover);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * 当前封面是否「实际没有可用图」，值得去网络换一张。
+   *
+   * 只靠 isPlaceholderCover 会漏掉本地导入这一路：那时 coverUrl 是一条沙箱路径
+   * （`<filesDir>/epub-extract/epub-cover/cover.jpg` 之类），URL 特征完全正常，
+   * 但文件早已被后续导入覆盖或目录清理抹掉 → 封面位置渲染成空白框，缓存也下不动
+   * （日志表现为「封面缓存失败: Invalid URL format or missing URL」）。所以按协议分开判：
+   *   · http / https → 交给 isPlaceholderCover（只有站点默认灰图才换）
+   *   · 其余（裸沙箱路径 / file://）→ 文件真在就不动，不在就视为无封面
+   */
+  private async coverNeedsNetwork(): Promise<boolean> {
+    if (BookInfoViewModel.isPlaceholderCover(this.coverUrl)) {
+      return true;
+    }
+    const url: string = this.coverUrl.trim();
+    if (url.indexOf('http://') === 0 || url.indexOf('https://') === 0) {
+      // 豆瓣图床直连必 418（防盗链），URL 看着再正常书架也显示不出来 ——
+      // 这种情况也要重下一次，换成能直连的本地副本。
+      return BookInfoViewModel.coverReferer(url).length > 0;
+    }
+    const path: string = url.indexOf('file://') === 0 ? url.substring(7) : url;
+    try {
+      return !(await FileUtils.exist(path));
+    } catch (e) {
+      return true;
+    }
+  }
+
+  /**
+   * 把一张网络封面应用到详情：更新展示 → 书架实体落库 → 重下缓存。
+   * 空串 / 占位图直接忽略（避免把站点默认灰图写进库）。
+   * @returns 是否真的换了封面
+   */
+  private async applyNetworkCover(url: string): Promise<boolean> {
+    if (url.length === 0 || BookInfoViewModel.isPlaceholderCover(url)) {
+      return false;
+    }
+    this.coverUrl = url;
+    // 先落盘再落库：书架那边是 Image 直连 URL，没有能力带 Referer，
+    // 豆瓣图床直连一律 418 → 书架永远空白框。所以有本地副本就存本地路径，
+    // 只有下载失败时才退回远程 URL（详情页还能靠直连试一次）。
+    let stored: string = url;
+    try {
+      const cached: string = await this.downloadCover(true);
+      if (cached.length > 0) {
+        stored = 'file://' + cached;
+      }
+    } catch (raw) {
+      // 缓存失败不影响远程直连显示
+    }
+    // 展示值必须跟着落库值走。留豆瓣 http 地址会有两个后遗症：
+    //   · 下次 coverNeedsNetwork 又判「豆瓣图要本地副本」→ 重复下载；
+    //   · updateBook 广播 dcb:books → 本页 onBooksChanged → reload → 再补封面 → 再广播，
+    //     顶栏永远停在「刷新中」。
+    this.coverUrl = stored;
+    this.lastSelfCoverWriteAt = Date.now();
+    // 书架里的书必须同步落库：否则详情页换了封面，回到书架仍是首字色块
+    const book: Book | null = this.book;
+    if (book !== null && this.inBookshelf) {
+      book.coverUrl = stored;
+      try {
+        await this.requireBookRepo().updateBook(book);
+      } catch (raw) {
+        // 落库失败不影响详情页展示；下次刷新会再试
+      }
+    }
+    return true;
+  }
+
+  /**
+   * 封面是否属于「空 / 自动生成的占位图」。
+   * 空串 → BookCoverView 画书名首字色块；命中文末特征的是站点默认灰图。
+   * 这类封面在刷新时都值得从网络换一张。
+   */
+  static isPlaceholderCover(coverUrl: string): boolean {
+    const url: string = coverUrl.trim().toLowerCase();
+    if (url.length === 0) {
+      return true;
+    }
+    for (let i = 0; i < COVER_PLACEHOLDER_MARKERS.length; i++) {
+      if (url.indexOf(COVER_PLACEHOLDER_MARKERS[i]) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 封面下载要带的 Referer。
+   * 豆瓣图床（img1~img9.doubanio.com）开了防盗链：不带 Referer 一律回 418 + 0 字节，
+   * 结果是封面 URL 明明解析成功、界面却永远是空白框。伪装成豆瓣图书详情页来图即可。
+   * 其余站点不带（不给第三方站点乱发 referer）。
+   */
+  static coverReferer(url: string): string {
+    const lower: string = url.toLowerCase();
+    if (lower.indexOf('doubanio.com') >= 0 || lower.indexOf('douban.com') >= 0) {
+      return 'https://book.douban.com/';
+    }
+    return '';
   }
 
   /** 豆瓣字段展示值：空 → 「无」 */

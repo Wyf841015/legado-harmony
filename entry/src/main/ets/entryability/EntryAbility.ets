@@ -46,6 +46,8 @@ import { initAppLogger, i as logInfo } from '../service/AppLogger';
 import { SettingsBridge, KEY_CACHE_DIR_NAME } from '../utils/SettingsBridge';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { ImmersiveMaterialConfig, MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
+import { setShelfTocPrefetcher } from '../service/ShelfTocPrefetchRegistry';
+import { DefaultShelfTocPrefetcher } from '../service/ShelfTocPrefetcher';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -67,6 +69,11 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // 新加入书架但没带目录的书：注册「后台补目录」的平台实现。
+    // 注册中心零依赖，数据层只认接口，避免 BookRepository ↔ BookInfoViewModel 成环。
+    // 补目录是 fire-and-forget，失败不影响加书架，见 ShelfTocPrefetchRegistry。
+    setShelfTocPrefetcher(new DefaultShelfTocPrefetcher());
+
     // 书源脚本的 java.startBrowser：把「打开登录页」这件事注册给 UI 层
     // （规则引擎不 import ArkUI，方向是 UI → rule，见 BrowserLauncher 注释）
     BrowserLauncher.register((url: string, title: string): void => {

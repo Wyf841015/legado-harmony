@@ -70,6 +70,11 @@ const COVER_HEIGHT: number = 144;
 const COVER_RADIUS: number = MD3_RADIUS_MEDIUM;
 /** 页面边距 */
 const PAGE_PADDING: number = 16;
+/**
+ * 忽略「自己写库触发的 dcb:books」的时间窗（毫秒）。
+ * 换封面本身要下载 + 落库，给足窗口，避免广播晚到又被当外部变更。
+ */
+const SELF_WRITE_IGNORE_MS: number = 3000;
 const SECTION_GAP: number = 16;
 const ROW_GAP: number = 12;
 /** 顶栏高度 */
@@ -204,6 +209,11 @@ export struct BookInfoPage {
   @StorageLink('dcb:books') @Watch('onBooksChanged') private booksVer: number = 0;
 
   private onBooksChanged(): void {
+    // 本页自己刚把封面写进库（换封面 / 补封面）：这条信号是自己发的，忽略。
+    // 否则 reload → loadDetail → 补封面 → updateBook → 再广播，顶栏卡在「刷新中」。
+    if (Date.now() - this.vm.lastSelfCoverWriteAt < SELF_WRITE_IGNORE_MS) {
+      return;
+    }
     this.reload();
   }
 
@@ -279,8 +289,12 @@ export struct BookInfoPage {
     });
   }
 
-  /** 详情就绪后的收尾：异步下封面 + 提示 */
-  private afterLoaded(): void {
+  /**
+   * 详情就绪后的收尾：异步下封面 + 提示。
+   * @param withDouban 是否顺带查豆瓣资料。刷新（reload）时传 false：
+   *        改由 refreshCoverFromNetwork 只补封面，避免一次刷新发两次豆瓣请求。
+   */
+  private afterLoaded(withDouban: boolean = true): void {
     const notice: string = this.vm.takeNotice();
     if (notice.length > 0) {
       ToastHelper.short(notice);
@@ -295,10 +309,13 @@ export struct BookInfoPage {
     this.vm.loadRelatedBooks().catch((raw: ESObject): void => {
       console.warn('[BookInfoPage] 关联书籍加载失败: ' + describe(raw));
     });
-    // 豆瓣资料是可选内容：按书名查，失败不影响详情页
-    this.vm.loadDoubanMeta().catch((raw: ESObject): void => {
-      console.warn('[BookInfoPage] 豆瓣资料加载失败: ' + describe(raw));
-    });
+    // 豆瓣资料是可选内容：按书名查，失败不影响详情页。
+    // 刷新时跳过（withDouban=false），由 reload 里的 refreshCoverFromNetwork 只补封面。
+    if (withDouban) {
+      this.vm.loadDoubanMeta().catch((raw: ESObject): void => {
+        console.warn('[BookInfoPage] 豆瓣资料加载失败: ' + describe(raw));
+      });
+    }
   }
 
   /** 提示队列：把 VM 攒下的一次性提示弹出来 */
@@ -381,7 +398,11 @@ export struct BookInfoPage {
   private reload(): void {
     const task: Promise<boolean> = this.vm.loadDetail(true);
     task.then((): void => {
-      this.afterLoaded();
+      this.afterLoaded(false);
+      // 刷新时封面为空 / 是自动生成的占位图 → 从网络补一张（失败静默，不阻塞刷新）
+      this.vm.refreshCoverFromNetwork().catch((raw: ESObject): void => {
+        console.warn('[BookInfoPage] 刷新补封面失败: ' + describe(raw));
+      });
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
     });

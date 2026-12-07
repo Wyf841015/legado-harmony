@@ -364,6 +364,7 @@ const {
 } = vmMod;
 const { AnalyzeRule } = loadEts(path.join(ETS, 'rule/engine/AnalyzeRule.ets'));
 const { BookRepository } = loadEts(path.join(ETS, 'data/repository/BookRepository.ets'));
+const ShelfTocRegistry = loadEts(path.join(ETS, 'service/ShelfTocPrefetchRegistry.ets'));
 const {
   Book, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO, BOOK_TYPE_VIDEO
 } = loadEts(path.join(ETS, 'core/Book.ets'));
@@ -1049,6 +1050,85 @@ async function main() {
   const again = await shelfVm.addToShelf();
   eq(again, true, '重复加入直接返回 true');
   eq(writes.books.length, 1, '重复加入不再写库');
+
+  /* ═══════════════════════════════════════════════════════════
+   * I2. 加入书架：总章数落库 + 无目录时后台补目录
+   * ═══════════════════════════════════════════════════════════ */
+  section('I2. 加书架总章数与后台补目录');
+
+  // 带目录入库：totalChapterNum 必须同步。角标公式是
+  // max(totalChapterNum - durChapterIndex - 1, 0)，不同步则恒为 0（本次修的根因）。
+  eq(writes.books[0].totalChapterNum, 12, '带目录入库时写入 totalChapterNum=12');
+
+  // 无目录入库：触发注册的补目录器（fire-and-forget，失败不影响加书架）
+  const prefetchCalls = [];
+  ShelfTocRegistry.setShelfTocPrefetcher({
+    prefetch: async (url) => {
+      prefetchCalls.push(url);
+      throw new Error('模拟补目录失败');
+    }
+  });
+  const noTocBook = new SearchBook();
+  noTocBook.name = '无目录的书';
+  noTocBook.author = '作者';
+  noTocBook.bookUrl = 'https://src-a.com/book/no-toc';
+  noTocBook.origin = 'https://src-a.com';
+  noTocBook.originName = '书源A';
+  writes.books.length = 0;
+  const savedNoToc = await repo.addSearchBook(noTocBook, [], 0);
+  eq(savedNoToc.totalChapterNum, 0, '无目录时 totalChapterNum 保持 0');
+  eq(prefetchCalls.length, 1, '无目录 → 立即触发一次后台补目录');
+  eq(prefetchCalls[0], 'https://src-a.com/book/no-toc', '补目录收到正确 bookUrl');
+  // 补目录器 reject 不能冒泡：上面 await 已正常返回，再等一轮宏任务确认无未捕获异常
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  eq(writes.books.length, 1, '补目录失败不影响落库');
+
+  // 未注册实现（单测/离线环境）：加书架照常成功，不抛
+  ShelfTocRegistry.setShelfTocPrefetcher(null);
+  noTocBook.bookUrl = 'https://src-a.com/book/no-toc-2';
+  const savedNoHook = await repo.addSearchBook(noTocBook, [], 0);
+  eq(savedNoHook.bookUrl, 'https://src-a.com/book/no-toc-2', '未注册补目录器也能正常加书架');
+
+  /* ═══════════════════════════════════════════════════════════
+   * I3. 封面占位判定（刷新时决定是否联网补封面）
+   * ═══════════════════════════════════════════════════════════ */
+  section('I3. isPlaceholderCover 封面占位判定');
+  eq(BookInfoViewModel.isPlaceholderCover(''), true, '空封面视为占位（书架画首字色块）');
+  eq(BookInfoViewModel.isPlaceholderCover('   '), true, '纯空白封面视为占位');
+  eq(BookInfoViewModel.isPlaceholderCover('https://img/x/book-default-lpic.gif'), true,
+    '豆瓣默认灰图视为占位');
+  eq(BookInfoViewModel.isPlaceholderCover('https://img/x/nocover.jpg'), true, 'nocover 视为占位');
+  eq(BookInfoViewModel.isPlaceholderCover('https://img/x/noImage.png'), true,
+    'noImage 大小写不敏感');
+  eq(BookInfoViewModel.isPlaceholderCover('https://img3.doubanio.com/view/subject/s/public/s123.jpg'),
+    false, '正常豆瓣封面不是占位');
+  eq(BookInfoViewModel.isPlaceholderCover('https://defaultcdn.com/a.jpg'), false,
+    '裸 default 域名不误伤');
+
+  /* ═══════════════════════════════════════════════════════════
+   * I4/I5. 豆瓣封面防盗链（真机踩过的坑）
+   *   imgN.doubanio.com 不带 Referer 一律 418 + 0 字节 → 封面永远空白。
+   *   书架那侧是 Image 直连 URL，没法带 Referer，只能靠落库存本地副本。
+   * ═══════════════════════════════════════════════════════════ */
+  section('I4. coverReferer 豆瓣图床 Referer');
+  eq(BookInfoViewModel.coverReferer('https://img9.doubanio.com/view/subject/m/public/s3140984.jpg'),
+    'https://book.douban.com/', '豆瓣图床必须用图书详情页做 Referer');
+  eq(BookInfoViewModel.coverReferer('HTTPS://IMG3.DOUBANIO.COM/view/subject/s/public/s1.jpg'),
+    'https://book.douban.com/', '大小写不敏感');
+  eq(BookInfoViewModel.coverReferer('https://book.douban.com/subject/1234567/'),
+    'https://book.douban.com/', '豆瓣站内图同样带');
+  eq(BookInfoViewModel.coverReferer('https://img.example.com/a.jpg'), '',
+    '非豆瓣站点不发 Referer');
+
+  section('I5. 封面链路静态锁');
+  const vmSrc = fs.readFileSync(ETS + '/viewmodel/BookInfoViewModel.ets', 'utf8');
+  ok(vmSrc.indexOf("headers['referer'] = referer") >= 0,
+    'fetchBytes 必须把 Referer 写进请求头（否则豆瓣图 418）');
+  ok(vmSrc.indexOf("stored = 'file://' + cached") >= 0,
+    '补封面落库要存本地副本（书架 Image 带不了 Referer）');
+  ok(vmSrc.indexOf('coverReferer(url).length > 0') >= 0,
+    '豆瓣 http URL 也要重下成本地副本（库里旧值否则书架一直空白）');
+  ok(vmSrc.indexOf('TEMPCOVER') < 0, '不允许残留临时诊断日志');
 
   /* ═══════════════════════════════════════════════════════════
    * J. 换源应用到 Book（保留用户数据 / 清掉旧源字段）

@@ -869,6 +869,37 @@ console.log('\n[15] 空态 / 汇总 / 标题');
   vm.groupTitle = '全部书籍';
   eq(vm.headerTitle(), '全部书籍', '非多选态标题是分组名');
   eq(vm.headerSubtitle(), '1 本', '1 本副标题');
+
+  /* ═══════════════════════════════════════════════════════════
+   * 「详情页补好封面，返回书架要自动显示」—— 静态锁
+   *   真机踩过三个坑，逐个用断言钉住，改坏了这里会红：
+   *   ① 书架 @Component 拿不到 onPageShow，只能靠 dcb:tabRevisible 广播；
+   *      而「首次广播」标记若只在收到信号时清，启动那次信号一旦丢失（早于注册监听），
+   *      标记就永远是 true —— 用户第一次真实返回被当成首次跳过，书架不刷新。
+   *   ② LazyForEach 的 key 只含 bookUrl + 选中态，封面换了 key 没换 → 框架复用旧组件，
+   *      数据层拿到新 cell 也不重绘。
+   *   ③ 详情页也订阅 dcb:books，而它自己换封面会 updateBook 广播，形成
+   *      reload → 补封面 → 再广播 的自激循环，顶栏永远「刷新中」。
+   * ═══════════════════════════════════════════════════════════ */
+  const shelfSrc = fs.readFileSync(ETS + '/pages/BookshelfPage.ets', 'utf8');
+  ok(shelfSrc.indexOf('this.firstTabRevisible = false;') >= 0,
+    'aboutToAppear 必须清掉「首次广播」标记（否则返回书架不刷新）');
+  ok(shelfSrc.indexOf('private cellKey(cell: ShelfBookCell): string') >= 0,
+    'LazyForEach 必须用 cellKey，不能只有 bookUrl');
+  ok(shelfSrc.indexOf('${this.coverOf(cell)}') >= 0,
+    'cellKey 必须包含实际展示的封面地址');
+  ok(shelfSrc.indexOf('(cell: ShelfBookCell) => `${cell.bookUrl}#${cell.isSelected ? 1 : 0}`') < 0,
+    '禁止退回「key 只有 bookUrl + 选中态」的旧写法');
+  ok(shelfSrc.indexOf('TEMPSHELF') < 0, '不允许残留临时诊断日志');
+
+  const infoPageSrc = fs.readFileSync(ETS + '/pages/BookInfoPage.ets', 'utf8');
+  ok(infoPageSrc.indexOf('lastSelfCoverWriteAt') >= 0,
+    '详情页 onBooksChanged 必须忽略自己写库触发的广播（防自激循环）');
+
+  const infoVmSrc = fs.readFileSync(ETS + '/viewmodel/BookInfoViewModel.ets', 'utf8');
+  ok(infoVmSrc.indexOf('this.coverUrl = stored;') >= 0,
+    '补封面后内存展示值必须与落库值同源（否则会重复下载 + 反复广播）');
+  ok(infoVmSrc.indexOf('TEMPCOVER') < 0, '不允许残留临时诊断日志');
 }
 
 }

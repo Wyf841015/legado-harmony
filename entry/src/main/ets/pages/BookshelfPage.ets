@@ -221,6 +221,11 @@ export struct BookshelfPage {
   }
 
   aboutToAppear(): void {
+    // 冷启动时本页自己会 reload（下面 awaitStore 那次），所以「首次广播」标记在这里直接清掉。
+    // 原来的写法是等信号来了才清，但 MainTabsPage 的启动广播经常早于本页注册监听而丢失，
+    // 标记就一直停在 true —— 结果把用户「从详情页返回」的第一次真实广播误当成首次跳过，
+    // 表现为换完封面回到书架还是旧封面（实测日志：tabRevisible isActive=true first=true）。
+    this.firstTabRevisible = false;
     // 冷启动时 AppStorage 里的值在绑定那一刻就存在，@Watch 不会为初值触发，
     // 所以这里显式消费一次。
     this.consumePendingBookUrl();
@@ -316,6 +321,18 @@ export struct BookshelfPage {
       return cell.coverUrl;
     }
     return cell.originCoverUrl.length > 0 ? cell.originCoverUrl : cell.coverUrl;
+  }
+
+  /**
+   * LazyForEach 的 key。
+   *
+   * 必须把「会让这一格长得不一样」的字段都编进去：key 不变时框架直接复用旧组件，
+   * 数据层就算换成了新 cell 也不会重绘 —— 「详情页补好封面、返回书架还是旧图」
+   * 就是栽在这（原来 key 只有 bookUrl + 选中态，封面换了 key 没换）。
+   */
+  private cellKey(cell: ShelfBookCell): string {
+    return `${cell.bookUrl}#${this.coverOf(cell)}#${cell.isSelected ? 1 : 0}` +
+      `#${cell.unreadChapterNum}#${cell.progressText}#${cell.name}`;
   }
 
   /**
@@ -1227,7 +1244,7 @@ export struct BookshelfPage {
         .gesture(LongPressGesture({ repeat: false, duration: 450 }).onAction(() => {
           this.onCellLongPress(cell);
         }))
-      }, (cell: ShelfBookCell) => `${cell.bookUrl}#${cell.isSelected ? 1 : 0}`)
+      }, (cell: ShelfBookCell) => this.cellKey(cell))
     }
     .columnsTemplate(this.columnTemplate())
     .columnsGap(SHELF_GRID_GAP)
@@ -1263,7 +1280,7 @@ export struct BookshelfPage {
             }
           })
         }
-      }, (cell: ShelfBookCell) => `${cell.bookUrl}#${cell.isSelected ? 1 : 0}`)
+      }, (cell: ShelfBookCell) => this.cellKey(cell))
     }
     .layoutWeight(1)
     .width('100%')

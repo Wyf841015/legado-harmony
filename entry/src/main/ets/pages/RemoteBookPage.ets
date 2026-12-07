@@ -28,6 +28,7 @@ import { ServerDao, serverLabelOf } from '../data/dao/ServerDao';
 import { Server, ServerWebDavConfig } from '../core/Server';
 import { FileUtils } from '../utils/FileUtils';
 import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/LocalBookLoader';
+import { coverWithDouban } from '../core/bookmeta/DoubanBookMeta';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -270,7 +271,8 @@ struct RemoteBookPage {
       book.type = toc.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT;
       book.charset = toc.charset;
       book.intro = toc.intro;
-      book.coverUrl = toc.coverPath;
+      // 本地/远程书同一口径：包内封面优先，没有就按书名查豆瓣
+      book.coverUrl = await coverWithDouban(book.name, toc.coverPath);
       book.totalChapterNum = toc.chapters.length;
       book.latestChapterTitle = toc.chapters[toc.chapters.length - 1].title;
       book.canUpdate = false;

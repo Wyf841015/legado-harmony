@@ -27,7 +27,8 @@ import { Book } from '../core/Book';
 import { BookChapter } from '../core/BookChapter';
 import { FileUtils } from '../utils/FileUtils';
 import { TxtParser } from './TxtParser';
-import { EpubParser, EpubChapter } from './EpubParser';
+import { EpubParser, EpubChapter, EpubParseOptions } from './EpubParser';
+import { Codec } from '../utils/Codec';
 import { MobiParser } from './MobiParser';
 import { PdfParser } from './PdfParser';
 import { UmdParser } from './UmdParser';
@@ -100,6 +101,9 @@ const EXT_TO_KIND: Map<string, LocalBookKind> = new Map<string, LocalBookKind>([
   ['md', LocalBookKind.MARKDOWN],
   ['markdown', LocalBookKind.MARKDOWN]
 ]);
+
+/** EPUB 封面根目录名（`<filesDir>/book-cover/<md5(书路径)>/cover.jpg`，按书隔离） */
+const EPUB_COVER_ROOT: string = 'book-cover';
 
 export class LocalBookLoader {
   /** 按扩展名判定格式；大小写不敏感；带查询串/锚点的 URL 形态先剥掉 */
@@ -213,9 +217,14 @@ export class LocalBookLoader {
   }
 
   private static async loadEpubToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
-    // EPUB 解压需要工作目录；统一放 <filesDir>/epub-extract/（defaultOptions 会自清理）
+    // 解压目录可以全项目共用（解析完即清）；封面目录必须按书隔离：
+    // 共用 <filesDir>/epub-extract/epub-cover 会让后导入的书覆盖前一本书的 cover.jpg，
+    // 且任何一次目录重建都会把旧书的封面一起抹掉（书架上变成空白框）。
     const workDir: string = FileUtils.getPath(FileUtils.filesDir(), ['epub-extract']);
-    const parsed = await EpubParser.parse(path, workDir);
+    const coverDir: string = FileUtils.getPath(FileUtils.filesDir(), [EPUB_COVER_ROOT, Codec.md5(path)]);
+    const options: EpubParseOptions = EpubParser.defaultOptions(workDir);
+    options.coverDir = coverDir;
+    const parsed = await EpubParser.parse(path, workDir, options);
     // EpubParser.parse 失败走 throw（EpubParseResult 无 error 字段），由 loadToc 外层 catch 收敛
     result.chapters = EpubParser.toBookChapters(parsed, path);
     result.title = parsed.title;

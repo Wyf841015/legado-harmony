@@ -42,6 +42,7 @@ import { SearchBook } from '../../core/SearchBook';
 import { BookGroup, BOOK_GROUP_ID_ROOT } from '../../core/BookGroup';
 import { BookSource } from '../../core/BookSource';
 import { StringUtils } from '../../utils/StringUtils';
+import { prefetchShelfTocInBackground } from '../../service/ShelfTocPrefetchRegistry';
 
 /** SQLite 单条语句的绑定参数上限（保守取 900，对齐 legado 的 SQLITE_MAX_BIND_PARAMETERS） */
 export const SHELF_MAX_BIND_PARAMETERS: number = 900;
@@ -1203,9 +1204,21 @@ export class BookRepository {
       if (groupId > 0) {
         book.group = groupId;
       }
+      // 目录随书入库时同步写总章数。角标公式是
+      // max(totalChapterNum - durChapterIndex - 1, 0)，而 convertSearchBook 不带这个字段：
+      // 旧实现即使存了 12 章，totalChapterNum 仍是 0 → 书架「未读章节数」永远不显示。
+      if (chapters.length > 0) {
+        book.totalChapterNum = chapters.length;
+      }
       await this.addBook(book, chapters);
 
       DataChangeBus.bump(DataChangeDomain.BOOKS);
+      // 搜索页直接加书架时 chapters 为空：后台补一次目录，拉到后由
+      // DefaultShelfTocPrefetcher.saveToc 更新 totalChapterNum 并通知书架刷新。
+      // 不 await、不抛 —— 失败不影响加书架成功，也不拖慢点击响应。
+      if (chapters.length === 0) {
+        prefetchShelfTocInBackground(book.bookUrl);
+      }
       return book;
     } catch (raw) {
       throw new Error('BookRepository.addSearchBook: ' + reasonOf(raw));

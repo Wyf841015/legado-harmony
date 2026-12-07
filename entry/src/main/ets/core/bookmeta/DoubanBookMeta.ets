@@ -246,6 +246,28 @@ export async function fetchBookMeta(title: string): Promise<BookMeta | null> {
 }
 
 /**
+ * 封面兜底：本地解析出的封面路径优先；为空则按书名查豆瓣。
+ *
+ * TXT / MOBI / PDF / UMD 不产出本地封面，EPUB 也可能没有封面图 —— 这些情况统一
+ * 走豆瓣。任何网络异常都静默降级为空串（书架显示书名首字占位），不影响入库。
+ */
+export async function coverWithDouban(title: string, localCover: string): Promise<string> {
+  if (localCover.length > 0) {
+    return localCover;
+  }
+  const word: string = title.trim();
+  if (word.length === 0) {
+    return '';
+  }
+  try {
+    const meta: BookMeta | null = await fetchBookMeta(word);
+    return meta === null ? '' : meta.cover;
+  } catch (e) {
+    return '';
+  }
+}
+
+/**
  * 按书名查豆瓣完整元数据（搜索页 + 详情页两跳）。
  * 第一跳拿书名/作者/评分/封面/详情页 URL；第二跳进详情页补出版社/ISBN 等。
  * 第二跳失败不影响第一跳结果（扩展字段留空，页面显示「无」）。

@@ -16,6 +16,8 @@
  * 入库：data/repository/BookRepository.addBook（书籍 + 目录一次写入）
  *
  * 已覆盖：单本导入（可编辑书名/作者）、批量多选导入（一次最多 20 个文件）、从 WebDAV 导入。
+ * 封面：EPUB 优先用包内封面图；TXT/MOBI/PDF/UMD 及 EPUB 提取失败时按书名查豆瓣兜底，
+ *       网络失败就留空（书架显示书名首字占位），不影响入库。
  * 未覆盖（如实标注）：导入后自动分组的规则（上游按书名关键字分组）。
  */
 import { router } from '@kit.ArkUI';
@@ -28,6 +30,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
 import { LocalBookLoader, LocalBookTocResult, LocalBookKind } from '../book/LocalBookLoader';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL } from '../core/Book';
+import { coverWithDouban } from '../core/bookmeta/DoubanBookMeta';
 import { BookChapter } from '../core/BookChapter';
 import { FileUtils } from '../utils/FileUtils';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -209,9 +212,18 @@ struct ImportLocalPage {
     return target;
   }
 
-  /** 入库 */
-  private save(): void {
-    if (this.repo === null || this.toc === null) {
+  /** 批量补封面时给豆瓣留请求间隔，避免连续 20 次瞬时请求触发风控 */
+  private static delay(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void): void => {
+      setTimeout((): void => { resolve(); }, ms);
+    });
+  }
+
+  /** 入库（封面可能要走一次豆瓣查询，所以是异步） */
+  private async save(): Promise<void> {
+    const repo: BookRepository | null = this.repo;
+    const toc: LocalBookTocResult | null = this.toc;
+    if (repo === null || toc === null) {
       return;
     }
     const name: string = this.editTitle.trim();
@@ -219,7 +231,7 @@ struct ImportLocalPage {
       ToastHelper.short('书名不能为空');
       return;
     }
-    const chapters: BookChapter[] = this.toc.chapters;
+    const chapters: BookChapter[] = toc.chapters;
     if (chapters.length === 0) {
       ToastHelper.short('没有解析到章节');
       return;
@@ -238,26 +250,28 @@ struct ImportLocalPage {
     // 只写 BOOK_TYPE_TEXT(8) 的话 isLocal() 里 (type & 256) == 0 判不出本地书，
     // 阅读时就会拿书源去要正文 —— 本地书打开一片空白。
     book.type = (this.kind === LocalBookKind.PDF ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
-    book.charset = this.toc.charset;
-    book.intro = this.toc.intro;
-    book.coverUrl = this.toc.coverPath;
+    book.charset = toc.charset;
+    book.intro = toc.intro;
+    // 本地提取的先用；TXT / MOBI / PDF / EPUB 无封面时按书名查豆瓣
+    book.coverUrl = await coverWithDouban(name, toc.coverPath);
     book.totalChapterNum = chapters.length;
     book.latestChapterTitle = chapters[chapters.length - 1].title;
     book.canUpdate = false;
     book.latestChapterTime = now;
     book.order = 0;
 
-    this.repo.addBook(book, chapters).then((): void => {
+    try {
+      await repo.addBook(book, chapters);
       this.phase = ImportPhase.DONE;
       ToastHelper.short(`已导入《${name}》，共 ${chapters.length} 章`);
       router.replaceUrl({
         url: 'pages/BookInfoPage',
         params: { bookUrl: book.bookUrl }
       }).catch(() => {});
-    }).catch((raw: Object) => {
+    } catch (raw) {
       this.phase = ImportPhase.PARSED;
       this.errorText = `入库失败：${raw instanceof Error ? raw.message : String(raw)}`;
-    });
+    }
   }
 
   /**
@@ -314,7 +328,11 @@ struct ImportLocalPage {
             | BOOK_TYPE_LOCAL;
           book.charset = result.charset;
           book.intro = result.intro;
-          book.coverUrl = result.coverPath;
+          book.coverUrl = await coverWithDouban(book.name, result.coverPath);
+          // 走了豆瓣的给个请求间隔；本地已提取到封面的不留白等
+          if (result.coverPath.length === 0) {
+            await ImportLocalPage.delay(250);
+          }
           book.totalChapterNum = result.chapters.length;
           book.latestChapterTitle = result.chapters[result.chapters.length - 1].title;
           book.canUpdate = false;
@@ -635,7 +653,10 @@ struct ImportLocalPage {
       .margin({ top: HMOS_GAP_CARD })
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
-        this.save();
+        this.save().catch((raw: Object): void => {
+          this.phase = ImportPhase.PARSED;
+          this.errorText = `导入失败：${raw instanceof Error ? raw.message : String(raw)}`;
+        });
       })
   }
 

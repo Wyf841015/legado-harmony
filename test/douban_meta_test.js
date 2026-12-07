@@ -109,5 +109,12 @@ console.log('== extractAuthor ==');
 ok('从 abstract 提作者', M.extractAuthor('季越人 / 江苏凤凰文艺出版社 / 2025-8')==='季越人');
 ok('空串', M.extractAuthor('')==='');
 
-console.log('\n通过 '+pass+'/'+(pass+fail));
-process.exit(fail>0?1:0);
+(async () => {
+  console.log('== coverWithDouban（本地导入封面兜底） ==');
+  const localCover = await M.coverWithDouban('玄鉴仙族', '/sandbox/books/cover.jpg');
+  ok('本地封面优先，不查豆瓣', localCover === '/sandbox/books/cover.jpg', localCover);
+  const emptyTitle = await M.coverWithDouban('', '');
+  ok('空标题返回空串', emptyTitle === '', emptyTitle);
+  console.log('\n通过 '+pass+'/'+(pass+fail));
+  process.exit(fail>0?1:0);
+})();
