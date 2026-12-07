@@ -84,6 +84,62 @@
 > 点热词后 **300ms 内已渲染搜索中界面**；结果按相关度排序（完全匹配 > 前缀 > 包含 > 子序列 >
 > 作者命中，同分来源多优先）。见 VERIFY §11；`search_viewmodel_test` 241/0、
 > `search_capacity_test` 14/0。
+>
+> **12-07 09:33–09:45 增量（Windows）**：用户报「书源搜索会闪退」并追问资源释放。
+> 审查出 4 个确定缺口并全部修掉：`cancel()` 不销毁在飞 HTTP、一次建 4000 个 Promise、
+> `Semaphore.drainWaiters()` 有但没调、结果数组无上限。修法：**N 个 worker 取队列**替代
+> 4000 Promise；取消令牌贯穿 `AnalyzeUrlParams → HttpRequest → HttpClient.perform`；
+> 搜索专用超时 10s/20s；结果上限 5000；取消时把 PENDING 源标「已取消」。
+> `SearchFetcher.fetch()` 新参数是**可选**的（发现/详情页复用同一 fetcher）。
+> 验证：`search_viewmodel_test` 241/0、**新增** `search_resource_cleanup_test` 24/0、
+> `assembleHap` BUILD SUCCESSFUL、真机装 09:41 包跑搜索+取消未闪退。
+> **闪退根因仍没有崩溃堆栈证据**，本次补的是资源缺口，不是已确认的根因修复。详见 VERIFY §25。
+>
+> **12-07 10:04–10:20 增量（Windows）**：两块，编译/单测已过，**设备离线未装机**。
+> ① **网络书未读角标**：根因是 `addSearchBook` 从不写 `totalChapterNum`（角标公式
+> `max(totalChapterNum - durChapterIndex - 1, 0)`）。带目录入库时同步写总章数；无目录入库
+> 后台补一次目录（`service/ShelfTocPrefetcher` 复用 `BookInfoViewModel.openBook` 再 `saveToc`），
+> 通过零依赖的 `ShelfTocPrefetchRegistry` 由 `EntryAbility` 注入，避免数据层 ↔ VM 循环 import。
+> **不 await、不抛，失败不阻塞加书架**。
+> ② **详情刷新补封面**：`isPlaceholderCover()` 判定空封面/站点默认灰图
+> （`book-default-lpic.gif`、`nocover`…），刷新时 `refreshCoverFromNetwork()` 从豆瓣取封面，
+> 回填展示并**落库**（书架同步），用户自定义封面不覆盖；书源详情返回占位图时不再冲掉真封面。
+> 验证：`bookinfo_viewmodel_test` 294/0（新增 12 条）、全量 126 文件 / 7144 通过 / 11 失败
+> （与 §25 基线逐条相同，零新增回归）、`assembleHap` BUILD SUCCESSFUL。详见 VERIFY §27。
+>
+> **12-07 10:23–10:42 增量（Windows，真机已验）**：上一批「封面兜底」装机后发现**封面还是空白**，
+> 挖出两个真 bug 修掉，三本无封面书全部补齐、重启后仍在：
+> ① **豆瓣图床防盗链**：`imgN.doubanio.com` 不带 `Referer` 一律 **418 + 0 字节**
+> （带 `Referer: https://book.douban.com/` 才 200/54KB）。`fetchBytes` 只带 UA/Accept，
+> 所以豆瓣封面永远下载失败且静默。修：新增 `static coverReferer(url)`，豆瓣域名注入 Referer。
+> ② **本地书封面目录全项目共用**：`workDir=<filesDir>/epub-extract` 推出
+> `coverDir=.../epub-cover`，所有本地书共用一个 `cover.jpg`，互相覆盖 + 目录重建即失效
+> （日志 `GetAsset failed: .../epub-cover/cover.jpg`、`封面缓存失败: Invalid URL format`）。
+> 修：`loadEpubToc` 显式传 `coverDir=<filesDir>/book-cover/<md5(书路径)>`。
+> ③ **书架永远补不上**：书架 `Image` 直连 URL、**无法带 Referer**；且 `isPlaceholderCover` 只看 URL 特征，
+> 失效本地路径判为「非占位」直接 return。修：新增 `coverNeedsNetwork()`（空/占位 → 补；
+> 豆瓣 http → 补；本地路径按 `FileUtils.exist` 判），`applyNetworkCover` 改**先落盘再落库**，
+> `book.coverUrl = 'file://'+缓存`；`downloadCover` 对本地路径直通。
+> 验证：`bookinfo_viewmodel_test` **302/0**（+8 条）、`local_book_loader_test` **50/0**、
+> `assembleHap` BUILD SUCCESSFUL（10:41，20,666,149 B）、真机三本封面补齐 + 重启仍在 + 刷新无异常。
+> **注意：本节起按用户要求不再跑全量测试，只跑受影响用例。** 详见 VERIFY §28。
+>
+> **12-07 10:43–10:55 增量（Windows，真机已验）**：用户报「获得新封面后返回书架不自动显示」。
+> 真机复现（清空 `coverUrl` → 进详情补封面 → 返回）后挖出三个 bug：
+> ① **首次广播标记吞掉真实返回**：书架是 `@Component` 无 `onPageShow`，靠 `dcb:tabRevisible` 刷新；
+> `firstTabRevisible` 只在收到信号时才清，而启动那次广播常早于注册监听而丢失 → 标记永远为 `true`，
+> 用户第一次真实返回被当「首次」跳过（日志 `tabRevisible isActive=true first=true`）→ **改成 `aboutToAppear` 直接清零**。
+> ② **LazyForEach key 不含封面**：key 原为 `${bookUrl}#${isSelected}`，封面换了 key 没换 → 框架复用旧组件；
+> 即使 DB 已是新 `file://` 路径也不重绘 → **新增 `cellKey(cell)`**，把实际展示封面（走 `coverOf`）、
+> 角标、进度、书名编进 key（网格 + 列表两处）。
+> ③ **详情页自激循环**：详情页也订阅 `dcb:books`，自己补封面 → `updateBook` → 广播 → `reload` → 再补 →
+> 顶栏永远「刷新中」；根因是 `applyNetworkCover` 内存留的是豆瓣 http 地址，`coverNeedsNetwork` 每次都判要重下
+> → **`this.coverUrl = stored`（展示与落库同源）+ `lastSelfCoverWriteAt` 3s 忽略窗口**。
+> 验证：BUILD SUCCESSFUL（10:54）、真机返回书架**直接显示新封面无需重启**、顶栏不再卡「刷新中」；
+> `bookshelf_viewmodel_test` 232/1（失败项为既有中文 ICU 排序基线，新增 7 条静态锁全过）、
+> `bookinfo_viewmodel_test` 302/0。详见 VERIFY §29。
+> **调试技巧**：设备有 `sqlite3` 且沙箱可读，可直接改库构造确定性场景
+> （`update books set coverUrl='' where name='xxx'`），不必靠 UI 操作凑数据。
 
 ## 0. 接手顺序（先做这个，再翻历史章节）
 

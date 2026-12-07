@@ -1645,3 +1645,343 @@ build() {
   这不是代码错误）。处理：先 `rm -rf entry/build/default/cache` 再编译。
 - `build-profile.json5` 会被 DevEco 自动写入本机 `signingConfigs`（含本机绝对路径与密文密码），
   属本地环境产物，**不要提交**。
+
+## 25. 书源搜索资源释放修复（2026-12-07 09:33–09:45）
+
+> 用户报「书源搜索会导致 app 闪退」，随后追问「搜索时是否及时释放了资源」。
+> 本节记录排查结论与修复。**闪退根因尚未拿到堆栈证据**，但四个资源缺口是确定的，已全部修掉。
+
+### 25.1 先说结论：不是「不存在资源耗尽」
+
+旧实现有 5 处做对了：`Semaphore.withPermit` 的 `finally release()`、`DomainLimiter`
+桶上限 2000 + `pruneIdleBuckets()`、DB `ResultSet` 的 `try/finally rs.close()`、
+`runId` 作废旧轮、页面 `aboutToDisappear` 调 `cancel() + setListener(null)`。
+
+但有 4 个缺口，且 12-07 08:52 的 `c6591d0` 把并发从 6 提到 12 后全部被放大：
+
+| # | 缺口 | 旧代码位置 | 后果 |
+|---|---|---|---|
+| 1 | `cancel()` 只置标志，不碰在飞 HTTP | `SearchViewModel.cancel()` | 退出页面后最多 12 个请求等 `connect 15s / read 60s` 自然超时；HttpClient 虽有 `RequestCancellation.destroy()` 却没人传 |
+| 2 | 一次给 4000 个源各建一个 Promise + 闭包 | `search()` 的 `tasks[]` + `Promise.all` | 取消后这些 Promise 仍挂在 VM 上逐个空转，页面销毁也 GC 不掉 |
+| 3 | `Semaphore.drainWaiters()` 有但没调 | `Semaphore.ets:143` | 取消后几千个等待者仍被逐个唤醒 |
+| 4 | 结果数组无上限 + 每批 `filteredResults()` 重建排序 | `mergeBooks()` / `1398-1450` | 结果越多，每批同步 CPU/内存越重 |
+
+### 25.2 修法（四个缺口一起收）
+
+1. **N 个 worker 取队列**（替代 4000 Promise）：新增 `SearchWorkQueue`，`search()` 只建
+   `min(concurrency, runnable.length)` 个 `searchWorker`；取消/新一轮接管时 worker 直接退出循环，
+   剩余队列原地丢弃。常驻 Promise 从 4000 降到 N（默认 6）。`peakConcurrency` 改按 worker 数统计
+   （单测仍断言 6）。`SearchViewModel` 不再 import/自建 Semaphore。
+2. **取消令牌贯穿到真实 HTTP**：
+   `AnalyzeUrlParams.cancellation?` → `AnalyzeUrl.cancellation` → `toRequest()` 挂到 `HttpRequest`
+   → `HttpClient.perform()` 的 `bind()/destroy()`。`SearchFetcher.fetch()` 加**可选**第二参数
+   `cancellation?: RequestCancellation`（发现页/详情页复用同一 fetcher，必须可选以免破坏调用方）。
+   VM 维护 `activeTokens[]`：`cancel()` 逐个 `cancel()`，`runOneSource` 的 `finally` 摘除令牌，
+   `resetRunState()` 兜底销毁遗留令牌。
+3. **搜索专用短超时**：`SEARCH_CONNECT_TIMEOUT=10000`、`SEARCH_READ_TIMEOUT=20000`（普通请求 15s/60s），
+   只在 `AnalyzeUrlFetcher` 里设置，不影响详情/目录链路。
+4. **结果上限 5000**：`mergeBooks()` 到上限后不再新增展示行（已入列的照常合并来源，进度/统计不变），
+   只打一次 warn。
+5. **取消终态**：`cancel()` 把 `PENDING` 源统一标 `SKIPPED / 已取消` 并补 `finishedSources`，
+   `RUNNING` 源仍由 `runOneSource` 自己结算（避免重复计数）。
+
+### 25.3 验证
+
+- `assembleHap` **BUILD SUCCESSFUL**（12-07 09:41，签名包已产出）。第一次编译报
+  `10605999 Type 'RequestCancellation | null' is not assignable to 'RequestCancellation | undefined'`
+  （`AnalyzeUrlParams.cancellation` 是可选属性，不接受 null），去掉三元的 null 分支后通过。
+- `test/search_viewmodel_test.js` **241 通过 / 0 失败**（含 [5] 取消语义、[2] 并发峰值=6、
+  [13] 几千源密集结算）。测试桩补了 `RequestCancellation` 的最小实现。
+- **新增** `test/search_resource_cleanup_test.js` **24/0**，静态锁住上述五点，防止改回旧写法。
+- 真机：装 09:41 新包（`updateTime=1796607720556`），书架 → 搜索 → 书源搜索 → 输入「斗破」→
+  搜索 → 取消/退出，app 全程存活，无闪退。**修复前也用同路径跑到 934/4099 源未闪退**
+  —— 再次强调：没有崩溃堆栈，不能说这次修复就是用户那次闪退的根因，只能说资源缺口已补齐。
+- 全量 `node test/run-all.js`：**126 文件 / 7131 通过 / 11 失败**。11 项逐条归因，**零新增回归**：
+  - 4 项 `UNPARSED`（`douban_detail` / `douban_meta` / `multi_source_parser` / `qq_recommend_parser`）
+    是并发跑时输出被交错干扰，**单跑全部通过**（10/10、17/17、23/23、18/18）。
+  - 2 项中文 ICU 排序（`book_source_viewmodel` / `bookshelf_viewmodel`）+ 1 项 Windows 路径
+    （`js_file_api_test`）是长期既有环境差异。
+  - 4 项（`harmony_symbol_icons` 的 `搜索 ›`、`reader_aloud_bar`、`data_change_bus`、
+    `webdav_backup_naming`）用 `git stash` 临时移除本轮三个改动后对照 HEAD，**修复前就失败**。
+
+### 25.4 已知边界 / 遗留
+
+- `webView:true` 的书源走 `WebViewFetcher`，那条路径不吃 `RequestCancellation`（数量很少）。
+- `run-all.js` 的全量红项比单跑多，部分测试 `UNPARSED` 是并发跑时输出被交错干扰
+  （例：`douban_meta_test.js` 单跑 17/17）。已知既有失败另有中文 ICU 排序 2 条、Windows 路径 1 条。
+- 本轮未改 `RecommendPage.ets` / `ReaderPage.ets`；`harmony_symbol_icons_test`
+  （`搜索 ›` 未 Symbol 化）与 `reader_aloud_bar_test` 的失败用 `git stash` 对照 HEAD 确认**修复前就有**，
+  不属本轮回归。
+
+## 26. 本地导入封面兜底 + 网络书未读角标根因（2026-12-07 09:54–10:00）
+
+### 26.1 用户要求
+
+「补全部封面，如果本地失败从豆瓣获取，TXT 直接从豆瓣获取」；同时问「网络书籍为什么没有未读章节数」。
+
+### 26.2 封面兜底（已实现）
+
+根因：全项目只有 `EpubParser` 会产出 `coverPath`（从 OPF manifest 找 cover-image，
+复制到 `<workDir>/epub-cover/`）；TXT / MOBI / PDF / UMD 分支从不设置，
+导入后 `book.coverUrl = ''`，书架只能显示书名首字色块。
+
+修法：
+1. `core/bookmeta/DoubanBookMeta.ets` 新增公共 `coverWithDouban(title, localCover)`：
+   本地路径非空直接返回；否则按书名 `fetchBookMeta()` 取 `meta.cover`；网络异常静默降级为空串。
+2. 三处导入链路接入：
+   - `ImportLocalPage.save()`（单本）改为 async，入库前 `await coverWithDouban()`；
+   - `ImportLocalPage.batchImport()`（批量，最多 20 本）逐本兜底，走了豆瓣的留 250ms 请求间隔；
+   - `RemoteBookPage.importFile()`（WebDAV 书库导入）同样兜底。
+3. 封面查询失败不影响入库（仍按原逻辑落库 + 跳详情页）。
+
+### 26.3 网络书未读角标根因（解释，未改代码）
+
+角标 = `max(totalChapterNum - durChapterIndex - 1, 0)`（`BookshelfViewModel.ets:1269`）。
+网络书从搜索页直接「加入书架」时：
+`SearchViewModel.addToShelf()` → `BookRepository.addSearchBook(book, [], groupId)` →
+`convertSearchBook()` **不设置 `totalChapterNum`**（Book 默认 0），且 chapters 传空数组，
+所以角标算出来恒为 0、不显示。
+
+`BookRepository.saveToc()` 会把 `totalChapterNum` 更新为实际目录长度（:824），
+所以网络书**进详情页加载过目录之后**角标就会出现；只有「搜索直接加书架、从不进详情」的书一直没有。
+若要让这类书也立刻有角标，只能在加入书架时后台拉目录（多一次网络请求，且依赖书源规则可用），
+属于产品取舍，本轮未改。
+
+### 26.4 验证
+
+- `assembleHap` **BUILD SUCCESSFUL**（12-07 09:58，签名包已产出）。
+- `test/douban_meta_test.js` **19/19**（新增两条：`coverWithDouban('书名', '/sandbox/cover.jpg')`
+  直接返回本地路径、空标题返回空串），原有 17 条解析断言不受影响。
+- 新包已装机（`hdc install -r` 成功），但**未做真机导入端到端验证**：测试 TXT 只能推到
+  `/data/local/tmp/`（`/sdcard/Documents` 与 `/sdcard/Download` 不可写），
+  DocumentViewPicker 里选不到；书架更多菜单的 `bindMenu` 也未能在 dump 中取到「添加本地」项。
+  接手人如有真机文件可补验：选 TXT → 解析 → 保存 → 详情页/书架看封面是否来自豆瓣。
+
+## 27. 新书后台补目录 + 详情刷新补封面（2026-12-07 10:04–10:20）
+
+> 用户要求两条：
+> ① 「只对新加的书异步补目录，失败别阻塞加书架」；
+> ② 「书籍详情刷新时，如果封面为空或是自动生成的，则从网络获取」。
+> 两条都已实现并编译/单测验证；**设备本轮离线（`hdc list targets` = `[Empty]`），未装机**。
+
+### 27.1 需求①：网络书未读角标 + 新书后台补目录
+
+**根因（两处叠加）**：
+
+1. `BookRepository.convertSearchBook()` 不带 `totalChapterNum`（Book 默认 0）。
+   角标公式是 `max(totalChapterNum - durChapterIndex - 1, 0)`（`BookshelfViewModel.ets:1269`），
+   所以**即使详情页把 12 章一起传进 `addSearchBook(book, chapters, groupId)` 落了章节表，
+   书的 `totalChapterNum` 仍是 0，角标照样不显示**。
+   （§26.3 只说了「搜索页直接加书架 chapters 为空」，漏了这一层：带目录入库也不写总章数。）
+2. 搜索页直接加书架时 `chapters = []`，连章节表都没有，需要联网补一次目录。
+
+**修法**：
+
+- `BookRepository.addSearchBook()`：
+  - `chapters.length > 0` 时同步 `book.totalChapterNum = chapters.length`（一行修掉第 1 层）；
+  - `chapters.length === 0` 时 `prefetchShelfTocInBackground(book.bookUrl)`：
+    **不 await、吞掉所有异常**，加书架的返回值与耗时完全不受影响。
+- 新增 `service/ShelfTocPrefetchRegistry.ets`（**零依赖**）：只放 `ShelfTocPrefetcher` 接口 +
+  全局槽位 + `prefetchShelfTocInBackground()`。为什么要这一层：`BookRepository` 不能按书源规则发
+  网络请求，而会拉目录的 `BookInfoViewModel` 又反向 import 了 `SearchViewModel / BookRepository`，
+  直接 import 会成环。依赖方向保持
+  「EntryAbility → 服务 → BookInfoViewModel → Repository → 注册中心」，与
+  `BrowserLauncher / AsyncOpRegistry / TtsEngineStore` 的注册方式一致。
+- 新增 `service/ShelfTocPrefetcher.ets`：`DefaultShelfTocPrefetcher` 复用
+  `BookInfoViewModel.openBook()`（读库 → 读本地目录 → 拉详情 → 拉目录），
+  结束后**重新读一行完整实体**再 `saveToc`（避免 `bookDao.update` 把详情未落库的字段清空）。
+  三条守卫保证「只对新加 + 不重复」：本地书跳过、`totalChapterNum > 0` 跳过、`origin` 为空跳过。
+  补完目录后把 `lastCheckCount` 归零：`saveToc` 会按「全量章数 - 0」记账，而书架
+  `cell.isNew = lastCheckCount > 0`，不归零的话刚上架的书会误打「有更新」NEW 标记。
+- `EntryAbility.onCreate()` 注册一次 `setShelfTocPrefetcher(new DefaultShelfTocPrefetcher())`。
+  单测/离线环境未注册 → 直接 return，不产生网络请求。
+
+### 27.2 需求②：详情刷新补封面
+
+**旧实现的两个问题**：
+
+- `loadDoubanMeta()` 只在 `coverUrl.trim().length === 0` 时回填。书源/豆瓣常直接返回一张
+  站点默认灰图（不是空串），条件不成立 → 刷新后仍显示灰图。
+- 回填只改 `this.coverUrl`（详情页展示），**没有落库**：详情页换了封面，回到书架仍是首字色块。
+
+**修法**（`BookInfoViewModel`）：
+
+- 新增 `static isPlaceholderCover(coverUrl)`：空串 / 纯空白 → 占位；命中
+  `book-default-lpic.gif`、`nocover`、`noimage`、`nopic`、`default_cover`、`placeholder`、
+  `blank.gif`、`grey.gif` 等特征 → 占位。只列具体组合，**不用裸 `default`**（会误伤
+  `defaultcdn.com` 这类正常域名）。统一小写比对。
+- 新增 `refreshCoverFromNetwork()`：仅当「用户没设自定义封面 + 当前封面为空/占位」时联网；
+  优先复用本页已查到的 `doubanMeta`，没有才 `fetchBookMeta(title)`；失败静默返回 false。
+- 新增私有 `applyNetworkCover(url)`：空串/占位直接忽略 → 更新展示 → **书架里的书
+  `updateBook()` 落库**（`DataChangeBus` 会通知书架刷新）→ `downloadCover(true)` 强制重下缓存。
+- `loadDoubanMeta()` 改用 `applyNetworkCover()`，条件放宽到 `isPlaceholderCover`，
+  首次进页面也能把灰图换成真封面并落库。
+- `applyDraft()` 两处封面赋值加 `!isPlaceholderCover(draft.coverUrl)`：
+  **书源详情给占位图时不覆盖**，否则刷新一次就把豆瓣兜底的真封面冲掉。
+- `BookInfoPage`：
+  - `afterLoaded(withDouban: boolean = true)`：刷新时传 `false`，避免一次刷新发两次豆瓣请求；
+  - `reload()` → `afterLoaded(false)` + `vm.refreshCoverFromNetwork()`（失败静默，不阻塞刷新）。
+
+### 27.3 验证
+
+- `assembleHap` **BUILD SUCCESSFUL**（12-07 10:17，`entry-default-signed.hap` 17,346,873 B）。
+- `test/bookinfo_viewmodel_test.js` **294 通过 / 0 失败**（新增 12 条）：
+  - 带目录入库 `writes.books[0].totalChapterNum === 12`（角标根因）；
+  - 无目录入库 → 注册的假 prefetcher 被调用一次、收到正确 bookUrl；
+    假 prefetcher 主动 `throw` 后 `addSearchBook` 仍正常返回、落库不受影响；
+  - 未注册 prefetcher 时加书架照常成功；
+  - `isPlaceholderCover` 7 条边界（空/空白/豆瓣灰图/nocover/大小写/正常豆瓣封面/裸 default 域名）。
+- 全量 `node test/run-all.js`：**126 文件 / 7144 通过 / 11 失败**。
+  11 项与 §25 基线**逐条相同**（4 项 `UNPARSED` 单跑全过：`douban_meta` 19/19、
+  `douban_detail` 10/10、`multi_source_parser` 23/23、`qq_recommend_parser` 18/18；
+  2 项中文 ICU 排序；1 项 Windows 路径；4 项用 `git stash` 对照 HEAD 确认既有失败）。
+  **零新增回归**。
+- 设备 `[Empty]`，**本轮未装机**。
+
+### 27.4 装机后要确认的点
+
+1. 搜索页/详情页给一本**没有目录**的网络书加书架 → 书架角标应在数秒内出现（后台补目录完成），
+   且加书架动画/跳转不被阻塞。
+2. 关掉网络再加书架 → 角标保持不显示，但加书架本身成功（失败不阻塞）。
+3. 详情页顶栏「刷新」：找一本封面为空（首字色块）或书源返回默认灰图的书，刷新后应显示豆瓣封面；
+   返回书架封面同步更新（落库）。
+4. 用户手动设过自定义封面的书，刷新**不能**被网络封面覆盖。
+5. 刷新时日志不应出现两次豆瓣搜索请求（`afterLoaded(false)` 已跳过 `loadDoubanMeta`）。
+
+---
+
+## 28. 真机装机验证：封面全链路补齐（豆瓣防盗链 + 封面目录隔离）
+
+**结论先说：§27 遗留的「封面兜底真机未验」已验完，并挖出两个真 bug 修掉了。**
+
+### 28.1 现象（真机 4DT0224C18033421）
+
+书架 6 本里有 2 本封面是**空白框**（《白话易经》《遇见你》），1 本是首字色块
+（《大奉打更人》）。进《白话易经》详情：封面空白，但豆瓣资料齐全
+（评分 9.7 / ISBN 9789576770968 / 出版社），说明豆瓣接口通、问题在封面这一跳。
+
+### 28.2 根因（两层，都是实测挖出来的，不是猜的）
+
+**① 豆瓣图床防盗链 → 418 + 0 字节**
+用临时诊断日志确认：`loadDoubanMeta` 拿到了
+`https://img9.doubanio.com/view/subject/m/public/s3140984.jpg` 并已写进 `coverUrl`，
+但界面仍空白。PC 侧对照测试：
+
+| 请求 | 结果 |
+|---|---|
+| 无 Referer | **418**，`size=0` |
+| `Referer: https://book.douban.com/` | 200，54158 B |
+
+`fetchBytes` 只带 UA/Accept，所以豆瓣图**永远下载失败**；`downloadCover` 拿到空字节
+静默 return，日志里连「缓存失败」都不打（`fetchBytes` 返回 `Uint8Array(0)` 就走空串分支）。
+
+**② 本地书封面目录全项目共用**
+`LocalBookLoader.loadEpubToc` 传 `workDir=<filesDir>/epub-extract` →
+`defaultOptions` 推出 `coverDir=<filesDir>/epub-extract/epub-cover`。
+**所有本地书共用同一个 `cover.jpg`**：后导入的覆盖前一本，目录重建时整批失效。
+证据：日志 `GetAsset failed: .../epub-cover/cover.jpg` +
+`封面缓存失败: Invalid URL format or missing URL`（拿本地路径当 URL 去下载）。
+
+**③ 判定漏了这一类**
+`refreshCoverFromNetwork` 只用 `isPlaceholderCover`（纯看 URL 特征）判占位，
+失效的本地路径看起来完全正常 → 直接 `return false`，永远不补。
+
+### 28.3 修复
+
+| 文件 | 改动 |
+|---|---|
+| `viewmodel/BookInfoViewModel.ets` | 新增 `static coverReferer(url)`：豆瓣域名返回 `https://book.douban.com/`，其余空串；`fetchBytes` 把非空 Referer 写进请求头 |
+| 同上 | 新增 `private async coverNeedsNetwork()`：空/占位 → true；http(s) 且是豆瓣图床 → true（URL 正常但直连必 418，必须换本地副本）；其余非 http 路径按 `FileUtils.exist` 判文件是否真在 |
+| 同上 | `applyNetworkCover` 改为**先落盘再落库**：`downloadCover(true)` 成功则 `book.coverUrl = 'file://'+cached`，失败才回退远程 URL（书架 `Image` 无法带 Referer，必须靠本地文件） |
+| 同上 | `downloadCover` 开头加本地路径直通（`file://` 或裸沙箱路径且文件存在 → 直接返回，不再走网络，消掉「Invalid URL format」噪音） |
+| 同上 | `loadDoubanMeta` 的封面回填加 `coverNeedsNetwork()` 守卫，避免每次进详情都白下一张图 |
+| `book/LocalBookLoader.ets` | `loadEpubToc` 显式传 `options.coverDir = <filesDir>/book-cover/<md5(书路径)>`，封面按书隔离；新增常量 `EPUB_COVER_ROOT` |
+
+### 28.4 验证（真机）
+
+- 构建 `assembleHap` **BUILD SUCCESSFUL**（10:41，20,666,149 B），装机 `install bundle successfully`。
+- 逐本实测：**《白话易经》《遇见你》《大奉打更人》三本封面全部补齐**；
+  杀掉进程重启后书架 6 本封面**全部为真实封面图**（落库生效，非内存态）。
+- 《白话易经》详情页点「刷新」→ 封面保持、无 JS 异常、日志无「封面缓存失败」。
+- 受影响测试（按新规矩不跑全量）：
+  - `node test/bookinfo_viewmodel_test.js` → **302 / 0**（新增 8 条：4 条 `coverReferer` 域名判定
+    + 4 条静态锁：必须写 Referer 头 / 落库必须存本地副本 / 豆瓣 http 也要重下 / 禁残留 `TEMPCOVER`）
+  - `node test/local_book_loader_test.js` → **50 / 0**
+
+### 28.5 遗留 / 注意
+
+- 豆瓣封面落库变成 `file://` 本地路径。若用户清应用缓存，路径失效 → 下次刷新
+  `coverNeedsNetwork` 会判「文件不在」并重新补，可自愈。
+- 豆瓣按书名匹配可能张冠李戴：《遇见你》匹配到《遇见你之前》（同一部书的豆瓣条目名），
+  属可接受误差；后续若要精确可加作者/ISBN 二次校验。
+- 本节改动**尚未提交**。
+
+---
+
+## 29. 返回书架自动显示新封面（三个真机 bug）
+
+**需求**：详情页拿到新封面后，返回书架要立刻看到，不能靠重启。
+
+### 29.1 复现方法（可重复执行）
+
+设备上有 `sqlite3`，沙箱可读写，所以能构造确定性场景：
+
+```bash
+hdc shell aa force-stop com.wyf.legado
+hdc shell "sqlite3 '/data/app/el2/100/database/com.wyf.legado/entry/rdb/legado.db' \
+  \"update books set coverUrl='' where name='大奉打更人';\""
+hdc shell aa start -a EntryAbility -b com.wyf.legado
+# 长按该格 → 书籍详情（自动补豆瓣封面）→ 点左上返回 → 看书架
+```
+
+清空 `coverUrl` 后书架显示首字色块，补完封面返回应变成真实封面。
+
+### 29.2 三个 bug（都是靠临时日志 + 库查询定死的，不是猜）
+
+**① 「首次广播」标记把用户真实返回吞掉了**
+书架是 `@Component`，拿不到 `onPageShow`，靠 `dcb:tabRevisible` 广播刷新。
+原实现用 `firstTabRevisible` 跳过「启动时那次广播」，但该标记**只在收到信号时才清**——
+而启动广播常常早于书架注册监听而丢失，标记就永远停在 `true`。
+日志铁证：返回书架时 `tabRevisible isActive=true first=true` → 直接 return，reload 根本没跑。
+**修**：`aboutToAppear` 里直接置 `false`（本页启动时自己会 reload，不需要那条广播）。
+
+**② LazyForEach 的 key 不含封面**
+key 原来是 `${bookUrl}#${isSelected}`。封面换了 key 没换 → 框架复用旧组件，
+即使 `dataSource.setCells()` 已 `onDataReloaded`、DB 里也确实是新的 `file://` 路径，格子仍画旧图。
+**修**：新增 `private cellKey(cell)`，把实际展示封面（走 `coverOf`，兼容「优先自定义封面」开关）、
+未读角标、进度文字、书名都编进 key；网格与列表两处 LazyForEach 同步替换。
+
+**③ 详情页自激循环，顶栏永远「刷新中」**
+详情页也订阅 `dcb:books`，而它自己补封面会 `updateBook` → 广播 → `reload()` → `loadDetail()`
+→ 再补封面 → 再广播。且 `applyNetworkCover` 内存里留的是豆瓣 **http** 地址，
+`coverNeedsNetwork()` 每次都判「豆瓣图要本地副本」→ 重新下载 → 又广播。
+**修**：
+- `applyNetworkCover` 末尾 `this.coverUrl = stored`（内存展示值与落库值同源）；
+- 新增 `lastSelfCoverWriteAt`，`BookInfoPage.onBooksChanged` 在 3s 窗口内忽略自身写入。
+
+### 29.3 改动文件
+
+| 文件 | 改动 |
+|---|---|
+| `pages/BookshelfPage.ets` | `aboutToAppear` 清 `firstTabRevisible`；新增 `cellKey(cell)`；两处 LazyForEach 改用 `cellKey` |
+| `pages/BookInfoPage.ets` | `onBooksChanged` 忽略自身写库（`SELF_WRITE_IGNORE_MS = 3000`） |
+| `viewmodel/BookInfoViewModel.ets` | `applyNetworkCover` 设 `coverUrl = stored` + 记 `lastSelfCoverWriteAt`；新增字段 |
+
+### 29.4 验证（真机 4DT0224C18033421）
+
+- `assembleHap` BUILD SUCCESSFUL（10:54，20,665,479 B），装机成功。
+- 复现场景跑通：清空封面 → 书架首字色块 → 进详情自动补封面 → **返回书架直接显示真实封面**，
+  无需重启；日志确认 `tabRevisible first=false` → `reload begin/done`。
+- 详情页顶栏不再卡「刷新中」（修复前实测截图一直显示刷新中）。
+- 受影响测试（不跑全量）：
+  - `node test/bookshelf_viewmodel_test.js` → **232 通过 / 1 失败**，
+    失败项是既有的「作者升序」中文 ICU 排序基线问题（与 §25 基线同源），
+    新增 7 条静态锁全过（首次标记必须清 / 必须用 cellKey / key 必须含封面 / 禁旧写法 /
+    详情页必须忽略自写 / 内存展示值与落库同源 / 禁残留临时日志）。
+  - `node test/bookinfo_viewmodel_test.js` → **302 / 0**。
+
+### 29.5 注意
+
+- `cellKey` 里加了封面后，封面变化会让该格组件**销毁重建**（不是原地更新），
+  封面图会重新加载一次。这是刻意取舍：不重建就会继续显示旧图。
+- 若以后给书架加「局部更新单格」的需求，走 `notifyItemChanged(index)` 而不是改 key。
