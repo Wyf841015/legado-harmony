@@ -2,7 +2,7 @@
  * 迁移自 legado: app/src/main/java/io/legado/app/model/localBook/PdfFile.kt（6583 B）
  *   · getChapterList()  → 按页切章（legado 用 PdfRenderer + PAGE_SIZE=10，这里默认 1 页 1 章）
  *   · getContent()      → 按章取正文
- *   · upBookInfo()/getImage() 渲染页面位图 → **不做**（原因见下）
+ *   · upBookInfo()/getImage() 渲染页面位图 → 改用「抽内嵌图片流」兜底扫描件（见下）
  *
  * 与 Kotlin 侧的差异（最大的差异是「渲染位图」换成了「抽文本层」）：
  *   · legado 的 PDF 通道其实是**整页位图渲染**：android.graphics.pdf.PdfRenderer 把每页画成
@@ -29,8 +29,9 @@
  *   1) 加密 PDF（/Encrypt，含空用户口令的「权限加密」）：需要实现 RC4/AES + 标准安全处理器
  *      （R2~R6 的密钥派生与对象密钥），这是另一个量级的工程；本文件检测到 /Encrypt 就直接
  *      置 encrypted=true 并写 error，**不会**输出一堆乱码。
- *   2) 扫描件 OCR：没有文本层的 PDF（每页只有一张大图）需要 OCR 引擎，鸿蒙侧无内置 OCR，
- *      引三方模型超出本任务范围；检测到「所有页都没抽到文本」时置 scanned=true 并写 error。
+ *   2) 扫描件 OCR：不做 OCR（鸿蒙无内置引擎）。但已从内嵌 XObject 抽 DCT/JPX 图片流
+ *      走图片章节通道：scanned=true + 图片路径写进 resourceUrl，不再写 error。
+ *      只有连内嵌图片都没有时才报错。
  *   3) 复杂排版重排：多栏、表格、环绕图片的阅读顺序按内容流顺序拼接，不做版面分析
  *      （版面分析需要字形坐标聚类，超出「抽出文本层」的目标）；命中多栏时给 warning。
  *   4) 字体未内嵌且无 ToUnicode 的 CID 字体（Type0/Identity-H）：PDF 里只存字形编号，
@@ -121,6 +122,10 @@ export interface PdfParseOptions {
   extractText: boolean;
   /** 注入解压器；null = 用 @ohos.zlib（失败自动退纯 ArkTS inflate） */
   inflater: PdfInflater | null;
+  /** 图片输出目录（默认 <filesDir>/pdf-images/<md5>）。扫描页的 JPG/JP2 原样落盘 */
+  imageDir?: string;
+  /** 是否抽取扫描页内嵌图片（默认 true） */
+  extractImages?: boolean;
 }
 
 /** 解析结果 */
@@ -143,6 +148,8 @@ export class PdfParseResult {
   encrypted: boolean = false;
   /** 是否疑似扫描件（有页但没有任何文本层） */
   scanned: boolean = false;
+  /** 每页抽出的内嵌图片路径（与页序一一对应）；没有图片为空数组 */
+  pageImagePaths: string[][] = [];
   /** 走没走 xref 流 / 对象流（排查用） */
   usedXrefStream: boolean = false;
   usedObjectStream: boolean = false;
@@ -2959,7 +2966,9 @@ export class PdfParser {
       maxFileBytes: PDF_MAX_FILE_BYTES,
       maxPages: PDF_DEFAULT_MAX_PAGES,
       extractText: true,
-      inflater: null
+      inflater: null,
+      imageDir: FileUtils.getPath(FileUtils.filesDir(), ['pdf-images', Codec.md5(bookUrl)]),
+      extractImages: true
     };
   }
 
@@ -3072,6 +3081,18 @@ export class PdfParser {
       }
     }
 
+    // ④b 扫描页图片兜底：每页从 /Resources /XObject 里找 /Subtype /Image 且
+    //     /Filter 为 DCTDecode(JPG)/JPXDecode(JP2)，取**原始流字节**原样落盘（不解码），
+    //     没有 PDF 渲染 API 也能让扫描件走图片通道显示。
+    if (opts.extractImages !== false && opts.imageDir !== undefined && opts.imageDir.length > 0) {
+      for (let i = 0; i < pages.length; i++) {
+        const page: PdfPageNode = pages[i];
+        const paths: string[] = await PdfParser.extractPageImages(
+          doc, page.resources, opts.imageDir, i, result.warnings);
+        result.pageImagePaths.push(paths);
+      }
+    }
+
     // ⑤ 扫描件判定（全文一个字都没抽到才算扫描件；短页/标题页不算）
     let totalChars: number = 0;
     for (let i = 0; i < result.pageTexts.length; i++) {
@@ -3079,9 +3100,18 @@ export class PdfParser {
     }
     if (opts.extractText && totalChars === 0) {
       result.scanned = true;
-      result.error = 'PDF 没有文本层（' + result.pageCount + ' 页全部抽不到文字，疑似扫描件/纯图片 PDF）。'
-        + '本解析器不做 OCR';
-      result.warnings.push(result.error);
+      let imageCount: number = 0;
+      for (let i = 0; i < result.pageImagePaths.length; i++) {
+        imageCount += result.pageImagePaths[i].length;
+      }
+      if (imageCount > 0) {
+        // 有内嵌图片：走图片章节通道，不再是致命错误
+        result.warnings.push('PDF 没有文本层，已抽取 ' + imageCount + ' 张内嵌图片作为图片章节（不做 OCR）');
+      } else {
+        result.error = 'PDF 没有文本层（' + result.pageCount + ' 页全部抽不到文字，疑似扫描件/纯图片 PDF）。'
+          + '未找到可抽取的内嵌图片，本解析器不做 OCR';
+        result.warnings.push(result.error);
+      }
     } else if (opts.extractText && result.textPageCount > 0 && result.textPageCount < result.pageCount) {
       result.warnings.push('有 ' + (result.pageCount - result.textPageCount)
         + ' 页没有文本层（扫描页或纯图片页），这些页是空的');
@@ -3089,6 +3119,22 @@ export class PdfParser {
 
     // ⑥ 章节
     PdfParser.fillChapters(result, opts);
+    // 扫描页图片兜底：把每章页区间内的图片路径 JSON 写进 resourceUrl，
+    // 上层图片通道据此显示（文本型页没有图片，resourceUrl 保持空）。
+    if (result.pageImagePaths.length > 0) {
+      for (let i = 0; i < result.chapters.length; i++) {
+        const ch: BookChapter = result.chapters[i];
+        const imgs: string[] = [];
+        for (let pg = ch.start; pg < ch.end && pg < result.pageImagePaths.length; pg++) {
+          for (let q = 0; q < result.pageImagePaths[pg].length; q++) {
+            imgs.push(result.pageImagePaths[pg][q]);
+          }
+        }
+        if (imgs.length > 0) {
+          ch.resourceUrl = JSON.stringify(imgs);
+        }
+      }
+    }
     return result;
   }
 
@@ -3275,6 +3321,77 @@ export class PdfParser {
 
   // ────────────────────────── 内部：章节 ──────────────────────────
 
+  /**
+   * 从一页的 /Resources /XObject 里抽内嵌图片（DCTDecode=JPG / JPXDecode=JP2）。
+   * 取**原始流字节**原样落盘——JPG/JP2 本身已是压缩格式，不需要（也没有）解码器。
+   * 返回落盘后的绝对路径数组。
+   */
+  private static async extractPageImages(
+    doc: PdfDocument, resources: PdfValue | null, imageDir: string,
+    pageIndex: number, warnings: string[]
+  ): Promise<string[]> {
+    const out: string[] = [];
+    if (resources === null) {
+      return out;
+    }
+    const xobjects: PdfValue | null = doc.resolve(resources.get('XObject'));
+    if (xobjects === null || xobjects.kind !== PdfValueKind.DICT || xobjects.dict === null) {
+      return out;
+    }
+    if (!(await FileUtils.makeDirs(imageDir))) {
+      if (warnings.length < PDF_MAX_WARNINGS) {
+        warnings.push('PDF 图片目录创建失败：' + imageDir);
+      }
+      return out;
+    }
+    const keys: string[] = Array.from(xobjects.dict.keys());
+    for (let k = 0; k < keys.length; k++) {
+      const obj: PdfValue | null = doc.resolve(xobjects.dict.get(keys[k]) ?? null);
+      if (obj === null || obj.kind !== PdfValueKind.STREAM) {
+        continue;
+      }
+      const subtype: PdfValue | null = doc.resolve(obj.get('Subtype'));
+      if (subtype === null || subtype.textValue !== 'Image') {
+        continue;
+      }
+      const filter: PdfValue | null = doc.resolve(obj.get('Filter'));
+      const fname: string | null = PdfParser.imageFilterExt(filter);
+      if (fname === null) {
+        continue;
+      }
+      // 原始流字节（不经过 decodeStream —— 图像 filter 它不认，会返回空）
+      const raw: Uint8Array = doc.bytes.subarray(obj.dataStart, Math.min(obj.dataEnd, doc.bytes.length));
+      if (raw.length < 4) {
+        continue;
+      }
+      const dest: string = FileUtils.getPath(imageDir, ['p' + pageIndex + '_' + k + fname]);
+      if (await FileUtils.writeBytes(dest, raw)) {
+        out.push(dest);
+      }
+    }
+    return out;
+  }
+
+  /** 图像 filter → 扩展名；非图像 filter 返回 null */
+  private static imageFilterExt(filter: PdfValue | null): string | null {
+    if (filter === null) {
+      return null;
+    }
+    let name: string = '';
+    if (filter.kind === PdfValueKind.NAME) {
+      name = filter.textValue;
+    } else if (filter.kind === PdfValueKind.ARRAY && filter.items.length > 0) {
+      name = filter.items[0].asText();
+    }
+    if (name === 'DCTDecode' || name === 'DCT') {
+      return '.jpg';
+    }
+    if (name === 'JPXDecode') {
+      return '.jp2';
+    }
+    return null;
+  }
+
   /** 页 → 章节（默认 1 页 1 章；pagesPerChapter > 1 时按区间合并） */
   private static fillChapters(result: PdfParseResult, opts: PdfParseOptions): void {
     const perChapter: number = opts.pagesPerChapter > 0 ? Math.trunc(opts.pagesPerChapter) : 1;
@@ -3328,6 +3445,8 @@ export class PdfParser {
       ? Math.trunc(options.maxPages) : PDF_DEFAULT_MAX_PAGES;
     base.extractText = options.extractText !== false;
     base.inflater = options.inflater === undefined ? null : options.inflater;
+    base.imageDir = options.imageDir === undefined ? '' : options.imageDir;
+    base.extractImages = options.extractImages !== false;
     return base;
   }
 }
