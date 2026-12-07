@@ -69,6 +69,7 @@ import {
 import { SearchBook } from '../core/SearchBook';
 import { BookMeta, fetchBookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
 import { fetchBangumiMeta } from '../core/bookmeta/BangumiBookMeta';
+import { fetchDangdangMeta } from '../core/bookmeta/DangdangBookMeta';
 import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
@@ -2402,10 +2403,29 @@ export class BookInfoViewModel {
     }
     this.doubanLoading = true;
     try {
-      // 漫画在豆瓣经常没有条目/封面，优先 Bangumi；失败再退回豆瓣兜底
+      // 漫画在豆瓣经常没有条目/封面：
+      // ① Bangumi 拿漫画条目/封面/评分；② 它没有定价，用当当补定价等字段；
+      // ③ 两级都失败才退回豆瓣。
       let meta: BookMeta | null = null;
       if (this.isImageBook()) {
         meta = await fetchBangumiMeta(title);
+        if (meta === null || meta.price.length === 0 || meta.cover.length === 0) {
+          const dd: BookMeta | null = await fetchDangdangMeta(title);
+          if (dd !== null) {
+            if (meta === null) {
+              meta = dd;
+            } else {
+              // 字段级互补：Bangumi 的书名/评分优先，当当补它缺的部分
+              if (meta.price.length === 0) { meta.price = dd.price; }
+              if (meta.cover.length === 0) { meta.cover = dd.cover; }
+              if (meta.rating === 0) { meta.rating = dd.rating; }
+              if (meta.author.length === 0) { meta.author = dd.author; }
+              if (meta.publisher.length === 0) { meta.publisher = dd.publisher; }
+              if (meta.publishDate.length === 0) { meta.publishDate = dd.publishDate; }
+              if (meta.isbn.length === 0) { meta.isbn = dd.isbn; }
+            }
+          }
+        }
       }
       if (meta === null) {
         meta = await fetchBookMetaFull(title);

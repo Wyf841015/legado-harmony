@@ -45,6 +45,8 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BookCoverView } from '../ui/BookCoverView';
 import { fetchBookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { fetchBangumiMeta } from '../core/bookmeta/BangumiBookMeta';
+import { fetchDangdangMeta } from '../core/bookmeta/DangdangBookMeta';
+import { BookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { BOOK_TYPE_IMAGE } from '../core/Book';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
@@ -396,11 +398,18 @@ struct SearchPage {
       return;
     }
     for (let i = 0; i < targets.length; i++) {
-      // 漫画从 Bangumi 补封面；豆瓣漫画条目本来就少，别白查一次
+      // 漫画补封面：Bangumi → 当当 → 豆瓣（豆瓣漫画条目少，放最后）
       const isManga: boolean = (targets[i].bookType & BOOK_TYPE_IMAGE) > 0;
-      const meta = isManga
-        ? await fetchBangumiMeta(targets[i].name, true)
-        : await fetchBookMeta(targets[i].name);
+      let meta: BookMeta | null = null;
+      if (isManga) {
+        meta = await fetchBangumiMeta(targets[i].name, true);
+        if (meta === null || meta.cover.length === 0) {
+          meta = await fetchDangdangMeta(targets[i].name);
+        }
+      }
+      if (meta === null) {
+        meta = await fetchBookMeta(targets[i].name);
+      }
       if (meta !== null && meta.cover.length > 0) {
         targets[i].coverUrl = meta.cover;
       }
