@@ -248,6 +248,78 @@ export function availableTools(): AiToolDefinition[] {
       ['content', propString('要保存的正文内容')],
       ['bookName', propString('可选：关联书名')]
     ], ['content'])));
+  // ── 以下为补齐的上游工具（表/DAO 均已存在，接上即可用） ──
+  out.push(new AiToolDefinition(TOOL_GET_CHAPTER_WINDOW,
+    '一次读取某章及其前后相邻章的缓存正文，用于连续性检查。绝不联网下载。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['chapterIndex', propInt('中心章节下标（从 0 开始），默认当前阅读章')],
+      ['before', propInt('向前包含几章，调用方会封顶')],
+      ['after', propInt('向后包含几章，调用方会封顶')],
+      ['maxCharsPerChapter', propInt('每章最多返回多少字，调用方会封顶')]
+    ], [])));
+  out.push(new AiToolDefinition(TOOL_SEARCH_CHAPTER_CONTENT,
+    '按人物名/情节关键词/地点/短语搜索某本书的缓存章节正文。绝不联网下载。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['query', propString('搜索关键词')],
+      ['aroundChapterIndex', propInt('优先返回离该章最近的结果，默认当前阅读章')],
+      ['limit', propInt('最多返回几章，调用方会封顶')],
+      ['maxChars', propInt('每条摘录最多多少字，调用方会封顶')]
+    ], ['query'])));
+  out.push(new AiToolDefinition(TOOL_GET_AI_ARTIFACTS,
+    '读取已保存的 AI 产物（如章节摘要）。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['chapterIndex', propInt('可选：章节下标')],
+      ['taskType', propString('可选：产物类型，如 summarize_chapter')],
+      ['limit', propInt('最多返回几条，调用方会封顶')]
+    ], [])));
+  out.push(new AiToolDefinition(TOOL_SEARCH_BOOK_CHARACTERS,
+    '搜索某本书已保存的人物设定（姓名/别名/性格/简介）。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['query', propString('人物名/别名/简介关键词，留空列出最近更新')],
+      ['limit', propInt('最多返回几条，调用方会封顶')]
+    ], [])));
+  out.push(new AiToolDefinition(TOOL_GET_CHARACTER_PROFILE,
+    '取一个人物设定及其事件与关系；事件可按章节上限过滤，避免剧透。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['characterId', propString('人物 id')],
+      ['characterName', propString('id 缺失时用人物名或别名')],
+      ['maxChapterIndex', propInt('只含该章及之前的事件')],
+      ['limit', propInt('事件/关系最多返回几条')]
+    ], [])));
+  out.push(new AiToolDefinition(TOOL_SEARCH_BOOK_KNOWLEDGE,
+    '搜索某本书的世界观知识条目（规则/地点/势力/物品/术语/时间线/风格/主题）。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['query', propString('标题/关键词/正文关键词，留空列出高优先级')],
+      ['type', propString('可选：条目类型')],
+      ['chapterIndex', propInt('只含覆盖该章的条目')],
+      ['limit', propInt('最多返回几条，调用方会封顶')]
+    ], [])));
+  out.push(new AiToolDefinition(TOOL_GET_BOOK_OUTLINE,
+    '读取某本书的大纲节点（卷/篇章/章/场景），可按章节或节点类型过滤。',
+    objectSchema([
+      ['bookUrl', propString('准确书籍 URL/id')],
+      ['bookName', propString('书名，bookUrl 缺失时使用')],
+      ['chapterIndex', propInt('可选：只返回覆盖该章的节点')],
+      ['nodeType', propString('可选：节点类型，如 volume/arc/chapter/scene')],
+      ['limit', propInt('最多返回几条，调用方会封顶')]
+    ], [])));
+  out.push(new AiToolDefinition(TOOL_RECALL_MEMORY,
+    '回忆已保存的用户偏好/事实。conversationId 留空取全局记忆。',
+    objectSchema([
+      ['conversationId', propString('留空取全局记忆；传会话 id 取该会话的记忆')]
+    ], [])));
   return out;
 }
 
