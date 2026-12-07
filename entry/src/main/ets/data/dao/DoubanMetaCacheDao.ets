@@ -12,6 +12,7 @@
  */
 import { relationalStore } from '@kit.ArkData';
 import { TABLE_DOUBAN_META_CACHE } from '../db/Schema';
+import { parsePriceValue } from '../../core/bookmeta/BookPrice';
 
 /** 失败记录的重试间隔：7 天后再试一次（豆瓣数据也会补录） */
 export const FAILED_RETRY_MS: number = 7 * 24 * 3600 * 1000;
@@ -71,7 +72,10 @@ export class DoubanMetaCacheDao {
         r.title = str(rs, idx, 'title');
         r.author = str(rs, idx, 'author');
         r.price = str(rs, idx, 'price');
-        r.priceValue = num(rs, idx, 'priceValue');
+        // 不信任存量 priceValue：按原始文本重算。
+        // 这样解析规则修正后（如新增币种过滤），老缓存会自动纠正，
+        // 不需要清表或写迁移。
+        r.priceValue = parsePriceValue(r.price);
         r.fetchedAt = num(rs, idx, 'fetchedAt');
         r.failed = num(rs, idx, 'failed');
         if (r.query.length > 0) {
