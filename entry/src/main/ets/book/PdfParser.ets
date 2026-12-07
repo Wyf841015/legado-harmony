@@ -1996,6 +1996,84 @@ export class PdfDocument {
     return toUint8(out);
   }
 
+  /**
+   * LZWDecode（PDF 规范 7.4.4）。
+   *
+   * 图像流常用它压缩原始像素（本工程实测：CorelDRAW 导出的折叠说明书就是
+   * `/Filter [/LZWDecode]` + 8bit 灰度）。早先只支持 Flate/ASCIIHex/ASCII85/
+   * RunLength，LZW 图像一律抽不出来 —— 表现为「扫描页一张图都没有」。
+   *
+   * @param earlyChange PDF 的 EarlyChange（DecodeParms 里，默认 1）：
+   *        1 = 码表满 511/1023/2047 就提前加宽；0 = 晚一个码再加宽
+   */
+  static decodeLzw(data: Uint8Array, earlyChange: number): Uint8Array {
+    const early: number = earlyChange === 0 ? 0 : 1;
+    // 码表：258 起是动态项，最多 4096 项
+    let dict: number[][] = [];
+    const resetDict = (): void => {
+      dict = [];
+      for (let i = 0; i < 256; i++) {
+        dict.push([i]);
+      }
+      dict.push([]);   // 256 = clear
+      dict.push([]);   // 257 = EOD
+    };
+    resetDict();
+    const out: number[] = [];
+    let codeLen: number = 9;
+    let prev: number[] | null = null;
+    let bitBuf: number = 0;
+    let bitCount: number = 0;
+    let pos: number = 0;
+    while (pos < data.length) {
+      // 攒够 codeLen 位再取码
+      while (bitCount < codeLen && pos < data.length) {
+        bitBuf = ((bitBuf << 8) | (data[pos] & 0xFF)) >>> 0;
+        bitCount += 8;
+        pos++;
+      }
+      if (bitCount < codeLen) {
+        break;
+      }
+      const code: number = (bitBuf >>> (bitCount - codeLen)) & ((1 << codeLen) - 1);
+      bitCount -= codeLen;
+      // 高位已消费，掩掉残留避免溢出
+      bitBuf = bitBuf & ((1 << bitCount) - 1);
+      if (code === 256) {
+        resetDict();
+        codeLen = 9;
+        prev = null;
+        continue;
+      }
+      if (code === 257) {
+        break;
+      }
+      let entry: number[] | null = null;
+      if (code < dict.length) {
+        entry = dict[code];
+      } else if (prev !== null && code === dict.length) {
+        // KwKwK 特例：码等于下一项的序号 → prev + prev[0]
+        entry = prev.concat([prev[0]]);
+      }
+      if (entry === null) {
+        break;
+      }
+      for (let i = 0; i < entry.length; i++) {
+        out.push(entry[i]);
+      }
+      if (prev !== null) {
+        const next: number[] = prev.concat([entry[0]]);
+        dict.push(next);
+        const limit: number = (1 << codeLen) - early;
+        if (dict.length >= limit && codeLen < 12) {
+          codeLen++;
+        }
+      }
+      prev = entry;
+    }
+    return new Uint8Array(out);
+  }
+
   /** RunLengthDecode */
   private static decodeRunLength(data: Uint8Array): Uint8Array {
     const out: number[] = [];
@@ -3355,42 +3433,185 @@ export class PdfParser {
         continue;
       }
       const filter: PdfValue | null = doc.resolve(obj.get('Filter'));
-      const fname: string | null = PdfParser.imageFilterExt(filter);
-      if (fname === null) {
-        continue;
-      }
+      const fname: string = PdfParser.imageFilterName(filter);
       // 原始流字节（不经过 decodeStream —— 图像 filter 它不认，会返回空）
       const raw: Uint8Array = doc.bytes.subarray(obj.dataStart, Math.min(obj.dataEnd, doc.bytes.length));
       if (raw.length < 4) {
         continue;
       }
-      const dest: string = FileUtils.getPath(imageDir, ['p' + pageIndex + '_' + k + fname]);
-      if (await FileUtils.writeBytes(dest, raw)) {
-        out.push(dest);
+      // ① JPG / JP2：本身已是完整图片文件，原样落盘
+      if (fname === 'DCTDecode' || fname === 'JPXDecode') {
+        const dest: string = FileUtils.getPath(imageDir,
+          ['p' + pageIndex + '_' + k + (fname === 'DCTDecode' ? '.jpg' : '.jp2')]);
+        if (await FileUtils.writeBytes(dest, raw)) {
+          out.push(dest);
+        }
+        continue;
+      }
+      // ② LZW / Flate / 无压缩：解出来是**裸像素**，包成 BMP 才能显示
+      if (fname.length > 0 && fname !== 'LZWDecode' && fname !== 'FlateDecode') {
+        if (warnings.length < PDF_MAX_WARNINGS) {
+          warnings.push('跳过不支持的图像编码 ' + fname + '（第 ' + pageIndex + ' 页）');
+        }
+        continue;
+      }
+      const width: number = PdfParser.intOf(doc, obj, 'Width');
+      const height: number = PdfParser.intOf(doc, obj, 'Height');
+      const bpc: number = PdfParser.intOf(doc, obj, 'BitsPerComponent');
+      if (width <= 0 || height <= 0 || width * height > 40000000) {
+        continue;
+      }
+      if (bpc !== 8 && bpc !== 0) {
+        if (warnings.length < PDF_MAX_WARNINGS) {
+          warnings.push('跳过 ' + bpc + ' bit 深的图像（第 ' + pageIndex + ' 页）');
+        }
+        continue;
+      }
+      let pixels: Uint8Array;
+      if (fname === 'LZWDecode') {
+        pixels = PdfDocument.decodeLzw(raw, PdfParser.earlyChangeOf(doc, obj));
+      } else if (fname === 'FlateDecode') {
+        pixels = await doc.decodeStream(obj);
+      } else {
+        pixels = raw;
+      }
+      if (pixels.length < width * height) {
+        if (warnings.length < PDF_MAX_WARNINGS) {
+          warnings.push('图像像素不足，已跳过（第 ' + pageIndex + ' 页 ' + width + 'x' + height + '）');
+        }
+        continue;
+      }
+      const components: number = Math.round(pixels.length / (width * height));
+      if (components !== 1 && components !== 3 && components !== 4) {
+        if (warnings.length < PDF_MAX_WARNINGS) {
+          warnings.push('无法判定色彩分量数（' + components + '），已跳过第 ' + pageIndex + ' 页一张图');
+        }
+        continue;
+      }
+      const bmp: Uint8Array = PdfParser.encodeBmp(pixels, width, height, components);
+      const bmpDest: string = FileUtils.getPath(imageDir, ['p' + pageIndex + '_' + k + '.bmp']);
+      if (await FileUtils.writeBytes(bmpDest, bmp)) {
+        out.push(bmpDest);
       }
     }
     return out;
   }
 
-  /** 图像 filter → 扩展名；非图像 filter 返回 null */
-  private static imageFilterExt(filter: PdfValue | null): string | null {
-    if (filter === null) {
-      return null;
+  /** 取一个整数型字典字段（缺省/非数字 → 0） */
+  private static intOf(doc: PdfDocument, dict: PdfValue, key: string): number {
+    const v: PdfValue | null = doc.resolve(dict.get(key));
+    if (v === null || v.kind !== PdfValueKind.NUMBER) {
+      return 0;
     }
-    let name: string = '';
-    if (filter.kind === PdfValueKind.NAME) {
-      name = filter.textValue;
-    } else if (filter.kind === PdfValueKind.ARRAY && filter.items.length > 0) {
-      name = filter.items[0].asText();
-    }
-    if (name === 'DCTDecode' || name === 'DCT') {
-      return '.jpg';
-    }
-    if (name === 'JPXDecode') {
-      return '.jp2';
-    }
-    return null;
+    return Math.trunc(v.numValue);
   }
+
+  /** LZW 的 EarlyChange（DecodeParms 里，缺省 1） */
+  private static earlyChangeOf(doc: PdfDocument, dict: PdfValue): number {
+    const parms: PdfValue | null = doc.resolve(dict.get('DecodeParms'));
+    if (parms === null) {
+      return 1;
+    }
+    let target: PdfValue | null = parms;
+    if (parms.kind === PdfValueKind.ARRAY && parms.items.length > 0) {
+      target = doc.resolve(parms.items[0]);
+    }
+    if (target === null || target.kind !== PdfValueKind.DICT) {
+      return 1;
+    }
+    const ec: PdfValue | null = doc.resolve(target.get('EarlyChange'));
+    if (ec === null || ec.kind !== PdfValueKind.NUMBER) {
+      return 1;
+    }
+    return Math.trunc(ec.numValue) === 0 ? 0 : 1;
+  }
+
+  /**
+   * 原始像素 → 24bit 无压缩 BMP。
+   *
+   * LZW/Flate 压缩的图像流解出来是**裸像素**（灰度/RGB/CMYK），不是图片文件，
+   * 直接落盘 Image 组件读不了。BMP 头简单、无需压缩库，鸿蒙 Image 原生支持，
+   * 是最省事的容器。行序自下而上、BGR、每行 4 字节对齐（BMP 规范）。
+   */
+  private static encodeBmp(pixels: Uint8Array, width: number, height: number,
+    components: number): Uint8Array {
+    const rowRaw: number = width * 3;
+    const rowSize: number = (rowRaw + 3) & ~3;
+    const pixelBytes: number = rowSize * height;
+    const headerBytes: number = 54;
+    const total: number = headerBytes + pixelBytes;
+    const out: Uint8Array = new Uint8Array(total);
+    // ── 文件头 ──
+    out[0] = 0x42;  // 'B'
+    out[1] = 0x4D;  // 'M'
+    PdfParser.writeLe32(out, 2, total);
+    PdfParser.writeLe32(out, 10, headerBytes);
+    // ── DIB 头（BITMAPINFOHEADER）──
+    PdfParser.writeLe32(out, 14, 40);
+    PdfParser.writeLe32(out, 18, width);
+    PdfParser.writeLe32(out, 22, height);       // 正数 = 自下而上
+    out[26] = 1;                      // planes = 1
+    out[28] = 24;                     // 24 bit
+    PdfParser.writeLe32(out, 34, pixelBytes);
+    PdfParser.writeLe32(out, 38, 2835);         // 72 DPI
+    PdfParser.writeLe32(out, 42, 2835);
+    // ── 像素 ──
+    const totalPx: number = width * height;
+    for (let y = 0; y < height; y++) {
+      const srcRow: number = (height - 1 - y) * width;   // 倒序写入
+      const dstRow: number = headerBytes + y * rowSize;
+      for (let x = 0; x < width; x++) {
+        const si: number = (srcRow + x) * components;
+        const di: number = dstRow + x * 3;
+        if (si + components - 1 >= pixels.length) {
+          break;
+        }
+        if (components === 1) {
+          const g: number = pixels[si];
+          out[di] = g;
+          out[di + 1] = g;
+          out[di + 2] = g;
+        } else if (components === 3) {
+          out[di] = pixels[si + 2];      // B
+          out[di + 1] = pixels[si + 1];  // G
+          out[di + 2] = pixels[si];      // R
+        } else {
+          // CMYK → RGB（无色彩管理，够看内容）
+          const c: number = pixels[si];
+          const m: number = pixels[si + 1];
+          const ye: number = pixels[si + 2];
+          const k: number = pixels[si + 3];
+          out[di] = Math.trunc((255 - ye) * (255 - k) / 255);
+          out[di + 1] = Math.trunc((255 - m) * (255 - k) / 255);
+          out[di + 2] = Math.trunc((255 - c) * (255 - k) / 255);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** BMP 用的小端 32 位写入 */
+  private static writeLe32(buf: Uint8Array, at: number, value: number): void {
+    buf[at] = value & 0xFF;
+    buf[at + 1] = (value >>> 8) & 0xFF;
+    buf[at + 2] = (value >>> 16) & 0xFF;
+    buf[at + 3] = (value >>> 24) & 0xFF;
+  }
+
+  /** 取图像 filter 名（DCTDecode / JPXDecode / LZWDecode / FlateDecode / ''）；复合 filter 取第一个 */
+  private static imageFilterName(filter: PdfValue | null): string {
+    if (filter === null) {
+      return '';
+    }
+    if (filter.kind === PdfValueKind.NAME) {
+      return filter.textValue;
+    }
+    if (filter.kind === PdfValueKind.ARRAY && filter.items.length > 0) {
+      return filter.items[0].asText();
+    }
+    return '';
+  }
+
 
   /** 页 → 章节（默认 1 页 1 章；pagesPerChapter > 1 时按区间合并） */
   private static fillChapters(result: PdfParseResult, opts: PdfParseOptions): void {
