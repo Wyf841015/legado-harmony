@@ -17,10 +17,13 @@
  *   （验证脚本：`test/search_viewmodel_test.js`）。pages/SearchPage.ets 只剩属性绑定与事件转发。
  *
  * 与 Kotlin 侧的差异：
- *   · Kotlin `CoroutineScope` + `Channel` + `async` 逐源回传 → ArkTS 的 **Promise + Semaphore**：
- *     全部任务一次性发起，`Semaphore.withPermit` 限流（默认 6，对应 legado 的
- *     `searchBookMulti` 里 `channelFlow` 的并发数），每源结束立刻改状态并回调 listener，
- *     不需要等 Promise.all 完成 —— 这就是「逐步返回」。
+ *   · Kotlin `CoroutineScope` + `Channel` + `async` 逐源回传 → ArkTS 的 **N 个 worker 取队列**：
+ *     worker 数 = 并发数（默认 6，对应 legado `searchBookMulti` 里 `channelFlow` 的并发数）。
+ *     每源结束立刻改状态并回调 listener，不需要等 Promise.all 完成 —— 这就是「逐步返回」。
+ *     早期版本给 4000 个源各建一个 Promise + Semaphore 限流，取消后这些 Promise
+ *     仍挂在 VM 上；改成 worker 后常驻 Promise 只有 N 个，退出页面可释放。
+ *   · 取消走 `RequestCancellation`：令牌传到 HttpClient，destroy 在飞请求，
+ *     不必等 connect 10s / read 20s 超时；未开跑的源在 cancel() 里落「已取消」终态。
  *   · Kotlin `Flow<List<SearchBook>>` 的响应式归并 → `results` 扁平数组 + 每次变更整体替换
  *     （@Observed 只观察顶层字段，而 `Array.push` 不触发重绘）。
  *   · Kotlin `originList: LinkedHashSet` 挂在 SearchBook 上 → 这里另建 `SearchResultCell`
@@ -56,8 +59,7 @@ import { JsObjects } from '../rule/js/JsObjects';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
-import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
-import { Semaphore } from '../net/Semaphore';
+import { DEFAULT_USER_AGENT, RequestCancellation, StrResponse } from '../net/HttpClient';
 import { deviceSearchCapacity, DeviceSearchCapacity } from '../service/SearchCapacity';
 import { StringUtils } from '../utils/StringUtils';
 
@@ -65,6 +67,20 @@ import { StringUtils } from '../utils/StringUtils';
 
 /** 默认并发源数（legado `searchBookMulti` 的 defaultDispatcher 收敛值） */
 export const SEARCH_DEFAULT_CONCURRENCY: number = 6;
+
+/**
+ * 搜索专用超时：连接 10s / 读 20s。
+ * HttpClient 默认的 15s/60s 是给单本书详情用的；全量搜索一次 4000 源时，
+ * 60s 读超时意味着退出页面后还可能有源占着 socket 一分钟不放。
+ */
+export const SEARCH_CONNECT_TIMEOUT: number = 10000;
+export const SEARCH_READ_TIMEOUT: number = 20000;
+
+/**
+ * 去重后结果上限。超出后仍继续跑完所有源（进度/统计不变），但不再新增展示行 ——
+ * 4000 源全扫时结果数组无限增长，叠加快照与排序会持续吃内存。
+ */
+export const SEARCH_MAX_RESULTS: number = 5000;
 
 /**
  * 启动阶段的 UI 让路间隔：每处理这么多行就让出一次事件循环。
@@ -279,6 +295,39 @@ class ScoredResultCell {
   order: number = 0;
 }
 
+/**
+ * 搜索任务队列：worker 从里面逐个取源。
+ *
+ * 为什么不用「一次给 4000 个源各建一个 Promise + Semaphore 限流」：
+ * 那样即使同时只跑 6 个，4000 个 Promise 及闭包也会在取消后一直挂在 VM 上，
+ * 页面退出都释放不了。改成 N 个 worker 循环取源，常驻 Promise 只有 N 个
+ * （N = 并发数），取消时 worker 直接退出循环，剩余队列原地丢弃。
+ */
+class SearchWorkQueue {
+  private sources: BookSource[];
+  private cursor: number = 0;
+
+  constructor(sources: BookSource[]) {
+    this.sources = sources;
+  }
+
+  /** 取下一个源；取完返回 null */
+  take(): BookSource | null {
+    if (this.cursor >= this.sources.length) {
+      return null;
+    }
+    const source: BookSource = this.sources[this.cursor];
+    this.cursor++;
+    return source;
+  }
+
+  /** 剩余未取数量（取消时写日志用） */
+  remaining(): number {
+    const left: number = this.sources.length - this.cursor;
+    return left > 0 ? left : 0;
+  }
+}
+
 /** 书源执行顺序：权重高的先跑，同权重按 customOrder，再按名称（对齐 BookSourceRepository.sortByWeight） */
 export function compareSourceOrder(a: BookSource, b: BookSource): number {
   let diff: number = b.weight - a.weight;
@@ -342,7 +391,11 @@ export class SearchResponse {
  * 测试里换成假实现即可在无网络环境验证并发/取消/错误隔离。
  */
 export interface SearchFetcher {
-  fetch(request: SearchRequest): Promise<SearchResponse>;
+  /**
+   * @param cancellation 取消令牌（可选）。搜索会传，其它复用方（发现/详情）不传，
+   *                     行为与之前一致；测试里的假 fetcher 可忽略这个参数。
+   */
+  fetch(request: SearchRequest, cancellation?: RequestCancellation): Promise<SearchResponse>;
 }
 
 /** JsBridgeLike → JsEvaluator 的显式适配（两个引擎的接口同形但必须显式实现，禁鸭子赋值） */
@@ -369,7 +422,7 @@ export class AnalyzeUrlFetcher implements SearchFetcher {
     this.evaluator = evaluator;
   }
 
-  async fetch(request: SearchRequest): Promise<SearchResponse> {
+  async fetch(request: SearchRequest, cancellation?: RequestCancellation): Promise<SearchResponse> {
     const params: AnalyzeUrlParams = {
       key: request.key,
       page: request.page,
@@ -379,6 +432,10 @@ export class AnalyzeUrlFetcher implements SearchFetcher {
       userAgent: DEFAULT_USER_AGENT,
       limiterKey: request.limiterKey,
       concurrentRate: request.concurrentRate,
+      // 搜索专用短超时 + 取消令牌：退出搜索页时能立刻释放 socket
+      connectTimeout: SEARCH_CONNECT_TIMEOUT,
+      readTimeout: SEARCH_READ_TIMEOUT,
+      cancellation: cancellation,
     };
     if (this.evaluator !== null) {
       params.jsEvaluator = this.evaluator;
@@ -805,6 +862,10 @@ export class SearchViewModel {
   private fetcher: SearchFetcher = new AnalyzeUrlFetcher();
   /** 是否由外部指定了 fetcher（是则 setJsBridge 不重建默认实现） */
   private fetcherInjected: boolean = false;
+  /** 在飞请求的取消令牌；cancel()/退出页面时 destroy，避免等 20s 读超时 */
+  private activeTokens: RequestCancellation[] = [];
+  /** 结果达到上限只记一次日志，避免每源刷屏 */
+  private resultLimitLogged: boolean = false;
   private jsBridge: JsBridgeLike | null = null;
   private keywordStore: SearchKeywordStore = new MemorySearchKeywordStore();
   private listener: SearchListener | null = null;
@@ -869,7 +930,6 @@ export class SearchViewModel {
   /** 上一次收尾汇总 */
   private lastSummary: SearchSummary = new SearchSummary();
   /** 本轮使用的信号量（每轮重建，保证峰值统计只反映本轮） */
-  private sem: Semaphore = new Semaphore(SEARCH_DEFAULT_CONCURRENCY);
   /** 距上次把 sources/results 交给 @Observed 以来结束的源数（UI 批量刷新节流） */
   private sinceUiFlush: number = 0;
 
@@ -1145,21 +1205,24 @@ export class SearchViewModel {
       return this.lastSummary;
     }
 
-    // ④ 并发跑（信号量限流；单源内部已做错误隔离，Promise.all 不会 reject）
-    this.sem = new Semaphore(this.concurrency);
-    const tasks: Promise<void>[] = [];
-    for (let i = 0; i < runnable.length; i++) {
-      const source: BookSource = runnable[i];
-      tasks.push(this.sem.withPermit<void>((): Promise<void> => this.runOneSource(source, runId)));
+    // ④ N 个 worker 并发取源（N = 并发数）。
+    // 旧写法一次给 4000 个源各建一个 Promise + Semaphore 限流，取消后这些 Promise
+    // 仍挂在 VM 上逐个空转，页面退出也释放不了。改成 worker 后常驻 Promise 只有
+    // N 个，取消时 worker 直接退出循环、剩余队列原地丢弃。
+    const queue: SearchWorkQueue = new SearchWorkQueue(runnable);
+    const workerCount: number = Math.min(this.concurrency, runnable.length);
+    const workers: Promise<void>[] = [];
+    for (let w = 0; w < workerCount; w++) {
+      workers.push(this.searchWorker(queue, runId));
     }
-    await Promise.all(tasks);
+    await Promise.all(workers);
 
     // ⑤ 收尾
     if (this.isStale(runId)) {
       return this.lastSummary;
     }
     this.elapsedMs = Date.now() - this.searchStartedAt;
-    this.peakConcurrency = this.sem.peakUsage;
+    this.peakConcurrency = workerCount;
     this.runningSources = 0;
     const finalState: number = this.cancelRequested ? SearchState.CANCELLED : SearchState.FINISHED;
     this.setState(finalState);
@@ -1171,12 +1234,48 @@ export class SearchViewModel {
     return this.lastSummary;
   }
 
-  /** 取消：只置标志位 + 改状态，不抛异常；已返回结果保留，在飞的丢弃 */
+  /** worker 循环：串行取源，直到队列空 / 取消 / 被新一轮接管 */
+  private async searchWorker(queue: SearchWorkQueue, runId: number): Promise<void> {
+    while (true) {
+      if (this.isStale(runId) || this.cancelRequested) {
+        return;
+      }
+      const source: BookSource | null = queue.take();
+      if (source === null) {
+        return;
+      }
+      await this.runOneSource(source, runId);
+    }
+  }
+
+  /**
+   * 取消：置标志 + destroy 在飞请求 + 丢弃未启动的队列。
+   * 不抛异常；已返回的结果保留，RUNNING 的源由 runOneSource 自己结算为「已取消」。
+   */
   cancel(): void {
     if (this.state !== SearchState.SEARCHING) {
       return;
     }
     this.cancelRequested = true;
+    // 立刻销毁在飞请求，不等 connect 10s / read 20s 自然超时
+    for (let i = 0; i < this.activeTokens.length; i++) {
+      this.activeTokens[i].cancel();
+    }
+    this.activeTokens = [];
+    // 未开跑的源也要有终态，否则进度面板永远停在「等待」
+    let newlySkipped: number = 0;
+    for (let i = 0; i < this.sources.length; i++) {
+      const row: SearchSourceRow = this.sources[i];
+      if (row.status === SearchSourceStatus.PENDING) {
+        row.status = SearchSourceStatus.SKIPPED;
+        row.error = '已取消';
+        newlySkipped++;
+      }
+    }
+    if (newlySkipped > 0) {
+      this.finishedSources = this.finishedSources + newlySkipped;
+      this.sinceUiFlush = this.sinceUiFlush + newlySkipped;
+    }
     this.setState(SearchState.CANCELLED);
     this.flushUiArrays();
     this.publishResults();
@@ -1223,10 +1322,18 @@ export class SearchViewModel {
 
     const started: number = Date.now();
     let resp: SearchResponse;
+    const cancellation: RequestCancellation = new RequestCancellation();
+    this.activeTokens.push(cancellation);
     try {
-      resp = await this.fetcher.fetch(this.buildRequest(source));
+      resp = await this.fetcher.fetch(this.buildRequest(source), cancellation);
     } catch (raw) {
       resp = SearchResponse.failure('请求异常：' + describeError(raw));
+    } finally {
+      // 请求已结束：令牌必须摘掉，否则数组随 4000 个源无限增长
+      const tokenIdx: number = this.activeTokens.indexOf(cancellation);
+      if (tokenIdx >= 0) {
+        this.activeTokens.splice(tokenIdx, 1);
+      }
     }
     const elapsed: number = resp.elapsedMs > 0 ? resp.elapsedMs : Date.now() - started;
 
@@ -1452,6 +1559,14 @@ export class SearchViewModel {
       const key: string = cell.mergeKey();
       const existing: number | undefined = this.cellIndex.get(key);
       if (existing === undefined) {
+        if (this.results.length >= SEARCH_MAX_RESULTS) {
+          // 到上限后只丢新增行：已入列的照常合并来源、进度和统计照常走完
+          if (!this.resultLimitLogged) {
+            console.warn(`[Search] 结果达到上限 ${SEARCH_MAX_RESULTS} 条，后续新书不再入列`);
+            this.resultLimitLogged = true;
+          }
+          continue;
+        }
         this.cellIndex.set(key, this.results.length);
         this.results.push(cell);
         this.rawBooks.set(key, book);
@@ -1668,6 +1783,12 @@ export class SearchViewModel {
 
   /** 重置本轮所有可变状态（不动历史/热词） */
   private resetRunState(word: string): void {
+    // 新一轮开始前销毁上一轮遗留请求（正常路径已清空，取消/异常时兜底）
+    for (let i = 0; i < this.activeTokens.length; i++) {
+      this.activeTokens[i].cancel();
+    }
+    this.activeTokens = [];
+    this.resultLimitLogged = false;
     this.cancelRequested = false;
     this.keyword = word;
     this.errorText = '';

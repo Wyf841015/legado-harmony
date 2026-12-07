@@ -50,6 +50,7 @@ import {
   DEFAULT_USER_AGENT,
   HttpClient,
   HttpRequest,
+  RequestCancellation,
   RequestMethod,
   StrResponse
 } from '../../net/HttpClient';
@@ -153,6 +154,11 @@ export interface AnalyzeUrlParams {
   connectTimeout?: number;
   /** 读超时（ms）；0 = 用 HttpClient 默认 */
   readTimeout?: number;
+  /**
+   * 取消令牌。长任务（全量书源搜索）退出时可 destroy() 在飞请求，
+   * 不必等 connect/read 超时自然结束。不传 = 不可取消，行为与之前一致。
+   */
+  cancellation?: RequestCancellation;
   /** 限流桶 key（同书源共用一个桶）；空 = HttpClient 按二级域名分桶 */
   limiterKey?: string;
   /** 书源并发率 "limit/intervalMs"（来自 source.concurrentRate）；空 = 用默认限流 */
@@ -271,6 +277,7 @@ export class AnalyzeUrl {
   private defaultRetry: number = 0;
   private connectTimeout: number = 0;
   private readTimeout: number = 0;
+  private cancellation: RequestCancellation | null = null;
   private limiterKey: string = '';
   /** 书源并发率 "limit/intervalMs"，传给 HttpClient 对该 limiterKey 桶限速 */
   private concurrentRate: string = '';
@@ -344,6 +351,7 @@ export class AnalyzeUrl {
       this.defaultRetry = AnalyzeUrl.pickNumber(params.defaultRetry, 0);
       this.connectTimeout = AnalyzeUrl.pickNumber(params.connectTimeout, 0);
       this.readTimeout = AnalyzeUrl.pickNumber(params.readTimeout, 0);
+      this.cancellation = params.cancellation === undefined ? null : params.cancellation;
       this.limiterKey = AnalyzeUrl.pickString(params.limiterKey, '');
       this.concurrentRate = AnalyzeUrl.pickString(params.concurrentRate, '');
       // 书源 JSON 里带了并发率/地址时自动补齐：绝大多数调用点传 sourceJson，
@@ -810,6 +818,8 @@ export class AnalyzeUrl {
       req.setTimeout(this.connectTimeout > 0 ? this.connectTimeout : DEFAULT_CONNECT_TIMEOUT,
         this.readTimeout > 0 ? this.readTimeout : DEFAULT_READ_TIMEOUT);
     }
+    // 取消令牌交给 HttpClient.perform()，它会在 bind 时销毁在飞请求
+    req.cancellation = this.cancellation;
     const payload: string = this.getRequestPayload();
     const hasBodyMethod: boolean = this.method === RequestMethod.POST
       || this.method === RequestMethod.PUT || this.method === RequestMethod.PATCH;

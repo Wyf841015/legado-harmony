@@ -143,6 +143,15 @@ const HTTP_STUB = (() => {
 
   const RequestMethod = { GET: 0, POST: 1, HEAD: 2, PUT: 3, DELETE: 4, PATCH: 5 };
 
+  // 与 HttpClient.ets 同形的最小桩：搜索会为每源建令牌，取消时调 cancel()
+  class RequestCancellation {
+    constructor() { this.cancelled = false; }
+    bind() {}
+    unbind() {}
+    cancel() { this.cancelled = true; }
+    static isCancelled(token) { return token !== null && token !== undefined && token.cancelled === true; }
+  }
+
   class HttpClient {
     static async request(req) {
       HTTP.requests.push(req);
@@ -164,6 +173,7 @@ const HTTP_STUB = (() => {
   return {
     HttpRequest,
     HttpClient,
+    RequestCancellation,
     RequestMethod,
     DEFAULT_USER_AGENT: 'Mozilla/5.0 (LegadoTest)',
     DEFAULT_CONNECT_TIMEOUT: 15000,
