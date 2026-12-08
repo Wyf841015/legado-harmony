@@ -429,8 +429,9 @@ console.log('\n[5] 排序：6 种方式 + 升降序');
     (it) => BookshelfViewModel.cellOf(it, false))), 'u://a,u://c,u://b', '最新或阅读（取两者最大）');
   eq(urls(BookRepository.sortShelfItems(make(), ShelfSort.NAME, false).map(
     (it) => BookshelfViewModel.cellOf(it, false))), 'u://a,u://b,u://c', '书名升序');
+  // 汉字按拼音比较（张三 zhang / 李四 li / 王五 wang），不是 UTF-16 码位
   eq(urls(BookRepository.sortShelfItems(make(), ShelfSort.AUTHOR, false).map(
-    (it) => BookshelfViewModel.cellOf(it, false))), 'u://b,u://a,u://c', '作者升序');
+    (it) => BookshelfViewModel.cellOf(it, false))), 'u://a,u://c,u://b', '作者升序（拼音）');
   eq(urls(BookRepository.sortShelfItems(make(), ShelfSort.ORDER, false).map(
     (it) => BookshelfViewModel.cellOf(it, false))), 'u://a,u://c,u://b', '自定义序按 order 升序');
 

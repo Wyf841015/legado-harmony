@@ -22,8 +22,10 @@ ok('默认 imageDir 按 md5 隔离', /pdf-images.*Codec\.md5\(bookUrl\)/.test(sr
 console.log('== 2. 图片提取逻辑 ==');
 ok('extractPageImages 从 XObject 找图', /extractPageImages\(/.test(src));
 ok('Subtype=Image 判定', /subtype\.textValue !== 'Image'/.test(src));
-ok('DCTDecode → .jpg', /name === 'DCTDecode'.*return '\.jpg'/s.test(src));
-ok('JPXDecode → .jp2', /name === 'JPXDecode'.*return '\.jp2'/s.test(src));
+// 扩展名不再由 imageExtFromFilter() 单独返回，而是在「JPG/JP2 原样落盘」分支里按 filter 名分流
+ok('DCTDecode → .jpg', /fname === 'DCTDecode' \? '\.jpg'/.test(src));
+ok('JPXDecode → .jp2（同一分流的 else 支）',
+  /fname === 'DCTDecode' \|\| fname === 'JPXDecode'/.test(src) && /: '\.jp2'/.test(src));
 ok('取原始流字节（不 decodeStream）', /doc\.bytes\.subarray\(obj\.dataStart/.test(src));
 
 console.log('== 3. 扫描件不再致命错误 ==');

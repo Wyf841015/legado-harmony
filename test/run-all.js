@@ -21,7 +21,7 @@
  *   一旦其中真有失败，接手人会把它当成自己引入的回归。
  *
  *   本脚本的判据是 **fail-closed**：
- *     · 三种已知格式都解析；
+ *     · 四种已知格式都解析；
  *     · 解析不出来的文件 → 记为 UNPARSED，**并使整体退出码非 0**；
  *     · 超时 / 崩溃 / 非 0 退出 → 记为 FAIL。
  *
@@ -47,20 +47,33 @@ const only = onlyArg ? onlyArg.slice('--only='.length) : '';
  *
  * 必须覆盖全部已知格式 —— 新增测试文件请沿用其中一种，
  * 否则会被本脚本判成 UNPARSED（这是刻意的，宁可报错也不要静默放过）。
+ *
+ * 注意第 4 种 `通过 32/32` 的口径与前面不同：斜杠后是**总数**不是失败数，
+ * 所以要单独换算成「通过 / 总数-通过」。这条正则必须放在最后，
+ * 否则会把 `通过 86 / 失败 0` 之类先截走。
  */
 function parseCounts(out) {
+  /** @type {Array<{re: RegExp, map: (m: RegExpMatchArray) => {passed: number, failed: number}}>} */
   const patterns = [
-    /(\d+)\s*通过\s*\/\s*(\d+)\s*失败/,        // 123 通过 / 0 失败
-    /通过\s*(\d+)\s*\/\s*失败\s*(\d+)/,        // 通过 86 / 失败 0
-    /(\d+)\s*条通过\s*\/\s*(\d+)\s*条失败/,     // 264 条通过 / 0 条失败
+    // 123 通过 / 0 失败
+    { re: /(\d+)\s*通过\s*\/\s*(\d+)\s*失败/,
+      map: (m) => ({ passed: Number(m[1]), failed: Number(m[2]) }) },
+    // 通过 86 / 失败 0
+    { re: /通过\s*(\d+)\s*\/\s*失败\s*(\d+)/,
+      map: (m) => ({ passed: Number(m[1]), failed: Number(m[2]) }) },
+    // 264 条通过 / 0 条失败
+    { re: /(\d+)\s*条通过\s*\/\s*(\d+)\s*条失败/,
+      map: (m) => ({ passed: Number(m[1]), failed: Number(m[2]) }) },
+    // 通过 32/32（斜杠后是总数）
+    { re: /通过\s*(\d+)\s*\/\s*(\d+)(?!\s*条?\s*失败)/,
+      map: (m) => ({ passed: Number(m[1]), failed: Math.max(0, Number(m[2]) - Number(m[1])) }) },
   ];
-  for (const re of patterns) {
+  for (const p of patterns) {
     // 取最后一处匹配：有的文件会先打进度、最后打汇总
-    const all = [...out.matchAll(new RegExp(re.source, 'g'))];
+    const all = [...out.matchAll(new RegExp(p.re.source, 'g'))];
     if (all.length > 0) {
-      // 三个正则都刻意排成「第 1 组=通过、第 2 组=失败」，还原时不必分支
       const m = all[all.length - 1];
-      return { passed: Number(m[1]), failed: Number(m[2]) };
+      return p.map(m);
     }
   }
   return null;

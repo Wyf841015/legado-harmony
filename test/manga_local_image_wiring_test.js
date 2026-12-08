@@ -31,7 +31,10 @@ ok('srcOf 加 file:// 前缀', /`file:\/\/\$\{local\}`/.test(manga));
 console.log('== 2. 导入时按 imageBook 分发 ==');
 ok('LocalBookTocResult 有 imageBook', /imageBook: boolean = false/.test(loader));
 ok('EPUB 图多字少判定', /result\.imageBook = chaptersWithImages > 0 && images >= parsed\.chapters\.length/.test(loader));
-ok('PDF 扫描+有图判定', /result\.imageBook = parsed\.scanned && pdfImages > 0/.test(loader));
+// 现在扫描件先走系统 PDF 渲染（整本页图，最完整），渲染不可用才退回抽内嵌图片；
+// 走到这里已经在 `if (!parsed.scanned) return result` 之后，所以不再重复判 scanned。
+ok('PDF 扫描件 + 有页图 → IMAGE', /result\.imageBook = pdfImages > 0/.test(loader));
+ok('PDF 系统渲染成功 → IMAGE', /result\.imageBook = true;\s*\n\s*for \(let i = 0; i < rendered\.warnings/.test(loader));
 ok('UMD 漫画型判定', /result\.imageBook = parsed\.isComic/.test(loader));
 ok('单本入库按 imageBook 标 IMAGE', /toc\.imageBook \? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT/.test(imp));
 ok('批量入库按 imageBook 标 IMAGE', /result\.imageBook \? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT/.test(imp));

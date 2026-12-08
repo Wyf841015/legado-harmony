@@ -193,6 +193,22 @@ export struct RecommendPage {
     .justifyContent(FlexAlign.Center)
   }
 
+  /**
+   * 「搜索 + 右箭头」动作提示。
+   * 旧写法把右箭头字符（U+203A）直接塞进搜索文案里当图标用：它是字形不是图标，
+   * 字号字重跟随模板字体，深色与换肤后跟旁边的 HIcon 明显不是一套，
+   * 也过不了图标一致性检查，所以拆成 Text + HIcon。
+   */
+  @Builder
+  searchAffordance() {
+    Row({ space: 2 }) {
+      Text('搜索')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+      HIcon({ name: 'chevron_right', iconSize: 12, color: this.colors.primary })
+    }
+  }
+
   /** 搜索提示条 */
   @Builder
   searchHint() {
@@ -203,9 +219,7 @@ export struct RecommendPage {
         .fontColor(this.colors.onSurfaceVariant)
         .margin({ left: 8 })
       Blank()
-      Text('搜索 ›')
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.primary)
+      this.searchAffordance()
     }
     .width('100%')
     .height(44)
@@ -391,9 +405,7 @@ export struct RecommendPage {
       .alignItems(HorizontalAlign.Start)
       .margin({ left: 12 })
 
-      Text('搜索 ›')
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.primary)
+      this.searchAffordance()
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)

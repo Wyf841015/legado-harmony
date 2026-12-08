@@ -59,15 +59,28 @@ console.log('\n== 1. 工具确认判定（对齐上游 8 个写入类）==');
 console.log('\n== 2. 暴露工具集（只列本工程已接入的）==');
 {
   const defs = availableTools();
-  ok(defs.length >= 6 && defs.length <= 8, '数量在 6~8 之间', defs.length);
+  // 接入范围已从最早的 8 个阅读类扩到 22 个（+ 人物 / 知识库 / 大纲 / 记忆 / 写入类），
+  // 这里改为核对「名字集合」而不是数字区间：漏接会少一个，改名会多一个，都能看出来。
+  const expected = [
+    'search_books', 'get_book_detail', 'get_reading_stats', 'search_bookmarks',
+    'list_book_chapters', 'get_chapter_content', 'save_ai_artifact', 'get_chapter_window',
+    'search_chapter_content', 'get_ai_artifacts', 'search_book_characters',
+    'get_character_profile', 'search_book_knowledge', 'get_book_outline', 'recall_memory',
+    'save_book_character_profile', 'save_book_character_event',
+    'save_book_character_relation', 'save_book_knowledge_entry',
+    'save_book_outline_node', 'save_memory', 'delete_memory'
+  ];
+  const names = defs.map((d) => d.name).sort();
+  eq(names.join(','), expected.slice().sort().join(','), '暴露的 22 个工具名与接入清单一致');
   for (const d of defs) {
     ok(isAvailableTool(d.name), '暴露的工具都可查: ' + d.name);
     ok(d.parameters.length > 0, '每个工具都有 parameters schema: ' + d.name);
     const schema = JSON.parse(d.parameters);
     eq(schema.type, 'object', 'schema 是 object: ' + d.name);
   }
-  eq(isAvailableTool('search_book_characters'), false, '未接入的人物工具不暴露');
-  eq(isAvailableTool('recall_memory'), false, '未接入的记忆工具不暴露');
+  eq(isAvailableTool('search_book_characters'), true, '人物工具已接入：search_book_characters');
+  eq(isAvailableTool('recall_memory'), true, '记忆工具已接入：recall_memory');
+  eq(isAvailableTool('no_such_tool'), false, '没定义过的工具不可用');
 }
 
 console.log('\n== 3. tool_calls 解析（标准 / 扁平 / 字符串 / 脏数据）==');

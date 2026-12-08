@@ -1,25 +1,27 @@
 /**
  * HuffcdicDecompressor 恒等映射测试。
- * .ets 不能直接 require，用 tsc 编译到临时目录再跑。
+ * .ets 不能直接 require，用 ohos-typescript 就地 transpile 成 CommonJS 再跑。
  * 构造 HUFF 表让每个 8-bit 码映射到字典里同值单字节，验证解压输出 == 输入。
+ *
+ * 早先这里 spawn 了一个硬编码的 Linux tsc（/home/admin/...），换机器就必然 EXIT1，
+ * 而且 spawn 还依赖外部 PATH。改用仓库自带的 ohos-typescript 做内存编译，
+ * 无外部进程、跨平台，跟其它 ets 单测的加载方式一致。
  */
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const cp = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const ts = require(ROOT + '/.compiler/node_modules/ohos-typescript');
 const src = path.join(ROOT, 'entry/src/main/ets/book/HuffcdicDecompressor.ets');
-const tsc = '/home/admin/.hermes/hermes-agent/node_modules/.bin/tsc';
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'huff-'));
-const tsFile = path.join(tmp, 'HuffcdicDecompressor.ts');
-const outDir = path.join(tmp, 'out');
-fs.copyFileSync(src, tsFile);
-const r = cp.spawnSync(tsc, [tsFile, '--target', 'es2020', '--module', 'commonjs', '--outDir', outDir],
-  { encoding: 'utf8' });
-assert.strictEqual(r.status, 0, 'tsc 编译失败: ' + r.stdout + r.stderr);
-const { HuffcdicDecompressor } = require(path.join(outDir, 'HuffcdicDecompressor.js'));
+
+const code = fs.readFileSync(src, 'utf8').replace(/^\s*@\w+(\([^)]*\))?\s*$/gm, '');
+const js = ts.transpileModule(code, {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const mod = { exports: {} };
+new Function('exports', 'require', 'module', js)(mod.exports, require, mod);
+const { HuffcdicDecompressor } = mod.exports;
 
 function w16(a, o, v) { a[o] = (v >>> 8) & 255; a[o + 1] = v & 255; }
 function w32(a, o, v) { a[o] = (v >>> 24) & 255; a[o + 1] = (v >>> 16) & 255; a[o + 2] = (v >>> 8) & 255; a[o + 3] = v & 255; }
@@ -70,6 +72,5 @@ try {
   ok('无效 HUFF 抛错', e.message.indexOf('Invalid HUFF') >= 0);
 }
 
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

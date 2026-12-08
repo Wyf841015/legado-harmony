@@ -27,11 +27,13 @@ const methods = [
   'getBookOutline', 'recallMemory'
 ];
 
-console.log('== 1. availableTools 暴露 15 个 ==');
+console.log('== 1. availableTools 暴露的工具总数 ==');
 const avail = calling.slice(calling.indexOf('export function availableTools'),
   calling.indexOf('/** 工具名是否在本工程暴露'));
 const pushes = (avail.match(/out\.push\(new AiToolDefinition/g) || []).length;
-ok(`工具定义数量 = 15（实际 ${pushes}）`, pushes === 15);
+// 15 = 7 原有只读 + 8 个本批次补齐；之后又接了人物/知识库/大纲/记忆的 7 个写入类，
+// 现在是 22。本文件只关心「只读工具都还在」，总数用常量口径核对，避免数字互相漂。
+ok(`工具定义数量 = 22（实际 ${pushes}）`, pushes === 22);
 for (const c of readOnly) {
   ok(`${c} 已暴露`, avail.includes(c));
 }

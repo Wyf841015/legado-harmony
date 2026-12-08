@@ -265,7 +265,9 @@ console.log('\n[6c] 异常不再只写 wdLastError');
 console.log('\n[7] 列表为空时不是静默');
 {
   const idx = vmSrc.indexOf('async webDavCheck(');
-  const body = vmSrc.slice(idx, idx + 1200);
+  // 窗口要够长：webDavCheck 里「刷新列表 + 拼连接结果文案」在函数尾部，
+  // 原来只切 1200 字符，刚好切在 listBackups 之前，断言看不到后文就假失败。
+  const body = vmSrc.slice(idx, idx + 2000);
   ok(/wdBackups\s*=\s*await this\.webDavPort\.listBackups/.test(body), '连接成功后刷新列表');
   ok(body.indexOf('远端备份 ${this.wdBackups.length} 个') > 0, '把「远端备份 N 个」写进连接结果文案');
 }

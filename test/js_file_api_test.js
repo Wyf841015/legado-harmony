@@ -120,10 +120,21 @@ const eq = (name, actual, expected) => {
   }
 };
 
-const work = fsNode.mkdtempSync(path.join(os.tmpdir(), 'jsfile-'));
-const txtPath = path.join(work, 'a.txt');
+const work = fsNode.mkdtempSync(path.join(os.tmpdir(), 'jsfile-')).replace(/\\/g, '/');
+
+/**
+ * 临时目录下的路径一律用 POSIX 拼法（沿用 HarmonyOS 侧的口径）。
+ *
+ * 被测的 `java.*` 文件族只认 `/`：取文件名靠 lastIndexOf('/')、建父目录靠 split('/')。
+ * 在 Windows 上用 path.join 拼出 `C:\...\a.txt`，这几处逻辑全部失真，
+ * 结果是 8 条断言在 Windows 上假失败（Linux/真机都是绿的）。
+ * Node 的 fs 在 Windows 上同样接受 `C:/a/b`，所以统一正斜杠不影响真读写。
+ */
+const pj = (...parts) => path.posix.join(work, ...parts);
+
+const txtPath = pj('a.txt');
 fsNode.writeFileSync(txtPath, '第一行\n第二行\n');
-const binPath = path.join(work, 'b.bin');
+const binPath = pj('b.bin');
 fsNode.writeFileSync(binPath, Buffer.from([0, 1, 2, 250, 255]));
 
 const analyzerOf = () => {
@@ -138,7 +149,7 @@ console.log('\n== 1. 读文件 ==');
   eq('readTxtFile 读文本', JsFileApi.readText(txtPath, ''), '第一行\n第二行\n');
   eq('readBase64 往返一致',
     Buffer.from(JsFileApi.readBase64(binPath), 'base64').toString('hex'), '000102faff');
-  eq('不存在的文件 → 空串', JsFileApi.readText(path.join(work, 'nope.txt'), ''), '');
+  eq('不存在的文件 → 空串', JsFileApi.readText(pj('nope.txt'), ''), '');
   eq('读目录 → 空串（不当文件读）', JsFileApi.readText(work, ''), '');
 
   const stat = JSON.parse(JsFileApi.statJson(txtPath));
@@ -147,27 +158,27 @@ console.log('\n== 1. 读文件 ==');
   eq('getFile: 长度', stat.length, Buffer.byteLength('第一行\n第二行\n'));
   eq('getFile: 名字', stat.name, 'a.txt');
 
-  const missing = JSON.parse(JsFileApi.statJson(path.join(work, 'nope')));
+  const missing = JSON.parse(JsFileApi.statJson(pj('nope')));
   eq('getFile: 不存在时 exists=false', missing.exists, false);
 }
 
 /* ═══ 2. 写 / 删 / 目录 ═══ */
 console.log('\n== 2. 写 / 删 / 目录 ==');
 {
-  const writePath = path.join(work, 'sub/dir/w.txt');
+  const writePath = pj('sub/dir/w.txt');
   eq('writeBytes 自动建父目录并写入',
     JsFileApi.writeBytes(writePath, new Uint8Array(Buffer.from('written', 'utf8'))), true);
   eq('写入内容可读回', JsFileApi.readText(writePath, ''), 'written');
-  eq('writeBase64 写入', JsFileApi.writeBase64(path.join(work, 'b64.bin'), 'AAEC'), true);
+  eq('writeBase64 写入', JsFileApi.writeBase64(pj('b64.bin'), 'AAEC'), true);
 
   eq('listNames 列目录', JsFileApi.listNames(work).sort(), ['a.txt', 'b.bin', 'b64.bin', 'sub']);
 
   // getTxtInFolder：按名排序拼接目录下所有 .txt
-  const folder = path.join(work, 'chapters');
+  const folder = pj('chapters');
   JsFileApi.ensureDir(folder);
-  JsFileApi.writeBytes(path.join(folder, '2.txt'), new Uint8Array(Buffer.from('第二章', 'utf8')));
-  JsFileApi.writeBytes(path.join(folder, '1.txt'), new Uint8Array(Buffer.from('第一章', 'utf8')));
-  JsFileApi.writeBytes(path.join(folder, 'skip.md'), new Uint8Array(Buffer.from('不看', 'utf8')));
+  JsFileApi.writeBytes(pj('chapters', '2.txt'), new Uint8Array(Buffer.from('第二章', 'utf8')));
+  JsFileApi.writeBytes(pj('chapters', '1.txt'), new Uint8Array(Buffer.from('第一章', 'utf8')));
+  JsFileApi.writeBytes(pj('chapters', 'skip.md'), new Uint8Array(Buffer.from('不看', 'utf8')));
   eq('getTxtInFolder 只拼 .txt 且按名排序',
     JsFileApi.txtInFolder(folder), '第一章\n第二章');
 
@@ -175,19 +186,19 @@ console.log('\n== 2. 写 / 删 / 目录 ==');
   eq('删完后不存在', JsFileApi.exists(txtPath), false);
   eq('删不存在的目标也返回 true（幂等）', JsFileApi.delete(txtPath), true);
   // 与 java.io.File.delete() 一致：非空目录返回 false，先清空再删才成功
-  eq('deleteFile 非空目录 → false', JsFileApi.delete(path.join(work, 'chapters')), false);
+  eq('deleteFile 非空目录 → false', JsFileApi.delete(pj('chapters')), false);
   // 目录里还有 1.txt / 2.txt / skip.md，全部删掉才变成空目录
   for (const n of ['1.txt', '2.txt', 'skip.md']) {
-    JsFileApi.delete(path.join(work, 'chapters', n));
+    JsFileApi.delete(pj('chapters', n));
   }
-  eq('deleteFile 空目录 → true', JsFileApi.delete(path.join(work, 'chapters')), true);
+  eq('deleteFile 空目录 → true', JsFileApi.delete(pj('chapters')), true);
 }
 
 /* ═══ 3. 解释器分发 ═══ */
 console.log('\n== 3. java.* 分发 ==');
 {
   const rule = analyzerOf();
-  const p = path.join(work, 'js.txt');
+  const p = pj('js.txt');
   fsNode.writeFileSync(p, '来自 js 的文本');
 
   eq('java.readTxtFile(path)', rule.evalJS(`java.readTxtFile("${p}")`), '来自 js 的文本');

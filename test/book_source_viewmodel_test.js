@@ -588,8 +588,9 @@ console.log('\n[3] 排序：权重 / 手动顺序 / 名称 / 响应时间');
     ['u://a', 'u://c', 'u://d', 'u://b'], '权重升序；同权重按 customOrder');
   eqArray(urlsOf(BookSourceViewModel.sortSources(list, SourceSortMode.CUSTOM_ORDER)),
     ['u://c', 'u://b', 'u://a', 'u://d'], '手动顺序升序');
+  // StringUtils.cnCompare：汉字按拼音（不是 UTF-16 码位）—— 丙(bing) < 丁(ding) < 甲(jia) < 乙(yi)
   eqArray(urlsOf(BookSourceViewModel.sortSources(list, SourceSortMode.NAME)),
-    ['u://d', 'u://a', 'u://c', 'u://b'], '名称按拼音序：丁 丙 乙 甲');
+    ['u://a', 'u://d', 'u://b', 'u://c'], '名称按拼音序：丙 丁 甲 乙');
   // 不改入参
   eqArray(urlsOf(list), ['u://a', 'u://b', 'u://c', 'u://d'], 'sortSources 不改入参');
 

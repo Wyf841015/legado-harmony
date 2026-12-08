@@ -426,32 +426,29 @@ export struct RssPage {
     .padding({ top: HMOS_GAP_CARD })
   }
 
+  /**
+   * 快捷入口：横排胶囊，图标在前、文字在后。
+   *
+   * 原来是 96vp 高、52×52 图标块的竖排大卡片，两个入口在手机上占掉近一整屏高度，
+   * 视觉权重压过了真正的主体（订阅源网格）。改成 44vp 横排后与上方操作行同高，
+   * 层级回到「次级入口」，也让两个入口的点击热区变成整条长边、更好点。
+   */
   @Builder
   quickCell(q: QuickEntry) {
-    Column() {
-      Column() {
-        HIcon({ name: q.key === 'rule' ? 'rss' : 'star', iconSize: 26,
-          color: this.colors.primary })
-      }
-      .width(52)
-      .height(52)
-      .borderRadius(HMOS_RADIUS_CARD)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-      .justifyContent(FlexAlign.Center)
-
+    Row({ space: 8 }) {
+      HIcon({ name: q.key === 'rule' ? 'rss' : 'star', iconSize: 18,
+        color: this.colors.primary })
       Text(q.label)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurface)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .margin({ top: 6 })
-        .width('100%')
-        .textAlign(TextAlign.Center)
     }
     .layoutWeight(1)
-    .height(96)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(HMOS_RADIUS_CARD)
+    .height(44)
+    .padding({ left: 14, right: 14 })
+    .justifyContent(FlexAlign.Start)
+    .borderRadius(HMOS_RADIUS_BUTTON)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {
       const route: string = q.key === 'rule' ? 'pages/RuleSubPage' : 'pages/RssFavoritesPage';
