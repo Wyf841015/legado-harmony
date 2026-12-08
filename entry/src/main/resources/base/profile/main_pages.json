@@ -8,6 +8,7 @@
     "pages/BookSourcePage",
     "pages/BookSourceEditPage",
     "pages/SettingsPage",
+    "pages/MorePage",
     "pages/CustomThemePage",
     "pages/ReadAloudPage",
     "pages/AloudFloatPage",

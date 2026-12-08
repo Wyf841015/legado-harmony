@@ -236,12 +236,13 @@ export struct MyPage {
     ];
   }
 
-  /** 其它分区（AI 对话→主题→设置→书签→阅读记录→缓存管理→文件管理→关于→退出） */
+  /** 其它分区（AI 对话→主题→更多→设置→书签→阅读记录→缓存管理→文件管理→关于→退出） */
   private otherItems(): MenuItem[] {
     return [
       this.mk('AI 对话', '', 'ai', 'pages/AiChatPage', true, true),
       this.mk('AI 设置', '服务商连接、模型名、提示词', 'settings', 'pages/AiSettingsPage', true, true),
       this.mk('主题', '配色与外观', 'settings', 'pages/CustomThemePage', true, true),
+      this.mk('更多', '工具与调试入口', 'settings', 'pages/MorePage', true, true),
       this.mk('设置', '', 'settings', 'pages/SettingsPage', true, true),
       this.mk('书签', '', 'bookmark', 'pages/BookmarkPage', true, true),
       this.mk('阅读记录', '', 'history', 'pages/ReadRecordPage', true, true),
