@@ -449,20 +449,22 @@ struct VoiceSettingsPage {
           });
         })
         .hoverEffect(HoverEffect.Highlight)
-      HIcon({ name: 'music', iconSize: 16, color: this.colors.onSurfaceVariant })
-        .width(32)
-        .height(32)
-        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .margin({ right: 8 })
-        .accessibilityDescription('TTS 缓存')
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/TtsCachePage' }).catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      Stack() {
+        HIcon({ name: 'music', iconSize: 16, color: this.colors.onSurfaceVariant })
+      }
+      .width(32)
+      .height(32)
+      .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .borderRadius(HMOS_RADIUS_CARD)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .margin({ right: 8 })
+      .accessibilityDescription('TTS 缓存')
+      .onClick((): void => {
+        router.pushUrl({ url: 'pages/TtsCachePage' }).catch((e: Error) => {
+          ToastHelper.short(`打开失败：${e.message}`);
+        });
+      })
+      .hoverEffect(HoverEffect.Highlight)
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
