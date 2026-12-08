@@ -75,5 +75,20 @@ ok(`6 个 TabContent 都换成 contentPadding（实测 ${tabPad} 处）`, tabPad
 ok('不再有「侧边导航仍用底部高度预留」的写法',
   !/\.padding\(this\.isSideNav\(\) \? \{ left: this\.navReserved\(\) \}/.test(page));
 
+console.log('\n== 4. 隐藏底栏后的悬浮小把手 ==');
+// 背景：底栏隐藏后原本没有任何切 Tab 的入口（书架/发现页关掉就卡在当前页）
+ok('有悬浮小把手 navHandle()', /@Builder\s+navHandle\(\)/.test(page));
+ok('把手只在「底栏隐藏且未唤出」时出现',
+  /if \(!this\.showBottomNav && !this\.navPeek\) \{/.test(page));
+ok('点把手走弹簧曲线', /curve: curves\.springMotion\(0\.\d+, 0\.\d+\)/.test(page));
+ok('唤出态与用户设置分开存（navPeek 不落盘）', /@State private navPeek: boolean = false;/.test(page));
+// 常驻挂载 + translate：卸载式实现没有上一帧，弹簧只能硬切
+ok('底栏常驻挂载、靠 translate 进出', /\.translate\(this\.navOffset\(\)\)/.test(page));
+ok('隐藏时不拦点击（否则屏幕下沿有死区）',
+  /\.hitTestBehavior\(this\.navShown\(\) && this\.navAlpha\(\) > 0\.15/.test(page));
+ok('正文留白只看用户设置（唤出不顶内容）',
+  /private navReserved\(\): number \{\s*return this\.showBottomNav \? HMOS_NAV_FLOAT_RESERVED : 0;/.test(page));
+ok('返回键先收唤出态', /onBackPress\(\): boolean/.test(page));
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

@@ -545,3 +545,13 @@ env -u https_proxy -u HTTPS_PROXY git \
 - **底栏开关/透明度生效**：`MainTabsPage` 改 `@StorageLink(bottomNavVisible/bottomNavOpacity)`，
   主题页写 preferences 时同步写 AppStorage；返回主框架即生效（无需重启）。
 - 测试：`settings 321/0`、`theme_contrast 233/0`、`bookinfo 381/0`。
+
+## 11. 12-08 傍晚增量（详见 VERIFY §24）
+
+- **顶栏标题**：六个主页面 `navTitle()` 统一改成「图标 + 标题」，补 16vp 左内边距与正文对齐
+  （原先纯文字贴边约 7vp）。发现/订阅副标题由贴底改居中，不再压到正文。
+- **悬浮小把手**：隐藏底栏后底部中央出现 56×30 胶囊，点击用
+  `curves.springMotion(0.45, 0.82)` 把底栏弹上来（常驻挂载 + translate，非卸载式）；
+  遮罩点击 / 选中 Tab / 返回键收起；底栏可见时把手自动隐藏。
+- 测试：`main_tabs_layout 21/0`、`data_change_bus 318/0`、`immersive_material_scope 16/0`、
+  `liquid_glass_coverage 62/0`；顺带修正两处**既有**过期断言（Tab 下标按 5 个写、底色不透明度字面量）。

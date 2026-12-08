@@ -176,7 +176,9 @@ function bodyOf(src, sigRegex) {
   ok(chg.indexOf('DataChangeBus.bumpTabRevisible()') >= 0, '切 Tab 也广播（切 Tab 不重建组件）');
 
   // 5 个 Tab 都要有 isActive，否则子页不知道自己是当前可见的那个
-  const expect = [['HomePage', 0], ['BookshelfPage', 1], ['DiscoveryPage', 2], ['RssPage', 3], ['MyPage', 4]];
+  // ⚠ 主框架是 6 个 Tab（推荐插在首页之后），下标不是 0..4
+  const expect = [['HomePage', 0], ['RecommendPage', 1], ['BookshelfPage', 2],
+    ['DiscoveryPage', 3], ['RssPage', 4], ['MyPage', 5]];
   for (const [cls, idx] of expect) {
     ok(s.indexOf(`${cls}({ isActive: this.activeTab === ${idx} })`) >= 0,
       `${cls} 传入 isActive（下标 ${idx}）`);

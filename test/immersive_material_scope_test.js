@@ -98,8 +98,12 @@ ok(!/^\s*\.systemMaterial\(/m.test(bottomNav),
   'BottomNav 没有再挂 systemMaterial（它在页面 Stack 里，位置不在生效范围）');
 ok(/\.backgroundBlurStyle\(BlurStyle\./.test(bottomNav),
   'BottomNav 改用 backgroundBlurStyle 做玻璃（通用属性，任何位置都生效）');
-ok(/withAlpha\(this\.colors\.surfaceContainer, 0\.\d+\)/.test(bottomNav),
+// 底色不透明度由 navBackgroundAlpha() 按色板明度给（深色 0.94 / 浅色 0.62），
+// 所以这里只校验「走的是 withAlpha(...) 而不是实色」。
+ok(/withAlpha\(this\.colors\.surfaceContainer,/.test(bottomNav),
   'BottomNav 底色仍是半透明（不透明底会盖住模糊）');
+ok(/private navBackgroundAlpha\(\): number/.test(bottomNav),
+  'BottomNav 的不透明度是算出来的（深色要接近不透明才压得住文字）');
 
 /* ═══ 4. Toast 挂材质 ═══ */
 const toast = read('entry/src/main/ets/ui/ToastHelper.ets');

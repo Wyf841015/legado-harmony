@@ -6,7 +6,7 @@
  *   · 内容延伸到屏幕底，从毛玻璃导航条下面透上来（悬浮设计的本意）
  *   · List 类页面用 contentEndOffset 留出导航条高度，滚到底时最后一项不被压住
  */
-import { router } from '@kit.ArkUI';
+import { curves, router } from '@kit.ArkUI';
 import { HomePage } from './HomePage';
 import { RecommendPage } from './RecommendPage';
 import { BookshelfPage } from './BookshelfPage';
@@ -17,10 +17,23 @@ import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
 import {
   HMOS_NAV_FLOAT_RESERVED, HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN,
-  HMOS_BREAKPOINT_SM, HMOS_GAP_CARD
+  HMOS_NAV_FLOAT_BOTTOM_GAP, HMOS_BREAKPOINT_SM, HMOS_GAP_CARD
 } from '../theme/HmosTokens';
 import { DataChangeBus } from '../core/DataChangeBus';
 import { BreakpointObserver, BP_WIDTH } from '../theme/BreakpointObserver';
+import { HIcon } from '../ui/HarmonyIcon';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+function defaultColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** 悬浮小把手的尺寸与命中区（视觉做小、热区按规范撑到 ≥44vp） */
+const HANDLE_W: number = 56;
+const HANDLE_H: number = 30;
 
 @Entry
 @Component
@@ -33,8 +46,28 @@ export struct MainTabsPage {
    * 主框架一直活在路由器栈底，不会重建也不会重新 aboutToAppear。
    * 之前只读一次 preferences，于是调完开关必须杀进程才生效（真机反馈「调了不起作用」）。
    * 现在主题页改完直接写 AppStorage，这里立刻跟着变。 */
-  @StorageLink('bottomNavVisible') showBottomNav: boolean = true;
+  @StorageLink('bottomNavVisible') @Watch('onNavVisibleChange') showBottomNav: boolean = true;
   @StorageLink('bottomNavOpacity') bottomNavOpacity: number = 100;
+
+  /**
+   * 临时唤出态：底栏被永久隐藏时，点悬浮小把手把导航栏弹簧式弹上来。
+   * 与 showBottomNav 分开存：前者是「用户设置」，这个是「看一眼就走」的临时状态，
+   * 不能写 preferences，也不能让正文留白跟着跳（弹出来时内容不该被顶上去）。
+   */
+  @State private navPeek: boolean = false;
+
+  /** 主题色板：小把手/遮罩跟页面同源（换肤后立刻跟上） */
+  @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = defaultColors();
+
+  /** 系统手势条高度（小把手要压在它上面，不能被手势条盖住） */
+  @StorageLink('navigationBarHeightVp') private navInset: number = 0;
+
+  /** 用户在「主题」页重新打开底栏时，临时唤出态要一起清掉，否则遮罩会一直留着 */
+  onNavVisibleChange(): void {
+    if (this.showBottomNav && this.navPeek) {
+      this.navPeek = false;
+    }
+  }
 
   /**
    * 从任意子页（导入、搜索、书源、设置…）返回主框架时唯一会触发的地方。
@@ -51,6 +84,10 @@ export struct MainTabsPage {
     DataChangeBus.bumpTabRevisible();
     // 回到主框架时对一次底栏偏好：主题页/备份恢复可能改过 preferences
     this.loadNavPrefs();
+    // 底栏重新打开后临时唤出态没有意义了（遮罩不能跟着回来）
+    if (this.showBottomNav && this.navPeek) {
+      this.navPeek = false;
+    }
   }
 
   aboutToAppear(): void {
@@ -97,6 +134,53 @@ export struct MainTabsPage {
   /** 底栏隐藏时正文可占满，预留高度随之归零 */
   private navReserved(): number {
     return this.showBottomNav ? HMOS_NAV_FLOAT_RESERVED : 0;
+  }
+
+  /** 底栏此刻是否可见（用户开关 或 临时唤出） */
+  private navShown(): boolean {
+    return this.showBottomNav || this.navPeek;
+  }
+
+  /**
+   * 底栏不透明度。
+   * 临时唤出时兜一个 0.94 的下限：用户把透明度调到 30% 再隐藏底栏，
+   * 弹出来的若还是 30%，等于「弹了个看不见的东西」，点完更迷惑。
+   */
+  private navAlpha(): number {
+    if (!this.navShown()) {
+      return 0;
+    }
+    const a: number = this.bottomNavOpacity / 100;
+    return this.navPeek ? Math.max(a, 0.94) : a;
+  }
+
+  /**
+   * 底栏位移：常驻挂载 + 用 translate 移出屏幕，靠它做弹簧式进出。
+   * 之所以不写 `if (navShown)` 直接挂载/卸载：新建的节点没有「上一帧」可言，
+   * 弹簧曲线只能在已存在的属性上跑，卸载式实现只能得到硬切。
+   */
+  private navOffset(): TranslateOptions {
+    if (this.navShown()) {
+      return { x: 0, y: 0 };
+    }
+    if (this.isSideNav()) {
+      return { x: -(HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN + 32), y: 0 };
+    }
+    return { x: 0, y: HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_BOTTOM_GAP + 24 };
+  }
+
+  /** 弹出/收起底栏（弹簧曲线；两处入口共用，保证手感一致） */
+  private setNavPeek(open: boolean): void {
+    if (this.navPeek === open) {
+      return;
+    }
+    this.getUIContext().animateTo({
+      // springMotion(response, dampingFraction)：响应 0.45s、阻尼 0.82，
+      // 略欠阻尼 —— 弹上来有一下轻微回弹，这是「弹簧式」的关键，纯 ease 做不出来
+      curve: curves.springMotion(0.45, 0.82)
+    }, () => {
+      this.navPeek = open;
+    });
   }
 
   /**
@@ -245,36 +329,110 @@ export struct MainTabsPage {
       .width('100%')
       .height('100%')
 
-      if (this.showBottomNav) {
-        Column() {
-          BottomNav({
-            current: this.tabOfIndex(this.activeTab),
-            // colors 由 BottomNav 自己 @StorageLink 全局色板（父组件不传，见其注释）
-            vertical: this.isSideNav(),
-            onSelect: (tab: MainTab): void => {
-              const i: number = this.indexOfTab(tab);
-              if (i !== this.activeTab) {
-                this.controller.changeIndex(i);
-                this.activeTab = i;
-              }
-            }
+      // 临时唤出时的遮罩：把注意力收到导航上，点空白处收起。
+      // 只在「用户已经隐藏底栏」时出现；正常模式点哪都是内容的，不该被拦。
+      if (this.navPeek && !this.showBottomNav) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(0x33000000)
+          .onClick((): void => {
+            this.setNavPeek(false);
           })
+          .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseOut }))
+      }
+
+      // 底栏常驻挂载：靠 opacity + translate 做弹簧式进出（见 navOffset 的注释）
+      Column() {
+        BottomNav({
+          current: this.tabOfIndex(this.activeTab),
+          // colors 由 BottomNav 自己 @StorageLink 全局色板（父组件不传，见其注释）
+          vertical: this.isSideNav(),
+          onSelect: (tab: MainTab): void => {
+            const i: number = this.indexOfTab(tab);
+            if (i !== this.activeTab) {
+              this.controller.changeIndex(i);
+              this.activeTab = i;
+            }
+            // 选完就收起：唤出本来只是「借一步用一下导航」
+            this.setNavPeek(false);
+          }
+        })
+      }
+      // ⚠ 竖排时**不能**给容器 100% 宽度：Column 默认水平居中，会把 64vp 的竖条
+      // 摆到屏幕正中（真机平板截图实测），而且全宽透明容器会拦截整屏点击。
+      // 容器宽度只取「竖条宽度 + 左边距」，配合 Stack 的 Alignment.Start 贴左。
+      // 横排时左右留白也在这层容器上做 padding（BottomNav 自身只留 bottom gap）：
+      // 「width('100%') + margin」会溢出，右边距被吞、最后一个 tab 被压窄。
+      .width(this.isSideNav() ? HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN : '100%')
+      .alignItems(this.isSideNav() ? HorizontalAlign.Start : HorizontalAlign.Center)
+      .padding(this.isSideNav()
+        ? {} as Padding
+        : { left: HMOS_NAV_FLOAT_SIDE_MARGIN, right: HMOS_NAV_FLOAT_SIDE_MARGIN } as Padding)
+      .opacity(this.navAlpha())
+      .translate(this.navOffset())
+      // 被移出屏幕/透明时不能吃掉点击，否则隐藏底栏后屏幕下沿有一片死区
+      .hitTestBehavior(this.navShown() && this.navAlpha() > 0.15 ? HitTestMode.Default : HitTestMode.Transparent)
+
+      // 悬浮小把手：底栏隐藏时唯一能把它叫回来的入口
+      if (!this.showBottomNav && !this.navPeek) {
+        Column() {
+          this.navHandle()
         }
-        // ⚠ 竖排时**不能**给容器 100% 宽度：Column 默认水平居中，会把 64vp 的竖条
-        // 摆到屏幕正中（真机平板截图实测），而且全宽透明容器会拦截整屏点击。
-        // 容器宽度只取「竖条宽度 + 左边距」，配合 Stack 的 Alignment.Start 贴左。
-        // 横排时左右留白也在这层容器上做 padding（BottomNav 自身只留 bottom gap）：
-        // 「width('100%') + margin」会溢出，右边距被吞、最后一个 tab 被压窄。
-        .width(this.isSideNav() ? HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN : '100%')
-        .alignItems(this.isSideNav() ? HorizontalAlign.Start : HorizontalAlign.Center)
-        .padding(this.isSideNav()
-          ? {} as Padding
-          : { left: HMOS_NAV_FLOAT_SIDE_MARGIN, right: HMOS_NAV_FLOAT_SIDE_MARGIN } as Padding)
-        .opacity(this.bottomNavOpacity / 100)
-        .hitTestBehavior(this.bottomNavOpacity < 15 ? HitTestMode.Transparent : HitTestMode.Default)
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        // 压在系统手势条之上（否则大半被手势条盖住，只剩几 vp 可点）
+        .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 })
+        // Transparent：自身（含把手）能点，同时不拦内容区的点击
+        .hitTestBehavior(HitTestMode.Transparent)
       }
     }
     .width('100%')
     .height('100%')
+  }
+
+  /**
+   * 唤出态下按返回键先收导航（而不是直接退出应用）。
+   * @returns true = 事件已消费
+   */
+  onBackPress(): boolean {
+    if (this.navPeek) {
+      this.setNavPeek(false);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 悬浮小把手。
+   *
+   * 隐藏底栏后原本没有任何切 Tab 的办法（在书架/发现页关掉就「卡」在当前页，
+   * 只能绕到「我的 → 主题」再打开），这里给一个常驻底部中央的小胶囊兜底。
+   * 视觉做到最小（56×30、单 chevron），热区按规范补到 44vp 高。
+   */
+  @Builder
+  navHandle() {
+    Column() {
+      HIcon({ name: 'chevron_up', iconSize: 18, color: this.colors.primary })
+    }
+    .width(HANDLE_W)
+    .height(HANDLE_H)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(HANDLE_H / 2)
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.12) })
+    .shadow({ radius: 14, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2), offsetX: 0, offsetY: 4 })
+    // 视觉小、热区大：视觉 56×30，命中区扩到 80×46
+    .responseRegion({ x: -12, y: -8, width: HANDLE_W + 24, height: 46 })
+    .accessibilityDescription('显示底部导航')
+    .stateStyles({ pressed: { opacity: 0.6 } })
+    .transition(TransitionEffect.OPACITY
+      .combine(TransitionEffect.scale({ x: 0.85, y: 0.85 }))
+      .animation({ duration: 180, curve: Curve.EaseOut }))
+    .onClick((): void => {
+      this.setNavPeek(true);
+    })
   }
 }

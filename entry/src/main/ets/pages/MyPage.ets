@@ -19,6 +19,7 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppListItem } from '../ui/ListItem';
+import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
 import { WebServiceManager } from '../service/WebServiceManager';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -275,13 +276,16 @@ export struct MyPage {
   /** 五个主页面统一标题栏规格：TITLE_S / Medium / onSurface */
   @Builder
   navTitle() {
-    Row() {
+    // 图标 + 标题，并补左内边距与正文左缘对齐（详见 HomePage.navTitle 注释）
+    Row({ space: 6 }) {
+      HIcon({ name: 'person', iconSize: 22, color: this.colors.primary })
       Text('我的')
         .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
     }
     .height('100%')
+    .padding({ left: 16 })
     .alignItems(VerticalAlign.Center)
   }
 

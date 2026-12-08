@@ -229,7 +229,9 @@ export struct RssPage {
   navTitle() {
     // 标题与首页同规格；Row 整体垂直居中，副标题用 alignSelf 贴底对齐。
     // 副标题 = 当前分组（'' → 全部），保持原字号，移到标题右侧。
-    Row({ space: 8 }) {
+    // 图标 + 标题，并补左内边距与正文左缘对齐（详见 HomePage.navTitle 注释）
+    Row({ space: 6 }) {
+      HIcon({ name: 'rss', iconSize: 22, color: this.colors.primary })
       Text('订阅')
         .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
@@ -238,10 +240,14 @@ export struct RssPage {
         // 副标题字号 = 标题的一半（24 / 2 = 12），跟着标题走而非写死档位
         .fontSize(HMOS_FONT_TITLE_M / 2)
         .fontColor(this.colors.onSurfaceVariant)
-        // 副标题单独贴底，与标题下沿对齐（Row 整体仍是居中）
-        .alignSelf(ItemAlign.End)
+        // 副标题与标题**垂直居中**对齐。
+        // 原实现用 alignSelf(End) 想「贴底与标题下沿齐平」，但 Row 的 100% 高度
+        // 取的是标题栏内容区（约 42vp）而不是标题行高，结果副标题被顶到栏底、
+        // 半个字压到正文上（真机截图实测）。居中放既对齐又不会被裁。
+        .alignSelf(ItemAlign.Center)
     }
     .height('100%')
+    .padding({ left: 16 })
     .alignItems(VerticalAlign.Center)
   }
 

@@ -123,13 +123,16 @@ export struct RecommendPage {
 
   @Builder
   navTitle() {
-    Row() {
+    // 图标 + 标题，并补左内边距与正文左缘对齐（详见 HomePage.navTitle 注释）
+    Row({ space: 6 }) {
+      HIcon({ name: 'star', iconSize: 22, color: this.colors.primary })
       Text('推荐')
         .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
     }
     .height('100%')
+    .padding({ left: 16 })
     .alignItems(VerticalAlign.Center)
   }
 

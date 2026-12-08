@@ -506,13 +506,17 @@ export struct HomePage {
    */
   @Builder
   navTitle() {
-    Row() {
+    // 图标 + 标题：纯文字标题贴在屏幕最左边（真机实测约 7vp），比正文的 16vp
+    // 还靠外，看起来像「顶到头」。补 8vp 内边距让标题块与正文左缘对齐。
+    Row({ space: 6 }) {
+      HIcon({ name: 'home', iconSize: 22, color: this.colors.primary })
       Text('首页')
         .fontSize(HMOS_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
     }
     .height('100%')
+    .padding({ left: 16 })
     .alignItems(VerticalAlign.Center)
   }
 

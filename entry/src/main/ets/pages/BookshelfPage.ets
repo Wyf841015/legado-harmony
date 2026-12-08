@@ -896,7 +896,12 @@ export struct BookshelfPage {
   @Builder
   navTitle() {
     // 上游固定标题「书架」；多选态切到「已选 N 项」
-    Row() {
+    // 图标 + 标题，并补左内边距与正文左缘对齐（详见 HomePage.navTitle 注释）。
+    // 多选态是动态文案、且顶栏已被「取消/全选/分组」占满，不再塞图标。
+    Row({ space: 6 }) {
+      if (!this.vm.isEditMode) {
+        HIcon({ name: 'bookshelf', iconSize: 22, color: this.colors.primary })
+      }
       Text(this.vm.isEditMode ? this.vm.headerTitle() : '书架')
         .fontSize(HMOS_FONT_TITLE_M)
         .fontColor(this.colors.onSurface)
@@ -905,6 +910,7 @@ export struct BookshelfPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .height('100%')
+    .padding({ left: 16 })
     .alignItems(VerticalAlign.Center)
   }
 
