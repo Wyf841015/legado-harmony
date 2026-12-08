@@ -524,7 +524,9 @@ export struct BottomSheet {
             .width('100%')
           }
           .scrollBar(BarState.Auto)
-          .layoutWeight(1)
+          // 不能用 layoutWeight(1)：bindSheet 的内容 Column 没有明确高度，
+          // 权重在无限高容器里会算出 0 → 列表整个不显示。改用明确上限。
+          .constraintSize({ maxHeight: Math.max(160, this.sheetHeight - 110) })
         } else {
           this.optionList()
         }

@@ -1855,7 +1855,7 @@ export class SearchViewModel {
   }
 
   /** 取启用书源的「名称 + URL」轻量列表，供搜索范围弹窗选具体源 */
-  async listEnabledSourceOptions(): Promise<SourceOption[]> {
+  async listEnabledSourceOptions(limit: number = 80): Promise<SourceOption[]> {
     const repo: BookSourceRepository | null = this.sourceRepository;
     if (repo === null) {
       return [];
@@ -1869,7 +1869,7 @@ export class SearchViewModel {
       }
     }
     out.sort((a: SourceOption, b: SourceOption): number => a.name.localeCompare(b.name));
-    return out;
+    return out.length > limit ? out.slice(0, limit) : out;
   }
 
   /* ═══════════ 状态与计数 ═══════════ */

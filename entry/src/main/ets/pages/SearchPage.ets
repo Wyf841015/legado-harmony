@@ -331,8 +331,10 @@ struct SearchPage {
   @State private scopeSourceUrls: string[] = [];
   /** 可选分组（从启用书源的 bookSourceGroup 聚合） */
   @State private groupOptions: string[] = [];
-  /** 可选书源（名称+URL，供范围弹窗筛选） */
+  /** 可选书源（名称+URL，供范围弹窗筛选；第一次点范围时才加载） */
   @State private sourceOptions: SourceOption[] = [];
+  /** 书源选项是否正在加载（防重复触发） */
+  private sourceOptionsLoading: boolean = false;
   /** 范围弹窗选项缓存：书源有几千个，不能每次 build 都重新生成一整份数组 */
   @State private scopeSheetItems: SheetActionItem[] = [];
   /** 范围选择浮层是否展开 */
@@ -506,14 +508,23 @@ struct SearchPage {
       this.groupOptions = [];
       this.rebuildScopeItems();
     });
-    // 可选书源：范围弹窗里既能选分组也能选具体源。取列表是重活（几千条），
-    // 失败就只留分组，不影响默认全搜。
+  }
+
+  /**
+   * 书源选项懒加载：只在用户第一次点「范围」时读一次。
+   * 页面启动时读几千个源会把首屏卡死（实测），所以绝不能放进 aboutToAppear。
+   */
+  private loadSourceOptionsIfNeeded(): void {
+    if (this.sourceOptions.length > 0 || this.sourceOptionsLoading) {
+      return;
+    }
+    this.sourceOptionsLoading = true;
     this.vm.listEnabledSourceOptions().then((options: SourceOption[]): void => {
       this.sourceOptions = options;
+      this.sourceOptionsLoading = false;
       this.rebuildScopeItems();
     }).catch((): void => {
-      this.sourceOptions = [];
-      this.rebuildScopeItems();
+      this.sourceOptionsLoading = false;
     });
   }
 
@@ -567,6 +578,11 @@ struct SearchPage {
     }
     this.showScopeSheet = false;
     ToastHelper.short(`搜索范围：${this.scopeLabel()}`);
+    // 搜索中改范围：立刻按新范围重搜。
+    // vm.search() 内部 runId++，在飞的旧任务自动作废，不会把旧源结果混进来。
+    if (this.vm.isSearching() && this.query.trim().length > 0) {
+      this.doSearch(this.query);
+    }
   }
 
   private handleSubmit(event: SearchQueryEvent): void {
@@ -1186,27 +1202,27 @@ struct SearchPage {
       .width('100%')
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
 
-      // ①-b 搜索范围：分组或书源任一可取就出现（两者都空时确实没范围可选）
-      if (this.groupOptions.length > 0 || this.sourceOptions.length > 0) {
-        Row() {
-          Text('范围')
-            .fontSize(SUBTITLE_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
-          Text(this.scopeLabel())
-            .fontSize(SUBTITLE_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .layoutWeight(1)
-            .textAlign(TextAlign.End)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 2 })
-        .onClick((): void => {
-          this.showScopeSheet = true;
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      // ①-b 搜索范围：始终显示（默认全搜；第一次点开时才懒加载书源列表，
+      // 不能用 sourceOptions.length 做显示条件——没加载时永远为 0，入口出不来）
+      Row() {
+        Text('范围')
+          .fontSize(SUBTITLE_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+        Text(this.scopeLabel())
+          .fontSize(SUBTITLE_FONT_SIZE)
+          .fontColor(this.colors.primary)
+          .layoutWeight(1)
+          .textAlign(TextAlign.End)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 2 })
+      .onClick((): void => {
+        this.loadSourceOptionsIfNeeded();
+        this.showScopeSheet = true;
+      })
+      .hoverEffect(HoverEffect.Highlight)
 
       // ② 未搜索时的历史 / 热词
       if (this.showSuggest()) {
