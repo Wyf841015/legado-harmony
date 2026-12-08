@@ -22,6 +22,14 @@ import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_SUBTITLE_L, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG } from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+function resolveColors(): Md3ColorScheme {
+  const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+  return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
 
 /** 表单行（对应上游 RowUi） */
 class LoginField {
@@ -36,6 +44,7 @@ class LoginField {
 @Entry
 @Component
 struct SourceLoginFormPage {
+  @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
   @State private sourceName: string = '';
   @State private sourceUrl: string = '';
   @State private loginUrl: string = '';
@@ -209,7 +218,7 @@ struct SourceLoginFormPage {
       Row() {
         Text('返回')
           .fontSize(HMOS_FONT_SUBTITLE_M)
-          .fontColor('#3b82f6')
+          .fontColor(this.colors.primary)
           .responseRegion({ x: -8, y: -10, width: 44, height: 44 })
           .onClick((): void => { router.back(); })
         Blank()
@@ -226,10 +235,10 @@ struct SourceLoginFormPage {
         Column() {
           Text(this.parseError)
             .fontSize(HMOS_FONT_BODY_M)
-            .fontColor('#ef4444')
+            .fontColor(this.colors.error)
           Text('该源的自定义登录表单无法解析，请改用网页登录')
             .fontSize(HMOS_FONT_BODY_S)
-            .fontColor('#888888')
+            .fontColor(this.colors.onSurfaceVariant)
             .margin({ top: 6 })
         }
         .width('100%')
@@ -242,7 +251,7 @@ struct SourceLoginFormPage {
                 Column({ space: 6 }) {
                   Text(f.viewName)
                     .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor('#666666')
+                    .fontColor(this.colors.onSurfaceVariant)
                     .width('100%')
                   if (f.type === 'select') {
                     Select(f.chars.map((c: string) => {
@@ -284,7 +293,7 @@ struct SourceLoginFormPage {
             if (this.errorMsg.length > 0) {
               Text(this.errorMsg)
                 .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor('#ef4444')
+                .fontColor(this.colors.error)
                 .width('100%')
             }
 
@@ -303,7 +312,7 @@ struct SourceLoginFormPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#fafafa')
+    .backgroundColor(this.colors.surface)
     .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 

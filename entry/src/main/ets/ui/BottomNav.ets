@@ -131,6 +131,22 @@ export struct BottomNav {
     return this.navInset > 0 ? Math.min(this.navInset, 8) : 6;
   }
 
+  /**
+   * 胶囊底色不透明度：深色主题必须接近不透明。
+   * 原因：backgroundBlurStyle 的 colorMode 跟随 SYSTEM，系统浅色 + 应用深色时
+   * 模糊层会糊出浅底；0.62 的深灰压不住，浅灰 onSurfaceVariant 落在中灰底上
+   * 对比度只有 ~2:1，菜单文字直接看不清。深色下提到 0.94 后模糊只占 6%，
+   * 文字对比度回到 ~7:1；浅色保留 0.62 的玻璃质感。
+   */
+  private navBackgroundAlpha(): number {
+    const c: number = this.colors.surfaceContainer;
+    const r: number = (c >>> 16) & 0xFF;
+    const g: number = (c >>> 8) & 0xFF;
+    const b: number = c & 0xFF;
+    const brightness: number = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return brightness < 0.3 ? 0.94 : 0.62;
+  }
+
   build() {
     // 悬浮胶囊形态：整条不再贴边通栏，而是浮在内容之上 ——
     // 左右各留 16vp、离手势条 12vp、满圆角，内容从下面透上来（毛玻璃负责柔化）。
@@ -153,7 +169,7 @@ export struct BottomNav {
     .clip(true)
     // 底色半透明（配合下面那层背景模糊做玻璃）。
     // 不透明底会把模糊/材质整个盖住 —— 真机上就是「一块实色贴纸」，这坑踩过。
-    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer, 0.62))
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer, this.navBackgroundAlpha()))
     // ⚠ 这里**不能**用 .systemMaterial()：
     //   沉浸光感（液态玻璃）只对 Slider/Toggle/Select、弹窗类接口（Toast/Popup/
     //   半模态/菜单）以及「Navigation 标题栏 / barPosition=BarPosition.End 的
@@ -174,7 +190,7 @@ export struct BottomNav {
       : { bottom: HMOS_NAV_FLOAT_BOTTOM_GAP + this.barHeight() })
     // 阴影 + 极细描边一起用：白底上单靠阴影几乎看不出来（7% 透明度在浅灰胶囊上完全糊掉），
     // 一道 1vp 的 6% 描边能把轮廓立起来，阴影负责「浮起」的错觉
-    .border({ width: 1, color: '#1A000000' })
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.12) })
     .shadow({ radius: 24, color: '#26000000', offsetX: 0, offsetY: 8 })
   }
 

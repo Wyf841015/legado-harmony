@@ -26,7 +26,7 @@
     },
     {
       "name": "text3",
-      "value": "#66000000"
+      "value": "#99000000"
     },
     {
       "name": "border",
@@ -78,11 +78,11 @@
     },
     {
       "name": "font_tertiary",
-      "value": "#66000000"
+      "value": "#99000000"
     },
     {
       "name": "font_fourth",
-      "value": "#33000000"
+      "value": "#8C000000"
     },
     {
       "name": "font_emphasize",
