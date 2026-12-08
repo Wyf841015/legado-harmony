@@ -391,21 +391,24 @@ struct SearchPage {
   /**
    * pushUrl 进书籍详情时搜索页只是 hide（不会走 aboutToDisappear），
    * 几千源的搜索会和详情页的详情/目录/封面请求叠加，真机上大概率 OOM 闪退。
-   * 这里主动停掉搜索；回来后提示用户重新点搜索。
+   * 这里暂停搜索（保留队列和已完成结果），返回后自动继续。
    */
   onPageHide(): void {
-    if (this.vm.isSearching()) {
-      this.vm.cancel();
-      this.syncResults();
+    if (this.vm.isSearching() && !this.vm.isPaused()) {
+      // 暂停而非取消：队列和已完成结果保留，返回后继续跑
+      this.vm.pause();
       this.pausedByNavigation = true;
-      console.info('[SearchPage] 离开页面，搜索已暂停');
+      console.info('[SearchPage] 离开页面，搜索已暂停（可恢复）');
     }
   }
 
   onPageShow(): void {
     if (this.pausedByNavigation) {
       this.pausedByNavigation = false;
-      ToastHelper.short('搜索已暂停，点搜索可继续');
+      if (this.vm.isPaused()) {
+        this.vm.resume();
+        ToastHelper.short('继续搜索');
+      }
     }
   }
 

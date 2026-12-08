@@ -312,13 +312,19 @@ class ScoredResultCell {
 class SearchWorkQueue {
   private sources: BookSource[];
   private cursor: number = 0;
+  /** 暂停时已取出但请求被取消的源，恢复后优先重跑 */
+  private returned: BookSource[] = [];
 
   constructor(sources: BookSource[]) {
     this.sources = sources;
   }
 
-  /** 取下一个源；取完返回 null */
+  /** 取下一个源；取完返回 null。暂停退回的源优先取，保证不漏源 */
   take(): BookSource | null {
+    if (this.returned.length > 0) {
+      const back: BookSource | undefined = this.returned.pop();
+      return back !== undefined ? back : null;
+    }
     if (this.cursor >= this.sources.length) {
       return null;
     }
@@ -327,9 +333,14 @@ class SearchWorkQueue {
     return source;
   }
 
-  /** 剩余未取数量（取消时写日志用） */
+  /** 暂停时把在飞源退回队列 */
+  requeue(source: BookSource): void {
+    this.returned.push(source);
+  }
+
+  /** 剩余未跑数量（取消时写日志用） */
   remaining(): number {
-    const left: number = this.sources.length - this.cursor;
+    const left: number = this.sources.length - this.cursor + this.returned.length;
     return left > 0 ? left : 0;
   }
 }
@@ -941,6 +952,11 @@ export class SearchViewModel {
   private failedNames: Set<string> = new Set<string>();
   /** 上次 UI 提交时刻，配合 UI_FLUSH_MIN_INTERVAL_MS 做双阈值节流 */
   private lastUiFlushAt: number = 0;
+  /** 暂停（进详情页）时保留队列与已完成结果，返回后继续 */
+  private paused: boolean = false;
+  private workQueue: SearchWorkQueue | null = null;
+  private activeRunId: number = -1;
+  private activeWord: string = '';
   private jsBridge: JsBridgeLike | null = null;
   private keywordStore: SearchKeywordStore = new MemorySearchKeywordStore();
   private listener: SearchListener | null = null;
@@ -1286,6 +1302,9 @@ export class SearchViewModel {
     // 仍挂在 VM 上逐个空转，页面退出也释放不了。改成 worker 后常驻 Promise 只有
     // N 个，取消时 worker 直接退出循环、剩余队列原地丢弃。
     const queue: SearchWorkQueue = new SearchWorkQueue(runnable);
+    this.workQueue = queue;
+    this.activeRunId = runId;
+    this.activeWord = word;
     const workerCount: number = Math.min(this.concurrency, runnable.length);
     const workers: Promise<void>[] = [];
     for (let w = 0; w < workerCount; w++) {
@@ -1293,10 +1312,21 @@ export class SearchViewModel {
     }
     await Promise.all(workers);
 
-    // ⑤ 收尾
-    if (this.isStale(runId)) {
+    // 暂停中（用户进详情页）workers 只是暂时退出，队列还在；
+    // 这里不能收尾，等 resume() 跑完剩余源后再收尾。
+    if (this.paused) {
       return this.lastSummary;
     }
+    return await this.finishSearch(runId, word, workerCount);
+  }
+
+  /** 搜索收尾：暂停恢复后也走这里，保证统计/汇总/历史一致 */
+  private async finishSearch(runId: number, word: string, workerCount: number): Promise<SearchSummary> {
+    if (this.isStale(runId) || this.paused) {
+      return this.lastSummary;
+    }
+    this.workQueue = null;
+    this.activeRunId = -1;
     this.elapsedMs = Date.now() - this.searchStartedAt;
     this.peakConcurrency = workerCount;
     this.runningSources = 0;
@@ -1313,7 +1343,7 @@ export class SearchViewModel {
   /** worker 循环：串行取源，直到队列空 / 取消 / 被新一轮接管 */
   private async searchWorker(queue: SearchWorkQueue, runId: number): Promise<void> {
     while (true) {
-      if (this.isStale(runId) || this.cancelRequested) {
+      if (this.isStale(runId) || this.cancelRequested || this.paused) {
         return;
       }
       const source: BookSource | null = queue.take();
@@ -1325,6 +1355,60 @@ export class SearchViewModel {
   }
 
   /**
+   * 暂停：保留队列与已完成结果，只取消在飞请求。
+   * 与 cancel() 的区别是 PENDING/RUNNING 源不写「已取消」终态，返回后可继续。
+   */
+  pause(): void {
+    if (this.state !== SearchState.SEARCHING || this.paused) {
+      return;
+    }
+    this.paused = true;
+    for (let i = 0; i < this.activeTokens.length; i++) {
+      this.activeTokens[i].cancel();
+    }
+    this.activeTokens = [];
+    for (let i = 0; i < this.sources.length; i++) {
+      const row: SearchSourceRow = this.sources[i];
+      if (row.status === SearchSourceStatus.RUNNING) {
+        row.status = SearchSourceStatus.PENDING;
+        row.error = '';
+      }
+    }
+    this.flushUiArrays();
+    console.info('[Search] 已暂停，队列与已完成结果保留');
+  }
+
+  /** 恢复：从保留的队列继续跑剩余源，完成后统一收尾 */
+  resume(): void {
+    if (!this.paused) {
+      return;
+    }
+    this.paused = false;
+    const queue: SearchWorkQueue | null = this.workQueue;
+    const runId: number = this.activeRunId;
+    const word: string = this.activeWord;
+    if (queue === null) {
+      return;
+    }
+    const workerCount: number = Math.min(this.concurrency, queue.remaining());
+    const workers: Promise<void>[] = [];
+    for (let w = 0; w < workerCount; w++) {
+      workers.push(this.searchWorker(queue, runId));
+    }
+    Promise.all(workers).then((): void => {
+      this.finishSearch(runId, word, workerCount);
+    }).catch((raw: ESObject): void => {
+      console.warn('[Search] 恢复搜索失败: ' + `${raw}`);
+    });
+    console.info('[Search] 已恢复，剩余 ' + queue.remaining() + ' 源');
+  }
+
+  /** 当前是否处于暂停态 */
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
    * 取消：置标志 + destroy 在飞请求 + 丢弃未启动的队列。
    * 不抛异常；已返回的结果保留，RUNNING 的源由 runOneSource 自己结算为「已取消」。
    */
@@ -1332,6 +1416,8 @@ export class SearchViewModel {
     if (this.state !== SearchState.SEARCHING) {
       return;
     }
+    this.paused = false;
+    this.workQueue = null;
     this.cancelRequested = true;
     // 立刻销毁在飞请求，不等 connect 10s / read 20s 自然超时
     for (let i = 0; i < this.activeTokens.length; i++) {
@@ -1384,6 +1470,16 @@ export class SearchViewModel {
     if (this.isStale(runId)) {
       return;
     }
+    if (this.paused) {
+      // 暂停时这个源已从队列取出但请求被取消，退回队列等 resume 重跑，
+      // 不写终态、不 settle，已完成的结果全部保留
+      if (this.workQueue !== null) {
+        this.workQueue.requeue(source);
+      }
+      row.status = SearchSourceStatus.PENDING;
+      row.error = '';
+      return;
+    }
     if (this.cancelRequested) {
       row.status = SearchSourceStatus.SKIPPED;
       row.error = '已取消';
@@ -1415,6 +1511,15 @@ export class SearchViewModel {
 
     if (this.isStale(runId)) {
       // 新一轮搜索已接管：本轮结果不再写入（避免串台）
+      return;
+    }
+    if (this.paused) {
+      // 请求是在等待期间被暂停的：结果丢弃、源退回队列，不记失败
+      if (this.workQueue !== null) {
+        this.workQueue.requeue(source);
+      }
+      row.status = SearchSourceStatus.PENDING;
+      row.error = '';
       return;
     }
     if (this.cancelRequested) {
@@ -1891,6 +1996,10 @@ export class SearchViewModel {
     this.activeTokens = [];
     this.resultLimitLogged = false;
     this.cancelRequested = false;
+    this.paused = false;
+    this.workQueue = null;
+    this.activeRunId = -1;
+    this.activeWord = '';
     this.keyword = word;
     this.errorText = '';
     this.state = SearchState.IDLE;
