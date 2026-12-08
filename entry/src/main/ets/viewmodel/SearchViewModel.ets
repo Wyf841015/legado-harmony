@@ -80,7 +80,7 @@ export const SEARCH_READ_TIMEOUT: number = 20000;
  * 去重后结果上限。超出后仍继续跑完所有源（进度/统计不变），但不再新增展示行 ——
  * 4000 源全扫时结果数组无限增长，叠加快照与排序会持续吃内存。
  */
-export const SEARCH_MAX_RESULTS: number = 5000;
+export const SEARCH_MAX_RESULTS: number = 3000;
 
 /**
  * 启动阶段的 UI 让路间隔：每处理这么多行就让出一次事件循环。
@@ -106,7 +106,7 @@ export interface SourceOption {
 }
 
 /** 并发上限：再高对站点不礼貌，也没有收益（瓶颈在站点响应） */
-export const SEARCH_MAX_CONCURRENCY: number = 32;
+export const SEARCH_MAX_CONCURRENCY: number = 16;
 /** 搜索历史最多保留条数 */
 export const SEARCH_HISTORY_MAX: number = 20;
 /** 热词最多展示条数 */
@@ -922,7 +922,9 @@ export class SearchViewModel {
    * 与在线体检的 ONLINE_LINE_FLUSH_EVERY 同款做法：攒够一批再提交，收尾强制 flush。
    * listener 的逐源快照仍然每源一次，逐步返回的语义与单测契约不变。
    */
-  static readonly UI_FLUSH_EVERY: number = 12;
+  static readonly UI_FLUSH_EVERY: number = 60;
+  /** 两次 UI 提交的最小间隔(ms)：并发源密集完成时，仅按数量节流仍可能每 100ms 重建一次 5000 行列表 */
+  static readonly UI_FLUSH_MIN_INTERVAL_MS: number = 400;
 
   /* ── 注入的依赖 ── */
 
@@ -935,6 +937,10 @@ export class SearchViewModel {
   private activeTokens: RequestCancellation[] = [];
   /** 结果达到上限只记一次日志，避免每源刷屏 */
   private resultLimitLogged: boolean = false;
+  /** 失败源名去重索引：原先 failedSources.indexOf 在几千失败源时退化成 O(n²) */
+  private failedNames: Set<string> = new Set<string>();
+  /** 上次 UI 提交时刻，配合 UI_FLUSH_MIN_INTERVAL_MS 做双阈值节流 */
+  private lastUiFlushAt: number = 0;
   private jsBridge: JsBridgeLike | null = null;
   private keywordStore: SearchKeywordStore = new MemorySearchKeywordStore();
   private listener: SearchListener | null = null;
@@ -1895,6 +1901,7 @@ export class SearchViewModel {
     this.failedCount = 0;
     this.emptyCount = 0;
     this.failedSources = [];
+    this.failedNames.clear();
     this.results = [];
     this.sources = [];
     this.elapsedMs = 0;
@@ -1922,11 +1929,9 @@ export class SearchViewModel {
     if (elapsed > 0) {
       row.elapsedMs = elapsed;
     }
-    if (row.status === SearchSourceStatus.FAILED && row.error.length > 0) {
-      // 失败源名进 failedSources（错误隔离的可见证据）
-      if (this.failedSources.indexOf(row.name) < 0) {
-        this.failedSources.push(row.name);
-      }
+    if (row.status === SearchSourceStatus.FAILED && row.name.length > 0 && !this.failedNames.has(row.name)) {
+      this.failedNames.add(row.name);
+      this.failedSources.push(row.name);
     }
     // finished 每源增量更新（O(1)）：快照 snapshot.finished 每源要精确，
     // 而 recount() 全表 O(n) 在取消时几千源密集结算会退化成 O(n²) CPU 热点。
@@ -1936,8 +1941,16 @@ export class SearchViewModel {
     // 会卡死主线程。攒够 UI_FLUSH_EVERY 个源才对账 + 提交一次；收尾/取消强制 flush。
     this.sinceUiFlush = this.sinceUiFlush + 1;
     if (this.sinceUiFlush >= SearchViewModel.UI_FLUSH_EVERY) {
-      this.recount();
-      this.flushUiArrays();
+      const now: number = Date.now();
+      // 数量 + 时间双阈值：并发源密集结算时，仅靠数量节流仍可能每几十毫秒
+      // 重建一次 5000 行列表，主线程被连续占用会被系统判 THREAD_BLOCK 杀掉。
+      // 不足最小间隔就继续攒，攒到 3 倍仍强制提交（避免进度长时间不更新）。
+      if (now - this.lastUiFlushAt >= SearchViewModel.UI_FLUSH_MIN_INTERVAL_MS ||
+        this.sinceUiFlush >= SearchViewModel.UI_FLUSH_EVERY * 3) {
+        this.recount();
+        this.flushUiArrays();
+        this.lastUiFlushAt = now;
+      }
     }
     if (this.listener !== null) {
       this.listener.onSourceSettled(row);
@@ -1954,6 +1967,7 @@ export class SearchViewModel {
     let failed: number = 0;
     let empty: number = 0;
     const failedNames: string[] = [];
+    this.failedNames.clear();
     for (let i = 0; i < this.sources.length; i++) {
       const row: SearchSourceRow = this.sources[i];
       if (row.status === SearchSourceStatus.RUNNING) {
@@ -1967,7 +1981,8 @@ export class SearchViewModel {
         success = success + 1;
       } else if (row.status === SearchSourceStatus.FAILED) {
         failed = failed + 1;
-        if (row.name.length > 0 && failedNames.indexOf(row.name) < 0) {
+        if (row.name.length > 0 && !this.failedNames.has(row.name)) {
+          this.failedNames.add(row.name);
           failedNames.push(row.name);
         }
       } else if (row.status === SearchSourceStatus.EMPTY) {

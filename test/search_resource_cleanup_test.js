@@ -10,7 +10,7 @@
  *   4. 结果数组无上限 + 排序每批重建。
  *
  * 修法：N 个 worker 循环取源（常驻 Promise 只有 N 个）、取消令牌贯穿到
- * HttpClient.perform、搜索专用短超时、结果上限 5000，并让取消时未开跑的源
+ * HttpClient.perform、搜索专用短超时、结果上限 3000，并让取消时未开跑的源
  * 落「已取消」终态。本测试锁住这些结构，防止后续改回旧写法。
  */
 'use strict';
@@ -76,7 +76,7 @@ function ok(cond, name, extra) {
   ok(vmSrc.indexOf('SEARCH_READ_TIMEOUT: number = 20000') >= 0, '搜索读超时收紧到 20s');
   ok(vmSrc.indexOf('SEARCH_CONNECT_TIMEOUT: number = 10000') >= 0, '搜索连接超时收紧到 10s');
   ok(vmSrc.indexOf('readTimeout: SEARCH_READ_TIMEOUT') >= 0, '搜索超时传给 AnalyzeUrlParams');
-  ok(vmSrc.indexOf('SEARCH_MAX_RESULTS: number = 5000') >= 0, '结果上限常量存在');
+  ok(vmSrc.indexOf('SEARCH_MAX_RESULTS: number = 3000') >= 0, '结果上限常量存在（下调到 3000 留内存余量）');
   ok(vmSrc.indexOf('this.results.length >= SEARCH_MAX_RESULTS') >= 0, 'mergeBooks 遵守上限');
 }
 

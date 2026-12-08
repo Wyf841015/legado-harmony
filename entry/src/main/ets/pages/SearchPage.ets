@@ -284,7 +284,9 @@ class PageSearchListener implements SearchListener {
   }
 
   onSourceSettled(row: SearchSourceRow): void {
-    console.info(`[SearchPage] ${row.name} ${row.statusText()} ${row.detailText()}`);
+    // 全扫几千源时这里每秒会调几十次；console.info 在真机上是同步落盘，
+    // 曾经是主线程卡顿热点。需要排查时再临时打开。
+    // console.info(`[SearchPage] ${row.name} ${row.statusText()} ${row.detailText()}`);
   }
 
   onResultsChanged(snapshot: SearchSnapshot): void {
@@ -343,6 +345,8 @@ struct SearchPage {
   @State private showScopeSheet: boolean = false;
   /** 结果列表数据源（LazyForEach 用；不由 @State 驱动，靠 onDataReloaded 通知） */
   private resultSource: SearchResultDataSource = new SearchResultDataSource();
+  /** 因跳转详情页而暂停了搜索（回来后提示） */
+  private pausedByNavigation: boolean = false;
 
   /* ═══════════ 生命周期 ═══════════ */
 
@@ -382,6 +386,27 @@ struct SearchPage {
     // 离开页面就停手：取消只置标志位，不抛异常
     this.vm.cancel();
     this.vm.setListener(null);
+  }
+
+  /**
+   * pushUrl 进书籍详情时搜索页只是 hide（不会走 aboutToDisappear），
+   * 几千源的搜索会和详情页的详情/目录/封面请求叠加，真机上大概率 OOM 闪退。
+   * 这里主动停掉搜索；回来后提示用户重新点搜索。
+   */
+  onPageHide(): void {
+    if (this.vm.isSearching()) {
+      this.vm.cancel();
+      this.syncResults();
+      this.pausedByNavigation = true;
+      console.info('[SearchPage] 离开页面，搜索已暂停');
+    }
+  }
+
+  onPageShow(): void {
+    if (this.pausedByNavigation) {
+      this.pausedByNavigation = false;
+      ToastHelper.short('搜索已暂停，点搜索可继续');
+    }
   }
 
   /* ═══════════ 非 build 逻辑（取色 + 派生判定 + 事件转发） ═══════════ */

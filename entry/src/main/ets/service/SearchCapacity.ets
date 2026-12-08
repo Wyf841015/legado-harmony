@@ -17,10 +17,11 @@
  *   探测不到        → 6 并发（沿用历史默认值）
  *
  * 再按设备类型修正：2in1/PC +4，平板 +2，车机/电视封顶 6，手表封顶 3，
- * 最后夹到 [3, 24]。
+ * 最后夹到 [3, 16]（上限从 24 下调，全扫几千源时要给详情页留内存余量）。
  *
  * 为什么上限不是更高：并发瓶颈在书源站点的响应，不在本机；开太大只会让
- * 上千个慢源把内存和 socket 占满（在线体检那次 OOM 的教训），反而拖死整机。
+ * 上千个慢源把内存和 socket 占满（全扫几千源时闪退的教训），尤其点进
+ * 详情页会和详情页的详情/目录/封面请求叠加。
  */
 
 import { deviceInfo } from '@kit.BasicServicesKit';
@@ -29,7 +30,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 export const SEARCH_CONCURRENCY_MIN: number = 3;
 
 /** 搜索并发上限：与 ViewModel 的 SEARCH_MAX_CONCURRENCY 保持一致 */
-export const SEARCH_CONCURRENCY_MAX: number = 24;
+export const SEARCH_CONCURRENCY_MAX: number = 16;
 
 /** 探测不到性能等级时的并发（历史默认值） */
 export const SEARCH_CONCURRENCY_FALLBACK: number = 6;
