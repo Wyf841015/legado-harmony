@@ -1,3 +1,4 @@
+import { ThemeTokens } from '../theme/ThemeTokens';
 /**
  * 崩溃报告页（上游 ui/about/CrashReportScreen.kt）。
  *
@@ -110,7 +111,7 @@ struct CrashReportPage {
       primaryButton: { value: '取消', action: (): void => {} },
       secondaryButton: {
         value: '删除',
-        fontColor: Color.Red,
+        fontColor: ThemeTokens.current().error,
         action: (): void => {
           this.doDelete(fileName);
         }
@@ -137,7 +138,7 @@ struct CrashReportPage {
       primaryButton: { value: '取消', action: (): void => {} },
       secondaryButton: {
         value: '清空',
-        fontColor: Color.Red,
+        fontColor: ThemeTokens.current().error,
         action: (): void => {
           this.doClearAll();
         }

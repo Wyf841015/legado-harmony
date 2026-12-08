@@ -40,7 +40,7 @@ import { TtsEngineStore } from '../playback/TtsEngineStore';
 import { TtsEngine } from '../readaloud/TtsEngine';
 import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
-import { Md3ColorScheme } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { FileUtils } from '../utils/FileUtils';
 import { CookieStore } from '../net/CookieStore';
 import { SyncHttp, SyncHttpResult } from '../utils/SyncHttp';
@@ -377,8 +377,8 @@ export default class EntryAbility extends UIAbility {
    * 浅色取雪域灰 #F1F3F5（HarmonyOS 背景基色），深色取纯黑（规范：深色下一级/二级背景都是黑）。
    */
   private static applySystemBar(win: window.Window, dark: boolean): void {
-    const bg: string = dark ? '#000000' : '#F1F3F5';
-    const fg: string = dark ? '#FFFFFF' : '#000000';
+    const bg: string = Md3ColorScheme.toRgbHex(ThemeTokens.forDark(dark).background);
+    const fg: string = Md3ColorScheme.toRgbHex(ThemeTokens.forDark(dark).onBackground);
     win.setWindowSystemBarProperties({
       statusBarColor: bg,
       navigationBarColor: bg,

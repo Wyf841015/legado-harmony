@@ -170,6 +170,7 @@ export struct PageCurlOverlay {
     ctx.drawImage(pm, 0, 0, w, h);
     ctx.globalCompositeOperation = 'destination-out';
     tracePeeledPath(ctx, frame);
+    // destination-out 合成只取 alpha，颜色值本身无关；固定黑避免误认为主题色硬编码。
     ctx.fillStyle = '#000000';
     ctx.fill();
     ctx.restore();

@@ -393,7 +393,7 @@ export struct HomePage {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor(this.colors.scrim)
         .onClick((): void => {
           this.showLayoutSheet = false;
         })

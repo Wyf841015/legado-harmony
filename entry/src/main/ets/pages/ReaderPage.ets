@@ -28,7 +28,7 @@ import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
-import { Md3ColorScheme } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
@@ -3417,7 +3417,7 @@ export struct ReaderPage {
     .backgroundColor(this.vm.accentColor())
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
-    .shadow({ radius: 8, color: '#33000000' })
+    .shadow({ radius: 8, color: Md3ColorScheme.withAlpha(ThemeTokens.current().scrim, 0.5) })
     .position({ x: this.fabX(), y: this.fabY() })
     .onClick((): void => {
       // 拖完松手会补发一次 click，不拦的话「拖到新位置」会顺手把控制条开关一次
@@ -3521,7 +3521,7 @@ export struct ReaderPage {
         HIcon({ name: 'drag_handle', iconSize: 16, color: Md3ColorScheme.withAlpha(this.vm.secondaryColor(), 0.7) })
         Text(this.aloudError.length > 0 ? this.aloudError : this.aloudStatusText())
           .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.aloudError.length > 0 ? '#E84026' : this.vm.secondaryColor())
+          .fontColor(this.aloudError.length > 0 ? ThemeTokens.current().error : this.vm.secondaryColor())
           .layoutWeight(1)
           .maxLines(this.aloudBarCollapsed ? 1 : 2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -3693,7 +3693,7 @@ export struct ReaderPage {
             .onClick((): void => { this.startSleepAtChapterEnd(); }).hoverEffect(HoverEffect.Highlight)
           if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
             Text('取消')
-              .fontSize(HMOS_FONT_BODY_S).fontColor('#E84026').layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
+              .fontSize(HMOS_FONT_BODY_S).fontColor(ThemeTokens.current().error).layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
               .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
               .onClick((): void => {
                 this.cancelSleepTimer();
@@ -6398,6 +6398,7 @@ export struct ReaderPage {
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+        // 阅读器翻页画布固定黑底（绘图容器，不跟随应用主题）。
         .backgroundColor(Color.Black)
         .opacity(0.92)
       }

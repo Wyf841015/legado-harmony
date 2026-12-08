@@ -1,3 +1,4 @@
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 /**
  * 段评气泡服务（对应气泡设置 `bubble.package` / `bubble.forceSoftware`）。
  *
@@ -28,8 +29,8 @@ export interface BubbleStyle {
 }
 
 export const DEFAULT_BUBBLE_STYLE: BubbleStyle = {
-  color: '#FF6750A4',
-  textColor: '#FFFFFFFF',
+  color: Md3ColorScheme.toRgbHex(ThemeTokens.current().primary),
+  textColor: Md3ColorScheme.toRgbHex(ThemeTokens.current().onPrimary),
   alpha: 0.85
 };
 

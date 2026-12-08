@@ -71,12 +71,14 @@ export struct PerfOverlay {
       Column() {
         Text(`FPS≈${this.fps}  刷新率 ${this.refreshRate > 0 ? this.refreshRate : '?'}`)
           .fontSize(HMOS_FONT_CAPTION_M)
+          // 调试浮层：任何主题下都固定黑底白字，保证数据可读，故不接主题 token。
           .fontColor('#FFFFFF')
         Text(`运行 ${this.elapsedSec}s`)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor('#FFFFFF')
       }
       .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      // 同上：调试浮层固定半透明黑底。
       .backgroundColor('#99000000')
       .borderRadius(HMOS_RADIUS_TAG)
       .hitTestBehavior(HitTestMode.Transparent)

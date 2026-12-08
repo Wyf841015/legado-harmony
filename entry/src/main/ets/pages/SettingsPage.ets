@@ -1322,7 +1322,7 @@ struct SettingsPage {
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: {
         value: '恢复',
-        fontColor: Color.Red,
+        fontColor: ThemeTokens.current().error,
         action: () => { this.confirmReset(); }
       }
     });

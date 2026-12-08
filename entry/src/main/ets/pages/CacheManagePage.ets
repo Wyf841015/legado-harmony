@@ -25,7 +25,7 @@ import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
   MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, ThemeTokens } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
@@ -100,7 +100,7 @@ struct CacheManagePage {
       primaryButton: { value: '取消', action: (): void => {} },
       secondaryButton: {
         value: '清理',
-        fontColor: Color.Red,
+        fontColor: ThemeTokens.current().error,
         action: (): void => {
           this.deleteSelectedOrphans();
         }
@@ -524,7 +524,7 @@ struct CacheManagePage {
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: {
         value: '清理',
-        fontColor: Color.Red,
+        fontColor: ThemeTokens.current().error,
         action: () => { this.doClearAll(); }
       }
     });

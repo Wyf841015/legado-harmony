@@ -191,7 +191,7 @@ export struct BottomNav {
     // 阴影 + 极细描边一起用：白底上单靠阴影几乎看不出来（7% 透明度在浅灰胶囊上完全糊掉），
     // 一道 1vp 的 6% 描边能把轮廓立起来，阴影负责「浮起」的错觉
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.12) })
-    .shadow({ radius: 24, color: '#26000000', offsetX: 0, offsetY: 8 })
+    .shadow({ radius: 24, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.15), offsetX: 0, offsetY: 8 })
   }
 
   @Builder

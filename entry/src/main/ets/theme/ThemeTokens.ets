@@ -529,6 +529,34 @@ export class ThemeTokens {
     return darkTheme ? ThemeTokensDark.get() : ThemeTokensLight.get();
   }
 
+  /**
+   * 当前生效色板（从 AppStorage 读，供非 UI 组件 / 静态工具方法使用）。
+   * 页面组件优先用 @StorageLink('appColorScheme') 的 this.colors；
+   * 服务层、static 方法、AlertDialog 配置对象等拿不到 this 的地方用这里。
+   */
+  static current(): Md3ColorScheme {
+    const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>('appColorScheme');
+    return cached !== undefined ? cached : ThemeTokens.forDark(false);
+  }
+
+  /**
+   * 评分星色（暖金）——主题 token 集中定义，改配色只改这里。
+   * 不塞进 Md3Colors：那会要求 10 套预设 + 自定义主题全部补字段，兼容性风险大。
+   */
+  static ratingColor(darkTheme: boolean): number {
+    return darkTheme ? 0xFFFFC44D : 0xFFE8A33D;
+  }
+
+  /** 按色板背景亮度自动选评分星色（页面组件用这个，不必自己判断深浅） */
+  static ratingColorOf(colors: Md3ColorScheme): number {
+    const bg: number = colors.background;
+    const r: number = (bg >>> 16) & 0xFF;
+    const g: number = (bg >>> 8) & 0xFF;
+    const b: number = bg & 0xFF;
+    const brightness: number = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return ThemeTokens.ratingColor(brightness < 0.3);
+  }
+
   /** 深色下按 AMOLED 设置压黑 */
   static forAmoled(darkTheme: boolean, isAmoled: boolean): Md3ColorScheme {
     return ThemeTokens.forDark(darkTheme).applyAmoled(darkTheme, isAmoled);

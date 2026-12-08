@@ -17,7 +17,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { DownloadViewModel, sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, ThemeTokens } from '../theme/ThemeTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
@@ -246,7 +246,7 @@ struct DownloadPage {
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: {
         value: '取消下载',
-        fontColor: Color.Red,
+        fontColor: ThemeTokens.current().error,
         action: () => {
           this.vm.cancel();
           ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '已取消');

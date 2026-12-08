@@ -434,6 +434,7 @@ struct VideoPlayPage {
               .controls(true)
               .autoPlay(false)
               .objectFit(ImageFit.Contain)
+              // 视频画面容器固定黑底（媒体内容区不跟随应用主题）。
               .backgroundColor(Color.Black)
               .borderRadius(HMOS_RADIUS_CARD)
               .onPrepared((event: PreparedInfo): void => {

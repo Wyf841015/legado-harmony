@@ -1,3 +1,4 @@
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 /**
  * 订阅文章阅读页。
  *
@@ -19,7 +20,6 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
   HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { RssArticleDao } from '../data/dao/RssArticleDao';
@@ -138,19 +138,23 @@ struct RssReadPage {
    * 这里同样以 UTF-8 载入，并注入自适应深浅色的排版样式。
    */
   private static wrapHtml(fragment: string): string {
+    // 样式色全部取自当前生效主题色板（不再写死浅/深两套 CSS，
+    // 也不再依赖 prefers-color-scheme —— WebView 不跟随应用主题）。
+    const c: Md3ColorScheme = ThemeTokens.current();
+    const fg: string = Md3ColorScheme.toRgbHex(c.onSurface);
+    const bg: string = Md3ColorScheme.toRgbHex(c.surface);
+    const link: string = Md3ColorScheme.toRgbHex(c.primary);
+    const blockBg: string = Md3ColorScheme.toHex(Md3ColorScheme.withAlpha(c.onSurface, 0.05));
+    const border: string = Md3ColorScheme.toHex(Md3ColorScheme.withAlpha(c.outlineVariant, 0.5));
     const css: string = 'body{margin:0;padding:16px 16px 32px;font-size:17px;line-height:1.8;'
       + 'font-family:system-ui,-apple-system,"HarmonyOS Sans",sans-serif;'
-      + 'color:#2B2A28;background:#F8F5EF;word-wrap:break-word;overflow-wrap:break-word}'
+      + 'color:' + fg + ';background:' + bg + ';word-wrap:break-word;overflow-wrap:break-word}'
       + 'img,video,iframe{max-width:100%;height:auto}'
-      + 'a{color:#B25534;text-decoration:none}'
-      + 'pre{overflow-x:auto;padding:8px;border-radius:8px;background:rgba(0,0,0,0.05)}'
+      + 'a{color:' + link + ';text-decoration:none}'
+      + 'pre{overflow-x:auto;padding:8px;border-radius:8px;background:' + blockBg + '}'
       + 'table{width:100%;border-collapse:collapse}'
-      + 'td,th{border:1px solid rgba(0,0,0,0.12);padding:4px 8px}'
-      + '@media (prefers-color-scheme: dark){'
-      + 'body{color:#C9C7C2;background:#141416}'
-      + 'a{color:#E8A184}'
-      + 'td,th{border-color:rgba(255,255,255,0.16)}'
-      + 'pre{background:rgba(255,255,255,0.08)}}';
+      + 'td,th{border:1px solid ' + border + ';padding:4px 8px}';
+
     return '<!DOCTYPE html><html><head><meta charset="utf-8">'
       + '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3">'
       + '<style>' + css + '</style></head><body>' + fragment + '</body></html>';

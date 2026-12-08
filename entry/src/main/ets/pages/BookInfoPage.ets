@@ -1072,7 +1072,7 @@ export struct BookInfoPage {
           .fontSize(20)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.vm.doubanMeta !== null && this.vm.doubanMeta.rating > 0
-            ? '#E8A33D' : this.tertiaryColor())
+            ? Md3ColorScheme.toRgbHex(ThemeTokens.ratingColorOf(this.colors)) : this.tertiaryColor())
         if (this.vm.doubanMeta !== null && this.vm.doubanMeta.rating > 0) {
           Text(`(${this.vm.doubanMeta.ratingCount} 人评价)`)
             .fontSize(SMALL_FONT_SIZE)

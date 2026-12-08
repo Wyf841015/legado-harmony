@@ -1953,7 +1953,7 @@ export struct BookshelfPage {
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
-    .backgroundColor('#66000000')
+    .backgroundColor(this.colors.scrim)
     .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
   }
 
