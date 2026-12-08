@@ -533,17 +533,6 @@ struct SettingsPage {
       .onClick((): void => {
         router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
       })
-
-      Text(`主题：${this.vm.colorSchemeDisplayName()}`)
-        .fontSize(META_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-        .borderRadius(MD3_RADIUS_FULL)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.secondaryContainer, 0.6))
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/CustomThemePage' }).catch(() => {});
-        })
-        .hoverEffect(HoverEffect.Highlight)
     }
     .padding({ right: 8 })
   }

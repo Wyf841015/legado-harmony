@@ -23,7 +23,7 @@ import { AppPrefs } from '../utils/AppPrefs';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { MD3_RADIUS_FULL, Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import {
   loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme
 } from '../viewmodel/CustomThemeViewModel';
@@ -814,11 +814,20 @@ struct CustomThemePage {
   @Builder
   presetSection() {
     Column() {
-      Text('预设配色')
-        .fontSize(HMOS_FONT_TITLE_S)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors.onSurface)
-        .width('100%')
+      Row() {
+        Text('预设配色')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Text(`当前：${this.themeVm.colorSchemeDisplayName()}`)
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurfaceVariant)
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          .borderRadius(MD3_RADIUS_FULL)
+          .backgroundColor(this.colors.secondaryContainer)
+      }
+      .width('100%')
       Text('点色块立即切换整套主题（含深色模式）')
         .fontSize(HMOS_FONT_BODY_S)
         .fontColor(this.colors.onSurfaceVariant)
