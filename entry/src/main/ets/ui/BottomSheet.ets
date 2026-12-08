@@ -87,7 +87,7 @@ const SHEET_DIVIDER_WIDTH: number = 0.5;
 const SHEET_TITLE_FONT_SIZE: number = 18;
 const SHEET_ITEM_FONT_SIZE: number = 16;
 /** 过滤结果上限：书源有几千个，一次性 ForEach 全量渲染会卡死主线程 */
-const SHEET_MAX_FILTER_RESULTS: number = 30;
+const SHEET_MAX_FILTER_RESULTS: number = 12;
 /** 投影不透明度 */
 const SHEET_SHADOW_OPACITY: number = 0.2;
 
@@ -411,15 +411,29 @@ export struct BottomSheet {
     .padding({ top: SHEET_HEADER_PADDING_V, bottom: SHEET_HEADER_PADDING_V })
   }
 
-  /** 过滤框：独立 @Component，输入时只重建自己，不触发整个 BottomSheet 重新 build */
+  /** 过滤框：内联写法（最早验证过能显示的形态；独立 @Component 会让面板内容整个不渲染） */
   @Builder
   filterBar() {
-    SheetFilterBar({
-      placeholder: this.filterPlaceholder,
-      colors: this.colors,
-      value: $$this.filterText,
-    })
-      .margin({ bottom: 8 })
+    Row({ space: 8 }) {
+      Stack() {
+        HIcon({ name: 'search', iconSize: 18, color: this.colors.onSurfaceVariant })
+      }
+      .width(20)
+      .height(20)
+
+      TextInput({ placeholder: this.filterPlaceholder, text: this.filterText })
+        .fontSize(SHEET_ITEM_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(Color.Transparent)
+        .layoutWeight(1)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .onChange((value: string): void => {
+          this.filterText = value;
+        })
+    }
+    .width('100%')
+    .margin({ bottom: 8 })
   }
 
   @Builder
@@ -515,21 +529,8 @@ export struct BottomSheet {
           .fontSize(SHEET_ITEM_FONT_SIZE)
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 20, bottom: 20 })
-      } else if (this.filterable) {
-        // 书源有几千项（过滤后最多 30），必须能滚动；不能用 layoutWeight(1)，
-        // bindSheet 内容 Column 没有明确高度，权重会算出 0 → 列表不显示
-        Scroll() {
-          Column() {
-            if (this.filteredItems().length === 0) {
-              this.emptyFilterResult()
-            } else {
-              this.optionList()
-            }
-          }
-          .width('100%')
-        }
-        .scrollBar(BarState.Auto)
-        .constraintSize({ maxHeight: Math.max(160, this.sheetHeight - 110) })
+      } else if (this.filterable && this.filteredItems().length === 0) {
+        this.emptyFilterResult()
       } else {
         this.optionList()
       }
@@ -559,42 +560,5 @@ export struct BottomSheet {
           this.onClose();
         }
       })
-  }
-}
-
-/**
- * 过滤框：独立 @Component。
- *
- * 原先把 TextInput 写在 BottomSheet 的 @Builder 里，每次按键都会让整个 BottomSheet
- * 重新 build（选项列表跟着 ForEach 重建），在几千个书源的场景下会明显卡住输入。
- * 拆成独立组件后，@Link 只在这一个小组件与父级之间同步字符串，输入过程不再
- * 触发父级的整棵 UI 重建。
- */
-@Component
-struct SheetFilterBar {
-  @Prop placeholder: string = '搜索';
-  @Prop colors: Md3ColorScheme = defaultColors();
-  @Link value: string;
-
-  build() {
-    Row({ space: 8 }) {
-      Stack() {
-        HIcon({ name: 'search', iconSize: 18, color: this.colors.onSurfaceVariant })
-      }
-      .width(20)
-      .height(20)
-
-      TextInput({ placeholder: this.placeholder, text: this.value })
-        .fontSize(SHEET_ITEM_FONT_SIZE)
-        .fontColor(this.colors.onSurface)
-        .placeholderColor(this.colors.onSurfaceVariant)
-        .backgroundColor(Color.Transparent)
-        .layoutWeight(1)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .onChange((value: string): void => {
-          this.value = value;
-        })
-    }
-    .width('100%')
   }
 }
