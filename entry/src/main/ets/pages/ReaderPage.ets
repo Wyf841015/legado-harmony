@@ -219,7 +219,14 @@ const TOOL_TOC: number = 1;
 /** 进度条跳章跨度超过该值先确认（上游 confirm_skip_to_chapter） */
 const SKIP_CONFIRM_THRESHOLD: number = 10;
 
-const TOOL_TRANSLATE: number = 2;
+/**
+ * 底栏动作序号。
+ *
+ * ⚠ 序号**不代表显示顺序** —— 显示顺序由 build() 里 readerTool(...) 的调用顺序决定。
+ * 2026-12-08 底栏第三格由「翻译」换成「分享」并把分享挪到最末（更多之前），
+ * 序号沿用 2 以免和历史持久化数据对不上。
+ */
+const TOOL_SHARE: number = 2;
 const TOOL_BOOKMARK: number = 3;
 const TOOL_SEARCH: number = 4;
 const TOOL_FONT: number = 5;
@@ -4405,8 +4412,8 @@ export struct ReaderPage {
     if (id === TOOL_TOC) {
       return 'toc';
     }
-    if (id === TOOL_TRANSLATE) {
-      return 'translate';
+    if (id === TOOL_SHARE) {
+      return 'share';
     }
     if (id === TOOL_BOOKMARK) {
       return 'bookmark';
@@ -4457,9 +4464,11 @@ export struct ReaderPage {
       this.persistAndLeave();
     } else if (aid === 'toc') {
       this.openToc();
-    } else if (aid === 'translate') {
+    } else if (aid === 'share') {
+      // 2026-12-08：底栏第三格由「翻译」换成「分享」，并把它排到最末。
+      // 翻译没有消失，只是退到「更多 → 文本 → 翻译」（onMoreAction 里仍走 openTranslate）。
       this.menuVisible = false;
-      this.openTranslate();
+      this.shareChapter();
     } else if (aid === 'bookmark') {
       this.addBookmarkHere();
     } else if (aid === 'search') {
@@ -4528,9 +4537,10 @@ export struct ReaderPage {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      // 未实现：明说，不伪装成可用
+      // 未实现：明说，不伪装成可用。角标文案可由动作自带 pendingText 覆盖
+      // （默认是「未实现」；「底层有、链路没接」这类可写「未接入」）
       if (!a.implemented) {
-        Text('未实现')
+        Text(a.pendingText === undefined ? '未实现' : a.pendingText)
           .fontSize(MORE_ROW_DESC_SIZE)
           .fontColor(this.vm.secondaryColor())
           .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -4614,6 +4624,8 @@ export struct ReaderPage {
     } else if (id === 'full_screen') {
       this.toggleImmersive();
     } else if (id === 'replace_rule') {
+      // 正文净化已在 ReadBookViewModel 里生效：这里提示本章命中了哪几条规则，
+      // 再跳规则页编辑。别改回「未接入」——那是过期的历史文案。
       this.openReplaceRules();
     } else if (id === 'change_source') {
       this.openChangeSource();
@@ -6511,11 +6523,12 @@ export struct ReaderPage {
             Row() {
               this.readerTool(TOOL_BACK)
               this.readerTool(TOOL_TOC)
-              this.readerTool(TOOL_TRANSLATE)
               this.readerTool(TOOL_BOOKMARK)
               this.readerTool(TOOL_SEARCH)
               this.readerTool(TOOL_FONT)
               this.readerTool(TOOL_READALOUD)
+              // 「分享」放最末（更多之前）；更多永远是宫格最后一项
+              this.readerTool(TOOL_SHARE)
               this.moreTool()
             }
             .width('100%')

@@ -76,19 +76,22 @@ const ok = (name, cond, detail) => {
       const a = byId.get(id);
       ok(`${id} 存在且 implemented=true`, a !== undefined && a.implemented === true,
         a === undefined ? '动作不存在' : `implemented=${a.implemented}`);
-      ok(`${id} 的说明不再写「尚未实现」`, a !== undefined && a.desc.indexOf('尚未实现') < 0,
+      ok(`${id} 的说明不再写「尚未实现 / 未接入」`,
+        a !== undefined && a.desc.indexOf('尚未实现') < 0 && a.desc.indexOf('未接入') < 0,
         a === undefined ? '' : a.desc);
     }
 
     // 2026-12-08：动作表里已经没有任何 implemented:false 的项。
-    // 「分享」退化成「复制链接」（copyChapterLink），「进度同步」从表里删除
-    // （与整库备份重叠，且缺单书推/拉的封装）。以后新增未做动作要如实标 false，
-    // 下面这条会立刻把它抓出来。
+    // 「分享」接官方 Share Kit 系统面板，「进度同步」从表里删除
+    // （与整库备份重叠，且缺单书推/拉的封装）；「替换净化」正文净化链路一直在，
+    // 只是说明行残留过一句「阅读器未接入」，现已改成「已在正文生效」。
+    // 以后新增未做动作要如实标 false，下面这条会立刻把它抓出来。
     ok('进度同步已从动作表移除', byId.get('progress_sync') === undefined);
     const shareAct = byId.get('share');
     ok('分享已接入系统面板且 implemented=true',
       shareAct !== undefined && shareAct.implemented === true && shareAct.label === '分享',
       shareAct === undefined ? '动作不存在' : `implemented=${shareAct.implemented}, label=${shareAct.label}`);
+    ok('替换净化说明写明已生效', byId.get('replace_rule').desc.indexOf('已在正文生效') > 0);
     ok('动作表里没有谎报未实现的项', [...byId.values()].every((a) => a.implemented === true));
   }
 

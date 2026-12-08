@@ -24,12 +24,26 @@ function ok(cond, name) {
   }
 }
 
-console.log('【1】6 个工具入口都在，且都用序号调用（@Builder 不能收函数）');
-for (const id of ['TOOL_BACK', 'TOOL_TOC', 'TOOL_TRANSLATE', 'TOOL_BOOKMARK', 'TOOL_SEARCH', 'TOOL_FONT']) {
+console.log('【1】7 个工具入口都在，且都用序号调用（@Builder 不能收函数）');
+for (const id of ['TOOL_BACK', 'TOOL_TOC', 'TOOL_BOOKMARK', 'TOOL_SEARCH',
+  'TOOL_FONT', 'TOOL_READALOUD', 'TOOL_SHARE']) {
   ok(SRC.includes(`const ${id}: number =`), `${id} 常量已定义`);
   ok(SRC.includes(`this.readerTool(${id})`), `${id} 有调用点`);
 }
+ok(!SRC.includes('TOOL_TRANSLATE'), '底栏不再有「翻译」序号（已换成分享）');
 ok(!/readerTool\(\s*'/.test(SRC), '没有残留的旧签名调用（字符串 + 回调）');
+
+// 2026-12-08：显示顺序由 readerTool 调用顺序决定（序号不代表位置）。
+// 「分享」必须是最后一个动作按钮，紧跟其后才是「更多」。
+const rowFrom = SRC.indexOf('this.readerTool(TOOL_BACK)');
+const rowTo = SRC.indexOf('this.moreTool()', rowFrom);
+const toolRow = SRC.slice(rowFrom, rowTo);
+const callOrder = [...toolRow.matchAll(/this\.readerTool\((TOOL_\w+)\)/g)].map((m) => m[1]);
+ok(rowFrom >= 0 && rowTo > rowFrom, '能定位到底栏动作行');
+ok(callOrder.length === 7, `底栏共 7 个动作（实际 ${callOrder.length}）`);
+ok(callOrder.join(',') === 'TOOL_BACK,TOOL_TOC,TOOL_BOOKMARK,TOOL_SEARCH,TOOL_FONT,TOOL_READALOUD,TOOL_SHARE',
+  `顺序正确且分享在最后（实际 ${callOrder.join(',')}）`);
+ok(callOrder.indexOf('TOOL_SHARE') === callOrder.length - 1, '分享是最后一个动作');
 
 console.log('\n【2】分派完整性：每个序号都有 label / icon / 动作');
 ok(/private toolLabel\(id: number\): string \{/.test(SRC), 'toolLabel 存在');
@@ -43,7 +57,7 @@ const mapFn = SRC.slice(SRC.indexOf('private toolActionId'), SRC.indexOf('privat
 ok(mapFn.length > 0, 'toolActionId 映射函数存在');
 
 const ID_MAP = [
-  ['TOOL_BACK', 'back'], ['TOOL_TOC', 'toc'], ['TOOL_TRANSLATE', 'translate'],
+  ['TOOL_BACK', 'back'], ['TOOL_TOC', 'toc'], ['TOOL_SHARE', 'share'],
   ['TOOL_BOOKMARK', 'bookmark'], ['TOOL_SEARCH', 'search'], ['TOOL_FONT', 'settings'],
 ];
 for (const [tool, aid] of ID_MAP) {
@@ -62,9 +76,9 @@ ok(SRC.includes('private actionOf(toolId: number): ReaderAction | undefined'),
   'actionOf 返回 ReaderAction | undefined');
 
 // 分派：按注册表 id 调对应方法
-const actFn = SRC.slice(SRC.indexOf('private onReaderTool'), SRC.indexOf('private onReaderTool') + 1600);
+const actFn = SRC.slice(SRC.indexOf('private onReaderTool'), SRC.indexOf('private onReaderTool') + 2400);
 for (const [aid, method] of [
-  ['back', 'persistAndLeave'], ['toc', 'openToc'], ['translate', 'openTranslate'],
+  ['back', 'persistAndLeave'], ['toc', 'openToc'], ['share', 'shareChapter'],
   ['bookmark', 'addBookmarkHere'], ['search', 'openSearchContent'],
 ]) {
   ok(actFn.includes(`aid === '${aid}'`) && actFn.includes(`${method}(`), `'${aid}' → ${method}()`);

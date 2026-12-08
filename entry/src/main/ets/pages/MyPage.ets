@@ -243,7 +243,7 @@ export struct MyPage {
       this.mk('AI 对话', '', 'ai', 'pages/AiChatPage', true, true),
       this.mk('AI 设置', '服务商连接、模型名、提示词', 'settings', 'pages/AiSettingsPage', true, true),
       this.mk('主题', '配色与外观', 'settings', 'pages/CustomThemePage', true, true),
-      this.mk('设置', '', 'settings', 'pages/SettingsPage', true, true),
+      this.mk('阅读设置', '字号、行距、背景、翻页动画', 'settings', 'pages/SettingsPage', true, true),
       this.mk('书签', '', 'bookmark', 'pages/BookmarkPage', true, true),
       this.mk('阅读记录', '', 'history', 'pages/ReadRecordPage', true, true),
       this.mk('缓存管理', '', 'storage', 'pages/CacheManagePage', true, true),

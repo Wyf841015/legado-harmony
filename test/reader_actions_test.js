@@ -147,18 +147,49 @@ async function main() {
 
   /* 未实现的动作不能有实现痕迹（否则是标错了，会误灰显） */
   const NOT_IMPLEMENTED_IDS = READER_ACTIONS.filter((a) => !a.implemented).map((a) => a.id);
-  /* 2026-12-08 收敛：整表已无 implemented:false 的动作。
-     · 「分享」退化成了「复制链接」，有真实实现（copyChapterLink）；
-     · 「进度同步」从表里删除（与整库备份重叠，且没有单书推/拉的后端封装）。
-     以后新增动作若暂时不能做，请如实标 false —— 这条断言会立刻拦住。 */
-  ok(NOT_IMPLEMENTED_IDS.length === 0,
+  /* 2026-12-08 复核：整表已无 implemented:false 的动作。
+     · 「分享」接的是 HarmonyOS 官方 Share Kit 系统面板；
+     · 「进度同步」从表里删除（与整库备份重叠，且没有单书推/拉的后端封装）；
+     · 「替换净化」正文净化链路一直在（loadReplaceRules → 正文流水线 → 命中规则提示），
+       旧说明「DAO 已就绪，阅读器未接入」是过期文案，已改成「已在正文生效」，
+       绝不能再标灰或加「未接入」角标。 */
+  eq(NOT_IMPLEMENTED_IDS.length, 0,
     '动作表里已没有「未实现」项（实际 ' + NOT_IMPLEMENTED_IDS.join(',') + '）');
   ok(READER_ACTIONS.every((a) => a.id !== 'progress_sync'), '进度同步已从菜单移除');
   ok(READER_ACTIONS.find((a) => a.id === 'share').label === '分享', '分享入口保留原名（接的是系统分享面板）');
-  /* 反向：替换净化与缓存本章已接线（2026-12-03），不能再标未实现，否则会误灰显 */
   ok(NOT_IMPLEMENTED_IDS.indexOf('replace_rule') < 0, '替换净化已接线，不应再标未实现');
   ok(NOT_IMPLEMENTED_IDS.indexOf('cache_chapter') < 0, '缓存本章已接线，不应再标未实现');
   ok(NOT_IMPLEMENTED_IDS.indexOf('cache_all') < 0, '缓存全本已接线，不应再标未实现');
+
+  /* 屏幕上不该再出现「未接入」：说明文案与实现必须一致 */
+  const staleDesc = READER_ACTIONS.filter((a) => a.desc.indexOf('未接入') >= 0
+    || a.desc.indexOf('尚未实现') >= 0).map((a) => a.id);
+  eq(staleDesc.join(','), '', '没有任何动作说明还写着「未接入 / 尚未实现」');
+  const replaceAct = READER_ACTIONS.find((a) => a.id === 'replace_rule');
+  eq(replaceAct.implemented, true, '替换净化可点');
+  ok(replaceAct.desc.indexOf('已在正文生效') > 0, '替换净化说明写明「已在正文生效」');
+  eq(replaceAct.pendingText, undefined, '替换净化没有「未接入」角标');
+  eq(actionDisabledReason(replaceAct, true), '', '替换净化有章节时无禁用提示');
+  ok(actionEnabled(replaceAct, true) === true, '替换净化有章节时可点');
+
+  /* 2026-12-08：底栏已有的一律不再进「更多」，避免同一入口出现两次 */
+  const dupInBoth = READER_ACTIONS.filter((a) => a.inTopBar && a.inMoreMenu).map((a) => a.id);
+  eq(dupInBoth.join(','), '', '底栏与更多菜单没有重复动作');
+  const shareAct = READER_ACTIONS.find((a) => a.id === 'share');
+  ok(shareAct.inTopBar === true && shareAct.inMoreMenu === false, '分享进了底栏且从更多移除');
+  const translateAct = READER_ACTIONS.find((a) => a.id === 'translate');
+  ok(translateAct.inTopBar === false && translateAct.inMoreMenu === true,
+    '翻译退出底栏但留在更多菜单（功能不能因此消失）');
+  ok(READER_ACTIONS.filter((a) => a.inTopBar).length === 7, '底栏共 7 个动作');
+
+  /* pendingText 是给将来「底层有、链路没接」的动作留的通用能力，
+     当前表里没人用，但仍要能被单独验证（默认措辞不变、自定义措辞生效）。 */
+  const notImpl = { id: 'x', label: '试验', icon: 'more', group: 'tool', order: 99,
+    inTopBar: false, inMoreMenu: true, inLongPress: false, implemented: false,
+    needsChapter: false, desc: '测试用' };
+  ok(actionDisabledReason(notImpl, true).indexOf('尚未实现') > 0, '默认提示「尚未实现」');
+  ok(actionDisabledReason({ ...notImpl, pendingText: '未接入' }, true).indexOf('未接入') > 0,
+    '带 pendingText 的未实现项用自定义措辞');
 
   /* ═══════════ 4. 注册表基础查询 ═══════════ */
   const reg = new ReaderActionRegistry();
@@ -190,10 +221,11 @@ async function main() {
   const totalInGroups = grouped.reduce((s, g) => s + g.items.length, 0);
   eq(totalInGroups, more.length, '分组内项数合计等于更多菜单总数');
 
-  /* 统计诚实性：2026-12-08 起动作表里已没有灰项（分享接了复制、进度同步删除） */
+  /* 统计诚实性：2026-12-08 起动作表里已没有灰项（分享接系统面板、净化说明改对） */
   eq(reg.implementedCount() + reg.pendingCount(), READER_ACTIONS.length,
     '已实现 + 未实现 = 总数');
   eq(reg.pendingCount(), 0, '动作表已全部实现（没有常驻灰项）');
+  eq(reg.implementedCount(), READER_ACTIONS.length, '全部动作计入已实现');
 
   /* ═══════════ 5. 排序 ═══════════ */
   const r2 = new ReaderActionRegistry();
@@ -300,14 +332,9 @@ async function main() {
     '无章节时提示「需要先加载章节」');
   ok(actionEnabled(implNeedCh, true) === true, '有章节后可点');
 
-  /* 用一个构造出来的未实现项验证灰显逻辑：真实动作表已经全部实现了，
-     这条兜底分支仍然要能被单独验证（以后新增未做动作时立刻生效）。 */
-  const notImpl = { id: 'x', label: '试验', icon: 'more', group: 'tool', order: 99,
-    inTopBar: false, inMoreMenu: true, inLongPress: false, implemented: false,
-    needsChapter: false, desc: '测试用' };
+  /* 上面构造的未实现项：灰显逻辑仍然要能被单独验证
+     （以后新增未做动作时立刻生效，不会被已实现项掩盖） */
   ok(actionEnabled(notImpl, true) === false, '未实现动作无论有无章节都不可点');
-  ok(actionDisabledReason(notImpl, true).indexOf('尚未实现') > 0,
-    '未实现动作提示「尚未实现」');
 
   /* ═══════════ 8. 文本选择菜单（P0-03 入口） ═══════════ */
   ok(TEXT_SELECT_ACTIONS.length >= 5, '文本选择菜单 >= 5 项（实际 '

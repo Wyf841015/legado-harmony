@@ -554,7 +554,7 @@ struct SettingsPage {
       })
 
       Column() {
-      Text('设置')
+      Text('阅读设置')
         .fontSize(PAGE_TITLE_FONT_SIZE)
         .fontColor(this.colors.onSurface)
         .fontWeight(FontWeight.Medium)

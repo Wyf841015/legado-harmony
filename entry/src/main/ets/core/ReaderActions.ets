@@ -16,9 +16,12 @@
  * 1. **单一真相源**：顶栏 / 更多菜单 / 长按二级菜单都从本表取，页面只做渲染与分发。
  * 2. **诚实能力边界**：`implemented === false` 的项 UI 必须灰显，
  *    绝不伪装成可用（本工程既有约定，见 HANDOFF-GAP.md §9「设计取舍」）。
- * 3. **纯逻辑、零 UI 依赖**：不 import 任何 ArkUI/@ohos 模块，
+ * 3. **不重复入口**：`inTopBar === true` 的动作一律 `inMoreMenu: false` ——
+ *    底栏已经能点到的东西，不该在「更多」里再出现一次（2026-12-08 用户明确要求）。
+ *    反过来说，某个动作从底栏撤下时必须留在更多菜单里，否则功能就没有入口了。
+ * 4. **纯逻辑、零 UI 依赖**：不 import 任何 ArkUI/@ohos 模块，
  *    因此可以在 Node 里用 test/ai_test_util.js 的 loadEts 直接单测。
- * 4. **可排序可持久化**：用户拖动排序后 serialize() 成字符串存 prefs，启动时 restore()。
+ * 5. **可排序可持久化**：用户拖动排序后 serialize() 成字符串存 prefs，启动时 restore()。
  */
 
 /* ══════════════════════════════════════════════════════════════
@@ -80,6 +83,14 @@ export interface ReaderAction {
   inLongPress: boolean;
   /** 是否已接实现。false = UI 灰显，点了给「尚未实现」提示 */
   implemented: boolean;
+  /**
+   * 未实现时角标上显示的字（默认「未实现」）。
+   *
+   * 有些项不是「没做」而是「底层做了、某个环节没接上」，笼统写「未实现」会误导
+   * 接手人以为整套能力都空着。这时可以自定义角标（例如「未接入」），
+   * actionDisabledReason() 的 toast 也会用同一个词。当前表里没有用到它的项。
+   */
+  pendingText?: string;
   /** 是否需要当前章节正文（无章节时灰显） */
   needsChapter: boolean;
   /** 长按/悬浮时的一句话说明 */
@@ -102,7 +113,8 @@ export const READER_ACTIONS: ReaderAction[] = [
   },
   {
     id: 'toc', label: '目录', icon: 'list', group: ACTION_GROUP_NAV, order: 1,
-    inTopBar: true, inMoreMenu: true, inLongPress: false,
+    // 底栏常驻，更多里不再重复（2026-12-08 去重规则：inTopBar 的一律不进更多）
+    inTopBar: true, inMoreMenu: false, inLongPress: false,
     implemented: true, needsChapter: false,
     desc: '打开章节目录，可跳章、可标记已读',
   },
@@ -110,13 +122,15 @@ export const READER_ACTIONS: ReaderAction[] = [
   /* ── 文本 ── */
   {
     id: 'search', label: '搜正文', icon: 'search', group: ACTION_GROUP_TEXT, order: 10,
-    inTopBar: true, inMoreMenu: true, inLongPress: false,
+    inTopBar: true, inMoreMenu: false, inLongPress: false,
     implemented: true, needsChapter: true,
     desc: '在当前书全文里搜索关键词',
   },
   {
     id: 'translate', label: '翻译', icon: 'dictionary', group: ACTION_GROUP_TEXT, order: 11,
-    inTopBar: true, inMoreMenu: true, inLongPress: false,
+    // 2026-12-08：底栏第三格由「翻译」换成「分享」，翻译退到更多菜单作为唯一入口。
+    // 注意不能把它同时删掉 —— 正文翻译是已实现能力（openTranslate），删了就没地方进。
+    inTopBar: false, inMoreMenu: true, inLongPress: false,
     implemented: true, needsChapter: true,
     desc: '翻译本章，可切换翻译引擎',
   },
@@ -142,7 +156,7 @@ export const READER_ACTIONS: ReaderAction[] = [
   /* ── 显示 ── */
   {
     id: 'settings', label: '设置', icon: 'settings', group: ACTION_GROUP_VIEW, order: 20,
-    inTopBar: true, inMoreMenu: true, inLongPress: false,
+    inTopBar: true, inMoreMenu: false, inLongPress: false,
     implemented: true, needsChapter: false,
     desc: '字号、行距、缩进、背景、边距等阅读设置',
   },
@@ -186,13 +200,13 @@ export const READER_ACTIONS: ReaderAction[] = [
   /* ── 工具 ── */
   {
     id: 'readaloud', label: '朗读', icon: 'audio', group: ACTION_GROUP_TOOL, order: 29,
-    inTopBar: true, inMoreMenu: true, inLongPress: false,
+    inTopBar: true, inMoreMenu: false, inLongPress: false,
     implemented: true, needsChapter: true,
     desc: '用系统 TTS 或云引擎朗读本章',
   },
   {
     id: 'bookmark', label: '书签', icon: 'bookmark', group: ACTION_GROUP_TOOL, order: 30,
-    inTopBar: true, inMoreMenu: true, inLongPress: false,
+    inTopBar: true, inMoreMenu: false, inLongPress: false,
     implemented: true, needsChapter: true,
     desc: '在当前位置加书签',
   },
@@ -217,8 +231,13 @@ export const READER_ACTIONS: ReaderAction[] = [
   {
     id: 'replace_rule', label: '替换净化', icon: 'filter', group: ACTION_GROUP_TOOL, order: 34,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
+    // 2026-12-08 复核：正文净化其实**已经接入** —— ReadBookViewModel 的
+    // loadReplaceRules() → 正文处理流水线会跑规则，effectiveReplaceNames 还能列出
+    // 本章命中了哪几条；点这一项会提示命中情况并打开 ReplaceRulePage 编辑。
+    // 旧说明「DAO 已就绪，阅读器未接入」是历史残留，用户看到「未接入」会以为功能白点了，
+    // 因此改成与实现一致的说明。别再把它标 implemented:false 或加「未接入」角标。
     implemented: true, needsChapter: true,
-    desc: '按替换规则清理正文（DAO 已就绪，阅读器未接入）',
+    desc: '替换规则已在正文生效；查看本章命中的规则并编辑',
   },
   {
     id: 'change_source', label: '换源', icon: 'source', group: ACTION_GROUP_TOOL, order: 35,
@@ -234,7 +253,9 @@ export const READER_ACTIONS: ReaderAction[] = [
   },
   {
     id: 'share', label: '分享', icon: 'share', group: ACTION_GROUP_TOOL, order: 37,
-    inTopBar: false, inMoreMenu: true, inLongPress: false,
+    // 2026-12-08：进了底栏动作行（第 7 格，位置编排见 ReaderPage 的 readerTool 调用顺序），
+    // 因此从更多菜单移除，避免同一入口出现两次。
+    inTopBar: true, inMoreMenu: false, inLongPress: false,
     implemented: true, needsChapter: true,
     desc: '调起系统分享面板（微信/QQ/邮件/中转站等）；没有可用目标时退化为复制链接',
   },
@@ -584,7 +605,10 @@ export function actionEnabled(a: ReaderAction, hasChapter: boolean): boolean {
  */
 export function actionDisabledReason(a: ReaderAction, hasChapter: boolean): string {
   if (!a.implemented) {
-    return `「${a.label}」尚未实现`;
+    // 有 pendingText 就用它（如「未接入」），否则用默认措辞
+    return a.pendingText === undefined
+      ? `「${a.label}」尚未实现`
+      : `「${a.label}」${a.pendingText}`;
   }
   if (a.needsChapter && !hasChapter) {
     return `「${a.label}」需要先加载章节`;
