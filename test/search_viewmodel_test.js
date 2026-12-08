@@ -646,6 +646,21 @@ console.log('\n[4] 归并去重：同名同作者合一条');
   eq(vm.results[1].originCount, 1, '新书来源数 1');
   eq(vm.results[1].originNames[0], '源M2', '新书来源名');
 
+  // 每个命中源都要带自己的详情地址（详情页换源弹窗靠它直接切源，不用重搜）
+  eq(cell.sources.length, 3, 'sources 明细 3 条');
+  eq(cell.sources[0].origin, 'http://m0.test', '明细首个来源地址');
+  eq(cell.sources[1].originName, '源M1', '明细里带来源名');
+  eq(cell.sources[1].bookUrl.indexOf('http://m1.test/book/'), 0,
+    '明细里每个源是**自己**的详情地址（不是代表源的）');
+  ok(cell.sources[1].bookUrl !== cell.bookUrl, '非代表源的地址与 cell.bookUrl 不同');
+  eq(cell.sources[1].name, '诡秘之主', '明细带该源的书名');
+  const json = SearchResultCell.sourcesJson(cell.sources);
+  const back = JSON.parse(json);
+  eq(back.length, 3, 'sourcesJson 输出 3 条');
+  eq(back[2].origin, 'http://m2.test', 'JSON 里来源地址正确');
+  eq(back[2].bookUrl, cell.sources[2].bookUrl, 'JSON 里详情地址正确');
+  eq(SearchResultCell.sourcesJson([]), '', '空来源不给详情页传参数');
+
   // mergeKey 的规范化：空白/大小写不影响归并
   eq(mergeKeyOf('诡秘 之主', '爱潜水的乌贼'), mergeKeyOf('诡秘之主', '爱潜水的乌贼'), '空白归一');
   ok(mergeKeyOf('A', 'B') !== mergeKeyOf('A', 'C'), '作者不同则键不同');

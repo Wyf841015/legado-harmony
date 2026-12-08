@@ -863,6 +863,47 @@ async function main() {
   ok(fromB.length >= 1, '第二个书源的候选也在', fromB.length);
   eq(fromB[0].bookUrl, 'https://src-b.com/b/9', '第二个源的候选地址正确');
 
+  // 停止搜索：用户点「停止」后不再跑剩下的源，已找到的候选必须留着
+  {
+    const srcC = makeSource({
+      bookSourceUrl: 'https://src-c.com',
+      bookSourceName: '书源C',
+      searchUrl: 'https://src-c.com/search?key={{key}}',
+    });
+    srcC.ruleSearch.bookList = 'tag.li';
+    srcC.ruleSearch.name = 'class.bt@text';
+    srcC.ruleSearch.author = 'class.zz@text';
+    srcC.ruleSearch.bookUrl = 'class.lk@href';
+    const cancelFetcher = new FakeFetcher({
+      'https://src-a.com/search?q=剑来': SEARCH_HTML,
+      'https://src-b.com/search?key=剑来': SEARCH_HTML_B,
+      'https://src-c.com/search?key=剑来': SEARCH_HTML_B,
+    });
+    const rawFetch = cancelFetcher.fetchText.bind(cancelFetcher);
+    let cancelVm = null;
+    cancelFetcher.fetchText = async (ruleUrl, source, key) => {
+      const res = await rawFetch(ruleUrl, source, key);
+      // 模拟用户看到第一个源的结果后点「停止」
+      if (cancelVm !== null) {
+        cancelVm.cancelSearchSources();
+      }
+      return res;
+    };
+    cancelVm = new BookInfoViewModel(null, new FakeChapterRepo([]),
+      new FakeSourceRepo([sourceA, sourceB, srcC]));
+    cancelVm.setFetcher(cancelFetcher);
+    cancelVm.bookUrl = 'https://nowhere.com/book/0';
+    cancelVm.name = BOOK_NAME;
+    cancelVm.author = BOOK_AUTHOR;
+    cancelVm.origin = 'https://nowhere.com';
+    await cancelVm.searchChangeSources();
+    eq(cancelVm.searchedSourceCount, 1, '停止后只跑了一个源');
+    eq(cancelFetcher.calls.length, 1, '后续源不再发请求');
+    ok(cancelVm.candidates.length > 0, '已找到的候选保留', cancelVm.candidates.length);
+    ok(cancelVm.searchProgressText.indexOf('已停止') >= 0, '进度文案标出已停止', cancelVm.searchProgressText);
+    eq(cancelVm.isSearchingSources, false, '停止后 isSearchingSources 归位');
+  }
+
   /* 排序稳定性：毫秒级耗时差不能压过 originOrder
      —— 这条断言是"测试偶发红"逼出来的真问题：两个源几乎同时返回时，
      谁的 Date.now() 差值小 1ms 谁排前面，用户每次看到的排名都不一样。 */
@@ -1345,8 +1386,53 @@ async function main() {
     }
   }
 
-  const swapSourceB = makeSource({
-    bookSourceUrl: 'https://src-b.com',
+  /** 冲突/共存/迁移用的仓储桩：只实现这四条链路真正用到的方法 */
+  class FakeConflictRepo {
+    constructor(existing) {
+      this.existing = existing;
+      this.added = [];
+      this.replaced = [];
+      this.saved = [];
+      this.updated = [];
+    }
+
+    async updateBook(book) {
+      this.updated.push(book);
+    }
+
+    async findByName(names) {
+      return names.indexOf(this.existing.name) >= 0 ? [this.existing] : [];
+    }
+
+    async getBook(bookUrl) {
+      return bookUrl === this.existing.bookUrl ? this.existing : null;
+    }
+
+    async replaceBook(oldBook, newBook) {
+      this.replaced.push({ from: oldBook.bookUrl, to: newBook.bookUrl });
+    }
+
+    async saveToc(book, list) {
+      this.saved.push({ bookUrl: book.bookUrl, chapters: list.length });
+      book.totalChapterNum = list.length;
+      return book;
+    }
+
+    async addSearchBook(searchBook, list, groupId) {
+      this.added.push({ url: searchBook.bookUrl, group: groupId, chapters: list.length });
+      const saved = new Book();
+      saved.bookUrl = searchBook.bookUrl;
+      saved.name = searchBook.name;
+      saved.author = searchBook.author;
+      saved.origin = searchBook.origin;
+      saved.originName = searchBook.originName;
+      saved.group = groupId;
+      saved.totalChapterNum = list.length;
+      return saved;
+    }
+  }
+
+  const swapSourceB = makeSource({    bookSourceUrl: 'https://src-b.com',
     bookSourceName: '书源B',
     customOrder: 2,
     searchUrl: 'https://src-b.com/search?key={{key}}',
@@ -1365,7 +1451,10 @@ async function main() {
   inShelfBook.originName = '书源A';
   inShelfBook.name = BOOK_NAME;
   inShelfBook.group = 4;
-  inShelfBook.durChapterIndex = 37;
+  // 读到第 25 章（旧目录 12 章、新目录 30 章，序号必须按章节名重算而不是原样搬）
+  inShelfBook.durChapterIndex = 24;
+  inShelfBook.durChapterTitle = '第25章 标题25';
+  inShelfBook.durChapterPos = 777;
 
   const swapVm = new BookInfoViewModel(new FakeSwapRepo(), new FakeChapterRepo([]),
     new FakeSourceRepo([swapSourceB]));
@@ -1392,6 +1481,10 @@ async function main() {
   eq(swapVm.bookUrl, 'https://src-b.com/b/9', '内存里的 bookUrl 切到新书');
   eq(swapVm.inBookshelf, true, '换源后仍在书架');
   eq(swapVm.totalChapterNum, 30, '总章数更新为 30');
+  eq(swapVm.book.durChapterIndex, 24, '阅读进度按新目录重算（第25章仍是第25章）');
+  eq(swapVm.book.durChapterTitle, '第25章 标题25', '进度章节标题同步成新目录的标题');
+  eq(swapVm.book.durChapterPos, 777, '页内位置原样保留');
+  eq(swapLog.saved.length, 1, '迁移后的进度随 saveToc 一起落库');
   ok(swapVm.takeNotice().indexOf('已换源') >= 0, '给出换源成功提示');
   eq(await swapVm.applySourceCandidate(9), false, '越界下标直接返回 false');
 
@@ -1422,6 +1515,90 @@ async function main() {
   eq(freeSwap, true, '未上架也能换源');
   eq(noDbLog.calls, 0, '未上架换源不写库');
   eq(freeVm.origin, 'https://src-b.com', '未上架换源也切 origin');
+
+  section('P. 搜索结果预填候选（详情页不再重搜）');
+
+  // P1 路由参数解析
+  const preloadRaw = JSON.stringify([
+    { origin: 'https://src-a.com', originName: '书源A', bookUrl: 'https://src-a.com/book/1', name: BOOK_NAME, author: BOOK_AUTHOR },
+    { origin: 'https://src-c.com', originName: '书源C', bookUrl: 'https://src-c.com/b/7', name: BOOK_NAME, author: BOOK_AUTHOR },
+  ]);
+  const preItems = BookInfoViewModel.parsePreloadedSources(preloadRaw);
+  eq(preItems.length, 2, '两条预填来源都解析出来');
+  eq(preItems[1].sourceName, '书源C', '来源名解析正确');
+  eq(preItems[1].bookUrl, 'https://src-c.com/b/7', '各源自己的详情地址解析正确');
+  eq(BookInfoViewModel.parsePreloadedSources('').length, 0, '空串 → 无预填');
+  eq(BookInfoViewModel.parsePreloadedSources('{坏 JSON').length, 0, '坏 JSON → 无预填（不抛）');
+  eq(BookInfoViewModel.parsePreloadedSources('[{"origin":"x"}]').length, 0, '缺 bookUrl 的条目被丢掉');
+
+  // P2 预填候选：排除当前源、标 fromSearchResult、不过评分阈值
+  const preVm = new BookInfoViewModel(null, null, null);
+  preVm.name = BOOK_NAME;
+  preVm.author = BOOK_AUTHOR;
+  preVm.origin = 'https://src-a.com';
+  const seeded = preVm.seedCandidates(preItems);
+  eq(seeded, 1, '当前源被排除，只剩另一个源');
+  eq(preVm.candidates.length, 1, '候选数 1');
+  eq(preVm.candidates[0].sourceUrl, 'https://src-c.com', '预填的是另一个源');
+  eq(preVm.candidates[0].fromSearchResult, true, '标记为「搜索命中」');
+  eq(preVm.hasCandidates, true, 'hasCandidates 同步');
+
+  // 预填候选即使书名/作者完全不匹配也保留（搜索阶段已经验过同名同作者）
+  const oddVm = new BookInfoViewModel(null, null, null);
+  oddVm.name = BOOK_NAME;
+  oddVm.author = BOOK_AUTHOR;
+  oddVm.origin = 'https://src-a.com';
+  const oddCand = cand({ bookUrl: 'https://src-d.com/b/1', sourceUrl: 'https://src-d.com', sourceName: '书源D' });
+  oddCand.name = '完全不相干的书名';
+  oddCand.author = '另一个作者';
+  oddVm.seedCandidates([oddCand]);
+  eq(oddVm.candidates.length, 1, '预填候选不受评分阈值淘汰');
+  ok(oddVm.candidates[0].score < 55, '它的分数确实低于阈值', oddVm.candidates[0].score);
+
+  // 同样的候选走普通路径会被阈值淘汰（对照）
+  const strictVm = new BookInfoViewModel(null, null, null);
+  strictVm.name = BOOK_NAME;
+  strictVm.author = BOOK_AUTHOR;
+  const plainCand = cand({ bookUrl: 'https://src-d.com/b/1', sourceUrl: 'https://src-d.com', sourceName: '书源D' });
+  plainCand.name = '完全不相干的书名';
+  plainCand.author = '另一个作者';
+  strictVm.applyCandidates([plainCand]);
+  eq(strictVm.candidates.length, 0, '非预填的低分候选照旧被淘汰');
+
+  // P3 重新搜索时预填候选不会被清掉
+  const keepVm = new BookInfoViewModel(null, null, null);
+  keepVm.name = BOOK_NAME;
+  keepVm.author = BOOK_AUTHOR;
+  keepVm.origin = 'https://src-a.com';
+  keepVm.seedCandidates(preItems);
+  eq(keepVm.candidates.length, 1, '预填成功');
+  eq(keepVm.hasSearchedSources, false, '预填不算「搜索过」');
+
+  // P4 remapProgress 纯函数：认不出章节名时按比例落点且不越界
+  {
+    const oldB = new Book();
+    oldB.durChapterIndex = 50;
+    oldB.durChapterTitle = '第51章 旧标题';
+    oldB.durChapterPos = 12;
+    const newB = new Book();
+    const chapters = [];
+    for (let i = 1; i <= 20; i++) chapters.push({ title: `卷${i} 无名`, index: i - 1 });
+    BookInfoViewModel.remapProgress(oldB, newB, chapters, 100);
+    ok(newB.durChapterIndex >= 0 && newB.durChapterIndex <= 19, '落点在目录范围内',
+      newB.durChapterIndex);
+    eq(newB.durChapterIndex, 10, '按比例 50*100/20 的估算值落点');
+    eq(newB.durChapterPos, 12, '页内位置保留');
+  }
+
+  // P5 remapProgress：新目录为空时保留旧标题、不崩
+  {
+    const oldB = new Book();
+    oldB.durChapterIndex = 3;
+    oldB.durChapterTitle = '第4章 X';
+    const newB = new Book();
+    BookInfoViewModel.remapProgress(oldB, newB, [], 10);
+    eq(newB.durChapterTitle, '第4章 X', '空目录时保留旧标题');
+  }
 
   /* ═══ 目录/正文翻页 + ruleBookInfo.init（本轮新增能力） ═══ */
 
@@ -1703,6 +1880,129 @@ async function main() {
       false, '不是从搜索进来 → 不干预');
     eq(BookInfoViewModel.shouldPreferSearchCandidate('https://shelf.com', '', '1'),
       false, '搜索结果没带来源 → 不干预');
+  }
+
+  // ⑧ 加入书架：书架里已有同一部作品（不同源）→ 共存 / 迁移
+  //
+  // 上游 BookshelfConflictSheet + ResolveBookshelfConflictUseCase 的两条路：
+  //   共存 = 两本都留（不搬阅读记录）；迁移 = 删旧书、进度按新目录重算、侧数据改挂。
+  section('Q. 加入书架冲突（共存 / 迁移）');
+  {
+    eq(BookInfoViewModel.bookKey(' 大奉 打更人 '), BookInfoViewModel.bookKey('大奉打更人'),
+      '书名键忽略全部空白');
+    eq(BookInfoViewModel.bookKey('ABC'), BookInfoViewModel.bookKey('abc'), '书名键忽略大小写');
+    eq(BookInfoViewModel.authorCompatible('', '卖报小郎君'), true, '一方作者为空 → 视为疑似');
+    eq(BookInfoViewModel.authorCompatible('卖报小郎君', '卖报小郎君著'), true, '作者互相包含 → 兼容');
+    eq(BookInfoViewModel.authorCompatible('甲', '乙'), false, '作者完全不同 → 不兼容');
+
+    const shelfRow = new Book();
+    shelfRow.bookUrl = 'https://old.com/b/1';
+    shelfRow.name = BOOK_NAME;
+    shelfRow.author = BOOK_AUTHOR;
+    shelfRow.origin = 'https://old.com';
+    shelfRow.originName = '旧书源';
+    shelfRow.group = 7;
+    shelfRow.totalChapterNum = 12;
+    shelfRow.durChapterIndex = 24;
+    shelfRow.durChapterTitle = '第25章';
+    shelfRow.durChapterPos = 777;
+    shelfRow.durChapterTime = 1000;
+
+    eq(BookInfoViewModel.pickShelfConflict([shelfRow], shelfRow.bookUrl, BOOK_NAME, BOOK_AUTHOR), null,
+      '同一个地址不算冲突');
+    ok(BookInfoViewModel.pickShelfConflict([shelfRow], 'https://new.com/b/2', BOOK_NAME, BOOK_AUTHOR) !== null,
+      '同名同作者、地址不同 → 命中冲突');
+    eq(BookInfoViewModel.pickShelfConflict([shelfRow], 'https://new.com/b/2', BOOK_NAME, '另一个人'), null,
+      '同名不同作者 → 不是同一部作品');
+    ok(BookInfoViewModel.progressTextOf(shelfRow).indexOf('第 25 章') >= 0, '进度文案带章号',
+      BookInfoViewModel.progressTextOf(shelfRow));
+
+    function conflictVmOf(repo, chapterCount) {
+      const vm = new BookInfoViewModel(repo, new FakeChapterRepo([]), new FakeSourceRepo([]));
+      vm.bookUrl = 'https://new.com/b/2';
+      vm.name = BOOK_NAME;
+      vm.author = BOOK_AUTHOR;
+      vm.origin = 'https://new.com';
+      vm.originName = '新书源';
+      vm.applyChapters(chapters(chapterCount, false));
+      return vm;
+    }
+
+    // ① 命中冲突：不写库、不报错，只把面板数据准备好
+    const coexistRepo = new FakeConflictRepo(shelfRow);
+    const coexistVm = conflictVmOf(coexistRepo, 30);
+    eq(await coexistVm.addToShelf(), false, '命中冲突时不直接上架');
+    eq(coexistVm.loadError, '', '冲突不是错误态（不能弹错误页）');
+    eq(coexistRepo.added.length, 0, '冲突时一本都没写');
+    ok(coexistVm.shelfConflict !== null, '面板数据已就绪');
+    eq(coexistVm.conflictExistingSource(), '旧书源', '面板展示书架里那本的来源');
+    eq(coexistVm.conflictIncomingSource(), '新书源', '面板展示本次来源');
+    eq(coexistVm.conflictExistingChapterText(), '12 章', '面板展示已有那本的章节数');
+    eq(coexistVm.conflictCanMigrate(), true, '有目录 → 允许迁移');
+
+    // ② 共存：沿用已有分组，旧书一行不动
+    eq(await coexistVm.coexistWithShelf(), true, '共存上架成功');
+    eq(coexistRepo.added.length, 1, '共存只写一本');
+    eq(coexistRepo.added[0].url, 'https://new.com/b/2', '共存写入的是当前源那本');
+    eq(coexistRepo.added[0].group, 7, '共存沿用已有那本的分组');
+    eq(coexistRepo.replaced.length, 0, '共存不删旧书');
+    eq(coexistVm.shelfConflict, null, '共存后清掉面板数据');
+    eq(coexistVm.inBookshelf, true, '共存后已在书架');
+
+    // ③ 迁移：删旧书、目录重写、进度重算、侧数据（会话/缓存）改挂
+    const migrateRepo = new FakeConflictRepo(shelfRow);
+    const migrateVm = conflictVmOf(migrateRepo, 30);
+    await migrateVm.addToShelf();
+    eq(await migrateVm.migrateIntoShelf(), true, '迁移成功');
+    eq(migrateRepo.replaced.length, 1, 'replaceBook 调用一次');
+    eq(migrateRepo.replaced[0].from, 'https://old.com/b/1', '被替换的是书架里那本');
+    eq(migrateRepo.replaced[0].to, 'https://new.com/b/2', '替换成当前源那本');
+    eq(migrateRepo.saved.length, 1, '新目录落库一次');
+    eq(migrateVm.book.tocUrl, '', '旧源目录地址被清空（必须按新源重新解析）');
+    eq(migrateVm.book.group, 7, '迁移保留分组');
+    eq(migrateVm.book.durChapterIndex, 24, '进度按新目录重算（仍落在第25章）');
+    eq(migrateVm.book.durChapterPos, 777, '页内位置保留');
+    eq(migrateVm.inBookshelf, true, '迁移后仍在书架');
+    eq(migrateVm.shelfConflict, null, '迁移后清掉面板数据');
+
+    // ④ 没目录：只许共存，迁移必须拒绝（先删旧书再写空目录 = 进度直接丢）
+    const noTocRepo = new FakeConflictRepo(shelfRow);
+    const noTocVm = conflictVmOf(noTocRepo, 0);
+    await noTocVm.addToShelf();
+    eq(noTocVm.conflictCanMigrate(), false, '没有目录 → 禁止迁移');
+    eq(await noTocVm.migrateIntoShelf(), false, '没目录时迁移返回 false');
+    ok(noTocVm.loadError.indexOf('目录') >= 0, '提示目录问题', noTocVm.loadError);
+    eq(noTocRepo.replaced.length, 0, '拒绝迁移时没有删旧书');
+
+    // ⑤ 关掉面板：数据清空，下次点「加入书架」重新判定
+    const dismissRepo = new FakeConflictRepo(shelfRow);
+    const dismissVm = conflictVmOf(dismissRepo, 30);
+    await dismissVm.addToShelf();
+    dismissVm.dismissShelfConflict();
+    eq(dismissVm.shelfConflict, null, '关闭面板后冲突数据清空');
+    eq(dismissVm.conflictExistingSource(), '', '面板取值在无冲突时安全返回空串');
+
+    // ⑥ 同一详情地址、不同来源：不能插（bookUrl 是主键，插 = 覆盖整行、进度归零），改为认领
+    const sameUrlRow = new Book();
+    sameUrlRow.bookUrl = 'https://new.com/b/2';
+    sameUrlRow.name = BOOK_NAME;
+    sameUrlRow.author = BOOK_AUTHOR;
+    sameUrlRow.origin = 'https://old-config.com';
+    sameUrlRow.originName = '同站旧配置';
+    sameUrlRow.group = 3;
+    sameUrlRow.durChapterIndex = 24;
+    sameUrlRow.durChapterTitle = '第25章';
+    const adoptRepo = new FakeConflictRepo(sameUrlRow);
+    const adoptVm = conflictVmOf(adoptRepo, 30);
+    eq(await adoptVm.addToShelf(), true, '同址书认领即视为已在书架');
+    eq(adoptRepo.added.length, 0, '同址不新增行（否则覆盖进度）');
+    eq(adoptRepo.updated.length, 1, '同址走 updateBook');
+    eq(adoptRepo.updated[0].origin, 'https://new.com', '来源更新为当前源');
+    eq(adoptRepo.updated[0].originName, '新书源', '来源名同步更新');
+    eq(adoptVm.book.durChapterIndex, 24, '认领后进度原样保留');
+    eq(adoptVm.book.group, 3, '认领后分组原样保留');
+    eq(adoptVm.shelfConflict, null, '同址不算「同作品不同源」的冲突');
+    eq(adoptVm.inBookshelf, true, '认领后已在书架');
   }
 
   /* ═══ 汇总 ═══ */

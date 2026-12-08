@@ -1408,3 +1408,152 @@ a &= b   → lexer 切成  a  &  =   → parser 看到孤立 "=" → 「无法�
 
 > 这个 bug 只有真机能发现：单测里我造的数据是「45.00元」，不会出现台币。
 
+
+## 21. 换源：搜索结果预填 + 进度/会话/缓存迁移（2026-12-08 15:xx）
+
+> 触发问题（用户原话）：「搜索时有的书显示多个源，打开详情只显示 1 个源，选换源时又重新搜索，
+> 应该先把已搜到的源显示出来并能切换过去，如果没有，可由用户点击搜索重新搜」。
+> 上一轮对比参考项目时列的三条缺口（进度不重算、会话不改挂、缓存全丢）一并落地。
+
+### 21.1 换源弹层不再「一打开就全网重搜」
+
+| 之前 | 现在 |
+|---|---|
+| 点「换源」→ 立刻 4000+ 个源逐个搜，等几十秒才看到第一条；搜索结果里已经命中的源被扔掉 | 点「换源」→ **立刻**列出搜索结果里已命中的其它源（标「搜索命中」，可直接点）；没有才显示「搜索其他书源」按钮，由用户点 |
+| 搜索中无法打断 | 右上角按钮变成「停止」；**收起弹层也会自动停**（关闭即取消，防后台空跑） |
+
+实现：
+- `viewmodel/SearchViewModel.ets`：新增 `SearchOriginEntry`（origin / originName / **bookUrl** / name / author），
+  `SearchResultCell.sources` 逐源累积（`absorb` 时 push），`SearchResultCell.sourcesJson()` 出参。
+  **关键**：以前只存 `origins`/`originNames`（名字数组），没有每个源自己的详情地址 —— 没有地址就没法切源。
+- `pages/SearchPage.ets`：跳详情时多带一个 `sources` 路由参数（JSON）。
+- `viewmodel/BookInfoViewModel.ets`：`parsePreloadedSources()` + `seedCandidates()`；
+  新增 `SourceCandidate.fromSearchResult`，这类候选 **不过评分阈值**（搜索阶段已按同名同作者验过，
+  否则会被「没补目录 → 章节分缺失」「标题带（精校版）」误杀），且排序永远排最前。
+- `pages/BookInfoPage.ets`：`seedRouteSources()`（openBook / openCandidate 两条路径都调）→
+  头部出现「可换 N 个源」徽标（点击直接开弹层）；弹层三态：预填 / 已搜 / 没搜过。
+- `hasSearchedSources` 标记区分「预填」与「真搜过」，重新搜索时把预填候选作为基底续用（不清空）。
+
+### 21.2 换源三条数据缺口（对照 legado `ChangeBookSourceUseCase` / `Book.migrateInto`）
+
+| 缺口 | 以前 | 现在 |
+|---|---|---|
+| 阅读进度 | `durChapterIndex` 原样搬到新书 → 新源章节序号不对应，一开就跳到无关剧情 | `utils/ChapterMatch.ets`：章节名 Jaccard（>0.96）+ 章节号 ±10 窗口认章，认不出按新旧目录比例落点并钳进范围；`durChapterPos` 保留。`BookInfoViewModel.remapProgress()` 在 `replaceBook` 前算好，随 `saveToc` 落库 |
+| 阅读会话 | `ReadRecordDao.reassignSessionOwnership()` 早就写好，**没有调用点** | 页面注入 `ReadSessionMigrator`（`BookInfoPage.trySessionMigrator()` → `ReadRecordRepository`），换源成功后改挂；用回调注入是为了让 VM 不依赖 relationalStore，Node 断言照跑 |
+| 已下载章节 | 缓存目录按 `md5/bookUrl` 命名，换源后旧目录成孤儿、新书「下载全丢」 | `ChapterCache.migrateBook(old,new,name)`：目录整体 rename + meta 改写，目标已存在则不覆盖 |
+
+> ⚠ 与上游的一处**有意偏离**：上游 `getDurChapter` 的比例估算是
+> `oldIndex * oldSize / newSize`（量纲反了：旧目录 100 章读到 50、新目录 20 章会算成 250）。
+> 这里按 `oldIndex * newSize / oldSize` 算，只影响兜底落点与搜索窗口位置，认章标准不变。
+
+### 21.3 测试
+
+- 新增 `test/chapter_match_test.js`（26 条：章节号提取 / 归一 / Jaccard / 同名目录 / 多出卷首 / 标题全改 / 删章 / 极端输入）。
+- `test/bookinfo_viewmodel_test.js` +15 条：进度重算（第25章→第25章、pos 保留）、预填解析、预填不过阈值、
+  预填不被「重新搜索」冲掉、`remapProgress` 越界保护、**停止搜索只跑一个源且保留候选**。
+- `test/search_viewmodel_test.js` +8 条：每源明细地址、`sourcesJson` 往返。
+- 本机口径：`bookinfo 331/0`、`search 251/0`、`chapter_match 26/0`。
+  `bookshelf_viewmodel_test` 仍有 1 条**既有**失败（作者升序期望值），与本轮无关。
+
+### 21.4 真机验证（15:4x–16:0x，Pura 70 设备 `4DT0224C18033421`）
+
+1. 搜索「斗破」→ 结果行「斗破之战帝 · 6 源」→ 进详情：头部出现 **「可换 5 个源」**（6-1，当前源已排除）。
+2. 点「换源」：**没有发起搜索**，弹层直接显示 5 条，每条带「搜索命中」，顶部「搜索时已找到 5 个能读这本的源」，
+   右侧按钮「搜索更多」；几秒后目录条数补齐（351 章）。
+3. 点「夜天连看」→ 详情页书源、封面、简介、最新章节、可读状态全部切换成功。
+4. 书架书 `大奉打更人`（蚂蚁文学，**先把进度改成 index=300 / 第四十二章 又捡荷包 / pos=1234**）：
+   点「换源」→ 显示「还没有搜索过其他书源」+「搜索其他书源」按钮（**不自动搜**）→ 点搜索，跑到 9/3280 时出现候选
+   `七七读书` → 点它切换成功。落库结果：
+
+```
+bookUrl  http://www.77shuku.info/novel/1359/
+origin   http://www.77shuku.net#legado-copy-2
+durChapterIndex 291          ← 300 按新目录重算（新目录 index 291 的标题正是「第四十二章 又捡荷包」）
+durChapterTitle 第四十二章 又捡荷包
+durChapterPos   1234         ← 页内位置保留
+totalChapterNum 1027
+readRecordSession.bookUrl → 新地址（会话已改挂）
+chapter_cache/http_www.77shuku.info_novel_1359__4571c454fc16b4e0/  218 个文件（旧目录已消失）
+```
+
+5. 换源后再开弹层：新当前源标「当前」（不可点），头部徽标变「可换 1 个源」。
+
+> 副作用：验证过程把书架里的《大奉打更人》从「蚂蚁文学」切到了「七七读书」（1027 章、进度已迁移）。
+> 想切回原源就在详情页换源里搜回「蚂蚁文学」再点一次。
+
+### 21.5 已知未做（留待决策）
+
+- 详情页从**搜索结果**进入、且这本书已在书架（不同源）时，`inBookshelf` 仍是 false：换源只改内存，
+  点「加入书架」会生成第二份。上游是用 `BookshelfConflictSheet` 做「共存/迁移」选择的，这里还没有。
+- 换源面板不支持筛选/排序偏好（上游有 校验作者 / 加载详情 / 加载目录 / 显示更多信息 四个开关）。
+
+## 22. 书架冲突面板 + 详情页顶部信息重排（2026-12-08 16:0x）
+
+> 用户四条诉求：① 实现 `BookshelfConflictSheet` 的共存/迁移选择；② 详情页显示当前源；
+> ③ 顶部「资料 / 旁白」移入「更多」，剩余按钮放大；④ 「更多」图标与前面文字按钮没居中对齐。
+
+### 22.1 加入书架时的「同作品不同源」→ 共存 / 迁移（诉求 ①）
+
+新增 `BookInfoViewModel.ShelfConflict`（纯展示数据：已有那本的地址/来源/章节数/进度/分组 + 本次来源 +
+`canMigrate`），链路：
+
+1. `addToShelf()` 写库前先 `findShelfConflict()`：`repo.findByName([name])`
+   → `pickShelfConflict()`（书名归一相等 + 作者兼容 + **地址不同**，多本取最近阅读）。
+2. 命中 → `shelfConflict` 置值、`addToShelf` 返回 false 但**不写 loadError**（不是错误态），
+   页面弹 `BottomSheet`「书架里已有这本书」：两张书卡（来源/章节数/进度）+ 两个等宽按钮。
+3. 两个分支：
+   - `coexistWithShelf()`：以已有那本的 `group` 再走一遍上架链路（`skipShelfConflictCheck` 放行），
+     旧行一行不动；与上游一致，**不搬阅读记录**。
+   - `migrateIntoShelf()`：`shelfBookOfState(旧书)` 克隆 + 清 `tocUrl/infoHtml/tocHtml`
+     → `remapProgress()` 按新目录重算 → `resyncBookType()` → `replaceBook` + `saveToc`
+     → `migrateBookSideData()`（章节缓存目录 rename + 阅读会话改挂）。
+     **目录为空时拒绝迁移**（对应上游 `BookTocUnavailableException`）：先删旧书再写空目录 = 进度直接丢。
+
+判定口径对齐上游 `FindBookshelfConflictUseCase`：任一方作者为空视为疑似（只按书名判定）。
+
+### 22.2 顺带修掉一个真实的数据丢失点（同址不同源）
+
+同一个站点被配成两个书源（`橘子小说（可搜索）` / `（能获取详情）` / `（能获取正文）`）时，
+搜索结果里两本书的 `bookUrl` **完全相同**。此时点「加入书架」走 `addSearchBook` 会**主键覆盖**整行，
+而 `convertSearchBook` 出来的新实体没有进度/分组/自定义封面 —— 真机复现：书架里那本的来源名被换掉、
+阅读进度归零。上游把这种情况当「同一本书」直接覆盖，是因为那边 `bookUrl` 天然唯一。
+
+现在改为 `adoptSameUrlShelfBook()`：检出同址行 → 保留原实体，只同步 `origin/originName`，
+清掉旧源的 `tocUrl` 快照，`updateBook` 落库，并把 `inBookshelf` 置 true。
+
+### 22.3 详情页显示当前源（诉求 ②）
+
+`headerBlock` 下方新增 `sourceRow()`：`书源 <来源名> … 换源`，一行常驻、不再被顶栏截断；
+`canChangeSource()` 时右侧「换源」可直接开面板。`vm.sourceLabel()` 兜底：本地书 → 「本地图书」。
+
+> 顶栏标题同时从「来源名」改成**书名**（来源信息交给上面那一行），避免同一条信息出现两次。
+
+### 22.4 顶部按钮重排（诉求 ③④）
+
+| 改动 | 说明 |
+|---|---|
+| 「资料」「旁白」移入更多菜单 | 菜单顶部新增「角色资料」「朗读旁白」两行（导航类操作进菜单，标题栏只留高频动作）；`MORE_SHEET_HEIGHT` 420 → 520 |
+| 剩余文字按钮放大 | 12fp → 14fp，左右内边距 8，命中区仍是 `MD3_TOUCH_TARGET_MIN`；更多图标 20 → 22 |
+| 「更多」不居中 | 根因：`Text + height(44)` 只拉高行框，字形按基线排，视觉中心比几何中心低 1~2vp；右侧 `HIcon` 是 `Stack` 定框、几何居中。改成 `topTextButton`（Row 撑命中区 + `justifyContent/alignItems` 居中文字）后，实测文字节点 `[516,195][611,250]` 与图标节点 `[1085,148][1234,297]` 的中心**同为 y=222.5** |
+
+### 22.5 测试与真机
+
+- `test/bookinfo_viewmodel_test.js` 新增 Q 段（49 条）：归一化键 / 作者兼容 / 冲突挑选 / 命中冲突不写库 /
+  共存沿用分组且不动旧书 / 迁移替换 + 进度重算 + `tocUrl` 清空 / 无目录拒绝迁移 / 同址认领保进度。
+  本机：`bookinfo 381/0`；`search 251/0`；`chapter_match 26/0`；`bookshelf 232/1`（作者升序，**既有**失败）。
+- 真机（Pura 70 `4DT0224C18033421`）：
+  1. 详情页顶栏 = 书名 + 目录/编辑/搜索/刷新 + 更多，四段文字与圆形图标同一条中心线；
+     封面下多出「书源 七七读书（能获取详情） 换源」。
+  2. 更多菜单顶部 = 角色资料 / 朗读旁白，两者分别正确跳到叙事资料页与语音旁白页。
+  3. 构造冲突（把书架书的 `bookUrl` 改成假地址）→ 搜索结果进详情 → 点「加入书架」→ 面板弹出，
+     两张卡显示「854 章 / 还没开始读」→ 点「两本都留」→ 库里出现第二行（分组沿用）；
+     再删掉真实行重试 → 点「替换旧的那本」→ 只剩一行、`bookUrl` 换回真实地址、854 章重写。
+  4. 同址场景（`橘子小说（能获取正文）` 与书架书同 `bookUrl`）：点「加入书架」不再覆盖，
+     库里仍是 1 行，`durChapterIndex=100 / 第89章牛车问题 / pos=555` 原样保留。
+
+### 22.6 已知未做
+
+- 冲突面板没有上游那套「要携带的数据」子面板（章节/进度/分组/封面/分类/备注/作者/阅读配置逐项勾选），
+  当前按「全带」处理。
+- 同作品判定只做「书名归一 + 作者兼容」，不做 `（精校版）` 之类后缀剥离（`findByName` 也是精确匹配）；
+  名字带后缀的书仍可能漏判冲突。

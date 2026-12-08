@@ -487,6 +487,55 @@ export class ChapterCache {
     return await FileUtils.deletePath(dir, true);
   }
 
+  /**
+   * 把一个 bookUrl 的缓存目录整体搬到另一个 bookUrl 下（换源 / 换地址时用）。
+   *
+   * 对应上游 `BookHelp.updateCacheFolder(oldBook, newBook)`。不做这一步的后果：
+   * 换源后缓存目录仍挂在旧 bookUrl 上 —— 用户已下载的章节在新书下全部「消失」，
+   * 旧目录还留成孤儿（缓存管理页看不到、LRU 也清不掉）。
+   *
+   * 三种情况返回 false（都算「没搬」而不是失败，调用方不需要报错）：
+   *   · 缓存未就绪 / 任一 bookUrl 为空 / 新旧相同；
+   *   · 旧目录不存在（本来就没缓存过）；
+   *   · 新目录已存在（新书自己已有缓存，不能覆盖）。
+   *
+   * @param newBookName 新书名（给了就顺手更新 meta，缓存页展示用）
+   * @returns 是否真的搬了
+   */
+  static async migrateBook(oldBookUrl: string, newBookUrl: string,
+    newBookName: string = ''): Promise<boolean> {
+    if (oldBookUrl === null || oldBookUrl === undefined || oldBookUrl.length === 0) {
+      return false;
+    }
+    if (newBookUrl === null || newBookUrl === undefined || newBookUrl.length === 0
+      || oldBookUrl === newBookUrl) {
+      return false;
+    }
+    const from: string = ChapterCache.bookDir(oldBookUrl);
+    const to: string = ChapterCache.bookDir(newBookUrl);
+    if (from.length === 0 || to.length === 0) {
+      return false;
+    }
+    if (!(await FileUtils.exist(from))) {
+      return false;
+    }
+    if (await FileUtils.exist(to)) {
+      return false;
+    }
+    const moved: boolean = await FileUtils.rename(from, to);
+    if (!moved) {
+      return false;
+    }
+    ChapterCache.metaCache.delete(oldBookUrl);
+    const meta: BookCacheMeta = await ChapterCache.readBookMeta(newBookUrl);
+    meta.bookUrl = newBookUrl;
+    if (newBookName.length > 0) {
+      meta.bookName = newBookName;
+    }
+    await ChapterCache.writeBookMeta(meta);
+    return true;
+  }
+
   /** 清空全部缓存，返回被删掉的书籍目录数 */
   static async clearAll(): Promise<number> {
     ChapterCache.metaCache.clear();

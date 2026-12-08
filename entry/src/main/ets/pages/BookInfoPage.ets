@@ -26,13 +26,15 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import { AppPrefs } from '../utils/AppPrefs';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
-import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT } from '../viewmodel/BookInfoViewModel';
+import { BookInfoViewModel, SourceCandidate, TocPreviewItem, TOC_PREVIEW_COUNT,
+  ReadSessionMigrator } from '../viewmodel/BookInfoViewModel';
 import { RelatedBooksModule } from '../viewmodel/RelatedBooks';
 import { SearchBook } from '../core/SearchBook';
 import { router } from '@kit.ArkUI';
 import { BookRepository } from '../data/repository/BookRepository';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
 import { FileUtils } from '../utils/FileUtils';
 import {
   Md3ColorScheme,
@@ -79,6 +81,14 @@ const SECTION_GAP: number = 16;
 const ROW_GAP: number = 12;
 /** 顶栏高度 */
 const TOP_BAR_HEIGHT: number = 56;
+/** 顶栏文字按钮：字号比小字大一档（去掉「资料/旁白」后横向有余量，太小的字反而难点） */
+const TOP_ACTION_FONT_SIZE: number = 14;
+/** 顶栏按钮命中区高度（M3 最小触控 44） */
+const TOP_ACTION_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
+/** 顶栏文字按钮左右内边距 */
+const TOP_ACTION_PADDING_H: number = 8;
+/** 顶栏图标按钮的视觉尺寸（与文字按钮的字重/字高协调） */
+const TOP_ICON_SIZE: number = 22;
 /** 主按钮高度*/
 const ACTION_BUTTON_HEIGHT: number = 44;
 /** 简介折叠区最小高度（保证按钮位置稳定） */
@@ -86,8 +96,10 @@ const INTRO_MIN_HEIGHT: number = 64;
 /** 轮播/列表行高 */
 const CHAPTER_ROW_HEIGHT: number = 44;
 const CANDIDATE_ROW_HEIGHT: number = 64;
-/** 更多菜单弹层高度 */
-const MORE_SHEET_HEIGHT: number = 420;
+/** 更多菜单弹层高度（资料/旁白移进来后多两行，抬高一点少滚动） */
+const MORE_SHEET_HEIGHT: number = 520;
+/** 书架冲突（共存/迁移）弹层高度 */
+const CONFLICT_SHEET_HEIGHT: number = 420;
 
 /** 换源弹层高度 */
 const SOURCE_SHEET_HEIGHT: number = 460;
@@ -143,6 +155,23 @@ function trySourceRepo(): BookSourceRepository | null {
   }
 }
 
+/**
+ * 换源后把阅读会话改挂到新副本（库没就绪时返回 null，VM 会跳过这一步）。
+ * 放成回调而不是让 VM 直接 new：VM 因此不依赖 relationalStore，Node 断言照跑。
+ */
+function trySessionMigrator(): ReadSessionMigrator | null {
+  try {
+    const repo: ReadRecordRepository = ReadRecordRepository.fromProvider();
+    return (oldBookUrl: string, newBookUrl: string, newBookName: string,
+      newBookAuthor: string): Promise<void> => {
+      return repo.reassignSessionOwnership(oldBookUrl, newBookUrl, newBookName, newBookAuthor);
+    };
+  } catch (raw) {
+    console.warn('[BookInfoPage] ReadRecordRepository 不可用: ' + describe(raw));
+    return null;
+  }
+}
+
 /** 错误原因文本（页面只用于 toast/日志，不算业务逻辑） */
 function describe(raw: ESObject): string {
   const err = raw as Error;
@@ -180,6 +209,8 @@ export struct BookInfoPage {
 
   /** 换源弹层是否展开 */
   @State private showSourceSheet: boolean = false;
+  /** 加入书架命中「同作品不同源」时的共存/迁移面板 */
+  @State private showConflictSheet: boolean = false;
   /** 候选补详情是否已经触发过（只在第一次打开弹层时补，避免反复爬站点） */
   @State private enriched: boolean = false;
 
@@ -218,6 +249,8 @@ export struct BookInfoPage {
   }
 
   aboutToAppear(): void {
+    // 换源后阅读时长要跟着新副本走（DB 未就绪时注入 null，VM 自动跳过）
+    this.vm.setSessionMigrator(trySessionMigrator());
     AppPrefs.getNumber(getContext(this), 'setting.other.showBookIntro.b', 1)
       .then((v: number): void => {
         this.showIntro = v !== 0;
@@ -251,6 +284,7 @@ export struct BookInfoPage {
         this.openFromRouteCandidate(url);
         return;
       }
+      this.seedRouteSources();
       this.afterLoaded();
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -283,6 +317,8 @@ export struct BookInfoPage {
     candidate.coverUrl = this.routeParam('coverUrl');
     const task: Promise<boolean> = this.vm.openCandidate(candidate);
     task.then((): void => {
+      // 搜索结果里命中的其它源一起带进换源弹层（不用再搜一遍）
+      this.seedRouteSources();
       this.afterLoaded();
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -408,15 +444,49 @@ export struct BookInfoPage {
     });
   }
 
-  /** 加入书架 */
+  /** 加入书架（命中同作品不同源时改为弹「共存 / 迁移」面板） */
   private addToShelf(): void {
     const task: Promise<boolean> = this.vm.addToShelf();
     task.then((ok: boolean): void => {
+      if (this.vm.shelfConflict !== null) {
+        this.showConflictSheet = true;
+        return;
+      }
       this.flushNotice();
       if (!ok && this.vm.loadError.length > 0) {
         ToastHelper.long(this.vm.loadError);
       }
     }).catch((raw: ESObject): void => {
+      this.reportError(raw);
+    });
+  }
+
+  /** 冲突面板：共存（两本都留） */
+  private chooseCoexist(): void {
+    const task: Promise<boolean> = this.vm.coexistWithShelf();
+    task.then((ok: boolean): void => {
+      this.showConflictSheet = false;
+      this.flushNotice();
+      if (!ok && this.vm.loadError.length > 0) {
+        ToastHelper.long(this.vm.loadError);
+      }
+    }).catch((raw: ESObject): void => {
+      this.showConflictSheet = false;
+      this.reportError(raw);
+    });
+  }
+
+  /** 冲突面板：迁移（用当前源替换书架里那本） */
+  private chooseMigrate(): void {
+    const task: Promise<boolean> = this.vm.migrateIntoShelf();
+    task.then((ok: boolean): void => {
+      this.showConflictSheet = false;
+      this.flushNotice();
+      if (!ok && this.vm.loadError.length > 0) {
+        ToastHelper.long(this.vm.loadError);
+      }
+    }).catch((raw: ESObject): void => {
+      this.showConflictSheet = false;
       this.reportError(raw);
     });
   }
@@ -466,34 +536,61 @@ export struct BookInfoPage {
     });
   }
 
-  /** 打开换源弹层：第一次展开时触发搜索 */
+  /**
+   * 打开换源弹层。
+   *
+   * **不再自动搜索**：从搜索结果进来的书已经知道哪些源有这本书（见 seedRouteSources），
+   * 弹层先把它们列出来让用户直接切；真没有可用的源时，用户点「搜索其他书源」再搜。
+   * 以前每次打开都跑一遍全网搜索，慢、费流量，而且还把搜索结果里已有的源白扔了。
+   */
   private openSourceSheet(): void {
     if (!this.vm.canChangeSource()) {
       ToastHelper.short('本地书不需要换源');
       return;
     }
     this.showSourceSheet = true;
-    this.searchSources();
+    if (this.vm.candidates.length > 0) {
+      this.enrichOnce();
+    }
   }
 
-  /** 触发换源搜索，搜完顺手补前几个候选的目录条数 */
+  /** 把路由参数里「本次搜索命中的来源」预填进候选（同一本书只填一次） */
+  private seedRouteSources(): void {
+    const raw: string = this.routeParam('sources');
+    if (raw.length === 0) {
+      return;
+    }
+    const items: SourceCandidate[] = BookInfoViewModel.parsePreloadedSources(raw);
+    if (items.length === 0) {
+      return;
+    }
+    this.vm.seedCandidates(items);
+  }
+
+  /** 候选补目录条数（只在第一次需要展示时补，避免反复爬站点） */
+  private enrichOnce(): void {
+    if (this.enriched || this.vm.candidates.length === 0) {
+      return;
+    }
+    this.enriched = true;
+    const enrichTask: Promise<number> = this.vm.enrichCandidates();
+    enrichTask.then((): void => {
+      this.flushNotice();
+    }).catch((raw: ESObject): void => {
+      console.warn('[BookInfoPage] 候选补详情失败: ' + describe(raw));
+    });
+  }
+
+  /** 触发换源搜索（用户点「搜索」/「重新搜索」才走这里） */
   private searchSources(): void {
+    this.enriched = false;
     const task: Promise<number> = this.vm.searchChangeSources();
     task.then((count: number): void => {
       if (count === 0) {
         ToastHelper.short(this.vm.searchProgressText.length > 0 ? this.vm.searchProgressText : '没有找到同名书籍');
         return;
       }
-      if (this.enriched) {
-        return;
-      }
-      this.enriched = true;
-      const enrichTask: Promise<number> = this.vm.enrichCandidates();
-      enrichTask.then((): void => {
-        this.flushNotice();
-      }).catch((raw: ESObject): void => {
-        console.warn('[BookInfoPage] 候选补详情失败: ' + describe(raw));
-      });
+      this.enrichOnce();
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
     });
@@ -502,6 +599,8 @@ export struct BookInfoPage {
   /** 选中一个候选换源 */
   private applyCandidate(index: number): void {
     this.showSourceSheet = false;
+    // 换源期间不需要后台还在跑搜索（结果会盖掉新状态）
+    this.vm.cancelSearchSources();
     const task: Promise<boolean> = this.vm.applySourceCandidate(index);
     task.then((ok: boolean): void => {
       this.flushNotice();
@@ -633,6 +732,7 @@ export struct BookInfoPage {
           Scroll() {
             Column({ space: SECTION_GAP }) {
               this.headerBlock()
+              this.sourceRow()
               this.actionRow()
               this.cacheActionRow()
               if (this.showIntro) {
@@ -670,6 +770,8 @@ export struct BookInfoPage {
         colors: this.colors,
         onClose: () => {
           this.showSourceSheet = false;
+          // 收起弹层就停掉正在跑的全网搜索：几千个源逐个跑，不能只靠「停止」按钮
+          this.vm.cancelSearchSources();
         },
       }) {
         this.sourceSheetContent()
@@ -688,6 +790,20 @@ export struct BookInfoPage {
       }) {
         this.moreMenuContent()
       }
+      // ③-c 书架冲突：共存 / 迁移
+      BottomSheet({
+        show: this.showConflictSheet,
+        title: '书架里已有这本书',
+        sheetHeight: CONFLICT_SHEET_HEIGHT,
+        showClose: true,
+        colors: this.colors,
+        onClose: () => {
+          this.showConflictSheet = false;
+          this.vm.dismissShelfConflict();
+        },
+      }) {
+        this.conflictSheetContent()
+      }
       // webView:true 书源规则需要后台 WebView 渲染（Nuxt/Vue SPA 目录）
       HiddenWebViewHost()
     }
@@ -696,7 +812,31 @@ export struct BookInfoPage {
     .backgroundColor(this.colors.surface)
   }
 
-  /** 顶栏：返回 + 来源名 + 刷新 */
+  /**
+   * 顶栏文字按钮。
+   *
+   * 为什么不是「Text + height(44)」：Text 的定高只影响行框，字形按基线排，
+   * 视觉中心会比几何中心低 1~2vp —— 与右边纯几何居中的图标按钮并排时
+   * 一眼就能看出「没对齐」。这里用 Row 撑命中区、由 Flex 居中文字，
+   * 文字与图标就落在同一条中心线上。
+   */
+  @Builder
+  topTextButton(label: string, enabled: boolean, action: () => void) {
+    Row() {
+      Text(label)
+        .fontSize(TOP_ACTION_FONT_SIZE)
+        .fontColor(enabled ? this.colors.primary : this.tertiaryColor())
+        .maxLines(1)
+    }
+    .height(TOP_ACTION_HEIGHT)
+    .padding({ left: TOP_ACTION_PADDING_H, right: TOP_ACTION_PADDING_H })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .onClick(action)
+    .hoverEffect(HoverEffect.Highlight)
+  }
+
+  /** 顶栏：返回 + 书名 + 目录/编辑/搜索/刷新 + 更多 */
   @Builder
   topBar() {
     Row() {
@@ -709,91 +849,42 @@ export struct BookInfoPage {
         })
         .hoverEffect(HoverEffect.Highlight)
 
-      Text(this.vm.originName.length > 0 ? this.vm.originName : '书籍详情')
+      // 标题放书名：当前书源改由头部「书源」一行常驻显示（见 sourceRow）
+      Text(this.vm.name.length > 0 ? this.vm.name : '书籍详情')
         .fontSize(AUTHOR_FONT_SIZE)
         .fontColor(this.secondaryColor())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
 
-      Text('目录')
-        .fontSize(SMALL_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .onClick(() => {
-          router.pushUrl({
-            url: 'pages/TocPage',
-            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      this.topTextButton('目录', true, (): void => {
+        router.pushUrl({
+          url: 'pages/TocPage',
+          params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+        });
+      })
 
-      Text('编辑')
-        .fontSize(SMALL_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .onClick(() => {
-          router.pushUrl({
-            url: 'pages/BookInfoEditPage',
-            params: { bookUrl: this.vm.bookUrl }
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      this.topTextButton('编辑', true, (): void => {
+        router.pushUrl({
+          url: 'pages/BookInfoEditPage',
+          params: { bookUrl: this.vm.bookUrl }
+        });
+      })
 
-      Text('资料')
-        .fontSize(SMALL_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .onClick(() => {
-          router.pushUrl({
-            url: 'pages/BookLorePage',
-            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name, tab: 'character' }
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      this.topTextButton('搜索', true, (): void => {
+        router.pushUrl({
+          url: 'pages/SearchContentPage',
+          params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+        });
+      })
 
-      Text('搜索')
-        .fontSize(SMALL_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .onClick(() => {
-          router.pushUrl({
-            url: 'pages/SearchContentPage',
-            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      this.topTextButton(this.vm.isLoadingInfo ? '刷新中' : '刷新', !this.vm.isLoadingInfo, (): void => {
+        if (!this.vm.isLoadingInfo) {
+          this.reload();
+        }
+      })
 
-      Text('旁白')
-        .fontSize(SMALL_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .onClick(() => {
-          router.pushUrl({
-            url: 'pages/BookVoiceCastingPage',
-            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-
-      Text(this.vm.isLoadingInfo ? '刷新中' : '刷新')
-        .fontSize(SMALL_FONT_SIZE)
-        .fontColor(this.vm.isLoadingInfo ? this.tertiaryColor() : this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .onClick(() => {
-          if (!this.vm.isLoadingInfo) {
-            this.reload();
-          }
-        })
-        .hoverEffect(HoverEffect.Highlight)
-
-      HIcon({ name: 'ellipsis_circle', iconSize: 20, color: this.colors.primary })
+      HIcon({ name: 'ellipsis_circle', iconSize: TOP_ICON_SIZE, color: this.colors.primary })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
         .accessibilityDescription('更多')
@@ -808,6 +899,45 @@ export struct BookInfoPage {
     .alignItems(VerticalAlign.Center)
     // 沉浸光感（HarmonyOS 7）：详情页头部（浮在封面上→ULTRA_THIN）；不支持时上方底色兜底
     .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.BOOK_DETAIL_HEADER))
+  }
+
+  /**
+   * 当前书源（常驻一行）。
+   *
+   * 之前只有顶栏那行小字，且会被截断；换源后用户常常判断不出「现在到底是哪个源」。
+   * 这里固定展示来源名，并给一个直接的换源入口（比底部按钮少一次跳动）。
+   */
+  @Builder
+  sourceRow() {
+    Row({ space: 6 }) {
+      HIcon({ name: 'swap', iconSize: 14, color: this.tertiaryColor() })
+      Text('书源')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.tertiaryColor())
+      Text(this.vm.sourceLabel())
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryColor())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.vm.canChangeSource()) {
+        Row() {
+          Text('换源')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.primary)
+        }
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 8, right: 8 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.openSourceSheet();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      }
+    }
+    .width('100%')
+    .padding({ left: 2, top: 2, bottom: 2 })
+    .alignItems(VerticalAlign.Center)
   }
 
   /** 头部：大封面 + 书名 / 作者 / 分类·字数·来源 / 最新章节 */
@@ -867,13 +997,29 @@ export struct BookInfoPage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
 
-        if (this.vm.inBookshelf) {
-          Text('已在书架')
-            .fontSize(SMALL_FONT_SIZE)
-            .fontColor(this.colors.onPrimaryContainer)
-            .backgroundColor(this.colors.primaryContainer)
-            .borderRadius(MD3_RADIUS_LARGE)
-            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+        if (this.vm.inBookshelf || this.vm.otherSourceCount() > 0) {
+          Row({ space: 6 }) {
+            if (this.vm.inBookshelf) {
+              Text('已在书架')
+                .fontSize(SMALL_FONT_SIZE)
+                .fontColor(this.colors.onPrimaryContainer)
+                .backgroundColor(this.colors.primaryContainer)
+                .borderRadius(MD3_RADIUS_LARGE)
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            }
+            if (this.vm.otherSourceCount() > 0) {
+              // 搜索结果里同名的其它源：直接写在头部，让用户知道「不止这一个源」
+              Text(`可换 ${this.vm.otherSourceCount()} 个源`)
+                .fontSize(SMALL_FONT_SIZE)
+                .fontColor(this.colors.onSecondaryContainer)
+                .backgroundColor(this.colors.secondaryContainer)
+                .borderRadius(MD3_RADIUS_LARGE)
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .onClick(() => {
+                  this.openSourceSheet();
+                })
+            }
+          }
         }
       }
       .layoutWeight(1)
@@ -1291,13 +1437,141 @@ export struct BookInfoPage {
     .borderRadius(MD3_RADIUS_EXTRA_LARGE)
   }
 
-  /** 换源弹层内容：候选列表（评分/章节数/耗时都由 VM 算好） */
+  /* ═══════════ 书架冲突：共存 / 迁移（对照上游 BookshelfConflictSheet） ═══════════ */
+
+  /**
+   * 加书架时发现「同一部作品、不同来源」。
+   *
+   * 两条路的后果完全不同，所以必须让用户选：
+   *   · 共存：两本都留在书架，各自独立记进度/时长（不搬运阅读记录）；
+   *   · 迁移：等价换源，删掉旧的那本，进度按新目录重算，分组/缓存/时长一并迁过来。
+   */
+  @Builder
+  conflictSheetContent() {
+    Column({ space: 12 }) {
+      Text(`《${this.vm.name}》已经在书架里了，只是来源不同。`)
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.secondaryColor())
+        .width('100%')
+
+      this.conflictCard('书架里已有', this.vm.conflictExistingSource(),
+        this.vm.conflictExistingChapterText(), this.vm.conflictExistingProgress())
+      this.conflictCard('本次来源', this.vm.conflictIncomingSource(),
+        this.vm.conflictIncomingChapterText(), '')
+
+      Row({ space: 8 }) {
+        this.conflictAction('两本都留', false, true, (): void => {
+          this.chooseCoexist();
+        })
+        this.conflictAction('替换旧的那本', true, this.vm.conflictCanMigrate(), (): void => {
+          this.chooseMigrate();
+        })
+      }
+      .width('100%')
+      .margin({ top: 4 })
+
+      Text(this.vm.conflictCanMigrate()
+        ? '两本都留：两条独立记录，各自记进度与阅读时长。\n替换：删掉旧来源那本，阅读进度、分组和已下载章节都迁到新来源。'
+        : '两本都留：两条独立记录，各自记进度与阅读时长。\n当前来源还没解析到目录，暂时不能替换（可先刷新目录再试）。')
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.tertiaryColor())
+        .width('100%')
+        .lineHeight(18)
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16 })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 冲突面板里的一张书卡：来源名 + 章节数 + 进度 */
+  @Builder
+  conflictCard(tag: string, sourceName: string, chapterText: string, extra: string) {
+    Column({ space: 4 }) {
+      Row({ space: 6 }) {
+        Text(tag)
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+        Text(sourceName.length > 0 ? sourceName : '未知书源')
+          .fontSize(BODY_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        if (chapterText.length > 0) {
+          Text(chapterText)
+            .fontSize(SMALL_FONT_SIZE)
+            .fontColor(this.secondaryColor())
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (extra.length > 0) {
+        Text(extra)
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(MD3_RADIUS_LARGE)
+    .backgroundColor(this.cardColor())
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 冲突面板按钮（等宽两枚） */
+  @Builder
+  conflictAction(label: string, primary: boolean, enabled: boolean, action: () => void) {
+    Row() {
+      Text(label)
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(enabled
+          ? (primary ? this.buttonPrimaryText() : this.buttonTonalText())
+          : this.secondaryColor())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .layoutWeight(1)
+    .height(ACTION_BUTTON_HEIGHT)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(enabled
+      ? (primary ? this.buttonPrimaryBg() : this.buttonTonalBg())
+      : this.cardColor())
+    .borderRadius(MD3_RADIUS_LARGE)
+    .opacity(enabled ? 1 : DISABLED_OPACITY)
+    .onClick(() => {
+      if (enabled) {
+        action();
+      }
+    })
+    .hoverEffect(HoverEffect.Highlight)
+  }
+
   /* ═══════════ 更多菜单（对照上游 BookInfoMenuAction 20 项） ═══════════ */
 
   @Builder
   moreMenuContent() {
     Scroll() {
       Column() {
+        // 顶部原来挤在标题栏里的两个入口移到这里：导航类操作放菜单，标题栏只留高频动作
+        this.menuRow('角色资料', '', (): void => {
+          this.showMoreMenu = false;
+          router.pushUrl({
+            url: 'pages/BookLorePage',
+            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name, tab: 'character' }
+          });
+        })
+        this.menuRow('朗读旁白', '', (): void => {
+          this.showMoreMenu = false;
+          router.pushUrl({
+            url: 'pages/BookVoiceCastingPage',
+            params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+          });
+        })
         this.menuRow('复制书籍链接', '', (): void => {
           this.copyText(this.vm.bookUrl, '书籍链接已复制');
         })
@@ -1416,28 +1690,89 @@ export struct BookInfoPage {
     });
   }
 
+  /** 换源弹层顶部状态文案（预填 / 已搜 / 搜索中 三种口径） */
+  private sourceSheetHint(): string {
+    if (this.vm.isSearchingSources) {
+      return `${this.vm.searchProgressText}（${this.vm.searchedSourceCount}/${this.vm.totalSourceCount}）`;
+    }
+    if (this.vm.hasSearchedSources) {
+      return `已搜 ${this.vm.searchedSourceCount}/${this.vm.totalSourceCount} 个源`;
+    }
+    if (this.vm.candidates.length > 0) {
+      return `搜索时已找到 ${this.vm.candidates.length} 个能读这本的源`;
+    }
+    return '还没有搜索过其他书源';
+  }
+
+  /** 顶部右侧按钮文案：搜索中 → 停止；搜过 → 重新搜索；有预填没搜过 → 搜索更多 */
+  private sourceSheetActionText(): string {
+    if (this.vm.isSearchingSources) {
+      return '停止';
+    }
+    if (this.vm.hasSearchedSources) {
+      return '重新搜索';
+    }
+    return this.vm.candidates.length > 0 ? '搜索更多' : '搜索';
+  }
+
+  /**
+   * 换源弹层空态：还没搜过时的引导。
+   * 换源不再「打开就自动搜全网」（慢、费流量），改由用户点这个按钮触发。
+   */
+  @Builder
+  sourceSheetEmpty() {
+    Column({ space: 8 }) {
+      Text('这本书目前只有当前书源')
+        .fontSize(BODY_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .textAlign(TextAlign.Center)
+      Text('搜索其它书源，找到能读这本的更多站点')
+        .fontSize(SMALL_FONT_SIZE)
+        .fontColor(this.secondaryColor())
+        .textAlign(TextAlign.Center)
+      Text('搜索其他书源')
+        .fontSize(ACTION_FONT_SIZE)
+        .fontColor(this.buttonPrimaryText())
+        .backgroundColor(this.buttonPrimaryBg())
+        .borderRadius(MD3_RADIUS_LARGE)
+        .height(ACTION_BUTTON_HEIGHT)
+        .padding({ left: 24, right: 24 })
+        .textAlign(TextAlign.Center)
+        .margin({ top: 8 })
+        .onClick(() => {
+          this.searchSources();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .padding({ left: 32, right: 32 })
+  }
+
   @Builder
   sourceSheetContent() {
     Column() {
       Row() {
-        Text(this.vm.isSearchingSources
-          ? `${this.vm.searchProgressText}（${this.vm.searchedSourceCount}/${this.vm.totalSourceCount}）`
-          : `已搜 ${this.vm.searchedSourceCount}/${this.vm.totalSourceCount} 个源`)
+        Text(this.sourceSheetHint())
           .fontSize(SMALL_FONT_SIZE)
           .fontColor(this.secondaryColor())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text('重新搜索')
+        Text(this.sourceSheetActionText())
           .fontSize(SMALL_FONT_SIZE)
-          .fontColor(this.vm.isSearchingSources ? this.tertiaryColor() : this.colors.primary)
+          .fontColor(this.colors.primary)
           .height(MD3_TOUCH_TARGET_MIN)
           .padding({ left: 12, right: 12 })
           .onClick(() => {
-            if (!this.vm.isSearchingSources) {
-              this.enriched = false;
-              this.searchSources();
+            // 搜索中：这个按钮变成「停止」，几千个源逐个搜可以随时打断
+            if (this.vm.isSearchingSources) {
+              this.vm.cancelSearchSources();
+              return;
             }
+            this.searchSources();
           })
           .hoverEffect(HoverEffect.Highlight)
       }
@@ -1446,13 +1781,25 @@ export struct BookInfoPage {
       .alignItems(VerticalAlign.Center)
 
       if (this.vm.candidates.length === 0) {
-        LoadingView({
-          state: this.vm.isSearchingSources ? LoadingState.LOADING : LoadingState.EMPTY,
-          message: this.vm.isSearchingSources ? '正在搜索可换的书源…' : '没有找到同名书籍',
-          compact: true,
-          colors: this.colors,
-        })
-          .layoutWeight(1)
+        if (this.vm.isSearchingSources) {
+          LoadingView({
+            state: LoadingState.LOADING,
+            message: '正在搜索可换的书源…',
+            compact: true,
+            colors: this.colors,
+          })
+            .layoutWeight(1)
+        } else if (this.vm.hasSearchedSources) {
+          LoadingView({
+            state: LoadingState.EMPTY,
+            message: '没有找到同名的其它源',
+            compact: true,
+            colors: this.colors,
+          })
+            .layoutWeight(1)
+        } else {
+          this.sourceSheetEmpty()
+        }
       } else {
         List() {
           ForEach(this.vm.candidates, (item: SourceCandidate, index: number) => {
@@ -1465,9 +1812,27 @@ export struct BookInfoPage {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
-                  Text(item.scoreText())
-                    .fontSize(SMALL_FONT_SIZE)
-                    .fontColor(this.colors.primary)
+                  if (item.fromSearchResult) {
+                    // 说明这条为什么已经在列表里（来自刚才那次搜索，不是重新搜出来的）
+                    Text('搜索命中')
+                      .fontSize(10)
+                      .fontColor(this.colors.onPrimaryContainer)
+                      .backgroundColor(this.colors.primaryContainer)
+                      .borderRadius(HMOS_RADIUS_TAG)
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  }
+                  if (item.sourceUrl === this.vm.origin) {
+                    Text('当前')
+                      .fontSize(10)
+                      .fontColor(this.colors.onSecondaryContainer)
+                      .backgroundColor(this.colors.secondaryContainer)
+                      .borderRadius(HMOS_RADIUS_TAG)
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  } else {
+                    Text(item.scoreText())
+                      .fontSize(SMALL_FONT_SIZE)
+                      .fontColor(this.colors.primary)
+                  }
                 }
                 .width('100%')
 
@@ -1502,6 +1867,10 @@ export struct BookInfoPage {
               .alignItems(HorizontalAlign.Start)
               .padding({ left: 16, right: 16 })
               .onClick(() => {
+                // 当前源点了没有意义（切到自己），列表里已标「当前」
+                if (item.sourceUrl === this.vm.origin) {
+                  return;
+                }
                 this.applyCandidate(index);
               })
               .hoverEffect(HoverEffect.Highlight)

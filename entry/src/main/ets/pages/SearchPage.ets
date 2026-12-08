@@ -74,6 +74,8 @@ interface BookInfoRouteParams {
   coverUrl: string;
   /** '1' = 从搜索结果点进来：URL 撞上书架里的书时也要按这条结果的来源打开 */
   fromSearch: string;
+  /** 本次搜索命中的全部来源（JSON 数组），详情页换源弹窗直接列出，不再重新搜 */
+  sources: string;
 }
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -565,6 +567,7 @@ struct SearchPage {
       author: cell.author,
       coverUrl: cell.coverUrl,
       fromSearch: '1',
+      sources: SearchResultCell.sourcesJson(cell.sources),
     };
     const options: router.RouterOptions = { url: BOOK_INFO_PAGE_URL, params: params };
     router.pushUrl(options).catch((raw: ESObject): void => {

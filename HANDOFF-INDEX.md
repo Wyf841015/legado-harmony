@@ -521,3 +521,19 @@ env -u https_proxy -u HTTPS_PROXY git \
 > 两份测试基线口径不同，按所在机器重跑 `node test/run-all.js` 取数，不要混用。
 > 上手先按所在机器的 §0 装包（Windows 用顶部 `assembleHap` 命令，Linux 用 `rebuild-install-wyf.sh`），
 > 再按 `HANDOFF-REALDEVICE-VERIFY-2026-12-03.md` V-1…V-8 与 `HANDOFF-VERIFY.md` §22.4 逐项验。
+
+---
+
+## 9. 12-08 增量（Windows，详见 VERIFY §21 / §22）
+
+- **§21 换源**：搜索结果把每个命中源（含各自的 `bookUrl`）带到详情页，换源弹层不再一打开就全网重搜；
+  换源时补上进度重算（`utils/ChapterMatch.ets`）、阅读会话改挂、章节缓存目录迁移。
+- **§22 加书架冲突**：新增 `ShelfConflict` + 「书架里已有这本书」面板（共存 / 迁移），
+  并修掉「同站点多配置 → 同 bookUrl 点加书架会覆盖整行、进度归零」的真实丢数据问题（改为认领）。
+- **§22 详情页顶栏**：显示当前源（`sourceRow`），资料/旁白移入「更多」，文字按钮 14fp、
+  「更多」图标与文字按钮中心对齐（实测同为 y=222.5）。
+- 本机测试：`bookinfo 381/0`、`search 251/0`、`chapter_match 26/0`、`bookshelf 232/1`（作者升序，既有失败）。
+- ⚠ **工作区仍有未提交改动**：本轮 §21/§22 全部改动 + 上一轮的主题配色重写（`ColorScheme.ets`、
+  `tools/generate_color_schemes.js`、`theme_contrast_test.js`）与「更多入口/深色模式迁移」
+  （`MyPage.ets`、`SettingsPage.ets`、`CustomThemePage.ets`、`SettingsSearchIndex.ets`）。
+  提交前务必**排除** `build-profile.json5`（含本机签名口令）。

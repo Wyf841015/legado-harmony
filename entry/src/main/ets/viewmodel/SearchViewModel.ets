@@ -622,6 +622,41 @@ export class SearchSourceRow {
 }
 
 /**
+ * 同一个「同名同作者」结果里命中的一个来源。
+ *
+ * 为什么必须记每个来源**自己的 bookUrl**：搜索结果把多个源的同名书合并成一行，
+ * 但换源时要的是「那个源的详情页地址」—— 只有来源名是换不过去的。
+ * 之前只存了 origins/originNames（名字数组），详情页拿不到其它源的地址，
+ * 只能重新搜一遍全网；现在把每条命中源的地址一起带到详情页，换源弹窗
+ * 直接列出这些源，点一下就能切，不必再搜。
+ *
+ * 只用于传参/换源，不参与 @Observed 渲染，所以放在 cell 里做普通数组即可。
+ */
+export class SearchOriginEntry {
+  /** 书源地址（换源后成为 book.origin） */
+  origin: string = '';
+  /** 书源名（展示） */
+  originName: string = '';
+  /** 该书在这个源里的详情页地址（换源后成为 book.bookUrl） */
+  bookUrl: string = '';
+  /** 该源给出的书名（各源标题可能有细微差异，打分按它算） */
+  name: string = '';
+  /** 该源给出的作者 */
+  author: string = '';
+
+  /** 由一条 SearchBook 造明细（只有 origin 非空时才有意义） */
+  static of(book: SearchBook): SearchOriginEntry {
+    const entry: SearchOriginEntry = new SearchOriginEntry();
+    entry.origin = book.origin;
+    entry.originName = book.originName;
+    entry.bookUrl = book.bookUrl;
+    entry.name = book.name;
+    entry.author = book.author;
+    return entry;
+  }
+}
+
+/**
  * 归并后的搜索结果显示行：**字段全部扁平、全部是基本类型**，
  * 因为 @Observed 不观察嵌套对象的内层字段（见 BookshelfViewModel 文件头同一段说明）。
  */
@@ -654,6 +689,11 @@ export class SearchResultCell {
   origins: string[] = [];
   /** 全部命中来源名（与 origins 同序） */
   originNames: string[] = [];
+  /**
+   * 全部命中来源的明细（地址 + 来源名 + 该源的详情页地址），与 origins 同序。
+   * 详情页换源弹窗靠它预填候选（见 SearchOriginEntry 的说明）。
+   */
+  sources: SearchOriginEntry[] = [];
   /** 是否已在书架（只按「来源 + 详情地址」精确查重） */
   inShelf: boolean = false;
   /** 代表来源的响应耗时（ms） */
@@ -721,6 +761,7 @@ export class SearchResultCell {
       this.origins.push(book.origin);
       this.originNames.push(book.originName);
       this.originCount = this.origins.length;
+      this.sources.push(SearchOriginEntry.of(book));
     }
     if (this.coverUrl.length === 0) {
       this.coverUrl = book.coverUrl;
@@ -740,6 +781,28 @@ export class SearchResultCell {
     if (this.author.length === 0) {
       this.author = book.author;
     }
+  }
+
+  /**
+   * 命中来源明细 → 路由参数字符串（详情页换源弹窗预填用）。
+   * 空数组返回空串，避免给详情页传一个没意义的 `[]`。
+   */
+  static sourcesJson(sources: SearchOriginEntry[]): string {
+    if (sources.length === 0) {
+      return '';
+    }
+    const rows: Record<string, string>[] = [];
+    for (const item of sources) {
+      const row: Record<string, string> = {
+        'origin': item.origin,
+        'originName': item.originName,
+        'bookUrl': item.bookUrl,
+        'name': item.name,
+        'author': item.author,
+      };
+      rows.push(row);
+    }
+    return JSON.stringify(rows);
   }
 }
 
@@ -1595,6 +1658,7 @@ export class SearchViewModel {
     cell.originCount = 1;
     cell.origins = [book.origin];
     cell.originNames = [book.originName];
+    cell.sources = book.origin.length > 0 ? [SearchOriginEntry.of(book)] : [];
     cell.respondTime = book.respondTime;
     cell.originOrder = book.originOrder;
     cell.time = book.time;

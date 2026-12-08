@@ -79,6 +79,8 @@ import { WebViewFetcher } from '../net/WebViewFetcher';
 import { DEFAULT_USER_AGENT, StrResponse } from '../net/HttpClient';
 import { StringUtils } from '../utils/StringUtils';
 import { FileUtils } from '../utils/FileUtils';
+import { ChapterMatch } from '../utils/ChapterMatch';
+import { ChapterCache } from '../service/ChapterCache';
 import { SettingsBridge, KEY_COVER_CACHE_REMOTE, KEY_COVER_QUALITY } from '../utils/SettingsBridge';
 
 /* ═══════════════════════ 常量（阈值集中在这里，便于调参与测试） ═══════════════════════ */
@@ -181,6 +183,16 @@ export interface BookInfoHttp {
   fetchText(ruleUrl: string, source: BookSource | null, key: string): Promise<StrResponse>;
 }
 
+/**
+ * 阅读会话改挂通道（换源后旧书 URL 消失，时长统计要跟着新副本走）。
+ *
+ * 为什么用回调注入而不是直接 import ReadRecordRepository：那边依赖
+ * relationalStore / DbProvider，会让本类的 Node 断言多背一层真机依赖；
+ * 页面（唯一知道「DB 已就绪」的地方）注入一个 lambda 即可，测试里传 null 就跳过。
+ */
+export type ReadSessionMigrator =
+  (oldBookUrl: string, newBookUrl: string, newBookName: string, newBookAuthor: string) => Promise<void>;
+
 /** 真机默认实现：AnalyzeUrl 解析规则 → HttpClient 发请求 */
 export class AnalyzeUrlHttp implements BookInfoHttp {
   async fetchText(ruleUrl: string, source: BookSource | null, key: string): Promise<StrResponse> {
@@ -260,6 +272,13 @@ export class SourceCandidate {
   isNameContained: boolean = false;
   /** 作者归一后匹配（含互相包含） */
   isSameAuthor: boolean = false;
+  /**
+   * 是否来自「搜索结果已经命中」的来源（详情页从搜索结果进来时预填的候选）。
+   *
+   * 这类候选不需要再过评分阈值：搜索阶段已经按「同名同作者」归并验过一次，
+   * 阈值会因为它没有章节数（-1）或标题带后缀（「××（精校版）」）而误杀。
+   */
+  fromSearchResult: boolean = false;
 
   /** 是否已有目录条数（详情页据此显示「N 章」或「—」） */
   hasChapterCount(): boolean {
@@ -280,6 +299,34 @@ export class SourceCandidate {
   scoreText(): string {
     return `${this.score} 分`;
   }
+}
+
+/**
+ * 「加入书架时发现书架里已有同一部作品（不同源）」的展示数据。
+ *
+ * 对应上游 `BookshelfConflict` + `BookshelfConflictSheet`：用户要在
+ * **共存**（两本都留，各自独立计时）和 **迁移**（用当前源替换旧的，保住进度/分组/缓存）
+ * 之间做一次选择，不能默认二选一糊过去。
+ */
+export class ShelfConflict {
+  /** 书架里已有的那本的地址（迁移时作为被替换的旧书） */
+  existingUrl: string = '';
+  existingName: string = '';
+  existingSourceName: string = '';
+  /** 已有那本的目录条数（0 = 未知） */
+  existingChapterNum: number = 0;
+  /** 已有那本的进度文案（「第 300 章 · 第四十二章」/「还没开始读」） */
+  existingProgressText: string = '';
+  /** 已有那本所属分组（共存时沿用，别把新副本丢进默认分组） */
+  existingGroupId: number = 0;
+  /** 本次要加入的那本（当前页面展示的来源） */
+  incomingSourceName: string = '';
+  incomingChapterNum: number = 0;
+
+  /**
+   * 迁移会删掉旧副本，目录拿不到就无从重算进度 —— 这种情况只允许共存。
+   */
+  canMigrate: boolean = false;
 }
 
 /** 目录预览里的一行 */
@@ -354,6 +401,10 @@ export class BookInfoViewModel {
    * 保证 header / 源变量 / 限流口径一致。
    */
   private relatedFetcher: SearchFetcher = new AnalyzeUrlFetcher();
+  /** 阅读会话改挂通道（页面注入；null = 跳过，测试/离线场景不做） */
+  private sessionMigrator: ReadSessionMigrator | null = null;
+  /** 换源搜索的取消标志（用户在弹层里点「停止」） */
+  private searchCancelled: boolean = false;
 
   /** 当前书实体（页面不展示但要原样带回的字段：group / readConfig / customTag …） */
   private book: Book | null = null;
@@ -416,6 +467,27 @@ export class BookInfoViewModel {
   /** 已完成的源数 / 总源数 */
   searchedSourceCount: number = 0;
   totalSourceCount: number = 0;
+  /**
+   * 本次进入详情页后是否真的跑过一次「全网换源搜索」。
+   *
+   * 换源弹窗不再一打开就重搜：从搜索结果进来的书自带命中来源（先展示、可直接切），
+   * 页面据此区分「已有预填候选」与「还没搜过，需要用户点搜索」两种空/满状态。
+   */
+  hasSearchedSources: boolean = false;
+  /**
+   * 搜索结果预填的候选（打开详情页时由路由参数带进来）。
+   * 与 candidates 分开存：重新搜索时它要作为基底续用，不能被一次 replace 冲掉。
+   */
+  private preloaded: SourceCandidate[] = [];
+
+  /* ── 加入书架的「同作品不同源」冲突 ── */
+  /**
+   * 命中冲突时非 null：页面据此弹「共存 / 迁移」面板。
+   * 不能直接替用户选 —— 共存与迁移对阅读时长、分组、缓存的影响完全不同。
+   */
+  shelfConflict: ShelfConflict | null = null;
+  /** 用户已经在面板里选过了：再走一次 addToShelf 时不要再拦（共存分支复用同一条上架链路） */
+  private skipShelfConflictCheck: boolean = false;
 
   /* ── 封面缓存 ── */
   /** 沙箱里缓存好的封面路径（空串 = 没下载） */
@@ -463,6 +535,11 @@ export class BookInfoViewModel {
   /** 注入取文通道（测试/离线预览用；不调用则走 AnalyzeUrl + HttpClient） */
   setFetcher(fetcher: BookInfoHttp): void {
     this.fetcher = fetcher;
+  }
+
+  /** 注入阅读会话改挂通道（换源时把旧书的阅读时长交给新副本） */
+  setSessionMigrator(migrator: ReadSessionMigrator | null): void {
+    this.sessionMigrator = migrator;
   }
 
   /** 供阅读页「刷新目录」读取解析结果 */
@@ -660,6 +737,10 @@ export class BookInfoViewModel {
     this.searchProgressText = '';
     this.searchedSourceCount = 0;
     this.totalSourceCount = 0;
+    this.hasSearchedSources = false;
+    this.preloaded = [];
+    this.shelfConflict = null;
+    this.skipShelfConflictCheck = false;
     this.loadedOnce = false;
     this.relatedModules = [];
     this.loadError = '';
@@ -1479,6 +1560,20 @@ export class BookInfoViewModel {
       this.loadError = '数据库未就绪';
       return false;
     }
+    // 同一详情地址、不同来源：bookUrl 是主键，直接 addSearchBook 会**覆盖**已有行，
+    // 而 convertSearchBook 出来的新实体没有进度/分组 —— 阅读进度会凭空归零。
+    // 这种情况改成「认领」：保留原实体，只把来源字段换成当前源。
+    if (await this.adoptSameUrlShelfBook(repo)) {
+      return true;
+    }
+    // 同作品不同源：先问用户「共存还是迁移」，两条路对进度/分组/缓存的影响完全不同
+    if (!this.skipShelfConflictCheck && this.shelfConflict === null) {
+      const hit: Book | null = await this.findShelfConflict(repo);
+      if (hit !== null) {
+        this.shelfConflict = this.buildShelfConflict(hit);
+        return false;
+      }
+    }
     try {
       if (this.isLocal) {
         const localBook: Book = BookInfoViewModel.shelfBookOfState(this.book, this.bookUrl, this.name,
@@ -1501,12 +1596,298 @@ export class BookInfoViewModel {
     }
   }
 
+  /* ═══════════ 加入书架：同作品不同源的冲突（共存 / 迁移） ═══════════ */
+
+  /**
+   * 归一化比对键：去掉全部空白并转小写。
+   * 与 SearchViewModel.mergeKeyOf 的口径一致（搜索阶段就是用这个口径把多个源并成一行的）。
+   */
+  static bookKey(value: string): string {
+    const text: string = value === null || value === undefined ? '' : value;
+    let out: string = '';
+    for (let i = 0; i < text.length; i++) {
+      const ch: string = text.charAt(i);
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u3000') {
+        continue;
+      }
+      out = out + ch.toLowerCase();
+    }
+    return out;
+  }
+
+  /**
+   * 作者是否「同一人」。
+   *
+   * 任一一方作者为空时视为疑似（只按书名判定）：书源经常漏解析作者，
+   * 这时把同名的书当成冲突让用户选，比默默生成第二本更安全。
+   */
+  static authorCompatible(incoming: string, existing: string): boolean {
+    const a: string = BookInfoViewModel.bookKey(incoming);
+    const b: string = BookInfoViewModel.bookKey(existing);
+    if (a.length === 0 || b.length === 0) {
+      return true;
+    }
+    return a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0;
+  }
+
+  /**
+   * 从同名候选里挑出「同一部作品的另一个副本」（纯函数，可单测）。
+   *
+   * 判定（对齐上游 FindBookshelfConflictUseCase）：
+   *   ① 书名归一后相等；② 作者兼容；③ 地址不同（同地址就是同一行，不叫冲突）。
+   * 多本命中时取最近读过的那本 —— 用户最可能想对它做迁移。
+   */
+  static pickShelfConflict(rows: Book[], incomingUrl: string, name: string,
+    author: string): Book | null {
+    const key: string = BookInfoViewModel.bookKey(name);
+    if (key.length === 0) {
+      return null;
+    }
+    let best: Book | null = null;
+    for (const row of rows) {
+      if (row.bookUrl === incomingUrl) {
+        continue;
+      }
+      if (BookInfoViewModel.bookKey(row.name) !== key) {
+        continue;
+      }
+      if (!BookInfoViewModel.authorCompatible(author, row.author)) {
+        continue;
+      }
+      if (best === null || row.durChapterTime > best.durChapterTime) {
+        best = row;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * 同一详情地址、不同来源 → 认领，而不是插入。
+   *
+   * 场景：同一个站点被配成两个书源（`xxx（可搜索）` / `xxx（能获取详情）`），
+   * 搜索结果里两本书的 bookUrl 相同。此时点「加入书架」若走 addSearchBook，
+   * 主键冲突会把整行替换成 convertSearchBook 的新实体 —— 进度、分组、自定义封面全没了。
+   * 这里改成保留原实体、只同步来源字段，并把目录地址清空让详情页按新源重新解析。
+   *
+   * @returns true = 已认领（调用方直接视为加书架成功）
+   */
+  private async adoptSameUrlShelfBook(repo: BookRepository): Promise<boolean> {
+    if (this.bookUrl.length === 0) {
+      return false;
+    }
+    let existing: Book | null = null;
+    try {
+      existing = await repo.getBook(this.bookUrl);
+    } catch (raw) {
+      return false;
+    }
+    if (existing === null) {
+      return false;
+    }
+    existing.origin = this.origin.length > 0 ? this.origin : existing.origin;
+    existing.originName = this.originName.length > 0 ? this.originName : existing.originName;
+    // 旧源的目录/详情快照可能属于另一套规则，留着会继续按老规则解析
+    existing.tocUrl = '';
+    existing.infoHtml = '';
+    existing.tocHtml = '';
+    try {
+      await repo.updateBook(existing);
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] 同址认领失败: ' + BookInfoViewModel.reasonOf(raw));
+      return false;
+    }
+    this.book = existing;
+    this.applyBookEntity(existing);
+    this.inBookshelf = true;
+    this.noticeText = `这本书已在书架，来源已更新为「${this.sourceLabel()}」`;
+    return true;
+  }
+
+  /** 查书架里是否已有同作品（读库失败一律当「没有冲突」，不能因此挡住上架） */  private async findShelfConflict(repo: BookRepository): Promise<Book | null> {
+    if (this.isLocal || this.name.trim().length === 0) {
+      return null;
+    }
+    try {
+      const rows: Book[] = await repo.findByName([this.name]);
+      return BookInfoViewModel.pickShelfConflict(rows, this.bookUrl, this.name, this.author);
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] 书架同作品检测失败: ' + BookInfoViewModel.reasonOf(raw));
+      return null;
+    }
+  }
+
+  /** 已有书 → 面板展示数据 */
+  private buildShelfConflict(hit: Book): ShelfConflict {
+    const conflict: ShelfConflict = new ShelfConflict();
+    conflict.existingUrl = hit.bookUrl;
+    conflict.existingName = hit.name;
+    conflict.existingSourceName = hit.originName.length > 0 ? hit.originName : hit.origin;
+    conflict.existingChapterNum = hit.totalChapterNum;
+    conflict.existingProgressText = BookInfoViewModel.progressTextOf(hit);
+    conflict.existingGroupId = hit.group;
+    conflict.incomingSourceName = this.originName.length > 0 ? this.originName : this.origin;
+    conflict.incomingChapterNum = this.chapters.length;
+    // 迁移要先删旧书再写新目录：目录空着直接迁 = 把进度清零，必须禁用
+    conflict.canMigrate = this.chapters.length > 0;
+    return conflict;
+  }
+
+  /** 已有书的进度文案（面板里让用户确认「要保住的是这一本」） */
+  static progressTextOf(book: Book): string {
+    if (book.durChapterIndex <= 0 && book.durChapterTitle.length === 0) {
+      return '还没开始读';
+    }
+    const title: string = book.durChapterTitle.length > 0 ? book.durChapterTitle : '无章节名';
+    return `第 ${book.durChapterIndex + 1} 章 · ${title}`;
+  }
+
+  /** 关掉冲突面板（用户点了关闭 / 遮罩） */
+  dismissShelfConflict(): void {
+    this.shelfConflict = null;
+  }
+
+  /* ── 冲突面板的展示取值（页面 @Builder 里避免反复判空） ── */
+  conflictExistingName(): string {
+    return this.shelfConflict === null ? '' : this.shelfConflict.existingName;
+  }
+
+  conflictExistingSource(): string {
+    return this.shelfConflict === null ? '' : this.shelfConflict.existingSourceName;
+  }
+
+  conflictExistingProgress(): string {
+    return this.shelfConflict === null ? '' : this.shelfConflict.existingProgressText;
+  }
+
+  conflictExistingChapterText(): string {
+    const n: number = this.shelfConflict === null ? 0 : this.shelfConflict.existingChapterNum;
+    return n > 0 ? `${n} 章` : '';
+  }
+
+  conflictIncomingSource(): string {
+    return this.shelfConflict === null ? '' : this.shelfConflict.incomingSourceName;
+  }
+
+  conflictIncomingChapterText(): string {
+    const n: number = this.shelfConflict === null ? 0 : this.shelfConflict.incomingChapterNum;
+    return n > 0 ? `${n} 章` : '';
+  }
+
+  /** 迁移前必须有目录：没有就只允许共存（见 ShelfConflict.canMigrate） */
+  conflictCanMigrate(): boolean {
+    return this.shelfConflict !== null && this.shelfConflict.canMigrate;
+  }
+
+  /**
+   * 共存：把当前这本作为**独立记录**加入书架，书架里已有的那本原封不动。
+   * 分组沿用已有那本 —— 同一部作品被用户分到一起是合理预期。
+   *
+   * 与上游一致：共存**不搬运任何阅读记录**，两本各自计时。
+   */
+  async coexistWithShelf(): Promise<boolean> {
+    const conflict: ShelfConflict | null = this.shelfConflict;
+    if (conflict === null) {
+      return false;
+    }
+    const groupId: number = conflict.existingGroupId;
+    this.shelfConflict = null;
+    this.skipShelfConflictCheck = true;
+    try {
+      return await this.addToShelf(groupId);
+    } finally {
+      this.skipShelfConflictCheck = false;
+    }
+  }
+
+  /**
+   * 迁移：用当前源替换书架里已有的那本（等价于换源）。
+   *
+   * 保留旧书的进度（按新目录重算）、分组、阅读配置、自定义封面等用户数据，
+   * 并把阅读会话与已下载章节的缓存目录一起改挂到新地址。
+   * 目录为空时拒绝迁移：replaceBook 会先删旧书，删完又没有新目录 = 进度直接丢失。
+   */
+  async migrateIntoShelf(): Promise<boolean> {
+    const conflict: ShelfConflict | null = this.shelfConflict;
+    if (conflict === null) {
+      return false;
+    }
+    const repo: BookRepository | null = this.bookRepo;
+    if (repo === null) {
+      this.loadError = '数据库未就绪';
+      return false;
+    }
+    if (this.chapters.length === 0) {
+      this.loadError = '还没有解析到目录，无法迁移（可先刷新目录再试）';
+      return false;
+    }
+    let existing: Book | null = null;
+    try {
+      existing = await repo.getBook(conflict.existingUrl);
+    } catch (raw) {
+      this.loadError = '读取书架数据失败：' + BookInfoViewModel.reasonOf(raw);
+      return false;
+    }
+    if (existing === null) {
+      // 已有那本在面板打开期间被删了：退化成普通上架
+      this.shelfConflict = null;
+      this.skipShelfConflictCheck = true;
+      try {
+        return await this.addToShelf();
+      } finally {
+        this.skipShelfConflictCheck = false;
+      }
+    }
+    const oldBook: Book = existing;
+    const oldUrl: string = oldBook.bookUrl;
+    const nextBook: Book = BookInfoViewModel.shelfBookOfState(oldBook, this.bookUrl, this.name,
+      this.author, this.kind, this.wordCount, this.coverUrl, this.introText,
+      this.latestChapterTitle, '', this.origin, this.originName);
+    // 旧目录地址属于旧源，必须清掉（shelfBookOfState 只在非空时覆盖）
+    nextBook.tocUrl = '';
+    nextBook.infoHtml = '';
+    nextBook.tocHtml = '';
+    nextBook.totalChapterNum = this.chapters.length;
+    BookInfoViewModel.remapProgress(oldBook, nextBook, this.chapters, oldBook.totalChapterNum);
+    BookInfoViewModel.resyncBookType(nextBook, this.currentSource);
+    this.isLoadingInfo = true;
+    try {
+      await repo.replaceBook(oldBook, nextBook);
+      const saved: Book = await repo.saveToc(nextBook, this.chapters, nextBook.bookUrl);
+      this.book = saved;
+      this.applyBookEntity(saved);
+      this.applyChapters(this.chapters);
+      this.inBookshelf = true;
+      this.shelfConflict = null;
+      this.cachedCoverPath = '';
+      this.cachedCoverSource = '';
+      this.loadedOnce = true;
+      await this.migrateBookSideData(oldUrl, saved);
+      this.noticeText = `已用「${this.originName}」替换书架里的旧来源`;
+      return true;
+    } catch (raw) {
+      this.loadError = '迁移失败：' + BookInfoViewModel.reasonOf(raw);
+      return false;
+    } finally {
+      this.isLoadingInfo = false;
+    }
+  }
+
+  /** 当前来源的展示文案（详情页「书源」一行用；本地书没有书源） */
+  sourceLabel(): string {
+    if (this.originName.length > 0) {
+      return this.originName;
+    }
+    if (this.isLocal) {
+      return '本地图书';
+    }
+    return this.origin.length > 0 ? this.origin : '未知书源';
+  }
+
   /**
    * 当前展示状态 → SearchBook（纯转换，可单测）。
    * 注意：SearchBook 是搜索快照实体，字段口径与书源搜索结果一致；
    * 这里的 type 里不能带「未上架」位，否则 convertSearchBook 之后书架会过滤掉它。
-   */
-  currentSearchBook(): SearchBook {
+   */  currentSearchBook(): SearchBook {
     const searchBook: SearchBook = new SearchBook();
     searchBook.name = this.name;
     searchBook.author = this.author;
@@ -1600,7 +1981,120 @@ export class BookInfoViewModel {
     book.addType(bookTypeOfSourceType(sourceType));
   }
 
+  /* ═══════════ 换源：搜索结果预填 ═══════════ */
+
+  /**
+   * 路由参数 → 预填候选（`[{"origin","originName","bookUrl","name","author"}]`）。
+   * 解析失败一律当「没有预填」，不能因为一个坏参数把换源入口堵死。
+   */
+  static parsePreloadedSources(raw: string): SourceCandidate[] {
+    const text: string = raw === null || raw === undefined ? '' : StringUtils.trim(raw);
+    if (text.length === 0) {
+      return [];
+    }
+    let rows: Record<string, ESObject>[] = [];
+    try {
+      rows = JSON.parse(text) as Record<string, ESObject>[];
+    } catch (raw0) {
+      console.warn('[BookInfoViewModel] 预填来源解析失败: ' + BookInfoViewModel.reasonOf(raw0));
+      return [];
+    }
+    if (!Array.isArray(rows)) {
+      return [];
+    }
+    const out: SourceCandidate[] = [];
+    for (const row of rows) {
+      if (row === null || row === undefined) {
+        continue;
+      }
+      const candidate: SourceCandidate = new SourceCandidate();
+      candidate.sourceUrl = BookInfoViewModel.textOf(row, 'origin');
+      candidate.sourceName = BookInfoViewModel.textOf(row, 'originName');
+      candidate.bookUrl = BookInfoViewModel.textOf(row, 'bookUrl');
+      candidate.name = BookInfoViewModel.textOf(row, 'name');
+      candidate.author = BookInfoViewModel.textOf(row, 'author');
+      if (candidate.bookUrl.length === 0) {
+        continue;
+      }
+      out.push(candidate);
+    }
+    return out;
+  }
+
+  /** 从 Record 里取字符串字段（缺字段/类型不对一律空串） */
+  private static textOf(row: Record<string, ESObject>, key: string): string {
+    const value: ESObject = row[key];
+    if (value === null || value === undefined) {
+      return '';
+    }
+    return typeof value === 'string' ? StringUtils.trim(value as string) : '';
+  }
+
+  /**
+   * 把「搜索结果本次命中的其它来源」预填成换源候选。
+   *
+   * 背景：搜索结果里一本书常常有 3~5 个源（列表上显示「N 源」），但详情页只知道
+   * 当前这一个源，点换源就得把全网再搜一遍。这里直接把这些已命中的源列出来，
+   * 点一下就能切过去；想找更多再点「重新搜索」。
+   *
+   * @returns 预填后的候选总数
+   */
+  seedCandidates(items: SourceCandidate[]): number {
+    if (items.length === 0) {
+      return this.candidates.length;
+    }
+    const seen: Set<string> = new Set<string>();
+    const unique: SourceCandidate[] = [];
+    for (const item of items) {
+      const url: string = StringUtils.trim(item.bookUrl);
+      if (url.length === 0) {
+        continue;
+      }
+      item.bookUrl = url;
+      // 当前源不用列进「可换源」
+      if (item.sourceUrl.length > 0 && item.sourceUrl === this.origin) {
+        continue;
+      }
+      item.fromSearchResult = true;
+      if (StringUtils.trim(item.name).length === 0) {
+        item.name = this.name;
+      }
+      if (StringUtils.trim(item.author).length === 0) {
+        item.author = this.author;
+      }
+      const key: string = BookInfoViewModel.candidateKey(item);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      unique.push(item);
+    }
+    if (unique.length === 0) {
+      return this.candidates.length;
+    }
+    this.preloaded = unique;
+    // 已有候选（重进页面 / 之前搜过）时合并而不是覆盖
+    const merged: SourceCandidate[] = unique.slice();
+    for (const old of this.candidates) {
+      if (!seen.has(BookInfoViewModel.candidateKey(old))) {
+        merged.push(old);
+      }
+    }
+    this.applyCandidates(merged);
+    return this.candidates.length;
+  }
+
   /* ═══════════ 换源：候选搜索 ═══════════ */
+
+  /**
+   * 停止换源搜索（用户在弹层里点「停止」）。
+   * 只置标志位：当前这个源会跑完，循环在下一个源开始前退出，已找到的候选保留。
+   */
+  cancelSearchSources(): void {
+    if (this.isSearchingSources) {
+      this.searchCancelled = true;
+    }
+  }
 
   /**
    * 换源搜索：逐个启用书源用 ruleSearch 按书名搜，解析出候选后统一评分排序。
@@ -1623,6 +2117,8 @@ export class BookInfoViewModel {
       return 0;
     }
     this.isSearchingSources = true;
+    this.hasSearchedSources = true;
+    this.searchCancelled = false;
     this.searchProgressText = '正在搜索…';
     this.searchedSourceCount = 0;
     this.totalSourceCount = 0;
@@ -1630,8 +2126,14 @@ export class BookInfoViewModel {
       const all: BookSource[] = await repo.getEnabledSources();
       const sources: BookSource[] = BookInfoViewModel.searchableSources(all, this.origin, this.bookTypeMask());
       this.totalSourceCount = sources.length;
-      const collected: SourceCandidate[] = [];
+      // 搜索结果预填的候选先留在列表里：用户点「重新搜索」是补充，不是把已知的源清掉
+      const collected: SourceCandidate[] = this.preloaded.slice();
       for (let i = 0; i < sources.length; i++) {
+        if (this.searchCancelled) {
+          // 用户点了「停止」：保留已经找到的候选，不再继续跑剩下的源
+          this.searchProgressText = `已停止搜索（找到 ${this.candidates.length} 个可换源）`;
+          break;
+        }
         const source: BookSource = sources[i];
         this.searchProgressText = `正在搜索 ${source.bookSourceName}（${i + 1}/${sources.length}）`;
         let list: SourceCandidate[] = [];
@@ -1651,8 +2153,10 @@ export class BookInfoViewModel {
         this.applyCandidates(collected);
       }
       this.applyCandidates(collected);
-      this.searchProgressText = this.candidates.length > 0
-        ? `找到 ${this.candidates.length} 个可换源` : '没有找到同名书籍';
+      if (!this.searchCancelled) {
+        this.searchProgressText = this.candidates.length > 0
+          ? `找到 ${this.candidates.length} 个可换源` : '没有找到同名书籍';
+      }
       return this.candidates.length;
     } catch (raw) {
       this.noticeText = '换源搜索失败：' + BookInfoViewModel.reasonOf(raw);
@@ -1918,8 +2422,12 @@ export class BookInfoViewModel {
       candidate.authorScore = score.authorScore;
       candidate.chapterScore = score.chapterScore;
       candidate.score = score.total;
-      if (score.total < MATCH_ACCEPT_SCORE || score.nameScore < MATCH_ACCEPT_NAME_SCORE) {
-        continue;
+      // 搜索结果预填的源在搜索阶段已按同名同作者验过，不再过阈值（否则会被
+      // 「没有章节数」「标题带（精校版）」这类打分缺口误杀）
+      if (!candidate.fromSearchResult) {
+        if (score.total < MATCH_ACCEPT_SCORE || score.nameScore < MATCH_ACCEPT_NAME_SCORE) {
+          continue;
+        }
       }
       accepted.push(candidate);
     }
@@ -1944,6 +2452,11 @@ export class BookInfoViewModel {
       }
     }
     deduped.sort((a: SourceCandidate, b: SourceCandidate): number => {
+      // 搜索结果已经命中的源排最前：它们是「确定能读这本」的，用户进换源弹窗
+      // 第一眼就该看到，而不是被一个还没补目录的候选压下去。
+      if (a.fromSearchResult !== b.fromSearchResult) {
+        return a.fromSearchResult ? -1 : 1;
+      }
       if (a.score !== b.score) {
         return b.score - a.score;
       }
@@ -2088,12 +2601,17 @@ export class BookInfoViewModel {
       if (oldBook === null) {
         throw new Error('换源失败：当前书实体丢失');
       }
-      // 换源后类型必须跟**新源**走：旧源是文字、新源是漫画时，
+      // ① 阅读进度按新目录重算：新源的章节序号和旧源没有任何对应关系，
+      //    原样搬过去会让「读到第 800 章」落到另一本书的段落上。
+      const oldTotal: number = oldBook.totalChapterNum > 0
+        ? oldBook.totalChapterNum : this.chapters.length;
+      BookInfoViewModel.remapProgress(oldBook, nextBook, list, oldTotal);
+      // ② 换源后类型必须跟**新源**走：旧源是文字、新源是漫画时，
       // 不重设就会继续用文字阅读器把图片地址当文本显示。
       BookInfoViewModel.resyncBookType(nextBook, source);
-      // ① 换行（旧 bookUrl 的孤儿章节由 replaceBook 清掉）
+      // ③ 换行（旧 bookUrl 的孤儿章节由 replaceBook 清掉）
       await repo.replaceBook(oldBook, nextBook);
-      // ② 新目录落库
+      // ④ 新目录落库
       const saved: Book = await repo.saveToc(nextBook, list, nextBook.bookUrl);
       this.book = saved;
       this.applyChapters(list);
@@ -2101,6 +2619,8 @@ export class BookInfoViewModel {
       this.cachedCoverPath = '';
       this.cachedCoverSource = '';
       this.loadedOnce = true;
+      // ⑤ 侧数据跟着换身份：已下载章节的缓存目录 + 阅读会话（时长统计）
+      await this.migrateBookSideData(oldBookUrl, saved);
       this.noticeText = `已换源到 ${candidate.sourceName}`;
       return true;
     } catch (raw) {
@@ -2116,6 +2636,63 @@ export class BookInfoViewModel {
       return false;
     } finally {
       this.isLoadingInfo = false;
+    }
+  }
+
+  /**
+   * 换源后把阅读进度映射到新目录（纯函数，可单测）。
+   *
+   * 上游 ChangeBookSourceUseCase → Book.migrateInto → BookHelp.getDurChapter 同义：
+   * 按「章节名相似度 + 章节号」认同一章，认不出就按新旧目录比例落点，且永不越界。
+   * durChapterPos（页内位置）原样保留 —— 同一章的正文长度通常接近，比归零体验好。
+   */
+  static remapProgress(oldBook: Book, newBook: Book, chapters: BookChapter[],
+    oldChapterCount: number): void {
+    const titles: string[] = [];
+    for (const chapter of chapters) {
+      titles.push(chapter.title);
+    }
+    const matched: number = ChapterMatch.matchIndex(oldBook.durChapterIndex,
+      oldBook.durChapterTitle, titles, oldChapterCount);
+    newBook.durChapterIndex = matched;
+    newBook.durChapterPos = oldBook.durChapterPos;
+    newBook.durChapterTime = oldBook.durChapterTime;
+    if (titles.length > 0) {
+      const safe: number = matched < 0 ? 0 : (matched > titles.length - 1 ? titles.length - 1 : matched);
+      newBook.durChapterTitle = titles[safe];
+    } else {
+      newBook.durChapterTitle = oldBook.durChapterTitle;
+    }
+  }
+
+  /**
+   * 换源成功后搬「跟着 bookUrl 走」的侧数据：
+   *   ① 已下载章节的缓存目录（ChapterCache 按 bookUrl 哈希命名，不改名就全部失联）
+   *   ② 阅读会话（旧副本从书架消失后，时长必须记到新副本头上）
+   *
+   * 两步都吞异常：换源本身已经成功，侧数据迁移失败只能降级（用户重新下载/时长从零开始），
+   * 不能因此把页面回滚成旧书。
+   */
+  private async migrateBookSideData(oldBookUrl: string, newBook: Book): Promise<void> {
+    if (oldBookUrl.length === 0 || oldBookUrl === newBook.bookUrl) {
+      return;
+    }
+    try {
+      const moved: boolean = await ChapterCache.migrateBook(oldBookUrl, newBook.bookUrl, newBook.name);
+      if (moved) {
+        console.info(`[BookInfoViewModel] 章节缓存已随换源迁移：${oldBookUrl} → ${newBook.bookUrl}`);
+      }
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] 章节缓存迁移失败: ' + BookInfoViewModel.reasonOf(raw));
+    }
+    const migrator: ReadSessionMigrator | null = this.sessionMigrator;
+    if (migrator === null) {
+      return;
+    }
+    try {
+      await migrator(oldBookUrl, newBook.bookUrl, newBook.name, newBook.author);
+    } catch (raw) {
+      console.warn('[BookInfoViewModel] 阅读会话改挂失败: ' + BookInfoViewModel.reasonOf(raw));
     }
   }
 
@@ -2649,6 +3226,20 @@ export class BookInfoViewModel {
     return !this.isLocal && this.bookUrl.length > 0;
   }
 
+  /**
+   * 除当前源之外还有几个可换的源（头部徽标用）。
+   * 换过一次源之后当前源也在候选列表里，直接数 candidates 会把「当前」算进去。
+   */
+  otherSourceCount(): number {
+    let count: number = 0;
+    for (const candidate of this.candidates) {
+      if (candidate.sourceUrl !== this.origin) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   /** 换源面板标题 */
   changeSourceTitle(): string {
     if (this.isSearchingSources) {
@@ -2657,7 +3248,7 @@ export class BookInfoViewModel {
     if (this.candidates.length === 0) {
       return '换源';
     }
-    return `可换源（${this.candidates.length}）`;
+    return `可换源（${this.otherSourceCount()}）`;
   }
 
   /** 读走一次性提示（页面 toast 后清空） */
