@@ -7,6 +7,9 @@
  *
  * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
  */
+import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
+import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
+import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -54,6 +57,9 @@ function resolveColors(): Md3ColorScheme {
 @Component
 struct CustomThemePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+  /** 预设配色（从设置页移入，与「设置」平级的主题页统一承载） */
+  @State private themeVm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
+  @State private schemeSwatch: number = 0;
 
   /** 种子色的 HSL 三分量 */
   @State private hue: number = 230;
@@ -83,6 +89,7 @@ struct CustomThemePage {
   private loaded: boolean = false;
 
   aboutToAppear(): void {
+    this.schemeSwatch = this.themeVm.currentSchemeSwatchColor();
     this.loadMaterialPrefs();
     this.loadReaderBgPrefs();
     this.loadNavPrefs();
@@ -803,12 +810,46 @@ struct CustomThemePage {
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
+  /** 预设配色色板：原来在设置页「外观」分组，现移入主题页 */
+  @Builder
+  presetSection() {
+    Column() {
+      Text('预设配色')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      Text('点色块立即切换整套主题（含深色模式）')
+        .fontSize(HMOS_FONT_BODY_S)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ top: 2 })
+      AppColorPicker({
+        selectedColor: $schemeSwatch,
+        palette: this.themeVm.schemeSwatchPalette(),
+        showRecent: false,
+        paletteTitle: '10 套预设（点代表色切换）',
+        colors: this.colors,
+        onSelect: (e: ColorSelectEvent): void => {
+          if (e.fromRecent) {
+            return;
+          }
+          this.schemeSwatch = e.color;
+          this.themeVm.setColorSchemeAt(e.index);
+        },
+      })
+    }
+    .width('100%')
+    .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+  }
+
   build() {
     Navigation() {
       Column() {
 
         Scroll() {
           Column() {
+            this.presetSection()
             this.materialSection()
             this.bgSection()
             this.navSection()
@@ -832,7 +873,7 @@ struct CustomThemePage {
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
     }
     .hideTitleBar(false)
-    .title('自定义主题', {
+    .title('主题', {
       systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
     })
     .menus(this.navMenus)

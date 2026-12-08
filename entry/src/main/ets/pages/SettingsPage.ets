@@ -142,7 +142,6 @@ struct SettingsPage {
   /** 「允许重计算书源」：0 关 / 1 开（放宽 JS 步数上限） */
   @State private heavyJsIndex: number = 0;
   /** 配色方案 ColorPicker 的选中色（= 当前预设的代表色） */
-  @State private schemeSwatch: number = 0;
   /** 阅读背景色 ColorPicker 的选中色（= 当前阅读背景色） */
   @State private backgroundSwatch: number = 0;
 
@@ -204,7 +203,6 @@ struct SettingsPage {
     this.pageFlipIndex = this.vm.pageFlipIndex();
     AppStorage.setOrCreate('readerPageFlipMode', this.pageFlipIndex);
     this.chineseConvertIndex = this.vm.chineseConvertIndex();
-    this.schemeSwatch = this.vm.currentSchemeSwatchColor();
     this.backgroundSwatch = this.vm.resolvedBackgroundColor();
   }
 
@@ -319,22 +317,6 @@ struct SettingsPage {
   }
 
   /* ── 外观事件 ── */
-
-  /** 配色预设点选（立即写 AppStorage，全应用换肤） */
-  private onSchemePick(index: number): void {
-    this.vm.setColorSchemeAt(index);
-    this.commit();
-    ToastHelper.short(`配色已切换：${this.vm.colorSchemeDisplayName()}`);
-  }
-
-  /** ColorPicker 选配色：色板顺序与预设顺序一致，直接用下标定位 */
-  private onSchemeColorSelect(event: ColorSelectEvent): void {
-    if (event.fromRecent) {
-      return;
-    }
-    this.schemeSwatch = event.color;
-    this.onSchemePick(event.index);
-  }
 
   /** 深浅色分段切换 */
   private onDarkModeChange(event: SegmentChangeEvent): void {
@@ -720,55 +702,6 @@ struct SettingsPage {
       this.sectionTitle('外观')
 
       Column() {
-        MdListItem({
-          title: '配色方案',
-          subtitle: `当前：${this.vm.colorSchemeDisplayName()}`,
-          value: `${this.vm.presetCount()} 套`,
-          showDivider: true,
-          colors: this.colors,
-        })
-        // 10 套配色按「代表色」排成色板，点色块即切整套 MD3 配色（写 AppStorage，全应用立即生效）
-        Column() {
-          AppColorPicker({
-            selectedColor: $schemeSwatch,
-            palette: this.vm.schemeSwatchPalette(),
-            showRecent: false,
-            paletteTitle: '10 套配色（点代表色切换）',
-            colors: this.colors,
-            onSelect: (e: ColorSelectEvent): void => {
-              this.onSchemeColorSelect(e);
-            },
-          })
-        }
-        .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 10 })
-
-        Row() {
-          Column() {
-            Text('自定义主题')
-              .fontSize(HMOS_FONT_BODY_L)
-              .fontColor(this.colors.onSurface)
-              .width('100%')
-            Text('用种子色调出自己的配色（可保存多套）')
-              .fontSize(HMOS_FONT_BODY_S)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .margin({ top: 2 })
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-          HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
-        }
-        .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 10 })
-        .alignItems(VerticalAlign.Center)
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/CustomThemePage' }).catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-
         MdListItem({
           title: '深色模式',
           subtitle: this.vm.darkModeDetailText(),
