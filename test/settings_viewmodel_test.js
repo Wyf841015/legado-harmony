@@ -503,6 +503,24 @@ function makeVm(withPublisher) {
   check(G, 'publisher 色板一致', publisher.lastScheme.surface, scheme.surface);
   ok(G, 'publish 次数 > 0', publisher.publishCount > 0);
 
+  // applyTheme 幂等：同一套「配色名 + 深浅 + 档位」重复广播 = 全应用白重绘一轮。
+  // 主题页点色块时 setColorSchemeAt 与 save() 各调一次 applyTheme，这条路径原来必然重绘两遍。
+  const publishBefore = publisher.publishCount;
+  vm.applyTheme();
+  check(G, 'applyTheme 幂等：同主题重复调用不再 publish', publisher.publishCount, publishBefore);
+  vm.applyTheme();
+  check(G, 'applyTheme 幂等：连续两次仍不 publish', publisher.publishCount, publishBefore);
+  vm.setColorScheme('Mujika');
+  ok(G, '换配色名会 publish', publisher.publishCount > publishBefore);
+  const publishAfterScheme = publisher.publishCount;
+  vm.setDarkMode(VM.DarkModeSetting.LIGHT);
+  ok(G, '换深浅会 publish', publisher.publishCount > publishAfterScheme);
+  // 档位本身也进指纹：强制深色 → 跟随系统（系统当前浅色）解析结果相同，
+  // 但窗口层要按新档位设色模式，所以仍应广播一次
+  const publishAfterDark = publisher.publishCount;
+  vm.setDarkMode(VM.DarkModeSetting.FOLLOW_SYSTEM);
+  ok(G, '档位变化也进指纹', publisher.publishCount > publishAfterDark);
+
   // 默认 publisher 真的写 AppStorage（全局生效）
   storage.clear();
   const store = new VM.MemorySettingsStore();

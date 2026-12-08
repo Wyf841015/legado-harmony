@@ -94,6 +94,18 @@ struct CustomThemePage {
   @State private showBottomNav: boolean = true;
   @State private bottomNavOpacity: number = 100;
 
+  /* ── 缓存：这些值原本每次 build 都重算一遍，换配色时全页重渲染 → 明显卡顿 ── */
+  /** 调色器预览色板（refreshPreview 维护；原来 previewCard 一次 build 调 preview() 11 次） */
+  @State private previewScheme: Md3ColorScheme = resolveColors();
+  /** 预览卡片顶部那 5 个色块（单独缓存，避免 build 里新建数组） */
+  @State private previewChips: number[] = [];
+  /** 调色器种子色的 hex 文本 */
+  @State private previewHex: string = '';
+  /** 预设色板（模块级常量派生，只在进页时算一次） */
+  @State private swatchPalette: number[] = [];
+  /** 当前配色展示名 */
+  @State private schemeLabel: string = '';
+
   private loaded: boolean = false;
 
   aboutToAppear(): void {
@@ -122,6 +134,11 @@ struct CustomThemePage {
       }
     }
     this.loaded = true;
+    // 缓存「进页时只需要算一次」的值：色板是模块级常量派生的，展示名只随配色变，
+    // 调色器预览只随 hue/sat/light/dark 变（见 refreshPreview）。
+    this.swatchPalette = this.themeVm.schemeSwatchPalette();
+    this.schemeLabel = this.themeVm.colorSchemeDisplayName();
+    this.refreshPreview();
     loadCustomThemes(ctx).then((list: CustomThemeEntry[]) => {
       this.entries = list;
     }).catch((): void => {});
@@ -152,13 +169,39 @@ struct CustomThemePage {
     return colorOfHsl(this.hue, this.sat / 100, this.light / 100);
   }
 
-  /** 当前调色器派生出的配色（预览用） */
-  private preview(): Md3ColorScheme {
-    return buildCustomScheme(this.seed(), this.dark);
+  /**
+   * 重算调色器预览（**只在输入真的变了时调**）。
+   *
+   * 之前 previewCard 里直接写 `this.preview()`，一次 build 调 11 次，
+   * 每次都跑一遍 buildCustomScheme（40+ 次 HSL 换算）——
+   * 换配色/拖滑块时全页重渲染，光这一个卡片就要生成 11 套色板，正是「卡一下」的来源。
+   */
+  /**
+   * 滑块未选中轨道色：primary 的 24% 透明（MD3 inactive track 口径）。
+   * 原来 5 个 Slider 都没设颜色，走的是系统默认蓝 ——
+   * 切到 Elink（水墨黑白）、Phoebe（暖金）这类非蓝主题时，
+   * 页面上唯一还在发蓝的就是这些滑块，很突兀。
+   */
+  private sliderTrack(): number {
+    return Md3ColorScheme.withAlpha(this.colors.primary, 0.24);
   }
 
+  private refreshPreview(): void {
+    const scheme: Md3ColorScheme = buildCustomScheme(this.seed(), this.dark);
+    this.previewScheme = scheme;
+    this.previewChips = [
+      scheme.primary,
+      scheme.primaryContainer,
+      scheme.secondary,
+      scheme.tertiary,
+      scheme.error,
+    ];
+    this.previewHex = schemeNameOfSeed(this.seed()).substring(7);
+  }
+
+  /** 当前调色器种子色的 hex（预览用） */
   private seedHex(): string {
-    return schemeNameOfSeed(this.seed()).substring(7);
+    return this.previewHex;
   }
 
   private applyNow(): void {
@@ -207,6 +250,8 @@ struct CustomThemePage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
           this.dark = !this.dark;
+          // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）
+          this.refreshPreview();
         })
         .hoverEffect(HoverEffect.Highlight)
     }
@@ -236,16 +281,14 @@ struct CustomThemePage {
       .width('100%')
 
       Row() {
-        ForEach([this.preview().primary, this.preview().primaryContainer,
-          this.preview().secondary, this.preview().tertiary, this.preview().error],
-          (c: number, idx: number) => {
-            Column()
-              .width(44)
-              .height(44)
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(c)
-              .margin({ right: 8 })
-          }, (c: number, idx: number) => `sw-${idx}-${c}`)
+        ForEach(this.previewChips, (c: number, idx: number) => {
+          Column()
+            .width(44)
+            .height(44)
+            .borderRadius(HMOS_RADIUS_BUTTON)
+            .backgroundColor(c)
+            .margin({ right: 8 })
+        }, (c: number, idx: number) => `sw-${idx}-${c}`)
       }
       .width('100%')
       .margin({ top: 10 })
@@ -253,16 +296,16 @@ struct CustomThemePage {
       Row() {
         Text('按钮示例')
           .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.preview().onPrimary)
+          .fontColor(this.previewScheme.onPrimary)
           .padding({ left: 14, right: 14, top: 8, bottom: 8 })
           .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.preview().primary)
+          .backgroundColor(this.previewScheme.primary)
         Text('次要')
           .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.preview().onSecondaryContainer)
+          .fontColor(this.previewScheme.onSecondaryContainer)
           .padding({ left: 14, right: 14, top: 8, bottom: 8 })
           .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.preview().secondaryContainer)
+          .backgroundColor(this.previewScheme.secondaryContainer)
           .margin({ left: 8 })
       }
       .width('100%')
@@ -290,8 +333,12 @@ struct CustomThemePage {
         .width('100%')
       Slider({ value: this.hue, min: 0, max: 360, step: 1 })
         .width('100%')
+        .selectedColor(this.colors.primary)
+        .trackColor(this.sliderTrack())
+        .blockColor(this.colors.primary)
         .onChange((v: number): void => {
           this.hue = v;
+          this.refreshPreview();
         })
 
       Text(`饱和度 ${Math.round(this.sat)}%`)
@@ -301,8 +348,12 @@ struct CustomThemePage {
         .margin({ top: 8 })
       Slider({ value: this.sat, min: 10, max: 100, step: 1 })
         .width('100%')
+        .selectedColor(this.colors.primary)
+        .trackColor(this.sliderTrack())
+        .blockColor(this.colors.primary)
         .onChange((v: number): void => {
           this.sat = v;
+          this.refreshPreview();
         })
 
       Text(`明度 ${Math.round(this.light)}%`)
@@ -312,8 +363,12 @@ struct CustomThemePage {
         .margin({ top: 8 })
       Slider({ value: this.light, min: 20, max: 80, step: 1 })
         .width('100%')
+        .selectedColor(this.colors.primary)
+        .trackColor(this.sliderTrack())
+        .blockColor(this.colors.primary)
         .onChange((v: number): void => {
           this.light = v;
+          this.refreshPreview();
         })
 
       Text('起手色')
@@ -335,6 +390,7 @@ struct CustomThemePage {
               this.hue = hsl[0];
               this.sat = hsl[1] * 100;
               this.light = hsl[2] * 100;
+              this.refreshPreview();
             })
             .hoverEffect(HoverEffect.Highlight)
         }, (c: number, idx: number) => `seed-${idx}`)
@@ -601,6 +657,7 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.showBottomNav })
+          .selectedColor(this.colors.primary)
           .onChange((on: boolean): void => {
             this.showBottomNav = on;
             // 立即广播：主框架（MainTabsPage）不会重建，只靠 preferences 永远看不到变化
@@ -626,6 +683,9 @@ struct CustomThemePage {
         Slider({ value: this.bottomNavOpacity, min: 30, max: 100, step: 5 })
           .width(120)
           .margin({ left: 8 })
+          .selectedColor(this.colors.primary)
+          .trackColor(this.sliderTrack())
+          .blockColor(this.colors.primary)
           .enabled(this.showBottomNav)
           .onChange((v: number): void => {
             this.bottomNavOpacity = Math.round(v);
@@ -684,6 +744,9 @@ struct CustomThemePage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Slider({ value: this.bgAlpha, min: 0, max: 90, step: 5 })
           .width(130)
+          .selectedColor(this.colors.primary)
+          .trackColor(this.sliderTrack())
+          .blockColor(this.colors.primary)
           .enabled(this.bgImageUri.length > 0)
           .onChange((v: number): void => {
             this.bgAlpha = Math.round(v);
@@ -764,6 +827,7 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.matEnabled })
+          .selectedColor(this.colors.primary)
           .onChange((on: boolean): void => {
             this.matEnabled = on;
             this.persistMaterialPrefs();
@@ -812,6 +876,7 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.matDarkGlass })
+          .selectedColor(this.colors.primary)
           .onChange((on: boolean): void => {
             this.matDarkGlass = on;
             this.persistMaterialPrefs();
@@ -834,6 +899,7 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.matLowPower })
+          .selectedColor(this.colors.primary)
           .onChange((on: boolean): void => {
             this.matLowPower = on;
             this.persistMaterialPrefs();
@@ -933,7 +999,7 @@ struct CustomThemePage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onSurface)
         Blank()
-        Text(`当前：${this.themeVm.colorSchemeDisplayName()}`)
+        Text(`当前：${this.schemeLabel}`)
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.colors.onSurfaceVariant)
           .padding({ left: 10, right: 10, top: 4, bottom: 4 })
@@ -948,7 +1014,7 @@ struct CustomThemePage {
         .margin({ top: 2 })
       AppColorPicker({
         selectedColor: $schemeSwatch,
-        palette: this.themeVm.schemeSwatchPalette(),
+        palette: this.swatchPalette,
         showRecent: false,
         paletteTitle: '10 套预设（点代表色切换）',
         colors: this.colors,
@@ -956,9 +1022,12 @@ struct CustomThemePage {
           if (e.fromRecent) {
             return;
           }
+          // 先落选中态：色块上的勾立刻移过去，不必等换肤算完（点击手感的第一反馈）
           this.schemeSwatch = e.color;
           this.themeVm.setColorSchemeAt(e.index);
           this.themeVm.save();
+          // 换肤是同步广播到全应用的，配色名跟着更新；展示名只在这一刻会变
+          this.schemeLabel = this.themeVm.colorSchemeDisplayName();
         },
       })
     }

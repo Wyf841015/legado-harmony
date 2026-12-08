@@ -691,6 +691,8 @@ export class AppSettings {
 export class SettingsViewModel {
   /** load() 读到的原始文本（空 = 没存过） */
   private lastLoadedText: string = '';
+  /** 上次广播出去的主题指纹（配色名 + 解析后深浅 + 档位），供 applyTheme 幂等判断 */
+  private lastThemeFingerprint: string = '';
 
   /* ── 阅读排版（@Observed 观察的顶层字段，保持扁平） ── */
   /** 正文字号（fp） */
@@ -1007,10 +1009,28 @@ export class SettingsViewModel {
     }
   }
 
-  /** 解析后的色板推给全应用（写 AppStorage 的 appColorScheme） */
+  /**
+   * 解析后的色板推给全应用（写 AppStorage 的 appColorScheme）。
+   *
+   * **幂等**：指纹没变就直接返回。原因——
+   *   `publish` 每次 setOrCreate 一个**新的** Md3ColorScheme 对象，对象引用变了，
+   *   全应用每个 `@StorageLink('appColorScheme')` 的页面/组件都会当「值变了」重建一遍
+   *   （40+ 个页面）。而「切配色」这条路径上 applyTheme 会被调两次：
+   *   `setColorSchemeAt` → `setColorScheme` 里一次，`save()` 末尾又一次，
+   *   于是点一个色块 = 全应用重绘两轮，这就是主题页「切一下卡一下」的主因。
+   *   指纹相同说明这套色板已经在 AppStorage 里，再广播纯属白重绘。
+   */
   applyTheme(): void {
+    const dark: boolean = this.isDark();
+    // currentScheme() 只由 name + 解析后的深浅色决定（amoled / forceOpaque 在这里都写死 false），
+    // 所以这两项 + 档位足以唯一标识一次广播。
+    const fingerprint: string = `${this.colorSchemeName}|${dark}|${this.darkMode}`;
+    if (fingerprint === this.lastThemeFingerprint) {
+      return;
+    }
+    this.lastThemeFingerprint = fingerprint;
     const scheme: Md3ColorScheme = this.currentScheme();
-    this.publisher.publish(scheme, this.colorSchemeName, this.isDark());
+    this.publisher.publish(scheme, this.colorSchemeName, dark);
     // 档位也广播：窗口层（theme/SystemChrome）据此设窗口色模式，
     // 否则「强制深色 + 系统浅色」时顶栏材质/系统条仍按浅色走，与底部深色条不搭。
     AppStorage.setOrCreate<number>(APP_DARK_MODE_SETTING_KEY, this.darkMode);

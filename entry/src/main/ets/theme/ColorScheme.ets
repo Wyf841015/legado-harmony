@@ -1293,6 +1293,13 @@ export class ColorSchemePreset {
 }
 
 /**
+ * presets() 的惰性缓存（见该方法注释）。
+ * 模块级变量而不是 static 字段：ArkTS 对 class static 可变字段的限制更多，
+ * 这里只需要「首次构造、之后复用」。
+ */
+let PRESETS_CACHE: ColorSchemePreset[] | undefined = undefined;
+
+/**
  * 预设配色注册表：静态工厂 + 名称枚举 + 默认值。
  * 用法：
  *   const c = ColorSchemes.forDark(isDark, 'Sora');
@@ -1317,21 +1324,31 @@ export class ColorSchemes {
     return DEFAULT_COLOR_SCHEME_NAME;
   }
 
-  /** 全部预设（含亮/暗两套，供配色设置页直接渲染） */
+  /**
+   * 全部预设（含亮/暗两套，供配色设置页直接渲染）。
+   *
+   * 结果缓存：这 11 套预设的色板都是模块级常量、永不变，但主题页每次 build 都要取
+   * （色板数组、当前名、下标各一次），原来每次都 new 11 个对象 ——
+   * 换配色时全页重渲染，光是分配就够卡一下。缓存后返回同一个数组。
+   * 调用方只读（遍历 / 取字段），没有任何地方改这个数组。
+   */
   static presets(): ColorSchemePreset[] {
-    return [
-      new ColorSchemePreset('HMOS', '鸿蒙7（黄栌橙）', HmosColorScheme.light, HmosColorScheme.dark),
-      new ColorSchemePreset('August', 'August（陶土橙）', AugustColorScheme.light, AugustColorScheme.dark),
-      new ColorSchemePreset('Carlotta', 'Carlotta（玫瑰粉）', CarlottaColorScheme.light, CarlottaColorScheme.dark),
-      new ColorSchemePreset('Elink', 'Elink（水墨黑白）', ElinkColorScheme.light, ElinkColorScheme.dark),
-      new ColorSchemePreset('GR', 'GR（橄榄绿）', GRColorScheme.light, GRColorScheme.dark),
-      new ColorSchemePreset('Koharu', 'Koharu（珊瑚红）', KoharuColorScheme.light, KoharuColorScheme.dark),
-      new ColorSchemePreset('Lemon', 'Lemon（柠檬黄）', LemonColorScheme.light, LemonColorScheme.dark),
-      new ColorSchemePreset('Mujika', 'Mujika（莓果紫）', MujikaColorScheme.light, MujikaColorScheme.dark),
-      new ColorSchemePreset('Phoebe', 'Phoebe（暖金）', PhoebeColorScheme.light, PhoebeColorScheme.dark),
-      new ColorSchemePreset('Sora', 'Sora（天空蓝）', SoraColorScheme.light, SoraColorScheme.dark),
-      new ColorSchemePreset('Transparent', 'Transparent（透明）', TransparentColorScheme.light, TransparentColorScheme.dark),
-    ];
+    if (PRESETS_CACHE === undefined) {
+      PRESETS_CACHE = [
+        new ColorSchemePreset('HMOS', '鸿蒙7（黄栌橙）', HmosColorScheme.light, HmosColorScheme.dark),
+        new ColorSchemePreset('August', 'August（陶土橙）', AugustColorScheme.light, AugustColorScheme.dark),
+        new ColorSchemePreset('Carlotta', 'Carlotta（玫瑰粉）', CarlottaColorScheme.light, CarlottaColorScheme.dark),
+        new ColorSchemePreset('Elink', 'Elink（水墨黑白）', ElinkColorScheme.light, ElinkColorScheme.dark),
+        new ColorSchemePreset('GR', 'GR（橄榄绿）', GRColorScheme.light, GRColorScheme.dark),
+        new ColorSchemePreset('Koharu', 'Koharu（珊瑚红）', KoharuColorScheme.light, KoharuColorScheme.dark),
+        new ColorSchemePreset('Lemon', 'Lemon（柠檬黄）', LemonColorScheme.light, LemonColorScheme.dark),
+        new ColorSchemePreset('Mujika', 'Mujika（莓果紫）', MujikaColorScheme.light, MujikaColorScheme.dark),
+        new ColorSchemePreset('Phoebe', 'Phoebe（暖金）', PhoebeColorScheme.light, PhoebeColorScheme.dark),
+        new ColorSchemePreset('Sora', 'Sora（天空蓝）', SoraColorScheme.light, SoraColorScheme.dark),
+        new ColorSchemePreset('Transparent', 'Transparent（透明）', TransparentColorScheme.light, TransparentColorScheme.dark),
+      ];
+    }
+    return PRESETS_CACHE;
   }
 
   /**

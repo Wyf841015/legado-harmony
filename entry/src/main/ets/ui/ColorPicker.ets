@@ -29,12 +29,11 @@
  *     },
  *   })
  */
-import { HIcon } from './HarmonyIcon';
+import { foregroundOn } from '../theme/CustomThemeRegistry';
 import {
   Md3ColorScheme,
   ThemeTokens,
   MD3_RADIUS_SMALL,
-  MD3_RADIUS_FULL,
   ARGB_MASK_ALPHA,
 } from '../theme/ThemeTokens';
 
@@ -48,9 +47,6 @@ const COLOR_PICKER_SWATCH_RADIUS: number = MD3_RADIUS_SMALL;
 const COLOR_PICKER_SWATCH_GAP: number = 8;
 /** 选中描边宽度（vp） */
 const COLOR_PICKER_SELECTED_BORDER: number = 2;
-/** 选中角标直径（vp）与勾字号（fp） */
-const COLOR_PICKER_BADGE_SIZE: number = 16;
-const COLOR_PICKER_BADGE_FONT_SIZE: number = 10;
 /** 分组标题字号（fp） */
 const COLOR_PICKER_TITLE_FONT_SIZE: number = 13;
 /** 标题与色块网格之间的间距（vp） */
@@ -105,6 +101,62 @@ export function pushRecentColor(list: number[], color: number, maxCount: number)
 /** 忽略 alpha 的颜色相等判断（阅读背景色常带 alpha） */
 export function sameColorIgnoringAlpha(a: number, b: number): boolean {
   return ((a & ~ARGB_MASK_ALPHA) >>> 0) === ((b & ~ARGB_MASK_ALPHA) >>> 0);
+}
+
+/**
+ * 选中勾（✓），Canvas 绘制。
+ *
+ * 为什么不用现成的图标组件，一路试下来都不行：
+ *   1) `HIcon('check')` → SymbolGlyph：字形自带 bearing，在 fontSize 框里不是几何居中，
+ *      实测整体偏左上约 6vp，且不同系统版本字形会变；
+ *   2) `Path` + commands：Shape 类组件既不吃 Stack 的 alignContent，也不吃 position，
+ *      两笔各画各的、贴着色块左上角跑（两轮真机复现）；
+ *   3) 两根 `rotate` 的 Column 拼：position 与 rotate 在 Stack 里叠加后仍有 ~5vp 漂移。
+ * Canvas 的绘制坐标系原点就是组件自身左上角，与布局无关，坐标给多少画多少。
+ * 组件尺寸 = 色块边长，Canvas 由 Stack 居中，所以归一化坐标 (0..1) 直接就是「相对色块」。
+ */
+@Component
+struct SwatchCheckMark {
+  /** 绘制框边长（vp），与色块边长一致 */
+  @Prop markSize: number = COLOR_PICKER_SWATCH_SIZE;
+  /** 勾的颜色（AARRGGBB） */
+  @Prop markColor: number = 0xFFFFFF;
+  private settings: RenderingContextSettings = new RenderingContextSettings(true);
+  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
+
+  build() {
+    Canvas(this.ctx)
+      .width(this.markSize)
+      .height(this.markSize)
+      // 勾不该抢色块本身的点击：让它对事件透明
+      .hitTestBehavior(HitTestMode.None)
+      .onReady((): void => {
+        this.drawMark();
+      })
+  }
+
+  /**
+   * 画勾：三个归一化点（起笔 → 拐点 → 收笔），圆头圆角。
+   *
+   * 取点原则：勾的 bbox（含 lineWidth/2 的圆帽外扩）中心必须落在 (0.5, 0.5)，
+   * 否则视觉上会「偏左上」—— 勾本身左短右长，重心天然偏左下，只能靠 bbox 对齐，
+   * 不能靠手感调。当前 bbox：x 0.19~0.81、y 0.26~0.74，中心正好 (0.5, 0.5)。
+   * 勾宽占色块 62%：再大会糊满整个色块（74% 时真机上明显「太满」），
+   * 再小则在 6 列小色块上分不清。
+   */
+  private drawMark(): void {
+    const s: number = this.markSize;
+    this.ctx.clearRect(0, 0, s, s);
+    this.ctx.strokeStyle = this.markColor;
+    this.ctx.lineWidth = s * 0.08;
+    this.ctx.lineCap = 'round';
+    this.ctx.lineJoin = 'round';
+    this.ctx.beginPath();
+    this.ctx.moveTo(s * 0.24, s * 0.50);
+    this.ctx.lineTo(s * 0.44, s * 0.69);
+    this.ctx.lineTo(s * 0.76, s * 0.31);
+    this.ctx.stroke();
+  }
 }
 
 /**
@@ -213,6 +265,11 @@ export struct AppColorPicker {
     return this.isSelected(color) ? COLOR_PICKER_SELECTED_BORDER : 0;
   }
 
+  /** 勾的颜色：按色块自身亮度取黑/白，浅色块（柠檬黄）与深色块（墨黑）上都读得出 */
+  private checkInk(color: number): number {
+    return foregroundOn(color);
+  }
+
   /** 点色块：回写选中值 + 回传事件（含 hex，省得页面自己转） */
   private handleSelect(color: number, fromRecent: boolean, index: number): void {
     if (!this.isEnabled) {
@@ -245,13 +302,10 @@ export struct AppColorPicker {
         })
 
       if (this.isSelected(color)) {
-        // 选中角标：primary 底 + onPrimary 字，任何色块上都保证对比度
-        HIcon({ name: 'check', iconSize: 16, color: this.colors.onPrimary })
-          .width(COLOR_PICKER_BADGE_SIZE)
-          .height(COLOR_PICKER_BADGE_SIZE)
-          .backgroundColor(this.colors.primary)
-          .borderRadius(MD3_RADIUS_FULL)
-          .position({ x: size - COLOR_PICKER_BADGE_SIZE, y: 0 })
+        // 选中勾：Canvas 绘制，坐标原点即组件左上角，绝对居中（见 SwatchCheckMark 注释）。
+        // 颜色按色块亮度取黑/白（foregroundOn）：柠檬黄上黑勾、墨黑上白勾，都读得出；
+        // 原来用主题 primary 做圆底，选 Sora 时 primary 与色块同色，选中标识直接「消失」。
+        SwatchCheckMark({ markSize: size, markColor: this.checkInk(color) })
       }
     }
     .width(size)
