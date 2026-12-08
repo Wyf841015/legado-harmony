@@ -8,7 +8,10 @@
  * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
  */
 import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
-import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
+// ListItem 与 ArkUI 内建 ListItem 同名，必须起别名
+import { AppListItem as MdListItem } from '../ui/ListItem';
+import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
+import { DARK_MODE_LABELS, DarkModeSetting, SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
@@ -60,6 +63,10 @@ struct CustomThemePage {
   /** 预设配色（从设置页移入，与「设置」平级的主题页统一承载） */
   @State private themeVm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
   @State private schemeSwatch: number = 0;
+  /** 深色模式（从设置页「外观」移入，分段控件的镜像值） */
+  @State private darkModeIndex: number = DarkModeSetting.FOLLOW_SYSTEM;
+  /** SettingsViewModel 是普通类，字段变化不触发重绘；用它强制刷新副标题 */
+  @State private darkTick: number = 0;
 
   /** 种子色的 HSL 三分量 */
   @State private hue: number = 230;
@@ -90,6 +97,7 @@ struct CustomThemePage {
 
   aboutToAppear(): void {
     this.schemeSwatch = this.themeVm.currentSchemeSwatchColor();
+    this.darkModeIndex = this.themeVm.darkModeIndex();
     this.loadMaterialPrefs();
     this.loadReaderBgPrefs();
     this.loadNavPrefs();
@@ -810,6 +818,47 @@ struct CustomThemePage {
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
+  /** 深浅色切换：与原设置页同口径（改档 → 立即换肤 → 落盘） */
+  private onDarkModeChange(event: SegmentChangeEvent): void {
+    this.darkModeIndex = event.index;
+    this.darkTick = this.darkTick + 1;
+    this.themeVm.setDarkModeAt(event.index);
+    this.themeVm.save();
+  }
+
+  /** 读 @State 建立依赖，否则 VM 内部字段变化不会刷新「跟随系统 · 当前深色」这类文案 */
+  private darkModeSubtitle(): string {
+    const tick: number = this.darkTick;
+    return tick >= 0 ? this.themeVm.darkModeDetailText() : '';
+  }
+
+  /** 深色模式（从设置页「外观」移入，主题页统一承载配色与深浅色） */
+  @Builder
+  darkModeSection() {
+    Column() {
+      MdListItem({
+        title: '深色模式',
+        subtitle: this.darkModeSubtitle(),
+        showDivider: true,
+        colors: this.colors,
+      })
+      Column() {
+        SegmentedControl({
+          labels: DARK_MODE_LABELS,
+          selectedIndex: $darkModeIndex,
+          colors: this.colors,
+          onChange: (e: SegmentChangeEvent): void => {
+            this.onDarkModeChange(e);
+          },
+        })
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 10 })
+    }
+    .width('100%')
+    .margin({ bottom: HMOS_GAP_SECTION })
+  }
+
   /** 预设配色色板：原来在设置页「外观」分组，现移入主题页 */
   @Builder
   presetSection() {
@@ -845,6 +894,7 @@ struct CustomThemePage {
           }
           this.schemeSwatch = e.color;
           this.themeVm.setColorSchemeAt(e.index);
+          this.themeVm.save();
         },
       })
     }
@@ -858,6 +908,7 @@ struct CustomThemePage {
 
         Scroll() {
           Column() {
+            this.darkModeSection()
             this.presetSection()
             this.materialSection()
             this.bgSection()

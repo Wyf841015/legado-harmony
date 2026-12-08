@@ -206,5 +206,77 @@ console.log('\n== 6. 设置页标签与阅读器同源 ==');
     !svm.includes("'羊皮纸'") && !svm.includes("'护眼'"));
 }
 
+console.log('\n== 7. 全部 11 套预设的关键对比度 ==');
+{
+  const csSrc = fs.readFileSync(path.join(ETS, 'theme/ColorScheme.ets'), 'utf8');
+  const presets = [
+    'HmosColorScheme', 'AugustColorScheme', 'CarlottaColorScheme', 'ElinkColorScheme',
+    'GRColorScheme', 'KoharuColorScheme', 'LemonColorScheme', 'MujikaColorScheme',
+    'PhoebeColorScheme', 'SoraColorScheme', 'TransparentColorScheme',
+  ];
+  function schemeOf(className, mode) {
+    const start = csSrc.indexOf(`export class ${className}`);
+    const anchor = `static readonly ${mode}: Md3ColorScheme = new Md3ColorScheme({`;
+    const i = csSrc.indexOf(anchor, start);
+    const end = csSrc.indexOf('});', i);
+    const block = csSrc.slice(i, end);
+    const out = {};
+    const re = /(\w+):\s*0x([0-9A-Fa-f]{8})/g;
+    let m;
+    while ((m = re.exec(block)) !== null) out[m[1]] = parseInt(m[2], 16);
+    return out;
+  }
+  const FIELDS = ['primary', 'onPrimary', 'secondary', 'onSecondary', 'tertiary', 'onTertiary',
+    'error', 'onError', 'background', 'onBackground', 'surface', 'onSurface',
+    'surfaceVariant', 'onSurfaceVariant', 'outline', 'outlineVariant', 'surfaceContainerLowest',
+    'surfaceContainerLow', 'surfaceContainer', 'surfaceContainerHigh', 'surfaceContainerHighest'];
+
+  for (const name of presets) {
+    const l = schemeOf(name, 'light');
+    const d = schemeOf(name, 'dark');
+    ok(`${name} 亮/暗各 47 字段齐全`,
+      FIELDS.every((k) => l[k] !== undefined && d[k] !== undefined));
+
+    // Transparent 是壁纸透出型预设：色值带 alpha，WCAG 比例无意义，改验 alpha 语义没丢
+    if (name === 'TransparentColorScheme') {
+      ok('Transparent 亮色背景/表面仍全透明',
+        ((l.background >>> 24) & 0xFF) === 0 && ((l.surface >>> 24) & 0xFF) === 0);
+      ok('Transparent 暗色遮罩仍是 40% 黑',
+        (((d.scrim >>> 24) & 0xFF) / 255).toFixed(2) === '0.40');
+      continue;
+    }
+
+    const checks = [
+      ['亮', l.onSurface, l.surface, 7],
+      ['亮', l.onSurfaceVariant, l.surfaceVariant, 4.5],
+      ['亮', l.primary, l.surface, 4.5],
+      ['亮', l.onPrimary, l.primary, 4.5],
+      ['亮', l.onSecondary, l.secondary, 4.5],
+      ['亮', l.onTertiary, l.tertiary, 4.5],
+      ['亮', l.onError, l.error, 4.5],
+      ['亮', l.outline, l.surface, 3],
+      ['暗', d.onSurface, d.surface, 7],
+      ['暗', d.onSurfaceVariant, d.surfaceVariant, 4.5],
+      ['暗', d.primary, d.background, 4.5],
+      ['暗', d.onPrimary, d.primary, 4.5],
+      ['暗', d.onSecondary, d.secondary, 4.5],
+      ['暗', d.onTertiary, d.tertiary, 4.5],
+      ['暗', d.onError, d.error, 4.5],
+      ['暗', d.outline, d.surface, 3],
+    ];
+    for (const [mode, fg, bg, min] of checks) {
+      const c = ratio(hex(fg), hex(bg));
+      ok(`${name}/${mode} ${r1(c)}:1 ≥ ${min}`, c >= min, `${hex(fg)} on ${hex(bg)}`);
+    }
+    // 容器层级必须单调：亮色逐级加深、暗色逐级提亮，否则卡片层次会乱
+    const tiers = ['surfaceContainerLowest', 'surfaceContainerLow', 'surfaceContainer',
+      'surfaceContainerHigh', 'surfaceContainerHighest'].map((k) => lum(hex(l[k])));
+    const dtiers = ['surfaceContainerLowest', 'surfaceContainerLow', 'surfaceContainer',
+      'surfaceContainerHigh', 'surfaceContainerHighest'].map((k) => lum(hex(d[k])));
+    ok(`${name} 亮色容器层级单调递减`, tiers.every((v, i) => i === 0 || v <= tiers[i - 1]));
+    ok(`${name} 暗色容器层级单调递增`, dtiers.every((v, i) => i === 0 || v >= dtiers[i - 1]));
+  }
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

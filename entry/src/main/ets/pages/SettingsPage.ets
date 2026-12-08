@@ -26,10 +26,8 @@ import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { AppPrefs, PREF_PAGE_FLIP_MODE, PREF_JS_HEAVY_SOURCES } from '../utils/AppPrefs';
 import { setStepLimit, stepLimitFor } from '../rule/js/interp/JsInterp';
 import {
-  DARK_MODE_LABELS,
   PAGE_FLIP_LABELS,
   PageFlipMode,
-  DarkModeSetting,
   SETTINGS_CHINESE_CONVERT_LABELS,
   SETTINGS_FONT_CHOICES,
   ReaderFontChoice,
@@ -136,7 +134,6 @@ struct SettingsPage {
   @State private letterSpacing: number = SETTINGS_LETTER_SPACING_DEFAULT;
   @State private pagePadding: number = READER_PAGE_PADDING_DEFAULT;
   @State private firstLineIndent: number = SETTINGS_FIRST_LINE_INDENT_DEFAULT;
-  @State private darkModeIndex: number = DarkModeSetting.FOLLOW_SYSTEM;
   @State private pageFlipIndex: number = PageFlipMode.COVER;
   @State private chineseConvertIndex: number = 0;
   /** 「允许重计算书源」：0 关 / 1 开（放宽 JS 步数上限） */
@@ -199,7 +196,6 @@ struct SettingsPage {
     this.letterSpacing = this.vm.letterSpacing;
     this.pagePadding = this.vm.pagePadding;
     this.firstLineIndent = this.vm.firstLineIndent;
-    this.darkModeIndex = this.vm.darkModeIndex();
     this.pageFlipIndex = this.vm.pageFlipIndex();
     AppStorage.setOrCreate('readerPageFlipMode', this.pageFlipIndex);
     this.chineseConvertIndex = this.vm.chineseConvertIndex();
@@ -317,13 +313,6 @@ struct SettingsPage {
   }
 
   /* ── 外观事件 ── */
-
-  /** 深浅色分段切换 */
-  private onDarkModeChange(event: SegmentChangeEvent): void {
-    this.bump();
-    this.vm.setDarkModeAt(event.index);
-    this.commit();
-  }
 
   /** 阅读背景色选择：命中预设色板 → 切主题档；否则当自定义色收下 */
   private onBackgroundColorSelect(event: ColorSelectEvent): void {
@@ -695,25 +684,6 @@ struct SettingsPage {
       this.sectionTitle('外观')
 
       Column() {
-        MdListItem({
-          title: '深色模式',
-          subtitle: this.vm.darkModeDetailText(),
-          showDivider: true,
-          colors: this.colors,
-        })
-        Column() {
-          SegmentedControl({
-            labels: DARK_MODE_LABELS,
-            selectedIndex: $darkModeIndex,
-            colors: this.colors,
-            onChange: (e: SegmentChangeEvent): void => {
-              this.onDarkModeChange(e);
-            },
-          })
-        }
-        .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 10 })
-
         MdListItem({
           title: '阅读背景色',
           subtitle: `当前：${this.vm.backgroundLabel()}`,
