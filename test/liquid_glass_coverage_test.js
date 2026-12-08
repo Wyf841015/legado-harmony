@@ -246,8 +246,14 @@ const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
   };
 
   // 位置不合法 → 必须**不**引用材质场景（否则只是看起来接了、永远不生效）
+  //
+  // ⚠ 2026-12-08 修正：BottomNav 现在**允许**引用 BOOKSHELF_BOTTOM_NAV，
+  //   但只用来取「档位」（blurStyleFor → backgroundBlurStyle），
+  //   绝不能挂 .systemMaterial()。原因是用户报「材质看不出效果」：
+  //   系统材质只认 Navigation 标题栏等作用域，而标题栏背后是窗口底色、
+  //   没有内容可糊，档位调到多厚都一样。真正能体现档位差异的是自绘玻璃，
+  //   所以把用户设置接到这里，档位才真的「看得见」。
   const outOfScope = {
-    BOOKSHELF_BOTTOM_NAV: ['ui/BottomNav.ets'],
     READER_BOTTOM_MENU: ['pages/ReaderPage.ets'],
   };
   for (const scene of Object.keys(outOfScope)) {
@@ -257,9 +263,14 @@ const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
         `${file} 不再引用 ${scene}（该位置不在沉浸光感生效范围内）`);
     }
   }
-  // BottomNav 改用通用背景模糊
-  ok(read('ui/BottomNav.ets').indexOf('backgroundBlurStyle') >= 0,
+  // BottomNav 走通用背景模糊，且档位来自用户配置（不再是写死的 COMPONENT_THICK）
+  const bottomNavSrc = read('ui/BottomNav.ets');
+  ok(bottomNavSrc.indexOf('backgroundBlurStyle') >= 0,
     'BottomNav 用 backgroundBlurStyle 做玻璃（任何位置都生效）');
+  ok(!/^\s*\.systemMaterial\(/m.test(bottomNavSrc),
+    'BottomNav 不挂 systemMaterial（位置不在生效范围）');
+  ok(/blurStyleFor\(GlassScene\.BOOKSHELF_BOTTOM_NAV/.test(bottomNavSrc),
+    'BottomNav 的模糊档跟随「界面材质 → 强度」（否则那组开关看不出任何变化）');
 
   for (const scene of Object.keys(expected)) {
     for (const file of expected[scene]) {

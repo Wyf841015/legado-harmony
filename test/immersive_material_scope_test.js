@@ -96,7 +96,9 @@ ok(titles.length >= 5,
 const bottomNav = read('entry/src/main/ets/ui/BottomNav.ets');
 ok(!/^\s*\.systemMaterial\(/m.test(bottomNav),
   'BottomNav 没有再挂 systemMaterial（它在页面 Stack 里，位置不在生效范围）');
-ok(/\.backgroundBlurStyle\(BlurStyle\./.test(bottomNav),
+// 档位不再写死：改由 theme/MaterialBlur 的 blurStyleFor(GlassScene…) 统一映射，
+// 这样主题页的「强度」才真的会影响这块玻璃（原来固定 COMPONENT_THICK）。
+ok(/\.backgroundBlurStyle\((BlurStyle\.|blurStyleFor\()/.test(bottomNav),
   'BottomNav 改用 backgroundBlurStyle 做玻璃（通用属性，任何位置都生效）');
 // 底色不透明度由 navBackgroundAlpha() 按色板明度给（深色 0.94 / 浅色 0.62），
 // 所以这里只校验「走的是 withAlpha(...) 而不是实色」。

@@ -337,6 +337,39 @@ export class ImmersiveMaterialConfig {
     }
   }
 
+  /**
+   * 档位中文名。
+   *
+   * 设置页原来直接把 `resolveTone()` 的枚举值打进文案（`档位：0`），
+   * 而 0 是 ULTRA_THIN 的枚举值、不是「没生效」——用户看到 0 就以为材质坏了。
+   * 一律用中文名对外表达，数字只留在日志里。
+   */
+  static toneLabel(tone: MaterialTone): string {
+    switch (tone) {
+      case MaterialTone.ULTRA_THIN:
+        return '极薄';
+      case MaterialTone.THIN:
+        return '薄';
+      case MaterialTone.THICK:
+        return '厚';
+      case MaterialTone.ULTRA_THICK:
+        return '极厚';
+      default:
+        return '常规';
+    }
+  }
+
+  /** 全局强度偏移的文本形式（-1 → 「-1 更薄」，0 → 「不变」，+1 → 「+1 更厚」） */
+  static shiftLabel(shift: number): string {
+    if (shift > 0) {
+      return `+${shift} 更厚`;
+    }
+    if (shift < 0) {
+      return `${shift} 更薄`;
+    }
+    return '不变';
+  }
+
   /** 档位加减（global.intensityShift 与低算力降级共用），结果夹在 0..4 */
   static shiftTone(tone: MaterialTone, shift: number): MaterialTone {
     let v: number = tone + shift;
@@ -451,7 +484,10 @@ export class ImmersiveMaterialConfig {
     if (smooth && !cfg.allowOnLowPower) {
       return `低算力设备且「低算力也启用」为关闭，材质整体不启用（打开它可以恢复）`;
     }
-    return `材质生效中（设备：${level}，应用级：${state}，档位：${ImmersiveMaterialConfig.resolveTone(scene, cfg)}）`;
+    // 生效态不再把某个部位的档位写进这句：设置页里「强度」下方已经用预览条
+    // 显示了实际档位（底部导航），两处各报一个数字（顶栏薄 / 底栏常规）只会让人困惑。
+    // 这里只交代「为什么生效」的三要素：算力、应用级状态、全局偏移。
+    return `材质生效中（${level} · ${state} · 偏移 ${ImmersiveMaterialConfig.shiftLabel(cfg.intensityShift)}）`;
   }
 
   /** 该部位材质层实际着色（深色主题且开了烟熏玻璃时用 darkTintColor） */

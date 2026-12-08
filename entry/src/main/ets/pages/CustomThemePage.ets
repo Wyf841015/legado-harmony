@@ -32,6 +32,7 @@ import {
   loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme
 } from '../viewmodel/CustomThemeViewModel';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
@@ -42,6 +43,10 @@ import {
 /** 材质强度偏移的可选值（-1 更薄 / 0 原样 / +1 更厚） */
 const INTENSITY_VALUES: number[] = [-1, 0, 1];
 const INTENSITY_LABELS: string[] = ['更薄', '标准', '更厚'];
+
+/** 材质预览：色带高度 / 中间玻璃层高度（两层高度差 = 上下露出的「内容」，用来体现模糊） */
+const MATERIAL_PREVIEW_BAND_H: number = 76;
+const MATERIAL_PREVIEW_GLASS_H: number = 44;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -85,6 +90,15 @@ struct CustomThemePage {
   @State private matIntensity: number = 0;
   @State private matDarkGlass: boolean = true;
   @State private matLowPower: boolean = false;
+  /**
+   * 材质配置的版本号。
+   *
+   * diagnose()/档位/预览玻璃读的都是 MaterialPrefs（普通单例，不是 @State），
+   * 不读一个 @State 的话 ArkUI 不会把它们算进依赖：改强度只有芯片自己变色，
+   * 诊断文案和预览的模糊纹丝不动（真机就是这样，看着像「设置没反应」）。
+   * 每次落盘/恢复都 +1，强制这几处跟着重算。
+   */
+  @State private matTick: number = 0;
 
   /* ── 阅读背景图（对照上游 themeConfig 的 background_image） ── */
   @State private bgImageUri: string = '';
@@ -115,6 +129,9 @@ struct CustomThemePage {
     this.themeVm.setSystemDark(this.readSystemDark());
     this.themeVm.load();
     this.themeVm.applyTheme();
+    // 本页 dark 是调色器预览 / 材质预览玻璃色的输入，必须在 refreshPreview 之前对齐
+    // 真实深浅：只在切档时赋值的话，进页面时（尤其重进深色主题下）预览会一直按浅色算。
+    this.dark = this.themeVm.isDark();
     this.schemeSwatch = this.themeVm.currentSchemeSwatchColor();
     this.darkModeIndex = this.themeVm.darkModeIndex();
     this.loadMaterialPrefs();
@@ -541,6 +558,7 @@ struct CustomThemePage {
       this.matIntensity = cfg.intensityShift;
       this.matDarkGlass = cfg.darkGlassEnabled;
       this.matLowPower = cfg.allowOnLowPower;
+      this.matTick = this.matTick + 1;
     }).catch((raw: ESObject): void => {
       console.error('[CustomThemePage] 材质配置读取失败: ' + `${raw}`);
     });
@@ -550,9 +568,62 @@ struct CustomThemePage {
   private persistMaterialPrefs(): void {
     const cfg: MaterialGlobalConfig = new MaterialGlobalConfig(this.matEnabled, this.matIntensity,
       this.matDarkGlass, this.matLowPower);
+    // 先同步写进内存/AppStorage（save 的首行就是 apply），再 +1 触发本页重算，
+    // 顺序不能反：反了会先按旧配置渲染一帧。
     MaterialPrefs.save(getContext(this), cfg).catch((raw: ESObject): void => {
       ToastHelper.short(`保存失败：${raw}`);
     });
+    this.matTick = this.matTick + 1;
+  }
+
+  /** 材质状态文案（读 matTick 建立依赖，见字段注释） */
+  private matDiag(): string {
+    const tick: number = this.matTick;
+    return tick >= 0
+      ? ImmersiveMaterialConfig.diagnose(GlassScene.BOOKSHELF_TOP_BAR, MaterialPrefs.current())
+      : '';
+  }
+
+  /** 预览里那层玻璃此刻的档位名（关掉时显示「已关闭」） */
+  private matToneText(): string {
+    const tick: number = this.matTick;
+    if (tick < 0) {
+      return '';
+    }
+    const cfg: MaterialGlobalConfig = MaterialPrefs.current();
+    if (!glassOn(GlassScene.BOOKSHELF_BOTTOM_NAV, cfg)) {
+      return '已关闭';
+    }
+    return `${ImmersiveMaterialConfig.toneLabel(
+      ImmersiveMaterialConfig.resolveTone(GlassScene.BOOKSHELF_BOTTOM_NAV, cfg))}档`;
+  }
+
+  /** 预览玻璃的模糊档（同样要读 matTick） */
+  private matBlur(): BlurStyle {
+    const tick: number = this.matTick;
+    return blurStyleFor(GlassScene.BOOKSHELF_BOTTOM_NAV, MaterialPrefs.current());
+  }
+
+  /** 预览玻璃的底色：材质关掉时不透明；开着时用场景 tint（深色烟熏开关靠它才看得出来） */
+  private matGlassTint(): number {
+    const tick: number = this.matTick;
+    const cfg: MaterialGlobalConfig = MaterialPrefs.current();
+    if (!glassOn(GlassScene.BOOKSHELF_BOTTOM_NAV, cfg)) {
+      return this.colors.surfaceContainer;
+    }
+    // 场景自带的着色：浅色是 32% 白、深色是 40% 深底（darkGlassEnabled 关掉时退回浅色那个）。
+    // 直接用它，预览才会跟着「深色烟熏玻璃」一起变 —— 否则那个开关在真机上也是零反馈。
+    const tint: number = ImmersiveMaterialConfig.tintFor(GlassScene.BOOKSHELF_BOTTOM_NAV, this.dark, cfg);
+    const tintAlpha: number = Md3ColorScheme.alphaOf(tint);
+    if (tintAlpha > 0) {
+      // 预览比实际薄：只取场景着色的 70% 不透明度。
+      // 太低（试过 40%）时「深色烟熏玻璃」开关前后几乎看不出差别 ——
+      // 深底 40% 与浅底 32% 都被压成了近乎透明；太高又会把模糊糊成一片白。
+      return Md3ColorScheme.withAlpha(tint, (tintAlpha / 255) * 0.7);
+    }
+    // 没配着色时用一层很薄的表面色：这里是给人「看模糊」的，
+    // 底色一实，五档糊出来几乎一样，反而看不出差别。
+    return Md3ColorScheme.withAlpha(this.colors.surfaceContainer, 0.22);
   }
 
   /** 读取阅读背景图配置 */
@@ -800,6 +871,58 @@ struct CustomThemePage {
     .margin({ bottom: 12 })
   }
 
+  /**
+   * 材质实时预览。
+   *
+   * 为什么需要它：这个区块的四个开关原本在真机上**看不出任何变化** ——
+   * 它们只影响 `systemMaterial`，而 systemMaterial 生效的位置是 Navigation 标题栏，
+   * 标题栏背后是窗口底色（页面内容并不从标题栏下面穿过），玻璃糊的是一片纯色，
+   * 调到「极厚」和「关掉」长得一模一样。用户自然会认为「材质不起作用」。
+   *
+   * 这里用一排色块当底（模拟内容从下面穿过），中间压一条按当前档位渲染的玻璃层：
+   * 调强度、关总开关，玻璃的模糊程度当场就能看出来。
+   * 玻璃层走 backgroundBlurStyle（自绘组件不在 systemMaterial 的作用域内）。
+   */
+  @Builder
+  materialPreview() {
+    Stack({ alignContent: Alignment.Center }) {
+      // 底：一排主题色，纯色底是看不出模糊的
+      Row() {
+        ForEach(this.previewChips, (c: number, i: number) => {
+          Column()
+            .height('100%')
+            .layoutWeight(1)
+            .backgroundColor(c)
+        }, (c: number, i: number) => `mp-${i}-${c}`)
+      }
+      .width('100%')
+      .height(MATERIAL_PREVIEW_BAND_H)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .clip(true)
+
+      // 玻璃层：档位 / 开关一变，这层的模糊程度立刻跟着变
+      Row() {
+        Text('玻璃层')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Text(`底部导航 · ${this.matToneText()}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+      .height(MATERIAL_PREVIEW_GLASS_H)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.matGlassTint())
+      .backgroundBlurStyle(this.matBlur(), {
+        colorMode: this.dark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        scale: 1.0
+      })
+    }
+    .width('100%')
+    .margin({ top: 4, bottom: 8 })
+  }
+
   /** 界面材质区块 */
   @Builder
   materialSection() {
@@ -819,7 +942,7 @@ struct CustomThemePage {
           // 不再只说「支持/不支持」：材质不生效有 5 个互不相干的原因，
           // diagnose() 会直接点名是哪一层挡住的（设备不支持 / 应用级 DISABLE /
           // 低算力被关 / 该部位单独关了 / 总开关关了）
-          Text(ImmersiveMaterialConfig.diagnose(GlassScene.BOOKSHELF_TOP_BAR, MaterialPrefs.current()))
+          Text(this.matDiag())
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .margin({ top: 2 })
@@ -862,6 +985,9 @@ struct CustomThemePage {
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
       .alignItems(VerticalAlign.Center)
+
+      // 预览放在强度下面：调档的即时反馈就在眼前，不用退出页面去看底部导航
+      this.materialPreview()
 
       Row() {
         Column() {
@@ -926,6 +1052,11 @@ struct CustomThemePage {
     this.darkTick = this.darkTick + 1;
     this.themeVm.setDarkModeAt(event.index);
     this.themeVm.save();
+    // 本页的 dark 必须跟着更新：调色器预览、材质预览的玻璃色（深色走烟熏底）
+    // 都是按它算的，不刷新的话切到「强制深色」后预览仍是浅色那一套，
+    // 用户会以为「深色烟熏玻璃」这个开关坏了。
+    this.dark = this.themeVm.isDark();
+    this.refreshPreview();
     // 窗口色模式 + 系统条：不跟上的话「强制深色」只有页面变深，
     // 顶栏材质/状态栏还是浅色（真机反馈的「顶栏底栏不协调」）
     SystemChrome.sync();
@@ -936,6 +1067,8 @@ struct CustomThemePage {
       setTimeout((): void => {
         this.themeVm.setSystemDark(this.readSystemDark());
         this.themeVm.applyTheme();
+        this.dark = this.themeVm.isDark();
+        this.refreshPreview();
         this.darkTick = this.darkTick + 1;
         SystemChrome.sync();
       }, 200);
@@ -970,7 +1103,9 @@ struct CustomThemePage {
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 12, bottom: 12 })
       .alignItems(HorizontalAlign.Start)
-      .border({ width: { bottom: 1 }, color: this.colors.outlineVariant })
+      // 这里原本有一条 1vp 的 outlineVariant 分隔线。
+      // 主题页是卡片式布局（区块之间靠留白分组），这条线正好横在副标题与
+      // 分段控件之间，看起来像「没对齐的表格边框」——用户报的就是它，去掉。
 
       Column() {
         SegmentedControl({

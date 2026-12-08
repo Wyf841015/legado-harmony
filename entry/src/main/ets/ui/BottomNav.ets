@@ -20,6 +20,9 @@ import {
   HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN, HMOS_NAV_FLOAT_BOTTOM_GAP
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { MaterialPrefs } from '../theme/MaterialPrefs';
+import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -185,14 +188,18 @@ export struct BottomNav {
     .clip(true)
     // 底色半透明（配合下面那层背景模糊做玻璃）。
     // 不透明底会把模糊/材质整个盖住 —— 真机上就是「一块实色贴纸」，这坑踩过。
-    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer, this.navBackgroundAlpha()))
+    // 材质被关掉时反过来必须补成不透明，否则只剩一层半透明脏底、比纯色更难看。
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surfaceContainer,
+      glassOn(GlassScene.BOOKSHELF_BOTTOM_NAV, MaterialPrefs.current()) ? this.navBackgroundAlpha() : 1))
     // ⚠ 这里**不能**用 .systemMaterial()：
     //   沉浸光感（液态玻璃）只对 Slider/Toggle/Select、弹窗类接口（Toast/Popup/
     //   半模态/菜单）以及「Navigation 标题栏 / barPosition=BarPosition.End 的
     //   Tabs 底部页签栏」生效；本组件是挂在页面 Stack 里的自绘胶囊，位置不在范围内，
     //   系统会打 `Material inactive: out of scope` 并静默忽略。
     //   换用 backgroundBlurStyle：通用属性，任何位置都生效，才是这块能看得见的玻璃。
-    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, {
+    //   档位不再是写死的 COMPONENT_THICK —— 它跟着主题页「界面材质 → 强度」走，
+    //   否则那四个开关在真机上看不出任何变化（顶栏材质背后没有内容，本来就看不出）。
+    .backgroundBlurStyle(blurStyleFor(GlassScene.BOOKSHELF_BOTTOM_NAV, MaterialPrefs.current()), {
       // 跟随主题深浅：浅色糊白、深色糊黑，避免毛玻璃把文字压灰
       colorMode: this.navColorMode(),
       scale: 1.0

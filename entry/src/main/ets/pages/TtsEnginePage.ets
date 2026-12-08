@@ -748,8 +748,6 @@ export struct TtsEnginePage {
     .navBarWidth('100%')
   }
 
-  /* ── 顶栏 ── */
-  @Builder
   /* ── 两栏切换 ── */
   @Builder
   tabBar() {
