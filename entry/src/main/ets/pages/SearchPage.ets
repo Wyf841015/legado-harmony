@@ -511,21 +511,27 @@ struct SearchPage {
   }
 
   /**
-   * 书源选项懒加载：只在用户第一次点「范围」时读一次。
-   * 页面启动时读几千个源会把首屏卡死（实测），所以绝不能放进 aboutToAppear。
+   * 点「范围」入口。
+   * 弹窗是条件挂载的：打开那一刻 items 是什么，面板就固定显示什么，
+   * 之后 sourceOptions 异步加载完也不会刷新。所以必须先加载完再打开。
    */
-  private loadSourceOptionsIfNeeded(): void {
-    if (this.sourceOptions.length > 0 || this.sourceOptionsLoading) {
+  private openScopeSheet(): void {
+    if (this.sourceOptions.length === 0 && !this.sourceOptionsLoading) {
+      this.sourceOptionsLoading = true;
+      ToastHelper.short('正在载入书源…');
+      this.vm.listEnabledSourceOptions().then((options: SourceOption[]): void => {
+        this.sourceOptions = options;
+        this.sourceOptionsLoading = false;
+        this.rebuildScopeItems();
+        this.showScopeSheet = true;
+      }).catch((): void => {
+        this.sourceOptionsLoading = false;
+        this.rebuildScopeItems();
+        this.showScopeSheet = true;
+      });
       return;
     }
-    this.sourceOptionsLoading = true;
-    this.vm.listEnabledSourceOptions().then((options: SourceOption[]): void => {
-      this.sourceOptions = options;
-      this.sourceOptionsLoading = false;
-      this.rebuildScopeItems();
-    }).catch((): void => {
-      this.sourceOptionsLoading = false;
-    });
+    this.showScopeSheet = true;
   }
 
   /** 当前范围显示文案 */
@@ -553,13 +559,20 @@ struct SearchPage {
   private rebuildScopeItems(): void {
     const list: SheetActionItem[] = [];
     list.push({ id: '', title: '全部书源', description: '搜索所有启用书源（默认）' });
-    for (let i = 0; i < this.groupOptions.length; i++) {
-      const g: string = this.groupOptions[i];
-      list.push({ id: `group:${g}`, title: `分组：${g}`, description: '搜索该分组的启用书源' });
-    }
-    for (let i = 0; i < this.sourceOptions.length; i++) {
-      const s: SourceOption = this.sourceOptions[i];
-      list.push({ id: `source:${s.url}`, title: s.name, description: s.url });
+    const groupCount: number = this.groupOptions.length;
+    const sourceCount: number = this.sourceOptions.length;
+    const total: number = Math.max(groupCount, sourceCount);
+    // 分组与书源交替排列：面板只显示前 12 项，若先列完所有分组，
+    // 书源会全被挤到看不见的位置。交替后默认就能看到分组和书源两类。
+    for (let i = 0; i < total; i++) {
+      if (i < groupCount) {
+        const g: string = this.groupOptions[i];
+        list.push({ id: `group:${g}`, title: `分组：${g}`, description: '搜索该分组的启用书源' });
+      }
+      if (i < sourceCount) {
+        const s: SourceOption = this.sourceOptions[i];
+        list.push({ id: `source:${s.url}`, title: s.name, description: s.url });
+      }
     }
     this.scopeSheetItems = list;
   }
@@ -1219,8 +1232,7 @@ struct SearchPage {
       .width('100%')
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 2 })
       .onClick((): void => {
-        this.loadSourceOptionsIfNeeded();
-        this.showScopeSheet = true;
+        this.openScopeSheet();
       })
       .hoverEffect(HoverEffect.Highlight)
 
