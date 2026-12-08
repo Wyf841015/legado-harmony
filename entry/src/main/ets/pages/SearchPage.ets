@@ -335,6 +335,8 @@ struct SearchPage {
   @State private sourceOptions: SourceOption[] = [];
   /** 书源选项是否正在加载（防重复触发） */
   private sourceOptionsLoading: boolean = false;
+  /** 因切换搜索范围而中断了搜索，选完范围后要按新范围重搜 */
+  private resumeAfterScope: boolean = false;
   /** 范围弹窗选项缓存：书源有几千个，不能每次 build 都重新生成一整份数组 */
   @State private scopeSheetItems: SheetActionItem[] = [];
   /** 范围选择浮层是否展开 */
@@ -516,6 +518,14 @@ struct SearchPage {
    * 之后 sourceOptions 异步加载完也不会刷新。所以必须先加载完再打开。
    */
   private openScopeSheet(): void {
+    // 搜索中切范围：先停掉在飞的几千个源，否则「加载全量书源 + 搜索并发」
+    // 会叠爆内存导致卡死/闪退。选中范围后再按新范围重搜。
+    if (this.vm.isSearching()) {
+      this.resumeAfterScope = this.query.trim().length > 0;
+      this.vm.cancel();
+      this.syncResults();
+      ToastHelper.short('已暂停搜索，选好范围后自动重搜');
+    }
     // 弹窗条件挂载，打开那一刻 items 是什么就固定显示什么，
     // 必须先把书源加载完再打开，否则过滤框输入时检索不到书源。
     if (this.sourceOptions.length === 0 && !this.sourceOptionsLoading) {
@@ -595,10 +605,12 @@ struct SearchPage {
     }
     this.showScopeSheet = false;
     ToastHelper.short(`搜索范围：${this.scopeLabel()}`);
-    // 搜索中改范围：立刻按新范围重搜。
-    // vm.search() 内部 runId++，在飞的旧任务自动作废，不会把旧源结果混进来。
-    if (this.vm.isSearching() && this.query.trim().length > 0) {
-      this.doSearch(this.query);
+    // 因切范围而中断过搜索 → 按新范围重搜（只搜选中的源，负载小）
+    if (this.resumeAfterScope) {
+      this.resumeAfterScope = false;
+      if (this.query.trim().length > 0) {
+        this.doSearch(this.query);
+      }
     }
   }
 
