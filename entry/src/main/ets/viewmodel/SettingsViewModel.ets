@@ -1557,7 +1557,7 @@ export class SettingsViewModel {
 
   /** 首行缩进文案，如「2 字」 */
   firstLineIndentText(): string {
-    return `${this.firstLineIndent} 字`;
+    return `缩进 ${this.firstLineIndent} 字`;
   }
 
   /** 当前阅读背景文案（自定义色优先，其次预设名） */

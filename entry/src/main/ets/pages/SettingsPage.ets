@@ -97,8 +97,8 @@ const META_FONT_SIZE: number = 12;
 /** 字体条高度（vp） */
 const FONT_CHIP_HEIGHT: number = 36;
 /** 预览区最小 / 最大高度（vp） */
-const PREVIEW_MIN_HEIGHT: number = 150;
-const PREVIEW_MAX_HEIGHT: number = 210;
+const PREVIEW_MIN_HEIGHT: number = 120;
+const PREVIEW_MAX_HEIGHT: number = 160;
 /** 预览正文最多行数（超出省略，别把设置项挤出屏幕） */
 const PREVIEW_MAX_LINES: number = 8;
 /** 遮罩不透明度（M3 scrim 32%） */
@@ -534,12 +534,16 @@ struct SettingsPage {
         router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
       })
 
-      Text(this.vm.colorSchemeDisplayName())
+      Text(`主题：${this.vm.colorSchemeDisplayName()}`)
         .fontSize(META_FONT_SIZE)
         .fontColor(this.colors.onSurfaceVariant)
         .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .borderRadius(MD3_RADIUS_FULL)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.secondaryContainer, 0.6))
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/CustomThemePage' }).catch(() => {});
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .padding({ right: 8 })
   }
@@ -558,7 +562,7 @@ struct SettingsPage {
         // 尾随闭包的 this 保持在 SettingsPage，$fontSize 才指向本页 @State。
         MdListItem({
           title: '字号',
-          subtitle: `正文与预览同步（${READER_FONT_SIZE_MIN}–${READER_FONT_SIZE_MAX} fp）`,
+          subtitle: '正文与预览同步（12–40 fp）',
           showDivider: true,
           colors: this.colors,
         }) {

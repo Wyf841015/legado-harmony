@@ -286,7 +286,7 @@ function makeVm(withPublisher) {
   check(G, '缩进上限', vm.firstLineIndent, VM.SETTINGS_FIRST_LINE_INDENT_MAX);
   vm.setFirstLineIndent(2.6);
   check(G, '缩进取整', vm.firstLineIndent, 3);
-  check(G, '缩进文案', vm.firstLineIndentText(), '3 字');
+  check(G, '缩进文案', vm.firstLineIndentText(), '缩进 3 字');
 
   // 归一函数单独对拍
   check(G, 'normalizeLetterSpacing', VM.normalizeLetterSpacing(-50), VM.SETTINGS_LETTER_SPACING_MIN);
