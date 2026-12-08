@@ -510,26 +510,28 @@ export struct BottomSheet {
       if (this.filterable) {
         this.filterBar()
       }
-      if (this.items.length > 0) {
-        if (this.filterable) {
-          // 书源列表可能有几千项（过滤后最多 30），必须能滚动，否则下半截永远点不到
-          Scroll() {
-            Column() {
-              if (this.filteredItems().length === 0) {
-                this.emptyFilterResult()
-              } else {
-                this.optionList()
-              }
+      if (this.items.length === 0) {
+        Text('暂无可选项')
+          .fontSize(SHEET_ITEM_FONT_SIZE)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 20, bottom: 20 })
+      } else if (this.filterable) {
+        // 书源有几千项（过滤后最多 30），必须能滚动；不能用 layoutWeight(1)，
+        // bindSheet 内容 Column 没有明确高度，权重会算出 0 → 列表不显示
+        Scroll() {
+          Column() {
+            if (this.filteredItems().length === 0) {
+              this.emptyFilterResult()
+            } else {
+              this.optionList()
             }
-            .width('100%')
           }
-          .scrollBar(BarState.Auto)
-          // 不能用 layoutWeight(1)：bindSheet 的内容 Column 没有明确高度，
-          // 权重在无限高容器里会算出 0 → 列表整个不显示。改用明确上限。
-          .constraintSize({ maxHeight: Math.max(160, this.sheetHeight - 110) })
-        } else {
-          this.optionList()
+          .width('100%')
         }
+        .scrollBar(BarState.Auto)
+        .constraintSize({ maxHeight: Math.max(160, this.sheetHeight - 110) })
+      } else {
+        this.optionList()
       }
       this.contentSlot()
     }

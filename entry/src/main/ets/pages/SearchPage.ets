@@ -1284,24 +1284,29 @@ struct SearchPage {
         Blank()
       }
 
-      // 搜索范围选择（复用项目既有 BottomSheet，不另造浮层）。
-      // 必须放在 Column 内部：@Entry 的 build 只能有一个根节点。
-      BottomSheet({
-        show: this.showScopeSheet,
-        title: '搜索范围',
-        sheetHeight: SCOPE_SHEET_HEIGHT,
-        showClose: true,
-        colors: this.colors,
-        filterable: true,
-        filterPlaceholder: '搜索分组 / 书源',
-        items: this.scopeSheetItems,
-        onItemClick: (id: string): void => {
-          this.pickScope(id);
-        },
-        onClose: (): void => {
-          this.showScopeSheet = false;
-        },
-      })
+      // 搜索范围选择：必须条件挂载。
+      // 常驻挂载时 bindSheet 的 sheetBody builder 只在首次构建时绑定，
+      // 之后 @Prop items/filterable 变化不会让面板内容刷新 —— 真机症状是
+      // 弹窗只有标题和 X，内容区完全空白（过滤框也不见）。项目其它 BottomSheet
+      // 都是条件挂载，这里改成每次打开新建组件，所有入参必是当下值。
+      if (this.showScopeSheet) {
+        BottomSheet({
+          show: true,
+          title: '搜索范围',
+          sheetHeight: SCOPE_SHEET_HEIGHT,
+          showClose: true,
+          colors: this.colors,
+          filterable: true,
+          filterPlaceholder: '搜索分组 / 书源',
+          items: this.scopeSheetItems,
+          onItemClick: (id: string): void => {
+            this.pickScope(id);
+          },
+          onClose: (): void => {
+            this.showScopeSheet = false;
+          },
+        })
+      }
     }
     .width('100%')
     .height('100%')
