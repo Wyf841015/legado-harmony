@@ -1,10 +1,12 @@
 /**
- * 主框架页：5 个 TabContent + 悬浮胶囊底部导航。
+ * 主框架页：6 个 TabContent + 悬浮胶囊底部导航。
  *
  * 底部导航不再是系统页签条（系统 Tabs 的 bar 只能通栏贴边，做不出悬浮胶囊），
  * 改成 `barHeight(0)` 隐藏系统栏 + 叠一层自绘 BottomNav：
  *   · 内容延伸到屏幕底，从毛玻璃导航条下面透上来（悬浮设计的本意）
  *   · List 类页面用 contentEndOffset 留出导航条高度，滚到底时最后一项不被压住
+ *
+ * 左右滑动切页只在「用户隐藏了底栏」时开启，并且首尾循环（见 tryLoopAtEdge）。
  */
 import { curves, router } from '@kit.ArkUI';
 import { HomePage } from './HomePage';
@@ -35,6 +37,27 @@ function defaultColors(): Md3ColorScheme {
 const HANDLE_W: number = 56;
 const HANDLE_H: number = 30;
 
+/** 页签总数（首页/推荐/书架/发现/订阅/我的），循环切页要用 */
+const TAB_COUNT: number = 6;
+
+/**
+ * 边界循环的触发阈值，占屏宽比例。
+ * 16% ≈ 58vp：太小则贴着边缘的手抖就会误切页，太大则用户拉不出反应。
+ */
+const LOOP_SWIPE_RATIO: number = 0.16;
+
+/** 页码指示器：滑完停留多久自动淡出（ms） */
+const DOTS_HOLD_MS: number = 1100;
+
+/** 页码指示器的圆点下标（模块级常量，避免每次 build 新建数组） */
+const TAB_DOTS: number[] = [0, 1, 2, 3, 4, 5];
+
+/** 循环瞬切后恢复切换动画的延时（边界回弹约 300ms，留余量防重复触发） */
+const LOOP_JUMP_LOCK_MS: number = 360;
+
+/** Tabs 默认切换动画时长 */
+const TAB_ANIM_MS: number = 300;
+
 @Entry
 @Component
 export struct MainTabsPage {
@@ -61,6 +84,25 @@ export struct MainTabsPage {
 
   /** 系统手势条高度（小把手要压在它上面，不能被手势条盖住） */
   @StorageLink('navigationBarHeightVp') private navInset: number = 0;
+
+  /**
+   * 切换动画时长。
+   * 常态 300ms；循环瞬切时临时改 0 —— 5→0 若带动画会「倒着」掠过中间 4 页，
+   * 与手指方向相反，看起来像播放倒退。切完立刻恢复。
+   */
+  @State private tabAnimMs: number = TAB_ANIM_MS;
+
+  /** 循环瞬切进行中：边界回弹还会继续回调，用它挡住重复触发 */
+  private loopJumping: boolean = false;
+
+  /**
+   * 页码指示器是否可见。
+   * 只在「隐藏底栏 + 正在滑动」时短暂出现：导航条没了，循环滑动又会让
+   * 「滑到第几页」彻底失去参照，纯靠内容判断容易迷路。
+   */
+  @State private dotsVisible: boolean = false;
+  /** 指示器应该淡出的时间点（时间戳），逐帧滑动只更新时间戳、不反复建定时器 */
+  private dotsHideAt: number = 0;
 
   /** 用户在「主题」页重新打开底栏时，临时唤出态要一起清掉，否则遮罩会一直留着 */
   onNavVisibleChange(): void {
@@ -247,6 +289,82 @@ export struct MainTabsPage {
     return 5;
   }
 
+  /**
+   * 首尾循环判定（隐藏底栏、左右滑动切页时才生效）。
+   *
+   * Tabs **没有** loop 属性（那是 Swiper 的），系统只会在两端回弹。
+   * 这里借 onGestureSwipe 逐帧回调自己兜一个循环：
+   * extraInfo.currentOffset 是「当前页相对 Tabs 起点的偏移」，
+   * 正常跟手时落在 [0, (n-1)*宽] 之间，**只有拉到边界才会越界**——
+   * 首页继续往右拉为正、末页继续往左拉为负，所以直接看符号就能判断方向。
+   *
+   * @param index 当前页签下标
+   * @param offset 当前页偏移（vp）
+   */
+  private tryLoopAtEdge(index: number, offset: number): void {
+    if (this.showBottomNav || this.loopJumping) {
+      return;
+    }
+    const base: number = this.winWidth > 0 ? this.winWidth : 360;
+    const threshold: number = base * LOOP_SWIPE_RATIO;
+    if (index === 0 && offset > threshold) {
+      // 首页继续右拉 → 接到最后一页
+      this.jumpLoopTo(TAB_COUNT - 1);
+    } else if (index === TAB_COUNT - 1 && offset < -threshold) {
+      // 末页继续左拉 → 接到首页
+      this.jumpLoopTo(0);
+    }
+  }
+
+  /**
+   * 瞬切到另一端。
+   *
+   * 先关动画再切页：`animationDuration` 是声明式属性，改完要到下一帧才生效，
+   * 所以 changeIndex 推迟一帧再调（16ms，用户无感），否则切页用的还是 300ms，
+   * 5→0 会「倒着」掠过中间 4 页。
+   */
+  private jumpLoopTo(target: number): void {
+    this.loopJumping = true;
+    this.tabAnimMs = 0;
+    setTimeout((): void => {
+      this.controller.changeIndex(target);
+      this.activeTab = target;
+      setTimeout((): void => {
+        this.tabAnimMs = TAB_ANIM_MS;
+        this.loopJumping = false;
+      }, LOOP_JUMP_LOCK_MS);
+    }, 16);
+  }
+
+  /**
+   * 点亮页码指示器（滑动中每帧调用）。
+   * 每帧只更新时间戳：真正建定时器只在「由不可见变可见」那一刻，
+   * 否则 60fps 下每秒要反复创建/销毁 60 个定时器。
+   */
+  private flashDots(): void {
+    if (this.showBottomNav) {
+      return;
+    }
+    this.dotsHideAt = Date.now() + DOTS_HOLD_MS;
+    if (this.dotsVisible) {
+      return;
+    }
+    this.dotsVisible = true;
+    this.scheduleDotsHide();
+  }
+
+  /** 到点收掉指示器；期间又被滑动续命就按新的时间点再等一轮 */
+  private scheduleDotsHide(): void {
+    const remain: number = this.dotsHideAt - Date.now();
+    setTimeout((): void => {
+      if (Date.now() < this.dotsHideAt) {
+        this.scheduleDotsHide();
+        return;
+      }
+      this.dotsVisible = false;
+    }, remain > 0 ? remain : 0);
+  }
+
   build() {
     Stack({ alignContent: this.isSideNav() ? Alignment.Start : Alignment.Bottom }) {
       Tabs({ barPosition: BarPosition.End, index: this.activeTab, controller: this.controller }) {
@@ -318,8 +436,21 @@ export struct MainTabsPage {
       .barMode(BarMode.Fixed)
       // 隐藏系统页签条：高度 0，改由下面自绘的悬浮胶囊承担导航
       .barHeight(0)
-      // 关闭左右滑动切换，避免与书架/列表的横向手势冲突
-      .scrollable(false)
+      /* ── 左右滑动切页：只在「用户已隐藏底栏」时开启 ──
+       * 显示底栏时不滑：书架分类条、各页横向卡片会与切页抢手势，
+       * 而且导航一直可见时滑动只是额外噪音（这也是最初写死 false 的原因）。
+       * 隐藏底栏后没有可视导航，横滑成了最自然的切页方式，必须打开。
+       * 子组件（横向 Scroll / List）优先消费横向手势，所以局部横滑区不受影响。 */
+      .scrollable(!this.showBottomNav)
+      /* 切换动画时长（循环瞬切时临时置 0，见 jumpLoopTo） */
+      .animationDuration(this.tabAnimMs)
+      /* 首尾循环：Tabs 没有 loop 属性，靠逐帧手势偏移自己判定（见 tryLoopAtEdge）。
+       * 隐藏导航栏后看不到「已经到最后一页」的提示，滑到头继续滑应接到另一端，
+       * 否则用户会以为只剩这几页或手势失灵。 */
+      .onGestureSwipe((index: number, extraInfo: TabsAnimationEvent): void => {
+        this.flashDots();
+        this.tryLoopAtEdge(index, extraInfo.currentOffset);
+      })
       .onChange((index: number) => {
         this.activeTab = index;
         // 切 Tab 不会重建 TabContent 里的组件，什么生命周期都不触发，
@@ -374,6 +505,23 @@ export struct MainTabsPage {
       // 被移出屏幕/透明时不能吃掉点击，否则隐藏底栏后屏幕下沿有一片死区
       .hitTestBehavior(this.navShown() && this.navAlpha() > 0.15 ? HitTestMode.Default : HitTestMode.Transparent)
 
+      // 页码指示器：只在隐藏底栏、且正在滑动时短暂浮现（见 flashDots）
+      if (!this.showBottomNav && !this.navPeek) {
+        Column() {
+          this.pageDots()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        // 落在悬浮小把手上方，两者不重叠
+        .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 + HANDLE_H + 14 })
+        .opacity(this.dotsVisible ? 1 : 0)
+        .animation({ duration: 180, curve: Curve.EaseOut })
+        // 纯提示层：任何时候都不能拦内容区的点击和滑动
+        .hitTestBehavior(HitTestMode.None)
+      }
+
       // 悬浮小把手：底栏隐藏时唯一能把它叫回来的入口
       if (!this.showBottomNav && !this.navPeek) {
         Column() {
@@ -403,6 +551,32 @@ export struct MainTabsPage {
       return true;
     }
     return false;
+  }
+
+  /**
+   * 页码指示器：6 个点，当前页拉成胶囊（MD3 指示器语言）。
+   * 只负责「我在第几页」，不做点击切换——点它切页会与内容区手势打架。
+   */
+  @Builder
+  pageDots() {
+    Row({ space: 6 }) {
+      ForEach(TAB_DOTS, (i: number) => {
+        Row()
+          .width(i === this.activeTab ? 16 : 5)
+          .height(5)
+          .borderRadius(2.5)
+          .backgroundColor(i === this.activeTab
+            ? this.colors.primary
+            : Md3ColorScheme.withAlpha(this.colors.onSurface, 0.22))
+          .animation({ duration: 180, curve: Curve.EaseOut })
+      }, (i: number) => `${i}`)
+    }
+    .padding({ left: 11, right: 11, top: 7, bottom: 7 })
+    .borderRadius(10)
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
+    .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.18), offsetX: 0, offsetY: 3 })
+    .accessibilityDescription(`第 ${this.activeTab + 1} 页，共 ${TAB_COUNT} 页`)
   }
 
   /**

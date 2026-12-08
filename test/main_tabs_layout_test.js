@@ -90,5 +90,36 @@ ok('正文留白只看用户设置（唤出不顶内容）',
   /private navReserved\(\): number \{\s*return this\.showBottomNav \? HMOS_NAV_FLOAT_RESERVED : 0;/.test(page));
 ok('返回键先收唤出态', /onBackPress\(\): boolean/.test(page));
 
+console.log('\n== 5. 隐藏底栏后左右滑动 + 首尾循环 ==');
+// 背景：底栏隐藏后没有导航条，横滑是唯一自然的切页方式；
+// 而 Tabs 没有 loop 属性（那是 Swiper 的），两端只会回弹，必须自己兜循环。
+ok('滑动开关跟随底栏可见性（不再写死 false）',
+  /\.scrollable\(!this\.showBottomNav\)/.test(page));
+ok('没有残留写死的 scrollable(false)', !/\.scrollable\(false\)/.test(page));
+ok('接了逐帧手势回调 onGestureSwipe', /\.onGestureSwipe\(\(index: number, extraInfo: TabsAnimationEvent\)/.test(page));
+ok('有边界循环判定 tryLoopAtEdge()', /private tryLoopAtEdge\(index: number, offset: number\): void/.test(page));
+ok('循环只在底栏隐藏时生效（首行守卫）',
+  /tryLoopAtEdge[\s\S]{0,400}?if \(this\.showBottomNav \|\| this\.loopJumping\) \{\s*return;/.test(page));
+ok('首页右拉越界 → 接到末页',
+  /index === 0 && offset > threshold[\s\S]{0,120}?jumpLoopTo\(TAB_COUNT - 1\)/.test(page));
+ok('末页左拉越界 → 接到首页',
+  /index === TAB_COUNT - 1 && offset < -threshold[\s\S]{0,120}?jumpLoopTo\(0\)/.test(page));
+ok('TAB_COUNT 与 6 个 TabContent 一致（实测 TabContent 数）',
+  (page.match(/TabContent\(\) \{/g) || []).length === 6 && /const TAB_COUNT: number = 6;/.test(page));
+// 5→0 若带动画会「倒着」掠过中间 4 页，与手指方向相反
+ok('瞬切前先关切换动画', /jumpLoopTo[\s\S]{0,300}?this\.tabAnimMs = 0;/.test(page));
+ok('切完恢复 300ms 动画', /this\.tabAnimMs = TAB_ANIM_MS;/.test(page));
+ok('防边界回弹重复触发（loopJumping 锁 + 定时释放）',
+  /this\.loopJumping = true;[\s\S]{0,400}?this\.loopJumping = false;/.test(page));
+
+console.log('\n== 6. 隐藏底栏时的页码指示器 ==');
+ok('有 pageDots()', /@Builder\s+pageDots\(\)/.test(page));
+ok('只在「隐藏底栏且未唤出」时挂载', /if \(!this\.showBottomNav && !this\.navPeek\) \{\s*Column\(\) \{\s*this\.pageDots\(\)/.test(page));
+ok('指示器不拦内容区手势', /hitTestBehavior\(HitTestMode\.None\)/.test(page));
+ok('滑动时点亮、静置后淡出', /private flashDots\(\): void/.test(page) && /DOTS_HOLD_MS/.test(page));
+// 60fps 下每帧都建定时器 = 每秒 60 个，改成只更新时间戳
+ok('逐帧只更新时间戳，不反复建定时器',
+  /this\.dotsHideAt = Date\.now\(\) \+ DOTS_HOLD_MS;/.test(page));
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
