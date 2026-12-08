@@ -86,8 +86,6 @@ const SHEET_DIVIDER_WIDTH: number = 0.5;
 /** 字号（fp） */
 const SHEET_TITLE_FONT_SIZE: number = 18;
 const SHEET_ITEM_FONT_SIZE: number = 16;
-/** 过滤结果上限：书源有几千个，一次性 ForEach 全量渲染会卡死主线程 */
-const SHEET_MAX_FILTER_RESULTS: number = 12;
 /** 投影不透明度 */
 const SHEET_SHADOW_OPACITY: number = 0.2;
 
@@ -172,6 +170,8 @@ export struct BottomSheet {
   @Prop filterable: boolean = false;
   /** 过滤框占位文案 */
   @Prop filterPlaceholder: string = '搜索';
+  /** 过滤结果上限；0 = 不限制（分组需要全部显示时用 0） */
+  @Prop maxResults: number = 0;
   /** 点选项回调：回传 SheetActionItem.id */
   onItemClick: (id: string) => void = () => {
   };
@@ -272,21 +272,24 @@ export struct BottomSheet {
     if (!this.filterable) {
       return this.items;
     }
-    if (this.filterText.trim().length === 0) {
-      return this.items.length > SHEET_MAX_FILTER_RESULTS
-        ? this.items.slice(0, SHEET_MAX_FILTER_RESULTS)
-        : this.items;
-    }
     const q: string = this.filterText.trim().toLowerCase();
-    const hits: SheetActionItem[] = [];
-    for (let i = 0; i < this.items.length && hits.length < SHEET_MAX_FILTER_RESULTS; i++) {
+    const out: SheetActionItem[] = [];
+    for (let i = 0; i < this.items.length; i++) {
       const item: SheetActionItem = this.items[i];
+      // 未输入时只列分组（id 不以 source: 开头）；输入后分组和书源一起检索
+      if (q.length === 0) {
+        if (item.id.startsWith('source:')) {
+          continue;
+        }
+        out.push(item);
+        continue;
+      }
       if (item.title.toLowerCase().includes(q) ||
         (item.description !== undefined && item.description.toLowerCase().includes(q))) {
-        hits.push(item);
+        out.push(item);
       }
     }
-    return hits;
+    return out;
   }
 
   /** show 变化：从关到开时清掉上一次的拖拽残留、展开态与过滤关键字 */

@@ -516,6 +516,8 @@ struct SearchPage {
    * 之后 sourceOptions 异步加载完也不会刷新。所以必须先加载完再打开。
    */
   private openScopeSheet(): void {
+    // 弹窗条件挂载，打开那一刻 items 是什么就固定显示什么，
+    // 必须先把书源加载完再打开，否则过滤框输入时检索不到书源。
     if (this.sourceOptions.length === 0 && !this.sourceOptionsLoading) {
       this.sourceOptionsLoading = true;
       ToastHelper.short('正在载入书源…');
@@ -531,6 +533,7 @@ struct SearchPage {
       });
       return;
     }
+    this.rebuildScopeItems();
     this.showScopeSheet = true;
   }
 
@@ -561,9 +564,10 @@ struct SearchPage {
     list.push({ id: '', title: '全部书源', description: '搜索所有启用书源（默认）' });
     const groupCount: number = this.groupOptions.length;
     const sourceCount: number = this.sourceOptions.length;
+    // 书源始终放进候选集：默认视图由 BottomSheet 过滤掉（只显示分组），
+    // 用户在过滤框输入时才能同时检索分组和书源。
+    // 分组与书源交替排列，保证输入前的默认可见区里两类都有。
     const total: number = Math.max(groupCount, sourceCount);
-    // 分组与书源交替排列：面板只显示前 12 项，若先列完所有分组，
-    // 书源会全被挤到看不见的位置。交替后默认就能看到分组和书源两类。
     for (let i = 0; i < total; i++) {
       if (i < groupCount) {
         const g: string = this.groupOptions[i];
