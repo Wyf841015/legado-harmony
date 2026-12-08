@@ -52,7 +52,8 @@ import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
-  HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT,
+  HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
@@ -101,6 +102,43 @@ const MTOOL_MORE: number = 5;
 /** 「更多」弹层基础高度（vp）：4 个选项 + 标题刚好够，不用再上拉 */
 const MORE_SHEET_HEIGHT: number = 340;
 
+/**
+ * 工具栏「亮相」时长（ms）。
+ *
+ * 进页时先亮出来，让用户知道这里有目录/书签/分享，随后自动淡出进入沉浸阅读。
+ * 视频播放器是同一套心智：控件不会一直压着画面，但也不会一进来就藏得没影。
+ */
+const TOOLBAR_AUTO_HIDE_MS: number = 2600;
+
+/**
+ * 越界翻章阈值（vp）—— **比一次章内翻页滑动更长**。
+ *
+ * 两个门槛同时满足才换章（见 onReaderTouch）：
+ *   ① 这一按**必须按在边界上**（按下时列表已经贴底/贴顶）；
+ *   ② 按下后还要再推这么远。
+ *
+ * ① 是关键：原来只看位移，一次"从中间甩到底"的滑动，收尾时已经贴底，
+ * 剩下的位移直接把章翻过去 —— 读者想看最后一页反而被翻走。
+ * 现在「把你带到最后一页的那一下」永远不算翻章，必须松手后再来一下。
+ *
+ * ② 的取值参考：章内滑动一屏 ≈ 300~400vp，取 280vp（约 1/3 屏）保证
+ * 「只是想再蹭一点看末尾」不会被误判成换章。
+ */
+const EDGE_TURN_THRESHOLD: number = 280;
+
+/** 翻章提示停留时长（ms） */
+const CHAPTER_HINT_MS: number = 1800;
+
+/**
+ * 「撑满高度」允许的最大放大倍数（相对图片原始像素）。
+ *
+ * 超宽页撑满高度是为了让折叠页/跨页分镜的细节看得清，前提是这一页本来就**很高**
+ * （放大倍数接近 1）。章节末尾那种 800×389 的收尾横幅比视口宽得多、却只有一屏的
+ * 1/6 高，撑满高度等于放大近 6 倍 —— 一屏只能看到一小块，读者看到的是一张"坏了"的图。
+ * 超过这个倍数就退回按宽度适配（整张可见，想细看再双指放大）。
+ */
+const WIDE_MAX_UPSCALE: number = 2;
+
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
@@ -118,6 +156,14 @@ class MangaParams {
    * 少了它，漫画书签点进去只能落到章首，书签等于没用。
    */
   chapterPos: number = 0;
+  /**
+   * 进入后直接落到**末页**。
+   *
+   * 「在顶部继续下拉 → 上一章」时用：上一章要从末尾接着往前读，
+   * 落回章首等于把读者推回它已经看完的地方。
+   * 与 chapterPos 互斥，同时传时 toEnd 优先。
+   */
+  toEnd: boolean = false;
 }
 
 /**
@@ -204,6 +250,16 @@ struct MangaReaderPage {
   @State private bookAuthor: string = '';
   /** 「更多」底部弹层 */
   @State private moreVisible: boolean = false;
+  /**
+   * 底部工具栏是否展开。
+   *
+   * 原来它是 Column 的第二个子节点（常驻底栏），一整条压在图片下沿：
+   * 条漫每屏本来就短，两百多 vp 被工具条吃掉，读者实际能看到的内容只剩七成。
+   * 改成浮层 + 可收起：进页亮一下给用户认路，随后自动淡出，点画面任意处再唤出。
+   */
+  @State private toolbarVisible: boolean = true;
+  /** 翻章提示（"已到最后一页，正在加载下一章"之类），空串 = 不显示 */
+  @State private chapterHint: string = '';
   /** 书签正在写入（防连点写两条同毫秒书签） */
   private bookmarkBusy: boolean = false;
   @State private pages: MangaPage[] = [];
@@ -276,8 +332,25 @@ struct MangaReaderPage {
   private listScroller: Scroller = new Scroller();
   /** 待恢复的页序号（-1 = 不需要恢复） */
   private resumePage: number = -1;
+  /** 进章后直接落到末页（「上一章」从末尾接读） */
+  private resumeToEnd: boolean = false;
   /** 上次进度落盘时间（节流用） */
   private lastProgressSave: number = 0;
+
+  /* ── 越界翻章（到底再上推 → 下一章；到顶再下拉 → 上一章） ── */
+  /** 按下时的手指 Y（vp），用位移量而不是绝对坐标判断方向 */
+  private edgeTouchY: number = 0;
+  /** 按下那一刻列表是否已经贴底 / 贴顶（决定这一按有没有翻章资格） */
+  private edgeStartAtBottom: boolean = false;
+  private edgeStartAtTop: boolean = false;
+  /** 一次触摸里是否已经触发过翻章（防同一次拖动重复翻） */
+  private edgeTurnFired: boolean = false;
+  /** 翻章进行中（router.replaceUrl 到新页面挂载之间会有一小段空窗） */
+  private turning: boolean = false;
+  /** 工具栏自动收起定时器；-1 = 没有 */
+  private toolbarTimer: number = -1;
+  /** 翻章提示定时器 */
+  private hintTimer: number = -1;
 
   /** 首次显示紧跟 aboutToAppear，跳过一次，避免开页查两遍库 */
   private firstShowHandled: boolean = false;
@@ -298,11 +371,20 @@ struct MangaReaderPage {
   aboutToDisappear(): void {
     // 退出必须立即写：节流窗口内离开的话，这次阅读位置就丢了
     this.saveProgress(true);
+    // 定时器不清理会在页面销毁后继续回调，操作已失效的 @State
+    this.clearToolbarTimer();
+    if (this.hintTimer !== -1) {
+      clearTimeout(this.hintTimer);
+      this.hintTimer = -1;
+    }
   }
 
   aboutToAppear(): void {
     this.loadMangaPrefs();
     this.detectOrientation();
+    // 进页先把工具条亮出来（给用户认路：这里有目录/书签/分享），
+    // 2.6 秒后自动淡出，进入沉浸阅读。
+    this.showToolbar();
     const params = router.getParams() as MangaParams;
     if (params !== undefined && params !== null) {
       this.bookUrl = params.bookUrl !== undefined ? params.bookUrl : '';
@@ -312,6 +394,8 @@ struct MangaReaderPage {
       if (params.chapterPos !== undefined && params.chapterPos > 0) {
         this.resumePage = params.chapterPos;
       }
+      // 「上一章」从末尾接读（见 MangaParams.toEnd 注释）
+      this.resumeToEnd = params.toEnd === true;
     }
     if (this.bookUrl.length === 0) {
       this.loadError = '缺少 bookUrl 参数';
@@ -569,13 +653,19 @@ struct MangaReaderPage {
       // 图片列表就绪再把滚动条拉到上次读到的页。
       // 必须在这一步之后做：List 要先把 item 建出来、量出高度，
       // scrollToIndex 才有落点（提前调用会滚到 0）。
-      if (this.resumePage >= 0) {
-        const target: number = this.resumePage;
+      // 「上一章」要落到末页，所以目标值在 toEnd 时取最后一页。
+      const wantEnd: boolean = this.resumeToEnd;
+      this.resumeToEnd = false;
+      const target: number = wantEnd ? parsed.length - 1 : this.resumePage;
+      if (target >= 0) {
         this.resumePage = -1;
         setTimeout((): void => {
           try {
-            // ScrollAlign.START：把目标页对到屏幕顶部，与保存时的语义一致
-            this.listScroller.scrollToIndex(target, false, ScrollAlign.START);
+            // ScrollAlign.START：把目标页对到屏幕顶部，与保存时的语义一致。
+            // 末页用 END，让最后一页的底边贴住屏幕底边 —— 这样「再上推就换章」
+            // 不用先滑一段空白。
+            this.listScroller.scrollToIndex(target, false,
+              wantEnd ? ScrollAlign.END : ScrollAlign.START);
             this.visibleStart = target;
           } catch (e) {
             console.warn('[MangaReader] 恢复页位失败: ' + `${e}`);
@@ -697,6 +787,12 @@ struct MangaReaderPage {
    */
   @State private imgRatios: number[] = [];
   /**
+   * 每页图片的**原始像素宽度**（px）。只用来判断「撑满高度会不会把它放大过头」
+   * —— 章节末尾那种 800×389 的收尾横幅撑满高度要放大近 6 倍，得退回按宽度适配。
+   * 与 imgRatios 同步维护、同步整体替换引用。
+   */
+  @State private imgNatW: number[] = [];
+  /**
    * 图片加载失败信息（显示在页脚）。真机排查用：图片文件存在但显示空白时，
    * Image 组件会给出具体原因（解码失败 / 路径不可读 / 尺寸超限等）。
    */
@@ -708,6 +804,11 @@ struct MangaReaderPage {
     return index >= 0 && index < this.imgRatios.length ? this.imgRatios[index] : 0;
   }
 
+  /** 该页图片的原始像素宽（0 = 还没加载完） */
+  private natWOf(index: number): number {
+    return index >= 0 && index < this.imgNatW.length ? this.imgNatW[index] : 0;
+  }
+
   /** 记录图片原始比例（onComplete 时调；同值不重复赋值，避免无谓重绘） */
   private setRatio(index: number, w: number, h: number): void {
     if (w <= 0 || h <= 0 || index < 0 || index > 50000) {
@@ -716,20 +817,29 @@ struct MangaReaderPage {
     const ratio: number = w / h;
     if (index >= this.imgRatios.length) {
       const next: number[] = this.imgRatios.slice();
+      const nextW: number[] = this.imgNatW.slice();
       while (next.length <= index) {
         next.push(0);
+        nextW.push(0);
       }
       next[index] = ratio;
+      nextW[index] = w;
       this.imgRatios = next;
+      this.imgNatW = nextW;
       return;
     }
     const cur: number = this.imgRatios[index];
-    if (cur > 0 && Math.abs(cur - ratio) < 0.002) {
+    const curW: number = this.imgNatW[index];
+    // 比例没变就不用重绘（onComplete 会重复触发，每次 set 都触发一次全量重算）
+    if (cur > 0 && Math.abs(cur - ratio) < 0.002 && curW > 0) {
       return;
     }
     const next: number[] = this.imgRatios.slice();
+    const nextW: number[] = this.imgNatW.slice();
     next[index] = ratio;
+    nextW[index] = w;
     this.imgRatios = next;
+    this.imgNatW = nextW;
   }
 
   /**
@@ -752,7 +862,21 @@ struct MangaReaderPage {
     // 判定结果和真实视口基本一致。
     const w: number = this.listW > 1 ? this.listW : 360;
     const h: number = this.listH > 1 ? this.listH : 640;
-    return ratio > (w / h) * 1.5;
+    if (ratio <= (w / h) * 1.5) {
+      return false;
+    }
+    // 宽得过分、但个子很矮的页（章节末尾的收尾横幅就是 800×389）不能撑满高度：
+    // 撑满等于把 228vp 宽的图拉到 1400vp 以上，一屏只剩一小块可见，看着像图坏了。
+    // 原始像素宽已知时用「放大倍数」卡一道；未知（首帧）先按超宽处理，
+    // onComplete 拿到尺寸后 key 会翻成 'n' 重建。
+    const natW: number = this.natWOf(index);
+    if (natW > 0) {
+      const natVp: number = px2vp(natW);
+      if (natVp > 1 && h * ratio > natVp * WIDE_MAX_UPSCALE) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -892,12 +1016,158 @@ struct MangaReaderPage {
     if (target < 0) {
       return;
     }
+    // 退到上一章从末尾接读：读者是从本章开头往回翻的，上一章的结尾才是他看过的地方。
+    // 往前翻则从章首开始。beforeJump 用来落盘当前进度 —— replaceUrl 会销毁本页实例。
+    this.saveProgress(true);
     router.replaceUrl({
       url: 'pages/MangaReaderPage',
-      params: { bookUrl: this.bookUrl, chapterIndex: target, chapterTitle: '' }
+      params: {
+        bookUrl: this.bookUrl,
+        chapterIndex: target,
+        chapterTitle: '',
+        toEnd: delta < 0
+      }
     }).catch((e: Error) => {
       ToastHelper.short(`翻章失败：${e.message}`);
     });
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     工具栏显隐 + 越界翻章（沉浸阅读的两条腿）
+
+     ① 工具栏：原来是常驻底栏，一直压着画面下沿；现在默认亮 2.6s 后自动淡出，
+        点画面任意处唤出、点工具项后自动收起，滚动也收起。
+     ② 越界翻章：条漫是一根长条，一章读完必然停在最底部，此时再上推没有任何
+        可滚动内容 —— 这个"无效的滑动"正好可以当成翻章意图。
+     ══════════════════════════════════════════════════════════════ */
+
+  /** 展开工具栏，并排一次自动收起（重复调用会重置计时） */
+  private showToolbar(): void {
+    this.clearToolbarTimer();
+    this.toolbarVisible = true;
+    this.scheduleToolbarAutoHide();
+  }
+
+  private hideToolbar(): void {
+    this.clearToolbarTimer();
+    this.toolbarVisible = false;
+  }
+
+  private toggleToolbar(): void {
+    if (this.toolbarVisible) {
+      this.hideToolbar();
+    } else {
+      this.showToolbar();
+    }
+  }
+
+  private scheduleToolbarAutoHide(): void {
+    this.clearToolbarTimer();
+    this.toolbarTimer = setTimeout((): void => {
+      this.toolbarTimer = -1;
+      this.toolbarVisible = false;
+    }, TOOLBAR_AUTO_HIDE_MS);
+  }
+
+  private clearToolbarTimer(): void {
+    if (this.toolbarTimer !== -1) {
+      clearTimeout(this.toolbarTimer);
+      this.toolbarTimer = -1;
+    }
+  }
+
+  /** 顶部一行轻提示（翻章 / 已到边界），自动消失 */
+  private showChapterHint(text: string): void {
+    if (this.hintTimer !== -1) {
+      clearTimeout(this.hintTimer);
+    }
+    this.chapterHint = text;
+    this.hintTimer = setTimeout((): void => {
+      this.hintTimer = -1;
+      this.chapterHint = '';
+    }, CHAPTER_HINT_MS);
+  }
+
+  /**
+   * 列表是否已经贴到底 / 贴到顶。
+   *
+   * 不用 onReachEnd / onReachStart：那两个回调只在"刚碰到边界"的那一帧触发一次，
+   * 用户按住不放继续推是不会再回调的，正好漏掉我们要检测的那个动作。
+   */
+  private atListBottom(): boolean {
+    try {
+      return this.listScroller.isAtEnd();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  private atListTop(): boolean {
+    try {
+      return this.listScroller.currentOffset().yOffset <= 1;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * 列表触摸监听：只看不动，不消费事件。
+   *
+   * 到底后继续上推（手指上移，位移为负）→ 下一章；
+   * 到顶后继续下拉（手指下移，位移为正）→ 上一章。
+   * 反过来（到底下拉 / 到顶上推）都是有效滚动，绝不能翻章，否则读者想看
+   * 上一屏内容会被直接甩到另一章去。
+   *
+   * ⚠ 「按下时就在边界上」是硬前提：一次从中间甩到底的滑动，收尾时列表已经贴底，
+   * 若只看位移，后半段位移会立刻满足翻章条件 —— 读者正想看最后一页，却被翻走。
+   * 现在这种「把你带到最后一页」的滑动永远不算翻章，必须松手后再推一次。
+   */
+  private onReaderTouch(e: TouchEvent): void {
+    if (this.isAnyZoomed() || this.turning || this.pages.length === 0) {
+      return;
+    }
+    if (e.touches.length === 0) {
+      return;
+    }
+    const y: number = e.touches[0].y;
+    if (e.type === TouchType.Down) {
+      this.edgeTouchY = y;
+      this.edgeTurnFired = false;
+      // 起手时是否已经贴边：只认这种「在边界上再推」的动作
+      this.edgeStartAtBottom = this.atListBottom();
+      this.edgeStartAtTop = this.atListTop();
+      return;
+    }
+    if (e.type !== TouchType.Move || this.edgeTurnFired) {
+      return;
+    }
+    const dy: number = y - this.edgeTouchY;
+    if (dy <= -EDGE_TURN_THRESHOLD && this.edgeStartAtBottom) {
+      this.edgeTurnFired = true;
+      this.turnChapter(1);
+    } else if (dy >= EDGE_TURN_THRESHOLD && this.edgeStartAtTop) {
+      this.edgeTurnFired = true;
+      this.turnChapter(-1);
+    }
+  }
+
+  /** 越界翻章：带边界提示 + 短暂锁，避免 replaceUrl 的空窗期被连触发 */
+  private turnChapter(delta: number): void {
+    if (delta > 0) {
+      if (!this.hasNext) {
+        this.showChapterHint('已经是最后一章了');
+        return;
+      }
+    } else {
+      if (!this.hasPrev) {
+        this.showChapterHint('已经是第一章了');
+        return;
+      }
+    }
+    this.turning = true;
+    this.hideToolbar();
+    this.showChapterHint(delta > 0 ? `下一章 · ${this.chapterIndex + 2}` : `上一章 · ${this.chapterIndex}`);
+    this.jump(delta);
   }
 
   /* ══════════════════════════════════════════════════════════════
@@ -1158,10 +1428,11 @@ struct MangaReaderPage {
           .alignItems(HorizontalAlign.Center)
           .padding(HMOS_MARGIN_SIDE)
         } else if (this.pages.length > 0) {
-          // 竖向连续滚动（条漫模式）。
-          // 翻章按钮不再作为列表项（那样要滚到最底才看得到、还占掉一屏内容），
-          // 改成固定在屏幕底部：图片区拿到整屏高度，超宽页才能真正撑开。
-          Column() {
+          // 竖向连续滚动（条漫模式）+ 浮动工具栏。
+          //
+          // 工具栏原来是 Column 的第二个子节点（常驻底栏），一直压着画面下沿；
+          // 现在叠在 Stack 底层对齐，图片区吃满整屏高度，工具条只在需要时浮上来。
+          Stack({ alignContent: Alignment.Bottom }) {
           List({ scroller: this.listScroller }) {
             // ⚠ 必须是 LazyForEach：ForEach 会一次性建出**所有页**的 Image，
             // 一本漫画几百 MB 位图同时驻留 → 真机内存耗尽，连带 PDF/图片解析全挂。
@@ -1252,17 +1523,28 @@ struct MangaReaderPage {
                                 this.zoomDy = this.clampPan(this.zoomDy + e.offsetY, this.zoomScale,
                                   this.pageH(p.index));
                               }),
-                            TapGesture({ count: 2 })
-                              .onAction((): void => {
-                                if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
-                                  this.resetZoom();
-                                } else {
-                                  this.zoomPageIndex = p.index;
-                                  this.zoomScale = 2;
-                                  this.zoomDx = 0;
-                                  this.zoomDy = 0;
-                                }
-                              })
+                            // ⚠ 单击和双击必须放进同一个 Exclusive 组：
+                            // 并列写在 Parallel 组里的话，双击会被拆成两次单击
+                            // —— 一边放大一边把工具栏切两下，等于没反应。
+                            // Exclusive 组里单击要等双击判定超时（约 300ms）才触发，
+                            // 代价是唤出工具栏有半拍延迟，换来双击缩放不被干扰。
+                            GestureGroup(GestureMode.Exclusive,
+                              TapGesture({ count: 1 })
+                                .onAction((): void => {
+                                  this.toggleToolbar();
+                                }),
+                              TapGesture({ count: 2 })
+                                .onAction((): void => {
+                                  if (this.isZoomed(p.index) && this.zoomScale > 1.01) {
+                                    this.resetZoom();
+                                  } else {
+                                    this.zoomPageIndex = p.index;
+                                    this.zoomScale = 2;
+                                    this.zoomDx = 0;
+                                    this.zoomDy = 0;
+                                  }
+                                })
+                            )
                           )
                         )
                         .onComplete((evt?: ImageLoadEvent): void => {
@@ -1344,6 +1626,17 @@ struct MangaReaderPage {
             }
           })
           .enableScrollInteraction(!this.isAnyZoomed())
+          // 越界翻章：到底再上推 / 到顶再下拉（只看触摸，不消费事件，
+          // 所以列表照常滚，只是在边界处多认一个"无效滑动"当翻章意图）
+          .onTouch((e: TouchEvent): void => {
+            this.onReaderTouch(e);
+          })
+          // 一滚动就收工具栏：滚动 = 在读，工具条压着画面没有意义
+          .onScrollStart((): void => {
+            if (this.toolbarVisible) {
+              this.hideToolbar();
+            }
+          })
           // 实测尺寸：缩放后平移的可视余量按它算
           .onAreaChange((oldV: Area, newV: Area): void => {
             const w: number = Number(newV.width);
@@ -1358,10 +1651,20 @@ struct MangaReaderPage {
           .backgroundColor(this.colors.surfaceContainerLow)
           // 显示区一直铺到屏幕最底部：否则底部会留出一条系统手势条高度的
           // 异色带（父容器 background 色），看起来像"显示区没到底"。
-          // 只扩绘制区域，不改布局高度，页脚按钮仍在安全区上方。
+          // 只扩绘制区域，不改布局高度。
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-          // 翻章按钮：固定在屏幕底部，始终可见、不占滚动空间
-          this.bottomBar()
+          .width('100%')
+          .height('100%')
+
+          // 翻章提示：浮在顶部，不挡图片交互
+          if (this.chapterHint.length > 0) {
+            this.chapterHintBar()
+          }
+
+          // 浮动工具栏：默认亮 2.6s 后自动淡出，点画面唤出
+          if (this.toolbarVisible) {
+            this.bottomBar()
+          }
           }
           .layoutWeight(1)
           .width('100%')
@@ -1531,6 +1834,9 @@ struct MangaReaderPage {
   }
 
   private onMangaTool(id: number): void {
+    // 点完就收：工具条的作用是"选一个动作"，动作选完还压着画面没有意义。
+    // 「更多」弹层要盖在页面上，先把工具条收掉，层次才干净。
+    this.hideToolbar();
     if (id === MTOOL_BACK) {
       this.leaveReader();
     } else if (id === MTOOL_TOC) {
@@ -1548,6 +1854,13 @@ struct MangaReaderPage {
     }
   }
 
+  /**
+   * 浮动工具栏。
+   *
+   * 叠在图片上方、贴屏幕底部，圆角卡片 + 半透明底 + 投影 —— 既看得出是"浮层"，
+   * 又不至于像实心底栏那样把画面切成两截。收起后这一层整个销毁（`if` 条件渲染），
+   * 图片区恢复整屏，不再有"永远压着一条"的问题。
+   */
   @Builder
   bottomBar() {
     Column() {
@@ -1612,12 +1925,42 @@ struct MangaReaderPage {
         .margin({ top: 6 })
     }
     .width('100%')
-    .padding(HMOS_GAP_CARD)
-    .margin({ top: 8 })
-    // 放大态下图片会盖住这块区域，文字浮在图上很难看。但它现在是固定底栏，
-    // 用 visibility 让位会让布局塌掉、List 高度变化 → 放大中的图片重新布局、
-    // 缩放位置跳掉。改用透明度让位：位置尺寸都不动，只是看不见。
+    .padding({ left: 12, right: 12, top: 8, bottom: 10 })
+    // 左右各留一条缝、底部留出系统手势条的位置：卡片浮起来才像"浮层"，
+    // 贴满整宽又变成底栏了。
+    .margin({ left: 10, right: 10, bottom: 12 })
+    .borderRadius(HMOS_RADIUS_CARD)
+    // 94% 不透明：底下是漫画画面，纯实心会让卡片显得突兀，再透就压不住噪点
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.94))
+    .shadow({ radius: 20, color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.24), offsetY: 4 })
+    // 放大态下图片会盖住这块区域，文字浮在图上很难看。
+    // 用透明度让位而不是 visibility：尺寸不动，缩放中的图片不会重新布局。
     .opacity(this.isAnyZoomed() ? 0 : 1)
     .hitTestBehavior(this.isAnyZoomed() ? HitTestMode.None : HitTestMode.Default)
+    .transition(TransitionEffect.OPACITY
+      .combine(TransitionEffect.translate({ y: 48 }))
+      .animation({ duration: 180, curve: Curve.FastOutSlowIn }))
+  }
+
+  /** 顶部轻提示（翻章 / 已到边界）：胶囊、无命中、自动消失 */
+  @Builder
+  chapterHintBar() {
+    Column() {
+      Text(this.chapterHint)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurface)
+        .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+        .borderRadius(HMOS_RADIUS_FULL)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.92))
+        .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.18), offsetY: 2 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Start)
+    .alignItems(HorizontalAlign.Center)
+    .padding({ top: 12 })
+    // 提示条只是反馈，不能挡住翻页/缩放
+    .hitTestBehavior(HitTestMode.None)
+    .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.FastOutSlowIn }))
   }
 }

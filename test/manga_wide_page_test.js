@@ -37,7 +37,14 @@ console.log('== 2. 超宽页撑满高度 + 横向滚动（一屏看一段，可�
 ok('记录图片原始比例', /@State private imgRatios: number\[\]/.test(page));
 ok('onComplete 记录宽高', /this\.setRatio\(p\.index, evt\.width, evt\.height\)/.test(page));
 ok('超宽判定用 1.5 倍（1.1 倍会把普通竖页也判成超宽、全部强制横滑）',
-  /ratio > \(w \/ h\) \* 1\.5/.test(page));
+  /ratio <= \(w \/ h\) \* 1\.5|ratio > \(w \/ h\) \* 1\.5/.test(page));
+ok('矮横幅不撑满高度（800×389 撑满要放大 6 倍，一屏只剩一小块）',
+  /const WIDE_MAX_UPSCALE: number = \d+;/.test(page)
+  && /h \* ratio > natVp \* WIDE_MAX_UPSCALE/.test(page));
+ok('原始像素宽随比例一起记录（imgNatW 与 imgRatios 同步整体替换）',
+  /@State private imgNatW: number\[\] = \[\];/.test(page)
+  && /this\.imgNatW = nextW;/.test(page)
+  && /private natWOf\(index: number\): number/.test(page));
 ok('视口未量到时用兜底尺寸判定（否则首帧判成普通页，之后永远不重判）',
   /this\.listW > 1 \? this\.listW : 360/.test(page)
   && /this\.listH > 1 \? this\.listH : 640/.test(page));
@@ -88,11 +95,14 @@ ok('缓冲页数收敛（留多了内存峰值翻倍）', /\.cachedCount\(1\)/.t
 ok('首帧不按解码上限给 sourceSize（视口未量到时给一屏宽兜底）',
   /this\.listW > 0 \? this\.listW : 360/.test(page));
 
-console.log('== 2c. 翻章按钮固定在屏幕底部（图片区拿到整屏高度） ==');
+console.log('== 2c. 翻章按钮浮在图片之上（图片区拿到整屏高度） ==');
 ok('按钮不再是列表项（那样要滚到最底才看得到，还占掉一屏内容）',
   !/ListItem\(\) \{\s*this\.bottomBar\(\)/.test(page));
-ok('按钮挂在列表外的 Column 里（固定底部）',
-  /this\.bottomBar\(\)\s*\}\s*\.layoutWeight\(1\)/.test(page));
+// 2026-12-08：常驻底栏改成可收起的浮层（Stack 对齐底部 + 条件渲染），
+// 图片区因此能吃满整屏；这里盯住「浮层 + 可收起」这两个特征。
+ok('按钮是 Stack 里的浮层（不再是 Column 的常驻子节点）',
+  /Stack\(\{ alignContent: Alignment\.Bottom \}\) \{/.test(page)
+  && /if \(this\.toolbarVisible\) \{\s*\n\s*this\.bottomBar\(\)/.test(page));
 ok('放大态用透明度让位（visibility 会让布局塌掉、图片跳位）',
   /\.opacity\(this\.isAnyZoomed\(\) \? 0 : 1\)/.test(page)
   && /\.hitTestBehavior\(this\.isAnyZoomed\(\) \? HitTestMode\.None : HitTestMode\.Default\)/.test(page));
