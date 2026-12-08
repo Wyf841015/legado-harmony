@@ -86,6 +86,8 @@ const SHEET_DIVIDER_WIDTH: number = 0.5;
 /** 字号（fp） */
 const SHEET_TITLE_FONT_SIZE: number = 18;
 const SHEET_ITEM_FONT_SIZE: number = 16;
+/** 过滤结果上限：书源有几千个，一次性 ForEach 全量渲染会卡死主线程 */
+const SHEET_MAX_FILTER_RESULTS: number = 30;
 /** 投影不透明度 */
 const SHEET_SHADOW_OPACITY: number = 0.2;
 
@@ -267,16 +269,24 @@ export struct BottomSheet {
 
   /** 按过滤框内容筛选项；标题或副文案命中即可（不区分大小写） */
   private filteredItems(): SheetActionItem[] {
-    if (!this.filterable || this.filterText.trim().length === 0) {
+    if (!this.filterable) {
       return this.items;
     }
+    if (this.filterText.trim().length === 0) {
+      return this.items.length > SHEET_MAX_FILTER_RESULTS
+        ? this.items.slice(0, SHEET_MAX_FILTER_RESULTS)
+        : this.items;
+    }
     const q: string = this.filterText.trim().toLowerCase();
-    return this.items.filter((item: SheetActionItem): boolean => {
-      if (item.title.toLowerCase().includes(q)) {
-        return true;
+    const hits: SheetActionItem[] = [];
+    for (let i = 0; i < this.items.length && hits.length < SHEET_MAX_FILTER_RESULTS; i++) {
+      const item: SheetActionItem = this.items[i];
+      if (item.title.toLowerCase().includes(q) ||
+        (item.description !== undefined && item.description.toLowerCase().includes(q))) {
+        hits.push(item);
       }
-      return item.description !== undefined && item.description.toLowerCase().includes(q);
-    });
+    }
+    return hits;
   }
 
   /** show 变化：从关到开时清掉上一次的拖拽残留、展开态与过滤关键字 */
@@ -401,29 +411,15 @@ export struct BottomSheet {
     .padding({ top: SHEET_HEADER_PADDING_V, bottom: SHEET_HEADER_PADDING_V })
   }
 
-  /** 过滤框：只在 filterable=true 时渲染，输入即筛选项 */
+  /** 过滤框：独立 @Component，输入时只重建自己，不触发整个 BottomSheet 重新 build */
   @Builder
   filterBar() {
-    Row({ space: 8 }) {
-      Stack() {
-        HIcon({ name: 'search', iconSize: 18, color: this.colors.onSurfaceVariant })
-      }
-      .width(20)
-      .height(20)
-
-      TextInput({ placeholder: this.filterPlaceholder })
-        .fontSize(SHEET_ITEM_FONT_SIZE)
-        .fontColor(this.colors.onSurface)
-        .placeholderColor(this.colors.onSurfaceVariant)
-        .backgroundColor(Color.Transparent)
-        .layoutWeight(1)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .onChange((value: string): void => {
-          this.filterText = value;
-        })
-    }
-    .width('100%')
-    .margin({ bottom: 8 })
+    SheetFilterBar({
+      placeholder: this.filterPlaceholder,
+      colors: this.colors,
+      value: $$this.filterText,
+    })
+      .margin({ bottom: 8 })
   }
 
   @Builder
@@ -515,8 +511,20 @@ export struct BottomSheet {
         this.filterBar()
       }
       if (this.items.length > 0) {
-        if (this.filterable && this.filteredItems().length === 0) {
-          this.emptyFilterResult()
+        if (this.filterable) {
+          // 书源列表可能有几千项（过滤后最多 30），必须能滚动，否则下半截永远点不到
+          Scroll() {
+            Column() {
+              if (this.filteredItems().length === 0) {
+                this.emptyFilterResult()
+              } else {
+                this.optionList()
+              }
+            }
+            .width('100%')
+          }
+          .scrollBar(BarState.Auto)
+          .layoutWeight(1)
         } else {
           this.optionList()
         }
@@ -547,5 +555,42 @@ export struct BottomSheet {
           this.onClose();
         }
       })
+  }
+}
+
+/**
+ * 过滤框：独立 @Component。
+ *
+ * 原先把 TextInput 写在 BottomSheet 的 @Builder 里，每次按键都会让整个 BottomSheet
+ * 重新 build（选项列表跟着 ForEach 重建），在几千个书源的场景下会明显卡住输入。
+ * 拆成独立组件后，@Link 只在这一个小组件与父级之间同步字符串，输入过程不再
+ * 触发父级的整棵 UI 重建。
+ */
+@Component
+struct SheetFilterBar {
+  @Prop placeholder: string = '搜索';
+  @Prop colors: Md3ColorScheme = defaultColors();
+  @Link value: string;
+
+  build() {
+    Row({ space: 8 }) {
+      Stack() {
+        HIcon({ name: 'search', iconSize: 18, color: this.colors.onSurfaceVariant })
+      }
+      .width(20)
+      .height(20)
+
+      TextInput({ placeholder: this.placeholder, text: this.value })
+        .fontSize(SHEET_ITEM_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(Color.Transparent)
+        .layoutWeight(1)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .onChange((value: string): void => {
+          this.value = value;
+        })
+    }
+    .width('100%')
   }
 }

@@ -36,6 +36,7 @@ import {
   SearchState,
   SearchSummary,
   SearchViewModel,
+  SourceOption,
 } from '../viewmodel/SearchViewModel';
 import { SearchBar, SearchChangeSource, SearchHistoryEvent, SearchQueryEvent } from '../ui/SearchBar';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
@@ -322,12 +323,18 @@ struct SearchPage {
   /** 每源状态面板是否「手动」展开（搜索中会强制展开，见 sourcesVisible） */
   @State private showSourcePanel: boolean = false;
   /**
-   * 搜索范围（空 = 全部启用书源，否则只搜该分组的书源）。
+   * 搜索范围：group / sourceUrls / 两者都空 = 全部启用书源。
    * 上游对应 SearchScreen 的 ScopeSelectSheet。
    */
   @State private searchGroup: string = '';
+  /** 选中的具体书源 URL（空数组 = 不限具体源） */
+  @State private scopeSourceUrls: string[] = [];
   /** 可选分组（从启用书源的 bookSourceGroup 聚合） */
   @State private groupOptions: string[] = [];
+  /** 可选书源（名称+URL，供范围弹窗筛选） */
+  @State private sourceOptions: SourceOption[] = [];
+  /** 范围弹窗选项缓存：书源有几千个，不能每次 build 都重新生成一整份数组 */
+  @State private scopeSheetItems: SheetActionItem[] = [];
   /** 范围选择浮层是否展开 */
   @State private showScopeSheet: boolean = false;
   /** 结果列表数据源（LazyForEach 用；不由 @State 驱动，靠 onDataReloaded 通知） */
@@ -471,7 +478,7 @@ struct SearchPage {
     }
     this.showSourcePanel = false;
     this.syncResults();
-    const task: Promise<SearchSummary> = this.vm.search(trimmed, this.searchGroup);
+    const task: Promise<SearchSummary> = this.vm.search(trimmed, this.searchGroup, this.scopeSourceUrls);
     task.then((): void => {
       // 收尾提示由 PageSearchListener.onSearchFinished 负责，这里只兜底同步一次
       this.syncResults();
@@ -494,34 +501,72 @@ struct SearchPage {
   private loadGroupOptions(): void {
     this.vm.listSourceGroups().then((groups: string[]): void => {
       this.groupOptions = groups;
+      this.rebuildScopeItems();
     }).catch((): void => {
       this.groupOptions = [];
+      this.rebuildScopeItems();
+    });
+    // 可选书源：范围弹窗里既能选分组也能选具体源。取列表是重活（几千条），
+    // 失败就只留分组，不影响默认全搜。
+    this.vm.listEnabledSourceOptions().then((options: SourceOption[]): void => {
+      this.sourceOptions = options;
+      this.rebuildScopeItems();
+    }).catch((): void => {
+      this.sourceOptions = [];
+      this.rebuildScopeItems();
     });
   }
 
   /** 当前范围显示文案 */
   private scopeLabel(): string {
+    if (this.scopeSourceUrls.length === 1) {
+      const url: string = this.scopeSourceUrls[0];
+      for (let i = 0; i < this.sourceOptions.length; i++) {
+        if (this.sourceOptions[i].url === url) {
+          return `书源：${this.sourceOptions[i].name}`;
+        }
+      }
+      return '书源：1 个';
+    }
+    if (this.scopeSourceUrls.length > 1) {
+      return `书源：${this.scopeSourceUrls.length} 个`;
+    }
     return this.searchGroup.length === 0 ? '全部书源' : `分组：${this.searchGroup}`;
   }
 
-  /** 范围选项：第一项恒为「全部书源」 */
-  private scopeItems(): SheetActionItem[] {
+  /**
+   * 重建范围选项缓存：第一项「全部书源」，然后分组，然后具体书源。
+   * id 前缀区分类型：group:<分组名> / source:<书源URL>；空串 = 全搜。
+   * 只在分组/书源列表变化时调用，不在 build 路径上（几千项每次重建会卡）。
+   */
+  private rebuildScopeItems(): void {
     const list: SheetActionItem[] = [];
-    const all: SheetActionItem = { id: '', title: '全部书源', description: '搜索所有启用书源' };
-    list.push(all);
+    list.push({ id: '', title: '全部书源', description: '搜索所有启用书源（默认）' });
     for (let i = 0; i < this.groupOptions.length; i++) {
       const g: string = this.groupOptions[i];
-      const item: SheetActionItem = { id: g, title: g };
-      list.push(item);
+      list.push({ id: `group:${g}`, title: `分组：${g}`, description: '搜索该分组的启用书源' });
     }
-    return list;
+    for (let i = 0; i < this.sourceOptions.length; i++) {
+      const s: SourceOption = this.sourceOptions[i];
+      list.push({ id: `source:${s.url}`, title: s.name, description: s.url });
+    }
+    this.scopeSheetItems = list;
   }
 
-  /** 选中范围：id 为空串表示全部 */
+  /** 选中范围：解析 id 前缀，组/源二选一（互斥） */
   private pickScope(id: string): void {
-    this.searchGroup = id;
+    this.searchGroup = '';
+    this.scopeSourceUrls = [];
+    if (id.startsWith('group:')) {
+      this.searchGroup = id.substring('group:'.length);
+    } else if (id.startsWith('source:')) {
+      const url: string = id.substring('source:'.length);
+      if (url.length > 0) {
+        this.scopeSourceUrls = [url];
+      }
+    }
     this.showScopeSheet = false;
-    ToastHelper.short(id.length === 0 ? '搜索范围：全部书源' : `搜索范围：${id}`);
+    ToastHelper.short(`搜索范围：${this.scopeLabel()}`);
   }
 
   private handleSubmit(event: SearchQueryEvent): void {
@@ -1141,8 +1186,8 @@ struct SearchPage {
       .width('100%')
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
 
-      // ①-b 搜索范围（有分组才出现；没有分组的用户看到这条只会困惑）
-      if (this.groupOptions.length > 0) {
+      // ①-b 搜索范围：分组或书源任一可取就出现（两者都空时确实没范围可选）
+      if (this.groupOptions.length > 0 || this.sourceOptions.length > 0) {
         Row() {
           Text('范围')
             .fontSize(SUBTITLE_FONT_SIZE)
@@ -1233,7 +1278,7 @@ struct SearchPage {
         colors: this.colors,
         filterable: true,
         filterPlaceholder: '搜索分组 / 书源',
-        items: this.scopeItems(),
+        items: this.scopeSheetItems,
         onItemClick: (id: string): void => {
           this.pickScope(id);
         },

@@ -99,6 +99,12 @@ function yieldToUi(): Promise<void> {
     }, 0);
   });
 }
+/** 搜索范围弹窗里的「具体书源」选项（ArkTS 对象字面量必须显式类型） */
+export interface SourceOption {
+  name: string;
+  url: string;
+}
+
 /** 并发上限：再高对站点不礼貌，也没有收益（瓶颈在站点响应） */
 export const SEARCH_MAX_CONCURRENCY: number = 32;
 /** 搜索历史最多保留条数 */
@@ -1185,10 +1191,11 @@ export class SearchViewModel {
    *   · 每个源在 Semaphore 限流下独立请求，单源失败只进 failedSources，不影响别的源；
    *   · 新一轮搜索会让在飞的旧一轮静默退出（runId 比对），不会把旧结果混进新列表。
    *
-   * @param keyword 关键字（会 trim）
-   * @param group   只搜某个书源分组（空串 = 全部启用源）
+   * @param keyword    关键字（会 trim）
+   * @param group      只搜某个书源分组（空串 = 不限分组）
+   * @param sourceUrls 只搜这些书源（空数组 = 不限具体源）；与 group 同时给出时取交集
    */
-  async search(keyword: string, group: string = ''): Promise<SearchSummary> {
+  async search(keyword: string, group: string = '', sourceUrls: string[] = []): Promise<SearchSummary> {
     const word: string = keyword.trim();
     this.runId = this.runId + 1;
     const runId: number = this.runId;
@@ -1231,7 +1238,7 @@ export class SearchViewModel {
     }
 
     // ② 过滤分组 + 建进度行（分片让出，避免 3700 行一次性占满主线程）
-    const planned: BookSource[] = this.filterSources(enabled, group);
+    const planned: BookSource[] = this.filterSources(enabled, group, sourceUrls);
     const runnable: BookSource[] = [];
     const rows: SearchSourceRow[] = [];
     for (let i = 0; i < planned.length; i++) {
@@ -1826,8 +1833,9 @@ export class SearchViewModel {
     return names;
   }
 
-  private filterSources(enabled: BookSource[], group: string): BookSource[] {
+  private filterSources(enabled: BookSource[], group: string, sourceUrls: string[]): BookSource[] {
     const target: string = group.trim();
+    const onlyThese: boolean = sourceUrls.length > 0;
     const out: BookSource[] = [];
     for (let i = 0; i < enabled.length; i++) {
       const source: BookSource = enabled[i];
@@ -1837,9 +1845,30 @@ export class SearchViewModel {
       if (target.length > 0 && !source.hasGroup(target)) {
         continue;
       }
+      if (onlyThese && sourceUrls.indexOf(source.bookSourceUrl) < 0) {
+        continue;
+      }
       out.push(source);
     }
     out.sort(compareSourceOrder);
+    return out;
+  }
+
+  /** 取启用书源的「名称 + URL」轻量列表，供搜索范围弹窗选具体源 */
+  async listEnabledSourceOptions(): Promise<SourceOption[]> {
+    const repo: BookSourceRepository | null = this.sourceRepository;
+    if (repo === null) {
+      return [];
+    }
+    const enabled: BookSource[] = await SearchViewModel.enabledSourcesForSearch(repo);
+    const out: SourceOption[] = [];
+    for (let i = 0; i < enabled.length; i++) {
+      if (enabled[i].enabled) {
+        const option: SourceOption = { name: enabled[i].bookSourceName, url: enabled[i].bookSourceUrl };
+        out.push(option);
+      }
+    }
+    out.sort((a: SourceOption, b: SourceOption): number => a.name.localeCompare(b.name));
     return out;
   }
 
