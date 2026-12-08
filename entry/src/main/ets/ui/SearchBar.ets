@@ -154,7 +154,8 @@ export struct SearchBar {
   /** 进入页面就聚焦 */
   @Prop autoFocus: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 关键词变更回调（输入类已防抖；清空/取消/历史为立即回调） */
   onQueryChange: (e: SearchQueryEvent) => void = () => {
   };

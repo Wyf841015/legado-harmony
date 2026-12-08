@@ -126,7 +126,8 @@ export struct AppDialog {
   /** 破坏性操作（删除/清空/退出）：确认按钮改用 error 配色 */
   destructive: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 确认回调；弹窗自身随后关闭 */
   onConfirm: () => void = () => {
   };

@@ -682,6 +682,85 @@ export struct BookInfoPage {
 
   /* ═══════════ UI ═══════════ */
 
+  /**
+   * 详情加载失败态。
+   *
+   * 失败最常见的原因是「这个书源挂了 / 换域名了 / 被墙」，这种情况下「重试」几乎必然
+   * 还是同样的错误 —— 用户真正需要的是换一个源。旧实现只给一个「重试」按钮，
+   * 用户只能退出去从头搜一遍。所以这里直接摆明原因并给换源入口（本地书退化为只重试）。
+   */
+  @Builder
+  loadFailBlock() {
+    Column() {
+      Stack() {
+        HIcon({ name: 'info', iconSize: 44, color: this.colors.error })
+      }
+      .width(80)
+      .height(80)
+      .borderRadius(40)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.12))
+
+      Text('详情加载失败')
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.error)
+        .margin({ top: 16 })
+
+      Text(this.vm.canChangeSource() ? '当前源不可用，请换源试试' : '当前源不可用，请稍后重试')
+        .fontSize(BODY_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+        .margin({ top: 8 })
+
+      if (this.vm.loadError.length > 0) {
+        Text(this.vm.loadError)
+          .fontSize(SMALL_FONT_SIZE)
+          .fontColor(this.tertiaryColor())
+          .textAlign(TextAlign.Center)
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 280 })
+          .margin({ top: 8 })
+      }
+
+      Row({ space: 12 }) {
+        if (this.vm.canChangeSource()) {
+          Text('换源试试')
+            .fontSize(ACTION_FONT_SIZE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.buttonPrimaryText())
+            .backgroundColor(this.buttonPrimaryBg())
+            .borderRadius(MD3_RADIUS_LARGE)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .padding({ left: 20, right: 20 })
+            .textAlign(TextAlign.Center)
+            .onClick(() => {
+              this.openSourceSheet();
+            })
+            .hoverEffect(HoverEffect.Highlight)
+        }
+
+        Text('重试')
+          .fontSize(ACTION_FONT_SIZE)
+          .fontColor(this.buttonTonalText())
+          .backgroundColor(this.buttonTonalBg())
+          .borderRadius(MD3_RADIUS_LARGE)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .padding({ left: 20, right: 20 })
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.reload();
+          })
+          .hoverEffect(HoverEffect.Highlight)
+      }
+      .margin({ top: 20 })
+    }
+    .width('100%')
+    .padding(PAGE_PADDING)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       // ① 背景层：封面铺底 + 模糊 + surface 渐变遮罩（颜色全取 token）
@@ -718,16 +797,13 @@ export struct BookInfoPage {
           })
             .layoutWeight(1)
         } else if (this.showError()) {
-          LoadingView({
-            state: LoadingState.ERROR,
-            message: '详情加载失败',
-            detail: this.vm.loadError,
-            colors: this.colors,
-            onRetry: () => {
-              this.reload();
-            },
-          })
-            .layoutWeight(1)
+          // 失败态自己画（要两个按钮：换源 / 重试），LoadingView 只支持一个
+          Column() {
+            this.loadFailBlock()
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
         } else {
           Scroll() {
             Column({ space: SECTION_GAP }) {
@@ -905,7 +981,9 @@ export struct BookInfoPage {
    * 当前书源（常驻一行）。
    *
    * 之前只有顶栏那行小字，且会被截断；换源后用户常常判断不出「现在到底是哪个源」。
-   * 这里固定展示来源名，并给一个直接的换源入口（比底部按钮少一次跳动）。
+   * 这里固定展示来源名。
+   * ⚠ 不再挂「换源」按钮：下面按钮组里已有一个，同一屏出现两个一模一样的入口
+   * 反而让人犹豫点哪个（真机截图反馈）。换源统一走按钮组。
    */
   @Builder
   sourceRow() {
@@ -920,20 +998,6 @@ export struct BookInfoPage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      if (this.vm.canChangeSource()) {
-        Row() {
-          Text('换源')
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-        }
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .alignItems(VerticalAlign.Center)
-        .onClick(() => {
-          this.openSourceSheet();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      }
     }
     .width('100%')
     .padding({ left: 2, top: 2, bottom: 2 })

@@ -8,14 +8,14 @@
  * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
  */
 import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
-// ListItem 与 ArkUI 内建 ListItem 同名，必须起别名
-import { AppListItem as MdListItem } from '../ui/ListItem';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
-import { DARK_MODE_LABELS, DarkModeSetting, SettingsViewModel } from '../viewmodel/SettingsViewModel';
+import {
+  APP_DARK_MODE_KEY, DARK_MODE_LABELS, DarkModeSetting, SettingsViewModel
+} from '../viewmodel/SettingsViewModel';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
-import { common } from '@kit.AbilityKit';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import {
   CustomThemeEntry, buildCustomScheme, colorOfHsl, hslOf, schemeNameOfSeed
@@ -27,6 +27,7 @@ import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
 import { MD3_RADIUS_FULL, Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { SystemChrome } from '../theme/SystemChrome';
 import {
   loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme
 } from '../viewmodel/CustomThemeViewModel';
@@ -96,6 +97,12 @@ struct CustomThemePage {
   private loaded: boolean = false;
 
   aboutToAppear(): void {
+    // 先同步系统深浅色，再读存档 —— 跟随系统档要靠这个值解析；
+    // 不 load() 的话页面显示的是「默认档 + 默认配色」，与真实生效的主题对不上
+    // （深色模式从设置页搬来时漏了这一步：重进页面控件显示「跟随系统」，页面却是深色）
+    this.themeVm.setSystemDark(this.readSystemDark());
+    this.themeVm.load();
+    this.themeVm.applyTheme();
     this.schemeSwatch = this.themeVm.currentSchemeSwatchColor();
     this.darkModeIndex = this.themeVm.darkModeIndex();
     this.loadMaterialPrefs();
@@ -118,6 +125,26 @@ struct CustomThemePage {
     loadCustomThemes(ctx).then((list: CustomThemeEntry[]) => {
       this.entries = list;
     }).catch((): void => {});
+  }
+
+  /** 系统当前是否深色（取不到一律当浅色，不抛异常） */
+  private readSystemDark(): boolean {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const mode: ConfigurationConstant.ColorMode | undefined = context.config.colorMode;
+      if (mode === undefined) {
+        return this.readCachedDark();
+      }
+      return mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    } catch (raw) {
+      return this.readCachedDark();
+    }
+  }
+
+  /** AppStorage 里上次发布的深浅色（系统配置读不到时的兜底） */
+  private readCachedDark(): boolean {
+    const cached: boolean | undefined = AppStorage.get<boolean>(APP_DARK_MODE_KEY);
+    return cached !== undefined ? cached : false;
   }
 
   /** 当前调色器对应的种子色 */
@@ -529,16 +556,22 @@ struct CustomThemePage {
     }
   }
 
-  /** 读取底栏偏好 */
+  /**
+   * 读取底栏偏好。
+   * 读完必须同时写进 AppStorage —— MainTabsPage 用 @StorageLink 监听这两个键，
+   * 主框架是路由器栈底常驻页面，改了 preferences 它收不到任何生命周期回调。
+   */
   private loadNavPrefs(): void {
     const ctx = getContext(this);
     AppPrefs.getNumber(ctx, 'showBottomNav', 1).then((v: number): void => {
       this.showBottomNav = v !== 0;
+      AppStorage.setOrCreate<boolean>('bottomNavVisible', this.showBottomNav);
     }).catch((raw: ESObject): void => {
       console.error('[CustomThemePage] 底栏开关读取失败: ' + `${raw}`);
     });
     AppPrefs.getNumber(ctx, 'bottomNavOpacity', 100).then((v: number): void => {
       this.bottomNavOpacity = v;
+      AppStorage.setOrCreate<number>('bottomNavOpacity', this.bottomNavOpacity);
     }).catch((raw: ESObject): void => {
       console.error('[CustomThemePage] 底栏透明度读取失败: ' + `${raw}`);
     });
@@ -570,6 +603,8 @@ struct CustomThemePage {
         Toggle({ type: ToggleType.Switch, isOn: this.showBottomNav })
           .onChange((on: boolean): void => {
             this.showBottomNav = on;
+            // 立即广播：主框架（MainTabsPage）不会重建，只靠 preferences 永远看不到变化
+            AppStorage.setOrCreate<boolean>('bottomNavVisible', on);
             AppPrefs.setNumber(getContext(this), 'showBottomNav', on ? 1 : 0)
               .catch((raw: ESObject): void => {
                 ToastHelper.short(`保存失败：${raw}`);
@@ -594,6 +629,7 @@ struct CustomThemePage {
           .enabled(this.showBottomNav)
           .onChange((v: number): void => {
             this.bottomNavOpacity = Math.round(v);
+            AppStorage.setOrCreate<number>('bottomNavOpacity', this.bottomNavOpacity);
             AppPrefs.setNumber(getContext(this), 'bottomNavOpacity', this.bottomNavOpacity)
               .catch((raw: ESObject): void => {
                 console.error('[CustomThemePage] 底栏透明度保存失败: ' + `${raw}`);
@@ -818,12 +854,26 @@ struct CustomThemePage {
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
-  /** 深浅色切换：与原设置页同口径（改档 → 立即换肤 → 落盘） */
+  /** 深浅色切换：与原设置页同口径（改档 → 立即换肤 → 落盘 → 同步窗口/系统条） */
   private onDarkModeChange(event: SegmentChangeEvent): void {
     this.darkModeIndex = event.index;
     this.darkTick = this.darkTick + 1;
     this.themeVm.setDarkModeAt(event.index);
     this.themeVm.save();
+    // 窗口色模式 + 系统条：不跟上的话「强制深色」只有页面变深，
+    // 顶栏材质/状态栏还是浅色（真机反馈的「顶栏底栏不协调」）
+    SystemChrome.sync();
+    if (event.index === DarkModeSetting.FOLLOW_SYSTEM) {
+      // 回到「跟随系统」时上面的 setColorMode(NOT_SET) 是异步生效的，
+      // 这一拍读到的还是刚被强制过的色模式（会误判成深色）。
+      // 等一拍再按真正的系统配置重算一次，否则从强制深色切回跟随系统会卡在深色。
+      setTimeout((): void => {
+        this.themeVm.setSystemDark(this.readSystemDark());
+        this.themeVm.applyTheme();
+        this.darkTick = this.darkTick + 1;
+        SystemChrome.sync();
+      }, 200);
+    }
   }
 
   /** 读 @State 建立依赖，否则 VM 内部字段变化不会刷新「跟随系统 · 当前深色」这类文案 */
@@ -836,12 +886,26 @@ struct CustomThemePage {
   @Builder
   darkModeSection() {
     Column() {
-      MdListItem({
-        title: '深色模式',
-        subtitle: this.darkModeSubtitle(),
-        showDivider: true,
-        colors: this.colors,
-      })
+      // 不用 AppListItem：这一行在「切完档位要立刻变颜色」的场景里会被
+      // ArkUI 的部分更新漏掉（深色下标题停在浅色皮肤，几乎看不见）。
+      // 页内自己画两行文本，读的是本页 @StorageLink 的 colors，刷新一定跟得上。
+      Column() {
+        Text('深色模式')
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onBackground)
+          .width('100%')
+        Text(this.darkModeSubtitle())
+          .fontSize(13)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 2 })
+      }
+      .width('100%')
+      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 12, bottom: 12 })
+      .alignItems(HorizontalAlign.Start)
+      .border({ width: { bottom: 1 }, color: this.colors.outlineVariant })
+
       Column() {
         SegmentedControl({
           labels: DARK_MODE_LABELS,

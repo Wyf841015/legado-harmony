@@ -533,7 +533,15 @@ env -u https_proxy -u HTTPS_PROXY git \
 - **§22 详情页顶栏**：显示当前源（`sourceRow`），资料/旁白移入「更多」，文字按钮 14fp、
   「更多」图标与文字按钮中心对齐（实测同为 y=222.5）。
 - 本机测试：`bookinfo 381/0`、`search 251/0`、`chapter_match 26/0`、`bookshelf 232/1`（作者升序，既有失败）。
-- ⚠ **工作区仍有未提交改动**：本轮 §21/§22 全部改动 + 上一轮的主题配色重写（`ColorScheme.ets`、
-  `tools/generate_color_schemes.js`、`theme_contrast_test.js`）与「更多入口/深色模式迁移」
-  （`MyPage.ets`、`SettingsPage.ets`、`CustomThemePage.ets`、`SettingsSearchIndex.ets`）。
-  提交前务必**排除** `build-profile.json5`（含本机签名口令）。
+- ✅ 已提交：`1fd53a8`（主题 11 套预设重写 + 深色模式并入主题页）、`ab71ce2`（§21 换源 + §22 冲突共存/迁移）。
+  `build-profile.json5` 按约定**未提交**（含本机签名口令）。
+
+## 10. 12-08 下午增量（详见 VERIFY §23）
+
+- **详情页**：`sourceRow` 去掉重复的「换源」；详情加载失败改为页内失败态
+  （「当前源不可用，请换源试试」+「换源试试 / 重试」两个按钮）。
+- **强制深色协调**：新增 `theme/SystemChrome.ets`（档位 → 应用色模式 + 系统条），
+  `BottomNav` 模糊色模式改跟应用深浅、`colors` 改 `@StorageLink`；`ui/` 下 10 个组件 `colors` 统一 `@Prop`。
+- **底栏开关/透明度生效**：`MainTabsPage` 改 `@StorageLink(bottomNavVisible/bottomNavOpacity)`，
+  主题页写 preferences 时同步写 AppStorage；返回主框架即生效（无需重启）。
+- 测试：`settings 321/0`、`theme_contrast 233/0`、`bookinfo 381/0`。

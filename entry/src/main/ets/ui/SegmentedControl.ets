@@ -93,7 +93,8 @@ export struct SegmentedControl {
   /** 控件高度覆盖；<= 0 用默认高度 */
   @Prop controlHeight: number = SEGMENT_HEIGHT;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 切换回调（下标没变不回调） */
   onChange: (e: SegmentChangeEvent) => void = () => {
   };

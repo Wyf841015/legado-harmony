@@ -153,7 +153,8 @@ export struct DropDownMenu {
   /** 空态文案（groups 为空时触发条不可用，不会展示面板） */
   @Prop emptyText: string = '暂无可选项';
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 展开状态（双向绑定：组件点触发条会改它，页面也可主动收起） */
   @Link expanded: boolean;
   /** 选项点选回调 */

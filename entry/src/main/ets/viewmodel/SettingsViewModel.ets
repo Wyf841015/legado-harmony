@@ -90,6 +90,12 @@ export const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 export const APP_COLOR_SCHEME_NAME_KEY: string = 'appColorSchemeName';
 /** 全局深浅色键（跟随系统时由系统配置推导） */
 export const APP_DARK_MODE_KEY: string = 'appDarkMode';
+/**
+ * 全局深浅色**档位**键（0 跟随 / 1 强制浅色 / 2 强制深色）。
+ * 只发布布尔不够：窗口层要知道「是不是用户强制深色」，才能决定要不要覆盖系统色模式
+ * （见 theme/SystemChrome.ets）。与 theme/SystemChrome 的常量同值。
+ */
+export const APP_DARK_MODE_SETTING_KEY: string = 'appDarkModeSetting';
 
 /** 字间距上下限（fp；负值 = 收紧，正値 = 放松） */
 export const SETTINGS_LETTER_SPACING_MIN: number = -2;
@@ -1005,6 +1011,9 @@ export class SettingsViewModel {
   applyTheme(): void {
     const scheme: Md3ColorScheme = this.currentScheme();
     this.publisher.publish(scheme, this.colorSchemeName, this.isDark());
+    // 档位也广播：窗口层（theme/SystemChrome）据此设窗口色模式，
+    // 否则「强制深色 + 系统浅色」时顶栏材质/系统条仍按浅色走，与底部深色条不搭。
+    AppStorage.setOrCreate<number>(APP_DARK_MODE_SETTING_KEY, this.darkMode);
   }
 
   /* ═══════════ 阅读背景 ═══════════ */

@@ -15,7 +15,6 @@ import { RssPage } from './RssPage';
 import { MyPage } from './MyPage';
 import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import {
   HMOS_NAV_FLOAT_RESERVED, HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN,
   HMOS_BREAKPOINT_SM, HMOS_GAP_CARD
@@ -23,20 +22,19 @@ import {
 import { DataChangeBus } from '../core/DataChangeBus';
 import { BreakpointObserver, BP_WIDTH } from '../theme/BreakpointObserver';
 
-const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-
 @Entry
 @Component
 export struct MainTabsPage {
   /** 0 首页 / 1 推荐 / 2 书架 / 3 发现 / 4 订阅 / 5 我的；默认书架(2) */
   @State activeTab: number = 2;
   private controller: TabsController = new TabsController();
-  /** 主题色板（跟随换肤，底部导航与页面同源） */
-  @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = ThemeTokens.forDark(false);
-
-  /* ── 底栏显示与透明度（对照上游 show_bottom_nav / bottom_bar_opacity） ── */
-  @State private showBottomNav: boolean = true;
-  @State private bottomNavOpacity: number = 100;
+  /* ── 底栏显示与透明度（对照上游 show_bottom_nav / bottom_bar_opacity） ──
+   * 用 @StorageLink 而不是 @State：这两个值是「主题」页里的开关/滑块改的，
+   * 主框架一直活在路由器栈底，不会重建也不会重新 aboutToAppear。
+   * 之前只读一次 preferences，于是调完开关必须杀进程才生效（真机反馈「调了不起作用」）。
+   * 现在主题页改完直接写 AppStorage，这里立刻跟着变。 */
+  @StorageLink('bottomNavVisible') showBottomNav: boolean = true;
+  @StorageLink('bottomNavOpacity') bottomNavOpacity: number = 100;
 
   /**
    * 从任意子页（导入、搜索、书源、设置…）返回主框架时唯一会触发的地方。
@@ -51,6 +49,8 @@ export struct MainTabsPage {
    */
   onPageShow(): void {
     DataChangeBus.bumpTabRevisible();
+    // 回到主框架时对一次底栏偏好：主题页/备份恢复可能改过 preferences
+    this.loadNavPrefs();
   }
 
   aboutToAppear(): void {
@@ -67,16 +67,16 @@ export struct MainTabsPage {
     }
   }
 
-  /** 读取底栏偏好 */
+  /** 读取底栏偏好：preferences → AppStorage（@StorageLink 字段随之更新） */
   private loadNavPrefs(): void {
     const ctx = getContext(this);
     AppPrefs.getNumber(ctx, 'showBottomNav', 1).then((v: number): void => {
-      this.showBottomNav = v !== 0;
+      AppStorage.setOrCreate<boolean>('bottomNavVisible', v !== 0);
     }).catch((raw: ESObject): void => {
       console.error('[MainTabsPage] 底栏开关读取失败: ' + `${raw}`);
     });
     AppPrefs.getNumber(ctx, 'bottomNavOpacity', 100).then((v: number): void => {
-      this.bottomNavOpacity = v;
+      AppStorage.setOrCreate<number>('bottomNavOpacity', v);
     }).catch((raw: ESObject): void => {
       console.error('[MainTabsPage] 底栏透明度读取失败: ' + `${raw}`);
     });
@@ -249,7 +249,7 @@ export struct MainTabsPage {
         Column() {
           BottomNav({
             current: this.tabOfIndex(this.activeTab),
-            colors: this.colors,
+            // colors 由 BottomNav 自己 @StorageLink 全局色板（父组件不传，见其注释）
             vertical: this.isSideNav(),
             onSelect: (tab: MainTab): void => {
               const i: number = this.indexOfTab(tab);

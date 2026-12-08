@@ -100,7 +100,8 @@ export struct LoadingView {
   /** 紧凑模式：用于列表底部等窄空间（去掉颜文字、减小最小高度） */
   @Prop compact: boolean = false;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 重试回调 */
   onRetry: () => void = () => {
   };

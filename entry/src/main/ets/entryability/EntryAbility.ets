@@ -40,7 +40,8 @@ import { TtsEngineStore } from '../playback/TtsEngineStore';
 import { TtsEngine } from '../readaloud/TtsEngine';
 import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme } from '../theme/ThemeTokens';
+import { SystemChrome } from '../theme/SystemChrome';
 import { FileUtils } from '../utils/FileUtils';
 import { CookieStore } from '../net/CookieStore';
 import { SyncHttp, SyncHttpResult } from '../utils/SyncHttp';
@@ -71,6 +72,10 @@ export default class EntryAbility extends UIAbility {
   private dbError: string = '';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // 应用上下文先登记：改「应用色模式」（强制深色时让系统材质/弹窗也变深）只能从
+    // ApplicationContext 走，UI 层没有这个句柄（见 theme/SystemChrome.ets）
+    SystemChrome.setAppContext(this.context.getApplicationContext());
+
     // 新加入书架但没带目录的书：注册「后台补目录」的平台实现。
     // 注册中心零依赖，数据层只认接口，避免 BookRepository ↔ BookInfoViewModel 成环。
     // 补目录是 fire-and-forget，失败不影响加书架，见 ShelfTocPrefetchRegistry。
@@ -198,6 +203,8 @@ export default class EntryAbility extends UIAbility {
         const vm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
         vm.load();
         vm.applyTheme();
+        // 冷启动时窗口可能还没建好，sync() 会静默跳过；建好后 onWindowStageCreate 会再来一次
+        SystemChrome.sync();
         AppStorage.setOrCreate('readerPageFlipMode', vm.pageFlipIndex());
         // 详细日志（lab.verboseLog）依赖已加载的设置缓存，必须在 init 之后启动
         void initAppLogger().then((): void => {
@@ -339,7 +346,7 @@ export default class EntryAbility extends UIAbility {
       win.setWindowLayoutFullScreen(false).catch((e: BusinessError) => {
         hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen failed: %{public}s', e.message);
       });
-      EntryAbility.applySystemBar(win, EntryAbility.currentDark());
+      EntryAbility.applyChrome(win);
       // 朗读胶囊的全局浮层：拿**主窗口**的 UIContext 挂到应用级 OverlayManager。
       //
       // ⚠ 必须在这里挂，不能放在 loadContent 回调里用 getMainWindowSync()：
@@ -373,27 +380,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   /**
-   * 系统条配色：与页面背景同色，避免出现异色条带。
-   * 浅色取雪域灰 #F1F3F5（HarmonyOS 背景基色），深色取纯黑（规范：深色下一级/二级背景都是黑）。
+   * 系统条配色 + 窗口深浅色模式（逻辑在 theme/SystemChrome：窗口色模式不设的话，
+   * 「强制深色 + 系统浅色」时顶栏材质按浅色模糊，和底部深色胶囊明显不搭）。
    */
-  private static applySystemBar(win: window.Window, dark: boolean): void {
-    const bg: string = Md3ColorScheme.toRgbHex(ThemeTokens.forDark(dark).background);
-    const fg: string = Md3ColorScheme.toRgbHex(ThemeTokens.forDark(dark).onBackground);
-    win.setWindowSystemBarProperties({
-      statusBarColor: bg,
-      navigationBarColor: bg,
-      statusBarContentColor: fg,
-      navigationBarContentColor: fg,
-    }).catch((e: BusinessError) => {
-      hilog.warn(DOMAIN, TAG, 'setWindowSystemBarProperties failed: %{public}s', e.message);
-    });
+  private static applyChrome(win: window.Window): void {
+    SystemChrome.applyAll(win, SystemChrome.currentSetting(), EntryAbility.currentDark());
   }
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
-    // 用户可能在系统设置里切了深浅色：同步系统条配色
+    // 用户可能在系统设置里切了深浅色：同步系统条配色 + 窗口色模式
     if (this.mainWindow !== null) {
-      EntryAbility.applySystemBar(this.mainWindow, EntryAbility.currentDark());
+      EntryAbility.applyChrome(this.mainWindow);
     }
     // 系统深浅色由 SettingsViewModel 订阅 AppStorage 自行重算色板并发布；
     // 这里**不要**再读写 appColorScheme（旧实现把对象当 string 读回又写回，

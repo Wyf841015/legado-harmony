@@ -164,7 +164,8 @@ export struct BottomSheet {
    *  用 @Prop：页面替换整个数组时面板会跟着刷新（数组元素内部属性变化不观察，属 ArkUI 既定行为） */
   @Prop items: SheetActionItem[] = [];
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 点选项回调：回传 SheetActionItem.id */
   onItemClick: (id: string) => void = () => {
   };

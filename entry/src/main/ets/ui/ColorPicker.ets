@@ -138,7 +138,8 @@ export struct AppColorPicker {
   /** 是否可交互 */
   @Prop isEnabled: boolean = true;
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
-  colors: Md3ColorScheme = defaultColors();
+  /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
+  @Prop colors: Md3ColorScheme = defaultColors();
   /** 颜色选中回调 */
   onSelect: (e: ColorSelectEvent) => void = () => {
   };

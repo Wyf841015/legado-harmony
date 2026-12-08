@@ -1557,3 +1557,68 @@ chapter_cache/http_www.77shuku.info_novel_1359__4571c454fc16b4e0/  218 个文件
   当前按「全带」处理。
 - 同作品判定只做「书名归一 + 作者兼容」，不做 `（精校版）` 之类后缀剥离（`findByName` 也是精确匹配）；
   名字带后缀的书仍可能漏判冲突。
+
+---
+
+## 23. 详情页换源入口归并 + 失败可换源 + 深色/底栏设置生效（2026-12-08 下午）
+
+### 23.1 详情页去掉重复的「换源」（诉求 ①）
+
+`sourceRow()` 只保留「书源 + 来源名」，删掉行尾那个「换源」按钮：
+同一屏出现两个一模一样的入口，用户反而要犹豫点哪个。换源统一走按钮组里的那个。
+
+### 23.2 详情加载失败时直接给换源（诉求 ②）
+
+旧实现失败态复用 `LoadingView(ERROR)`，只有一个「重试」按钮 —— 而失败最常见的原因是
+**这个源挂了 / 换域名了 / 被墙**，重试必然还是同样的错。新增页内 `loadFailBlock()`：
+
+- 标题「详情加载失败」+ 主文案「当前源不可用，请换源试试」（本地书退化为「请稍后重试」）；
+- 底下小字保留 `vm.loadError` 原文（如 `获取详情失败：详情页请求失败（0）：[23000007]`）；
+- 两个按钮：主按钮「换源试试」（`canChangeSource()` 才出现）+ 次按钮「重试」。
+
+真机：把书架里《以神通之名》的 `bookUrl` 指向 `http://127.0.0.1:9/dead-book` 复现，
+页面即显示上述文案与两个按钮；验完已把该行 `origin`/`bookUrl` 还原。
+
+### 23.3 「强制深色」下顶栏与底栏不协调（诉求 ③）
+
+两个根因，都修了：
+
+| 根因 | 修法 |
+|---|---|
+| 应用深浅色只在自己内部解析，系统不知道 —— 系统条（状态栏/手势条）还停在浅色，页面已经全黑 | 新增 `theme/SystemChrome.ets`：把档位 0/1/2 翻成 `ApplicationContext.setColorMode(DARK/LIGHT/NOT_SET)` 并重刷系统条；`EntryAbility` 启动/回前台、主题页切档三处调用 |
+| `backgroundBlurStyle` 的 `colorMode` 写死 `SYSTEM`：系统浅色 + 应用深色时把底部胶囊糊成灰白，与顶栏材质不搭 | `BottomNav` 改成按色板明度取 `DARK/LIGHT`（`navColorMode()`），并把 `colors` 从 `@Prop` 改成 `@StorageLink(appColorScheme)` |
+
+顺带修掉同源的一批「换肤后个别控件不刷新」：`ui/` 下 10 个组件的 `colors` 从普通字段
+（只在创建时赋值一次）统一改成 `@Prop`（AppDialog / AppSlider / BottomSheet / ColorPicker /
+DropDownMenu / ListItem / LoadingView / NumberStepper / SearchBar / SegmentedControl）。
+
+另修：`CustomThemePage.aboutToAppear` 漏了 `setSystemDark/load/applyTheme`，导致「深色模式」
+从设置页搬过来后，重进页面控件显示「跟随系统」而页面是深色。切回「跟随系统」时延迟 200ms
+再读一次系统配置（`setColorMode(NOT_SET)` 异步生效，立刻读会读到刚被强制过的档）。
+
+### 23.4 主题里「显示/隐藏导航栏」「导航透明度」不起作用（诉求 ④）
+
+`MainTabsPage` 只在 `aboutToAppear` 读一次 preferences，而它是路由器栈底常驻页面 ——
+主题页改完开关，主框架收不到任何生命周期回调，只能杀进程才生效。
+
+- 主题页写 preferences 的同时写 `AppStorage`：`bottomNavVisible`(bool) / `bottomNavOpacity`(number)；
+- `MainTabsPage` 这两个字段改成 `@StorageLink`，`onPageShow()` 里再对齐一次 preferences
+  （备份恢复等外部改动也能跟上）。
+
+真机：主题页关掉「显示底部导航」→ 返回，底栏立即消失、内容铺到底；再打开立即回来；
+透明度从 75% 拖到 35%，返回后胶囊明显半透明（能透出下面内容）。
+
+### 23.5 测试与真机结论
+
+- `settings_viewmodel_test 321/0`、`theme_contrast_test 233/0`、`bookinfo 381/0`。
+- 真机（Pura 70 `4DT0224C18033421`）逐项验过 ①②③④；深色下状态栏=纯黑、图标浅色，
+  与底栏胶囊同色系；书源行只剩「书源 七七读书（能获取详情）」。
+
+### 23.6 仍未做
+
+- 隐藏底部导航后**没有任何切 Tab 的替代入口**（只靠返回键回不到别的 Tab）——
+  书架/发现页关掉导航会「卡」在当前页，只能去「我的 → 主题」再打开。后续要么给悬浮小把手，
+  要么把开关限制在「我的」页生效。
+- 主题页首屏第一行（深色模式）在深色下曾比其它标题暗一档。该行已改为页内自绘
+  （`onBackground` + Medium），现在肉眼与相邻标题一致；若后续再复现，优先怀疑
+  Navigation 标题栏材质的渐隐叠在首行上（未最终坐实）。

@@ -113,8 +113,13 @@ export struct BottomNav {
   @Prop current: MainTab = MainTab.SHELF;
   /** 点击回调；由页面决定是切路由还是就地切内容 */
   onSelect: (tab: MainTab) => void = (tab: MainTab): void => {};
-  /** 主题色板（页面传入，跟随换肤） */
-  @Prop colors: Md3ColorScheme = defaultColors();
+  /**
+   * 主题色板：**直接绑全局**（@StorageLink），不走父组件传参。
+   * 原因：主框架是路由器栈底常驻页面，用户在「主题」页切深浅色时它不会重建；
+   * 只靠 @Prop 依赖父组件重新执行才能刷新，实测会漏（换肤后底栏还停在浅色皮肤，
+   * 与已经变深的顶部/页面明显不搭）。直接绑 appColorScheme 就不存在时序问题。
+   */
+  @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = defaultColors();
   /**
    * 是否竖排贴左侧（大屏模式）。
    * 平板/折叠屏展开后底部通栏离拇指太远，按系统规范改成侧边竖排。
@@ -131,20 +136,31 @@ export struct BottomNav {
     return this.navInset > 0 ? Math.min(this.navInset, 8) : 6;
   }
 
-  /**
-   * 胶囊底色不透明度：深色主题必须接近不透明。
-   * 原因：backgroundBlurStyle 的 colorMode 跟随 SYSTEM，系统浅色 + 应用深色时
-   * 模糊层会糊出浅底；0.62 的深灰压不住，浅灰 onSurfaceVariant 落在中灰底上
-   * 对比度只有 ~2:1，菜单文字直接看不清。深色下提到 0.94 后模糊只占 6%，
-   * 文字对比度回到 ~7:1；浅色保留 0.62 的玻璃质感。
-   */
-  private navBackgroundAlpha(): number {
+  /** 胶囊底色的明度（0~1）：用来判断当前是深色还是浅色皮肤 */
+  private surfaceBrightness(): number {
     const c: number = this.colors.surfaceContainer;
     const r: number = (c >>> 16) & 0xFF;
     const g: number = (c >>> 8) & 0xFF;
     const b: number = c & 0xFF;
-    const brightness: number = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    return brightness < 0.3 ? 0.94 : 0.62;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  /**
+   * 胶囊底色不透明度：深色主题必须接近不透明。
+   * 原因：模糊层一旦按浅色糊底（系统浅色 + 应用深色），0.62 的深灰压不住，
+   * 浅灰 onSurfaceVariant 落在中灰底上对比度只有 ~2:1，菜单文字直接看不清。
+   * 深色下提到 0.94 后模糊只占 6%，文字对比度回到 ~7:1；浅色保留 0.62 的玻璃质感。
+   */
+  private navBackgroundAlpha(): number {
+    return this.surfaceBrightness() < 0.3 ? 0.94 : 0.62;
+  }
+
+  /**
+   * 模糊层的颜色模式：跟**应用**深浅，不再用 SYSTEM。
+   * 强制深色 + 系统浅色时，SYSTEM 会把胶囊糊成灰白，与同样悬浮的顶栏材质明显不搭。
+   */
+  private navColorMode(): ThemeColorMode {
+    return this.surfaceBrightness() < 0.3 ? ThemeColorMode.DARK : ThemeColorMode.LIGHT;
   }
 
   build() {
@@ -178,7 +194,7 @@ export struct BottomNav {
     //   换用 backgroundBlurStyle：通用属性，任何位置都生效，才是这块能看得见的玻璃。
     .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, {
       // 跟随主题深浅：浅色糊白、深色糊黑，避免毛玻璃把文字压灰
-      colorMode: ThemeColorMode.SYSTEM,
+      colorMode: this.navColorMode(),
       scale: 1.0
     })
     .margin(this.vertical
