@@ -336,6 +336,23 @@ export class LocalBookLoader {
     return result;
   }
 
+  /**
+   * 页面缓存自愈：PDF 的页图丢了（清过缓存 / 旧版本遗留）就按源文件重建。
+   *
+   * 为什么不用改库：渲染输出目录是 `pdf-render/<md5(源文件路径)>`，文件名固定
+   * `pageN.png`，重建会覆盖到**同一批路径**上，DB 里的 resourceUrl 依然有效。
+   * 返回重建出的页数（0 = 不支持或失败）。
+   */
+  static async rebuildPdfPages(pdfPath: string): Promise<number> {
+    if (pdfPath.length === 0 || !PdfRenderService.isSupported()) {
+      return 0;
+    }
+    const options: PdfRenderOptions = PdfRenderService.defaultOptions(pdfPath);
+    options.maxPages = PDF_RENDER_MAX_PAGES;
+    const rendered: PdfRenderResult = await PdfRenderService.renderAll(pdfPath, options);
+    return rendered.paths.length;
+  }
+
   /** 渲染出的每页图片 → 一章（PDF 按页翻，与漫画页的「一章一组图」口径一致） */
   private static toPageChapters(paths: string[], bookUrl: string): BookChapter[] {
     const chapters: BookChapter[] = [];

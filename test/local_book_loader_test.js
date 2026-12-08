@@ -134,6 +134,11 @@ const STUBS = {
   '@kit.ArkData': { relationalStore: {} },
   '@kit.NetworkKit': { http: { createHttp: () => ({ request: async () => ({ responseCode: 200, result: new ArrayBuffer(0) }), destroy() {} }) } },
   '@kit.BasicServicesKit': { BusinessError: class BusinessError extends Error {} },
+  // CbzParser 用 `import fs from '@ohos.file.fs'`（default 导出），与 @kit.CoreFileKit 同一套实现
+  '@ohos.file.fs': Object.assign({}, fileIoReal, { default: fileIoReal }),
+  // PdfRenderService 只在方法体里用这两者，导入期不执行，给空对象即可
+  '@kit.PDFKit': { pdfService: {} },
+  '@kit.ImageKit': { image: {} },
 };
 
 /* ═══════════ 3. 断言框架 ═══════════ */
