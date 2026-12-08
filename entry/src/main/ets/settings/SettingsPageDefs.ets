@@ -210,6 +210,7 @@ export const SETTINGS_BUBBLE_GROUPS: SettingGroup[] = [
 export const SETTINGS_COVER_GROUPS: SettingGroup[] = [
   new SettingGroup('封面来源', [
     sw('setting.cover.preferCustom', '优先自定义封面', '有自定义封面时不使用书源封面', true),
+    sw('setting.cover.autoFillDouban', '从豆瓣等补全封面', '关闭后不再自动从豆瓣/Bangumi 等来源补全缺失封面', true),
     sw('setting.cover.cacheRemote', '缓存远程封面', '把封面下载到本地，省流量', true),
     txt('setting.cover.quality', '封面清晰度', 'low / medium / high', 'medium', 'medium'),
   ]),

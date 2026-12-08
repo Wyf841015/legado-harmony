@@ -81,7 +81,7 @@ import { StringUtils } from '../utils/StringUtils';
 import { FileUtils } from '../utils/FileUtils';
 import { ChapterMatch } from '../utils/ChapterMatch';
 import { ChapterCache } from '../service/ChapterCache';
-import { SettingsBridge, KEY_COVER_CACHE_REMOTE, KEY_COVER_QUALITY } from '../utils/SettingsBridge';
+import { SettingsBridge, KEY_COVER_AUTO_FILL_DOUBAN, KEY_COVER_CACHE_REMOTE, KEY_COVER_QUALITY } from '../utils/SettingsBridge';
 
 /* ═══════════════════════ 常量（阈值集中在这里，便于调参与测试） ═══════════════════════ */
 
@@ -2994,7 +2994,10 @@ export class BookInfoViewModel {
       this.doubanMeta = meta;
       // 豆瓣兜底封面：封面为空 / 自动生成的占位图时回填（详情页显示 + 书架都受益）。
       // 已换成本地副本的书不再重下（否则每次进详情都白下一张图）。
-      if (meta !== null && (await this.coverNeedsNetwork())) {
+      // 「更多 → 封面 → 从豆瓣等补全封面」关掉后只跳过自动回填，评分/简介等资料照常显示；
+      // 用户手动点刷新仍走 refreshCoverFromNetwork()，不受本开关影响。
+      if (meta !== null && SettingsBridge.bool(KEY_COVER_AUTO_FILL_DOUBAN, true) &&
+        (await this.coverNeedsNetwork())) {
         await this.applyNetworkCover(meta.cover);
       }
     } catch (e) {

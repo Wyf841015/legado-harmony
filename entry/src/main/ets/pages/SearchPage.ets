@@ -45,6 +45,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BookCoverView } from '../ui/BookCoverView';
 import { fetchBookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { fetchMangaMeta } from '../core/bookmeta/MangaMetaChain';
+import { SettingsBridge, KEY_COVER_AUTO_FILL_DOUBAN } from '../utils/SettingsBridge';
 import { BookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { BOOK_TYPE_IMAGE } from '../core/Book';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
@@ -398,18 +399,22 @@ struct SearchPage {
     if (targets.length === 0) {
       return;
     }
-    for (let i = 0; i < targets.length; i++) {
-      // 漫画补封面：Bangumi → 当当 → 豆瓣（豆瓣漫画条目少，放最后）
-      const isManga: boolean = (targets[i].bookType & BOOK_TYPE_IMAGE) > 0;
-      let meta: BookMeta | null = null;
-      if (isManga) {
-        meta = await fetchMangaMeta(targets[i].name, true);
-      }
-      if (meta === null) {
-        meta = await fetchBookMeta(targets[i].name);
-      }
-      if (meta !== null && meta.cover.length > 0) {
-        targets[i].coverUrl = meta.cover;
+    // 「更多 → 封面 → 从豆瓣等补全封面」：关掉后搜索结果不再自动补封面。
+    // 注意这里不能 return —— 后面 syncResults() 负责把结果显示出来。
+    if (SettingsBridge.bool(KEY_COVER_AUTO_FILL_DOUBAN, true)) {
+      for (let i = 0; i < targets.length; i++) {
+        // 漫画补封面：Bangumi → 当当 → 豆瓣（豆瓣漫画条目少，放最后）
+        const isManga: boolean = (targets[i].bookType & BOOK_TYPE_IMAGE) > 0;
+        let meta: BookMeta | null = null;
+        if (isManga) {
+          meta = await fetchMangaMeta(targets[i].name, true);
+        }
+        if (meta === null) {
+          meta = await fetchBookMeta(targets[i].name);
+        }
+        if (meta !== null && meta.cover.length > 0) {
+          targets[i].coverUrl = meta.cover;
+        }
       }
     }
     this.syncResults();
