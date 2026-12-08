@@ -762,9 +762,11 @@ export struct HomePage {
   @Builder
   statCard($$: StatCardParams) {
     Row() {
-      HIcon({ name: $$.glyph, iconSize: 20, color: this.colors.primary })
-        .width(28)
-        .margin({ right: 8 })
+      Stack() {
+        HIcon({ name: $$.glyph, iconSize: 20, color: this.colors.primary })
+      }
+      .width(28)
+      .margin({ right: 8 })
       Column() {
         Text($$.label)
           .fontSize(HMOS_FONT_CAPTION_L)

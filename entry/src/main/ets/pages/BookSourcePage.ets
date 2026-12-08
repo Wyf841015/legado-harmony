@@ -1398,14 +1398,16 @@ struct BookSourcePage {
         // 与行本体的 400ms 长按进多选互不干扰。
         if (this.canDragRows()) {
           Column() {
-            HIcon({ name: 'line_3_horizontal', iconSize: 18, color: this.secondaryTextColor() })
-              .width(24)
-              .height(ROW_MIN_HEIGHT - 16)
-              .draggable(true)
-              .onDragStart((): DragItemInfo => {
-                this.dragSourceUrl = row.bookSourceUrl;
-                return {};
-              })
+            Stack() {
+              HIcon({ name: 'line_3_horizontal', iconSize: 18, color: this.secondaryTextColor() })
+            }
+            .width(24)
+            .height(ROW_MIN_HEIGHT - 16)
+            .draggable(true)
+            .onDragStart((): DragItemInfo => {
+              this.dragSourceUrl = row.bookSourceUrl;
+              return {};
+            })
           }
           .justifyContent(FlexAlign.Center)
         }

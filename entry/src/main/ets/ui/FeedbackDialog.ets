@@ -177,8 +177,11 @@ export struct FeedbackDialog {
   @Builder
   channelRow(id: number, icon: string, title: string, desc: string, action: string) {
     Row({ space: 12 }) {
-      HIcon({ name: icon, iconSize: 20, color: this.colors.primary })
-        .width(24)
+      Stack() {
+        HIcon({ name: icon, iconSize: 20, color: this.colors.primary })
+      }
+      .width(24)
+      .height(24)
       Column({ space: 2 }) {
         Text(title)
           .fontSize(HMOS_FONT_BODY_L)

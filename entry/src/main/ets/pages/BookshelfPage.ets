@@ -1350,12 +1350,14 @@ export struct BookshelfPage {
             .borderRadius(MD3_RADIUS_MEDIUM)
             .opacity(cell.isSelected ? 1 : 0)
           if (cell.isSelected) {
-            HIcon({ name: 'check', iconSize: 20, color: this.colors.onPrimary })
-              .width(24)
-              .height(24)
-              .backgroundColor(this.colors.primary)
-              .borderRadius(HMOS_RADIUS_CARD)
-              .position({ x: 6, y: 6 })
+            Stack() {
+              HIcon({ name: 'check', iconSize: 20, color: this.colors.onPrimary })
+            }
+            .width(24)
+            .height(24)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(HMOS_RADIUS_CARD)
+            .position({ x: 6, y: 6 })
           }
         }
       }

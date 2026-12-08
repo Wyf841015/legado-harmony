@@ -2086,15 +2086,17 @@ export struct ReadAloudPage {
         .layoutWeight(1)
         .maxLines(4)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      HIcon({ name: 'close', iconSize: 20, color: this.colors.onErrorContainer })
-        .width(32)
-        .height(32)
-        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .accessibilityDescription('关闭')
-        .onClick((): void => {
-          this.errorText = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      Stack() {
+        HIcon({ name: 'close', iconSize: 20, color: this.colors.onErrorContainer })
+      }
+      .width(32)
+      .height(32)
+      .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .accessibilityDescription('关闭')
+      .onClick((): void => {
+        this.errorText = '';
+      })
+      .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding(10)
