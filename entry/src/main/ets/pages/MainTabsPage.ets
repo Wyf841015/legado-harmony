@@ -28,6 +28,15 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
+/**
+ * 返回键代转（Tab 内页面是 @Component，框架不调它们的 onBackPress）。
+ *   BACK_GUARD_KEY   = 1 表示当前 Tab 页有自绘浮层开着
+ *   BACK_REQUEST_KEY = 自增计数器，每吃一次返回键 +1
+ * 两个键与 MyPage 共用，改名字要两边一起改。
+ */
+const BACK_GUARD_KEY: string = 'dcb:backGuard';
+const BACK_REQUEST_KEY: string = 'dcb:backRequest';
+
 function defaultColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
@@ -548,6 +557,15 @@ export struct MainTabsPage {
   onBackPress(): boolean {
     if (this.navPeek) {
       this.setNavPeek(false);
+      return true;
+    }
+    // 子页自绘浮层代转：Tab 里的页面是 @Component，框架**不会**调用它们的 onBackPress。
+    // 真机实测：反馈/赞助浮层开着时按返回键，应用直接退到桌面（浮层还留在屏幕上）。
+    // 页面自己把「有浮层开着」写进 dcb:backGuard，这里看到就吃一次返回键、
+    // 并自增 dcb:backRequest，由页面 @Watch 收到后关掉最上层浮层。
+    if (AppStorage.get<number>(BACK_GUARD_KEY) === 1) {
+      const cur: number | undefined = AppStorage.get<number>(BACK_REQUEST_KEY);
+      AppStorage.setOrCreate(BACK_REQUEST_KEY, (cur === undefined ? 0 : cur) + 1);
       return true;
     }
     return false;

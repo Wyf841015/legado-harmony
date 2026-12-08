@@ -33,3 +33,6 @@ com_hermes_legado.zip
 
 # WorkBuddy 本地会话/记忆数据，不入库
 .workbuddy/
+
+# 真机验证截图（本地临时产物）
+shots/

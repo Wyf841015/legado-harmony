@@ -28,10 +28,13 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_T
   HMOS_RADIUS_CARD, HMOS_SCRIM_BASE, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { FeedbackDialog } from '../ui/FeedbackDialog';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 「我的」页内部的伪路由：菜单项是图标+文字，但赞助要弹浮层而不是跳页 */
 const ROUTE_SPONSOR: string = 'SPONSOR';
+/** 反馈同样是浮层（不是独立页）：不打断当前浏览上下文，关掉就回来 */
+const ROUTE_FEEDBACK: string = 'FEEDBACK';
 
 /** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
 function resolveColors(): Md3ColorScheme {
@@ -86,8 +89,18 @@ export struct MyPage {
    * 于是点了完全没反应 —— 用户实测报的就是这个。
    */
   @State private sponsorVisible: boolean = false;
-  /** 选中的渠道：'' = 还在二选一，'wechat' / 'alipay' = 显示对应二维码 */
+  /** 选中的渠道：'wechat' / 'alipay'（打开时默认支付宝，用上面的分段 Tab 切换） */
   @State private sponsorQr: string = '';
+  /** 反馈浮层是否可见 */
+  @State private feedbackVisible: boolean = false;
+
+  /* ── 返回键：本页是 @Component，拿不到 onBackPress，改由 MainTabsPage 代转 ──
+   *
+   * backGuard  = 1 表示本页有浮层开着（MainTabsPage 据此决定要不要吃掉返回键）
+   * backRequest = 自增计数器，MainTabsPage 每吃一次返回键就 +1，本页收到就关最上层
+   */
+  @StorageLink('dcb:backGuard') private backGuard: number = 0;
+  @StorageLink('dcb:backRequest') @Watch('onBackRequest') private backRequest: number = 0;
 
   /* ── 数据刷新：Tab 内页面拿不到 onPageShow 生命周期，靠数据总线驱动 ──
    *
@@ -201,15 +214,63 @@ export struct MyPage {
 
   /* ── 赞助（菜单项 → 浮层选渠道 → 点二维码放大） ── */
 
-  /** 打开赞助浮层；channel 传 '' 表示先让用户二选一 */
+  /** 打开赞助浮层；channel 省略时默认支付宝（弹窗内可随时切换渠道） */
   private openSponsor(channel: string): void {
     this.sponsorVisible = true;
-    this.sponsorQr = channel;
+    this.sponsorQr = channel.length > 0 ? channel : 'alipay';
+    this.syncBackGuard();
   }
 
   private closeSponsor(): void {
     this.sponsorVisible = false;
     this.sponsorQr = '';
+    this.syncBackGuard();
+  }
+
+  /**
+   * 把「本页有浮层打开」告诉 MainTabsPage。
+   *
+   * ⚠ 为什么需要这套广播：本页是 `@Component`（冻结在 MainTabsPage 的 TabContent 里），
+   * **框架不会调用它的 onBackPress** —— 那是 @Entry 页面才有的钩子。真机实测：
+   * 反馈浮层开着时按返回键，应用直接退到桌面（浮层还在屏幕上）。
+   * 所以返回键由 MainTabsPage 统一接收，它看到 backGuard>0 就发一次 backRequest，
+   * 本页 @Watch 收到后关掉最上层浮层。退出确认 / 赞助 / 反馈三个浮层共用这一套。
+   */
+  private syncBackGuard(): void {
+    const open: boolean = this.showExitConfirm || this.sponsorVisible || this.feedbackVisible;
+    this.backGuard = open ? 1 : 0;
+  }
+
+  /** 收到「返回键请求」：关掉最上层浮层（一次只关一层） */
+  private onBackRequest(): void {
+    if (this.showExitConfirm) {
+      this.showExitConfirm = false;
+    } else if (this.sponsorVisible) {
+      this.closeSponsor();
+      return;
+    } else if (this.feedbackVisible) {
+      this.feedbackVisible = false;
+    } else {
+      return;
+    }
+    this.syncBackGuard();
+  }
+
+  /** 打开反馈浮层（集中一处，顺带同步返回键守卫） */
+  private openFeedback(): void {
+    this.feedbackVisible = true;
+    this.syncBackGuard();
+  }
+
+  private closeFeedback(): void {
+    this.feedbackVisible = false;
+    this.syncBackGuard();
+  }
+
+  /** 打开退出确认 */
+  private openExitConfirm(): void {
+    this.showExitConfirm = true;
+    this.syncBackGuard();
   }
 
   private sponsorName(channel: string): string {
@@ -249,25 +310,21 @@ export struct MyPage {
       this.mk('缓存管理', '', 'storage', 'pages/CacheManagePage', true, true),
       this.mk('文件管理', '', 'folder', 'pages/FileManagePage', true, true),
       this.mk('更多', '工具与调试入口', 'settings', 'pages/MorePage', true, true),
-      this.mk('赞助作者', '请作者喝杯咖啡', 'star', ROUTE_SPONSOR, false, false),
+      this.mk('赞助作者', '请作者喝杯咖啡', 'star', ROUTE_SPONSOR, false, true),
+      this.mk('反馈与建议', '问题反馈 • 环境信息 • 导出日志', 'info', ROUTE_FEEDBACK, false, false),
       this.mk('关于', '', 'info', 'pages/AboutPage', true, true),
       this.mk('退出', '', 'close', 'EXIT', false, false),
     ];
   }
 
   /**
-   * 返回键：逐层关闭自绘弹窗，都关完了才交还系统。
-   *
-   * 自绘 Overlay 不进系统弹窗栈，不拦截的话按返回会直接退出当前页，
-   * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
+   * 返回键：**本函数在 @Component 里不会被框架调用**，真正的入口是
+   * MainTabsPage.onBackPress → dcb:backRequest → onBackRequest()。
+   * 保留它只是为了「页面被当作独立页打开时」也能正确逐层关闭（行为与 onBackRequest 一致）。
    */
   onBackPress(): boolean {
-    if (this.showExitConfirm) {
-      this.showExitConfirm = false;
-      return true;
-    }
-    if (this.sponsorVisible) {
-      this.sponsorVisible = false;
+    if (this.showExitConfirm || this.sponsorVisible || this.feedbackVisible) {
+      this.onBackRequest();
       return true;
     }
     return false;
@@ -387,9 +444,19 @@ export struct MyPage {
         this.exitConfirmOverlay()
       }
 
-      // 赞助浮层：未选渠道时先出「微信 / 支付宝」二选一；选了就出对应二维码
+      // 赞助浮层：渠道用分段 Tab 直接切换，进窗即显示二维码（不再先二选一）
       if (this.sponsorVisible) {
         this.sponsorOverlay()
+      }
+
+      // 反馈浮层（渠道复制 / 环境信息 / 导出日志）
+      if (this.feedbackVisible) {
+        FeedbackDialog({
+          colors: this.colors,
+          onClose: (): void => {
+            this.closeFeedback();
+          }
+        })
       }
     }
     .width('100%')
@@ -438,9 +505,11 @@ export struct MyPage {
           colors: this.colors,
           onItemClick: (): void => {
             if (it.route === 'EXIT') {
-              this.showExitConfirm = true;
+              this.openExitConfirm();
             } else if (it.route === ROUTE_SPONSOR) {
               this.openSponsor('');
+            } else if (it.route === ROUTE_FEEDBACK) {
+              this.openFeedback();
             } else if (it.route.length > 0) {
               this.go(it.route);
             } else {
@@ -456,7 +525,17 @@ export struct MyPage {
     .clip(true)
   }
 
-  /** 退出二次确认（破坏性操作：明确后果 + 取消/确认） */
+  /**
+   * 赞助浮层（2026-12-08 重做，参考 tvbox-harmony 的赞助分区）。
+   *
+   * 与旧版的差异：
+   *   · 旧版进来是「微信 / 支付宝」二选一按钮，选完才出二维码，想换渠道还得点
+   *     「换一个渠道」退回上一步 —— 两次点击才看到另一张码，像个向导。
+   *     现在改成**分段 Tab**：一张卡片里直接切换，二维码就地换。
+   *   · 二维码恒放**白底容器**（#FFFFFF）：扫码器依赖白底黑码，深色主题下如果
+   *     直接铺在 surface 上，边缘模块会被暗色吃掉，识别率明显下降（tvbox 实测结论）。
+   *   · 底部说明写清「长按图片可保存」，比「扫码赞助」更有可操作性。
+   */
   @Builder
   sponsorOverlay() {
     // 遮罩与卡片是 Stack 里的**兄弟节点**，点卡片不会串到遮罩的 onClick 上。
@@ -483,81 +562,48 @@ export struct MyPage {
           .margin({ top: 6 })
           .textAlign(TextAlign.Center)
 
-        if (this.sponsorQr.length === 0) {
-          // 还没选渠道：二选一
-          Row({ space: 12 }) {
-            Text('微信')
-              .fontSize(HMOS_FONT_BODY_L)
-              .fontColor(this.colors.onPrimary)
-              .textAlign(TextAlign.Center)
-              .layoutWeight(1)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(this.colors.primary)
-              .onClick((): void => {
-                this.openSponsor('wechat');
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('支付宝')
-              .fontSize(HMOS_FONT_BODY_L)
-              .fontColor(this.colors.primary)
-              .textAlign(TextAlign.Center)
-              .layoutWeight(1)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .border({ width: 1, color: this.colors.primary })
-              .onClick((): void => {
-                this.openSponsor('alipay');
-              })
-              .hoverEffect(HoverEffect.Highlight)
-          }
-          .width('100%')
-          .margin({ top: 20 })
-        } else {
-          // 已选渠道：显示二维码
-          Image(this.sponsorImage(this.sponsorQr))
-            .width(220)
-            .interpolation(ImageInterpolation.High)
-            .borderRadius(HMOS_RADIUS_CARD)
-            .margin({ top: 16 })
-          Text(`${this.sponsorName(this.sponsorQr)}扫码赞助`)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .margin({ top: 10 })
-          Text('长按二维码识别，或截图后用对应 App 扫码')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .margin({ top: 4 })
-        }
-
-        Row() {
-          if (this.sponsorQr.length > 0) {
-            Text('换一个渠道')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.primary)
-              .textAlign(TextAlign.Center)
-              .layoutWeight(1)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .onClick((): void => {
-                this.sponsorQr = '';
-              })
-              .hoverEffect(HoverEffect.Highlight)
-          }
-          Text('关闭')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .textAlign(TextAlign.Center)
-            .layoutWeight(1)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .onClick((): void => {
-              this.closeSponsor();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+        // 渠道分段：点一下就换码，不再退回「二选一」
+        Row({ space: 8 }) {
+          this.sponsorTab('支付宝', 'alipay')
+          this.sponsorTab('微信', 'wechat')
         }
         .width('100%')
+        .margin({ top: 16 })
+
+        // 二维码底恒为白：扫码器依赖白底黑码，深色模式下也不能改成深底
+        Column() {
+          Image(this.sponsorImage(this.sponsorQr))
+            .width(200)
+            .interpolation(ImageInterpolation.High)
+            .objectFit(ImageFit.Contain)
+        }
+        .width('100%')
+        .padding(10)
+        .backgroundColor('#FFFFFF')
+        .borderRadius(HMOS_RADIUS_CARD)
         .margin({ top: 12 })
+
+        Text(`${this.sponsorName(this.sponsorQr)}扫一扫 · 长按图片可保存`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ top: 10 })
+
+        Text('关闭')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.onSurfaceVariant)
+          .textAlign(TextAlign.Center)
+          .width('100%')
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.colors.surfaceContainerLow)
+          .margin({ top: 14 })
+          .onClick((): void => {
+            this.closeSponsor();
+          })
+          .hoverEffect(HoverEffect.Highlight)
       }
       .width('86%')
+      .constraintSize({ maxWidth: 420 })
       .padding(HMOS_GAP_CARD)
       .borderRadius(HMOS_RADIUS_CARD)
       .backgroundColor(this.colors.surface)
@@ -565,6 +611,31 @@ export struct MyPage {
     }
     .width('100%')
     .height('100%')
+  }
+
+  /**
+   * 赞助渠道分段按钮。
+   *
+   * ⚠ @Builder 不能收函数参数（CONVENTIONS §0），所以用 channel 字符串判断选中态 ——
+   * 字符串是值参数，父级重建时会跟着更新，和 ReaderPage 用序号分派是同一个道理。
+   */
+  @Builder
+  sponsorTab(label: string, channel: string) {
+    Text(label)
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.sponsorQr === channel ? this.colors.onPrimary : this.colors.primary)
+      .textAlign(TextAlign.Center)
+      .layoutWeight(1)
+      .height(38)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .backgroundColor(this.sponsorQr === channel
+        ? this.colors.primary
+        : Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+      .onClick((): void => {
+        this.sponsorQr = channel;
+      })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -591,6 +662,7 @@ export struct MyPage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showExitConfirm = false;
+              this.syncBackGuard();
             })
             .hoverEffect(HoverEffect.Highlight)
           Text('退出')
@@ -620,6 +692,7 @@ export struct MyPage {
     .backgroundColor($r('app.color.scrim'))
     .onClick((): void => {
       this.showExitConfirm = false;
+      this.syncBackGuard();
     })
   }
 }

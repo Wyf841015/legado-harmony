@@ -20,6 +20,10 @@
  * 未覆盖（如实标注）：双指缩放拖拽、长按保存到相册。
  */
 import { router, window } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
+import { systemShare } from '@kit.ShareKit';
+import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { AppPrefs } from '../utils/AppPrefs';
 import { SettingsBridge, KEY_MANGA_RIGHT_TO_LEFT, KEY_MANGA_CROP_BORDERS,
   KEY_MANGA_DOUBLE_PAGE } from '../utils/SettingsBridge';
@@ -51,6 +55,9 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
+import { BookmarkDao } from '../data/dao/BookmarkDao';
+import { Bookmark } from '../core/Bookmark';
 
 /**
  * Image.onComplete 的回调参数（SDK 里是内联匿名类型，ArkTS 严格模式必须显式声明）。
@@ -77,6 +84,23 @@ interface ImageLoadEvent {
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
+/**
+ * 底栏工具序号。
+ *
+ * ⚠ 与文字阅读页（ReaderPage 的 TOOL_*）是两套表，不要混用：漫画没有正文，
+ * 「搜索正文 / 字号 / 朗读」在这里没有意义，所以只保留通用的那几项。
+ * 序号**不代表显示顺序**，显示顺序由 build() 里 mangaTool(...) 的调用顺序决定。
+ */
+const MTOOL_BACK: number = 0;
+const MTOOL_TOC: number = 1;
+const MTOOL_BOOKMARK: number = 2;
+const MTOOL_SHARE: number = 3;
+const MTOOL_SETTINGS: number = 4;
+const MTOOL_MORE: number = 5;
+
+/** 「更多」弹层基础高度（vp）：4 个选项 + 标题刚好够，不用再上拉 */
+const MORE_SHEET_HEIGHT: number = 340;
+
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
@@ -86,6 +110,14 @@ class MangaParams {
   bookUrl: string = '';
   chapterIndex: number = 0;
   chapterTitle: string = '';
+  /**
+   * 书签/阅读记录带过来的「章内位置」。
+   *
+   * 漫画里这个值是**页序号**（与 books.durChapterPos 同一口径），不是字符偏移 ——
+   * BookmarkPage 跳转时一律传 chapterPos，文字书当字符位置、图片书当页号。
+   * 少了它，漫画书签点进去只能落到章首，书签等于没用。
+   */
+  chapterPos: number = 0;
 }
 
 /**
@@ -167,6 +199,13 @@ struct MangaReaderPage {
   @State private bookUrl: string = '';
   @State private chapterIndex: number = 0;
   @State private chapterTitle: string = '';
+  /** 书名 / 作者：书签按「书名+作者」关联、分享要带书名，都要在进页时查一次 books 表 */
+  @State private bookName: string = '';
+  @State private bookAuthor: string = '';
+  /** 「更多」底部弹层 */
+  @State private moreVisible: boolean = false;
+  /** 书签正在写入（防连点写两条同毫秒书签） */
+  private bookmarkBusy: boolean = false;
   @State private pages: MangaPage[] = [];
   /**
    * 列表真正的数据源（懒加载）。`pages` 只用来做长度/判空等状态判断，
@@ -269,6 +308,10 @@ struct MangaReaderPage {
       this.bookUrl = params.bookUrl !== undefined ? params.bookUrl : '';
       this.chapterIndex = params.chapterIndex !== undefined ? params.chapterIndex : 0;
       this.chapterTitle = params.chapterTitle !== undefined ? params.chapterTitle : '';
+      // 书签/阅读记录带过来的页位（见 MangaParams.chapterPos 注释）
+      if (params.chapterPos !== undefined && params.chapterPos > 0) {
+        this.resumePage = params.chapterPos;
+      }
     }
     if (this.bookUrl.length === 0) {
       this.loadError = '缺少 bookUrl 参数';
@@ -283,9 +326,13 @@ struct MangaReaderPage {
       this.chapterDao = new BookChapterDao(store);
       this.bookDao = new BookDao(store);
       this.sourceDao = new BookSourceDao(store);
-      if (!fromParam) {
-        const book: Book | null = await this.bookDao.getBook(this.bookUrl);
-        if (book !== null) {
+      // 书名/作者：书签与分享都要用。原来这里只在「没有参数」时才查书，
+      // 于是从目录进漫画时书名为空，书签会存成空书名（书签页按书名+作者查，等于丢了）。
+      const book: Book | null = await this.bookDao.getBook(this.bookUrl);
+      if (book !== null) {
+        this.bookName = book.name;
+        this.bookAuthor = book.author;
+        if (!fromParam) {
           if (book.durChapterIndex > 0) {
             this.chapterIndex = book.durChapterIndex;
           }
@@ -853,6 +900,173 @@ struct MangaReaderPage {
     });
   }
 
+  /* ══════════════════════════════════════════════════════════════
+     底栏工具（目录 / 书签 / 分享 / 设置 / 更多）
+
+     —— 与文字阅读页（ReaderPage 的 TOOL_* 那一组）对齐：文字书能做的
+     「看目录、加书签、分享这一章」在漫画 / PDF 下同样应该能做。
+     原来底栏只有「上一章 / 下一章」，读者要换章只能从头翻目录、想分享只能
+     退回书架去找书，PDF 甚至完全没法跳页 —— 这里补齐同一组入口。
+     ══════════════════════════════════════════════════════════════ */
+
+  /** 退出阅读（先落盘进度，再返回） */
+  private leaveReader(): void {
+    this.saveProgress(true);
+    router.back();
+  }
+
+  /** 目录：跳 TocPage（目录页点章节会按书籍类型分发回本页） */
+  private openToc(): void {
+    if (this.bookUrl.length === 0) {
+      ToastHelper.short('书籍信息还没加载好，稍后再试');
+      return;
+    }
+    router.pushUrl({
+      url: 'pages/TocPage',
+      params: { bookUrl: this.bookUrl, chapterIndex: this.chapterIndex }
+    }).catch((e: Error) => {
+      ToastHelper.short(`打开目录失败：${e.message}`);
+    });
+  }
+
+  /**
+   * 加书签。
+   *
+   * `chapterPos` 存**页序号**（当前屏顶部那一页），与 books.durChapterPos 同口径；
+   * 书签页跳转时原样回传，本页在 aboutToAppear 里读 MangaParams.chapterPos 恢复页位。
+   * 书名/作者为空时（books 表里没有这条记录）明确拒绝，不写脏数据。
+   */
+  private async addBookmarkHere(): Promise<void> {
+    if (this.bookUrl.length === 0 || this.bookName.length === 0) {
+      ToastHelper.short('书籍信息还没加载好，稍后再试');
+      return;
+    }
+    if (this.bookmarkBusy) {
+      return;
+    }
+    this.bookmarkBusy = true;
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const dao: BookmarkDao = new BookmarkDao(store);
+      const mark: Bookmark = new Bookmark();
+      mark.time = Date.now();
+      mark.bookName = this.bookName;
+      mark.bookAuthor = this.bookAuthor;
+      mark.bookUrl = this.bookUrl;
+      mark.chapterIndex = this.chapterIndex;
+      mark.chapterPos = this.visibleStart;
+      mark.chapterName = this.chapterTitle;
+      // 摘录用「第 N 页」：漫画没有正文，写一段图片地址在书签列表里毫无意义
+      mark.bookText = `第 ${this.visibleStart + 1} 页`;
+      mark.content = '';
+      await dao.insert(mark);
+      ToastHelper.short(`已加书签：${this.chapterTitle} 第 ${this.visibleStart + 1} 页`);
+    } catch (raw) {
+      const err = raw as Error;
+      ToastHelper.short(`加书签失败：${err.message}`);
+    } finally {
+      this.bookmarkBusy = false;
+    }
+  }
+
+  /**
+   * 分享当前章节：交给系统分享面板（Share Kit），与文字阅读页同一套做法。
+   * 本地书（PDF/EPUB）没有 url，就只分享「书名 · 章节名」，同样能发出去。
+   */
+  private shareChapter(): void {
+    const head: string = [this.bookName, this.chapterTitle]
+      .filter((s: string): boolean => s.length > 0).join(' · ');
+    if (head.length === 0) {
+      ToastHelper.short('当前章节没有可分享的内容');
+      return;
+    }
+    const payload: string = this.bookUrl.length > 0 ? `${head}\n${this.bookUrl}` : head;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const data: systemShare.SharedData = new systemShare.SharedData({
+      utd: utd.UniformDataType.TEXT,
+      content: payload,
+      title: head,
+      description: '来自「阅读」的章节分享'
+    });
+    const controller: systemShare.ShareController = new systemShare.ShareController(data);
+    controller.show(ctx, { previewMode: systemShare.SharePreviewMode.DETAIL })
+      .catch((e: BusinessError): void => {
+        console.error('[MangaReader] 调起分享面板失败: ' + `${e.code} ${e.message}`);
+        ToastHelper.short('没有可用的分享应用，已改为复制');
+        this.copyChapterLink(head, payload);
+      });
+  }
+
+  /** 分享面板不可用时的降级：复制到剪贴板 */
+  private copyChapterLink(head: string, payload: string): void {
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload))
+      .then((): void => {
+        ToastHelper.short('章节信息已复制');
+      })
+      .catch((raw: ESObject): void => {
+        console.error('[MangaReader] 复制失败: ' + `${raw}`);
+        ToastHelper.short('复制失败');
+      });
+  }
+
+  /** 漫画阅读设置（翻页方向 / 裁边 / 预加载 / 画质） */
+  private openMangaSettings(): void {
+    router.pushUrl({ url: 'pages/SettingsMangaPage' }).catch((e: Error) => {
+      ToastHelper.short(`打开设置失败：${e.message}`);
+    });
+  }
+
+  /** 「更多」弹层的选项表 */
+  private moreItems(): SheetActionItem[] {
+    const items: SheetActionItem[] = [];
+    items.push({ id: 'reload', title: '重新解析本章', description: '图片没加载出来、或书源换过时用' });
+    items.push({ id: 'bookinfo', title: '书籍详情', description: this.bookName.length > 0 ? this.bookName : '章节与书源信息' });
+    items.push({ id: 'bookmarks', title: '全部书签', description: '查看这本书以及其它书签' });
+    items.push({ id: 'clear', title: '清理本章图片缓存', description: this.cacheText(), destructive: true });
+    return items;
+  }
+
+  private onMoreAction(id: string): void {
+    this.moreVisible = false;
+    if (id === 'reload') {
+      this.load().catch((e: Error) => {
+        ToastHelper.short(`重新解析失败：${e.message}`);
+      });
+    } else if (id === 'bookinfo') {
+      if (this.bookUrl.length === 0) {
+        return;
+      }
+      router.pushUrl({ url: 'pages/BookInfoPage', params: { bookUrl: this.bookUrl } })
+        .catch((e: Error) => {
+          ToastHelper.short(`打开详情失败：${e.message}`);
+        });
+    } else if (id === 'bookmarks') {
+      router.pushUrl({ url: 'pages/BookmarkPage' }).catch((e: Error) => {
+        ToastHelper.short(`打开书签失败：${e.message}`);
+      });
+    } else if (id === 'clear') {
+      this.clearChapterCache().catch((e: Error) => {
+        ToastHelper.short(`清理失败：${e.message}`);
+      });
+    }
+  }
+
+  /**
+   * 清掉本章已下载的图片，然后重新加载（重新走网络 / 重新读本地解析结果）。
+   * 缓存目录按「书哈希/章号」隔离，删它不会碰到别的章、也不会碰 PDF 的页图目录。
+   */
+  private async clearChapterCache(): Promise<void> {
+    const dir: string = this.cacheDirFor();
+    const ok: boolean = await FileUtils.deletePath(dir, true);
+    if (!ok) {
+      ToastHelper.short('清理失败：目录不可删或不存在');
+      return;
+    }
+    ToastHelper.short('本章缓存已清理，正在重新加载');
+    await this.load();
+  }
+
   /** 读取漫画阅读偏好 */
   private loadMangaPrefs(): void {
     const ctx = getContext(this);
@@ -911,6 +1125,7 @@ struct MangaReaderPage {
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   build() {
+    Stack() {
     Navigation() {
       Column() {
 
@@ -1176,6 +1391,27 @@ struct MangaReaderPage {
     .titleMode(NavigationTitleMode.Mini)
     .mode(NavigationMode.Stack)
     .navBarWidth('100%')
+    .width('100%')
+    .height('100%')
+
+    // 「更多」弹层：与页面同层叠在 Navigation 之上（自绘遮罩 + 面板，
+    // 不用 bindSheet —— 项目里 bindSheet 在真机上点不动，见 BottomSheet.ets 文件头）
+    BottomSheet({
+      show: this.moreVisible,
+      title: '更多操作',
+      sheetHeight: MORE_SHEET_HEIGHT,
+      colors: this.colors,
+      items: this.moreItems(),
+      onItemClick: (id: string): void => {
+        this.onMoreAction(id);
+      },
+      onClose: (): void => {
+        this.moreVisible = false;
+      }
+    })
+    }
+    .width('100%')
+    .height('100%')
   }
 
   /**
@@ -1231,15 +1467,103 @@ struct MangaReaderPage {
     .padding({ right: HMOS_MARGIN_SIDE })
   }
 
+  /**
+   * 底栏工具项（图标 + 文字）。
+   *
+   * ⚠ @Builder 不能收函数类型参数（CONVENTIONS §0），所以按**序号**分派，
+   * 序号表见文件头的 MTOOL_*；加动作时改 onMangaTool 那一张表即可。
+   */
+  @Builder
+  mangaTool(id: number) {
+    Column({ space: 2 }) {
+      HIcon({ name: this.toolIconOf(id), iconSize: 22, color: this.colors.onSurfaceVariant })
+      Text(this.toolLabelOf(id))
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .height(HMOS_TOUCH_TARGET_MIN)
+    .justifyContent(FlexAlign.Center)
+    .accessibilityDescription(this.toolLabelOf(id))
+    .stateStyles({ pressed: { opacity: 0.6 } })
+    .onClick((): void => {
+      this.onMangaTool(id);
+    })
+  }
+
+  private toolLabelOf(id: number): string {
+    if (id === MTOOL_BACK) {
+      return '返回';
+    }
+    if (id === MTOOL_TOC) {
+      return '目录';
+    }
+    if (id === MTOOL_BOOKMARK) {
+      return '书签';
+    }
+    if (id === MTOOL_SHARE) {
+      return '分享';
+    }
+    if (id === MTOOL_SETTINGS) {
+      return '设置';
+    }
+    return '更多';
+  }
+
+  private toolIconOf(id: number): string {
+    if (id === MTOOL_BACK) {
+      return 'back';
+    }
+    if (id === MTOOL_TOC) {
+      return 'list';
+    }
+    if (id === MTOOL_BOOKMARK) {
+      return 'bookmark';
+    }
+    if (id === MTOOL_SHARE) {
+      return 'share';
+    }
+    if (id === MTOOL_SETTINGS) {
+      return 'settings';
+    }
+    return 'more';
+  }
+
+  private onMangaTool(id: number): void {
+    if (id === MTOOL_BACK) {
+      this.leaveReader();
+    } else if (id === MTOOL_TOC) {
+      this.openToc();
+    } else if (id === MTOOL_BOOKMARK) {
+      this.addBookmarkHere().catch((e: Error) => {
+        ToastHelper.short(`加书签失败：${e.message}`);
+      });
+    } else if (id === MTOOL_SHARE) {
+      this.shareChapter();
+    } else if (id === MTOOL_SETTINGS) {
+      this.openMangaSettings();
+    } else {
+      this.moreVisible = true;
+    }
+  }
+
   @Builder
   bottomBar() {
     Column() {
-      Text(this.cacheText())
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .width('100%')
-        .textAlign(TextAlign.Center)
-        .margin({ bottom: 6 })
+      // 工具行：与文字阅读页同一组入口（返回/目录/书签/分享/设置/更多）
+      Row() {
+        this.mangaTool(MTOOL_BACK)
+        this.mangaTool(MTOOL_TOC)
+        this.mangaTool(MTOOL_BOOKMARK)
+        this.mangaTool(MTOOL_SHARE)
+        this.mangaTool(MTOOL_SETTINGS)
+        this.mangaTool(MTOOL_MORE)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 翻章行
       Row() {
         Text('上一章')
         .fontSize(HMOS_FONT_BODY_M)
@@ -1278,6 +1602,14 @@ struct MangaReaderPage {
         .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
+      .margin({ top: 4 })
+
+      Text(this.cacheText())
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .textAlign(TextAlign.Center)
+        .margin({ top: 6 })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
