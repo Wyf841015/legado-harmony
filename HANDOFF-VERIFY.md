@@ -1985,3 +1985,79 @@ key 原来是 `${bookUrl}#${isSelected}`。封面换了 key 没换 → 框架复
 - `cellKey` 里加了封面后，封面变化会让该格组件**销毁重建**（不是原地更新），
   封面图会重新加载一次。这是刻意取舍：不重建就会继续显示旧图。
 - 若以后给书架加「局部更新单格」的需求，走 `notifyItemChanged(index)` 而不是改 key。
+
+---
+
+## 30. PDF 渲染不清晰：定位与修复（真机实测校准）
+
+**结论先说：清晰度损失在「渲染这一跳」，显示端的解码尺寸与插值都是对的。**
+根因是**主路径用了没有尺寸参数的 API**，且唯一能指定分辨率的通道被降级成了兜底。
+
+### 30.1 实测数据（设备 4DT0224C18033421，屏 1260×2844）
+
+| 文件 | 旧渲染结果 | 新渲染结果 |
+|---|---|---|
+| 普通说明书（16 页） | 1240×1858 | **1839×2600**（长边命中 2600 目标） |
+| CorelDRAW 拼版稿（1 页，5.5:1） | 4096×744 | 4096×745（已到纹理上限，无法再高） |
+
+旧值说明：无参 `getPagePixelMap()` 出图约 2 px/pt（≈144 DPI），屏宽 1260 px 时
+100% 缩放刚好够、**一放大就糊**。
+
+### 30.2 三个根因（都不是猜的）
+
+**① 主路径不能指定分辨率**
+`renderByPagePixelMap()` 用 `page.getPagePixelMap()`，SDK 定义里这个接口
+**没有任何尺寸入参**（`@hms.officeservice.pdfservice.d.ts:2520-2527`），输出由系统决定。
+
+**② 能指定尺寸的通道被降级**
+`getAreaPixelMapWithOptions(matrix, bw, bh, options)` 才是分辨率开关。原先它只在 ① 失败时跑，
+因为 `matrix` 区域填的是 `[0, 0, getWidth(), getHeight()]`，而页面可见范围是 **CropBox**，
+带偏移时就会渲不全（旧注释记的真机症状「横向纵向都没渲全、原图被截断」）。
+SDK 明明提供 `getBox(BoxType.BOX_CROP)`，但**全项目从未调用**（grep 零结果）。
+
+**③ 显示端把宽页拉伸到远超栅格**
+`wideWidth()` 按「高度撑满」算宽度：拼版稿 ratio 5.5，用 948 vp 视口高算出约 15600 px 宽，
+而栅格只有 4096 px → **3.8 倍硬拉**，满屏糊。
+
+### 30.3 一个被实测推翻的假设
+
+原先以为 bitmap 参数（points）会被系统按设备密度放大成像素，所以猜 `pxPerPoint = 2`。
+真机日志实测：**`bitmap 4096pt → 4096px，倍率 1.000`** —— 就是 1:1。
+代码改成自适应：首轮按实测回填 `pxPerPoint`，与先验偏差 >15% 时**按实测值重渲这一页**，
+所以先验猜错也不会让第一页分辨率不达标。
+
+### 30.4 改动
+
+| 文件 | 改动 |
+|---|---|
+| `book/PdfRenderService.ets` | 区域渲染升为主路径，矩阵区域取 `getBox(BOX_CROP)`（失败回退整页）；`targetLongSidePx` 默认 2600，bitmap 长边按目标反算且**不低于页面原始尺寸**；新增倍率自校准 + 宽高比自检（容差 5%，允许 90° 旋转）；校准结果每次进程打一行日志 |
+| `pages/MangaReaderPage.ets` | `wideWidth()` 增加 `px2vp(图片像素宽)` 封顶，不再拉伸超过栅格；新增 `wideHeight()` 同比例、`objectFit` Fill→Contain；记录每页原始像素宽；补普通页 `onError`；清理重复的 `onError` |
+| `book/LocalBookLoader.ets` | 新增 `rebuildPdfPages()`：按源文件重建到**同一批路径**（`pdf-render/<md5>/pageN.png`），不改库 |
+| `pages/MangaReaderPage.ets` | 缺图自愈：PDF 页图丢失时重建一次（清缓存/旧版本遗留不再永久空白） |
+| `test/pdf_system_render_test.js` | 断言改锁新契约：区域优先 / CropBox / 目标像素 / 自校准 / 截断自检 / 自愈，共 **41 通过** |
+| `test/manga_wide_page_test.js` | 断言改锁：px2vp 封顶 / 同比例高度 / Contain，共 **29 通过** |
+| `test/local_book_loader_test.js` | 桩表补 `@ohos.file.fs` / `@kit.PDFKit` / `@kit.ImageKit`（原先连模块都加载不了），**50 通过** |
+
+### 30.5 验证（真机）
+
+- 构建 `assembleHap` BUILD SUCCESSFUL，装机成功。
+- 拼版稿：清缓存后打开 → 自愈重建 → 直读 PNG IHDR 得 4096×745；截图确认面板文字
+  （TEACHING SPEAKERS / 说明书 / 封1 / 01 / 故障检查索引）清晰，不再有 3.8 倍拉伸。
+- 普通页：用测试数据造了一本 16 页说明书的书（仅动本地库）打开 → 自愈渲染 → PNG 为
+  **1839×2600**，日志 `[PdfRender] bitmap 1300pt → 1300px，倍率 1.000` 后自动重渲到 2600。
+  验证完已删除该测试书与章节。
+- 受影响测试：`pdf_system_render` 41/0、`manga_wide_page` 29/0、`local_book_loader` 50/0、
+  `pdf_lzw_image` 11/0；`pdf_image_chapter` 10/2 —— 两项失败是既有问题（`PdfParser` 未改动，
+  断言还在找旧的 `return '.jpg'` 写法），非本轮引入。
+
+### 30.6 遗留（需要决策）
+
+- **拼版稿（5.5:1）现在 1:1 显示**：清晰了，但只占屏幕约 1/3 高度、横向只看到 ~1/3 幅面，
+  上下留白多。真正好读要再做一步，两个方向：
+  - **按面板切分**：用 4096 栅格检测白色装订缝，切成 20 个子页，并按每个面板的矩形
+    从 PDF **矢量重渲**（每个面板都能到 2600 px）——效果最好，工作量最大；
+  - **宽页旋转 90° 阅读**：竖屏下长边变成纵向，一屏铺满、竖向滚动，实现成本低很多。
+- **放大阅读仍会糊**：栅格是静态的，超过 1× 缩放就是上采样。要彻底解决需要
+  「放大时按可见区域重渲染」（`getAreaPixelMapWithOptions` 支持，属于新功能）。
+- 工作区里还有**非本轮**改动（`MangaMetaChain.ets`、`ReadRecordDao`、`HomeViewModel`、
+  `SearchPage`、`BookInfoViewModel`），本轮未触碰、未提交。

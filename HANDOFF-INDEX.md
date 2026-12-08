@@ -141,6 +141,22 @@
 > **调试技巧**：设备有 `sqlite3` 且沙箱可读，可直接改库构造确定性场景
 > （`update books set coverUrl='' where name='xxx'`），不必靠 UI 操作凑数据。
 
+> **12-08 08:27–08:50 增量（Windows，真机已验）**：用户报「PDF 渲染不够清晰」。
+> **根因**：主路径 `getPagePixelMap()` 没有任何尺寸入参（输出分辨率不可控，实测约 2 px/pt ≈144 DPI）；
+> 唯一能指定尺寸的 `getAreaPixelMapWithOptions` 被降级成兜底，因为 matrix 区域按 `[0,0,页宽,页高]`
+> 填而页面可见范围是 **CropBox**（`getBox(BOX_CROP)` 全项目从未调用），带偏移就渲不全。
+> 另：显示端 `wideWidth()` 把 5.5:1 拼版稿按高度撑到约 15600 px（3.8 倍硬拉），
+> 而栅格只有 4096 px → 满屏糊。
+> **修复**：区域渲染升为主路径 + CropBox + 宽高比自检（截断自动回退）；`targetLongSidePx` 默认 2600，
+> bitmap 长边按目标反算且不低于页面原始尺寸；**倍率自校准**（实测 bitmap points→px 是 **1:1**，
+> 不是按密度放大，先验猜 2 是错的）；宽页显示宽度用 `px2vp(图片像素宽)` 封顶；
+> 新增缺图自愈 `rebuildPdfPages()`（清缓存后打开书自动重建到同一批路径）。
+> 实测：普通 16 页说明书 **1240×1858 → 1839×2600**；拼版稿 4096×745（已到纹理上限），
+> 显示从 3.8 倍拉伸改回 1:1，文字清晰。测试：`pdf_system_render` 41/0、`manga_wide_page` 29/0、
+> `local_book_loader` 50/0（桩表补了 `@ohos.file.fs`/`@kit.PDFKit`/`@kit.ImageKit`，原先连模块都加载不了）。
+> 详见 VERIFY §30。**遗留**：拼版稿 1:1 后只占约 1/3 屏、上下留白多，要么按面板切分并按矩形矢量重渲，
+> 要么宽页旋转 90° 阅读；放大超过 1× 仍会糊（需按可见区域重渲染）。
+
 > **12-07 主题改造（Windows，全量编码完成，未真机未推送）**：MD3 紫粉板 → 鸿蒙语义 + 华为阅读国风。
 > **关键坑**：外壳真正生效的是 `ColorScheme.ets` 的 `HmosColorScheme`（`DEFAULT_COLOR_SCHEME_NAME='HMOS'`），
 > `ThemeTokens` 只是回退——只改后者不生效。新体系：primary `#B25534` 黄栌橙（5.0:1）、
