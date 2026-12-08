@@ -1854,8 +1854,10 @@ export class SearchViewModel {
     return out;
   }
 
-  /** 取启用书源的「名称 + URL」轻量列表，供搜索范围弹窗选具体源 */
-  async listEnabledSourceOptions(limit: number = 80): Promise<SourceOption[]> {
+  /** 取启用书源的「名称 + URL」全量列表，供搜索范围弹窗检索。
+   *  不能截断：用户有几千个源，按名称排序后靠后的源（如「爱漫客栈」）
+   *  会被截掉，过滤框就永远搜不到。加载在打开弹窗时异步进行，不阻塞首屏。 */
+  async listEnabledSourceOptions(): Promise<SourceOption[]> {
     const repo: BookSourceRepository | null = this.sourceRepository;
     if (repo === null) {
       return [];
@@ -1869,7 +1871,7 @@ export class SearchViewModel {
       }
     }
     out.sort((a: SourceOption, b: SourceOption): number => a.name.localeCompare(b.name));
-    return out.length > limit ? out.slice(0, limit) : out;
+    return out;
   }
 
   /* ═══════════ 状态与计数 ═══════════ */

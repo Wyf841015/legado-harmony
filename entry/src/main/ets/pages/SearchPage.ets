@@ -1314,6 +1314,7 @@ struct SearchPage {
           colors: this.colors,
           filterable: true,
           filterPlaceholder: '搜索分组 / 书源',
+          maxResults: 20,
           items: this.scopeSheetItems,
           onItemClick: (id: string): void => {
             this.pickScope(id);

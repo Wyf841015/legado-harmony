@@ -287,6 +287,10 @@ export struct BottomSheet {
       if (item.title.toLowerCase().includes(q) ||
         (item.description !== undefined && item.description.toLowerCase().includes(q))) {
         out.push(item);
+        // 输入结果限制显示条数：全量源有几千个，匹配多时全渲染会卡
+        if (this.maxResults > 0 && out.length >= this.maxResults) {
+          break;
+        }
       }
     }
     return out;
