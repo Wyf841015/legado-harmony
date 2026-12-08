@@ -80,14 +80,16 @@ const ok = (name, cond, detail) => {
         a === undefined ? '' : a.desc);
     }
 
-    // 仍未实现的项要如实保留（不能为了好看全改 true）
-    const restFalse = ['share', 'progress_sync', 'hide_status_bar'];
-    let stillFalse = 0;
-    for (const id of restFalse) {
-      const a = byId.get(id);
-      if (a !== undefined && a.implemented === false) stillFalse++;
-    }
-    ok('没有把未实现的项谎报为已实现', stillFalse >= 2, `实际仍有 ${stillFalse} 项标 false`);
+    // 2026-12-08：动作表里已经没有任何 implemented:false 的项。
+    // 「分享」退化成「复制链接」（copyChapterLink），「进度同步」从表里删除
+    // （与整库备份重叠，且缺单书推/拉的封装）。以后新增未做动作要如实标 false，
+    // 下面这条会立刻把它抓出来。
+    ok('进度同步已从动作表移除', byId.get('progress_sync') === undefined);
+    const shareAct = byId.get('share');
+    ok('分享已接入系统面板且 implemented=true',
+      shareAct !== undefined && shareAct.implemented === true && shareAct.label === '分享',
+      shareAct === undefined ? '动作不存在' : `implemented=${shareAct.implemented}, label=${shareAct.label}`);
+    ok('动作表里没有谎报未实现的项', [...byId.values()].every((a) => a.implemented === true));
   }
 
   console.log('\n== 2. ReaderPage 真的实现了这些方法 ==');
@@ -100,8 +102,14 @@ const ok = (name, cond, detail) => {
       ['换源入口', /private openChangeSource\(\): void \{/],
       ['缓存本章', /private cacheCurrentChapter\(\): void \{/],
       ['缓存全本', /private cacheWholeBook\(\): void \{/],
+      ['分享系统面板', /private shareChapter\(\): void \{/],
     ];
     for (const [label, re] of checks) ok(label, re.test(reader));
+
+    ok('分享走官方 ShareKit（systemShare + UniformDataType.TEXT）',
+      /import \{ systemShare \} from '@kit\.ShareKit'/.test(reader) &&
+      /utd\.UniformDataType\.TEXT/.test(reader) &&
+      /new systemShare\.ShareController\(/.test(reader));
 
     ok('沉浸用 setWindowLayoutFullScreen', /setWindowLayoutFullScreen/.test(reader));
     ok('常亮用 setWindowKeepScreenOn', /setWindowKeepScreenOn/.test(reader));

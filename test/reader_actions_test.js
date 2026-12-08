@@ -123,6 +123,8 @@ async function main() {
     change_source: 'openChangeSource',
     cache_chapter: 'cacheCurrentChapter',
     cache_all: 'cacheWholeBook',
+    /* 2026-12-08：「分享」接入 HarmonyOS 官方 Share Kit（systemShare 面板） */
+    share: 'shareChapter',
   };
   let lying = '';
   let checked = 0;
@@ -145,13 +147,18 @@ async function main() {
 
   /* 未实现的动作不能有实现痕迹（否则是标错了，会误灰显） */
   const NOT_IMPLEMENTED_IDS = READER_ACTIONS.filter((a) => !a.implemented).map((a) => a.id);
-  ok(NOT_IMPLEMENTED_IDS.indexOf('progress_sync') >= 0, '进度同步标为未实现（GAP-P0-05）');
-  ok(NOT_IMPLEMENTED_IDS.indexOf('share') >= 0, '分享标为未实现');
+  /* 2026-12-08 收敛：整表已无 implemented:false 的动作。
+     · 「分享」退化成了「复制链接」，有真实实现（copyChapterLink）；
+     · 「进度同步」从表里删除（与整库备份重叠，且没有单书推/拉的后端封装）。
+     以后新增动作若暂时不能做，请如实标 false —— 这条断言会立刻拦住。 */
+  ok(NOT_IMPLEMENTED_IDS.length === 0,
+    '动作表里已没有「未实现」项（实际 ' + NOT_IMPLEMENTED_IDS.join(',') + '）');
+  ok(READER_ACTIONS.every((a) => a.id !== 'progress_sync'), '进度同步已从菜单移除');
+  ok(READER_ACTIONS.find((a) => a.id === 'share').label === '分享', '分享入口保留原名（接的是系统分享面板）');
   /* 反向：替换净化与缓存本章已接线（2026-12-03），不能再标未实现，否则会误灰显 */
   ok(NOT_IMPLEMENTED_IDS.indexOf('replace_rule') < 0, '替换净化已接线，不应再标未实现');
   ok(NOT_IMPLEMENTED_IDS.indexOf('cache_chapter') < 0, '缓存本章已接线，不应再标未实现');
   ok(NOT_IMPLEMENTED_IDS.indexOf('cache_all') < 0, '缓存全本已接线，不应再标未实现');
-  ok(NOT_IMPLEMENTED_IDS.length >= 2, '未实现项如实记录（' + NOT_IMPLEMENTED_IDS.length + ' 项）');
 
   /* ═══════════ 4. 注册表基础查询 ═══════════ */
   const reg = new ReaderActionRegistry();
@@ -183,10 +190,10 @@ async function main() {
   const totalInGroups = grouped.reduce((s, g) => s + g.items.length, 0);
   eq(totalInGroups, more.length, '分组内项数合计等于更多菜单总数');
 
-  /* 统计诚实性 */
+  /* 统计诚实性：2026-12-08 起动作表里已没有灰项（分享接了复制、进度同步删除） */
   eq(reg.implementedCount() + reg.pendingCount(), READER_ACTIONS.length,
     '已实现 + 未实现 = 总数');
-  ok(reg.pendingCount() > 0, '存在未实现项（诚实边界）');
+  eq(reg.pendingCount(), 0, '动作表已全部实现（没有常驻灰项）');
 
   /* ═══════════ 5. 排序 ═══════════ */
   const r2 = new ReaderActionRegistry();
@@ -293,7 +300,11 @@ async function main() {
     '无章节时提示「需要先加载章节」');
   ok(actionEnabled(implNeedCh, true) === true, '有章节后可点');
 
-  const notImpl = reg.get('progress_sync');
+  /* 用一个构造出来的未实现项验证灰显逻辑：真实动作表已经全部实现了，
+     这条兜底分支仍然要能被单独验证（以后新增未做动作时立刻生效）。 */
+  const notImpl = { id: 'x', label: '试验', icon: 'more', group: 'tool', order: 99,
+    inTopBar: false, inMoreMenu: true, inLongPress: false, implemented: false,
+    needsChapter: false, desc: '测试用' };
   ok(actionEnabled(notImpl, true) === false, '未实现动作无论有无章节都不可点');
   ok(actionDisabledReason(notImpl, true).indexOf('尚未实现') > 0,
     '未实现动作提示「尚未实现」');

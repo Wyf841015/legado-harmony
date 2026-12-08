@@ -233,10 +233,10 @@ export const READER_ACTIONS: ReaderAction[] = [
     desc: '用系统浏览器打开当前章原始链接',
   },
   {
-    id: 'share', label: '分享', icon: 'more', group: ACTION_GROUP_TOOL, order: 37,
+    id: 'share', label: '分享', icon: 'share', group: ACTION_GROUP_TOOL, order: 37,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: true,
-    desc: '分享当前章节文本或截图（尚未实现）',
+    implemented: true, needsChapter: true,
+    desc: '调起系统分享面板（微信/QQ/邮件/中转站等）；没有可用目标时退化为复制链接',
   },
 
   /* ── AI ── */
@@ -260,12 +260,10 @@ export const READER_ACTIONS: ReaderAction[] = [
     implemented: true, needsChapter: false,
     desc: '累计时长、本数、今日、排行',
   },
-  {
-    id: 'progress_sync', label: '进度同步', icon: 'refresh', group: ACTION_GROUP_DATA, order: 51,
-    inTopBar: false, inMoreMenu: true, inLongPress: false,
-    implemented: false, needsChapter: false,
-    desc: '经 WebDAV 上传/拉取阅读进度（GAP-P0-05）',
-  },
+  /* 「进度同步」原本是本表唯一一个 implemented:false 的数据项，已删除：
+     它和「整库备份 / WebDAV 恢复」能力重叠 —— 备份 JSON 里本就带 durChapterIndex，
+     单独一个「同步这一本书进度」的入口既没有后端封装，也会让用户以为两套机制并存。
+     真正需要单书同步时，应在备份能力上做成「推送/拉取」而不是常驻一个灰项。 */
 ];
 
 /* ══════════════════════════════════════════════════════════════

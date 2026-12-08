@@ -65,6 +65,8 @@ ICON_PATHS.set('expand_less', 'M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z');
 ICON_PATHS.set('drag_handle', 'M20 9H4v2h16V9zM4 15h16v-2H4v2z');
 
 ICON_PATHS.set('image', 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z');
+ICON_PATHS.set('link', 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z');
+ICON_PATHS.set('share', 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z');
 
 /** 取图标路径；未知 name 返回空串（Path 空 commands 不绘制，不抛异常） */
 export function iconPath(name: string): string {
@@ -168,6 +170,7 @@ SYMBOL_MAP.set('cloud', $r('sys.symbol.cloud'));
 SYMBOL_MAP.set('key', $r('sys.symbol.key'));
 SYMBOL_MAP.set('square_and_pencil', $r('sys.symbol.square_and_pencil'));
 SYMBOL_MAP.set('link', $r('sys.symbol.link'));
+SYMBOL_MAP.set('share', $r('sys.symbol.share'));
 SYMBOL_MAP.set('arrow_up', $r('sys.symbol.arrow_up'));
 SYMBOL_MAP.set('arrow_down', $r('sys.symbol.arrow_down'));
 SYMBOL_MAP.set('arrow_left_arrow_right', $r('sys.symbol.arrow_left_arrow_right'));

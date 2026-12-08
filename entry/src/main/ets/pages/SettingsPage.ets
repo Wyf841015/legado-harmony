@@ -149,6 +149,14 @@ struct SettingsPage {
    */
   @State private tick: number = 0;
 
+  /**
+   * 从「设置内搜索」跳进来时要定位的分区名（阅读/外观/翻页/高级），空串=普通进入。
+   * 搜索页 push 时带 `params.focusSection`，本页据此滚到该分区并短暂高亮标题。
+   */
+  @State private highlightSection: string = '';
+  /** 滚动控制器：List 的 scrollToIndex 需要实例，Scroll 版本没有这个能力 */
+  private scroller: Scroller = new Scroller();
+
   /* ═══════════ 生命周期 ═══════════ */
 
   aboutToAppear(): void {
@@ -158,6 +166,7 @@ struct SettingsPage {
     this.vm.applyTheme();
     this.syncFromVm();
     this.loadHeavyJsSetting();
+    this.applyFocusParam();
   }
 
   aboutToDisappear(): void {
@@ -166,6 +175,55 @@ struct SettingsPage {
   }
 
   /* ═══════════ 非 build 逻辑（可被类型检查） ═══════════ */
+
+  /**
+   * 分区名 → List 下标（与 build() 里 ListItem 的顺序必须一致）。
+   * 「主题」类的搜索项 route 指向 CustomThemePage，不会走到这里；命中返回 -1 表示不滚动。
+   */
+  private static sectionIndexOf(name: string): number {
+    if (name === '阅读') {
+      return 0;
+    }
+    if (name === '外观') {
+      return 1;
+    }
+    if (name === '翻页') {
+      return 2;
+    }
+    if (name === '高级') {
+      return 3;
+    }
+    return -1;
+  }
+
+  /**
+   * 消费「设置内搜索」带来的 focusSection 参数。
+   *
+   * 这里刻意不用固定延时拍脑袋，而是「等 List 完成首帧布局再滚」：
+   * aboutToAppear 时 List 还没测量，直接 scrollToIndex 会被框架忽略。
+   * 120ms 是实测下来稳定能滚到位的值；真机上即使偶发没滚，标题高亮也会
+   * 让用户看到目标分区已在屏内。
+   */
+  private applyFocusParam(): void {
+    const params: Record<string, string> | null = router.getParams() as Record<string, string> | null;
+    if (params === null) {
+      return;
+    }
+    const section: string = params['focusSection'] === undefined ? '' : params['focusSection'];
+    const index: number = SettingsPage.sectionIndexOf(section);
+    if (index < 0) {
+      return;
+    }
+    this.highlightSection = section;
+    setTimeout((): void => {
+      this.scroller.scrollToIndex(index, true, ScrollAlign.START);
+    }, 120);
+    setTimeout((): void => {
+      this.highlightSection = '';
+    }, 2600);
+    const label: string = params['focusLabel'] === undefined ? '' : params['focusLabel'];
+    ToastHelper.short(label.length > 0 ? `已定位到「${section}」分区` : `已定位到「${section}」`);
+  }
 
   /** 系统当前是否深色（取不到一律当浅色，不抛异常） */
   private readSystemDark(): boolean {
@@ -473,7 +531,9 @@ struct SettingsPage {
     Text(title)
       .width('100%')
       .fontSize(SECTION_TITLE_FONT_SIZE)
-      .fontColor(this.secondaryTextColor())
+      // 搜索定位后短暂点亮目标分区标题：深色/换肤下都只用主题色，不写死颜色。
+      .fontColor(this.highlightSection === title ? this.colors.primary : this.secondaryTextColor())
+      .fontWeight(this.highlightSection === title ? FontWeight.Medium : FontWeight.Normal)
       .padding({ left: PAGE_PADDING + 4, right: PAGE_PADDING, bottom: CARD_GAP * 2 })
   }
 
@@ -526,7 +586,6 @@ struct SettingsPage {
     .padding({ right: 8 })
   }
 
-  @Builder
   /* ── 分组一：阅读 ── */
   @Builder
   readingSection() {
@@ -1110,19 +1169,27 @@ struct SettingsPage {
           .opacity(0)
           .accessibilityLevel('no')
 
-        Scroll() {
-          Column() {
+        // 用 List 而不是 Scroll：设置内搜索要「滚到某个分区」，
+        // Scroll 只有像素级 scrollTo（还得自己量分区偏移），List 的 scrollToIndex 才稳。
+        // 4 个分区的顺序必须与 sectionIndexOf() 的 0..3 一致。
+        List({ scroller: this.scroller }) {
+          ListItem() {
             this.readingSection()
+          }
+          ListItem() {
             this.appearanceSection()
+          }
+          ListItem() {
             this.flipSection()
+          }
+          ListItem() {
             this.advancedSection()
           }
-          .width('100%')
-          .padding({ top: SECTION_GAP, bottom: SECTION_GAP })
         }
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
+        .padding({ top: SECTION_GAP, bottom: SECTION_GAP })
 
         this.previewPanel()
       }

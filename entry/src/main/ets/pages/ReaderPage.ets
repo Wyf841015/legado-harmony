@@ -20,7 +20,9 @@
  */
 import { rlog } from '../utils/DebugLog';
 import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupService';
-import { batteryInfo, pasteboard } from '@kit.BasicServicesKit';
+import { batteryInfo, pasteboard, BusinessError } from '@kit.BasicServicesKit';
+import { systemShare } from '@kit.ShareKit';
+import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
 import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
@@ -198,33 +200,6 @@ const TOC_ACTIVE_OPACITY: number = 0.12;
 const TOC_WINDOW_HALF: number = 20;
 /** 取不到布局尺寸时的兜底（vp） */
 const FALLBACK_VIEWPORT_WIDTH: number = 360;
-/** 顶栏点击带的纵向范围（vp）：菜单可见时该带内按横向比例分发 */
-const TOP_BAR_HIT_BAND: number = 500;
-/** 顶栏避让窗口顶部触摸死区的下移量（vp） */
-const TOP_BAR_SAFE_TOP: number = 56;
-
-/** 矩形区域（窗口坐标，vp）：用于绕开命中测试的点击分发 */
-class HitRect {
-  x: number = 0;
-  y: number = 0;
-  w: number = 0;
-  h: number = 0;
-
-  static of(x: number, y: number, w: number, h: number): HitRect {
-    const r: HitRect = new HitRect();
-    r.x = x;
-    r.y = y;
-    r.w = w;
-    r.h = h;
-    return r;
-  }
-
-  contains(px: number, py: number): boolean {
-    return this.w > 0 && this.h > 0 &&
-      px >= this.x && px <= this.x + this.w &&
-      py >= this.y && py <= this.y + this.h;
-  }
-}
 const FALLBACK_VIEWPORT_HEIGHT: number = 640;
 /** 设置面板里主题色块的尺寸（vp） */
 const THEME_SWATCH_SIZE: number = 40;
@@ -395,8 +370,6 @@ export struct ReaderPage {
   @State private aloudActive: boolean = false;
   /** 是否正在播（浮动按钮图标与播放/暂停切换用） */
   @State private aloudPlaying: boolean = false;
-  /** 当前朗读段落文本（控制条/媒体卡片用；正文划线不用它，见 aloudStart/aloudEnd） */
-  @State private aloudText: string = '';
   /**
    * 当前朗读段落在**章内**的字符区间 [start, end)（UTF-16 码元）。
    *
@@ -505,10 +478,6 @@ export struct ReaderPage {
   @State private clockText: string = '';
   @State private batteryPct: number = -1;
   private clockTimer: number = -1;
-  /** 目录弹层（保留原字段，实际由下面的系统半模态统一承载） */
-  @State tocVisible: boolean = false;
-  /** 设置弹层 */
-  @State settingsVisible: boolean = false;
   /** 系统半模态可见性：同一个组件只能绑一个 bindSheet，用 mode 切换内容 */
   @State private sheetVisible: boolean = false;
   /** 1 = 目录，2 = 阅读设置 */
@@ -523,10 +492,7 @@ export struct ReaderPage {
   /** 自动翻页：开关 / 间隔秒 / 间隔选择弹层 */
   @State private autoTurnOn: boolean = false;
   @State private autoTurnSeconds: number = 10;
-  @State private autoTurnPickerVisible: boolean = false;
   private autoTurnTimer: number = -1;
-  /** 翻译面板 */
-  @State private translateVisible: boolean = false;
   /** 待确认的跳章目标（-1 = 没有待确认跳转；上游 confirm_skip_to_chapter） */
   @State private pendingJump: number = -1;
 
@@ -562,7 +528,6 @@ export struct ReaderPage {
   /** 本地书编码切换中的标记与提示 */
   @State private charsetBusy: boolean = false;
   /** 查词（选中文字 → 词典）：面板状态 + 待查词 */
-  @State private dictVisible: boolean = false;
   @State private dictWord: string = '';
   @State private dictLoading: boolean = false;
   @State private dictSummary: string = '查询中…';
@@ -619,21 +584,6 @@ export struct ReaderPage {
   @State private disablingSource: boolean = false;
   @State private refreshChapterTip: string = '';
 
-  /**
-   * 顶栏按钮的命中矩形（窗口坐标，vp）。
-   * 真机实测：顶栏按钮的 onClick 收不到事件（触摸能到页面根节点，ArkUI 命中测试却不派发给它们，
-   * 底栏同样写法的按钮却正常）。这里让三个按钮各自上报真实矩形，由根节点的 onTouch 统一分发，
-   * 绕开命中测试问题。
-   */
-  /**
-   * 触摸坐标与本页绘制/布局坐标的纵向偏移（vp）。
-   * 真机实测：触摸事件报的是「窗口坐标」，而按钮 onAreaChange 上报的矩形是「屏幕坐标」，
-   * 两者相差一个状态栏高度（约 38~46vp）。不补这个偏移，点看得见的按钮会全部落空。
-   */
-  @State private touchOffsetY: number = 0;
-  @State private hitBack: HitRect = new HitRect();
-  @State private hitToc: HitRect = new HitRect();
-  @State private hitFont: HitRect = new HitRect();
   @State viewportWidth: number = FALLBACK_VIEWPORT_WIDTH;
 
   /** 当前窗口宽度（vp），用于大屏给正文限宽 */
@@ -762,7 +712,6 @@ export struct ReaderPage {
     // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
     // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
     this.dbgStage = 'appear';
-    this.resolveTouchOffset();
     // 开始记录阅读时长：进页面即起一段会话，之后每 2 分钟自动提交一次，
     // 这样长时间阅读中途被回收也只丢最后一个周期的时长
     this.startReadSession();
@@ -1154,30 +1103,12 @@ export struct ReaderPage {
 
   /* ─────────────────────────── 交互 ─────────────────────────── */
 
-  /** 正文区点击：左侧上一章 / 中间显隐菜单 / 右侧下一章（分区判定在 VM 里） */
   /**
-   * 顶栏点击分发。
-   * 真机问题：顶栏按钮的 onClick 收不到事件（底栏正常），且窗口顶部约 95px 是系统触摸死区，
-   * 所以顶栏整体下移，并在这里按「按钮上报矩形 → 顶部带横向比例」两级判定兜底。
-   * 返回 true 表示本次点击已被顶栏消费。
+   * 正文区点击：左侧上一章 / 中间显隐菜单 / 右侧下一章（分区判定在 VM 里）。
+   *
+   * 顶栏已改用系统 Navigation 组件：命中测试交给框架，不再保留「按钮上报矩形 + 根节点
+   * 手动分发」的老路（那条路会误吞正文点击，且顶栏按钮早已不依赖它）。
    */
-  /** 取状态栏高度作为触摸坐标补偿量（失败则退化为 40vp） */
-  private async resolveTouchOffset(): Promise<void> {
-    try {
-      const win: window.Window = await window.getLastWindow(getContext(this));
-      const area: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-      const px: number = area.topRect.height;
-      this.touchOffsetY = px > 0 ? px2vp(px) : 38;
-    } catch (e) {
-      this.touchOffsetY = 38;
-    }
-  }
-
-  /** 顶栏已改用系统 Navigation 组件，命中测试由框架负责 */
-  private dispatchTopBar(x: number, y: number, width: number): boolean {
-    return false;
-  }
-
   private handleContentTap(x: number, width: number, y: number = -1): void {
     // 拖拽中/刚拖完：忽略这次由手势补发的点击
     if (this.turnDir !== 0 || Date.now() - this.lastDragEndAt < 350) {
@@ -1191,9 +1122,6 @@ export struct ReaderPage {
     }
     this.lastContentTapAt = now;
     const safeWidth: number = width > 0 ? width : FALLBACK_VIEWPORT_WIDTH;
-    if (this.dispatchTopBar(x, y, safeWidth)) {
-      return;
-    }
     const zone: TapZone = this.vm.tapZoneOf(x / safeWidth);
     rlog('[TURN] tap zone=' + zone + ' off=' + Math.round(this.currentOffsetY()) +
       ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.pageFlip +
@@ -2344,7 +2272,6 @@ export struct ReaderPage {
       return;
     }
     this.dictWord = target;
-    this.dictVisible = true;
     this.sheetMode = 4;
     this.sheetVisible = true;
     this.dictLoading = true;
@@ -2578,7 +2505,6 @@ export struct ReaderPage {
 
   /** 打开翻译面板（复用同一个 bindSheet，靠 sheetMode 切内容） */
   private openTranslate(): void {
-    this.translateVisible = true;
     this.translateTip = '';
     this.translateText = '';
     // 目标语言原来恒为简体中文，中文书一进来就被「同语种」拦下，
@@ -2691,6 +2617,71 @@ export struct ReaderPage {
     }).catch((e: Error) => {
       ToastHelper.short(`打开浏览器失败：${e.message}`);
     });
+  }
+
+  /**
+   * 「分享」：把当前章节的「书名 · 章节名 + 原文地址」交给系统分享面板。
+   *
+   * 用的是 HarmonyOS 官方 Share Kit（`@kit.ShareKit` → `systemShare`），不是第三方库：
+   * 系统面板自己列出微信 / QQ / 邮件 / 蓝牙 / 中转站等所有能接文本的应用，
+   * 应用既不需要维护目标列表，也不涉及任何开源许可证（系统 API 无附带版权义务）。
+   * 用了 `UniformDataType.TEXT`（纯文本）而不是 URL 类型：本地书没有 url 也能分享，
+   * 而书架里的网文链接作为文本粘到聊天里同样可点。
+   *
+   * 没有任何可用分享目标时（如精简系统 / 用户卸载了所有 IM），
+   * 降级为复制到剪贴板，避免「点了没反应」。
+   */
+  private shareChapter(): void {
+    const title: string = this.vm.chapterTitleAt(this.vm.chapterIndex);
+    const name: string = this.vm.bookName;
+    const url: string = this.vm.chapterUrlAt(this.vm.chapterIndex);
+    if (title.length === 0 && url.length === 0) {
+      ToastHelper.short('当前章节没有可分享的内容');
+      return;
+    }
+    const head: string = [name, title].filter((s: string): boolean => s.length > 0).join(' · ');
+    const payload: string = url.length > 0 ? `${head}\n${url}` : head;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const data: systemShare.SharedData = new systemShare.SharedData({
+      utd: utd.UniformDataType.TEXT,
+      content: payload,
+      title: head,
+      description: '来自「阅读」的章节分享'
+    });
+    const controller: systemShare.ShareController = new systemShare.ShareController(data);
+    controller.show(ctx, { previewMode: systemShare.SharePreviewMode.DETAIL })
+      .catch((e: BusinessError): void => {
+        console.error('[ReaderPage] 调起分享面板失败: ' + `${e.code} ${e.message}`);
+        ToastHelper.short('没有可用的分享应用，已改为复制');
+        this.copyChapterLink();
+      });
+  }
+
+  /**
+   * 「分享」的降级路径：把同样的内容放进剪贴板。
+   *
+   * 只被 shareChapter 的 catch 和分享面板内的系统「复制」项覆盖不到的场景使用；
+   * 不再单独做菜单入口（菜单里只有「分享」一项）。
+   */
+  private copyChapterLink(): void {
+    const title: string = this.vm.chapterTitleAt(this.vm.chapterIndex);
+    const name: string = this.vm.bookName;
+    const url: string = this.vm.chapterUrlAt(this.vm.chapterIndex);
+    if (title.length === 0 && url.length === 0) {
+      ToastHelper.short('当前章节没有可复制的内容');
+      return;
+    }
+    const head: string = [name, title].filter((s: string): boolean => s.length > 0).join(' · ');
+    const payload: string = url.length > 0 ? `${head}\n${url}` : head;
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload))
+      .then((): void => {
+        ToastHelper.short(url.length > 0 ? '章节链接已复制' : '书名与章节名已复制');
+      })
+      .catch((raw: ESObject): void => {
+        console.error('[ReaderPage] 复制章节链接失败: ' + `${raw}`);
+        ToastHelper.short('复制失败');
+      });
   }
 
   /** 翻译面板内容 */
@@ -3049,7 +3040,6 @@ export struct ReaderPage {
       this.syncAloudMediaState(state);
     };
     listener.onPositionCb = (position: ReadAloudPosition): void => {
-      this.aloudText = position.text;
       // 章内精确区间：划线与翻页都以它为准，跨页切段也不失配
       this.aloudStart = position.start;
       this.aloudEnd = position.end;
@@ -3216,7 +3206,6 @@ export struct ReaderPage {
     this.aloudBarCollapsed = false;
     this.aloudBarOffsetX = 0;
     this.aloudBarOffsetY = 0;
-    this.aloudText = '';
     this.aloudStart = -1;
     this.aloudEnd = -1;
     if (session !== null) {
@@ -3829,7 +3818,6 @@ export struct ReaderPage {
   }
 
   private openToc(): void {
-    this.tocVisible = true;
     this.sheetMode = 1;
     this.sheetVisible = true;
     this.refreshSourceEnabled();
@@ -3916,7 +3904,6 @@ export struct ReaderPage {
 
   /** 打开阅读设置（系统半模态） */
   private openSettings(): void {
-    this.settingsVisible = true;
     this.sheetMode = 2;
     this.sheetVisible = true;
   }
@@ -3924,8 +3911,6 @@ export struct ReaderPage {
   /** 关闭半模态 */
   private closeSheet(): void {
     this.sheetVisible = false;
-    this.tocVisible = false;
-    this.settingsVisible = false;
   }
 
   /** 目录点击 */
@@ -4603,6 +4588,8 @@ export struct ReaderPage {
       this.openBookmarkList();
     } else if (id === 'chapter_in_browser') {
       this.openChapterInBrowser();
+    } else if (id === 'share') {
+      this.shareChapter();
     } else if (id === 'settings') {
       this.openSettings();
     } else if (id === 'page_flip') {

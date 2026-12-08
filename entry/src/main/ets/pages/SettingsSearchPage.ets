@@ -8,10 +8,10 @@
  *
  * 本页行为与上游的差异（诚实标注）：
  *   上游能「跳到设置项所在位置并高亮该项」，因为它的设置页是可滚动定位的 Compose 列表。
- *   本工程设置主页是 @Builder 硬编码分区，没有项级别的锚点能力，所以：
- *     · 主设置页内的项 → 点后返回设置主页（用户在对应分区里找那一项）
+ *   本工程设置主页是 4 个 @Builder 分区（阅读/外观/翻页/高级），行级没有锚点，所以：
+ *     · 主设置页内的项 → 跳到设置主页并滚到所属分区、点亮分区标题（2026-12-08 起）
  *     · 子页的项 → 直接进该子页
- *   这是刻意的取舍：与其做一个「跳过去但定位不到」的假跳转，不如把落点说清楚。
+ *   精度是「分区」而不是「具体那一行」：分区内只有 3~7 行，用户一眼能找到。
  *
  * 索引：settings/SettingsSearchIndex.ets（子页项自动生成，主设置页项手工登记）
  */
@@ -60,9 +60,13 @@ struct SettingsSearchPage {
 
   private open(entry: SearchEntry): void {
     if (entry.route.length === 0) {
-      // 主设置页内的项：无法定位到具体行，回到设置主页并说明去哪找
-      ToastHelper.short(`在「设置 → ${entry.section}」分区里`);
-      router.pushUrl({ url: 'pages/SettingsPage' }).catch((e: Error) => {
+      // 主设置页内的项：带上分区名，SettingsPage 会滚到该分区并点亮标题。
+      // 主设置页是 4 个 @Builder 分区、行级没有锚点，所以能精确到「分区」而不是「那一行」；
+      // 分区里通常 3~7 行，用户一眼就能看到目标项。
+      router.pushUrl({
+        url: 'pages/SettingsPage',
+        params: { focusSection: entry.section, focusLabel: entry.label }
+      }).catch((e: Error) => {
         ToastHelper.short(`打开失败：${e.message}`);
       });
       return;

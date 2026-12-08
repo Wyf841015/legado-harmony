@@ -427,11 +427,12 @@ export struct RssPage {
   }
 
   /**
-   * 快捷入口：横排胶囊，图标在前、文字在后。
+   * 快捷入口：横排胶囊，图标在前、文字在后，整组**居中**。
    *
    * 原来是 96vp 高、52×52 图标块的竖排大卡片，两个入口在手机上占掉近一整屏高度，
    * 视觉权重压过了真正的主体（订阅源网格）。改成 44vp 横排后与上方操作行同高，
    * 层级回到「次级入口」，也让两个入口的点击热区变成整条长边、更好点。
+   * 图标+文字按组居中（曾左对齐，但胶囊很宽时右侧空白偏多，看着像没排完）。
    */
   @Builder
   quickCell(q: QuickEntry) {
@@ -447,7 +448,7 @@ export struct RssPage {
     .layoutWeight(1)
     .height(44)
     .padding({ left: 14, right: 14 })
-    .justifyContent(FlexAlign.Start)
+    .justifyContent(FlexAlign.Center)
     .borderRadius(HMOS_RADIUS_BUTTON)
     .backgroundColor(this.colors.surfaceContainerLow)
     .onClick((): void => {

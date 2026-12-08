@@ -555,3 +555,23 @@ env -u https_proxy -u HTTPS_PROXY git \
   遮罩点击 / 选中 Tab / 返回键收起；底栏可见时把手自动隐藏。
 - 测试：`main_tabs_layout 21/0`、`data_change_bus 318/0`、`immersive_material_scope 16/0`、
   `liquid_glass_coverage 62/0`；顺带修正两处**既有**过期断言（Tab 下标按 5 个写、底色不透明度字面量）。
+
+## 12. 12-08 夜间增量（按钮接线审查落地）
+
+- **阅读器「分享」**：接官方 Share Kit（`systemShare` + `UniformDataType.TEXT`）拉起系统分享面板，
+  内容为「书名 · 章节名 + 原文链接」；无可用目标时自动降级复制到剪贴板。
+  图标补 `share`（映射 `sys.symbol.share`）。**未引入任何第三方库**，选型与许可证结论见
+  `docs/SHARE-OPTIONS-2026-12-08.md`。
+- **阅读器「进度同步」**：从 `READER_ACTIONS` 删除（与整库备份重叠、缺单书推/拉封装）。
+  动作表现在 `implemented:false` 数量为 0，旧「未实现」提示作为兜底保留并被单测覆盖。
+- **设置内搜索定位**：`SettingsPage` 的 4 个分区改由 `List` 承载，接收
+  `params.focusSection / focusLabel`，`scrollToIndex` 滚到所属分区并把分区标题点亮 2.6s；
+  搜索页不再只弹「在 xx 分区里」。精度到分区（分区内 3~7 行）。
+- **死代码清理**：`ReaderPage` 删 7 个只写不读 `@State`（`tocVisible`/`settingsVisible`/
+  `translateVisible`/`dictVisible`/`autoTurnPickerVisible`/`aloudText`/`touchOffsetY`），
+  连带删 `HitRect`、`TOP_BAR_HIT_BAND/SAFE_TOP`、恒 false 的 `dispatchTopBar()`、
+  `resolveTouchOffset()`；`MyPage.notPorted()` 复核**有调用**，保留。
+- 测试：`reader_actions 96/0`、`reader_actions_wired 53/0`、`reader_bar_layout 54/0`、
+  `reader_bottom_menu 75/0`、`reader_aloud_bar 87/0`、`settings 321/0`、
+  `harmony_symbol_icons 105/0`、`liquid_glass 62/0`、`data_change_bus 318/0`。
+- `assembleHap` BUILD SUCCESSFUL；**真机未验**（`hdc list targets` 为空）。
