@@ -95,9 +95,9 @@ export class SpeechSegment {
     return this.end - this.start;
   }
 
-  /** 是否纯空白（不该送去合成） */
+  /** 是否纯空白/纯符号（不该送去合成；与推送分段时的口径一致） */
   isBlank(): boolean {
-    return this.text.trim().length === 0;
+    return !SpeechSplitter.hasSpeakableText(this.text);
   }
 
   /** 调试/日志用的一行摘要 */
@@ -470,10 +470,19 @@ export class SpeechSplitter {
       return;
     }
     const text: string = paragraph.substring(from, to);
-    if (text.trim().length === 0) {
+    if (!SpeechSplitter.hasSpeakableText(text)) {
       return;
     }
     out.push(new SpeechSegment(text, baseOffset + from, baseOffset + to, out.length));
+  }
+
+  /**
+   * 是否有「能读出声」的字符。纯符号段（……、——、***、。！？ 之类）
+   * 送进系统 TTS 会合成失败，控制器落到 PAUSED，用户点「下一段」也切不动。
+   * 按「中日韩文字 / 字母 / 数字」判定，标点、空白、emoji 都不算可朗读内容。
+   */
+  static hasSpeakableText(text: string): boolean {
+    return /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaffa-zA-Z0-9]/.test(text);
   }
 
   /**
