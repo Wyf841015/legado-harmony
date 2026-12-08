@@ -166,6 +166,10 @@ export struct BottomSheet {
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
   @Prop colors: Md3ColorScheme = defaultColors();
+  /** 是否在选项列表上方显示过滤框（如「搜索范围」里快速找分组/书源） */
+  @Prop filterable: boolean = false;
+  /** 过滤框占位文案 */
+  @Prop filterPlaceholder: string = '搜索';
   /** 点选项回调：回传 SheetActionItem.id */
   onItemClick: (id: string) => void = () => {
   };
@@ -175,6 +179,8 @@ export struct BottomSheet {
   /** 内容插槽：items 之后渲染，放自定义内容 */
   @BuilderParam contentSlot: () => void = this.defaultContent;
 
+  /** 过滤关键字（打开弹层时清空，避免上次输入残留） */
+  @State private filterText: string = '';
   /** 拖拽位移（vp）：正=下拖（关闭手势），负=上拉（变高） */
   @State private dragOffset: number = 0;
   /** 是否已展开到最大高度（上拉松手后停在最大高度） */
@@ -259,13 +265,28 @@ export struct BottomSheet {
     return item.enabled === undefined || item.enabled;
   }
 
-  /** show 变化：从关到开时清掉上一次的拖拽残留与展开态 */
+  /** 按过滤框内容筛选项；标题或副文案命中即可（不区分大小写） */
+  private filteredItems(): SheetActionItem[] {
+    if (!this.filterable || this.filterText.trim().length === 0) {
+      return this.items;
+    }
+    const q: string = this.filterText.trim().toLowerCase();
+    return this.items.filter((item: SheetActionItem): boolean => {
+      if (item.title.toLowerCase().includes(q)) {
+        return true;
+      }
+      return item.description !== undefined && item.description.toLowerCase().includes(q);
+    });
+  }
+
+  /** show 变化：从关到开时清掉上一次的拖拽残留、展开态与过滤关键字 */
   private onShowChanged(): void {
     // 把页面驱动的 show 同步给系统半模态
     this.sheetVisible = this.show;
     this.dragOffset = 0;
     this.expanded = false;
     this.dragging = false;
+    this.filterText = '';
   }
 
   /** 拖拽开始 */
@@ -380,10 +401,35 @@ export struct BottomSheet {
     .padding({ top: SHEET_HEADER_PADDING_V, bottom: SHEET_HEADER_PADDING_V })
   }
 
+  /** 过滤框：只在 filterable=true 时渲染，输入即筛选项 */
+  @Builder
+  filterBar() {
+    Row({ space: 8 }) {
+      Stack() {
+        HIcon({ name: 'search', iconSize: 18, color: this.colors.onSurfaceVariant })
+      }
+      .width(20)
+      .height(20)
+
+      TextInput({ placeholder: this.filterPlaceholder })
+        .fontSize(SHEET_ITEM_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
+        .backgroundColor(Color.Transparent)
+        .layoutWeight(1)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .onChange((value: string): void => {
+          this.filterText = value;
+        })
+    }
+    .width('100%')
+    .margin({ bottom: 8 })
+  }
+
   @Builder
   optionList() {
     Column() {
-      ForEach(this.items, (item: SheetActionItem, index: number) => {
+      ForEach(this.filteredItems(), (item: SheetActionItem, index: number) => {
         Column() {
           Row() {
             Column() {
@@ -433,6 +479,19 @@ export struct BottomSheet {
     }
     .width('100%')
   }
+
+  /** 过滤无结果时的空提示 */
+  @Builder
+  emptyFilterResult() {
+    Column() {
+      Text('没有匹配的选项')
+        .fontSize(SHEET_ITEM_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ top: 24, bottom: 24 })
+    }
+    .width('100%')
+  }
+
   /** 系统半模态的可见性（页面通过 show 单向驱动，关闭时回调 onClose） */
   @State private sheetVisible: boolean = false;
 
@@ -448,18 +507,25 @@ export struct BottomSheet {
     this.sheetVisible = this.show;
   }
 
-  /** 面板内容：选项列表 + 页面插槽（标题/拖拽把手/关闭按钮由系统半模态提供） */
+  /** 面板内容：过滤框 + 选项列表 + 页面插槽（标题/拖拽把手/关闭按钮由系统半模态提供） */
   @Builder
   sheetBody() {
     Column() {
+      if (this.filterable) {
+        this.filterBar()
+      }
       if (this.items.length > 0) {
-        this.optionList()
+        if (this.filterable && this.filteredItems().length === 0) {
+          this.emptyFilterResult()
+        } else {
+          this.optionList()
+        }
       }
       this.contentSlot()
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding({ bottom: 16 })
+    .padding({ left: SHEET_PADDING_H, right: SHEET_PADDING_H, bottom: 16 })
   }
 
   build() {

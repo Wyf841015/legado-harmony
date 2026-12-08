@@ -1231,6 +1231,8 @@ struct SearchPage {
         sheetHeight: SCOPE_SHEET_HEIGHT,
         showClose: true,
         colors: this.colors,
+        filterable: true,
+        filterPlaceholder: '搜索分组 / 书源',
         items: this.scopeItems(),
         onItemClick: (id: string): void => {
           this.pickScope(id);
