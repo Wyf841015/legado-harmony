@@ -247,6 +247,26 @@ class SearchResultDataSource implements SearchIDataSource {
     }
   }
 
+  /**
+   * 增量追加：搜索中每批新结果只通知新增项，LazyForEach 仅构建这些项。
+   * 与 setCells 的 onDataReloaded 不同，这里绝不整表重建——整表重建是
+   * 4000 源全扫时主线程被连续占用、进详情返回后闪退的根因。
+   */
+  appendCells(added: SearchResultCell[]): void {
+    if (added.length === 0) {
+      return;
+    }
+    const start: number = this.cells.length;
+    for (let i = 0; i < added.length; i++) {
+      this.cells.push(added[i]);
+    }
+    for (let i = 0; i < this.listeners.length; i++) {
+      for (let j = 0; j < added.length; j++) {
+        this.listeners[i].onDataAdd(start + j);
+      }
+    }
+  }
+
   /** 当前条数（页面判断该画列表还是空态） */
   size(): number {
     return this.cells.length;
@@ -345,6 +365,8 @@ struct SearchPage {
   @State private showScopeSheet: boolean = false;
   /** 结果列表数据源（LazyForEach 用；不由 @State 驱动，靠 onDataReloaded 通知） */
   private resultSource: SearchResultDataSource = new SearchResultDataSource();
+  /** 已同步到数据源的结果数：增量追加的游标，全量刷新时重置 */
+  private syncedResultCount: number = 0;
   /** 因跳转详情页而暂停了搜索（回来后提示） */
   private pausedByNavigation: boolean = false;
 
@@ -356,7 +378,8 @@ struct SearchPage {
     this.vm.applyDeviceCapacity();
     this.vm.setListener(new PageSearchListener(
       (): void => {
-        this.syncResults();
+        // 搜索中的高频通知：只追加新项，绝不整表重建
+        this.syncResultsIncremental();
       },
       (summary: SearchSummary): void => {
         this.onSearchFinished(summary);
@@ -406,17 +429,43 @@ struct SearchPage {
     if (this.pausedByNavigation) {
       this.pausedByNavigation = false;
       if (this.vm.isPaused()) {
-        this.vm.resume();
-        ToastHelper.short('继续搜索');
+        // 详情页返回时它自己的详情/目录/封面请求可能还在飞，
+        // 立刻恢复搜索会再次叠加内存峰值。留 600ms 给那边收尾。
+        setTimeout((): void => {
+          if (this.vm.isPaused()) {
+            this.vm.resume();
+            ToastHelper.short('继续搜索');
+          }
+        }, 600);
       }
     }
   }
 
   /* ═══════════ 非 build 逻辑（取色 + 派生判定 + 事件转发） ═══════════ */
 
-  /** 把 ViewModel 的结果整体搬进数据源（唯一的数据通路，页面不自己拼数组） */
+  /**
+   * 全量刷新（低频）：搜索开始/结束、过滤切换、封面补全、重置。
+   * 排序在这里生效。搜索过程中绝不能走这条——它会让 LazyForEach 整表重建。
+   */
   private syncResults(): void {
-    this.resultSource.setCells(this.vm.filteredResults());
+    const cells: SearchResultCell[] = this.vm.filteredResults();
+    this.resultSource.setCells(cells);
+    this.syncedResultCount = this.vm.results.length;
+  }
+
+  /**
+   * 增量刷新（高频，搜索中每批通知走这里）：
+   * 只把 VM 新增的结果追加进数据源，onDataAdd 让 LazyForEach 仅构建新项。
+   * 搜索中不做过滤/排序，避免每次追加都全量重算；收尾时 syncResults() 统一排序。
+   */
+  private syncResultsIncremental(): void {
+    const all: SearchResultCell[] = this.vm.results;
+    if (all.length <= this.syncedResultCount) {
+      return;
+    }
+    const added: SearchResultCell[] = all.slice(this.syncedResultCount);
+    this.syncedResultCount = all.length;
+    this.resultSource.appendCells(added);
   }
 
   /**
@@ -939,9 +988,10 @@ struct SearchPage {
     .margin({ bottom: 4 })
   }
 
-  /** 过滤条件变化后重建列表数据源 */
+  /** 过滤条件变化后重建列表数据源（低频操作，允许整表重建） */
   private refreshResultSource(): void {
     this.resultSource.setCells(this.vm.filteredResults());
+    this.syncedResultCount = this.vm.results.length;
   }
 
   @Builder
