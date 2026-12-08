@@ -373,6 +373,52 @@ export class ReadRecordDao {
     return cleaned;
   }
 
+  /**
+   * 已读书籍的「书名 → 类型位」映射（与 observeAllReadBookNames 同一套去重口径）。
+   *
+   * 用途：首页价格统计要区分漫画与文字书——漫画在豆瓣常查不到，
+   * 得走 Bangumi/当当（见 core/bookmeta/MangaMetaChain），文字书仍走豆瓣。
+   *
+   * 同一作品多副本时取最近读的那本的类型（与 observeRecentHomeBooks 口径一致）；
+   * 书架上已删掉的书取不到行，type 记 0（按文字书处理）。
+   */
+  async observeAllReadBookTypes(): Promise<Map<string, number>> {
+    const sql = 'WITH read AS (' +
+      ' SELECT bookName, bookAuthor FROM ' + READ_RECORD_TABLE +
+      ' GROUP BY bookName, bookAuthor' +
+      ')' +
+      ' SELECT read.bookName AS name,' +
+      ' COALESCE((' +
+      '  SELECT candidate.type FROM books AS candidate' +
+      '  WHERE candidate.name = read.bookName AND candidate.author = read.bookAuthor' +
+      '  ORDER BY candidate.durChapterTime DESC, candidate.bookUrl ASC' +
+      '  LIMIT 1' +
+      ' ), 0) AS bookType' +
+      ' FROM read';
+    const out: Map<string, number> = new Map<string, number>();
+    await this.selectList(sql, this.emptyArgs(),
+      (rs: relationalStore.ResultSet, idx: Map<string, number>): string => {
+        const nameIdx: number | undefined = idx.get('name');
+        const typeIdx: number | undefined = idx.get('bookType');
+        if (nameIdx === undefined || rs.isColumnNull(nameIdx)) {
+          return '';
+        }
+        const name: string = rs.getString(nameIdx).trim();
+        if (name.length === 0) {
+          return '';
+        }
+        let type: number = 0;
+        if (typeIdx !== undefined && !rs.isColumnNull(typeIdx)) {
+          type = rs.getLong(typeIdx);
+        }
+        // 同一书名有多条记录（不同作者）时，任一副本是图片书就算图片书
+        const prev: number | undefined = out.get(name);
+        out.set(name, prev === undefined ? type : (prev | type));
+        return name;
+      });
+    return out;
+  }
+
   /** 某天的总阅读时长（毫秒） */
   async observeReadTimeByDate(date: string): Promise<number> {
     return await this.scalarNum(

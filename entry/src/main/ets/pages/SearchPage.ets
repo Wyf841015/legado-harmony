@@ -44,8 +44,7 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BookCoverView } from '../ui/BookCoverView';
 import { fetchBookMeta } from '../core/bookmeta/DoubanBookMeta';
-import { fetchBangumiMeta } from '../core/bookmeta/BangumiBookMeta';
-import { fetchDangdangMeta } from '../core/bookmeta/DangdangBookMeta';
+import { fetchMangaMeta } from '../core/bookmeta/MangaMetaChain';
 import { BookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { BOOK_TYPE_IMAGE } from '../core/Book';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
@@ -402,10 +401,7 @@ struct SearchPage {
       const isManga: boolean = (targets[i].bookType & BOOK_TYPE_IMAGE) > 0;
       let meta: BookMeta | null = null;
       if (isManga) {
-        meta = await fetchBangumiMeta(targets[i].name, true);
-        if (meta === null || meta.cover.length === 0) {
-          meta = await fetchDangdangMeta(targets[i].name);
-        }
+        meta = await fetchMangaMeta(targets[i].name, true);
       }
       if (meta === null) {
         meta = await fetchBookMeta(targets[i].name);

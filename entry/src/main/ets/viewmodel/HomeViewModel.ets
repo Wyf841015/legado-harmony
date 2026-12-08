@@ -20,6 +20,8 @@ import { ReadRecordDao, HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { DoubanMetaCacheDao, DoubanMetaCacheRow } from '../data/dao/DoubanMetaCacheDao';
 import { DoubanPriceAggregator, PriceSum } from '../core/bookmeta/DoubanPriceAggregator';
 import { BookMeta, fetchBookMetaFull } from '../core/bookmeta/DoubanBookMeta';
+import { fetchMangaMeta } from '../core/bookmeta/MangaMetaChain';
+import { BOOK_TYPE_IMAGE } from '../core/Book';
 import {
   AppPrefs, PREF_READING_GOAL, PREF_LAST_BACKUP_AT, DEFAULT_READING_GOAL_MINUTES
 } from '../utils/AppPrefs';
@@ -159,8 +161,17 @@ export class HomeViewModel {
         return;
       }
       const cache: Map<string, DoubanMetaCacheRow> = await this.metaCacheDao.all();
+      // 漫画在豆瓣常查不到条目，定价要从 Bangumi/当当取（与详情页同一条链）；
+      // 文字书仍走豆瓣。类型位从 books 表回查，读记录里没有类型。
+      const types: Map<string, number> = await this.requireDao().observeAllReadBookTypes();
       const agg: DoubanPriceAggregator = new DoubanPriceAggregator(
-        cache, (title: string): Promise<BookMeta | null> => fetchBookMetaFull(title),
+        cache, (title: string): Promise<BookMeta | null> => {
+          const type: number = types.get(DoubanPriceAggregator.keyOf(title)) ?? 0;
+          if ((type & BOOK_TYPE_IMAGE) > 0) {
+            return fetchMangaMeta(title);
+          }
+          return fetchBookMetaFull(title);
+        },
         (row: DoubanMetaCacheRow): void => {
           this.metaCacheDao?.put(row).catch((): void => {
           });
