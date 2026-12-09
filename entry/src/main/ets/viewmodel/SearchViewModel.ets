@@ -66,7 +66,7 @@ import { StringUtils } from '../utils/StringUtils';
 /* ═══════════════════════ 常量 ═══════════════════════ */
 
 /** 默认并发源数（legado `searchBookMulti` 的 defaultDispatcher 收敛值） */
-export const SEARCH_DEFAULT_CONCURRENCY: number = 4;
+export const SEARCH_DEFAULT_CONCURRENCY: number = 6;
 
 /**
  * 搜索专用超时：连接 10s / 读 20s。
@@ -106,7 +106,7 @@ export interface SourceOption {
 }
 
 /** 并发上限：再高对站点不礼貌，也没有收益（瓶颈在站点响应） */
-export const SEARCH_MAX_CONCURRENCY: number = 6;
+export const SEARCH_MAX_CONCURRENCY: number = 16;
 /** 搜索历史最多保留条数 */
 export const SEARCH_HISTORY_MAX: number = 20;
 /** 热词最多展示条数 */
@@ -1109,6 +1109,12 @@ export class SearchViewModel {
     return this.concurrency;
   }
 
+  /** @js 源阶段并发：普通源并发折半（至少 1）。@js 同步解释器 + 同步 HTTP 占主线程，必须克制。 */
+  getJsPhaseConcurrency(): number {
+    const half: number = Math.floor(this.concurrency / 2);
+    return half < 1 ? 1 : half;
+  }
+
   /**
    * 按本机能力自适应并发（页面 aboutToAppear 调一次即可）。
    *
@@ -1365,7 +1371,7 @@ export class SearchViewModel {
       this.pendingJsSources = [];
       const jsQueue: SearchWorkQueue = new SearchWorkQueue(jsSources);
       this.workQueue = jsQueue;
-      const jsWorkers: number = Math.min(2, jsSources.length);
+      const jsWorkers: number = Math.min(this.getJsPhaseConcurrency(), jsSources.length);
       const workers: Promise<void>[] = [];
       for (let w = 0; w < jsWorkers; w++) {
         workers.push(this.searchWorker(jsQueue, runId));
@@ -1452,7 +1458,7 @@ export class SearchViewModel {
     if (queue === null) {
       return;
     }
-    const workerCount: number = Math.min(this.jsPhaseActive ? 2 : this.concurrency, queue.remaining());
+    const workerCount: number = Math.min(this.jsPhaseActive ? this.getJsPhaseConcurrency() : this.concurrency, queue.remaining());
     const workers: Promise<void>[] = [];
     for (let w = 0; w < workerCount; w++) {
       workers.push(this.searchWorker(queue, runId));
@@ -1466,7 +1472,7 @@ export class SearchViewModel {
         this.pendingJsSources = [];
         const jsQueue: SearchWorkQueue = new SearchWorkQueue(jsSources);
         this.workQueue = jsQueue;
-        const jsWorkers: number = Math.min(2, jsSources.length);
+        const jsWorkers: number = Math.min(this.getJsPhaseConcurrency(), jsSources.length);
         const w2: Promise<void>[] = [];
         for (let k = 0; k < jsWorkers; k++) {
           w2.push(this.searchWorker(jsQueue, runId));

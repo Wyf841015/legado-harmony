@@ -58,15 +58,21 @@ ok('分出 normalSources / jsSources',
   src.includes('const normalSources: BookSource[] = []') && src.includes('const jsSources: BookSource[] = []'));
 ok('阶段 1 用正常并发 this.concurrency',
   /workerCount: number = Math\.min\(this\.concurrency, normalSources\.length\)/.test(src));
-ok('阶段 2 用低并发 2', /jsWorkers: number = Math\.min\(2, jsSources\.length\)/.test(src));
+ok('阶段 2 并发 = 普通源折半（getJsPhaseConcurrency）',
+  src.includes('getJsPhaseConcurrency(): number') &&
+  /jsWorkers: number = Math\.min\(this\.getJsPhaseConcurrency\(\), jsSources\.length\)/.test(src));
+ok('getJsPhaseConcurrency 折半且至少 1',
+  /const half: number = Math\.floor\(this\.concurrency \/ 2\)/.test(src) &&
+  /return half < 1 \? 1 : half/.test(src));
 ok('阶段 2 在阶段 1 之后（源码顺序）',
-  src.indexOf('const normalSources: BookSource[] = []') < src.indexOf('const jsWorkers: number = Math.min(2'));
+  src.indexOf('const normalSources: BookSource[] = []') <
+  src.indexOf('jsWorkers: number = Math.min(this.getJsPhaseConcurrency()'));
 ok('阶段 1 暂停时不启动阶段 2',
   /jsSources\.length > 0 && !this\.paused/.test(src));
 ok('pendingJsSources 供 resume 接续',
   src.includes('pendingJsSources: BookSource[] = []') && src.includes('this.pendingJsSources = jsSources'));
-ok('resume 阶段 2 也用低并发 2',
-  /this\.jsPhaseActive \? 2 : this\.concurrency/.test(src));
+ok('resume 阶段 2 也用折半并发',
+  /this\.jsPhaseActive \? this\.getJsPhaseConcurrency\(\) : this\.concurrency/.test(src));
 ok('cancel 清空 pendingJsSources',
   /this\.pendingJsSources = \[\];\s*\n\s*this\.cancelRequested = true/.test(src));
 

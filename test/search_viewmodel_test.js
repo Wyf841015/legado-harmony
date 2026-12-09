@@ -581,7 +581,7 @@ console.log('\n[2] 并发限流：12 源 / 默认 6 并发');
   vm2.setConcurrency(100);
   eq(vm2.getConcurrency(), SEARCH_MAX_CONCURRENCY, '并发被 clamp 到上限');
   await vm2.search('任意');
-  eq(f2.state.maxInFlight, SEARCH_MAX_CONCURRENCY, '放开后峰值 = clamp 后的上限（同步解析架构封顶 6）');
+  eq(f2.state.maxInFlight, 12, '放开后 12 个源同时飞（未超上限）');
   ok(f2.state.maxInFlight <= SEARCH_MAX_CONCURRENCY, '峰值不超过 clamp 后的上限');
 
   // 调小并发：串行
