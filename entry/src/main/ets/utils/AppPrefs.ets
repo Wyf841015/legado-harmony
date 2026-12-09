@@ -155,12 +155,46 @@ export class AppPrefs {
       return;
     }
     const p: preferences.Preferences = await AppPrefs.ensure(ctx);
-    const pending: Promise<void>[] = [];
+    const keys: string[] = [];
     entries.forEach((value: string, key: string): void => {
-      pending.push(p.put(key, value));
+      keys.push(key);
     });
-    await Promise.all(pending);
+    // 逐条容错，分批并行。
+    //
+    // 原来是一整串 Promise.all：任何一条 put 失败（典型是某条大 value 触平台
+    // 单值上限）会让**整批**回滚 —— 同批里健康的键也一起没落盘，表现出来
+    // 是书源缓存莫名丢失、下次进源重新初始化。这里改成每 BATCH_SIZE 条一组，
+    // 失败只丢那一条，并记下首次错误供上层判断。
+    const BATCH_SIZE: number = 8;
+    let failed: number = 0;
+    let firstError: ESObject | null = null;
+    for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+      const chunk: Promise<void>[] = [];
+      const end: number = Math.min(i + BATCH_SIZE, keys.length);
+      for (let j = i; j < end; j++) {
+        const key: string = keys[j];
+        const value: string | undefined = entries.get(key);
+        if (value === undefined) {
+          continue;
+        }
+        chunk.push(p.put(key, value).catch((raw: ESObject): void => {
+          failed++;
+          if (firstError === null) {
+            firstError = raw;
+          }
+        }));
+      }
+      await Promise.all(chunk);
+    }
     await p.flush();
+    // 全失败才抛给上层重试；部分失败记日志继续（别让一条坏数据卡死整批）
+    // 注：ArkTS 的 throw 只接受 Error 及子类（arkts-limited-throw），不能直接抛原始对象
+    if (failed > 0 && failed === keys.length && firstError !== null) {
+      throw new Error(`setBatch 全部失败(${failed}): ${firstError}`);
+    }
+    if (failed > 0) {
+      console.warn(`[AppPrefs] setBatch 部分失败 ${failed}/${keys.length}`);
+    }
   }
 
   /** 批量删（值传空串等价于删除语义，但键会残留；这里显式 delete） */

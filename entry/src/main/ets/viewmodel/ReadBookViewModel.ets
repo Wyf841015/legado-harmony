@@ -698,6 +698,13 @@ export class ReadBookViewModel {
       this.applyBook(book);
       this.mark('4:getChapterList');
       let list: BookChapter[] = await this.requireChapterRepo().getChapterList(bookUrl);
+      /**
+       * 目录是否已被「现场重拉」取代。
+       *
+       * 重拉成功后 this.chapters 已是真实章表，后面不能再赋成旧的占位表；
+       * 但替换规则加载、阅读进度定位、加载章节、预取这些收尾必须照走。
+       */
+      let tocRefreshed: boolean = false;
       // 本地书目录兜底：DB 里没有目录时（导入时解析失败/书单导入的「假本地书」/
       // 旧版本遗留），现场用 LocalBookLoader 从文件重新解析并入库，自愈。
       if (list.length === 0 && book.isLocal() && book.bookUrl.length > 0) {
@@ -788,21 +795,26 @@ export class ReadBookViewModel {
       // 仅当重拉确实拉到更多章才认账，避免误伤本来就是单章的合法书源。
       if (!book.isLocal() && ReadBookViewModel.isPlaceholderToc(list)) {
         this.mark('5b:placeholder-toc-refresh');
+        // 命中占位章（目录规则求值失败的指纹，正文必空）→ 联网重拉真实目录。
+        // 重拉成功时不走 `this.chapters = list`（那是旧的占位表），但**后面
+        // 的收尾一个都不能少**：以前这里直接 return，结果
+        // ① 每次打开都从第 1 章开始（durChapterIndex 从未参与定位）；
+        // ② 用户配的替换/净化规则没加载，正文带广告错字。
         const refreshed: boolean = await this.refreshTocFromSource();
-        if (refreshed && this.chapters.length > list.length) {
-          return this.errorText.length === 0;
+        tocRefreshed = refreshed && this.chapters.length > list.length;
+      }
+      if (!tocRefreshed) {
+        this.chapters = list;
+        this.chapterCount = list.length;
+        if (list.length === 0 && !book.isLocal()) {
+          // DB 里没目录（导入时解析失败/SPA 书源）→ 用书源规则 + WebView 现场重拉
+          const recovered: boolean = await this.refreshTocFromSource();
+          if (recovered && this.chapters.length > 0) {
+            tocRefreshed = true;
+          }
         }
       }
-      this.chapters = list;
-      this.chapterCount = list.length;
-      if (list.length === 0 && !book.isLocal()) {
-        // DB 里没目录（导入时解析失败/SPA 书源）→ 用书源规则 + WebView 现场重拉
-        const recovered: boolean = await this.refreshTocFromSource();
-        if (recovered && this.chapters.length > 0) {
-          return this.errorText.length === 0;
-        }
-      }
-      if (list.length === 0) {
+      if (!tocRefreshed && this.chapters.length === 0) {
         if (this.errorText.length === 0) {
           this.errorText = '目录为空，可能是书源目录规则失效或本地文件未解析';
         }
@@ -1911,6 +1923,16 @@ export class ReadBookViewModel {
     injectSourceContext(analyzer, source);
     analyzer.setContent(resp.body, url);
     const text: string = await analyzer.getStringAsync(source.ruleContent.content);
+    // 书源在这一步要求 refreshContent（正文是旧/空内容）→ **不能把结果写进缓存**。
+    //
+    // loadRawContent 命中缓存就直接返回，重取分支 takeContentRefreshFlag 永远
+    // 执行不到；而预取覆盖 ±1 章，正好是顺序阅读的默认路径 —— 那样这个特性
+    // 只在跨章跳读时才生效，用户顺着读到的下一章仍是旧正文。
+    // 返回空串即可：prefetchChapter 里 `if (text.length > 0)` 才不会写缓存。
+    const pending: string[] = analyzer.takePendingRefreshes();
+    if (pending.indexOf('content') >= 0) {
+      return '';
+    }
     return this.applyContentRulePreprocess(source, text);
   }
 

@@ -1376,7 +1376,24 @@ export class JsInterp {
       if (receiverNode.type === JsNodeType.IDENT && calleeNode.type === JsNodeType.MEMBER) {
         const ident: string = receiverNode.text;
         if (ident === 'source' || ident === 'book' || ident === 'chapter') {
-          return this.callObjectBinding(ident, calleeNode.text, args);
+          // 先看脚本作用域里这个标识符绑定的对象**自己有没有**这个方法。
+          //
+          // 书源里 `var book = JSON.parse(result); book.getX()` 这种用 book /
+          // chapter / source 当局部变量名的写法，方法必须落在那个对象上。
+          // 以前这里无条件拦截、一律走宿主分派表，未列名的方法静默返回空串
+          // —— 表现为「有响应但字段全空」，比直接报错难排查得多。
+          //
+          // 注入的只读 JSON 快照没有函数成员（见 JsObjects 的能力边界注释），
+          // 所以不会被误判成 shadow；`source.getKey()` 这类仍然走下面的宿主分派兜底。
+          const bound: JsValue = scope.get(ident);
+          let ownFunction: boolean = false;
+          if (bound.type === JsType.OBJECT) {
+            const own: JsValue | undefined = bound.obj.get(calleeNode.text);
+            ownFunction = own !== undefined && own.type === JsType.FUNCTION;
+          }
+          if (!ownFunction) {
+            return this.callObjectBinding(ident, calleeNode.text, args);
+          }
         }
       }
       const receiver: JsValue = this.evalExpr(receiverNode, scope);

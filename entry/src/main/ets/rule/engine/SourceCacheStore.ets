@@ -66,6 +66,18 @@ const PREFS_PREFIX: string = 'sc:';
 const FLUSH_DELAY_MS: number = 800;
 /** 备份节流：落盘很频繁，但备份文件不用每次都重写 */
 const BACKUP_MIN_INTERVAL_MS: number = 30000;
+/**
+ * 内存条目上限。
+ *
+ * 书源可以往 cache 里写任意 key（`cache.put` / `putFile` 存字体图片的 base64），
+ * 之前没有任何上限也没有淘汰策略 —— 4083 个源长时间全扫，内存与 backup.json
+ * 单调增长，属于慢性的内存泄漏。
+ */
+const MAX_ENTRIES: number = 4000;
+/** 单值上限：超了就丢弃并记日志，避免一条大 base64 把内存和备份一起拖垮 */
+const MAX_VALUE_CHARS: number = 512 * 1024;
+/** 连续落盘失败次数上限：超过就放弃这批，避免无限重试耗电 */
+const MAX_FLUSH_RETRY: number = 5;
 
 export class SourceCacheStore {
   /** 内存主体：完整键 → 字符串值。二进制（putFile）以 base64 存同一张表 */
@@ -78,6 +90,8 @@ export class SourceCacheStore {
   private static loaded: boolean = false;
   /** 防抖定时器（-1 = 未启动） */
   private static flushTimer: number = -1;
+  /** 连续落盘失败次数（成功后归零） */
+  private static flushRetry: number = 0;
   /** 上次写备份的时间（节流用） */
   private static lastBackupAt: number = 0;
 
@@ -179,19 +193,56 @@ export class SourceCacheStore {
     if (fullKey.length === 0) {
       return;
     }
+    if (value.length > MAX_VALUE_CHARS) {
+      // 单条过大直接丢：写进去会把内存和 backup.json 一起拖垮，而且
+      // AppPrefs.setBatch 是一批 Promise.all，一条超限会让整批回滚。
+      logError(`cache value too large, dropped: ${fullKey} len=${value.length}`);
+      return;
+    }
     if (value.length === 0) {
       SourceCacheStore.memory.delete(fullKey);
     } else {
       SourceCacheStore.memory.set(fullKey, value);
+      SourceCacheStore.evictIfNeeded(fullKey);
     }
     SourceCacheStore.dirty.set(fullKey, value);
     SourceCacheStore.scheduleFlush();
   }
 
+  /**
+   * 超出条目上限时按写入顺序淘汰最老的（Map 迭代序 = 插入序）。
+   *
+   * 淘汰掉的键要同时标记成待删除（dirty 值为空串），否则 prefs 里会留着
+   * 一份内存已经没有了的值 —— 下次启动又全被 loadAll 读回来，等于没淘汰。
+   */
+  private static evictIfNeeded(keepKey: string): void {
+    const mem: Map<string, string> = SourceCacheStore.memory;
+    if (mem.size <= MAX_ENTRIES) {
+      return;
+    }
+    const keys: string[] = [];
+    mem.forEach((v: string, k: string): void => {
+      keys.push(k);
+    });
+    let evicted: number = 0;
+    for (let i = 0; i < keys.length && mem.size > MAX_ENTRIES; i++) {
+      const k: string = keys[i];
+      if (k === keepKey) {
+        continue;
+      }
+      mem.delete(k);
+      SourceCacheStore.dirty.set(k, '');
+      evicted++;
+    }
+    if (evicted > 0) {
+      logInfo(`cache evicted ${evicted} entries (limit=${MAX_ENTRIES})`);
+    }
+  }
+
   // ────────────────────────── 落盘 ──────────────────────────
 
   /** 防抖安排一次落盘 */
-  private static scheduleFlush(): void {
+  private static scheduleFlush(delayMs: number = FLUSH_DELAY_MS): void {
     if (SourceCacheStore.ctx === null) {
       return; // 未绑定：纯内存模式
     }
@@ -201,7 +252,7 @@ export class SourceCacheStore {
     SourceCacheStore.flushTimer = setTimeout((): void => {
       SourceCacheStore.flushTimer = -1;
       void SourceCacheStore.flushNow();
-    }, FLUSH_DELAY_MS);
+    }, delayMs);
   }
 
   /**
@@ -230,15 +281,25 @@ export class SourceCacheStore {
       await AppPrefs.setBatch(ctx, toSet);
       await AppPrefs.removeKeys(ctx, toDel);
     } catch (e) {
-      // 落盘失败：把本批塞回去，下次写入时再试
+      // 落盘失败：把本批塞回去
       batch.forEach((v: string, k: string): void => {
         if (!SourceCacheStore.dirty.has(k)) {
           SourceCacheStore.dirty.set(k, v);
         }
       });
-      logError(`flush failed: ${e}`);
+      SourceCacheStore.flushRetry = SourceCacheStore.flushRetry + 1;
+      logError(`flush failed (${SourceCacheStore.flushRetry}/${MAX_FLUSH_RETRY}): ${e}`);
+      // 关键：必须自己重排一次。scheduleFlush 只在 write() 里调，而书源
+      // 常常写一次设备 ID / 签到标记就不再写了 —— 不重排的话这批数据会一直
+      // 躺在内存里，直到进程被杀才丢（下次搜索重新初始化或直接 403）。
+      if (SourceCacheStore.flushRetry < MAX_FLUSH_RETRY) {
+        SourceCacheStore.scheduleFlush(FLUSH_DELAY_MS * SourceCacheStore.flushRetry);
+      } else {
+        logError('flush 连续失败已达上限，放弃这批数据');
+      }
       return;
     }
+    SourceCacheStore.flushRetry = 0;
     logInfo(`flush ok: set=${toSet.size} del=${toDel.length} total=${SourceCacheStore.memory.size}`);
     SourceCacheStore.maybeBackup();
   }
