@@ -1064,6 +1064,23 @@ export class ReadBookViewModel {
     return /\[\s*\]/.test(split.optionText);
   }
 
+  /**
+   * 两份章表是否不同（长度 / 顺序 / url / index 任一变化）。
+   *
+   * 决定要不要清整书正文缓存：章节没变就不该清。
+   */
+  private static tocChanged(oldList: BookChapter[], fresh: BookChapter[]): boolean {
+    if (oldList.length !== fresh.length) {
+      return true;
+    }
+    for (let i = 0; i < fresh.length; i++) {
+      if (oldList[i].url !== fresh[i].url || oldList[i].index !== fresh[i].index) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async refreshTocFromSource(): Promise<boolean> {
     if (this.bookUrl.length === 0 || this.bookRepo === null || this.chapterRepo === null
       || this.sourceRepo === null) {
@@ -1085,6 +1102,8 @@ export class ReadBookViewModel {
         this.errorText = '刷新目录失败：书源规则解析不出章节';
         return false;
       }
+      // 先留一份旧章表，用于判断「目录到底变没变」
+      const oldChapters: BookChapter[] = this.chapters;
       this.chapters = fresh;
       this.chapterCount = fresh.length;
       // 持久化到 DB：BookInfoViewModel.applyChapters 只更新内存，不写库。
@@ -1095,12 +1114,19 @@ export class ReadBookViewModel {
         this.mark('5c:persist-toc-skip ' + reasonOf(e));
       }
       this.processedCache.clear();
-      // 目录章节数变了，旧缓存按 index 对应的是老章节（占位章 → 真实章时尤其脏），
-      // 整书缓存必须清掉，否则 loadChapter 命中错位正文。
-      try {
-        await ChapterCache.removeBook(this.bookUrl);
-      } catch (e) {
-        // 清缓存失败不阻断重拉（loadRawContent 侧还有 isBlankHtmlShell 兜底）
+      // 只有章节表**真的变了**才清整书正文缓存。
+      //
+      // 旧缓存按 index 对应老章节（占位章 → 真实章时尤其脏），变了必须清；
+      // 但目录页的「刷新目录」也走这条路径 —— 章节没变时把离线已下载正文
+      // 全清掉，会让弱网下重新翻每一章都要联网。
+      if (ReadBookViewModel.tocChanged(oldChapters, fresh)) {
+        try {
+          await ChapterCache.removeBook(this.bookUrl);
+        } catch (e) {
+          // 清缓存失败不阻断重拉（loadRawContent 侧还有 isBlankHtmlShell 兜底）
+        }
+      } else {
+        this.mark('5c:toc-unchanged-keep-cache');
       }
       // 尽量保持当前章序号
       this.chapterIndex = Math.min(this.chapterIndex, fresh.length - 1);
@@ -1142,7 +1168,14 @@ export class ReadBookViewModel {
    * 正文解析时书源通过 `java.refreshContent()` 等请求的刷新动作。
    * `loadRawContent` 取走后清空；只对当前章的正文重取有意义。
    */
-  private pendingRefreshKinds: string[] = [];
+  /**
+   * 待处理的 refresh 请求，**按章**分开记。
+   *
+   * 原来是一个 VM 级数组：两章正文请求同时在飞时（快速切章 / 重试），
+   * A 章登记的请求会被 B 章 take 走 —— B 多跑一次网络重取，A 的请求丢失
+   * （而 A 可能已经被记进 contentRefreshedChapters，之后再也不会重取）。
+   */
+  private pendingRefreshByChapter: Map<string, string[]> = new Map<string, string[]>();
 
   /**
    * 已因 `refreshContent` 重取过的章节（key = 章节 URL）。
@@ -1151,13 +1184,25 @@ export class ReadBookViewModel {
   private contentRefreshedChapters: Set<string> = new Set<string>();
 
   /** 收集解析器里挂起的刷新请求（去重） */
-  private collectRefreshRequests(analyzer: AnalyzeRule): void {
+  private collectRefreshRequests(analyzer: AnalyzeRule, chapter: BookChapter): void {
     const kinds: string[] = analyzer.takePendingRefreshes();
+    if (kinds.length === 0) {
+      return;
+    }
+    const key: string = ReadBookViewModel.refreshKeyOf(chapter);
+    const prev: string[] | undefined = this.pendingRefreshByChapter.get(key);
+    const merged: string[] = prev === undefined ? [] : prev.slice();
     for (let i: number = 0; i < kinds.length; i++) {
-      if (this.pendingRefreshKinds.indexOf(kinds[i]) < 0) {
-        this.pendingRefreshKinds.push(kinds[i]);
+      if (merged.indexOf(kinds[i]) < 0) {
+        merged.push(kinds[i]);
       }
     }
+    this.pendingRefreshByChapter.set(key, merged);
+  }
+
+  /** 章的唯一键（优先 url；本地书没有 url 时退回 index） */
+  private static refreshKeyOf(chapter: BookChapter): string {
+    return chapter.url.length > 0 ? chapter.url : `#${chapter.index}`;
   }
 
   /**
@@ -1166,12 +1211,13 @@ export class ReadBookViewModel {
    * @returns true = 调用方应清缓存后重取一次；同一章只会返回一次 true
    */
   private takeContentRefreshFlag(chapter: BookChapter): boolean {
-    const kinds: string[] = this.pendingRefreshKinds;
-    this.pendingRefreshKinds = [];
-    if (kinds.indexOf('content') < 0) {
+    const key: string = ReadBookViewModel.refreshKeyOf(chapter);
+    const kinds: string[] | undefined = this.pendingRefreshByChapter.get(key);
+    this.pendingRefreshByChapter.delete(key);
+    if (kinds === undefined || kinds.indexOf('content') < 0) {
       return false;
     }
-    const guardKey: string = chapter.url;
+    const guardKey: string = key;
     if (this.contentRefreshedChapters.has(guardKey)) {
       return false;
     }
@@ -1182,7 +1228,7 @@ export class ReadBookViewModel {
   /** 清空状态（重开前的复位） */
   private resetAll(): void {
     this.progressValid = false;
-    this.pendingRefreshKinds = [];
+    this.pendingRefreshByChapter.clear();
     this.contentRefreshedChapters.clear();
     this.book = null;
     this.bookUrl = '';
@@ -1483,7 +1529,7 @@ export class ReadBookViewModel {
       pageAnalyzer = analyzer;
       // 书源可以在正文规则里调 java.refreshContent()，声明「这次取到的是旧内容」。
       // 记下来由 loadChapter 消费（清缓存重取一次）。
-      this.collectRefreshRequests(analyzer);
+      this.collectRefreshRequests(analyzer, chapter);
     } catch (raw) {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
       return '';

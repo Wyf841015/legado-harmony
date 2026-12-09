@@ -92,6 +92,14 @@ export class SourceCacheStore {
   private static flushTimer: number = -1;
   /** 连续落盘失败次数（成功后归零） */
   private static flushRetry: number = 0;
+  /**
+   * 本进程已写过/删过的键（载入水位）。
+   *
+   * 光用「memory 里没有这个键」判断不够：脚本在 loadAll 完成前就
+   * `cache.put(k, '')`（删除语义）时，memory 里没有 k，载入会把磁盘旧值复活。
+   * 有水位就能认出「这个键本进程动过，比磁盘新」。
+   */
+  private static touched: Set<string> = new Set<string>();
   /** 上次写备份的时间（节流用） */
   private static lastBackupAt: number = 0;
 
@@ -135,7 +143,12 @@ export class SourceCacheStore {
         return;
       }
       stored.forEach((v: string, k: string): void => {
-        // 内存优先：载入期间脚本可能已经写过同名键，别把新值覆盖成旧值
+        // 本进程动过这个键（写入**或删除**）→ 内存状态比磁盘新，不覆盖。
+        // 只判 memory.has 会漏掉「启动早期被删掉的键」：删了以后 memory 里没有，
+        // 载入就把磁盘旧值复活了。
+        if (SourceCacheStore.touched.has(k)) {
+          return;
+        }
         if (!SourceCacheStore.memory.has(k)) {
           SourceCacheStore.memory.set(k, v);
         }
@@ -205,6 +218,7 @@ export class SourceCacheStore {
       SourceCacheStore.memory.set(fullKey, value);
       SourceCacheStore.evictIfNeeded(fullKey);
     }
+    SourceCacheStore.touched.add(fullKey);
     SourceCacheStore.dirty.set(fullKey, value);
     SourceCacheStore.scheduleFlush();
   }
@@ -393,6 +407,10 @@ export class SourceCacheStore {
     for (let i: number = 0; i < keys.length; i++) {
       const v: ESObject = entries[keys[i]];
       if (typeof v === 'string' && (v as string).length > 0) {
+        // 恢复也要过水位：本进程已经写过/删过的键不能被备份里的旧值覆盖
+        if (SourceCacheStore.touched.has(keys[i])) {
+          continue;
+        }
         SourceCacheStore.memory.set(keys[i], v as string);
         SourceCacheStore.dirty.set(keys[i], v as string);
         n += 1;
@@ -421,6 +439,10 @@ export class SourceCacheStore {
   static clear(): void {
     SourceCacheStore.memory.clear();
     SourceCacheStore.dirty.clear();
+    // 水位与重试计数也要复位：clear() 是「完全重置」语义（测试与清缓存都用它），
+    // 留着 touched 会让之后的 loadAll / restore 误以为「本进程动过这些键」而全部跳过。
+    SourceCacheStore.touched.clear();
+    SourceCacheStore.flushRetry = 0;
     SourceCacheStore.lastBackupAt = 0;
   }
 

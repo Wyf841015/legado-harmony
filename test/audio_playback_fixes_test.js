@@ -62,7 +62,10 @@ ok('m3u8 调 setMimeType(APPLICATION_M3U8)',
 
 console.log('\n== 7. 会话脱离页面存活 + 浮动条 ==');
 ok('AudioSessionHolder 全局持有', page.includes('AudioSessionHolder.get()') && page.includes('AudioSessionHolder.set('));
-ok('页面 detach 不 release', page.includes('this.session.detach()'));
+ok('页面 detach 不 release（且带令牌，不误清别人绑的观察者）',
+  page.includes('this.session.detach(this.observerToken)') &&
+  session.includes('detach(token: number = -1)') &&
+  session.includes('if (token >= 0 && token !== this.attachToken)'));
 ok('浮动条浮层挂载', src.includes('AudioFloatOverlay.attach('));
 ok('浮动条抑制控制', page.includes('AudioFloatOverlay.setSuppressed('));
 ok('浮层轮询会话', src.includes('AudioSessionHolder.get() !== null'));

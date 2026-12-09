@@ -111,6 +111,8 @@ export class AudioSession {
   /** boot 单飞标志：防止并发 boot 各建一个 AVPlayer（后者覆盖前者且不释放） */
   private booting: boolean = false;
   private observer: AudioSessionObserver | null = null;
+  /** 观察者绑定令牌（自增）：detach 时用它核对自己还是不是当前绑定者 */
+  private attachToken: number = 0;
   private released: boolean = false;
   private context: common.Context | null = null;
   /** 实况窗（AVSession + 长时任务），与朗读页同一套 */
@@ -152,14 +154,31 @@ export class AudioSession {
     this.context = context;
   }
 
-  /** 页面进来绑观察者（只绑一个，旧页面 detach 后应为 null） */
-  attach(observer: AudioSessionObserver): void {
+  /**
+   * 页面进来绑观察者，返回本次绑定的令牌。
+   *
+   * 只有一个槽位：浮动条能 push 出第二个播放页实例，后建的会顶掉前一个的
+   * 观察者。返回令牌让页面 detach 时能核对"现在绑的还是不是我"。
+   */
+  attach(observer: AudioSessionObserver): number {
+    this.attachToken++;
     this.observer = observer;
+    return this.attachToken;
   }
 
-  /** 页面离开解绑（不 release，声音继续） */
-  detach(): void {
+  /**
+   * 页面离开解绑（不 release，声音继续）。
+   *
+   * 带令牌核对：以前无条件置空，后建页面退出时会顺带清掉前一个页面的观察者，
+   * 而前一个页面的 onPageShow 不会重新 attach —— 那一页的进度/状态永久冻结
+   * （按钮还能点，但时间不动）。
+   */
+  detach(token: number = -1): void {
+    if (token >= 0 && token !== this.attachToken) {
+      return;
+    }
     this.observer = null;
+    this.attachToken = 0;
   }
 
   isReleased(): boolean {

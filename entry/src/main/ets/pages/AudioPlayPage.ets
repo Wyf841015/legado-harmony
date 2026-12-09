@@ -85,6 +85,14 @@ struct AudioPlayPage {
   private sleepTimer: number = -1;
   private session: AudioSession | null = null;
   private observer: AudioSessionObserver | null = null;
+  /**
+   * 本页在会话上的观察者绑定令牌。
+   *
+   * 浮动条能 push 出第二个播放页实例（2 秒轮询窗口内），后建的会顶掉前一个
+   * 的观察者；前一个页面销毁时若无条件 detach，会把后建页面的观察者也清掉。
+   * 只有令牌匹配才解绑。
+   */
+  private observerToken: number = 0;
   /** 路由是否明确传了章节索引（没传 = 从书架进，要续听上次章节） */
   private hasChapterParam: boolean = false;
   /**
@@ -182,7 +190,8 @@ struct AudioPlayPage {
   aboutToDisappear(): void {
     this.cancelSleepTimer();
     if (this.session !== null) {
-      this.session.detach(); // 只解绑，不 release —— 声音由 session 继续
+      // 只解绑，不 release —— 声音由 session 继续；带令牌避免删掉别人绑的
+      this.session.detach(this.observerToken);
     }
     this.observer = null;
     AudioFloatOverlay.setSuppressed(false); // 离开播放页 → 浮动条接管
@@ -300,6 +309,8 @@ struct AudioPlayPage {
     }
     const observer: AudioSessionObserver = new PageObserver(this);
     this.observer = observer;
+    // 先自己绑定拿令牌（start 内部也会 attach 一次，幂等且返回同一槽位）
+    this.observerToken = session.attach(observer);
     session.start(observer).catch((raw: ESObject): void => {
       this.errorText = `加载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
       this.loading = false;
