@@ -31,11 +31,18 @@ ok('每个事件都校验代次', (src.match(/if \(gen !== this\.playerGeneratio
 ok('releasePlayer 递增代次', src.indexOf('this.playerGeneration++') > src.indexOf('private releasePlayer()'));
 
 console.log('\n== 3. 播完自动下一章 ==');
-ok('completed 调 switchChapter(1)', /state !== 'completed'[\s\S]{0,200}switchChapter\(1\)/.test(src));
+ok('completed 调 switchChapter(1)', /state !== 'completed'[\s\S]{0,500}switchChapter\(1\)/.test(src));
 
 console.log('\n== 4. 断点续读末尾守卫 ==');
 ok('用 p.duration 而非 this.duration 做守卫', src.includes('p.duration / 1000') && src.includes('durSec > 0 && sec >= durSec - 1'));
 ok('不再用恒真的 this.duration<=0 守卫', !src.includes('this.duration <= 0 || sec < this.duration - 1'));
+
+console.log('\n== 5. 等 initialized 再 prepare（修 idle 状态 prepare 崩溃）==');
+ok('有 prepareAndPlay 方法', src.includes('private prepareAndPlay('));
+ok('idle 状态不 prepare，等 stateChange',
+  src.includes("state === 'idle'") && src.includes('等 initialized'));
+ok('stateChange(initialized) 触发 prepareAndPlay',
+  /state === 'initialized' && !this\.prepared[\s\S]{0,80}prepareAndPlay\(p, gen\)/.test(src));
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

@@ -232,6 +232,41 @@ struct AudioPlayPage {
   }
 
   /** 创建 AVPlayer 并播放（带书源 header；带代次校验，迟到回调不写野指针） */
+  private prepareAndPlay(p: media.AVPlayer, gen: number): void {
+    if (gen !== this.playerGeneration) {
+      return;
+    }
+    const state: string = p.state;
+    // AVPlayer 状态机：idle → initialized → prepared → playing。
+    // prepare() 只能在 initialized/stopped 调；新建 player 在 setMediaSource 后
+    // 可能仍是 idle，直接 prepare 会报 "The current state is idle"。
+    // 所以：idle 就等 stateChange 到 initialized 再进来；其它状态按状态机处理。
+    if (state === 'idle') {
+      console.info(`[AudioPlay] prepareAndPlay gen=${gen} state=idle，等 initialized`);
+      return; // stateChange 回调里收到 initialized 会再次调用本方法
+    }
+    if (state !== 'initialized' && state !== 'stopped') {
+      console.info(`[AudioPlay] prepareAndPlay gen=${gen} 跳过 state=${state}`);
+      return;
+    }
+    p.prepare().then((): void => {
+      if (gen !== this.playerGeneration) {
+        return;
+      }
+      this.prepared = true;
+      console.info(`[AudioPlay] prepared gen=${gen}`);
+      this.applySpeed(p);
+      this.restorePosition();
+      p.play();
+      this.playing = true;
+      console.info(`[AudioPlay] play() 已调用 gen=${gen}`);
+    }).catch((raw: ESObject): void => {
+      const msg: string = `${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+      console.error(`[AudioPlay] prepare 失败 gen=${gen}: ${msg}`);
+      this.errorText = `播放失败：${msg}`;
+    });
+  }
+
   private startPlayback(): void {
     const gen: number = ++this.playerGeneration;
     const headers: Record<string, string> = {};
@@ -250,28 +285,17 @@ struct AudioPlayPage {
       // 用 MediaSource 注入 header（created.url 无 header 入口），对齐上游 ExoPlayerHelper
       const src: media.MediaSource = media.createMediaSourceWithUrl(this.mediaUrl, headers);
       return created.setMediaSource(src);
-    }).then((): Promise<void> => {
-      if (gen !== this.playerGeneration) {
-        return Promise.reject(new Error('stale player'));
-      }
-      const p: media.AVPlayer | null = this.player;
-      if (p === null) {
-        return Promise.reject(new Error('no player'));
-      }
-      return p.prepare();
     }).then((): void => {
+      // 不在这里直接 prepare：setMediaSource 后 player 可能仍是 idle，
+      // 由 stateChange(initialized) 回调触发 prepareAndPlay。
       if (gen !== this.playerGeneration) {
         return;
       }
-      this.prepared = true;
-      console.info(`[AudioPlay] prepared gen=${gen}`);
+      console.info(`[AudioPlay] setMediaSource 完成 gen=${gen} state=${this.player?.state}`);
+      // 若已是 initialized（同步到达），直接 prepare；否则等 stateChange
       const p: media.AVPlayer | null = this.player;
       if (p !== null) {
-        this.applySpeed(p);
-        this.restorePosition();
-        p.play();
-        this.playing = true;
-        console.info(`[AudioPlay] play() 已调用 gen=${gen}`);
+        this.prepareAndPlay(p, gen);
       }
     }).catch((raw: ESObject): void => {
       const msg: string = `${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
@@ -290,6 +314,11 @@ struct AudioPlayPage {
       }
       if (state !== 'completed') {
         console.info(`[AudioPlay] stateChange gen=${gen} state=${state}`);
+        // 新建 player 在 setMediaSource 后由 idle → initialized，
+        // 此时才允许 prepare()。避免此前直接 prepare 报 "state is idle"。
+        if (state === 'initialized' && !this.prepared) {
+          this.prepareAndPlay(p, gen);
+        }
         return;
       }
       console.info(`[AudioPlay] completed gen=${gen} → 下一章`);
