@@ -550,6 +550,8 @@ struct ReplaceRulePage {
       sheetHeight: IMPORT_SHEET_HEIGHT,
       showClose: true,
       colors: this.colors,
+      // 内容来自 contentSlot，不显示 items 空态
+      showEmptyHint: false,
       onClose: (): void => {
         this.vm.cancelImport();
       },
@@ -686,6 +688,8 @@ struct ReplaceRulePage {
       sheetHeight: 260,
       showClose: true,
       colors: this.colors,
+      // 内容来自 contentSlot，不显示 items 空态
+      showEmptyHint: false,
       onClose: (): void => {
         this.showOnlineImport = false;
       },
@@ -770,6 +774,8 @@ struct ReplaceRulePage {
       sheetHeight: GROUP_SHEET_HEIGHT,
       showClose: true,
       colors: this.colors,
+      // 内容来自 contentSlot，不显示 items 空态
+      showEmptyHint: false,
       onClose: (): void => {
         this.showGroupSheet = false;
         this.renamingGroup = '';

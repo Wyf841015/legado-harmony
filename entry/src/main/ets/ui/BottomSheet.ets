@@ -181,6 +181,15 @@ export struct BottomSheet {
   /** 内容插槽：items 之后渲染，放自定义内容 */
   @BuilderParam contentSlot: () => void = this.defaultContent;
 
+  /**
+   * items 为空时是否显示「暂无可选项」。
+   *
+   * 用 contentSlot 承载全部内容的调用方（换源、更多菜单、书架冲突）**必须传 false**：
+   * 它们本来就不传 items，若不关掉，面板顶部会挂一句「暂无可选项」而下面列着十几个源
+   * —— 真机上就是这个矛盾现象（2026-12-09 实测）。
+   */
+  @Prop showEmptyHint: boolean = true;
+
   /** 过滤关键字（打开弹层时清空，避免上次输入残留） */
   @State private filterText: string = '';
   /** 拖拽位移（vp）：正=下拖（关闭手势），负=上拉（变高） */
@@ -532,10 +541,12 @@ export struct BottomSheet {
         this.filterBar()
       }
       if (this.items.length === 0) {
-        Text('暂无可选项')
-          .fontSize(SHEET_ITEM_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ top: 20, bottom: 20 })
+        if (this.showEmptyHint) {
+          Text('暂无可选项')
+            .fontSize(SHEET_ITEM_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: 20, bottom: 20 })
+        }
       } else if (this.filterable && this.filteredItems().length === 0) {
         this.emptyFilterResult()
       } else {

@@ -260,16 +260,19 @@ struct BookSourcePage {
   }
 
   /**
-   * 行级状态变化后只刷该行。
+   * 行级状态变化后只刷该行（勾选/启用/权重/发现开关）。
    *
-   * 不能走 syncRows()：勾选/启用/权重是**原地改 row 字段**，数组和元素引用都没变，
-   * setItems 的同值短路会判定"没变化"从而不派发 —— 表现就是点了多选/开关界面不动。
-   * 只有「数组本身被替换」（加载/筛选/排序/删除）才走整体重载。
+   * 两步缺一不可：① 把 VM 里换过的新 row 写进数据源 ② 通知该行刷新。
+   * 只做 ② 的话 LazyForEach 的 getData 仍返回旧对象 —— 顶部计数变了但图标不动。
+   * 只有「整张表被替换」（加载/筛选/排序/删除）才走 syncRows() 整体重载。
    */
   private notifyRowChanged(bookSourceUrl: string): void {
     for (let i = 0; i < this.vm.rows.length; i++) {
       if (this.vm.rows[i].bookSourceUrl === bookSourceUrl) {
-        this.rowSource.notifyItemChanged(i);
+        // 关键：先把 VM 里换过的新 row 写进数据源，再通知刷新。
+        // 只 notifyItemChanged 的话 LazyForEach 的 getData 仍返回旧对象，
+        // 表现为「顶部计数变了、勾选框/开关图标却不动」。
+        this.rowSource.replaceItem(i, this.vm.rows[i]);
         return;
       }
     }
@@ -619,6 +622,8 @@ struct BookSourcePage {
     const task: Promise<number> = this.vm.deleteSource(url);
     task.then((count: number): void => {
       this.closeActionSheet();
+      // 同批量删除：删一条也改变了数组长度，必须整体重载
+      this.syncRows();
       ToastHelper.short(`已删除 ${count} 个书源`);
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -631,6 +636,9 @@ struct BookSourcePage {
     const task: Promise<number> = this.vm.deleteSelected();
     task.then((count: number): void => {
       this.confirmDeleteVisible = false;
+      // 批量删除是数组结构变化（长度都变了），不能走 notifyRowChanged 单行刷新，
+      // 必须整体重载数据源 —— 否则 LazyForEach 仍持有删除前的旧数组，列表一动不动。
+      this.syncRows();
       ToastHelper.short(`已删除 ${count} 个书源`);
     }).catch((raw: ESObject): void => {
       this.confirmDeleteVisible = false;
@@ -661,6 +669,8 @@ struct BookSourcePage {
   private cleanGroups(): void {
     const task: Promise<SourceGroupCleanOutcome> = this.vm.cleanDirtyGroups();
     task.then((outcome: SourceGroupCleanOutcome): void => {
+      // rebuildVisible 会重建整个 rows 数组，不同步数据源列表就不动
+      this.syncRows();
       ToastHelper.short(outcome.summaryText());
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -670,6 +680,7 @@ struct BookSourcePage {
   private confirmGroupDialog(): void {
     const task: Promise<number> = this.vm.confirmGroupDialog();
     task.then((count: number): void => {
+      this.syncRows();
       ToastHelper.short(count > 0 ? `已更新 ${count} 个书源` : this.vm.lastMessage);
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -680,6 +691,7 @@ struct BookSourcePage {
     const task: Promise<number> = this.vm.confirmWeightDialog();
     task.then((weight: number): void => {
       this.closeActionSheet();
+      this.syncRows();
       ToastHelper.short(`权重已设为 ${weight}`);
     }).catch((raw: ESObject): void => {
       this.reportError(raw);
@@ -1066,6 +1078,15 @@ struct BookSourcePage {
             }
           },
           {
+            // 多选入口：此前只有长按行 400ms 能进，拖拽把手/点击会抢手势，
+            // 用户普遍找不到 → 表现为「无法多选」。菜单里给一个明确入口。
+            value: '多选书源',
+            action: () => {
+              this.vm.enterEditMode();
+              this.syncRows();
+            }
+          },
+          {
             value: '体检',
             action: () => {
               if (this.vm.checkRan) {
@@ -1425,6 +1446,9 @@ struct BookSourcePage {
           .accessibilityDescription('筛选')
           .onClick(() => {
             this.vm.toggleSelect(row.bookSourceUrl);
+            // 与整行点击/长按同口径：toggleSelect 只换 vm.rows 里的对象，
+            // 不通知 LazyForEach 数据源的话勾选框图标不会刷新（点了没反应）。
+            this.notifyRowChanged(row.bookSourceUrl);
           })
           .hoverEffect(HoverEffect.Highlight)
         }

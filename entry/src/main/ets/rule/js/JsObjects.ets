@@ -152,6 +152,14 @@ export class JsObjects {
       'isPay': chapter.isPay,
       'isVolume': chapter.isVolume,
       'baseUrl': chapter.baseUrl,
+      // 以下为正文/目录规则里常用的补充字段（上游 chapter 是活对象，这些都能读）
+      'tocLevel': chapter.tocLevel,
+      'tag': chapter.tag,
+      'wordCount': chapter.wordCount,
+      'resourceUrl': chapter.resourceUrl,
+      'start': chapter.start,
+      'end': chapter.end,
+      'startFragmentId': chapter.startFragmentId,
     };
     return JSON.stringify(out);
   }

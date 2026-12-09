@@ -317,5 +317,66 @@ const icon = read('ui/HarmonyIcon.ets');
     '包住下拉的那个 Row 里没有分段控件');
 }
 
+/* ═══ 多选操作可用性（2026-12-09）═══
+ * 用户报「书源管理中无法多选操作」。两个根因：
+ *   ① 进多选态此前只有长按行 400ms 一条路，顶栏/菜单里没有明确入口，
+ *      且长按会与拖拽把手/点击抢手势 → 用户根本进不去多选。
+ *   ② 勾选框 onClick 只调 vm.toggleSelect()，没通知 LazyForEach 数据源，
+ *      图标不刷新 → 点了像没反应。
+ */
+console.log('\n== 多选入口与勾选刷新 ==');
+{
+  const page = read('pages/BookSourcePage.ets');
+
+  // ① 菜单里要有明确的进多选入口（不能只靠长按）
+  ok(/value:\s*'多选书源'/.test(page), '更多菜单里有「多选书源」入口');
+  const menuEntry = page.substring(page.indexOf("value: '多选书源'"));
+  ok(menuEntry.substring(0, 260).indexOf('enterEditMode()') >= 0,
+    '多选入口调用 enterEditMode()');
+
+  // ② 勾选框点击后必须通知数据源刷新（与整行点击/长按同口径）
+  const cbAt = page.indexOf("accessibilityDescription('筛选')");
+  ok(cbAt >= 0, '找到多选勾选框');
+  const cbBlock = page.substring(cbAt, cbAt + 320);
+  ok(cbBlock.indexOf('toggleSelect(') >= 0, '勾选框调用 toggleSelect');
+  ok(cbBlock.indexOf('notifyRowChanged(') >= 0, '勾选框点击后通知行刷新');
+
+  // 整行点击/长按本就正确，防回退
+  const rowClick = page.substring(page.indexOf('private onRowClick('),
+    page.indexOf('private onRowLongPress('));
+  ok(rowClick.indexOf('notifyRowChanged(') >= 0, '整行点击仍通知行刷新');
+}
+
+console.log('\n== 删除后列表刷新（2026-12-09）==');
+{
+  /* 用户报「多选删除后列表不更新」。
+   * 根因：批量删除走的是 vm.deleteSelected() → rebuildVisible()，它把 vm.rows
+   * 整体换成一个新数组；而 LazyForEach 只认 rowSource。页面若不在成功回调里
+   * 调 syncRows()，数据源仍持有删除前的旧数组 —— 顶部计数变了、列表一动不动。
+   * 删除改变了数组长度，绝不能只做 notifyRowChanged 单行刷新。 */
+  const page = read('pages/BookSourcePage.ets');
+
+  const fnBody = (name, span) => {
+    const at = page.indexOf(name);
+    ok(at >= 0, `找到 ${name}`);
+    return page.substring(at, at + span);
+  };
+
+  const batch = fnBody('private deleteSelected(): void {', 520);
+  ok(batch.indexOf('vm.deleteSelected()') >= 0, '批量删除调用 vm.deleteSelected()');
+  ok(batch.indexOf('this.syncRows()') >= 0, '批量删除成功后同步 LazyForEach 数据源');
+
+  const single = fnBody('private deleteOne(url: string): void {', 520);
+  ok(single.indexOf('this.syncRows()') >= 0, '单条删除成功后同步数据源');
+
+  // 分组清理 / 分组批量改 / 权重修改同样会重建 rows，统一防回退
+  ok(fnBody('private cleanGroups(): void {', 460).indexOf('this.syncRows()') >= 0,
+    '脏分组清理后同步数据源');
+  ok(fnBody('private confirmGroupDialog(): void {', 460).indexOf('this.syncRows()') >= 0,
+    '分组批量改后同步数据源');
+  ok(fnBody('private confirmWeightDialog(): void {', 460).indexOf('this.syncRows()') >= 0,
+    '权重修改后同步数据源');
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

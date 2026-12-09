@@ -193,6 +193,20 @@ console.log('\n== 5. SourceSelfCheck 接线（防回退）==');
   ok('没有残留 key: keyword 的写法', !/key:\s*keyword/.test(src));
 }
 
+/* ═══════════ 6. 详情书名口径：支持搜索结果兜底（防回退）═══════════ */
+console.log('\n== 6. SourceSelfCheck 详情书名兜底 ==');
+{
+  const src = fs.readFileSync(path.join(ETS, 'service/SourceSelfCheck.ets'), 'utf8');
+  // 部分书源 ruleBookInfo.name 为空、书名塞在 intro 的 {{...}} 模板里。
+  // 真实阅读会用搜索结果书名兜底，自检判定必须对齐，否则误报详情失败。
+  ok('搜索段求了 ruleSearch.name 作为兜底来源', /source\.ruleSearch\.name/.test(src));
+  ok('搜索兜底书名有独立变量', /searchedBookName/.test(src));
+  ok('详情书名判定同时看详情规则和搜索兜底',
+    /detailName\.length\s*>\s*0\s*\|\|\s*searchedBookName\.length\s*>\s*0/.test(src));
+  ok('记录了书名来源 nameFrom', /nameFrom/.test(src));
+  ok('SelfCheckRow 声明了 nameFrom 字段', /nameFrom:\s*string\s*=\s*''/.test(src));
+}
+
 /* ═══════════ 汇总 ═══════════ */
 console.log('\n' + '═'.repeat(56));
 console.log(`断言：${pass} 通过 / ${fail} 失败`);

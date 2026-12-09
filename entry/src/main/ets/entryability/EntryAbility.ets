@@ -44,6 +44,7 @@ import { Md3ColorScheme } from '../theme/ThemeTokens';
 import { SystemChrome } from '../theme/SystemChrome';
 import { FileUtils } from '../utils/FileUtils';
 import { CookieStore } from '../net/CookieStore';
+import { SourceCacheStore } from '../rule/engine/SourceCacheStore';
 import { SyncHttp, SyncHttpResult } from '../utils/SyncHttp';
 import { initAppLogger, i as logInfo } from '../service/AppLogger';
 import { SettingsBridge, KEY_CACHE_DIR_NAME } from '../utils/SettingsBridge';
@@ -191,6 +192,14 @@ export default class EntryAbility extends UIAbility {
       CookieStore.init(this.context);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'CookieStore init failed: %{public}s', `${e}`);
+    }
+
+    // 书源 cache（@js 里的 cache.*）落盘：绑定 Context 后异步载入已存数据。
+    // 必须在任何书源解析之前完成绑定，否则脚本写的值只留在内存、重启就丢。
+    try {
+      SourceCacheStore.attach(this.context);
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'SourceCacheStore attach failed: %{public}s', `${e}`);
     }
 
     // 设置落盘：预读 preferences 到内存缓存（SettingsStore 是同步接口，必须先加载）
@@ -404,6 +413,11 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     hilog.info(DOMAIN, TAG, 'onBackground');
+    // 书源 cache 的落盘是 800ms 防抖的：进后台立刻刷一次，
+    // 否则用户看完一章马上切走、进程被回收，最后那批 cache.put 就丢了
+    // （典型后果：书源记的设备 ID / 签到标记丢失，下次要重新初始化）
+    SourceCacheStore.flushNow()
+      .catch((raw: ESObject): void => { hilog.info(DOMAIN, TAG, 'cache flush err: ' + `${raw}`); });
     // 阅读进度的落库由 ReadBookViewModel 自己节流处理（3 秒），这里不插手
     // 退出 App 自动备份（机会触发，参考 upstream legado MainActivity.onDestroy）
     AutoBackupService.run(this.context, AutoBackupTrigger.APP_EXIT)

@@ -124,7 +124,26 @@ export class ArrayDataSource<T> implements ArrayIDataSource<T> {
     }
   }
 
-  /** 单行刷新（勾选/状态切换这类「只改一格」的场景） */
+  /**
+   * 替换单行数据并刷新（勾选/开关/权重这类「原地改一格」的场景）。
+   *
+   * 必须走这个而不是「改 vm 里的对象 + notifyItemChanged」：数据源内部存的是
+   * 数组引用，VM 换掉数组元素后 rowSource.items[index] 仍是旧对象，
+   * onDataChange 触发后 LazyForEach 的 getData 拿到的还是旧值 —— 界面看着没反应。
+   */
+  replaceItem(index: number, item: T): void {
+    if (index < 0 || index >= this.items.length) {
+      return;
+    }
+    const next: T[] = this.items.slice();
+    next[index] = item;
+    this.items = next;
+    for (const listener of this.listeners) {
+      listener.onDataChange(index);
+    }
+  }
+
+  /** 单行刷新（仅当 items 内部对象已被原地修改过时才够用；一般应用 replaceItem） */
   notifyItemChanged(index: number): void {
     if (index < 0 || index >= this.items.length) {
       return;

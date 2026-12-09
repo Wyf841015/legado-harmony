@@ -109,4 +109,75 @@ export class AppPrefs {
     await p.put(key, value);
     await p.flush();
   }
+
+  /**
+   * 按前缀批量读。
+   *
+   * 书源 cache（`SourceCacheStore`）的键都带 `sc:` 前缀，启动时一次性捞回来，
+   * 避免逐个 get 触发多次 await。
+   *
+   * @param prefix 键前缀；返回的 Map **已去掉前缀**
+   */
+  static async getByPrefix(ctx: common.Context, prefix: string): Promise<Map<string, string>> {
+    const out: Map<string, string> = new Map<string, string>();
+    try {
+      const p: preferences.Preferences = await AppPrefs.ensure(ctx);
+      const all: ESObject = await p.getAll();
+      if (all === null || all === undefined) {
+        return out;
+      }
+      const rec: Record<string, ESObject> = all as Record<string, ESObject>;
+      const keys: string[] = Object.keys(rec);
+      for (let i: number = 0; i < keys.length; i++) {
+        const k: string = keys[i];
+        if (k.indexOf(prefix) !== 0) {
+          continue;
+        }
+        const v: ESObject = rec[k];
+        if (typeof v === 'string') {
+          out.set(k.substring(prefix.length), v as string);
+        }
+      }
+    } catch (e) {
+      // 读失败当没有（不能让配置读取拖垮主流程）
+    }
+    return out;
+  }
+
+  /**
+   * 批量写 + **一次** flush。
+   *
+   * 逐条 `setString` 每条都 flush，书源脚本一次会话可能写几十次，
+   * 每次都落盘会明显拖慢正文解析。
+   */
+  static async setBatch(ctx: common.Context, entries: Map<string, string>): Promise<void> {
+    if (entries.size === 0) {
+      return;
+    }
+    const p: preferences.Preferences = await AppPrefs.ensure(ctx);
+    const pending: Promise<void>[] = [];
+    entries.forEach((value: string, key: string): void => {
+      pending.push(p.put(key, value));
+    });
+    await Promise.all(pending);
+    await p.flush();
+  }
+
+  /** 批量删（值传空串等价于删除语义，但键会残留；这里显式 delete） */
+  static async removeKeys(ctx: common.Context, keys: string[]): Promise<void> {
+    if (keys.length === 0) {
+      return;
+    }
+    try {
+      const p: preferences.Preferences = await AppPrefs.ensure(ctx);
+      const pending: Promise<void>[] = [];
+      for (let i: number = 0; i < keys.length; i++) {
+        pending.push(p.delete(keys[i]));
+      }
+      await Promise.all(pending);
+      await p.flush();
+    } catch (e) {
+      // 同上
+    }
+  }
 }

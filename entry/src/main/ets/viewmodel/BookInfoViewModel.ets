@@ -507,6 +507,11 @@ export class BookInfoViewModel {
   isSearchingSources: boolean = false;
   /** 详情是否已经成功拉取过（决定页面画骨架还是 loading） */
   loadedOnce: boolean = false;
+  /**
+   * 本次打开是否已经因为 `preUpdateJs` 里调了 `java.refreshTocUrl()`
+   * 重拉过一次书籍详情。用于防止「重拉 → 又要求重拉」死循环。
+   */
+  private tocUrlRefreshed: boolean = false;
   /** 错误文案（详情拉取失败） */
   loadError: string = '';
   /** 一次性提示（toast 用；页面读走后再调 clearNotice） */
@@ -707,6 +712,7 @@ export class BookInfoViewModel {
   private resetAll(): void {
     this.book = null;
     this.currentSource = null;
+    this.tocUrlRefreshed = false;
     this.chapters = [];
     this.bookUrl = '';
     this.name = '';
@@ -871,6 +877,21 @@ export class BookInfoViewModel {
     if (this.isLocal) {
       return this.chapters;
     }
+    // 书源可以在 ruleToc.preUpdateJs 里调 java.refreshTocUrl()，声明「目录地址已过期」。
+    // 上游语义（AnalyzeRule.refreshTocUrl）是先重拉一次书籍详情（会重算 tocUrl）再拉目录。
+    // 这里同一本书只重拉一次，避免「重拉 → 又要求重拉」死循环。
+    if (!this.tocUrlRefreshed && await this.runPreUpdateJs(source)) {
+      this.tocUrlRefreshed = true;
+      this.noticeText = '书源要求重新抓取书籍详情（目录地址已更新）';
+      try {
+        const draft: BookDetailDraft =
+          await this.fetchInfo(source, this.bookUrl, this.name, this.author, false);
+        this.applyDraft(draft);
+      } catch (raw) {
+        // 重拉详情失败就用原来的 tocUrl 继续，不要因此拉不到目录
+        this.noticeText = '重新抓取详情失败，沿用原目录地址';
+      }
+    }
     const tocUrl: string = BookInfoViewModel.resolveTocUrl(source, this.bookUrl, this.bookTocUrl());
     if (tocUrl.length === 0) {
       return this.chapters;
@@ -888,6 +909,42 @@ export class BookInfoViewModel {
     } finally {
       this.isLoadingToc = false;
     }
+  }
+
+  /**
+   * 拉目录前执行 `ruleToc.preUpdateJs`。
+   *
+   * 上游语义（`AnalyzeRule.refreshTocUrl`）：书源在这个脚本里调 `java.refreshTocUrl()`，
+   * 表示「我给的目录地址会过期，请先重新抓一次书籍详情（会重算 tocUrl）再拉目录」。
+   * 本项目此前**根本不执行 preUpdateJs**，所以那 19 个用它的源等于白写。
+   *
+   * @returns true = 书源要求重算 tocUrl（调用方应重拉详情后重试一次）
+   */
+  private async runPreUpdateJs(source: BookSource): Promise<boolean> {
+    // 用字段而不是 getTocRule()：单测/适配对象的桩不一定实现了后者，
+    // 这里少一次「方法不存在」的风险
+    const rule: TocRule | null = (source === null || source === undefined)
+      ? null : source.ruleToc;
+    if (rule === null || rule === undefined) {
+      return false;
+    }
+    const js: string = (rule.preUpdateJs === null || rule.preUpdateJs === undefined)
+      ? '' : rule.preUpdateJs.trim();
+    if (js.length === 0) {
+      return false;
+    }
+    const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(
+      '', this.bookUrl, source, this.name, this.author, this.bookUrl);
+    try {
+      JsObjects.inject(analyzer, source, this.book, null);
+      // preUpdateJs 通常不依赖 result（只做 java.refreshTocUrl()），给空内容即可
+      analyzer.setContent('', this.bookUrl);
+      await analyzer.getStringAsync(js);
+    } catch (raw) {
+      // 上游对 preUpdateJs 的异常也是吞掉的：脚本失败不该让整个目录拉不到
+    }
+    const kinds: string[] = analyzer.takePendingRefreshes();
+    return kinds.indexOf('tocUrl') >= 0;
   }
 
   /** 书实体里的 tocUrl（没有实体时是空串） */
@@ -1249,6 +1306,26 @@ export class BookInfoViewModel {
     }
   }
 
+  /**
+   * 判定一个章节 URL 规则是不是 legado 的 `url,{...选项}` 写法。
+   *
+   * 这类规则的选项段（POST body / headers）格式化后天然带换行，
+   * 所以不能按「含换行 = 容器行」剔除。判据：拆出逗号前的 urlPart，
+   * 必须是 http(s) 绝对地址；逗号后必须是 `{` 开头的 JSON 对象文本。
+   */
+  static isUrlRuleWithOptions(raw: string): boolean {
+    const split = AnalyzeUrl.splitOption(raw);
+    if (!split.found) {
+      return false;
+    }
+    const urlPart: string = split.urlPart.trim();
+    const opt: string = split.optionText.trim();
+    if (!urlPart.startsWith('http://') && !urlPart.startsWith('https://')) {
+      return false;
+    }
+    return opt.startsWith('{') && opt.endsWith('}');
+  }
+
   static async parseChapters(analyzer: AnalyzeRule, rule: TocRule, bookUrl: string,
     pageUrl: string): Promise<BookChapter[]> {
     const out: BookChapter[] = [];
@@ -1292,8 +1369,12 @@ export class BookInfoViewModel {
         continue;
       }
       // 容器行剔除（同 parseSearchItem：链式 chapterList 规则会把列表容器本身带进来，
-      // 它的取值是整段文本拼接，含换行）
-      if (title.indexOf('\n') >= 0 || rawUrl.indexOf('\n') >= 0) {
+      // 它的取值是整段文本拼接，含换行）。
+      // ⚠ 但 `url,{...}` 选项段规则（legado 的 POST/headers 写法）本身就带换行：
+      //   `https://x.com/api,{\n"method":"POST","body":{...}\n}`
+      //   它前半段是合法 http(s) 地址，是**真章节**，不能当容器行丢掉。
+      if (title.indexOf('\n') >= 0 ||
+          (rawUrl.indexOf('\n') >= 0 && !BookInfoViewModel.isUrlRuleWithOptions(rawUrl))) {
         continue;
       }
       const chapter: BookChapter = new BookChapter();

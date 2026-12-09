@@ -155,6 +155,26 @@ export function stepLimitFor(heavy: boolean): number {
 /** 最大函数递归深度 */
 export const MAX_DEPTH: number = 64;
 
+/**
+ * source / book / chapter 上「可以被调用」的方法名（4083 个真实书源实测出现过的）。
+ *
+ * 为什么需要这张表：这三个对象平时由 `setJsObjects` 注入成 JSON 快照，方法调用走
+ * `callObjectBinding`；但**没注入**时（某条链路漏调、或单测环境）属性读取不能直接抛错 ——
+ * 真实书源里 `typeof source.getVariable`、`if (book.map)` 很常见，抛错会让整段 @js 失败。
+ * 有了这张表就能只对「确实是方法」的属性给 native 标记，数据字段（book.name）仍返回 undefined，
+ * 不会被误当成函数（那会让 `if (book.name)` 恒真，比抛错更难查）。
+ */
+const HOST_OBJECT_METHODS: string[] = [
+  'getKey', 'getTag', 'get', 'getVariable', 'getString', 'put', 'putVariable', 'setVariable',
+  'getLoginHeaderMap', 'getLoginInfoMap', 'getLoginHeader', 'getLoginInfo',
+  'putLoginHeader', 'putLoginInfo', 'putConcurrent',
+  'getJava', 'isLocal', 'setReverseToc', 'setUseReplaceRule', 'putCustomVariable',
+  'refreshExplore', 'refreshTocUrl', 'refreshBookInfo',
+  // 布尔字段的「方法形式」：真实书源里有 `chapter.isVip()` 这种写法（3 个源），
+  // 快照里 isVip 是字段，这里两种读法都接受
+  'isVip', 'isPay', 'isVolume',
+];
+
 /** 求值错误（携带原始信息，便于在书源调试里显示） */
 export class JsEvalError extends Error {
   constructor(message: string) {
@@ -372,14 +392,15 @@ export class JsInterp {
           const obj: JsValue = fromNative(JSON.parse(value) as ESObject);
           if (obj.type === JsType.OBJECT) {
             // 上游 source/book/chapter 都是 Java 对象，书源会直接调它们的方法
-            // （`book.getVariable(k)`、`chapter.getVariable(k)` 均实测出现）。
-            // 这里把同名方法挂成 native 函数，按前缀路由到 callObjectBinding：
-            // 先查书源共享变量表（source 语义），查不到再退回该对象自身字段。
-            const methods: string[] = key === 'source'
-              ? ['getKey', 'put', 'get', 'getVariable', 'setVariable', 'getString']
-              : ['getVariable', 'setVariable', 'put', 'get', 'getString'];
-            for (let i = 0; i < methods.length; i++) {
-              obj.obj.set(methods[i], JsValue.ofNative(key + '.' + methods[i]));
+            // （`book.getVariable(k)`、`source.getLoginHeaderMap()` 均实测出现）。
+            // 这里把同名方法挂成 native 函数，按前缀路由到 callObjectBinding。
+            // **跳过已存在的键**：book/isVip 这类数据字段必须保持原值，
+            // 被函数覆盖会让 `if (chapter.isVip)` 恒真。
+            for (let i: number = 0; i < HOST_OBJECT_METHODS.length; i++) {
+              const m: string = HOST_OBJECT_METHODS[i];
+              if (!obj.obj.has(m)) {
+                obj.obj.set(m, JsValue.ofNative(key + '.' + m));
+              }
             }
           }
           scope.declare(key, obj);
@@ -848,6 +869,19 @@ export class JsInterp {
       case JsNodeType.MEMBER: {
         const receiver: JsValue = this.evalExpr(node.children[0], scope);
         if (receiver.isNullish()) {
+          // source / book / chapter 未注入时（某条链路漏调 setJsObjects、或单测环境），
+          // 属性**读取**不能直接抛错：真实书源里 `typeof source.getVariable`、
+          // `if (book.map)` 这类读法很常见，抛错会让整段 @js 失败。
+          // 这里给一个 native 标记，typeof = 'function'，真去调用时走 callObjectBinding，
+          // 未实现的方法返回空串（与上游「取不到就是空」一致）。
+          const recvNode: JsNode = node.children[0];
+          if (recvNode.type === JsNodeType.IDENT) {
+            const ident: string = recvNode.text;
+            if ((ident === 'source' || ident === 'book' || ident === 'chapter')
+              && HOST_OBJECT_METHODS.indexOf(node.text) >= 0) {
+              return JsValue.ofNative(`${ident}.${node.text}`);
+            }
+          }
           if (node.flag) {
             return JsValue.undefined(); // 可选链
           }
@@ -856,7 +890,8 @@ export class JsInterp {
         // 内置命名空间成员：JSON.parse / Math.floor / java.md5Encode / String.fromCharCode …
         if (receiver.type === JsType.FUNCTION && receiver.native.length > 0) {
           const ns: string = receiver.native;
-          const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number', 'Date'];
+          const namespaces: string[] = ['JSON', 'Math', 'java', 'cookie', 'cache',
+            'String', 'Array', 'Object', 'Number', 'Date'];
           if (namespaces.indexOf(ns) >= 0) {
             return JsValue.ofNative(`${ns}.${node.text}`);
           }
@@ -1325,6 +1360,16 @@ export class JsInterp {
     // 方法调用（receiver.method(...)）：receiver 从 callee 的子节点取
     if (calleeNode.type === JsNodeType.MEMBER || calleeNode.type === JsNodeType.INDEX) {
       const receiverNode: JsNode = calleeNode.children[0];
+      // source.xxx() / book.xxx() / chapter.xxx()：这些方法只依赖共享变量表与宿主，
+      // 不依赖对象快照本身。所以即使调用方没注入 setJsObjects（单测、或某条链路漏了注入），
+      // 方法调用也必须可用 —— 否则 `book.putVariable(...)` 会变成
+      // 「无法调用 undefined 的方法」，整段 @js 直接失败。
+      if (receiverNode.type === JsNodeType.IDENT && calleeNode.type === JsNodeType.MEMBER) {
+        const ident: string = receiverNode.text;
+        if (ident === 'source' || ident === 'book' || ident === 'chapter') {
+          return this.callObjectBinding(ident, calleeNode.text, args);
+        }
+      }
       const receiver: JsValue = this.evalExpr(receiverNode, scope);
       const methodName: string = calleeNode.type === JsNodeType.MEMBER
         ? calleeNode.text
@@ -1349,7 +1394,14 @@ export class JsInterp {
         if (ns.startsWith('@sign|')) {
           return this.callSignHandle(ns, methodName, args);
         }
-        const namespaces: string[] = ['JSON', 'Math', 'java', 'String', 'Array', 'Object', 'Number', 'Date'];
+        const namespaces: string[] = ['JSON', 'Math', 'java', 'cookie', 'cache',
+          'String', 'Array', 'Object', 'Number', 'Date'];
+        if (ns === 'cookie') {
+          return this.callCookieObject(methodName, args);
+        }
+        if (ns === 'cache') {
+          return this.callCacheObject(methodName, args);
+        }
         if (namespaces.indexOf(ns) >= 0) {
           return this.callNative(`${ns}.${methodName}`, args, receiver);
         }
@@ -1590,6 +1642,11 @@ export class JsInterp {
     this.global.declare('JSON', JsValue.ofNative('JSON'));
     this.global.declare('Math', JsValue.ofNative('Math'));
     this.global.declare('java', JsValue.ofNative('java'));
+    // 宿主对象：上游把 cookie / cache 作为全局对象暴露给脚本
+    // （`{{cookie.getKey("https://qidian.com","_csrfToken")}}` 1580 处、`cache.get(...)` 122 处）。
+    // 书源自己 `var cache = ...` 时会正常 shadow 掉（作用域优先）。
+    this.global.declare('cookie', JsValue.ofNative('cookie'));
+    this.global.declare('cache', JsValue.ofNative('cache'));
     this.global.declare('NaN', JsValue.ofNum(NaN));
     this.global.declare('Infinity', JsValue.ofNum(Infinity));
     this.global.declare('undefined', JsValue.undefined());
@@ -1660,6 +1717,10 @@ export class JsInterp {
         // 这样 `new Date().getTime()` 这类写法才有意义（原先只返回数字）
         const inst: Map<string, JsValue> = new Map<string, JsValue>();
         inst.set('__ms', JsValue.ofNum(ms));
+        // 标记这是 Date 实例：toNumber / toJsString 据此还原 JS 的
+        // `+new Date()`（毫秒时间戳）与 `String(new Date())`（日期串）语义。
+        // 书源里 `Math.round(new Date())` 生成签名时间戳极常见，缺了它恒为 NaN。
+        inst.set('__isDate', JsValue.ofBool(true));
         return JsValue.ofObject(inst);
       }
       case 'Date.now': {
@@ -1938,6 +1999,7 @@ export class JsInterp {
         return JsValue.ofStr(this.objectField(kind, key));
       }
       case 'put':
+      case 'putVariable':
       case 'setVariable': {
         const value: string = args.length > 1 ? toJsString(args[1]) : '';
         if (vars !== null) {
@@ -1945,9 +2007,95 @@ export class JsInterp {
         }
         return JsValue.ofStr(value);
       }
+      // ── 登录信息（上游 BaseSource.getLoginHeaderMap / getLoginInfoMap）──
+      // 书源写法是 `source.getLoginHeaderMap().get("x-csrftoken")`，
+      // 所以必须返回**可 .get() 的对象**（带 __kind='map' 的集合值），不能返回字符串。
+      case 'getLoginHeaderMap':
+        return this.jsMapValue(this.host === null ? [] : this.host.hostGetLoginHeaderMap());
+      case 'getLoginInfoMap':
+        return this.jsMapValue(this.host === null ? [] : this.host.hostGetLoginInfoMap());
+      // getLoginHeader / getLoginInfo 上游返回**原始 JSON 串**（不是 Map）
+      case 'getLoginHeader':
+        return JsValue.ofStr(this.host === null ? '' : JsInterp.mapRowsToJson(
+          this.host.hostGetLoginHeaderMap()));
+      case 'getLoginInfo':
+        return JsValue.ofStr(this.host === null ? '' : JsInterp.mapRowsToJson(
+          this.host.hostGetLoginInfoMap()));
+      case 'putLoginHeader': {
+        // 上游同时把 Cookie 落盘；这里交给宿主统一处理
+        const json: string = args.length > 0 ? toJsString(args[0]) : '';
+        if (this.host !== null) {
+          this.host.hostPutLoginHeader(json);
+        }
+        return JsValue.ofStr(json);
+      }
+      case 'putLoginInfo': {
+        const json: string = args.length > 0 ? toJsString(args[0]) : '';
+        if (this.host !== null) {
+          this.host.hostPutLoginInfo(json);
+        }
+        return JsValue.ofStr(json);
+      }
+      // 以下三个是「改书源/书籍运行期状态」的调用。本工程没有可写的活对象，
+      // 返回空串即可 —— 书源基本都是「调用后不校验返回值」。
+      case 'putConcurrent':
+      case 'setReverseToc':
+      case 'setUseReplaceRule':
+        return JsValue.ofStr('');
+      case 'getJava':
+        return this.global.has('java') ? this.global.get('java') : JsValue.ofNative('java');
+      case 'isLocal':
+        return JsValue.ofBool(false);
+      // 布尔字段的方法形式：`chapter.isVip()` 与 `chapter.isVip` 都接受
+      case 'isVip':
+      case 'isPay':
+      case 'isVolume':
+        return JsValue.ofBool(this.objectBool(kind, method));
+      case 'getTag':
+        return JsValue.ofStr(this.objectField(kind, 'bookSourceName'));
       default:
         return JsValue.ofStr('');
     }
+  }
+
+  /** 把 "k: v" 行数组还原成 JSON 对象串（getLoginHeader 的返回值语义） */
+  static mapRowsToJson(rows: string[]): string {
+    const parts: string[] = [];
+    for (let i: number = 0; i < rows.length; i++) {
+      const row: string = rows[i];
+      const sep: number = row.indexOf(':');
+      if (sep <= 0) {
+        continue;
+      }
+      const k: string = row.substring(0, sep).trim();
+      const v: string = row.substring(sep + 1).trim();
+      parts.push(`${JSON.stringify(k)}:${JSON.stringify(v)}`);
+    }
+    return `{${parts.join(',')}}`;
+  }
+
+  /**
+   * 把 "k: v" 行数组包成一个 JS Map 值（`__kind='map'` + `__keys`/`__vals`）。
+   * 这样 `x.get("k")` / `x.has("k")` / `x.size()` 都由 JsBuiltins 的集合分派处理。
+   */
+  private jsMapValue(rows: string[]): JsValue {
+    const obj: Map<string, JsValue> = new Map<string, JsValue>();
+    obj.set('__kind', JsValue.ofStr('map'));
+    const keys: JsValue[] = [];
+    const vals: JsValue[] = [];
+    for (let i: number = 0; i < rows.length; i++) {
+      const row: string = rows[i];
+      const sep: number = row.indexOf(':');
+      if (sep <= 0) {
+        continue;
+      }
+      keys.push(JsValue.ofStr(row.substring(0, sep).trim()));
+      vals.push(JsValue.ofStr(row.substring(sep + 1).trim()));
+    }
+    obj.set('__keys', JsValue.ofArray(keys));
+    obj.set('__vals', JsValue.ofArray(vals));
+    obj.set('size', JsValue.ofNum(keys.length));
+    return JsValue.ofObject(obj);
   }
 
   /** 从当前脚本作用域取 source/book/chapter 的字段值（取不到返回空串） */
@@ -1965,6 +2113,136 @@ export class JsInterp {
     }
     const v: JsValue | undefined = obj.obj.get(field);
     return v === undefined ? '' : toJsString(v);
+  }
+
+  /** 同 objectField，但返回布尔（`chapter.isVip()` 这类方法形式的字段读取） */
+  private objectBool(kind: string, field: string): boolean {
+    const scope: JsScope | null = this.scriptScope;
+    if (scope === null || field.length === 0 || !scope.has(kind)) {
+      return false;
+    }
+    const obj: JsValue = scope.get(kind);
+    if (obj === null || obj === undefined || obj.type !== JsType.OBJECT) {
+      return false;
+    }
+    const v: JsValue | undefined = obj.obj.get(field);
+    if (v === undefined) {
+      return false;
+    }
+    if (v.type === JsType.BOOLEAN) {
+      return v.bool;
+    }
+    const s: string = toJsString(v);
+    return s === 'true';
+  }
+
+  /**
+   * `cookie.*` 对象（上游 Help/js/ControlJsExtensions 的 cookie 绑定）。
+   *
+   * 真实书源里最常用的是 `cookie.getKey(url, name)` —— 起点系源用它取 `_csrfToken`
+   * 拼进搜索 URL（4083 个启用源里 1580 处）。取不到返回空串，书源自己判空。
+   */
+  private callCookieObject(method: string, args: JsValue[]): JsValue {
+    const url: string = args.length > 0 ? toJsString(args[0]) : '';
+    switch (method) {
+      case 'getKey': {
+        const name: string = args.length > 1 ? toJsString(args[1]) : '';
+        return JsValue.ofStr(this.host === null ? '' : this.host.hostCookieGetKey(url, name));
+      }
+      case 'getCookie':
+        return this.callNative('java.getCookie', args, JsValue.ofNative('java'));
+      case 'setCookie': {
+        // 上游签名 (url, value)；也兼容 (url, name, value) 的三参写法
+        const value: string = args.length > 1 ? toJsString(args[1]) : '';
+        if (this.host !== null && url.length > 0 && value.length > 0) {
+          this.host.hostCookieSet(url, value);
+        }
+        return JsValue.ofStr('');
+      }
+      case 'removeCookie': {
+        const name: string = args.length > 1 ? toJsString(args[1]) : '';
+        if (this.host !== null) {
+          this.host.hostCookieRemove(url, name);
+        }
+        return JsValue.ofStr('');
+      }
+      case 'replaceCookie': {
+        const value: string = args.length > 1 ? toJsString(args[1]) : '';
+        if (this.host !== null && url.length > 0 && value.length > 0) {
+          this.host.hostCookieSet(url, value);
+        }
+        return JsValue.ofStr('');
+      }
+      default:
+        return JsValue.ofStr('');
+    }
+  }
+
+  /**
+   * `cache.*` 对象（上游 CacheManager 的 JS 门面）。
+   *
+   * 书源用它记设备 ID、签到状态、临时 token（4083 源里 get 122 处 / put 89 处）。
+   * 内存层与持久化层都由宿主实现；`cache && cache.get` 这种存在性判断要求对象恒存在。
+   */
+  private callCacheObject(method: string, args: JsValue[]): JsValue {
+    const key: string = args.length > 0 ? toJsString(args[0]) : '';
+    switch (method) {
+      case 'get':
+      case 'getFromMemory':
+        return JsInterp.cacheValueOf(
+          this.host === null || key.length === 0 ? '' : this.host.hostCacheGet(key));
+      case 'put':
+      case 'putMemory': {
+        // 上游 CacheManager 能存任意对象，书源会写
+        // `cache.getFromMemory('x').ruleContent.xxx`。这里对象/数组存成 JSON 文本，
+        // 读的时候再还原成对象，语义才对得上。
+        const value: JsValue = args.length > 1 ? args[1] : JsValue.undefined();
+        const text: string = (value.type === JsType.OBJECT || value.type === JsType.ARRAY)
+          ? jsonStringify(value, 0) : toJsString(value);
+        if (this.host !== null && key.length > 0) {
+          this.host.hostCachePut(key, text);
+        }
+        return value;
+      }
+      case 'delete':
+      case 'deleteMemory': {
+        if (this.host !== null && key.length > 0) {
+          this.host.hostCacheDelete(key);
+        }
+        return JsValue.ofStr('');
+      }
+      case 'getFile':
+        return JsValue.ofStr(this.host === null || key.length === 0 ? '' : this.host.hostCacheGetFile(key));
+      case 'putFile': {
+        const value: string = args.length > 1 ? toJsString(args[1]) : '';
+        if (this.host !== null && key.length > 0) {
+          this.host.hostCachePutFile(key, value);
+        }
+        return JsValue.ofStr(value);
+      }
+      default:
+        return JsValue.ofStr('');
+    }
+  }
+
+  /**
+   * 缓存值还原：JSON 对象/数组文本还原成对象，其余保持字符串。
+   * 书源既会 `cache.put('k','纯文本')` 也会 `cache.put('k',{...})`，两种都要能取回来。
+   */
+  static cacheValueOf(raw: string): JsValue {
+    const t: string = raw.trim();
+    if (t.length === 0) {
+      return JsValue.ofStr('');
+    }
+    const c: string = t.charAt(0);
+    if (c === '{' || c === '[') {
+      try {
+        return jsonParseToValue(t);
+      } catch (e) {
+        return JsValue.ofStr(raw);
+      }
+    }
+    return JsValue.ofStr(raw);
   }
 
   /** JSON.parse / stringify */
@@ -2335,6 +2613,62 @@ export class JsInterp {
         const algorithm: string = args.length > 0 ? toJsString(args[0]) : 'MD5';
         return JsValue.ofNative(`@sign|${algorithm}`);
       }
+      // ── 加密便捷别名（上游 JsEncodeUtils 标了 @Deprecated，但真实书源大量在用：
+      //    4083 个启用源里 aesBase64DecodeToString 39 个、3DES 6 个、DES 5 个、HMacBase64 3 个）──
+      case 'aesBase64DecodeToString':
+      case 'aesBase64DecodeToByteArray': {
+        // 上游签名：(str, key, transformation, iv)
+        // 默认值对齐 SimmetricCryptoAndroid：AES/CBC/PKCS5Padding + 全零 IV
+        const data: string = args.length > 0 ? toJsString(args[0]) : '';
+        const key: string = args.length > 1 ? toJsString(args[1]) : '';
+        const transformation: string = args.length > 2 ? toJsString(args[2]) : 'AES/CBC/PKCS5Padding';
+        const iv: string = args.length > 3 ? toJsString(args[3]) : '0000000000000000';
+        const tm: string[] = this.splitTransformation(transformation);
+        try {
+          const bytes: Uint8Array = Crypto.aesDecryptToBytes(data, key, tm[1], iv);
+          return method === 'aesBase64DecodeToByteArray'
+            ? bytesToJsArray(bytes) : JsValue.ofStr(Codec.utf8String(bytes));
+        } catch (e) {
+          throw new JsEvalError(`java.${method}() 失败：${(e as Error).message}`);
+        }
+      }
+      case 'desEncodeToBase64String': {
+        // 上游签名：(data, key, transformation, iv)，默认 DES/ECB/PKCS5Padding
+        const data: string = args.length > 0 ? toJsString(args[0]) : '';
+        const key: string = args.length > 1 ? toJsString(args[1]) : '';
+        const transformation: string = args.length > 2 ? toJsString(args[2]) : 'DES/ECB/PKCS5Padding';
+        const iv: string = args.length > 3 ? toJsString(args[3]) : '';
+        const tm: string[] = this.splitTransformation(transformation);
+        try {
+          return JsValue.ofStr(Codec.base64EncodeBytes(Crypto.desEncryptBytes(data, key, tm[1], iv)));
+        } catch (e) {
+          throw new JsEvalError(`java.desEncodeToBase64String() 失败：${(e as Error).message}`);
+        }
+      }
+      case 'tripleDESEncodeBase64Str': {
+        // 上游签名：(data, key, mode, padding, iv) —— 注意是 mode/padding 分开传，不是 transformation。
+        // 密钥长度决定密钥强度：16 字节 2-key、24 字节 3-key（Crypto 内部归一）。
+        const data: string = args.length > 0 ? toJsString(args[0]) : '';
+        const key: string = args.length > 1 ? toJsString(args[1]) : '';
+        const mode: string = args.length > 2 ? toJsString(args[2]) : 'ECB';
+        const iv: string = args.length > 4 ? toJsString(args[4]) : '';
+        try {
+          return JsValue.ofStr(Codec.base64EncodeBytes(Crypto.desEncryptBytes(data, key, mode, iv)));
+        } catch (e) {
+          throw new JsEvalError(`java.tripleDESEncodeBase64Str() 失败：${(e as Error).message}`);
+        }
+      }
+      case 'HMacBase64': {
+        // 上游签名：(data, algorithm, key) —— 与 HMacHex 的 (algorithm,key,data) 顺序相反，别搞混
+        const data: string = args.length > 0 ? toJsString(args[0]) : '';
+        const algorithm: string = args.length > 1 ? toJsString(args[1]) : 'HmacMD5';
+        const key: string = args.length > 2 ? toJsString(args[2]) : '';
+        try {
+          return JsValue.ofStr(Crypto.hmacBase64(algorithm, key, data));
+        } catch (e) {
+          throw new JsEvalError(`java.HMacBase64() 失败：${(e as Error).message}`);
+        }
+      }
       // ── 宿主上下文查询 ──
       case 'getCookie':
         return JsValue.ofStr((this.host !== null) ? this.host.hostGetCookie() : '');
@@ -2381,6 +2715,9 @@ export class JsInterp {
         return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('content') : '');
       case 'refreshBookInfo':
         return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('bookInfo') : '');
+      // 上游 refreshBookUrl：请求上层重算「当前书籍地址」（换源后会变），语义同 tocUrl 一类
+      case 'refreshBookUrl':
+        return JsValue.ofStr(this.host !== null ? this.host.hostRequestRefresh('bookUrl') : '');
       case 'toString':
         return JsValue.ofStr(toJsString(args.length > 0 ? args[0] : JsValue.undefined()));
       case 'stoast':
@@ -2418,9 +2755,11 @@ export class JsInterp {
       // 声明式用法（URL 选项 {"webView":true,"webJs":"..."}）不依赖这些方法：
       // AnalyzeUrl.send() 里由 HiddenWebViewHost 渲染并执行 webJs。
       case 'startBrowser':
+      case 'startBrowserDp':
       case 'showBrowser': {
         // 上游：打开前台浏览器让用户手动登录，cookie 落盘后后续请求自动带上。
         // 这里同样**不等待**用户操作（要等的是 startBrowserAwait，那个同步求值里做不到）。
+        // startBrowserDp：上游把 dp 尺寸也传给弹窗，鸿蒙侧自适应，忽略该参数。
         const url: string = arg0.trim();
         if (url.length === 0) {
           return JsValue.ofStr('');

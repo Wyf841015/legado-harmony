@@ -498,6 +498,8 @@ struct RssArticleListPage {
         sheetHeight: 420,
         showClose: true,
         colors: this.colors,
+        // 内容来自 contentSlot，不显示 items 空态
+        showEmptyHint: false,
         onClose: (): void => {
           this.showHistory = false;
         }

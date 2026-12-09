@@ -138,6 +138,16 @@ eq('new Date(0).getTime()', run('new Date(0).getTime() + ""'), '0');
 eq('new Date(ts).getFullYear()', run('new Date(1700000000000).getFullYear() + ""'), '2023');
 eq('getMonth() 从 0 起', run('new Date(1700000000000).getMonth() + ""'), '10');
 eq('new Date(毫秒串) 可解析', run('new Date("2023-11-15T00:00:00Z").getTime() + ""'), '1700006400000');
+// 书源签名时间戳高频写法：Math.round(new Date())。解释器里 Date 是带 __ms 的普通对象，
+// 若 toNumber 不认它，会返回 NaN → 服务端报「不合法时间戳」（连城读书等源实测）。
+ok('Math.round(new Date()) 是 13 位时间戳',
+  run('String(Math.round(new Date())).length') === '13', run('String(Math.round(new Date())).length'));
+ok('+new Date() 是 13 位时间戳',
+  run('String(+new Date()).length') === '13', run('String(+new Date()).length'));
+eq('new Date(ts) 参与减法得毫秒差', run('(new Date(2000) - new Date(1500)) + ""'), '500');
+ok('String(new Date(ts)) 是日期串而非 [object Object]',
+  run('String(new Date(0))').indexOf('1970') >= 0, run('String(new Date(0))'));
+eq('普通对象带 __ms 不会被误当 Date', run('Math.round({__ms: 5}) + ""'), 'NaN');
 
 /* ═══ 4. Error 对象 ═══ */
 console.log('\n== 4. Error 对象 ==');

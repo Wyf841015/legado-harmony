@@ -510,6 +510,43 @@ console.log('\n[1] 单源请求链：URL 拼装 / 请求头 / ruleSearch 解析'
 }
 
 /* ═══════════════════════ 测试 2：并发限流峰值 ═══════════════════════ */
+console.log('\n[1b] 书名/作者取到 innerHTML 时剥成纯文本');
+{
+  // 真实场景：5Sing 等源把 name 规则写成 `.name`（取 innerHTML）而不是 `.name@text`，
+  // 书名就会变成 `<em class="keyword">test</em> 54sai`（真机实测）。
+  HTTP.reset();
+  HTTP.handler = () => ({
+    ok: true,
+    body: '<html><body><ul class="book-list">'
+      + '<li class="book"><a class="name" href="/book/9"><em class="keyword">斗罗</em>大陆</a>'
+      + '<span class="author"><b>唐家三少</b></span>'
+      + '<span class="kind">玄幻&nbsp;小说</span>'
+      + '<span class="words">300<em>万</em>字</span>'
+      + '<p class="intro">简介&#8226;带实体</p>'
+      + '<img class="cover" src="/img/9.jpg"/></li>'
+      + '</ul></body></html>',
+    callTime: 12,
+  });
+  const rule = ruleSearchOf();
+  rule.name = '.name';        // 故意不带 @text
+  rule.author = '.author';
+  rule.kind = '.kind';
+  rule.wordCount = '.words';
+  rule.intro = '.intro';
+  const vm = new SearchViewModel(
+    fakeSourceRepo([makeSource('http://s0.test', '标签源', { rule })]), null);
+  await vm.search('斗罗');
+
+  eq(vm.results.length, 1, '仍解析出 1 条');
+  const hb = vm.results[0];
+  eq(hb.name, '斗罗大陆', '书名剥掉 <em> 标签');
+  eq(hb.author, '唐家三少', '作者剥掉 <b> 标签');
+  eq(hb.kind, '玄幻 小说', '书名里的 &nbsp; 解成空格');
+  eq(hb.wordCount, '300万字', '字数里的内联标签被剥掉');
+  ok(hb.intro.indexOf('<') < 0 && hb.intro.indexOf('>') < 0, '简介不含尖括号', hb.intro);
+  ok(hb.intro.indexOf('•') >= 0, '数字实体 &#8226; 被解码', hb.intro);
+}
+
 console.log('\n[2] 并发限流：12 源 / 默认 6 并发');
 {
   const { sources, plan } = manySources(12);

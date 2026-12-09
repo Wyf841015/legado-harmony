@@ -79,6 +79,20 @@ function main() {
     eq(loose.getString('@get:{k}'), '1\n2\n3', '宽松 @put（key 不带引号）也能写入');
   }
   eq(rule(JSONC, true).getString('{{$.code}}'), '0', '{{}} 段按 JS 求值');
+  // 真机回归（松鹤阅读 API 书源）：目录 chapterUrl 把章节号内嵌进请求体
+  // `url,{"body":{"ChapterSeqNo":[{{$.serialID}}]}}`。这种规则是相对于「当前元素」
+  // 求值的：getString(rule, element) 时 {{$.serialID}} 必须取该元素的字段。
+  // 旧实现 evalJsParam 里 getString(param, null) 丢了 element，退回整份文档根 →
+  // 求值为空 → `[]` → 正文接口 data:{} → 用户只看到标题 + <p></p>。
+  {
+    const r = rule(JSONC, true);
+    const elem = JSON.parse('{"serialID":7,"serialName":"第七章"}');
+    eq(r.getString('api,{"body":{"seq":[{{$.serialID}}]}}', elem),
+      'api,{"body":{"seq":[7]}}', 'URL 选项体内 {{$.字段}} 必须用当前元素求值');
+    eq(r.getString('x{{$.serialID}}y', elem), 'x7y', '普通模板串内插也用当前元素');
+    eq(r.getString('api?seq={{$.serialID}}&name={{$.serialName}}', elem),
+      'api?seq=7&name=第七章', '多个内嵌字段都取当前元素');
+  }
   // 注意：`{{}}` 不是 legado 的规则内插值语法（AppPattern.EXP_PATTERN 只在 AnalyzeUrl 侧用到），
   // 所以路径里出现 {{}} 会原样保留 —— 这是与参考实现一致的现状，不是缺口。
   eq(rule(JSONC, true).getString('$.data.list[{{$.code}}].name'), '$.data.list[0].name',
@@ -107,6 +121,28 @@ function main() {
   eq(rule().getString(".desc@text@js:result+'!'"), '第一段\n第二段!', '@js: 后缀');
   eq(rule(JSONC, true).getString('$.data.list[*].name@js:result.replace(/\\n/g,",")'), '书A,书B',
     '@js: 接在 JSONPath 之后');
+
+  /* ── ⑥b 纯对象内容上的多段链（真源回归：松鹤阅读 bookUrl → 详情 502） ── */
+  console.log('\n[6b] 纯对象 + 多段规则（JSON 取值 → JS 变换 → URL 模板）');
+  {
+    // 搜索结果是 JSON 数组里的一条对象；规则要把它变成详情 API 地址。
+    // 旧实现「纯对象只认首段」会让 bookUrl 停在 "468914"，被拼成搜索域名下的
+    // 相对地址 → 详情 502。多段必须逐段串联，上一段 result 传给下一段。
+    const ITEM = JSON.parse('{"author":"天蚕土豆","bid":"468914","title":"斗破苍穹"}');
+    const r = new AnalyzeRule(evaluator);
+    r.setContent(JSON.stringify({ booklist: [ITEM] }),
+      'https://newopensearch.reader.qq.com/wechat?keyword=斗破', true);
+    const chain = '$.bid\n<js>1100000000+parseInt(result)</js>\n' +
+      'https://bookshelf.html5.qq.com/qbread/api/novel/intro-info?bookid={{result}}';
+    eq(r.getString(chain, ITEM),
+      'https://bookshelf.html5.qq.com/qbread/api/novel/intro-info?bookid=1100468914',
+      '纯对象多段链：JSON→JS→URL 模板完整串联');
+    eq(r.getAbsoluteUrl(r.getString(chain, ITEM).trim()),
+      'https://bookshelf.html5.qq.com/qbread/api/novel/intro-info?bookid=1100468914',
+      '绝对地址补全不再退回搜索域名');
+    // 单段纯对象仍按键值直取，不能被多段流水线误伤
+    eq(r.getString('$.bid', ITEM), '468914', '纯对象单段仍是键值直取');
+  }
 
   /* ── ⑦ 边界 ── */
   console.log('\n[7] 边界与容错');

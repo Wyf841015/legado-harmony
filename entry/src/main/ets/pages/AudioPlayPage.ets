@@ -24,8 +24,13 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
 import { BookChapter } from '../core/BookChapter';
+import { Book } from '../core/Book';
+import { BookSource } from '../core/BookSource';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookRepository } from '../data/repository/BookRepository';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates, looksLikeMediaUrl } from '../net/MediaUrlExtractor';
+import { AudioResolveResult, resolveFromHtml } from '../net/AudioUrlResolver';
 import { positionOf, savePosition, formatClock } from '../viewmodel/VideoPlaybackPrefs';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -129,18 +134,46 @@ struct AudioPlayPage {
         this.errorText = '这一章没有音频地址';
         return;
       }
+      // 章节 url 本身就是媒体文件：直接播（最快路径）
       if (looksLikeMediaUrl(url)) {
         this.mediaUrl = url;
         this.startPlayback();
         return;
       }
-      // 播放页：从 HTML 里抽音频地址
-      const extracted: string = await this.extractFromPage(url);
-      if (extracted.length === 0) {
-        this.errorText = '这一章是播放页，且页面里没找到音频地址（可用浏览器打开试试）';
+      // 播放页：抓 HTML，先按书源 ruleContent.content 解析播放地址（对齐 legado
+      // AudioPlay.loadPlayUrl：音频的「正文」就是播放链接），取不到再降级到通用抽取。
+      const page: StrResponse = await this.fetchChapterPage(url);
+      if (!page.ok || page.body.length === 0) {
+        this.errorText = '播放页请求失败，可用浏览器打开试试';
         return;
       }
-      this.mediaUrl = extracted;
+      // 加载书源 + 书籍，供正文规则与 @js 里的 book.*/chapter.* 使用
+      let source: BookSource | null = null;
+      let book: Book | null = null;
+      try {
+        book = await BookRepository.fromProvider().getBook(this.bookUrl);
+        const origin: string = book === null ? '' : book.origin;
+        if (origin.length > 0) {
+          source = await BookSourceRepository.fromProvider().getSource(origin);
+        }
+      } catch (e) {
+        source = null;
+      }
+      let playUrl: string = '';
+      if (source !== null && source.ruleContent.content.trim().length > 0) {
+        const resolved: AudioResolveResult = resolveFromHtml(page.body, url, source, chapter, book);
+        playUrl = resolved.playUrl;
+      }
+      if (playUrl.length === 0) {
+        // 降级：通用 HTML 媒体地址抽取（无书源规则 / 规则失效时）
+        const list: MediaCandidate[] = extractMediaCandidates(page.body, url);
+        playUrl = list.length > 0 ? list[0].url : '';
+      }
+      if (playUrl.length === 0) {
+        this.errorText = '这一章是播放页，且没找到音频地址（可用浏览器打开试试）';
+        return;
+      }
+      this.mediaUrl = playUrl;
       this.startPlayback();
     } catch (raw) {
       this.errorText = `加载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
@@ -149,19 +182,15 @@ struct AudioPlayPage {
     }
   }
 
-  /** 从播放页 HTML 抽音频地址（取优先级最高的候选） */
-  private async extractFromPage(pageUrl: string): Promise<string> {
+  /** 抓播放页 HTML（带 Referer）。解析交给 AudioUrlResolver / MediaUrlExtractor。 */
+  private async fetchChapterPage(pageUrl: string): Promise<StrResponse> {
     try {
       const headers: Map<string, string> = new Map<string, string>();
       headers.set('Referer', pageUrl);
-      const resp: StrResponse = await HttpClient.get(pageUrl, headers);
-      if (!resp.ok) {
-        return '';
-      }
-      const list: MediaCandidate[] = extractMediaCandidates(resp.body, pageUrl);
-      return list.length > 0 ? list[0].url : '';
+      return await HttpClient.get(pageUrl, headers);
     } catch (e) {
-      return '';
+      return { ok: false, code: 0, body: '', headers: new Map<string, string>(),
+        finalUrl: pageUrl, error: `${e}`, cookies: '', charset: '', callTime: 0 };
     }
   }
 

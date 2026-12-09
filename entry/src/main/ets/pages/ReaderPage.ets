@@ -719,6 +719,14 @@ export struct ReaderPage {
     // 直接同步启动 boot()；它内部第一个 await 之前只有 resetAll/字段赋值，
     // 真正的异步（DB/网络）都在 await 之后，不会阻塞首帧。
     this.dbgStage = 'appear';
+    // 「源自定义」先默认隐藏：绝大多数书源没有 customButton，
+    // 等确认当前书源声明了才放开（菜单项是打开时才 build 的，这个异步查询远早于用户点开菜单）
+    this.actions.setHidden('sourceCustom', true);
+    this.vm.isCurrentSourceCustomButton().then((has: boolean): void => {
+      this.actions.setHidden('sourceCustom', !has);
+    }).catch((): void => {
+      // 查不到书源就当没有自定义按钮
+    });
     // 开始记录阅读时长：进页面即起一段会话，之后每 2 分钟自动提交一次，
     // 这样长时间阅读中途被回收也只丢最后一个周期的时长
     this.startReadSession();
@@ -915,6 +923,8 @@ export struct ReaderPage {
       void DbProvider.awaitStore().then((store: relationalStore.RdbStore): Promise<BookSource | null> => {
         return new BookSourceRepository(store).getSource(this.vm.bookOrigin);
       }).then((src: BookSource | null): Promise<number> => {
+        // 「源自定义」菜单项只在书源声明 customButton 时出现（其他源整项不显示）
+        this.actions.setHidden('sourceCustom', src === null || !src.customButton);
         if (!hasReviewRule(src)) {
           return Promise.resolve(0);
         }
@@ -4564,6 +4574,19 @@ export struct ReaderPage {
    * 统一门禁：未实现 / 缺章节都给出明确原因再返回，
    * 避免「点了没反应又不知道为什么」。
    */
+  /**
+   * 「源自定义」菜单项：把点击交给书源的 `callBackJs`（事件 clickCustomButton）。
+   * 是否显示该项由 `actions.setHidden('sourceCustom', ...)` 控制，见 aboutToAppear。
+   */
+  private async runSourceCustom(): Promise<void> {
+    const msg: string = await this.vm.runSourceCustomButton();
+    if (msg.length === 0) {
+      ToastHelper.short('当前书源没有自定义按钮');
+      return;
+    }
+    ToastHelper.short(msg);
+  }
+
   private onMoreAction(id: string): void {
     const a: ReaderAction | undefined = this.actions.get(id);
     if (a === undefined) {
@@ -4600,6 +4623,8 @@ export struct ReaderPage {
       this.openChapterInBrowser();
     } else if (id === 'share') {
       this.shareChapter();
+    } else if (id === 'sourceCustom') {
+      void this.runSourceCustom();
     } else if (id === 'settings') {
       this.openSettings();
     } else if (id === 'page_flip') {
@@ -6623,6 +6648,8 @@ export struct ReaderPage {
         sheetHeight: MORE_SHEET_HEIGHT,
         showClose: true,
         bottomInset: this.navInsetVp(),
+        // 内容来自 contentSlot，不显示 items 空态
+        showEmptyHint: false,
         onClose: () => {
           this.moreVisible = false;
         },

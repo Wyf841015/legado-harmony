@@ -37,6 +37,12 @@ globalThis.Preferences = {
 /** 重定向某个 .ets 模块为自定义桩（key 用相对 ets 根的路径，如 'core/DataChangeBus.ets'） */
 function stub(relPath, exportsObj) {
   stubs.set(relPath, exportsObj);
+  // require 解析走 path.relative，Windows 上是反斜杠。两种写法都注册，
+  // 否则同一份测试在 Linux 通过、Windows 上桩静默不生效（踩过）。
+  const alt = relPath.split('/').join(path.sep);
+  if (alt !== relPath) {
+    stubs.set(alt, exportsObj);
+  }
 }
 
 function resetStubs() {
@@ -109,8 +115,10 @@ function getUtilStub() {
   }
   TextDecoderShim.create = () => new TextDecoderShim();
   class Base64HelperShim {
-    encodeToStringSync(bytes) {
-      return Buffer.from(bytes || []).toString('base64');
+    encodeToStringSync(bytes, type) {
+      const b = Buffer.from(bytes || []).toString('base64');
+      // util.Type.BASIC_URL_SAFE：Codec 的 base64 编码会传这个档位
+      return type === 2 ? b.split('+').join('-').split('/').join('_').split('=').join('') : b;
     }
     decodeSync(text) {
       return new Uint8Array(Buffer.from(text === undefined ? '' : String(text), 'base64'));
@@ -120,6 +128,9 @@ function getUtilStub() {
     TextEncoder: TextEncoderShim,
     TextDecoder: TextDecoderShim,
     Base64Helper: Base64HelperShim,
+    // Codec 用 util.Type.BASIC / BASIC_URL_SAFE 选字符集；缺了这段，
+    // 任何走到 base64Encode 的路径都会报 "reading 'BASIC'"
+    Type: { BASIC: 0, MIME: 1, BASIC_URL_SAFE: 2, MIME_URL_SAFE: 3 },
   };
   return utilStub;
 }

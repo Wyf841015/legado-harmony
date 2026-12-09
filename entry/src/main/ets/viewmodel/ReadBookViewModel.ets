@@ -28,6 +28,7 @@ import { HighlightRuleDao } from '../data/dao/RuleStyleDao';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { fontFamilyOf, fontIdOfFamily, PageFlipMode, SETTINGS_STORE_KEY, SettingsViewModel } from './SettingsViewModel';
 import { Book } from '../core/Book';
+import { SourceCallback } from '../rule/engine/SourceCallback';
 import {
   BookChapter,
   CHINESE_CONVERT_NONE,
@@ -51,6 +52,7 @@ import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { TxtParser, SPLIT_CHAPTER_MIN_BYTES } from '../book/TxtParser';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
+import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, DEFAULT_USER_AGENT } from '../net/HttpClient';
 import { WebViewFetcher } from '../net/WebViewFetcher';
@@ -780,6 +782,17 @@ export class ReadBookViewModel {
           return this.errorText.length === 0;
         }
       }
+      // 占位章脏目录自愈：DB 里只有 1 章、且章节 URL 选项体带空数组（如
+      // "ChapterSeqNo": []）——目录规则求值失败的指纹。此时正文必然取空，
+      // 用户只看到标题 + `<p></p>`。联网按规则重拉真实目录（真机实测 1→1663 章）。
+      // 仅当重拉确实拉到更多章才认账，避免误伤本来就是单章的合法书源。
+      if (!book.isLocal() && ReadBookViewModel.isPlaceholderToc(list)) {
+        this.mark('5b:placeholder-toc-refresh');
+        const refreshed: boolean = await this.refreshTocFromSource();
+        if (refreshed && this.chapters.length > list.length) {
+          return this.errorText.length === 0;
+        }
+      }
       this.chapters = list;
       this.chapterCount = list.length;
       if (list.length === 0 && !book.isLocal()) {
@@ -846,6 +859,57 @@ export class ReadBookViewModel {
     source.lastUpdateTime = Date.now();
     await repo.updateSource(source);
     return true;
+  }
+
+  /**
+   * 触发当前书源的「自定义按钮」（上游 `ReadBookViewModel.runSourceCustomButton`
+   * → `SourceCallBack.CLICK_CUSTOM_BUTTON`）。
+   *
+   * 只有声明了 `customButton` 的书源才有这个入口（页面用 isCurrentSourceCustomButton
+   * 决定菜单项是否显示）。脚本返回值 'true' 表示书源自己接管了这次点击。
+   *
+   * @returns 给用户看的一句话；空串表示不适用（本地书 / 非 customButton 源）
+   */
+  async runSourceCustomButton(): Promise<string> {
+    if (this.isLocalBook || this.bookOrigin.length === 0) {
+      return '';
+    }
+    try {
+      const source: BookSource | null = await this.requireSourceRepo().getSource(this.bookOrigin);
+      if (source === null || !source.customButton) {
+        return '';
+      }
+      const chapter: BookChapter | null =
+        (this.chapterIndex >= 0 && this.chapterIndex < this.chapters.length)
+          ? this.chapters[this.chapterIndex] : null;
+      // 上游把真实 Book 实体交给脚本；这里用当前阅读上下文拼一个等价对象
+      const book: Book = new Book();
+      book.bookUrl = this.bookUrl;
+      book.name = this.bookName;
+      book.author = this.bookAuthor;
+      book.origin = this.bookOrigin;
+      const handled: boolean = SourceCallback.takeOver(
+        SourceCallback.CLICK_CUSTOM_BUTTON, source, book, chapter);
+      return handled ? '已执行书源动作' : '书源没有响应这个动作';
+    } catch (raw) {
+      return '';
+    }
+  }
+
+  /**
+   * 当前书源是否声明了自定义按钮 —— 决定阅读器「更多」里是否出现「源自定义」。
+   * 加载失败按「没有」处理（不要因为书源读不出来就多给一个点不动的按钮）。
+   */
+  async isCurrentSourceCustomButton(): Promise<boolean> {
+    if (this.isLocalBook || this.bookOrigin.length === 0) {
+      return false;
+    }
+    try {
+      const source: BookSource | null = await this.requireSourceRepo().getSource(this.bookOrigin);
+      return source !== null && source.customButton;
+    } catch (raw) {
+      return false;
+    }
   }
 
   /**
@@ -962,6 +1026,32 @@ export class ReadBookViewModel {
     return this.chapters[index].url;
   }
 
+  /**
+   * 识别「占位章脏目录」（真机实测的松鹤阅读故障）：
+   *   · 网络书只有 1 章；
+   *   · 该章 URL 带 `,{...}` 选项段，且 body 里含空数组 `[]`（如 `"ChapterSeqNo": []`）。
+   *
+   * 这是目录规则求值失败的指纹：详情页解析出书但没解析出章节列表时，
+   * legado 上游会拿详情的 lastChapter 造一个「占位章」塞进目录，URL 里的
+   * `{{$.serialID}}` 求值为空 → `[]`。用这种 URL 请求正文，服务端返回空 data，
+   * 用户只看到标题 + 空 `<p></p>`。正确目录（all-chapter 接口）其实有 1663 章。
+   *
+   * 判据刻意严格（必须空数组 + 恰好单章 + 带选项段），避免误伤本来就是单章、
+   * 且 body 里合法使用空数组的书源。
+   */
+  static isPlaceholderToc(list: BookChapter[]): boolean {
+    if (list.length !== 1) {
+      return false;
+    }
+    const url: string = list[0].url;
+    const split = AnalyzeUrl.splitOption(url);
+    if (!split.found || split.optionText.length === 0) {
+      return false;
+    }
+    // 选项体里出现空数组 []（允许空白）：`ChapterSeqNo: []`
+    return /\[\s*\]/.test(split.optionText);
+  }
+
   async refreshTocFromSource(): Promise<boolean> {
     if (this.bookUrl.length === 0 || this.bookRepo === null || this.chapterRepo === null
       || this.sourceRepo === null) {
@@ -985,7 +1075,21 @@ export class ReadBookViewModel {
       }
       this.chapters = fresh;
       this.chapterCount = fresh.length;
+      // 持久化到 DB：BookInfoViewModel.applyChapters 只更新内存，不写库。
+      // 不落库的话占位章每次进书都要重拉一遍，且目录页看到的仍是旧章数。
+      try {
+        await this.requireChapterRepo().replaceChapterList(this.bookUrl, fresh);
+      } catch (e) {
+        this.mark('5c:persist-toc-skip ' + reasonOf(e));
+      }
       this.processedCache.clear();
+      // 目录章节数变了，旧缓存按 index 对应的是老章节（占位章 → 真实章时尤其脏），
+      // 整书缓存必须清掉，否则 loadChapter 命中错位正文。
+      try {
+        await ChapterCache.removeBook(this.bookUrl);
+      } catch (e) {
+        // 清缓存失败不阻断重拉（loadRawContent 侧还有 isBlankHtmlShell 兜底）
+      }
       // 尽量保持当前章序号
       this.chapterIndex = Math.min(this.chapterIndex, fresh.length - 1);
       await this.loadChapter(this.chapterIndex, true);
@@ -997,7 +1101,6 @@ export class ReadBookViewModel {
     }
   }
 
-  /** 清空状态（重开前的复位） */
   /**
    * 当前 chapterIndex 是否来自一次**成功的**章节加载。
    *
@@ -1023,8 +1126,52 @@ export class ReadBookViewModel {
    */
   aloudChapterIndex: number = -1;
 
+  /**
+   * 正文解析时书源通过 `java.refreshContent()` 等请求的刷新动作。
+   * `loadRawContent` 取走后清空；只对当前章的正文重取有意义。
+   */
+  private pendingRefreshKinds: string[] = [];
+
+  /**
+   * 已因 `refreshContent` 重取过的章节（key = 章节 URL）。
+   * 同一章只自动重取一次 —— 否则「重取 → 又请求重取」会无限循环。
+   */
+  private contentRefreshedChapters: Set<string> = new Set<string>();
+
+  /** 收集解析器里挂起的刷新请求（去重） */
+  private collectRefreshRequests(analyzer: AnalyzeRule): void {
+    const kinds: string[] = analyzer.takePendingRefreshes();
+    for (let i: number = 0; i < kinds.length; i++) {
+      if (this.pendingRefreshKinds.indexOf(kinds[i]) < 0) {
+        this.pendingRefreshKinds.push(kinds[i]);
+      }
+    }
+  }
+
+  /**
+   * 判断是否要为本章重取正文（消费 `refreshContent` 请求）。
+   *
+   * @returns true = 调用方应清缓存后重取一次；同一章只会返回一次 true
+   */
+  private takeContentRefreshFlag(chapter: BookChapter): boolean {
+    const kinds: string[] = this.pendingRefreshKinds;
+    this.pendingRefreshKinds = [];
+    if (kinds.indexOf('content') < 0) {
+      return false;
+    }
+    const guardKey: string = chapter.url;
+    if (this.contentRefreshedChapters.has(guardKey)) {
+      return false;
+    }
+    this.contentRefreshedChapters.add(guardKey);
+    return true;
+  }
+
+  /** 清空状态（重开前的复位） */
   private resetAll(): void {
     this.progressValid = false;
+    this.pendingRefreshKinds = [];
+    this.contentRefreshedChapters.clear();
     this.book = null;
     this.bookUrl = '';
     this.bookName = '';
@@ -1170,12 +1317,13 @@ export class ReadBookViewModel {
    * ②③ 拿到正文后回写缓存，下次开同一章走 ①。
    * @return 原始正文（已去重标题之前的形态）；失败返回空串并写 errorText
    */
-  async loadRawContent(chapter: BookChapter): Promise<string> {
+  async loadRawContent(chapter: BookChapter, isRetry: boolean = false): Promise<string> {
     // ① 缓存
     this.mark('C1:cache-read');
     const cached: string = await ChapterCache.readContent(this.bookUrl, chapter.index);
     this.mark('C2:cache len=' + cached.length);
-    if (cached.length > 0 && !ReadBookViewModel.isDetailPageContent(cached)) {
+    if (cached.length > 0 && !ReadBookViewModel.isDetailPageContent(cached)
+      && !ReadBookViewModel.isBlankHtmlShell(cached)) {
       this.contentSource = ContentSourceKind.CACHE;
       return cached;
     }
@@ -1197,6 +1345,13 @@ export class ReadBookViewModel {
     // ③ 网络书
     const remote: string = await this.readNetworkContent(chapter);
     if (remote.length > 0) {
+      // 书源在正文规则里调了 java.refreshContent()：本次结果是旧内容，清缓存重取一次。
+      // guard 保证同一章只重取一次，避免「重取 → 又请求重取」死循环。
+      if (!isRetry && this.takeContentRefreshFlag(chapter)) {
+        await ChapterCache.removeChapter(this.bookUrl, chapter.index);
+        this.noticeText = '书源要求重新获取本章正文，已重取一次';
+        return this.loadRawContent(chapter, true);
+      }
       this.contentSource = ContentSourceKind.NETWORK;
       this.writeBackCache(chapter, remote);
       return remote;
@@ -1254,10 +1409,36 @@ export class ReadBookViewModel {
     // 且不重试（章节正文失败应快速给出明确错误，让用户可换源/重试）
     // 接入书源并发率：预取会并发抓多章，必须按书源 limit/interval 限速，
     // 否则书源里设的 concurrentRate 形同虚设（本轮修的核心缺口）。
-    const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0)
-      .setLimiterKey(source.bookSourceUrl).setConcurrentRate(source.concurrentRate);
-    this.mark('N3:http start');
-    const resp: StrResponse = await HttpClient.request(req);
+    let resp: StrResponse;
+    const split = AnalyzeUrl.splitOption(url);
+    if (split.found) {
+      // 章节 URL 带 `url,{"method":"POST","body":{...},"headers":{...}}` 选项段：
+      // 必须走 AnalyzeUrl 才能按书源规则发出 POST/自定义头（对齐上游 WebBook 的
+      // AnalyzeUrl(mUrl=chapter.url, source=bookSource) 语义）。裸 HttpRequest 会把
+      // 整段选项串当 URL，API 型书源（如 QQ 阅读 all-chapter）永远取不到正文。
+      // 用 getAbsoluteURL 已经把 urlPart 补成绝对地址，这里把选项段原样拼回去。
+      const params: AnalyzeUrlParams = {
+        page: 1,
+        baseUrl: chapter.baseUrl.length > 0 ? chapter.baseUrl : source.bookSourceUrl,
+        headerMap: source.getHeaderMap(DEFAULT_USER_AGENT),
+        jsEvaluator: SHARED_JS_EVALUATOR,
+        sourceJson: JSON.stringify(source),
+        connectTimeout: 10000,
+        readTimeout: 12000,
+        defaultRetry: 0,
+        limiterKey: source.bookSourceUrl,
+        concurrentRate: source.concurrentRate,
+      };
+      const au = new AnalyzeUrl(url, params);
+      au.parse();
+      this.mark('N3:http start (AnalyzeUrl option)');
+      resp = await au.send();
+    } else {
+      const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0)
+        .setLimiterKey(source.bookSourceUrl).setConcurrentRate(source.concurrentRate);
+      this.mark('N3:http start');
+      resp = await HttpClient.request(req);
+    }
     this.mark('N4:http code=' + resp.code + ' len=' + resp.body.length);
     if (!resp.ok) {
       this.errorText = `请求章节失败（${resp.code}）：${resp.error.length > 0 ? resp.error : url}`;
@@ -1288,14 +1469,20 @@ export class ReadBookViewModel {
       analyzer.setContent(resp.body, url);
       text = await analyzer.getStringAsync(rule);
       pageAnalyzer = analyzer;
+      // 书源可以在正文规则里调 java.refreshContent()，声明「这次取到的是旧内容」。
+      // 记下来由 loadChapter 消费（清缓存重取一次）。
+      this.collectRefreshRequests(analyzer);
     } catch (raw) {
       this.errorText = '正文规则解析失败：' + reasonOf(raw);
       return '';
     }
     this.mark('N5:rule len=' + text.length);
     // 规则没匹配到正文容器时 getString 可能兜底返回整页 HTML——视为没取到。
+    // 同样地，模板占位符求值失败只会剩下 `<p></p>` 这类空 HTML 外壳（真机实测），
+    // 必须一并判空，否则用户看到「只有标题 + 一个空标签」。
     const firstHead: string = text.substring(0, 200).toLowerCase();
-    if (firstHead.indexOf('<!doctype') >= 0 || firstHead.indexOf('<html') >= 0) {
+    if (firstHead.indexOf('<!doctype') >= 0 || firstHead.indexOf('<html') >= 0
+      || ReadBookViewModel.isBlankHtmlShell(text)) {
       text = '';
     }
     // SPA 正文兜底：静态 HTML 里正文容器为空（章节靠 JS 渲染，如连尚读书部分章节），
@@ -1326,7 +1513,8 @@ export class ReadBookViewModel {
     // 规则没匹配到正文容器时，getString 可能兜底返回整页 HTML——视为失败，
     // 绝不写进缓存（否则下次缓存命中直接显示导航，且逃过 strip）。
     const head: string = text.substring(0, 200).toLowerCase();
-    if (text.length === 0 || head.indexOf('<!doctype') >= 0 || head.indexOf('<html') >= 0) {
+    if (text.length === 0 || head.indexOf('<!doctype') >= 0 || head.indexOf('<html') >= 0
+      || ReadBookViewModel.isBlankHtmlShell(text)) {
       text = '';
     }
     if (text.length === 0) {
@@ -1738,6 +1926,41 @@ export class ReadBookViewModel {
    * 若不剥离会显示「<!doctype html><html>...」整页源码（真机实测）。
    * 只在含有明显 HTML 标记时触发，避免误伤正文里的普通 < > 符号。
    */
+  /**
+   * 正文规则产出的「空 HTML 外壳」——模板占位符求值失败后剩下的空标签骨架。
+   *
+   * 典型：松鹤阅读这类 JSON 书源把正文规则写成 `<p>{{$.data.Content[0].Content}}</p>`，
+   * 章节地址参数不对时服务端返回 `data:{}`，`$.data.Content[0].Content` 取不到值，
+   * 但模板外壳 `<p></p>` 被原样吐出。此前判空只看 `<!doctype`/`<html` 整页标记，
+   * `<p></p>` 逃过判空被当成正文写进缓存并显示——真机现象就是「只有标题 + 一个 <p></p>」。
+   *
+   * 判据：反复剥掉成对的空标签（p/div/span/br…）与空白实体后，若什么都不剩，
+   * 就是空外壳。刻意**不**剥 `<img>`/`<video>`/`<audio>`，否则纯图片章会被误判为空。
+   */
+  static isBlankHtmlShell(text: string): boolean {
+    if (text.length === 0) {
+      return true;
+    }
+    // 含媒体标签 = 有可能是正文（漫画/图片章），绝不当空外壳处理
+    if (/<\s*(img|video|audio|source|svg)\b/i.test(text)) {
+      return false;
+    }
+    // 反复剥「实体/空白 → 空标签对」，直到稳定（嵌套如 <div><p>&nbsp;</p></div>）。
+    // 关键顺序：必须先去实体再剥标签，否则 <p>&nbsp;</p> 的 &nbsp; 挡住标签对匹配，
+    // 剥完后又只剩 <p></p>，会误判成非空。
+    let s: string = text;
+    for (let pass = 0; pass < 6; pass++) {
+      const before: string = s;
+      s = s.replace(/&nbsp;|&#160;|\u00a0|\u3000|\s/gi, '');
+      s = s.replace(/<\s*(p|div|span|br|hr|h[1-6]|li|ul|ol|section|article|font|b|i|em|strong)\b[^>]*>\s*<\/\s*\1\s*>/gi, '');
+      s = s.replace(/<\s*(br|hr)\s*\/?\s*>/gi, '');
+      if (s === before) {
+        break;
+      }
+    }
+    return s.length === 0;
+  }
+
   /** 识别「详情页导航被误存成正文」的脏缓存（无小说正文、全是站点框架文案） */
   private static isDetailPageContent(text: string): boolean {
     if (text.length === 0) {
@@ -1761,7 +1984,11 @@ export class ReadBookViewModel {
   }
 
   private stripHtmlIfNeeded(raw: string): string {
-    if (raw.indexOf('<html') < 0 && raw.indexOf('<div') < 0 && raw.indexOf('<p ') < 0
+    // 触发标记要覆盖「裸闭合标签」：JSON 书源把正文包成 `<p>{{content}}</p>`，
+    // content 自带 `</p>` 时，旧条件只认带空格的 `<p `，整段 strip 被跳过，
+    // 用户会在正文末尾看到字面 `</p>`（真机实测）。`<p>` / `</p>` / `</div>` 都算 HTML。
+    if (raw.indexOf('<html') < 0 && raw.indexOf('<div') < 0 && raw.indexOf('</div') < 0
+      && raw.indexOf('<p ') < 0 && raw.indexOf('<p>') < 0 && raw.indexOf('</p>') < 0
       && raw.indexOf('<br') < 0 && raw.indexOf('<!doctype') < 0) {
       return raw;
     }

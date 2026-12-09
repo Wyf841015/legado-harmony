@@ -160,8 +160,30 @@ export function isTruthy(v: JsValue): boolean {
   }
 }
 
+/**
+ * Date 实例的毫秒时间戳；非 Date 返回 null。
+ * 本解释器的 Date 是带 `__isDate` + `__ms` 的普通对象（见 JsInterp.newBuiltin 的 Date 分支）。
+ * 用 `__isDate` 布尔标记而不是只认 `__ms`，避免把用户自己写的 `{__ms: 1}` 误当 Date。
+ */
+export function dateMsOf(v: JsValue): number | null {
+  if (v.type !== JsType.OBJECT) {
+    return null;
+  }
+  const flag: JsValue | undefined = v.obj.get('__isDate');
+  const slot: JsValue | undefined = v.obj.get('__ms');
+  if (flag === undefined || !flag.bool || slot === undefined || slot.type !== JsType.NUMBER) {
+    return null;
+  }
+  return slot.num;
+}
+
 /** → number（`+'abc'` = NaN、`null` → 0、`undefined` → NaN） */
 export function toNumber(v: JsValue): number {
+  // Date 参与数值运算取毫秒时间戳：`Math.round(new Date())`、`+new Date()`、`new Date() - 0`
+  const dms: number | null = dateMsOf(v);
+  if (dms !== null) {
+    return dms;
+  }
   switch (v.type) {
     case JsType.NUMBER:
       return v.num;
@@ -219,6 +241,12 @@ export function stringToNumber(raw: string): number {
 
 /** → string（数字格式化要与 JS 一致：整数不带小数点、NaN/Infinity 有专门写法） */
 export function toJsString(v: JsValue): string {
+  // Date 转字符串走标准日期串，不能是 '[object Object]'（`String(new Date())` 书源会用）
+  const dms: number | null = dateMsOf(v);
+  if (dms !== null) {
+    const d: Date = new Date(dms);
+    return Number.isNaN(d.getTime()) ? 'Invalid Date' : d.toString();
+  }
   switch (v.type) {
     case JsType.UNDEFINED:
       return 'undefined';

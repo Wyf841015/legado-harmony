@@ -1620,7 +1620,10 @@ export class SearchViewModel {
     const bookType: number = bookTypeOfSourceType(source.bookSourceType);
     for (let i = 0; i < items.length; i++) {
       const item: ESObject = items[i];
-      const name: string = rule.getString(searchRule.name, item).trim();
+      // 剥 HTML：有些书源的 name 规则取的是 innerHTML（`tag.a` 而非 `tag.a@text`），
+      // 书名会带成 `<em class="keyword">斗罗</em>大陆`（5Sing 等源真机实测）。
+      // 在显示层兜底比要求每个源写对更现实；delHtmlTag 有纯文本快路径，几乎无开销。
+      const name: string = StringUtils.delHtmlTag(rule.getString(searchRule.name, item)).trim();
       if (name.length === 0) {
         continue;
       }
@@ -1631,11 +1634,12 @@ export class SearchViewModel {
       }
       const book = new SearchBook();
       book.name = name;
-      book.author = rule.getString(searchRule.author, item).trim();
-      book.kind = rule.getString(searchRule.kind, item).trim();
-      book.wordCount = rule.getString(searchRule.wordCount, item).trim();
-      book.latestChapterTitle = rule.getString(searchRule.lastChapter, item).trim();
-      book.intro = rule.getString(searchRule.intro, item).trim();
+      book.author = StringUtils.delHtmlTag(rule.getString(searchRule.author, item)).trim();
+      book.kind = StringUtils.delHtmlTag(rule.getString(searchRule.kind, item)).trim();
+      book.wordCount = StringUtils.delHtmlTag(rule.getString(searchRule.wordCount, item)).trim();
+      book.latestChapterTitle =
+        StringUtils.delHtmlTag(rule.getString(searchRule.lastChapter, item)).trim();
+      book.intro = StringUtils.delHtmlTag(rule.getString(searchRule.intro, item)).trim();
       book.coverUrl = this.readUrlField(rule, searchRule.coverUrl, item);
       book.bookUrl = bookUrl;
       book.origin = source.bookSourceUrl;

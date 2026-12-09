@@ -87,6 +87,9 @@ import { isAsyncPending, JsAsyncCache, JsAsyncOp, JsAsyncPendingError } from '..
 import { AsyncOpRegistry, AsyncOpResolver } from '../js/AsyncOpHost';
 import { RegexReplaceRule, RegexOutcome, RegexRule, RegexRuleRunner } from '../RegexRule';
 import { SourceVariableStore } from './SourceVariableStore';
+import { SourceCacheStore } from './SourceCacheStore';
+import { clearExploreKindsCache } from '../../core/BaseSource';
+import { CookieStore } from '../../net/CookieStore';
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -691,7 +694,13 @@ export class SourceRule {
       return '';
     }
     if (SourceRule.isRuleText(param)) {
-      return host.getString(param, null);
+      // ⚠ 必须把当前元素 result 作为上下文传下去，不能用 null。
+      // `{{$.serialID}}` 这类内嵌规则是相对于「当前章节元素」求值的（legado 上游
+      // AnalyzeByJSonPath.getString(rule, result)）：目录规则 chapterUrl 写成
+      // `url,{"body":{"ChapterSeqNo":[{{$.serialID}}]}}` 时，若这里传 null，
+      // getString 会退回整份文档根，根上没有 serialID → 求值为空 → `[]`，
+      // 正文接口拿到空 seq 返回 data:{}，用户只看到标题 + <p></p>（真机复现）。
+      return host.getString(param, result);
     }
     return host.evalJS(param, result);
   }
@@ -1402,6 +1411,148 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     return out;
   }
 
+  // ═══════════ 宿主对象：source.getLoginHeaderMap / cookie.* / cache.* ═══════════
+
+  /**
+   * 登录后请求头（上游 `source.getLoginHeaderMap()`）。
+   *
+   * 上游从 `CacheManager.get("loginHeader_<key>")` 取 JSON 再反序列化成 Map。
+   * 本工程还没有源头登录流程，所以通常是空 —— 但**必须返回可 .get() 的 Map**，
+   * 书源写 `source.getLoginHeaderMap().get("x-csrftoken")` 才不会炸。
+   */
+  hostGetLoginHeaderMap(): string[] {
+    const raw: string = SourceCacheStore.getRaw(SourceCacheStore.loginHeaderKey(this.sourceVarKey));
+    return AnalyzeRule.jsonMapToRows(raw);
+  }
+
+  /** 登录信息（上游 `source.getLoginInfoMap()`） */
+  hostGetLoginInfoMap(): string[] {
+    const raw: string = SourceCacheStore.getRaw(SourceCacheStore.loginInfoKey(this.sourceVarKey));
+    return AnalyzeRule.jsonMapToRows(raw);
+  }
+
+  /**
+   * 写登录后请求头（`source.putLoginHeader(json)`）。
+   * 上游还会把里面的 Cookie 灌进 CookieStore，这里照做 —— 否则登录完第一个请求就带不上 cookie。
+   */
+  hostPutLoginHeader(json: string): void {
+    const text: string = json.trim();
+    if (text.length === 0) {
+      return;
+    }
+    SourceCacheStore.putRaw(SourceCacheStore.loginHeaderKey(this.sourceVarKey), text);
+    const rows: string[] = AnalyzeRule.jsonMapToRows(text);
+    for (let i: number = 0; i < rows.length; i++) {
+      const row: string = rows[i];
+      const sep: number = row.indexOf(':');
+      if (sep <= 0) {
+        continue;
+      }
+      const name: string = row.substring(0, sep).trim().toLowerCase();
+      if (name === 'cookie') {
+        const value: string = row.substring(sep + 1).trim();
+        if (value.length > 0 && this.baseUrl.length > 0) {
+          this.hostCookieSet(this.baseUrl, value);
+        }
+      }
+    }
+  }
+
+  /** 写登录信息（`source.putLoginInfo(json)`） */
+  hostPutLoginInfo(json: string): void {
+    const text: string = json.trim();
+    if (text.length === 0) {
+      return;
+    }
+    SourceCacheStore.putRaw(SourceCacheStore.loginInfoKey(this.sourceVarKey), text);
+  }
+
+  /** 把 `{"k":"v"}` 形态的 JSON 转成 "k: v" 行；畸形/空串返回空数组 */
+  private static jsonMapToRows(raw: string): string[] {
+    const out: string[] = [];
+    const text: string = raw.trim();
+    if (text.length === 0 || text.charAt(0) !== '{') {
+      return out;
+    }
+    try {
+      const obj: ESObject = JSON.parse(text) as ESObject;
+      const rec: Record<string, ESObject> = obj as Record<string, ESObject>;
+      for (const k of Object.keys(rec)) {
+        const v: ESObject = rec[k];
+        out.push(`${k}: ${v === null || v === undefined ? '' : String(v)}`);
+      }
+    } catch (e) {
+      // 畸形 JSON 当没有
+    }
+    return out;
+  }
+
+  /** `cookie.getKey(url, name)`：取指定域名下的单个 cookie 值 */
+  hostCookieGetKey(url: string, name: string): string {
+    const target: string = name.trim();
+    if (url.trim().length === 0 || target.length === 0) {
+      return '';
+    }
+    try {
+      const map: Map<string, string> = CookieStore.cookieToMap(CookieStore.getCookieSync(url));
+      const v: string | undefined = map.get(target);
+      return v === undefined ? '' : v;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /** `cookie.setCookie(url, value)` */
+  hostCookieSet(url: string, value: string): void {
+    if (url.trim().length === 0 || value.trim().length === 0) {
+      return;
+    }
+    try {
+      CookieStore.setSessionCookie(url, value);
+    } catch (e) {
+      // Cookie 存储未初始化（如单元测试环境）：静默降级
+    }
+  }
+
+  /** `cookie.removeCookie(url, name)`：读改写，从当前 cookie 串里摘掉这一项 */
+  hostCookieRemove(url: string, name: string): void {
+    const target: string = name.trim();
+    if (url.trim().length === 0 || target.length === 0) {
+      return;
+    }
+    try {
+      const map: Map<string, string> = CookieStore.cookieToMap(CookieStore.getCookieSync(url));
+      if (!map.has(target)) {
+        return;
+      }
+      map.delete(target);
+      CookieStore.setSessionCookie(url, CookieStore.mapToCookie(map));
+    } catch (e) {
+      // 同上
+    }
+  }
+
+  hostCacheGet(key: string): string {
+    return SourceCacheStore.get(this.sourceVarKey, key);
+  }
+
+  hostCachePut(key: string, value: string): void {
+    SourceCacheStore.put(this.sourceVarKey, key, value);
+  }
+
+  hostCacheDelete(key: string): void {
+    SourceCacheStore.delete(this.sourceVarKey, key);
+  }
+
+  /** `cache.getFile(key)`：二进制缓存按 base64 存同一张表 */
+  hostCacheGetFile(key: string): string {
+    return SourceCacheStore.get(this.sourceVarKey, key);
+  }
+
+  hostCachePutFile(key: string, base64: string): void {
+    SourceCacheStore.put(this.sourceVarKey, key, base64);
+  }
+
   hostInitUrl(url: string): void {
     const target: string = url.trim();
     if (target.length > 0) {
@@ -1433,6 +1584,16 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   hostRequestRefresh(kind: string): string {
     if (this.pendingRefreshes.indexOf(kind) < 0) {
       this.pendingRefreshes.push(kind);
+    }
+    // `java.refreshExplore()` 在上游是**立即生效**的：清掉该源的发现分类缓存，
+    // 使下一次进发现页重新跑 exploreUrl（上游 BaseSource.clearExploreKindsCache）。
+    // 它不需要上层配合，所以不放进 pendingRefreshes 等消费。
+    if (kind === 'explore' && this.sourceVarKey.length > 0) {
+      try {
+        clearExploreKindsCache(this.sourceVarKey);
+      } catch (e) {
+        // 缓存清理失败不影响脚本
+      }
     }
     return '';
   }
@@ -1966,8 +2127,14 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     if (result === null || result === undefined || ruleList.length === 0) {
       return '';
     }
-    // ① 内容是「纯对象」（JS 产出的对象 / JSON 单对象）：只认首段规则，按 mode 分派
-    if (isPlainObjectValue(result)) {
+    // ① 内容是「纯对象」（JS 产出的对象 / JSON 单对象）**且只有一段规则**：按键值直取。
+    // ⚠ 多段规则绝不能在这里短路：搜索源的 bookUrl 常用
+    //   `$.bid\n<js>1100000000+parseInt(result)</js>\nhttps://x.com/intro?bookid={{result}}`
+    //   这种「JSON 取值 → JS 变换 → URL 模板」链。旧实现只要是纯对象就只跑首段直接
+    //   return，导致 bookUrl 只剩 bid（如 "468914"）被 getAbsoluteUrl 拼成搜索页域名下的
+    //   相对地址——正是「搜得到、详情 502」的根因（松鹤阅读源真机复现）。
+    //   多段必须落到下面 ② 的逐段流水线，让上一段 result 传给下一段。
+    if (isPlainObjectValue(result) && ruleList.length === 1) {
       const first: SourceRule = ruleList[0];
       this.putRule(first.putMap);
       first.makeUpRule(result);

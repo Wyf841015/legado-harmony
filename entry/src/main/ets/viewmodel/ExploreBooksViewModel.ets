@@ -29,6 +29,7 @@ import { ExploreViewModel, ExploreKindRow, ExploreKindStatus } from './ExploreVi
 import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { DEFAULT_USER_AGENT } from '../net/HttpClient';
+import { StringUtils } from '../utils/StringUtils';
 
 /** 单页最多拉多少页（防「永远有下一页」的源把内存吃光） */
 const EXPLORE_MAX_PAGE: number = 50;
@@ -375,7 +376,9 @@ export class ExploreBooksViewModel {
     const bookType: number = bookTypeOfSourceType(source.bookSourceType);
     for (let i = 0; i < items.length; i++) {
       const item: ESObject = items[i];
-      const name: string = rule.getString(useExplore ? explore.name : source.ruleSearch.name, item).trim();
+      // 与搜索结果同口径剥 HTML（发现页书单同样会出现 <em> 包裹的书名）
+      const name: string = StringUtils.delHtmlTag(
+        rule.getString(useExplore ? explore.name : source.ruleSearch.name, item)).trim();
       if (name.length === 0) {
         continue;
       }
@@ -385,12 +388,16 @@ export class ExploreBooksViewModel {
       }
       const book: SearchBook = new SearchBook();
       book.name = name;
-      book.author = rule.getString(useExplore ? explore.author : source.ruleSearch.author, item).trim();
-      book.kind = rule.getString(useExplore ? explore.kind : source.ruleSearch.kind, item).trim();
-      book.wordCount = rule.getString(useExplore ? explore.wordCount : source.ruleSearch.wordCount, item).trim();
-      book.latestChapterTitle = rule.getString(
-        useExplore ? explore.lastChapter : source.ruleSearch.lastChapter, item).trim();
-      book.intro = rule.getString(useExplore ? explore.intro : source.ruleSearch.intro, item).trim();
+      book.author = StringUtils.delHtmlTag(
+        rule.getString(useExplore ? explore.author : source.ruleSearch.author, item)).trim();
+      book.kind = StringUtils.delHtmlTag(
+        rule.getString(useExplore ? explore.kind : source.ruleSearch.kind, item)).trim();
+      book.wordCount = StringUtils.delHtmlTag(
+        rule.getString(useExplore ? explore.wordCount : source.ruleSearch.wordCount, item)).trim();
+      book.latestChapterTitle = StringUtils.delHtmlTag(rule.getString(
+        useExplore ? explore.lastChapter : source.ruleSearch.lastChapter, item)).trim();
+      book.intro = StringUtils.delHtmlTag(
+        rule.getString(useExplore ? explore.intro : source.ruleSearch.intro, item)).trim();
       book.coverUrl = ExploreBooksViewModel.readUrlFieldFor(rule, useExplore ? explore.coverUrl : source.ruleSearch.coverUrl, item);
       book.bookUrl = bookUrl;
       book.origin = source.bookSourceUrl;

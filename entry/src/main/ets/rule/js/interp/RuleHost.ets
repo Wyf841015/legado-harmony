@@ -99,4 +99,48 @@ export interface RuleHost {
    * 要等的是 `startBrowserAwait`，那个需要异步解释器，见 JsInterp 里的说明）。
    */
   hostOpenBrowser(url: string, title: string): void;
+
+  // ═════════════ 宿主对象（`source.*` / `cookie.*` / `cache.*`） ═════════════
+
+  /**
+   * 登录后请求头（对应上游 `source.getLoginHeaderMap()`），返回 "k: v" 行数组。
+   *
+   * 上游是 `CacheManager.get("loginHeader_<key>")` 的 JSON 反序列化结果；
+   * 本工程未实现登录流程时返回空数组 —— 与「未登录」语义一致，
+   * 书源拿到空 Map 后 `.get(...)` 得到 undefined，不会崩。
+   */
+  hostGetLoginHeaderMap(): string[];
+
+  /** 登录信息（对应上游 `source.getLoginInfoMap()`），返回 "k: v" 行数组 */
+  hostGetLoginInfoMap(): string[];
+
+  /** 写登录后请求头（对应上游 `source.putLoginHeader(json)`），同时落 Cookie */
+  hostPutLoginHeader(json: string): void;
+
+  /** 写登录信息（对应上游 `source.putLoginInfo(json)`） */
+  hostPutLoginInfo(json: string): void;
+
+  /** 取指定地址的 cookie 值（对应上游 `cookie.getKey(url, name)`） */
+  hostCookieGetKey(url: string, name: string): string;
+
+  /** 写 cookie（对应上游 `cookie.setCookie(url, value)`） */
+  hostCookieSet(url: string, value: string): void;
+
+  /** 删 cookie 名（对应上游 `cookie.removeCookie(url, name)`） */
+  hostCookieRemove(url: string, name: string): void;
+
+  /** 读缓存（对应上游 `cache.get(key)`）；不存在返回空串 */
+  hostCacheGet(key: string): string;
+
+  /** 写缓存（对应上游 `cache.put(key, value)`） */
+  hostCachePut(key: string, value: string): void;
+
+  /** 删缓存（对应上游 `cache.delete(key)`） */
+  hostCacheDelete(key: string): void;
+
+  /** 读二进制缓存（对应上游 `cache.getFile(key)`），返回 base64 或空串 */
+  hostCacheGetFile(key: string): string;
+
+  /** 写二进制缓存（对应上游 `cache.putFile(key, base64)`） */
+  hostCachePutFile(key: string, base64: string): void;
 }

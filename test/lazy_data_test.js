@@ -109,6 +109,27 @@ console.log('\n== 3. 原地改字段后必须手动 notifyItemChanged ==');
   ok('reload 强制整体派发', l.reloaded === 1, l.reloaded);
 }
 
+console.log('\n== 3b. replaceItem 真换数据（勾选/开关刷新的根因）==');
+{
+  const rows = [{ id: 1, checked: false }, { id: 2, checked: false }];
+  const ds = new L.ArrayDataSource(rows);
+  const l = mkListener();
+  ds.registerDataChangeListener(l);
+
+  // 模拟 VM 换掉数组里的对象（源码里是 replaceRowAt 做了 rows.slice()）
+  const next = rows.slice();
+  next[0] = { id: 1, checked: true };
+  ds.replaceItem(0, next[0]);
+  ok('replaceItem 后 getData 拿到新对象', ds.getData(0).checked === true);
+  ok('replaceItem 不误伤其它行', ds.getData(1).checked === false);
+  ok('replaceItem 派发到具体索引', l.changed.length === 1 && l.changed[0] === 0, l.changed);
+  ok('replaceItem 不整体重载', l.reloaded === 0, l.reloaded);
+  ok('replaceItem 内部换成新数组', ds.snapshot() !== rows, '仍指向旧数组引用');
+
+  ds.replaceItem(99, { id: 99 });
+  ok('replaceItem 越界不派发', l.changed.length === 1, l.changed);
+}
+
 console.log('\n== 4. 监听器生命周期 ==');
 {
   const ds = new L.ArrayDataSource([{ id: 1 }]);
@@ -142,6 +163,9 @@ console.log('\n== 5. 骨架约定（防止页面改造时漏掉同步）==');
   ok('有 syncRows', page.indexOf('private syncRows()') >= 0);
   ok('加载后同步', page.indexOf('this.syncRows();') >= 0);
   ok('行级用 notifyRowChanged', page.indexOf('private notifyRowChanged(') >= 0);
+  // 书源多选/开关的真实根因：只 notify 不 replace，getData 仍返回旧对象
+  ok('notifyRowChanged 里把新 row 写进数据源',
+    /private notifyRowChanged[\s\S]{0,500}rowSource\.replaceItem\(/.test(page));
   ok('排序后同步', /setSortMode[\s\S]{0,120}this\.syncRows\(\)/.test(page));
   ok('筛选后同步', /setStateFilterIndex[\s\S]{0,120}this\.syncRows\(\)/.test(page));
   ok('启用切换后刷该行', /setEnabled[\s\S]{0,400}notifyRowChanged/.test(page));

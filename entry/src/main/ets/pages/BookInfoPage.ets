@@ -843,6 +843,8 @@ export struct BookInfoPage {
         title: this.vm.changeSourceTitle(),
         sheetHeight: SOURCE_SHEET_HEIGHT,
         showClose: true,
+        // 内容全部来自 contentSlot（源列表），不能让「暂无可选项」和列表并存
+        showEmptyHint: false,
         colors: this.colors,
         onClose: () => {
           this.showSourceSheet = false;
@@ -859,6 +861,7 @@ export struct BookInfoPage {
         title: '更多',
         sheetHeight: MORE_SHEET_HEIGHT,
         showClose: true,
+        showEmptyHint: false,
         colors: this.colors,
         onClose: () => {
           this.showMoreMenu = false;
@@ -872,6 +875,7 @@ export struct BookInfoPage {
         title: '书架里已有这本书',
         sheetHeight: CONFLICT_SHEET_HEIGHT,
         showClose: true,
+        showEmptyHint: false,
         colors: this.colors,
         onClose: () => {
           this.showConflictSheet = false;

@@ -299,6 +299,15 @@ class PageSearchListener implements SearchListener {
    * 这里按批节流，收尾/取消强制同步一次保证最终状态完整。
    */
   private pendingSyncs: number = 0;
+  /**
+   * 首批结果是否已显示过。
+   *
+   * 首屏体验：全扫几千源时，前面慢源可能拖到几十个源结束才有第一本书。若和后续
+   * 一样攒够 UI_FLUSH_EVERY(60) 个源才同步，用户要点搜索后干等好几秒才看到东西。
+   * 所以「第一次出现结果」走快速通道立即同步；只有首批之后才按批节流防卡顿。
+   * 每轮搜索（state→SEARCHING）重置。
+   */
+  private firstBatchShown: boolean = false;
 
   constructor(onResults: () => void, onDone: (summary: SearchSummary) => void) {
     this.onResults = onResults;
@@ -306,6 +315,11 @@ class PageSearchListener implements SearchListener {
   }
 
   onStateChanged(state: number): void {
+    if (state === SearchState.SEARCHING) {
+      // 新一轮：重置节流与首屏标志，让首批结果能立刻显示
+      this.pendingSyncs = 0;
+      this.firstBatchShown = false;
+    }
     console.info(`[SearchPage] 搜索态 → ${state}`);
   }
 
@@ -316,6 +330,15 @@ class PageSearchListener implements SearchListener {
   }
 
   onResultsChanged(snapshot: SearchSnapshot): void {
+    // 首批快速通道：一旦有第一本书，立刻同步让用户看到，不等攒满 60 个源。
+    // syncResultsIncremental 内部有 setTimeout 合帧 + 游标去重，首批立即触发不会卡主线程。
+    if (!this.firstBatchShown && snapshot.resultCount > 0) {
+      this.firstBatchShown = true;
+      this.pendingSyncs = 0;
+      console.info(`[SearchPage] 首批结果 ${snapshot.finished}/${snapshot.total} 源，${snapshot.resultCount} 本`);
+      this.onResults();
+      return;
+    }
     this.pendingSyncs = this.pendingSyncs + 1;
     if (this.pendingSyncs >= SearchViewModel.UI_FLUSH_EVERY) {
       this.pendingSyncs = 0;

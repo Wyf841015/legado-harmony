@@ -259,6 +259,14 @@ export const READER_ACTIONS: ReaderAction[] = [
     implemented: true, needsChapter: true,
     desc: '调起系统分享面板（微信/QQ/邮件/中转站等）；没有可用目标时退化为复制链接',
   },
+  {
+    id: 'sourceCustom', label: '源自定义', icon: 'source', group: ACTION_GROUP_TOOL, order: 38,
+    // 只有当前书源声明了 customButton 时才有意义：页面会在书源确定后
+    // 调 setHidden('sourceCustom', !customButton)，其他书源下整项不出现。
+    inTopBar: false, inMoreMenu: true, inLongPress: false,
+    implemented: true, needsChapter: true,
+    desc: '触发书源自定义按钮（书源声明 customButton 时由 callBackJs 的 clickCustomButton 事件处理）',
+  },
 
   /* ── AI ── */
   {
@@ -352,6 +360,8 @@ export class ReaderActionRegistry {
   private orderMap: Map<string, number> = new Map<string, number>();
   /** id → 动作，查表用 */
   private byId: Map<string, ReaderAction> = new Map<string, ReaderAction>();
+  /** 运行时隐藏的动作 id（见 setHidden） */
+  private hiddenIds: Set<string> = new Set<string>();
 
   /**
    * @param defs 默认动作表。一般传 READER_ACTIONS，单测可传自制小表。
@@ -404,13 +414,33 @@ export class ReaderActionRegistry {
     for (let g = 0; g < ACTION_GROUP_ORDER.length; g++) {
       const gid: string = ACTION_GROUP_ORDER[g];
       const items: ReaderAction[] =
-        this.sorted(this.defs.filter((a: ReaderAction): boolean => a.inMoreMenu && a.group === gid));
+        this.sorted(this.defs.filter((a: ReaderAction): boolean =>
+          a.inMoreMenu && a.group === gid && !this.isHidden(a.id)));
       if (items.length > 0) {
         const label: string = ACTION_GROUP_LABELS.get(gid) ?? gid;
         out.push({ group: gid, label: label, items: items });
       }
     }
     return out;
+  }
+
+  /**
+   * 运行时隐藏某个动作（不是删除：settings 保存的排序/可见性仍要能恢复）。
+   *
+   * 用途：`sourceCustom`（书源自定义按钮）只有在当前书源声明了 `customButton`
+   * 时才有意义，其他书源下应该整项不出现，而不是灰显一个永远点不动的按钮。
+   */
+  setHidden(id: string, hidden: boolean): void {
+    if (hidden) {
+      this.hiddenIds.add(id);
+    } else {
+      this.hiddenIds.delete(id);
+    }
+  }
+
+  /** 该动作当前是否被运行时隐藏 */
+  isHidden(id: string): boolean {
+    return this.hiddenIds.has(id);
   }
 
   /** 某分组下的动作 */

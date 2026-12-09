@@ -38,8 +38,10 @@ export class SelfCheckRow {
   name: string = '';
   /** 搜索阶段：拿到几条 */
   searchCount: number = 0;
-  /** 详情阶段：是否取到书名 */
+  /** 详情阶段：是否取到书名（含搜索结果兜底） */
   hasInfo: boolean = false;
+  /** 书名来源：detail=详情规则取到，search=详情页没配/没取到、用搜索结果书名兜底 */
+  nameFrom: string = '';
   /** 目录阶段：多少章 */
   chapterCount: number = 0;
   /** 正文阶段：多少字 */
@@ -63,9 +65,10 @@ export class SelfCheckRow {
     const c: string = this.contentLength > 0 ? 'C' : '-';
     const tail: string = this.failedAt.length > 0
       ? ` fail=${this.failedAt}(${this.failReason})` : '';
+    const from: string = this.nameFrom.length > 0 ? ` nameFrom=${this.nameFrom}` : '';
     return `[SELFCHECK] ${this.index}/${total} ${s}${d}${t}${c}` +
       ` search=${this.searchCount} toc=${this.chapterCount} content=${this.contentLength}` +
-      ` ${this.elapsedMs}ms name=${this.name}${tail}`;
+      ` ${this.elapsedMs}ms name=${this.name}${from}${tail}`;
   }
 }
 
@@ -224,6 +227,8 @@ export class SourceSelfCheck {
     // ── ① 搜索 ──
     let searchBody: string = '';
     let firstBookUrl: string = '';
+    /** 搜索结果首条的书名（详情页没书名规则时的兜底） */
+    let searchedBookName: string = '';
     let rule: AnalyzeRule | null = null;
     try {
       const params: AnalyzeUrlParams = {
@@ -269,6 +274,12 @@ export class SourceSelfCheck {
       // 取第一条的详情地址
       const rawUrl: string = rule.getString(source.ruleSearch.bookUrl, items[0]).trim();
       firstBookUrl = rawUrl.length > 0 ? rule.getAbsoluteUrl(rawUrl) : '';
+      // 搜索结果里的书名：详情页 ruleBookInfo.name 为空时的兜底来源。
+      // 真实阅读链路同样如此（SearchPage 带 name → BookInfoPage → shouldApplyIdentity
+      // 在详情书名为空时保留它），自检口径必须对齐，否则把正常源误判成详情失败。
+      const ruleSearchName: string = source.ruleSearch.name.trim();
+      searchedBookName = ruleSearchName.length > 0
+        ? rule.getString(ruleSearchName, items[0]).trim() : '';
     } catch (raw) {
       row.failedAt = 'search';
       row.failReason = cut(raw instanceof Error ? raw.message : String(raw), 60);
@@ -306,8 +317,13 @@ export class SourceSelfCheck {
       injectSourceContext(ar, source);
       JsObjects.inject(ar, source, null, null);
       ar.setContent(resp.body, resp.finalUrl.length > 0 ? resp.finalUrl : firstBookUrl);
-      const bookName: string = ar.getString(source.ruleBookInfo.name).trim();
-      row.hasInfo = bookName.length > 0;
+      const nameRule: string = source.ruleBookInfo.name.trim();
+      const detailName: string = nameRule.length > 0 ? ar.getString(nameRule).trim() : '';
+      // 书名口径对齐真实阅读：详情规则取到就用详情的；取不到就用搜索结果书名兜底
+      // （SearchPage → BookInfoPage → shouldApplyIdentity，详情书名为空时保留搜索名）。
+      // 部分源把书名塞进 intro 的 {{...}} 模板、ruleBookInfo.name 本就为空 —— 不是详情失效。
+      row.hasInfo = detailName.length > 0 || searchedBookName.length > 0;
+      row.nameFrom = detailName.length > 0 ? 'detail' : (searchedBookName.length > 0 ? 'search' : '');
       // 目录地址：配了规则就求值，否则用详情页地址
       if (infoUrlRule.length > 0) {
         const rawToc: string = ar.getStringAsUrl(infoUrlRule);
@@ -317,7 +333,8 @@ export class SourceSelfCheck {
       }
       if (!row.hasInfo) {
         row.failedAt = 'detail';
-        row.failReason = cut('书名规则没取到值', 60);
+        row.failReason = cut(detailName.length === 0 && nameRule.length === 0
+          ? '详情和搜索都没配书名规则' : '书名规则没取到值', 60);
       }
     } catch (raw) {
       row.failedAt = 'detail';
