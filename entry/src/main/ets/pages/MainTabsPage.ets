@@ -445,12 +445,12 @@ export struct MainTabsPage {
       .barMode(BarMode.Fixed)
       // 隐藏系统页签条：高度 0，改由下面自绘的悬浮胶囊承担导航
       .barHeight(0)
-      /* ── 左右滑动切页：只在「用户已隐藏底栏」时开启 ──
-       * 显示底栏时不滑：书架分类条、各页横向卡片会与切页抢手势，
-       * 而且导航一直可见时滑动只是额外噪音（这也是最初写死 false 的原因）。
-       * 隐藏底栏后没有可视导航，横滑成了最自然的切页方式，必须打开。
+      /* ── 左右滑动切页：始终开启 ──
+       * 用户要求：不管底栏是否显示，都能左右滑动切页。
+       * 原先只在「已隐藏底栏」时开启（显式导航可见时把横滑当噪音），
+       * 现在两种状态都允许 —— 导航可见时手势切页更快捷。
        * 子组件（横向 Scroll / List）优先消费横向手势，所以局部横滑区不受影响。 */
-      .scrollable(!this.showBottomNav)
+      .scrollable(true)
       /* 切换动画时长（循环瞬切时临时置 0，见 jumpLoopTo） */
       .animationDuration(this.tabAnimMs)
       /* 首尾循环：Tabs 没有 loop 属性，靠逐帧手势偏移自己判定（见 tryLoopAtEdge）。

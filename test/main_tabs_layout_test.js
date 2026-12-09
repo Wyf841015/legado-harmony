@@ -93,8 +93,8 @@ ok('返回键先收唤出态', /onBackPress\(\): boolean/.test(page));
 console.log('\n== 5. 隐藏底栏后左右滑动 + 首尾循环 ==');
 // 背景：底栏隐藏后没有导航条，横滑是唯一自然的切页方式；
 // 而 Tabs 没有 loop 属性（那是 Swiper 的），两端只会回弹，必须自己兜循环。
-ok('滑动开关跟随底栏可见性（不再写死 false）',
-  /\.scrollable\(!this\.showBottomNav\)/.test(page));
+ok('滑动开关始终开启（底栏显示与否都能滑）',
+  /\.scrollable\(true\)/.test(page));
 ok('没有残留写死的 scrollable(false)', !/\.scrollable\(false\)/.test(page));
 ok('接了逐帧手势回调 onGestureSwipe', /\.onGestureSwipe\(\(index: number, extraInfo: TabsAnimationEvent\)/.test(page));
 ok('有边界循环判定 tryLoopAtEdge()', /private tryLoopAtEdge\(index: number, offset: number\): void/.test(page));
