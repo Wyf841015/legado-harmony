@@ -463,16 +463,20 @@ export class SpeechSplitter {
     SpeechSplitter.push(content, baseOffset, paragraph, s, e, config, out);
   }
 
-  /** 单段落库（不做长度判定）。trim 后为空的段一律丢弃 —— 合成空白等于白烧一次请求 */
+  /**
+   * 单段落库（不做长度判定）。trim 后为空的段一律丢弃 —— 合成空白等于白烧一次请求。
+   *
+   * 纯符号 / 纯 emoji 段**保留**：这里只是切分，丢掉就等于丢正文，
+   * 违背文件头「相邻两段之间只可能隔着空白字符」的契约。
+   * 这类段送进系统 TTS 会合成失败、控制器落到 PAUSED —— 由朗读控制器
+   * 按 `SpeechSegment.isBlank()` 跳过，不在切分层解决。
+   */
   private static push(content: string, baseOffset: number, paragraph: string,
     from: number, to: number, config: SpeechSplitterConfig, out: SpeechSegment[]): void {
     if (to <= from) {
       return;
     }
     const text: string = paragraph.substring(from, to);
-    if (!SpeechSplitter.hasSpeakableText(text)) {
-      return;
-    }
     out.push(new SpeechSegment(text, baseOffset + from, baseOffset + to, out.length));
   }
 

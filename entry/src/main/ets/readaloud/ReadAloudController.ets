@@ -367,6 +367,7 @@ export class ReadAloudController {
       return false;
     }
     this.cursor = ReadAloudController.clampIndex(segmentIndex, 0, this.segments.length - 1);
+    this.skipBlankForward();
     return await this.playCurrent(token);
   }
 
@@ -398,6 +399,7 @@ export class ReadAloudController {
       return false;
     }
     this.cursor = ReadAloudController.indexOfOffset(this.segments, charOffset);
+    this.skipBlankForward();
     return await this.playCurrent(token);
   }
 
@@ -488,7 +490,9 @@ export class ReadAloudController {
     const token: number = this.runToken;
     this.clearPrefetch();
     if (this.cursor > 0) {
-      this.cursor--;
+      // 往回也要跳过纯符号段，否则「上一段」会停在合成必失败的段上
+      const prevIndex: number = ReadAloudController.prevSpeakableIndex(this.segments, this.cursor - 1);
+      this.cursor = prevIndex >= 0 ? prevIndex : 0;
     } else if (this.chapter !== null) {
       const prevChapter: ReadAloudChapter | null = await this.loadChapterQuietly(this.chapter.index - 1);
       if (token !== this.runToken) {
@@ -505,7 +509,8 @@ export class ReadAloudController {
         } else {
           this.chapter = prevChapter;
           this.segments = segs;
-          this.cursor = segs.length - 1;
+          const lastIndex: number = ReadAloudController.prevSpeakableIndex(segs, segs.length - 1);
+          this.cursor = lastIndex >= 0 ? lastIndex : 0;
         }
       }
     } else {
@@ -525,6 +530,7 @@ export class ReadAloudController {
     const token: number = this.runToken;
     this.clearPrefetch();
     this.cursor = ReadAloudController.clampIndex(segmentIndex, 0, this.segments.length - 1);
+    this.skipBlankForward();
     // 先把位置通知出去，**再**合成。
     //
     // 原来只在这里 state 不是 PLAYING 时才 notifyPosition()，于是播放中跳段
@@ -618,12 +624,36 @@ export class ReadAloudController {
   /* ────────────────── 内部：播放与推进 ────────────────── */
 
   /** 播当前段；返回是否成功开始播放 */
+  /**
+   * 把 cursor 向后推到第一个可朗读段。
+   * 定位入口（start / startAt / seekToSegment）算出的段可能正好是纯符号 / 纯 emoji 段，
+   * 直接合成会失败并卡死朗读；推到后面没有可朗读段时保持原位，
+   * 由 `playCurrent` 的兜底分支交给跨章逻辑。
+   */
+  private skipBlankForward(): void {
+    if (this.cursor < 0 || this.cursor >= this.segments.length) {
+      return;
+    }
+    if (!this.segments[this.cursor].isBlank()) {
+      return;
+    }
+    const idx: number = ReadAloudController.nextSpeakableIndex(this.segments, this.cursor);
+    if (idx >= 0) {
+      this.cursor = idx;
+    }
+  }
+
   private async playCurrent(token: number): Promise<boolean> {
     if (this.chapter === null || this.cursor < 0 || this.cursor >= this.segments.length) {
       return false;
     }
     const chapter: ReadAloudChapter = this.chapter;
     const seg: SpeechSegment = this.segments[this.cursor];
+    if (seg.isBlank()) {
+      // 本章后面已无可朗读段（定位入口已尝试向后推过）：交给 next() 走跨章/收尾。
+      // 绝不能把纯符号段送去合成 —— 合成必失败、控制器落到 PAUSED、点「下一段」也切不动。
+      return await this.next();
+    }
     const unit: ReadAloudUnit = new ReadAloudUnit(chapter, seg, this.cursor);
 
     let audio: ArrayBuffer | null = null;
@@ -777,8 +807,12 @@ export class ReadAloudController {
       return null;
     }
     if (this.cursor + 1 < this.segments.length) {
-      const nextIndex: number = this.cursor + 1;
-      return new ReadAloudUnit(this.chapter, this.segments[nextIndex], nextIndex);
+      // 跳过纯符号/纯 emoji 段：它们合成必失败（见 nextSpeakableIndex）
+      const nextIndex: number = ReadAloudController.nextSpeakableIndex(this.segments, this.cursor + 1);
+      if (nextIndex >= 0) {
+        return new ReadAloudUnit(this.chapter, this.segments[nextIndex], nextIndex);
+      }
+      // 本章后面全是纯符号段：落到下面的跨章分支继续找
     }
     if (!this.config.autoNextChapter) {
       return null;
@@ -789,11 +823,13 @@ export class ReadAloudController {
     }
     const segs: SpeechSegment[] = SpeechSplitter.split(nextChapter.content,
       this.config.splitterConfig);
-    if (segs.length === 0) {
+    // 下一章开头可能也是纯符号段，同样跳过
+    const firstIndex: number = ReadAloudController.nextSpeakableIndex(segs, 0);
+    if (firstIndex < 0) {
       return null;
     }
     this.pendingChapter = nextChapter;
-    return new ReadAloudUnit(nextChapter, segs[0], 0);
+    return new ReadAloudUnit(nextChapter, segs[firstIndex], firstIndex);
   }
 
   /** 采用一个 unit 作为当前位置（next()/跨章跳转用） */
@@ -873,7 +909,8 @@ export class ReadAloudController {
     if (this.segments.length === 0) {
       return false;
     }
-    if (this.cursor + 1 < this.segments.length) {
+    // 后面还有可朗读段才算「有下一段」，纯符号段不该触发预取
+    if (ReadAloudController.nextSpeakableIndex(this.segments, this.cursor + 1) >= 0) {
       return true;
     }
     return this.config.autoNextChapter;
@@ -908,6 +945,36 @@ export class ReadAloudController {
 
   private notifyPosition(): void {
     this.listener.onPositionChanged(this.getPosition());
+  }
+
+  /**
+   * 从 `from` 起（含）向后找第一个**可朗读**段的索引；找不到返回 -1。
+   *
+   * 为什么要跳：纯符号 / 纯 emoji 段（`segment.isBlank()`）送进系统 TTS 会合成失败，
+   * 控制器落到 PAUSED，用户点「下一段」也切不动 —— 朗读就卡死在这一段。
+   *
+   * 为什么不在切分层丢掉：切分器丢了就是丢正文（违背它「不丢字」的契约）。
+   * 所以「保留段、播放时跳过」是唯一两边都不亏的做法，职责就在这里。
+   */
+  static nextSpeakableIndex(segments: SpeechSegment[], from: number): number {
+    const start: number = from < 0 ? 0 : Math.floor(from);
+    for (let i = start; i < segments.length; i++) {
+      if (!segments[i].isBlank()) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** 从 `from` 起（含）向前找第一个可朗读段的索引；找不到返回 -1 */
+  static prevSpeakableIndex(segments: SpeechSegment[], from: number): number {
+    const start: number = from > segments.length - 1 ? segments.length - 1 : Math.floor(from);
+    for (let i = start; i >= 0; i--) {
+      if (!segments[i].isBlank()) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   /** 下标钳制 */
