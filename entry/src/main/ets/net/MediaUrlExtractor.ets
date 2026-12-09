@@ -40,11 +40,28 @@ export class MediaCandidate {
   }
 }
 
-/** 地址是否像媒体文件 */
+/**
+ * 地址是否像媒体文件。
+ *
+ * 注意：必须看「路径末段」的扩展名，不能用 indexOf  anywhere ——
+ * `/play?id=x.mp3` 这类播放页 URL 里带 .mp3 但不是媒体直链，
+ * 误判会跳过「抓页面 → 正文规则解析」链路，导致有声书播不起来。
+ */
 export function looksLikeMediaUrl(url: string): boolean {
   const lower: string = url.toLowerCase();
+  // 去掉 query / fragment，只看路径部分
+  const q: number = lower.indexOf('?');
+  const f: number = lower.indexOf('#');
+  let cut: number = lower.length;
+  if (q >= 0) {
+    cut = q;
+  }
+  if (f >= 0 && f < cut) {
+    cut = f;
+  }
+  const path: string = lower.substring(0, cut);
   for (let i = 0; i < MEDIA_EXTENSIONS.length; i++) {
-    if (lower.indexOf(MEDIA_EXTENSIONS[i]) >= 0) {
+    if (path.endsWith(MEDIA_EXTENSIONS[i])) {
       return true;
     }
   }
@@ -176,12 +193,13 @@ export function extractMediaCandidates(html: string, pageUrl: string): MediaCand
     }
   }
 
-  // ③ 任意位置的裸媒体链接（兜底）
-  const bare: string[] = matchAllGroups(text, '(https?:[^"\'\\s\\\\<>]+\\.(?:m3u8|mp4|flv|mkv|webm|mpd)[^"\'\\s\\\\<>]*)', 1);
+  // ③ 任意位置的裸媒体链接（兜底）—— 扩展名表必须与 MEDIA_EXTENSIONS 同源，
+  //    补上音频格式（mp3/m4a/...），否则 <a href=...mp3> 这类有声书链接抽不到。
+  const bare: string[] = matchAllGroups(text, '(https?:[^"\'\\s\\\\<>]+(?:\\.(?:m3u8|mp4|flv|mkv|webm|mpd|mp3|m4a|aac|flac|ogg|wav|opus))[^"\'\\s\\\\<>]*)', 1);
   for (let i = 0; i < bare.length; i++) {
     push(bare[i], '页面链接', 3);
   }
-  const bareProto: string[] = matchAllGroups(text, '(["\'\\s(])(//[^"\'\\s\\\\<>]+\\.(?:m3u8|mp4|flv)[^"\'\\s\\\\<>]*)', 2);
+  const bareProto: string[] = matchAllGroups(text, '(["\'\\s(])(//[^"\'\\s\\\\<>]+(?:\\.(?:m3u8|mp4|flv|mp3|m4a|aac|flac|ogg|wav|opus))[^"\'\\s\\\\<>]*)', 2);
   for (let i = 0; i < bareProto.length; i++) {
     push(bareProto[i], '页面链接（协议相对）', 3);
   }

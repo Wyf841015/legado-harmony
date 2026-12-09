@@ -126,6 +126,21 @@ console.log('\n== 6. looksLikeMediaUrl ==');
   ok('.m3u8', looksLikeMediaUrl('https://a/b.m3u8?x=1') === true);
   ok('.MP4 大写', looksLikeMediaUrl('https://a/b.MP4') === true);
   ok('.html 不是媒体', looksLikeMediaUrl('https://a/b.html') === false);
+  // 回归：播放页 URL 的 query 里带 .mp3 不算媒体直链（旧版 indexOf 会误判，
+  // 导致跳过「抓页面 → 正文规则解析」链路，有声书播不起来）
+  ok('query 里的 .mp3 不是媒体直链', looksLikeMediaUrl('https://a/play?id=x.mp3') === false);
+  ok('fragment 里的 .m4a 不是媒体直链', looksLikeMediaUrl('https://a/play#x.m4a') === false);
+  ok('路径末段 .mp3 是媒体直链', looksLikeMediaUrl('https://a/audio.mp3?token=1') === true);
+}
+
+console.log('\n== 6b. 裸音频链接抽取（回归）==');
+{
+  // <a href=...mp3> 这类有声书链接，旧版裸链接正则只列视频扩展名 → 抽不到
+  const html = '<a href="https://cdn.example.com/ep1.mp3">第1集</a>'
+    + '<a href="https://cdn.example.com/ep2.m4a">第2集</a>';
+  const urls = urlsOf(extractMediaCandidates(html, PAGE));
+  ok('裸 mp3 抽到', urls.includes('https://cdn.example.com/ep1.mp3'), JSON.stringify(urls));
+  ok('裸 m4a 抽到', urls.includes('https://cdn.example.com/ep2.m4a'), JSON.stringify(urls));
 }
 
 console.log('\n== 7. m3u8 主列表挑子播放列表 ==');
