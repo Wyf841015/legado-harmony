@@ -66,7 +66,7 @@ import { StringUtils } from '../utils/StringUtils';
 /* ═══════════════════════ 常量 ═══════════════════════ */
 
 /** 默认并发源数（legado `searchBookMulti` 的 defaultDispatcher 收敛值） */
-export const SEARCH_DEFAULT_CONCURRENCY: number = 6;
+export const SEARCH_DEFAULT_CONCURRENCY: number = 4;
 
 /**
  * 搜索专用超时：连接 10s / 读 20s。
@@ -106,7 +106,7 @@ export interface SourceOption {
 }
 
 /** 并发上限：再高对站点不礼貌，也没有收益（瓶颈在站点响应） */
-export const SEARCH_MAX_CONCURRENCY: number = 16;
+export const SEARCH_MAX_CONCURRENCY: number = 6;
 /** 搜索历史最多保留条数 */
 export const SEARCH_HISTORY_MAX: number = 20;
 /** 热词最多展示条数 */
@@ -1543,7 +1543,7 @@ export class SearchViewModel {
 
     let books: SearchBook[] = [];
     try {
-      books = this.parseSourceResult(source, resp);
+      books = await this.parseSourceResult(source, resp);
     } catch (raw) {
       row.status = SearchSourceStatus.FAILED;
       row.error = '解析失败：' + describeError(raw);
@@ -1599,7 +1599,7 @@ export class SearchViewModel {
    * 字段顺序与 legado analyzeSearch 一致：name / author / kind / wordCount /
    * lastChapter / intro / coverUrl / bookUrl。
    */
-  private parseSourceResult(source: BookSource, resp: SearchResponse): SearchBook[] {
+  private async parseSourceResult(source: BookSource, resp: SearchResponse): Promise<SearchBook[]> {
     const books: SearchBook[] = [];
     const searchRule: SearchRule = source.ruleSearch;
     const listRule: string = searchRule.bookList.trim();
@@ -1622,7 +1622,20 @@ export class SearchViewModel {
     // 几千次 @js 求值 + 异常构造会占满主线程（真机 THREAD_BLOCK_6S 被杀）。
     // 搜索结果本来就有全局上限，超过 300 条对用户也无意义。
     const itemLimit: number = items.length > 300 ? 300 : items.length;
+    // 单源有效书上限：每个 item 会跑多条 @js 规则（部分含同步 HTTP），
+    // 病态源几百 item 会累积上千次同步调用。搜索结果全局也会截断，
+    // 单源留 60 本足够用户挑；到量提前收，避免主线程被单一源拖死。
+    const maxBooksPerSource: number = 60;
     for (let i = 0; i < itemLimit; i++) {
+      if (books.length >= maxBooksPerSource) {
+        break;
+      }
+      // 分片让出：连续同步 @js 求值 + 同步 HTTP 会占满主线程，GC 没有运行窗口，
+      // 累积到 6s 就被系统 THREAD_BLOCK 杀掉。每 15 条让出一次事件循环，
+      // GC 得以在间隙回收短命对象（解释器实例/异常/正则结果），界面也能保持响应。
+      if (i > 0 && i % 15 === 0) {
+        await yieldToUi();
+      }
       const item: ESObject = items[i];
       // 剥 HTML：有些书源的 name 规则取的是 innerHTML（`tag.a` 而非 `tag.a@text`），
       // 书名会带成 `<em class="keyword">斗罗</em>大陆`（5Sing 等源真机实测）。

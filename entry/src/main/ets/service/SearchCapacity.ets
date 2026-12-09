@@ -27,13 +27,13 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
 
 /** 搜索并发下限：再低就退化成串行，多源搜索没有意义 */
-export const SEARCH_CONCURRENCY_MIN: number = 3;
+export const SEARCH_CONCURRENCY_MIN: number = 2;
 
-/** 搜索并发上限：与 ViewModel 的 SEARCH_MAX_CONCURRENCY 保持一致 */
-export const SEARCH_CONCURRENCY_MAX: number = 16;
+/** 搜索并发上限：同步解析场景下并发是 GC 风暴放大器，封顶 6 */
+export const SEARCH_CONCURRENCY_MAX: number = 6;
 
-/** 探测不到性能等级时的并发（历史默认值） */
-export const SEARCH_CONCURRENCY_FALLBACK: number = 6;
+/** 探测不到性能等级时的并发（同步解析场景保守值） */
+export const SEARCH_CONCURRENCY_FALLBACK: number = 4;
 
 /** 一台设备的搜索并发决策 */
 export class DeviceSearchCapacity {
@@ -64,18 +64,20 @@ function tierOf(value: number): string {
 /** 等级 + 设备类型 → 并发数（纯函数，单测直接喂参数） */
 export function concurrencyForTier(tier: string, deviceClass: string): number {
   let base: number = SEARCH_CONCURRENCY_FALLBACK;
+  // 同步 @js + 同步 HTTP 在主线程串行叠加，并发越高 GC 压力越大（真机 12 并发反复
+  // THREAD_BLOCK_6S）。宁可慢也要稳：high 4 / medium 3 / low 3。
   if (tier === 'high') {
-    base = 12;
-  } else if (tier === 'medium') {
-    base = 8;
-  } else if (tier === 'low') {
     base = 4;
+  } else if (tier === 'medium') {
+    base = 3;
+  } else if (tier === 'low') {
+    base = 3;
   }
-  // 设备类型修正：大屏/桌面通常散热更好，小型穿戴设备必须克制
+  // 大屏修正幅度收窄（同步解析场景下即便桌面也不能放开并发）
   if (deviceClass === '2in1' || deviceClass === 'pc') {
-    base += 4;
+    base += 1;
   } else if (deviceClass === 'tablet') {
-    base += 2;
+    base += 1;
   } else if (deviceClass === 'wearable') {
     base = base < 3 ? base : 3;
   } else if (deviceClass === 'tv' || deviceClass === 'car') {

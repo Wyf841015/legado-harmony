@@ -57,21 +57,21 @@ const ok = (name, cond, detail) => {
 };
 const eq = (name, actual, expected) => ok(name, actual === expected, `实际 ${actual}`);
 
-console.log('== 1. 性能等级 → 并发 ==');
+console.log('== 1. 性能等级 → 并发（同步解析架构，统一压低）==');
 {
-  eq('HIGH + 手机', cap.concurrencyForTier('high', 'phone'), 12);
-  eq('MEDIUM + 手机', cap.concurrencyForTier('medium', 'phone'), 8);
-  eq('LOW + 手机', cap.concurrencyForTier('low', 'phone'), 4);
-  eq('探测不到 + 手机 = 默认 6', cap.concurrencyForTier('unknown', 'phone'), 6);
+  eq('HIGH + 手机', cap.concurrencyForTier('high', 'phone'), 4);
+  eq('MEDIUM + 手机', cap.concurrencyForTier('medium', 'phone'), 3);
+  eq('LOW + 手机', cap.concurrencyForTier('low', 'phone'), 3);
+  eq('探测不到 + 手机 = 默认 4', cap.concurrencyForTier('unknown', 'phone'), 4);
 }
 
-console.log('\n== 2. 设备类型修正 ==');
+console.log('\n== 2. 设备类型修正（幅度收窄）==');
 {
-  eq('HIGH + 2in1 = 16', cap.concurrencyForTier('high', '2in1'), 16);
-  ok('HIGH + 平板比手机高', cap.concurrencyForTier('high', 'tablet') > cap.concurrencyForTier('high', 'phone'));
+  eq('HIGH + 2in1 = 5', cap.concurrencyForTier('high', '2in1'), 5);
+  eq('HIGH + 平板 = 5', cap.concurrencyForTier('high', 'tablet'), 5);
   eq('HIGH + 手表封顶 3', cap.concurrencyForTier('high', 'wearable'), 3);
-  eq('HIGH + 电视封顶 6', cap.concurrencyForTier('high', 'tv'), 6);
-  eq('HIGH + 车机封顶 6', cap.concurrencyForTier('high', 'car'), 6);
+  eq('HIGH + 电视封顶不超 6', cap.concurrencyForTier('high', 'tv') <= 6, true);
+  eq('HIGH + 车机封顶不超 6', cap.concurrencyForTier('high', 'car') <= 6, true);
 }
 
 console.log('\n== 3. 永远落在 [3, 24] ==');

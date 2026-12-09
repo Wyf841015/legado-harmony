@@ -557,14 +557,14 @@ console.log('\n[2] 并发限流：12 源 / 默认 6 并发');
   const vm = new SearchViewModel(fakeSourceRepo(sources), null);
   vm.setFetcher(fetcher);
 
-  eq(vm.getConcurrency(), SEARCH_DEFAULT_CONCURRENCY, '默认并发 6');
+  eq(vm.getConcurrency(), SEARCH_DEFAULT_CONCURRENCY, `默认并发 ${SEARCH_DEFAULT_CONCURRENCY}`);
 
   const summary = await vm.search('任意');
 
   eq(state.calls.length, 12, '12 个源都发了请求');
-  eq(state.maxInFlight, 6, 'fetch 内观测到的最大并发恰好 6');
+  eq(state.maxInFlight, SEARCH_DEFAULT_CONCURRENCY, `fetch 内观测到的最大并发恰好 ${SEARCH_DEFAULT_CONCURRENCY}`);
   ok(state.maxInFlight <= SEARCH_DEFAULT_CONCURRENCY, '没有超过限流上限');
-  eq(vm.peakConcurrency, 6, 'VM 报告的并发峰值 = 6');
+  eq(vm.peakConcurrency, SEARCH_DEFAULT_CONCURRENCY, 'VM 报告的并发峰值 = 默认并发');
   eq(summary.succeeded, 12, '12 源全成功');
   eq(summary.totalBooks, 12, '12 条结果');
   eq(vm.finishedSources, 12, '完成源数 12');
@@ -581,7 +581,7 @@ console.log('\n[2] 并发限流：12 源 / 默认 6 并发');
   vm2.setConcurrency(100);
   eq(vm2.getConcurrency(), SEARCH_MAX_CONCURRENCY, '并发被 clamp 到上限');
   await vm2.search('任意');
-  eq(f2.state.maxInFlight, 12, '放开后 12 个源同时飞（未超上限）');
+  eq(f2.state.maxInFlight, SEARCH_MAX_CONCURRENCY, '放开后峰值 = clamp 后的上限（同步解析架构封顶 6）');
   ok(f2.state.maxInFlight <= SEARCH_MAX_CONCURRENCY, '峰值不超过 clamp 后的上限');
 
   // 调小并发：串行
