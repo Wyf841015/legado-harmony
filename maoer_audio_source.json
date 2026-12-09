@@ -1,0 +1,38 @@
+[
+  {
+    "bookSourceName": "猫耳FM有声剧(测试)",
+    "bookSourceUrl": "https://www.missevan.com",
+    "bookSourceGroup": "有声",
+    "bookSourceType": 1,
+    "enabled": true,
+    "enabledExplore": false,
+    "customOrder": 1,
+    "searchUrl": "https://www.missevan.com/dramaapi/search?s={{key}}&page=1",
+    "ruleSearch": {
+      "bookList": "$.info.Datas",
+      "name": "$.name",
+      "author": "猫耳FM",
+      "kind": "$.catalog_name",
+      "intro": "$.abstract",
+      "coverUrl": "$.cover",
+      "bookUrl": "https://www.missevan.com/dramaapi/getdrama?drama_id={{$.id}}",
+      "lastChapter": "",
+      "wordCount": ""
+    },
+    "ruleBookInfo": {
+      "name": "$.info.drama.name",
+      "author": "猫耳FM",
+      "kind": "$.info.drama.catalog_name",
+      "intro": "$.info.drama.abstract",
+      "coverUrl": "$.info.drama.cover"
+    },
+    "ruleToc": {
+      "chapterList": "$.info.episodes.episode",
+      "chapterName": "$.soundstr",
+      "chapterUrl": "https://www.missevan.com/sound/getsound?soundid={{$.sound_id}}"
+    },
+    "ruleContent": {
+      "content": "$.info.sound.soundurl"
+    }
+  }
+]
