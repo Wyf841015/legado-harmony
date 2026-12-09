@@ -486,9 +486,16 @@ struct TocPage {
       ToastHelper.short('这是卷标题，请选择具体章节');
       return;
     }
-    // 从朗读页/音频播放页点进目录 → 回跳到该播放页继续播；
-    // 其他入口（书架/搜索）按书籍类型路由。
-    const route: string = this.returnRoute.length > 0 ? this.returnRoute : readerRouteOf(this.bookType);
+    // 从播放页点进目录 → back 回原播放页 + AppStorage 传待切章节，
+    // 避免 pushUrl 造成「播放页→目录→播放页」多层栈、返回要按好几次。
+    if (this.returnRoute.length > 0) {
+      AppStorage.setOrCreate<number>('playerPendingChapterIndex', c.index);
+      AppStorage.setOrCreate<string>('playerPendingBookUrl', this.bookUrl);
+      router.back();
+      return;
+    }
+    // 其他入口（书架/搜索）按书籍类型路由，正常 pushUrl。
+    const route: string = readerRouteOf(this.bookType);
     router.pushUrl({
       url: route,
       params: { bookUrl: this.bookUrl, chapterIndex: c.index, chapterTitle: c.title }

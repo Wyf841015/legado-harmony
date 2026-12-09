@@ -70,9 +70,15 @@ ok('音频播放页有目录按钮', page.includes("accessibilityDescription('�
   page.includes("url: 'pages/TocPage'"));
 ok('音频目录回跳播放页', page.includes("returnRoute: 'pages/AudioPlayPage'"));
 ok('朗读页有目录按钮', aloud.includes("returnRoute: 'pages/ReadAloudPage'"));
-ok('目录页支持 returnRoute 回跳',
-  toc.includes('returnRoute: string') && toc.includes('this.returnRoute.length > 0 ? this.returnRoute'));
+ok('目录页记录来源播放页',
+  toc.includes('returnRoute: string') && toc.includes('this.returnRoute = params.returnRoute'));
 ok('AudioSession 支持跳指定章', session.includes('switchToChapter(target: number)'));
+ok('目录点章用 back 而非 push（消除多层栈）', toc.includes('router.back();') &&
+  toc.includes("AppStorage.setOrCreate<number>('playerPendingChapterIndex'"));
+ok('音频页 onPageShow 消费待切章', page.includes('onPageShow(): void') &&
+  page.includes("AppStorage.get<number>('playerPendingChapterIndex')"));
+ok('朗读页 onPageShow 消费待切章', aloud.includes('switchToChapterIndex(pending)') &&
+  aloud.includes("AppStorage.get<number>('playerPendingChapterIndex')"));
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

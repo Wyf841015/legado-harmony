@@ -222,6 +222,14 @@ export struct ReadAloudPage {
    * 否则用户配完引擎回来还是一屏空态。
    */
   onPageShow(): void {
+    // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）
+    const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
+    const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
+    if (pending !== undefined && pending >= 0 && pendingBook === this.bookUrl && this.session !== null) {
+      AppStorage.delete('playerPendingChapterIndex');
+      AppStorage.delete('playerPendingBookUrl');
+      this.switchToChapterIndex(pending);
+    }
     if (this.loading) {
       return;
     }
@@ -785,6 +793,28 @@ export struct ReadAloudPage {
     .borderRadius(MD3_RADIUS_LARGE)
     .backgroundColor(this.colors.surfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 目录点章：跳到指定章节（与 switchChapter 共用 start 机制） */
+  private switchToChapterIndex(target: number): void {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null || target < 0 || target === this.currentChapterIndex) {
+      return;
+    }
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (engine === null) {
+      return;
+    }
+    session.stop();
+    this.segmentIndex = -1;
+    session.start(engine, target, 0, this.speedValue, this.currentVoice()).then((ok: boolean): void => {
+      if (ok) {
+        this.currentChapterIndex = target;
+        this.refreshFromSession();
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short('切章失败: ' + `${raw}`);
+    });
   }
 
   /* ───────── 章节切换 ───────── */

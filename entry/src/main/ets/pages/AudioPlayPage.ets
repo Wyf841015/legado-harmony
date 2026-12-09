@@ -97,6 +97,25 @@ struct AudioPlayPage {
     this.createSession();
   }
 
+  onPageShow(): void {
+    // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）
+    const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
+    const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
+    if (pending !== undefined && pending >= 0 && pendingBook === this.bookUrl && this.session !== null) {
+      AppStorage.delete('playerPendingChapterIndex');
+      AppStorage.delete('playerPendingBookUrl');
+      console.info(`[AudioPlay] 目录切章 → ${pending}`);
+      this.errorText = '';
+      this.loading = true;
+      this.prepared = false;
+      this.playing = false;
+      this.session.switchToChapter(pending).catch((raw: ESObject): void => {
+        this.errorText = `切章失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+        this.loading = false;
+      });
+    }
+  }
+
   aboutToDisappear(): void {
     this.cancelSleepTimer();
     if (this.session !== null) {
