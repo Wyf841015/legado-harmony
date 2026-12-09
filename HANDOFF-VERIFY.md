@@ -31,6 +31,8 @@
 ## 0. 环境（本机是 Linux，不是 Windows）
 
 上一版 `HANDOFF-PAGES.md` 是按 Windows 写的，本机实际是 Linux，两套路径对照如下。
+（该文档已于 2026-12-09 清理时删除 —— 里面是 Windows 路径逐页表，本机全部不适用；
+需要回查用 `git show 67016b1:HANDOFF-PAGES.md`。）
 
 | 用途 | Linux（当前实际） | Windows（旧文档，仅备查） |
 |---|---|---|

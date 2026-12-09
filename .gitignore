@@ -34,5 +34,8 @@ com_hermes_legado.zip
 # WorkBuddy 本地会话/记忆数据，不入库
 .workbuddy/
 
+# agent 本地临时目录（plans/ 之类），不入库；有价值的内容请放 docs/
+.hermes/
+
 # 真机验证截图（本地临时产物）
 shots/

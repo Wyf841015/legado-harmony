@@ -369,8 +369,6 @@ source /vol2/1000/DevEco/scripts/env.sh
 | **`HANDOFF-REALDEVICE-VERIFY-2026-12-03.md`** | ✅ **权威（本批）** | 2026-12-03 这批 8 个提交的真机验收清单，含装包前置（签名 / UDID / 校验版本） |
 | **`HANDOFF-VERIFY.md`** | ✅ **有效（更早批）** | 更早那批改动的验收清单。**大部分仍未上机**，别当它已验完 |
 | `HANDOFF.md` | 🗄 历史存档 | 追加式日志。§18 整节是 **Windows 环境**写的，本机跑不了；§15 鸿蒙 7 UI 规范、§14 踩坑仍有参考价值 |
-| `HANDOFF-NEXT.md` | 🗄 历史存档 | 早期逐页对齐进度 |
-| `HANDOFF-PAGES.md` | 🗄 历史存档 | 按 **Windows 路径**编的逐页表 |
 | `HANDOFF-GAP.md` | 🗄 历史存档 | 参考项目功能差距清单；P0/P1/P2 任务定义仍可看 |
 | `FEATURE-GAP-ANALYSIS.md` | 🗄 历史存档 | 功能差距分析 |
 | `docs/` | 🗄 历史存档 | 设计文档（JS 引擎、分页架构、朗读交接、UI 规范等） |
@@ -380,6 +378,21 @@ source /vol2/1000/DevEco/scripts/env.sh
 **为什么标存档**：这些文档写着「60 多个测试文件」「HEAD = `cdd6d6f`」「包名 `com.hermes.legado`」，
 与现状（104 文件 / `a93bb12` / `com.wyf.legado`）全部不符，照它们执行会直接踩空。
 **只标状态、不动内容** —— 里面的任务定义与踩坑经验仍有价值。
+
+### 已清理（2026-12-09，不是丢失）
+
+两份**路径已完全失效**的文档在本轮清理中删除，内容仍可从 git 历史取回：
+
+| 已删除 | 为什么删 | 恢复命令 |
+|---|---|---|
+| `HANDOFF-PAGES.md`（67KB） | 按 **Windows 路径**编的 74 页逐页表，本机是 Linux，路径全部不适用 | `git show 67016b1:HANDOFF-PAGES.md > /tmp/PAGES.md` |
+| `HANDOFF-NEXT.md`（72KB） | 2026-11-30 的早期逐页对齐进度，完成状态早已作废 | `git show 67016b1:HANDOFF-NEXT.md > /tmp/NEXT.md` |
+
+`.hermes/` 目录也一并删除，其中唯一有价值的一份（2026-11-28 真机功能审计记录，
+含 F-001 等 P0 缺口根因）**已保留为 [`docs/FUNCTION-AUDIT-2026-11-28.md`](docs/FUNCTION-AUDIT-2026-11-28.md)**。
+
+其余历史存档（`HANDOFF.md` / `HANDOFF-GAP.md` / `FEATURE-GAP-ANALYSIS.md`）按用户决定保留 ——
+它们里面还引用了上面两份的文件名，属历史快照，未逐处改写。
 
 ---
 

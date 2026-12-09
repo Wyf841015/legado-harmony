@@ -54,7 +54,7 @@
 | `HANDOFF-INDEX.md`（12-08） | ✅ 当前总入口 | 总览与索引，先看它 |
 | `HANDOFF-REALDEVICE-VERIFY-2026-12-03.md`（12-08） | ✅ 真机验收权威 | 内容较新，与当前机器一致 |
 | 本文 + `HANDOFF-AUDIO-READER-VERIFY.md` | ✅ 本专题权威 | 有声/阅读/播放专题，2026-12-09 |
-| `HANDOFF.md` / `HANDOFF-GAP.md` / `HANDOFF-NEXT.md` / `HANDOFF-PAGES.md` / `HANDOFF-VERIFY.md`（均 12-02） | 🗄 历史存档 | 早于 12-08~09 的多轮搜索页与朗读修复，任务定义/踩坑仍有参考价值，但**环境数字与完成状态已作废** |
+| `HANDOFF.md` / `HANDOFF-GAP.md` / `HANDOFF-VERIFY.md`（均 12-02） | 🗄 历史存档 | 早于 12-08~09 的多轮搜索页与朗读修复，任务定义/踩坑仍有参考价值，但**环境数字与完成状态已作废**。（同批的 `HANDOFF-NEXT.md` / `HANDOFF-PAGES.md` 已于 2026-12-09 清理，内容见 git 历史） |
 | `docs/P6-readaloud-handoff.md:4-6` | ⚠ 过期结论 | 仍称「UI 与真机播放器尚未实现」，与现码不符（`AvPlayerSink`/`AudioPlayPage` 已实现），**不要据此重做播放器** |
 
 ---
