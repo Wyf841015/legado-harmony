@@ -362,10 +362,12 @@ export struct ReadAloudPage {
     this.startCharOffset = params.charOffset;
     // 朗读与音频播放互斥：上一本书的音频如果还在播，先停掉（否则两路声音共存、
     // 两条浮动条也叠在一起）。
+    // ⚠ 用 releaseAsync 等实况窗撤干净再往下走：迟到的 destroy 会把朗读刚建好
+    // 的 AVSession 置空，实况窗就「没及时更新」或直接消失了。
     if (AudioSessionHolder.has()) {
       console.info('[ReadAloud] 检测到音频在播，先停掉（互斥）');
-      AudioSessionHolder.release();
       AudioFloatOverlay.setSuppressed(true);
+      await AudioSessionHolder.releaseAsync();
     }
     this.loadBookMeta();
 

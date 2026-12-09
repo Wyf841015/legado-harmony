@@ -86,6 +86,14 @@ export class AloudSessionHolder {
     // 等于把新会话的长时任务掐掉，切到后台就被冻结。
     if (AloudSessionHolder.current === null) {
       await MediaSessionBridge.releaseKeepAlive();
+      // 实况窗也要撤：原来只收长时任务，AVSession 留着，系统锁屏/顶部
+      // 一直显示「朗读中」—— 被音频互斥踢掉时尤其明显（旧播控赖着不走）。
+      // 期间若有新会话顶上来（current 非空）就不撤，交给新会话接管。
+      try {
+        await MediaSessionBridge.shared().destroy();
+      } catch (e) {
+        // 撤销失败不影响朗读已停
+      }
     }
   }
 }

@@ -149,12 +149,24 @@ struct AudioPlayPage {
 
   private createSession(): void {
     const ctx: common.Context = getContext(this) as common.Context;
-    // 朗读与音频播放互斥：朗读还在读就先停掉（否则两路声音共存、浮动条也叠）
+    // 朗读与音频播放互斥：朗读还在读就先停掉（否则两路声音共存、浮动条也叠）。
+    // ⚠ 必须**等它把实况窗撤干净**再建音频的：两个 AVSession 并存时系统只认
+    // 其中一个，老会话的 destroy 迟到会把刚建好的新会话置空 —— 表现就是
+    // 「互斥切换后实况窗没及时更新/干脆没了」。
     if (AloudSessionHolder.has()) {
       console.info('[AudioPlay] 检测到朗读在播，先停掉（互斥）');
-      AloudSessionHolder.release().catch((): void => {});
       AloudFloatOverlay.setSuppressed(true);
+      AloudSessionHolder.release().then((): void => {
+        this.attachSession(ctx);
+      }).catch((): void => {
+        this.attachSession(ctx);
+      });
+      return;
     }
+    this.attachSession(ctx);
+  }
+
+  private attachSession(ctx: common.Context): void {
     let session: AudioSession | null = AudioSessionHolder.get();
     if (session === null || session.getBookUrl() !== this.bookUrl) {
       AudioSessionHolder.release();

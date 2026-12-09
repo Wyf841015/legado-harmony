@@ -88,8 +88,17 @@ ok('退出不销毁会话（onBackPress 返回 true）', page.includes('return t
   page.includes('onBackPress(): boolean'));
 ok('封面传给实况窗', session.includes('loadCover(this.loadedCoverUrl)') &&
   session.includes('cover,') && session.includes('lastMediaCover'));
-ok('朗读页启动踢掉音频（互斥）', aloud.includes('AudioSessionHolder.has()') &&
-  aloud.includes('AudioSessionHolder.release()'));
+ok('朗读页启动踢掉音频（互斥，等实况窗撤干净）', aloud.includes('AudioSessionHolder.has()') &&
+  aloud.includes('await AudioSessionHolder.releaseAsync()'));
+ok('音频侧等朗读实况窗撤干净再建自己', page.includes('AloudSessionHolder.release().then') &&
+  page.includes('this.attachSession(ctx)'));
+ok('统一共享 AVSession（不再各 new 一个）', session.includes('MediaSessionBridge.shared()') &&
+  !session.includes('new MediaSessionBridge()'));
+ok('朗读 release 时撤实况窗', fs.readFileSync(
+  path.join(__ROOT, 'entry/src/main/ets/playback/AloudSessionHolder.ets'), 'utf8')
+  .includes('MediaSessionBridge.shared().destroy()'));
+ok('重建后清去重标记重推元数据', session.includes("this.lastMediaChapter = '';") &&
+  session.includes('await this.syncMedia();'));
 ok('音频页启动踢掉朗读（互斥）', page.includes('AloudSessionHolder.has()') &&
   page.includes('AloudSessionHolder.release()'));
 ok('音频胶囊在朗读活跃时让位', overlay.includes('AloudSessionHolder.get() !== null') &&

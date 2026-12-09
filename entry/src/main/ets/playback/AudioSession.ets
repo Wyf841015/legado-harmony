@@ -84,6 +84,15 @@ export class AudioSessionHolder {
       s.release();
     }
   }
+
+  /** 释放并等实况窗撤干净（互斥切到朗读时必须用这个） */
+  static async releaseAsync(): Promise<void> {
+    const s: AudioSession | null = AudioSessionHolder.current;
+    AudioSessionHolder.current = null;
+    if (s !== null) {
+      await s.releaseAsync();
+    }
+  }
 }
 
 export class AudioSession {
@@ -93,7 +102,7 @@ export class AudioSession {
   private released: boolean = false;
   private context: common.Context | null = null;
   /** 实况窗（AVSession + 长时任务），与朗读页同一套 */
-  private mediaSession: MediaSessionBridge = new MediaSessionBridge();
+  private mediaSession: MediaSessionBridge = MediaSessionBridge.shared();
   private lastMediaChapter: string = '';
   private lastMediaBook: string = '';
   private lastMediaCover: string = '';
@@ -447,7 +456,14 @@ export class AudioSession {
       'legado-audio-play');
     if (!ok) {
       console.warn(`${TAG} 实况窗建立失败: ${this.mediaSession.lastError()}`);
+      return;
     }
+    // 新建的 AVSession 没有元数据：清掉去重标记，否则 syncMedia 判定「没变化」
+    // 跳过推送，实况窗就是一格空白（互斥切换后被 destroy 重建时最容易撞上）。
+    this.lastMediaChapter = '';
+    this.lastMediaBook = '';
+    this.lastMediaCover = '';
+    await this.syncMedia();
   }
 
   /** 推元数据/播放态到实况窗（章名或状态变化才推，避免刷屏） */
@@ -684,5 +700,23 @@ export class AudioSession {
     this.releasePlayer();
     this.observer = null;
     this.mediaSession.destroy().catch((): void => {});
+  }
+
+  /**
+   * 释放并**等到实况窗真的撤掉**。
+   *
+   * 互斥切换必须用这个：朗读页要等音频的 AVSession 销毁完再建自己的，
+   * 否则「new start → 老 destroy 完成」会把刚建好的会话置空，实况窗直接消失。
+   */
+  async releaseAsync(): Promise<void> {
+    this.released = true;
+    this.persistPosition(true);
+    this.releasePlayer();
+    this.observer = null;
+    try {
+      await this.mediaSession.destroy();
+    } catch (e) {
+      // 销毁失败不影响播放器已停
+    }
   }
 }
