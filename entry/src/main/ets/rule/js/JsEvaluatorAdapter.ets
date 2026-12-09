@@ -179,6 +179,13 @@ export const DEBUG_JS_EVALUATOR: SyncJsEvaluator = new SyncJsEvaluator(true);
  * 解释器本身保持纯逻辑，这样 Node 单测能直接跑。
  */
 export class SyncHttpProvider implements HttpProvider {
+  /**
+   * 同步 HTTP 失败日志去重（URL → 次数）。
+   * 病态源会对每个 item 请求同一个失败接口（真机 9 次/5s），
+   * 同步 console.warn 落盘会占满主线程；同一 URL 只打第一条。
+   */
+  private failedUrls: Set<string> = new Set<string>();
+
   available(): boolean {
     // https 需要 TLS 库；实测本机设备无 libcurl/libssl，此时仍可走明文 http
     return true;
@@ -190,7 +197,14 @@ export class SyncHttpProvider implements HttpProvider {
     };
     const r: SyncHttpResult = SyncHttp.request(opt);
     if (!r.ok) {
-      console.warn(`[SyncHttpProvider] ${r.error}`);
+      const key: string = url.length > 120 ? url.substring(0, 120) : url;
+      if (!this.failedUrls.has(key)) {
+        this.failedUrls.add(key);
+        if (this.failedUrls.size > 256) {
+          this.failedUrls.clear();
+        }
+        console.warn(`[SyncHttpProvider] ${r.error}`);
+      }
       return '';
     }
     return r.text;
@@ -209,7 +223,14 @@ export class SyncHttpProvider implements HttpProvider {
     };
     const r: SyncHttpResult = SyncHttp.request(opt);
     if (!r.ok) {
-      console.warn(`[SyncHttpProvider] ${r.error}`);
+      const key: string = 'POST ' + (url.length > 120 ? url.substring(0, 120) : url);
+      if (!this.failedUrls.has(key)) {
+        this.failedUrls.add(key);
+        if (this.failedUrls.size > 256) {
+          this.failedUrls.clear();
+        }
+        console.warn(`[SyncHttpProvider] ${r.error}`);
+      }
       return '';
     }
     return r.text;

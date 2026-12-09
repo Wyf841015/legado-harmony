@@ -34,6 +34,15 @@ import { TtfDecoder, TtfDecodeMap, TtfParseResult } from '../../TtfDecoder';
 import { s2t as cjkS2t, t2s as cjkT2s } from '../../../utils/CjkConvert';
 
 /**
+ * 同步 HTTP 超时（@js 里的 java.ajax / java.post 等）。
+ *
+ * 同步 HTTP 会阻塞主线程直到返回。旧的 15000ms 在病态源上（几百 item 每个都
+ * java.ajax 同一个超时接口）会累计阻塞超过 6s，触发系统 THREAD_BLOCK_6S 杀进程。
+ * 书源 ajax 大多是快速 API / 内网，4s 足够；超时快速失败让搜索继续。
+ */
+const SYNC_HTTP_TIMEOUT_MS: number = 4000;
+
+/**
  * ═══════════ 字体反爬句柄（java.queryTTF / java.replaceFont） ═══════════
  *
  * 上游把字体解析包成一个 Java 对象 QueryTTF，书源只做两件事：
@@ -2831,12 +2840,12 @@ export class JsInterp {
       case 'getResponse':
         return this.javaHttpGet(args);
       case 'getStrResponse':
-        return JsValue.ofStr(this.httpGetRaw(arg0, [], 15000));
+        return JsValue.ofStr(this.httpGetRaw(arg0, [], SYNC_HTTP_TIMEOUT_MS));
       case 'post':
         return this.javaHttpPost(args);
       case 'head':
         // HEAD 在同步实现里退化为 GET（书源用 head 基本都是探连通性，不读 body）
-        return JsValue.ofStr(this.httpGetRaw(arg0, [], 15000));
+        return JsValue.ofStr(this.httpGetRaw(arg0, [], SYNC_HTTP_TIMEOUT_MS));
       case 'ajaxAll':
         return this.javaAjaxAll(args);
       default:
@@ -3298,7 +3307,7 @@ export class JsInterp {
     if (url.length === 0) {
       return JsValue.ofStr('');
     }
-    let timeoutMs: number = 15000;
+    let timeoutMs: number = SYNC_HTTP_TIMEOUT_MS;
     let headers: string[] = [];
     if (args.length > 1 && !args[1].isNullish()) {
       if (args[1].type === JsType.NUMBER) {
@@ -3354,7 +3363,7 @@ export class JsInterp {
       console.warn('[java.post] 未注入同步 HTTP 实现，返回空串');
       return JsValue.ofStr('');
     }
-    return JsValue.ofStr(impl.syncPost(url, body, headers, 15000));
+    return JsValue.ofStr(impl.syncPost(url, body, headers, SYNC_HTTP_TIMEOUT_MS));
   }
 
   /** java.ajaxAll(urls) —— 并发语义在同步解释器里退化为顺序请求，结果顺序一致 */
@@ -3362,7 +3371,7 @@ export class JsInterp {
     const out: JsValue[] = [];
     if (args.length > 0 && args[0].type === JsType.ARRAY) {
       for (let i: number = 0; i < args[0].arr.length; i++) {
-        out.push(JsValue.ofStr(this.httpGetRaw(toJsString(args[0].arr[i]), [], 15000)));
+        out.push(JsValue.ofStr(this.httpGetRaw(toJsString(args[0].arr[i]), [], SYNC_HTTP_TIMEOUT_MS)));
       }
     }
     return JsValue.ofArray(out);
@@ -3381,9 +3390,8 @@ export class JsInterp {
       return '';
     }
     const text: string = impl.syncGet(url, headers, timeoutMs);
-    if (text.length === 0) {
-      console.warn(`[java.ajax] 请求失败：${url.length > 120 ? url.substring(0, 120) + '...' : url}`);
-    }
+    // 失败日志由 SyncHttpProvider（单例）去重记录；这里不再重复 console.warn，
+    // 否则每个 item 一条同步落盘日志会占满主线程。
     return text;
   }
 
