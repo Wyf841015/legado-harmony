@@ -80,6 +80,8 @@ class TocParams {
   bookName: string = '';
   /** 打开后定位到的章节下标（-1 = 无） */
   chapterIndex: number = -1;
+  /** 从哪个播放页进来：点章节后回跳到它（朗读页/音频播放页），否则按书籍类型路由 */
+  returnRoute: string = '';
 }
 
 @Entry
@@ -89,6 +91,8 @@ struct TocPage {
 
   @State private bookUrl: string = '';
   @State private bookName: string = '';
+  /** 从播放页进来时记录来源，点章节回跳到它 */
+  private returnRoute: string = '';
   /** 书源地址（纠正历史书籍类型时要用它查书源） */
   private bookOrigin: string = '';
   @State private chapters: BookChapter[] = [];
@@ -158,6 +162,7 @@ struct TocPage {
       this.bookUrl = params.bookUrl !== undefined ? params.bookUrl : '';
       this.bookName = params.bookName !== undefined ? params.bookName : '';
       this.currentIndex = params.chapterIndex !== undefined ? params.chapterIndex : -1;
+      this.returnRoute = params.returnRoute !== undefined ? params.returnRoute : '';
     }
     if (this.bookUrl.length === 0) {
       this.loadError = '缺少 bookUrl 参数';
@@ -481,8 +486,9 @@ struct TocPage {
       ToastHelper.short('这是卷标题，请选择具体章节');
       return;
     }
-    // 按书籍类型分发（与书架/详情/书签/阅读记录共用同一个决策，见 utils/ReaderRoute）
-    const route: string = readerRouteOf(this.bookType);
+    // 从朗读页/音频播放页点进目录 → 回跳到该播放页继续播；
+    // 其他入口（书架/搜索）按书籍类型路由。
+    const route: string = this.returnRoute.length > 0 ? this.returnRoute : readerRouteOf(this.bookType);
     router.pushUrl({
       url: route,
       params: { bookUrl: this.bookUrl, chapterIndex: c.index, chapterTitle: c.title }

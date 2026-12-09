@@ -118,9 +118,23 @@ struct AudioPlayPage {
       session = new AudioSession(this.bookUrl, this.chapterIndex, this.chapterTitle, ctx);
       AudioSessionHolder.set(session);
     } else {
-      // 复用会话：以会话的真实进度为准，防止回跳丢索引导致"切章回到第一章"
-      this.chapterIndex = session.getChapterIndex();
-      this.chapterTitle = session.getChapterTitle();
+      // 复用会话：判断传入索引是否是用户明确要听的章。
+      // - 浮动条回跳传的是会话自己的索引（相等）→ 保持不变，恢复现场；
+      // - 目录/书签点新章传的是别的索引（不等）→ 切到那一章。
+      const targetIndex: number = this.chapterIndex;
+      const sessionIndex: number = session.getChapterIndex();
+      if (targetIndex !== sessionIndex) {
+        console.info(`[AudioPlay] 复用会话切章 ${sessionIndex} → ${targetIndex}`);
+        this.errorText = '';
+        this.loading = true;
+        session.switchToChapter(targetIndex).catch((raw: ESObject): void => {
+          this.errorText = `切章失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+          this.loading = false;
+        });
+      } else {
+        this.chapterIndex = sessionIndex;
+        this.chapterTitle = session.getChapterTitle();
+      }
     }
     this.session = session;
 
@@ -595,6 +609,31 @@ struct AudioPlayPage {
           this.sleepPanelVisible = !this.sleepPanelVisible;
         })
       Blank()
+
+      Text('目录')
+        .fontSize(META_FONT_SIZE + 1)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 14, right: 14 })
+        .textAlign(TextAlign.Center)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .stateStyles({ pressed: { opacity: 0.6 } })
+        .accessibilityDescription('书籍目录')
+        .onClick((): void => {
+          router.pushUrl({
+            url: 'pages/TocPage',
+            params: {
+              bookUrl: this.bookUrl,
+              bookName: this.bookName,
+              chapterIndex: this.chapterIndex,
+              returnRoute: 'pages/AudioPlayPage',
+            }
+          }).catch((e: Error): void => {
+            ToastHelper.short(`打开目录失败：${e.message}`);
+          });
+        })
+
       Text('停止')
         .fontSize(META_FONT_SIZE + 1)
         .fontColor(this.colors.onErrorContainer)

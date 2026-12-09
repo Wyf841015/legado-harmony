@@ -15,6 +15,8 @@ const page = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/AudioPl
 const session = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/playback/AudioSession.ets'), 'utf8');
 const overlay = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/ui/AudioFloatOverlay.ets'), 'utf8');
 const ability = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/entryability/EntryAbility.ets'), 'utf8');
+const toc = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/TocPage.ets'), 'utf8');
+const aloud = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/ReadAloudPage.ets'), 'utf8');
 const src = page + '\n' + session + '\n' + overlay + '\n' + ability;
 
 let pass = 0, fail = 0;
@@ -62,6 +64,15 @@ ok('页面 detach 不 release', page.includes('this.session.detach()'));
 ok('浮动条浮层挂载', src.includes('AudioFloatOverlay.attach('));
 ok('浮动条抑制控制', page.includes('AudioFloatOverlay.setSuppressed('));
 ok('浮层轮询会话', src.includes('AudioSessionHolder.get() !== null'));
+
+console.log('\n== 8. 播放页目录按钮（快速调取目录并切章播放）==');
+ok('音频播放页有目录按钮', page.includes("accessibilityDescription('书籍目录')") &&
+  page.includes("url: 'pages/TocPage'"));
+ok('音频目录回跳播放页', page.includes("returnRoute: 'pages/AudioPlayPage'"));
+ok('朗读页有目录按钮', aloud.includes("returnRoute: 'pages/ReadAloudPage'"));
+ok('目录页支持 returnRoute 回跳',
+  toc.includes('returnRoute: string') && toc.includes('this.returnRoute.length > 0 ? this.returnRoute'));
+ok('AudioSession 支持跳指定章', session.includes('switchToChapter(target: number)'));
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

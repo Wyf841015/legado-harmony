@@ -161,9 +161,13 @@ export class AudioSession {
     return Promise.resolve();
   }
 
-  /** 浮层/外部触发的切章 */
+  /** 浮层/外部触发的切章（相对） */
   async switchChapter(delta: number): Promise<void> {
-    const target: number = this.chapterIndex + delta;
+    await this.switchToChapter(this.chapterIndex + delta);
+  }
+
+  /** 跳到指定章节下标（目录/书签点章用） */
+  async switchToChapter(target: number): Promise<void> {
     if (target < 0 || this.chapterDao === null) {
       return;
     }

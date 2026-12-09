@@ -372,10 +372,20 @@ export struct ReadAloudPage {
       this.session = live;
       this.wireListener(live);
       // 把会话的回调重新指到**本页面**的 listener 上。
-      // 旧页面的 listener 在 aboutToDisappear 里 detach() 过（回调已清空），
-      // 会话却还持有它 —— 不重绑的话进度/段号/状态全都刷新不到界面，
-      // 表现就是「播放页的段不跟随播放变化」。
       live.rebindListener(this.listener);
+      // 目录/书签点了别的章 → 同书会话也要切到那一章（否则一直放旧章）。
+      // 浮动条回跳 startChapter 传的是会话自己的当前章 → 相等，不切，恢复现场。
+      const wantChapter: number = this.startChapter;
+      const liveChapter: number = live.currentChapterIndex();
+      if (wantChapter >= 0 && wantChapter !== liveChapter) {
+        const engine: TtsEngineConfig | null = this.currentEngine();
+        if (engine !== null) {
+          this.segmentIndex = -1;
+          const switched: boolean = await live.start(engine, wantChapter, 0,
+            this.speedValue, this.currentVoice());
+          console.info(`[ReadAloudPage] 同书切章 ${liveChapter} → ${wantChapter} ok=${switched}`);
+        }
+      }
       this.loading = false;
       this.refreshFromSession();
       this.setupMediaSession();
@@ -1973,6 +1983,30 @@ export struct ReadAloudPage {
         })
 
       Blank()
+
+      Text('目录')
+        .fontSize(META_FONT_SIZE + 1)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .padding({ left: 14, right: 14 })
+        .textAlign(TextAlign.Center)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .accessibilityDescription('书籍目录')
+        .onClick((): void => {
+          router.pushUrl({
+            url: 'pages/TocPage',
+            params: {
+              bookUrl: this.bookUrl,
+              bookName: this.bookName,
+              chapterIndex: this.currentChapterIndex,
+              returnRoute: 'pages/ReadAloudPage',
+            }
+          }).catch((raw: ESObject): void => {
+            ToastHelper.short('打开目录失败: ' + `${raw}`);
+          });
+        })
 
       Text('停止')
         .fontSize(META_FONT_SIZE + 1)
