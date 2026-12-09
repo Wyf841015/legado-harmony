@@ -55,6 +55,12 @@ export struct BookCoverView {
         Image(this.url)
           .width('100%')
           .height('100%')
+          // 必须限死解码尺寸：不设 sourceSize 时 ArkUI 按**原始像素**解码，
+          // 搜索结果里几百上千张书源封面（常见 800×1200 甚至更大）滚动时
+          // 内存会翻到几百 MB，直接 OOM 闪退。
+          // sourceSize 单位是 vp（不是 px）：传 vp 才是「按显示尺寸解码」，
+          // 传像素值等于把解码尺寸乘上屏幕密度，反而更大。
+          .sourceSize({ width: this.coverWidth, height: this.coverHeight })
           .borderRadius(HMOS_RADIUS_SMALL)
           .objectFit(ImageFit.Cover)
           .syncLoad(false)

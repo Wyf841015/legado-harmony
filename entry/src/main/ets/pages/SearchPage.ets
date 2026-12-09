@@ -119,6 +119,12 @@ const PROGRESS_BAR_HEIGHT: number = 3;
 const SEARCH_BAR_HISTORY_SHOWN: number = 8;
 /** 输入防抖（ms） */
 const SEARCH_BAR_DEBOUNCE_MS: number = 300;
+/**
+ * 结果增量追加的合帧窗口（ms）。
+ * 一帧 ≈ 16ms：窗口内多次新结果合并成一次 LazyForEach 追加，
+ * 体感上仍是「逐步返回」，但把几千次变更通知压成每帧最多一次。
+ */
+const INCREMENTAL_FRAME_MS: number = 16;
 /** 未命中颜色/不透明度 */
 const SECONDARY_TEXT_OPACITY: number = 0.62;
 const SHADOW_OPACITY: number = 0.08;
@@ -367,6 +373,8 @@ struct SearchPage {
   private resultSource: SearchResultDataSource = new SearchResultDataSource();
   /** 已同步到数据源的结果数：增量追加的游标，全量刷新时重置 */
   private syncedResultCount: number = 0;
+  /** 已排入「合帧追加」的标记：同一帧内多次增量通知只追加一次 */
+  private incrementalPending: boolean = false;
   /** 因跳转详情页而暂停了搜索（回来后提示） */
   private pausedByNavigation: boolean = false;
 
@@ -454,18 +462,34 @@ struct SearchPage {
   }
 
   /**
-   * 增量刷新（高频，搜索中每批通知走这里）：
+   * 增量刷新（高频，搜索中每源结束都会来一次）：
    * 只把 VM 新增的结果追加进数据源，onDataAdd 让 LazyForEach 仅构建新项。
    * 搜索中不做过滤/排序，避免每次追加都全量重算；收尾时 syncResults() 统一排序。
+   *
+   * 合帧：全扫几千源时这里会被调用几千次。每次都直接 appendCells 等于几千轮
+   * LazyForEach 变更通知，主线程被切碎 → 滚动掉帧、严重时被判 THREAD_BLOCK。
+   * 用一个挂起标记把同一帧内的多次调用合并成一次追加（16ms ≈ 一帧）。
+   * 游标 syncedResultCount 不提前推进，所以合帧期间的全量刷新（会重置游标）
+   * 不会导致重复追加：flush 时再比一次长度即可。
    */
   private syncResultsIncremental(): void {
-    const all: SearchResultCell[] = this.vm.results;
-    if (all.length <= this.syncedResultCount) {
+    if (this.incrementalPending) {
       return;
     }
-    const added: SearchResultCell[] = all.slice(this.syncedResultCount);
-    this.syncedResultCount = all.length;
-    this.resultSource.appendCells(added);
+    if (this.vm.results.length <= this.syncedResultCount) {
+      return;
+    }
+    this.incrementalPending = true;
+    setTimeout((): void => {
+      this.incrementalPending = false;
+      const all: SearchResultCell[] = this.vm.results;
+      if (all.length <= this.syncedResultCount) {
+        return;
+      }
+      const added: SearchResultCell[] = all.slice(this.syncedResultCount);
+      this.syncedResultCount = all.length;
+      this.resultSource.appendCells(added);
+    }, INCREMENTAL_FRAME_MS);
   }
 
   /**
@@ -1259,10 +1283,18 @@ struct SearchPage {
           this.resultRow(cell)
         }
         .accessibilityGroup(true)
-      }, (cell: SearchResultCell) => `${cell.origin}#${cell.bookUrl}#${cell.inShelf ? 1 : 0}`)
+        // key 必须**唯一**：LazyForEach 遇到重复 key 会复用错项、渲染错乱，
+        // 部分版本直接抛异常闪退。这里用与去重完全一致的 mergeKey（书名+作者），
+        // 才是「一个 cell 一个 key」的保证。
+        // 之前用 origin#bookUrl 是不唯一的：多个 cell 可能共享同一 bookUrl
+        // （同一详情地址被多源共用，或源没返回地址时都为空串）。
+      }, (cell: SearchResultCell) => `${cell.mergeKey()}#${cell.coverUrl}#${cell.inShelf ? 1 : 0}`)
     }
     .layoutWeight(1)
     .width('100%')
+    // 每项都带封面图：默认缓存太小，滚动时上下刚露头的项被反复销毁重建，
+    // Image 要重新走一次解码。缓存 4 项足够（每张按 sourceSize 解码后仅 ~135KB）。
+    .cachedCount(4)
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: ROW_GAP })
     .scrollBar(BarState.Auto)
     .edgeEffect(EdgeEffect.Spring)
