@@ -147,7 +147,36 @@ export enum SearchSourceStatus {
   SKIPPED = 5,
 }
 
-/** 状态文案（页面直接绑，不在 build() 里拼字符串） */
+/**
+ * 判断一个书源的搜索规则是否依赖同步 @js 求值。
+ *
+ * 这类源是真机 THREAD_BLOCK_6S 的根源：@js 解释器和 java.ajax 同步 HTTP
+ * 都占主线程，几千源高并发叠加会让 GC 没有运行窗口。
+ * 判定放宽一点没关系——误判只是让某源晚一点跑，漏判才会卡死。
+ */
+export function sourceUsesJsSearch(source: BookSource): boolean {
+  if (source.searchUrl.indexOf('@js:') >= 0 || source.searchUrl.indexOf('<js>') >= 0) {
+    return true;
+  }
+  if (source.searchUrl.indexOf('{{') >= 0 &&
+      (source.searchUrl.indexOf('java.ajax') >= 0 || source.searchUrl.indexOf('java.post') >= 0 ||
+       source.searchUrl.indexOf('java.get') >= 0)) {
+    return true;
+  }
+  const r: SearchRule = source.ruleSearch;
+  const fields: string[] = [r.bookList, r.name, r.author, r.intro, r.kind, r.lastChapter,
+    r.bookUrl, r.coverUrl, r.wordCount, r.checkKeyWord];
+  for (let i = 0; i < fields.length; i++) {
+    const f: string = fields[i];
+    if (f.indexOf('@js:') >= 0 || f.indexOf('<js>') >= 0 || f.indexOf('{{') >= 0 ||
+        f.indexOf('java.ajax') >= 0 || f.indexOf('java.post') >= 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 搜索源状态文案（页面直接绑，不在 build() 里拼字符串） */
 const SOURCE_STATUS_TEXT: string[] = ['等待', '搜索中', '完成', '无结果', '失败', '跳过'];
 /** 搜索态文案 */
 const SEARCH_STATE_TEXT: string[] = ['', '搜索中', '搜索完成', '已取消'];
@@ -955,6 +984,10 @@ export class SearchViewModel {
   /** 暂停（进详情页）时保留队列与已完成结果，返回后继续 */
   private paused: boolean = false;
   private workQueue: SearchWorkQueue | null = null;
+  /** 当前是否处于 @js 源阶段（暂停恢复时据此选低并发） */
+  private jsPhaseActive: boolean = false;
+  /** 本轮待跑的 @js 源（阶段 1 暂停/恢复后据此启动阶段 2） */
+  private pendingJsSources: BookSource[] = [];
   private activeRunId: number = -1;
   private activeWord: string = '';
   private jsBridge: JsBridgeLike | null = null;
@@ -1297,27 +1330,56 @@ export class SearchViewModel {
       return this.lastSummary;
     }
 
-    // ④ N 个 worker 并发取源（N = 并发数）。
-    // 旧写法一次给 4000 个源各建一个 Promise + Semaphore 限流，取消后这些 Promise
-    // 仍挂在 VM 上逐个空转，页面退出也释放不了。改成 worker 后常驻 Promise 只有
-    // N 个，取消时 worker 直接退出循环、剩余队列原地丢弃。
-    const queue: SearchWorkQueue = new SearchWorkQueue(runnable);
-    this.workQueue = queue;
+    // ④ 分两阶段调度：普通源先跑（用户先看到结果），@js 源后跑（低并发、避免 GC 风暴）。
+    // @js 源的同步解释器 + 同步 HTTP 占主线程，和普通源高并发叠在一起会把主线程堵死。
+    // 拆开后：普通源快速给出体验，@js 源在后台低并发慢慢跑，卡也只是慢不闪退。
+    const normalSources: BookSource[] = [];
+    const jsSources: BookSource[] = [];
+    for (let i = 0; i < runnable.length; i++) {
+      if (sourceUsesJsSearch(runnable[i])) {
+        jsSources.push(runnable[i]);
+      } else {
+        normalSources.push(runnable[i]);
+      }
+    }
     this.activeRunId = runId;
     this.activeWord = word;
-    const workerCount: number = Math.min(this.concurrency, runnable.length);
-    const workers: Promise<void>[] = [];
-    for (let w = 0; w < workerCount; w++) {
-      workers.push(this.searchWorker(queue, runId));
+    this.jsPhaseActive = false;
+    this.pendingJsSources = jsSources;
+
+    // 阶段 1：普通源，正常并发
+    if (normalSources.length > 0) {
+      const queue: SearchWorkQueue = new SearchWorkQueue(normalSources);
+      this.workQueue = queue;
+      const workerCount: number = Math.min(this.concurrency, normalSources.length);
+      const workers: Promise<void>[] = [];
+      for (let w = 0; w < workerCount; w++) {
+        workers.push(this.searchWorker(queue, runId));
+      }
+      await Promise.all(workers);
     }
-    await Promise.all(workers);
+    // 阶段 2：@js 源，低并发（并发数的一半，至少 1，最多 2）
+    // 暂停期间不启动第二阶段；用户返回后 resume() 会接着跑。
+    if (jsSources.length > 0 && !this.paused && !this.cancelRequested && !this.isStale(runId)) {
+      this.jsPhaseActive = true;
+      this.pendingJsSources = [];
+      const jsQueue: SearchWorkQueue = new SearchWorkQueue(jsSources);
+      this.workQueue = jsQueue;
+      const jsWorkers: number = Math.min(2, jsSources.length);
+      const workers: Promise<void>[] = [];
+      for (let w = 0; w < jsWorkers; w++) {
+        workers.push(this.searchWorker(jsQueue, runId));
+      }
+      await Promise.all(workers);
+      this.jsPhaseActive = false;
+    }
 
     // 暂停中（用户进详情页）workers 只是暂时退出，队列还在；
     // 这里不能收尾，等 resume() 跑完剩余源后再收尾。
     if (this.paused) {
       return this.lastSummary;
     }
-    return await this.finishSearch(runId, word, workerCount);
+    return await this.finishSearch(runId, word, this.concurrency);
   }
 
   /** 搜索收尾：暂停恢复后也走这里，保证统计/汇总/历史一致 */
@@ -1390,12 +1452,28 @@ export class SearchViewModel {
     if (queue === null) {
       return;
     }
-    const workerCount: number = Math.min(this.concurrency, queue.remaining());
+    const workerCount: number = Math.min(this.jsPhaseActive ? 2 : this.concurrency, queue.remaining());
     const workers: Promise<void>[] = [];
     for (let w = 0; w < workerCount; w++) {
       workers.push(this.searchWorker(queue, runId));
     }
-    Promise.all(workers).then((): void => {
+    Promise.all(workers).then(async (): Promise<void> => {
+      // 阶段 1 恢复完成且还有 @js 源没跑 → 接着启动低并发阶段 2
+      if (!this.jsPhaseActive && this.pendingJsSources.length > 0 && !this.cancelRequested &&
+          !this.paused && !this.isStale(runId)) {
+        this.jsPhaseActive = true;
+        const jsSources: BookSource[] = this.pendingJsSources;
+        this.pendingJsSources = [];
+        const jsQueue: SearchWorkQueue = new SearchWorkQueue(jsSources);
+        this.workQueue = jsQueue;
+        const jsWorkers: number = Math.min(2, jsSources.length);
+        const w2: Promise<void>[] = [];
+        for (let k = 0; k < jsWorkers; k++) {
+          w2.push(this.searchWorker(jsQueue, runId));
+        }
+        await Promise.all(w2);
+        this.jsPhaseActive = false;
+      }
       this.finishSearch(runId, word, workerCount);
     }).catch((raw: ESObject): void => {
       console.warn('[Search] 恢复搜索失败: ' + `${raw}`);
@@ -1418,6 +1496,7 @@ export class SearchViewModel {
     }
     this.paused = false;
     this.workQueue = null;
+    this.pendingJsSources = [];
     this.cancelRequested = true;
     // 立刻销毁在飞请求，不等 connect 10s / read 20s 自然超时
     for (let i = 0; i < this.activeTokens.length; i++) {
