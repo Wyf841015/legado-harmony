@@ -12,6 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const __ROOT = path.join(__dirname, '..');
 const page = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/AudioPlayPage.ets'), 'utf8');
+const bridge = fs.readFileSync(
+  path.join(__ROOT, 'entry/src/main/ets/playback/MediaSessionBridge.ets'), 'utf8');
 const session = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/playback/AudioSession.ets'), 'utf8');
 const overlay = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/ui/AudioFloatOverlay.ets'), 'utf8');
 const ability = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/entryability/EntryAbility.ets'), 'utf8');
@@ -96,7 +98,11 @@ ok('统一共享 AVSession（不再各 new 一个）', session.includes('MediaSe
   !session.includes('new MediaSessionBridge()'));
 ok('朗读 release 时撤实况窗', fs.readFileSync(
   path.join(__ROOT, 'entry/src/main/ets/playback/AloudSessionHolder.ets'), 'utf8')
-  .includes('MediaSessionBridge.shared().destroy()'));
+  .includes('destroy(MediaSessionBridge.TAG_ALOUD)'));
+ok('destroy 带归属校验（不拆对方会话）', bridge.includes('onlyOwner: string') &&
+  bridge.includes('this.owner !== onlyOwner'));
+ok('迟到的 destroy 收尾不停新会话的长时任务', bridge.includes('myEpoch === this.epoch'));
+ok('start 记录归属与代际', bridge.includes('this.owner = tag;') && bridge.includes('this.epoch++;'));
 ok('重建后清去重标记重推元数据', session.includes("this.lastMediaChapter = '';") &&
   session.includes('await this.syncMedia();'));
 ok('音频页启动踢掉朗读（互斥）', page.includes('AloudSessionHolder.has()') &&

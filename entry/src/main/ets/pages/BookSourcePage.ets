@@ -267,15 +267,62 @@ struct BookSourcePage {
    * 只有「整张表被替换」（加载/筛选/排序/删除）才走 syncRows() 整体重载。
    */
   private notifyRowChanged(bookSourceUrl: string): void {
-    for (let i = 0; i < this.vm.rows.length; i++) {
-      if (this.vm.rows[i].bookSourceUrl === bookSourceUrl) {
+    // ⚠ 先判「结构有没有变」，这一步不能省。
+    //
+    // 改权重在权重排序下会触发 VM 的 rebuildVisible()：整表重排 + `this.rows`
+    // 换新数组。此时若还按「新数组的下标」去 replaceItem 旧数组，就会把这一行的
+    // 数据塞进另一个书源的槽位 —— 表现为列表冒出重复行，用户点那一行操作的
+    // 其实是别的源（可能误禁用/误删）。而且行级替换本身也修不了顺序。
+    // 所以：url 序列一致才做行级刷新，不一致就整表重载。
+    if (!this.sameRowOrder()) {
+      this.syncRows();
+      return;
+    }
+    const items: SourceRow[] = this.rowSource.snapshot();
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].bookSourceUrl === bookSourceUrl) {
         // 关键：先把 VM 里换过的新 row 写进数据源，再通知刷新。
         // 只 notifyItemChanged 的话 LazyForEach 的 getData 仍返回旧对象，
         // 表现为「顶部计数变了、勾选框/开关图标却不动」。
-        this.rowSource.replaceItem(i, this.vm.rows[i]);
+        const fresh: SourceRow | null = this.vmRowOf(bookSourceUrl);
+        if (fresh === null) {
+          // VM 里已经没有这一行（被筛掉/删掉）→ 只能整表重载
+          this.syncRows();
+        } else {
+          // 索引取数据源自己的（上面已确认两边序列一致，此时两者下标等价）
+          this.rowSource.replaceItem(i, fresh);
+        }
         return;
       }
     }
+    // 数据源里找不到这一行（新行）→ 整表重载
+    this.syncRows();
+  }
+
+  /** 数据源与 VM 当前 rows 的 url 序列是否完全一致（长度 + 顺序） */
+  private sameRowOrder(): boolean {
+    const items: SourceRow[] = this.rowSource.snapshot();
+    const rows: SourceRow[] = this.vm.rows;
+    if (items.length !== rows.length) {
+      return false;
+    }
+    for (let i = 0; i < rows.length; i++) {
+      if (items[i].bookSourceUrl !== rows[i].bookSourceUrl) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** 在 VM 当前 rows 里按 url 找行对象 */
+  private vmRowOf(url: string): SourceRow | null {
+    const rows: SourceRow[] = this.vm.rows;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].bookSourceUrl === url) {
+        return rows[i];
+      }
+    }
+    return null;
   }
 
   /** 加载书源列表 */

@@ -76,6 +76,34 @@ export class MediaSessionBridge {
    */
   private static lastActive: MediaSessionBridge | null = null;
 
+  /** 朗读侧会话标签 */
+  static readonly TAG_ALOUD: string = 'legado-read-aloud';
+  /** 音频播放侧会话标签 */
+  static readonly TAG_AUDIO: string = 'legado-audio-play';
+
+  /**
+   * 当前持有 AVSession / 长时任务的使用者标签（建会话时的 tag）。
+   *
+   * 朗读和音频共用同一份 shared 实例，两边的「停止」都可能被触发；
+   * 没有这层归属判断时，一方 release 会把另一方的实况窗和后台保活一起拆掉。
+   */
+  private owner: string = '';
+
+  /**
+   * 会话代际：每次 start 自增。
+   *
+   * destroy() 收尾是异步的（stopKeepAlive / deactivate / destroy 三步 await）。
+   * 若中途已有新会话接管，这个迟到的收尾会把**新会话**的后台保活停掉 ——
+   * 表现是「实况窗看着好好的，熄屏约 30 秒后音频被系统冻结」。
+   * 收尾前比对代际即可识别这种交错。
+   */
+  private epoch: number = 0;
+
+  /** 当前持有者标签（供外部判断某次释放是否该由自己做） */
+  ownerTag(): string {
+    return this.owner;
+  }
+
   /**
    * 全局共享实例。
    *
@@ -285,6 +313,10 @@ export class MediaSessionBridge {
    */
   async start(context: common.UIAbilityContext, hooks: MediaSessionHooks,
     tag: string = 'legado-read-aloud'): Promise<boolean> {
+    // 记录归属与代际：谁最后 start 谁持有这份共享会话；代际用于让
+    // 迟到的 destroy 收尾识别出「已经有新会话接管了」。
+    this.owner = tag;
+    this.epoch++;
     if (this.session !== null) {
       // 会话还在，但**回调必须换成这一次的**。
       //
@@ -520,16 +552,37 @@ export class MediaSessionBridge {
   }
 
   /** 释放会话（页面销毁 / 停止朗读时调用） */
-  async destroy(): Promise<void> {
+  /**
+   * 销毁会话。
+   *
+   * @param onlyOwner 只允许该标签的持有者销毁。朗读与音频共用同一份实例，
+   *        不传就等于「谁都能拆」，一方停止会把另一方的实况窗连带拆掉 ——
+   *        AloudSessionHolder 之前就是这样无条件 destroy 的。
+   */
+  async destroy(onlyOwner: string = ''): Promise<void> {
+    if (onlyOwner.length > 0 && this.owner.length > 0 && this.owner !== onlyOwner) {
+      console.info(`[MediaSession] destroy skipped: owner=${this.owner} caller=${onlyOwner}`);
+      return;
+    }
+    const myEpoch: number = this.epoch;
+    // 先同步摘掉引用：后续 start 会看到 null 并新建，不会被这里的异步收尾影响
+    // （收尾只作用于下面的局部变量 session）。
     const session: avSession.AVSession | null = this.session;
     this.session = null;
+    this.owner = '';
     if (session === null) {
       return;
     }
     // 解绑逻辑与重绑共用一份，避免两处走偏（注销失败不影响销毁）
     this.unbindHooks(session);
     this.queueSize = 0;
-    await this.stopKeepAlive();
+    // 代际已变 = 期间有新会话接管 → 绝不能停它的长时任务，
+    // 否则新会话熄屏约 30 秒后被系统冻结（FROZEN_BY_SILENT_PLAYBACK）。
+    if (myEpoch === this.epoch) {
+      await this.stopKeepAlive();
+    } else {
+      console.info('[MediaSession] skip stopKeepAlive: 新会话已接管');
+    }
     try {
       await session.deactivate();
       await session.destroy();
@@ -595,12 +648,22 @@ export class MediaSessionBridge {
    *
    * 供 `AloudSessionHolder.release()` 调用 —— 那时播放页可能已经不在了。
    */
-  static async releaseKeepAlive(): Promise<void> {
+  /**
+   * 收掉长时任务（静态，供拿不到实例的浮动条/旧页面调用）。
+   *
+   * @param onlyOwner 传了就只在该标签仍持有会话时才收。互斥切换后
+   *        「朗读停止」可能晚于音频接管，此时收保活会把音频一起冻掉。
+   */
+  static async releaseKeepAlive(onlyOwner: string = ''): Promise<void> {
     const bridge: MediaSessionBridge | null = MediaSessionBridge.lastActive;
-    MediaSessionBridge.lastActive = null;
     if (bridge === null) {
       return;
     }
+    if (onlyOwner.length > 0 && bridge.ownerTag().length > 0 && bridge.ownerTag() !== onlyOwner) {
+      console.info(`[MediaSession] releaseKeepAlive skipped: owner=${bridge.ownerTag()} caller=${onlyOwner}`);
+      return;
+    }
+    MediaSessionBridge.lastActive = null;
     await bridge.stopKeepAlive();
   }
 

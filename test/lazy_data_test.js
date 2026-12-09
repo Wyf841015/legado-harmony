@@ -165,7 +165,14 @@ console.log('\n== 5. 骨架约定（防止页面改造时漏掉同步）==');
   ok('行级用 notifyRowChanged', page.indexOf('private notifyRowChanged(') >= 0);
   // 书源多选/开关的真实根因：只 notify 不 replace，getData 仍返回旧对象
   ok('notifyRowChanged 里把新 row 写进数据源',
-    /private notifyRowChanged[\s\S]{0,500}rowSource\.replaceItem\(/.test(page));
+    /private notifyRowChanged[\s\S]{0,1200}rowSource\.replaceItem\(/.test(page));
+  // 改权重在权重排序下会重排 + 换 rows 引用：此时按「新数组下标」写旧数组
+  // 会把这一行塞进别的书源槽位（列表出现重复行、点它操作的是别的源）。
+  // 所以必须先判结构，变了就整表重载。
+  ok('notifyRowChanged 先判结构变化',
+    /private notifyRowChanged[\s\S]{0,400}!this\.sameRowOrder\(\)[\s\S]{0,120}this\.syncRows\(\)/.test(page));
+  ok('有 sameRowOrder 实现（长度 + 顺序）',
+    /private sameRowOrder\(\): boolean \{[\s\S]{0,400}items\.length !== rows\.length[\s\S]{0,300}bookSourceUrl !== rows\[i\]\.bookSourceUrl/.test(page));
   ok('排序后同步', /setSortMode[\s\S]{0,120}this\.syncRows\(\)/.test(page));
   ok('筛选后同步', /setStateFilterIndex[\s\S]{0,120}this\.syncRows\(\)/.test(page));
   ok('启用切换后刷该行', /setEnabled[\s\S]{0,400}notifyRowChanged/.test(page));

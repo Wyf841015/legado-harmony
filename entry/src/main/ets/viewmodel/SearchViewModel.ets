@@ -1568,7 +1568,7 @@ export class SearchViewModel {
     if (this.cancelRequested) {
       row.status = SearchSourceStatus.SKIPPED;
       row.error = '已取消';
-      this.settle(row, 0);
+      this.settle(row, 0, runId);
       return;
     }
 
@@ -1610,19 +1610,19 @@ export class SearchViewModel {
     if (this.cancelRequested) {
       row.status = SearchSourceStatus.SKIPPED;
       row.error = '已取消';
-      this.settle(row, elapsed);
+      this.settle(row, elapsed, runId);
       return;
     }
     if (!resp.ok) {
       row.status = SearchSourceStatus.FAILED;
       row.error = resp.error.length > 0 ? resp.error : '请求失败';
-      this.settle(row, elapsed);
+      this.settle(row, elapsed, runId);
       return;
     }
     if (resp.body.trim().length === 0) {
       row.status = SearchSourceStatus.FAILED;
       row.error = '响应为空';
-      this.settle(row, elapsed);
+      this.settle(row, elapsed, runId);
       return;
     }
 
@@ -1632,18 +1632,25 @@ export class SearchViewModel {
     } catch (raw) {
       row.status = SearchSourceStatus.FAILED;
       row.error = '解析失败：' + describeError(raw);
-      this.settle(row, elapsed);
+      this.settle(row, elapsed, runId);
+      return;
+    }
+    // ⚠ 这一处是解析（可挂数秒）之后唯一的写回入口，必须同时查代际：
+    // cancelRequested 在新一轮 resetRunState() 里会被重置为 false，
+    // 旧任务因此能绕过「取消」检查直接 mergeBooks 到新轮的 results 里
+    // —— 表现是搜 A 再搜 B，B 的列表里混进 A 的书。
+    if (this.isStale(runId)) {
       return;
     }
     if (this.cancelRequested) {
       row.status = SearchSourceStatus.SKIPPED;
       row.error = '已取消';
-      this.settle(row, elapsed);
+      this.settle(row, elapsed, runId);
       return;
     }
     if (books.length === 0) {
       row.status = SearchSourceStatus.EMPTY;
-      this.settle(row, elapsed);
+      this.settle(row, elapsed, runId);
       return;
     }
 
@@ -1651,7 +1658,7 @@ export class SearchViewModel {
     this.rawBookCount = this.rawBookCount + books.length;
     row.bookCount = books.length;
     row.status = SearchSourceStatus.SUCCESS;
-    this.settle(row, elapsed);
+    this.settle(row, elapsed, runId);
   }
 
   /** 组装单源请求（header 走 BookSource.getHeaderMap，变量走 getVariable 的 JSON） */
@@ -2140,7 +2147,13 @@ export class SearchViewModel {
   }
 
   /** 单源结束：落耗时、重算计数、通知 listener（结果快照随每次结束一起推） */
-  private settle(row: SearchSourceRow, elapsed: number): void {
+  private settle(row: SearchSourceRow, elapsed: number, runId: number): void {
+    // 代际校验必须在最前面：凡是「await 之后才结算」的路径（解析耗时长的源），
+    // 此刻用户可能已发起新一轮搜索。这些写回会污染新轮的 finishedSources /
+    // failedSources / 进度计数，表现为进度数字虚高、失败列表混进上一关键字的结果。
+    if (runId !== this.runId) {
+      return;
+    }
     if (elapsed > 0) {
       row.elapsedMs = elapsed;
     }

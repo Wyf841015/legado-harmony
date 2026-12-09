@@ -453,7 +453,7 @@ export class AudioSession {
       }
     };
     const ok: boolean = await this.mediaSession.start(this.context as common.UIAbilityContext, hooks,
-      'legado-audio-play');
+      MediaSessionBridge.TAG_AUDIO);
     if (!ok) {
       console.warn(`${TAG} 实况窗建立失败: ${this.mediaSession.lastError()}`);
       return;
@@ -699,7 +699,7 @@ export class AudioSession {
     this.persistPosition(true);
     this.releasePlayer();
     this.observer = null;
-    this.mediaSession.destroy().catch((): void => {});
+    this.mediaSession.destroy(MediaSessionBridge.TAG_AUDIO).catch((): void => {});
   }
 
   /**
@@ -714,7 +714,7 @@ export class AudioSession {
     this.releasePlayer();
     this.observer = null;
     try {
-      await this.mediaSession.destroy();
+      await this.mediaSession.destroy(MediaSessionBridge.TAG_AUDIO);
     } catch (e) {
       // 销毁失败不影响播放器已停
     }
