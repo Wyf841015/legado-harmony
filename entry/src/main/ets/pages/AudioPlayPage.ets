@@ -284,6 +284,12 @@ struct AudioPlayPage {
       this.bindPlayerEvents(created, gen);
       // 用 MediaSource 注入 header（created.url 无 header 入口），对齐上游 ExoPlayerHelper
       const src: media.MediaSource = media.createMediaSourceWithUrl(this.mediaUrl, headers);
+      // HLS(fMP4) 流需要显式声明 MIME，否则 AVPlayer 探测容器失败报
+      // "CONTAINER_ERR unsupport container format type, null"（猫耳FM m3u8 实测）。
+      if (this.mediaUrl.toLowerCase().indexOf('.m3u8') >= 0) {
+        src.setMimeType(media.AVMimeTypes.APPLICATION_M3U8);
+        console.info(`[AudioPlay] setMimeType(APPLICATION_M3U8) gen=${gen}`);
+      }
       return created.setMediaSource(src);
     }).then((): void => {
       // 不在这里直接 prepare：setMediaSource 后 player 可能仍是 idle，

@@ -44,5 +44,9 @@ ok('idle 状态不 prepare，等 stateChange',
 ok('stateChange(initialized) 触发 prepareAndPlay',
   /state === 'initialized' && !this\.prepared[\s\S]{0,80}prepareAndPlay\(p, gen\)/.test(src));
 
+console.log('\n== 6. HLS m3u8 显式 MIME ==');
+ok('m3u8 调 setMimeType(APPLICATION_M3U8)',
+  src.includes("indexOf('.m3u8') >= 0") && src.includes('media.AVMimeTypes.APPLICATION_M3U8'));
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
