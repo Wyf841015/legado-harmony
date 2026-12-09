@@ -620,6 +620,14 @@ export class SearchSourceRow {
   elapsedMs: number = 0;
   /** 失败原因 / 跳过原因 */
   error: string = '';
+  /**
+   * 本次解析中规则求值产生的告警条数（@js 报错等）。
+   *
+   * @js 求值失败时 AnalyzeRule 是 warn + 返回空串，不是抛错 —— 于是脚本写坏的
+   * 源表现为「这个源没搜到书」（EMPTY），用户无从区分「本来就没这本书」和
+   * 「脚本炸了」。这个计数让 0 结果 + 有告警的情形能标成 FAILED 并说明原因。
+   */
+  warnCount: number = 0;
 
   constructor(url: string, name: string) {
     this.url = url;
@@ -1646,7 +1654,7 @@ export class SearchViewModel {
 
     let books: SearchBook[] = [];
     try {
-      books = await this.parseSourceResult(source, resp);
+      books = await this.parseSourceResult(source, resp, row);
     } catch (raw) {
       row.status = SearchSourceStatus.FAILED;
       row.error = '解析失败：' + describeError(raw);
@@ -1667,7 +1675,13 @@ export class SearchViewModel {
       return;
     }
     if (books.length === 0) {
-      row.status = SearchSourceStatus.EMPTY;
+      if (row.warnCount > 0) {
+        // 有规则求值告警却一条没解析出来：更可能是脚本/规则失效，而不是没这本书
+        row.status = SearchSourceStatus.FAILED;
+        row.error = `规则执行出错（${row.warnCount} 处告警），可能是书源脚本失效`;
+      } else {
+        row.status = SearchSourceStatus.EMPTY;
+      }
       this.settle(row, elapsed, runId);
       return;
     }
@@ -1709,7 +1723,8 @@ export class SearchViewModel {
    * 字段顺序与 legado analyzeSearch 一致：name / author / kind / wordCount /
    * lastChapter / intro / coverUrl / bookUrl。
    */
-  private async parseSourceResult(source: BookSource, resp: SearchResponse): Promise<SearchBook[]> {
+  private async parseSourceResult(source: BookSource, resp: SearchResponse,
+    row: SearchSourceRow | null = null): Promise<SearchBook[]> {
     const books: SearchBook[] = [];
     const searchRule: SearchRule = source.ruleSearch;
     const listRule: string = searchRule.bookList.trim();
@@ -1727,6 +1742,10 @@ export class SearchViewModel {
       rule.setRedirectUrl(resp.finalUrl);
     }
     const items: ESObject[] = rule.getElements(listRule);
+    // 把规则求值告警数带回去（@js 失败是 warn 不抛错，没有这个计数就看不出源坏了）
+    if (row !== null) {
+      row.warnCount = rule.getWarnings().length;
+    }
     const bookType: number = bookTypeOfSourceType(source.bookSourceType);
     // 单源 item 上限：病态源可能返回上千条目，每条目要同步求值多条 @js 规则，
     // 几千次 @js 求值 + 异常构造会占满主线程（真机 THREAD_BLOCK_6S 被杀）。

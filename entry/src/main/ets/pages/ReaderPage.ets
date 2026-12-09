@@ -356,6 +356,14 @@ export struct ReaderPage {
   /** 错误文案镜像：@Observed 深层字段变化不保证重建 LoadingView，
    *  这里用原始类型 @State 承接，确保错误一定能刷到屏幕上 */
   @State private statusText: string = '';
+  /**
+   * 当前书源是否声明了 customButton（决定「源自定义」菜单项显隐）。
+   *
+   * ReaderActions.hiddenIds 是普通 Set，改了不触发重渲染；以前菜单显隐能对
+   * 全靠「打开 BottomSheet 时恰好重渲染一次」这个隐式依赖。做成 @State 后
+   * setHidden 才真正驱动 UI。
+   */
+  @State private hasCustomButton: boolean = false;
   @State private bootTimedOut: boolean = false;
   /** 菜单（顶部 AppBar + 底部进度）是否显示 */
   /** 菜单默认收起，点屏幕中央（TapGesture）即可唤出 */
@@ -722,8 +730,10 @@ export struct ReaderPage {
     // 「源自定义」先默认隐藏：绝大多数书源没有 customButton，
     // 等确认当前书源声明了才放开（菜单项是打开时才 build 的，这个异步查询远早于用户点开菜单）
     this.actions.setHidden('sourceCustom', true);
+    this.hasCustomButton = false;
     this.vm.isCurrentSourceCustomButton().then((has: boolean): void => {
       this.actions.setHidden('sourceCustom', !has);
+      this.hasCustomButton = has; // @State：驱动菜单重建
     }).catch((): void => {
       // 查不到书源就当没有自定义按钮
     });
@@ -925,6 +935,7 @@ export struct ReaderPage {
       }).then((src: BookSource | null): Promise<number> => {
         // 「源自定义」菜单项只在书源声明 customButton 时出现（其他源整项不显示）
         this.actions.setHidden('sourceCustom', src === null || !src.customButton);
+        this.hasCustomButton = src !== null && src.customButton;
         if (!hasReviewRule(src)) {
           return Promise.resolve(0);
         }

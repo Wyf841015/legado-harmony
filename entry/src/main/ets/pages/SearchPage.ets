@@ -402,6 +402,8 @@ struct SearchPage {
   private incrementalTimer: number = -1;
   /** 从详情页返回后的延迟恢复定时器句柄（-1 = 没有） */
   private resumeTimer: number = -1;
+  /** 封面补全的轮次号：新一轮开始让上一轮立刻放弃 */
+  private coverFillSeq: number = 0;
   /** 因跳转详情页而暂停了搜索（回来后提示） */
   private pausedByNavigation: boolean = false;
 
@@ -552,6 +554,12 @@ struct SearchPage {
    * 限制数量 + 同书名去重，避免几千源全扫时发出海量请求。
    */
   private async fillCoversFromDouban(): Promise<void> {
+    // 轮次号 + 起始关键字：补封面最多串行 20 次网络请求，期间用户很可能
+    // 已经改了关键字重新搜、或者离开了页面。以前没有任何检查，最后那次
+    // syncResults() 会把「新一轮正在增量追加的列表」整体重建一次
+    // （滚动位置丢失，且与增量游标交错）。
+    const seq: number = ++this.coverFillSeq;
+    const keywordAtStart: string = this.vm.keyword;
     const cells: SearchResultCell[] = this.vm.filteredResults();
     const seen: Set<string> = new Set<string>();
     const targets: SearchResultCell[] = [];
@@ -570,6 +578,11 @@ struct SearchPage {
     // 注意这里不能 return —— 后面 syncResults() 负责把结果显示出来。
     if (SettingsBridge.bool(KEY_COVER_AUTO_FILL_DOUBAN, true)) {
       for (let i = 0; i < targets.length; i++) {
+        // 期间换了关键字/重开一轮 → 立刻放弃，别再发请求也别再刷新列表
+        if (seq !== this.coverFillSeq || this.vm.keyword !== keywordAtStart) {
+          console.info('[SearchPage] 封面补全让位于新一轮搜索');
+          return;
+        }
         // 漫画补封面：Bangumi → 当当 → 豆瓣（豆瓣漫画条目少，放最后）
         const isManga: boolean = (targets[i].bookType & BOOK_TYPE_IMAGE) > 0;
         let meta: BookMeta | null = null;
@@ -583,6 +596,10 @@ struct SearchPage {
           targets[i].coverUrl = meta.cover;
         }
       }
+    }
+    // 收尾再确认一次：只有仍是本轮、关键字没变才刷新整表
+    if (seq !== this.coverFillSeq || this.vm.keyword !== keywordAtStart) {
+      return;
     }
     this.syncResults();
   }
