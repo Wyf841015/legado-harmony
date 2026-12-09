@@ -27,6 +27,7 @@ import { DEFAULT_SOURCE_UA } from '../rule/engine/SourceContext';
 import { CookieStore } from '../net/CookieStore';
 import { positionOf, savePosition } from '../viewmodel/VideoPlaybackPrefs';
 import { AppPrefs } from '../utils/AppPrefs';
+import { image } from '@kit.ImageKit';
 import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from './MediaSessionBridge';
 
 const TAG: string = '[AudioSession]';
@@ -90,6 +91,7 @@ export class AudioSession {
   private mediaSession: MediaSessionBridge = new MediaSessionBridge();
   private lastMediaChapter: string = '';
   private lastMediaBook: string = '';
+  private lastMediaCover: string = '';
 
   private bookUrl: string = '';
   private chapterIndex: number = 0;
@@ -290,6 +292,8 @@ export class AudioSession {
           this.loadedBookName = book.name;
           this.loadedBookAuthor = book.author;
           this.loadedCoverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
+          // 封面异步晚到时重推元数据（state 可能已经 playing 过了）
+          this.syncMedia();
           const origin: string = book.origin;
           if (origin.length > 0) {
             source = await BookSourceRepository.fromProvider().getSource(origin);
@@ -448,10 +452,13 @@ export class AudioSession {
     }
     const book: string = this.loadedBookName.length > 0 ? this.loadedBookName : this.bookUrl;
     if (this.chapterTitle.length > 0 &&
-      (this.chapterTitle !== this.lastMediaChapter || book !== this.lastMediaBook)) {
+      (this.chapterTitle !== this.lastMediaChapter || book !== this.lastMediaBook
+        || this.loadedCoverUrl !== this.lastMediaCover)) {
       this.lastMediaChapter = this.chapterTitle;
       this.lastMediaBook = book;
-      await this.mediaSession.setMetadata(this.bookUrl, book, this.chapterTitle, null,
+      this.lastMediaCover = this.loadedCoverUrl;
+      const cover: image.PixelMap | null = await this.mediaSession.loadCover(this.loadedCoverUrl);
+      await this.mediaSession.setMetadata(this.bookUrl, book, this.chapterTitle, cover,
         Math.floor(this.duration * 1000));
     }
     const state: MediaPlaybackState = this._playing ? MediaPlaybackState.PLAYING : MediaPlaybackState.PAUSED;

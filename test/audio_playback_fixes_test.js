@@ -86,6 +86,8 @@ ok('后台保活（MediaSessionBridge.start 含长时任务）',
     .includes('startBackgroundRunning'));
 ok('退出不销毁会话（onBackPress 返回 true）', page.includes('return true;') &&
   page.includes('onBackPress(): boolean'));
+ok('封面传给实况窗', session.includes('loadCover(this.loadedCoverUrl)') &&
+  session.includes('cover,') && session.includes('lastMediaCover'));
 ok('记住最后章节续播（AppPrefs 落盘）',
   session.includes("'audioLastChapter_'") && page.includes('getNumber(ctx') &&
   page.includes('hasChapterParam'));
