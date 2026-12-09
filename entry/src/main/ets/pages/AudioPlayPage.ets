@@ -100,7 +100,22 @@ struct AudioPlayPage {
     // 写入浮动条需要的元数据（浮层拿不到页面态，走 AppStorage）
     AppStorage.setOrCreate<string>('audioFloatBookUrl', this.bookUrl);
     AudioFloatOverlay.setSuppressed(true); // 播放页自己有完整控制，不叠浮层
-    this.createSession();
+    if (this.hasChapterParam) {
+      this.createSession();
+      return;
+    }
+    // 没明确传章节（从书架进）→ 先读上次听到的章节，把索引定好再建会话。
+    // 不能先建再切：那样会先 boot 第 1 章播一下再跳章，白跑一次请求还会闪一下。
+    const ctx: common.Context = getContext(this) as common.Context;
+    AppPrefs.getNumber(ctx, 'audioLastChapter_' + this.bookUrl, 0).then((last: number): void => {
+      if (last > 0) {
+        console.info(`[AudioPlay] 续听上次章节 ${last}`);
+        this.chapterIndex = last;
+      }
+      this.createSession();
+    }).catch((): void => {
+      this.createSession();
+    });
   }
 
   onPageShow(): void {
@@ -173,16 +188,15 @@ struct AudioPlayPage {
       session = new AudioSession(this.bookUrl, this.chapterIndex, this.chapterTitle, ctx);
       AudioSessionHolder.set(session);
     } else {
-      // 复用会话：判断传入索引是否是用户明确要听的章。
-      // - 浮动条回跳传的是会话自己的索引（相等）→ 保持不变，恢复现场；
-      // - 目录/书签点新章传的是别的索引（不等）→ 切到那一章。
-      const targetIndex: number = this.chapterIndex;
+      // 复用会话：只有「用户明确点了某章」（目录/书签传了 chapterIndex）才切章。
+      // 没传时以会话实时进度为准 —— 会话可能已经自动跳到下一章，比落盘的
+      // AppPrefs 更新；拿旧值去 "切章" 会把正在播的内容拉回去。
       const sessionIndex: number = session.getChapterIndex();
-      if (targetIndex !== sessionIndex) {
-        console.info(`[AudioPlay] 复用会话切章 ${sessionIndex} → ${targetIndex}`);
+      if (this.hasChapterParam && this.chapterIndex !== sessionIndex) {
+        console.info(`[AudioPlay] 复用会话切章 ${sessionIndex} → ${this.chapterIndex}`);
         this.errorText = '';
         this.loading = true;
-        session.switchToChapter(targetIndex).catch((raw: ESObject): void => {
+        session.switchToChapter(this.chapterIndex).catch((raw: ESObject): void => {
           this.errorText = `切章失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
           this.loading = false;
         });
@@ -235,16 +249,6 @@ struct AudioPlayPage {
       this.loading = false;
     });
     // 没明确传章节（从书架进）→ 读上次听到的章节续播
-    if (!this.hasChapterParam) {
-      const ctx: common.Context = getContext(this) as common.Context;
-      AppPrefs.getNumber(ctx, 'audioLastChapter_' + this.bookUrl, 0).then((last: number): void => {
-        if (last > 0 && this.session !== null && this.session.getChapterIndex() === 0) {
-          console.info(`[AudioPlay] 续听上次章节 ${last}`);
-          this.loading = true;
-          this.session.switchToChapter(last).catch((): void => {});
-        }
-      }).catch((): void => {});
-    }
   }
 
   private togglePlay(): void {

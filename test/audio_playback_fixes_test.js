@@ -105,6 +105,11 @@ ok('音频胶囊在朗读活跃时让位', overlay.includes('AloudSessionHolder.
   overlay.includes('!aloudActive'));
 ok('会话被互斥释放后自愈重建',
   page.includes('this.session.isReleased()') && aloud.includes('this.session.isReleased()'));
+ok('续听章节在建会话前定好（不先播第1章再跳）',
+  /getNumber\(ctx, 'audioLastChapter_'[\s\S]{0,400}?this\.createSession\(\);/.test(page) &&
+  !/switchToChapter\(last\)/.test(page));
+ok('复用会话时未传章节则以会话实时进度为准',
+  page.includes('this.hasChapterParam && this.chapterIndex !== sessionIndex'));
 ok('记住最后章节续播（AppPrefs 落盘）',
   session.includes("'audioLastChapter_'") && page.includes('getNumber(ctx') &&
   page.includes('hasChapterParam'));
