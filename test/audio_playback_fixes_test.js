@@ -36,6 +36,39 @@ ok('AVPlayer 用 createMediaSourceWithUrl 带 header', session.includes('media.c
 ok('不再用无 header 的 created.url=', !src.includes('created.url = this.mediaUrl'));
 
 console.log('\n== 2. 切章竞态（generation）==');
+/* ═══ 容器格式识别：动态接口必须探测 Content-Type，否则 AVPlayer 只吐 CONTAINER_ERR ═══ */
+
+ok('起播前对无扩展名地址探测 Content-Type',
+  session.includes('private async probeContentType(url: string): Promise<string>')
+  && session.includes('req.method = RequestMethod.HEAD'));
+
+ok('探测使用 HEAD 只看响应头（不读 body）',
+  /const resp: StrResponse = await HttpClient\.request\(req\)/.test(session)
+  && /HttpClient\.headerOf\(resp\.headers, 'content-type'\)/.test(session));
+
+ok('HLS 的 Content-Type 覆盖 apple mpegurl 系列',
+  session.includes('application/vnd.apple.mpegurl')
+  && session.includes('application/x-mpegurl')
+  && session.includes('private static isHlsContentType(contentType: string): boolean'));
+
+ok('URL 带媒体扩展名时走快速路径（不额外往返）',
+  /if \(looksLikeMediaUrl\(this\.mediaUrl\)\) \{\s*this\.createPlayer\(gen\);\s*return;/.test(session));
+
+ok('探测结果是网页时给可读提示而不是抛 AV 错误码',
+  /contentType\.indexOf\('text\/html'\) >= 0/.test(session)
+  && session.includes('这个地址返回的是网页不是音频'));
+
+ok('探测失败不阻断起播（catch 里仍建 player）',
+  /探测异常，按原样尝试[\s\S]{0,120}?this\.createPlayer\(gen\)/.test(session));
+
+ok('setMimeType 判定是「URL 字面 || Content-Type」并集',
+  /this\.mediaUrl\.toLowerCase\(\)\.indexOf\('\.m3u8'\) >= 0\s*\|\|\s*AudioSession\.isHlsContentType\(this\.detectedContentType\)/.test(session));
+
+ok('createPlayer 仍保留旧 player 释放与代次校验',
+  session.includes('private createPlayer(gen: number): void')
+  && /if \(gen !== this\.generation \|\| this\.released\)/.test(session)
+  && session.includes('this.releasePlayerQuiet();'));
+
 ok('startPlayback 递增代次', session.includes('const gen: number = ++this.generation'));
 ok('迟到回调释放旧 player', session.includes('created.release().catch'));
 ok('每个事件都校验代次', (session.match(/if \(gen !== this\.generation\)/g) || []).length >= 4);

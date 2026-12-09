@@ -20,7 +20,7 @@ import { BookSource } from '../core/BookSource';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookRepository } from '../data/repository/BookRepository';
 import { Book } from '../core/Book';
-import { HttpClient, StrResponse } from '../net/HttpClient';
+import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates, looksLikeMediaUrl } from '../net/MediaUrlExtractor';
 import { AudioResolveResult, resolveFromHtml } from '../net/AudioUrlResolver';
 import { DEFAULT_SOURCE_UA } from '../rule/engine/SourceContext';
@@ -31,6 +31,23 @@ import { image } from '@kit.ImageKit';
 import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from './MediaSessionBridge';
 
 const TAG: string = '[AudioSession]';
+
+/**
+ * 表示 HLS 的 Content-Type。
+ *
+ * SDK 的 `media.AVMimeTypes` **只有一个枚举值** `APPLICATION_M3U8` ——
+ * 也就是说除 HLS 之外，无法主动告诉 AVPlayer「这是什么容器」，只能靠它自己探测。
+ * 所以「是不是 HLS」这件事只能由我们判断，这里列出服务端常见的几种写法。
+ */
+const HLS_CONTENT_TYPES: string[] = [
+  'application/vnd.apple.mpegurl',
+  'application/x-mpegurl',
+  'application/mpegurl',
+  'audio/mpegurl',
+  'audio/x-mpegurl',
+  'application/hls',
+  'x-mpegurl'
+];
 
 /** 页面挂上来的观察者回调（页面 @State 靠它更新） */
 export interface AudioSessionObserver {
@@ -599,13 +616,99 @@ export class AudioSession {
     await this.mediaSession.setState(state, Math.floor(this.seconds * 1000), this.speed);
   }
 
+  /** 按 Content-Type 判断是否 HLS */
+  private static isHlsContentType(contentType: string): boolean {
+    const lower: string = contentType.toLowerCase();
+    for (let i: number = 0; i < HLS_CONTENT_TYPES.length; i++) {
+      if (lower.indexOf(HLS_CONTENT_TYPES[i]) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 起播前探测 Content-Type（只看响应头，不读 body）。
+   *
+   * ## 为什么必须有这一步
+   *
+   * `createMediaSourceWithUrl` 之后能不能播，取决于 AVPlayer 能否自己识别容器；
+   * 而 `AVMimeTypes` 只提供 `APPLICATION_M3U8` 一个值 —— 除 HLS 外我们无法主动声明格式。
+   * 当地址是**动态接口**（`/api/media?id=123` 这种路径末段没有扩展名）时：
+   *
+   * - 实际是 HLS → AVPlayer 探测失败，抛
+   *   `Unsupported Format: CONTAINER_ERR-unsupport interface, unsupport
+   *    container format type, null-`，用户完全看不懂
+   * - 实际是网页 → 同一条错，但真实原因是「拿到的是 HTML（登录页/错误页）」
+   *
+   * 先 HEAD 一眼就能把这两种分开：HLS 补 `setMimeType`，HTML 直接给可读提示。
+   *
+   * ## 降级
+   *
+   * HEAD 被 CDN 拒（405/403）或超时 → 返回空串，调用方按原样尝试。
+   * 绝不能因为「探测失败」就不播。
+   */
+  private async probeContentType(url: string): Promise<string> {
+    try {
+      const req: HttpRequest = new HttpRequest(url);
+      req.method = RequestMethod.HEAD;
+      req.setTimeout(4000, 6000);
+      req.setUseCookie(true);
+      this.requestHeaders.forEach((value: string, key: string): void => {
+        req.headers.set(key, value);
+      });
+      const resp: StrResponse = await HttpClient.request(req);
+      if (!resp.ok) {
+        return '';
+      }
+      const contentType: string = HttpClient.headerOf(resp.headers, 'content-type');
+      console.info(`${TAG} 探测 contentType=${contentType} final=${resp.finalUrl.substring(0, 140)}`);
+      return contentType;
+    } catch (e) {
+      console.info(`${TAG} 探测失败（不阻断起播）: ${e}`);
+      return '';
+    }
+  }
+
   private startPlayback(): void {
     const gen: number = ++this.generation;
+    console.info(`${TAG} startPlayback gen=${gen} url=${this.mediaUrl.substring(0, 140)}`);
+    // 路径末段本身带媒体扩展名（.m3u8 / .mp3 / .m4a …）：URL 已说明格式，
+    // 不必再花一次往返，直接建 player。
+    if (looksLikeMediaUrl(this.mediaUrl)) {
+      this.createPlayer(gen);
+      return;
+    }
+    // 动态接口：先探一眼，否则 AVPlayer 只会吐 CONTAINER_ERR 错误码
+    this.probeContentType(this.mediaUrl).then((contentType: string): void => {
+      if (gen !== this.generation || this.released) {
+        return;
+      }
+      if (contentType.indexOf('text/html') >= 0) {
+        // 拿到的是网页不是音频：给出可操作提示，别抛 AV 错误码
+        this.pushLoadedInfo(false,
+          '这个地址返回的是网页不是音频（可能需要 Cookie，或该源已失效）。可用浏览器打开同一地址确认。');
+        return;
+      }
+      this.detectedContentType = contentType;
+      this.createPlayer(gen);
+    }).catch((raw: ESObject): void => {
+      if (gen !== this.generation || this.released) {
+        return;
+      }
+      console.info(`${TAG} 探测异常，按原样尝试: ${raw}`);
+      this.createPlayer(gen);
+    });
+  }
+
+  /** 最近一次探测到的 Content-Type（决定是否补 setMimeType） */
+  private detectedContentType: string = '';
+
+  private createPlayer(gen: number): void {
     const headers: Record<string, string> = {};
     this.requestHeaders.forEach((value: string, key: string): void => {
       headers[key] = value;
     });
-    console.info(`${TAG} startPlayback gen=${gen} url=${this.mediaUrl.substring(0, 140)}`);
     media.createAVPlayer().then((created: media.AVPlayer): Promise<void> => {
       if (gen !== this.generation || this.released) {
         created.release().catch((): void => {});
@@ -618,7 +721,11 @@ export class AudioSession {
       this.player = created;
       this.bindPlayerEvents(created, gen);
       const src: media.MediaSource = media.createMediaSourceWithUrl(this.mediaUrl, headers);
-      if (this.mediaUrl.toLowerCase().indexOf('.m3u8') >= 0) {
+      // 两路判定并集：URL 里出现 m3u8（含 query 参数里的），
+      // 或探测到的 Content-Type 是 HLS。之前只判 URL 字面，
+      // 动态接口返回 HLS 时永远补不上 MIME → AVPlayer 抛 CONTAINER_ERR。
+      if (this.mediaUrl.toLowerCase().indexOf('.m3u8') >= 0
+        || AudioSession.isHlsContentType(this.detectedContentType)) {
         src.setMimeType(media.AVMimeTypes.APPLICATION_M3U8);
       }
       return created.setMediaSource(src);
