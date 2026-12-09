@@ -881,14 +881,21 @@ export class JsInterp {
           // source / book / chapter 未注入时（某条链路漏调 setJsObjects、或单测环境），
           // 属性**读取**不能直接抛错：真实书源里 `typeof source.getVariable`、
           // `if (book.map)` 这类读法很常见，抛错会让整段 @js 失败。
-          // 这里给一个 native 标记，typeof = 'function'，真去调用时走 callObjectBinding，
-          // 未实现的方法返回空串（与上游「取不到就是空」一致）。
+          // 已知方法给 native 标记（typeof = 'function'，真调用时走 callObjectBinding，
+          // 未实现的方法返回空串）；其余成员一律给 undefined，
+          // 与上游「取不到就是空」一致。
           const recvNode: JsNode = node.children[0];
           if (recvNode.type === JsNodeType.IDENT) {
             const ident: string = recvNode.text;
-            if ((ident === 'source' || ident === 'book' || ident === 'chapter')
-              && HOST_OBJECT_METHODS.indexOf(node.text) >= 0) {
-              return JsValue.ofNative(`${ident}.${node.text}`);
+            if (ident === 'source' || ident === 'book' || ident === 'chapter') {
+              if (HOST_OBJECT_METHODS.indexOf(node.text) >= 0) {
+                // 已知方法：给 native 标记，typeof = 'function'，真调用时走 callObjectBinding
+                return JsValue.ofNative(`${ident}.${node.text}`);
+              }
+              // 未知成员（`if (book.map)` 这类"读一下看看"的写法）：按 undefined。
+              // 注意原来只有「已知方法」才兜底，其余仍会抛「无法读取 undefined 的属性」
+              // —— 与上面注释承诺的「不抛错」相反，这类源会整段 @js 失败。
+              return JsValue.undefined();
             }
           }
           if (node.flag) {

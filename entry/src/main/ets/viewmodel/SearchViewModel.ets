@@ -1002,6 +1002,16 @@ export class SearchViewModel {
   private keywordStore: SearchKeywordStore = new MemorySearchKeywordStore();
   private listener: SearchListener | null = null;
   private concurrency: number = SEARCH_DEFAULT_CONCURRENCY;
+  /**
+   * worker 批次号。
+   *
+   * pause() 只是让 worker「下一轮循环时退出」，而当时它可能正卡在
+   * await runOneSource 上；resume() 又立刻按 queue.remaining() 起一批新 worker
+   * —— 于是旧的那批醒来时 paused 已变 false，会继续 take()，实际并发翻倍
+   * （与「降并发换稳定」的目标相反，峰值统计也会失真）。
+   * 每批带号，旧批次发现自己过期就退出。
+   */
+  private workerEpoch: number = 0;
 
   /** 本机能力探测结果（页面进入时调 applyDeviceCapacity 填入） */
   private capacity: DeviceSearchCapacity | null = null;
@@ -1368,7 +1378,7 @@ export class SearchViewModel {
       const workerCount: number = Math.min(this.concurrency, normalSources.length);
       const workers: Promise<void>[] = [];
       for (let w = 0; w < workerCount; w++) {
-        workers.push(this.searchWorker(queue, runId));
+        workers.push(this.searchWorker(queue, runId, this.workerEpoch));
       }
       await Promise.all(workers);
     }
@@ -1384,7 +1394,7 @@ export class SearchViewModel {
       const jsWorkers: number = Math.min(this.getJsPhaseConcurrency(), jsSources.length);
       const workers: Promise<void>[] = [];
       for (let w = 0; w < jsWorkers; w++) {
-        workers.push(this.searchWorker(jsQueue, runId));
+        workers.push(this.searchWorker(jsQueue, runId, this.workerEpoch));
       }
       await Promise.all(workers);
       this.jsPhaseActive = false;
@@ -1419,8 +1429,13 @@ export class SearchViewModel {
   }
 
   /** worker 循环：串行取源，直到队列空 / 取消 / 被新一轮接管 */
-  private async searchWorker(queue: SearchWorkQueue, runId: number): Promise<void> {
+  private async searchWorker(queue: SearchWorkQueue, runId: number,
+    epoch: number = -1): Promise<void> {
     while (true) {
+      // 批次过期 → 让位给 resume() 起的那批（否则会与新 worker 同抢队列）
+      if (epoch >= 0 && epoch !== this.workerEpoch) {
+        return;
+      }
       if (this.isStale(runId) || this.cancelRequested || this.paused) {
         return;
       }
@@ -1458,6 +1473,9 @@ export class SearchViewModel {
 
   /** 恢复：从保留的队列继续跑剩余源，完成后统一收尾 */
   resume(): void {
+    // 先推进批次号：旧批 worker 醒来后会看到自己过期并退出，
+    // 避免「旧批 + 新批」同时抢队列导致并发翻倍
+    this.workerEpoch++;
     if (!this.paused) {
       return;
     }
@@ -1471,7 +1489,7 @@ export class SearchViewModel {
     const workerCount: number = Math.min(this.jsPhaseActive ? this.getJsPhaseConcurrency() : this.concurrency, queue.remaining());
     const workers: Promise<void>[] = [];
     for (let w = 0; w < workerCount; w++) {
-      workers.push(this.searchWorker(queue, runId));
+      workers.push(this.searchWorker(queue, runId, this.workerEpoch));
     }
     Promise.all(workers).then(async (): Promise<void> => {
       // 阶段 1 恢复完成且还有 @js 源没跑 → 接着启动低并发阶段 2
@@ -1485,7 +1503,7 @@ export class SearchViewModel {
         const jsWorkers: number = Math.min(this.getJsPhaseConcurrency(), jsSources.length);
         const w2: Promise<void>[] = [];
         for (let k = 0; k < jsWorkers; k++) {
-          w2.push(this.searchWorker(jsQueue, runId));
+          w2.push(this.searchWorker(jsQueue, runId, this.workerEpoch));
         }
         await Promise.all(w2);
         this.jsPhaseActive = false;
