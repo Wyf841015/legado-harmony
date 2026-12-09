@@ -20,6 +20,7 @@
 
 import { ComponentContent, UIContext } from '@kit.ArkUI';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
+import { AudioSessionHolder } from '../playback/AudioSession';
 import { aloudFloatOverlayBuilder } from './AloudFloatBar';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
@@ -60,7 +61,9 @@ export class AloudFloatOverlay {
   /** 会话在就挂上，会话没了就摘掉（两个方向都幂等） */
   private static sync(): void {
     const hasSession: boolean = AloudSessionHolder.get() !== null;
-    const alive: boolean = hasSession && !AloudFloatOverlay.suppressed;
+    // 与音频播放互斥：音频在播时朗读胶囊让位，避免两条浮动条共存
+    const audioActive: boolean = AudioSessionHolder.get() !== null;
+    const alive: boolean = hasSession && !AloudFloatOverlay.suppressed && !audioActive;
     // 只在状态发生切换时打日志，避免每 2 秒刷屏
     const shown: boolean = AloudFloatOverlay.content !== null;
     if (alive && !shown) {

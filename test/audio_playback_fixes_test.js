@@ -88,6 +88,14 @@ ok('退出不销毁会话（onBackPress 返回 true）', page.includes('return t
   page.includes('onBackPress(): boolean'));
 ok('封面传给实况窗', session.includes('loadCover(this.loadedCoverUrl)') &&
   session.includes('cover,') && session.includes('lastMediaCover'));
+ok('朗读页启动踢掉音频（互斥）', aloud.includes('AudioSessionHolder.has()') &&
+  aloud.includes('AudioSessionHolder.release()'));
+ok('音频页启动踢掉朗读（互斥）', page.includes('AloudSessionHolder.has()') &&
+  page.includes('AloudSessionHolder.release()'));
+ok('音频胶囊在朗读活跃时让位', overlay.includes('AloudSessionHolder.get() !== null') &&
+  overlay.includes('!aloudActive'));
+ok('会话被互斥释放后自愈重建',
+  page.includes('this.session.isReleased()') && aloud.includes('this.session.isReleased()'));
 ok('记住最后章节续播（AppPrefs 落盘）',
   session.includes("'audioLastChapter_'") && page.includes('getNumber(ctx') &&
   page.includes('hasChapterParam'));

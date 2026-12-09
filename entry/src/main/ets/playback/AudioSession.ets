@@ -72,6 +72,11 @@ export class AudioSessionHolder {
     AudioSessionHolder.current = session;
   }
 
+  /** 是否有活着的音频会话（朗读页用它做互斥判断） */
+  static has(): boolean {
+    return AudioSessionHolder.get() !== null;
+  }
+
   static release(): void {
     const s: AudioSession | null = AudioSessionHolder.current;
     AudioSessionHolder.current = null;

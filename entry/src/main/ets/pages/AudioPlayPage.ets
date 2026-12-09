@@ -18,6 +18,8 @@ import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
 import { AudioSession, AudioSessionHolder, AudioSessionObserver, AudioLoadedInfo } from '../playback/AudioSession';
 import { AudioFloatOverlay } from '../ui/AudioFloatOverlay';
+import { AloudSessionHolder } from '../playback/AloudSessionHolder';
+import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_SUBTITLE_L, HMOS_GAP_CARD, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD,
   HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -102,6 +104,13 @@ struct AudioPlayPage {
   }
 
   onPageShow(): void {
+    // 会话被对方（朗读）互斥踢掉时自愈：重建会话，避免卡在失效会话上
+    if (this.session !== null && this.session.isReleased()) {
+      console.info('[AudioPlay] 会话已被互斥释放，重建');
+      this.session = null;
+      this.createSession();
+      return;
+    }
     // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）
     const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
     const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
@@ -140,6 +149,12 @@ struct AudioPlayPage {
 
   private createSession(): void {
     const ctx: common.Context = getContext(this) as common.Context;
+    // 朗读与音频播放互斥：朗读还在读就先停掉（否则两路声音共存、浮动条也叠）
+    if (AloudSessionHolder.has()) {
+      console.info('[AudioPlay] 检测到朗读在播，先停掉（互斥）');
+      AloudSessionHolder.release().catch((): void => {});
+      AloudFloatOverlay.setSuppressed(true);
+    }
     let session: AudioSession | null = AudioSessionHolder.get();
     if (session === null || session.getBookUrl() !== this.bookUrl) {
       AudioSessionHolder.release();

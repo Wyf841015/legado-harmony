@@ -56,6 +56,8 @@ import {
 import { BookChapter } from '../core/BookChapter';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
+import { AudioSessionHolder } from '../playback/AudioSession';
+import { AudioFloatOverlay } from '../ui/AudioFloatOverlay';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { image } from '@kit.ImageKit';
@@ -222,6 +224,13 @@ export struct ReadAloudPage {
    * 否则用户配完引擎回来还是一屏空态。
    */
   onPageShow(): void {
+    // 会话被对方（音频播放）互斥踢掉时自愈：重建，避免卡在失效会话上
+    if (this.session !== null && this.session.isReleased()) {
+      console.info('[ReadAloudPage] 会话已被互斥释放，重新 boot');
+      this.session = null;
+      this.boot();
+      return;
+    }
     // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）
     const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
     const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
@@ -351,6 +360,13 @@ export struct ReadAloudPage {
     this.startChapter = params.chapterIndex;
     this.startSegment = params.segmentIndex;
     this.startCharOffset = params.charOffset;
+    // 朗读与音频播放互斥：上一本书的音频如果还在播，先停掉（否则两路声音共存、
+    // 两条浮动条也叠在一起）。
+    if (AudioSessionHolder.has()) {
+      console.info('[ReadAloud] 检测到音频在播，先停掉（互斥）');
+      AudioSessionHolder.release();
+      AudioFloatOverlay.setSuppressed(true);
+    }
     this.loadBookMeta();
 
     const store: TtsEngineStore = TtsEngineStore.shared();
