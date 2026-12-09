@@ -154,9 +154,14 @@ export struct AudioFloatBar {
     if (url.length === 0) {
       return;
     }
+    // ⚠ 必须把会话当前的章节索引/标题传回播放页，否则回跳时索引=0
+    // 变成"怎么切都是第一章"（真机实测雪中悍刀行）。
+    const s: AudioSession | null = AudioSessionHolder.get();
+    const idx: number = s === null ? 0 : s.getChapterIndex();
+    const title: string = s === null ? '' : s.getChapterTitle();
     this.getUIContext().getRouter().pushUrl({
       url: 'pages/AudioPlayPage',
-      params: { bookUrl: url }
+      params: { bookUrl: url, chapterIndex: `${idx}`, chapterTitle: title }
     }).catch((): void => {
     });
   }

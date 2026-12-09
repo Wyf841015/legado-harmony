@@ -117,6 +117,10 @@ struct AudioPlayPage {
       AudioSessionHolder.release();
       session = new AudioSession(this.bookUrl, this.chapterIndex, this.chapterTitle, ctx);
       AudioSessionHolder.set(session);
+    } else {
+      // 复用会话：以会话的真实进度为准，防止回跳丢索引导致"切章回到第一章"
+      this.chapterIndex = session.getChapterIndex();
+      this.chapterTitle = session.getChapterTitle();
     }
     this.session = session;
 
@@ -144,6 +148,7 @@ struct AudioPlayPage {
       }
       onLoaded(info: AudioLoadedInfo): void {
         this.page.chapterTitle = info.chapterTitle;
+        this.page.chapterIndex = info.chapterIndex; // 每次加载后校准，防回跳丢索引
         this.page.bookName = info.bookName;
         this.page.bookAuthor = info.bookAuthor;
         this.page.coverUrl = info.coverUrl;
@@ -177,7 +182,7 @@ struct AudioPlayPage {
   }
 
   private skipBy(delta: number): void {
-    if (this.session !== null) {
+    if (this.session !== null && this.prepared) {
       this.session.skipBy(delta);
       this.seconds = Math.max(0, Math.min(this.duration, this.seconds + delta));
     }
@@ -198,7 +203,7 @@ struct AudioPlayPage {
   }
 
   private switchChapter(delta: number): void {
-    if (this.session === null) {
+    if (this.session === null || !this.prepared) {
       return;
     }
     this.loading = true;
@@ -498,41 +503,36 @@ struct AudioPlayPage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
   }
 
-  @Builder
-  transportButton(icon: string, label: string, isEnabled: boolean, action: () => void) {
-    Column({ space: 2 }) {
-      HIcon({
-        name: icon,
-        iconSize: 22,
-        color: isEnabled ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant),
-      })
-      Text(label)
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(isEnabled ? this.secondaryTextColor() : this.disabledColor(this.secondaryTextColor()))
-        .maxLines(1)
-    }
-    .width(56)
-    .height(MD3_TOUCH_TARGET_MIN + 8)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(MD3_RADIUS_MEDIUM)
-    .stateStyles({ pressed: { opacity: 0.6 } })
-    .accessibilityDescription(label)
-    .onClick((): void => {
-      if (isEnabled) {
-        action();
-      }
-    })
-  }
-
+  // ⚠ 不用 @Builder！真机实测：Builder 参数按值传递（首次 controlsEnabled()
+  // 为 false 被固定），播放键因为内联所以正常、4 个 Builder 按钮全失效。
+  // 朗读页 AloudFloatBar 也是把依赖状态的播放键内联写 —— 这里 4 个键全部内联。
   @Builder
   transportBar() {
     Row() {
-      this.transportButton('skip_previous', '上一章', this.controlsEnabled(), (): void => {
-        this.switchChapter(-1);
-      })
-      this.transportButton('replay_15', '退15秒', this.controlsEnabled(), (): void => {
-        this.skipBy(-SKIP_SECONDS);
-      })
+      Column({ space: 2 }) {
+        HIcon({ name: 'skip_previous', iconSize: 22,
+          color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
+        Text('上一章').fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.controlsEnabled() ? this.secondaryTextColor() : this.disabledColor(this.secondaryTextColor()))
+          .maxLines(1)
+      }
+      .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
+      .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
+      .accessibilityDescription('上一章')
+      .onClick((): void => { this.switchChapter(-1); })
+
+      Column({ space: 2 }) {
+        HIcon({ name: 'replay_15', iconSize: 22,
+          color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
+        Text('退15秒').fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.controlsEnabled() ? this.secondaryTextColor() : this.disabledColor(this.secondaryTextColor()))
+          .maxLines(1)
+      }
+      .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
+      .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
+      .accessibilityDescription('退15秒')
+      .onClick((): void => { this.skipBy(-SKIP_SECONDS); })
+
       Text(this.mainButtonLabel())
         .fontSize(SECTION_FONT_SIZE + 1)
         .fontColor(this.mainButtonForeground())
@@ -546,12 +546,30 @@ struct AudioPlayPage {
         .onClick((): void => {
           this.togglePlay();
         })
-      this.transportButton('forward_15', '进15秒', this.controlsEnabled(), (): void => {
-        this.skipBy(SKIP_SECONDS);
-      })
-      this.transportButton('skip_next', '下一章', this.controlsEnabled(), (): void => {
-        this.switchChapter(1);
-      })
+
+      Column({ space: 2 }) {
+        HIcon({ name: 'forward_15', iconSize: 22,
+          color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
+        Text('进15秒').fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.controlsEnabled() ? this.secondaryTextColor() : this.disabledColor(this.secondaryTextColor()))
+          .maxLines(1)
+      }
+      .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
+      .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
+      .accessibilityDescription('进15秒')
+      .onClick((): void => { this.skipBy(SKIP_SECONDS); })
+
+      Column({ space: 2 }) {
+        HIcon({ name: 'skip_next', iconSize: 22,
+          color: this.controlsEnabled() ? this.colors.onSurfaceVariant : this.disabledColor(this.colors.onSurfaceVariant) })
+        Text('下一章').fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.controlsEnabled() ? this.secondaryTextColor() : this.disabledColor(this.secondaryTextColor()))
+          .maxLines(1)
+      }
+      .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
+      .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
+      .accessibilityDescription('下一章')
+      .onClick((): void => { this.switchChapter(1); })
     }
     .width('100%')
     .justifyContent(FlexAlign.SpaceBetween)

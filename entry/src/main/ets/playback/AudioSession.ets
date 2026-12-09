@@ -44,6 +44,7 @@ export interface AudioLoadedInfo {
   bookAuthor: string;
   coverUrl: string;
   chapterTitle: string;
+  chapterIndex: number;
   hasMedia: boolean;
   errorText: string;
 }
@@ -132,6 +133,10 @@ export class AudioSession {
 
   getChapterTitle(): string {
     return this.chapterTitle;
+  }
+
+  getChapterIndex(): number {
+    return this.chapterIndex;
   }
 
   /** 浮层/外部触发的播放暂停 */
@@ -327,6 +332,7 @@ export class AudioSession {
       bookAuthor: this.loadedBookAuthor,
       coverUrl: this.loadedCoverUrl,
       chapterTitle: this.chapterTitle,
+      chapterIndex: this.chapterIndex,
       hasMedia: hasMedia,
       errorText: errorText,
     };
