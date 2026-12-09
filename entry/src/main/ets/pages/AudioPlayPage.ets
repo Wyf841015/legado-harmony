@@ -31,6 +31,8 @@ import { BookRepository } from '../data/repository/BookRepository';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates, looksLikeMediaUrl } from '../net/MediaUrlExtractor';
 import { AudioResolveResult, resolveFromHtml } from '../net/AudioUrlResolver';
+import { DEFAULT_SOURCE_UA } from '../rule/engine/SourceContext';
+import { CookieStore } from '../net/CookieStore';
 import { positionOf, savePosition, formatClock } from '../viewmodel/VideoPlaybackPrefs';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -89,6 +91,10 @@ struct AudioPlayPage {
   private sleepTimer: number = -1;
 
   private player: media.AVPlayer | null = null;
+  /** 播放代次：切章/离开时递增，迟到的 createAVPlayer 回调据此丢弃，防野指针 */
+  private playerGeneration: number = 0;
+  /** 书源请求头（含 UA/Cookie/Referer），抓播放页与 AVPlayer 播放共用 */
+  private requestHeaders: Map<string, string> = new Map<string, string>();
   private chapterDao: BookChapterDao | null = null;
   private lastSavedSecond: number = -1;
   private lastSaveAt: number = 0;
@@ -134,20 +140,8 @@ struct AudioPlayPage {
         this.errorText = '这一章没有音频地址';
         return;
       }
-      // 章节 url 本身就是媒体文件：直接播（最快路径）
-      if (looksLikeMediaUrl(url)) {
-        this.mediaUrl = url;
-        this.startPlayback();
-        return;
-      }
-      // 播放页：抓 HTML，先按书源 ruleContent.content 解析播放地址（对齐 legado
-      // AudioPlay.loadPlayUrl：音频的「正文」就是播放链接），取不到再降级到通用抽取。
-      const page: StrResponse = await this.fetchChapterPage(url);
-      if (!page.ok || page.body.length === 0) {
-        this.errorText = '播放页请求失败，可用浏览器打开试试';
-        return;
-      }
-      // 加载书源 + 书籍，供正文规则与 @js 里的 book.*/chapter.* 使用
+      // 先加载书源 + 书籍：即使 chapter.url 是媒体直链，也可能需要书源 header/cookie 鉴权。
+      // （旧版只在「正文规则解析」分支加载 source，直链无解 —— 已修）
       let source: BookSource | null = null;
       let book: Book | null = null;
       try {
@@ -158,6 +152,21 @@ struct AudioPlayPage {
         }
       } catch (e) {
         source = null;
+      }
+      this.requestHeaders = this.buildHeaders(source, url);
+
+      // 章节 url 本身就是媒体文件：直接播（最快路径）
+      if (looksLikeMediaUrl(url)) {
+        this.mediaUrl = url;
+        this.startPlayback();
+        return;
+      }
+      // 播放页：抓 HTML（带书源 header/cookie），先按书源 ruleContent.content 解析播放地址
+      // （对齐 legado AudioPlay.loadPlayUrl：音频的「正文」就是播放链接），取不到再降级通用抽取。
+      const page: StrResponse = await this.fetchChapterPage(url);
+      if (!page.ok || page.body.length === 0) {
+        this.errorText = '播放页请求失败，可用浏览器打开试试';
+        return;
       }
       let playUrl: string = '';
       if (source !== null && source.ruleContent.content.trim().length > 0) {
@@ -182,26 +191,71 @@ struct AudioPlayPage {
     }
   }
 
-  /** 抓播放页 HTML（带 Referer）。解析交给 AudioUrlResolver / MediaUrlExtractor。 */
+  /**
+   * 构造请求头：书源自定义 header（含 @js / 登录头 / UA）+ 该书源的 Cookie + Referer。
+   * 抓播放页和 AVPlayer 播媒体都用这一份，解决「源需要鉴权时无解」。
+   */
+  private buildHeaders(source: BookSource | null, pageUrl: string): Map<string, string> {
+    const headers: Map<string, string> = source === null
+      ? new Map<string, string>()
+      : source.getHeaderMap(DEFAULT_SOURCE_UA, true);
+    if (!headers.has('Referer')) {
+      headers.set('Referer', pageUrl);
+    }
+    if (source !== null) {
+      try {
+        const cookie: string = CookieStore.getCookieSync(source.getKey());
+        if (cookie.length > 0 && !headers.has('Cookie')) {
+          headers.set('Cookie', cookie);
+        }
+      } catch (e) {
+        // cookie 读不到不阻断播放
+      }
+    }
+    return headers;
+  }
+
+  /** 抓播放页 HTML（带书源 header/cookie/Referer）。解析交给 AudioUrlResolver / MediaUrlExtractor。 */
   private async fetchChapterPage(pageUrl: string): Promise<StrResponse> {
     try {
-      const headers: Map<string, string> = new Map<string, string>();
-      headers.set('Referer', pageUrl);
-      return await HttpClient.get(pageUrl, headers);
+      return await HttpClient.get(pageUrl, this.requestHeaders);
     } catch (e) {
       return { ok: false, code: 0, body: '', headers: new Map<string, string>(),
         finalUrl: pageUrl, error: `${e}`, cookies: '', charset: '', callTime: 0 };
     }
   }
 
-  /** 创建 AVPlayer 并播放 */
+  /** 创建 AVPlayer 并播放（带书源 header；带代次校验，迟到回调不写野指针） */
   private startPlayback(): void {
-    media.createAVPlayer().then((created: media.AVPlayer) => {
+    const gen: number = ++this.playerGeneration;
+    const headers: Record<string, string> = {};
+    this.requestHeaders.forEach((value: string, key: string): void => {
+      headers[key] = value;
+    });
+    media.createAVPlayer().then((created: media.AVPlayer): Promise<void> => {
+      // 迟到的回调（已切章/已离页）直接释放，不写 this.player
+      if (gen !== this.playerGeneration) {
+        created.release().catch((): void => {});
+        return Promise.reject(new Error('stale player'));
+      }
       this.player = created;
-      this.bindPlayerEvents(created);
-      created.url = this.mediaUrl;
-      return created.prepare();
+      this.bindPlayerEvents(created, gen);
+      // 用 MediaSource 注入 header（created.url 无 header 入口），对齐上游 ExoPlayerHelper
+      const src: media.MediaSource = media.createMediaSourceWithUrl(this.mediaUrl, headers);
+      return created.setMediaSource(src);
+    }).then((): Promise<void> => {
+      if (gen !== this.playerGeneration) {
+        return Promise.reject(new Error('stale player'));
+      }
+      const p: media.AVPlayer | null = this.player;
+      if (p === null) {
+        return Promise.reject(new Error('no player'));
+      }
+      return p.prepare();
     }).then((): void => {
+      if (gen !== this.playerGeneration) {
+        return;
+      }
       this.prepared = true;
       const p: media.AVPlayer | null = this.player;
       if (p !== null) {
@@ -210,37 +264,46 @@ struct AudioPlayPage {
         p.play();
         this.playing = true;
       }
-    }).catch((raw: ESObject) => {
-      this.errorText = `播放失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+    }).catch((raw: ESObject): void => {
+      const msg: string = `${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+      if (msg.indexOf('stale player') >= 0 || msg.indexOf('no player') >= 0) {
+        return; // 切章/离页导致的正常取消，不报错误
+      }
+      this.errorText = `播放失败：${msg}`;
     });
   }
 
-  private bindPlayerEvents(p: media.AVPlayer): void {
+  private bindPlayerEvents(p: media.AVPlayer, gen: number): void {
     p.on('stateChange', (state: string): void => {
+      if (gen !== this.playerGeneration) {
+        return; // 旧 player 的事件丢弃
+      }
       if (state !== 'completed') {
         return;
       }
       this.playing = false;
-      // 播完归零，下次从头
+      // 播完自动切下一章（对齐上游 STATE_ENDED → AudioPlay.next()）
       this.persistPosition(true);
       this.seconds = 0;
-      const done: media.AVPlayer | null = this.player;
-      if (done !== null) {
-        try {
-          done.seek(0);
-        } catch (e) {
-          console.warn('[AudioPlay] seek(0) 失败: ' + `${e}`);
-        }
-      }
+      this.switchChapter(1);
     });
     p.on('timeUpdate', (time: number): void => {
+      if (gen !== this.playerGeneration) {
+        return;
+      }
       this.seconds = time / 1000;
       this.persistPosition(false);
     });
     p.on('durationUpdate', (duration: number): void => {
+      if (gen !== this.playerGeneration) {
+        return;
+      }
       this.duration = duration / 1000;
     });
     p.on('error', (err: ESObject): void => {
+      if (gen !== this.playerGeneration) {
+        return;
+      }
       this.errorText = `播放器错误：${err instanceof Error ? (err as Error).message : `${err}`}`;
       this.playing = false;
     });
@@ -316,6 +379,8 @@ struct AudioPlayPage {
   }
 
   private releasePlayer(): void {
+    // 递增代次：让在飞的 createAVPlayer().then 回调失效（否则迟到回调把旧 player 写回 = 野指针）
+    this.playerGeneration++;
     const p: media.AVPlayer | null = this.player;
     this.player = null;
     if (p === null) {
