@@ -805,9 +805,15 @@ export class BookSourceDao {
   async explorePartRows(): Promise<ExploreSourcePartRow[]> {
     // 发现页只显示**启用**的书源：禁用源（含体检自动禁用的）不再出现在这里。
     // 上游只按 enabledExplore 过滤，禁用后仍会显示 —— 这里刻意收紧。
+    //
+    // 另外挡掉「exploreUrl 为空」的源：enabledExplore 开着但没有发现规则
+    // （导入的书源常见），列出来点进去是空列表，等于假入口。直接在 SQL 层滤掉，
+    // 免得前端拿到一串点不开的源。
     const sql: string = 'select bookSourceUrl, bookSourceName, bookSourceGroup, customOrder, '
       + 'enabled, enabledExplore, loginUrl, exploreUrl from ' + BOOK_SOURCE_TABLE
-      + ' where enabled = 1 and enabledExplore = 1 order by customOrder';
+      + ' where enabled = 1 and enabledExplore = 1'
+      + " and exploreUrl is not null and trim(exploreUrl) <> ''"
+      + ' order by customOrder';
     return await this.selectList(sql, this.emptyArgs(),
       (rs, idx) => this.readExplorePart(rs, idx));
   }

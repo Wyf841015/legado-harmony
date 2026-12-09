@@ -385,14 +385,26 @@ export class ExploreViewModel {
     return s.bookSourceGroup.toLowerCase().indexOf(kw) >= 0;
   }
 
+  /**
+   * 这个源能不能出现在发现页。
+   *
+   * 三道关：启用 → 开了「发现」开关 → 真有发现规则（exploreUrl 非空）。
+   * 第三关是本次新增：导入的书源常见「开关开着但没写规则」，列表里点进去是空，
+   * 纯属假入口。可见行和分组计数都必须走这里，否则会出现
+   * 「分组写着 5 个源，点进去只有 3 个」。
+   */
+  private isDiscoverable(s: ExploreSourcePartRow): boolean {
+    return s.enabled && s.exploreUrl.trim().length > 0;
+  }
+
   /** 重建可见行（含每个源的分类解析结果与展开态） */
   rebuildVisible(): void {
     const rows: ExploreSourceRow[] = [];
     for (let i = 0; i < this.sources.length; i++) {
       const s: ExploreSourcePartRow = this.sources[i];
-      // 兜底：DAO 已经只查 enabled = 1，但内存里可能是禁用前的旧快照
-      // （体检自动禁用后缓存还没重查），这里再挡一次，保证禁用源不显示。
-      if (!s.enabled) {
+      // 兜底：DAO 已经只查 enabled = 1 且 exploreUrl 非空，但内存里可能是
+      // 禁用/编辑前的旧快照（缓存还没重查），这里再挡一次。
+      if (!this.isDiscoverable(s)) {
         continue;
       }
       if (!this.matchGroup(s)) {
@@ -421,7 +433,14 @@ export class ExploreViewModel {
   rebuildGroupOptions(): void {
     const order: string[] = [];
     const counts: Map<string, number> = new Map<string, number>();
+    let visibleCount: number = 0;
     for (let i = 0; i < this.sources.length; i++) {
+      // 计数口径必须和可见行走同一个判断：否则分组写着「5 个源」，
+      // 点进去只列出 3 个（无 exploreUrl 的源被过滤掉了）。
+      if (!this.isDiscoverable(this.sources[i])) {
+        continue;
+      }
+      visibleCount++;
       const members: string[] = this.groupMembers(this.sources[i].bookSourceGroup);
       for (let j = 0; j < members.length; j++) {
         const g: string = members[j];
@@ -436,7 +455,7 @@ export class ExploreViewModel {
     }
     order.sort((a: string, b: string): number => a.localeCompare(b));
     const options: ExploreGroupOption[] = [];
-    options.push(new ExploreGroupOption(EXPLORE_GROUP_ALL, '全部', this.sources.length));
+    options.push(new ExploreGroupOption(EXPLORE_GROUP_ALL, '全部', visibleCount));
     for (let i = 0; i < order.length; i++) {
       const c: number | undefined = counts.get(order[i]);
       options.push(new ExploreGroupOption(order[i], order[i], c === undefined ? 0 : c));
