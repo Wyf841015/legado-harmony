@@ -33,5 +33,9 @@ ok('releasePlayer 递增代次', src.indexOf('this.playerGeneration++') > src.in
 console.log('\n== 3. 播完自动下一章 ==');
 ok('completed 调 switchChapter(1)', /state !== 'completed'[\s\S]{0,200}switchChapter\(1\)/.test(src));
 
+console.log('\n== 4. 断点续读末尾守卫 ==');
+ok('用 p.duration 而非 this.duration 做守卫', src.includes('p.duration / 1000') && src.includes('durSec > 0 && sec >= durSec - 1'));
+ok('不再用恒真的 this.duration<=0 守卫', !src.includes('this.duration <= 0 || sec < this.duration - 1'));
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

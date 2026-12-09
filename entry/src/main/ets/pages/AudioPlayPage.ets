@@ -355,11 +355,20 @@ struct AudioPlayPage {
     }
     this.restored = true;
     const ctx = getContext(this) as common.UIAbilityContext;
-    positionOf(ctx, this.bookUrl, this.chapterIndex).then((sec: number) => {
-      if (sec > 1 && (this.duration <= 0 || sec < this.duration - 1)) {
-        this.seekTo(sec);
-        ToastHelper.short(`已从 ${formatClock(sec)} 继续播放`);
+    positionOf(ctx, this.bookUrl, this.chapterIndex).then((sec: number): void => {
+      if (sec <= 1) {
+        return;
       }
+      // 用 AVPlayer.duration（prepared 后可读，单位 ms）做末尾守卫。
+      // 旧版用 this.duration（初值 0，靠 durationUpdate 回填）→ 守卫恒真，
+      // 会把旧进度 seek 到超过当前章末尾的位置，续听静默失效。
+      const p: media.AVPlayer | null = this.player;
+      const durSec: number = p === null ? 0 : p.duration / 1000;
+      if (durSec > 0 && sec >= durSec - 1) {
+        return; // 旧进度已接近/超过本章末尾，从头播
+      }
+      this.seekTo(sec);
+      ToastHelper.short(`已从 ${formatClock(sec)} 继续播放`);
     }).catch((): void => {});
   }
 
