@@ -34,7 +34,7 @@
  */
 
 import { AudioSessionHolder, AudioSession } from '../playback/AudioSession';
-import { curves } from '@kit.ArkUI';
+import { curves, display } from '@kit.ArkUI';
 import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
@@ -112,6 +112,11 @@ export struct AudioFloatBar {
   /** 手势开始时的位移基准 */
   private baseDx: number = 0;
   private baseDy: number = 0;
+  /** 拖动位移上限（vp），首次用到时按屏幕尺寸算并缓存 */
+  private limitX: number = -1;
+  private limitY: number = -1;
+  /** onActionEnd 里那个延时复位标记的回调句柄，组件销毁时要清 */
+  private movedResetTimer: number = -1;
   /** 手势过程中是否真的移动过 —— 移动过就不算点击，避免拖完误触展开 */
   private moved: boolean = false;
   /** 状态同步定时器句柄（-1 = 未启动） */
@@ -144,6 +149,10 @@ export struct AudioFloatBar {
     if (this.syncTimer >= 0) {
       clearInterval(this.syncTimer);
       this.syncTimer = -1;
+    }
+    if (this.movedResetTimer >= 0) {
+      clearTimeout(this.movedResetTimer);
+      this.movedResetTimer = -1;
     }
     this.stopRotation();
   }
@@ -193,6 +202,42 @@ export struct AudioFloatBar {
       // 展开时封面略放大，收起时还原 —— 两段反向缩放让弹簧更有"弹出"的手感
       this.coverScale = this.expanded ? 1.06 : 1.0;
     });
+  }
+
+  /**
+   * 拖动位移上限。
+   *
+   * 胶囊是页面内 offset 位移，原来没有任何钳制：拖到屏幕外就彻底找不回来了
+   * （后台播控入口丢失，只能重启应用）。这里按屏幕宽高留出胶囊自身尺寸，
+   * 保证至少还能露出大半。
+   */
+  private dragLimitX(): number {
+    if (this.limitX > 0) {
+      return this.limitX;
+    }
+    let screenVp: number = 360;
+    try {
+      screenVp = px2vp(display.getDefaultDisplaySync().width);
+    } catch (e) {
+      // 拿不到显示器信息就按窄屏兜底，宁可限制严一点也不能让胶囊消失
+    }
+    const selfW: number = this.expanded ? EXPANDED_W : COLLAPSED_W;
+    this.limitX = Math.max(60, (screenVp - selfW) / 2);
+    return this.limitX;
+  }
+
+  private dragLimitY(): number {
+    if (this.limitY > 0) {
+      return this.limitY;
+    }
+    let screenVp: number = 780;
+    try {
+      screenVp = px2vp(display.getDefaultDisplaySync().height);
+    } catch (e) {
+      // 同上
+    }
+    this.limitY = Math.max(80, screenVp / 2 - CAPSULE_H);
+    return this.limitY;
   }
 
   /** 开始自转（已在转就不重复起） */
@@ -422,15 +467,24 @@ export struct AudioFloatBar {
           this.moved = false;
         })
         .onActionUpdate((event: GestureEvent): void => {
-          this.dragDx = this.baseDx + event.offsetX;
-          this.dragDy = this.baseDy + event.offsetY;
+          // 钳制在屏幕内：拖到屏外就再也拖不回来（offset 是累计值，
+          // 胶囊本体不可见后用户找不到抓手）
+          const lx: number = this.dragLimitX();
+          const ly: number = this.dragLimitY();
+          this.dragDx = Math.max(-lx, Math.min(lx, this.baseDx + event.offsetX));
+          this.dragDy = Math.max(-ly, Math.min(ly, this.baseDy + event.offsetY));
           if (Math.abs(event.offsetX) > 4 || Math.abs(event.offsetY) > 4) {
             this.moved = true;
           }
         })
         .onActionEnd((): void => {
-          // 松手后短暂保留标记，等 onClick 读完再复位
-          setTimeout((): void => {
+          // 松手后短暂保留标记，等 onClick 读完再复位。
+          // 句柄要留着，组件销毁时清掉：不然会在已销毁实例上写 @State。
+          if (this.movedResetTimer >= 0) {
+            clearTimeout(this.movedResetTimer);
+          }
+          this.movedResetTimer = setTimeout((): void => {
+            this.movedResetTimer = -1;
             this.moved = false;
           }, 120);
         })

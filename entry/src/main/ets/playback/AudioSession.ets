@@ -397,7 +397,7 @@ export class AudioSession {
           this.loadedBookAuthor = book.author;
           this.loadedCoverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
           // 封面异步晚到时重推元数据（state 可能已经 playing 过了）
-          this.syncMedia();
+          this.syncMedia().catch((): void => {});
           const origin: string = book.origin;
           if (origin.length > 0) {
             source = await BookSourceRepository.fromProvider().getSource(origin);
@@ -675,18 +675,23 @@ export class AudioSession {
         } catch (e) {
           console.warn(`${TAG} 播放态 setVolume 失败: ${e}`);
         }
-        this.setupMediaSession();
-        this.syncMedia();
+        // 实况窗失败不该影响播放本身，但必须有人接住 rejection：
+        // 裸调 async 方法只会变成 unhandled rejection，日志里看不出是哪一条。
+        this.setupMediaSession().catch((): void => {});
+        this.syncMedia().catch((): void => {});
       }
       if (state === 'paused') {
         this.persistPosition(true); // 暂停也存进度
-        this.syncMedia();
+        this.syncMedia().catch((): void => {});
       }
       if (state === 'completed') {
         this._playing = false;
         this.persistPosition(true);
         this.seconds = 0;
-        this.switchChapter(1);
+        this.switchChapter(1).catch((raw: ESObject): void => {
+          // 自动下一章失败（DB 异常等）必须留痕，否则表现为「播完就停了」且无提示
+          console.warn(`${TAG} 播完自动下一章失败: ${raw}`);
+        });
       }
     });
     p.on('timeUpdate', (time: number): void => {
@@ -781,7 +786,7 @@ export class AudioSession {
     if (ctx !== null) {
       AppPrefs.setNumber(ctx, 'audioLastChapter_' + this.bookUrl, this.chapterIndex).catch((): void => {});
     }
-    this.syncMedia();
+    this.syncMedia().catch((): void => {});
   }
 
   private releasePlayer(): void {
@@ -814,6 +819,11 @@ export class AudioSession {
 
   /** 用户点停止：彻底释放 */
   release(): void {
+    // 幂等：hooks.onStop、浮动条关闭、页面停止三处都可能触发，
+    // 重复进来会重复 destroy + 重复落盘（日志噪音，destroy 里还会打 errorText）
+    if (this.released) {
+      return;
+    }
     this.released = true;
     this.wantPlay = false;
     // 存最后一笔进度（退出/停止都要留痕）
@@ -830,6 +840,9 @@ export class AudioSession {
    * 否则「new start → 老 destroy 完成」会把刚建好的会话置空，实况窗直接消失。
    */
   async releaseAsync(): Promise<void> {
+    if (this.released) {
+      return;
+    }
     this.released = true;
     this.wantPlay = false;
     this.persistPosition(true);

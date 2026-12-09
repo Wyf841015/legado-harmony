@@ -1364,7 +1364,9 @@ export class SearchViewModel {
       }
       await Promise.all(workers);
     }
-    // 阶段 2：@js 源，低并发（并发数的一半，至少 1，最多 2）
+    // 阶段 2：@js 源，相对低并发（并发数折半，至少 1；high 机型 = 6）。
+    // 注：注释此前写的是「最多 2」，实现早已改成折半（commit 8e5ff70）——
+    // 这里以实现为准写清楚，避免后续按旧注释误判并发规模。
     // 暂停期间不启动第二阶段；用户返回后 resume() 会接着跑。
     if (jsSources.length > 0 && !this.paused && !this.cancelRequested && !this.isStale(runId)) {
       this.jsPhaseActive = true;
@@ -1597,6 +1599,22 @@ export class SearchViewModel {
     if (this.isStale(runId)) {
       // 新一轮搜索已接管：本轮结果不再写入（避免串台）
       return;
+    }
+    // 请求是被 pause / cancel 主动取消的（取消后 fetch 返回「请求异常：已取消」）。
+    //
+    // 只按 `this.paused` 判断是不够的：从详情页返回时 resume() 有 600ms 延迟，
+    // 被取消的那个请求如果在这之后才落地，paused 已经变回 false，于是落到下面
+    // 「!resp.ok」把它记成 FAILED，而且不回队列 —— 这个源这一轮就永久丢了
+    // （用户看到的是「某个源莫名失败：请求异常：已取消」）。
+    if (cancellation.cancelled) {
+      if (!this.cancelRequested && !this.isStale(runId)) {
+        if (this.workQueue !== null) {
+          this.workQueue.requeue(source);
+        }
+        row.status = SearchSourceStatus.PENDING;
+        row.error = '';
+        return;
+      }
     }
     if (this.paused) {
       // 请求是在等待期间被暂停的：结果丢弃、源退回队列，不记失败

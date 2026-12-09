@@ -398,6 +398,10 @@ struct SearchPage {
   private syncedResultCount: number = 0;
   /** 已排入「合帧追加」的标记：同一帧内多次增量通知只追加一次 */
   private incrementalPending: boolean = false;
+  /** 增量合帧定时器句柄（-1 = 没有待执行的） */
+  private incrementalTimer: number = -1;
+  /** 从详情页返回后的延迟恢复定时器句柄（-1 = 没有） */
+  private resumeTimer: number = -1;
   /** 因跳转详情页而暂停了搜索（回来后提示） */
   private pausedByNavigation: boolean = false;
 
@@ -437,6 +441,17 @@ struct SearchPage {
   }
 
   aboutToDisappear(): void {
+    // 两个定时器都必须清：合帧回调会去 appendCells 已销毁页面的数据源，
+    // 延迟恢复回调会在页面已经不存在的 600ms 后仍调 resume。
+    if (this.incrementalTimer >= 0) {
+      clearTimeout(this.incrementalTimer);
+      this.incrementalTimer = -1;
+    }
+    if (this.resumeTimer >= 0) {
+      clearTimeout(this.resumeTimer);
+      this.resumeTimer = -1;
+    }
+    this.incrementalPending = false;
     // 离开页面就停手：取消只置标志位，不抛异常
     this.vm.cancel();
     this.vm.setListener(null);
@@ -462,7 +477,11 @@ struct SearchPage {
       if (this.vm.isPaused()) {
         // 详情页返回时它自己的详情/目录/封面请求可能还在飞，
         // 立刻恢复搜索会再次叠加内存峰值。留 600ms 给那边收尾。
-        setTimeout((): void => {
+        if (this.resumeTimer >= 0) {
+          clearTimeout(this.resumeTimer);
+        }
+        this.resumeTimer = setTimeout((): void => {
+          this.resumeTimer = -1;
           if (this.vm.isPaused()) {
             this.vm.resume();
             ToastHelper.short('继续搜索');
@@ -503,7 +522,9 @@ struct SearchPage {
       return;
     }
     this.incrementalPending = true;
-    setTimeout((): void => {
+    // 句柄要留着：页面销毁后这个回调仍会去 appendCells 已销毁页面的数据源
+    this.incrementalTimer = setTimeout((): void => {
+      this.incrementalTimer = -1;
       this.incrementalPending = false;
       const all: SearchResultCell[] = this.vm.results;
       if (all.length <= this.syncedResultCount) {

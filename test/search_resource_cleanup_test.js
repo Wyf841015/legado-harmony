@@ -40,7 +40,10 @@ function ok(cond, name, extra) {
 {
   ok(vmSrc.indexOf('class SearchWorkQueue') >= 0, '存在 SearchWorkQueue 任务队列');
   ok(vmSrc.indexOf('private async searchWorker(') >= 0, '存在 searchWorker 循环');
-  ok(vmSrc.indexOf('new SearchWorkQueue(runnable)') >= 0, 'search() 使用 worker 队列');
+  // 断言原写死 `new SearchWorkQueue(runnable)`，但两阶段调度改造后
+  // 实参已变成 normalSources / jsSources（代码早就变了，测试没跟上）
+  ok(vmSrc.indexOf('new SearchWorkQueue(normalSources)') >= 0, 'search() 普通源阶段用 worker 队列');
+  ok(vmSrc.indexOf('new SearchWorkQueue(jsSources)') >= 0, 'search() @js 阶段用 worker 队列');
   ok(vmSrc.indexOf('withPermit') < 0, '不再用 Semaphore.withPermit 逐源建 Promise');
   ok(vmSrc.indexOf('new Semaphore(') < 0, 'SearchViewModel 不再自建 Semaphore');
   ok(vmSrc.indexOf('this.peakConcurrency = workerCount') >= 0, '并发峰值按 worker 数统计');

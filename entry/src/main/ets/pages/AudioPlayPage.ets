@@ -191,10 +191,14 @@ struct AudioPlayPage {
   onBackPress(): boolean {
     // 返回 true = 拦截系统默认返回（不销毁页面/会话），音频继续后台播放，
     // 由浮动条/实况窗控制。false 会让系统继续销毁 → 声音断。
+    //
+    // 但**栈底必须放行**：以前无条件 return true，此时 router.back() 也无效，
+    // 用户除了点「停止」没有任何退路（顶栏返回键也是 router.back()）。
     if (Number(router.getLength()) > 1) {
       router.back();
+      return true;
     }
-    return true;
+    return false;
   }
 
   private createSession(): void {
