@@ -406,6 +406,9 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
+    // 前后台状态发布给 UI（浮动条的封面自转要据此停/启：
+    // 后台播放时界面不可见，50ms 一次改 @State 是纯无谓的 CPU/电量消耗）
+    AppStorage.setOrCreate<boolean>('appForeground', true);
     // 用户可能在系统设置里切了深浅色：同步系统条配色 + 窗口色模式
     if (this.mainWindow !== null) {
       EntryAbility.applyChrome(this.mainWindow);
@@ -421,6 +424,7 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     hilog.info(DOMAIN, TAG, 'onBackground');
+    AppStorage.setOrCreate<boolean>('appForeground', false);
     // 书源 cache 的落盘是 800ms 防抖的：进后台立刻刷一次，
     // 否则用户看完一章马上切走、进程被回收，最后那批 cache.put 就丢了
     // （典型后果：书源记的设备 ID / 签到标记丢失，下次要重新初始化）

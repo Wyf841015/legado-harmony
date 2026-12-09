@@ -39,6 +39,8 @@ import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 前后台状态（EntryAbility 在 onForeground / onBackground 发布） */
+const KEY_APP_FOREGROUND: string = 'appForeground';
 /** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
 const KEY_BOOK: string = 'audioFloatBook';
 const KEY_COVER: string = 'audioFloatCover';
@@ -105,6 +107,8 @@ export struct AudioFloatBar {
   };
 
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+  /** 应用是否在前台：进后台就停掉封面自转（不影响播放本身） */
+  @StorageProp(KEY_APP_FOREGROUND) @Watch('onForegroundChange') private appForeground: boolean = true;
 
   /** 拖动位移（vp）——相对初始停靠点 */
   @State private dragDx: number = 0;
@@ -258,9 +262,16 @@ export struct AudioFloatBar {
     }
   }
 
-  /** 按当前播放态决定转或不转（状态同步后调一次即可） */
+  /** 前后台切换时重算一次（@StorageProp 变化不会自动调 applyRotation） */
+  private onForegroundChange(): void {
+    this.applyRotation();
+  }
+
+  /** 按当前播放态 + 前后台决定转或不转 */
   private applyRotation(): void {
-    if (this.playing) {
+    // 后台不可见时停转：长时任务仍在播，但这里每 50ms 改一次 @State
+    // 是纯无谓的 CPU / 电量消耗（真机上表现为后台发热）
+    if (this.playing && this.appForeground) {
       this.startRotation();
     } else {
       this.stopRotation();

@@ -78,6 +78,14 @@ const MAX_ENTRIES: number = 4000;
 const MAX_VALUE_CHARS: number = 512 * 1024;
 /** 连续落盘失败次数上限：超过就放弃这批，避免无限重试耗电 */
 const MAX_FLUSH_RETRY: number = 5;
+/**
+ * 备份文件的总字符上限。
+ *
+ * backup() 是**主线程同步** JSON.stringify 整个内存表，`putFile` 存的 base64
+ * （字体/图片）单条就能有几百 KB。不设上限时条目攒多了，这一步会变成可感知的
+ * 卡顿，极端情况下 stringify 本身就 OOM。超限就只备份前面这部分并记日志。
+ */
+const MAX_BACKUP_CHARS: number = 8 * 1024 * 1024;
 
 export class SourceCacheStore {
   /** 内存主体：完整键 → 字符串值。二进制（putFile）以 base64 存同一张表 */
@@ -342,13 +350,31 @@ export class SourceCacheStore {
       return false;
     }
     const entries: Record<string, string> = {};
+    let usedChars: number = 0;
+    let truncated: boolean = false;
+    const keys: string[] = [];
     SourceCacheStore.memory.forEach((v: string, k: string): void => {
-      entries[k] = v;
+      keys.push(k);
     });
+    for (let i = 0; i < keys.length; i++) {
+      const v: string | undefined = SourceCacheStore.memory.get(keys[i]);
+      if (v === undefined) {
+        continue;
+      }
+      if (usedChars + v.length > MAX_BACKUP_CHARS) {
+        truncated = true;
+        break;
+      }
+      entries[keys[i]] = v;
+      usedChars += v.length;
+    }
+    if (truncated) {
+      logInfo(`backup truncated at ${MAX_BACKUP_CHARS} chars (kept ${Object.keys(entries).length}/${keys.length})`);
+    }
     const payload: Record<string, ESObject> = {
       'version': 1,
       'createdAt': now,
-      'count': SourceCacheStore.memory.size,
+      'count': Object.keys(entries).length,
       'entries': entries
     };
     const ok: boolean = await FileUtils.writeTextAtomic(
