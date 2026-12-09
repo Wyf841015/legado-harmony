@@ -489,9 +489,24 @@ struct TocPage {
     // 从播放页点进目录 → back 回原播放页 + AppStorage 传待切章节，
     // 避免 pushUrl 造成「播放页→目录→播放页」多层栈、返回要按好几次。
     if (this.returnRoute.length > 0) {
+      // 写成一次性令牌：带上**目标路由**和**时间戳**。
+      // 只写章节号 + 书号时，消费方无法判断"这条是给谁的、还新不新鲜"，
+      // 一旦本次没被消费掉就会残留到之后某次 onPageShow 被误执行
+      // （用户看到的是莫名其妙跳到某一章）。
       AppStorage.setOrCreate<number>('playerPendingChapterIndex', c.index);
       AppStorage.setOrCreate<string>('playerPendingBookUrl', this.bookUrl);
-      router.back();
+      AppStorage.setOrCreate<string>('playerPendingTarget', this.returnRoute);
+      AppStorage.setOrCreate<number>('playerPendingTs', Date.now());
+      // back 抛错（栈异常）必须把令牌撤掉，否则就成了上面说的残留键
+      try {
+        router.back();
+      } catch (e) {
+        AppStorage.delete('playerPendingChapterIndex');
+        AppStorage.delete('playerPendingBookUrl');
+        AppStorage.delete('playerPendingTarget');
+        AppStorage.delete('playerPendingTs');
+        ToastHelper.short(`返回失败：${e instanceof Error ? (e as Error).message : `${e}`}`);
+      }
       return;
     }
     // 其他入口（书架/搜索）按书籍类型路由，正常 pushUrl。

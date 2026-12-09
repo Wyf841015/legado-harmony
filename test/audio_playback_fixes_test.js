@@ -115,7 +115,31 @@ ok('续听章节在建会话前定好（不先播第1章再跳）',
   /getNumber\(ctx, 'audioLastChapter_'[\s\S]{0,400}?this\.createSession\(\);/.test(page) &&
   !/switchToChapter\(last\)/.test(page));
 ok('复用会话时未传章节则以会话实时进度为准',
-  page.includes('this.hasChapterParam && this.chapterIndex !== sessionIndex'));
+  page.includes('const explicit: boolean = wantChapter >= 0 || this.hasChapterParam') &&
+  page.includes('if (explicit && this.chapterIndex !== sessionIndex)'));
+
+// ── 审查修复（2026-12-09 第二批）──
+ok('目录回跳令牌先取后删（不残留）',
+  /const pendingTs: number \| undefined = AppStorage\.get<number>\('playerPendingTs'\);[\s\S]{0,400}?AppStorage\.delete\('playerPendingChapterIndex'\)/.test(page) &&
+  !/if \(pending !== undefined && pending >= 0 && pendingBook === this\.bookUrl && this\.session !== null\)/.test(page));
+ok('令牌带目标路由 + 时效校验',
+  page.includes("'playerPendingTarget'") && page.includes("'playerPendingTs'") &&
+  page.includes('Date.now() - pendingTs < 60000'));
+ok('会话未就绪时挂起待切章节（不丢用户点击）',
+  page.includes('this.pendingChapterAfterBoot = pending as number') &&
+  page.includes('private pendingChapterAfterBoot: number = -1'));
+ok('错误态下一章绕过 prepared 守卫',
+  page.includes('private switchChapter(delta: number, force: boolean = false)') &&
+  page.includes('this.switchChapter(1, true); // force'));
+ok('切章意图序号（防并发覆盖）',
+  session.includes('const seq: number = ++this.switchSeq;') &&
+  session.includes('if (seq !== this.switchSeq || this.released)'));
+ok('boot 单飞 + 全出口释放',
+  session.includes('if (this.booting) {') && session.includes('this.booting = false;') &&
+  session.includes('} finally {'));
+ok('startPlayback 覆盖前释放旧 player',
+  session.includes('this.releasePlayerQuiet();') &&
+  session.includes('private releasePlayerQuiet(): void'));
 ok('记住最后章节续播（AppPrefs 落盘）',
   session.includes("'audioLastChapter_'") && page.includes('getNumber(ctx') &&
   page.includes('hasChapterParam'));

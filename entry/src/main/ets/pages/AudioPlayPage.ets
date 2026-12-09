@@ -87,6 +87,15 @@ struct AudioPlayPage {
   private observer: AudioSessionObserver | null = null;
   /** 路由是否明确传了章节索引（没传 = 从书架进，要续听上次章节） */
   private hasChapterParam: boolean = false;
+  /**
+   * 目录回跳的待切章节：会话还没建好时先存这里，建好后消费一次。
+   *
+   * 首屏的建会话是异步的（读 AppPrefs → createSession），onPageShow 会比它先跑；
+   * 此时拿到 pending 也没有 session 可切。以前的做法是「条件不满足就不消费也不删除」，
+   * 于是键残留到下一次 onPageShow 变成"莫名跳章"。
+   * -1 = 没有待处理章节。
+   */
+  private pendingChapterAfterBoot: number = -1;
 
   aboutToAppear(): void {
     const params: ESObject = router.getParams();
@@ -119,25 +128,51 @@ struct AudioPlayPage {
   }
 
   onPageShow(): void {
+    // 目录回跳的待切章节：**先取后删**。
+    //
+    // 不管本次能不能消费都必须清掉：以前把 delete 写在「书号匹配且 session 非空」
+    // 的同一个 if 里，不满足就一条都不清 —— 键会留到之后任意一次 onPageShow，
+    // 被当成本次用户意图执行（表现是"莫名其妙跳到某章"）。
+    // 已确认的残留路径：互斥自愈分支提前 return、消费页已销毁、bookUrl 不匹配。
+    const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
+    const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
+    const pendingTarget: string | undefined = AppStorage.get<string>('playerPendingTarget');
+    const pendingTs: number | undefined = AppStorage.get<number>('playerPendingTs');
+    if (pending !== undefined || pendingBook !== undefined) {
+      AppStorage.delete('playerPendingChapterIndex');
+      AppStorage.delete('playerPendingBookUrl');
+      AppStorage.delete('playerPendingTarget');
+      AppStorage.delete('playerPendingTs');
+    }
+    // 只有「本书 + 目标就是本页 + 一分钟内」才认，避免陈年键误触发
+    const usable: boolean = pending !== undefined && pending >= 0
+      && pendingBook === this.bookUrl
+      && (pendingTarget === undefined || pendingTarget === 'pages/AudioPlayPage')
+      && (pendingTs === undefined || Date.now() - pendingTs < 60000);
+    if (usable) {
+      this.pendingChapterAfterBoot = pending as number;
+    }
+
     // 会话被对方（朗读）互斥踢掉时自愈：重建会话，避免卡在失效会话上
     if (this.session !== null && this.session.isReleased()) {
       console.info('[AudioPlay] 会话已被互斥释放，重建');
       this.session = null;
-      this.createSession();
+      this.createSession(); // attachSession 会消费 pendingChapterAfterBoot
       return;
     }
-    // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）
-    const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
-    const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
-    if (pending !== undefined && pending >= 0 && pendingBook === this.bookUrl && this.session !== null) {
-      AppStorage.delete('playerPendingChapterIndex');
-      AppStorage.delete('playerPendingBookUrl');
-      console.info(`[AudioPlay] 目录切章 → ${pending}`);
+    if (this.pendingChapterAfterBoot >= 0) {
+      if (this.session === null) {
+        // 首屏会话还没建好 → 交给 attachSession 建好后处理
+        return;
+      }
+      const target: number = this.pendingChapterAfterBoot;
+      this.pendingChapterAfterBoot = -1;
+      console.info(`[AudioPlay] 目录切章 → ${target}`);
       this.errorText = '';
       this.loading = true;
       this.prepared = false;
       this.playing = false;
-      this.session.switchToChapter(pending).catch((raw: ESObject): void => {
+      this.session.switchToChapter(target).catch((raw: ESObject): void => {
         this.errorText = `切章失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
         this.loading = false;
       });
@@ -182,17 +217,34 @@ struct AudioPlayPage {
   }
 
   private attachSession(ctx: common.Context): void {
+    // 目录回跳的待切章节优先级最高（用户刚明确点了某一章），
+    // 它会覆盖「续听上次章节」读出来的索引，也覆盖复用会话时的实时进度。
+    const wantChapter: number = this.pendingChapterAfterBoot;
+    if (wantChapter >= 0) {
+      this.pendingChapterAfterBoot = -1;
+      this.chapterIndex = wantChapter;
+      this.errorText = '';
+      this.loading = true;
+      this.prepared = false;
+      this.playing = false;
+    }
     let session: AudioSession | null = AudioSessionHolder.get();
-    if (session === null || session.getBookUrl() !== this.bookUrl) {
+    if (wantChapter >= 0 && (session === null || session.getBookUrl() !== this.bookUrl)) {
+      // 会话被互斥释放过/换了书 → 直接按目标章节新建，避免先建第 1 章再切
+      AudioSessionHolder.release();
+      session = new AudioSession(this.bookUrl, wantChapter, this.chapterTitle, ctx);
+      AudioSessionHolder.set(session);
+    } else if (session === null || session.getBookUrl() !== this.bookUrl) {
       AudioSessionHolder.release();
       session = new AudioSession(this.bookUrl, this.chapterIndex, this.chapterTitle, ctx);
       AudioSessionHolder.set(session);
     } else {
-      // 复用会话：只有「用户明确点了某章」（目录/书签传了 chapterIndex）才切章。
+      // 复用会话：只有「用户明确点了某章」（目录/书签/回跳传了章节）才切章。
       // 没传时以会话实时进度为准 —— 会话可能已经自动跳到下一章，比落盘的
       // AppPrefs 更新；拿旧值去 "切章" 会把正在播的内容拉回去。
       const sessionIndex: number = session.getChapterIndex();
-      if (this.hasChapterParam && this.chapterIndex !== sessionIndex) {
+      const explicit: boolean = wantChapter >= 0 || this.hasChapterParam;
+      if (explicit && this.chapterIndex !== sessionIndex) {
         console.info(`[AudioPlay] 复用会话切章 ${sessionIndex} → ${this.chapterIndex}`);
         this.errorText = '';
         this.loading = true;
@@ -286,8 +338,11 @@ struct AudioPlayPage {
     }
   }
 
-  private switchChapter(delta: number): void {
-    if (this.session === null || !this.prepared) {
+  private switchChapter(delta: number, force: boolean = false): void {
+    // force：错误态恢复专用。boot 失败（无音频地址等）时 prepared 永远是 false，
+    // 若也吃这个守卫，错误页的「下一章」点了就等于只清了错误提示再 return ——
+    // 页面变成一屏灰掉的控件，用户被困在失效章节里（fefab9e 想修的就是这个）。
+    if (this.session === null || (!this.prepared && !force)) {
       return;
     }
     this.loading = true;
@@ -791,7 +846,7 @@ struct AudioPlayPage {
               .margin({ top: 12 })
               .onClick((): void => {
                 this.errorText = '';
-                this.switchChapter(1);
+                this.switchChapter(1, true); // force：错误态下 prepared 恒 false
               })
           }
           .width('100%')

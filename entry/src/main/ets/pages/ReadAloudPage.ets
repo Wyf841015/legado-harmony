@@ -231,13 +231,30 @@ export struct ReadAloudPage {
       this.boot();
       return;
     }
-    // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）
+    // 目录点章 → back 回来时，从 AppStorage 取待切章节（避免多层路由栈）。
+    // **先取后删**：不管本次能不能消费都清掉，否则键会残留到之后某次
+    // onPageShow 被当成本次用户意图执行（莫名跳章）。
     const pending: number | undefined = AppStorage.get<number>('playerPendingChapterIndex');
     const pendingBook: string | undefined = AppStorage.get<string>('playerPendingBookUrl');
-    if (pending !== undefined && pending >= 0 && pendingBook === this.bookUrl && this.session !== null) {
+    const pendingTarget: string | undefined = AppStorage.get<string>('playerPendingTarget');
+    const pendingTs: number | undefined = AppStorage.get<number>('playerPendingTs');
+    if (pending !== undefined || pendingBook !== undefined) {
       AppStorage.delete('playerPendingChapterIndex');
       AppStorage.delete('playerPendingBookUrl');
-      this.switchToChapterIndex(pending);
+      AppStorage.delete('playerPendingTarget');
+      AppStorage.delete('playerPendingTs');
+    }
+    if (pending !== undefined && pending >= 0 && pendingBook === this.bookUrl
+      && (pendingTarget === undefined || pendingTarget === 'pages/ReadAloudPage')
+      && (pendingTs === undefined || Date.now() - pendingTs < 60000)) {
+      if (this.session !== null) {
+        this.switchToChapterIndex(pending);
+      } else {
+        // 会话还没起来（首屏 boot 中 / 刚被互斥释放）→ 让 boot 直接从这一章开始，
+        // 否则这次点击就白点了
+        this.startChapter = pending;
+        this.currentChapterIndex = pending;
+      }
     }
     if (this.loading) {
       return;
@@ -817,10 +834,15 @@ export struct ReadAloudPage {
   private switchToChapterIndex(target: number): void {
     const session: ReadAloudSession | null = this.session;
     if (session === null || target < 0 || target === this.currentChapterIndex) {
+      // 静默 return 让用户以为"点了没反应"，这里至少留一句反馈
+      if (session === null) {
+        ToastHelper.short('朗读会话尚未就绪，请稍后重试');
+      }
       return;
     }
     const engine: TtsEngineConfig | null = this.currentEngine();
     if (engine === null) {
+      ToastHelper.short('未选择朗读引擎，请先在设置里选一个');
       return;
     }
     session.stop();

@@ -98,6 +98,18 @@ export class AudioSessionHolder {
 export class AudioSession {
   private player: media.AVPlayer | null = null;
   private generation: number = 0;
+  /**
+   * 切章意图序号。
+   *
+   * switchToChapter 里「取章节」是 await 的（DB 查询），之后才写 chapterIndex
+   * 并重建播放器。4 个入口都能并发进来（播放页按钮、浮动条、实况窗 next/prev、
+   * 播完自动下一章），连点「下一章」时会有多个 await 同时在飞 ——
+   * 若 DB 返回顺序颠倒，先返回的旧意图会覆盖后点的目标，用户听到的是错的章。
+   * 每个意图领一个号，await 回来比对即可丢弃被超越的。
+   */
+  private switchSeq: number = 0;
+  /** boot 单飞标志：防止并发 boot 各建一个 AVPlayer（后者覆盖前者且不释放） */
+  private booting: boolean = false;
   private observer: AudioSessionObserver | null = null;
   private released: boolean = false;
   private context: common.Context | null = null;
@@ -193,7 +205,13 @@ export class AudioSession {
     if (target < 0 || this.chapterDao === null) {
       return;
     }
+    const seq: number = ++this.switchSeq;
     const next: BookChapter | null = await this.chapterDao.getChapterByIndex(this.bookUrl, target);
+    // 期间已有更晚的切章意图（连点下一章 / 实况窗按键）→ 本次作废，
+    // 否则会把用户最后想听的那一章覆盖掉。
+    if (seq !== this.switchSeq || this.released) {
+      return;
+    }
     if (next === null) {
       return;
     }
@@ -286,6 +304,14 @@ export class AudioSession {
       this.pushLoadedInfo(false, '缺少书籍参数');
       return;
     }
+    // 单飞：boot 里有 6+ 次 await（DB / 书源 / HTTP 解析）。并发进来时
+    // 后一次会把 this.player 覆盖成新实例，前一个既不 release 也不 off，
+    // 白跑一轮网络且泄漏一个 AVPlayer。后来者直接放弃，交给先到的那次。
+    if (this.booting) {
+      console.info(`${TAG} boot 已在进行中，跳过重复调用`);
+      return;
+    }
+    this.booting = true;
     try {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       this.chapterDao = new BookChapterDao(store);
@@ -355,6 +381,10 @@ export class AudioSession {
       this.startPlayback();
     } catch (raw) {
       this.pushLoadedInfo(false, `加载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    } finally {
+      // 必须在所有出口释放单飞标志：boot 内有多处提前 return（章节不存在、
+      // 没有音频地址…），漏了任何一条都会让后续切章/重试永远被跳过。
+      this.booting = false;
     }
   }
 
@@ -498,6 +528,10 @@ export class AudioSession {
         created.release().catch((): void => {});
         return Promise.reject(new Error('stale player'));
       }
+      // 覆盖前先收掉可能残留的旧实例：并发路径下（boot 与切章交错）
+      // 上一路可能已经把 player 建好，直接覆盖会让它既不 release 也不 off，
+      // 泄漏 native AVPlayer（音频解码器）直到进程退出。
+      this.releasePlayerQuiet();
       this.player = created;
       this.bindPlayerEvents(created, gen);
       const src: media.MediaSource = media.createMediaSourceWithUrl(this.mediaUrl, headers);
@@ -676,6 +710,16 @@ export class AudioSession {
 
   private releasePlayer(): void {
     this.generation++;
+    this.releasePlayerQuiet();
+  }
+
+  /**
+   * 释放当前 player，但**不推进 generation**。
+   *
+   * 给 startPlayback 在覆盖 this.player 之前清场用：那里刚拿到自己的 gen，
+   * 若调 releasePlayer 会把 gen 自增，导致这次 startPlayback 立刻变成过期的一路。
+   */
+  private releasePlayerQuiet(): void {
     const p: media.AVPlayer | null = this.player;
     this.player = null;
     if (p === null) {
