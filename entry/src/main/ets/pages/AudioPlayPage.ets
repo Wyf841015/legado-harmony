@@ -154,9 +154,11 @@ struct AudioPlayPage {
         source = null;
       }
       this.requestHeaders = this.buildHeaders(source, url);
+      console.info(`[AudioPlay] boot url=${url} source=${source === null ? 'null' : source.getKey()} headers=${this.requestHeaders.size}`);
 
       // 章节 url 本身就是媒体文件：直接播（最快路径）
       if (looksLikeMediaUrl(url)) {
+        console.info('[AudioPlay] 快速路径：媒体直链');
         this.mediaUrl = url;
         this.startPlayback();
         return;
@@ -164,6 +166,7 @@ struct AudioPlayPage {
       // 播放页：抓 HTML（带书源 header/cookie），先按书源 ruleContent.content 解析播放地址
       // （对齐 legado AudioPlay.loadPlayUrl：音频的「正文」就是播放链接），取不到再降级通用抽取。
       const page: StrResponse = await this.fetchChapterPage(url);
+      console.info(`[AudioPlay] 播放页抓取 ok=${page.ok} bodyLen=${page.body.length} code=${page.code}`);
       if (!page.ok || page.body.length === 0) {
         this.errorText = '播放页请求失败，可用浏览器打开试试';
         return;
@@ -172,16 +175,19 @@ struct AudioPlayPage {
       if (source !== null && source.ruleContent.content.trim().length > 0) {
         const resolved: AudioResolveResult = resolveFromHtml(page.body, url, source, chapter, book);
         playUrl = resolved.playUrl;
+        console.info(`[AudioPlay] 正文规则解析 playUrlLen=${playUrl.length} lyricLen=${resolved.lyric.length}`);
       }
       if (playUrl.length === 0) {
         // 降级：通用 HTML 媒体地址抽取（无书源规则 / 规则失效时）
         const list: MediaCandidate[] = extractMediaCandidates(page.body, url);
         playUrl = list.length > 0 ? list[0].url : '';
+        console.info(`[AudioPlay] 通用抽取候选=${list.length} playUrlLen=${playUrl.length}`);
       }
       if (playUrl.length === 0) {
         this.errorText = '这一章是播放页，且没找到音频地址（可用浏览器打开试试）';
         return;
       }
+      console.info(`[AudioPlay] 起播 playUrl=${playUrl.substring(0, 160)}`);
       this.mediaUrl = playUrl;
       this.startPlayback();
     } catch (raw) {
@@ -232,6 +238,7 @@ struct AudioPlayPage {
     this.requestHeaders.forEach((value: string, key: string): void => {
       headers[key] = value;
     });
+    console.info(`[AudioPlay] startPlayback gen=${gen} url=${this.mediaUrl.substring(0, 140)} headers=${Object.keys(headers).join(',')}`);
     media.createAVPlayer().then((created: media.AVPlayer): Promise<void> => {
       // 迟到的回调（已切章/已离页）直接释放，不写 this.player
       if (gen !== this.playerGeneration) {
@@ -257,18 +264,21 @@ struct AudioPlayPage {
         return;
       }
       this.prepared = true;
+      console.info(`[AudioPlay] prepared gen=${gen}`);
       const p: media.AVPlayer | null = this.player;
       if (p !== null) {
         this.applySpeed(p);
         this.restorePosition();
         p.play();
         this.playing = true;
+        console.info(`[AudioPlay] play() 已调用 gen=${gen}`);
       }
     }).catch((raw: ESObject): void => {
       const msg: string = `${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
       if (msg.indexOf('stale player') >= 0 || msg.indexOf('no player') >= 0) {
         return; // 切章/离页导致的正常取消，不报错误
       }
+      console.error(`[AudioPlay] 播放失败 gen=${gen}: ${msg}`);
       this.errorText = `播放失败：${msg}`;
     });
   }
@@ -279,8 +289,10 @@ struct AudioPlayPage {
         return; // 旧 player 的事件丢弃
       }
       if (state !== 'completed') {
+        console.info(`[AudioPlay] stateChange gen=${gen} state=${state}`);
         return;
       }
+      console.info(`[AudioPlay] completed gen=${gen} → 下一章`);
       this.playing = false;
       // 播完自动切下一章（对齐上游 STATE_ENDED → AudioPlay.next()）
       this.persistPosition(true);
@@ -304,6 +316,7 @@ struct AudioPlayPage {
       if (gen !== this.playerGeneration) {
         return;
       }
+      console.error(`[AudioPlay] player error gen=${gen}: ${err instanceof Error ? (err as Error).message : `${err}`}`);
       this.errorText = `播放器错误：${err instanceof Error ? (err as Error).message : `${err}`}`;
       this.playing = false;
     });

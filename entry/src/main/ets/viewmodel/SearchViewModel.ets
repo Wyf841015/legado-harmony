@@ -1618,7 +1618,11 @@ export class SearchViewModel {
     }
     const items: ESObject[] = rule.getElements(listRule);
     const bookType: number = bookTypeOfSourceType(source.bookSourceType);
-    for (let i = 0; i < items.length; i++) {
+    // 单源 item 上限：病态源可能返回上千条目，每条目要同步求值多条 @js 规则，
+    // 几千次 @js 求值 + 异常构造会占满主线程（真机 THREAD_BLOCK_6S 被杀）。
+    // 搜索结果本来就有全局上限，超过 300 条对用户也无意义。
+    const itemLimit: number = items.length > 300 ? 300 : items.length;
+    for (let i = 0; i < itemLimit; i++) {
       const item: ESObject = items[i];
       // 剥 HTML：有些书源的 name 规则取的是 innerHTML（`tag.a` 而非 `tag.a@text`），
       // 书名会带成 `<em class="keyword">斗罗</em>大陆`（5Sing 等源真机实测）。

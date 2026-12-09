@@ -39,6 +39,33 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
    */
   private replayCache: JsAsyncCache | null = null;
 
+  /**
+   * 求值失败日志去重（脚本摘要 → 次数）。
+   *
+   * 全量搜索时一个病态源会给每个 item 跑同一条失败 @js 规则，
+   * 几百次同步 console.warn 落盘 + 异常对象构造会占满主线程（真机 THREAD_BLOCK_6S）。
+   * 同一脚本只打第一条 + 每 50 条汇总一次，避免日志风暴；
+   * 求值本身照常返回空串，不影响语义。定期清空防无限增长。
+   */
+  private failedScriptCounts: Map<string, number> = new Map<string, number>();
+
+  /**
+   * 记一次求值失败，返回是否该打日志。
+   *
+   * 全量搜索时一个病态源会给每个 item 跑同一条失败 @js 规则：
+   * 每次同步 console.warn 落盘 + 异常对象构造会占满主线程（真机 THREAD_BLOCK_6S）。
+   * 同一脚本只打第一条 + 每 50 条汇总一次，求值本身照常返回空串，不影响语义。
+   */
+  private shouldLogFailure(script: string): boolean {
+    const key: string = script.length > 200 ? script.substring(0, 200) : script;
+    const n: number = (this.failedScriptCounts.get(key) ?? 0) + 1;
+    this.failedScriptCounts.set(key, n);
+    if (this.failedScriptCounts.size > 256) {
+      this.failedScriptCounts.clear();
+    }
+    return n === 1 || n % 50 === 0;
+  }
+
   /** 设置重放缓存（AnalyzeRule 的重放驱动调用） */
   setReplayCache(cache: JsAsyncCache | null): void {
     this.replayCache = cache;
@@ -76,7 +103,9 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
       if (this.throwOnError) {
         throw new Error(`@js 求值失败：${err.message}`);
       }
-      console.warn(`[@js] 求值失败（返回空串）：${err.message} ｜ 脚本：${clip(script)}`);
+      if (this.shouldLogFailure(script)) {
+        console.warn(`[@js] 求值失败（返回空串）：${err.message} ｜ 脚本：${clip(script)}`);
+      }
       return '';
     }
   }
@@ -105,7 +134,9 @@ export class SyncJsEvaluator implements JsEvaluator, JsBridgeLike {
       if (this.throwOnError) {
         throw new Error(`@js 求值失败：${err.message}`);
       }
-      console.warn(`[@js] 结构化求值失败（返回空串）：${err.message} ｜ 脚本：${clip(script)}`);
+      if (this.shouldLogFailure(script)) {
+        console.warn(`[@js] 结构化求值失败（返回空串）：${err.message} ｜ 脚本：${clip(script)}`);
+      }
       return '';
     }
   }
