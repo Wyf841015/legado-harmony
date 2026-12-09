@@ -686,6 +686,18 @@ struct AudioPlayPage {
                   });
                 })
             }
+            // 出错时给「下一章」出口：当前章失效时切到下一章常能恢复播放，
+            // 否则错误分支吞掉 controls 后用户被困在这一章（对齐上游 AudioPlay.next）。
+            Button('下一章')
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .height(40)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .margin({ top: 12 })
+              .stateStyles({ pressed: { opacity: 0.6 } })
+              .onClick((): void => {
+                this.errorText = '';
+                this.switchChapter(1);
+              })
           }
           .width('100%')
           .layoutWeight(1)
