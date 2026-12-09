@@ -26,6 +26,8 @@ import { AudioResolveResult, resolveFromHtml } from '../net/AudioUrlResolver';
 import { DEFAULT_SOURCE_UA } from '../rule/engine/SourceContext';
 import { CookieStore } from '../net/CookieStore';
 import { positionOf, savePosition } from '../viewmodel/VideoPlaybackPrefs';
+import { AppPrefs } from '../utils/AppPrefs';
+import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from './MediaSessionBridge';
 
 const TAG: string = '[AudioSession]';
 
@@ -84,6 +86,10 @@ export class AudioSession {
   private observer: AudioSessionObserver | null = null;
   private released: boolean = false;
   private context: common.Context | null = null;
+  /** 实况窗（AVSession + 长时任务），与朗读页同一套 */
+  private mediaSession: MediaSessionBridge = new MediaSessionBridge();
+  private lastMediaChapter: string = '';
+  private lastMediaBook: string = '';
 
   private bookUrl: string = '';
   private chapterIndex: number = 0;
@@ -179,6 +185,10 @@ export class AudioSession {
     this.releasePlayer();
     this.chapterIndex = target;
     this.chapterTitle = next.title;
+    // 切章立即落盘当前章（persistPosition 在 seconds=0 时会跳过）
+    if (this.context !== null) {
+      AppPrefs.setNumber(this.context, 'audioLastChapter_' + this.bookUrl, target).catch((): void => {});
+    }
     this.mediaUrl = '';
     this.seconds = 0;
     this.duration = 0;
@@ -379,6 +389,75 @@ export class AudioSession {
     }
   }
 
+  /** 实况窗：播控回调全部指向全局会话（页面销毁后仍有效） */
+  private async setupMediaSession(): Promise<void> {
+    if (this.mediaSession.isActive() || this.context === null) {
+      return;
+    }
+    const hooks: MediaSessionHooks = new MediaSessionHooks();
+    hooks.onPlay = (): void => {
+      const s: AudioSession | null = AudioSessionHolder.get();
+      if (s !== null && !s.isPlaying()) {
+        s.toggle();
+      }
+    };
+    hooks.onPause = (): void => {
+      const s: AudioSession | null = AudioSessionHolder.get();
+      if (s !== null && s.isPlaying()) {
+        s.toggle();
+      }
+    };
+    hooks.onStop = (): void => {
+      AudioSessionHolder.release();
+    };
+    hooks.onNext = (): void => {
+      const s: AudioSession | null = AudioSessionHolder.get();
+      if (s !== null) {
+        s.switchChapter(1).catch((): void => {});
+      }
+    };
+    hooks.onPrevious = (): void => {
+      const s: AudioSession | null = AudioSessionHolder.get();
+      if (s !== null) {
+        s.switchChapter(-1).catch((): void => {});
+      }
+    };
+    hooks.onFastForward = (seconds: number): void => {
+      const s: AudioSession | null = AudioSessionHolder.get();
+      if (s !== null) {
+        s.skipBy(seconds > 0 ? seconds : 15);
+      }
+    };
+    hooks.onRewind = (seconds: number): void => {
+      const s: AudioSession | null = AudioSessionHolder.get();
+      if (s !== null) {
+        s.skipBy(-(seconds > 0 ? seconds : 15));
+      }
+    };
+    const ok: boolean = await this.mediaSession.start(this.context as common.UIAbilityContext, hooks,
+      'legado-audio-play');
+    if (!ok) {
+      console.warn(`${TAG} 实况窗建立失败: ${this.mediaSession.lastError()}`);
+    }
+  }
+
+  /** 推元数据/播放态到实况窗（章名或状态变化才推，避免刷屏） */
+  private async syncMedia(): Promise<void> {
+    if (!this.mediaSession.isActive()) {
+      return;
+    }
+    const book: string = this.loadedBookName.length > 0 ? this.loadedBookName : this.bookUrl;
+    if (this.chapterTitle.length > 0 &&
+      (this.chapterTitle !== this.lastMediaChapter || book !== this.lastMediaBook)) {
+      this.lastMediaChapter = this.chapterTitle;
+      this.lastMediaBook = book;
+      await this.mediaSession.setMetadata(this.bookUrl, book, this.chapterTitle, null,
+        Math.floor(this.duration * 1000));
+    }
+    const state: MediaPlaybackState = this._playing ? MediaPlaybackState.PLAYING : MediaPlaybackState.PAUSED;
+    await this.mediaSession.setState(state, Math.floor(this.seconds * 1000), this.speed);
+  }
+
   private startPlayback(): void {
     const gen: number = ++this.generation;
     const headers: Record<string, string> = {};
@@ -458,6 +537,12 @@ export class AudioSession {
       if (state === 'playing') {
         try { p.setSpeed(this.speed); } catch (e) { /* ignore */ }
         try { p.setVolume(this.volume); } catch (e) { /* ignore */ }
+        this.setupMediaSession();
+        this.syncMedia();
+      }
+      if (state === 'paused') {
+        this.persistPosition(true); // 暂停也存进度
+        this.syncMedia();
       }
       if (state === 'completed') {
         this._playing = false;
@@ -550,10 +635,15 @@ export class AudioSession {
     this.lastSaveAt = now;
     this.lastSavedSecond = second;
     const ctx: common.Context | null = this.context;
-    if (ctx === null) {
-      return;
+    if (ctx !== null) {
+      savePosition(ctx, this.bookUrl, this.chapterIndex, this.seconds).catch((): void => {});
     }
-    savePosition(ctx, this.bookUrl, this.chapterIndex, this.seconds).catch((): void => {});
+    // 记住"这本书最后听到第几章"——下次进播放页从这章续，而不是第一章。
+    // 用 AppPrefs（落盘）而非 AppStorage（进程重启即丢）。
+    if (ctx !== null) {
+      AppPrefs.setNumber(ctx, 'audioLastChapter_' + this.bookUrl, this.chapterIndex).catch((): void => {});
+    }
+    this.syncMedia();
   }
 
   private releasePlayer(): void {
@@ -577,7 +667,10 @@ export class AudioSession {
   /** 用户点停止：彻底释放 */
   release(): void {
     this.released = true;
+    // 存最后一笔进度（退出/停止都要留痕）
+    this.persistPosition(true);
     this.releasePlayer();
     this.observer = null;
+    this.mediaSession.destroy().catch((): void => {});
   }
 }

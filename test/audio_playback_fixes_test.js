@@ -77,6 +77,18 @@ ok('目录点章用 back 而非 push（消除多层栈）', toc.includes('router
   toc.includes("AppStorage.setOrCreate<number>('playerPendingChapterIndex'"));
 ok('音频页 onPageShow 消费待切章', page.includes('onPageShow(): void') &&
   page.includes("AppStorage.get<number>('playerPendingChapterIndex')"));
+ok('音频接入实况窗(MediaSession)', session.includes('setupMediaSession') &&
+  session.includes('new MediaSessionHooks()'));
+ok('实况窗播控指向全局会话', session.includes('AudioSessionHolder.get()') &&
+  session.includes('hooks.onNext'));
+ok('后台保活（MediaSessionBridge.start 含长时任务）',
+  fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/playback/MediaSessionBridge.ets'), 'utf8')
+    .includes('startBackgroundRunning'));
+ok('退出不销毁会话（onBackPress 返回 true）', page.includes('return true;') &&
+  page.includes('onBackPress(): boolean'));
+ok('记住最后章节续播（AppPrefs 落盘）',
+  session.includes("'audioLastChapter_'") && page.includes('getNumber(ctx') &&
+  page.includes('hasChapterParam'));
 ok('朗读页 onPageShow 消费待切章', aloud.includes('switchToChapterIndex(pending)') &&
   aloud.includes("AppStorage.get<number>('playerPendingChapterIndex')"));
 

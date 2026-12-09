@@ -12,6 +12,7 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { formatClock } from '../viewmodel/VideoPlaybackPrefs';
+import { AppPrefs } from '../utils/AppPrefs';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
@@ -82,6 +83,8 @@ struct AudioPlayPage {
   private sleepTimer: number = -1;
   private session: AudioSession | null = null;
   private observer: AudioSessionObserver | null = null;
+  /** 路由是否明确传了章节索引（没传 = 从书架进，要续听上次章节） */
+  private hasChapterParam: boolean = false;
 
   aboutToAppear(): void {
     const params: ESObject = router.getParams();
@@ -90,7 +93,8 @@ struct AudioPlayPage {
     this.bookUrl = paramText(record, 'bookUrl');
     this.chapterTitle = paramText(record, 'chapterTitle');
     const idxText: string = paramText(record, 'chapterIndex');
-    this.chapterIndex = idxText.length > 0 ? Number(idxText) : 0;
+    this.hasChapterParam = idxText.length > 0;
+    this.chapterIndex = this.hasChapterParam ? Number(idxText) : 0;
     // 写入浮动条需要的元数据（浮层拿不到页面态，走 AppStorage）
     AppStorage.setOrCreate<string>('audioFloatBookUrl', this.bookUrl);
     AudioFloatOverlay.setSuppressed(true); // 播放页自己有完整控制，不叠浮层
@@ -126,7 +130,12 @@ struct AudioPlayPage {
   }
 
   onBackPress(): boolean {
-    return false; // 音频继续，收起播放页
+    // 返回 true = 拦截系统默认返回（不销毁页面/会话），音频继续后台播放，
+    // 由浮动条/实况窗控制。false 会让系统继续销毁 → 声音断。
+    if (Number(router.getLength()) > 1) {
+      router.back();
+    }
+    return true;
   }
 
   private createSession(): void {
@@ -198,6 +207,17 @@ struct AudioPlayPage {
       this.errorText = `加载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
       this.loading = false;
     });
+    // 没明确传章节（从书架进）→ 读上次听到的章节续播
+    if (!this.hasChapterParam) {
+      const ctx: common.Context = getContext(this) as common.Context;
+      AppPrefs.getNumber(ctx, 'audioLastChapter_' + this.bookUrl, 0).then((last: number): void => {
+        if (last > 0 && this.session !== null && this.session.getChapterIndex() === 0) {
+          console.info(`[AudioPlay] 续听上次章节 ${last}`);
+          this.loading = true;
+          this.session.switchToChapter(last).catch((): void => {});
+        }
+      }).catch((): void => {});
+    }
   }
 
   private togglePlay(): void {
