@@ -125,6 +125,9 @@ async function main() {
     cache_all: 'cacheWholeBook',
     /* 2026-12-08：「分享」接入 HarmonyOS 官方 Share Kit（systemShare 面板） */
     share: 'shareChapter',
+    /* 2026-12-09：sourceCustom 由 setHidden('sourceCustom', ...) + hasCustomButton
+       驱动（菜单项只在书源声明 customButton 时出现），此前缺证据项 */
+    sourceCustom: "setHidden('sourceCustom'",
   };
   let lying = '';
   let checked = 0;
