@@ -509,9 +509,20 @@ struct SearchPage {
       if (all.length <= this.syncedResultCount) {
         return;
       }
-      const added: SearchResultCell[] = all.slice(this.syncedResultCount);
+      // 增量追加也必须过一遍过滤：以前直接 slice 就 append，开着
+      // 「仅文本 / 精确搜索」时新到的书会无视过滤出现在列表里。
+      // 排序仍留到收尾的 syncResults()（增量里做全量排序会卡主线程）。
+      const added: SearchResultCell[] = [];
+      for (let i = this.syncedResultCount; i < all.length; i++) {
+        if (this.vm.passesFilter(all[i])) {
+          added.push(all[i]);
+        }
+      }
+      // 游标是「已消费的原始结果数」，与 syncResults 里 vm.results.length 同语义
       this.syncedResultCount = all.length;
-      this.resultSource.appendCells(added);
+      if (added.length > 0) {
+        this.resultSource.appendCells(added);
+      }
     }, INCREMENTAL_FRAME_MS);
   }
 

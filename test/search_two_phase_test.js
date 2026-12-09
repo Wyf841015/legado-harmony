@@ -76,5 +76,18 @@ ok('resume 阶段 2 也用折半并发',
 ok('cancel 清空 pendingJsSources',
   /this\.pendingJsSources = \[\];\s*\n\s*this\.cancelRequested = true/.test(src));
 
+// ── 2026-12-09 审查修复：结算代际 + 增量追加过滤 ──
+ok('settle 带 runId 并在入口做代际校验',
+  /private settle\(row: SearchSourceRow, elapsed: number, runId: number\): void \{[\s\S]{0,400}?if \(runId !== this\.runId\) \{\s*return;/.test(src));
+ok('解析 await 之后补代际校验（防旧结果混进新轮）',
+  /if \(this\.isStale\(runId\)\) \{\s*return;\s*\}\s*if \(this\.cancelRequested\)/.test(src));
+ok('过滤条件抽成 passesFilter 单条判定',
+  /passesFilter\(cell: SearchResultCell\): boolean \{/.test(src));
+ok('filteredResults 复用 passesFilter', /if \(!this\.passesFilter\(cell\)\)/.test(src));
+const pageSrc = require('fs').readFileSync(ETS + 'pages/SearchPage.ets', 'utf8');
+ok('增量追加也走过滤（不再无视「仅文本/精确搜索」）',
+  /for \(let i = this\.syncedResultCount; i < all\.length; i\+\+\) \{[\s\S]{0,200}?this\.vm\.passesFilter\(all\[i\]\)/.test(pageSrc));
+ok('增量追加空批次不发通知', /if \(added\.length > 0\) \{[\s\S]{0,120}?appendCells/.test(pageSrc));
+
 console.log(`\n═════ ${pass} 通过 / ${fail} 失败 ═════`);
 process.exit(fail === 0 ? 0 : 1);

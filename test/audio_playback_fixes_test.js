@@ -137,6 +137,22 @@ ok('切章意图序号（防并发覆盖）',
 ok('boot 单飞 + 全出口释放',
   session.includes('if (this.booting) {') && session.includes('this.booting = false;') &&
   session.includes('} finally {'));
+ok('用户意图与引擎状态分离（wantPlay）',
+  session.includes('private wantPlay: boolean = true;') &&
+  /this\.wantPlay = false;[\s\S]{0,200}?this\.notifyState\('paused'\)/.test(session));
+ok('toggle 按 player.state 分流（idle 不硬调 play）',
+  session.includes("const state: string = p.state;") &&
+  session.includes("if (state === 'prepared' || state === 'paused' || state === 'completed')"));
+ok('play/pause 异步捕获并回滚状态',
+  session.includes('private async doPlay(p: media.AVPlayer)') &&
+  session.includes('private async doPause(p: media.AVPlayer)') &&
+  /catch \(e\) \{[\s\S]{0,200}?this\._playing = false;/.test(session));
+ok('prepared 分支按意图决定是否自动播',
+  /if \(this\.wantPlay\) \{\s*void this\.doPlay\(p\);/.test(session));
+ok('skipBy 有 duration 守卫（避免 seek(0) 打回开头）',
+  /if \(this\.duration <= 0\) \{[\s\S]{0,120}?return;/.test(session));
+ok('seek 失败回滚进度',
+  /catch \(e\) \{[\s\S]{0,200}?this\.seconds = prev;/.test(session));
 ok('startPlayback 覆盖前释放旧 player',
   session.includes('this.releasePlayerQuiet();') &&
   session.includes('private releasePlayerQuiet(): void'));

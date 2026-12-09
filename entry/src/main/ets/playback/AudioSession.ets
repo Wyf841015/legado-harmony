@@ -130,6 +130,15 @@ export class AudioSession {
   private lastSaveAt: number = 0;
 
   private _playing: boolean = false;
+  /**
+   * 用户是否希望播放（意图），与 `_playing`（引擎实际状态）**分开**。
+   *
+   * 原来只用一个 `_playing` 同时承担两种语义，导致：起播前（player 还是
+   * idle/initialized）按播放 → play() 被引擎 reject，`_playing` 却被乐观置 true，
+   * 等 stateChange('prepared') 到来时「!this._playing」不成立 → 再也不自动播。
+   * 用户看到图标从播放切成暂停，但一点声音都没有。
+   */
+  private wantPlay: boolean = true;
   prepared: boolean = false;
   seconds: number = 0;
   duration: number = 0;
@@ -174,25 +183,66 @@ export class AudioSession {
   }
 
   /** 浮层/外部触发的播放暂停 */
-  toggle(): Promise<void> {
+  async toggle(): Promise<void> {
     const p: media.AVPlayer | null = this.player;
-    if (p === null) {
-      return Promise.resolve();
-    }
-    try {
-      if (this._playing) {
-        p.pause();
-        this._playing = false;
+    if (this._playing) {
+      this.wantPlay = false;
+      if (p === null) {
         this.notifyState('paused');
-      } else {
-        p.play();
-        this._playing = true;
-        this.notifyState('playing');
+        return;
       }
-    } catch (e) {
-      console.error(`${TAG} toggle 失败: ${e}`);
+      await this.doPause(p);
+      return;
     }
-    return Promise.resolve();
+    this.wantPlay = true;
+    if (p === null) {
+      // 还在 boot 中（player 未建）→ 只记意图，prepared 后会自动播
+      this.notifyState('paused');
+      return;
+    }
+    const state: string = p.state;
+    if (state === 'prepared' || state === 'paused' || state === 'completed') {
+      await this.doPlay(p);
+      return;
+    }
+    // idle / initialized：引擎还没准备好，此时 play() 必被 reject（5400102）。
+    // 只记意图交给 stateChange('prepared') 那一支，别乐观翻 _playing。
+    console.info(`${TAG} toggle: player 状态=${state}，播放意图已记下`);
+    this.notifyState('paused');
+  }
+
+  /**
+   * 播（异步接口必须 await + catch）。
+   *
+   * AVPlayer 的 play/pause/seek/setSpeed 在 API 26 都是返回 Promise 的，
+   * 状态非法时以 **reject** 失败 —— 同步 try/catch 接不住，只会变成
+   * unhandled rejection，日志里看不出是哪一行。
+   */
+  private async doPlay(p: media.AVPlayer): Promise<void> {
+    try {
+      await p.play();
+      this._playing = true;
+      this.wantPlay = true;
+      this.notifyState('playing');
+    } catch (e) {
+      this._playing = false;
+      console.warn(`${TAG} play 失败: ${e}`);
+      this.notifyState('paused');
+    }
+  }
+
+  private async doPause(p: media.AVPlayer): Promise<void> {
+    try {
+      await p.pause();
+      this._playing = false;
+      this.persistPosition(true);
+      this.notifyState('paused');
+    } catch (e) {
+      // 暂停失败时引擎其实还在播 → 把真实状态读回来，别让 UI 与声音脱节
+      this._playing = p.state === 'playing';
+      console.warn(`${TAG} pause 失败: ${e}`);
+      this.notifyState(this._playing ? 'playing' : 'paused');
+    }
   }
 
   /** 浮层/外部触发的切章（相对） */
@@ -238,13 +288,25 @@ export class AudioSession {
     if (p === null) {
       return;
     }
+    // duration 还是 0（尚未 prepared / 流式源没给时长）时不能 seek：
+    // Math.min(0, x) 会得到 0，等于把进度打回开头。
+    if (this.duration <= 0) {
+      console.info(`${TAG} skipBy 跳过：duration 未知`);
+      return;
+    }
     const target: number = Math.max(0, Math.min(this.duration, this.seconds + delta));
+    const prev: number = this.seconds;
+    this.seconds = target;
+    this.notifyTime(target);
+    // 注：ArkTS 里 AVPlayer.seek/setSpeed/setVolume 是**同步 void**
+    // （只有 play/pause 返回 Promise），所以这里用 try/catch 而不是 .catch。
     try {
       p.seek(Math.floor(target * 1000));
-      this.seconds = target;
-      this.notifyTime(target);
     } catch (e) {
-      console.warn(`${TAG} skipBy 失败: ${e}`);
+      // seek 失败：把进度回滚，否则进度条会停在没生效的位置然后被 timeUpdate 拽回去
+      this.seconds = prev;
+      this.notifyTime(prev);
+      console.warn(`${TAG} skipBy seek 失败: ${e}`);
     }
   }
 
@@ -253,10 +315,12 @@ export class AudioSession {
     if (p === null) {
       return;
     }
+    const prev: number = this.seconds;
+    this.seconds = seconds;
     try {
       p.seek(Math.max(Math.floor(seconds * 1000), 0));
-      this.seconds = seconds;
     } catch (e) {
+      this.seconds = prev;
       console.warn(`${TAG} seekTo 失败: ${e}`);
     }
   }
@@ -592,13 +656,25 @@ export class AudioSession {
         this.duration = p.duration / 1000;
         this.notifyDuration(this.duration);
         this.restorePosition();
-        p.play();
-        this._playing = true;
-        this.notifyState('playing');
+        // 只有用户仍希望播放才自动起播：起播前按过暂停（wantPlay=false）时
+        // 不该又自己响起来。
+        if (this.wantPlay) {
+          void this.doPlay(p);
+        } else {
+          this.notifyState('paused');
+        }
       }
       if (state === 'playing') {
-        try { p.setSpeed(this.speed); } catch (e) { /* ignore */ }
-        try { p.setVolume(this.volume); } catch (e) { /* ignore */ }
+        try {
+          p.setSpeed(this.speed);
+        } catch (e) {
+          console.warn(`${TAG} 播放态 setSpeed 失败: ${e}`);
+        }
+        try {
+          p.setVolume(this.volume);
+        } catch (e) {
+          console.warn(`${TAG} 播放态 setVolume 失败: ${e}`);
+        }
         this.setupMediaSession();
         this.syncMedia();
       }
@@ -739,6 +815,7 @@ export class AudioSession {
   /** 用户点停止：彻底释放 */
   release(): void {
     this.released = true;
+    this.wantPlay = false;
     // 存最后一笔进度（退出/停止都要留痕）
     this.persistPosition(true);
     this.releasePlayer();
@@ -754,6 +831,7 @@ export class AudioSession {
    */
   async releaseAsync(): Promise<void> {
     this.released = true;
+    this.wantPlay = false;
     this.persistPosition(true);
     this.releasePlayer();
     this.observer = null;

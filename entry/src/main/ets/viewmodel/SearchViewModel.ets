@@ -1796,15 +1796,33 @@ export class SearchViewModel {
    * 只对返回的副本排序，不动 this.results —— 后者被 cellIndex（归并去重）按下标
    * 引用，重排会让后续 `results[existing]` 指错行。
    */
+  /**
+   * 单条结果是否通过当前过滤（类型 + 精确搜索）。
+   *
+   * 全量刷新走 filteredResults()，搜索中的增量追加也**必须**用这一套判断 ——
+   * 增量以前直接从 results 里切片追加，完全不过滤，于是开着「仅文本」时
+   * 新到的书照样出现在列表里。
+   */
+  passesFilter(cell: SearchResultCell): boolean {
+    if (this.typeFilter > 0 && cell.bookType !== this.typeFilter) {
+      return false;
+    }
+    const key: string = this.keyword.trim();
+    if (this.precisionSearch && key.length > 0
+      && cell.name.trim().toLowerCase() !== key.toLowerCase()) {
+      return false;
+    }
+    return true;
+  }
+
   filteredResults(): SearchResultCell[] {
     const key: string = this.keyword.trim();
     const scored: ScoredResultCell[] = [];
     for (let i = 0; i < this.results.length; i++) {
       const cell: SearchResultCell = this.results[i];
-      if (this.typeFilter > 0 && cell.bookType !== this.typeFilter) {
-        continue;
-      }
-      if (this.precisionSearch && key.length > 0 && cell.name.trim().toLowerCase() !== key.toLowerCase()) {
+      // 条件抽到 passesFilter()：增量追加那条路径也要用同一套判断，
+      // 否则搜索进行中新到的书会绕过「仅文本 / 精确搜索」直接上屏。
+      if (!this.passesFilter(cell)) {
         continue;
       }
       const item = new ScoredResultCell();
