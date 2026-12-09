@@ -41,8 +41,11 @@ console.log('\n== 5. 等 initialized 再 prepare（修 idle 状态 prepare 崩�
 ok('有 prepareAndPlay 方法', src.includes('private prepareAndPlay('));
 ok('idle 状态不 prepare，等 stateChange',
   src.includes("state === 'idle'") && src.includes('等 initialized'));
-ok('stateChange(initialized) 触发 prepareAndPlay',
-  /state === 'initialized' && !this\.prepared[\s\S]{0,80}prepareAndPlay\(p, gen\)/.test(src));
+ok('stateChange(prepared) 里调 play（不等 prepare().then）',
+  src.includes("state === 'prepared' && !this.playing") &&
+  src.includes("stateChange(prepared) gen=${gen} → play()"));
+ok('prepare().then 里不调 play',
+  !/prepare\(\)\.then\([\s\S]{0,400}p\.play\(\)/.test(src));
 
 console.log('\n== 6. HLS m3u8 显式 MIME ==');
 ok('m3u8 调 setMimeType(APPLICATION_M3U8)',

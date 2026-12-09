@@ -253,13 +253,11 @@ struct AudioPlayPage {
       if (gen !== this.playerGeneration) {
         return;
       }
-      this.prepared = true;
-      console.info(`[AudioPlay] prepared gen=${gen}`);
-      this.applySpeed(p);
-      this.restorePosition();
-      p.play();
-      this.playing = true;
-      console.info(`[AudioPlay] play() 已调用 gen=${gen}`);
+      console.info(`[AudioPlay] prepare() promise resolved gen=${gen} state=${p.state}`);
+      // ⚠ prepare() 的 Promise resolve 早于状态机真正到 prepared！
+      // 真机实测：then 里 p.state 仍是 initialized，此时 play() 被 SDK 拒绝
+      // "current state is initialized. Play only supports prepared/paused/completed"。
+      // 所以这里不 play，交给 stateChange('prepared') 回调去做（见 bindPlayerEvents）。
     }).catch((raw: ESObject): void => {
       const msg: string = `${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
       console.error(`[AudioPlay] prepare 失败 gen=${gen}: ${msg}`);
@@ -324,6 +322,22 @@ struct AudioPlayPage {
         // 此时才允许 prepare()。避免此前直接 prepare 报 "state is idle"。
         if (state === 'initialized' && !this.prepared) {
           this.prepareAndPlay(p, gen);
+        }
+        // ⚠ prepare() 的 Promise resolve 早于状态真正到 prepared，
+        // 所以 play() 必须等这个 stateChange('prepared') 回调（真机实测
+        // 在 then 里 play 报 "current state is initialized"）。
+        if (state === 'prepared' && !this.playing) {
+          this.prepared = true;
+          console.info(`[AudioPlay] stateChange(prepared) gen=${gen} → play()`);
+          this.restorePosition();
+          p.play();
+          this.playing = true;
+          console.info(`[AudioPlay] play() 已调用 gen=${gen}`);
+        }
+        // setSpeed 只能在 prepared/playing/paused/completed 调；
+        // 在 playing 状态设一次（含初始倍速），避免刚 prepare 完报 5400102。
+        if (state === 'playing') {
+          this.applySpeed(p);
         }
         return;
       }

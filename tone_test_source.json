@@ -1,0 +1,32 @@
+[
+  {
+    "bookSourceName": "音频播放测试(本地 tone)",
+    "bookSourceUrl": "http://192.168.1.10:8088",
+    "bookSourceGroup": "测试",
+    "bookSourceType": 1,
+    "enabled": true,
+    "enabledExplore": false,
+    "customOrder": 999,
+    "searchUrl": "http://192.168.1.10:8088/tone_search.json",
+    "ruleSearch": {
+      "bookList": "$.books",
+      "name": "$.name",
+      "author": "测试",
+      "intro": "10秒测试音频",
+      "coverUrl": "",
+      "bookUrl": "$.url"
+    },
+    "ruleBookInfo": {
+      "name": "$.name",
+      "author": "测试"
+    },
+    "ruleToc": {
+      "chapterList": "$.chapters",
+      "chapterName": "$.name",
+      "chapterUrl": "$.url"
+    },
+    "ruleContent": {
+      "content": "{{$.url}}"
+    }
+  }
+]
