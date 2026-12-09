@@ -1,0 +1,573 @@
+/**
+ * 音频书播放会话（全局持有，脱离页面存活）。
+ *
+ * 为什么需要它：和朗读的 AloudSessionHolder 同理 —— session 原来挂在
+ * AudioPlayPage 字段上，页面 aboutToDisappear 就 release()，退出播放页
+ * 声音立刻断，浮动条/后台播放无从谈起。
+ *
+ * 现在 AVPlayer 活在这个单例里，页面只是观察者：进来 attach 绑回调、
+ * 离开 detach 换成空回调（不 release）。用户点"停止"或浮动条停止才 release。
+ *
+ * 浮动条（AudioFloatBar）从这里的静态 get() 拿会话，调 toggle/switchChapter/skipBy。
+ */
+import media from '@ohos.multimedia.media';
+import { common } from '@kit.AbilityKit';
+import { relationalStore } from '@kit.ArkData';
+import { DbProvider } from '../data/db/DbProvider';
+import { BookChapterDao } from '../data/dao/BookChapterDao';
+import { BookChapter } from '../core/BookChapter';
+import { BookSource } from '../core/BookSource';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { Book } from '../core/Book';
+import { HttpClient, StrResponse } from '../net/HttpClient';
+import { MediaCandidate, extractMediaCandidates, looksLikeMediaUrl } from '../net/MediaUrlExtractor';
+import { AudioResolveResult, resolveFromHtml } from '../net/AudioUrlResolver';
+import { DEFAULT_SOURCE_UA } from '../rule/engine/SourceContext';
+import { CookieStore } from '../net/CookieStore';
+import { positionOf, savePosition } from '../viewmodel/VideoPlaybackPrefs';
+
+const TAG: string = '[AudioSession]';
+
+/** 页面挂上来的观察者回调（页面 @State 靠它更新） */
+export interface AudioSessionObserver {
+  onStateChange(state: string): void;
+  onTimeUpdate(seconds: number): void;
+  onDurationUpdate(seconds: number): void;
+  onError(message: string): void;
+  onLoaded(info: AudioLoadedInfo): void;
+}
+
+/** boot 完成后交给页面的元数据（书名/封面/章节） */
+export interface AudioLoadedInfo {
+  bookName: string;
+  bookAuthor: string;
+  coverUrl: string;
+  chapterTitle: string;
+  hasMedia: boolean;
+  errorText: string;
+}
+
+/** 全局单例持有者 */
+export class AudioSessionHolder {
+  private static current: AudioSession | null = null;
+
+  static get(): AudioSession | null {
+    const s: AudioSession | null = AudioSessionHolder.current;
+    if (s === null) {
+      return null;
+    }
+    if (s.isReleased()) {
+      AudioSessionHolder.current = null;
+      return null;
+    }
+    return s;
+  }
+
+  static set(session: AudioSession | null): void {
+    AudioSessionHolder.current = session;
+  }
+
+  static release(): void {
+    const s: AudioSession | null = AudioSessionHolder.current;
+    AudioSessionHolder.current = null;
+    if (s !== null) {
+      s.release();
+    }
+  }
+}
+
+export class AudioSession {
+  private player: media.AVPlayer | null = null;
+  private generation: number = 0;
+  private observer: AudioSessionObserver | null = null;
+  private released: boolean = false;
+  private context: common.Context | null = null;
+
+  private bookUrl: string = '';
+  private chapterIndex: number = 0;
+  private chapterTitle: string = '';
+  private mediaUrl: string = '';
+  private requestHeaders: Map<string, string> = new Map<string, string>();
+  private chapterDao: BookChapterDao | null = null;
+  private restored: boolean = false;
+  private lastSavedSecond: number = -1;
+  private lastSaveAt: number = 0;
+
+  private _playing: boolean = false;
+  prepared: boolean = false;
+  seconds: number = 0;
+  duration: number = 0;
+  speed: number = 1;
+  volume: number = 1;
+
+  constructor(bookUrl: string, chapterIndex: number, chapterTitle: string, context: common.Context) {
+    this.bookUrl = bookUrl;
+    this.chapterIndex = chapterIndex;
+    this.chapterTitle = chapterTitle;
+    this.context = context;
+  }
+
+  /** 页面进来绑观察者（只绑一个，旧页面 detach 后应为 null） */
+  attach(observer: AudioSessionObserver): void {
+    this.observer = observer;
+  }
+
+  /** 页面离开解绑（不 release，声音继续） */
+  detach(): void {
+    this.observer = null;
+  }
+
+  isReleased(): boolean {
+    return this.released;
+  }
+
+  isPlaying(): boolean {
+    return this._playing;
+  }
+
+  getBookUrl(): string {
+    return this.bookUrl;
+  }
+
+  getChapterTitle(): string {
+    return this.chapterTitle;
+  }
+
+  /** 浮层/外部触发的播放暂停 */
+  toggle(): Promise<void> {
+    const p: media.AVPlayer | null = this.player;
+    if (p === null) {
+      return Promise.resolve();
+    }
+    try {
+      if (this._playing) {
+        p.pause();
+        this._playing = false;
+        this.notifyState('paused');
+      } else {
+        p.play();
+        this._playing = true;
+        this.notifyState('playing');
+      }
+    } catch (e) {
+      console.error(`${TAG} toggle 失败: ${e}`);
+    }
+    return Promise.resolve();
+  }
+
+  /** 浮层/外部触发的切章 */
+  async switchChapter(delta: number): Promise<void> {
+    const target: number = this.chapterIndex + delta;
+    if (target < 0 || this.chapterDao === null) {
+      return;
+    }
+    const next: BookChapter | null = await this.chapterDao.getChapterByIndex(this.bookUrl, target);
+    if (next === null) {
+      return;
+    }
+    this.persistPosition(true);
+    this.releasePlayer();
+    this.chapterIndex = target;
+    this.chapterTitle = next.title;
+    this.mediaUrl = '';
+    this.seconds = 0;
+    this.duration = 0;
+    this.prepared = false;
+    this._playing = false;
+    this.restored = false;
+    await this.boot();
+  }
+
+  /** 浮层/外部触发的 ±秒 */
+  skipBy(delta: number): void {
+    const p: media.AVPlayer | null = this.player;
+    if (p === null) {
+      return;
+    }
+    const target: number = Math.max(0, Math.min(this.duration, this.seconds + delta));
+    try {
+      p.seek(Math.floor(target * 1000));
+      this.seconds = target;
+      this.notifyTime(target);
+    } catch (e) {
+      console.warn(`${TAG} skipBy 失败: ${e}`);
+    }
+  }
+
+  seekTo(seconds: number): void {
+    const p: media.AVPlayer | null = this.player;
+    if (p === null) {
+      return;
+    }
+    try {
+      p.seek(Math.max(Math.floor(seconds * 1000), 0));
+      this.seconds = seconds;
+    } catch (e) {
+      console.warn(`${TAG} seekTo 失败: ${e}`);
+    }
+  }
+
+  setSpeed(speed: number): void {
+    this.speed = speed;
+    const p: media.AVPlayer | null = this.player;
+    if (p !== null) {
+      try {
+        p.setSpeed(speed);
+      } catch (e) {
+        console.warn(`${TAG} setSpeed 失败: ${e}`);
+      }
+    }
+  }
+
+  setVolume(volume: number): void {
+    this.volume = volume;
+    const p: media.AVPlayer | null = this.player;
+    if (p !== null) {
+      try {
+        p.setVolume(volume);
+      } catch (e) {
+        console.warn(`${TAG} setVolume 失败: ${e}`);
+      }
+    }
+  }
+
+  /** 页面进来：若已有会话在播，绑观察者并把当前状态推给页面；否则 boot */
+  async start(observer: AudioSessionObserver): Promise<void> {
+    this.attach(observer);
+    if (this.player === null && this.mediaUrl.length === 0) {
+      await this.boot();
+    } else {
+      // 已有会话：把当前状态推给新页面
+      this.notifyState(this._playing ? 'playing' : 'paused');
+      this.notifyTime(this.seconds);
+      this.notifyDuration(this.duration);
+      this.pushLoadedInfo(true);
+    }
+  }
+
+  async boot(): Promise<void> {
+    if (this.bookUrl.length === 0) {
+      this.pushLoadedInfo(false, '缺少书籍参数');
+      return;
+    }
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      this.chapterDao = new BookChapterDao(store);
+      const chapter: BookChapter | null =
+        await this.chapterDao.getChapterByIndex(this.bookUrl, this.chapterIndex);
+      if (chapter === null) {
+        this.pushLoadedInfo(false, '章节不存在');
+        return;
+      }
+      if (this.chapterTitle.length === 0) {
+        this.chapterTitle = chapter.title;
+      }
+      let book: Book | null = null;
+      let source: BookSource | null = null;
+      try {
+        book = await BookRepository.fromProvider().getBook(this.bookUrl);
+        if (book !== null) {
+          this.loadedBookName = book.name;
+          this.loadedBookAuthor = book.author;
+          this.loadedCoverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
+          const origin: string = book.origin;
+          if (origin.length > 0) {
+            source = await BookSourceRepository.fromProvider().getSource(origin);
+          }
+        }
+      } catch (e) {
+        source = null;
+      }
+      const url: string = chapter.url.length > 0 ? chapter.url : chapter.baseUrl;
+      if (url.length === 0) {
+        this.pushLoadedInfo(false, '这一章没有音频地址');
+        return;
+      }
+      this.requestHeaders = this.buildHeaders(source, url);
+      console.info(`${TAG} boot url=${url} source=${source === null ? 'null' : source.getKey()} headers=${this.requestHeaders.size}`);
+
+      if (looksLikeMediaUrl(url)) {
+        console.info(`${TAG} 快速路径：媒体直链`);
+        this.mediaUrl = url;
+        this.pushLoadedInfo(true);
+        this.startPlayback();
+        return;
+      }
+      const page: StrResponse = await this.fetchChapterPage(url);
+      if (!page.ok || page.body.length === 0) {
+        this.pushLoadedInfo(false, '播放页请求失败，可用浏览器打开试试');
+        return;
+      }
+      let playUrl: string = '';
+      if (source !== null && source.ruleContent.content.trim().length > 0) {
+        const resolved: AudioResolveResult = resolveFromHtml(page.body, url, source, chapter, book);
+        playUrl = resolved.playUrl;
+      }
+      if (playUrl.length === 0) {
+        const list: MediaCandidate[] = extractMediaCandidates(page.body, url);
+        playUrl = list.length > 0 ? list[0].url : '';
+      }
+      if (playUrl.length === 0) {
+        this.pushLoadedInfo(false, '没找到音频地址（可用浏览器打开试试）');
+        return;
+      }
+      console.info(`${TAG} 起播 playUrl=${playUrl.substring(0, 160)}`);
+      this.mediaUrl = playUrl;
+      this.pushLoadedInfo(true);
+      this.startPlayback();
+    } catch (raw) {
+      this.pushLoadedInfo(false, `加载失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  private pushLoadedInfo(hasMedia: boolean, errorText: string = ''): void {
+    const info: AudioLoadedInfo = {
+      bookName: this.loadedBookName,
+      bookAuthor: this.loadedBookAuthor,
+      coverUrl: this.loadedCoverUrl,
+      chapterTitle: this.chapterTitle,
+      hasMedia: hasMedia,
+      errorText: errorText,
+    };
+    const obs: AudioSessionObserver | null = this.observer;
+    if (obs !== null) {
+      obs.onLoaded(info);
+    }
+  }
+
+  private loadedBookName: string = '';
+  private loadedBookAuthor: string = '';
+  private loadedCoverUrl: string = '';
+
+  private buildHeaders(source: BookSource | null, pageUrl: string): Map<string, string> {
+    const headers: Map<string, string> = source === null
+      ? new Map<string, string>()
+      : source.getHeaderMap(DEFAULT_SOURCE_UA, true);
+    if (!headers.has('Referer')) {
+      headers.set('Referer', pageUrl);
+    }
+    if (source !== null) {
+      try {
+        const cookie: string = CookieStore.getCookieSync(source.getKey());
+        if (cookie.length > 0 && !headers.has('Cookie')) {
+          headers.set('Cookie', cookie);
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+    return headers;
+  }
+
+  private async fetchChapterPage(pageUrl: string): Promise<StrResponse> {
+    try {
+      return await HttpClient.get(pageUrl, this.requestHeaders);
+    } catch (e) {
+      return { ok: false, code: 0, body: '', headers: new Map<string, string>(),
+        finalUrl: pageUrl, error: `${e}`, cookies: '', charset: '', callTime: 0 };
+    }
+  }
+
+  private startPlayback(): void {
+    const gen: number = ++this.generation;
+    const headers: Record<string, string> = {};
+    this.requestHeaders.forEach((value: string, key: string): void => {
+      headers[key] = value;
+    });
+    console.info(`${TAG} startPlayback gen=${gen} url=${this.mediaUrl.substring(0, 140)}`);
+    media.createAVPlayer().then((created: media.AVPlayer): Promise<void> => {
+      if (gen !== this.generation || this.released) {
+        created.release().catch((): void => {});
+        return Promise.reject(new Error('stale player'));
+      }
+      this.player = created;
+      this.bindPlayerEvents(created, gen);
+      const src: media.MediaSource = media.createMediaSourceWithUrl(this.mediaUrl, headers);
+      if (this.mediaUrl.toLowerCase().indexOf('.m3u8') >= 0) {
+        src.setMimeType(media.AVMimeTypes.APPLICATION_M3U8);
+      }
+      return created.setMediaSource(src);
+    }).then((): void => {
+      if (gen !== this.generation) {
+        return;
+      }
+      const p: media.AVPlayer | null = this.player;
+      if (p !== null) {
+        this.prepareAndPlay(p, gen);
+      }
+    }).catch((raw: ESObject): void => {
+      const msg: string = `${raw instanceof Error ? (raw as Error).message : `${raw}`}`;
+      if (msg.indexOf('stale player') >= 0) {
+        return;
+      }
+      console.error(`${TAG} 播放失败 gen=${gen}: ${msg}`);
+      const obs: AudioSessionObserver | null = this.observer;
+      if (obs !== null) {
+        obs.onError(msg);
+      }
+    });
+  }
+
+  private prepareAndPlay(p: media.AVPlayer, gen: number): void {
+    if (gen !== this.generation) {
+      return;
+    }
+    const state: string = p.state;
+    if (state === 'idle') {
+      return; // 等 stateChange(initialized)
+    }
+    if (state !== 'initialized' && state !== 'stopped') {
+      return;
+    }
+    p.prepare().then((): void => {
+      // prepare().then 早于状态机到 prepared，play 交给 stateChange
+    }).catch((raw: ESObject): void => {
+      console.error(`${TAG} prepare 失败: ${raw}`);
+    });
+  }
+
+  private bindPlayerEvents(p: media.AVPlayer, gen: number): void {
+    p.on('stateChange', (state: string): void => {
+      if (gen !== this.generation) {
+        return;
+      }
+      this.notifyState(state);
+      if (state === 'initialized' && !this.prepared) {
+        this.prepareAndPlay(p, gen);
+      }
+      if (state === 'prepared' && !this._playing) {
+        this.prepared = true;
+        this.duration = p.duration / 1000;
+        this.notifyDuration(this.duration);
+        this.restorePosition();
+        p.play();
+        this._playing = true;
+        this.notifyState('playing');
+      }
+      if (state === 'playing') {
+        try { p.setSpeed(this.speed); } catch (e) { /* ignore */ }
+        try { p.setVolume(this.volume); } catch (e) { /* ignore */ }
+      }
+      if (state === 'completed') {
+        this._playing = false;
+        this.persistPosition(true);
+        this.seconds = 0;
+        this.switchChapter(1);
+      }
+    });
+    p.on('timeUpdate', (time: number): void => {
+      if (gen !== this.generation) {
+        return;
+      }
+      this.seconds = time / 1000;
+      this.notifyTime(this.seconds);
+      this.persistPosition(false);
+    });
+    p.on('durationUpdate', (duration: number): void => {
+      if (gen !== this.generation) {
+        return;
+      }
+      this.duration = duration / 1000;
+      this.notifyDuration(this.duration);
+    });
+    p.on('error', (err: ESObject): void => {
+      if (gen !== this.generation) {
+        return;
+      }
+      const msg: string = err instanceof Error ? (err as Error).message : `${err}`;
+      console.error(`${TAG} player error: ${msg}`);
+      this._playing = false;
+      const obs: AudioSessionObserver | null = this.observer;
+      if (obs !== null) {
+        obs.onError(msg);
+      }
+    });
+  }
+
+  private notifyState(state: string): void {
+    const obs: AudioSessionObserver | null = this.observer;
+    if (obs !== null) {
+      obs.onStateChange(state);
+    }
+  }
+
+  private notifyTime(seconds: number): void {
+    const obs: AudioSessionObserver | null = this.observer;
+    if (obs !== null) {
+      obs.onTimeUpdate(seconds);
+    }
+  }
+
+  private notifyDuration(seconds: number): void {
+    const obs: AudioSessionObserver | null = this.observer;
+    if (obs !== null) {
+      obs.onDurationUpdate(seconds);
+    }
+  }
+
+  private restorePosition(): void {
+    if (this.restored) {
+      return;
+    }
+    this.restored = true;
+    const ctx: common.Context | null = this.context;
+    if (ctx === null) {
+      return;
+    }
+    positionOf(ctx, this.bookUrl, this.chapterIndex).then((sec: number): void => {
+      if (sec <= 1) {
+        return;
+      }
+      const p: media.AVPlayer | null = this.player;
+      const durSec: number = p === null ? 0 : p.duration / 1000;
+      if (durSec > 0 && sec >= durSec - 1) {
+        return;
+      }
+      this.seekTo(sec);
+    }).catch((): void => {});
+  }
+
+  private persistPosition(force: boolean): void {
+    if (this.bookUrl.length === 0 || this.seconds <= 0) {
+      return;
+    }
+    const now: number = Date.now();
+    const second: number = Math.floor(this.seconds);
+    if (!force && (now - this.lastSaveAt < 5000 || second === this.lastSavedSecond)) {
+      return;
+    }
+    this.lastSaveAt = now;
+    this.lastSavedSecond = second;
+    const ctx: common.Context | null = this.context;
+    if (ctx === null) {
+      return;
+    }
+    savePosition(ctx, this.bookUrl, this.chapterIndex, this.seconds).catch((): void => {});
+  }
+
+  private releasePlayer(): void {
+    this.generation++;
+    const p: media.AVPlayer | null = this.player;
+    this.player = null;
+    if (p === null) {
+      return;
+    }
+    try {
+      p.off('stateChange');
+      p.off('timeUpdate');
+      p.off('durationUpdate');
+      p.off('error');
+    } catch (e) {
+      // ignore
+    }
+    p.release().catch((): void => {});
+  }
+
+  /** 用户点停止：彻底释放 */
+  release(): void {
+    this.released = true;
+    this.releasePlayer();
+    this.observer = null;
+  }
+}

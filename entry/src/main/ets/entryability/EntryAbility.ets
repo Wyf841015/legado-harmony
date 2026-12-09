@@ -31,6 +31,7 @@ import { WebViewAsyncOpResolver } from '../service/WebViewAsyncOpResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupService';
 import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
+import { AudioFloatOverlay } from '../ui/AudioFloatOverlay';
 import { window } from '@kit.ArkUI';
 import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -366,6 +367,13 @@ export default class EntryAbility extends UIAbility {
         hilog.info(DOMAIN, TAG, 'AloudFloatOverlay attached');
       } catch (raw) {
         hilog.error(DOMAIN, TAG, 'AloudFloatOverlay attach failed: %{public}s', JSON.stringify(raw));
+      }
+      // 音频书浮动胶囊：同朗读浮层，挂应用级 OverlayManager
+      try {
+        AudioFloatOverlay.attach(win.getUIContext());
+        hilog.info(DOMAIN, TAG, 'AudioFloatOverlay attached');
+      } catch (raw) {
+        hilog.error(DOMAIN, TAG, 'AudioFloatOverlay attach failed: %{public}s', JSON.stringify(raw));
       }
       // 记录系统条高度：供后续需要真沉浸（贴边显示）的页面自行加 padding 使用
       try {
