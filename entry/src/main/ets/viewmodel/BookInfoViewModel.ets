@@ -901,6 +901,22 @@ export class BookInfoViewModel {
       const list: BookChapter[] = await this.fetchToc(source, tocUrl, this.bookUrl);
       if (list.length > 0) {
         this.applyChapters(list);
+        // 目录页/阅读页按 bookUrl 从库里读章节：只更新内存会让「刷新」看着成功，
+        // 重新进目录却还是空的。ShelfTocPrefetcher 只在首次加入书架时补一次目录，
+        // 存量书（尤其当时规则/接口失效的）拿不到第二次机会，这里主动落库。
+        if (this.inBookshelf && this.book !== null && this.bookRepo !== null) {
+          try {
+            const saved: Book = await this.bookRepo.saveToc(this.book, list, this.book.bookUrl);
+            // 这是一次手动刷新，不是站点更新：不要把全量章数算成「有更新」
+            if (saved.lastCheckCount > 0) {
+              saved.lastCheckCount = 0;
+              await this.bookRepo.updateBook(saved);
+            }
+            this.book = saved;
+          } catch (raw) {
+            console.warn('[BookInfoViewModel] 目录落库失败: ' + BookInfoViewModel.reasonOf(raw));
+          }
+        }
       }
       return list;
     } catch (raw) {
@@ -980,7 +996,7 @@ export class BookInfoViewModel {
     }
     const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : bookUrl;
     const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
-      bookName, bookAuthor, bookUrl);
+      bookName, bookAuthor, bookUrl, this.book === null ? null : this.book.variableMap());
     // @js 规则里 book.xxx 的取值来源（此前从未注入，全是空对象）
     JsObjects.inject(analyzer, source, this.book, null);
     BookInfoViewModel.applyBookInfoInit(analyzer, rule.init, pageUrl);
@@ -1120,7 +1136,7 @@ export class BookInfoViewModel {
     let pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : tocUrl;
     let body: string = resp.body;
     let analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(body, pageUrl, source,
-      this.name, this.author, bookUrl);
+      this.name, this.author, bookUrl, this.book === null ? null : this.book.variableMap());
     await BookInfoViewModel.prefetchWebJs(analyzer, source,
       BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
     let list: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer, source.ruleToc, bookUrl, pageUrl);
@@ -1132,7 +1148,8 @@ export class BookInfoViewModel {
       if (wf.ok && wf.html.length > 0) {
         body = wf.html;
         pageUrl = wf.finalUrl.length > 0 ? wf.finalUrl : pageUrl;
-        analyzer = BookInfoViewModel.buildAnalyzer(body, pageUrl, source, this.name, this.author, bookUrl);
+        analyzer = BookInfoViewModel.buildAnalyzer(body, pageUrl, source, this.name, this.author,
+          bookUrl, this.book === null ? null : this.book.variableMap());
         await BookInfoViewModel.prefetchWebJs(analyzer, source,
           BookInfoViewModel.tocRuleTexts(source.ruleToc), pageUrl);
         const webviewList: BookChapter[] = await BookInfoViewModel.parseChapters(analyzer,
@@ -3346,9 +3363,17 @@ export class BookInfoViewModel {
 
   /** 建规则解析器：注入书名/作者变量 + 页面地址（相对链接按它补全） */
   static buildAnalyzer(html: string, pageUrl: string, source: BookSource | null, bookName: string,
-    bookAuthor: string, bookUrl: string): AnalyzeRule {
+    bookAuthor: string, bookUrl: string, variables: Map<string, string> | null = null): AnalyzeRule {
     // 注入同步 @js 求值器：详情/目录规则里的 @js 段否则会被跳过
     const analyzer: AnalyzeRule = new AnalyzeRule(SHARED_JS_EVALUATOR);
+    // 书实体变量先入表：书源常用 @put 暂存中间件（喜马拉雅 book=albumId），
+    // 后续规则再用 @get:{book} 取回。漏掉这一步会算出 albumId= 的空目录地址，
+    // 表现为「书加进书架了但目录一条都没有」。固定字段随后 put，优先级高于变量名。
+    if (variables !== null) {
+      variables.forEach((value: string, key: string) => {
+        analyzer.put(key, value);
+      });
+    }
     if (source !== null) {
       // 注入源级 cookie / header，供 @js 里的 java.getCookie() / java.getHeaderMap() 使用
       injectSourceContext(analyzer, source);

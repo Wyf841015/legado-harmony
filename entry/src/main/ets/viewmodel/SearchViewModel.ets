@@ -54,7 +54,7 @@ import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookRepository } from '../data/repository/BookRepository';
 import { DbProvider } from '../data/db/DbProvider';
 import { TABLE_SEARCH_KEYWORD } from '../data/db/Schema';
-import { AnalyzeRule, JsBridgeLike } from '../rule/engine/AnalyzeRule';
+import { AnalyzeRule, JsBridgeLike, RuleVariableStore } from '../rule/engine/AnalyzeRule';
 import { JsObjects } from '../rule/js/JsObjects';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
@@ -1750,19 +1750,19 @@ export class SearchViewModel {
       // 没有列表规则 = 这不是「搜索结果页」型书源，无法解析
       return books;
     }
-    const rule = new AnalyzeRule(this.jsBridge);
-    rule.setRuleName(source.bookSourceName);
-    JsObjects.inject(rule, source, null, null);
+    const listAnalyzer = new AnalyzeRule(this.jsBridge);
+    listAnalyzer.setRuleName(source.bookSourceName);
+    JsObjects.inject(listAnalyzer, source, null, null);
     // 注入源级 cookie / header：书源 @js 里的 java.getCookie()、java.getHeaderMap() 靠它
-    injectSourceContext(rule, source);
-    rule.setContent(resp.body, source.bookSourceUrl);
+    injectSourceContext(listAnalyzer, source);
+    listAnalyzer.setContent(resp.body, source.bookSourceUrl);
     if (resp.finalUrl.length > 0) {
-      rule.setRedirectUrl(resp.finalUrl);
+      listAnalyzer.setRedirectUrl(resp.finalUrl);
     }
-    const items: ESObject[] = rule.getElements(listRule);
+    const items: ESObject[] = listAnalyzer.getElements(listRule);
     // 把规则求值告警数带回去（@js 失败是 warn 不抛错，没有这个计数就看不出源坏了）
     if (row !== null) {
-      row.warnCount = rule.getWarnings().length;
+      row.warnCount = listAnalyzer.getWarnings().length;
     }
     const bookType: number = bookTypeOfSourceType(source.bookSourceType);
     // 单源 item 上限：病态源可能返回上千条目，每条目要同步求值多条 @js 规则，
@@ -1784,6 +1784,20 @@ export class SearchViewModel {
         await yieldToUi();
       }
       const item: ESObject = items[i];
+      // 每条结果用独立 analyzer：@put:{...} 写出的变量必须按结果隔离，
+      // 复用同一个实例时上一本的变量会串到下一本（喜马拉雅 book=albumId 就是这种写法）。
+      const rule = new AnalyzeRule(this.jsBridge);
+      rule.setRuleName(source.bookSourceName);
+      JsObjects.inject(rule, source, null, null);
+      injectSourceContext(rule, source);
+      rule.setContent(resp.body, source.bookSourceUrl);
+      if (resp.finalUrl.length > 0) {
+        rule.setRedirectUrl(resp.finalUrl);
+      }
+      const book = new SearchBook();
+      // 搜索阶段 @put 出的变量写回书实体，加入书架后 ruleBookInfo.tocUrl
+      // 里的 @get:{book} 才能还原 albumId（否则得到 albumId= 的空目录地址）
+      rule.setVariableStore(book as RuleVariableStore);
       // 剥 HTML：有些书源的 name 规则取的是 innerHTML（`tag.a` 而非 `tag.a@text`），
       // 书名会带成 `<em class="keyword">斗罗</em>大陆`（5Sing 等源真机实测）。
       // 在显示层兜底比要求每个源写对更现实；delHtmlTag 有纯文本快路径，几乎无开销。
@@ -1796,7 +1810,6 @@ export class SearchViewModel {
         // 没有详情地址的结果无法打开，也不该进书架
         continue;
       }
-      const book = new SearchBook();
       book.name = name;
       book.author = StringUtils.delHtmlTag(rule.getString(searchRule.author, item)).trim();
       book.kind = StringUtils.delHtmlTag(rule.getString(searchRule.kind, item)).trim();
