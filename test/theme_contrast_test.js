@@ -93,7 +93,7 @@ function schemeOf(anchor) {
   while ((m = re.exec(block)) !== null) out[m[1]] = parseInt(m[2], 16);
   return out;
 }
-const tl = schemeOf('primary: 0xFFB25534');
+const tl = schemeOf('primary: 0xFFA84A28');
 const td = schemeOf('primary: 0xFFE8A184');
 
 /* ── 读阅读器五套 ── */
@@ -115,7 +115,8 @@ console.log('== 1. 主题归属：紫粉必须清干净 ==');
   const all = JSON.stringify(themeSrc).toUpperCase();
   const hit = purple.filter((p) => all.includes(p));
   ok(`ThemeTokens 不再含 MD3 紫粉色值（命中 ${hit.length}）`, hit.length === 0, hit.join(','));
-  ok('主色已是黄栌橙 #B25534', tl.primary === 0xFFB25534, hex(tl.primary));
+  ok('主色已是黄栌橙（加深版）#A84A28 —— 原 #B25534 对 surfaceVariant 仅 4.22:1',
+    tl.primary === 0xFFA84A28, hex(tl.primary));
   ok('信息色已是宇宙蓝 #0B4CC4', tl.secondary === 0xFF0B4CC4, hex(tl.secondary));
   ok('亮色背景与资源 page_bg 一致（#F1F3F5）',
     hex(tl.background) === light.page_bg.toUpperCase(), `${hex(tl.background)} vs ${light.page_bg}`);
@@ -129,7 +130,7 @@ console.log('\n== 1.5 外壳色板 HmosColorScheme（实际生效的那一套）
   const start = csSrc.indexOf('export class HmosColorScheme');
   const end = csSrc.indexOf('static forDark', start);
   const seg = csSrc.slice(start, end);
-  ok('外壳主色为黄栌橙 #B25534', seg.includes('primary: 0xFFB25534'));
+  ok('外壳主色为黄栌橙（加深版）#A84A28', seg.includes('primary: 0xFFA84A28'));
   ok('外壳背景为雪域灰 #F1F3F5', seg.includes('background: 0xFFF1F3F5'));
   ok('外壳暗色主色为亮橙 #E8A184', seg.includes('primary: 0xFFE8A184'));
   ok('外壳不再用冷蓝作主色', !seg.includes('primary: 0xFF0B4CC4'));

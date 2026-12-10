@@ -6,15 +6,15 @@
     },
     {
       "name": "brand",
-      "value": "#B25534"
+      "value": "#A84A28"
     },
     {
       "name": "brand_active",
-      "value": "#9E4929"
+      "value": "#8E3D1E"
     },
     {
       "name": "brand_bg",
-      "value": "#1FB25534"
+      "value": "#1FA84A28"
     },
     {
       "name": "text1",
@@ -22,7 +22,7 @@
     },
     {
       "name": "text2",
-      "value": "#99000000"
+      "value": "#AD000000"
     },
     {
       "name": "text3",
@@ -46,15 +46,15 @@
     },
     {
       "name": "success",
-      "value": "#64BB5C"
+      "value": "#236B26"
     },
     {
       "name": "warn",
-      "value": "#ED6F21"
+      "value": "#96400A"
     },
     {
       "name": "danger",
-      "value": "#E84026"
+      "value": "#C62828"
     },
     {
       "name": "scrim",
@@ -66,7 +66,7 @@
     },
     {
       "name": "warn_bg",
-      "value": "#1FED6F21"
+      "value": "#1F96400A"
     },
     {
       "name": "font_primary",
@@ -74,7 +74,7 @@
     },
     {
       "name": "font_secondary",
-      "value": "#99000000"
+      "value": "#AD000000"
     },
     {
       "name": "font_tertiary",
@@ -86,7 +86,7 @@
     },
     {
       "name": "font_emphasize",
-      "value": "#B25534"
+      "value": "#A84A28"
     },
     {
       "name": "font_on_primary",
@@ -118,7 +118,7 @@
     },
     {
       "name": "comp_background_emphasize",
-      "value": "#1FB25534"
+      "value": "#1FA84A28"
     },
     {
       "name": "interactive_pressed",
@@ -134,7 +134,7 @@
     },
     {
       "name": "interactive_select",
-      "value": "#1FB25534"
+      "value": "#1FA84A28"
     },
     {
       "name": "divider",
@@ -142,7 +142,7 @@
     },
     {
       "name": "warning",
-      "value": "#FF9500"
+      "value": "#96400A"
     }
   ]
 }

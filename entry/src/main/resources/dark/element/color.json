@@ -22,11 +22,11 @@
     },
     {
       "name": "text2",
-      "value": "#A9FFFFFF"
+      "value": "#B8FFFFFF"
     },
     {
       "name": "text3",
-      "value": "#B3FFFFFF"
+      "value": "#9EFFFFFF"
     },
     {
       "name": "border",
@@ -46,15 +46,15 @@
     },
     {
       "name": "success",
-      "value": "#4EB35A"
+      "value": "#6BCB77"
     },
     {
       "name": "warn",
-      "value": "#DB6B42"
+      "value": "#E88B57"
     },
     {
       "name": "danger",
-      "value": "#D94838"
+      "value": "#F26B5B"
     },
     {
       "name": "scrim",
@@ -66,7 +66,7 @@
     },
     {
       "name": "warn_bg",
-      "value": "#29DB6B42"
+      "value": "#29E88B57"
     },
     {
       "name": "font_primary",
@@ -74,15 +74,15 @@
     },
     {
       "name": "font_secondary",
-      "value": "#A9FFFFFF"
+      "value": "#B8FFFFFF"
     },
     {
       "name": "font_tertiary",
-      "value": "#B3FFFFFF"
+      "value": "#9EFFFFFF"
     },
     {
       "name": "font_fourth",
-      "value": "#99FFFFFF"
+      "value": "#85FFFFFF"
     },
     {
       "name": "font_emphasize",

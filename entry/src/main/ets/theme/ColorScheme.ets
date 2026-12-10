@@ -1049,7 +1049,7 @@ export class SoraColorScheme {
 export class HmosColorScheme {
   /** 亮色方案（Compose lightColorScheme(...) 等价） */
   static readonly light: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFFB25534,  // 主色（品牌/强调）
+    primary: 0xFFA84A28,  // 主色（品牌/强调）
     onPrimary: 0xFFFFFFFF,  // 主色前景
     primaryContainer: 0xFFF0E1DB,  // 主色容器
     onPrimaryContainer: 0xFF2F170E,  // 主色容器前景
@@ -1057,12 +1057,12 @@ export class HmosColorScheme {
     onSecondary: 0xFFFFFFFF,  // 次色前景
     secondaryContainer: 0xFFDBE4F5,  // 次色容器
     onSecondaryContainer: 0xFF041C48,  // 次色容器前景
-    tertiary: 0xFF8A6642,  // 第三色（补充强调）
+    tertiary: 0xFF7A5528,  // 第三色（补充强调）
     onTertiary: 0xFFFFFFFF,  // 第三色前景
     tertiaryContainer: 0xFFEDE8E3,  // 第三色容器
     onTertiaryContainer: 0xFF342619,  // 第三色容器前景
-    error: 0xFFE84026,  // 错误/危险色
-    onError: 0xFF000000,  // 错误色前景
+    error: 0xFFC62828,  // 错误/危险色
+    onError: 0xFFFFFFFF,  // 错误色前景
     errorContainer: 0xFFF6E2DF,  // 错误容器
     onErrorContainer: 0xFF410F07,  // 错误容器前景
     background: 0xFFF1F3F5,  // 页面背景
@@ -1121,8 +1121,8 @@ export class HmosColorScheme {
     surface: 0xFF1A1A1A,  // 卡片/面板底色
     onSurface: 0xFFE3E6E8,  // 表面前景
     surfaceVariant: 0xFF32383E,  // 表面变体
-    onSurfaceVariant: 0xFFF4F5F6,  // 表面变体前景
-    outline: 0xFFF4F5F6,  // 描边
+    onSurfaceVariant: 0xFFB6BABD,  // 表面变体前景
+    outline: 0xFF8E959B,  // 描边
     outlineVariant: 0xFF454D54,  // 弱描边
     scrim: 0xFF000000,  // 模态遮罩
     inverseSurface: 0xFFE3E6E8,  // 反色表面
