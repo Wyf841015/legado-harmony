@@ -20,6 +20,7 @@
  * 说明：本页只负责「配置」。要让朗读真正用上云引擎，需要 ReadAloudController 侧
  * 按 engineId 构造 CloudTtsEngine —— 那部分已有实现，本页把配置补齐即可。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
@@ -44,6 +45,9 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTok
 import { HIcon } from '../ui/HarmonyIcon';
 import { exportCloudTtsJson, parseCloudTtsJson } from '../viewmodel/CloudTtsIo';
 
+const DELETE_SHEET_HEIGHT: number = 420;
+const VOICE_EDITOR_SHEET_HEIGHT: number = 420;
+const EDITOR_SHEET_HEIGHT: number = 620;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -481,11 +485,48 @@ struct CloudTtsEnginesPage {
       .navBarWidth('100%')
 
       if (this.showEditor) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.isNew ? '新建云引擎' : '编辑云引擎',
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showEditor = false;
+          },
+        }) {
+          this.editorSheetContent()
+        }
       } else if (this.showVoiceEditor) {
-        this.voiceEditorOverlay()
+        BottomSheet({
+          show: true,
+          title: '添加音色',
+          sheetHeight: VOICE_EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showVoiceEditor = false;
+          },
+        }) {
+          this.voiceEditorSheetContent()
+        }
       } else if (this.deleteId.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除引擎',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteId = '';
+        this.deleteName = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -786,23 +827,15 @@ struct CloudTtsEnginesPage {
   }
 
   /* ── 引擎编辑弹窗 ── */
-
+  /* ── editorSheetContent（系统半模态承载）── */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
-        Text(this.isNew ? '新建云引擎' : '编辑云引擎')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
+  editorSheetContent() {
 
         Scroll() {
           Column() {
             this.field('引擎名称', this.fName, '如：Azure 语音', false, (v: string): void => {
               this.fName = v;
-            })
+  })
 
             Text('服务商')
               .fontSize(HMOS_FONT_CAPTION_M)
@@ -822,34 +855,34 @@ struct CloudTtsEnginesPage {
                   .margin({ right: 6, bottom: 6 })
                   .onClick((): void => {
                     this.fProviderIdx = idx;
-                  })
+  })
                   .hoverEffect(HoverEffect.Highlight)
               }, (p: ProviderOption) => p.value)
-            }
+   }
             .width('100%')
             .margin({ bottom: 10 })
 
             this.field('Base URL（可空）', this.fBaseUrl, '留空用服务商默认', false, (v: string): void => {
               this.fBaseUrl = v;
-            })
+  })
             this.field('API Key', this.fApiKey, '必填（打码保存）', true, (v: string): void => {
               this.fApiKey = v;
-            })
+  })
             this.field('Secret Key（部分服务商需要）', this.fSecretKey, '可空', true, (v: string): void => {
               this.fSecretKey = v;
-            })
+  })
             this.field('区域 Region（可空）', this.fRegion, '如 eastasia', false, (v: string): void => {
               this.fRegion = v;
-            })
+  })
             this.field('App ID（可空）', this.fAppId, '火山/阿里云等需要', false, (v: string): void => {
               this.fAppId = v;
-            })
+  })
             this.field('模型（可空）', this.fModel, '如 tts-1 / neural', false, (v: string): void => {
               this.fModel = v;
-            })
-          }
+  })
+   }
           .width('100%')
-        }
+   }
         .constraintSize({ maxHeight: 400 })
         .scrollBar(BarState.Off)
 
@@ -864,7 +897,7 @@ struct CloudTtsEnginesPage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showEditor = false;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
@@ -877,21 +910,11 @@ struct CloudTtsEnginesPage {
             .margin({ left: 12 })
             .onClick((): void => {
               this.submit();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 12 })
-      }
-      .width('92%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   @Builder
@@ -919,118 +942,83 @@ struct CloudTtsEnginesPage {
   }
 
   /* ── 音色弹窗 ── */
-
+  /* ── voiceEditorSheetContent（系统半模态承载）── */
   @Builder
-  voiceEditorOverlay() {
-    Column() {
-      Column() {
-        Text('添加音色')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
-        this.field('音色标识 speakerId', this.vSpeakerId, '如 zh-CN-XiaoxiaoNeural', false,
-          (v: string): void => {
-            this.vSpeakerId = v;
-          })
-        this.field('显示名（可空）', this.vDisplayName, '如：晓晓（女声）', false, (v: string): void => {
-          this.vDisplayName = v;
+  voiceEditorSheetContent() {
+    this.field('音色标识 speakerId', this.vSpeakerId, '如 zh-CN-XiaoxiaoNeural', false,
+      (v: string): void => {
+        this.vSpeakerId = v;
+      })
+    this.field('显示名（可空）', this.vDisplayName, '如：晓晓（女声）', false, (v: string): void => {
+      this.vDisplayName = v;
+    })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showVoiceEditor = false;
         })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showVoiceEditor = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('添加')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.submitVoice();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 12 })
-      }
-      .width('88%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+        .hoverEffect(HoverEffect.Highlight)
+      Text('添加')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.submitVoice();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .margin({ top: 12 })
   }
 
   /* ── 删除确认 ── */
-
+  /* ── deleteSheetContent（系统半模态承载）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除引擎')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？它名下的音色也会一起删除。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteId = '';
-              this.deleteName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteName}」？它名下的音色也会一起删除。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteId = '';
+          this.deleteName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }
