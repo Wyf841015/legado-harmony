@@ -1510,6 +1510,7 @@ export class ReadBookViewModel {
     // 否则书源里设的 concurrentRate 形同虚设（本轮修的核心缺口）。
     let resp: StrResponse;
     const split = AnalyzeUrl.splitOption(url);
+    let resolvedUrl: string = url;
     if (split.found) {
       // 章节 URL 带 `url,{"method":"POST","body":{...},"headers":{...}}` 选项段：
       // 必须走 AnalyzeUrl 才能按书源规则发出 POST/自定义头（对齐上游 WebBook 的
@@ -1530,8 +1531,20 @@ export class ReadBookViewModel {
       };
       const au = new AnalyzeUrl(url, params);
       au.parse();
+      resolvedUrl = au.url;
       this.mark('N3:http start (AnalyzeUrl option)');
-      resp = await au.send();
+      // webView:true 的正文渲染给短超时：站点多数能用普通请求拿到正文，
+      // WebView 卡住时快速降级，避免用户干等 15s（连尚读书实测降级后 4s 内出正文）。
+      if (au.useWebView) {
+        WebViewFetcher.instance().setTimeoutMs(4500);
+      }
+      try {
+        resp = await au.send();
+      } finally {
+        if (au.useWebView) {
+          WebViewFetcher.instance().setTimeoutMs(15000);
+        }
+      }
     } else {
       const req = new HttpRequest(url).setMethod(RequestMethod.GET).setTimeout(10000, 12000).setRetry(0)
         .setLimiterKey(source.bookSourceUrl).setConcurrentRate(source.concurrentRate);
@@ -1591,7 +1604,10 @@ export class ReadBookViewModel {
       // 正文页渲染兜底用更短超时：站点不提供的章节（付费/下架）渲染出来也是空，
       // 15s 全量等待只会让用户以为「一直加载中」
       WebViewFetcher.instance().setTimeoutMs(8000);
-      const wf = await WebViewFetcher.instance().fetch(url, source.getHeaderMap(DEFAULT_USER_AGENT));
+      // 关键点：这里必须用去掉选项段后的真实 URL（resolvedUrl），
+      // 不能把原始 `url,{'webView':true}` 交给 WebView —— 选项段不是 URL 的一部分，
+      // WebView 会当成非法地址加载并一直挂到超时，正文永远取不到（连尚读书实测）。
+      const wf = await WebViewFetcher.instance().fetch(resolvedUrl, source.getHeaderMap(DEFAULT_USER_AGENT));
       WebViewFetcher.instance().setTimeoutMs(15000);
       this.mark('N7:webview ok=' + wf.ok + ' len=' + wf.html.length + ' err=' + wf.error.substring(0, 24));
       if (wf.ok && wf.html.length > 0) {
@@ -1600,8 +1616,8 @@ export class ReadBookViewModel {
           wa.setVariableStore(chapter as RuleVariableStore);
           injectSourceContext(wa, source);
           JsObjects.inject(wa, source, this.book, chapter);
-          await ReadBookViewModel.prefetchWebJs(wa, source, rule, url);
-          wa.setContent(wf.html, url);
+          await ReadBookViewModel.prefetchWebJs(wa, source, rule, resolvedUrl);
+          wa.setContent(wf.html, resolvedUrl);
           text = wa.getString(rule);
           pageAnalyzer = wa;   // 正文来自渲染后的 DOM，下一页地址也从这份文档里取
         } catch (raw) {
