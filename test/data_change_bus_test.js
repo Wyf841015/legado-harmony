@@ -171,8 +171,8 @@ function bodyOf(src, sigRegex) {
   const show = s.substring(s.indexOf('  onPageShow(): void {'), s.indexOf('  onPageShow(): void {') + 400);
   ok(show.indexOf('DataChangeBus.bumpTabRevisible()') >= 0, 'onPageShow 里广播「重新可见」');
 
-  const chg = s.substring(s.indexOf('.onChange((index: number) => {'),
-    s.indexOf('.onChange((index: number) => {') + 420);
+  const chgStart = s.indexOf('.onChange((index: number)');
+  const chg = chgStart >= 0 ? s.substring(chgStart, chgStart + 480) : '';
   ok(chg.indexOf('DataChangeBus.bumpTabRevisible()') >= 0, '切 Tab 也广播（切 Tab 不重建组件）');
 
   // 5 个 Tab 都要有 isActive，否则子页不知道自己是当前可见的那个

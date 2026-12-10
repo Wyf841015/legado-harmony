@@ -541,6 +541,8 @@ export struct ReaderPage {
   /** 每分钟重算一次是否生效（时段边界要能实时切换） */
   private eyeTimer: number = -1;
   @State private eyeActive: boolean = false;
+  /** 第四层③：跟随 App 主题档位时，App 深浅色切换要实时重算护眼（不能等下一分钟定时器） */
+  @StorageProp('appDarkMode') @Watch('onAppDarkChanged') private appDarkMode: boolean = false;
   @State private refreshingChapter: boolean = false;
   /** 本地书编码切换中的标记与提示 */
   @State private charsetBusy: boolean = false;
@@ -2466,24 +2468,44 @@ export struct ReaderPage {
       this.eyeSchedule, this.eyeStart, this.eyeEnd, nowMinutesOf(new Date()));
   }
 
-  /** 当前是否深色（阅读主题判定，跟随系统时看系统） */
+  /**
+   * 当前是否深色。第四层③修正：
+   *   · 旧实现把 mode===2（PARCHMENT 暖黄浅纸）误判为深色，mode===4/5（真深色）反而判浅色，
+   *     「跟随深色」因此完全失灵；改为复用 ReaderTheme.isDark() 单一真相源。
+   *   · FOLLOW_APP 档位读 AppStorage 的 appDarkMode，与 App 深浅色实时联动。
+   */
   private isDarkTheme(): boolean {
-    const mode: number = this.vm.themeMode !== undefined ? this.vm.themeMode : 0;
-    if (mode === 2) {
-      return true;
+    const mode: number = this.vm.themeMode !== undefined ? this.vm.themeMode : ReaderThemeMode.FOLLOW_APP;
+    if (mode === ReaderThemeMode.FOLLOW_APP) {
+      return this.appDarkMode;
     }
-    if (mode === 1) {
-      return false;
-    }
-    return false;
+    return ReaderTheme.isDark(mode as ReaderThemeMode);
   }
 
-  /** 当前叠加色（未生效时 alpha=0，等于不渲染） */
+  /** App 深浅色切换时，FOLLOW_APP 档位的「跟随深色」护眼立即重算 */
+  private onAppDarkChanged(): void {
+    this.refreshEyeActive();
+    this.syncEyeTimer();
+  }
+
+  /**
+   * 当前叠加色（未生效时 alpha=0，等于不渲染）。
+   *
+   * 第四层③「护眼与主题实时联动」：护眼滤光的目的是压低浅色纸面的蓝光，
+   * 深色 / 纯黑主题底色本身已是暗色、蓝光问题很小，再叠暖色只会把 AMOLED 纯黑糊成灰板。
+   * 所以深色主题下按 0.35 折减 alpha（保留一点暖意但不破坏深色层次），
+   * 浅色主题维持原强度。切换主题时 changeTheme/onAppDarkChanged 已触发重算。
+   */
   private eyeOverlayColor(): number {
     if (!this.eyeActive) {
       return 0x00000000;
     }
     const color: EyeFilterColor = filterColorForIntensity(this.eyeIntensity);
+    if (this.isDarkTheme()) {
+      const a: number = Math.round(color.alpha * 255 * 0.35);
+      return ((a & 0xff) << 24) | ((color.red & 0xff) << 16)
+        | ((color.green & 0xff) << 8) | (color.blue & 0xff);
+    }
     return color.toArgb();
   }
 
@@ -2518,9 +2540,7 @@ export struct ReaderPage {
       this.eyeStart = await AppPrefs.getString(ctx, PREF_EYE_START, '22:00');
       this.eyeEnd = await AppPrefs.getString(ctx, PREF_EYE_END, '07:00');
       this.refreshEyeActive();
-      if (this.eyeOn) {
-        this.startEyeTimer();
-      }
+      this.syncEyeTimer();
     } catch (raw) {
       // 读不出来就用默认值，不影响阅读
       console.warn('[EYE] 读取护眼设置失败: ' + `${raw}`);
@@ -2544,14 +2564,22 @@ export struct ReaderPage {
     });
   }
 
-  private toggleEye(on: boolean): void {
-    this.eyeOn = on;
-    this.refreshEyeActive();
-    if (on) {
+  /**
+   * 护眼定时器统一同步：只要护眼「仍可能生效」就要跑时钟，
+   * 使限定时段的边界切换、跟随深色的主题切换都能实时生效，而不只是在手动开关打开时。
+   */
+  private syncEyeTimer(): void {
+    if (this.eyeOn || (this.eyeAutoNight && this.isDarkTheme())) {
       this.startEyeTimer();
     } else {
       this.stopEyeTimer();
     }
+  }
+
+  private toggleEye(on: boolean): void {
+    this.eyeOn = on;
+    this.refreshEyeActive();
+    this.syncEyeTimer();
   }
 
   /* ─────────── 翻译 ─────────── */
@@ -4008,6 +4036,10 @@ export struct ReaderPage {
   /** 主题切换 */
   private changeTheme(mode: number): void {
     this.vm.setThemeMode(mode);
+    // 第四层③：切到/切离深色主题时，「跟随深色」的护眼要立即重算，
+    // 不能等下一分钟定时器才生效（用户反馈主题切了护眼却没跟上）
+    this.refreshEyeActive();
+    this.syncEyeTimer();
   }
 
   /** 字体切换 */
@@ -5866,6 +5898,7 @@ export struct ReaderPage {
                     .onChange((on: boolean): void => {
                       this.eyeAutoNight = on;
                       this.refreshEyeActive();
+                      this.syncEyeTimer();
                       this.persistEye();
                     })
                 }

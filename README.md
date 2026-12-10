@@ -255,6 +255,21 @@
 - 守卫测试：reader_sheet_material 18、reader_spring_coverage 11、motion_spring 11、
   reader_aloud_bar 87（均 0 失败）
 
+**第四层③ · 护眼模式与主题实时联动**
+- 修正 `ReaderPage.isDarkTheme()` 的档位误判：旧实现把 `mode===2`（黄栌 / 暖黄浅纸）当成深色，
+  而真深色「月黑 = 4」「纯黑 = 5」反而判浅色 —— 「跟随深色」实际完全失灵；
+  改为复用 `ReaderTheme.isDark()` 单一真相源，消除页面内自造的枚举魔数
+- 「跟随 App 主题」档位不再硬编码浅色：`@StorageProp('appDarkMode')` + `@Watch` 观察 App 深浅色，
+  App 切深 / 切浅时护眼立即重算，不再等下一分钟定时器
+- 护眼定时器统一走 `syncEyeTimer()`：只要护眼「仍可能生效」（手动开，或跟随深色且当前为深色）
+  就保持时钟运行，使主题切换、跟随开关切换、时段边界都能实时生效，关闭时停表不空转；
+  `toggleEye()` / 设置加载 / 跟随开关 / `changeTheme()` / App 深浅变化全部接入同一入口
+- 深色档位护眼叠加色按 0.35 折减 alpha：滤光的作用是压低浅色纸面的蓝光，
+  月黑 / 纯黑底色本身已是暗色，满强度暖色会把 AMOLED 纯黑糊成灰板；折减后保留一点暖意但不破坏深色层次
+- 真机验证：护眼正常（用户确认），主题与护眼联动符合预期
+- 守卫测试：reader_eye_theme_sync 37、eye_protection 57、settings_viewmodel 326、
+  theme_contrast 233、reader_spring_coverage 11、reader_sheet_material 18（均 0 失败）
+
 ---
 
 ## 1.0.7 更新
