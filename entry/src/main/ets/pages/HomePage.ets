@@ -25,6 +25,7 @@ import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } 
 import { picker } from '@kit.CoreFileKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
+import { BottomSheet } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
 import {
   HomeCardId, HomeCardLayout, HOME_CARD_TITLES, defaultHomeLayout,
@@ -46,6 +47,12 @@ import { WebDavEntry } from '../backup/BackupManager';
 import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
 import { SettingsBridge, KEY_HIDE_RECENT } from '../utils/SettingsBridge';
+
+const RESULT_DETAIL_SHEET_HEIGHT: number = 520;
+const ERROR_DETAIL_SHEET_HEIGHT: number = 520;
+const RESTORE_CONFIRM_SHEET_HEIGHT: number = 420;
+const WEBDAV_LIST_SHEET_HEIGHT: number = 520;
+const GOAL_EDITOR_SHEET_HEIGHT: number = 420;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -408,7 +415,19 @@ export struct HomePage {
       }
 
       if (this.showGoalEditor) {
-        this.goalEditorOverlay()
+        BottomSheet({
+          show: true,
+          title: '今日阅读目标',
+          sheetHeight: GOAL_EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showGoalEditor = false;
+          },
+        }) {
+          this.goalEditorSheetContent()
+        }
       }
 
       if (this.showLayoutSheet) {
@@ -421,13 +440,62 @@ export struct HomePage {
       }
 
       if (this.resultDetail.length > 0) {
-        this.resultDetailOverlay()
+        BottomSheet({
+          show: true,
+          title: '恢复完成',
+          sheetHeight: RESULT_DETAIL_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.resultDetail = '';
+          },
+        }) {
+          this.resultDetailSheetContent()
+        }
       } else if (this.errorDetail.length > 0) {
-        this.errorDetailOverlay()
+        BottomSheet({
+          show: true,
+          title: '错误详情',
+          sheetHeight: ERROR_DETAIL_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.errorDetail = '';
+            this.bvm.errorText = '';
+          },
+        }) {
+          this.errorDetailSheetContent()
+        }
       } else if (this.restoreConfirmName.length > 0) {
-        this.restoreConfirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '确认恢复',
+          sheetHeight: RESTORE_CONFIRM_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.restoreConfirmName = '';
+          },
+        }) {
+          this.restoreConfirmSheetContent()
+        }
       } else if (this.wdList.length > 0) {
-        this.webDavListOverlay()
+        BottomSheet({
+          show: true,
+          title: '选择远端备份',
+          sheetHeight: WEBDAV_LIST_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.wdList = [];
+          },
+        }) {
+          this.webDavListSheetContent()
+        }
       } else if (this.showBackupSheet) {
         this.backupOptionSheet()
       } else if (this.showRestoreSheet) {
@@ -1402,125 +1470,82 @@ export struct HomePage {
   }
 
   /* ─────────── 恢复确认 / WebDAV 列表 / 错误详情 ─────────── */
-
+  /* ── restoreConfirmSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：遮罩/动画/拖拽把手/关闭按钮/
+   * 液态玻璃材质/安全区避让均由框架负责。
+   */
   @Builder
-  restoreConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('确认恢复')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(this.restoreConfirmName)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 4 })
-        Text('恢复会按「覆盖」策略合并书源，书籍与替换规则一并写入。确定继续？')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.restoreConfirmName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('恢复')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doRestore();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  restoreConfirmSheetContent() {
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.restoreConfirmName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('恢复')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doRestore();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.restoreConfirmName = '';
-    })
   }
-
+  /* ── webDavListSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：遮罩/动画/拖拽把手/关闭按钮/
+   * 液态玻璃材质/安全区避让均由框架负责。
+   */
   @Builder
-  webDavListOverlay() {
-    Column() {
-      Column() {
-        Text('选择远端备份')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
-        List() {
-          ForEach(this.wdList, (name: string): void => {
-            ListItem() {
-              Row() {
-                Text(name)
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.colors.onSurface)
-                  .layoutWeight(1)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
-              }
-              .width('100%')
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-              .accessibilityDescription('查看详情')
-              .onClick((): void => {
-                this.pickWebDavBackup(name);
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            }
-            .accessibilityGroup(true)
-          }, (name: string): string => name)
-        }
-        .constraintSize({ maxHeight: 320 })
-        .scrollBar(BarState.Off)
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
+  webDavListSheetContent() {
+    List() {
+      ForEach(this.wdList, (name: string): void => {
+        ListItem() {
+          Row() {
+            Text(name)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
+          }
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+          .accessibilityDescription('查看详情')
           .onClick((): void => {
-            this.wdList = [];
+            this.pickWebDavBackup(name);
           })
           .hoverEffect(HoverEffect.Highlight)
-      }
-      .width('100%')
-      .padding({ bottom: 8 })
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+        }
+        .accessibilityGroup(true)
+      }, (name: string): string => name)
     }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.wdList = [];
-    })
+    .constraintSize({ maxHeight: 320 })
+    .scrollBar(BarState.Off)
+    Text('取消')
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontColor(this.colors.primary)
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .onClick((): void => {
+        this.wdList = [];
+      })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   @Builder
@@ -1554,204 +1579,148 @@ export struct HomePage {
     .justifyContent(FlexAlign.Center)
     .backgroundColor($r('app.color.scrim'))
   }
-
+  /* ── resultDetailSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：遮罩/动画/拖拽把手/关闭按钮/
+   * 液态玻璃材质/安全区避让均由框架负责。
+   */
   @Builder
-  resultDetailOverlay() {
-    Column() {
-      Column() {
-        Text('恢复完成')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Scroll() {
-          Text(this.resultDetail)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-        }
-        .constraintSize({ maxHeight: 240 })
+  resultDetailSheetContent() {
+    Scroll() {
+      Text(this.resultDetail)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
-        .margin({ bottom: 16 })
-        Row() {
-          Text('关闭')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              this.resultDetail = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('复制')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
-                this.resultDetail)).then((): void => {
-                ToastHelper.short('已复制');
-              }).catch((): void => {
-                ToastHelper.short('复制失败');
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .constraintSize({ maxHeight: 240 })
+    .width('100%')
+    .margin({ bottom: 16 })
+    Row() {
+      Text('关闭')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.resultDetail = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('复制')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
+            this.resultDetail)).then((): void => {
+            ToastHelper.short('已复制');
+          }).catch((): void => {
+            ToastHelper.short('复制失败');
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.resultDetail = '';
-    })
   }
-
+  /* ── errorDetailSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：遮罩/动画/拖拽把手/关闭按钮/
+   * 液态玻璃材质/安全区避让均由框架负责。
+   */
   @Builder
-  errorDetailOverlay() {
-    Column() {
-      Column() {
-        Text('错误详情')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Scroll() {
-          Text(this.errorDetail)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-        }
-        .constraintSize({ maxHeight: 240 })
+  errorDetailSheetContent() {
+    Scroll() {
+      Text(this.errorDetail)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
-        .margin({ bottom: 16 })
-        Row() {
-          Text('关闭')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              this.errorDetail = '';
-              this.bvm.errorText = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('复制')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
-                this.errorDetail)).then((): void => {
-                ToastHelper.short('已复制');
-              }).catch((): void => {
-                ToastHelper.short('复制失败');
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+    }
+    .constraintSize({ maxHeight: 240 })
+    .width('100%')
+    .margin({ bottom: 16 })
+    Row() {
+      Text('关闭')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.errorDetail = '';
+          this.bvm.errorText = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('复制')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
+            this.errorDetail)).then((): void => {
+            ToastHelper.short('已复制');
+          }).catch((): void => {
+            ToastHelper.short('复制失败');
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.errorDetail = '';
-      this.bvm.errorText = '';
-    })
   }
 
   /* ─────────── 阅读目标编辑弹窗 ─────────── */
-
+  /* ── goalEditorSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：遮罩/动画/拖拽把手/关闭按钮/
+   * 液态玻璃材质/安全区避让均由框架负责。
+   */
   @Builder
-  goalEditorOverlay() {
-    Column() {
-      Column() {
-        Text('今日阅读目标')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 4 })
-        Text('设定每天想阅读的分钟数')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        TextInput({ text: this.goalInput, placeholder: '例如 30' })
-          .type(InputType.Number)
-          .height(44)
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .onChange((v: string): void => {
-            this.goalInput = v;
-          })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showGoalEditor = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.saveGoal();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
+  goalEditorSheetContent() {
+    TextInput({ text: this.goalInput, placeholder: '例如 30' })
+      .type(InputType.Number)
+      .height(44)
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontColor(this.colors.onSurface)
       .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .onChange((v: string): void => {
+        this.goalInput = v;
+      })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showGoalEditor = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.saveGoal();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.showGoalEditor = false;
-    })
+    .margin({ top: 16 })
   }
 }
