@@ -244,6 +244,9 @@ export struct BottomNav {
       pressed: { opacity: 0.6 },
       disabled: { opacity: 0.4 }
     })
+    // 第二层①：原生点击效果，按下轻微缩放（绘制变换，不影响布局/点击区域）。
+    // 注意不能用 stateStyles({ pressed: { scale } })——编译报 10905203。
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .animation({ duration: HMOS_DURATION_LOCAL, curve: Curve.FastOutSlowIn })
     .onClick(() => {
       this.onSelect(def.tab);

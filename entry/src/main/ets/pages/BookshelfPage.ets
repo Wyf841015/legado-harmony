@@ -1245,6 +1245,8 @@ export struct BookshelfPage {
         GridItem() {
           this.coverCell(cell)
         }
+        // 第二层④：书封卡片按压反馈。整卡缩放取 0.98，与搜索结果卡片同一手感。
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
         .onClick(() => {
           this.onCellClick(cell);
         })

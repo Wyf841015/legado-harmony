@@ -1138,6 +1138,8 @@ export struct BookInfoPage {
           this.startReading();
         })
         .hoverEffect(HoverEffect.Highlight)
+        // 第二层②：与主按钮组同一套点击缩放反馈。
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
 
       Text('开始阅读')
         .fontSize(ACTION_FONT_SIZE)
@@ -1152,6 +1154,7 @@ export struct BookInfoPage {
           this.startReading();
         })
         .hoverEffect(HoverEffect.Highlight)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
 
       Text('换源')
         .fontSize(ACTION_FONT_SIZE)
@@ -1165,6 +1168,7 @@ export struct BookInfoPage {
           this.openSourceSheet();
         })
         .hoverEffect(HoverEffect.Highlight)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -1187,6 +1191,7 @@ export struct BookInfoPage {
           this.startDownload('all');
         })
         .hoverEffect(HoverEffect.Highlight)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
 
       Text('缓存未读')
         .fontSize(ACTION_FONT_SIZE)
@@ -1201,6 +1206,7 @@ export struct BookInfoPage {
           this.startDownload('unread');
         })
         .hoverEffect(HoverEffect.Highlight)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)

@@ -940,6 +940,9 @@ struct TocPage {
       .alignItems(VerticalAlign.Center)
     }
     .width('100%')
+    // 第二层④：目录章节行按压反馈。行卡片用 0.98 轻缩放，与搜索/书架同一手感。
+    // 多选态下保留点击反馈（toggleSelect），不与长按多选手势冲突。
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onClick((): void => {
       if (this.selecting) {
         if (!c.isVolume && c.url.length > 0) {

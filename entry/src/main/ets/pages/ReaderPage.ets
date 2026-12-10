@@ -4387,6 +4387,8 @@ export struct ReaderPage {
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription(this.toolLabel(id))
     .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+    // 第二层①：原生点击缩放反馈（stateStyles 的 scale 不合法，见 10905203）。
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
     .onClick(() => {
       this.onReaderTool(id);
     })
@@ -4410,6 +4412,7 @@ export struct ReaderPage {
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription('更多阅读操作')
     .stateStyles({ pressed: { opacity: 0.6 } })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
     .onClick(() => {
       // GAP-P0-02：原来这里是 bindMenu（真机点不动，且只有 3 项硬编码），
       // 改成打开注册表驱动的 BottomSheet 浮层。

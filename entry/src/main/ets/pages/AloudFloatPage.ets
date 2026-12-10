@@ -93,6 +93,8 @@ struct AloudFloatPage {
       .backgroundColor(this.colors.primary)
       .accessibilityDescription(this.playing ? '暂停朗读' : '继续朗读')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      // 第二层③：朗读悬浮条的点击缩放，与音频页/详情页手感一致。
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => {
         this.onToggle();
       })
@@ -106,6 +108,7 @@ struct AloudFloatPage {
       .backgroundColor(Color.Transparent)
       .accessibilityDescription('停止朗读并关闭')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => {
         this.onClose();
       })

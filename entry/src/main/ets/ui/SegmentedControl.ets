@@ -272,9 +272,11 @@ export struct SegmentedControl {
         pressed: { opacity: 0.6 },
         disabled: { opacity: 0.4 }
       })
-          .onClick(() => {
-            this.handleSelect(index);
-          })
+      // 第二层①：与底部导航同一套原生点击缩放反馈。
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.handleSelect(index);
+      })
           .hoverEffect(HoverEffect.Highlight)
           .onTouch((event: TouchEvent) => {
             if (event.type === TouchType.Down) {

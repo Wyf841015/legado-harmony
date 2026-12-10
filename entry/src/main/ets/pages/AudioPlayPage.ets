@@ -502,6 +502,8 @@ struct AudioPlayPage {
       .backgroundColor(Color.Transparent)
       .accessibilityDescription('返回')
       .stateStyles({ pressed: { opacity: 0.6 } })
+      // 第二层③：与详情页/导航同一套点击缩放反馈。
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => {
         router.back();
       })
@@ -673,6 +675,7 @@ struct AudioPlayPage {
       .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
       .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
       .accessibilityDescription('上一章')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => { this.switchChapter(-1); })
 
       Column({ space: 2 }) {
@@ -685,6 +688,7 @@ struct AudioPlayPage {
       .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
       .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
       .accessibilityDescription('退15秒')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => { this.skipBy(-SKIP_SECONDS); })
 
       Text(this.mainButtonLabel())
@@ -697,6 +701,7 @@ struct AudioPlayPage {
         .backgroundColor(this.mainButtonColor())
         .stateStyles({ pressed: { opacity: 0.6 } })
         .accessibilityDescription(this.mainButtonLabel())
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick((): void => {
           this.togglePlay();
         })
@@ -711,6 +716,7 @@ struct AudioPlayPage {
       .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
       .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
       .accessibilityDescription('进15秒')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => { this.skipBy(SKIP_SECONDS); })
 
       Column({ space: 2 }) {
@@ -723,6 +729,7 @@ struct AudioPlayPage {
       .width(56).height(MD3_TOUCH_TARGET_MIN + 8).justifyContent(FlexAlign.Center)
       .borderRadius(MD3_RADIUS_MEDIUM).stateStyles({ pressed: { opacity: 0.6 } })
       .accessibilityDescription('下一章')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => { this.switchChapter(1); })
     }
     .width('100%')
@@ -745,6 +752,7 @@ struct AudioPlayPage {
           ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : this.colors.surfaceContainerHigh)
         .stateStyles({ pressed: { opacity: 0.6 } })
         .accessibilityDescription('定时关闭')
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick((): void => {
           this.sleepPanelVisible = !this.sleepPanelVisible;
         })
@@ -760,6 +768,7 @@ struct AudioPlayPage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .stateStyles({ pressed: { opacity: 0.6 } })
         .accessibilityDescription('书籍目录')
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick((): void => {
           router.pushUrl({
             url: 'pages/TocPage',
@@ -784,6 +793,7 @@ struct AudioPlayPage {
         .backgroundColor(this.colors.errorContainer)
         .stateStyles({ pressed: { opacity: 0.6 } })
         .accessibilityDescription('停止播放')
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick((): void => {
           this.stop();
         })

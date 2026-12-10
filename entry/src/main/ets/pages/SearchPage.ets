@@ -1345,6 +1345,8 @@ struct SearchPage {
       offsetX: 0,
       offsetY: MD3_ELEVATION_LEVEL1,
     })
+    // 第二层④：搜索结果卡片按压反馈。卡片面积大，缩放比按钮更轻（0.98），避免整卡过冲。
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onClick(() => {
       this.openBook(cell);
     })
