@@ -9,6 +9,7 @@
  *
  * 数据：viewmodel/BookmarkViewModel.ets → data/dao/BookmarkDao.ets（本次新建，表早已建好）
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -31,6 +32,9 @@ import { Book } from '../core/Book';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 
+const CLEAR_CONFIRM_SHEET_HEIGHT: number = 420;
+const DELETE_CONFIRM_SHEET_HEIGHT: number = 420;
+const NOTE_EDITOR_SHEET_HEIGHT: number = 480;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -187,11 +191,47 @@ struct BookmarkPage {
       .navBarWidth('100%')
 
       if (this.showNoteEditor) {
-        this.noteEditorOverlay()
+        BottomSheet({
+          show: true,
+          title: '编辑书签备注',
+          sheetHeight: NOTE_EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showNoteEditor = false;
+          },
+        }) {
+          this.noteEditorSheetContent()
+        }
       } else if (this.deleteTime !== 0) {
-        this.deleteConfirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除书签',
+          sheetHeight: DELETE_CONFIRM_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteTime = 0;
+          },
+        }) {
+          this.deleteConfirmSheetContent()
+        }
       } else if (this.showClearConfirm) {
-        this.clearConfirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '清空全部书签',
+          sheetHeight: CLEAR_CONFIRM_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showClearConfirm = false;
+          },
+        }) {
+          this.clearConfirmSheetContent()
+        }
       }
     }
     .width('100%')
@@ -436,145 +476,110 @@ struct BookmarkPage {
   }
 
   /* ─────────── 备注编辑（上游 BookmarkEditContent） ─────────── */
-
+  /* ── noteEditorSheetContent（系统半模态承载）── */
   @Builder
-  noteEditorOverlay() {
-    Column() {
-      Column() {
-        Text('编辑书签备注')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 10 })
-        TextArea({ text: this.editNote, placeholder: '记下这一处的想法…' })
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceVariant)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .constraintSize({ minHeight: 80, maxHeight: 180 })
-          .onChange((v: string): void => {
-            this.editNote = v;
-          })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              this.showNoteEditor = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.primary)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.vm.updateNote(this.editTime, this.editNote).then((): void => {
-                this.showNoteEditor = false;
-                this.afterVm();
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 12 })
-      }
-      .width('88%')
-      .padding(HMOS_GAP_CARD)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(HMOS_RADIUS_CARD)
+  noteEditorSheetContent() {
+    TextArea({ text: this.editNote, placeholder: '记下这一处的想法…' })
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurface)
+      .backgroundColor(this.colors.surfaceVariant)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .constraintSize({ minHeight: 80, maxHeight: 180 })
+      .onChange((v: string): void => {
+        this.editNote = v;
+      })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.showNoteEditor = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.vm.updateNote(this.editTime, this.editNote).then((): void => {
+            this.showNoteEditor = false;
+            this.afterVm();
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .margin({ top: 12 })
   }
 
   /* ─────────── 删除确认（单条 / 该书全部） ─────────── */
-
+  /* ── deleteConfirmSheetContent（系统半模态承载）── */
   @Builder
-  deleteConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('删除书签')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`「${this.deleteBookName}」${this.deleteChapter.length > 0 ? ` · ${this.deleteChapter}` : ''}`)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ bottom: 16 })
+  deleteConfirmSheetContent() {
+    Text(`「${this.deleteBookName}」${this.deleteChapter.length > 0 ? ` · ${this.deleteChapter}` : ''}`)
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .maxLines(2)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .margin({ bottom: 16 })
 
-        Column() {
-          Text('只删除这一条')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.error)
-            .width('100%')
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              const t: number = this.deleteTime;
-              this.resetDelete();
-              this.vm.deleteOne(t).then((): void => {
-                this.afterVm();
-              }).catch((e: Error) => {
-                ToastHelper.short(`删除失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
-          Text('删除这本书的全部书签')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.error)
-            .width('100%')
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              const n: string = this.deleteBookName;
-              const a: string = this.deleteBookAuthor;
-              this.resetDelete();
-              this.vm.deleteByBook(n, a).then((): void => {
-                this.afterVm();
-              }).catch((e: Error) => {
-                ToastHelper.short(`删除失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .width('100%')
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              this.resetDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
+    Column() {
+      Text('只删除这一条')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.error)
         .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          const t: number = this.deleteTime;
+          this.resetDelete();
+          this.vm.deleteOne(t).then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`删除失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+      Text('删除这本书的全部书签')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.error)
+        .width('100%')
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          const n: string = this.deleteBookName;
+          const a: string = this.deleteBookAuthor;
+          this.resetDelete();
+          this.vm.deleteByBook(n, a).then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`删除失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          this.resetDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   private resetDelete(): void {
@@ -583,62 +588,45 @@ struct BookmarkPage {
     this.deleteBookAuthor = '';
     this.deleteChapter = '';
   }
-
+  /* ── clearConfirmSheetContent（系统半模态承载）── */
   @Builder
-  clearConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('清空全部书签')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`将删除全部 ${this.vm.totalCount} 条书签，不可撤销。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showClearConfirm = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('清空')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.showClearConfirm = false;
-              this.vm.clearAll().then((): void => {
-                this.afterVm();
-              }).catch((e: Error) => {
-                ToastHelper.short(`清空失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  clearConfirmSheetContent() {
+    Text(`将删除全部 ${this.vm.totalCount} 条书签，不可撤销。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showClearConfirm = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('清空')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.showClearConfirm = false;
+          this.vm.clearAll().then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`清空失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }
