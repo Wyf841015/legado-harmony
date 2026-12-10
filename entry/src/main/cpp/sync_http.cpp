@@ -13,6 +13,8 @@
 #include <vector>
 #include <map>
 
+#include <chrono>
+#include <cstdint>
 #include <dlfcn.h>
 #include <sys/time.h>
 
@@ -102,9 +104,18 @@ bool CurlAvailable() {
 #include <sys/socket.h>
 #include <netdb.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <errno.h>
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
+
+/** 单调时钟毫秒（只有同步 HTTP 的超时预算要用它，别拿来做业务时间） */
+static int64_t NowMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
 
 /* ─────────────── base64（二进制回传用） ─────────────── */
 
@@ -217,13 +228,19 @@ static std::string ExtractLocation(const std::string& head, const std::string& b
   return origin + dir + loc;
 }
 
-static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int timeoutMs);
+// deadlineMs 是绝对单调时钟毫秒：整条请求（含所有重定向）共享同一个截止时间，
+// 每跳只拿「剩余时间」，绝不能每跳各给一份 timeout —— 5 跳 × 4s = 20s，
+// 在 UI 主线程上必然触发 THREAD_BLOCK_6S。
+static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int64_t deadlineMs);
 
-// 跟随最多 5 次重定向
-static std::string RawHttpGet(const std::string& url, const std::string& ua, int timeoutMs) {
+// 跟随最多 5 次重定向（共享同一个 deadline）
+static std::string RawHttpGet(const std::string& url, const std::string& ua, int64_t deadlineMs) {
   std::string current = url;
   for (int hop = 0; hop < 5; ++hop) {
-    std::string resp = RawHttpGetOnce(current, ua, timeoutMs);
+    if (NowMs() >= deadlineMs) {
+      return "[synchttp] 请求预算已耗尽（重定向）：" + url;
+    }
+    std::string resp = RawHttpGetOnce(current, ua, deadlineMs);
     if (resp.rfind("[synchttp]", 0) == 0) {
       return resp;
     }
@@ -245,7 +262,7 @@ static std::string RawHttpGet(const std::string& url, const std::string& ua, int
   return "[synchttp] 重定向次数过多：" + url;
 }
 
-static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int timeoutMs) {
+static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int64_t deadlineMs) {
   ParsedUrl u = ParseUrl(url);
   if (!u.ok) {
     return "[synchttp] URL 无法解析：" + url;
@@ -256,7 +273,7 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
       SyncRequestOptions tlsOpt;
       tlsOpt.url = url;
       tlsOpt.userAgent = ua;
-      tlsOpt.timeoutMs = timeoutMs;
+      tlsOpt.timeoutMs = static_cast<int>(deadlineMs - NowMs());
       return HttpsRequest(tlsOpt);
     }
     return "[synchttp] 无可用 TLS 库，https 不支持";
@@ -274,16 +291,43 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
     freeaddrinfo(res);
     return "[synchttp] socket 创建失败";
   }
+  const int64_t leftForConnect = deadlineMs - NowMs();
+  if (leftForConnect <= 0) {
+    close(fd);
+    freeaddrinfo(res);
+    return "[synchttp] 请求预算已耗尽：" + u.host;
+  }
+  // socket 级超时用「剩余预算」，且不能是 0（0 = 永不超时）——给个 1ms 下限。
+  const int sockTimeoutMs = static_cast<int>(leftForConnect > 1 ? leftForConnect : 1);
   struct timeval tv;
-  tv.tv_sec = timeoutMs / 1000;
-  tv.tv_usec = (timeoutMs % 1000) * 1000;
+  tv.tv_sec = sockTimeoutMs / 1000;
+  tv.tv_usec = (sockTimeoutMs % 1000) * 1000;
   setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
   setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-  if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
+  // 阻塞 connect 不受 SO_SNDTIMEO 约束：目标不可达时要等内核 TCP 重传完（70s+）。
+  // 这是同步 HTTP 跑在 UI 主线程上最致命的一处，必须自己带超时。
+  const int flags = fcntl(fd, F_GETFL, 0);
+  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  int crc = connect(fd, res->ai_addr, res->ai_addrlen);
+  if (crc != 0 && errno == EINPROGRESS) {
+    struct pollfd pfd;
+    pfd.fd = fd;
+    pfd.events = POLLOUT;
+    pfd.revents = 0;
+    if (poll(&pfd, 1, sockTimeoutMs) > 0) {
+      int soErr = 0;
+      socklen_t soLen = sizeof(soErr);
+      crc = (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) == 0 && soErr == 0) ? 0 : -1;
+    } else {
+      crc = -1;
+    }
+  }
+  if (crc != 0) {
     close(fd);
     freeaddrinfo(res);
     return "[synchttp] 连接失败：" + u.host + ":" + u.port;
   }
+  fcntl(fd, F_SETFL, flags);
   freeaddrinfo(res);
 
   std::string req = "GET " + u.path + " HTTP/1.1\r\n";
@@ -298,7 +342,14 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
   }
   std::string resp;
   char buf[8192];
+  // 2026-12-10 第二次 AppFreeze 的堆栈就停在这个 recv 上：socket 级 SO_RCVTIMEO
+  // 只是「单次 recv」超时 —— 服务器持续缓慢吐数据时每次 recv 都成功返回，
+  // 循环可以永不退出，把 UI 主线程占死。必须用绝对 deadline 封住整个读取阶段
+  // （含下面 chunked 解码前的拼接），到点就把已收到的部分返回。
   while (true) {
+    if (NowMs() >= deadlineMs) {
+      break;
+    }
     ssize_t n = recv(fd, buf, sizeof(buf), 0);
     if (n <= 0) {
       break;
@@ -347,6 +398,16 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
 }
 
 std::string SyncRequest(const SyncRequestOptions& opt) {
+  // 整条请求（含重定向跳转）的总预算。同步 HTTP 一定跑在 UI 主线程上，
+  // 超过 6s 会被系统判 THREAD_BLOCK_6S 直接杀进程，所以这里必须收敛，
+  // 不能「每跳各给一份 timeout」——5 跳 × 4s = 20s 的写法等于没有超时。
+  int64_t budgetMs = opt.timeoutMs > 0 ? opt.timeoutMs : 4000;
+  if (budgetMs > 5000) {
+    budgetMs = 5000;
+  }
+  const int64_t startedAt = NowMs();
+  auto remainingMs = [&]() -> int64_t { return budgetMs - (NowMs() - startedAt); };
+
   // https 优先走自带的 mbedTLS（设备上没有可 dlopen 的系统 TLS 库）
   if (opt.url.rfind("https://", 0) == 0) {
     if (!TlsCompiledIn()) {
@@ -354,8 +415,13 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
     }
     std::string current = opt.url;
     for (int hop = 0; hop < 5; ++hop) {
+      const int64_t left = remainingMs();
+      if (left <= 0) {
+        return "[synchttp] 请求预算已耗尽（重定向）：" + opt.url;
+      }
       SyncRequestOptions hopOpt = opt;
       hopOpt.url = current;
+      hopOpt.timeoutMs = static_cast<int>(left);
       std::string resp = HttpsRequest(hopOpt);
       // 3xx：HttpsRequest 用 [redirect] 前缀回报 Location
       if (resp.rfind("[redirect]", 0) == 0) {
@@ -364,10 +430,9 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
           return "";
         }
         if (loc.rfind("http://", 0) == 0) {
-          // 掉到明文，交给 raw socket
-          SyncRequestOptions plain = opt;
-          plain.url = loc;
-          return RawHttpGet(loc, opt.userAgent, opt.timeoutMs);
+          // 掉到明文，交给 raw socket —— 必须带上共享 deadline，不能重新给
+          // 一份完整 timeout，否则前面几跳 https 已用掉的时间被凭空抹掉。
+          return RawHttpGet(loc, opt.userAgent, startedAt + budgetMs);
         }
         current = loc;
         continue;
@@ -387,7 +452,7 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
     g_curl.easy_setopt(h, CURLOPT_URL_ID, opt.url.c_str());
     g_curl.easy_setopt(h, CURLOPT_WRITEFUNCTION_ID, (void*) WriteToString);
     g_curl.easy_setopt(h, CURLOPT_WRITEDATA_ID, (void*) &body);
-    g_curl.easy_setopt(h, CURLOPT_TIMEOUT_MS_ID, (long) opt.timeoutMs);
+    g_curl.easy_setopt(h, CURLOPT_TIMEOUT_MS_ID, (long) budgetMs);
     g_curl.easy_setopt(h, CURLOPT_FOLLOWLOCATION_ID, (long) 1);
     g_curl.easy_setopt(h, CURLOPT_MAXREDIRS_ID, (long) 5);
     g_curl.easy_setopt(h, CURLOPT_SSL_VERIFYPEER_ID, (long) 0);  // 书源站点证书参差不齐
@@ -439,11 +504,15 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
     }
     return result;
   }
-  // 回退：raw socket
+  // 回退：raw socket（RawHttpGet 内部最多 5 跳重定向，这里只给剩余预算，
+  // 否则每跳各一份 timeout 会累积成好几倍）
   if (opt.method == "POST" || !opt.body.empty()) {
     return "[synchttp] 无 TLS 库且 raw socket 回退不支持 POST，请移植 mbedTLS 或改用预取模式";
   }
-  return RawHttpGet(opt.url, opt.userAgent, opt.timeoutMs);
+  if (remainingMs() <= 0) {
+    return "[synchttp] 请求预算已耗尽：" + opt.url;
+  }
+  return RawHttpGet(opt.url, opt.userAgent, startedAt + budgetMs);
 }
 
 std::string SyncRequestBase64(const SyncRequestOptions& opt) {

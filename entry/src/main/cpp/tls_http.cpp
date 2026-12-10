@@ -17,6 +17,17 @@
 
 #ifdef LEGADO_HAVE_MBEDTLS
 
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <cstdint>
+
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/entropy.h"
@@ -27,6 +38,96 @@
 namespace legado {
 
 namespace {
+
+/**
+ * 主线程阻塞预算。
+ *
+ * 这一层是**同步** HTTP，调用点在 ArkTS 解释器里（`java.ajax`），
+ * 一定跑在 UI 主线程上。系统对「主线程连续 6s 不处理事件」判 THREAD_BLOCK_6S
+ * 并直接杀进程 —— 真机实测的两次 AppFreeze 堆栈都停在
+ * `libentry.so(mbedtls_net_connect)`，即连接阶段无限期阻塞。
+ *
+ * 所以这里必须有硬上限：
+ *   · mbedtls_net_connect 自己不设超时（它内部是阻塞 connect），
+ *     弱网 / 目标站不可达时要等内核 TCP 重传完（75s 起）才返回；
+ *   · 握手用的是无超时的 BIO（mbedtls_net_recv），同样会挂住；
+ *   · `ssl_conf_read_timeout` 只对握手后的 ssl_read 生效。
+ * 三段各封顶，整请求封顶 5s（留 1s 给系统判活）。
+ */
+const int64_t kConnectCapMs = 2500;
+const int64_t kHandshakeCapMs = 2500;
+const int64_t kTotalCapMs = 5000;
+
+int64_t NowMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+/**
+ * 带超时的 TCP 连接（替换 mbedtls_net_connect）。
+ *
+ * 逐地址 非阻塞 connect + poll 等可写，成功后恢复阻塞并把 fd 交给
+ * mbedtls_net_context（mbedTLS 后续 BIO 直接用它做 send/recv）。
+ * 同时设 SO_RCVTIMEO / SO_SNDTIMEO：握手阶段的 BIO 是无超时版本，
+ * 靠 socket 级超时兜底，避免回调里永久阻塞。
+ */
+int ConnectWithTimeout(mbedtls_net_context* ctx, const std::string& host,
+                       const std::string& port, int64_t timeoutMs) {
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  struct addrinfo* res = nullptr;
+  if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || res == nullptr) {
+    return MBEDTLS_ERR_NET_UNKNOWN_HOST;
+  }
+  const int budget = static_cast<int>(timeoutMs > 0 ? timeoutMs : kConnectCapMs);
+  int lastErr = MBEDTLS_ERR_NET_CONNECT_FAILED;
+  for (struct addrinfo* ai = res; ai != nullptr; ai = ai->ai_next) {
+    const int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    if (fd < 0) {
+      lastErr = MBEDTLS_ERR_NET_SOCKET_FAILED;
+      continue;
+    }
+    const int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+    if (rc != 0 && errno == EINPROGRESS) {
+      struct pollfd pfd;
+      pfd.fd = fd;
+      pfd.events = POLLOUT;
+      pfd.revents = 0;
+      const int polled = poll(&pfd, 1, budget);
+      if (polled > 0) {
+        int soErr = 0;
+        socklen_t soLen = sizeof(soErr);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) == 0 && soErr == 0) {
+          rc = 0;
+        } else {
+          rc = -1;
+        }
+      } else {
+        rc = -1;  // 超时（polled == 0）或出错
+      }
+    }
+    if (rc == 0) {
+      fcntl(fd, F_SETFL, flags);  // 恢复阻塞：mbedTLS 的 BIO 按阻塞 socket 写
+      struct timeval tv;
+      const int ioMs = static_cast<int>(kHandshakeCapMs);
+      tv.tv_sec = ioMs / 1000;
+      tv.tv_usec = (ioMs % 1000) * 1000;
+      setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+      ctx->fd = fd;
+      freeaddrinfo(res);
+      return 0;
+    }
+    close(fd);
+    lastErr = MBEDTLS_ERR_NET_CONNECT_FAILED;
+  }
+  freeaddrinfo(res);
+  return lastErr;
+}
 
 // 解析 https URL → host / port / path
 struct TlsUrl {
@@ -79,6 +180,13 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
     return "[synchttp] 不是合法的 https URL：" + opt.url;
   }
 
+  // 整请求预算（连接 + 握手 + 读），必须小于系统的 6s THREAD_BLOCK 阈值
+  int64_t totalMs = opt.timeoutMs > 0 ? opt.timeoutMs : 4000;
+  if (totalMs > kTotalCapMs) {
+    totalMs = kTotalCapMs;
+  }
+  const int64_t started = NowMs();
+
   mbedtls_net_context serverFd;
   mbedtls_ssl_context ssl;
   mbedtls_ssl_config conf;
@@ -130,19 +238,43 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
     return "[synchttp] set_hostname 失败：" + MbedErr(ret);
   }
 
-  ret = mbedtls_net_connect(&serverFd, u.host.c_str(), u.port.c_str(), MBEDTLS_NET_PROTO_TCP);
+  // 连接阶段单独封顶：这是实测的阻塞点（弱网/站点不可达时 mbedtls_net_connect
+  // 要等内核 TCP 重传结束，可达 70s+），必须换成带超时的实现
+  int64_t connectMs = kConnectCapMs;
+  const int64_t elapsedBeforeConnect = NowMs() - started;
+  if (totalMs - elapsedBeforeConnect < connectMs) {
+    connectMs = totalMs - elapsedBeforeConnect;
+  }
+  if (connectMs <= 0) {
+    cleanup();
+    return "[synchttp] 请求预算已耗尽：" + u.host;
+  }
+  ret = ConnectWithTimeout(&serverFd, u.host, u.port, connectMs);
   if (ret != 0) {
     cleanup();
     return "[synchttp] 连接失败 " + u.host + ":" + u.port + " (" + MbedErr(ret) + ")";
   }
   mbedtls_ssl_set_bio(&ssl, &serverFd, mbedtls_net_send, mbedtls_net_recv, mbedtls_net_recv_timeout);
 
+  // 握手用无超时 BIO，靠 socket 级 SO_RCVTIMEO + 这里的时间闸双重兜底
+  const int64_t handshakeDeadline = started + (totalMs < kHandshakeCapMs ? totalMs : kHandshakeCapMs);
   while ((ret = mbedtls_ssl_handshake(&ssl)) != 0) {
     if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
       cleanup();
       return "[synchttp] TLS 握手失败 " + u.host + " (" + MbedErr(ret) + ")";
     }
+    if (NowMs() >= handshakeDeadline) {
+      cleanup();
+      return "[synchttp] TLS 握手超时 " + u.host;
+    }
   }
+  // 握手已耗时，读阶段只给剩余预算（read_timeout 是 mbedtls 的读超时，单位 ms）
+  int64_t remainMs = totalMs - (NowMs() - started);
+  if (remainMs <= 0) {
+    cleanup();
+    return "[synchttp] 请求预算已耗尽（握手后）：" + u.host;
+  }
+  mbedtls_ssl_conf_read_timeout(&conf, static_cast<uint32_t>(remainMs));
 
   // 组请求
   std::string req;
@@ -169,8 +301,13 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
     req += opt.body;
   }
 
+  const int64_t totalDeadline = started + totalMs;
   size_t sent = 0;
   while (sent < req.size()) {
+    if (NowMs() >= totalDeadline) {
+      cleanup();
+      return "[synchttp] 发送超时：" + u.host;
+    }
     ret = mbedtls_ssl_write(&ssl, reinterpret_cast<const unsigned char*>(req.data() + sent),
                             req.size() - sent);
     if (ret > 0) {
@@ -178,6 +315,11 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
       continue;
     }
     if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+      // socket 级超时会让阻塞 BIO 返回 WANT_*，没有时间闸就会原地空转
+      if (NowMs() >= totalDeadline) {
+        cleanup();
+        return "[synchttp] 发送超时：" + u.host;
+      }
       continue;
     }
     cleanup();
@@ -187,12 +329,20 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
   std::string resp;
   unsigned char buf[8192];
   while (true) {
+    // 即便服务器持续吐数据（ret > 0 恒成立），也要受总 deadline 约束 ——
+    // 否则 socket 级读超时永远不触发，UI 主线程会被这个循环占死。
+    if (NowMs() >= totalDeadline) {
+      break;
+    }
     ret = mbedtls_ssl_read(&ssl, buf, sizeof(buf));
     if (ret > 0) {
       resp.append(reinterpret_cast<char*>(buf), static_cast<size_t>(ret));
       continue;
     }
     if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+      if (NowMs() >= totalDeadline) {
+        break;  // 读超时：把已收到的部分返回，别把主线程拖死
+      }
       continue;
     }
     break;  // 0 / 超时 / EOF / 出错都结束读取

@@ -43,6 +43,17 @@ import { s2t as cjkS2t, t2s as cjkT2s } from '../../../utils/CjkConvert';
 const SYNC_HTTP_TIMEOUT_MS: number = 4000;
 
 /**
+ * 单次求值（一次 run/runInScope）里允许的同步 HTTP **累计**耗时。
+ *
+ * 4s 是单次请求的上限，但一个源常连着发多个 `java.ajax`（分页 / 详情二次请求 /
+ * 签名接口），逐个 4s 叠加仍会把主线程连续占住 6s 以上 —— 系统按
+ * THREAD_BLOCK_6S 直接杀进程（真机 AppFreeze 堆栈就停在
+ * `libentry.so(mbedtls_net_connect)`）。所以这里再封一层「本次求值总预算」，
+ * 超了就快速失败返回空串，让这个源的字段降级，而不是让整个 App 崩。
+ */
+const SYNC_HTTP_EVAL_BUDGET_MS: number = 4000;
+
+/**
  * ═══════════ 字体反爬句柄（java.queryTTF / java.replaceFont） ═══════════
  *
  * 上游把字体解析包成一个 Java 对象 QueryTTF，书源只做两件事：
@@ -297,6 +308,10 @@ export class JsInterp {
   private global: JsScope;
   private steps: number = 0;
   private depth: number = 0;
+  /** 本次求值的开始时间（同步 HTTP 预算起点，见 SYNC_HTTP_EVAL_BUDGET_MS） */
+  private httpEvalStartedAt: number = 0;
+  /** 预算耗尽只提示一次，避免每个 item 都同步落盘一条日志 */
+  private httpBudgetWarned: boolean = false;
   /**
    * 规则引擎回调（java.getString / java.put / java.setContent 的目标）。
    *
@@ -388,6 +403,9 @@ export class JsInterp {
     structured: boolean = false): string {
     this.steps = 0;
     this.depth = 0;
+    // 本次求值的同步 HTTP 预算起点：httpGetRaw 按已耗时收敛超时并拒绝超额请求
+    this.httpEvalStartedAt = Date.now();
+    this.httpBudgetWarned = false;
     // java.getSource() / getTag() 要读 source 绑定；bindings 是声明在**脚本作用域**里
     // 而不是 global 上，所以这里留一个引用（null = 当前没有脚本在跑）
     this.scriptScope = scope;
@@ -3387,7 +3405,28 @@ export class JsInterp {
       console.warn('[java.post] 未注入同步 HTTP 实现，返回空串');
       return JsValue.ofStr('');
     }
-    return JsValue.ofStr(impl.syncPost(url, body, headers, SYNC_HTTP_TIMEOUT_MS));
+    const left: number = this.syncHttpBudgetLeft(url);
+    if (left <= 0) {
+      return JsValue.ofStr('');
+    }
+    return JsValue.ofStr(impl.syncPost(url, body, headers, Math.min(SYNC_HTTP_TIMEOUT_MS, left)));
+  }
+
+  /**
+   * 本次求值还剩多少同步 HTTP 预算（ms）。
+   *
+   * 返回 <= 0 表示预算已耗尽：调用方必须立刻降级（返回空串），
+   * 不能再发请求 —— 主线程已经连续阻塞太久，再等一次就会被系统判死。
+   */
+  private syncHttpBudgetLeft(url: string): number {
+    const used: number = Date.now() - this.httpEvalStartedAt;
+    const left: number = SYNC_HTTP_EVAL_BUDGET_MS - used;
+    if (left <= 0 && !this.httpBudgetWarned) {
+      this.httpBudgetWarned = true;
+      console.warn(`[java.ajax] 本次求值的同步请求已累计 ${used}ms（预算 ${SYNC_HTTP_EVAL_BUDGET_MS}ms），` +
+        `后续请求跳过：${url}`);
+    }
+    return left;
   }
 
   /** java.ajaxAll(urls) —— 并发语义在同步解释器里退化为顺序请求，结果顺序一致 */
@@ -3413,7 +3452,13 @@ export class JsInterp {
       console.warn('[java.ajax] 当前环境无可用 HTTP（https 需要 TLS 库），返回空串');
       return '';
     }
-    const text: string = impl.syncGet(url, headers, timeoutMs);
+    // 单次请求 4s 之外还要卡「本次求值累计 4s」：一个源连发多个 ajax 时，
+    // 逐个 4s 叠加会让主线程连续阻塞超过系统的 6s THREAD_BLOCK 阈值。
+    const left: number = this.syncHttpBudgetLeft(url);
+    if (left <= 0) {
+      return '';
+    }
+    const text: string = impl.syncGet(url, headers, Math.min(timeoutMs, left));
     // 失败日志由 SyncHttpProvider（单例）去重记录；这里不再重复 console.warn，
     // 否则每个 item 一条同步落盘日志会占满主线程。
     return text;
