@@ -270,6 +270,23 @@
 - 守卫测试：reader_eye_theme_sync 37、eye_protection 57、settings_viewmodel 326、
   theme_contrast 233、reader_spring_coverage 11、reader_sheet_material 18（均 0 失败）
 
+**第四层④ · 进入阅读自动全屏沉浸**
+- 文字阅读页进入即真全屏：旧实现只调 `setWindowLayoutFullScreen(true)`，那只是让内容延伸进系统条区域，
+  状态栏 / 导航条本身仍显示（SDK 明确写了 layout full screen 不影响系统条显示）；
+  现按 SDK 成对写法补 `setWindowSystemBarEnable([])` 真正隐藏两条系统栏，退出时逆序恢复
+  （先恢复系统条、再退出全屏布局，避免内容跳一下）
+- 沉浸默认开启（`reader.immersive.b` 默认 1），手动关闭的选择仍被记住；
+  `aboutToAppear` / `onPageShow` / `aboutToDisappear` 三处都落地，从设置页或系统下拉返回不会漏掉恢复
+- 漫画阅读页补齐同一套自动沉浸（用户反馈「文字成功、漫画没有」）：复用同一偏好键，
+  进页自动隐藏系统栏、离页复位；翻章不再重建页面实例（见下条），全程保持同一副沉浸画面
+- 漫画翻章由 `router.replaceUrl` 重建页面改为**原地换章**：直接改 `chapterIndex` 并复用 `load()`。
+  旧路径每次换章都会让新页 `aboutToAppear()` 再亮一次工具栏、旧页离页恢复系统条 ——
+  表现为「下滑切到下一章弹出菜单栏、状态栏闪一下」（接力标记未能挡住）；原地换章后工具栏保持收起、
+  沉浸不复位。保留「往前从章首、往回落末页」接读语义，加载期间加锁避免连翻多章
+- 真机验证：文字书进入自动全屏成功；漫画进入自动全屏成功；漫画下滑换章不再弹菜单（用户确认）
+- 守卫测试：reader_auto_immersive 33、manga_immersive_toolbar 44、reader_actions 113、
+  reader_actions_wired 54、ui_wiring 27（均 0 失败）
+
 ---
 
 ## 1.0.7 更新

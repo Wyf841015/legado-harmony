@@ -668,14 +668,10 @@ export struct ReaderPage {
     if (this.aloudSession !== null) {
       this.stopReadAloud();
     }
-    // 离开阅读页必须复位沉浸模式，否则其他页面会顶到状态栏底下
+    // 离开阅读页必须复位沉浸模式，否则其他页面会顶到状态栏底下。
+    // 第四层④：隐藏的是系统条本身（不只是布局延伸），所以退出要一并恢复。
     if (this.immersiveOn) {
-      window.getLastWindow(getContext(this)).then((win: window.Window): void => {
-        win.setWindowLayoutFullScreen(false).catch((raw: ESObject): void => {
-          console.error('[ReaderPage] 沉浸复位失败: ' + `${raw}`);
-        });
-      }).catch((): void => {
-      });
+      this.applyWindowImmersive(false);
     }
     // 离开阅读页必须关掉常亮，否则系统会一直被这条请求占着
     if (this.keepScreenOn) {
@@ -754,6 +750,10 @@ export struct ReaderPage {
 
   onPageShow(): void {
     this.dbgStage = this.dbgStage + '|show';
+    // 第四层④：每次「进入/回到阅读」都把全屏沉浸重新落到窗口。
+    // 从设置页、系统下拉等路径回来时窗口各系统条状态可能被别的页面改过，
+    // 只靠 aboutToAppear 恢复一次会漏掉这些路径（表现为回到阅读后状态栏又冒出来）。
+    this.applyWindowImmersive(this.immersiveOn);
     // 从「高亮规则 / 分组规则」等页面返回时规则可能已改，重新载入一次。
     // 失败只降级为「没有高亮」，不影响阅读（VM 内部已 try/catch）。
     if (this.bootStarted) {
@@ -6105,17 +6105,41 @@ export struct ReaderPage {
     ToastHelper.short(next ? '已开启屏幕常亮' : '已关闭屏幕常亮');
   }
 
+  /**
+   * 第四层④：把「沉浸」真正落到窗口。
+   *
+   * 旧实现只调 setWindowLayoutFullScreen(true)——那只是让内容延伸进系统条区域，
+   * 状态栏 / 导航条本身仍然显示（SDK 明确写了 layout full screen 不影响系统条显示）。
+   * 现在按 SDK 推荐的成对写法：进入时先布局全屏，再 setWindowSystemBarEnable([])
+   * 把两条系统栏真正隐藏；退出时逆序，先恢复系统条再退出全屏布局，避免内容跳一下。
+   */
+  private applyWindowImmersive(on: boolean): void {
+    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+      if (on) {
+        const hiddenBars: Array<'status' | 'navigation'> = [];
+        win.setWindowLayoutFullScreen(true)
+          .then((): Promise<void> => win.setWindowSystemBarEnable(hiddenBars))
+          .catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 沉浸进入失败: ' + `${raw}`);
+          });
+      } else {
+        const shownBars: Array<'status' | 'navigation'> = ['status', 'navigation'];
+        win.setWindowSystemBarEnable(shownBars)
+          .then((): Promise<void> => win.setWindowLayoutFullScreen(false))
+          .catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 沉浸复位失败: ' + `${raw}`);
+          });
+      }
+    }).catch((raw: ESObject): void => {
+      console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
+    });
+  }
+
   /** 沉浸模式：隐藏状态栏与导航栏（阅读器动作 full_screen） */
   private toggleImmersive(): void {
     const next: boolean = !this.immersiveOn;
     this.immersiveOn = next;
-    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
-      win.setWindowLayoutFullScreen(next).catch((raw: ESObject): void => {
-        console.error('[ReaderPage] 沉浸模式切换失败: ' + `${raw}`);
-      });
-    }).catch((raw: ESObject): void => {
-      console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
-    });
+    this.applyWindowImmersive(next);
     AppPrefs.setNumber(getContext(this), 'reader.immersive.b', next ? 1 : 0)
       .catch((raw: ESObject): void => {
         console.error('[ReaderPage] 沉浸设置写回失败: ' + `${raw}`);
@@ -6123,18 +6147,12 @@ export struct ReaderPage {
     ToastHelper.short(next ? '已进入沉浸模式' : '已退出沉浸模式');
   }
 
-  /** 进页面按设置恢复沉浸模式（与常亮同一套时序） */
+  /** 进页面按设置恢复沉浸模式；默认开（进入阅读即自动全屏沉浸） */
   private applyImmersive(): void {
-    AppPrefs.getNumber(getContext(this), 'reader.immersive.b', 0)
+    AppPrefs.getNumber(getContext(this), 'reader.immersive.b', 1)
       .then((v: number): void => {
         this.immersiveOn = v !== 0;
-        window.getLastWindow(getContext(this)).then((win: window.Window): void => {
-          win.setWindowLayoutFullScreen(this.immersiveOn).catch((raw: ESObject): void => {
-            console.error('[ReaderPage] 沉浸模式恢复失败: ' + `${raw}`);
-          });
-        }).catch((raw: ESObject): void => {
-          console.error('[ReaderPage] 取窗口失败: ' + `${raw}`);
-        });
+        this.applyWindowImmersive(this.immersiveOn);
       }).catch((raw: ESObject): void => {
         console.error('[ReaderPage] 沉浸设置读取失败: ' + `${raw}`);
       });

@@ -188,7 +188,7 @@ export const READER_ACTIONS: ReaderAction[] = [
     id: 'full_screen', label: '沉浸模式', icon: 'image', group: ACTION_GROUP_VIEW, order: 25,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
     implemented: true, needsChapter: false,
-    desc: '隐藏状态栏与导航栏，退出阅读页自动复位',
+    desc: '进入阅读默认开启，隐藏状态栏与导航栏；关闭后恢复，退出阅读页自动复位',
   },
   {
     id: 'keep_screen_on', label: '屏幕常亮', icon: 'play', group: ACTION_GROUP_VIEW, order: 26,

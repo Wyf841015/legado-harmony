@@ -56,7 +56,7 @@ ok('点击画面切换显隐（toggleToolbar）',
   /private toggleToolbar\(\): void \{[\s\S]{0,220}?this\.showToolbar\(\)/.test(page));
 ok('进页在 aboutToAppear 里亮一次', /aboutToAppear\(\): void \{[\s\S]{0,400}?this\.showToolbar\(\);/.test(page));
 ok('离开页面清定时器（回调操作已销毁的 @State）',
-  /aboutToDisappear\(\): void \{[\s\S]{0,300}?this\.clearToolbarTimer\(\);/.test(page));
+  /aboutToDisappear\(\): void \{[\s\S]{0,900}?this\.clearToolbarTimer\(\);/.test(page));
 ok('放大态工具栏让位（opacity + hitTest 都关）',
   /\.opacity\(this\.isAnyZoomed\(\) \? 0 : 1\)[\s\S]{0,120}?HitTestMode\.None/.test(page));
 
@@ -105,9 +105,11 @@ ok('提示条不吃触摸（不挡翻页/缩放）', /hitTestBehavior\(HitTestMo
 console.log('== 5. 上一章从末尾接读 ==');
 ok('MangaParams 增加 toEnd', /toEnd: boolean = false;/.test(page));
 ok('aboutToAppear 读 toEnd', /this\.resumeToEnd = params\.toEnd === true;/.test(page));
-ok('jump 按方向传 toEnd（上一章 = true）', /toEnd: delta < 0/.test(page));
-ok('翻章前先落盘当前进度（replaceUrl 会销毁实例）',
-  /this\.saveProgress\(true\);\s*\n\s*router\.replaceUrl\(\{\s*\n\s*url: 'pages\/MangaReaderPage'/.test(page));
+ok('jump 按方向设 resumeToEnd（上一章 = true）', /this\.resumeToEnd = delta < 0/.test(page));
+ok('翻章前先落盘当前进度（原地换章也要先存）',
+  /this\.saveProgress\(true\);[\s\S]{0,300}?this\.chapterIndex = target/.test(page));
+ok('翻章原地换章，不再 replaceUrl 重建页面（避免菜单弹出/状态栏闪）',
+  !/router\.replaceUrl\(\{[\s\S]{0,120}?pages\/MangaReaderPage/.test(page));
 ok('末页用 ScrollAlign.END 对齐（底边贴屏，再上推就换章）',
   /wantEnd \? ScrollAlign\.END : ScrollAlign\.START/.test(page));
 ok('toEnd 用完即清（避免 reload 又跳末尾）', /this\.resumeToEnd = false;/.test(page));

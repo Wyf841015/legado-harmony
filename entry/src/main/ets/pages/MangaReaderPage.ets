@@ -349,6 +349,8 @@ struct MangaReaderPage {
   private turning: boolean = false;
   /** 工具栏自动收起定时器；-1 = 没有 */
   private toolbarTimer: number = -1;
+  /** 第四层④：漫画阅读同样自动全屏沉浸；与文字阅读共用 reader.immersive.b 设置 */
+  private immersiveOn: boolean = false;
   /** 翻章提示定时器 */
   private hintTimer: number = -1;
 
@@ -365,12 +367,20 @@ struct MangaReaderPage {
       this.firstShowHandled = true;
       return;
     }
+    // 第四层④：从子页返回/系统下拉回来时，系统条状态可能被别的页面改过，
+    // 每次回到漫画阅读都重新落地一次沉浸。
+    this.applyWindowImmersive(this.immersiveOn);
     this.loadMangaPrefs();
   }
 
   aboutToDisappear(): void {
     // 退出必须立即写：节流窗口内离开的话，这次阅读位置就丢了
     this.saveProgress(true);
+    // 第四层④：退出漫画阅读必须恢复系统条，否则其他页面会顶到状态栏底下。
+    // 翻章已是「原地换章」、不重建页面，所以这里只在真正离页时执行。
+    if (this.immersiveOn) {
+      this.applyWindowImmersive(false);
+    }
     // 定时器不清理会在页面销毁后继续回调，操作已失效的 @State
     this.clearToolbarTimer();
     if (this.hintTimer !== -1) {
@@ -1011,24 +1021,49 @@ struct MangaReaderPage {
     return `已缓存 ${this.localPaths.size}/${this.pages.length} 页`;
   }
 
+  /**
+   * 翻章：**原地换章**，不重建页面实例。
+   *
+   * 旧实现用 router.replaceUrl 到同一个 MangaReaderPage：新实例的 aboutToAppear 会再亮一次
+   * 工具栏（用户看到「滑到下一章弹出菜单栏」），旧实例 aboutToDisappear 又会恢复系统条
+   * （状态栏闪一下）。页面重建还会丢掉翻页手势状态，越界翻章容易连触发。
+   * 现在直接改 chapterIndex 并复用 load()：状态、工具栏、沉浸全都不动，只有图片换一批。
+   */
   private jump(delta: number): void {
+    if (this.turning) {
+      return;
+    }
     const target: number = this.chapterIndex + delta;
     if (target < 0) {
       return;
     }
-    // 退到上一章从末尾接读：读者是从本章开头往回翻的，上一章的结尾才是他看过的地方。
-    // 往前翻则从章首开始。beforeJump 用来落盘当前进度 —— replaceUrl 会销毁本页实例。
+    if (delta > 0 && !this.hasNext) {
+      this.showChapterHint('已经是最后一章了');
+      return;
+    }
+    if (delta < 0 && !this.hasPrev) {
+      this.showChapterHint('已经是第一章了');
+      return;
+    }
+    this.turning = true;
     this.saveProgress(true);
-    router.replaceUrl({
-      url: 'pages/MangaReaderPage',
-      params: {
-        bookUrl: this.bookUrl,
-        chapterIndex: target,
-        chapterTitle: '',
-        toEnd: delta < 0
-      }
-    }).catch((e: Error) => {
-      ToastHelper.short(`翻章失败：${e.message}`);
+    this.hideToolbar();
+    this.showChapterHint(delta > 0 ? `下一章 · ${target + 1}` : `上一章 · ${target + 1}`);
+
+    this.chapterIndex = target;
+    // load() 只在标题为空时回填，换章必须清空，否则一直显示上一章标题
+    this.chapterTitle = '';
+    this.visibleStart = 0;
+    this.seenIndex = -1;
+    this.pdfRebuilt = false;
+    this.resetZoom();
+    // 往前翻从章首开始；往回翻落末页（与 replaceUrl 的 toEnd 语义一致）
+    this.resumePage = delta > 0 ? 0 : -1;
+    this.resumeToEnd = delta < 0;
+    this.load().catch((raw: ESObject): void => {
+      console.error('[MangaReaderPage] 翻章加载失败: ' + `${raw}`);
+    }).finally((): void => {
+      this.turning = false;
     });
   }
 
@@ -1151,22 +1186,8 @@ struct MangaReaderPage {
     }
   }
 
-  /** 越界翻章：带边界提示 + 短暂锁，避免 replaceUrl 的空窗期被连触发 */
+  /** 越界翻章：交给 jump() 做边界判断、落盘与原地换章 */
   private turnChapter(delta: number): void {
-    if (delta > 0) {
-      if (!this.hasNext) {
-        this.showChapterHint('已经是最后一章了');
-        return;
-      }
-    } else {
-      if (!this.hasPrev) {
-        this.showChapterHint('已经是第一章了');
-        return;
-      }
-    }
-    this.turning = true;
-    this.hideToolbar();
-    this.showChapterHint(delta > 0 ? `下一章 · ${this.chapterIndex + 2}` : `上一章 · ${this.chapterIndex}`);
     this.jump(delta);
   }
 
@@ -1337,9 +1358,44 @@ struct MangaReaderPage {
     await this.load();
   }
 
+  /**
+   * 第四层④：与文字阅读页一致的窗口沉浸实现。
+   * setWindowLayoutFullScreen(true) 只让布局延伸进系统条区域，不会隐藏系统条；
+   * 必须再调 setWindowSystemBarEnable([]) 才真正全屏。退出时逆序恢复。
+   */
+  private applyWindowImmersive(on: boolean): void {
+    window.getLastWindow(getContext(this)).then((win: window.Window): void => {
+      if (on) {
+        const hiddenBars: Array<'status' | 'navigation'> = [];
+        win.setWindowLayoutFullScreen(true)
+          .then((): Promise<void> => win.setWindowSystemBarEnable(hiddenBars))
+          .catch((raw: ESObject): void => {
+            console.error('[MangaReaderPage] 沉浸进入失败: ' + `${raw}`);
+          });
+      } else {
+        const shownBars: Array<'status' | 'navigation'> = ['status', 'navigation'];
+        win.setWindowSystemBarEnable(shownBars)
+          .then((): Promise<void> => win.setWindowLayoutFullScreen(false))
+          .catch((raw: ESObject): void => {
+            console.error('[MangaReaderPage] 沉浸复位失败: ' + `${raw}`);
+          });
+      }
+    }).catch((raw: ESObject): void => {
+      console.error('[MangaReaderPage] 取窗口失败: ' + `${raw}`);
+    });
+  }
+
   /** 读取漫画阅读偏好 */
   private loadMangaPrefs(): void {
     const ctx = getContext(this);
+    // 沉浸与文字阅读共用同一设置：默认开，用户关掉后漫画同样不隐藏系统条
+    AppPrefs.getNumber(ctx, 'reader.immersive.b', 1)
+      .then((v: number): void => {
+        this.immersiveOn = v !== 0;
+        this.applyWindowImmersive(this.immersiveOn);
+      }).catch((raw: ESObject): void => {
+        console.error('[MangaReaderPage] 沉浸设置读取失败: ' + `${raw}`);
+      });
     // 漫画布局开关用同步读取（SettingsBridge 缓存已在启动时加载），即时生效
     this.rightToLeft = SettingsBridge.bool(KEY_MANGA_RIGHT_TO_LEFT, false);
     this.cropBorders = SettingsBridge.bool(KEY_MANGA_CROP_BORDERS, false);
