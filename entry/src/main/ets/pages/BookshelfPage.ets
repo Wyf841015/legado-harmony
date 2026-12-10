@@ -1065,7 +1065,7 @@ export struct BookshelfPage {
         // 编辑态标题动态切到 headerTitle()；原生菜单最多 6 项且无二级，
         // 14 项「更多」改为浮层由菜单项触发（浮层在 Stack 里，不受标题栏命中层影响）。
         HdsNavigation(this.navPathStack) {
-          this.bookshelfBody()
+          this.bookshelfBody(true)
         }
         .titleBar({
           style: {
@@ -1082,6 +1082,7 @@ export struct BookshelfPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
+                  subTitleColor: this.colors.onSurfaceVariant,
                   mainTitleShadowColor: '#99000000'
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
@@ -1091,6 +1092,7 @@ export struct BookshelfPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
+                  subTitleColor: this.colors.onSurfaceVariant,
                   mainTitleShadowColor: '#99000000'
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
@@ -1152,7 +1154,7 @@ export struct BookshelfPage {
         .bindToScrollable([this.shelfScroller])
       } else {
         Navigation() {
-          this.bookshelfBody()
+          this.bookshelfBody(false)
         }
         .hideTitleBar(false)
         .hideBackButton(true)
@@ -1197,19 +1199,17 @@ export struct BookshelfPage {
 
   /** 书架页正文（HdsNavigation / 普通 Navigation 两条分支共用） */
   @Builder
-  bookshelfBody() {
+  bookshelfBody(useHds: boolean) {
     Column() {
-      // 搜索条：标题栏搜索按钮唤出后展开，位于标题栏下方（让出标题栏高度）。
-      // 分类条已移进 HdsNavigation 标题栏 bottomBuilder，不再在内容区吸顶。
-      if (this.vm.searchMode) {
+      // HDS 分支搜索框在标题栏 bottomBuilder 里；普通 Navigation 分支没有 bottomBuilder，
+      // 搜索框只能在内容区顶部（普通 Navigation 标题栏不覆盖内容，不会被盖住）。
+      if (!useHds && this.vm.searchMode) {
         Row() {
           this.searchBar()
         }
         .width('100%')
-        .padding({ top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT : 0,
-          left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
       }
-
       Refresh({ refreshing: this.isRefreshing, offset: 60, friction: 80 }) {
         if (this.vm.isLoading && !this.vm.loadedOnce) {
           Column() {
@@ -1338,12 +1338,14 @@ export struct BookshelfPage {
       .width('100%')
       .backgroundColor(this.colors.surfaceContainerHigh)
       .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-      .padding({ bottom: PAGE_PADDING })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
+        .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+        // 底部胶囊浮在 HdsTabs 上层，TabContent 内的浮层盖不过它。用导航避让把面板内容
+        // 整体上移：最后几项落在胶囊上方，胶囊正好浮在面板底部留白区，全部可见可点。
+        .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
     .backgroundColor(this.scrimColor())
     .onClick(() => {
       this.showMorePanel = false;
@@ -1368,11 +1370,17 @@ export struct BookshelfPage {
         })
       // 上游 legado 搜索走「网络搜索页」：书架本地过滤之外，必须能从书源搜书。
       // 之前 SearchPage 已实现却无任何入口（死页），这里补上唯一入口。
+      // 用 primary 实心胶囊 + onPrimary 文字（MD3 filled button）：浅色材质底上
+      // 纯 primary 文字太淡看不清，实心底才有足够对比度。
       Text('书源搜索')
-        .fontSize(CELL_META_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 4 })
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onPrimary)
+        .fontWeight(FontWeight.Medium)
+        .height(36)
+        .padding({ left: 14, right: 14 })
+        .borderRadius(18)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 8 })
         .accessibilityDescription('从书源网络搜索书籍')
         .onClick(() => {
           this.openSourceSearch();
@@ -1383,11 +1391,18 @@ export struct BookshelfPage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
   }
 
-  /* ── 标题栏内的分类条：挂 HDS 沉浸材质，与顶部同一块玻璃 ── */
+  /* ── 标题栏内的分类条 + 搜索框：挂 HDS 沉浸材质，与顶部同一块玻璃 ── */
   @Builder
   shelfTabsInTitleBar() {
     Column() {
       this.groupTabBar()
+      // 搜索框也放标题栏内（内容区会被标题栏蒙版盖住）：展开时紧贴分类条下方。
+      if (this.vm.searchMode) {
+        Row() {
+          this.searchBar()
+        }
+        .width('100%')
+      }
     }
     .width('100%')
     // 真材质：标题栏作用域内才生效；视觉层级在 backgroundColor 之下，

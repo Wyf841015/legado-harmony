@@ -217,7 +217,12 @@
   真材质（该属性仅在标题栏作用域生效，自绘组件无效），与顶部标题共用同一块玻璃；
   书架用 `bindToScrollable` 绑定滚动容器，让被 Refresh 包裹的 Grid 也能被标题栏采样到滚动量
 - 修副标题重复：内置分组改用定义的短标题，避免分组实体名再拼后缀出现「本地 本地」
-- 更多菜单（14 项）改由原生「更多」按钮触发自绘浮层，绕开原生菜单无二级子菜单的限制
+- 更多菜单（14 项）改由原生「更多」按钮触发自绘浮层，绕开原生菜单无二级子菜单的限制；
+  浮层底部加导航避让（`HMOS_NAV_FLOAT_RESERVED`），14 项滚动后全部落在胶囊上方可见可点，
+  修复底部「缓存管理 / 书单导入导出 / 日志」等项被悬浮胶囊遮住的问题
+- 书架搜索框移进标题栏 `bottomBuilder`（放在分类条下方）：原先放内容区会被标题栏蒙版
+  完全盖住看不见；「书源搜索」入口改 primary 实心胶囊 + onPrimary 白字，浅色材质底上也醒目；
+  副标题补 `subTitleColor`，深浅主题下始终可读
 - 守卫测试全绿：bookshelf_viewmodel 233、group_assign 39、main_tabs_layout 30、
   liquid_glass_coverage 63、explore_source_filter 8、book_source_viewmodel 440（均 0 失败）
 
