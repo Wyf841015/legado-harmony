@@ -9,6 +9,7 @@
  *
  * 数据：data/dao/RssExtraDaos.ets → RssStarDao（rssStars，联合主键 origin+link）
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -26,6 +27,10 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const CLEAR_SHEET_HEIGHT: number = 420;
+const DELETE_SHEET_HEIGHT: number = 420;
+const GROUP_INPUT_SHEET_HEIGHT: number = 520;
+const ITEM_MENU_SHEET_HEIGHT: number = 480;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -193,19 +198,9 @@ struct RssFavoritesPage {
     });
   }
 
-  /** 单条长按菜单：上游 change_group / delete */
+  /* ── itemMenuSheetContent（系统半模态承载）── */
   @Builder
-  itemMenuOverlay() {
-    Column() {
-      Column() {
-        Text(this.menuTitle.length > 0 ? this.menuTitle : '(无标题)')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+  itemMenuSheetContent() {
 
         Text('修改分组')
           .fontSize(HMOS_FONT_BODY_L)
@@ -223,7 +218,7 @@ struct RssFavoritesPage {
             this.menuOrigin = origin;
             this.menuLink = link;
             this.menuTitle = '';
-          })
+  })
           .hoverEffect(HoverEffect.Highlight)
 
         Text('取消收藏')
@@ -239,7 +234,7 @@ struct RssFavoritesPage {
             this.menuOrigin = '';
             this.menuLink = '';
             this.menuTitle = '';
-          })
+  })
           .hoverEffect(HoverEffect.Highlight)
 
         Text('取消')
@@ -252,107 +247,68 @@ struct RssFavoritesPage {
             this.menuOrigin = '';
             this.menuLink = '';
             this.menuTitle = '';
-          })
+  })
           .hoverEffect(HoverEffect.Highlight)
-      }
-      .width('100%')
-      .padding({ bottom: 8 })
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.menuOrigin = '';
-      this.menuLink = '';
-      this.menuTitle = '';
-    })
-    .hoverEffect(HoverEffect.Highlight)
   }
 
-  /** 分组名输入弹窗（加入 / 移出 / 修改共用） */
+  /* ── groupInputSheetContent（系统半模态承载）── */
   @Builder
-  groupInputOverlay() {
-    Column() {
-      Column() {
-        Text(this.groupAction === 'remove' ? '移出分组' :
-          (this.groupAction === 'change' ? '修改分组' : '加入分组'))
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 4 })
-        Text(this.groupAction === 'change'
-          ? '留空表示清除分组；多个分组用逗号分隔'
-          : (this.groupAction === 'add'
-            ? `将加入当前列表的 ${this.visible().length} 条收藏；多个分组用逗号分隔`
-            : `将从当前列表的 ${this.visible().length} 条收藏中移除`))
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 12 })
+  groupInputSheetContent() {
+    Text(this.groupAction === 'change'
+      ? '留空表示清除分组；多个分组用逗号分隔'
+      : (this.groupAction === 'add'
+        ? `将加入当前列表的 ${this.visible().length} 条收藏；多个分组用逗号分隔`
+        : `将从当前列表的 ${this.visible().length} 条收藏中移除`))
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 12 })
 
-        TextInput({ text: this.groupDraft, placeholder: '输入分组名' })
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .placeholderColor(this.colors.onSurfaceVariant)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .width('100%')
-          .onChange((v: string): void => {
-            this.groupDraft = v;
-          })
-
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.groupAction = '';
-              this.groupDraft = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('确定')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              if (this.groupAction === 'remove' && this.groupDraft.trim().length === 0) {
-                ToastHelper.short('请输入要移出的分组名');
-                return;
-              }
-              this.applyGroup();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
+    TextInput({ text: this.groupDraft, placeholder: '输入分组名' })
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.colors.onSurfaceVariant)
       .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .width('100%')
+      .onChange((v: string): void => {
+        this.groupDraft = v;
+      })
+
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.groupAction = '';
+          this.groupDraft = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('确定')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          if (this.groupAction === 'remove' && this.groupDraft.trim().length === 0) {
+            ToastHelper.short('请输入要移出的分组名');
+            return;
+          }
+          this.applyGroup();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.groupAction = '';
-      this.groupDraft = '';
-    })
-    .hoverEffect(HoverEffect.Highlight)
+    .margin({ top: 16 })
   }
 
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
@@ -415,13 +371,66 @@ struct RssFavoritesPage {
       .navBarWidth('100%')
 
       if (this.groupAction.length > 0) {
-        this.groupInputOverlay()
+        BottomSheet({
+          show: true,
+          title: (this.groupAction === 'remove' ? '移出分组' : (this.groupAction === 'change' ? '修改分组' : '加入分组')),
+          sheetHeight: GROUP_INPUT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.groupAction = '';
+        this.groupDraft = '';
+          },
+        }) {
+          this.groupInputSheetContent()
+        }
       } else if (this.menuLink.length > 0) {
-        this.itemMenuOverlay()
+        BottomSheet({
+          show: true,
+          title: this.menuTitle.length > 0 ? this.menuTitle : '(无标题)',
+          sheetHeight: ITEM_MENU_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.menuOrigin = '';
+        this.menuLink = '';
+        this.menuTitle = '';
+          },
+        }) {
+          this.itemMenuSheetContent()
+        }
       } else if (this.deleteLink.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '取消收藏',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteLink = '';
+        this.deleteOrigin = '';
+        this.deleteTitle = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       } else if (this.showClearConfirm) {
-        this.clearOverlay()
+        BottomSheet({
+          show: true,
+          title: '清空全部收藏',
+          sheetHeight: CLEAR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showClearConfirm = false;
+          },
+        }) {
+          this.clearSheetContent()
+        }
       }
     }
     .width('100%')
@@ -622,122 +631,88 @@ struct RssFavoritesPage {
     .padding({ top: 96 })
     .alignItems(HorizontalAlign.Center)
   }
-
+  /* ── deleteSheetContent（系统半模态承载）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('取消收藏')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定取消收藏「${this.deleteTitle}」？`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteOrigin = '';
-              this.deleteLink = '';
-              this.deleteTitle = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('取消收藏')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.removeOne();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定取消收藏「${this.deleteTitle}」？`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteOrigin = '';
+          this.deleteLink = '';
+          this.deleteTitle = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('取消收藏')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.removeOne();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
-
+  /* ── clearSheetContent（系统半模态承载）── */
   @Builder
-  clearOverlay() {
-    Column() {
-      Column() {
-        Text('清空全部收藏')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`将删除 ${this.stars.length} 条收藏，不可撤销。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showClearConfirm = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('清空')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.showClearConfirm = false;
-              if (this.dao === null) {
-                return;
-              }
-              this.dao.clear().then(() => {
-                return this.load();
-              }).then(() => {
-                ToastHelper.short('已清空收藏');
-              }).catch((e: Error) => {
-                ToastHelper.short(`清空失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  clearSheetContent() {
+    Text(`将删除 ${this.stars.length} 条收藏，不可撤销。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showClearConfirm = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('清空')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.showClearConfirm = false;
+          if (this.dao === null) {
+            return;
+          }
+          this.dao.clear().then(() => {
+            return this.load();
+          }).then(() => {
+            ToastHelper.short('已清空收藏');
+          }).catch((e: Error) => {
+            ToastHelper.short(`清空失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }
