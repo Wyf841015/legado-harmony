@@ -20,7 +20,8 @@
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
  * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 36vp。
  */
-import { router } from '@kit.ArkUI';
+import { router, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { picker } from '@kit.CoreFileKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
@@ -48,6 +49,12 @@ import { SettingsBridge, KEY_HIDE_RECENT } from '../utils/SettingsBridge';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
+/**
+ * 第三层 A 试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation 顶栏。
+ * 只影响首页顶栏，正文/卡片/弹层完全不变；回滚只需改成 false。
+ */
+const USE_HDS_TOP_BAR: boolean = true;
+
 /** 顶部圆形按钮尺寸（对齐截图的圆形图标按钮） */
 const CIRCLE_BTN_SIZE: number = 36;
 /** 环形进度直径 */
@@ -70,6 +77,9 @@ interface StatCardParams {
 @Component
 export struct HomePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
+  private navPathStack: NavPathStack = new NavPathStack();
 
   @State private vm: HomeViewModel = new HomeViewModel(null);
   // ArkUI 规则：@State 持有 @Observed 对象时，只有整体替换才触发刷新，
@@ -237,6 +247,36 @@ export struct HomePage {
     });
   }
 
+  /** 原生顶栏「更多」：用系统动作菜单承载原 bindMenu 的四项，保证原生命中层可点 */
+  private showMoreMenu(): void {
+    const b1: promptAction.Button = { text: '刷新数据', color: '#333333' };
+    const b2: promptAction.Button = { text: '阅读目标', color: '#333333' };
+    const b3: promptAction.Button = { text: '设置', color: '#333333' };
+    const b4: promptAction.Button = { text: '备份与恢复', color: '#333333' };
+    promptAction.showActionMenu({ title: '更多', buttons: [b1, b2, b3, b4] }).then((res: promptAction.ActionMenuSuccessResponse) => {
+      switch (res.index) {
+        case 0:
+          this.vm.refresh().catch((e: Error) => {
+            ToastHelper.short(`刷新失败：${e.message}`);
+          });
+          break;
+        case 1:
+          this.openGoalEditor();
+          break;
+        case 2:
+          this.go('pages/SettingsPage');
+          break;
+        case 3:
+          this.go('pages/BackupPage');
+          break;
+        default:
+          break;
+      }
+    }).catch(() => {
+      // 用户取消或无焦点，忽略
+    });
+  }
+
   /** 打开阅读目标编辑弹窗（预填当前目标） */
   private openGoalEditor(): void {
     this.goalInput = `${this.vm.readingGoalMinutes}`;
@@ -279,64 +319,93 @@ export struct HomePage {
 
   build() {
     Stack() {
-      Navigation() {
-        Column() {
-
-          Scroll() {
-            Column() {
-              // 卡片按用户保存的顺序/显隐渲染（首页组件管理）
-              ForEach(this.layout.order, (cardId: number) => {
-                if (this.layout.isVisible(cardId)) {
-                  if (cardId === HomeCardId.RECENT) {
-                    // 「隐藏最近阅读」开关：隐私模式下不渲染该卡片（首页组件显隐之上再叠加）
-                    if (!SettingsBridge.bool(KEY_HIDE_RECENT, false)) {
-                      this.recentCard()
+      if (USE_HDS_TOP_BAR) {
+        // 第三层 A 试点：HdsNavigation 全原生沉浸渐变顶栏。
+        // 标题与菜单全部走 HdsNavigation 原生接口：标题栏能真实采样滚动内容变色，
+        // 菜单点击由原生命中层处理（自定义 stackBuilder 会被标题栏盖住点不动，真机实测）。
+        HdsNavigation(this.navPathStack) {
+          this.homeBody()
+        }
+        .titleBar({
+          style: {
+            scrollEffectOpts: {
+              enableScrollEffect: true,
+              scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+              enableRefreshOffsetChange: true
+            },
+            systemMaterialEffect: {
+              materialType: hdsMaterial.MaterialType.IMMERSIVE,
+              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+            },
+            // 对比度：两态都固定标题/图标色，避免系统按背景亮度自动翻转导致深底变深灰
+            originalStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            },
+            scrollEffectStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            }
+          },
+          content: {
+            title: { mainTitle: '首页' },
+            menu: {
+              value: [
+                {
+                  content: {
+                    // 原生 SymbolGlyph 不继承 menuStyle.iconColor：不显式上色时默认深色，
+                    // 深色主题下图标与深底同色导致看不清。跟随主题 onSurfaceVariant。
+                    icon: new SymbolGlyphModifier($r('sys.symbol.gearshape'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '首页组件',
+                    action: (): void => {
+                      this.draft = this.layout.clone();
+                      this.showLayoutSheet = true;
                     }
-                  } else if (cardId === HomeCardId.STATS) {
-                    Row() {
-                      this.statCard({ glyph: 'book', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
-                        route: 'pages/ReadRecordPage' })
-                      Blank().width(HMOS_GAP_CARD)
-                      this.statCard({ glyph: 'clock', label: '阅读时长', value: this.stTimeValue,
-                        unit: this.stTimeUnit, route: 'pages/ReadRecordPage' })
-                    }
-                    .width('100%')
-                    .margin({ top: HMOS_GAP_CARD })
-
-                    // 累计阅读书籍价格：独立一行（用户要求放在上面两张卡下面）
-                    this.priceCard()
-                  } else if (cardId === HomeCardId.GOAL) {
-                    this.goalCard()
-                  } else if (cardId === HomeCardId.BACKUP) {
-                    this.backupCard()
+                  }
+                },
+                {
+                  content: {
+                    icon: new SymbolGlyphModifier($r('sys.symbol.ellipsis_circle'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '更多',
+                    action: (): void => { this.showMoreMenu(); }
                   }
                 }
-              }, (cardId: number) => `${cardId}-${this.layout.isVisible(cardId)}`)
-
-              Blank().height(HMOS_GAP_SECTION)
+              ],
+              maxCount: 2
             }
-            .width('100%')
-            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
           }
-          .layoutWeight(1)
-          .width('100%')
-          .scrollBar(BarState.Off)
-          .align(Alignment.Top)
-
-        }
+        })
+        .hideBackButton(true)
+        .titleMode(HdsNavigationTitleMode.MINI)
+        .mode(NavigationMode.Stack)
         .width('100%')
         .height('100%')
-        .backgroundColor(this.colors.background)
+      } else {
+        Navigation() {
+          this.homeBody()
+        }
+        .hideTitleBar(false)
+        .title(this.navTitle, {
+          systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+        })
+        .menus(this.navMenus)
+        .hideBackButton(true)
+        .titleMode(NavigationTitleMode.Mini)
+        .mode(NavigationMode.Stack)
+        .navBarWidth('100%')
       }
-      .hideTitleBar(false)
-      .title(this.navTitle, {
-        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-      })
-      .menus(this.navMenus)
-      .hideBackButton(true)
-      .titleMode(NavigationTitleMode.Mini)
-      .mode(NavigationMode.Stack)
-      .navBarWidth('100%')
 
       if (this.showGoalEditor) {
         this.goalEditorOverlay()
@@ -393,7 +462,9 @@ export struct HomePage {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor(this.colors.scrim)
+        // colors.scrim 是全黑不透明 token，直接用会遮成纯黑（真机实测）；
+        // 与项目其它弹层一致，取 32% alpha 才是标准模态遮罩。
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.32))
         .onClick((): void => {
           this.showLayoutSheet = false;
         })
@@ -504,6 +575,60 @@ export struct HomePage {
    * 字号（HMOS_FONT_TITLE_S / Medium / onSurface），不再混用系统字符串标题
    * —— 系统标题与自定义 Builder 的字号、左边距不同，肉眼就能看出高低错位。
    */
+  /** 首页正文（普通 Navigation / HdsNavigation 两条分支共用，保持完全一致） */
+  @Builder
+  homeBody() {
+    Column() {
+      Scroll() {
+        Column() {
+          // 卡片按用户保存的顺序/显隐渲染（首页组件管理）
+          ForEach(this.layout.order, (cardId: number) => {
+            if (this.layout.isVisible(cardId)) {
+              if (cardId === HomeCardId.RECENT) {
+                if (!SettingsBridge.bool(KEY_HIDE_RECENT, false)) {
+                  this.recentCard()
+                }
+              } else if (cardId === HomeCardId.STATS) {
+                Row() {
+                  this.statCard({ glyph: 'book', label: '累计阅读', value: `${this.stBooks}`, unit: '本',
+                    route: 'pages/ReadRecordPage' })
+                  Blank().width(HMOS_GAP_CARD)
+                  this.statCard({ glyph: 'clock', label: '阅读时长', value: this.stTimeValue,
+                    unit: this.stTimeUnit, route: 'pages/ReadRecordPage' })
+                }
+                .width('100%')
+                .margin({ top: HMOS_GAP_CARD })
+
+                this.priceCard()
+              } else if (cardId === HomeCardId.GOAL) {
+                this.goalCard()
+              } else if (cardId === HomeCardId.BACKUP) {
+                this.backupCard()
+              }
+            }
+          }, (cardId: number) => `${cardId}-${this.layout.isVisible(cardId)}`)
+
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        // HdsNavigation 标题栏是覆盖式：首屏需让出 56vp 标题栏高度，否则标题压住首卡；
+        // 滚动时后续卡片仍从标题栏下经过，触发沉浸渐变。普通 Navigation 分支不受影响。
+        .padding({
+          left: HMOS_MARGIN_SIDE,
+          right: HMOS_MARGIN_SIDE,
+          top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + HMOS_GAP_CARD : HMOS_GAP_CARD
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
+  }
+
   @Builder
   navTitle() {
     // 图标 + 标题：纯文字标题贴在屏幕最左边（真机实测约 7vp），比正文的 16vp

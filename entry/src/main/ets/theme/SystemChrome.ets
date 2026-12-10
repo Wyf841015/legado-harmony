@@ -32,6 +32,8 @@ export const APP_DARK_MODE_SETTING_KEY: string = 'appDarkModeSetting';
 const MAIN_WINDOW_STAGE_KEY: string = 'mainWindowStage';
 /** 应用上下文（EntryAbility.onCreate 写入，改色模式要用） */
 const APP_CONTEXT_KEY: string = 'appContext';
+/** 当前解析后的配色（主题页发布，与 HomePage/MainTabsPage 同源） */
+const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 档位（与 DarkModeSetting 顺序一致） */
 const MODE_FOLLOW_SYSTEM: number = 0;
@@ -72,8 +74,15 @@ export class SystemChrome {
    * 浅色取雪域灰（HarmonyOS 背景基色），深色取纯黑（规范：深色下一级/二级背景都是黑）。
    */
   static applySystemBar(win: window.Window, dark: boolean): void {
-    const bg: string = Md3ColorScheme.toRgbHex(ThemeTokens.forDark(dark).background);
-    const fg: string = Md3ColorScheme.toRgbHex(ThemeTokens.forDark(dark).onBackground);
+    // 必须用「当前选中的配色」而非默认配色：默认配色 background 与预设（如 GR）
+    // 不同，导航条会被设成白色，与页面米白背景割裂成一条白矩形（真机实测）。
+    const current: Md3ColorScheme | undefined =
+      AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
+    const scheme: Md3ColorScheme = current !== undefined
+      ? current
+      : ThemeTokens.forDark(dark);
+    const bg: string = Md3ColorScheme.toRgbHex(scheme.background);
+    const fg: string = Md3ColorScheme.toRgbHex(scheme.onBackground);
     win.setWindowSystemBarProperties({
       statusBarColor: bg,
       navigationBarColor: bg,

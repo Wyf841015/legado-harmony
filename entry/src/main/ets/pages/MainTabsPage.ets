@@ -573,6 +573,11 @@ export struct MainTabsPage {
     }
     .width('100%')
     .height('100%')
+    // 根容器统一铺页面背景色，并把绘制区扩展到系统安全区底部：
+    // HdsTabs 悬浮胶囊是浮在页面上的，底下应直接透出页面内容（像播放悬浮条），
+    // 否则安全区会截断在 y≈2750，下面露出一条 window 白底带。
+    .backgroundColor(this.colors.background)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 
   /**
