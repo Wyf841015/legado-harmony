@@ -38,6 +38,7 @@ import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
+import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BookshelfIO, BookListImportResult, BookListItem } from '../backup/BookshelfIO';
 import { Book } from '../core/Book';
@@ -80,6 +81,16 @@ const PAGE_SUBTITLE_FONT_SIZE: number = 12;
 const CELL_TITLE_FONT_SIZE: number = 13;
 const CELL_META_FONT_SIZE: number = 11;
 const SECTION_FONT_SIZE: number = 14;
+
+/** 排序与筛选面板高度（12 个选项；BottomSheet 内部会按屏高再钳制一次） */
+const SORT_SHEET_HEIGHT: number = 620;
+const BOOK_ACTIONS_SHEET_HEIGHT: number = 420;
+const EXPORT_SHEET_HEIGHT: number = 460;
+const GROUP_SHEET_HEIGHT: number = 620;
+const HIDDEN_SHEET_HEIGHT: number = 560;
+const IMPORT_SHEET_HEIGHT: number = 420;
+const LAYOUT_SHEET_HEIGHT: number = 420;
+const MORE_SHEET_HEIGHT: number = 520;
 /** 封面占位字字号（fp） */
 const COVER_INITIAL_FONT_SIZE: number = 28;
 /** 页面间距（vp） */
@@ -1169,28 +1180,125 @@ export struct BookshelfPage {
       }
 
       if (this.showSortPanel) {
-        this.sortOverlay()
+        // 条件挂载：每次打开新建组件，所有入参必是当下值（常驻挂载会让 contentSlot 停在首帧）
+        BottomSheet({
+          show: true,
+          title: '排序与筛选',
+          sheetHeight: SORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showSortPanel = false;
+          },
+        }) {
+          this.sortSheetContent()
+        }
       }
       if (this.showLayoutPanel) {
-        this.layoutOverlay()
+        BottomSheet({
+          show: true,
+          title: '布局设置',
+          sheetHeight: LAYOUT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showLayoutPanel = false;
+          },
+        }) {
+          this.layoutSheetContent()
+        }
       }
       if (this.showBookActions) {
-        this.bookActionsOverlay()
+        BottomSheet({
+          show: true,
+          title: this.actionBookName,
+          sheetHeight: BOOK_ACTIONS_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showBookActions = false;
+          },
+        }) {
+          this.bookActionsSheetContent()
+        }
       }
       if (this.showBookListExport) {
-        this.bookListExportOverlay()
+        BottomSheet({
+          show: true,
+          title: '导出书单',
+          sheetHeight: EXPORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showBookListExport = false;
+          },
+        }) {
+          this.bookListExportSheetContent()
+        }
       }
       if (this.showBookListImport) {
-        this.bookListImportOverlay()
+        BottomSheet({
+          show: true,
+          title: '导入书单',
+          sheetHeight: IMPORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showBookListImport = false;
+          },
+        }) {
+          this.bookListImportSheetContent()
+        }
       }
       if (this.showHiddenBooks) {
-        this.hiddenBooksOverlay()
+        BottomSheet({
+          show: true,
+          title: `显示隐藏的书（${this.hiddenRows.length}）`,
+          sheetHeight: HIDDEN_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showHiddenBooks = false;
+          },
+        }) {
+          this.hiddenBooksSheetContent()
+        }
       }
       if (this.showGroupPicker) {
-        this.groupPickerOverlay()
+        BottomSheet({
+          show: true,
+          title: '调整分组',
+          sheetHeight: GROUP_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showGroupPicker = false;
+          },
+        }) {
+          this.groupPickerSheetContent()
+        }
       }
       if (this.showMorePanel) {
-        this.moreOverlay()
+        BottomSheet({
+          show: true,
+          title: '更多',
+          sheetHeight: MORE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showMorePanel = false;
+          },
+        }) {
+          this.moreSheetContent()
+        }
       }
     }
     .width('100%')
@@ -1275,82 +1383,61 @@ export struct BookshelfPage {
     .backgroundColor(this.colors.background)
   }
 
-  /** 更多菜单浮层：原生菜单无二级子菜单，14 项完整搬到这里自绘 */
+  /* ── moreSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
   @Builder
-  moreOverlay() {
-    Column() {
+  moreSheetContent() {
+    Scroll() {
       Column() {
-        Text('更多')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .padding({ left: PAGE_PADDING, top: 12, bottom: 8 })
-        Scroll() {
-          Column() {
-            MdListItem({ title: '全局搜索', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.openSourceSearch();
-            } })
-            MdListItem({ title: '远程书籍', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.navTo('pages/ImportRemotePage');
-            } })
-            MdListItem({ title: '添加本地', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.navTo('pages/ImportLocalPage');
-            } })
-            MdListItem({ title: '更新目录', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.refreshToc();
-            } })
-            MdListItem({ title: '布局设置', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.showLayoutPanel = true;
-            } })
-            MdListItem({ title: '排序与筛选', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.showSortPanel = true;
-            } })
-            MdListItem({ title: '分组管理', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.navTo('pages/GroupManagePage');
-            } })
-            MdListItem({ title: '添加网址', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.navTo('pages/AddBookUrlPage');
-            } })
-            MdListItem({ title: '选择模式', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.vm.enterEditMode();
-            } })
-            MdListItem({ title: '显示隐藏的书', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.openHiddenBooks();
-            } })
-            MdListItem({ title: '缓存管理', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.navTo('pages/CacheManagePage');
-            } })
-            MdListItem({ title: '导出书单', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.exportBookshelf();
-            } })
-            MdListItem({ title: '导入书单', colors: this.colors, onItemClick: (): void => {
-              this.showMorePanel = false; this.importBookshelf();
-            } })
-            MdListItem({ title: '日志', colors: this.colors, showDivider: false, onItemClick: (): void => {
-              this.showMorePanel = false; this.navTo('pages/ReadRecordPage');
-            } })
-          }
-          .width('100%')
-        }
-        .scrollBar(BarState.Off)
-        .constraintSize({ maxHeight: '62%' })
+        MdListItem({ title: '全局搜索', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.openSourceSearch();
+        } })
+        MdListItem({ title: '远程书籍', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/ImportRemotePage');
+        } })
+        MdListItem({ title: '添加本地', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/ImportLocalPage');
+        } })
+        MdListItem({ title: '更新目录', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.refreshToc();
+        } })
+        MdListItem({ title: '布局设置', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.showLayoutPanel = true;
+        } })
+        MdListItem({ title: '排序与筛选', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.showSortPanel = true;
+        } })
+        MdListItem({ title: '分组管理', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/GroupManagePage');
+        } })
+        MdListItem({ title: '添加网址', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/AddBookUrlPage');
+        } })
+        MdListItem({ title: '选择模式', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.vm.enterEditMode();
+        } })
+        MdListItem({ title: '显示隐藏的书', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.openHiddenBooks();
+        } })
+        MdListItem({ title: '缓存管理', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/CacheManagePage');
+        } })
+        MdListItem({ title: '导出书单', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.exportBookshelf();
+        } })
+        MdListItem({ title: '导入书单', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.importBookshelf();
+        } })
+        MdListItem({ title: '日志', colors: this.colors, showDivider: false, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/ReadRecordPage');
+        } })
       }
       .width('100%')
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-        .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-        // 底部胶囊浮在 HdsTabs 上层，TabContent 内的浮层盖不过它。用导航避让把面板内容
-        // 整体上移：最后几项落在胶囊上方，胶囊正好浮在面板底部留白区，全部可见可点。
-        .padding({ bottom: HMOS_NAV_FLOAT_RESERVED })
-      }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.End)
-    .backgroundColor(this.scrimColor())
-    .onClick(() => {
-      this.showMorePanel = false;
-    })
-    .hoverEffect(HoverEffect.Highlight)
+    }
+    .scrollBar(BarState.Off)
+    .constraintSize({ maxHeight: '62%' })
   }
 
   /* ── 搜索输入 ── */
@@ -1727,49 +1814,28 @@ export struct BookshelfPage {
     .backgroundColor(this.colors.surfaceContainer)
   }
 
-  /* ── 单本书长按操作菜单 ── */
+  /* ── bookActionsSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
   @Builder
-  bookActionsOverlay() {
-    Column() {
-      Column() {
-        Text(this.actionBookName)
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .margin({ bottom: 12 })
-
-        this.actionRow(BOOK_ACT_PIN)
-        this.actionRow(BOOK_ACT_GROUP)
-        this.actionRow(BOOK_ACT_HIDE)
-        this.actionRow(BOOK_ACT_INFO)
-        this.actionRow(BOOK_ACT_DELETE)
-        Text('取消')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .height(MD3_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
-          .margin({ top: 8 })
-          .onClick(() => {
-            this.showBookActions = false;
-          })
-          .hoverEffect(HoverEffect.Highlight)
-      }
+  bookActionsSheetContent() {
+    this.actionRow(BOOK_ACT_PIN)
+    this.actionRow(BOOK_ACT_GROUP)
+    this.actionRow(BOOK_ACT_HIDE)
+    this.actionRow(BOOK_ACT_INFO)
+    this.actionRow(BOOK_ACT_DELETE)
+    Text('取消')
+      .fontSize(SECTION_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
       .width('100%')
-      .padding(16)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-    }
-    .width('100%')
-    .height('100%')
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.4))
-    .onClick(() => {
-      this.showBookActions = false;
-    })
+      .height(MD3_TOUCH_TARGET_MIN)
+      .textAlign(TextAlign.Center)
+      .margin({ top: 8 })
+      .onClick(() => {
+        this.showBookActions = false;
+      })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /**
@@ -1821,211 +1887,154 @@ export struct BookshelfPage {
     }
   }
 
-  /* ── 调整分组浮层（单本；点一行即加入/移出该分组） ── */
+  /* ── groupPickerSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
   @Builder
-  groupPickerOverlay() {
-    Column() {
-      Column() {
-        Text('调整分组')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 4 })
-        Text(`《${this.pickerBookName}》可同时属于多个分组，点一行切换加入/移出`)
-          .fontSize(CELL_META_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width('100%')
-          .margin({ bottom: 8 })
-
-        if (this.customGroups().length === 0) {
-          Text('没有自定义分组')
-            .fontSize(CELL_META_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
+  groupPickerSheetContent() {
+    if (this.customGroups().length === 0) {
+      Text('没有自定义分组')
+        .fontSize(CELL_META_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .textAlign(TextAlign.Center)
+        .margin({ top: 16, bottom: 16 })
+    } else {
+      List({ space: 4 }) {
+        ForEach(this.customGroups(), (group: BookGroup) => {
+          ListItem() {
+            Row() {
+              Text(group.groupName)
+                .fontSize(CELL_TITLE_FONT_SIZE)
+                .fontColor(this.colors.onSurface)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+              Text((this.pickerMask & group.groupId) !== 0 ? '已在组内（点此移出）' : '加入')
+                .fontSize(CELL_META_FONT_SIZE)
+                .fontColor((this.pickerMask & group.groupId) !== 0
+                  ? this.colors.primary : this.secondaryTextColor())
+                .padding({ left: 10, right: 10 })
+            }
             .width('100%')
-            .textAlign(TextAlign.Center)
-            .margin({ top: 16, bottom: 16 })
-        } else {
-          List({ space: 4 }) {
-            ForEach(this.customGroups(), (group: BookGroup) => {
-              ListItem() {
-                Row() {
-                  Text(group.groupName)
-                    .fontSize(CELL_TITLE_FONT_SIZE)
-                    .fontColor(this.colors.onSurface)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-                  Text((this.pickerMask & group.groupId) !== 0 ? '已在组内（点此移出）' : '加入')
-                    .fontSize(CELL_META_FONT_SIZE)
-                    .fontColor((this.pickerMask & group.groupId) !== 0
-                      ? this.colors.primary : this.secondaryTextColor())
-                    .padding({ left: 10, right: 10 })
-                }
-                .width('100%')
-                .height(MD3_TOUCH_TARGET_MIN)
-                .alignItems(VerticalAlign.Center)
-                .accessibilityDescription(
-                  `${group.groupName}${(this.pickerMask & group.groupId) !== 0 ? '，已在组内' : '，未加入'}`)
-                .stateStyles({ pressed: { opacity: 0.6 } })
-                .onClick(() => {
-                  this.togglePickerGroup(group);
-                })
-              }
-              .accessibilityGroup(true)
-            }, (group: BookGroup) => `${group.groupId}`)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .alignItems(VerticalAlign.Center)
+            .accessibilityDescription(
+              `${group.groupName}${(this.pickerMask & group.groupId) !== 0 ? '，已在组内' : '，未加入'}`)
+            .stateStyles({ pressed: { opacity: 0.6 } })
+            .onClick(() => {
+              this.togglePickerGroup(group);
+            })
           }
-          .height(260)
-          .width('100%')
-          .scrollBar(BarState.Auto)
-        }
-
-        Text('完成')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .height(MD3_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
-          .margin({ top: 8 })
-          .onClick(() => {
-            this.showGroupPicker = false;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          .accessibilityGroup(true)
+        }, (group: BookGroup) => `${group.groupId}`)
       }
+      .height(260)
       .width('100%')
-      .padding(16)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
+      .scrollBar(BarState.Auto)
     }
-    .width('100%')
-    .height('100%')
-    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.4))
-    .onClick(() => {
-      this.showGroupPicker = false;
-    })
-    .hoverEffect(HoverEffect.Highlight)
+
+    Text('完成')
+      .fontSize(SECTION_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .height(MD3_TOUCH_TARGET_MIN)
+      .textAlign(TextAlign.Center)
+      .margin({ top: 8 })
+      .onClick(() => {
+        this.showGroupPicker = false;
+      })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
-  /* ── 布局设置浮层（上游 ConfigSheet） ── */
+  /* ── layoutSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
   @Builder
-  layoutOverlay() {
-    Column() {
-      Column() {
-        Text('布局设置')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 10 })
-        Row() {
-          Text('列表')
-            .fontSize(CELL_TITLE_FONT_SIZE)
-            .fontColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.onPrimary : this.colors.onSurface)
-            .backgroundColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.primary : this.colors.surfaceVariant)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
-          Text('网格')
-            .fontSize(CELL_TITLE_FONT_SIZE)
-            .fontColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.onPrimary : this.colors.onSurface)
-            .backgroundColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.primary : this.colors.surfaceVariant)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .margin({ left: 8 })
-            .onClick(() => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        Text('网格列数：' + this.vm.gridColumns + '（跟随屏宽自动计算，切换列表/网格后生效）')
-          .fontSize(CELL_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .margin({ top: 10 })
-        Text('关闭')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onPrimary)
-          .backgroundColor(this.colors.primary)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .margin({ top: 12 })
-          .onClick(() => { this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
-      }
-      .width('86%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  layoutSheetContent() {
+    Row() {
+      Text('列表')
+        .fontSize(CELL_TITLE_FONT_SIZE)
+        .fontColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.onPrimary : this.colors.onSurface)
+        .backgroundColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.primary : this.colors.surfaceVariant)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick(() => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
+      Text('网格')
+        .fontSize(CELL_TITLE_FONT_SIZE)
+        .fontColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.onPrimary : this.colors.onSurface)
+        .backgroundColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.primary : this.colors.surfaceVariant)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .margin({ left: 8 })
+        .onClick(() => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
+    Text('网格列数：' + this.vm.gridColumns + '（跟随屏宽自动计算，切换列表/网格后生效）')
+      .fontSize(CELL_META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .margin({ top: 10 })
+    Text('关闭')
+      .fontSize(SECTION_FONT_SIZE)
+      .fontColor(this.colors.onPrimary)
+      .backgroundColor(this.colors.primary)
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .height(MD3_TOUCH_TARGET_MIN)
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .margin({ top: 12 })
+      .onClick(() => { this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
   }
 
-  /* ── 书单导出浮层（上游 ExportSheet） ── */
+  /* ── bookListExportSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
   @Builder
-  bookListExportOverlay() {
-    Column() {
-      Column() {
-        Text('导出书单')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 8 })
-        Text('下面是当前书架的书单 JSON；可长按复制，也可以点「导出到文件」自己选保存位置')
-          .fontSize(CELL_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-        Scroll() {
-          Text(this.bookListJson)
-            .fontSize(CELL_META_FONT_SIZE)
-            .fontColor(this.colors.onSurface)
-            .width('100%')
-            .textAlign(TextAlign.Start)
-        }
+  bookListExportSheetContent() {
+    Scroll() {
+      Text(this.bookListJson)
+        .fontSize(CELL_META_FONT_SIZE)
+        .fontColor(this.colors.onSurface)
         .width('100%')
-        .constraintSize({ maxHeight: 300 })
-        .margin({ top: 8 })
-        .padding(8)
+        .textAlign(TextAlign.Start)
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 300 })
+    .margin({ top: 8 })
+    .padding(8)
+    .backgroundColor(this.colors.surfaceVariant)
+    .borderRadius(MD3_RADIUS_MEDIUM)
+    Row() {
+      Text('关闭')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
         .backgroundColor(this.colors.surfaceVariant)
         .borderRadius(MD3_RADIUS_MEDIUM)
-        Row() {
-          Text('关闭')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
-            .backgroundColor(this.colors.surfaceVariant)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick(() => { this.showBookListExport = false; }).hoverEffect(HoverEffect.Highlight)
-          Text('导出到文件')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onPrimary)
-            .backgroundColor(this.colors.primary)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .margin({ left: 12 })
-            .onClick(() => { this.exportBookshelfToFile(); }).hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 12 })
-      }
-      .width('86%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick(() => { this.showBookListExport = false; }).hoverEffect(HoverEffect.Highlight)
+      Text('导出到文件')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onPrimary)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .margin({ left: 12 })
+        .onClick(() => { this.exportBookshelfToFile(); }).hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
+    .margin({ top: 12 })
   }
 
   /* ── 书单导入浮层（上游 ImportSheet） ── */
@@ -2111,281 +2120,228 @@ export struct BookshelfPage {
       ToastHelper.short('取消隐藏失败：' + `${raw}`);
     });
   }
-
+  /* ── hiddenBooksSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
   @Builder
-  hiddenBooksOverlay() {
-    Column() {
-      Column() {
-        Text(`显示隐藏的书（${this.hiddenRows.length}）`)
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 4 })
-        Text('隐藏只是从书架移开，书本身和数据都还在。点「放回书架」就会回到公开书架。')
-          .fontSize(CELL_META_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width('100%')
-          .margin({ bottom: 8 })
-
-        if (this.hiddenRows.length === 0) {
-          Text('没有被隐藏的书')
-            .fontSize(CELL_META_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-            .textAlign(TextAlign.Center)
-            .margin({ top: 16, bottom: 16 })
-        } else {
-          List({ space: 6 }) {
-            ForEach(this.hiddenRows, (book: Book) => {
-              ListItem() {
-                Row() {
-                  Column() {
-                    Text(book.name.length > 0 ? book.name : '（未命名）')
-                      .fontSize(CELL_META_FONT_SIZE)
-                      .fontColor(this.colors.onSurface)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%')
-                    Text(book.author.length > 0 ? book.author : '未知作者')
-                      .fontSize(CELL_META_FONT_SIZE - 2)
-                      .fontColor(this.colors.onSurfaceVariant)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%')
-                  }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-
-                  Text('放回书架')
-                    .fontSize(CELL_META_FONT_SIZE)
-                    .fontColor(this.colors.primary)
-                    .height(MD3_TOUCH_TARGET_MIN)
-                    .padding({ left: 10, right: 10 })
-                    .onClick(() => { this.unhideOne(book.bookUrl); }).hoverEffect(HoverEffect.Highlight)
-                }
-                .width('100%')
-                .alignItems(VerticalAlign.Center)
-              }
-              .accessibilityGroup(true)
-            }, (book: Book) => book.bookUrl)
-          }
-          .height(240)
-          .width('100%')
-          .scrollBar(BarState.Auto)
-        }
-
-        Text('关闭')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .margin({ top: 8 })
-          .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
-      }
-      .width('86%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.colors.scrim)
-    .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
-  }
-
-  @Builder
-  bookListImportOverlay() {
-    Column() {
-      Column() {
-        Text('导入书单')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 8 })
-        TextArea({ text: this.bookImportText, placeholder: '粘贴书单 JSON（裸数组或 {books:[...]}）' })
-          .fontSize(CELL_META_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceVariant)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .width('100%')
-          .height(120)
-          .onChange((v: string): void => {
-            this.bookImportText = v;
-            this.bookImportInfo = '';
-          })
-        if (this.bookImportInfo.length > 0) {
-          Text(this.bookImportInfo)
-            .fontSize(CELL_META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .width('100%')
-            .margin({ top: 6 })
-        }
-        Row() {
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick(() => { this.showBookListImport = false; }).hoverEffect(HoverEffect.Highlight)
-          Text('预览')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick(() => { this.previewBookList(); }).hoverEffect(HoverEffect.Highlight)
-          Text('导入')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onPrimary)
-            .backgroundColor(this.colors.primary)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick(() => { this.confirmBookListImport(); }).hoverEffect(HoverEffect.Highlight)
-        }
+  hiddenBooksSheetContent() {
+    if (this.hiddenRows.length === 0) {
+      Text('没有被隐藏的书')
+        .fontSize(CELL_META_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
-        .margin({ top: 12 })
+        .textAlign(TextAlign.Center)
+        .margin({ top: 16, bottom: 16 })
+    } else {
+      List({ space: 6 }) {
+        ForEach(this.hiddenRows, (book: Book) => {
+          ListItem() {
+            Row() {
+              Column() {
+                Text(book.name.length > 0 ? book.name : '（未命名）')
+                  .fontSize(CELL_META_FONT_SIZE)
+                  .fontColor(this.colors.onSurface)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                Text(book.author.length > 0 ? book.author : '未知作者')
+                  .fontSize(CELL_META_FONT_SIZE - 2)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              Text('放回书架')
+                .fontSize(CELL_META_FONT_SIZE)
+                .fontColor(this.colors.primary)
+                .height(MD3_TOUCH_TARGET_MIN)
+                .padding({ left: 10, right: 10 })
+                .onClick(() => { this.unhideOne(book.bookUrl); }).hoverEffect(HoverEffect.Highlight)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+          }
+          .accessibilityGroup(true)
+        }, (book: Book) => book.bookUrl)
       }
-      .width('86%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+      .height(240)
+      .width('100%')
+      .scrollBar(BarState.Auto)
+    }
+
+    Text('关闭')
+      .fontSize(SECTION_FONT_SIZE)
+      .fontColor(this.colors.primary)
+      .height(MD3_TOUCH_TARGET_MIN)
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .margin({ top: 8 })
+      .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
+  }
+  /* ── bookListImportSheetContent ──
+   * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
+   * 安全区避让均由框架负责。
+   */
+  @Builder
+  bookListImportSheetContent() {
+    TextArea({ text: this.bookImportText, placeholder: '粘贴书单 JSON（裸数组或 {books:[...]}）' })
+      .fontSize(CELL_META_FONT_SIZE)
+      .fontColor(this.colors.onSurface)
+      .backgroundColor(this.colors.surfaceVariant)
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .width('100%')
+      .height(120)
+      .onChange((v: string): void => {
+        this.bookImportText = v;
+        this.bookImportInfo = '';
+      })
+    if (this.bookImportInfo.length > 0) {
+      Text(this.bookImportInfo)
+        .fontSize(CELL_META_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ top: 6 })
+    }
+    Row() {
+      Text('取消')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick(() => { this.showBookListImport = false; }).hoverEffect(HoverEffect.Highlight)
+      Text('预览')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onSurfaceVariant)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick(() => { this.previewBookList(); }).hoverEffect(HoverEffect.Highlight)
+      Text('导入')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onPrimary)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick(() => { this.confirmBookListImport(); }).hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
+    .margin({ top: 12 })
   }
 
-  /* ── 排序 / 筛选浮层 ── */
+  /* ── 排序 / 筛选面板内容 ──
+   *
+   * 由系统半模态（bindSheet）承载：标题、拖拽把手、关闭按钮、液态玻璃材质、
+   * 安全区避让全部由框架负责，这里只提供内容。
+   * 与其它页（SearchPage / BookInfoPage / ReplaceRulePage）同一套 ui/BottomSheet。
+   */
   @Builder
-  sortOverlay() {
-    Column() {
-      Column() {
-        Text('排序与筛选')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .padding({ left: PAGE_PADDING, top: 12, bottom: 8 })
-        MdListItem({
-          title: '排序方向',
-          value: this.vm.sortDescending ? '降序' : '升序',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.vm.toggleSortDescending();
-          }
-        })
-        MdListItem({
-          title: '最近阅读',
-          value: this.vm.bookSort === ShelfSort.DUR_CHAPTER_TIME ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.applySort(ShelfSort.DUR_CHAPTER_TIME);
-          }
-        })
-        MdListItem({
-          title: '最新更新',
-          value: this.vm.bookSort === ShelfSort.LATEST_CHAPTER_TIME ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.applySort(ShelfSort.LATEST_CHAPTER_TIME);
-          }
-        })
-        MdListItem({
-          title: '最新或阅读',
-          value: this.vm.bookSort === ShelfSort.LATEST_OR_DUR ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.applySort(ShelfSort.LATEST_OR_DUR);
-          }
-        })
-        MdListItem({
-          title: '书名',
-          value: this.vm.bookSort === ShelfSort.NAME ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.applySort(ShelfSort.NAME);
-          }
-        })
-        MdListItem({
-          title: '作者',
-          value: this.vm.bookSort === ShelfSort.AUTHOR ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.applySort(ShelfSort.AUTHOR);
-          }
-        })
-        MdListItem({
-          title: '自定义序',
-          value: this.vm.bookSort === ShelfSort.ORDER ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.applySort(ShelfSort.ORDER);
-          }
-        })
-        MdListItem({
-          title: '全部（不筛选）',
-          value: this.vm.filter === ShelfFilter.ALL ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.selectFilter(ShelfFilter.ALL);
-          }
-        })
-        MdListItem({
-          title: '未读',
-          value: this.vm.filter === ShelfFilter.UNREAD ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.selectFilter(ShelfFilter.UNREAD);
-          }
-        })
-        MdListItem({
-          title: '在读',
-          value: this.vm.filter === ShelfFilter.READING ? '当前' : '',
-          showDivider: true,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.selectFilter(ShelfFilter.READING);
-          }
-        })
-        MdListItem({
-          title: '已读完',
-          value: this.vm.filter === ShelfFilter.READ_FINISHED ? '当前' : '',
-          showDivider: false,
-          colors: this.colors,
-          onItemClick: (): void => {
-            this.selectFilter(ShelfFilter.READ_FINISHED);
-          }
-        })
+  sortSheetContent() {
+    MdListItem({
+      title: '排序方向',
+      value: this.vm.sortDescending ? '降序' : '升序',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.vm.toggleSortDescending();
       }
-      .width('100%')
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-      .padding({ bottom: PAGE_PADDING })
-      .constraintSize({ maxHeight: '70%' })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
-    .backgroundColor(this.scrimColor())
-    .onClick(() => {
-      this.showSortPanel = false;
     })
-    .hoverEffect(HoverEffect.Highlight)
+    MdListItem({
+      title: '最近阅读',
+      value: this.vm.bookSort === ShelfSort.DUR_CHAPTER_TIME ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.applySort(ShelfSort.DUR_CHAPTER_TIME);
+      }
+    })
+    MdListItem({
+      title: '最新更新',
+      value: this.vm.bookSort === ShelfSort.LATEST_CHAPTER_TIME ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.applySort(ShelfSort.LATEST_CHAPTER_TIME);
+      }
+    })
+    MdListItem({
+      title: '最新或阅读',
+      value: this.vm.bookSort === ShelfSort.LATEST_OR_DUR ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.applySort(ShelfSort.LATEST_OR_DUR);
+      }
+    })
+    MdListItem({
+      title: '书名',
+      value: this.vm.bookSort === ShelfSort.NAME ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.applySort(ShelfSort.NAME);
+      }
+    })
+    MdListItem({
+      title: '作者',
+      value: this.vm.bookSort === ShelfSort.AUTHOR ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.applySort(ShelfSort.AUTHOR);
+      }
+    })
+    MdListItem({
+      title: '自定义序',
+      value: this.vm.bookSort === ShelfSort.ORDER ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.applySort(ShelfSort.ORDER);
+      }
+    })
+    MdListItem({
+      title: '全部（不筛选）',
+      value: this.vm.filter === ShelfFilter.ALL ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.selectFilter(ShelfFilter.ALL);
+      }
+    })
+    MdListItem({
+      title: '未读',
+      value: this.vm.filter === ShelfFilter.UNREAD ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.selectFilter(ShelfFilter.UNREAD);
+      }
+    })
+    MdListItem({
+      title: '在读',
+      value: this.vm.filter === ShelfFilter.READING ? '当前' : '',
+      showDivider: true,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.selectFilter(ShelfFilter.READING);
+      }
+    })
+    MdListItem({
+      title: '已读完',
+      value: this.vm.filter === ShelfFilter.READ_FINISHED ? '当前' : '',
+      showDivider: false,
+      colors: this.colors,
+      onItemClick: (): void => {
+        this.selectFilter(ShelfFilter.READ_FINISHED);
+      }
+    })
   }
 
 }

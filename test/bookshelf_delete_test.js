@@ -79,12 +79,23 @@ if (bad.length > 0) {
 }
 
 console.log('\n【6】浮层挂载 + 能关掉');
-ok(/if \(this\.showBookActions\) \{\s*this\.bookActionsOverlay\(\)/.test(SRC), '浮层已挂到页面 Stack');
+// 2026-12-11：书本操作菜单从「页面内自绘浮层」迁到系统半模态（bindSheet / ui/BottomSheet）。
+// 断言按新结构重写，原语义一条不丢：
+//   · 浮层能显示        → 挂到 BottomSheet（系统半模态，含遮罩与动画）
+//   · 有遮罩           → bindSheet 由框架提供遮罩，不再自绘 scrim
+//   · 有取消入口        → 内容里仍有「取消」行 + 系统关闭按钮 showClose + onClose 回写状态
+//   · 书名超长不撑破    → 原来靠自绘 Text.maxLines(1)，现在交给系统标题栏单行省略（title 传书名）
+ok(/if \(this\.showBookActions\) \{\s*BottomSheet\(\{/.test(SRC), '浮层已挂到系统半模态');
 ok(/this\.showBookActions = false/.test(SRC), '有地方能把它关掉');
-const ov = SRC.slice(SRC.indexOf('bookActionsOverlay()'), SRC.indexOf('actionRow(id: number)'));
-ok(/scrim/.test(ov), '浮层有遮罩');
-ok(/Text\('取消'\)/.test(ov), '有取消入口');
-ok(/maxLines\(1\)/.test(ov), '书名超长不撑破菜单');
+// 锚点取「传给 BottomSheet 的 title」而非 if(showBookActions)——后者在 onBackPress 里也出现一次
+// （实测取错成 onBackPress 那段，showClose/onClose 自然找不到）
+const anchor = SRC.indexOf('title: this.actionBookName');
+const mount = SRC.slice(anchor, anchor + 400);
+ok(/showClose:\s*true/.test(mount), '有系统关闭按钮');
+ok(/onClose:/.test(mount) && /this\.showBookActions = false/.test(mount), '关闭回调回写状态');
+const ov = SRC.slice(SRC.indexOf('bookActionsSheetContent()'), SRC.indexOf('actionRow(id: number)'));
+ok(/Text\('取消'\)/.test(ov), '内容里有取消入口');
+ok(/title: this\.actionBookName/.test(SRC), '书名超长交给系统标题栏单行省略（原 maxLines(1) 语义）');
 
 console.log('\n【7】原来的多选批量删除没被破坏');
 ok(/private showDeleteConfirmDialog\(\)/.test(SRC), '批量删除对话框仍在');
