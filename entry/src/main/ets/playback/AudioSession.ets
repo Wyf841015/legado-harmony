@@ -315,6 +315,9 @@ export class AudioSession {
     if (this.context !== null) {
       AppPrefs.setNumber(this.context, 'audioLastChapter_' + this.bookUrl, target).catch((): void => {});
     }
+    // 切章即落库：书架「最近阅读」排序读 books.durChapterTime，音频以前只写
+    // AppPrefs，库里恒为 0。此处 seconds 已归零，必须单独补一次（pos=0）。
+    this.persistShelfProgress();
     this.mediaUrl = '';
     this.seconds = 0;
     this.duration = 0;
@@ -962,6 +965,34 @@ export class AudioSession {
     }).catch((): void => {});
   }
 
+  /**
+   * 把播放位置写回 books 表，供书架「最近阅读 / 最新或阅读」排序使用。
+   *
+   * 音频的续听章节一直存在 AppPrefs（audioLastChapter_），但书架排序读的是
+   * books.durChapterTime —— 文本/漫画每次翻页都会写它，音频以前完全不写，
+   * 导致播过的音频书 durChapterTime 恒为 0，永远排在书架最后。
+   *
+   * 复用 updateVideoPlayProgress：一次写全 durChapterIndex / durChapterPos /
+   * durChapterTitle / durChapterTime 并清零 lastCheckCount，与阅读进度同口径。
+   * 这是高频写入（5 秒节流 + 切章/暂停/退出），绝不广播 DataChangeBus，
+   * 否则全应用观察者会被每 5 秒唤起来查库。
+   */
+  private persistShelfProgress(): void {
+    if (this.bookUrl.length === 0) {
+      return;
+    }
+    try {
+      const repo: BookRepository = BookRepository.fromProvider();
+      const now: number = Date.now();
+      repo.updateVideoPlayProgress(this.bookUrl, this.chapterIndex, Math.floor(this.seconds),
+        this.chapterTitle, now).catch((e: Error): void => {
+        console.warn(`${TAG} 书架进度落库失败: ${e.message}`);
+      });
+    } catch (e) {
+      console.warn(`${TAG} 书架进度落库失败: ${e}`);
+    }
+  }
+
   private persistPosition(force: boolean): void {
     if (this.bookUrl.length === 0 || this.seconds <= 0) {
       return;
@@ -982,6 +1013,8 @@ export class AudioSession {
     if (ctx !== null) {
       AppPrefs.setNumber(ctx, 'audioLastChapter_' + this.bookUrl, this.chapterIndex).catch((): void => {});
     }
+    // 续听章节在 AppPrefs，但书架排序读 books.durChapterTime —— 同步落库。
+    this.persistShelfProgress();
     this.syncMedia().catch((): void => {});
   }
 

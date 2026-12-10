@@ -199,6 +199,23 @@ ok('记住最后章节续播（AppPrefs 落盘）',
 ok('朗读页 onPageShow 消费待切章', aloud.includes('switchToChapterIndex(pending)') &&
   aloud.includes("AppStorage.get<number>('playerPendingChapterIndex')"));
 
+console.log('\n== 音频书参与书架「最近阅读」排序（2026-12-10）==');
+ok('AudioSession 有独立的书架进度落库方法',
+  session.includes('private persistShelfProgress(): void'));
+ok('落库复用 updateVideoPlayProgress（写全 index/pos/title/time）',
+  /repo\.updateVideoPlayProgress\(this\.bookUrl, this\.chapterIndex, Math\.floor\(this\.seconds\)/.test(session));
+ok('切章立即落库（seconds=0 时 persistPosition 会跳过）',
+  /AppPrefs\.setNumber\(this\.context, 'audioLastChapter_'[\s\S]{0,300}?this\.persistShelfProgress\(\);/.test(session));
+ok('播放进度落盘时同步写库（AppPrefs 之后）',
+  /AppPrefs\.setNumber\(ctx, 'audioLastChapter_'[\s\S]{0,300}?this\.persistShelfProgress\(\);/.test(session));
+ok('落库失败只告警不影响播放',
+  /updateVideoPlayProgress\([\s\S]{0,300}?\.catch\(\(e: Error\): void =>/.test(session));
+ok('高频进度写不广播 DataChangeBus',
+  !/persistShelfProgress\([\s\S]{0,600}?DataChangeBus\.bump/.test(session));
+ok('书架排序确有 durChapterTime 字段可读',
+  fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/data/dao/BookDao.ets'), 'utf8')
+    .includes('durChapterTime = ? where bookUrl = ?'));
+
 console.log('\n== 签名过期自动重解析（2026-12-10 喜马拉雅 audiopay 403）==');
 ok('存在独立的 AudioUrlRefresher',
   refresher.includes('export async function refreshAudioUrl'));
