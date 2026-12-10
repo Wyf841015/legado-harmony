@@ -23,7 +23,7 @@ import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupServic
 import { batteryInfo, pasteboard, BusinessError } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
-import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
+import { MeasureUtils, MeasureOptions, uiMaterial } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
 import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
@@ -31,6 +31,7 @@ import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { motionSpring } from '../theme/MotionSpring';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -1156,7 +1157,14 @@ export struct ReaderPage {
       ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.pageFlip +
       ' content=' + Math.round(this.contentHeight));
     if (zone === TapZone.MENU) {
-      this.menuVisible = !this.menuVisible;
+      this.getUIContext().animateTo({
+        // 菜单显隐是离散状态切换，交给弹簧让依赖 menuVisible 的浮条位移自然回弹。
+        // if(menuVisible) 新建的组件不参与动画，但 barY/fabY 这些一直挂载的
+        // 位置计算会随 State 变化被 animateTo 采样，真机手感有可见差异。
+        curve: motionSpring(),
+      }, (): void => {
+        this.menuVisible = !this.menuVisible;
+      });
       return;
     }
     if (zone === TapZone.PREV) {
@@ -1990,13 +1998,27 @@ export struct ReaderPage {
     if (!shouldShrink || !this.aloudActive || this.aloudBarCollapsed) {
       return;
     }
+    this.setAloudCollapsed(true);
+  }
+
+  /**
+   * 朗读控制条折叠态统一切换（离散布尔翻转 → 弹簧曲线）。
+   *
+   * 用户主动操作（FAB / 控制条头部按钮）与翻页自动收起共用这一条路径，
+   * 保证展开、收起手感一致；此前只有自动收起那一条用了弹簧，其余仍是硬切。
+   * 翻页核心 turnProgress 的连续动画不走这里，仍保留贝塞尔曲线 ——
+   * 弹簧欠阻尼过冲会越过 0/1 导致绘制越界（见 MotionSpring.ets 文件头实测记录）。
+   */
+  private setAloudCollapsed(next: boolean): void {
+    if (this.aloudBarCollapsed === next) {
+      return;
+    }
     this.getUIContext().animateTo({
-      // 状态切换型动效换弹簧：布尔翻转不会有连续进度越界问题。
-      // 弹簧自行算时长，忽略 duration（保留字段仅为可读性/兜底）。
+      // 弹簧自行算时长，忽略 duration（保留字段仅为可读性/兜底）
       duration: READER_BAR_ANIMATION_MS,
       curve: motionSpring(),
     }, (): void => {
-      this.aloudBarCollapsed = true;
+      this.aloudBarCollapsed = next;
     });
   }
 
@@ -3451,11 +3473,11 @@ export struct ReaderPage {
       //   展开态                   → 收成一条（不是关闭，FAB 还在才能再次展开）
       if (!this.aloudPanelOpen) {
         this.aloudPanelOpen = true;
-        this.aloudBarCollapsed = false;
+        this.setAloudCollapsed(false);
       } else if (this.aloudBarCollapsed) {
-        this.aloudBarCollapsed = false;
+        this.setAloudCollapsed(false);
       } else {
-        this.aloudBarCollapsed = true;
+        this.setAloudCollapsed(true);
       }
       // 用户主动操作 → 清掉连翻计数，避免刚展开就被下一次翻页收走
       this.shrinkDecision.reset();
@@ -3551,7 +3573,7 @@ export struct ReaderPage {
             if (Date.now() - this.aloudBarDragEndAt < 300) {
               return;
             }
-            this.aloudBarCollapsed = !this.aloudBarCollapsed;
+            this.setAloudCollapsed(!this.aloudBarCollapsed);
             if (!this.aloudBarCollapsed) {
               this.shrinkDecision.reset();
             }
@@ -4074,6 +4096,41 @@ export struct ReaderPage {
 
 
   /* ───────── 系统组件：Navigation 标题栏 + bindSheet 半模态 ───────── */
+
+  /**
+   * 第四层②：按半模态内容选 HDS 沉浸材质档位。
+   *   · 目录（mode 1）→ 目录抽屉：极厚，长列表滚动不透底层正文
+   *   · 设置（mode 2）→ 设置弹窗：极厚，表单文字多
+   *   · 翻译（mode 3）/ 词典（mode 4）→ 底部面板：极厚
+   * 材质关闭、不支持或低算力被策略关掉时返回 undefined，
+   * bindSheet 改用不透明 panelColor 兜底（见 build() 的 backgroundColor 分支）。
+   */
+  private sheetMaterial(): uiMaterial.Material | undefined {
+    const scene: GlassScene = this.sheetMode === 1 ? GlassScene.CHAPTER_LIST_SHEET
+      : (this.sheetMode === 2 ? GlassScene.SETTINGS_DIALOG : GlassScene.BOTTOM_SHEET);
+    return ImmersiveMaterialConfig.materialFor(scene);
+  }
+
+  /**
+   * 半模态内部根容器底色：材质生效时透明（让 bindSheet 的系统材质透上来），
+   * 否则用不透明 panelColor 兜底。列表项自身底色保持不变 —— 那是文字可读性的保证。
+   */
+  private sheetRootColor(): number {
+    return this.sheetMaterial() === undefined
+      ? (0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+      : Color.Transparent;
+  }
+
+  /**
+   * 目录条目底色：材质生效时非当前章透明，让整块面板统一是同一张毛玻璃；
+   * 当前章保留 accent 高亮（选中态必须能一眼认出）。材质关闭时沿用原不透明底色。
+   */
+  private tocItemColor(active: boolean): number {
+    if (active) {
+      return this.vm.accentColor();
+    }
+    return this.sheetRootColor();
+  }
 
   /**
    * 正文图片块。
@@ -5462,8 +5519,8 @@ export struct ReaderPage {
                 .width('100%')
                 .height(TOUCH_TARGET)
                 .padding({ left: 16, right: 16 })
-                .backgroundColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
-                  ? this.vm.accentColor() : (0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF)))
+                .backgroundColor(this.tocItemColor(
+                  this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()))
                 .opacity(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
                   ? TOC_ACTIVE_OPACITY : 1)
                 .onClick(() => {
@@ -5479,12 +5536,14 @@ export struct ReaderPage {
           .scrollBar(BarState.Auto)
           // 最后一条原来紧贴手势条，留出底部安全区
           .padding({ bottom: 12 })
-          .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+          .backgroundColor(this.sheetRootColor())
           }
         }
         .width('100%')
         .height('100%')
-        .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+        // 第四层②：根容器材质生效时透明，让 bindSheet 的 HDS 材质透上来；
+        // 内部列表项底色保持不透明，保证长列表文字可读
+        .backgroundColor(this.sheetRootColor())
   }
 
   /** 目录弹窗的「书签」页签：本书书签列表，点一下跳过去 */
@@ -5504,7 +5563,7 @@ export struct ReaderPage {
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
-      .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+      .backgroundColor(this.sheetRootColor())
     } else {
       List() {
         ForEach(this.bookMarks, (mark: Bookmark) => {
@@ -5543,7 +5602,7 @@ export struct ReaderPage {
             .width('100%')
             .padding({ left: 16, right: 16, top: 10, bottom: 10 })
             .alignItems(HorizontalAlign.Start)
-            .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+            .backgroundColor(this.tocItemColor(mark.chapterIndex === this.currentChapterIndex()))
             .onClick(() => {
               this.jumpToBookmark(mark);
             })
@@ -5554,7 +5613,7 @@ export struct ReaderPage {
       .width('100%')
       .layoutWeight(1)
       .scrollBar(BarState.Auto)
-      .backgroundColor(0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+      .backgroundColor(this.sheetRootColor())
     }
   }
 
@@ -6750,12 +6809,18 @@ export struct ReaderPage {
       height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : (this.sheetMode === 4 ? 520 : 460)),
       dragBar: true,
       showClose: true,
-      // 半模态容器的底色由这里决定 —— 原来没设，吃系统默认，
-      // 浅色主题下弹出来就是一块黑底。内部 Column 的底色压不过它。
-      // panelBackground 带 85% 透明度（0xD9），铺在半模态容器上会透出正文文字，
-      // 这里把 alpha 顶到 FF 再用
-      backgroundColor: 0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF),
-      blurStyle: BlurStyle.NONE,
+      // 第四层②：目录/设置半模态接 HDS 沉浸材质。
+      //   · systemMaterial 是 SheetOptions 从 API 26 起才有的字段
+      //     （见 .compiler/types/arkui/common.d.ts SheetOptions.systemMaterial），
+      //     lxmusic 真机已验证可行。
+      //   · backgroundColor 默认 Color.White：不透明底色会整片盖住材质，
+      //     材质生效时必须显式改 Transparent；材质关闭/不支持时回退到不透明 panelColor，
+      //     避免透出正文造成重影 + 深色主题下发黑（这是之前踩过的坑，不能回退）。
+      //   · blurStyle 交给 systemMaterial 自己管，不再强制 NONE。
+      systemMaterial: this.sheetMaterial(),
+      backgroundColor: this.sheetMaterial() === undefined
+        ? (0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
+        : Color.Transparent,
       title: {
         title: this.sheetMode === 1
           ? `目录（${this.vm.chapterCount}）`

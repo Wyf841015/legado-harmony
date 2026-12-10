@@ -226,6 +226,35 @@
 - 守卫测试全绿：bookshelf_viewmodel 233、group_assign 39、main_tabs_layout 30、
   liquid_glass_coverage 63、explore_source_filter 8、book_source_viewmodel 440（均 0 失败）
 
+**第四层① · 阅读页离散状态弹簧动效补全**
+- 朗读控制条折叠态新增统一入口 `setAloudCollapsed()`：FAB 三态分支（关闭→展开、收缩→展开、展开→收成一条）、
+  控制条头部展开/收起按钮，与翻页自动收起共用同一条弹簧路径；此前只有自动收起那一条用了弹簧，其余仍是硬切
+- 菜单显隐（点击正文中央）补弹簧曲线：条件渲染新建组件本身不参与动画，但依赖 `menuVisible` 的朗读条/FAB
+  位置计算一直挂载，能被 animateTo 采样到，真机手感有可见差异
+- 边界：翻页核心 4 处 `Curve.FastOutSlowIn` 全部保留 —— turnProgress 是 0→1 连续插值，
+  弹簧欠阻尼过冲会越过 0/1 导致绘制越界（见 MotionSpring.ets 实测记录）
+- 守卫测试：reader_spring_coverage 11、motion_spring 11、reader_aloud_bar 87、
+  flip_edge_consistency 10、card_press_feedback 11、main_tabs_layout 30（均 0 失败）
+
+**第四层② · 目录/设置半模态接 HDS 沉浸材质**
+- 阅读器半模态（目录 / 设置 / 翻译 / 词典）接入 HarmonyOS 7 系统沉浸材质：
+  `bindSheet` 的 `systemMaterial` 选项（API 26 起 `SheetOptions` 支持）直接传
+  `ImmersiveMaterialConfig.materialFor()`，按内容选档 —— 目录用「目录抽屉」、设置用「设置弹窗」、
+  翻译/词典用「底部面板」，均走用户总开关与低算力降级判断
+- 关键坑：`SheetOptions.backgroundColor` 默认 `Color.White`，不透明底色会整片盖住材质；
+  材质生效时显式改 `Color.Transparent`，材质关闭/不支持时回退不透明 `panelColor`
+  （避免透出正文重影、深色下发黑的老问题）；移除原来写死的 `BlurStyle.NONE`，模糊交给系统材质接管
+- 目录面板的整体底色随材质开关分支：生效时透明让 bindSheet 的系统材质透上来；章节列表容器、
+  列表项、书签列表也统一走同一策略，整块面板是一张连续的毛玻璃，上下不再有实色块分界；
+  当前章保留 accent 高亮（选中态可辨），材质关闭时全部回退不透明底色
+- 真机验证（浅色主题）：目录半模态呈半透明毛玻璃，底层正文透出并被模糊，标题与列表文字清晰可读；
+  点章节跳章正常（第 6 → 17 章）、面板自动关闭，功能未被材质改动破坏
+- 用户反馈「目录下半部分实色块与上面不一致、不好看」后补修：章节列表容器与列表项原先写死不透明
+  `panelColor`，是分界的根因；统一改为 `sheetRootColor()/tocItemColor()` 后，深色主题真机验证整块面板
+  是一张连续的深色毛玻璃、上下无分界，文字与当前章高亮仍清晰
+- 守卫测试：reader_sheet_material 18、reader_spring_coverage 11、motion_spring 11、
+  reader_aloud_bar 87（均 0 失败）
+
 ---
 
 ## 1.0.7 更新

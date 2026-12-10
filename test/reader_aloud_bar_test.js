@@ -338,8 +338,8 @@ const SYMBOL_NAMES = parseSymbolNames(iconSrc);
   const fabClick = rpSrc.substring(fabClickStart, fabClickStart + 1400);
   ok(fabClick.indexOf('if (!this.aloudPanelOpen)') >= 0, '关闭态分支存在');
   ok(fabClick.indexOf('else if (this.aloudBarCollapsed)') >= 0, '收缩态分支存在');
-  ok(fabClick.indexOf('this.aloudBarCollapsed = true') >= 0, '展开态点 FAB 收成一条');
-  ok(fabClick.indexOf('this.aloudBarCollapsed = false') >= 0, '收缩态/关闭态点 FAB 展开');
+  ok(fabClick.indexOf('this.setAloudCollapsed(true)') >= 0, '展开态点 FAB 收成一条（走弹簧统一入口）');
+  ok(fabClick.indexOf('this.setAloudCollapsed(false)') >= 0, '收缩态/关闭态点 FAB 展开（走弹簧统一入口）');
   ok(fabClick.indexOf('this.aloudPanelOpen = true') >= 0, '关闭态点 FAB 打开控制条');
   ok(fabClick.indexOf('this.shrinkDecision.reset()') >= 0, '点 FAB 清连翻计数');
   ok(fabClick.indexOf('this.aloudPanelOpen = !this.aloudPanelOpen') < 0,
