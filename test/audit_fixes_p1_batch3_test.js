@@ -94,6 +94,11 @@ ok('替换规则加载仍在收尾里（267 行附近 loadReplaceRules 唯一调
 ok('阅读进度定位仍在收尾里',
   rbv.includes('const index: number = this.clampIndex(book.durChapterIndex);') &&
   rbv.includes('this.pendingRestorePos = book.durChapterPos;'));
+// 自愈内部 loadChapter(0) 会 saveProgress(true) 把 book 进度写成第 1 章，
+// 必须自愈前先存、成功后还原，否则真机实测每次打开都回第 1 章。
+ok('占位章自愈前保存真实进度', /const healIndex: number = book\.durChapterIndex;[\s\S]{0,120}?const healPos: number = book\.durChapterPos;/.test(rbv));
+ok('自愈成功后还原进度（不被 saveProgress 的 0 覆盖）',
+  /if \(tocRefreshed\) \{\s*book\.durChapterIndex = healIndex;\s*book\.durChapterPos = healPos;\s*\}/.test(rbv));
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

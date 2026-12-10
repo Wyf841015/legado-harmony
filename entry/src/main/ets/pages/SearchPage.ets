@@ -654,8 +654,11 @@ struct SearchPage {
       return;
     }
     this.showSourcePanel = false;
-    this.syncResults();
     const task: Promise<SearchSummary> = this.vm.search(trimmed, this.searchGroup, this.scopeSourceUrls);
+    // search() 开头的 resetRunState 会清空 vm.results；必须紧接着把空列表同步到 UI，
+    // 否则上一轮的书会留在新一轮列表里 —— 搜 A 再搜 B 仍看到 A 的结果（V9 串台）。
+    // 同步放在 search() 之后：它内部到第一个 await 前已完成清空，这里拿到的一定是空表。
+    this.syncResults();
     task.then((): void => {
       // 收尾提示由 PageSearchListener.onSearchFinished 负责，这里只兜底同步一次
       this.syncResults();

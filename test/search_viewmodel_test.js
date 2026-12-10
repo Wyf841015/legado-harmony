@@ -435,6 +435,17 @@ function manySources(n) {
 
 async function main() {
 
+/* ═══════════ 静态守卫：新一轮搜索必须先清 UI 旧结果（V9 串台） ═══════════ */
+{
+  const pageSrc = fs.readFileSync(path.join(ETS, 'pages/SearchPage.ets'), 'utf8');
+  const doSearchBody = pageSrc.slice(pageSrc.indexOf('private doSearch('),
+    pageSrc.indexOf('private handleQueryChange('));
+  const searchCall = doSearchBody.indexOf('this.vm.search(');
+  const syncCall = doSearchBody.lastIndexOf('this.syncResults()');
+  ok('doSearch 在 vm.search 之后同步空结果（清掉上一轮的书）',
+    searchCall >= 0 && syncCall > searchCall);
+}
+
 /* ═══════════════════════ 测试 1：单源请求链（AnalyzeUrl → AnalyzeRule → SearchBook） ═══════════════════════ */
 console.log('\n[1] 单源请求链：URL 拼装 / 请求头 / ruleSearch 解析');
 {

@@ -795,13 +795,18 @@ export class ReadBookViewModel {
       // 仅当重拉确实拉到更多章才认账，避免误伤本来就是单章的合法书源。
       if (!book.isLocal() && ReadBookViewModel.isPlaceholderToc(list)) {
         this.mark('5b:placeholder-toc-refresh');
-        // 命中占位章（目录规则求值失败的指纹，正文必空）→ 联网重拉真实目录。
-        // 重拉成功时不走 `this.chapters = list`（那是旧的占位表），但**后面
-        // 的收尾一个都不能少**：以前这里直接 return，结果
-        // ① 每次打开都从第 1 章开始（durChapterIndex 从未参与定位）；
-        // ② 用户配的替换/净化规则没加载，正文带广告错字。
+        // 自愈会先 loadChapter(this.chapterIndex) 验证新目录，此时 this.chapterIndex
+        // 还是 resetAll 的 0，且 saveProgress(true) 会把 book 的进度写成第 1 章。
+        // 先存真实进度，自愈成功后还原，否则下面按 durChapterIndex 定位会永远
+        // 落在第 1 章（用户原进度被自愈过程自己抹掉）。
+        const healIndex: number = book.durChapterIndex;
+        const healPos: number = book.durChapterPos;
         const refreshed: boolean = await this.refreshTocFromSource();
         tocRefreshed = refreshed && this.chapters.length > list.length;
+        if (tocRefreshed) {
+          book.durChapterIndex = healIndex;
+          book.durChapterPos = healPos;
+        }
       }
       if (!tocRefreshed) {
         this.chapters = list;
