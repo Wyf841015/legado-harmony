@@ -30,6 +30,7 @@ import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
+import { motionSpring } from '../theme/MotionSpring';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
@@ -1990,8 +1991,10 @@ export struct ReaderPage {
       return;
     }
     this.getUIContext().animateTo({
+      // 状态切换型动效换弹簧：布尔翻转不会有连续进度越界问题。
+      // 弹簧自行算时长，忽略 duration（保留字段仅为可读性/兜底）。
       duration: READER_BAR_ANIMATION_MS,
-      curve: Curve.FastOutSlowIn,
+      curve: motionSpring(),
     }, (): void => {
       this.aloudBarCollapsed = true;
     });

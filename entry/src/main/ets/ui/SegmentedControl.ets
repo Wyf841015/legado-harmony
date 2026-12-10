@@ -25,6 +25,7 @@
  *   })
  */
 import { SegmentButton, SegmentButtonOptions, SegmentButtonTextItem, ItemRestriction } from '@kit.ArkUI';
+import { motionSpring } from '../theme/MotionSpring';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -243,7 +244,8 @@ export struct SegmentedControl {
           offsetX: 0,
           offsetY: SEGMENT_INDICATOR_ELEVATION / 2,
         })
-        .animation({ duration: SEGMENT_INDICATOR_DURATION, curve: Curve.FastOutSlowIn })
+        // 指示器滑动换成弹簧：离散段位切换，过冲表现为「吸附回弹」，正是分段控件的常见手感。
+        .animation({ duration: SEGMENT_INDICATOR_DURATION, curve: motionSpring() })
     }
     .width('100%')
     .height('100%')

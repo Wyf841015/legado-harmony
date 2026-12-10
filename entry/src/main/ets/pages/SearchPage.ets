@@ -1265,7 +1265,9 @@ struct SearchPage {
       if (cell.coverUrl.length > 0) {
         BookCoverView({
           url: cell.coverUrl, title: cell.name, colors: this.colors,
-          coverWidth: COVER_WIDTH, coverHeight: COVER_HEIGHT
+          coverWidth: COVER_WIDTH, coverHeight: COVER_HEIGHT,
+          // 与详情页封面共享同一个 id（bookUrl），Static 只做透明度过渡。
+          sharedId: cell.bookUrl
         })
       } else {
         Stack() {

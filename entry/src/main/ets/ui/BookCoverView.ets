@@ -17,6 +17,11 @@ export struct BookCoverView {
   @Prop colors: Md3ColorScheme;
   @Prop coverWidth: number = 58;
   @Prop coverHeight: number = 78;
+  /**
+   * 跨页共享转场 id。搜索结果传 bookUrl，详情页封面用同一个 id 接住。
+   * 默认空串：其他调用方不传时系统忽略该转场，不影响既有页面。
+   */
+  @Prop sharedId: string = '';
 
   /** 0=加载中 1=成功 2=失败 */
   @State private state: number = 0;
@@ -71,5 +76,10 @@ export struct BookCoverView {
     .width(this.coverWidth)
     .height(this.coverHeight)
     .clip(true)
+    // 读屏时给封面一个语义：否则搜索/书架里大量书封会被读成无意义的「图片」。
+    .accessibilityDescription(this.title.length > 0 ? this.title + '封面' : '书籍封面')
+    // 空 id 时系统忽略，等价于没有转场；Static 只做透明度过渡，不改几何位置，
+    // 对 router 页面最保守，不会把列表小封面硬拉到详情大封面的尺寸造成跳变。
+    .sharedTransition(this.sharedId, { type: SharedTransitionEffectType.Static })
   }
 }

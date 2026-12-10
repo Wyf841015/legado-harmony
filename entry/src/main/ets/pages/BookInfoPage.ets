@@ -1046,6 +1046,10 @@ export struct BookInfoPage {
       .height(COVER_HEIGHT)
       .shadow({ radius: MD3_ELEVATION_LEVEL1, color: Md3ColorScheme.withAlpha(this.colors.scrim, SCRIM_OPACITY), offsetY: 2 })
       .borderRadius(COVER_RADIUS)
+      // 接住搜索页封面传来的同 id（bookUrl）。放在 Stack 上而不是内部 Image：
+      // 搜索候选首帧封面 URL 可能还没异步回填，Stack 里的占位/Image 会切换，
+      // 外层 Stack 常驻才能保证转场 id 一直存在。
+      .sharedTransition(this.resolveBookUrl(), { type: SharedTransitionEffectType.Static })
 
       Column({ space: 6 }) {
         Text(this.vm.name.length > 0 ? this.vm.name : '未命名')

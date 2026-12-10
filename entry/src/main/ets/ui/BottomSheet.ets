@@ -416,6 +416,8 @@ export struct BottomSheet {
         HIcon({ name: 'close', iconSize: SHEET_TITLE_FONT_SIZE, color: this.colors.onSurfaceVariant })
           .width(MD3_TOUCH_TARGET_MIN)
           .height(MD3_TOUCH_TARGET_MIN)
+          // 纯图标关闭按钮，没有可见文字可给读屏识别。
+          .accessibilityDescription('关闭')
           .onClick(() => {
             this.requestClose();
           })
