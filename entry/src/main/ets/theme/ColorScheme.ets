@@ -44,7 +44,7 @@ export class AugustColorScheme {
     onSecondary: 0xFFFFFFFF,  // 次色前景
     secondaryContainer: 0xFFEBE6E5,  // 次色容器
     onSecondaryContainer: 0xFF2E221E,  // 次色容器前景
-    tertiary: 0xFF87753B,  // 第三色（补充强调）
+    tertiary: 0xFF806F38,  // 第三色（补充强调）
     onTertiary: 0xFFFFFFFF,  // 第三色前景
     tertiaryContainer: 0xFFEEEBE2,  // 第三色容器
     onTertiaryContainer: 0xFF352E17,  // 第三色容器前景
@@ -372,7 +372,7 @@ export class ElinkColorScheme {
 export class GRColorScheme {
   /** 亮色方案（Compose lightColorScheme(...) 等价） */
   static readonly light: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF5B7A33,  // 主色（品牌/强调）
+    primary: 0xFF597732,  // 主色（品牌/强调）
     onPrimary: 0xFFFFFFFF,  // 主色前景
     primaryContainer: 0xFFE6EDDE,  // 主色容器
     onPrimaryContainer: 0xFF202B12,  // 主色容器前景
@@ -380,7 +380,7 @@ export class GRColorScheme {
     onSecondary: 0xFFFFFFFF,  // 次色前景
     secondaryContainer: 0xFFE8EAE6,  // 次色容器
     onSecondaryContainer: 0xFF272C21,  // 次色容器前景
-    tertiary: 0xFF457D79,  // 第三色（补充强调）
+    tertiary: 0xFF447A77,  // 第三色（补充强调）
     onTertiary: 0xFFFFFFFF,  // 第三色前景
     tertiaryContainer: 0xFFE4ECEC,  // 第三色容器
     onTertiaryContainer: 0xFF1B3130,  // 第三色容器前景
@@ -393,7 +393,7 @@ export class GRColorScheme {
     surface: 0xFFFFFFFF,  // 卡片/面板底色
     onSurface: 0xFF1F211C,  // 表面前景
     surfaceVariant: 0xFFEDEFEC,  // 表面变体
-    onSurfaceVariant: 0xFF676E5E,  // 表面变体前景
+    onSurfaceVariant: 0xFF676D5E,  // 表面变体前景
     outline: 0xFF676E5E,  // 描边
     outlineVariant: 0xFFD2D5CD,  // 弱描边
     scrim: 0xFF000000,  // 模态遮罩
@@ -492,7 +492,7 @@ export class KoharuColorScheme {
     onSecondary: 0xFFFFFFFF,  // 次色前景
     secondaryContainer: 0xFFEAE6E6,  // 次色容器
     onSecondaryContainer: 0xFF2C2021,  // 次色容器前景
-    tertiary: 0xFF92703A,  // 第三色（补充强调）
+    tertiary: 0xFF8B6B37,  // 第三色（补充强调）
     onTertiary: 0xFFFFFFFF,  // 第三色前景
     tertiaryContainer: 0xFFEEEAE2,  // 第三色容器
     onTertiaryContainer: 0xFF372A16,  // 第三色容器前景
@@ -596,15 +596,15 @@ export class KoharuColorScheme {
 export class LemonColorScheme {
   /** 亮色方案（Compose lightColorScheme(...) 等价） */
   static readonly light: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF867413,  // 主色（品牌/强调）
+    primary: 0xFF7E6D12,  // 主色（品牌/强调）
     onPrimary: 0xFFFFFFFF,  // 主色前景
     primaryContainer: 0xFFF3EFD8,  // 主色容器
     onPrimaryContainer: 0xFF362E07,  // 主色容器前景
-    secondary: 0xFF7D744F,  // 次色（信息/链接）
+    secondary: 0xFF79714D,  // 次色（信息/链接）
     onSecondary: 0xFFFFFFFF,  // 次色前景
     secondaryContainer: 0xFFEBEAE5,  // 次色容器
     onSecondaryContainer: 0xFF2F2B1D,  // 次色容器前景
-    tertiary: 0xFF517B5E,  // 第三色（补充强调）
+    tertiary: 0xFF507A5D,  // 第三色（补充强调）
     onTertiary: 0xFFFFFFFF,  // 第三色前景
     tertiaryContainer: 0xFFE5EBE7,  // 第三色容器
     onTertiaryContainer: 0xFF1E2E23,  // 第三色容器前景
@@ -617,7 +617,7 @@ export class LemonColorScheme {
     surface: 0xFFFFFFFF,  // 卡片/面板底色
     onSurface: 0xFF21201C,  // 表面前景
     surfaceVariant: 0xFFEFEEEC,  // 表面变体
-    onSurfaceVariant: 0xFF6E6C5E,  // 表面变体前景
+    onSurfaceVariant: 0xFF6D6B5E,  // 表面变体前景
     outline: 0xFF6E6C5E,  // 描边
     outlineVariant: 0xFFD5D4CD,  // 弱描边
     scrim: 0xFF000000,  // 模态遮罩
@@ -650,7 +650,7 @@ export class LemonColorScheme {
     primary: 0xFFF3E6A5,  // 主色（品牌/强调）
     onPrimary: 0xFF51460B,  // 主色前景
     primaryContainer: 0xFF867413,  // 主色容器
-    onPrimaryContainer: 0xFFFAF5DB,  // 主色容器前景
+    onPrimaryContainer: 0xFFFDFCF2,  // 主色容器前景
     secondary: 0xFFD8D3C0,  // 次色（信息/链接）
     onSecondary: 0xFF383423,  // 次色前景
     secondaryContainer: 0xFF5E573B,  // 次色容器
@@ -820,7 +820,7 @@ export class MujikaColorScheme {
 export class PhoebeColorScheme {
   /** 亮色方案（Compose lightColorScheme(...) 等价） */
   static readonly light: Md3ColorScheme = new Md3ColorScheme({
-    primary: 0xFF857514,  // 主色（品牌/强调）
+    primary: 0xFF7D6E13,  // 主色（品牌/强调）
     onPrimary: 0xFFFFFFFF,  // 主色前景
     primaryContainer: 0xFFF3EFD8,  // 主色容器
     onPrimaryContainer: 0xFF352F08,  // 主色容器前景
@@ -841,7 +841,7 @@ export class PhoebeColorScheme {
     surface: 0xFFFFFFFF,  // 卡片/面板底色
     onSurface: 0xFF21201C,  // 表面前景
     surfaceVariant: 0xFFEFEEEC,  // 表面变体
-    onSurfaceVariant: 0xFF6E6C5E,  // 表面变体前景
+    onSurfaceVariant: 0xFF6D6B5E,  // 表面变体前景
     outline: 0xFF6E6C5E,  // 描边
     outlineVariant: 0xFFD5D4CD,  // 弱描边
     scrim: 0xFF000000,  // 模态遮罩
@@ -874,7 +874,7 @@ export class PhoebeColorScheme {
     primary: 0xFFF2E7A6,  // 主色（品牌/强调）
     onPrimary: 0xFF50460C,  // 主色前景
     primaryContainer: 0xFF857514,  // 主色容器
-    onPrimaryContainer: 0xFFFAF5DC,  // 主色容器前景
+    onPrimaryContainer: 0xFFFEFDF6,  // 主色容器前景
     secondary: 0xFFBAC5DE,  // 次色（信息/链接）
     onSecondary: 0xFF1E273E,  // 次色前景
     secondaryContainer: 0xFF324267,  // 次色容器
@@ -882,7 +882,7 @@ export class PhoebeColorScheme {
     tertiary: 0xFF9DEAFB,  // 第三色（补充强调）
     onTertiary: 0xFF044958,  // 第三色前景
     tertiaryContainer: 0xFF067A93,  // 第三色容器
-    onTertiaryContainer: 0xFFCEF5FD,  // 第三色容器前景
+    onTertiaryContainer: 0xFFDEF8FE,  // 第三色容器前景
     error: 0xFFF2A6A6,  // 错误/危险色
     onError: 0xFF510B0B,  // 错误色前景
     errorContainer: 0xFF861313,  // 错误容器
