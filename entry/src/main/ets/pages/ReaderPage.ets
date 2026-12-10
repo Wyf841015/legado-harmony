@@ -4054,6 +4054,14 @@ export struct ReaderPage {
     return '正在加载正文…';
   }
 
+  /** 正文其实是漫画（书源类型标错）→ 切到漫画阅读器继续看 */
+  private switchToMangaReader(): void {
+    router.replaceUrl({
+      url: 'pages/MangaReaderPage',
+      params: { bookUrl: this.vm.bookUrl, chapterIndex: this.vm.chapterIndex }
+    });
+  }
+
   /** 底部进度条当前值（0..100，按全书进度） */
   private progressValue(): number {
     return this.vm.bookPercent() * 100;
@@ -6247,6 +6255,23 @@ export struct ReaderPage {
             Scroll(this.pageScroller) {
               // 逐段 Text：整章塞一个 Text 会在几千字时明显掉帧
               Column({ space: this.paragraphGap() }) {
+                // 引擎兜底：书源 bookSourceType 标成文本（书被 resync 成 TEXT）时，
+                // 文字阅读器只能显示一行行图片地址。检测到这种正文就给一键切换入口，
+                // 不依赖书源元数据，对未来新源同样有效。
+                if (this.vm.mangaContentDetected) {
+                  Row({ space: 8 }) {
+                    Text('这一章是漫画，文字模式只显示图片地址')
+                      .fontSize(HMOS_FONT_BODY_S)
+                      .fontColor(this.vm.secondaryColor())
+                    Text('切换漫画模式 >')
+                      .fontSize(HMOS_FONT_BODY_S)
+                      .fontColor(this.vm.accentColor())
+                      .onClick((): void => { this.switchToMangaReader(); })
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Center)
+                  .padding({ top: 8, bottom: 8 })
+                }
                 ForEach(this.currentPageParagraphs(), (paragraph: string, index: number) => {
                   // 章标题只在该章第 1 页显示（它是 paragraphs[0]）
                   this.paragraphView(paragraph, this.pageIndex === 0 && index === 0,

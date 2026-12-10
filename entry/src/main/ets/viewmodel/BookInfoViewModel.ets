@@ -1694,6 +1694,32 @@ export class BookInfoViewModel {
     }
   }
 
+  /**
+   * 点「阅读」前的静默上架。
+   *
+   * 从搜索结果进详情页时书是「未上架候选」，`books` 表里没有这一行；
+   * 而文字/漫画阅读页只按 bookUrl 读 `books` 表，直接跳过去必然报
+   * 「书不存在：...」，用户被迫先点「加入书架」再点阅读，交互很差。
+   *
+   * 这里跳过同作品不同源的冲突弹窗（用户只是想读书，不是管理书架），
+   * 静默落库后让阅读页能读到。已在书架的书直接返回 true。
+   */
+  async ensureShelfForReading(): Promise<boolean> {
+    if (this.inBookshelf) {
+      return true;
+    }
+    this.skipShelfConflictCheck = true;
+    try {
+      const ok: boolean = await this.addToShelf();
+      if (!ok && this.loadError.length > 0) {
+        console.warn('[BookInfoViewModel] 阅读前静默上架失败: ' + this.loadError);
+      }
+      return ok;
+    } finally {
+      this.skipShelfConflictCheck = false;
+    }
+  }
+
   /* ═══════════ 加入书架：同作品不同源的冲突（共存 / 迁移） ═══════════ */
 
   /**

@@ -390,6 +390,16 @@ async function main() {
   eq(tiny.implementedCount(), 1, '自定义表已实现计数');
   eq(tiny.pendingCount(), 1, '自定义表未实现计数');
   eq(tiny.get('a').label, 'A', '自定义表按 id 取值');
+
+  /* ═══════════ 11. 漫画正文兜底（书源 bookSourceType 标错） ═══════════ */
+  const rbSrc = fs.readFileSync(path.join(ETS, 'viewmodel/ReadBookViewModel.ets'), 'utf8');
+  ok(rbSrc.includes('mangaContentDetected: boolean = false'), '阅读 VM 有漫画内容检测标志');
+  ok(rbSrc.includes('static looksLikeMangaParagraphs('),
+    '检测基于真实正文而非书源元数据（避免静态规则误判）');
+  ok(/this\.paragraphs = processed\.indented;[\s\S]{0,140}?looksLikeMangaParagraphs/.test(rbSrc),
+    '正文加载完成后更新检测标志');
+  ok(pageSrc.includes('this.vm.mangaContentDetected'), '阅读页据此显示切换入口');
+  ok(pageSrc.includes('switchToMangaReader()'), '阅读页提供一键切换漫画模式');
 }
 
 main().then(() => U.finish(), U.guard);

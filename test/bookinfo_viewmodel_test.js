@@ -2005,6 +2005,24 @@ async function main() {
     eq(adoptVm.inBookshelf, true, '认领后已在书架');
   }
 
+  /* ═══ 搜索详情直接阅读：静默上架守卫 ═══ */
+  const vmSrcForRead = fs.readFileSync(path.join(ETS, 'viewmodel/BookInfoViewModel.ets'), 'utf8');
+  const pageSrcForRead = fs.readFileSync(path.join(ETS, 'pages/BookInfoPage.ets'), 'utf8');
+  ok(vmSrcForRead.includes('async ensureShelfForReading(): Promise<boolean>'),
+    'VM 提供阅读前静默上架入口');
+  ok(/skipShelfConflictCheck = true;[\s\S]{0,200}?await this\.addToShelf\(\)/.test(vmSrcForRead),
+    '静默上架跳过同作品冲突弹窗');
+  const startReadingBody = pageSrcForRead.slice(
+    pageSrcForRead.indexOf('private async startReading('),
+    pageSrcForRead.indexOf('private async openChapter('));
+  ok(startReadingBody.includes('ensureShelfForReading()'),
+    '点阅读先落库再跳阅读页（搜索结果不再报「书不存在」）');
+  const openChapterBody = pageSrcForRead.slice(
+    pageSrcForRead.indexOf('private async openChapter('),
+    pageSrcForRead.indexOf('private openSourceSheet('));
+  ok(openChapterBody.includes('ensureShelfForReading()'),
+    '点目录预览章节也先落库');
+
   /* ═══ 汇总 ═══ */
   console.log('\n' + '═'.repeat(60));
   console.log(`断言：${pass} 通过 / ${fail} 失败`);

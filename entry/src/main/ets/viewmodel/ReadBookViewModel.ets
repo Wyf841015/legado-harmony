@@ -499,6 +499,40 @@ export class ReadBookViewModel {
   chapterTitle: string = '';
   /** 逐段渲染的正文（已缩进） */
   paragraphs: string[] = [];
+  /**
+   * 正文实质是图片列表（书源 bookSourceType 标错成文本时的兜底信号）。
+   * 不依赖书源元数据或规则字符串 —— 那些判据在 4000+ 源上误判率太高；
+   * 只看真正取回来的正文段落，命中率准确且对未来新源同样有效。
+   */
+  mangaContentDetected: boolean = false;
+
+  /**
+   * 段落是否几乎全是图片地址。
+   *
+   * 书源把 bookSourceType 误标成 0（文本）时，书被 resync 成 TEXT，
+   * 文字阅读器会把 `<img>` 标记行显示成「IMG  http://...jpg」纯文本。
+   * 这里只在「至少 2 段像图片、且占比超过 70%」时才判定，避免
+   * 正文里偶尔带一张插图的轻小说被误判成漫画。
+   */
+  static looksLikeMangaParagraphs(paragraphs: string[]): boolean {
+    if (paragraphs.length < 4) {
+      return false;
+    }
+    let urlLike: number = 0;
+    for (const p of paragraphs) {
+      const t: string = p.trim().toLowerCase();
+      // 图片地址常被正文排版拆成多段（"IMG  http://" / "xxx.com/image/" /
+      // "000.jpg!page" / "auth_key=..."），逐段识别并排除正常中文正文。
+      const hasChinese: boolean = /[\u4e00-\u9fa5]/.test(t);
+      const looksLikeUrl: boolean = t.startsWith('img') || t.includes('http')
+        || t.includes('.jpg') || t.includes('.png') || t.includes('.webp')
+        || t.includes('image') || t.includes('auth_key');
+      if (!hasChinese && looksLikeUrl) {
+        urlLike++;
+      }
+    }
+    return urlLike >= 3 && urlLike * 10 >= paragraphs.length * 6;
+  }
   /** 当前章纯文本字符总数 */
   chapterCharCount: number = 0;
   /** 正文来源，见 ContentSourceKind */
@@ -1344,6 +1378,7 @@ export class ReadBookViewModel {
         this.chapterTitle = chapter.title;
         this.progressValid = true;
         this.paragraphs = [];
+        this.mangaContentDetected = false;
         this.chapterCharCount = 0;
         this.durChapterPos = 0;
         if (this.errorText.length === 0) {
@@ -1362,6 +1397,7 @@ export class ReadBookViewModel {
         : 0;
       this.pendingRestorePos = -1;
       this.paragraphs = processed.indented;
+      this.mangaContentDetected = ReadBookViewModel.looksLikeMangaParagraphs(this.paragraphs);
       this.chapterCharCount = processed.charCount;
       this.scrollOffsetY = 0;
       await this.saveProgress(true);

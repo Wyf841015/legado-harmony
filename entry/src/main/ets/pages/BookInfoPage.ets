@@ -492,9 +492,15 @@ export struct BookInfoPage {
   }
 
   /** 开始阅读：目录已就绪就直接进阅读页 */
-  private startReading(): void {
+  private async startReading(): Promise<void> {
     if (!this.vm.canRead()) {
       ToastHelper.short('还没有目录，先刷新试试');
+      return;
+    }
+    // 搜索结果里的书还没上架，阅读页只认 books 表，不先落库会报「书不存在」。
+    const ready: boolean = await this.vm.ensureShelfForReading();
+    if (!ready) {
+      ToastHelper.short(this.vm.loadError.length > 0 ? this.vm.loadError : '暂时无法阅读');
       return;
     }
     // 按类型分发：漫画 → 漫画阅读器、视频 → 播放器、音频 → 音频播放页、其余 → 文字阅读器
@@ -526,8 +532,13 @@ export struct BookInfoPage {
   }
 
   /** 点目录预览里的一章 → 进阅读页（阅读页按自己的进度定位） */
-  private openChapter(item: TocPreviewItem): void {
+  private async openChapter(item: TocPreviewItem): Promise<void> {
     if (this.vm.bookUrl.length === 0) {
+      return;
+    }
+    const ready: boolean = await this.vm.ensureShelfForReading();
+    if (!ready) {
+      ToastHelper.short(this.vm.loadError.length > 0 ? this.vm.loadError : '暂时无法阅读');
       return;
     }
     router.pushUrl({
