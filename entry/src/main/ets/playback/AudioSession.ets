@@ -29,6 +29,7 @@ import { positionOf, savePosition } from '../viewmodel/VideoPlaybackPrefs';
 import { AppPrefs } from '../utils/AppPrefs';
 import { image } from '@kit.ImageKit';
 import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from './MediaSessionBridge';
+import { AudioRefreshResult, refreshAudioUrl } from '../net/AudioUrlRefresher';
 
 const TAG: string = '[AudioSession]';
 
@@ -144,6 +145,11 @@ export class AudioSession {
   private mediaUrl: string = '';
   private requestHeaders: Map<string, string> = new Map<string, string>();
   private chapterDao: BookChapterDao | null = null;
+  /** 当前书源 + 目录接口地址，供签名过期时重解析（boot 填入） */
+  private currentSource: BookSource | null = null;
+  private tocBaseUrl: string = '';
+  /** 本会话是否已为当前章做过一次「签名过期重解析」，防止失败无限重试 */
+  private urlRefreshed: boolean = false;
   private restored: boolean = false;
   private lastSavedSecond: number = -1;
   private lastSaveAt: number = 0;
@@ -447,6 +453,10 @@ export class AudioSession {
         this.pushLoadedInfo(false, '这一章没有音频地址');
         return;
       }
+      // 记住书源与目录接口地址：媒体直链签名过期后可据此重解析出新链接
+      this.currentSource = source;
+      this.tocBaseUrl = chapter.baseUrl;
+      this.urlRefreshed = false;
       this.requestHeaders = this.buildHeaders(source, url);
       console.info(`${TAG} boot url=${url} source=${source === null ? 'null' : source.getKey()} headers=${this.requestHeaders.size}`);
 
@@ -670,6 +680,54 @@ export class AudioSession {
     }
   }
 
+  /**
+   * 媒体直链签名过期后，重新解析出最新直链并重播一次。
+   *
+   * 触发条件（见 handlePlayError）：当前地址是媒体直链、错误像容器/403、
+   * 且本会话本章还没重试过。重解析用 chapter.baseUrl（目录接口）拿新签名。
+   * 失败就保持原错误不变 —— 这是尽力而为的兜底，不能掩盖真实问题。
+   */
+  private retryWithFreshUrl(gen: number): void {
+    if (this.urlRefreshed || gen !== this.generation || this.released) {
+      return;
+    }
+    this.urlRefreshed = true;
+    refreshAudioUrl(this.currentSource, this.tocBaseUrl, this.loadedBookName,
+      this.loadedBookAuthor, this.bookUrl, this.chapterIndex, this.chapterTitle,
+      this.requestHeaders).then((result: AudioRefreshResult): void => {
+      if (gen !== this.generation || this.released) {
+        return;
+      }
+      if (result.url.length === 0) {
+        console.info(`${TAG} 签名重解析未成功：${result.reason}`);
+        const obs0: AudioSessionObserver | null = this.observer;
+        if (obs0 !== null) {
+          obs0.onError('这个音频地址已失效，且无法自动刷新。可到目录页刷新目录后重试。');
+        }
+        return;
+      }
+      if (result.url === this.mediaUrl) {
+        console.info(`${TAG} 签名重解析拿到相同地址，跳过重播`);
+        const obs1: AudioSessionObserver | null = this.observer;
+        if (obs1 !== null) {
+          obs1.onError('这个音频地址已失效（刷新目录后仍未更新），请到目录页刷新重试。');
+        }
+        return;
+      }
+      console.info(`${TAG} 签名已过期，换新直链重播`);
+      this.mediaUrl = result.url;
+      this.pushLoadedInfo(true);
+      this.startPlayback();
+    });
+  }
+
+  /** 判断是否是「签名过期/容器不支持」这类值得重解析的错误 */
+  private static isExpiredLinkError(msg: string): boolean {
+    const lower: string = msg.toLowerCase();
+    return lower.indexOf('container_err') >= 0 || lower.indexOf('unsupported format') >= 0 ||
+      lower.indexOf('403') >= 0 || lower.indexOf('source error') >= 0;
+  }
+
   private startPlayback(): void {
     const gen: number = ++this.generation;
     console.info(`${TAG} startPlayback gen=${gen} url=${this.mediaUrl.substring(0, 140)}`);
@@ -743,6 +801,11 @@ export class AudioSession {
         return;
       }
       console.error(`${TAG} 播放失败 gen=${gen}: ${msg}`);
+      if (looksLikeMediaUrl(this.mediaUrl) && AudioSession.isExpiredLinkError(msg)) {
+        console.info(`${TAG} 疑似签名过期（建会话），尝试重解析重播`);
+        this.retryWithFreshUrl(gen);
+        return;
+      }
       const obs: AudioSessionObserver | null = this.observer;
       if (obs !== null) {
         obs.onError(msg);
@@ -842,6 +905,13 @@ export class AudioSession {
       const msg: string = err instanceof Error ? (err as Error).message : `${err}`;
       console.error(`${TAG} player error: ${msg}`);
       this._playing = false;
+      // 媒体直链 + 容器/403 类错误：多半是缓存的签名过期，重解析后再播一次。
+      // 重解析成功会自己 startPlayback；失败则照常把错误抛给页面。
+      if (looksLikeMediaUrl(this.mediaUrl) && AudioSession.isExpiredLinkError(msg)) {
+        console.info(`${TAG} 疑似签名过期，尝试重解析重播`);
+        this.retryWithFreshUrl(gen);
+        return;
+      }
       const obs: AudioSessionObserver | null = this.observer;
       if (obs !== null) {
         obs.onError(msg);

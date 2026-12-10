@@ -15,6 +15,7 @@ const page = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/AudioPl
 const bridge = fs.readFileSync(
   path.join(__ROOT, 'entry/src/main/ets/playback/MediaSessionBridge.ets'), 'utf8');
 const session = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/playback/AudioSession.ets'), 'utf8');
+const refresher = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/net/AudioUrlRefresher.ets'), 'utf8');
 const overlay = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/ui/AudioFloatOverlay.ets'), 'utf8');
 const ability = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/entryability/EntryAbility.ets'), 'utf8');
 const toc = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/TocPage.ets'), 'utf8');
@@ -197,6 +198,38 @@ ok('记住最后章节续播（AppPrefs 落盘）',
   page.includes('hasChapterParam'));
 ok('朗读页 onPageShow 消费待切章', aloud.includes('switchToChapterIndex(pending)') &&
   aloud.includes("AppStorage.get<number>('playerPendingChapterIndex')"));
+
+console.log('\n== 签名过期自动重解析（2026-12-10 喜马拉雅 audiopay 403）==');
+ok('存在独立的 AudioUrlRefresher',
+  refresher.includes('export async function refreshAudioUrl'));
+ok('重解析用 chapter.baseUrl（目录接口）重新请求',
+  refresher.includes('HttpClient.get(tocBaseUrl, headers)'));
+ok('复用 ruleToc 解析（buildAnalyzer + parseChapters）',
+  refresher.includes('BookInfoViewModel.buildAnalyzer') &&
+  refresher.includes('BookInfoViewModel.parseChapters'));
+ok('按 index 对齐章节，标题做兜底',
+  refresher.includes('chapterIndex < chapters.length') &&
+  refresher.includes('chapters[i].title === chapterTitle'));
+ok('重解析结果必须是媒体直链才采用',
+  refresher.includes('looksLikeMediaUrl(fresh.url)'));
+ok('重解析异常/失败返回空串，不掩盖原错误',
+  /catch \(e\)[\s\S]{0,120}new AudioRefreshResult\('',/.test(refresher));
+ok('AudioSession 在 player error 时疑似过期就重解析',
+  session.includes('isExpiredLinkError(msg)') &&
+  session.includes('this.retryWithFreshUrl(gen)'));
+ok('只对媒体直链触发重解析（动态接口/网页不走）',
+  /looksLikeMediaUrl\(this\.mediaUrl\)\s*&&\s*AudioSession\.isExpiredLinkError/.test(session));
+ok('有单次重试标志，防无限重播',
+  session.includes('private urlRefreshed: boolean = false') &&
+  session.includes('if (this.urlRefreshed || gen !== this.generation'));
+ok('保存了 source 与目录地址供重解析',
+  session.includes('this.currentSource = source') &&
+  session.includes('this.tocBaseUrl = chapter.baseUrl'));
+ok('重解析失败时给页面可读提示，不留白屏',
+  session.includes('obs0.onError') && session.includes('obs1.onError'));
+ok('容器错误识别覆盖 CONTAINER_ERR / unsupported format / 403',
+  session.includes('container_err') && session.includes('unsupported format') &&
+  session.includes('403'));
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
