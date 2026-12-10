@@ -10,6 +10,7 @@
  *
  * 数据：RssViewModel（← RssSourceDao）＋ backup/RssSourceIO.ets（本次新建的整源 JSON 解析）
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -27,6 +28,11 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTok
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const IMPORT_SHEET_HEIGHT: number = 620;
+const GROUP_MANAGE_SHEET_HEIGHT: number = 620;
+const DELETE_SHEET_HEIGHT: number = 420;
+const BATCH_GROUP_SHEET_HEIGHT: number = 520;
+const BATCH_DELETE_SHEET_HEIGHT: number = 420;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -265,15 +271,78 @@ struct RssSourceManagePage {
       .navBarWidth('100%')
 
       if (this.showImport) {
-        this.importOverlay()
+        BottomSheet({
+          show: true,
+          title: '导入订阅源',
+          sheetHeight: IMPORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showImport = false;
+          },
+        }) {
+          this.importSheetContent()
+        }
       } else if (this.deleteUrl.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除订阅源',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteUrl = '';
+            this.deleteName = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       } else if (this.confirmBatchDelete) {
-        this.batchDeleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '批量删除',
+          sheetHeight: BATCH_DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.confirmBatchDelete = false;
+          },
+        }) {
+          this.batchDeleteSheetContent()
+        }
       } else if (this.batchGroupAction.length > 0) {
-        this.batchGroupOverlay()
+        BottomSheet({
+          show: true,
+          title: this.batchGroupAction === 'add' ? '加入分组' : '移出分组',
+          sheetHeight: BATCH_GROUP_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.batchGroupAction = '';
+            this.batchGroupDraft = '';
+          },
+        }) {
+          this.batchGroupSheetContent()
+        }
       } else if (this.showGroupSheet) {
-        this.groupManageOverlay()
+        BottomSheet({
+          show: true,
+          title: '分组管理',
+          sheetHeight: GROUP_MANAGE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showGroupSheet = false;
+            this.groupOldName = '';
+          },
+        }) {
+          this.groupManageSheetContent()
+        }
       }
     }
     .width('100%')
@@ -617,254 +686,197 @@ struct RssSourceManagePage {
       ToastHelper.short(`删除失败：${e.message}`);
     });
   }
-
+  /* ── batchDeleteSheetContent（系统半模态承载）── */
   @Builder
-  batchDeleteOverlay() {
-    Column() {
-      Column() {
-        Text('批量删除')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`将删除 ${this.selectedUrls.length} 个订阅源及其文章与收藏，不可撤销。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.confirmBatchDelete = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doBatchDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  batchDeleteSheetContent() {
+    Text(`将删除 ${this.selectedUrls.length} 个订阅源及其文章与收藏，不可撤销。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.confirmBatchDelete = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doBatchDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
-
+  /* ── batchGroupSheetContent（系统半模态承载）── */
   @Builder
-  batchGroupOverlay() {
-    Column() {
-      Column() {
-        Text(this.batchGroupAction === 'add' ? '加入分组' : '移出分组')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 4 })
-        Text(`作用于已选的 ${this.selectedUrls.length} 个订阅源`)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 12 })
-        TextInput({ text: this.batchGroupDraft, placeholder: '输入分组名' })
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .onChange((v: string): void => {
-            this.batchGroupDraft = v;
-          })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.batchGroupAction = '';
-              this.batchGroupDraft = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('确定')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doBatchGroup();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
+  batchGroupSheetContent() {
+    Text(`作用于已选的 ${this.selectedUrls.length} 个订阅源`)
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 12 })
+    TextInput({ text: this.batchGroupDraft, placeholder: '输入分组名' })
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurface)
       .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .onChange((v: string): void => {
+        this.batchGroupDraft = v;
+      })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.batchGroupAction = '';
+          this.batchGroupDraft = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('确定')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doBatchGroup();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .margin({ top: 16 })
   }
 
   /* ─────────── 分组管理（上游 GroupManageBottomSheet） ─────────── */
-
+  /* ── groupManageSheetContent（系统半模态承载）── */
   @Builder
-  groupManageOverlay() {
-    Column() {
-      Column() {
-        Text('分组管理')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+  groupManageSheetContent() {
 
-        Text('重命名 / 删除分组（对全部订阅源生效）')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width('100%')
-          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: 8 })
+    Text('重命名 / 删除分组（对全部订阅源生效）')
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .width('100%')
+      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: 8 })
 
-        List() {
-          ForEach(this.actualGroups(), (name: string): void => {
-            ListItem() {
-              Row() {
-                Text(name)
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.colors.onSurface)
-                  .layoutWeight(1)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('重命名')
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(this.colors.primary)
-                  .padding({ left: 8, right: 8 })
-                  .onClick((): void => {
-                    this.groupOldName = name;
-                    this.groupNewName = name;
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
-                Text('删除')
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(this.colors.error)
-                  .padding({ left: 8, right: 8 })
-                  .onClick((): void => {
-                    this.vm.deleteGroup(name).then((): void => {
-                      ToastHelper.short(this.vm.lastMessage);
-                      this.refreshAfterGroupChange();
-                    }).catch((e: Error) => {
-                      ToastHelper.short(`删除失败：${e.message}`);
-                    });
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
-              }
-              .width('100%')
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-            }
-          }, (name: string): string => name)
-        }
-        .constraintSize({ maxHeight: 260 })
-        .scrollBar(BarState.Off)
-
-        if (this.groupOldName.length > 0) {
+    List() {
+      ForEach(this.actualGroups(), (name: string): void => {
+        ListItem() {
           Row() {
-            TextInput({ text: this.groupNewName, placeholder: '新的分组名' })
-              .layoutWeight(1)
-              .height(HMOS_TOUCH_TARGET_MIN)
+            Text(name)
               .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.colors.onSurface)
-              .backgroundColor(this.colors.surfaceContainer)
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .onChange((v: string): void => {
-                this.groupNewName = v;
-              })
-            Text('保存')
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('重命名')
               .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.onPrimary)
-              .height(32)
-              .padding({ left: 12, right: 12 })
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(this.colors.primary)
-              .margin({ left: 8 })
-              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .fontColor(this.colors.primary)
+              .padding({ left: 8, right: 8 })
               .onClick((): void => {
-                const from: string = this.groupOldName;
-                const to: string = this.groupNewName.trim();
-                this.groupOldName = '';
-                if (to.length === 0 || to === from) {
-                  return;
-                }
-                this.vm.renameGroup(from, to).then((): void => {
+                this.groupOldName = name;
+                this.groupNewName = name;
+              })
+              .hoverEffect(HoverEffect.Highlight)
+            Text('删除')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.error)
+              .padding({ left: 8, right: 8 })
+              .onClick((): void => {
+                this.vm.deleteGroup(name).then((): void => {
                   ToastHelper.short(this.vm.lastMessage);
                   this.refreshAfterGroupChange();
                 }).catch((e: Error) => {
-                  ToastHelper.short(`重命名失败：${e.message}`);
+                  ToastHelper.short(`删除失败：${e.message}`);
                 });
               })
               .hoverEffect(HoverEffect.Highlight)
           }
           .width('100%')
-          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8 })
-        }
-
-        Text('关闭')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
-          .textAlign(TextAlign.Center)
-          .margin({ top: 8 })
+          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
+        }
+      }, (name: string): string => name)
+    }
+    .constraintSize({ maxHeight: 260 })
+    .scrollBar(BarState.Off)
+
+    if (this.groupOldName.length > 0) {
+      Row() {
+        TextInput({ text: this.groupNewName, placeholder: '新的分组名' })
+          .layoutWeight(1)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .onChange((v: string): void => {
+            this.groupNewName = v;
+          })
+        Text('保存')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.onPrimary)
+          .height(32)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.colors.primary)
+          .margin({ left: 8 })
+          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .onClick((): void => {
-            this.showGroupSheet = false;
+            const from: string = this.groupOldName;
+            const to: string = this.groupNewName.trim();
             this.groupOldName = '';
+            if (to.length === 0 || to === from) {
+              return;
+            }
+            this.vm.renameGroup(from, to).then((): void => {
+              ToastHelper.short(this.vm.lastMessage);
+              this.refreshAfterGroupChange();
+            }).catch((e: Error) => {
+              ToastHelper.short(`重命名失败：${e.message}`);
+            });
           })
           .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
-      .padding({ bottom: 8 })
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8 })
     }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.showGroupSheet = false;
-      this.groupOldName = '';
-    })
-    .hoverEffect(HoverEffect.Highlight)
+
+    Text('关闭')
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontColor(this.colors.primary)
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .textAlign(TextAlign.Center)
+      .margin({ top: 8 })
+      .onClick((): void => {
+        this.showGroupSheet = false;
+        this.groupOldName = '';
+      })
+      .hoverEffect(HoverEffect.Highlight)
   }
 
   /** 实际分组名（排除 5 个固定过滤项） */
@@ -1017,155 +1029,120 @@ struct RssSourceManagePage {
   }
 
   /* ─────────── 导入弹窗 ─────────── */
-
+  /* ── importSheetContent（系统半模态承载）── */
   @Builder
-  importOverlay() {
-    Column() {
-      Column() {
-        Text('导入订阅源')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 4 })
-        Text('粘贴 JSON 或网址：JSON 支持数组、{"sources":[...]} 或单个对象；'
-          + '只填网址且不是订阅源 JSON 时，会存成单网址源，点开按网页打开')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width('100%')
-          .margin({ bottom: 12 })
+  importSheetContent() {
+    Text('粘贴 JSON 或网址：JSON 支持数组、{"sources":[...]} 或单个对象；'
+      + '只填网址且不是订阅源 JSON 时，会存成单网址源，点开按网页打开')
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .width('100%')
+      .margin({ bottom: 12 })
 
-        TextArea({
-          text: this.importText,
-          placeholder: 'URL 或 JSON，例如\nhttps://legado.aoaostar.com\n\n[{"sourceUrl":"https://...","sourceName":"..."}]'
+    TextArea({
+      text: this.importText,
+      placeholder: 'URL 或 JSON，例如\nhttps://legado.aoaostar.com\n\n[{"sourceUrl":"https://...","sourceName":"..."}]'
+    })
+      .height(180)
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurface)
+      .backgroundColor(this.colors.surfaceContainer)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .onChange((v: string): void => {
+        this.importText = v;
+      })
+
+    Row() {
+      Text('同地址覆盖已有')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: this.importOverwrite })
+        .selectedColor(this.colors.primary)
+        .onChange((v: boolean): void => {
+          this.importOverwrite = v;
         })
-          .height(180)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceContainer)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .onChange((v: string): void => {
-            this.importText = v;
-          })
-
-        Row() {
-          Text('同地址覆盖已有')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-            .layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.importOverwrite })
-            .selectedColor(this.colors.primary)
-            .onChange((v: boolean): void => {
-              this.importOverwrite = v;
-            })
-        }
-        .width('100%')
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .margin({ top: 8 })
-
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showImport = false;
-              this.importText = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('开始导入')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doImport();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 12 })
-      }
-      .width('92%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .height(HMOS_TOUCH_TARGET_MIN)
+    .margin({ top: 8 })
+
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showImport = false;
+          this.importText = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('开始导入')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doImport();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+    }
+    .width('100%')
+    .margin({ top: 12 })
   }
 
   /* ─────────── 删除确认 ─────────── */
-
+  /* ── deleteSheetContent（系统半模态承载）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除订阅源')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？该源的已读记录与收藏会一并移除。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteUrl = '';
-              this.deleteName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const url: string = this.deleteUrl;
-              this.deleteUrl = '';
-              this.deleteName = '';
-              this.vm.deleteSource(url).then((): void => {
-                this.afterVm();
-              }).catch((e: Error) => {
-                ToastHelper.short(`删除失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteName}」？该源的已读记录与收藏会一并移除。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteUrl = '';
+          this.deleteName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const url: string = this.deleteUrl;
+          this.deleteUrl = '';
+          this.deleteName = '';
+          this.vm.deleteSource(url).then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`删除失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }
