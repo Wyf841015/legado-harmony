@@ -17,6 +17,7 @@
  * 沿用 P4 书架页的处理办法：不用 CustomDialogController / bindMenu，改用页面内浮层自绘，
  * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN,
@@ -78,6 +79,11 @@ import { AppListItem as MdListItem } from '../ui/ListItem';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
+const ONLINE_CHECK_SHEET_HEIGHT: number = 620;
+const CHECK_SHEET_HEIGHT: number = 620;
+const EXPORT_SHEET_HEIGHT: number = 520;
+const IMPORT_SHEET_HEIGHT: number = 620;
+const CONFIRM_DELETE_SHEET_HEIGHT: number = 420;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 字号（fp） */
@@ -1277,10 +1283,34 @@ struct BookSourcePage {
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
       if (this.vm.checkPanelVisible) {
-        this.checkOverlay()
+        BottomSheet({
+          show: true,
+          title: '书源体检',
+          sheetHeight: CHECK_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.vm.hideCheckPanel();
+          },
+        }) {
+          this.checkSheetContent()
+        }
       }
       if (this.vm.onlineCheckPanelVisible) {
-        this.onlineCheckOverlay()
+        BottomSheet({
+          show: true,
+          title: '书源在线体检',
+          sheetHeight: ONLINE_CHECK_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.vm.hideOnlineCheckPanel();
+          },
+        }) {
+          this.onlineCheckSheetContent()
+        }
       }
       if (this.actionSheetVisible) {
         this.actionSheet()
@@ -1311,13 +1341,49 @@ struct BookSourcePage {
           })
       }
       if (this.vm.importVisible) {
-        this.importOverlay()
+        BottomSheet({
+          show: true,
+          title: '导入书源',
+          sheetHeight: IMPORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.vm.importVisible = false;
+          },
+        }) {
+          this.importSheetContent()
+        }
       }
       if (this.vm.exportVisible) {
-        this.exportOverlay()
+        BottomSheet({
+          show: true,
+          title: '导出书源',
+          sheetHeight: EXPORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.vm.exportVisible = false;
+          },
+        }) {
+          this.exportSheetContent()
+        }
       }
       if (this.confirmDeleteVisible) {
-        this.confirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除书源',
+          sheetHeight: CONFIRM_DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.confirmDeleteVisible = false;
+          },
+        }) {
+          this.confirmSheetContent()
+        }
       }
     }
     .width('100%')
@@ -1975,280 +2041,230 @@ struct BookSourcePage {
     .hoverEffect(HoverEffect.Highlight)
   }
 
-  /* ── 体检结果面板（按 level 分组，可折叠） ── */
+  /* ── checkSheetContent（系统半模态承载）
+   * 标题交给 bindSheet；「关闭」由系统 showClose 提供；
+   * 「重新体检」是功能按钮，保留在内容顶部右对齐。
+   */
   @Builder
-  checkOverlay() {
-    Column() {
-      Column() {
-        Row() {
-          Text('书源体检')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onSurface)
-            .layoutWeight(1)
-          Text('重新体检')
-            .fontSize(ROW_META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .padding({ left: 8, right: 8 })
-            .height(CONTROL_HEIGHT)
-            .onClick(() => {
-              this.runCheck(this.vm.checkSelectedOnly);
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('关闭')
-            .fontSize(ROW_META_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
-            .padding({ left: 8, right: 8 })
-            .height(CONTROL_HEIGHT)
-            .onClick(() => {
-              this.vm.hideCheckPanel();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12, bottom: 4 })
-
-        Text(this.vm.checkSummaryText)
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
-
-        Scroll() {
-          Column() {
-            this.checkLevelSection(0, '错误', this.vm.checkErrorCount, this.vm.checkErrorExpanded,
-              this.vm.checkErrorLines)
-            this.checkLevelSection(1, '警告', this.vm.checkWarningCount, this.vm.checkWarningExpanded,
-              this.vm.checkWarningLines)
-            this.checkLevelSection(2, '提示', this.vm.checkInfoCount, this.vm.checkInfoExpanded,
-              this.vm.checkInfoLines)
-            if (this.vm.checkErrorCount === 0 && this.vm.checkWarningCount === 0
-              && this.vm.checkInfoCount === 0) {
-              Text('全部书源都没有发现离线可判的问题')
-                .fontSize(ROW_META_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-                .width('100%')
-                .padding(PAGE_PADDING)
-            }
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Auto)
-      }
-      .width('100%')
-      .height('86%')
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+  checkSheetContent() {
+    Row() {
+      Text('重新体检')
+        .fontSize(ROW_META_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 8 })
+        .height(CONTROL_HEIGHT)
+        .onClick(() => {
+          this.runCheck(this.vm.checkSelectedOnly);
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
     .justifyContent(FlexAlign.End)
-    .backgroundColor(this.scrimColor())
+    .padding({ right: PAGE_PADDING })
+    Text(this.vm.checkSummaryText)
+      .fontSize(ROW_META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
+
+    Scroll() {
+      Column() {
+        this.checkLevelSection(0, '错误', this.vm.checkErrorCount, this.vm.checkErrorExpanded,
+          this.vm.checkErrorLines)
+        this.checkLevelSection(1, '警告', this.vm.checkWarningCount, this.vm.checkWarningExpanded,
+          this.vm.checkWarningLines)
+        this.checkLevelSection(2, '提示', this.vm.checkInfoCount, this.vm.checkInfoExpanded,
+          this.vm.checkInfoLines)
+        if (this.vm.checkErrorCount === 0 && this.vm.checkWarningCount === 0
+          && this.vm.checkInfoCount === 0) {
+          Text('全部书源都没有发现离线可判的问题')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+            .padding(PAGE_PADDING)
+        }
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .scrollBar(BarState.Auto)
   }
 
-  /* ── 在线体检浮层：执行参数 + 6 项开关 + 进度 + 结果 ── */
+  /* ── onlineCheckSheetContent（系统半模态承载）
+   * 原面板首项是自绘 Row 头部（标题 + 关闭），整体去掉：
+   * 标题交给 bindSheet 的 title，「关闭」由 showClose 提供。
+   * 执行参数、6 项开关、进度与结果原样保留。
+   */
   @Builder
-  onlineCheckOverlay() {
-    Column() {
-      Column() {
-        Row() {
-          Text('书源在线体检')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onSurface)
-            .layoutWeight(1)
-          Text('关闭')
-            .fontSize(ROW_META_FONT_SIZE)
-            .fontColor(this.colors.onSurfaceVariant)
-            .padding({ left: 8, right: 8 })
-            .height(CONTROL_HEIGHT)
-            .onClick(() => {
-              this.vm.hideOnlineCheckPanel();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12, bottom: 4 })
+  onlineCheckSheetContent() {
+    Text(this.vm.onlineCheckSummaryText)
+      .fontSize(ROW_META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 2 })
+    Text(`进度 ${this.vm.onlineCheckDone}/${this.vm.onlineCheckTotal}`)
+      .fontSize(ROW_META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 6 })
 
-        Text(this.vm.onlineCheckSummaryText)
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 2 })
-        Text(`进度 ${this.vm.onlineCheckDone}/${this.vm.onlineCheckTotal}`)
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 6 })
-
-        Row() {
-          Text('开始在线体检')
-            .fontSize(ROW_META_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .layoutWeight(1)
-            .height(CONTROL_HEIGHT)
-            .onClick(() => {
-              if (this.vm.onlineCheckBusy) {
-                return;
-              }
-              this.vm.runOnlineCheck(false).catch((raw: ESObject): void => {
-                this.reportError(raw);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
+    Row() {
+      Text('开始在线体检')
+        .fontSize(ROW_META_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .layoutWeight(1)
+        .height(CONTROL_HEIGHT)
+        .onClick(() => {
           if (this.vm.onlineCheckBusy) {
-            Text('取消')
-              .fontSize(ROW_META_FONT_SIZE)
-              .fontColor(this.levelColor(0))
+            return;
+          }
+          this.vm.runOnlineCheck(false).catch((raw: ESObject): void => {
+            this.reportError(raw);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      if (this.vm.onlineCheckBusy) {
+        Text('取消')
+          .fontSize(ROW_META_FONT_SIZE)
+          .fontColor(this.levelColor(0))
+          .height(CONTROL_HEIGHT)
+          .padding({ left: 12, right: 8 })
+          .onClick(() => {
+            this.vm.cancelOnlineCheck();
+          })
+          .hoverEffect(HoverEffect.Highlight)
+      }
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
+
+    Scroll() {
+      Column() {
+        Column() {
+          Text('执行参数')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .margin({ bottom: 4 })
+          Row() {
+            Text('超时(秒)').fontSize(CHIP_FONT_SIZE).width(66)
+            TextInput({ text: `${this.vm.onlineTimeoutSeconds}` })
+              .type(InputType.Number)
+              .width(64)
               .height(CONTROL_HEIGHT)
-              .padding({ left: 12, right: 8 })
-              .onClick(() => {
-                this.vm.cancelOnlineCheck();
+              .onChange((v: string): void => {
+                const n: number = Number(v);
+                if (Number.isFinite(n) && n >= 1 && n <= 120) {
+                  this.vm.onlineTimeoutSeconds = Math.floor(n);
+                }
               })
-              .hoverEffect(HoverEffect.Highlight)
+            Text('线程').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
+            TextInput({ text: `${this.vm.onlineThreadCount}` })
+              .type(InputType.Number)
+              .width(64)
+              .height(CONTROL_HEIGHT)
+              .onChange((v: string): void => {
+                const n: number = Number(v);
+                if (Number.isFinite(n) && n >= 1 && n <= 32) {
+                  this.vm.onlineThreadCount = Math.floor(n);
+                }
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Row() {
+            Text('最多(0=全部)').fontSize(CHIP_FONT_SIZE).width(96)
+            TextInput({ text: `${this.vm.onlineLimit}` })
+              .type(InputType.Number)
+              .width(64)
+              .height(CONTROL_HEIGHT)
+              .onChange((v: string): void => {
+                const n: number = Number(v);
+                if (Number.isFinite(n) && n >= 0 && n <= 10000) {
+                  this.vm.onlineLimit = Math.floor(n);
+                }
+              })
+            Text('关键词').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
+            TextInput({ text: this.vm.onlineKeyword })
+              .width(100)
+              .height(CONTROL_HEIGHT)
+              .onChange((v: string): void => {
+                this.vm.onlineKeyword = v;
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Row() {
+            Text('快速模式（独立项并发）').fontSize(CHIP_FONT_SIZE).layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineQuickMode })
+              .onChange((v: boolean): void => {
+                this.vm.onlineQuickMode = v;
+              })
+          }
+          .width('100%')
+          .height(CONTROL_HEIGHT)
+
+          Row() {
+            Column() {
+              Text('不通过自动禁用').fontSize(CHIP_FONT_SIZE)
+              Text('任一开启项失败即禁用，禁用的源不出现在发现页')
+                .fontSize(CHIP_FONT_SIZE)
+                .fontColor(this.secondaryTextColor())
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineAutoDisable })
+              .onChange((v: boolean): void => {
+                this.vm.onlineAutoDisable = v;
+              })
+          }
+          .width('100%')
+          .height(CONTROL_HEIGHT)
+
+          Text('检查项（✓通过 / ✗失败 / -关闭）')
+            .fontSize(CHIP_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .margin({ top: 6, bottom: 2 })
+          ForEach(ONLINE_CHECK_KEYS, (key: string) => {
+            Row() {
+              Text(onlineCheckLabel(key)).fontSize(CHIP_FONT_SIZE).layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineCheckFlag(key) })
+                .onChange((v: boolean): void => {
+                  this.vm.setOnlineCheckFlag(key, v);
+                })
+            }
+            .width('100%')
+            .height(CONTROL_HEIGHT)
+          })
+
+          Divider().color(this.colors.outlineVariant).margin({ top: 8, bottom: 8 })
+          Text('体检结果')
+            .fontSize(ROW_META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+          ForEach(this.vm.onlineCheckLines, (line: string) => {
+            Text(line)
+              .fontSize(CHIP_FONT_SIZE)
+              .fontColor(this.colors.onSurface)
+              .width('100%')
+              .padding({ top: 4, bottom: 4 })
+          })
+          if (this.vm.onlineCheckLines.length === 0) {
+            Text('尚未体检，或没有可体检的书源')
+              .fontSize(CHIP_FONT_SIZE)
+              .fontColor(this.secondaryTextColor())
+              .padding(PAGE_PADDING)
           }
         }
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-
-        Scroll() {
-          Column() {
-            Column() {
-              Text('执行参数')
-                .fontSize(ROW_META_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-                .margin({ bottom: 4 })
-              Row() {
-                Text('超时(秒)').fontSize(CHIP_FONT_SIZE).width(66)
-                TextInput({ text: `${this.vm.onlineTimeoutSeconds}` })
-                  .type(InputType.Number)
-                  .width(64)
-                  .height(CONTROL_HEIGHT)
-                  .onChange((v: string): void => {
-                    const n: number = Number(v);
-                    if (Number.isFinite(n) && n >= 1 && n <= 120) {
-                      this.vm.onlineTimeoutSeconds = Math.floor(n);
-                    }
-                  })
-                Text('线程').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
-                TextInput({ text: `${this.vm.onlineThreadCount}` })
-                  .type(InputType.Number)
-                  .width(64)
-                  .height(CONTROL_HEIGHT)
-                  .onChange((v: string): void => {
-                    const n: number = Number(v);
-                    if (Number.isFinite(n) && n >= 1 && n <= 32) {
-                      this.vm.onlineThreadCount = Math.floor(n);
-                    }
-                  })
-              }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
-
-              Row() {
-                Text('最多(0=全部)').fontSize(CHIP_FONT_SIZE).width(96)
-                TextInput({ text: `${this.vm.onlineLimit}` })
-                  .type(InputType.Number)
-                  .width(64)
-                  .height(CONTROL_HEIGHT)
-                  .onChange((v: string): void => {
-                    const n: number = Number(v);
-                    if (Number.isFinite(n) && n >= 0 && n <= 10000) {
-                      this.vm.onlineLimit = Math.floor(n);
-                    }
-                  })
-                Text('关键词').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
-                TextInput({ text: this.vm.onlineKeyword })
-                  .width(100)
-                  .height(CONTROL_HEIGHT)
-                  .onChange((v: string): void => {
-                    this.vm.onlineKeyword = v;
-                  })
-              }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
-
-              Row() {
-                Text('快速模式（独立项并发）').fontSize(CHIP_FONT_SIZE).layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineQuickMode })
-                  .onChange((v: boolean): void => {
-                    this.vm.onlineQuickMode = v;
-                  })
-              }
-              .width('100%')
-              .height(CONTROL_HEIGHT)
-
-              Row() {
-                Column() {
-                  Text('不通过自动禁用').fontSize(CHIP_FONT_SIZE)
-                  Text('任一开启项失败即禁用，禁用的源不出现在发现页')
-                    .fontSize(CHIP_FONT_SIZE)
-                    .fontColor(this.secondaryTextColor())
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineAutoDisable })
-                  .onChange((v: boolean): void => {
-                    this.vm.onlineAutoDisable = v;
-                  })
-              }
-              .width('100%')
-              .height(CONTROL_HEIGHT)
-
-              Text('检查项（✓通过 / ✗失败 / -关闭）')
-                .fontSize(CHIP_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-                .margin({ top: 6, bottom: 2 })
-              ForEach(ONLINE_CHECK_KEYS, (key: string) => {
-                Row() {
-                  Text(onlineCheckLabel(key)).fontSize(CHIP_FONT_SIZE).layoutWeight(1)
-                  Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineCheckFlag(key) })
-                    .onChange((v: boolean): void => {
-                      this.vm.setOnlineCheckFlag(key, v);
-                    })
-                }
-                .width('100%')
-                .height(CONTROL_HEIGHT)
-              })
-
-              Divider().color(this.colors.outlineVariant).margin({ top: 8, bottom: 8 })
-              Text('体检结果')
-                .fontSize(ROW_META_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-              ForEach(this.vm.onlineCheckLines, (line: string) => {
-                Text(line)
-                  .fontSize(CHIP_FONT_SIZE)
-                  .fontColor(this.colors.onSurface)
-                  .width('100%')
-                  .padding({ top: 4, bottom: 4 })
-              })
-              if (this.vm.onlineCheckLines.length === 0) {
-                Text('尚未体检，或没有可体检的书源')
-                  .fontSize(CHIP_FONT_SIZE)
-                  .fontColor(this.secondaryTextColor())
-                  .padding(PAGE_PADDING)
-              }
-            }
-            .width('100%')
-            .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Auto)
       }
       .width('100%')
-      .height('86%')
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
-    .backgroundColor(this.scrimColor())
+    .layoutWeight(1)
+    .scrollBar(BarState.Auto)
   }
 
   /* 体检面板里的一个级别分区（标题行可点折叠） */
@@ -2313,16 +2329,9 @@ struct BookSourcePage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
   }
 
-  /* ── 导入弹窗（文件路径 + 去重模式 + 结果明细） ── */
+  /* ── importSheetContent（系统半模态承载）── */
   @Builder
-  importOverlay() {
-    Column() {
-      Column() {
-        Text('导入书源')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 8 })
+  importSheetContent() {
 
         // 原来这里是单行 TextInput：粘贴几千条书源的 JSON 只有一行高，
         // 看着像被截断了（实际没截，但根本没法检查和编辑）。换成多行 TextArea。
@@ -2338,9 +2347,9 @@ struct BookSourcePage {
             // 所以这里不会再把刚选好的文件误清掉（「点两次才生效」的根因）。
             if (this.pickedSourceUri.length > 0) {
               this.clearPickedFile();
-            }
+   }
             this.vm.setImportPath(value);
-          })
+  })
 
         // 本地文件选择：手机上粘贴大段 JSON 不现实，走系统文件选择器直接读
         Button(this.pickedSourcePath.length > 0 ? '重新选择本地文件' : '选择本地文件')
@@ -2353,7 +2362,7 @@ struct BookSourcePage {
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick(() => {
             this.pickSourceFile();
-          })
+  })
 
         // 已选文件：显示**完整路径**（解码后），并说明它优先于上面的输入框
         if (this.pickedSourcePath.length > 0) {
@@ -2369,9 +2378,9 @@ struct BookSourcePage {
                 .padding({ left: 8, right: 8, top: 2, bottom: 2 })
                 .onClick(() => {
                   this.clearPickedFile();
-                })
+  })
                 .hoverEffect(HoverEffect.Highlight)
-            }
+   }
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
@@ -2381,14 +2390,14 @@ struct BookSourcePage {
               .width('100%')
               .margin({ top: 4 })
               .copyOption(CopyOptions.LocalDevice)
-          }
+   }
           .width('100%')
           .padding(8)
           .margin({ top: 8 })
           .backgroundColor(this.colors.surfaceContainerHigh)
           .borderRadius(CHIP_RADIUS)
           .alignItems(HorizontalAlign.Start)
-        }
+   }
 
         Text('同源处理方式')
           .fontSize(ROW_META_FONT_SIZE)
@@ -2400,7 +2409,7 @@ struct BookSourcePage {
           this.importModeChip(BookSourceMergeMode.OVERWRITE, '覆盖')
           this.importModeChip(BookSourceMergeMode.SKIP, '跳过')
           this.importModeChip(BookSourceMergeMode.DUPLICATE, '建副本')
-        }
+   }
         .width('100%')
 
         Text(this.vm.importSummaryText.length > 0 ? this.vm.importSummaryText
@@ -2421,13 +2430,13 @@ struct BookSourcePage {
                   .fontColor(this.secondaryTextColor())
                   .width('100%')
               }, (line: string, index: number) => `${index}|${line}`)
-            }
+   }
             .width('100%')
-          }
+   }
           .width('100%')
           .constraintSize({ maxHeight: this.importDetailExpanded ? 480 : 240 })
           .margin({ top: 8 })
-        }
+   }
         // 明细可展开：3907 条导入时 2583 条新增会把失败详情挤出可视区，
         // 默认 240vp + 点击展开 480vp，失败已置顶但仍给用户看全量明细的能力。
         if (this.vm.importDetailLines.length > 3) {
@@ -2439,9 +2448,9 @@ struct BookSourcePage {
             .margin({ top: 4 })
             .onClick(() => {
               this.importDetailExpanded = !this.importDetailExpanded;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
 
         // 逐条勾选预览（对齐上游 BatchImportDialog）：解析后先列出，默认只勾新增+更新
         if (this.vm.importPreviewItems.length > 0) {
@@ -2461,7 +2470,7 @@ struct BookSourcePage {
                 .fontColor(this.colors.primary)
                 .padding({ left: 6, right: 6 })
                 .onClick(() => this.vm.selectAllImportItems(false)).hoverEffect(HoverEffect.Highlight)
-            }
+   }
             .width('100%')
             .margin({ top: 8, bottom: 4 })
 
@@ -2474,7 +2483,7 @@ struct BookSourcePage {
                       .selectedColor(this.colors.primary)
                       .onChange((value: boolean): void => {
                         this.vm.toggleImportItem(index);
-                      })
+  })
                     Column() {
                       Text(item.name)
                         .fontSize(CHIP_FONT_SIZE)
@@ -2489,18 +2498,18 @@ struct BookSourcePage {
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .width('100%')
-                    }
+   }
                     .layoutWeight(1)
                     .margin({ left: 8 })
                     .alignItems(HorizontalAlign.Start)
-                  }
+   }
                   .width('100%')
                   .padding({ top: 4, bottom: 4 })
                 }, (item: SourceImportItem, index: number): string =>
                   `${item.url}|${item.status}|${item.selected ? 1 : 0}|${index}`)
-              }
+   }
               .width('100%')
-            }
+   }
             .width('100%')
             .constraintSize({ maxHeight: 200 })
 
@@ -2512,13 +2521,13 @@ struct BookSourcePage {
               Toggle({ type: ToggleType.Switch, isOn: this.vm.importKeepName })
                 .onChange((on: boolean): void => {
                   this.vm.setImportKeepName(on);
-                })
-            }
+  })
+   }
             .width('100%')
             .margin({ top: 4 })
-          }
+   }
           .width('100%')
-        }
+   }
 
         Row() {
           Text('取消')
@@ -2533,7 +2542,7 @@ struct BookSourcePage {
               // 关掉弹窗就把「已选文件」一并丢掉：下次打开不该带着上一次的文件
               this.clearPickedFile();
               this.vm.closeImportPanel();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text(this.vm.importBusy ? '处理中…'
             : this.vm.importPreviewItems.length > 0 ? `确认导入 ${this.vm.selectedImportCount()} 条`
@@ -2553,25 +2562,13 @@ struct BookSourcePage {
                   this.confirmImportPreview();
                 } else {
                   this.prepareImport();
-                }
-              }
-            })
+   }
+   }
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 16 })
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
   }
 
   /* 导入弹窗里的去重模式单选片 */
@@ -2591,16 +2588,9 @@ struct BookSourcePage {
       .hoverEffect(HoverEffect.Highlight)
   }
 
-  /* ── 导出弹窗（文件路径 + 预览 + 结果） ── */
+  /* ── exportSheetContent（系统半模态承载）── */
   @Builder
-  exportOverlay() {
-    Column() {
-      Column() {
-        Text('导出书源')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 8 })
+  exportSheetContent() {
 
         Text(`导出范围：${this.vm.selectedCount > 0 ? `选中 ${this.vm.selectedCount} 个`
           : '当前可见的全部书源'}`)
@@ -2635,7 +2625,7 @@ struct BookSourcePage {
             .borderRadius(MD3_RADIUS_MEDIUM)
             .onClick(() => {
               this.previewExport();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text(this.vm.exportBusy ? '导出中…' : '导出到文件')
             .fontSize(SECTION_FONT_SIZE)
@@ -2650,10 +2640,10 @@ struct BookSourcePage {
             .onClick(() => {
               if (!this.vm.exportBusy) {
                 this.doExport();
-              }
-            })
+   }
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 16 })
 
@@ -2665,20 +2655,8 @@ struct BookSourcePage {
           .margin({ top: 4 })
           .onClick(() => {
             this.vm.closeExportPanel();
-          })
+  })
           .hoverEffect(HoverEffect.Highlight)
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
   }
 
   /* ── 通用文本输入弹窗（分组名 / 权重都用它） ── */
@@ -2747,57 +2725,40 @@ struct BookSourcePage {
     .backgroundColor(this.scrimColor())
   }
 
-  /* ── 删除确认浮层 ── */
+  /* ── confirmSheetContent（系统半模态承载）── */
   @Builder
-  confirmOverlay() {
-    Column() {
-      Column() {
-        Text('删除书源')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除选中的 ${this.vm.selectedCount} 个书源？删除后不可恢复。`)
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick(() => {
-              this.confirmDeleteVisible = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onError)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.error)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick(() => {
-              this.deleteSelected();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+  confirmSheetContent() {
+    Text(`确定删除选中的 ${this.vm.selectedCount} 个书源？删除后不可恢复。`)
+      .fontSize(ROW_META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.pressedColor(this.colors.primary))
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .onClick(() => {
+          this.confirmDeleteVisible = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onError)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.error)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .margin({ left: 12 })
+        .onClick(() => {
+          this.deleteSelected();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
   }
 }
