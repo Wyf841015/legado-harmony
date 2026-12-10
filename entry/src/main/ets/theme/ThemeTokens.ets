@@ -481,7 +481,7 @@ export class ThemeTokensDark {
     onTertiary: 0xFF3A2812,
     tertiaryContainer: 0xFF4A3520,
     onTertiaryContainer: 0xFFEFE0CE,
-    error: 0xFFF26B5B,
+    error: 0xFFF2565A,
     onError: 0xFF3A0A06,
     errorContainer: 0xFF8C1D18,
     onErrorContainer: 0xFFF9DEDC,

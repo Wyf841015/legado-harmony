@@ -50,11 +50,11 @@
     },
     {
       "name": "warn",
-      "value": "#E88B57"
+      "value": "#D9A748"
     },
     {
       "name": "danger",
-      "value": "#F26B5B"
+      "value": "#F2565A"
     },
     {
       "name": "scrim",
@@ -66,7 +66,7 @@
     },
     {
       "name": "warn_bg",
-      "value": "#29E88B57"
+      "value": "#29D9A748"
     },
     {
       "name": "font_primary",

@@ -50,7 +50,7 @@
     },
     {
       "name": "warn",
-      "value": "#96400A"
+      "value": "#8A6400"
     },
     {
       "name": "danger",
@@ -66,7 +66,7 @@
     },
     {
       "name": "warn_bg",
-      "value": "#1F96400A"
+      "value": "#1F8A6400"
     },
     {
       "name": "font_primary",
@@ -142,7 +142,7 @@
     },
     {
       "name": "warning",
-      "value": "#96400A"
+      "value": "#8A6400"
     }
   ]
 }
