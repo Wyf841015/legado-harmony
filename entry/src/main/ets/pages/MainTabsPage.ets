@@ -17,6 +17,7 @@ import { RssPage } from './RssPage';
 import { MyPage } from './MyPage';
 import { AppPrefs } from '../utils/AppPrefs';
 import { BottomNav, MainTab } from '../ui/BottomNav';
+import { HdsBottomNav } from '../ui/HdsBottomNav';
 import {
   HMOS_NAV_FLOAT_RESERVED, HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN,
   HMOS_NAV_FLOAT_BOTTOM_GAP, HMOS_BREAKPOINT_SM, HMOS_GAP_CARD
@@ -66,6 +67,13 @@ const LOOP_JUMP_LOCK_MS: number = 360;
 
 /** Tabs 默认切换动画时长 */
 const TAB_ANIM_MS: number = 300;
+
+/**
+ * 隔离试验开关：true = 用 HdsTabs 原生悬浮胶囊；false = 回滚到自绘 BottomNav。
+ * 原生胶囊的沉浸材质能实时采样背后内容（自绘 backgroundBlurStyle 做不到），
+ * 但 Tabs 内容与横滑循环逻辑仍由下面原 Tabs 承担，改动面只有这一处。
+ */
+const USE_HDS_BOTTOM_NAV: boolean = true;
 
 @Entry
 @Component
@@ -484,20 +492,37 @@ export struct MainTabsPage {
 
       // 底栏常驻挂载：靠 opacity + translate 做弹簧式进出（见 navOffset 的注释）
       Column() {
-        BottomNav({
-          current: this.tabOfIndex(this.activeTab),
-          // colors 由 BottomNav 自己 @StorageLink 全局色板（父组件不传，见其注释）
-          vertical: this.isSideNav(),
-          onSelect: (tab: MainTab): void => {
-            const i: number = this.indexOfTab(tab);
-            if (i !== this.activeTab) {
-              this.controller.changeIndex(i);
-              this.activeTab = i;
+        // 隔离试验：原生 HdsTabs 胶囊与自绘 BottomNav 二选一。
+        // 大屏侧边导航仍走自绘竖排（HdsTabs 只验证了横排胶囊形态）。
+        if (USE_HDS_BOTTOM_NAV && !this.isSideNav()) {
+          HdsBottomNav({
+            current: this.tabOfIndex(this.activeTab),
+            onSelect: (tab: MainTab): void => {
+              const i: number = this.indexOfTab(tab);
+              if (i !== this.activeTab) {
+                this.controller.changeIndex(i);
+                this.activeTab = i;
+              }
+              // 选完就收起：唤出本来只是「借一步用一下导航」
+              this.setNavPeek(false);
             }
-            // 选完就收起：唤出本来只是「借一步用一下导航」
-            this.setNavPeek(false);
-          }
-        })
+          })
+        } else {
+          BottomNav({
+            current: this.tabOfIndex(this.activeTab),
+            // colors 由 BottomNav 自己 @StorageLink 全局色板（父组件不传，见其注释）
+            vertical: this.isSideNav(),
+            onSelect: (tab: MainTab): void => {
+              const i: number = this.indexOfTab(tab);
+              if (i !== this.activeTab) {
+                this.controller.changeIndex(i);
+                this.activeTab = i;
+              }
+              // 选完就收起：唤出本来只是「借一步用一下导航」
+              this.setNavPeek(false);
+            }
+          })
+        }
       }
       // ⚠ 竖排时**不能**给容器 100% 宽度：Column 默认水平居中，会把 64vp 的竖条
       // 摆到屏幕正中（真机平板截图实测），而且全宽透明容器会拦截整屏点击。
