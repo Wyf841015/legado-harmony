@@ -15,14 +15,16 @@
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、
  * 触控 ≥44vp、网格项最小 72vp、顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
  */
-import { router } from '@kit.ArkUI';
+import { router, SymbolGlyphModifier } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { common } from '@kit.AbilityKit';
 import { RssSource } from '../core/RssSource';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
-  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
-  HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_FULL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_NAV_FLOAT_RESERVED,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_FULL,
+  HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -30,6 +32,8 @@ import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
+const USE_HDS_TOP_BAR: boolean = true;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -57,6 +61,9 @@ const QUICK_ENTRIES: QuickEntry[] = [
 @Component
 export struct RssPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
+  private navPathStack: NavPathStack = new NavPathStack();
 
   @State private vm: RssViewModel = new RssViewModel(null);
 
@@ -171,46 +178,95 @@ export struct RssPage {
 
   build() {
     Stack() {
-      Navigation() {
-        Column() {
-
-          if (this.vm.isSearch) {
-            this.searchBar()
-          }
-
-          Scroll() {
-            Column() {
-              // 上游快捷入口是 Grid 的固定 item，不随订阅源过滤结果消失
-              this.quickEntriesRow()
-              if (this.vm.isEmpty) {
-                this.emptyView()
-              } else {
-                this.grid()
-              }
-              Blank().height(HMOS_GAP_SECTION)
-            }
-            .width('100%')
-            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-          }
-          .layoutWeight(1)
-          .width('100%')
-          .scrollBar(BarState.Off)
-          .align(Alignment.Top)
-
+      if (USE_HDS_TOP_BAR) {
+        // 照首页/推荐页：HdsNavigation 全原生沉浸渐变顶栏。
+        // 自定义 stackBuilder 会被标题栏命中层盖住点不动（真机实测），标题/菜单走原生接口。
+        HdsNavigation(this.navPathStack) {
+          this.rssBody()
         }
+        .titleBar({
+          style: {
+            scrollEffectOpts: {
+              enableScrollEffect: true,
+              scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+              enableRefreshOffsetChange: true
+            },
+            systemMaterialEffect: {
+              materialType: hdsMaterial.MaterialType.IMMERSIVE,
+              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+            },
+            originalStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            },
+            scrollEffectStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            }
+          },
+          content: {
+            title: { mainTitle: '订阅', subTitle: this.vm.groupLabel() },
+            menu: {
+              value: [
+                {
+                  content: {
+                    // 原生 SymbolGlyph 不继承 menuStyle.iconColor，显式跟随主题
+                    icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '搜索',
+                    action: (): void => { this.vm.toggleSearch(); }
+                  }
+                },
+                {
+                  content: {
+                    icon: new SymbolGlyphModifier($r('sys.symbol.swap'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '切换分组',
+                    action: (): void => { this.cycleRssGroup(); }
+                  }
+                },
+                {
+                  content: {
+                    icon: new SymbolGlyphModifier($r('sys.symbol.ellipsis_circle'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '订阅源管理',
+                    action: (): void => { this.openSourceManage(); }
+                  }
+                }
+              ],
+              maxCount: 3
+            }
+          }
+        })
+        .hideBackButton(true)
+        .titleMode(HdsNavigationTitleMode.MINI)
+        .mode(NavigationMode.Stack)
         .width('100%')
         .height('100%')
-        .backgroundColor(this.colors.background)
+      } else {
+        Navigation() {
+          this.rssBody()
+        }
+        .hideTitleBar(false)
+        .title(this.navTitle, {
+          systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+        })
+        .menus(this.navMenus)
+        .hideBackButton(true)
+        .titleMode(NavigationTitleMode.Mini)
+        .mode(NavigationMode.Stack)
+        .navBarWidth('100%')
       }
-      .hideTitleBar(false)
-      .title(this.navTitle, {
-        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-      })
-      .menus(this.navMenus)
-      .hideBackButton(true)
-      .titleMode(NavigationTitleMode.Mini)
-      .mode(NavigationMode.Stack)
-      .navBarWidth('100%')
 
       if (this.deleteUrl.length > 0) {
         this.deleteConfirmOverlay()
@@ -220,6 +276,76 @@ export struct RssPage {
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 循环切换订阅分组（原生菜单无二级子菜单，替代原 moreMenu 的分组列表） */
+  private cycleRssGroup(): void {
+    const opts: RssGroupOption[] = this.vm.groupOptions;
+    if (opts.length <= 1) {
+      ToastHelper.short('只有一个分组');
+      return;
+    }
+    const key: string = this.currentGroupKey();
+    let idx: number = 0;
+    for (let i = 0; i < opts.length; i++) {
+      if (opts[i].group === key) {
+        idx = i;
+        break;
+      }
+    }
+    const next: RssGroupOption = opts[(idx + 1) % opts.length];
+    this.vm.setGroup(next.group);
+    this.afterVmChange();
+    ToastHelper.short(`分组：${next.label}`);
+  }
+
+  /** 打开订阅源管理（原生菜单动作） */
+  private openSourceManage(): void {
+    router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch((e: Error) => {
+      ToastHelper.short(`打开失败：${e.message}`);
+    });
+  }
+
+  /** 订阅页正文（HdsNavigation / 普通 Navigation 两条分支共用） */
+  @Builder
+  rssBody() {
+    Column() {
+      // 搜索条固定在标题栏下方（原实现也在 Scroll 外，行为保持一致）
+      if (this.vm.isSearch) {
+        Column() {
+          this.searchBar()
+        }
+        .width('100%')
+        .padding({ top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT : 0 })
+      }
+
+      Scroll() {
+        Column() {
+          // 上游快捷入口是 Grid 的固定 item，不随订阅源过滤结果消失
+          this.quickEntriesRow()
+          if (this.vm.isEmpty) {
+            this.emptyView()
+          } else {
+            this.grid()
+          }
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({
+          left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE,
+          // 搜索条展开时它已让出标题栏高度，这里不再重复留白
+          top: USE_HDS_TOP_BAR && !this.vm.isSearch ? HMOS_TITLE_BAR_HEIGHT + HMOS_GAP_CARD : 0,
+          bottom: HMOS_NAV_FLOAT_RESERVED
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
   }
 
   /* ─────────── 标题栏 ─────────── */

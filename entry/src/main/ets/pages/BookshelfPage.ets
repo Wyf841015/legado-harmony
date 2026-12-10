@@ -22,7 +22,8 @@
  *     删除确认已改用系统 AlertDialog.show（原自绘 confirmOverlay 已删除）。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
-import { router } from '@kit.ArkUI';
+import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { AppPrefs } from '../utils/AppPrefs';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
@@ -44,7 +45,8 @@ import { DbProvider } from '../data/db/DbProvider';
 import { relationalStore } from '@kit.ArkData';
 import { readerRouteOfFlags } from '../utils/ReaderRoute';
 import {
-  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L, HMOS_MARGIN_SIDE,
+  HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_FONT_SUBTITLE_L,
+  HMOS_GAP_CARD, HMOS_MARGIN_SIDE, HMOS_NAV_FLOAT_RESERVED, HMOS_TITLE_BAR_HEIGHT,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET,
   HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
@@ -61,6 +63,8 @@ const BOOK_ACT_DELETE: number = 3;
 const BOOK_ACT_GROUP: number = 4;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
+const USE_HDS_TOP_BAR: boolean = true;
 
 /** 封面宽高比（封面高 = 宽 / 0.72） */
 const COVER_ASPECT_RATIO: number = 0.72;
@@ -117,6 +121,15 @@ function tryRepository(): BookRepository | null {
 
 @Component
 export struct BookshelfPage {
+  /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
+  private navPathStack: NavPathStack = new NavPathStack();
+  /**
+   * 书架主滚动容器控制器：网格 Grid / 列表 List 共用（二者互斥，不会同时挂载）。
+   * HdsNavigation 的沉浸渐变模糊必须 bindToScrollable 绑到真实滚动容器，
+   * 否则被 Refresh 包裹的 Grid 采样不到滚动量，标题栏就一直是纯白（见 build 处注释）。
+   */
+  private shelfScroller: ListScroller = new ListScroller();
+
   /** 全部派生状态都在这一个 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
   @State private vm: BookshelfViewModel = new BookshelfViewModel(tryRepository());
   /** 主题色板（P4 主题服务写入 AppStorage） */
@@ -143,6 +156,8 @@ export struct BookshelfPage {
   /** 排序浮层是否展开 */
   @State private showSortPanel: boolean = false;
   @State private showLayoutPanel: boolean = false;
+  /** 更多菜单浮层（原生菜单无二级子菜单，14 项搬到这里自绘） */
+  @State private showMorePanel: boolean = false;
   @State private isRefreshing: boolean = false;
   @State private showBookListExport: boolean = false;
   @State private showBookListImport: boolean = false;
@@ -1008,6 +1023,10 @@ export struct BookshelfPage {
    * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
    */
   onBackPress(): boolean {
+    if (this.showMorePanel) {
+      this.showMorePanel = false;
+      return true;
+    }
     if (this.showBookActions) {
       this.showBookActions = false;
       return true;
@@ -1040,19 +1059,162 @@ export struct BookshelfPage {
   }
 
   build() {
-    Navigation() {
     Stack() {
-      Column() {
-        if (this.vm.searchMode) {
+      if (USE_HDS_TOP_BAR) {
+        // 照首页/推荐页：HdsNavigation 全原生沉浸渐变顶栏。
+        // 编辑态标题动态切到 headerTitle()；原生菜单最多 6 项且无二级，
+        // 14 项「更多」改为浮层由菜单项触发（浮层在 Stack 里，不受标题栏命中层影响）。
+        HdsNavigation(this.navPathStack) {
+          this.bookshelfBody()
+        }
+        .titleBar({
+          style: {
+            scrollEffectOpts: {
+              enableScrollEffect: true,
+              scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+              enableRefreshOffsetChange: true
+            },
+            systemMaterialEffect: {
+              materialType: hdsMaterial.MaterialType.IMMERSIVE,
+              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+            },
+            originalStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            },
+            scrollEffectStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            }
+          },
+          content: {
+            // 分类条移进标题栏底部自定义区：只有标题栏作用域内 .systemMaterial 才生效，
+            // 这样分类条和顶部标题用同一种 HDS 沉浸材质，质感一致（内容区自绘玻璃做不到）。
+            bottomBuilder: { builder: (): void => { this.shelfTabsInTitleBar(); } },
+            // 编辑态主标题已是 headerTitle()，副标题给书数；否则副标题同步当前分类，
+            // 让「全部 / 本地 / 音频 …」成为顶栏的一部分（用户要的「分类纳入顶栏」）。
+            title: {
+              mainTitle: this.vm.isEditMode ? this.vm.headerTitle() : '书架',
+              subTitle: this.vm.isEditMode ? this.vm.headerSubtitle() : this.vm.groupTitle
+            },
+            menu: {
+              value: this.vm.isEditMode
+                ? [
+                    {
+                      content: {
+                        icon: new SymbolGlyphModifier($r('sys.symbol.xmark'))
+                          .fontColor([this.colors.onSurfaceVariant]),
+                        label: '取消',
+                        action: (): void => { this.vm.exitEditMode(); }
+                      }
+                    }
+                  ]
+                : [
+                    {
+                      content: {
+                        // 原生 SymbolGlyph 不继承 menuStyle.iconColor，显式跟随主题
+                        icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass'))
+                          .fontColor([this.colors.onSurfaceVariant]),
+                        label: '搜索',
+                        action: (): void => { this.toggleSearch(); }
+                      }
+                    },
+                    {
+                      content: {
+                        icon: new SymbolGlyphModifier($r('sys.symbol.ellipsis_circle'))
+                          .fontColor([this.colors.onSurfaceVariant]),
+                        label: '更多',
+                        action: (): void => { this.showMorePanel = true; }
+                      }
+                    }
+                  ],
+              maxCount: 2
+            }
+          }
+        })
+        .hideBackButton(true)
+        .titleMode(HdsNavigationTitleMode.MINI)
+        .mode(NavigationMode.Stack)
+        .width('100%')
+        .height('100%')
+        // 显式绑定滚动容器：Grid/List 被 Refresh 包裹，HdsNavigation 无法自动采样，
+        // 不绑的话沉浸渐变标题栏永远采样不到滚动量 → 一直纯白。
+        .bindToScrollable([this.shelfScroller])
+      } else {
+        Navigation() {
+          this.bookshelfBody()
+        }
+        .hideTitleBar(false)
+        .hideBackButton(true)
+        // 顶栏液态玻璃（BOOKSHELF_TOP_BAR：ULTRA_THIN，深色叠 35% 深底，不投影）。
+        .title(this.navTitle, {
+          systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.BOOKSHELF_TOP_BAR)
+        })
+        .menus(this.navMenus)
+        .titleMode(NavigationTitleMode.Mini)
+        .mode(NavigationMode.Stack)
+        .navBarWidth('100%')
+      }
+
+      if (this.showSortPanel) {
+        this.sortOverlay()
+      }
+      if (this.showLayoutPanel) {
+        this.layoutOverlay()
+      }
+      if (this.showBookActions) {
+        this.bookActionsOverlay()
+      }
+      if (this.showBookListExport) {
+        this.bookListExportOverlay()
+      }
+      if (this.showBookListImport) {
+        this.bookListImportOverlay()
+      }
+      if (this.showHiddenBooks) {
+        this.hiddenBooksOverlay()
+      }
+      if (this.showGroupPicker) {
+        this.groupPickerOverlay()
+      }
+      if (this.showMorePanel) {
+        this.moreOverlay()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 书架页正文（HdsNavigation / 普通 Navigation 两条分支共用） */
+  @Builder
+  bookshelfBody() {
+    Column() {
+      // 搜索条：标题栏搜索按钮唤出后展开，位于标题栏下方（让出标题栏高度）。
+      // 分类条已移进 HdsNavigation 标题栏 bottomBuilder，不再在内容区吸顶。
+      if (this.vm.searchMode) {
+        Row() {
           this.searchBar()
         }
-        this.groupTabBar()
+        .width('100%')
+        .padding({ top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT : 0,
+          left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+      }
 
-        Refresh({ refreshing: this.isRefreshing, offset: 60, friction: 80 }) {
-          if (this.vm.isLoading && !this.vm.loadedOnce) {
-            Column() {
-              LoadingView({
-                state: LoadingState.LOADING,
+      Refresh({ refreshing: this.isRefreshing, offset: 60, friction: 80 }) {
+        if (this.vm.isLoading && !this.vm.loadedOnce) {
+          Column() {
+            LoadingView({
+              state: LoadingState.LOADING,
               message: '正在加载书架…',
               colors: this.colors
             })
@@ -1098,62 +1260,95 @@ export struct BookshelfPage {
           this.gridBody()
         } else {
           this.listBody()
-          }
         }
-        .layoutWeight(1)
-        .width('100%')
-        .onRefreshing(() => { this.pullRefresh(); })
-
-        if (this.vm.isEditMode) {
-          this.selectionBar()
-        }
-
-        // 底部 5 项导航（编辑模式下隐藏，避免与多选操作栏抢焦点）
       }
+      .layoutWeight(1)
       .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
+      .onRefreshing(() => { this.pullRefresh(); })
 
-      if (this.showSortPanel) {
-        this.sortOverlay()
-      }
-      if (this.showLayoutPanel) {
-        this.layoutOverlay()
-      }
-      if (this.showBookActions) {
-        this.bookActionsOverlay()
-      }
-      if (this.showBookListExport) {
-        this.bookListExportOverlay()
-      }
-      if (this.showBookListImport) {
-        this.bookListImportOverlay()
-      }
-      if (this.showHiddenBooks) {
-        this.hiddenBooksOverlay()
-      }
-      if (this.showGroupPicker) {
-        this.groupPickerOverlay()
+      if (this.vm.isEditMode) {
+        this.selectionBar()
       }
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.colors.background)
+  }
 
+  /** 更多菜单浮层：原生菜单无二级子菜单，14 项完整搬到这里自绘 */
+  @Builder
+  moreOverlay() {
+    Column() {
+      Column() {
+        Text('更多')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .padding({ left: PAGE_PADDING, top: 12, bottom: 8 })
+        Scroll() {
+          Column() {
+            MdListItem({ title: '全局搜索', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.openSourceSearch();
+            } })
+            MdListItem({ title: '远程书籍', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.navTo('pages/ImportRemotePage');
+            } })
+            MdListItem({ title: '添加本地', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.navTo('pages/ImportLocalPage');
+            } })
+            MdListItem({ title: '更新目录', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.refreshToc();
+            } })
+            MdListItem({ title: '布局设置', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.showLayoutPanel = true;
+            } })
+            MdListItem({ title: '排序与筛选', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.showSortPanel = true;
+            } })
+            MdListItem({ title: '分组管理', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.navTo('pages/GroupManagePage');
+            } })
+            MdListItem({ title: '添加网址', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.navTo('pages/AddBookUrlPage');
+            } })
+            MdListItem({ title: '选择模式', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.vm.enterEditMode();
+            } })
+            MdListItem({ title: '显示隐藏的书', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.openHiddenBooks();
+            } })
+            MdListItem({ title: '缓存管理', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.navTo('pages/CacheManagePage');
+            } })
+            MdListItem({ title: '导出书单', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.exportBookshelf();
+            } })
+            MdListItem({ title: '导入书单', colors: this.colors, onItemClick: (): void => {
+              this.showMorePanel = false; this.importBookshelf();
+            } })
+            MdListItem({ title: '日志', colors: this.colors, showDivider: false, onItemClick: (): void => {
+              this.showMorePanel = false; this.navTo('pages/ReadRecordPage');
+            } })
+          }
+          .width('100%')
+        }
+        .scrollBar(BarState.Off)
+        .constraintSize({ maxHeight: '62%' })
+      }
+      .width('100%')
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
+      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 2, color: this.scrimColor() })
+      .padding({ bottom: PAGE_PADDING })
     }
-    .hideTitleBar(false)
-    .hideBackButton(true)
-    // 顶栏液态玻璃（BOOKSHELF_TOP_BAR：ULTRA_THIN，深色叠 35% 深底，不投影）。
-    // 书架是默认首屏，却一直没接材质 —— 本文件第 28 行早就 import 了
-    // ImmersiveMaterialConfig/GlassScene，只是从没用过。
-    // materialFor 在「用户关掉材质」或「设备不支持」时返回 undefined，
-    // 等价于不设置该属性，会自动退回下面 .backgroundColor 的纯色，所以无需额外判断。
-    .title(this.navTitle, {
-      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.BOOKSHELF_TOP_BAR)
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .backgroundColor(this.scrimColor())
+    .onClick(() => {
+      this.showMorePanel = false;
     })
-    .menus(this.navMenus)
-    .titleMode(NavigationTitleMode.Mini)
-    .mode(NavigationMode.Stack)
-    .navBarWidth('100%')
+    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ── 搜索输入 ── */
@@ -1186,6 +1381,20 @@ export struct BookshelfPage {
     }
     .width('100%')
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
+  }
+
+  /* ── 标题栏内的分类条：挂 HDS 沉浸材质，与顶部同一块玻璃 ── */
+  @Builder
+  shelfTabsInTitleBar() {
+    Column() {
+      this.groupTabBar()
+    }
+    .width('100%')
+    // 真材质：标题栏作用域内才生效；视觉层级在 backgroundColor 之下，
+    // 所以这里不叠任何半透明底 / 模糊，交给材质自己画，才不会盖成一块死白。
+    .systemMaterial(new uiMaterial.ImmersiveMaterial({
+      style: uiMaterial.ImmersiveStyle.ULTRA_THIN
+    }))
   }
 
   /* ── 分组 tab 横滑条（上游形态：选中项蓝字 + 蓝色短下划线，无胶囊底） ── */
@@ -1240,7 +1449,7 @@ export struct BookshelfPage {
   /* ── 网格主体 ── */
   @Builder
   gridBody() {
-    Grid() {
+    Grid(this.shelfScroller) {
       LazyForEach(this.vm.dataSource, (cell: ShelfBookCell) => {
         GridItem() {
           this.coverCell(cell)
@@ -1260,7 +1469,9 @@ export struct BookshelfPage {
     .columnsTemplate(this.columnTemplate())
     .columnsGap(SHELF_GRID_GAP)
     .rowsGap(SHELF_GRID_GAP)
-    .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING, bottom: PAGE_PADDING })
+    .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING,
+      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT : 0,
+      bottom: USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : PAGE_PADDING })
     .layoutWeight(1)
     .width('100%')
     .onAreaChange((oldArea: Area, newArea: Area) => {
@@ -1271,7 +1482,7 @@ export struct BookshelfPage {
   /* ── 列表主体（ListItem 用别名 MdListItem） ── */
   @Builder
   listBody() {
-    List() {
+    List({ scroller: this.shelfScroller }) {
       LazyForEach(this.vm.dataSource, (cell: ShelfBookCell) => {
         ListItem() {
           MdListItem({
@@ -1296,7 +1507,9 @@ export struct BookshelfPage {
     .layoutWeight(1)
     .width('100%')
     .divider({ strokeWidth: 0 })
-    .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING })
+    .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING,
+      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT : 0,
+      bottom: USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : 0 })
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.onBodyWidth(Number.parseFloat(`${newArea.width}`));
     })

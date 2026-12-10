@@ -26,7 +26,7 @@ ok(resultRow.indexOf('.clickEffect') < resultRow.indexOf('.onClick'),
 
 console.log('\n[2] 书架书封卡片');
 const shelf = read('entry/src/main/ets/pages/BookshelfPage.ets');
-const gridStart = shelf.indexOf('Grid() {');
+const gridStart = shelf.indexOf('Grid(this.shelfScroller) {');
 const gridEnd = shelf.indexOf('columnsTemplate', gridStart);
 const grid = shelf.slice(gridStart, gridEnd > 0 ? gridEnd : gridStart + 1200);
 ok(/\.clickEffect\(\{ level: ClickEffectLevel\.LIGHT, scale: 0\.98 \}\)/.test(grid),

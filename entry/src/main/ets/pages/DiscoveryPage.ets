@@ -18,13 +18,14 @@
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
  * 顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
  */
-import { router } from '@kit.ArkUI';
+import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL,
-  HMOS_RADIUS_TAG,
+  HMOS_NAV_FLOAT_RESERVED, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL,
+  HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG,
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -34,6 +35,10 @@ import {
 } from '../viewmodel/ExploreViewModel';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
+const USE_HDS_TOP_BAR: boolean = true;
+/** 分组条高度（groupBar：top/bottom padding 8 + 文本 32），用于标题栏内 bottomBuilder 让位 */
+const DISCOVERY_TAB_BAR_H: number = 48;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -43,6 +48,9 @@ function resolveColors(): Md3ColorScheme {
 @Component
 export struct DiscoveryPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
+  private navPathStack: NavPathStack = new NavPathStack();
 
   @State private vm: ExploreViewModel = new ExploreViewModel(null);
   /** 搜索框是否展开 */
@@ -129,56 +137,98 @@ export struct DiscoveryPage {
 
   build() {
     Stack() {
-    Navigation() {
-      Column() {
-        this.groupBar()
-        // showSearch 之前只有「切换」没有「渲染」—— searchBar() 定义了却从未被调用，
-        // 点顶部搜索按钮只是把布尔翻来翻去，界面毫无变化（就是「搜索没反应」）。
-        if (this.showSearch) {
-          Row() {
-            this.searchBar()
-          }
-          .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+      if (USE_HDS_TOP_BAR) {
+        // 照首页/推荐页：HdsNavigation 全原生沉浸渐变顶栏。
+        // 自定义 stackBuilder 会被标题栏命中层盖住点不动（真机实测），标题/菜单走原生接口。
+        HdsNavigation(this.navPathStack) {
+          this.discoveryBody()
         }
-
-        Scroll() {
-          Column() {
-            if (this.vm.isLoading && this.vm.rows.length === 0) {
-              // 首次进入：DB 打开 + 查询期间原来是一片空白（用户以为卡死）。
-              // 有旧数据时不走这里（切 Tab 回来刷新不该闪骨架）。
-              this.loadingSkeleton()
-            } else if (this.vm.isEmpty) {
-              this.emptyView()
-            } else {
-              ForEach(this.vm.rows, (row: ExploreSourceRow) => {
-                this.sourceCard(row)
-              }, (row: ExploreSourceRow) => `${row.url}#${row.expanded ? 1 : 0}`)
+        .titleBar({
+          style: {
+            scrollEffectOpts: {
+              enableScrollEffect: true,
+              scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+              enableRefreshOffsetChange: true
+            },
+            systemMaterialEffect: {
+              materialType: hdsMaterial.MaterialType.IMMERSIVE,
+              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+            },
+            originalStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            },
+            scrollEffectStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
             }
-            Blank().height(HMOS_GAP_SECTION)
+          },
+          content: {
+            // 分组条移进标题栏底部自定义区：只有标题栏作用域内 .systemMaterial 才生效，
+            // 和书架页一样让分组条与顶部标题共用 HDS 沉浸材质（质感一致）。
+            bottomBuilder: { builder: (): void => { this.discoveryTabsInTitleBar(); } },
+            title: { mainTitle: '发现', subTitle: this.vm.groupLabel() },
+            menu: {
+              value: [
+                {
+                  content: {
+                    // 原生 SymbolGlyph 不继承 menuStyle.iconColor，显式跟随主题
+                    icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '搜索',
+                    action: (): void => { this.toggleSearch(); }
+                  }
+                },
+                {
+                  content: {
+                    icon: new SymbolGlyphModifier($r('sys.symbol.swap'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '切换分组',
+                    action: (): void => { this.cycleGroup(); }
+                  }
+                },
+                {
+                  content: {
+                    icon: new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '刷新',
+                    action: (): void => { this.refreshSources(); }
+                  }
+                }
+              ],
+              maxCount: 3
+            }
           }
-          .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
-        }
-        .layoutWeight(1)
+        })
+        .hideBackButton(true)
+        .titleMode(HdsNavigationTitleMode.MINI)
+        .mode(NavigationMode.Stack)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
-
+        .height('100%')
+      } else {
+        Navigation() {
+          this.discoveryBody()
+        }
+        .hideTitleBar(false)
+        .title(this.navTitle, {
+          systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+        })
+        .menus(this.navMenus)
+        .hideBackButton(true)
+        .titleMode(NavigationTitleMode.Mini)
+        .mode(NavigationMode.Stack)
+        .navBarWidth('100%')
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
-    }
-    .hideTitleBar(false)
-    .title(this.navTitle, {
-      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-    })
-    .menus(this.navMenus)
-    .hideBackButton(true)
-    .titleMode(NavigationTitleMode.Mini)
-    .mode(NavigationMode.Stack)
-    .navBarWidth('100%')
 
       if (this.deleteUrl.length > 0) {
         this.deleteConfirmOverlay()
@@ -188,6 +238,70 @@ export struct DiscoveryPage {
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 搜索按钮：切换搜索框展开；收起时清空关键字（原 navMenus 逻辑，HdsNavigation 菜单复用） */
+  private toggleSearch(): void {
+    this.showSearch = !this.showSearch;
+    if (!this.showSearch) {
+      this.keyword = '';
+      this.vm.setKeyword('');
+    }
+  }
+
+  /** 刷新发现源（HdsNavigation 菜单复用） */
+  private refreshSources(): void {
+    this.vm.refresh().catch((e: Error) => {
+      ToastHelper.short(`刷新失败：${e.message}`);
+    });
+  }
+
+  /** 发现页正文（HdsNavigation / 普通 Navigation 两条分支共用） */
+  @Builder
+  discoveryBody() {
+    Column() {
+      // 搜索条：标题栏搜索按钮唤出后展开，位于标题栏下方（让出标题栏+分组条高度）。
+      // 分组条已移进 HdsNavigation 标题栏 bottomBuilder，不再在内容区固定。
+      if (this.showSearch) {
+        Row() {
+          this.searchBar()
+        }
+        .width('100%')
+        .padding({ top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + DISCOVERY_TAB_BAR_H : 0,
+          left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+      }
+
+      Scroll() {
+        Column() {
+          if (this.vm.isLoading && this.vm.rows.length === 0) {
+            // 首次进入：DB 打开 + 查询期间原来是一片空白（用户以为卡死）。
+            // 有旧数据时不走这里（切 Tab 回来刷新不该闪骨架）。
+            this.loadingSkeleton()
+          } else if (this.vm.isEmpty) {
+            this.emptyView()
+          } else {
+            ForEach(this.vm.rows, (row: ExploreSourceRow) => {
+              this.sourceCard(row)
+            }, (row: ExploreSourceRow) => `${row.url}#${row.expanded ? 1 : 0}`)
+          }
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        .padding({
+          left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE,
+          // 顶部让出标题栏+分组条：静止时首卡不被压住，滚动时卡片从标题栏下经过触发玻璃态。
+          top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + DISCOVERY_TAB_BAR_H : 0,
+          bottom: HMOS_NAV_FLOAT_RESERVED + HMOS_GAP_SECTION
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
   }
 
   /* ─────────── 标题栏 ─────────── */
@@ -349,6 +463,19 @@ export struct DiscoveryPage {
     .alignItems(VerticalAlign.Center)
   }
 
+  /* ── 标题栏内的分组条：挂 HDS 沉浸材质，与顶部同一块玻璃 ── */
+  @Builder
+  discoveryTabsInTitleBar() {
+    Column() {
+      this.groupBar()
+    }
+    .width('100%')
+    // 真材质：标题栏作用域内才生效；视觉层级在 backgroundColor 之下，不叠自绘底。
+    .systemMaterial(new uiMaterial.ImmersiveMaterial({
+      style: uiMaterial.ImmersiveStyle.ULTRA_THIN
+    }))
+  }
+
   /* ─────────── 分组条（全部 + 各分组） ─────────── */
 
   @Builder
@@ -365,7 +492,7 @@ export struct DiscoveryPage {
             .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(opt.group === this.vm.groupFilter
               ? this.colors.primary
-              : this.colors.surfaceContainerHigh)
+              : Md3ColorScheme.withAlpha(this.colors.surfaceContainerHigh, 0.35))
             .margin({ right: 8 })
             .onClick((): void => {
               this.vm.setGroup(opt.group);

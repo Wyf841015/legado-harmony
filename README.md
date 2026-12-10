@@ -206,6 +206,21 @@
 - 修复原生菜单图标在深色主题下看不清：SymbolGlyphModifier 显式跟随主题前景色
 - 回滚开关：首页 `USE_HDS_TOP_BAR`、底栏 `USE_HDS_BOTTOM_NAV` 置 false 即可
 
+**第三层③ · 全主 Tab 顶栏统一 HdsNavigation + 分类条进标题栏用真材质**
+- 推荐 / 书架 / 发现 / 订阅 / 我的五个主 Tab 顶栏统一换用 HdsNavigation 沉浸渐变，
+  标题、菜单、副标题全部走原生接口；保留各自 `USE_HDS_TOP_BAR` 回滚分支
+- 底部导航重构成「单个全屏 HdsTabs 直接承载 6 个真实页面 TabContent」，
+  按 lxmusic 架构去掉空壳叠加层，消除胶囊下方多余底衬长方形；
+  `barOverlap(true)` 下内容铺满到屏幕底、胶囊真正浮在内容之上，各页 Scroll 底部
+  用 `HMOS_NAV_FLOAT_RESERVED` 避让；按用户选择放弃循环切页（HdsTabs 无 onGestureSwipe）
+- 书架 / 发现的分类条移进标题栏 `bottomBuilder`，挂 HDS `uiMaterial.ImmersiveMaterial`
+  真材质（该属性仅在标题栏作用域生效，自绘组件无效），与顶部标题共用同一块玻璃；
+  书架用 `bindToScrollable` 绑定滚动容器，让被 Refresh 包裹的 Grid 也能被标题栏采样到滚动量
+- 修副标题重复：内置分组改用定义的短标题，避免分组实体名再拼后缀出现「本地 本地」
+- 更多菜单（14 项）改由原生「更多」按钮触发自绘浮层，绕开原生菜单无二级子菜单的限制
+- 守卫测试全绿：bookshelf_viewmodel 233、group_assign 39、main_tabs_layout 30、
+  liquid_glass_coverage 63、explore_source_filter 8、book_source_viewmodel 440（均 0 失败）
+
 ---
 
 ## 1.0.7 更新

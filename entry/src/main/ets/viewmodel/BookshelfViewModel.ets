@@ -640,14 +640,17 @@ export class BookshelfViewModel {
 
   /** 分组标题：优先自定义分组名，其次内置分组名，兜底「全部书籍」 */
   resolveGroupTitle(groupId: number): string {
-    for (const group of this.groups) {
-      if (group.groupId === groupId) {
-        return group.getManageName().display();
-      }
-    }
+    // 内置分组优先用定义里的短标题（与分类条 groupTabBar 一致）。
+    // 若先匹配库里的分组实体，内置项 groupName 已是「本地」再拼 suffix「本地」，
+    // 副标题就会出现「本地 本地」这种重复串。
     for (const def of SHELF_BUILT_IN_GROUPS) {
       if (def.groupId === groupId) {
         return def.title;
+      }
+    }
+    for (const group of this.groups) {
+      if (group.groupId === groupId) {
+        return group.getManageName().display();
       }
     }
     return groupId > 0 ? `分组 ${groupId}` : '全部书籍';

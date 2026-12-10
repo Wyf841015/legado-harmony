@@ -16,6 +16,7 @@
  * 顶部标题栏沉浸光感 ULTRA_THIN、底部页签沉浸光感 THIN。
  */
 import { router } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppListItem } from '../ui/ListItem';
@@ -31,6 +32,8 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTok
 import { FeedbackDialog } from '../ui/FeedbackDialog';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
+const USE_HDS_TOP_BAR: boolean = true;
 /** 「我的」页内部的伪路由：菜单项是图标+文字，但赞助要弹浮层而不是跳页 */
 const ROUTE_SPONSOR: string = 'SPONSOR';
 /** 反馈同样是浮层（不是独立页）：不打断当前浏览上下文，关掉就回来 */
@@ -74,6 +77,9 @@ class MenuItem {
 @Component
 export struct MyPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+
+  /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
+  private navPathStack: NavPathStack = new NavPathStack();
 
   /** Web 服务：与 WebServicePage 读同一份进程级状态 */
   @State private webServiceOn: boolean = false;
@@ -348,97 +354,59 @@ export struct MyPage {
 
   build() {
     Stack() {
-      Navigation() {
-        Column() {
-
-          Scroll() {
-            Column() {
-              // ── Web 服务卡片（对齐上游 WebServiceSettingBlock） ──
-              Column() {
-                AppListItem({
-                  title: 'Web 服务',
-                  subtitle: this.webServiceOn && this.webServiceAddress.length > 0
-                    ? this.webServiceAddress : '用浏览器写源或看书',
-                  iconText: '\u2318',
-                  showDivider: false,
-                  colors: this.colors,
-                  onItemClick: (): void => {
-                    this.go('pages/WebServicePage');
-                  },
-                  trailingSlot: (): void => {
-                    this.webToggle()
-                  }
-                })
-                // 上游 AnimatedVisibility(visible = isWebServiceRun)：开服务后才出现
-                if (this.webServiceOn) {
-                  Row() {
-                    Text('复制地址')
-                      .fontSize(HMOS_FONT_CAPTION_M)
-                      .fontColor(this.colors.primary)
-                      .height(HMOS_TOUCH_TARGET_MIN)
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .borderRadius(HMOS_RADIUS_BUTTON)
-                      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-                      .onClick((): void => {
-                        this.copyWebAddress();
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
-                    Text('浏览器打开')
-                      .fontSize(HMOS_FONT_CAPTION_M)
-                      .fontColor(this.colors.primary)
-                      .height(HMOS_TOUCH_TARGET_MIN)
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .borderRadius(HMOS_RADIUS_BUTTON)
-                      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-                      .margin({ left: 12 })
-                      .onClick((): void => {
-                        this.openWebAddress();
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
-                  }
-                  .width('100%')
-                  .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
+      if (USE_HDS_TOP_BAR) {
+        // 照首页：HdsNavigation 全原生沉浸渐变顶栏（本页无菜单，只有标题）。
+        HdsNavigation(this.navPathStack) {
+          this.myBody()
+        }
+        .titleBar({
+          style: {
+            scrollEffectOpts: {
+              enableScrollEffect: true,
+              scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+              enableRefreshOffsetChange: true
+            },
+            systemMaterialEffect: {
+              materialType: hdsMaterial.MaterialType.IMMERSIVE,
+              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+            },
+            originalStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
                 }
               }
-              .width('100%')
-              .borderRadius(HMOS_RADIUS_CARD)
-              .backgroundColor(this.colors.surfaceContainerLow)
-              .clip(true)
-
-              this.sectionTitle('规则')
-              this.menuCard(this.ruleItems())
-
-              this.sectionTitle('其它')
-              this.menuCard(this.otherItems())
-
-              Blank().height(HMOS_GAP_SECTION)
+            },
+            scrollEffectStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                }
+              }
             }
-            .width('100%')
-            // 底部导航是 Stack 叠加层，Scroll 必须留出它 + 安全区的高度，
-            // 否则最后一项（缓存管理）会被底栏盖住（真机 P0）。
-            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 88 })
-          }
-          .layoutWeight(1)
-          .width('100%')
-          .scrollBar(BarState.Off)
-          .align(Alignment.Top)
-
-          // ── 底部 5 项导航 ──
-        }
+          },
+          content: { title: { mainTitle: '我的' } }
+        })
+        .hideBackButton(true)
+        .titleMode(HdsNavigationTitleMode.MINI)
+        .mode(NavigationMode.Stack)
         .width('100%')
         .height('100%')
-        .backgroundColor(this.colors.background)
+      } else {
+        Navigation() {
+          this.myBody()
+        }
+        .hideTitleBar(false)
+        .title(this.navTitle, {
+          systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+        })
+        .hideBackButton(true)
+        .titleMode(NavigationTitleMode.Mini)
+        .mode(NavigationMode.Stack)
+        .navBarWidth('100%')
       }
-      .hideTitleBar(false)
-      .title(this.navTitle, {
-        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-      })
-      .hideBackButton(true)
-      .titleMode(NavigationTitleMode.Mini)
-      .mode(NavigationMode.Stack)
-      .navBarWidth('100%')
 
       if (this.showExitConfirm) {
         this.exitConfirmOverlay()
@@ -461,6 +429,95 @@ export struct MyPage {
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 「我的」页正文（HdsNavigation / 普通 Navigation 两条分支共用） */
+  @Builder
+  myBody() {
+    Column() {
+
+      Scroll() {
+        Column() {
+          // ── Web 服务卡片（对齐上游 WebServiceSettingBlock） ──
+          Column() {
+            AppListItem({
+              title: 'Web 服务',
+              subtitle: this.webServiceOn && this.webServiceAddress.length > 0
+                ? this.webServiceAddress : '用浏览器写源或看书',
+              iconText: '\u2318',
+              showDivider: false,
+              colors: this.colors,
+              onItemClick: (): void => {
+                this.go('pages/WebServicePage');
+              },
+              trailingSlot: (): void => {
+                this.webToggle()
+              }
+            })
+            // 上游 AnimatedVisibility(visible = isWebServiceRun)：开服务后才出现
+            if (this.webServiceOn) {
+              Row() {
+                Text('复制地址')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.primary)
+                  .height(HMOS_TOUCH_TARGET_MIN)
+                  .layoutWeight(1)
+                  .textAlign(TextAlign.Center)
+                  .borderRadius(HMOS_RADIUS_BUTTON)
+                  .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+                  .onClick((): void => {
+                    this.copyWebAddress();
+                  })
+                  .hoverEffect(HoverEffect.Highlight)
+                Text('浏览器打开')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.primary)
+                  .height(HMOS_TOUCH_TARGET_MIN)
+                  .layoutWeight(1)
+                  .textAlign(TextAlign.Center)
+                  .borderRadius(HMOS_RADIUS_BUTTON)
+                  .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+                  .margin({ left: 12 })
+                  .onClick((): void => {
+                    this.openWebAddress();
+                  })
+                  .hoverEffect(HoverEffect.Highlight)
+              }
+              .width('100%')
+              .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
+            }
+          }
+          .width('100%')
+          .borderRadius(HMOS_RADIUS_CARD)
+          .backgroundColor(this.colors.surfaceContainerLow)
+          .clip(true)
+
+          this.sectionTitle('规则')
+          this.menuCard(this.ruleItems())
+
+          this.sectionTitle('其它')
+          this.menuCard(this.otherItems())
+
+          Blank().height(HMOS_GAP_SECTION)
+        }
+        .width('100%')
+        // 底部导航是 Stack 叠加层，Scroll 留出它 + 安全区的高度，最后一项不被盖住；
+        // 顶部让出标题栏高度（HdsNavigation 覆盖式），否则首卡被压住。
+        .padding({
+          left: HMOS_MARGIN_SIDE,
+          right: HMOS_MARGIN_SIDE,
+          bottom: 88,
+          top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + HMOS_GAP_CARD : 0
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
   }
 
   /* ─────────── UI 片段 ─────────── */

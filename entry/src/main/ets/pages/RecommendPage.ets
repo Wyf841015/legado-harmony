@@ -8,7 +8,8 @@
  * 页脚标注各数据来源，版权归原作者及平台所有。
  */
 
-import { router } from '@kit.ArkUI';
+import { router, SymbolGlyphModifier } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { MultiSourceRecommendViewModel } from '../viewmodel/MultiSourceRecommendViewModel';
 import { BookItem, BookGroup } from '../core/qqrecommend/MultiSourceParser';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -17,13 +18,20 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BookCoverView } from '../ui/BookCoverView';
 import {
   HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M,
-  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_NAV_FLOAT_RESERVED, HMOS_TITLE_BAR_HEIGHT,
   HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+
+/**
+ * 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation。
+ * 照首页模式，只影响本页顶栏，正文卡片/列表不变；回滚改成 false。
+ */
+const USE_HDS_TOP_BAR: boolean = true;
+
 const BOOK_COVER_WIDTH: number = 58;
 const BOOK_COVER_HEIGHT: number = 78;
 const HOT_CARD_WIDTH: number = 148;
@@ -39,6 +47,9 @@ export struct RecommendPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
   @StorageProp(BP_WIDTH) private winWidth: number = 360;
   @Prop isActive: boolean = false;
+
+  /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
+  private navPathStack: NavPathStack = new NavPathStack();
 
   @State private vm: MultiSourceRecommendViewModel = new MultiSourceRecommendViewModel();
   @State private dataTick: number = 0;
@@ -76,49 +87,124 @@ export struct RecommendPage {
 
   build() {
     Stack() {
-      Navigation() {
-        Column() {
-          if (this.vm.loading && !this.vm.hasCache()) {
-            this.loadingView()
-          } else if (!this.vm.hasCache()) {
-            this.emptyView()
-          } else {
-            Scroll() {
-              Column() {
-                this.searchHint()
-                this.statusLine()
-                this.hotSection()
-                this.categoryTabs()
-                this.bookList()
-                this.sourceNote()
-                Blank().height(80)
-              }
-              .width('100%')
-              .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
-              .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
-            }
-            .layoutWeight(1)
-            .width('100%')
-            .align(Alignment.Top)
-            .scrollBar(BarState.Off)
-          }
+      if (USE_HDS_TOP_BAR) {
+        // 照首页：HdsNavigation 全原生沉浸渐变顶栏。标题/菜单走原生接口，
+        // 自定义 stackBuilder 会被标题栏命中层盖住点不动（真机实测）。
+        HdsNavigation(this.navPathStack) {
+          this.recommendBody()
         }
+        .titleBar({
+          style: {
+            scrollEffectOpts: {
+              enableScrollEffect: true,
+              scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+              enableRefreshOffsetChange: true
+            },
+            systemMaterialEffect: {
+              materialType: hdsMaterial.MaterialType.IMMERSIVE,
+              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+            },
+            // 两态都固定标题/图标色，避免系统按背景亮度自动翻转
+            originalStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            },
+            scrollEffectStyle: {
+              contentStyle: {
+                titleStyle: {
+                  mainTitleColor: this.colors.onSurface,
+                  mainTitleShadowColor: '#99000000'
+                },
+                menuStyle: { iconColor: this.colors.onSurfaceVariant }
+              }
+            }
+          },
+          content: {
+            title: { mainTitle: '推荐' },
+            menu: {
+              value: [
+                {
+                  content: {
+                    // 原生 SymbolGlyph 不继承 menuStyle.iconColor，显式跟随主题
+                    icon: new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise'))
+                      .fontColor([this.colors.onSurfaceVariant]),
+                    label: '刷新推荐',
+                    action: (): void => { this.loadData(true); }
+                  }
+                }
+              ],
+              maxCount: 1
+            }
+          }
+        })
+        .hideBackButton(true)
+        .titleMode(HdsNavigationTitleMode.MINI)
+        .mode(NavigationMode.Stack)
         .width('100%')
         .height('100%')
-        .backgroundColor(this.colors.background)
+      } else {
+        Navigation() {
+          this.recommendBody()
+        }
+        .hideTitleBar(false)
+        .title(this.navTitle, {
+          systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+        })
+        .menus(this.navMenus)
+        .hideBackButton(true)
+        .titleMode(NavigationTitleMode.Mini)
+        .mode(NavigationMode.Stack)
+        .navBarWidth('100%')
       }
-      .hideTitleBar(false)
-      .title(this.navTitle, {
-        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-      })
-      .menus(this.navMenus)
-      .hideBackButton(true)
-      .titleMode(NavigationTitleMode.Mini)
-      .mode(NavigationMode.Stack)
-      .navBarWidth('100%')
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 推荐页正文（HdsNavigation / 普通 Navigation 两条分支共用，保持一致） */
+  @Builder
+  recommendBody() {
+    Column() {
+      if (this.vm.loading && !this.vm.hasCache()) {
+        this.loadingView()
+      } else if (!this.vm.hasCache()) {
+        this.emptyView()
+      } else {
+        Scroll() {
+          Column() {
+            this.searchHint()
+            this.statusLine()
+            this.hotSection()
+            this.categoryTabs()
+            this.bookList()
+            this.sourceNote()
+            Blank().height(80)
+          }
+          .width('100%')
+          .padding({
+            left: HMOS_MARGIN_SIDE,
+            right: HMOS_MARGIN_SIDE,
+            // HdsNavigation 标题栏覆盖式：让出标题栏高度，否则首行被压住；
+            // 底部留胶囊高度，最后一项可滚到胶囊上方（内容仍铺满、胶囊浮其上）。
+            top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + HMOS_GAP_CARD : HMOS_GAP_CARD,
+            bottom: HMOS_NAV_FLOAT_RESERVED
+          })
+          .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .align(Alignment.Top)
+        .scrollBar(BarState.Off)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors.background)
   }
 
   @Builder

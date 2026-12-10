@@ -33,7 +33,7 @@ import {
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_DISPLAY_S, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
-  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+  HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_NAV_FLOAT_RESERVED, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HomeViewModel } from '../viewmodel/HomeViewModel';
@@ -616,7 +616,10 @@ export struct HomePage {
         .padding({
           left: HMOS_MARGIN_SIDE,
           right: HMOS_MARGIN_SIDE,
-          top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + HMOS_GAP_CARD : HMOS_GAP_CARD
+          top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + HMOS_GAP_CARD : HMOS_GAP_CARD,
+          // 内容铺满到屏幕底（胶囊浮在内容之上），但可滚动的最后一张卡片要能停在
+          // 胶囊上方——底部留一段与胶囊等高的滚动空间，避免最下方按钮被胶囊挡住点不到。
+          bottom: HMOS_NAV_FLOAT_RESERVED
         })
       }
       .layoutWeight(1)

@@ -71,14 +71,13 @@ export struct HdsBottomNav {
     HdsTabs({ controller: this.controller }) {
       ForEach(this.items, (item: HdsNavItem) => {
         TabContent() {
-          // 空壳内容：完全透明且不参与命中，避免盖住底下 Tabs 的横滑/点击
+          // 空壳内容：完全透明且不参与命中，避免盖住底下 Tabs 的横滑/点击。
+          // 对标 lxmusic 的 HdsTabs 用法：悬浮胶囊只画「按钮 + 胶囊底衬」，
+          // 不给空壳铺背景色——barOverlap 会把它延伸到底部安全区，
+          // 铺色就变成胶囊下方一条比屏幕窄的长方形（正是要去掉的多余底层色）。
           Column()
             .width('100%')
             .height('100%')
-            // 空壳内容区会随 barOverlap 延伸到屏幕底，默认画白底，
-            // 与页面米白背景割裂成大白矩形。显式铺页面背景色（隐藏底栏时整层移出，
-            // 露出页面本身米白，二者一致）。
-            .backgroundColor(this.colors.background)
             .hitTestBehavior(HitTestMode.None)
         }
         .tabBar(this.tabItem(item))
@@ -87,20 +86,13 @@ export struct HdsBottomNav {
     .barMode(BarMode.Fixed)
     .barPosition(BarPosition.End)
     .barOverlap(true)
-    // HdsTabs 原生 bar 默认画一层横贯全屏的白底，与页面米白背景割裂成大矩形。
-    // 透明化不生效（系统材质不吃 alpha），显式设成页面背景色即可无痕融合。
-    .barBackgroundColor(this.colors.background)
     .vertical(false)
     .scrollable(false)
     .animationDuration(0)
     .barFloatingStyle({
       barBottomMargin: 0,
-      // gradientMask 默认在胶囊下方铺一层延伸到屏幕底的渐变蒙层（更大矩形），
-      // 设成页面背景色 + 0 高度，彻底抹掉白底渐变。
-      gradientMask: {
-        maskColor: this.colors.background,
-        maskHeight: 0
-      },
+      // 对标 lxmusic：不声明 gradientMask / barWidth / barSideMargin，
+      // 宽度与蒙层全交给 HDS 按悬浮胶囊自己算，不额外铺一层盖住页面的底色。
       systemMaterialEffect: {
         materialType: glassOn(GlassScene.BOOKSHELF_BOTTOM_NAV, MaterialPrefs.current())
           ? hdsMaterial.MaterialType.IMMERSIVE
@@ -114,9 +106,6 @@ export struct HdsBottomNav {
         this.onSelect(this.items[idx].tab);
       }
     })
-    // HdsTabs 默认画一层横贯全屏的白底，与页面米白背景割裂成一个大白矩形。
-    // 透明化不生效（系统材质不认），显式设成页面背景色即可无痕融合。
-    .backgroundColor(this.colors.background)
     .width('100%')
     .height(HMOS_NAV_FLOAT_HEIGHT)
   }

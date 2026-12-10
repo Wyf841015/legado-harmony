@@ -1,14 +1,20 @@
 /**
- * 主框架页：6 个 TabContent + 悬浮胶囊底部导航。
+ * 主框架页：单个 HdsTabs + 原生悬浮胶囊底部导航（照 lxmusic 架构）。
  *
- * 底部导航不再是系统页签条（系统 Tabs 的 bar 只能通栏贴边，做不出悬浮胶囊），
- * 改成 `barHeight(0)` 隐藏系统栏 + 叠一层自绘 BottomNav：
- *   · 内容延伸到屏幕底，从毛玻璃导航条下面透上来（悬浮设计的本意）
- *   · List 类页面用 contentEndOffset 留出导航条高度，滚到底时最后一项不被压住
+ * 6 个真实页面直接作为 HdsTabs 的 TabContent，bar 用 barOverlap(true) 悬浮在
+ * 内容之上——只有一套 Tabs，不再叠「系统 Tabs(空壳) + 自绘/空壳 HdsTabs」两层，
+ * 从根上消除空壳 TabContent 绘制的白底长方形。
  *
- * 左右滑动切页只在「用户隐藏了底栏」时开启，并且首尾循环（见 tryLoopAtEdge）。
+ * 沉浸材质只挂在 barFloatingStyle.systemMaterialEffect（真机能采样背后内容）；
+ * 不声明 barBackgroundColor / gradientMask / barWidth，让 HDS 自己按胶囊算宽度。
+ *
+ * 底栏显隐靠 barHeight 在「胶囊高度 / 0」之间切换；contentPadding 跟着 navReserved
+ * 归零，正文占满。侧边导航（大屏）用 vertical + barPosition.Start。
+ *
+ * 循环切页已放弃：HdsTabs 没有 onGestureSwipe 回调，到边界就停住。
  */
 import { curves, router } from '@kit.ArkUI';
+import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
 import { HomePage } from './HomePage';
 import { RecommendPage } from './RecommendPage';
 import { BookshelfPage } from './BookshelfPage';
@@ -16,8 +22,7 @@ import { DiscoveryPage } from './DiscoveryPage';
 import { RssPage } from './RssPage';
 import { MyPage } from './MyPage';
 import { AppPrefs } from '../utils/AppPrefs';
-import { BottomNav, MainTab } from '../ui/BottomNav';
-import { HdsBottomNav } from '../ui/HdsBottomNav';
+import { MainTab, tabDefOf } from '../ui/BottomNav';
 import {
   HMOS_NAV_FLOAT_RESERVED, HMOS_NAV_FLOAT_HEIGHT, HMOS_NAV_FLOAT_SIDE_MARGIN,
   HMOS_NAV_FLOAT_BOTTOM_GAP, HMOS_BREAKPOINT_SM, HMOS_GAP_CARD
@@ -26,6 +31,9 @@ import { DataChangeBus } from '../core/DataChangeBus';
 import { BreakpointObserver, BP_WIDTH } from '../theme/BreakpointObserver';
 import { HIcon } from '../ui/HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { MaterialPrefs } from '../theme/MaterialPrefs';
+import { glassOn } from '../theme/MaterialBlur';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -47,40 +55,24 @@ function defaultColors(): Md3ColorScheme {
 const HANDLE_W: number = 56;
 const HANDLE_H: number = 30;
 
-/** 页签总数（首页/推荐/书架/发现/订阅/我的），循环切页要用 */
+/** 页签总数（首页/推荐/书架/发现/订阅/我的），页码指示器要用 */
 const TAB_COUNT: number = 6;
 
-/**
- * 边界循环的触发阈值，占屏宽比例。
- * 16% ≈ 58vp：太小则贴着边缘的手抖就会误切页，太大则用户拉不出反应。
- */
-const LOOP_SWIPE_RATIO: number = 0.16;
-
-/** 页码指示器：滑完停留多久自动淡出（ms） */
+/** 页码指示器：切页后停留多久自动淡出（ms） */
 const DOTS_HOLD_MS: number = 1100;
 
 /** 页码指示器的圆点下标（模块级常量，避免每次 build 新建数组） */
 const TAB_DOTS: number[] = [0, 1, 2, 3, 4, 5];
 
-/** 循环瞬切后恢复切换动画的延时（边界回弹约 300ms，留余量防重复触发） */
-const LOOP_JUMP_LOCK_MS: number = 360;
-
-/** Tabs 默认切换动画时长 */
-const TAB_ANIM_MS: number = 300;
-
-/**
- * 隔离试验开关：true = 用 HdsTabs 原生悬浮胶囊；false = 回滚到自绘 BottomNav。
- * 原生胶囊的沉浸材质能实时采样背后内容（自绘 backgroundBlurStyle 做不到），
- * 但 Tabs 内容与横滑循环逻辑仍由下面原 Tabs 承担，改动面只有这一处。
- */
-const USE_HDS_BOTTOM_NAV: boolean = true;
+/** HdsTabs 悬浮胶囊高度（与 HdsBottomNav 原常量一致） */
+const HDS_BAR_H: number = 56;
 
 @Entry
 @Component
 export struct MainTabsPage {
   /** 0 首页 / 1 推荐 / 2 书架 / 3 发现 / 4 订阅 / 5 我的；默认书架(2) */
   @State activeTab: number = 2;
-  private controller: TabsController = new TabsController();
+  private controller: HdsTabsController = new HdsTabsController();
   /* ── 底栏显示与透明度（对照上游 show_bottom_nav / bottom_bar_opacity） ──
    * 用 @StorageLink 而不是 @State：这两个值是「主题」页里的开关/滑块改的，
    * 主框架一直活在路由器栈底，不会重建也不会重新 aboutToAppear。
@@ -103,19 +95,9 @@ export struct MainTabsPage {
   @StorageLink('navigationBarHeightVp') private navInset: number = 0;
 
   /**
-   * 切换动画时长。
-   * 常态 300ms；循环瞬切时临时改 0 —— 5→0 若带动画会「倒着」掠过中间 4 页，
-   * 与手指方向相反，看起来像播放倒退。切完立刻恢复。
-   */
-  @State private tabAnimMs: number = TAB_ANIM_MS;
-
-  /** 循环瞬切进行中：边界回弹还会继续回调，用它挡住重复触发 */
-  private loopJumping: boolean = false;
-
-  /**
    * 页码指示器是否可见。
-   * 只在「隐藏底栏 + 正在滑动」时短暂出现：导航条没了，循环滑动又会让
-   * 「滑到第几页」彻底失去参照，纯靠内容判断容易迷路。
+   * 只在「隐藏底栏 + 滑动切页」时短暂出现：导航条没了，
+   * 「滑到第几页」失去参照，纯靠内容判断容易迷路。
    */
   @State private dotsVisible: boolean = false;
   /** 指示器应该淡出的时间点（时间戳），逐帧滑动只更新时间戳、不反复建定时器 */
@@ -256,14 +238,19 @@ export struct MainTabsPage {
     return HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN + HMOS_GAP_CARD;
   }
 
-  /** 正文避让：侧边导航让左边，底部导航让下边 */
+  /**
+   * 正文避让。
+   * 横排底栏不再用 padding 把内容截断在胶囊上方——那样内容区和胶囊之间会露出
+   * 一段纯背景色（用户反馈「被遮住」）。照 lxmusic：内容铺满到屏幕底，胶囊用
+   * barOverlap 浮在内容之上，最后一项的避让由各页面 Scroll 内容自己的底部 padding
+   * 承担（MyPage 已有 88vp，其余页面同理）。
+   * 侧边导航仍需左侧让位（竖条会压住内容）。
+   */
   private contentPadding(): Padding {
     const pad: Padding = {};
     if (this.isSideNav()) {
       pad.left = this.sideNavReserved();
-      return pad;
     }
-    pad.bottom = this.navReserved();
     return pad;
   }
 
@@ -307,56 +294,9 @@ export struct MainTabsPage {
   }
 
   /**
-   * 首尾循环判定（隐藏底栏、左右滑动切页时才生效）。
-   *
-   * Tabs **没有** loop 属性（那是 Swiper 的），系统只会在两端回弹。
-   * 这里借 onGestureSwipe 逐帧回调自己兜一个循环：
-   * extraInfo.currentOffset 是「当前页相对 Tabs 起点的偏移」，
-   * 正常跟手时落在 [0, (n-1)*宽] 之间，**只有拉到边界才会越界**——
-   * 首页继续往右拉为正、末页继续往左拉为负，所以直接看符号就能判断方向。
-   *
-   * @param index 当前页签下标
-   * @param offset 当前页偏移（vp）
-   */
-  private tryLoopAtEdge(index: number, offset: number): void {
-    if (this.showBottomNav || this.loopJumping) {
-      return;
-    }
-    const base: number = this.winWidth > 0 ? this.winWidth : 360;
-    const threshold: number = base * LOOP_SWIPE_RATIO;
-    if (index === 0 && offset > threshold) {
-      // 首页继续右拉 → 接到最后一页
-      this.jumpLoopTo(TAB_COUNT - 1);
-    } else if (index === TAB_COUNT - 1 && offset < -threshold) {
-      // 末页继续左拉 → 接到首页
-      this.jumpLoopTo(0);
-    }
-  }
-
-  /**
-   * 瞬切到另一端。
-   *
-   * 先关动画再切页：`animationDuration` 是声明式属性，改完要到下一帧才生效，
-   * 所以 changeIndex 推迟一帧再调（16ms，用户无感），否则切页用的还是 300ms，
-   * 5→0 会「倒着」掠过中间 4 页。
-   */
-  private jumpLoopTo(target: number): void {
-    this.loopJumping = true;
-    this.tabAnimMs = 0;
-    setTimeout((): void => {
-      this.controller.changeIndex(target);
-      this.activeTab = target;
-      setTimeout((): void => {
-        this.tabAnimMs = TAB_ANIM_MS;
-        this.loopJumping = false;
-      }, LOOP_JUMP_LOCK_MS);
-    }, 16);
-  }
-
-  /**
-   * 点亮页码指示器（滑动中每帧调用）。
-   * 每帧只更新时间戳：真正建定时器只在「由不可见变可见」那一刻，
-   * 否则 60fps 下每秒要反复创建/销毁 60 个定时器。
+   * 点亮页码指示器（切页时调用）。
+   * 每次只更新时间戳：真正建定时器只在「由不可见变可见」那一刻，
+   * 否则连续切页会反复创建/销毁定时器。
    */
   private flashDots(): void {
     if (this.showBottomNav) {
@@ -383,102 +323,95 @@ export struct MainTabsPage {
   }
 
   build() {
-    Stack({ alignContent: this.isSideNav() ? Alignment.Start : Alignment.Bottom }) {
-      Tabs({ barPosition: BarPosition.End, index: this.activeTab, controller: this.controller }) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      // 单套 HdsTabs 直接承载 6 个真实页面；bar 悬浮在内容之上。
+      // 不再叠「系统 Tabs(空壳) + HdsBottomNav(空壳 TabContent)」两层——
+      // 空壳 TabContent 会绘制背景色，正是胶囊下方多余长方形的来源。
+      HdsTabs({ index: this.activeTab, controller: this.controller }) {
         TabContent() {
           Column() {
             HomePage({ isActive: this.activeTab === 0 })
           }
-          .width('100%')
-          .height('100%')
-          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .width('100%').height('100%')
           .padding(this.contentPadding())
         }
-        .tabBar('')
+        .tabBar(this.tabItem(0))
 
         TabContent() {
           Column() {
             RecommendPage({ isActive: this.activeTab === 1 })
           }
-          .width('100%')
-          .height('100%')
+          .width('100%').height('100%')
           .padding(this.contentPadding())
         }
-        .tabBar('')
+        .tabBar(this.tabItem(1))
 
         TabContent() {
           Column() {
             BookshelfPage({ isActive: this.activeTab === 2 })
           }
-          .width('100%')
-          .height('100%')
-          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .width('100%').height('100%')
           .padding(this.contentPadding())
         }
-        .tabBar('')
+        .tabBar(this.tabItem(2))
 
         TabContent() {
           Column() {
             DiscoveryPage({ isActive: this.activeTab === 3 })
           }
-          .width('100%')
-          .height('100%')
-          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .width('100%').height('100%')
           .padding(this.contentPadding())
         }
-        .tabBar('')
+        .tabBar(this.tabItem(3))
 
         TabContent() {
           Column() {
             RssPage({ isActive: this.activeTab === 4 })
           }
-          .width('100%')
-          .height('100%')
-          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .width('100%').height('100%')
           .padding(this.contentPadding())
         }
-        .tabBar('')
+        .tabBar(this.tabItem(4))
 
         TabContent() {
           Column() {
             MyPage({ isActive: this.activeTab === 5 })
           }
-          .width('100%')
-          .height('100%')
-          // 侧边导航时留白改在左侧（否则内容会被竖条压住）
+          .width('100%').height('100%')
           .padding(this.contentPadding())
         }
-        .tabBar('')
+        .tabBar(this.tabItem(5))
       }
       .barMode(BarMode.Fixed)
-      // 隐藏系统页签条：高度 0，改由下面自绘的悬浮胶囊承担导航
-      .barHeight(0)
-      /* ── 左右滑动切页：始终开启 ──
-       * 用户要求：不管底栏是否显示，都能左右滑动切页。
-       * 原先只在「已隐藏底栏」时开启（显式导航可见时把横滑当噪音），
-       * 现在两种状态都允许 —— 导航可见时手势切页更快捷。
-       * 子组件（横向 Scroll / List）优先消费横向手势，所以局部横滑区不受影响。 */
+      .barPosition(BarPosition.End)
+      .vertical(false)
+      .barOverlap(true)
+      // 左右滑动切页始终开启；子组件横向 Scroll/List 优先消费手势
       .scrollable(true)
-      /* 切换动画时长（循环瞬切时临时置 0，见 jumpLoopTo） */
-      .animationDuration(this.tabAnimMs)
-      /* 首尾循环：Tabs 没有 loop 属性，靠逐帧手势偏移自己判定（见 tryLoopAtEdge）。
-       * 隐藏导航栏后看不到「已经到最后一页」的提示，滑到头继续滑应接到另一端，
-       * 否则用户会以为只剩这几页或手势失灵。 */
-      .onGestureSwipe((index: number, extraInfo: TabsAnimationEvent): void => {
-        this.flashDots();
-        this.tryLoopAtEdge(index, extraInfo.currentOffset);
-      })
-      .onChange((index: number) => {
+      // 底栏显隐：隐藏时把胶囊高度收成 0（HdsTabs 的 bar 无法单独 translate）
+      .barHeight(this.navShown() ? HDS_BAR_H : 0)
+      // 悬浮胶囊沉浸材质：档位与其它玻璃组件统一；不声明 barWidth / gradientMask /
+      // barBackgroundColor —— 让 HDS 自己按胶囊算宽度、不给页面多铺一层底色。
+        .barFloatingStyle({
+          systemMaterialEffect: {
+            materialType: glassOn(GlassScene.BOOKSHELF_BOTTOM_NAV, MaterialPrefs.current())
+              ? hdsMaterial.MaterialType.IMMERSIVE
+              : hdsMaterial.MaterialType.NONE,
+            materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+          }
+        })
+        .zIndex(1)
+      .onChange((index: number): void => {
         this.activeTab = index;
-        // 切 Tab 不会重建 TabContent 里的组件，什么生命周期都不触发，
-        // 所以切回来时「数据可能已经旧了」这件事只能在这里通知
+        // 切 Tab 不会重建 TabContent 里的组件，数据可能已旧，这里通知
         DataChangeBus.bumpTabRevisible();
+        // 隐藏底栏时点亮页码指示器
+        this.flashDots();
       })
       .width('100%')
       .height('100%')
 
       // 临时唤出时的遮罩：把注意力收到导航上，点空白处收起。
-      // 只在「用户已经隐藏底栏」时出现；正常模式点哪都是内容的，不该被拦。
       if (this.navPeek && !this.showBottomNav) {
         Column()
           .width('100%')
@@ -490,56 +423,7 @@ export struct MainTabsPage {
           .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseOut }))
       }
 
-      // 底栏常驻挂载：靠 opacity + translate 做弹簧式进出（见 navOffset 的注释）
-      Column() {
-        // 隔离试验：原生 HdsTabs 胶囊与自绘 BottomNav 二选一。
-        // 大屏侧边导航仍走自绘竖排（HdsTabs 只验证了横排胶囊形态）。
-        if (USE_HDS_BOTTOM_NAV && !this.isSideNav()) {
-          HdsBottomNav({
-            current: this.tabOfIndex(this.activeTab),
-            onSelect: (tab: MainTab): void => {
-              const i: number = this.indexOfTab(tab);
-              if (i !== this.activeTab) {
-                this.controller.changeIndex(i);
-                this.activeTab = i;
-              }
-              // 选完就收起：唤出本来只是「借一步用一下导航」
-              this.setNavPeek(false);
-            }
-          })
-        } else {
-          BottomNav({
-            current: this.tabOfIndex(this.activeTab),
-            // colors 由 BottomNav 自己 @StorageLink 全局色板（父组件不传，见其注释）
-            vertical: this.isSideNav(),
-            onSelect: (tab: MainTab): void => {
-              const i: number = this.indexOfTab(tab);
-              if (i !== this.activeTab) {
-                this.controller.changeIndex(i);
-                this.activeTab = i;
-              }
-              // 选完就收起：唤出本来只是「借一步用一下导航」
-              this.setNavPeek(false);
-            }
-          })
-        }
-      }
-      // ⚠ 竖排时**不能**给容器 100% 宽度：Column 默认水平居中，会把 64vp 的竖条
-      // 摆到屏幕正中（真机平板截图实测），而且全宽透明容器会拦截整屏点击。
-      // 容器宽度只取「竖条宽度 + 左边距」，配合 Stack 的 Alignment.Start 贴左。
-      // 横排时左右留白也在这层容器上做 padding（BottomNav 自身只留 bottom gap）：
-      // 「width('100%') + margin」会溢出，右边距被吞、最后一个 tab 被压窄。
-      .width(this.isSideNav() ? HMOS_NAV_FLOAT_HEIGHT + HMOS_NAV_FLOAT_SIDE_MARGIN : '100%')
-      .alignItems(this.isSideNav() ? HorizontalAlign.Start : HorizontalAlign.Center)
-      .padding(this.isSideNav()
-        ? {} as Padding
-        : { left: HMOS_NAV_FLOAT_SIDE_MARGIN, right: HMOS_NAV_FLOAT_SIDE_MARGIN } as Padding)
-      .opacity(this.navAlpha())
-      .translate(this.navOffset())
-      // 被移出屏幕/透明时不能吃掉点击，否则隐藏底栏后屏幕下沿有一片死区
-      .hitTestBehavior(this.navShown() && this.navAlpha() > 0.15 ? HitTestMode.Default : HitTestMode.Transparent)
-
-      // 页码指示器：只在隐藏底栏、且正在滑动时短暂浮现（见 flashDots）
+      // 页码指示器：只在隐藏底栏时短暂浮现（切页后由 flashDots 点亮）
       if (!this.showBottomNav && !this.navPeek) {
         Column() {
           this.pageDots()
@@ -548,11 +432,9 @@ export struct MainTabsPage {
         .height('100%')
         .justifyContent(FlexAlign.End)
         .alignItems(HorizontalAlign.Center)
-        // 落在悬浮小把手上方，两者不重叠
         .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 + HANDLE_H + 14 })
         .opacity(this.dotsVisible ? 1 : 0)
         .animation({ duration: 180, curve: Curve.EaseOut })
-        // 纯提示层：任何时候都不能拦内容区的点击和滑动
         .hitTestBehavior(HitTestMode.None)
       }
 
@@ -565,19 +447,42 @@ export struct MainTabsPage {
         .height('100%')
         .justifyContent(FlexAlign.End)
         .alignItems(HorizontalAlign.Center)
-        // 压在系统手势条之上（否则大半被手势条盖住，只剩几 vp 可点）
         .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 })
-        // Transparent：自身（含把手）能点，同时不拦内容区的点击
         .hitTestBehavior(HitTestMode.Transparent)
       }
     }
     .width('100%')
     .height('100%')
-    // 根容器统一铺页面背景色，并把绘制区扩展到系统安全区底部：
-    // HdsTabs 悬浮胶囊是浮在页面上的，底下应直接透出页面内容（像播放悬浮条），
-    // 否则安全区会截断在 y≈2750，下面露出一条 window 白底带。
     .backgroundColor(this.colors.background)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+  }
+
+  /** 底部胶囊单项：图标 + 文字，选中态用实心图标 + 主色（原 HdsBottomNav.tabItem 搬来） */
+  @Builder
+  tabItem(index: number) {
+    Column({ space: 4 }) {
+      HIcon({
+        name: this.tabIconOf(index),
+        iconSize: 24,
+        color: this.activeTab === index ? this.colors.primary : this.colors.onSurfaceVariant
+      })
+      Text(tabDefOf(this.tabOfIndex(index)).label)
+        .fontSize(12)
+        .fontColor(this.activeTab === index ? this.colors.primary : this.colors.onSurfaceVariant)
+        .fontWeight(this.activeTab === index ? FontWeight.Medium : FontWeight.Normal)
+        .maxLines(1)
+    }
+    .width(64)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .accessibilityDescription(tabDefOf(this.tabOfIndex(index)).label)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+  }
+
+  /** 当前该显示的图标名：选中且有实心图标则用实心，否则用默认 */
+  private tabIconOf(index: number): string {
+    const def = tabDefOf(this.tabOfIndex(index));
+    return this.activeTab === index && def.iconSelected.length > 0 ? def.iconSelected : def.icon;
   }
 
   /**
