@@ -287,6 +287,27 @@
 - 守卫测试：reader_auto_immersive 33、manga_immersive_toolbar 44、reader_actions 113、
   reader_actions_wired 54、ui_wiring 27（均 0 失败）
 
+**第五层① · 播放页自动全屏沉浸**
+- 抽 `theme/WindowImmersive.ets` 作为窗口沉浸统一入口：读同一个偏好键（`reader.immersive.b`），
+  成对调用 `setWindowLayoutFullScreen` + `setWindowSystemBarEnable`，与阅读页共用一套开关，
+  不再各页各写一遍
+- 音频播放页 / 朗读播放页进入即隐藏状态栏与导航条，离页逆序恢复；`onPageShow` 再落地一次，
+  从目录等子页返回不会漏掉恢复
+- 关键坑：`.catch((raw: ESObject): void => { ...; return true; })` 会让整条链退化成
+  `Promise<boolean | void>`，ArkTS 编译报 10505001；catch 必须标注 `boolean` 返回值
+- 真机验证：两页进入后系统条全部隐藏、返回后恢复
+- 守卫测试：player_immersive 20（0 失败）
+
+**第五层② · 播放控制条「退15秒 / 进15秒」图标不显示**
+- 根因：`HIcon` 的 `iconPath()` 对未注册的图标名返回空串，Path 空 commands 不绘制也不报错 ——
+  构建与单测全绿，只有肉眼能发现；这两个名字既没进 `SYMBOL_MAP` 也没进 `ICON_PATHS`
+- 映射到 HarmonyOS 原生 15 秒符号（`sys.symbol.gobackward_15` / `goforward_15`，
+  已在 SDK 符号清单中核实存在）
+- 顺带体检全项目 59 个图标名，又发现 `trash`（阅读记录 / 订阅源管理页的删除图标）同样未定义，一并补上
+- 守卫测试新增硬断言：所有 `HIcon({ name: 'x' })` 的 x 必须落在两张表之一，
+  把「未定义就静默消失」变成可测项（harmony_symbol_icons 112，0 失败）
+- 真机验证：控制条五个键图标与文字齐全，全屏沉浸不受影响
+
 ---
 
 ## 1.0.7 更新

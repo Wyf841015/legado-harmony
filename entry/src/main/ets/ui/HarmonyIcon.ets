@@ -125,6 +125,15 @@ SYMBOL_MAP.set('image', $r('sys.symbol.ohos_photo'));
 // （sys.symbol.skip_next 之类不存在，会构建期失败）。
 SYMBOL_MAP.set('skip_previous', $r('sys.symbol.backward_end_fill'));
 SYMBOL_MAP.set('skip_next', $r('sys.symbol.forward_end_fill'));
+// 播放页「退15秒 / 进15秒」：之前只有 Material 命名、既没进 ICON_PATHS 也没进
+// SYMBOL_MAP —— iconPath() 对未知名返回空串，Path 空命令不绘制且不报错，
+// 于是真机上这两个按钮只剩文字、图标整个不见（12-10 用户报障）。
+// HarmonyOS 7 符号清单里核实存在 gobackward_15 / goforward_15，直接映射。
+SYMBOL_MAP.set('replay_15', $r('sys.symbol.gobackward_15'));
+SYMBOL_MAP.set('forward_15', $r('sys.symbol.goforward_15'));
+// 同一次体检发现的另一处：ReadRecordPage / RssSourceManagePage 用的 'trash'
+// 同样两边都没定义（只映射过 'delete'），一并补上。
+SYMBOL_MAP.set('trash', $r('sys.symbol.trash'));
 SYMBOL_MAP.set('expand_more', $r('sys.symbol.chevron_down'));
 SYMBOL_MAP.set('expand_less', $r('sys.symbol.chevron_up'));
 SYMBOL_MAP.set('drag_handle', $r('sys.symbol.line_3_horizontal'));

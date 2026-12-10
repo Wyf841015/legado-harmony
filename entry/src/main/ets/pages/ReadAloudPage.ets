@@ -38,6 +38,7 @@ import {
   MD3_ELEVATION_LEVEL1,
 } from '../theme/ThemeTokens';
 import { ToastHelper } from '../ui/ToastHelper';
+import { WindowImmersive } from '../theme/WindowImmersive';
 import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from '../playback/MediaSessionBridge';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
@@ -209,10 +210,19 @@ export struct ReadAloudPage {
   private startSegment: number = 0;
   /** 章内字符偏移（-1 = 不用）：阅读页传过来，用于「从当前页接着读」 */
   private startCharOffset: number = -1;
+  /** 第五层①：朗读播放页同样进入自动全屏沉浸（与阅读页共用偏好） */
+  private immersiveOn: boolean = false;
+  /** 偏好已解析完成：避免首次 onPageShow 用初始 false 去恢复系统条 */
+  private immersiveLoaded: boolean = false;
 
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
   aboutToAppear(): void {
+    // 第五层①：朗读播放页进入即自动全屏沉浸，与阅读页同一偏好
+    WindowImmersive.loadAndApply(getContext(this) as common.Context).then((on: boolean): void => {
+      this.immersiveOn = on;
+      this.immersiveLoaded = true;
+    });
     // 播放页自己有完整控制（进度/语速/章节），收起全局胶囊，避免叠两层
     AloudFloatOverlay.setSuppressed(true);
     this.boot();
@@ -224,6 +234,10 @@ export struct ReadAloudPage {
    * 否则用户配完引擎回来还是一屏空态。
    */
   onPageShow(): void {
+    // 第五层①：从目录/引擎设置页返回时窗口系统条可能被改过，重新落地一次沉浸
+    if (this.immersiveLoaded) {
+      WindowImmersive.apply(getContext(this) as common.Context, this.immersiveOn);
+    }
     // 会话被对方（音频播放）互斥踢掉时自愈：重建，避免卡在失效会话上
     if (this.session !== null && this.session.isReleased()) {
       console.info('[ReadAloudPage] 会话已被互斥释放，重新 boot');
@@ -284,6 +298,10 @@ export struct ReadAloudPage {
 
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
   aboutToDisappear(): void {
+    // 第五层①：离页恢复系统条，否则回到阅读页/书架会顶到状态栏底下
+    if (this.immersiveOn) {
+      WindowImmersive.apply(getContext(this) as common.Context, false);
+    }
     AloudFloatOverlay.setSuppressed(false);
     // 定时器必须先清：页面销毁后回调还会跑一次，那时 session 已经不可用
     this.cancelSleepTimer();

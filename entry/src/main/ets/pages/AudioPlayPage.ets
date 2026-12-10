@@ -18,6 +18,7 @@ import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { AppSlider, SliderChangeEvent } from '../ui/AppSlider';
 import { AudioSession, AudioSessionHolder, AudioSessionObserver, AudioLoadedInfo } from '../playback/AudioSession';
 import { AudioFloatOverlay } from '../ui/AudioFloatOverlay';
+import { WindowImmersive } from '../theme/WindowImmersive';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AloudFloatOverlay } from '../ui/AloudFloatOverlay';
 import { HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
@@ -83,6 +84,10 @@ struct AudioPlayPage {
   @State private sleepRemain: number = 0;
 
   private sleepTimer: number = -1;
+  /** 第五层①：播放页同样进入自动全屏沉浸（与阅读页共用偏好） */
+  private immersiveOn: boolean = false;
+  /** 偏好已解析完成：避免首次 onPageShow 用初始 false 去恢复系统条 */
+  private immersiveLoaded: boolean = false;
   private session: AudioSession | null = null;
   private observer: AudioSessionObserver | null = null;
   /**
@@ -106,6 +111,11 @@ struct AudioPlayPage {
   private pendingChapterAfterBoot: number = -1;
 
   aboutToAppear(): void {
+    // 第五层①：播放页进入即自动全屏沉浸，与阅读页同一偏好
+    WindowImmersive.loadAndApply(getContext(this) as common.Context).then((on: boolean): void => {
+      this.immersiveOn = on;
+      this.immersiveLoaded = true;
+    });
     const params: ESObject = router.getParams();
     const record: Record<string, ESObject> | null =
       (params === undefined || params === null) ? null : params as Record<string, ESObject>;
@@ -136,6 +146,10 @@ struct AudioPlayPage {
   }
 
   onPageShow(): void {
+    // 第五层①：从目录/子页返回时窗口系统条可能被改过，重新落地一次沉浸
+    if (this.immersiveLoaded) {
+      WindowImmersive.apply(getContext(this) as common.Context, this.immersiveOn);
+    }
     // 目录回跳的待切章节：**先取后删**。
     //
     // 不管本次能不能消费都必须清掉：以前把 delete 写在「书号匹配且 session 非空」
@@ -188,6 +202,10 @@ struct AudioPlayPage {
   }
 
   aboutToDisappear(): void {
+    // 第五层①：离页恢复系统条，否则回到书架会顶到状态栏底下
+    if (this.immersiveOn) {
+      WindowImmersive.apply(getContext(this) as common.Context, false);
+    }
     this.cancelSleepTimer();
     if (this.session !== null) {
       // 只解绑，不 release —— 声音由 session 继续；带令牌避免删掉别人绑的

@@ -100,5 +100,44 @@ function eq(a, b, name) { ok(a === b, name, a + ' != ' + b); }
   ok(body.indexOf('ALOUD_BTN_SIZE') >= 0, '仍保留 44vp 点击热区');
 }
 
+/* ═══ 5. 页面用到的图标名必须已定义 ═══ */
+// 真机 12-10 报障：播放页「退15秒 / 进15秒」只有文字、图标整个不见。
+// 根因是 HIcon 的 iconPath() 对未知名返回空串 —— Path 空 commands 不绘制、
+// 也不报错，所以构建和单测都全绿，只有肉眼能发现。这里把「未定义就静默消失」
+// 变成一条硬断言：所有 HIcon({ name: 'x' }) 的 x 必须落在两张表之一。
+{
+  const defined = new Set();
+  let mm;
+  const reSym = /SYMBOL_MAP\.set\('([^']+)'/g;
+  const rePath = /ICON_PATHS\.set\('([^']+)'/g;
+  while ((mm = reSym.exec(iconSrc)) !== null) { defined.add(mm[1]); }
+  while ((mm = rePath.exec(iconSrc)) !== null) { defined.add(mm[1]); }
+  ok(defined.size > 50, '图标表已解析', 'size=' + defined.size);
+
+  const missing = [];
+  const scan = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { scan(full); continue; }
+      if (!e.name.endsWith('.ets')) { continue; }
+      const src = fs.readFileSync(full, 'utf8');
+      const re = /HIcon\(\{\s*name:\s*'([^']+)'/g;
+      let k;
+      while ((k = re.exec(src)) !== null) {
+        if (!defined.has(k[1])) { missing.push(k[1] + ' @ ' + path.relative(ROOT, full)); }
+      }
+    }
+  };
+  scan(ETS);
+  ok(missing.length === 0, '所有 HIcon name 都已在 SYMBOL_MAP / ICON_PATHS 中定义',
+    missing.join(' | '));
+
+  // 播放页两个跳转键走 HarmonyOS 原生 15 秒符号（SDK id_defined.json 核实存在）
+  ok(/SYMBOL_MAP\.set\('replay_15', \$r\('sys\.symbol\.gobackward_15'\)\)/.test(iconSrc),
+    '退15秒映射 gobackward_15');
+  ok(/SYMBOL_MAP\.set\('forward_15', \$r\('sys\.symbol\.goforward_15'\)\)/.test(iconSrc),
+    '进15秒映射 goforward_15');
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
