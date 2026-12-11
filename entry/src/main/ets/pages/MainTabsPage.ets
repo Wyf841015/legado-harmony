@@ -322,6 +322,15 @@ export struct MainTabsPage {
     }, remain > 0 ? remain : 0);
   }
 
+  /**
+   * 唤出态「点击空白收起」层的高度：屏高减去底部悬浮胶囊 + 手势条区。
+   * 底部这段不铺点击层，让点击穿透到 HdsTabs 的 bar，否则点 tab 会变成收起导航。
+   */
+  private peekClickZoneHeight(): string {
+    const reserved: number = HDS_BAR_H + (this.navInset > 0 ? this.navInset : 12) + 8;
+    return `calc(100% - ${reserved}vp)`;
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // 单套 HdsTabs 直接承载 6 个真实页面；bar 悬浮在内容之上。
@@ -411,19 +420,29 @@ export struct MainTabsPage {
       .width('100%')
       .height('100%')
 
-      // 临时唤出时的遮罩：把注意力收到导航上，点空白处收起。
+      // 临时唤出时的遮罩拆两层（2026-12-11 回归修复）：
+      // 之前遮罩 zIndex(2) 全屏带 onClick，把 HdsTabs(zIndex=1) 的悬浮胶囊也盖住了，
+      // 点底栏 tab 落到了遮罩上 → 变成「收起导航」而非切页。拆成：
+      //   ① 全屏视觉遮罩只负责变暗，hitTest=None 让点击穿透到底栏；
+      //   ② 透明点击层只覆盖内容区（底部避开悬浮胶囊 + 手势条），点空白才收起。
       if (this.navPeek && !this.showBottomNav) {
         Column()
           .width('100%')
           .height('100%')
           // 第二梯队：硬编码 0x33000000 → 主题 scrim token + 20% 透明度，暗色主题下同步跟随
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.2))
-        .onClick((): void => {
-          this.setNavPeek(false);
-        })
-        // 层级修复：HdsTabs 设了 zIndex(1)，浮层必须更高才能盖住内容并接收点击
+        .hitTestBehavior(HitTestMode.None)
         .zIndex(2)
           .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseOut }))
+
+        Column()
+          .width('100%')
+          .height(this.peekClickZoneHeight())
+          .position({ x: 0, y: 0 })
+          .onClick((): void => {
+            this.setNavPeek(false);
+          })
+          .zIndex(3)
       }
 
       // 页码指示器：只在隐藏底栏时短暂浮现（切页后由 flashDots 点亮）

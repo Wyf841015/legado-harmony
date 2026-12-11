@@ -61,6 +61,18 @@ ok(/\.shadow\(\{ radius: 12, color: Md3ColorScheme\.withAlpha\(this\.colors\.onS
 const zCount = (tabs.match(/\.zIndex\(2\)/g) || []).length;
 ok(zCount === 3, '遮罩/页码指示器/导航把手三浮层都 zIndex(2) 盖在 HdsTabs(zIndex=1) 之上');
 
+console.log('\n[1c] 唤出态底栏点击回归（遮罩拆层，2026-12-11）');
+// 之前全屏遮罩 zIndex(2) 带 onClick 盖住 HdsTabs bar，点 tab 变成收起导航。
+// 修复：视觉层仅变暗 + hitTest(None) 穿透；点击层只覆盖内容区、避开底部胶囊。
+ok(/\.hitTestBehavior\(HitTestMode\.None\)/.test(tabs),
+  '唤出态视觉遮罩 hitTest=None，点击穿透到底栏');
+ok(/peekClickZoneHeight\(\)/.test(tabs) && /calc\(100% - \$\{reserved\}vp\)/.test(tabs),
+  '新增 peekClickZoneHeight()：点击层高度 = 屏高 - 胶囊 - 手势条');
+ok(/\.zIndex\(3\)/.test(tabs),
+  '点击层 zIndex(3) 高于视觉遮罩 zIndex(2)');
+ok(/\.position\(\{ x: 0, y: 0 \}\)/.test(tabs),
+  '点击层用 position 定位到顶部，不随 Stack 底部对齐');
+
 console.log('\n[2] 第二梯队清单核查结论锁定（防照过期手册返工）');
 ok(/\.bindMenu\(this\.systemMenu/.test(menu),
   'DropDownMenu 已用系统 bindMenu，无需改');

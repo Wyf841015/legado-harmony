@@ -434,3 +434,18 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
     阴影对齐 radius 12 / onSurface 18%。全部走主题 token，深浅色/自定义配色自动跟随。
 - 守卫 `second_tier_polish` 扩到 19/0（新增底色统一、边框/阴影同款、恢复自动隐藏断言），
   `main_tabs_layout` 30/0；README 1.0.9 第八层同步改写。
+
+### 补充 3：唤出态底栏无法点击修复（用户反馈，2026-12-11 11:00）
+- 现象：点把手唤出导航栏后，点底栏 tab 不是切页，而是把导航栏收起了。
+- 根因：上一轮层级修复给全屏遮罩加了 zIndex(2) + onClick，它把 HdsTabs(zIndex=1) 的
+  悬浮胶囊也盖住，点 tab 落到遮罩上 → 触发 setNavPeek(false)。
+- 修复：遮罩拆两层——① 全屏视觉层只画 scrim，`.hitTestBehavior(HitTestMode.None)`
+  让点击穿透到底栏；② 透明点击层只覆盖内容区，`peekClickZoneHeight()` =
+  `calc(100% - (HDS_BAR_H + navInset + 8)vp)`，`position({x:0,y:0})` 贴顶，zIndex(3)，
+  onClick 收起。底部胶囊区无点击层，点击直达 HdsTabs。
+- 真机证据（截图 nav_peek / nav_tab / nav_dismiss）：点把手唤出成功（6 标签可见、
+  「发现」高亮、页面变暗）；点「书架」tab 正常切页且底栏保持；点内容区空白处收起导航、
+  未误进书封详情。
+- 守卫 `second_tier_polish` 扩到 23/0（新增 [1c] 遮罩拆层 4 条断言）；`main_tabs_layout` 30/0。
+- 教训：给浮层加 zIndex 时必须同步审查它的命中区——全屏遮罩的 onClick 会吞掉下层所有点击，
+  变暗层和点击层要拆开，且点击层底部要避开可交互控件。
