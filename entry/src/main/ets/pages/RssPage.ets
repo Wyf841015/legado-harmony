@@ -32,6 +32,8 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
 
+const SOURCE_MENU_SHEET_HEIGHT: number = 660;
+
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
@@ -286,7 +288,20 @@ export struct RssPage {
           this.deleteConfirmSheetContent()
         }
       } else if (this.menuUrl.length > 0) {
-        this.sourceMenuOverlay()
+        BottomSheet({
+          show: true,
+          title: this.menuName,
+          sheetHeight: SOURCE_MENU_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.menuUrl = '';
+            this.menuName = '';
+          },
+        }) {
+          this.sourceMenuSheetContent()
+        }
       }
     }
     .width('100%')
@@ -735,40 +750,29 @@ export struct RssPage {
   }
 
   /* ─────────── 长按菜单（置顶/编辑/登录/禁用源/删除，底部弹出对齐上游 ModalBottomSheet） ─────────── */
-
+  /* ── sourceMenuSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  sourceMenuOverlay() {
-    Column() {
-      Column() {
-        // 标题：订阅源名称
-        Text(this.menuName)
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: HMOS_GAP_CARD, bottom: 8 })
+  sourceMenuSheetContent() {
 
         this.menuItem('置顶', false, (): void => {
           this.runMenuAction('top');
-        })
+  })
         this.menuItem('编辑', false, (): void => {
           this.runMenuAction('edit');
-        })
+  })
         // 上游 rssSourceMenuGroups(hasLogin = !source.loginUrl.isNullOrBlank())：
         // 没配 loginUrl 的源不显示「登录」
         if (this.menuHasLogin) {
           this.menuItem('登录', false, (): void => {
             this.runMenuAction('login');
-          })
-        }
+  })
+   }
         this.menuItem(this.menuEnabled ? '禁用源' : '启用源', false, (): void => {
           this.runMenuAction('toggle');
-        })
+  })
         this.menuItem('删除', true, (): void => {
           this.runMenuAction('delete');
-        })
+  })
 
         // 取消
         Column() {
@@ -778,29 +782,15 @@ export struct RssPage {
             .height(HMOS_TOUCH_TARGET_MIN)
             .textAlign(TextAlign.Center)
             .width('100%')
-        }
+   }
         .width('100%')
         .height(HMOS_TOUCH_TARGET_MIN + 8)
         .justifyContent(FlexAlign.Center)
         .onClick((): void => {
           this.menuUrl = '';
           this.menuName = '';
-        })
+  })
         .hoverEffect(HoverEffect.Highlight)
-      }
-      .width('100%')
-      .padding({ bottom: 8 })
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius({ topLeft: MD3_RADIUS_LARGE, topRight: MD3_RADIUS_LARGE })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.End)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.menuUrl = '';
-      this.menuName = '';
-    })
   }
 
   @Builder

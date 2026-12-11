@@ -64,6 +64,8 @@ import {
 } from '../playback/TtsEngineStore';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
+const EDITOR_SHEET_HEIGHT: number = 620;
+
 /** 全局色板缓存键（P4 主题服务写这里） */
 const DELETE_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -727,7 +729,19 @@ export struct TtsEnginePage {
 
       // 编辑浮层
       if (this.editorVisible) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.editorTitle(),
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.closeEditor();
+          },
+        }) {
+          this.editorSheetContent()
+        }
       }
       // 删除确认浮层
       if (this.deleteVisible) {
@@ -1048,293 +1062,263 @@ export struct TtsEnginePage {
   }
 
   /* ═══════════════ 编辑浮层 ═══════════════ */
-
+  /* ── editorSheetContent（系统半模态承载）
+   * 原面板首项是自绘 Row 头部（editorTitle() + 关闭按钮），整体去掉：
+   * 标题交给 bindSheet 的 title，「关闭」由 showClose 提供；表单内容原样保留。
+   */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
+  editorSheetContent() {
+    Scroll() {
+      Column({ space: 10 }) {
+        // ① 通用字段
+        this.fieldLabel('名称')
+        this.textField(this.draftName, '给这个引擎起个名字', (value: string): void => {
+          this.draftName = value;
+        })
+
+        this.fieldLabel('引擎标识（进朗读缓存 key；新建时自动生成）')
+        Text(this.editingKey.length > 0 ? this.editingKey : '保存时自动生成')
+          .fontSize(BODY_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .height(FIELD_HEIGHT - 12)
+          .padding({ left: 12, right: 12 })
+          .backgroundColor(this.colors.surfaceVariant)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+
+        this.rowWithLabel('启用')
         Row() {
-          Text(this.editorTitle())
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onSurface)
-            .layoutWeight(1)
-          Stack() {
-            HIcon({ name: 'close', iconSize: 20, color: this.secondaryTextColor() })
-          }
-          .width(36)
-          .height(36)
-          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .accessibilityDescription('关闭')
-          .onClick((): void => {
-            this.closeEditor();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          Toggle({ type: ToggleType.Switch, isOn: this.draftEnabled })
+            .selectedColor(this.colors.primary)
+            .onChange((isOn: boolean): void => {
+              this.draftEnabled = isOn;
+            })
+          Text(this.draftEnabled ? '停用后不出现在朗读页引擎列表里' : '当前已停用')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .margin({ left: 8 })
         }
         .width('100%')
+        .height(FIELD_HEIGHT)
 
-        Scroll() {
-          Column({ space: 10 }) {
-            // ① 通用字段
-            this.fieldLabel('名称')
-            this.textField(this.draftName, '给这个引擎起个名字', (value: string): void => {
-              this.draftName = value;
+        if (this.draftKind !== TtsEngineKind.CLOUD) {
+          // ② HTTP 源字段
+          this.fieldLabel('url 模板（必须含 {{speakText}}）')
+          this.textArea(this.draftUrlTemplate,
+            'https://tts.example.com/speak?text={{speakText}}&speed={{speakSpeed}}&voice={{speakVoice}}',
+            TEXTAREA_HEIGHT, (value: string): void => {
+              this.draftUrlTemplate = value;
+            })
+          this.placeholderHints()
+
+          this.fieldLabel('请求方法')
+          this.chipRow(METHOD_LABELS, [this.draftMethodIndex], (index: number): void => {
+            this.draftMethodIndex = index;
+          })
+
+          this.fieldLabel('header（JSON 对象或多行 key: value）')
+          this.textArea(this.draftHeaderText,
+            '{"User-Agent":"Mozilla/5.0"}\n或\nAuthorization: Bearer xxx', TEXTAREA_HEIGHT,
+            (value: string): void => {
+              this.draftHeaderText = value;
             })
 
-            this.fieldLabel('引擎标识（进朗读缓存 key；新建时自动生成）')
-            Text(this.editingKey.length > 0 ? this.editingKey : '保存时自动生成')
-              .fontSize(BODY_FONT_SIZE)
-              .fontColor(this.secondaryTextColor())
-              .width('100%')
-              .height(FIELD_HEIGHT - 12)
-              .padding({ left: 12, right: 12 })
-              .backgroundColor(this.colors.surfaceVariant)
-              .borderRadius(MD3_RADIUS_MEDIUM)
+          this.fieldLabel('POST body 模板（GET 请求留空）')
+          this.textArea(this.draftBodyTemplate, '{"text":"{{speakText}}","speed":"{{speakSpeedTimes}}"}',
+            TEXTAREA_HEIGHT, (value: string): void => {
+              this.draftBodyTemplate = value;
+            })
 
-            this.rowWithLabel('启用')
-            Row() {
-              Toggle({ type: ToggleType.Switch, isOn: this.draftEnabled })
-                .selectedColor(this.colors.primary)
-                .onChange((isOn: boolean): void => {
-                  this.draftEnabled = isOn;
-                })
-              Text(this.draftEnabled ? '停用后不出现在朗读页引擎列表里' : '当前已停用')
-                .fontSize(META_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-                .margin({ left: 8 })
-            }
+          this.fieldLabel('返回类型（留空按响应推断）')
+          this.textField(this.draftContentType, 'audio/mpeg 或 application/json',
+            (value: string): void => {
+              this.draftContentType = value;
+            })
+
+          this.fieldLabel('响应格式')
+          this.chipRow(allResponseFormats().map((f: TtsResponseFormat): string => responseFormatLabel(f)),
+            [this.draftFormatIndex], (index: number): void => {
+              this.draftFormatIndex = index;
+            })
+
+          if (TtsEnginePage.formatAt(this.draftFormatIndex) === TtsResponseFormat.BASE64_JSON) {
+            this.fieldLabel('音频字段路径（JSON+base64 时用）')
+            this.textField(this.draftAudioJsonField, 'data / data.audio', (value: string): void => {
+              this.draftAudioJsonField = value;
+            })
+          }
+
+          this.rowWithLabel('源语速（0..80，5 = 原速）')
+          NumberStepper({
+            value: $draftSourceSpeed,
+            min: TTS_SOURCE_SPEED_MIN,
+            max: TTS_SOURCE_SPEED_MAX,
+            step: 1,
+            suffix: '',
+            colors: this.colors,
+            onChange: (e: StepperValueEvent): void => {
+              this.draftSourceSpeed = e.value;
+            },
+          })
             .width('100%')
+        } else {
+          // ③ 云端字段
+          this.fieldLabel('厂商（决定请求怎么拼）')
+          this.chipRow(allCloudProviders().map((p: CloudTtsProvider): string => cloudProviderLabel(p)),
+            [this.draftProviderIndex], (index: number): void => {
+              this.draftProviderIndex = index;
+            })
+
+          this.fieldLabel('baseUrl')
+          this.textField(this.draftBaseUrl, 'https://api.openai.com/v1', (value: string): void => {
+            this.draftBaseUrl = value;
+          })
+
+          this.fieldLabel('API Key（只存本机，错误提示里会被抹掉）')
+          TextInput({ text: this.draftApiKey, placeholder: 'sk-…' })
+            .type(InputType.Password)
+            .fontSize(BODY_FONT_SIZE)
             .height(FIELD_HEIGHT)
-
-            if (this.draftKind !== TtsEngineKind.CLOUD) {
-              // ② HTTP 源字段
-              this.fieldLabel('url 模板（必须含 {{speakText}}）')
-              this.textArea(this.draftUrlTemplate,
-                'https://tts.example.com/speak?text={{speakText}}&speed={{speakSpeed}}&voice={{speakVoice}}',
-                TEXTAREA_HEIGHT, (value: string): void => {
-                  this.draftUrlTemplate = value;
-                })
-              this.placeholderHints()
-
-              this.fieldLabel('请求方法')
-              this.chipRow(METHOD_LABELS, [this.draftMethodIndex], (index: number): void => {
-                this.draftMethodIndex = index;
-              })
-
-              this.fieldLabel('header（JSON 对象或多行 key: value）')
-              this.textArea(this.draftHeaderText,
-                '{"User-Agent":"Mozilla/5.0"}\n或\nAuthorization: Bearer xxx', TEXTAREA_HEIGHT,
-                (value: string): void => {
-                  this.draftHeaderText = value;
-                })
-
-              this.fieldLabel('POST body 模板（GET 请求留空）')
-              this.textArea(this.draftBodyTemplate, '{"text":"{{speakText}}","speed":"{{speakSpeedTimes}}"}',
-                TEXTAREA_HEIGHT, (value: string): void => {
-                  this.draftBodyTemplate = value;
-                })
-
-              this.fieldLabel('返回类型（留空按响应推断）')
-              this.textField(this.draftContentType, 'audio/mpeg 或 application/json',
-                (value: string): void => {
-                  this.draftContentType = value;
-                })
-
-              this.fieldLabel('响应格式')
-              this.chipRow(allResponseFormats().map((f: TtsResponseFormat): string => responseFormatLabel(f)),
-                [this.draftFormatIndex], (index: number): void => {
-                  this.draftFormatIndex = index;
-                })
-
-              if (TtsEnginePage.formatAt(this.draftFormatIndex) === TtsResponseFormat.BASE64_JSON) {
-                this.fieldLabel('音频字段路径（JSON+base64 时用）')
-                this.textField(this.draftAudioJsonField, 'data / data.audio', (value: string): void => {
-                  this.draftAudioJsonField = value;
-                })
-              }
-
-              this.rowWithLabel('源语速（0..80，5 = 原速）')
-              NumberStepper({
-                value: $draftSourceSpeed,
-                min: TTS_SOURCE_SPEED_MIN,
-                max: TTS_SOURCE_SPEED_MAX,
-                step: 1,
-                suffix: '',
-                colors: this.colors,
-                onChange: (e: StepperValueEvent): void => {
-                  this.draftSourceSpeed = e.value;
-                },
-              })
-                .width('100%')
-            } else {
-              // ③ 云端字段
-              this.fieldLabel('厂商（决定请求怎么拼）')
-              this.chipRow(allCloudProviders().map((p: CloudTtsProvider): string => cloudProviderLabel(p)),
-                [this.draftProviderIndex], (index: number): void => {
-                  this.draftProviderIndex = index;
-                })
-
-              this.fieldLabel('baseUrl')
-              this.textField(this.draftBaseUrl, 'https://api.openai.com/v1', (value: string): void => {
-                this.draftBaseUrl = value;
-              })
-
-              this.fieldLabel('API Key（只存本机，错误提示里会被抹掉）')
-              TextInput({ text: this.draftApiKey, placeholder: 'sk-…' })
-                .type(InputType.Password)
-                .fontSize(BODY_FONT_SIZE)
-                .height(FIELD_HEIGHT)
-                .backgroundColor(this.colors.surfaceVariant)
-                .fontColor(this.colors.onSurface)
-                .placeholderColor(this.secondaryTextColor())
-                .borderRadius(MD3_RADIUS_MEDIUM)
-                .padding({ left: 12, right: 12 })
-                .onChange((value: string): void => {
-                  this.draftApiKey = value;
-                })
-
-              this.fieldLabel('模型')
-              this.textField(this.draftModel, 'gpt-4o-mini-tts / tts-1',
-                (value: string): void => {
-                  this.draftModel = value;
-                })
-
-              this.fieldLabel('音频格式')
-              this.textField(this.draftAudioFormat, 'mp3 / wav / pcm', (value: string): void => {
-                this.draftAudioFormat = value;
-              })
-
-              this.fieldLabel('语言（SSML 的 xml:lang）')
-              this.textField(this.draftLanguage, 'zh-CN', (value: string): void => {
-                this.draftLanguage = value;
-              })
-            }
-
-            // ④ 两类共用：音色 + 语速范围
-            this.fieldLabel('语音列表（逗号分隔，留空用引擎默认音色）')
-            this.textArea(this.draftVoicesText, 'zh-CN-XiaoxiaoNeural, en-US-AriaNeural', 60,
-              (value: string): void => {
-                this.draftVoicesText = value;
-              })
-
-            this.rowWithLabel('语速范围下限（朗读页滑块的左端）')
-            NumberStepper({
-              value: $draftSpeedMin,
-              min: SPEED_MULTIPLIER_MIN,
-              max: SPEED_MULTIPLIER_MAX,
-              step: 0.1,
-              suffix: 'x',
-              colors: this.colors,
-              onChange: (e: StepperValueEvent): void => {
-                this.draftSpeedMin = e.value;
-              },
+            .backgroundColor(this.colors.surfaceVariant)
+            .fontColor(this.colors.onSurface)
+            .placeholderColor(this.secondaryTextColor())
+            .borderRadius(MD3_RADIUS_MEDIUM)
+            .padding({ left: 12, right: 12 })
+            .onChange((value: string): void => {
+              this.draftApiKey = value;
             })
-              .width('100%')
 
-            this.rowWithLabel('语速范围上限')
-            NumberStepper({
-              value: $draftSpeedMax,
-              min: SPEED_MULTIPLIER_MIN,
-              max: SPEED_MULTIPLIER_MAX,
-              step: 0.1,
-              suffix: 'x',
-              colors: this.colors,
-              onChange: (e: StepperValueEvent): void => {
-                this.draftSpeedMax = e.value;
-              },
+          this.fieldLabel('模型')
+          this.textField(this.draftModel, 'gpt-4o-mini-tts / tts-1',
+            (value: string): void => {
+              this.draftModel = value;
             })
-              .width('100%')
 
-            // ⑤ 校验问题 / 测试结果
-            if (this.problems.length > 0) {
-              Column() {
-                ForEach(this.problems, (problem: string, index: number) => {
-                  Text('· ' + problem)
-                    .fontSize(META_FONT_SIZE)
-                    .fontColor(this.colors.onErrorContainer)
-                    .width('100%')
-                }, (problem: string, index: number) => `problem-${index}-${problem}`)
-              }
-              .width('100%')
-              .padding(8)
-              .backgroundColor(this.colors.errorContainer)
-              .borderRadius(MD3_RADIUS_SMALL)
-            }
+          this.fieldLabel('音频格式')
+          this.textField(this.draftAudioFormat, 'mp3 / wav / pcm', (value: string): void => {
+            this.draftAudioFormat = value;
+          })
 
-            if (this.testText.length > 0) {
-              Text(this.testText)
+          this.fieldLabel('语言（SSML 的 xml:lang）')
+          this.textField(this.draftLanguage, 'zh-CN', (value: string): void => {
+            this.draftLanguage = value;
+          })
+        }
+
+        // ④ 两类共用：音色 + 语速范围
+        this.fieldLabel('语音列表（逗号分隔，留空用引擎默认音色）')
+        this.textArea(this.draftVoicesText, 'zh-CN-XiaoxiaoNeural, en-US-AriaNeural', 60,
+          (value: string): void => {
+            this.draftVoicesText = value;
+          })
+
+        this.rowWithLabel('语速范围下限（朗读页滑块的左端）')
+        NumberStepper({
+          value: $draftSpeedMin,
+          min: SPEED_MULTIPLIER_MIN,
+          max: SPEED_MULTIPLIER_MAX,
+          step: 0.1,
+          suffix: 'x',
+          colors: this.colors,
+          onChange: (e: StepperValueEvent): void => {
+            this.draftSpeedMin = e.value;
+          },
+        })
+          .width('100%')
+
+        this.rowWithLabel('语速范围上限')
+        NumberStepper({
+          value: $draftSpeedMax,
+          min: SPEED_MULTIPLIER_MIN,
+          max: SPEED_MULTIPLIER_MAX,
+          step: 0.1,
+          suffix: 'x',
+          colors: this.colors,
+          onChange: (e: StepperValueEvent): void => {
+            this.draftSpeedMax = e.value;
+          },
+        })
+          .width('100%')
+
+        // ⑤ 校验问题 / 测试结果
+        if (this.problems.length > 0) {
+          Column() {
+            ForEach(this.problems, (problem: string, index: number) => {
+              Text('· ' + problem)
                 .fontSize(META_FONT_SIZE)
-                .fontColor(this.testResultColor())
+                .fontColor(this.colors.onErrorContainer)
                 .width('100%')
-                .padding(8)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .borderRadius(MD3_RADIUS_SMALL)
-                .maxLines(5)
-            }
+            }, (problem: string, index: number) => `problem-${index}-${problem}`)
           }
           .width('100%')
-          .padding({ bottom: 8 })
+          .padding(8)
+          .backgroundColor(this.colors.errorContainer)
+          .borderRadius(MD3_RADIUS_SMALL)
         }
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Off)
 
-        // ⑥ 底部按钮：测试 / 取消 / 保存
-        Row() {
-          Text(this.testBusy ? '测试中…' : '测试')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.testBusy ? this.disabledColor(this.colors.primary) : this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick((): void => {
-              this.onTest();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.secondaryTextColor())
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.surfaceVariant)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 8 })
-            .onClick((): void => {
-              this.closeEditor();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-
-          Text('保存')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onPrimary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.primary)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 8 })
-            .onClick((): void => {
-              this.onSave();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+        if (this.testText.length > 0) {
+          Text(this.testText)
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.testResultColor())
+            .width('100%')
+            .padding(8)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .borderRadius(MD3_RADIUS_SMALL)
+            .maxLines(5)
         }
-        .width('100%')
-        .margin({ top: 8 })
       }
-      .width('92%')
-      .height('86%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 3, color: this.scrimColor() })
+      .width('100%')
+      .padding({ bottom: 8 })
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
+    .layoutWeight(1)
+    .scrollBar(BarState.Off)
+
+    // ⑥ 底部按钮：测试 / 取消 / 保存
+    Row() {
+      Text(this.testBusy ? '测试中…' : '测试')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.testBusy ? this.disabledColor(this.colors.primary) : this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.pressedColor(this.colors.primary))
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .onClick((): void => {
+          this.onTest();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+
+      Text('取消')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.surfaceVariant)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .margin({ left: 8 })
+        .onClick((): void => {
+          this.closeEditor();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+
+      Text('保存')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onPrimary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.primary)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .margin({ left: 8 })
+        .onClick((): void => {
+          this.onSave();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+    }
+    .width('100%')
+    .margin({ top: 8 })
   }
 
   /* ── 编辑浮层的小部件 ── */
