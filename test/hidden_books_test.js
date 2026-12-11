@@ -146,7 +146,8 @@ console.log('\n== 4. 书架页有可逆入口（UI 源码级断言）==');
   const page = fs.readFileSync(path.join(ETS, 'pages/BookshelfPage.ets'), 'utf8');
   ok('菜单里有「显示隐藏的书」', page.indexOf('显示隐藏的书') >= 0);
   ok('有 openHiddenBooks()', /private openHiddenBooks\(\)/.test(page));
-  ok('有 hiddenBooksOverlay 弹窗', /hiddenBooksOverlay\(\)/.test(page));
+  // 2026-12-11：迁到系统半模态后方法名改为 hiddenBooksSheetContent（内容不变）
+  ok('有 hiddenBooksSheetContent 面板', /hiddenBooksSheetContent\(\)/.test(page));
   ok('隐藏后的 Toast 指向真实入口',
     page.indexOf('书架菜单「显示隐藏的书」') >= 0,
     '仍指向不存在的「书架管理」');

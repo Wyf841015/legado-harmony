@@ -333,9 +333,12 @@ console.log('\n[5] BookshelfPage 源码接线');
   ok(/private openGroupPickerFor\(bookUrl: string, name: string\): void/.test(pageSrc),
     'openGroupPickerFor 存在');
   ok(/this\.vm\.bookGroupMask\(bookUrl\)/.test(pageSrc), '打开浮层时从库里读当前掩码');
-  ok(/if \(this\.showGroupPicker\) \{\s*this\.groupPickerOverlay\(\)/.test(pageSrc),
-    '浮层已挂到页面上');
-  ok(/@Builder\s+groupPickerOverlay\(\)/.test(pageSrc), 'groupPickerOverlay 已定义');
+  // 2026-12-11：分组选择浮层从「页面内自绘」迁到系统半模态 ui/BottomSheet（bindSheet）。
+  // 判据改指新结构，原语义一条不丢：面板能弹出来 + 内容方法存在 + 已接入面板。
+  ok(/if \(this\.showGroupPicker\) \{\s*BottomSheet\(\{/.test(pageSrc),
+    '浮层已挂到系统半模态');
+  ok(/@Builder\s+groupPickerSheetContent\(\)/.test(pageSrc), 'groupPickerSheetContent 已定义');
+  ok(/this\.groupPickerSheetContent\(\)/.test(pageSrc), '内容已接入面板');
   ok(/ForEach\(this\.customGroups\(\)/.test(pageSrc), '列出的是自定义分组（内置分组没有位值）');
   ok(/this\.togglePickerGroup\(group\)/.test(pageSrc), '点击一行走 togglePickerGroup');
 

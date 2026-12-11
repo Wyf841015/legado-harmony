@@ -48,7 +48,8 @@ function main() {
   console.log('\n[1] 首页恢复完成显示明细');
   {
     contains(home, '@State private resultDetail: string = ', '有 resultDetail 状态');
-    contains(home, 'this.resultDetailOverlay()', '明细弹窗被挂载');
+    // 2026-12-11：迁到系统半模态后方法名改为 xxxSheetContent（内容与挂载链顺序不变）
+    contains(home, 'this.resultDetailSheetContent()', '明细弹窗被挂载');
     const i = home.indexOf('private doRestore(): void {');
     ok(i > 0, '找到 doRestore');
     const body = home.slice(i, i + 1200);
@@ -61,8 +62,8 @@ function main() {
     ok(elseIdx > 0 && toastIdx > elseIdx, 'toast 只在没有明细时兜底（在 else 分支内）',
       `else=${elseIdx} toast=${toastIdx}`);
     // 覆盖层链：明细优先于错误详情
-    const rIdx = home.indexOf('this.resultDetailOverlay()');
-    const eIdx = home.indexOf('this.errorDetailOverlay()');
+    const rIdx = home.indexOf('this.resultDetailSheetContent()');
+    const eIdx = home.indexOf('this.errorDetailSheetContent()');
     ok(rIdx > 0 && eIdx > 0 && rIdx < eIdx, '明细弹窗排在错误弹窗之前', `result=${rIdx} error=${eIdx}`);
   }
 
