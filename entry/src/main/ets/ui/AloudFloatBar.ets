@@ -38,6 +38,9 @@ import { ReadAloudSession } from '../playback/ReadAloudWiring';
 import { curves } from '@kit.ArkUI';
 import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { MaterialPrefs } from '../theme/MaterialPrefs';
+import { blurStyleFor } from '../theme/MaterialBlur';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
@@ -129,11 +132,26 @@ export struct AloudFloatBar {
     return ((a << 24) | (color & 0xFFFFFF)) >>> 0;
   }
 
+  /**
+   * 底色亮度 < 0.3 视为深色主题。
+   * Md3ColorScheme 不带 isDark 标志（只有 ReaderTheme 有），按实际底色自算是唯一可靠口径。
+   */
+  private isDarkScheme(): boolean {
+    const c: number = this.colors.surfaceContainerHigh;
+    const r: number = (c >> 16) & 0xFF;
+    const g: number = (c >> 8) & 0xFF;
+    const b: number = c & 0xFF;
+    return (r + g + b) / 3 / 255 < 0.3;
+  }
+
   private barBackground(): number {
     // 与底部导航浮层（页码指示器/导航把手）同一套底色 token，主题自动跟随。
-    // 导航是实色 surfaceContainerHigh；浮动栏覆盖在正文上，保留一点通透感
-    // （0.88），再叠 COMPONENT_ULTRA_THICK 模糊，兼顾「同一套语言」与不挡正文。
-    return this.withAlpha(this.colors.surfaceContainerHigh, 0.88);
+    //
+    // 底色**必须半透明**：先前用 0.88 近乎不透明，把背后的模糊整个盖住，
+    // 真机上看到的就是一块实色贴纸（用户反馈「没有半透明、没有玻璃态」）。
+    // 浅色取 0.72（技能给的 0.70~0.75 区间），深色取 0.82 —— 深色压太低时
+    // 模糊层容易糊出浅底，正文压不住。
+    return this.withAlpha(this.colors.surfaceContainerHigh, this.isDarkScheme() ? 0.82 : 0.72);
   }
 
   aboutToAppear(): void {
@@ -424,7 +442,14 @@ export struct AloudFloatBar {
     .height(CAPSULE_H)
     .borderRadius(CAPSULE_H / 2)
     .backgroundColor(this.barBackground())
-    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
+    // 走项目统一的材质映射（与 ui/BottomNav 同一套）：
+    //   - 档位由主题页「界面材质 → 强度」决定，用户关掉材质时 blurStyleFor 返回 NONE
+    //   - 必须带 colorMode：不跟随应用主题时，系统浅色 + 应用深色会糊出浅底、正文压不住
+    // 位置在自绘浮层里，systemMaterial 是 out of scope 的，只有 backgroundBlurStyle 生效。
+    .backgroundBlurStyle(blurStyleFor(GlassScene.TTS_PLAYER_BAR, MaterialPrefs.current()), {
+      colorMode: this.isDarkScheme() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      scale: 1.0
+    })
     // 与底部导航浮层同款描边+阴影（onSurface token，深浅主题自动跟随）
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
     .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.18), offsetX: 0, offsetY: 3 })
