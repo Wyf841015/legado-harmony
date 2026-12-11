@@ -228,9 +228,12 @@ export class ImmersiveMaterialConfig {
     list.push(popup);
 
     // 朗读播放条：常规，交互高光
+    // 朗读播放条：面积大、压在正文上，需要厚模糊才「底淡也不糊字」。
+    // 原先给 THIN 是配不上 20% 白底的 —— 底淡 + 薄模糊 = 背后文字直接透上来干扰阅读。
+    // 派音（lxmusic-harmony）同类的迷你播放条用到的就是最厚档，这里对齐。
     const ttsBar: MaterialSceneConfig = new MaterialSceneConfig(
       GlassScene.TTS_PLAYER_BAR, 'tts_player_bar', '朗读播放条',
-      MaterialTone.THIN, 0x33FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
+      MaterialTone.ULTRA_THICK, 0x33FFFFFF, true, MaterialFallbackRole.SURFACE_CONTAINER_HIGH);
     ttsBar.darkTintColor = 0x5912110F;
     ttsBar.interactive = true;
     list.push(ttsBar);

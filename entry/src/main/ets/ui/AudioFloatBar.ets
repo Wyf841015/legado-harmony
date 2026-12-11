@@ -37,7 +37,7 @@ import { AudioSessionHolder, AudioSession } from '../playback/AudioSession';
 import { curves, display } from '@kit.ArkUI';
 import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-import { GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { GlassScene, ImmersiveMaterialConfig } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 
@@ -153,18 +153,29 @@ export struct AudioFloatBar {
   }
 
   private barBackground(): number {
-    // 与底部导航浮层同一套底色 token，主题自动跟随。
+    // 玻璃底色**取场景配置里的 tint，不要自己算主题色透明度**。
     //
-    // 底色透明度**由玻璃是否真的会出现**决定（MaterialBlur 里的约定）：
-    //   - 玻璃开着：0.72（浅）/ 0.82（深），让背后的模糊透出来
-    //   - 玻璃关掉 / 设备不支持 / 低算力被策略关：补成实色，
-    //     否则就是一份「半透明脏底」—— 既没有模糊，又让正文糊着看不清
-    // 先前写死 0.88 是把这两种情况折中了：开着玻璃时太实（看起来像贴纸），
-    // 关掉时又偏透，两头都不对。
+    // 依据（对标 lxmusic-harmony / 派音的悬浮控件配方）：
+    //   悬浮条要的是「底子极淡 + 背后内容透出来」，派音那颗圆钮就 10% 白底、
+    //   1vp 亮边、**不画阴影** —— 原话是「加阴影、加高光边、把底调厚，
+    //   反而会变成一块实心白牌子」。
+    //   本组件之前用 surfaceContainerHigh 的 0.88 / 0.72，那是「卡片/弹层」那一档的
+    //   厚度，压在一条悬浮条上必然是一块实心白牌（真机两轮反馈「没有半透明、没有玻璃态」）。
+    //
+    // TTS_PLAYER_BAR 场景本来就配好了 tint：浅色 0x33FFFFFF（20% 白）、
+    // 深色 0x5912110F。这里直接取它，与主题页材质档位设置自动联动。
+    // 玻璃不可用（用户关掉 / 设备不支持 / 低算力被策略关）时补实色 ——
+    // 否则只剩一层「半透明脏底」，比纯色更难看（MaterialBlur 的调用约定）。
     if (!glassOn(GlassScene.TTS_PLAYER_BAR, MaterialPrefs.current())) {
       return this.withAlpha(this.colors.surfaceContainerHigh, 1.0);
     }
-    return this.withAlpha(this.colors.surfaceContainerHigh, this.isDarkScheme() ? 0.82 : 0.72);
+    return ImmersiveMaterialConfig.tintFor(GlassScene.TTS_PLAYER_BAR,
+      this.isDarkScheme(), MaterialPrefs.current());
+  }
+
+  /** 玻璃亮边：浅色纯白、深色 40% 白（派音 c_glass_edge 同一口径） */
+  private barEdgeColor(): number {
+    return this.isDarkScheme() ? 0x66FFFFFF : 0xFFFFFFFF;
   }
 
   aboutToAppear(): void {
@@ -503,9 +514,12 @@ export struct AudioFloatBar {
       colorMode: this.isDarkScheme() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
       scale: 1.0
     })
-    // 与底部导航浮层同款描边+阴影（onSurface token，深浅主题自动跟随）
-    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
-    .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.18), offsetX: 0, offsetY: 3 })
+    // 亮边：玻璃「有厚度」靠的就是这条亮边 —— 浅色纯白、深色 40% 白。
+    // 原先 10% 的 onSurface 灰边在浅色正文上等于没画。
+    .border({ width: 1, color: this.barEdgeColor() })
+    // 派音悬浮控件不画阴影（加了就成了「浮起来的一块白牌」）。这里只留极轻一层，
+    // 保证在浅色正文上仍有浮起层次，但不足以压成实色。
+    .shadow({ radius: 8, color: 0x0F000000, offsetX: 0, offsetY: 2 })
     // 页面内拖动：父容器不动，offsetX/offsetY 是稳定的累计位移
     .offset({ x: this.dragDx, y: this.dragDy })
     .gesture(
