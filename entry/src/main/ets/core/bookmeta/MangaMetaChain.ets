@@ -21,18 +21,22 @@ import { fetchDangdangMeta } from './DangdangBookMeta';
  * 按书名查漫画元数据。
  *
  * @param title     书名
+ * @param author    作者（严格模式必填，用于双字段校验）
+ * @param strict    严格模式：书名+作者都匹配才采用，不模糊兜底
  * @param coverOnly 只要封面（搜索页补封面用）：Bangumi 一次搜索请求就够，
  *                  不再追发两次详情请求；当当仍作为封面兜底。
+ *                  注意严格模式 + coverOnly 时 Bangumi 拿不到作者，会返回 null。
  * @returns 两级都失败时返回 null（调用方应退回豆瓣）
  */
-export async function fetchMangaMeta(title: string, coverOnly: boolean = false): Promise<BookMeta | null> {
+export async function fetchMangaMeta(title: string, coverOnly: boolean = false,
+  author: string = '', strict: boolean = false): Promise<BookMeta | null> {
   const q: string = title.trim();
   if (q.length === 0) {
     return null;
   }
   let meta: BookMeta | null = null;
   try {
-    meta = await fetchBangumiMeta(q, coverOnly);
+    meta = await fetchBangumiMeta(q, coverOnly, author, strict);
   } catch (e) {
     meta = null;
   }
@@ -43,7 +47,7 @@ export async function fetchMangaMeta(title: string, coverOnly: boolean = false):
   if (needDangdang) {
     let dd: BookMeta | null = null;
     try {
-      dd = await fetchDangdangMeta(q);
+      dd = await fetchDangdangMeta(q, author, strict);
     } catch (e) {
       dd = null;
     }

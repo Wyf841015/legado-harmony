@@ -9,6 +9,7 @@
 
 import { HttpClient, StrResponse } from '../../net/HttpClient';
 import { BookMeta } from './DoubanBookMeta';
+import { strictHitMatches } from './BookMetaMatcher';
 
 const USER_AGENT: string = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ' +
   'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
@@ -106,12 +107,27 @@ export function parseDangdangMeta(html: string, query: string): BookMeta[] {
   return out;
 }
 
-/** 选与书名最贴近的一条（纯函数） */
-export function pickBestDangdang(list: BookMeta[], query: string): BookMeta | null {
+/**
+ * 选与书名最贴近的一条（纯函数）。
+ *
+ * strict=false（默认，模糊）：标题全等 → 标题互相包含 → 有封面有定价 → 第一条。
+ * strict=true（严格）：标题归一化全等 + 作者归一化全等，任一不符返回 null，不降级。
+ * 定价属于事实字段，严格模式下绝不能用模糊命中把别本书的价格算进来。
+ */
+export function pickBestDangdang(list: BookMeta[], query: string,
+  author: string = '', strict: boolean = false): BookMeta | null {
   if (list.length === 0) {
     return null;
   }
   const q: string = query.trim();
+  if (strict) {
+    for (let i = 0; i < list.length; i++) {
+      if (strictHitMatches(list[i].title, list[i].author, q, author)) {
+        return list[i];
+      }
+    }
+    return null;
+  }
   for (let i = 0; i < list.length; i++) {
     if (list[i].title === q) {
       return list[i];
@@ -131,7 +147,8 @@ export function pickBestDangdang(list: BookMeta[], query: string): BookMeta | nu
 }
 
 /** 按书名查当当图书元数据；网络/解析失败静默返回 null */
-export async function fetchDangdangMeta(title: string): Promise<BookMeta | null> {
+export async function fetchDangdangMeta(title: string, author: string = '',
+  strict: boolean = false): Promise<BookMeta | null> {
   const q: string = title.trim();
   if (q.length === 0) {
     return null;
@@ -143,7 +160,7 @@ export async function fetchDangdangMeta(title: string): Promise<BookMeta | null>
     if (!resp.ok || resp.body.length === 0) {
       return null;
     }
-    return pickBestDangdang(parseDangdangMeta(resp.body, q), q);
+    return pickBestDangdang(parseDangdangMeta(resp.body, q), q, author, strict);
   } catch (e) {
     return null;
   }

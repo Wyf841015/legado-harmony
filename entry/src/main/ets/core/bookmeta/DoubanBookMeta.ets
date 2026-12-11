@@ -10,6 +10,7 @@
  */
 
 import { HttpClient, StrResponse } from '../../net/HttpClient';
+import { strictHitMatches } from './BookMetaMatcher';
 
 /** 豆瓣图书元数据 */
 export interface BookMeta {
@@ -158,12 +159,32 @@ export function parseDoubanMeta(html: string, query: string): BookMeta[] {
 }
 
 /**
- * 选最佳匹配：优先标题完全等于 query，其次标题以 query 开头，最后第一个有封面的。
+ * 选最佳匹配。两种模式由调用方（读「严格匹配书名和作者」开关）显式指定：
+ *
+ * · strict=false（默认，模糊）：原逻辑 —— 标题全等 → 标题前缀 → 第一个有封面的。
+ *   仅用于封面补全这类「缺了就空着、不会有价格串台」的场景，且开关默认开。
+ * · strict=true（严格）：标题归一化全等 **且** 作者归一化全等才返回；
+ *   作者缺失或任一字段不符一律 null，绝不退回模糊结果。价格/评分/出版社等
+ *   事实字段在严格模式下只认双字段都命中的那一条，避免同名书串数据。
+ *
+ * @param author 期望作者（用户书里的作者）；严格模式下必填，为空则不接受任何候选。
+ * @param strict 是否严格模式。
  */
-export function pickBest(list: BookMeta[], query: string): BookMeta | null {
+export function pickBest(list: BookMeta[], query: string,
+  author: string = '', strict: boolean = false): BookMeta | null {
   if (list.length === 0) {
     return null;
   }
+  if (strict) {
+    for (let i = 0; i < list.length; i++) {
+      if (strictHitMatches(list[i].title, list[i].author, query, author)) {
+        return list[i];
+      }
+    }
+    // 严格模式：宁缺勿滥，没有任何双字段命中就返回 null，不降级模糊结果
+    return null;
+  }
+  // 模糊模式（默认）：保留历史兜底链
   for (let i = 0; i < list.length; i++) {
     if (list[i].title === query && list[i].cover.length > 0) {
       return list[i];
@@ -232,7 +253,8 @@ export function doubanDetailUrl(id: string): string {
 }
 
 /** 按书名查豆瓣元数据（网络 + 解析） */
-export async function fetchBookMeta(title: string): Promise<BookMeta | null> {
+export async function fetchBookMeta(title: string, author: string = '',
+  strict: boolean = false): Promise<BookMeta | null> {
   if (title.length === 0) {
     return null;
   }
@@ -241,7 +263,7 @@ export async function fetchBookMeta(title: string): Promise<BookMeta | null> {
     if (!resp.ok || resp.body.length === 0) {
       return null;
     }
-    return pickBest(parseDoubanMeta(resp.body, title), title);
+    return pickBest(parseDoubanMeta(resp.body, title), title, author, strict);
   } catch (e) {
     return null;
   }
@@ -274,8 +296,9 @@ export async function coverWithDouban(title: string, localCover: string): Promis
  * 第一跳拿书名/作者/评分/封面/详情页 URL；第二跳进详情页补出版社/ISBN 等。
  * 第二跳失败不影响第一跳结果（扩展字段留空，页面显示「无」）。
  */
-export async function fetchBookMetaFull(title: string): Promise<BookMeta | null> {
-  const base: BookMeta | null = await fetchBookMeta(title);
+export async function fetchBookMetaFull(title: string, author: string = '',
+  strict: boolean = false): Promise<BookMeta | null> {
+  const base: BookMeta | null = await fetchBookMeta(title, author, strict);
   if (base === null || base.url.length === 0) {
     return base;
   }

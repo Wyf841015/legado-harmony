@@ -510,3 +510,49 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
   `position x:'calc(100% - 4vp)'` 角标跑到屏幕左边缘——两者都不可靠。
   正解：`position x:'100%'` + `translate x:'-100%'`（贴右边缘）+ `offset x:-4`（固定内缩）。
   真机 shots/badge_offset 确认 1206 等全部完整、在封面内、不贴边。
+
+---
+
+## §18 元数据严格匹配开关（2026-12-11 11:24–11:40）
+
+### 需求
+用户：书籍价格 / 豆瓣等资料必须严格匹配书名和作者，不能模糊搜索给错误信息；
+随后补充：**做成开关**（设置 → 更多 → 封面），根据开关决定匹配模式，**默认模糊**。
+
+### 实现决策
+- 双路径而非一刀切：模糊（默认，保持历史行为）+ 严格（开关开）。
+- core/bookmeta 保持纯函数（不依赖设置层，便于 Node 单测）：strict/author 作为参数由调用方传入；
+  调用方（详情页 / 搜索页 / 首页统计）读 `SettingsBridge.bool(KEY_COVER_STRICT_MATCH, false)`。
+- 严格判据：`BookMetaMatcher`（新）——书名 + 作者归一化全等；作者为空一律判否；
+  剥「著/译/主编/(日)」等噪声兼容常见写法；不做包含/前缀/交集。
+- 三来源改造：
+  - 图书搜索 `pickBest(list, q, author, strict)`：严格走双字段全等，无命中 `null`。
+  - 电商定价 `pickBestDangdang`：同上，避免拿别家定价串价。
+  - 漫画条目 `pickBestBangumi(..., strict)`：标题严格；搜索无作者，详情阶段用
+    `bangumiAuthorMatches(detail, legacy, author)` 做作者二次校验，取不到作者就放弃。
+- 价格聚合器 `DoubanPriceAggregator`：构造增 `strict` + `authorByTitle`；
+  `keyOfBook()` 在严格模式生成「书名 + 分隔符 + 作者」编码键 → 同名不同作者各算一本；
+  `decodeKey()` 供 fetcher 拆出书名；`computeFromCache/fetchMissing` 签名不变（老测试零改动）。
+- 新增 DAO `ReadRecordDao.observeReadBookAuthors()`：书名→作者（按最近阅读优先），
+  严格模式下供首页统计构造 authorByTitle。
+
+### 改动文件
+- 新：`core/bookmeta/BookMetaMatcher.ets`、`test/bookmeta_strict_match_test.js`
+- 改：`DoubanBookMeta.ets` / `DangdangBookMeta.ets` / `BangumiBookMeta.ets` /
+  `MangaMetaChain.ets`（fetch 增 author/strict 参数并透传）
+- 改：`DoubanPriceAggregator.ets`（严格键 + 解码 + fetcher 传双字段）
+- 改：`ReadRecordDao.ets`（observeReadBookAuthors）
+- 改：`viewmodel/BookInfoViewModel.ets` / `viewmodel/HomeViewModel.ets`（读开关传参）
+- 改：`pages/SearchPage.ets`（补封面按开关校验作者）
+- 改：`utils/SettingsBridge.ets`（KEY_COVER_STRICT_MATCH）、`settings/SettingsPageDefs.ets`（开关项）
+
+### 验证
+- 新守卫 `bookmeta_strict_match` 38/38；既有五测试
+  douban 19/0、dangdang 16/0、bangumi 32/0、manga_chain 34/0、douban_price_sum 69/0 全绿。
+- 构建：清缓存后 `BUILD SUCCESSFUL`（1min1s，CompileArkTS 53s，无错误）。
+- 真机：装机验证待设备恢复（本轮 `hdc list targets` 返回 `[Empty]`，USB 断连未连上）。
+
+### 教训
+- 缓存键只含书名时，「严格匹配」会在缓存层被击穿：同名不同作者读到同一条 → 串价。
+  必须让匹配维度同时成为缓存维度，否则严格逻辑在 fetch 层生效、缓存层却失效。
+- 纯函数层不读全局设置：把开关值当参数注入，既能 Node 单测双路径，又避免依赖环。

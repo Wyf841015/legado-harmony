@@ -374,6 +374,36 @@ export class ReadRecordDao {
   }
 
   /**
+   * 已读书的「书名 → 作者」映射（与 observeAllReadBookNames 同一套去重口径）。
+   *
+   * 用途：首页价格统计的「严格匹配」模式下，按书名+作者双字段定位缓存与查书，
+   * 避免同名不同作者的书串价格。同一书名多作者时取最近读过那本的作者。
+   */
+  async observeReadBookAuthors(): Promise<Map<string, string>> {
+    const sql: string = 'SELECT bookName, bookAuthor FROM ' + READ_RECORD_TABLE +
+      ' GROUP BY bookName, bookAuthor ORDER BY MAX(lastRead) DESC';
+    const out: Map<string, string> = new Map<string, string>();
+    await this.selectList(sql, this.emptyArgs(),
+      (rs: relationalStore.ResultSet, idx: Map<string, number>): string => {
+        const nameIdx: number | undefined = idx.get('bookName');
+        const authorIdx: number | undefined = idx.get('bookAuthor');
+        if (nameIdx === undefined || rs.isColumnNull(nameIdx)) {
+          return '';
+        }
+        const name: string = rs.getString(nameIdx).trim();
+        if (name.length === 0 || out.has(name)) {
+          return name;
+        }
+        const author: string = (authorIdx === undefined || rs.isColumnNull(authorIdx))
+          ? '' : rs.getString(authorIdx).trim();
+        // 作者为空时保留占位，后续同名有作者的行也不覆盖（ORDER BY 已按最近优先）
+        out.set(name, author);
+        return name;
+      });
+    return out;
+  }
+
+  /**
    * 已读书籍的「书名 → 类型位」映射（与 observeAllReadBookNames 同一套去重口径）。
    *
    * 用途：首页价格统计要区分漫画与文字书——漫画在豆瓣常查不到，

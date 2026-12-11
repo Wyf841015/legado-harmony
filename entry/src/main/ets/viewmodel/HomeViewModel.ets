@@ -25,6 +25,7 @@ import { BOOK_TYPE_IMAGE } from '../core/Book';
 import {
   AppPrefs, PREF_READING_GOAL, PREF_LAST_BACKUP_AT, DEFAULT_READING_GOAL_MINUTES
 } from '../utils/AppPrefs';
+import { SettingsBridge, KEY_COVER_STRICT_MATCH } from '../utils/SettingsBridge';
 
 /** 最近阅读卡片展示条数（上游 HomeDashboard 同量级） */
 const RECENT_LIMIT: number = 5;
@@ -161,21 +162,31 @@ export class HomeViewModel {
         return;
       }
       const cache: Map<string, DoubanMetaCacheRow> = await this.metaCacheDao.all();
+      // 「严格匹配书名和作者」开关：开=双字段严格校验，关（默认）=模糊
+      const strict: boolean = SettingsBridge.bool(KEY_COVER_STRICT_MATCH, false);
       // 漫画在豆瓣常查不到条目，定价要从 Bangumi/当当取（与详情页同一条链）；
       // 文字书仍走豆瓣。类型位从 books 表回查，读记录里没有类型。
       const types: Map<string, number> = await this.requireDao().observeAllReadBookTypes();
+      // 严格模式需要作者字段定位书名+作者的缓存键；模糊模式留空即可
+      const authors: Map<string, string> = strict
+        ? await this.requireDao().observeReadBookAuthors()
+        : new Map<string, string>();
       const agg: DoubanPriceAggregator = new DoubanPriceAggregator(
-        cache, (title: string): Promise<BookMeta | null> => {
+        cache, (key: string, author?: string, isStrict?: boolean): Promise<BookMeta | null> => {
+          // key 在严格模式下是「书名+作者」编码串，拆出书名再查类型/取数据
+          const q = DoubanPriceAggregator.decodeKey(key);
+          const title: string = q.title;
+          const a: string = isStrict ? (author ?? q.author) : '';
           const type: number = types.get(DoubanPriceAggregator.keyOf(title)) ?? 0;
           if ((type & BOOK_TYPE_IMAGE) > 0) {
-            return fetchMangaMeta(title);
+            return fetchMangaMeta(title, false, a, isStrict === true);
           }
-          return fetchBookMetaFull(title);
+          return fetchBookMetaFull(title, a, isStrict === true);
         },
         (row: DoubanMetaCacheRow): void => {
           this.metaCacheDao?.put(row).catch((): void => {
           });
-        });
+        }, 2, Date.now(), strict, authors);
       this.priceSum = agg.computeFromCache(titles);
       this.notifyPrice();
       if (this.priceSum.pending === 0) {

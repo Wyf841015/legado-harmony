@@ -96,6 +96,8 @@ export const KEY_STRIP_REFERER: string = 'setting.private.stripReferer';
 export const KEY_BUBBLE_PACKAGE: string = 'setting.bubble.package';
 export const KEY_BUBBLE_FORCE_SOFTWARE: string = 'setting.bubble.forceSoftware';
 export const KEY_COVER_AUTO_FILL_DOUBAN: string = 'setting.cover.autoFillDouban';
+/** 元数据严格匹配开关：true=书名+作者双字段严格校验，false（默认）=模糊匹配 */
+export const KEY_COVER_STRICT_MATCH: string = 'setting.cover.strictMatch';
 export const KEY_COVER_CACHE_REMOTE: string = 'setting.cover.cacheRemote';
 export const KEY_COVER_QUALITY: string = 'setting.cover.quality';
 export const KEY_DOWNLOAD_THREADS: string = 'setting.download.threadCount';

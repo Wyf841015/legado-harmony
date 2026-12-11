@@ -14,6 +14,7 @@
 
 import { HttpClient, StrResponse } from '../../net/HttpClient';
 import { BookMeta } from './DoubanBookMeta';
+import { titleMatches, authorMatches } from './BookMetaMatcher';
 
 /** Bangumi 搜索候选 */
 export interface BangumiHit {
@@ -74,12 +75,28 @@ export function parseBangumiSearch(jsonText: string, query: string): BangumiHit[
   return out;
 }
 
-/** 从候选里挑与书名最贴近的一条（纯函数） */
-export function pickBestBangumi(hits: BangumiHit[], query: string): BangumiHit | null {
+/**
+ * 从候选里挑与书名最贴近的一条（纯函数）。
+ *
+ * strict=false（默认，模糊）：标题全等 → 标题互相包含 → 有封面 → 第一条。
+ * strict=true（严格）：只认标题归一化全等的候选，无命中返回 null，不取模糊结果。
+ * 注意 Bangumi 搜索结果本身没有作者字段，作者要在详情 infobox 里校验
+ * （见 fetchBangumiMeta 里的 strict 二次校验），这里只做标题层筛选。
+ */
+export function pickBestBangumi(hits: BangumiHit[], query: string,
+  strict: boolean = false): BangumiHit | null {
   if (hits.length === 0) {
     return null;
   }
   const q: string = query.trim();
+  if (strict) {
+    for (let i = 0; i < hits.length; i++) {
+      if (titleMatches(hits[i].title, q)) {
+        return hits[i];
+      }
+    }
+    return null;
+  }
   for (let i = 0; i < hits.length; i++) {
     if (hits[i].title === q) {
       return hits[i];
@@ -117,6 +134,24 @@ export function bangumiInfobox(infobox: ESObject, keys: string[]): string {
     }
   }
   return '';
+}
+
+/**
+ * 严格模式下的作者二次校验：从详情 infobox 提取作者，与期望作者归一化比对。
+ * 作者取不到（infobox 无作者字段）或不符 → 返回 false，调用方据此放弃这条结果。
+ */
+export function bangumiAuthorMatches(detail: ESObject, legacyDetail: ESObject,
+  expectedAuthor: string): boolean {
+  if (expectedAuthor === null || expectedAuthor === undefined || expectedAuthor.trim().length === 0) {
+    return false;
+  }
+  const v0Info: ESObject = detail === null || detail === undefined
+    ? null : (detail as ESObject)['infobox'] as ESObject;
+  const lgInfo: ESObject = legacyDetail === null || legacyDetail === undefined
+    ? null : (legacyDetail as ESObject)['infobox'] as ESObject;
+  const a: string = bangumiInfobox(v0Info, ['作者', '原作', '作画', '脚本']);
+  const b: string = bangumiInfobox(lgInfo, ['作者', '原作', '作画', '脚本']);
+  return authorMatches(a, expectedAuthor) || authorMatches(b, expectedAuthor);
 }
 
 /**
@@ -175,7 +210,8 @@ export function mergeBangumiMeta(hit: BangumiHit, v0Detail: ESObject,
 }
 
 /** 按书名查 Bangumi 漫画元数据（搜索 + 两次详情，任何一步失败都安全降级） */
-export async function fetchBangumiMeta(title: string, coverOnly: boolean = false): Promise<BookMeta | null> {
+export async function fetchBangumiMeta(title: string, coverOnly: boolean = false,
+  author: string = '', strict: boolean = false): Promise<BookMeta | null> {
   const q: string = title.trim();
   if (q.length === 0) {
     return null;
@@ -188,12 +224,17 @@ export async function fetchBangumiMeta(title: string, coverOnly: boolean = false
     if (!resp.ok || resp.body.length === 0) {
       return null;
     }
-    const hit: BangumiHit | null = pickBestBangumi(parseBangumiSearch(resp.body, q), q);
+    const hit: BangumiHit | null = pickBestBangumi(parseBangumiSearch(resp.body, q), q, strict);
     if (hit === null) {
       return null;
     }
-    // 搜索结果只补封面，一次请求就够，别为 10 本书发 30 个请求
+    // 搜索结果只补封面，一次请求就够，别为 10 本书发 30 个请求。
+    // 严格模式 + coverOnly 拿不到作者（作者只在详情里）→ 无法校验，直接放弃，
+    // 宁可不补封面也不给不确定的资料。
     if (coverOnly) {
+      if (strict) {
+        return null;
+      }
       return mergeBangumiMeta(hit, null, null, q);
     }
 
@@ -216,6 +257,12 @@ export async function fetchBangumiMeta(title: string, coverOnly: boolean = false
       }
     } catch (e) {
       // 旧接口失败：评分留 0，不影响封面和书名
+    }
+
+    // 严格模式：标题已匹配，这里再用详情里的作者做二次校验；
+    // 作者不符或取不到 → 返回 null，不给同名漫画串数据。
+    if (strict && !bangumiAuthorMatches(detail, legacy, author)) {
+      return null;
     }
 
     return mergeBangumiMeta(hit, detail, legacy, q);

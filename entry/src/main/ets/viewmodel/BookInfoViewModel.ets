@@ -81,7 +81,7 @@ import { StringUtils } from '../utils/StringUtils';
 import { FileUtils } from '../utils/FileUtils';
 import { ChapterMatch } from '../utils/ChapterMatch';
 import { ChapterCache } from '../service/ChapterCache';
-import { SettingsBridge, KEY_COVER_AUTO_FILL_DOUBAN, KEY_COVER_CACHE_REMOTE, KEY_COVER_QUALITY } from '../utils/SettingsBridge';
+import { SettingsBridge, KEY_COVER_AUTO_FILL_DOUBAN, KEY_COVER_CACHE_REMOTE, KEY_COVER_QUALITY, KEY_COVER_STRICT_MATCH } from '../utils/SettingsBridge';
 
 /* ═══════════════════════ 常量（阈值集中在这里，便于调参与测试） ═══════════════════════ */
 
@@ -3100,6 +3100,9 @@ export class BookInfoViewModel {
    */
   async loadDoubanMeta(): Promise<void> {
     const title: string = this.name.trim();
+    // 「严格匹配书名和作者」开关：开=双字段严格校验，关（默认）=模糊匹配
+    const strict: boolean = SettingsBridge.bool(KEY_COVER_STRICT_MATCH, false);
+    const author: string = this.author.trim();
     if (title.length === 0 || this.doubanLoading) {
       return;
     }
@@ -3110,10 +3113,10 @@ export class BookInfoViewModel {
       // ③ 两级都失败才退回豆瓣。首页价格统计走同一个链（见 MangaMetaChain）。
       let meta: BookMeta | null = null;
       if (this.isImageBook()) {
-        meta = await fetchMangaMeta(title);
+        meta = await fetchMangaMeta(title, false, author, strict);
       }
       if (meta === null) {
-        meta = await fetchBookMetaFull(title);
+        meta = await fetchBookMetaFull(title, author, strict);
       }
       this.doubanMeta = meta;
       // 豆瓣兜底封面：封面为空 / 自动生成的占位图时回填（详情页显示 + 书架都受益）。
@@ -3155,7 +3158,8 @@ export class BookInfoViewModel {
       // 复用本页已查到的豆瓣资料，避免同一次打开里重复请求
       let meta: BookMeta | null = this.doubanMeta;
       if (meta === null) {
-        meta = await fetchBookMeta(title);
+        const strict: boolean = SettingsBridge.bool(KEY_COVER_STRICT_MATCH, false);
+        meta = await fetchBookMeta(title, this.author.trim(), strict);
         this.doubanMeta = meta;
       }
       if (meta === null) {

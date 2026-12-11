@@ -32,8 +32,22 @@ export class PriceSum {
   pending: number = 0;
 }
 
-/** 拉取一本的定价；返回空串表示这本没有定价/取失败 */
-export type PriceFetcher = (title: string) => Promise<BookMeta | null>;
+/** 一条带作者的查询（严格模式用书名+作者定位，避免同名书串价格） */
+export class PriceQuery {
+  title: string = '';
+  author: string = '';
+  strict: boolean = false;
+}
+
+/**
+ * 拉取一本的定价。
+ * key：模糊模式=书名；严格模式=书名+作者编码串（见 PriceQuery.key）。
+ * author/strict 供 fetcher 做双字段严格校验（模糊模式忽略）。
+ */
+export type PriceFetcher = (key: string, author?: string, strict?: boolean) => Promise<BookMeta | null>;
+
+/** 编解码分隔符：书名里几乎不可能出现的控制字符 */
+const QUERY_SEP: string = '\u0001';
 
 /** 缓存读写回调：拉到一条就落库一条，进程被杀也不丢进度 */
 export type CacheWriter = (row: DoubanMetaCacheRow) => void;
@@ -47,19 +61,56 @@ export class DoubanPriceAggregator {
   private writer: CacheWriter | null;
   /** 当前时间（注入便于测试跳过失败重试窗口） */
   private nowMs: number;
+  /** 严格模式：书名+作者双字段校验，缓存 key 也带作者（避免同名串价） */
+  private strict: boolean;
+  /** 书名 → 作者（严格模式用它定位每本书的缓存 key） */
+  private authorByTitle: Map<string, string>;
 
   constructor(cache: Map<string, DoubanMetaCacheRow>, fetcher: PriceFetcher,
-    writer: CacheWriter | null = null, concurrency: number = 2, nowMs: number = Date.now()) {
+    writer: CacheWriter | null = null, concurrency: number = 2, nowMs: number = Date.now(),
+    strict: boolean = false, authorByTitle: Map<string, string> = new Map<string, string>()) {
     this.cache = cache;
     this.fetcher = fetcher;
     this.writer = writer;
     this.concurrency = concurrency > 0 ? concurrency : 1;
     this.nowMs = nowMs;
+    this.strict = strict;
+    this.authorByTitle = authorByTitle;
   }
 
   /** 这套查询键（书名 trim 后）—— 缓存主键 */
   static keyOf(title: string): string {
     return title === null || title === undefined ? '' : title.trim();
+  }
+
+  /**
+   * 拆开 fetcher 收到的 key。
+   * 模糊模式 key 就是纯书名；严格模式 key = 书名 + 分隔符 + 作者。
+   * 返回 PriceQuery：title=书名，author=作者（模糊为空），strict 由调用方判定。
+   */
+  static decodeKey(key: string): PriceQuery {
+    const q: PriceQuery = new PriceQuery();
+    if (key === null || key === undefined) {
+      return q;
+    }
+    const at: number = key.indexOf(QUERY_SEP);
+    if (at < 0) {
+      q.title = key;
+    } else {
+      q.title = key.substring(0, at);
+      q.author = key.substring(at + QUERY_SEP.length);
+    }
+    return q;
+  }
+
+  /** 实例键：模糊=纯书名（兼容老缓存）；严格=书名+作者编码串 */
+  private keyOfBook(title: string): string {
+    const t: string = DoubanPriceAggregator.keyOf(title);
+    if (!this.strict) {
+      return t;
+    }
+    const a: string = this.authorByTitle.get(t) ?? '';
+    return t + QUERY_SEP + a;
   }
 
   /**
@@ -70,7 +121,7 @@ export class DoubanPriceAggregator {
     const out: PriceSum = new PriceSum();
     const seen: Set<string> = new Set<string>();
     for (const t of titles) {
-      const key: string = DoubanPriceAggregator.keyOf(t);
+      const key: string = this.keyOfBook(t);
       if (key.length === 0 || seen.has(key)) {
         continue;
       }
@@ -110,10 +161,11 @@ export class DoubanPriceAggregator {
    * 返回补完后的最终汇总。
    */
   async fetchMissing(titles: string[], onProgress: (sum: PriceSum) => void): Promise<PriceSum> {
-    const todo: string[] = [];
+    // 每项同时带 key（缓存主键）与 title（原始书名，供 fetcher 查询）
+    const todo: PriceQuery[] = [];
     const seen: Set<string> = new Set<string>();
     for (const t of titles) {
-      const key: string = DoubanPriceAggregator.keyOf(t);
+      const key: string = this.keyOfBook(t);
       if (key.length === 0 || seen.has(key)) {
         continue;
       }
@@ -121,7 +173,11 @@ export class DoubanPriceAggregator {
       const row: DoubanMetaCacheRow | undefined = this.cache.get(key);
       if (row === undefined || this.needRetry(row)
         || (row.priceValue <= 0 && row.failed !== 1)) {
-        todo.push(key);
+        const q: PriceQuery = new PriceQuery();
+        q.title = DoubanPriceAggregator.keyOf(t);
+        q.author = this.authorByTitle.get(q.title) ?? '';
+        q.strict = this.strict;
+        todo.push(q);
       }
     }
     if (todo.length === 0) {
@@ -136,10 +192,11 @@ export class DoubanPriceAggregator {
         if (i >= todo.length) {
           return;
         }
-        const key: string = todo[i];
+        const q: PriceQuery = todo[i];
+        const key: string = this.strict ? q.title + QUERY_SEP + q.author : q.title;
         let meta: BookMeta | null = null;
         try {
-          meta = await this.fetcher(key);
+          meta = await this.fetcher(key, q.author, q.strict);
         } catch (e) {
           meta = null;
         }
@@ -178,7 +235,7 @@ export class DoubanPriceAggregator {
 
   /** 缓存里是否已有这本的确定结论（供 UI 区分"还没查"和"查过没定价"） */
   hasConclusion(title: string): boolean {
-    const row: DoubanMetaCacheRow | undefined = this.cache.get(DoubanPriceAggregator.keyOf(title));
+    const row: DoubanMetaCacheRow | undefined = this.cache.get(this.keyOfBook(title));
     if (row === undefined) {
       return false;
     }

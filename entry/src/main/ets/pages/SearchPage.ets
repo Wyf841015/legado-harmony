@@ -47,7 +47,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BookCoverView } from '../ui/BookCoverView';
 import { fetchBookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { fetchMangaMeta } from '../core/bookmeta/MangaMetaChain';
-import { SettingsBridge, KEY_COVER_AUTO_FILL_DOUBAN } from '../utils/SettingsBridge';
+import { SettingsBridge, KEY_COVER_AUTO_FILL_DOUBAN, KEY_COVER_STRICT_MATCH } from '../utils/SettingsBridge';
 import { BookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { BOOK_TYPE_IMAGE } from '../core/Book';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
@@ -586,12 +586,16 @@ struct SearchPage {
         }
         // 漫画补封面：Bangumi → 当当 → 豆瓣（豆瓣漫画条目少，放最后）
         const isManga: boolean = (targets[i].bookType & BOOK_TYPE_IMAGE) > 0;
+        const strict: boolean = SettingsBridge.bool(KEY_COVER_STRICT_MATCH, false);
+        const author: string = targets[i].author.trim();
         let meta: BookMeta | null = null;
         if (isManga) {
-          meta = await fetchMangaMeta(targets[i].name, true);
+          // 严格模式 + coverOnly 时 Bangumi 拿不到作者会返回 null，
+          // 由当当兜底（当当能拿到作者做双字段校验）
+          meta = await fetchMangaMeta(targets[i].name, true, author, strict);
         }
         if (meta === null) {
-          meta = await fetchBookMeta(targets[i].name);
+          meta = await fetchBookMeta(targets[i].name, author, strict);
         }
         if (meta !== null && meta.cover.length > 0) {
           targets[i].coverUrl = meta.cover;

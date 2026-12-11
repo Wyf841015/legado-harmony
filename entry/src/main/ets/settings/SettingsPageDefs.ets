@@ -211,6 +211,8 @@ export const SETTINGS_COVER_GROUPS: SettingGroup[] = [
   new SettingGroup('封面来源', [
     sw('setting.cover.preferCustom', '优先自定义封面', '有自定义封面时不使用书源封面', true),
     sw('setting.cover.autoFillDouban', '从豆瓣等补全封面', '关闭后不再自动从豆瓣/Bangumi 等来源补全缺失封面', true),
+    sw('setting.cover.strictMatch', '严格匹配书名和作者',
+      '开启后价格/评分等资料必须同时匹配书名和作者，避免同名书串数据；关闭为模糊匹配（默认）', false),
     sw('setting.cover.cacheRemote', '缓存远程封面', '把封面下载到本地，省流量', true),
     txt('setting.cover.quality', '封面清晰度', 'low / medium / high', 'medium', 'medium'),
   ]),
