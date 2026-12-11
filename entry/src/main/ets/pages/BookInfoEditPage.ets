@@ -26,7 +26,7 @@ import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookDao } from '../data/dao/BookDao';
-import { Book } from '../core/Book';
+import { Book, BOOK_TYPE_TEXT, BOOK_TYPE_IMAGE } from '../core/Book';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
@@ -60,6 +60,8 @@ struct BookInfoEditPage {
   @State private fCustomCover: string = '';
   @State private fCustomIntro: string = '';
   @State private fCanUpdate: boolean = true;
+  /** 数据类型：false=文字，true=漫画。书源类型标错时用户在这里手工修正 */
+  @State private fIsComic: boolean = false;
 
   /** 原始值（只读展示，让用户知道"不填就沿用这个"） */
   @State private origIntro: string = '';
@@ -92,6 +94,7 @@ struct BookInfoEditPage {
       this.fCustomCover = b.customCoverUrl;
       this.fCustomIntro = b.customIntro;
       this.fCanUpdate = b.canUpdate;
+      this.fIsComic = b.isImage();
       this.origIntro = b.intro;
       this.origCover = b.coverUrl;
       this.origOrigin = b.originName.length > 0 ? b.originName : b.origin;
@@ -150,6 +153,10 @@ struct BookInfoEditPage {
     b.customCoverUrl = this.fCustomCover.trim();
     b.customIntro = this.fCustomIntro;
     b.canUpdate = this.fCanUpdate;
+    // 手工修正类型：先清掉所有「可由书源推导」的位（保留 local / notShelf 等），
+    // 再按用户选择重设。直接给 type 赋值会误伤这些附加位。
+    b.removeAllBookType();
+    b.addType(this.fIsComic ? BOOK_TYPE_IMAGE : BOOK_TYPE_TEXT);
     this.dao.update([b]).then((): void => {
       ToastHelper.short('已保存');
       router.back();
@@ -249,6 +256,36 @@ struct BookInfoEditPage {
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
+
+      // 数据类型：书源类型位标错时（漫画被写成文字）在这里手工纠正
+      Row() {
+        Text('数据类型')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Button('文字')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .height(HMOS_BUTTON_HEIGHT_NORMAL)
+          .backgroundColor(this.fIsComic ? this.colors.surfaceContainerHigh : this.colors.primary)
+          .fontColor(this.fIsComic ? this.colors.onSurface : this.colors.onPrimary)
+          .onClick((): void => {
+            this.fIsComic = false;
+          })
+        Button('漫画')
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .height(HMOS_BUTTON_HEIGHT_NORMAL)
+          .backgroundColor(this.fIsComic ? this.colors.primary : this.colors.surfaceContainerHigh)
+          .fontColor(this.fIsComic ? this.colors.onPrimary : this.colors.onSurface)
+          .margin({ left: 8 })
+          .onClick((): void => {
+            this.fIsComic = true;
+          })
+      }
+      .width('100%')
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .margin({ top: 4 })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
