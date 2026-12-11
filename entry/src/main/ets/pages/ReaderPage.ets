@@ -724,7 +724,9 @@ export struct ReaderPage {
   private async loadVolumeKeySetting(): Promise<void> {
     try {
       const ctx: common.Context = getContext(this) as common.Context;
-      this.volumeKeyPage = (await AppPrefs.getNumber(ctx, 'setting.other.volumeKeyPage', 0)) === 1;
+      // 设置页的 SWITCH 统一存到 `${key}.b`（见 SettingsListShell.setBool），
+      // 这里必须读同一个键；漏掉 .b 会永远拿到默认值 0，开关看起来开了其实没生效。
+      this.volumeKeyPage = (await AppPrefs.getNumber(ctx, 'setting.other.volumeKeyPage.b', 0)) === 1;
     } catch (raw) {
       this.volumeKeyPage = false;
     }
