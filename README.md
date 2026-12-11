@@ -349,9 +349,11 @@
   回归 `main_tabs_layout` 30/0、`ui_wiring` 27/0、`first_tier_polish` 12/0、`ui_spec_audit` 全 0
 - 真机：首页书封网格与底栏胶囊正常、无白屏；两处改动只在底栏隐藏/唤出态出现，由守卫覆盖
 - 用户反馈该态下「页码指示器和导航把手丢了」——核查发现控件其实挂载但被 HdsTabs(zIndex=1)
-  盖住、且页码指示器默认 opacity=0。根因修复：三个浮层（遮罩/指示器/把手）补 `zIndex(2)`；
-  指示器改常驻半透明 0.55（切页闪亮再回落）；把手底色 surfaceContainerHigh → primaryContainer、
-  图标 18→20vp + onPrimaryContainer。真机确认圆点与主题色把手清晰可见、点击把手能唤出底栏
+  盖住。根因修复：三个浮层（遮罩/指示器/把手）补 `zIndex(2)`，图标 18→20vp
+- 二次微调（用户反馈「指示器一直显示」）：指示器恢复切页闪现 1.1s 后自动淡出（不再常驻
+  0.55）；把手底色与指示器统一为 `surfaceContainerHigh`（MD3 主题 token，深浅/自定义配色
+  自动跟随），图标改主题 `primary`，边框与阴影同款，两个底部浮层视觉成一套。
+  `second_tier_polish` 守卫扩到 19/0；真机确认圆点与把手清晰可见、点击把手能唤出底栏
 
 ---
 

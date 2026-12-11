@@ -43,13 +43,21 @@ ok(/\.padding\(\{ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD/.test(tabs),
 ok(/\.borderRadius\(2\.5\)/.test(tabs) && /\.borderRadius\(10\)/.test(tabs),
   '圆角 2.5/10 保留（几何半高：小圆点/胶囊，非非规范档）');
 
-console.log('\n[1b] 底栏隐藏态入口可见性修复');
-ok(/\.opacity\(this\.dotsVisible \? 1 : 0\.55\)/.test(tabs),
-  '页码指示器常驻半透明 0.55（原 0 只在切页闪现，用户反馈「丢了」）');
-ok(/\.backgroundColor\(this\.colors\.primaryContainer\)/.test(tabs),
-  '导航把手底色改 primaryContainer（原 surfaceContainerHigh 与背景接近太隐蔽）');
-ok(/iconSize: 20, color: this\.colors\.onPrimaryContainer/.test(tabs),
-  '导航把手图标 20vp + onPrimaryContainer 强调色（原 18vp primary）');
+console.log('\n[1b] 底栏隐藏态入口与页码指示器');
+ok(/\.opacity\(this\.dotsVisible \? 1 : 0\)/.test(tabs) && !/dotsVisible \? 1 : 0\.55/.test(tabs),
+  '页码指示器恢复自动隐藏（切页闪现 DOTS_HOLD_MS 后淡出，不再常驻 0.55）');
+// navHandle() 是文件最后一个 @Builder，从 build 中的调用处切到末尾即是把手整块代码
+const handleBlock = tabs.slice(tabs.indexOf('navHandle()'));
+ok(/\.backgroundColor\(this\.colors\.surfaceContainerHigh\)/.test(handleBlock),
+  '导航把手底色与页码指示器同为 surfaceContainerHigh（MD3 token，深浅主题自动跟随）');
+ok(!/primaryContainer/.test(handleBlock),
+  '导航把手不再用 primaryContainer 强调底色');
+ok(/iconSize: 20, color: this\.colors\.primary/.test(handleBlock),
+  '导航把手图标 20vp + 主题 primary（保留辨识度且跟随换肤）');
+ok(/\.border\(\{ width: 1, color: Md3ColorScheme\.withAlpha\(this\.colors\.onSurface, 0\.10\) \}\)/.test(handleBlock),
+  '导航把手边框与指示器同款（onSurface 10%）');
+ok(/\.shadow\(\{ radius: 12, color: Md3ColorScheme\.withAlpha\(this\.colors\.onSurface, 0\.18\)/.test(handleBlock),
+  '导航把手阴影与指示器同款（radius 12 / onSurface 18%）');
 const zCount = (tabs.match(/\.zIndex\(2\)/g) || []).length;
 ok(zCount === 3, '遮罩/页码指示器/导航把手三浮层都 zIndex(2) 盖在 HdsTabs(zIndex=1) 之上');
 

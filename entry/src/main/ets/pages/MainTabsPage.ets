@@ -436,9 +436,10 @@ export struct MainTabsPage {
         .justifyContent(FlexAlign.End)
         .alignItems(HorizontalAlign.Center)
         .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 + HANDLE_H + 14 })
-        // 可见性修复：由「切页才闪现 1.1s」改为常驻半透明（0.55），切页时闪亮再回落。
-        // 底栏隐藏态下用户随时能看见「在第几页」，不必等切页才出现。
-        .opacity(this.dotsVisible ? 1 : 0.55)
+        // 恢复自动隐藏：常驻 0.55 会一直挂在页面上干扰阅读，用户反馈明确。
+        // 现在只在滑动切页后由 flashDots() 点亮 DOTS_HOLD_MS，到点自动淡出；
+        // 层级修复 zIndex(2) 保留，避免「闪了也被内容盖住」。
+        .opacity(this.dotsVisible ? 1 : 0)
         .animation({ duration: 180, curve: Curve.EaseOut })
         .hitTestBehavior(HitTestMode.None)
         .zIndex(2)
@@ -546,22 +547,23 @@ export struct MainTabsPage {
    *
    * 隐藏底栏后原本没有任何切 Tab 的办法（在书架/发现页关掉就「卡」在当前页，
    * 只能绕到「我的 → 主题」再打开），这里给一个常驻底部中央的小胶囊兜底。
-   * 可见性修复：原底色 surfaceContainerHigh 与页面背景接近、单 chevron 18vp 太隐蔽，
-   * 用户反馈「导航弹出按钮丢了」。改用 primaryContainer 强调容器 + 20vp 图标，
-   * 底栏隐藏态下一眼可辨；形态仍保持极简胶囊、热区按规范补到 44vp 高。
+   * 可见性修复：真正的问题是 HdsTabs(zIndex=1) 盖住浮层，已用 zIndex(2) 解决；
+   * 底色不再靠「强调色」跟背景拉开差距——现与页码指示器统一 surfaceContainerHigh，
+   * 同为 MD3 主题 token，深浅主题/自定义配色自动跟随；图标用主题 primary 保留辨识度，
+   * 边框、阴影同款，两个底部浮层视觉成一套。形态仍是极简胶囊、热区按规范 44vp。
    */
   @Builder
   navHandle() {
     Column() {
-      HIcon({ name: 'chevron_up', iconSize: 20, color: this.colors.onPrimaryContainer })
+      HIcon({ name: 'chevron_up', iconSize: 20, color: this.colors.primary })
     }
     .width(HANDLE_W)
     .height(HANDLE_H)
     .justifyContent(FlexAlign.Center)
     .borderRadius(HANDLE_H / 2)
-    .backgroundColor(this.colors.primaryContainer)
-    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onPrimaryContainer, 0.18) })
-    .shadow({ radius: 14, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2), offsetX: 0, offsetY: 4 })
+    .backgroundColor(this.colors.surfaceContainerHigh)
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
+    .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.18), offsetX: 0, offsetY: 3 })
     // 视觉小、热区大：视觉 56×30，命中区扩到 80×46
     .responseRegion({ x: -12, y: -8, width: HANDLE_W + 24, height: 46 })
     .accessibilityDescription('显示底部导航')

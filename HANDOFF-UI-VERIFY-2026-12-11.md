@@ -422,3 +422,15 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
   点击把手成功唤出底栏（6 标签高亮「发现」）且页面正确变暗（scrim 20%）。
 - 守卫 `second_tier_polish` 扩到 16/0（新增 zIndex×3、opacity 0.55、把手配色断言）；
   `main_tabs_layout` 30/0、`ui_wiring` 27/0、ui_spec_audit 全 0。
+
+### 补充 2：配色统一 + 指示器恢复自动隐藏（用户反馈，2026-12-11 10:52）
+- 用户确认上一轮修复「显示了」，同时提两点：把手底色要和页码指示器一致并适配主题；
+  指示器原来能自动隐藏，常驻 0.55 会一直显示、干扰阅读。
+- 调整：
+  - `pageDots` 外层 opacity `0.55 → 0`：仍只在 `onChange` 里 `flashDots()` 点亮，
+    `DOTS_HOLD_MS=1100` 到点自动淡出；`zIndex(2)` 保留，避免回到「闪了也看不见」。
+  - `navHandle` 底色 `primaryContainer → surfaceContainerHigh`（与 `pageDots` 完全一致），
+    图标保持 20vp、色 `onPrimaryContainer → primary`；边框对齐 `onSurface` 10%，
+    阴影对齐 radius 12 / onSurface 18%。全部走主题 token，深浅色/自定义配色自动跟随。
+- 守卫 `second_tier_polish` 扩到 19/0（新增底色统一、边框/阴影同款、恢复自动隐藏断言），
+  `main_tabs_layout` 30/0；README 1.0.9 第八层同步改写。
