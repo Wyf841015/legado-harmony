@@ -124,6 +124,7 @@ export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
   new SettingGroup('行为', [
     sw('setting.other.confirmDelete', '删除前二次确认', '关闭后删除书籍不再弹确认框（不推荐，误删无法恢复）', true),
     sw('setting.other.keepScreenOn', '阅读时保持常亮', '阅读页不自动熄屏', true),
+    sw('setting.other.volumeKeyPage', '音量键翻页', '用音量上/下键翻页，长按连续翻页', false),
     sw('setting.other.autoRefreshShelf', '启动时刷新书架', '进入应用自动检查书籍更新', false),
   ]),
   new SettingGroup('数据', [

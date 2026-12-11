@@ -130,6 +130,9 @@ import {
   ReaderShrinkDecision, ReaderBarAnchor,
   READER_BAR_ANIMATION_MS, READER_BAR_WIDE_BREAKPOINT,
 } from '../core/ReaderBarLayout';
+import { KeyCode } from '@ohos.multimodalInput.keyCode';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -593,6 +596,10 @@ export struct ReaderPage {
   @State private markingLostCount: number = 0;
   /** 标记 ViewModel（异步创建，未就绪时为 null） */
   private markingVm: MarkingViewModel | null = null;
+  /** 音量键翻页：全局开关（AppPrefs），默认关闭 */
+  private volumeKeyPage: boolean = false;
+  /** 按键连发节流：长按音量键时每 250ms 最多翻一页 */
+  private volumeKeyAt: number = 0;
   /** 当前段的标记片段缓存：key = 段文本，避免 build 里重复切分 */
   private markingFragCache: Map<string, MarkingFragment[]> = new Map<string, MarkingFragment[]>();
   /** 启用中的字典数（0 = 不显示查词入口） */
@@ -711,7 +718,46 @@ export struct ReaderPage {
     this.cancelCurlAnimations();
   }
 
+  /** 读全局「音量键翻页」开关；读不到就保持关闭，不影响阅读 */
+  private async loadVolumeKeySetting(): Promise<void> {
+    try {
+      const ctx: common.Context = getContext(this) as common.Context;
+      this.volumeKeyPage = (await AppPrefs.getNumber(ctx, 'setting.other.volumeKeyPage', 0)) === 1;
+    } catch (raw) {
+      this.volumeKeyPage = false;
+    }
+  }
+
+  /**
+   * 音量键翻页：只在 Down 翻页、Up 吞掉，避免一次按键触发两次；
+   * 长按连发按 250ms 节流，节奏与自动翻页一致。
+   */
+  private handleVolumeKey(event: KeyEvent): boolean {
+    if (!this.volumeKeyPage) {
+      return false;
+    }
+    const code: number = event.keyCode;
+    if (code !== KeyCode.KEYCODE_VOLUME_UP && code !== KeyCode.KEYCODE_VOLUME_DOWN) {
+      return false;
+    }
+    if (event.type !== KeyType.Down) {
+      return true;
+    }
+    const now: number = Date.now();
+    if (now - this.volumeKeyAt < 250) {
+      return true;
+    }
+    this.volumeKeyAt = now;
+    if (code === KeyCode.KEYCODE_VOLUME_UP) {
+      this.turnPageBackward();
+    } else {
+      this.turnPageForward();
+    }
+    return true;
+  }
+
   aboutToAppear(): void {
+    this.loadVolumeKeySetting();
     this.loadReaderBg();
     this.applyKeepScreenOn();
     this.applyImmersive();
@@ -4754,6 +4800,8 @@ export struct ReaderPage {
       router.pushUrl({ url: 'pages/SourceDebugPage', params: { type: 'book' } })
         .catch((): void => {
         });
+    } else if (id === 'export_marks') {
+      this.exportMarkings();
     } else if (id === 'read_stats') {
       router.pushUrl({ url: 'pages/ReadRecordOverviewPage' })
         .catch((): void => {
@@ -4885,6 +4933,47 @@ export struct ReaderPage {
     await vm.loadChapter();
     this.refreshMarkingSpans();
   }
+
+  /**
+   * 导出全书划线：先确保绑定当前书，再按书名+作者取整本书的标记。
+   * 走 DocumentViewPicker 让用户自己选落点，不硬编码目录。
+   */
+  private exportMarkings(): void {
+    this.initMarking().then((): void => {
+      const vm: MarkingViewModel | null = this.markingVm;
+      if (vm === null || vm.bookName.length === 0) {
+        ToastHelper.short('书还没打开，暂时无法导出');
+        return;
+      }
+      vm.loadBook().then((): void => {
+        if (vm.rows.length === 0) {
+          ToastHelper.short('这本书还没有划线和笔记');
+          return;
+        }
+        const content: string = vm.exportMarkdown();
+        const name: string = `markings_${Date.now()}.md`;
+        const opts = new picker.DocumentSaveOptions();
+        opts.newFileNames = [name];
+        const pickerView = new picker.DocumentViewPicker(getContext(this));
+        pickerView.save(opts).then((uris: string[]): void => {
+          if (uris.length === 0) {
+            return;
+          }
+          const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+          fs.writeSync(file.fd, content);
+          fs.closeSync(file);
+          ToastHelper.short(`已导出 ${vm.rows.length} 条划线`);
+        }).catch((raw: ESObject): void => {
+          ToastHelper.short(`导出失败：${raw}`);
+        });
+      }).catch((raw: ESObject): void => {
+        ToastHelper.short(`读取划线失败：${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`标记未就绪：${raw}`);
+    });
+  }
+
 
   /** 重新解析当前章的可渲染标记区间（换章/增删后都要调） */
   private refreshMarkingSpans(): void {
@@ -6882,6 +6971,7 @@ export struct ReaderPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
+    .onKeyEvent((event: KeyEvent): boolean => this.handleVolumeKey(event))
     }
   }
 }

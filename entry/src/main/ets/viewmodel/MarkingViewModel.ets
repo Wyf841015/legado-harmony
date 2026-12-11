@@ -225,6 +225,48 @@ export class MarkingViewModel {
     }
   }
 
+  /* ═══════════ 导出（划线与笔记） ═══════════ */
+
+  /** 全书划线导出为 JSON：保留原文、备注、位置与样式，便于外部处理 */
+  exportJson(): string {
+    const list: string[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      const r: MarkingRow = this.rows[i];
+      list.push(JSON.stringify({
+        'bookName': this.bookName,
+        'bookAuthor': this.bookAuthor,
+        'chapterName': r.chapterName,
+        'chapterIndex': r.chapterIndex,
+        'chapterPosition': r.chapterPosition,
+        'text': r.fullText,
+        'note': r.note,
+        'effect': r.effect,
+        'color': r.displayColor,
+        'createdAt': r.createdAt,
+      }));
+    }
+    return `[\n${list.join(',\n')}\n]`;
+  }
+
+  /** 全书划线导出为 Markdown：按章分组，带原文与备注，可直接进 Obsidian / Anki */
+  exportMarkdown(): string {
+    const out: string[] = [`# ${this.bookName} · ${this.bookAuthor.length > 0 ? this.bookAuthor : '未知作者'} 划线`, ''];
+    let lastChapter: string = '';
+    for (let i = 0; i < this.rows.length; i++) {
+      const r: MarkingRow = this.rows[i];
+      if (!r.enabled) {
+        continue;
+      }
+      if (r.chapterName !== lastChapter) {
+        lastChapter = r.chapterName;
+        out.push(`## ${lastChapter}`, '');
+      }
+      const note: string = r.note.trim().length > 0 ? `\n  > ${r.note.trim()}` : '';
+      out.push(`- ${r.fullText}${note}`);
+    }
+    return out.join('\n') + '\n';
+  }
+
   /** 把 marks 摊平成 rows（解析锚点/样式，供 ForEach 直接用） */
   private rebuildRows(): void {
     const out: MarkingRow[] = [];
