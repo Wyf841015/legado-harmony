@@ -17,6 +17,7 @@
  *   2. 分组/类型用循环按钮而不是下拉，跟阅读设置里「翻页动画」同样的理由：
  *      这套控件在真机上能点（bindMenu/SegmentButton 点不动）
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_SCRIM_BASE, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -54,6 +55,8 @@ function resolveColors(): Md3ColorScheme {
 const TYPE_LABELS: string[] = ['文本', '音频', '图片', '文件', '视频'];
 const TYPE_VALUES: number[] = [BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO,
   BOOK_SOURCE_TYPE_IMAGE, BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO];
+
+const VAR_EDITOR_SHEET_HEIGHT: number = 472;
 
 @Entry
 @Component
@@ -370,49 +373,31 @@ struct BookSourceEditPage {
     this.showVarEditor = false;
     ToastHelper.short(`变量 ${key} 已保存（本次会话有效）`);
   }
-
+  /* ── varEditorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  varEditorOverlay() {
-    Column() {
-      Column() {
-        Text('书源变量')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 12 })
-        TextInput({ placeholder: '变量名', text: this.varKey })
-          .onChange((v: string): void => { this.varKey = v; })
-        TextInput({ placeholder: '值', text: this.varValue })
-          .onChange((v: string): void => { this.varValue = v; })
-          .margin({ top: 8 })
-        TextInput({ placeholder: '说明（可选）', text: this.varComment })
-          .onChange((v: string): void => { this.varComment = v; })
-          .margin({ top: 8 })
-        Row() {
-          Text('取消')
-            .fontColor(this.colors.onSurfaceVariant)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => { this.showVarEditor = false; })
-          Text('保存')
-            .fontColor(this.colors.primary)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => { this.saveVariable(); })
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('86%')
-      .padding(20)
-      .borderRadius(HMOS_RADIUS_CARD)
-      .backgroundColor(this.colors.surfaceContainerHigh)
+  varEditorSheetContent() {
+    TextInput({ placeholder: '变量名', text: this.varKey })
+      .onChange((v: string): void => { this.varKey = v; })
+    TextInput({ placeholder: '值', text: this.varValue })
+      .onChange((v: string): void => { this.varValue = v; })
+      .margin({ top: 8 })
+    TextInput({ placeholder: '说明（可选）', text: this.varComment })
+      .onChange((v: string): void => { this.varComment = v; })
+      .margin({ top: 8 })
+    Row() {
+      Text('取消')
+        .fontColor(this.colors.onSurfaceVariant)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => { this.showVarEditor = false; })
+      Text('保存')
+        .fontColor(this.colors.primary)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => { this.saveVariable(); })
     }
     .width('100%')
-    .height('100%')
-    .backgroundColor(Md3ColorScheme.withAlpha(HMOS_SCRIM_BASE, 0.2))
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    .onClick((): void => { this.showVarEditor = false; })
+    .margin({ top: 16 })
   }
 
   @Builder
@@ -793,7 +778,19 @@ struct BookSourceEditPage {
       .scrollBar(BarState.Auto)
       .align(Alignment.Top)
       if (this.showVarEditor) {
-        this.varEditorOverlay()
+        BottomSheet({
+          show: true,
+          title: '书源变量',
+          sheetHeight: VAR_EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showVarEditor = false;
+          },
+        }) {
+          this.varEditorSheetContent()
+        }
       }
     }
     .width('100%')

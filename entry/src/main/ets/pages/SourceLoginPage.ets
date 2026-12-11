@@ -19,6 +19,7 @@
  * —— 这两项需要 JS 引擎执行书源脚本，属「书源调试」范畴。当前做法是「打开网页人工登录」，
  * 对绝大多数需要登录的站点已经够用。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -40,6 +41,8 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+
+const CLEAR_SHEET_HEIGHT: number = 648;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -377,7 +380,20 @@ struct SourceLoginPage {
       .navBarWidth('100%')
 
       if (this.clearUrl.length > 0) {
-        this.clearOverlay()
+        BottomSheet({
+          show: true,
+          title: '清除登录状态',
+          sheetHeight: CLEAR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.clearUrl = '';
+            this.clearName = '';
+          },
+        }) {
+          this.clearSheetContent()
+        }
       }
     }
     .width('100%')
@@ -592,58 +608,41 @@ struct SourceLoginPage {
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
   }
-
+  /* ── clearSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  clearOverlay() {
-    Column() {
-      Column() {
-        Text('清除登录状态')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定清除「${this.clearName}」已保存的 Cookie？之后需要重新登录。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.clearUrl = '';
-              this.clearName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('清除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doClear();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  clearSheetContent() {
+    Text(`确定清除「${this.clearName}」已保存的 Cookie？之后需要重新登录。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.clearUrl = '';
+          this.clearName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('清除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doClear();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }

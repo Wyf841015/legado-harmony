@@ -18,6 +18,7 @@
  *   · 不覆盖详情页/目录页/正文页规则（那是 BookInfo/Reader 侧的事）
  *   这两项都写进页面底部说明，不装作支持。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -41,6 +42,8 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+
+const PICKER_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -321,7 +324,19 @@ struct SourceDebugPage {
       .navBarWidth('100%')
 
       if (this.showPicker) {
-        this.pickerOverlay()
+        BottomSheet({
+          show: true,
+          title: this.activeTab === 'book' ? '选择书源' : '选择订阅源',
+          sheetHeight: PICKER_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showPicker = false;
+          },
+        }) {
+          this.pickerSheetContent()
+        }
       }
       // 书源规则里可能带 java.webView 族：调试页要真跑一次后台 WebView，
       // 否则「搜索里正常、调试里报错」，反而让人以为书源坏了
@@ -750,89 +765,70 @@ struct SourceDebugPage {
   }
 
   /* ─────────── 选源弹窗 ─────────── */
-
+  /* ── pickerSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  pickerOverlay() {
-    Column() {
+  pickerSheetContent() {
+    Scroll() {
       Column() {
-        Text(this.activeTab === 'book' ? '选择书源' : '选择订阅源')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 10 })
-        Scroll() {
-          Column() {
-            ForEach(this.picks, (p: SourcePick, idx: number) => {
-              Row() {
-                Column() {
-                  Text(p.name)
-                    .fontSize(HMOS_FONT_BODY_M)
-                    .fontColor(idx === this.selectedIndex ? this.colors.primary : this.colors.onSurface)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .width('100%')
-                  Text(p.url)
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .fontColor(this.colors.onSurfaceVariant)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .width('100%')
+        ForEach(this.picks, (p: SourcePick, idx: number) => {
+          Row() {
+            Column() {
+              Text(p.name)
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(idx === this.selectedIndex ? this.colors.primary : this.colors.onSurface)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              Text(p.url)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+            if (idx === this.selectedIndex) {
+              Stack() {
+                  HIcon({ name: 'check', iconSize: 20,
+                    color: this.colors.primary })
                 }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-                if (idx === this.selectedIndex) {
-                  Stack() {
-                      HIcon({ name: 'check', iconSize: 20,
-                        color: this.colors.primary })
-                    }
-                    .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-                }
-              }
-              .width('100%')
-              .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
-              .alignItems(VerticalAlign.Center)
-              .accessibilityDescription('确认')
-              .onClick((): void => {
-                this.selectedIndex = idx;
-                this.showPicker = false;
-                this.report = new DebugReport();
-                this.hasRun = false;
-              })
-              .hoverEffect(HoverEffect.Highlight)
-              if (idx < this.picks.length - 1) {
-                Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.06))
-              }
-            }, (p: SourcePick, idx: number) => `${idx}|${p.url}`)
+                .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+            }
           }
           .width('100%')
-        }
-        .constraintSize({ maxHeight: 360 })
-        .scrollBar(BarState.Auto)
-
-        Text('关闭')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-          .margin({ top: 10 })
+          .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
+          .alignItems(VerticalAlign.Center)
+          .accessibilityDescription('确认')
           .onClick((): void => {
+            this.selectedIndex = idx;
             this.showPicker = false;
+            this.report = new DebugReport();
+            this.hasRun = false;
           })
           .hoverEffect(HoverEffect.Highlight)
+          if (idx < this.picks.length - 1) {
+            Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.06))
+          }
+        }, (p: SourcePick, idx: number) => `${idx}|${p.url}`)
       }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+      .width('100%')
     }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .constraintSize({ maxHeight: 360 })
+    .scrollBar(BarState.Auto)
+
+    Text('关闭')
+      .fontSize(HMOS_FONT_BODY_L)
+      .fontColor(this.colors.primary)
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+      .margin({ top: 10 })
+      .onClick((): void => {
+        this.showPicker = false;
+      })
+      .hoverEffect(HoverEffect.Highlight)
   }
 }

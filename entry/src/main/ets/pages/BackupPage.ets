@@ -15,6 +15,7 @@
  * 拉取恢复），端口在 aboutToAppear 里注入 DefaultWebDavPort。凭据只存在本进程内。
  */
 
+import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { AutoBackupService, PREF_AUTO_BACKUP_ON, PREF_AUTO_ON_EXIT, PREF_AUTO_ON_READ_EXIT,
   PREF_AUTO_INTERVAL_MS, AutoBackupTrigger } from '../backup/AutoBackupService';
@@ -35,6 +36,8 @@ import { util } from '@kit.ArkTS';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_SUBTITLE_L, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+
+const CONFIRM_RESTORE_SHEET_HEIGHT: number = 456;
 
 
 @Entry
@@ -732,7 +735,18 @@ struct BackupPage {
 
       // ── 恢复二次确认（遮罩层） ──
       if (this.showRestoreConfirm) {
-        this.confirmRestoreOverlay();
+        BottomSheet({
+          show: true,
+          title: '确认恢复',
+          sheetHeight: CONFIRM_RESTORE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          onClose: (): void => {
+            this.showRestoreConfirm = false;
+          },
+        }) {
+          this.confirmRestoreSheetContent()
+        }
       }
     }
     .width('100%').height('100%')
@@ -765,42 +779,29 @@ struct BackupPage {
     .width('100%')
     .height(32)
   }
-
+  /* ── confirmRestoreSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  confirmRestoreOverlay() {
-    Column() {
-      Column() {
-        Text('确认恢复').fontSize(HMOS_FONT_SUBTITLE_L).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text1')).margin({ bottom: 8 })
-        Text(`${this.vm.previewDescribe}\n书源冲突策略：${this.vm.sourceMergeModeLabel()}。`
-          + '同名书源/书籍将被覆盖，此操作不可撤销。')
-          .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
-          .margin({ bottom: 16 }).lineHeight(20)
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
-            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor($r('app.color.fill'))
-            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-            .onClick((): void => { this.showRestoreConfirm = false; })
-          Text('恢复')
-            .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.scrim'))
-            .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor($r('app.color.warn'))
-            .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-            .margin({ left: 12 })
-            .onClick((): void => { this.doRestore(); })
-        }.width('100%')
-      }
-      .width('82%').padding(24)
-      .backgroundColor($r('app.color.card_bg'))
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%').height('100%')
-    .backgroundColor($r('app.color.scrim'))
-    .justifyContent(FlexAlign.Center)
-    .onClick((): void => { this.showRestoreConfirm = false; })
-    }
+  confirmRestoreSheetContent() {
+    Text(`${this.vm.previewDescribe}\n书源冲突策略：${this.vm.sourceMergeModeLabel()}。`
+      + '同名书源/书籍将被覆盖，此操作不可撤销。')
+      .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
+      .margin({ bottom: 16 }).lineHeight(20)
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
+        .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor($r('app.color.fill'))
+        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
+        .onClick((): void => { this.showRestoreConfirm = false; })
+      Text('恢复')
+        .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.scrim'))
+        .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor($r('app.color.warn'))
+        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
+        .margin({ left: 12 })
+        .onClick((): void => { this.doRestore(); })
+    }.width('100%')
+  }
     }

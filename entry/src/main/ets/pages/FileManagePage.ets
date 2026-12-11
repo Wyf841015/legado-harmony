@@ -8,6 +8,7 @@
  * 判断单点在 FileManageViewModel.isAllowedPath()；根目录本身禁止删除。
  * 本页不做任何沙箱外的读写。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -22,6 +23,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTok
 import { FileManageViewModel, FileRow, FileGroup, BreadcrumbItem } from '../viewmodel/FileManageViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const DELETE_SHEET_HEIGHT: number = 420;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -107,7 +109,19 @@ struct FileManagePage {
       .navBarWidth('100%')
 
       if (this.deletePath.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: this.deleteIsDir ? '删除目录' : '删除文件',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.resetDelete();
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -378,73 +392,56 @@ struct FileManagePage {
   }
 
   /* ─────────── 删除确认 ─────────── */
-
+  /* ── deleteSheetContent（系统半模态承载）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text(this.deleteIsDir ? '删除目录' : '删除文件')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？${this.deleteIsDir ? '目录内所有文件会一并删除。' : ''}此操作不可撤销。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.resetDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const path: string = this.deletePath;
-              this.resetDelete();
-              let target: FileRow | null = null;
-              for (let i = 0; i < this.vm.rows.length; i++) {
-                if (this.vm.rows[i].fullPath === path) {
-                  target = this.vm.rows[i];
-                  break;
-                }
-              }
-              if (target !== null) {
-                this.vm.deletePath(target).then((): void => {
-                  this.afterVm();
-                }).catch((e: Error) => {
-                  ToastHelper.short(`删除失败：${e.message}`);
-                });
-              }
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteName}」？${this.deleteIsDir ? '目录内所有文件会一并删除。' : ''}此操作不可撤销。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.resetDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const path: string = this.deletePath;
+          this.resetDelete();
+          let target: FileRow | null = null;
+          for (let i = 0; i < this.vm.rows.length; i++) {
+            if (this.vm.rows[i].fullPath === path) {
+              target = this.vm.rows[i];
+              break;
+            }
+          }
+          if (target !== null) {
+            this.vm.deletePath(target).then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`删除失败：${e.message}`);
+            });
+          }
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   private resetDelete(): void {

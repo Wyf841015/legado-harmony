@@ -18,6 +18,7 @@
  * 本工程的云引擎与音色在「语音设置 → 云引擎」里配置），音色从这里的选择器取；
  * 这里换成选择器即可，数据层不用改。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -37,6 +38,8 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+
+const EDITOR_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -295,7 +298,19 @@ struct BookVoiceCastingPage {
       .navBarWidth('100%')
 
       if (this.showEditor) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: `设置音色 · ${this.edSubjectLabel}`,
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showEditor = false;
+          },
+        }) {
+          this.editorSheetContent()
+        }
       }
     }
     .width('100%')
@@ -544,17 +559,9 @@ struct BookVoiceCastingPage {
   }
 
   /* ─────────── 编辑弹窗 ─────────── */
-
+  /* ── editorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
-        Text(`设置音色 · ${this.edSubjectLabel}`)
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
+  editorSheetContent() {
 
         Text(this.voiceOptions.length > 0 ? '音色（点选或手填）' : '音色 ID')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -576,10 +583,10 @@ struct BookVoiceCastingPage {
                     Stack() {
                         HIcon({ name: 'check', iconSize: 20,
                           color: this.colors.primary })
-                      }
+   }
                       .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-                  }
-                }
+   }
+   }
                 .width('100%')
                 .padding({ top: 8, bottom: 8, left: 8, right: 8 })
                 .borderRadius(HMOS_RADIUS_TAG)
@@ -589,12 +596,12 @@ struct BookVoiceCastingPage {
                 .accessibilityDescription('确认')
                 .onClick((): void => {
                   this.edVoiceId = v.speakerId;
-                })
+  })
                 .hoverEffect(HoverEffect.Highlight)
               }, (v: ReadAloudSpeech) => v.id)
-            }
+   }
             .width('100%')
-          }
+   }
           .constraintSize({ maxHeight: 150 })
           .width('100%')
           .margin({ top: 4, bottom: 6 })
@@ -605,7 +612,7 @@ struct BookVoiceCastingPage {
             .fontColor(this.colors.onSurfaceVariant)
             .width('100%')
             .margin({ bottom: 2 })
-        }
+   }
 
         TextInput({ text: this.edVoiceId, placeholder: '如：zh-CN-XiaoxiaoNeural' })
           .height(HMOS_TOUCH_TARGET_MIN)
@@ -617,7 +624,7 @@ struct BookVoiceCastingPage {
           .margin({ top: 4, bottom: 10 })
           .onChange((v: string): void => {
             this.edVoiceId = v;
-          })
+  })
 
         Row() {
           Text('锁定（不被自动分配覆盖）')
@@ -628,8 +635,8 @@ struct BookVoiceCastingPage {
             .selectedColor(this.colors.primary)
             .onChange((v: boolean): void => {
               this.edLocked = v;
-            })
-        }
+  })
+   }
         .width('100%')
         .height(HMOS_TOUCH_TARGET_MIN)
 
@@ -644,7 +651,7 @@ struct BookVoiceCastingPage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showEditor = false;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
@@ -657,20 +664,10 @@ struct BookVoiceCastingPage {
             .margin({ left: 12 })
             .onClick((): void => {
               this.submit();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 12 })
-      }
-      .width('88%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }
