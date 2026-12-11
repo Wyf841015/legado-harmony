@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仿真翻页对比 · 本项目 vs bookfx</title>
+<style>
+  body { margin:0; background:#0e1117; color:#e6edf3; font-family:system-ui,-apple-system,"PingFang SC",sans-serif; }
+  header { padding:18px 22px 8px; }
+  h1 { font-size:19px; margin:0 0 6px; }
+  .hint { color:#8b949e; font-size:13px; line-height:1.6; }
+  .bar { padding:14px 22px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  input[type=range] { width:min(420px,60vw); accent-color:#58a6ff; }
+  button { background:#1f6feb; color:#fff; border:0; border-radius:6px; padding:7px 14px; cursor:pointer; font-size:13px; }
+  .wrap { display:flex; gap:18px; padding:6px 22px 22px; flex-wrap:wrap; }
+  .panel { background:#161b22; border:1px solid #30363d; border-radius:10px; padding:12px; }
+  .panel h2 { font-size:14px; margin:0 0 8px; color:#58a6ff; font-weight:600; }
+  .panel small { display:block; color:#8b949e; margin:8px 0 0; font-size:12px; line-height:1.5; }
+  canvas { background:#f5f0e6; border-radius:4px; display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>仿真翻页对比：本项目 PageCurlGeometry vs bookfx PaperPoint</h1>
+  <div class="hint">同一页内容、同一触点位置。拖动滑块或点「自动播放」对比折痕形状、阴影和背面效果。</div>
+</header>
+<div class="bar">
+  <input type="range" id="progress" min="2" max="98" value="42">
+  <button id="play">自动播放 / 停止</button>
+  <span id="state" style="color:#8b949e;font-size:13px"></span>
+</div>
+<div class="wrap">
+  <div class="panel">
+    <h2>① 本项目（PageCurlGeometry + 柱面光照 + 镜像反字）</h2>
+    <canvas id="ours" width="400" height="560"></canvas>
+    <small>路径：start1 → 贝塞尔(control1) → end1 → 触点 → end2 → 贝塞尔(control2) → start2 → 页角。<br>背面用镜像矩阵反字 + 柱面光照，折缝侧暗、滚轴顶点亮。</small>
+  </div>
+  <div class="panel">
+    <h2>② bookfx（PaperPoint + Path.combine 阴影）</h2>
+    <canvas id="bookfx" width="400" height="560"></canvas>
+    <small>路径：c → 贝塞尔(e) → b → 触点a → k → 贝塞尔(h) → j → f(右下角)。<br>阴影用两条投影带 p1/p2 + 交叉三角形补 a 点缺口。</small>
+  </div>
+</div>
+
+<script>
+/* ===== 本项目 PageCurlGeometry（由 .ets 经 ohos-typescript 转译，原样内联）===== */
+var __geo = {};
+(function(exports) {
+"use strict";
+/**
+ * 仿真翻页（卷曲）几何 —— 逐行移植参考项目
+ *   feature/reader/core/transition/PageCurlGeometry.kt（243 行）
+ *
+ * 移植口径：
+ *   · 「页角 + 触点 + 两条二次贝塞尔」构成折页曲线，端点用直线求交（cross）收口；
+ *   · 折页背面用 3x3 镜像矩阵（scaleX/skewX/skewY/scaleY + 平移）表达，Canvas 侧
+ *     `ctx.transform` 直接用这 6 个数；
+ *   · 阴影三档颜色沿用 ReaderCurlVisualPolicy（0x99111111 / 0x4D111111 / 0x73333333；
+ *     参考项目已按「约六成」调轻，直接用它的值，不再自己拍脑袋）；
+ *   · 收尾时长 settleDurationMillis 按剩余距离折算，下限是基准的 25%。
+ *
+ * 本文件**纯数学、零 UI 依赖**，可在 Node 侧单测（不引 Canvas / ArkUI）。
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PageCurlGeometry = exports.CURL_SETTLE_TOP_INSET_RATIO = exports.CURL_BASE_DURATION_MILLIS = exports.CURL_FOLDER_SHADOW_ARGB = exports.CURL_FRONT_SHADOW_ARGB = exports.CURL_BACK_SHADOW_ARGB = exports.PageCurlFrame = exports.CurlMirror = exports.CurlPoint = void 0;
+/** 折页点 */
+class CurlPoint {
+    constructor(x, y) {
+        this.x = 0;
+        this.y = 0;
+        this.x = x;
+        this.y = y;
+    }
+    isFinite() {
+        return Number.isFinite(this.x) && Number.isFinite(this.y);
+    }
+}
+exports.CurlPoint = CurlPoint;
+/** 折页背面的镜像变换（Canvas ctx.transform 的 6 个参数） */
+class CurlMirror {
+    constructor(scaleX, skewX, skewY, scaleY, translateX, translateY) {
+        this.scaleX = 1;
+        this.skewX = 0;
+        this.skewY = 0;
+        this.scaleY = 1;
+        this.translateX = 0;
+        this.translateY = 0;
+        this.scaleX = scaleX;
+        this.skewX = skewX;
+        this.skewY = skewY;
+        this.scaleY = scaleY;
+        this.translateX = translateX;
+        this.translateY = translateY;
+    }
+}
+exports.CurlMirror = CurlMirror;
+/** 一帧折页几何（对应 Kotlin PageCurlFrame） */
+class PageCurlFrame {
+    constructor() {
+        this.touch = new CurlPoint(0, 0);
+        this.corner = new CurlPoint(0, 0);
+        this.control1 = new CurlPoint(0, 0);
+        this.control2 = new CurlPoint(0, 0);
+        this.start1 = new CurlPoint(0, 0);
+        this.start2 = new CurlPoint(0, 0);
+        this.end1 = new CurlPoint(0, 0);
+        this.end2 = new CurlPoint(0, 0);
+        this.vertex1 = new CurlPoint(0, 0);
+        this.vertex2 = new CurlPoint(0, 0);
+        /** 折线角度（度），阴影渐变方向用 */
+        this.degrees = 0;
+        /** 触点到页角距离 */
+        this.touchToCornerDistance = 0;
+        this.mirror = new CurlMirror(1, 0, 0, 1, 0, 0);
+    }
+    isValid() {
+        return this.touch.isFinite() && this.corner.isFinite() && this.control1.isFinite()
+            && this.control2.isFinite() && this.start1.isFinite() && this.start2.isFinite()
+            && this.end1.isFinite() && this.end2.isFinite() && this.vertex1.isFinite()
+            && this.vertex2.isFinite();
+    }
+}
+exports.PageCurlFrame = PageCurlFrame;
+/** 折页三档阴影（参考项目 ReaderCurlVisualPolicy 的取值） */
+exports.CURL_BACK_SHADOW_ARGB = 0x29111111;
+exports.CURL_FRONT_SHADOW_ARGB = 0x4D111111;
+exports.CURL_FOLDER_SHADOW_ARGB = 0x73333333;
+/** 收尾时长下限占基准的比例 */
+const MIN_SETTLE_FRACTION = 0.25;
+/** 默认收尾基准时长（参考项目 ReaderPageTurnSpeed.BASE_DURATION_MILLIS） */
+exports.CURL_BASE_DURATION_MILLIS = 360;
+/**
+ * 收尾时折线**上端**从右上角再向左收进的比例（相对页宽）。
+ *
+ * 用户要求「翻到最后的时候，顶部再向左一点」：折线上端停在右上角时顶部刚好
+ * 贴边、卷得不够；往左收进一点后顶部整块都被带起来，折起面积也从 50% 涨到
+ * (1 + ratio) / 2 —— 0.15 对应 57.5%。
+ *
+ * 这个值只影响**收尾终点**，拖拽过程中折线仍然跟手指走。
+ */
+exports.CURL_SETTLE_TOP_INSET_RATIO = 0.15;
+/** 数值替换：Kotlin 的 takeUnless{abs(it) < eps} ?: fallback */
+function avoidZero(v, eps, fallback) {
+    return Math.abs(v) < eps ? fallback : v;
+}
+/** 两直线交点；平行返回 null */
+function cross(p1, p2, p3, p4) {
+    const dx1 = p2.x - p1.x;
+    const dx2 = p4.x - p3.x;
+    if (Math.abs(dx1) < 0.0001 || Math.abs(dx2) < 0.0001) {
+        return null;
+    }
+    const a1 = (p2.y - p1.y) / dx1;
+    const b1 = p1.y - a1 * p1.x;
+    const a2 = (p4.y - p3.y) / dx2;
+    const b2 = p3.y - a2 * p3.x;
+    if (Math.abs(a1 - a2) < 0.0001) {
+        return null;
+    }
+    const x = (b2 - b1) / (a1 - a2);
+    return new CurlPoint(x, a1 * x + b1);
+}
+/** 折页背面镜像矩阵 */
+function mirrorOf(corner, c1, c2) {
+    const dx = corner.x - c1.x;
+    const dy = c2.y - corner.y;
+    const distance = Math.max(Math.hypot(dx, dy), 0.0001);
+    const f8 = dx / distance;
+    const f9 = dy / distance;
+    const sx = 1 - 2 * f9 * f9;
+    const skew = 2 * f8 * f9;
+    const sy = 1 - 2 * f8 * f8;
+    return new CurlMirror(sx, skew, skew, sy, c1.x - (sx * c1.x + skew * c1.y), c1.y - (skew * c1.x + sy * c1.y));
+}
+/** 折页控制点对 */
+class ControlPair {
+    constructor(c1, c2) {
+        this.c1 = c1;
+        this.c2 = c2;
+    }
+}
+function controlsOf(point, corner) {
+    const middleX = (point.x + corner.x) / 2;
+    const middleY = (point.y + corner.y) / 2;
+    const dx = avoidZero(corner.x - middleX, 0.0001, 0.0001);
+    const dy = avoidZero(corner.y - middleY, 0.0001, 0.1);
+    const c1 = new CurlPoint(middleX - (corner.y - middleY) * (corner.y - middleY) / dx, corner.y);
+    const c2 = new CurlPoint(corner.x, middleY - (corner.x - middleX) * (corner.x - middleX) / dy);
+    return new ControlPair(c1, c2);
+}
+class PageCurlGeometry {
+    /**
+     * 计算一帧折页。
+     * @param width 页宽
+     * @param height 页高
+     * @param inputX 触点 x（允许页外，收尾时会把触点送出屏幕）
+     * @param inputY 触点 y
+     * @param lockedCorner 锁定的页角；null = 按触点所在象限自动选
+     */
+    static calculate(width, height, inputX, inputY, lockedCorner = null) {
+        const first = PageCurlGeometry.compute(width, height, inputX, inputY, lockedCorner);
+        if (first !== null) {
+            return first;
+        }
+        // 退化帧（触点在页边缘 / 两线近平行）→ 微扰 0.5vp 重算一次。
+        // 上游这里直接返回 null（调用方沿用上一帧），鸿蒙侧若不重算就会出现「折页卡住不动」，
+        // 所以这里补一次重试；仍失败才返回 null。
+        // 四个方向 × 三档距离全试一遍（最多 12 次纯算术，代价可忽略）
+        const offsets = [0.5, 1.5, 3];
+        for (let i = 0; i < offsets.length; i++) {
+            const d = offsets[i];
+            const signs = [1, -1];
+            for (let sx = 0; sx < signs.length; sx++) {
+                for (let sy = 0; sy < signs.length; sy++) {
+                    const retry = PageCurlGeometry.compute(width, height, inputX + signs[sx] * d, inputY + signs[sy] * d, lockedCorner);
+                    if (retry !== null) {
+                        return retry;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+    /** 原始几何计算（不做重试） */
+    static compute(width, height, inputX, inputY, lockedCorner) {
+        if (width <= 0 || height <= 0) {
+            return null;
+        }
+        const corner = lockedCorner !== null ? lockedCorner
+            : new CurlPoint(inputX <= width / 2 ? 0 : width, inputY <= height / 2 ? 0 : height);
+        // 触点在页内时收敛到 .1 边界避免退化；页外保持原值（收尾要让折页滑出屏幕）
+        const touchX = (inputX < 0 || inputX > width) ? inputX
+            : Math.min(Math.max(inputX, 0.1), width - 0.1);
+        const touchY = Math.min(Math.max(inputY, 0.1), height - 0.1);
+        let touch = new CurlPoint(touchX, touchY);
+        let pair = controlsOf(touch, corner);
+        let control1 = pair.c1;
+        let control2 = pair.c2;
+        let start1 = new CurlPoint(control1.x - (corner.x - control1.x) / 2, corner.y);
+        // start1 越界时反解触点，让折页起点回到页内（上游同一套修正）
+        if (touch.x > 0 && touch.x < width && (start1.x < 0 || start1.x > width)) {
+            if (start1.x < 0) {
+                start1 = new CurlPoint(width - start1.x, start1.y);
+            }
+            const f1 = Math.max(Math.abs(corner.x - touch.x), 0.1);
+            const f2 = width * f1 / start1.x;
+            const adjustedX = Math.abs(corner.x - f2);
+            const f3 = Math.abs(corner.x - adjustedX) * Math.abs(corner.y - touch.y) / f1;
+            touch = new CurlPoint(adjustedX, Math.abs(corner.y - f3));
+            pair = controlsOf(touch, corner);
+            control1 = pair.c1;
+            control2 = pair.c2;
+            start1 = new CurlPoint(control1.x - (corner.x - control1.x) / 2, corner.y);
+        }
+        const start2 = new CurlPoint(corner.x, control2.y - (corner.y - control2.y) / 2);
+        const end1 = cross(touch, control1, start1, start2);
+        if (end1 === null) {
+            return null;
+        }
+        const end2 = cross(touch, control2, start1, start2);
+        if (end2 === null) {
+            return null;
+        }
+        const vertex1 = new CurlPoint((start1.x + 2 * control1.x + end1.x) / 4, (2 * control1.y + start1.y + end1.y) / 4);
+        const vertex2 = new CurlPoint((start2.x + 2 * control2.x + end2.x) / 4, (2 * control2.y + start2.y + end2.y) / 4);
+        const distance = Math.hypot(touch.x - corner.x, touch.y - corner.y);
+        const degrees = Math.atan2(control1.x - corner.x, control2.y - corner.y) * 180 / Math.PI;
+        const frame = new PageCurlFrame();
+        frame.touch = touch;
+        frame.corner = corner;
+        frame.control1 = control1;
+        frame.control2 = control2;
+        frame.start1 = start1;
+        frame.start2 = start2;
+        frame.end1 = end1;
+        frame.end2 = end2;
+        frame.vertex1 = vertex1;
+        frame.vertex2 = vertex2;
+        frame.degrees = degrees;
+        frame.touchToCornerDistance = distance;
+        frame.mirror = mirrorOf(corner, control1, control2);
+        return frame.isValid() ? frame : null;
+    }
+    /** 收尾时长：按剩余折页距离折算，下限为基准的 25% */
+    static settleDurationMillis(currentX, targetX, pageWidth, baseDurationMillis = exports.CURL_BASE_DURATION_MILLIS) {
+        if (pageWidth <= 0 || baseDurationMillis <= 0) {
+            return 0;
+        }
+        const distance = Math.abs(targetX - currentX);
+        if (distance < 0.01) {
+            return 0;
+        }
+        const minDuration = Math.max(Math.floor(baseDurationMillis * MIN_SETTLE_FRACTION), 1);
+        return Math.max(Math.floor(baseDurationMillis * distance / pageWidth), minDuration);
+    }
+    /**
+     * 收尾时长：按**二维位移**占对角线的比例折算，下限为基准的 25%。
+     *
+     * 为什么不用 settleDurationMillis(currentX, targetX, pageWidth)：
+     *   收尾终点现在是对角（触点从底角扫到对面顶角），y 要跨过一整屏高。
+     *   只按 x 距离算会严重低估 —— 位移 200vp 却要同时走 800vp 的高，
+     *   折算出来 180ms，动画会「一帧扫完」，看不到折线转成对角的过程。
+     */
+    static settleDurationForTravel(travel, maxSpan, baseDurationMillis = exports.CURL_BASE_DURATION_MILLIS) {
+        if (!Number.isFinite(travel) || !Number.isFinite(maxSpan) || maxSpan <= 0
+            || baseDurationMillis <= 0 || travel < 0.01) {
+            return 0;
+        }
+        const minDuration = Math.max(Math.floor(baseDurationMillis * MIN_SETTLE_FRACTION), 1);
+        return Math.max(Math.floor(baseDurationMillis * travel / maxSpan), minDuration);
+    }
+    /**
+     * 拖拽时把触点夹在页内（离锁定角留 inset），避免贝塞尔控制点塌陷。
+     * @param forward true = 向后翻（从右向左掏），页角在右下
+     */
+    static dragX(forward, rawX, pageWidth, snapFraction = 0.04) {
+        if (pageWidth <= 0) {
+            return rawX;
+        }
+        const inset = Math.max(pageWidth * snapFraction, 1);
+        if (forward) {
+            return Math.min(Math.max(rawX, 0), pageWidth - inset);
+        }
+        return Math.min(Math.max(rawX, inset), pageWidth);
+    }
+    /**
+     * 收尾终点 x：提交则折到对侧边缘，取消则回原位。
+     *
+     * 这里**不能**返回 ±pageWidth：折出屏幕外时折起多边形已经覆盖整页，
+     * 那一帧画出来就是「整页纸背 + 阴影」，视觉上是一屏灰。
+     * 官方 PageFlip 示例同样在绘制区域离开窗口时立刻停止绘制。
+     */
+    static settledX(forward, committed, pageWidth) {
+        if (forward) {
+            return committed ? 0 : pageWidth;
+        }
+        return committed ? pageWidth : 0;
+    }
+    /**
+     * 点关于直线的镜像（直线过 a、b 两点）。
+     * 折页几何里 corner 与 touch 永远关于折线对称，所以「想让折线落在哪，
+     * 就把页角关于那条线镜像过去」，触点自然就求出来了。
+     */
+    static mirrorAboutLine(px, py, ax, ay, bx, by) {
+        const dx = bx - ax;
+        const dy = by - ay;
+        const lenSq = dx * dx + dy * dy;
+        if (!Number.isFinite(lenSq) || lenSq < 1e-9) {
+            return new CurlPoint(px, py);
+        }
+        // 投影参数 t：点 (px,py) 在直线上的最近点
+        const t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+        const footX = ax + t * dx;
+        const footY = ay + t * dy;
+        return new CurlPoint(2 * footX - px, 2 * footY - py);
+    }
+    /**
+     * 提交时的收尾触点 —— 让折线正好成为「卷起侧上角 → 对侧下角」这条对角线。
+     *
+     * ## 为什么不是简单地把触点送到某个角
+     *
+     * 折线是 corner↔touch 的**垂直平分线**，所以“折线过哪”完全由触点决定。
+     * 想让它过某两条角点，触点就必须是**页角关于那条线的镜像**，这个点通常落在页面外。
+     *
+     * 踩过的坑：我一开始直接令触点 = 左上角 (0,0)，以为垂直平分线会走对角。
+     * 这只在**正方形**下成立 —— 矩形的对角线并不互相垂直平分。
+     * 实测 400×800、页角 (400,800)、触点 (0,0) 时，
+     * 右上角 (400,0) 到折线的有符号距离是 268（不是 0），折线根本没碰到顶边。
+     *
+     * ## 正确解
+     *
+     *   前翻：页角 (w,h)，目标折线 (w−inset, 0)—(0, h)
+     *         触点 = (w,h) 关于该线的镜像，落在页面左侧外。
+     *         inset = w × CURL_SETTLE_TOP_INSET_RATIO（0.15 页宽）
+     *         400×800 且 inset=0 时为 (−240, 480)；inset=60 时进一步左移。
+     *   回翻：页角 (0,h)，目标折线 (inset, 0)—(w, h)，对称。
+     *
+     * 此时折起区正好是**右下（回翻为左下）半个页面**，折线一端在右上角、
+     * 另一端在左下角 —— 对应「从右上角开始」「卷到书籍的一半」「底部卷到左边」。
+     *
+     * ⚠️ 横屏/超宽页面下镜像点的 y 可能落到页外，而 calculate() 会把 y 夹回页内，
+     *    折线就会略微偏离角点。竖屏（本应用的常态）不受影响。
+     */
+    static settledTouch(forward, committed, width, height) {
+        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+            return new CurlPoint(0, 0);
+        }
+        if (!committed) {
+            // 取消：触点退回页角本身（此时 corner 与 touch 重合，折页自然收没）
+            return new CurlPoint(forward ? width : 0, height);
+        }
+        // 折线上端从角点再向左（回翻则向右）收进一点
+        const inset = width * exports.CURL_SETTLE_TOP_INSET_RATIO;
+        if (forward) {
+            // 页角 (w,h) 关于「(w−inset, 0) — (0, h)」的镜像
+            return PageCurlGeometry.mirrorAboutLine(width, height, width - inset, 0, 0, height);
+        }
+        // 回翻：页角 (0,h) 关于「(inset, 0) — (w, h)」的镜像
+        return PageCurlGeometry.mirrorAboutLine(0, height, inset, 0, width, height);
+    }
+    /**
+     * 锁定的页角 y —— 两个方向都固定在**底角**。
+     *
+     * 真书和 legado 的仿真翻页都是捏住右下角往上掀（回翻则从底边把上一页带回来），
+     * 折角始终落在底边。之前向前翻按触点上下半屏决定顶角/底角，手指落在上半屏
+     * 就会从左下角起手，观感完全不对。capturedY 保留在签名里只为兼容调用方。
+     */
+    static cornerY(forward, capturedY, pageHeight) {
+        return pageHeight;
+    }
+    /** 程序化翻页时的初始触点 x */
+    static programmaticX(forward, pageWidth) {
+        return forward ? pageWidth * 0.9 : 0;
+    }
+}
+exports.PageCurlGeometry = PageCurlGeometry;
+
+})(__geo);
+const { PageCurlGeometry, CurlPoint } = __geo;
+
+/* ===== bookfx 几何：PaperPoint + paper_math 的 JS 复刻 ===== */
+function lineEquation(p1, p2) {
+  let slope = 0, intercept = 0;
+  if (p1.x === p2.x) {
+    slope = p1.y === p2.y ? NaN : (p1.y > p2.y ? Infinity : -Infinity);
+  } else {
+    slope = (p1.y - p2.y) / (p1.x - p2.x);
+  }
+  intercept = (!isFinite(slope)) ? NaN : p1.y - slope * p1.x;
+  return { a:p1, b:p2, slope, intercept };
+}
+function intersection(a, b, m, n) {
+  const l1 = lineEquation(a, b), l2 = lineEquation(m, n);
+  const x = (l2.intercept - l1.intercept) / (l1.slope - l2.slope);
+  return { x, y: x * l1.slope + l1.intercept };
+}
+function projectToLine(line, distance) {
+  const s = line.slope;
+  const d = Math.sqrt(distance * distance / (1 + s * s));
+  if (s > 0 || line.a.y >= line.b.y) return { x: line.a.x - d, y: line.a.y - d * s };
+  return { x: line.a.x + d, y: line.a.y + d * s };
+}
+function PaperPoint(ax, ay, w, h, elevation) {
+  const f = { x:w, y:h };
+  let a = { x:ax, y:ay };
+  let g = { x:(a.x + f.x)/2, y:(a.y + f.y)/2 };
+  let e = { x:g.x - Math.pow(f.y-g.y, 2)/(f.x-g.x), y:f.y };
+  let cx = e.x - (f.x - e.x)/2;
+  // 模拟左侧书封：控制点跑出页外时把起点拉回
+  if (a.x > 0 && cx <= 0) {
+    const fc = f.x - cx, fa = f.x - a.x;
+    const bb1 = w * fa / fc, fd = bb1 * (f.y - a.y) / fa;
+    a = { x:f.x - bb1, y:f.y - fd };
+    g = { x:(a.x+f.x)/2, y:(a.y+f.y)/2 };
+    e = { x:g.x - Math.pow(f.y-g.y,2)/(f.x-g.x), y:f.y };
+    cx = 0;
+  }
+  const c = { x:cx, y:f.y };
+  const hPt = { x:f.x, y:g.y - Math.pow(f.x-g.x,2)/(f.y-g.y) };
+  const j = { x:f.x, y:hPt.y - (f.y - hPt.y)/2 };
+  const lineAH = lineEquation(a, hPt);
+  const b = intersection(c, j, a, e);
+  const k = intersection(c, j, a, hPt);
+  const d = { x:((c.x+b.x)/2 + e.x)/2, y:((c.y+b.y)/2 + e.y)/2 };
+  const i = { x:((j.x+k.x)/2 + hPt.x)/2, y:((j.y+k.y)/2 + hPt.y)/2 };
+  const lineAE = lineEquation(a, e);
+  return { a, f, b, c, d, e, h:hPt, i, j, k, g,
+           p1:projectToLine(lineAH, elevation), p2:projectToLine(lineAE, elevation) };
+}
+
+/* ===== 纸面内容（两套共用，保证公平）===== */
+const LINES = [];
+for (let i = 0; i < 26; i++) {
+  LINES.push('第 ' + (i+1) + ' 段 · 翻页效果对比用示例文本，用于观察折痕处的文字形变与阴影过渡。');
+}
+function drawPaper(ctx, w, h, tag) {
+  ctx.fillStyle = '#f5f0e6'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#2b2b2b'; ctx.font = 'bold 17px serif';
+  ctx.fillText(tag, 24, 38);
+  ctx.strokeStyle = '#d8d0bd'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(24, 50); ctx.lineTo(w-24, 50); ctx.stroke();
+  ctx.font = '12.5px serif'; ctx.fillStyle = '#3a3a3a';
+  for (let i = 0; i < LINES.length; i++) {
+    let s = LINES[i];
+    while (ctx.measureText(s).width > w - 48 && s.length > 6) s = s.slice(0, -2);
+    ctx.fillText(s, 24, 76 + i * 18);
+  }
+  ctx.fillStyle = '#888'; ctx.font = '12px sans-serif';
+  ctx.fillText('· ' + (Math.floor(Math.random()*90)+10) + ' ·', w/2 - 10, h - 18);
+}
+
+/* ===== ① 本项目绘制（复刻 PageCurlOverlay 的核心层）===== */
+function drawOurs(ctx, w, h, prog) {
+  const corner = new CurlPoint(w, h);
+  const ax = w - w * prog, ay = h - h * prog;
+  const f = PageCurlGeometry.calculate(w, h, ax, ay, corner);
+  drawPaper(ctx, w, h, '本项目 · PageCurlGeometry');
+  if (!f) return;
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(f.start1.x, f.start1.y);
+    ctx.quadraticCurveTo(f.control1.x, f.control1.y, f.end1.x, f.end1.y);
+    ctx.lineTo(f.touch.x, f.touch.y);
+    ctx.lineTo(f.end2.x, f.end2.y);
+    ctx.quadraticCurveTo(f.control2.x, f.control2.y, f.start2.x, f.start2.y);
+    ctx.lineTo(f.corner.x, f.corner.y);
+    ctx.closePath();
+  };
+  // 挖掉折起区
+  ctx.save();
+  trace(); ctx.clip();
+  ctx.fillStyle = '#e8e2d3'; ctx.fillRect(0,0,w,h);
+  // 镜像反字
+  ctx.save();
+  trace(); ctx.clip();
+  ctx.transform(f.mirror.scaleX, f.mirror.skewX, f.mirror.skewY,
+                f.mirror.scaleY, f.mirror.translateX, f.mirror.translateY);
+  ctx.globalAlpha = 0.55;
+  drawPaper(ctx, w, h, '本项目 · PageCurlGeometry');
+  ctx.restore();
+  // 柱面明暗（沿触点→页角）
+  ctx.save(); trace(); ctx.clip();
+  const g = ctx.createLinearGradient(f.touch.x, f.touch.y, f.corner.x, f.corner.y);
+  g.addColorStop(0, 'rgba(0,0,0,0.36)'); g.addColorStop(0.5, 'rgba(255,255,255,0.10)');
+  g.addColorStop(1, 'rgba(0,0,0,0.10)');
+  ctx.fillStyle = g; ctx.fillRect(0,0,w,h); ctx.restore();
+  ctx.restore();
+  // 折痕线
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(f.start1.x, f.start1.y);
+  ctx.quadraticCurveTo(f.control1.x, f.control1.y, f.end1.x, f.end1.y);
+  ctx.lineTo(f.touch.x, f.touch.y);
+  ctx.lineTo(f.end2.x, f.end2.y);
+  ctx.quadraticCurveTo(f.control2.x, f.control2.y, f.start2.x, f.start2.y);
+  ctx.strokeStyle = 'rgba(0,0,0,0.30)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+}
+
+/* ===== ② bookfx 绘制 ===== */
+function drawBookfx(ctx, w, h, prog) {
+  const P = PaperPoint(w - w*prog, h - h*prog, w, h, 10);
+  drawPaper(ctx, w, h, 'bookfx · PaperPoint');
+  if (Math.abs(P.a.x - P.f.x) < 0.5 || Math.abs(P.a.y - P.f.y) < 0.5) return;
+  const traceAB = () => {
+    ctx.beginPath();
+    ctx.moveTo(P.c.x, P.c.y);
+    ctx.quadraticCurveTo(P.e.x, P.e.y, P.b.x, P.b.y);
+    ctx.lineTo(P.a.x, P.a.y);
+    ctx.lineTo(P.k.x, P.k.y);
+    ctx.quadraticCurveTo(P.h.x, P.h.y, P.j.x, P.j.y);
+    ctx.lineTo(P.f.x, P.f.y);
+    ctx.closePath();
+  };
+  ctx.save(); traceAB(); ctx.clip();
+  ctx.fillStyle = '#e8e2d3'; ctx.fillRect(0,0,w,h);
+  // 背面：把整页镜像后填入折起区（近似 bookfx 的背面绘制）
+  ctx.save();
+  ctx.translate(P.a.x, P.a.y);
+  ctx.transform(-1, 0, 0, 1, 0, 0);
+  ctx.translate(-P.a.x, -P.a.y);
+  ctx.globalAlpha = 0.5;
+  drawPaper(ctx, w, h, 'bookfx · PaperPoint');
+  ctx.restore();
+  // aShadowLeft / aShadowRight（Path.combine 的近似：直接画在折起区内）
+  const xd1 = P.a.x - P.p1.x, yd1 = P.a.y - P.p1.y;
+  const gl = ctx.createLinearGradient(P.a.x, P.a.y, P.p1.x, P.p1.y);
+  gl.addColorStop(0, 'rgba(0,0,0,0.20)'); gl.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gl;
+  ctx.beginPath();
+  ctx.moveTo(P.c.x - xd1, P.c.y);
+  ctx.quadraticCurveTo(P.e.x - xd1, P.e.y - yd1, P.b.x - xd1, P.b.y - yd1);
+  ctx.lineTo(P.p1.x, P.p1.y); ctx.lineTo(P.k.x, P.k.y); ctx.lineTo(P.f.x, P.f.y);
+  ctx.closePath(); ctx.fill();
+  const xd2 = P.a.x - P.p2.x, yd2 = P.a.y - P.p2.y;
+  const gr = ctx.createLinearGradient(P.a.x, P.a.y, P.p2.x, P.p2.y);
+  gr.addColorStop(0, 'rgba(0,0,0,0.20)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gr;
+  ctx.beginPath();
+  ctx.moveTo(P.j.x, P.j.y - yd2);
+  ctx.quadraticCurveTo(P.i.x - xd2, P.i.y - yd2, P.k.x - xd2, P.k.y - yd2);
+  ctx.lineTo(P.p2.x, P.p2.y); ctx.lineTo(P.b.x, P.b.y); ctx.lineTo(P.f.x, P.f.y);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(P.c.x, P.c.y); ctx.quadraticCurveTo(P.e.x, P.e.y, P.b.x, P.b.y);
+  ctx.lineTo(P.a.x, P.a.y); ctx.lineTo(P.k.x, P.k.y);
+  ctx.quadraticCurveTo(P.h.x, P.h.y, P.j.x, P.j.y);
+  ctx.strokeStyle = 'rgba(0,0,0,0.30)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+}
+
+const c1 = document.getElementById('ours').getContext('2d');
+const c2 = document.getElementById('bookfx').getContext('2d');
+const W = 400, H = 560;
+function render() {
+  const p = Number(document.getElementById('progress').value) / 100;
+  document.getElementById('state').textContent = '触点进度 ' + Math.round(p*100) + '%';
+  drawOurs(c1, W, H, p);
+  drawBookfx(c2, W, H, p);
+}
+document.getElementById('progress').addEventListener('input', render);
+let timer = null;
+document.getElementById('play').addEventListener('click', () => {
+  if (timer) { clearInterval(timer); timer = null; return; }
+  const slider = document.getElementById('progress');
+  timer = setInterval(() => {
+    let v = Number(slider.value) + 2;
+    if (v > 98) v = 2;
+    slider.value = v; render();
+  }, 60);
+});
+render();
+</script>
+</body>
+</html>
