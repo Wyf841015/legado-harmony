@@ -17,6 +17,7 @@
  * 沿用 P4 书架页的处理办法：不用 CustomDialogController / bindMenu，改用页面内浮层自绘，
  * 配色口径与 ui/AppDialog、ui/ListItem 一致（真机接入完整 SDK 后可原地替换）。
  */
+import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -87,12 +88,12 @@ const CONFIRM_DELETE_SHEET_HEIGHT: number = 420;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 字号（fp） */
-const PAGE_TITLE_FONT_SIZE: number = 22;
-const PAGE_SUBTITLE_FONT_SIZE: number = 12;
-const ROW_TITLE_FONT_SIZE: number = 15;
-const ROW_META_FONT_SIZE: number = 11;
-const SECTION_FONT_SIZE: number = 15;
-const CHIP_FONT_SIZE: number = 11;
+const PAGE_TITLE_FONT_SIZE: number = TYPO_TITLE_S;
+const PAGE_SUBTITLE_FONT_SIZE: number = TYPO_CAPTION;
+const ROW_TITLE_FONT_SIZE: number = TYPO_BODY_L;
+const ROW_META_FONT_SIZE: number = TYPO_CAPTION;
+const SECTION_FONT_SIZE: number = TYPO_BODY_L;
+const CHIP_FONT_SIZE: number = TYPO_CAPTION;
 /** 尺寸（vp） */
 const PAGE_PADDING: number = 16;
 const HEADER_HEIGHT: number = 56;

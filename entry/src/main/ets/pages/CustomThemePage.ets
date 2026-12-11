@@ -37,7 +37,7 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
-  HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
+  HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
 
 /** 材质强度偏移的可选值（-1 更薄 / 0 原样 / +1 更厚） */
@@ -1090,12 +1090,12 @@ struct CustomThemePage {
       // 页内自己画两行文本，读的是本页 @StorageLink 的 colors，刷新一定跟得上。
       Column() {
         Text('深色模式')
-          .fontSize(16)
+          .fontSize(HMOS_FONT_BODY_L)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onBackground)
           .width('100%')
         Text(this.darkModeSubtitle())
-          .fontSize(13)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ top: 2 })

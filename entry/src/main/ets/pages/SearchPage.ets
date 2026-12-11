@@ -1,3 +1,4 @@
+import { TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION, TYPO_META } from '../theme/Typography';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 /**
  * 搜索页 —— 只做属性绑定与事件转发
@@ -94,12 +95,12 @@ const COVER_WIDTH: number = 52;
 const COVER_HEIGHT: number = 72;
 const COVER_RADIUS: number = 8;
 /** 字号（fp） */
-const TITLE_FONT_SIZE: number = 16;
-const SUBTITLE_FONT_SIZE: number = 12;
-const CHAPTER_FONT_SIZE: number = 12;
-const BADGE_FONT_SIZE: number = 10;
-const SECTION_FONT_SIZE: number = 13;
-const PROGRESS_FONT_SIZE: number = 12;
+const TITLE_FONT_SIZE: number = TYPO_BODY_L;
+const SUBTITLE_FONT_SIZE: number = TYPO_CAPTION;
+const CHAPTER_FONT_SIZE: number = TYPO_CAPTION;
+const BADGE_FONT_SIZE: number = TYPO_META;
+const SECTION_FONT_SIZE: number = TYPO_BODY;
+const PROGRESS_FONT_SIZE: number = TYPO_CAPTION;
 const COVER_INITIAL_FONT_SIZE: number = 22;
 /** 徽标尺寸（vp） */
 const BADGE_HEIGHT: number = 18;

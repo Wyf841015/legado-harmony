@@ -19,6 +19,7 @@
  *   LoadingView({ state: LoadingState.EMPTY, message: '书架还是空的' })              // 只当空态用
  *   LoadingView({ state: LoadingState.ERROR, detail: err.message, onRetry: ... })   // 只当错误页用
  */
+import { TYPO_BODY_L, TYPO_BODY } from '../theme/Typography';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -54,9 +55,9 @@ const LOADING_MIN_HEIGHT: number = 160;
 const LOADING_BUTTON_MIN_WIDTH: number = 96;
 /** 字号（fp） */
 const LOADING_FACE_FONT_SIZE: number = 32;
-const LOADING_TEXT_FONT_SIZE: number = 15;
-const LOADING_DETAIL_FONT_SIZE: number = 13;
-const LOADING_BUTTON_FONT_SIZE: number = 15;
+const LOADING_TEXT_FONT_SIZE: number = TYPO_BODY_L;
+const LOADING_DETAIL_FONT_SIZE: number = TYPO_BODY;
+const LOADING_BUTTON_FONT_SIZE: number = TYPO_BODY_L;
 /** 按钮圆角（vp）：胶囊 */
 const LOADING_BUTTON_RADIUS: number = MD3_TOUCH_TARGET_MIN / 2;
 /** 文案最大宽度（vp）：过长的提示按两行折行，不撑满全屏 */

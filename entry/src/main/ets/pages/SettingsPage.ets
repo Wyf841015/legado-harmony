@@ -22,6 +22,7 @@
  *   · 相册选图走 @kit.MediaLibraryKit 的 photoAccessHelper.PhotoViewPicker（API 26 静态形态），
  *     取消/无权限时静默回滚，不弹异常。
  */
+import { TYPO_TITLE_S, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { AppPrefs, PREF_PAGE_FLIP_MODE, PREF_JS_HEAVY_SOURCES } from '../utils/AppPrefs';
 import { setStepLimit, stepLimitFor } from '../rule/js/interp/JsInterp';
@@ -82,7 +83,7 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 页面左右内边距（vp） */
 const PAGE_PADDING: number = 16;
 /** 分组标题字号（fp） */
-const SECTION_TITLE_FONT_SIZE: number = 13;
+const SECTION_TITLE_FONT_SIZE: number = TYPO_BODY;
 /** 分组之间的间距（vp） */
 const SECTION_GAP: number = 14;
 /** 卡片内行距（vp） */
@@ -90,8 +91,8 @@ const CARD_GAP: number = 4;
 /** 标题栏高度（vp） */
 const HEADER_HEIGHT: number = 56;
 /** 标题字号 / 副标题字号（fp） */
-const PAGE_TITLE_FONT_SIZE: number = 22;
-const META_FONT_SIZE: number = 12;
+const PAGE_TITLE_FONT_SIZE: number = TYPO_TITLE_S;
+const META_FONT_SIZE: number = TYPO_CAPTION;
 /** 字体条高度（vp） */
 const FONT_CHIP_HEIGHT: number = 36;
 /** 预览区最小 / 最大高度（vp） */

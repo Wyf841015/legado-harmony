@@ -19,6 +19,7 @@
  * `CustomDialogController` 声明；P4 的书源页/书架页同样是页内浮层自绘，这里保持一致。
  */
 
+import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -71,12 +72,12 @@ const DELETE_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 字号（fp） */
-const PAGE_TITLE_FONT_SIZE: number = 20;
-const SECTION_FONT_SIZE: number = 15;
-const ROW_TITLE_FONT_SIZE: number = 15;
-const BODY_FONT_SIZE: number = 13;
-const META_FONT_SIZE: number = 11;
-const CHIP_FONT_SIZE: number = 11;
+const PAGE_TITLE_FONT_SIZE: number = TYPO_TITLE_S;
+const SECTION_FONT_SIZE: number = TYPO_BODY_L;
+const ROW_TITLE_FONT_SIZE: number = TYPO_BODY_L;
+const BODY_FONT_SIZE: number = TYPO_BODY;
+const META_FONT_SIZE: number = TYPO_CAPTION;
+const CHIP_FONT_SIZE: number = TYPO_CAPTION;
 /** 尺寸（vp） */
 const PAGE_PADDING: number = 16;
 const HEADER_HEIGHT: number = 56;

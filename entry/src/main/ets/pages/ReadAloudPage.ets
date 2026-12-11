@@ -23,6 +23,7 @@
  *   （见 docs/P6-readaloud-handoff.md §4.4）。
  */
 
+import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { HIcon } from '../ui/HarmonyIcon';
 import {HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_CARD, HMOS_GAP_CARD,
   HMOS_FONT_SUBTITLE_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
@@ -87,11 +88,11 @@ const CAST_SYNTAX_KEY: string = 'castSyntax';
 const MENU_ID_ENGINE_PREFIX: string = 'engine:';
 
 /** 字号（fp） */
-const PAGE_TITLE_FONT_SIZE: number = 20;
-const SECTION_FONT_SIZE: number = 15;
-const BODY_FONT_SIZE: number = 15;
-const META_FONT_SIZE: number = 12;
-const CHIP_FONT_SIZE: number = 12;
+const PAGE_TITLE_FONT_SIZE: number = TYPO_TITLE_S;
+const SECTION_FONT_SIZE: number = TYPO_BODY_L;
+const BODY_FONT_SIZE: number = TYPO_BODY_L;
+const META_FONT_SIZE: number = TYPO_CAPTION;
+const CHIP_FONT_SIZE: number = TYPO_CAPTION;
 /** 尺寸（vp） */
 const PAGE_PADDING: number = 16;
 const HEADER_HEIGHT: number = 56;

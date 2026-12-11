@@ -24,6 +24,7 @@
  *     this.fontSizeStepper()
  *   }
  */
+import { TYPO_TITLE_S, TYPO_SUBTITLE, TYPO_BODY_L, TYPO_BODY } from '../theme/Typography';
 import { HIcon } from './HarmonyIcon';
 import {
   Md3ColorScheme,
@@ -44,14 +45,14 @@ const LIST_ITEM_DENSE_MIN_H: number = 44;
 /** 图标容器尺寸（vp） */
 const LIST_ITEM_ICON_SIZE: number = 32;
 /** 图标字号（fp）：字形图标用 */
-const LIST_ITEM_ICON_FONT_SIZE: number = 18;
+const LIST_ITEM_ICON_FONT_SIZE: number = TYPO_SUBTITLE;
 /** 图标与文字之间的间距 */
 const LIST_ITEM_ICON_GAP: number = 12;
 /** 标题/副标题/取值/箭头字号（fp） */
-const LIST_ITEM_TITLE_FONT_SIZE: number = 16;
-const LIST_ITEM_SUBTITLE_FONT_SIZE: number = 13;
-const LIST_ITEM_VALUE_FONT_SIZE: number = 14;
-const LIST_ITEM_ARROW_FONT_SIZE: number = 20;
+const LIST_ITEM_TITLE_FONT_SIZE: number = TYPO_BODY_L;
+const LIST_ITEM_SUBTITLE_FONT_SIZE: number = TYPO_BODY;
+const LIST_ITEM_VALUE_FONT_SIZE: number = TYPO_BODY;
+const LIST_ITEM_ARROW_FONT_SIZE: number = TYPO_TITLE_S;
 /** 标题与副标题之间的间距 */
 const LIST_ITEM_TITLE_GAP: number = 2;
 /** 取值与箭头之间的间距 */

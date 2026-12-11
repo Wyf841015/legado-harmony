@@ -30,6 +30,7 @@
  *     onCancel: () => { this.searchMode = false },
  *   })
  */
+import { TYPO_BODY_L, TYPO_BODY } from '../theme/Typography';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -44,11 +45,11 @@ import { HIcon } from './HarmonyIcon';
 /** 搜索框高度（vp）：比 44 触控基线略矮，外层用 minHeight 兜住可点区域 */
 const SEARCH_BAR_HEIGHT: number = 40;
 /** 输入文字 / 图标 / 取消 / 历史行字号（fp） */
-const SEARCH_BAR_FONT_SIZE: number = 15;
-const SEARCH_BAR_ICON_FONT_SIZE: number = 15;
-const SEARCH_BAR_CANCEL_FONT_SIZE: number = 15;
-const SEARCH_BAR_HISTORY_FONT_SIZE: number = 14;
-const SEARCH_BAR_HISTORY_ACTION_FONT_SIZE: number = 13;
+const SEARCH_BAR_FONT_SIZE: number = TYPO_BODY_L;
+const SEARCH_BAR_ICON_FONT_SIZE: number = TYPO_BODY_L;
+const SEARCH_BAR_CANCEL_FONT_SIZE: number = TYPO_BODY_L;
+const SEARCH_BAR_HISTORY_FONT_SIZE: number = TYPO_BODY;
+const SEARCH_BAR_HISTORY_ACTION_FONT_SIZE: number = TYPO_BODY;
 /** 左右内边距（vp） */
 const SEARCH_BAR_PADDING_H: number = 14;
 /** 图标与输入框之间、输入框与清除按钮之间的间距 */

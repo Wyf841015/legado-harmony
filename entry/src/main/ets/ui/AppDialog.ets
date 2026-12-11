@@ -28,6 +28,7 @@
  *
  *   this.dialog.open()
  */
+import { TYPO_TITLE_S, TYPO_BODY_L } from '../theme/Typography';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   Md3ColorScheme,
@@ -54,9 +55,9 @@ const DIALOG_MAX_WIDTH: number = 400;
  *  在部分设备上被忽略或算成 0；固定 vp 更可预期（约等于 800vp 屏高的 45%）。 */
 const DIALOG_BODY_MAX_HEIGHT: number = 360;
 /** 字号（fp） */
-const DIALOG_TITLE_FONT_SIZE: number = 20;
-const DIALOG_BODY_FONT_SIZE: number = 15;
-const DIALOG_BUTTON_FONT_SIZE: number = 15;
+const DIALOG_TITLE_FONT_SIZE: number = TYPO_TITLE_S;
+const DIALOG_BODY_FONT_SIZE: number = TYPO_BODY_L;
+const DIALOG_BUTTON_FONT_SIZE: number = TYPO_BODY_L;
 /** 按钮圆角（vp）：M3 里文字/填充按钮用 full 胶囊 */
 const DIALOG_BUTTON_RADIUS: number = MD3_TOUCH_TARGET_MIN / 2;
 /** 投影不透明度：用 scrim 色叠出来的浮层阴影（M3 elevation 3 → 6vp） */

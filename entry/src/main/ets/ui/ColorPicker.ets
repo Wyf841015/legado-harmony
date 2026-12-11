@@ -29,6 +29,7 @@
  *     },
  *   })
  */
+import { TYPO_BODY } from '../theme/Typography';
 import { foregroundOn } from '../theme/CustomThemeRegistry';
 import {
   Md3ColorScheme,
@@ -48,7 +49,7 @@ const COLOR_PICKER_SWATCH_GAP: number = 8;
 /** 选中描边宽度（vp） */
 const COLOR_PICKER_SELECTED_BORDER: number = 2;
 /** 分组标题字号（fp） */
-const COLOR_PICKER_TITLE_FONT_SIZE: number = 13;
+const COLOR_PICKER_TITLE_FONT_SIZE: number = TYPO_BODY;
 /** 标题与色块网格之间的间距（vp） */
 const COLOR_PICKER_TITLE_GAP: number = 8;
 /** 禁用态不透明度（M3 disabled content 38%） */

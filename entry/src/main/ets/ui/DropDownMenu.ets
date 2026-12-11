@@ -29,6 +29,7 @@
  *     onSelect: (e: DropDownSelectEvent) => { this.toggleFilter(e) },
  *   })
  */
+import { TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -47,8 +48,8 @@ const DROP_DOWN_TRIGGER_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
 /** 触发条左右内边距（vp） */
 const DROP_DOWN_TRIGGER_PADDING_H: number = 14;
 /** 触发条文字 / 箭头字号（fp） */
-const DROP_DOWN_TRIGGER_FONT_SIZE: number = 14;
-const DROP_DOWN_ARROW_FONT_SIZE: number = 12;
+const DROP_DOWN_TRIGGER_FONT_SIZE: number = TYPO_BODY;
+const DROP_DOWN_ARROW_FONT_SIZE: number = TYPO_CAPTION;
 /** 箭头与文字之间的间距 */
 const DROP_DOWN_ARROW_GAP: number = 6;
 /** 触发条与面板之间的间距 */
@@ -59,14 +60,14 @@ const DROP_DOWN_PANEL_PADDING: number = 6;
 const DROP_DOWN_PANEL_MAX_HEIGHT: number = 320;
 /** 分组标签行高度 / 字号（vp / fp） */
 const DROP_DOWN_GROUP_TAB_HEIGHT: number = 36;
-const DROP_DOWN_GROUP_TAB_FONT_SIZE: number = 13;
+const DROP_DOWN_GROUP_TAB_FONT_SIZE: number = TYPO_BODY;
 /** 分组标签选中下划线厚度（vp） */
 const DROP_DOWN_GROUP_UNDERLINE: number = 2;
 /** 选项行高度 / 字号（vp / fp） */
 const DROP_DOWN_OPTION_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
-const DROP_DOWN_OPTION_FONT_SIZE: number = 14;
+const DROP_DOWN_OPTION_FONT_SIZE: number = TYPO_BODY;
 /** 选中勾字号（fp） */
-const DROP_DOWN_CHECK_FONT_SIZE: number = 15;
+const DROP_DOWN_CHECK_FONT_SIZE: number = TYPO_BODY_L;
 /** 面板投影不透明度 */
 const DROP_DOWN_SHADOW_OPACITY: number = 0.16;
 /** 禁用态不透明度（M3 disabled content 38%） */

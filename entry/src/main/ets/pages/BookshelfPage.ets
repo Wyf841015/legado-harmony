@@ -22,6 +22,7 @@
  *     删除确认已改用系统 AlertDialog.show（原自绘 confirmOverlay 已删除）。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
+import { TYPO_BODY, TYPO_CAPTION, TYPO_META } from '../theme/Typography';
 import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { AppPrefs } from '../utils/AppPrefs';
@@ -77,10 +78,10 @@ const COVER_ASPECT_RATIO: number = 0.72;
  * 「书」这种方块字），压得整个顶栏很重。16 + Medium 是 Mini 标题栏的常规
  * 尺寸，也落在工程既有的字号档位里（不为这一处多开一档）。
  */
-const PAGE_SUBTITLE_FONT_SIZE: number = 12;
-const CELL_TITLE_FONT_SIZE: number = 13;
-const CELL_META_FONT_SIZE: number = 11;
-const SECTION_FONT_SIZE: number = 14;
+const PAGE_SUBTITLE_FONT_SIZE: number = TYPO_CAPTION;
+const CELL_TITLE_FONT_SIZE: number = TYPO_BODY;
+const CELL_META_FONT_SIZE: number = TYPO_CAPTION;
+const SECTION_FONT_SIZE: number = TYPO_BODY;
 
 /** 排序与筛选面板高度（12 个选项；BottomSheet 内部会按屏高再钳制一次） */
 const SORT_SHEET_HEIGHT: number = 620;
@@ -1684,16 +1685,19 @@ export struct BookshelfPage {
         // 未读章节数角标（上游形态：封面右上角白底黑字圆角矩形，有未读即显示）
         if (cell.unreadChapterNum > 0) {
           Text(`${cell.unreadChapterNum}`)
-            .fontSize(CELL_META_FONT_SIZE)
+            // 角标用最小字号 TYPO_META(10)：4 位数（如 1206）在 12fp 下会撑宽超出封面。
+            // translate x 用百分比（相对自身宽度）让右边缘严格贴封面右边缘，
+            // 位数再多也不会溢出；之前写死 -BADGE_SIZE-8 是按 2 位数宽度算的。
+            .fontSize(TYPO_META)
             .fontColor($r('app.color.font_primary'))
             .backgroundColor($r('app.color.card_bg'))
             .height(BADGE_SIZE + 2)
             .constraintSize({ minWidth: BADGE_SIZE + 6 })
-            .padding({ left: 4, right: 4 })
+            .padding({ left: 3, right: 3 })
             .borderRadius(HMOS_RADIUS_SMALL)
             .textAlign(TextAlign.Center)
             .position({ x: '100%', y: 0 })
-            .translate({ x: -BADGE_SIZE - 8, y: 4 })
+            .translate({ x: '-100%', y: 4 })
         }
 
         // 多选勾选态

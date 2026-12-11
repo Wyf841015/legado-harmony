@@ -24,6 +24,7 @@
  *     onChange: (e: SegmentChangeEvent) => { this.switchTab(e.index) },
  *   })
  */
+import { TYPO_BODY } from '../theme/Typography';
 import { SegmentButton, SegmentButtonOptions, SegmentButtonTextItem, ItemRestriction } from '@kit.ArkUI';
 import { motionSpring } from '../theme/MotionSpring';
 import {
@@ -45,7 +46,7 @@ const SEGMENT_INDICATOR_ELEVATION: number = 2;
 /** 指示器阴影不透明度 */
 const SEGMENT_INDICATOR_SHADOW_OPACITY: number = 0.14;
 /** 标签字号（fp） */
-const SEGMENT_FONT_SIZE: number = 14;
+const SEGMENT_FONT_SIZE: number = TYPO_BODY;
 /** 左右内边距（vp） */
 const SEGMENT_PADDING_H: number = 4;
 /** 控件禁用时不透明度（M3 disabled content 38%） */

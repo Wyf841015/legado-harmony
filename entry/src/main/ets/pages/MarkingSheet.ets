@@ -15,6 +15,7 @@
  *   · 未选中文本时保存按钮置灰，不给「点了没反应」
  */
 
+import { TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { Md3ColorScheme, ThemeTokens, MD3_TOUCH_TARGET_MIN, MD3_RADIUS_EXTRA_LARGE } from '../theme/ThemeTokens';
 import {
   MARK_SOLID, MARKING_EFFECTS, MARKING_DEFAULT_COLOR,
@@ -44,9 +45,9 @@ const SWATCH_RING_PADDING: number = 3;
 /** 备注输入框高度 */
 const NOTE_INPUT_HEIGHT: number = 88;
 /** 标题字号 */
-const TITLE_FONT_SIZE: number = 16;
+const TITLE_FONT_SIZE: number = TYPO_BODY_L;
 /** 小字号 */
-const SMALL_FONT_SIZE: number = 12;
+const SMALL_FONT_SIZE: number = TYPO_CAPTION;
 
 /**
  * 可选的标记颜色（对齐上游色板的常用色，去掉过于鲜艳的）。

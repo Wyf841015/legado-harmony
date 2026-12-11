@@ -33,6 +33,7 @@
  *     onChange: (e: SliderChangeEvent) => { this.applyFontSize(e.value) },
  *   })
  */
+import { TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -54,9 +55,9 @@ const SLIDER_BUBBLE_HEIGHT: number = 26;
 /** 气泡与轨道之间的空隙（vp） */
 const SLIDER_BUBBLE_GAP: number = 4;
 /** 气泡字号 / 标题字号 / 右侧数值字号（fp） */
-const SLIDER_BUBBLE_FONT_SIZE: number = 12;
-const SLIDER_TITLE_FONT_SIZE: number = 14;
-const SLIDER_VALUE_FONT_SIZE: number = 13;
+const SLIDER_BUBBLE_FONT_SIZE: number = TYPO_CAPTION;
+const SLIDER_TITLE_FONT_SIZE: number = TYPO_BODY;
+const SLIDER_VALUE_FONT_SIZE: number = TYPO_BODY;
 /** 数值最多显示几位小数（防止 step=0.001 时气泡被撑爆） */
 const SLIDER_MAX_DECIMALS: number = 3;
 /** 禁用态不透明度（M3 disabled content 38%） */

@@ -29,6 +29,7 @@
  *     onChange: (e: StepperValueEvent) => { this.applyFontSize(e.value) },
  *   })
  */
+import { TYPO_SUBTITLE, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -44,9 +45,9 @@ const STEPPER_TOUCH_EXPAND: number = 6;
 /** 中间数值区最小宽度（vp） */
 const STEPPER_VALUE_MIN_WIDTH: number = 48;
 /** ± / 数值字号（fp） */
-const STEPPER_BUTTON_FONT_SIZE: number = 18;
-const STEPPER_VALUE_FONT_SIZE: number = 15;
-const STEPPER_SUFFIX_FONT_SIZE: number = 12;
+const STEPPER_BUTTON_FONT_SIZE: number = TYPO_SUBTITLE;
+const STEPPER_VALUE_FONT_SIZE: number = TYPO_BODY_L;
+const STEPPER_SUFFIX_FONT_SIZE: number = TYPO_CAPTION;
 /** 整行高度（vp） */
 const STEPPER_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
 /** 行内边距（vp） */

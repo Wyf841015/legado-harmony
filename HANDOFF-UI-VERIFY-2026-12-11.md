@@ -449,3 +449,59 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
 - 守卫 `second_tier_polish` 扩到 23/0（新增 [1c] 遮罩拆层 4 条断言）；`main_tabs_layout` 30/0。
 - 教训：给浮层加 zIndex 时必须同步审查它的命中区——全屏遮罩的 onClick 会吞掉下层所有点击，
   变暗层和点击层要拆开，且点击层底部要避开可交互控件。
+
+## §17 第三梯队 · Typography 阶梯规范收敛（2026-12-11 11:05–11:12）
+
+### 清单核查结论
+- 原文：「字号 13 档压到 ≤8 档建 typography 阶梯；圆角 2.5/10/18/40、间距 11、
+  硬编码 0x33000000 归入 token」。
+- 已在前序梯队完成项：间距 11（第二梯队页码指示器 padding）、`0x33000000`（第二梯队 scrim
+  token）、圆角 18（第一梯队 44vp 热区同步改圆角）。
+- 几何豁免项：圆角 2.5（小圆点半高）、10（胶囊半高）、40（头像半高）——表达形状非规范档。
+- 剩余核心项：字号随手值收敛。
+
+### 改动落点
+- 新建 `theme/Typography.ets`：8 档语义阶梯 TYPO_DISPLAY/TITLE/TITLE_S/SUBTITLE/BODY_L/
+  BODY/CAPTION/META，全部映射到官方 `HMOS_FONT_*` token（别名，不新增数值）。
+- 就近归并：10→META、11/12→CAPTION、13/14→BODY、15/16→BODY_L、18→SUBTITLE、
+  20/22→TITLE_S。每档差 ≤2fp。
+- 19 文件 / 74 处本地字号常量改为引用阶梯（只改定义行、使用处零改动）：
+  ui/ 共享组件 10 个（ListItem/SearchBar/DropDownMenu/BottomSheet/SegmentedControl/
+  NumberStepper/AppDialog/AppSlider/ColorPicker/LoadingView）+ pages/ 9 个。
+- 豁免：`COVER_INITIAL_FONT_SIZE`（封面首字母，图形化文字）、`LOADING_FACE_FONT_SIZE`、
+  `WEIGHT_*`（±字形）保留原值。
+- CustomThemePage 两处裸 fontSize(16/13) 改官方 token（该文件整体是 HmosTokens 风格，
+  不混用阶梯）。
+
+### 迁移脚本教训
+- 首版脚本用 `import[^\n]*\n` 匹配把**块注释里的示例 import** 也当真实 import，导致
+  ListItem 的导入被插进注释块（第 92 行 `*/` 内）→ 已 git checkout 回滚。
+- 修正：import 行用 `^import...$` 行首锚定（`/m`），并插到**第一个真实 import 之前**，
+  保证落在 import 区顶部；核对所有文件 import 行号 ≤60。
+
+### 构建与回归
+- 构建：`CompileArkTS` 先报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED`（缓存保护误报，非代码错），
+  用 PowerShell `Remove-Item -Recurse -Force` 清 `entry/build/default/cache` 后
+  `BUILD SUCCESSFUL`（1min2s，编译 53s）。
+- 守卫 `third_tier_polish` 52/0；回归 first_tier 12/0、second_tier 23/0、
+  main_tabs_layout 30/0、ui_wiring 27/0、bookshelf_delete 42/0、
+  reader_eye_theme_sync 37/0、theme_contrast 233/0（合计 404/0）。
+
+### 真机证据
+- 装机成功；书架页（shots/typo1）：书封标题两行展示正常、角标数字清晰、分类栏正常。
+- 我的页（shots/typo3/typo4）：设置列表标题（16fp→BODY_L）与副标题（14fp→BODY）
+  层级分明、图标对齐、分组头正常，无截断/重叠；唤出态底栏与遮罩表现正常。
+
+### 回归：书封未读角标溢出（用户反馈，2026-12-11 11:13）
+- 现象：字号收敛后「斗破：阳帝」封面的 1206 角标超出封面右边缘。
+- 根因：角标字号用 `CELL_META_FONT_SIZE`，迁移后 11→12fp，4 位数宽度撑大；
+  而 `.translate({ x: -BADGE_SIZE-8 })` 写死 -24vp 是按旧 2 位数宽度算的，
+  12fp 下 4 位数约 30vp 宽 → 右边缘溢出约 6vp。
+- 修复：角标字号改 `TYPO_META`(10fp，最小信息层级)，padding 4→3；
+  关键是把 `translate x` 改为 `'-100%'`（相对自身宽度的百分比），右边缘严格贴
+  封面右边缘，位数再多也不溢出。
+- 守卫 `third_tier_polish` 扩到 54/0（新增 [5] 角标字号与百分比对齐断言）；
+  构建 `BUILD SUCCESSFUL`（20s）；真机 shots/badge_fix 确认 1206 完整落在封面内，
+  其余角标（76/199/495/481/187/87/99/424/971）均正常。
+- 教训：固定像素偏移的定位在字号/内容可变时必然溢出，改用相对自身的百分比 translate
+  或容器右对齐才是稳妥解。

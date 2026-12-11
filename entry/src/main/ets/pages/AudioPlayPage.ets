@@ -7,6 +7,7 @@
  * 播放器本体在 AudioSession（全局持有，脱离页面存活），页面只是观察者：
  * 进来 attach 绑回调、离开 detach 不 release —— 退出页面声音继续，浮动条可接管。
  */
+import { TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -30,9 +31,9 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const SLEEP_OPTIONS: number[] = [0, 15, 30, 60];
 const SPEEDS: number[] = [0.75, 1, 1.25, 1.5, 2];
 const PAGE_PADDING: number = 16;
-const SECTION_FONT_SIZE: number = 15;
-const BODY_FONT_SIZE: number = 15;
-const META_FONT_SIZE: number = 12;
+const SECTION_FONT_SIZE: number = TYPO_BODY_L;
+const BODY_FONT_SIZE: number = TYPO_BODY_L;
+const META_FONT_SIZE: number = TYPO_CAPTION;
 const PARAGRAPH_GAP: number = 8;
 const COVER_ASPECT: number = 0.72;
 const CONTROL_BUTTON_MAIN_SIZE: number = 64;

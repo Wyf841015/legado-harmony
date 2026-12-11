@@ -21,6 +21,7 @@
  *   · 换源弹窗用已有组件 BottomSheet（不用 CustomDialogController / bindSheet）
  *   · 颜色一律取 AppStorage 里的主题色板（P4 主题服务写入），页面里不硬编码色值
  */
+import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { AppPrefs } from '../utils/AppPrefs';
@@ -82,7 +83,7 @@ const ROW_GAP: number = 12;
 /** 顶栏高度 */
 const TOP_BAR_HEIGHT: number = 56;
 /** 顶栏文字按钮：字号比小字大一档（去掉「资料/旁白」后横向有余量，太小的字反而难点） */
-const TOP_ACTION_FONT_SIZE: number = 14;
+const TOP_ACTION_FONT_SIZE: number = TYPO_BODY;
 /** 顶栏按钮命中区高度（M3 最小触控 44） */
 const TOP_ACTION_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
 /** 顶栏文字按钮左右内边距 */
@@ -107,13 +108,13 @@ const SOURCE_SHEET_HEIGHT: number = 460;
 const COVER_INITIAL_FONT_SIZE: number = 34;
 
 /* ── 字号（fp） ── */
-const TITLE_FONT_SIZE: number = 22;
-const AUTHOR_FONT_SIZE: number = 14;
-const META_FONT_SIZE: number = 12;
-const SECTION_TITLE_FONT_SIZE: number = 15;
-const BODY_FONT_SIZE: number = 14;
-const ACTION_FONT_SIZE: number = 15;
-const SMALL_FONT_SIZE: number = 12;
+const TITLE_FONT_SIZE: number = TYPO_TITLE_S;
+const AUTHOR_FONT_SIZE: number = TYPO_BODY;
+const META_FONT_SIZE: number = TYPO_CAPTION;
+const SECTION_TITLE_FONT_SIZE: number = TYPO_BODY_L;
+const BODY_FONT_SIZE: number = TYPO_BODY;
+const ACTION_FONT_SIZE: number = TYPO_BODY_L;
+const SMALL_FONT_SIZE: number = TYPO_CAPTION;
 
 /* ── 不透明度 ── */
 const SECONDARY_TEXT_OPACITY: number = 0.62;

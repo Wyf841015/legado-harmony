@@ -29,6 +29,7 @@
  *     })
  *   }
  */
+import { TYPO_SUBTITLE, TYPO_BODY_L } from '../theme/Typography';
 import { HIcon } from './HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { curves, display } from '@kit.ArkUI';
@@ -84,8 +85,8 @@ const SHEET_DISABLED_OPACITY: number = 0.38;
 const SHEET_DESCRIPTION_GAP: number = 2;
 const SHEET_DIVIDER_WIDTH: number = 0.5;
 /** 字号（fp） */
-const SHEET_TITLE_FONT_SIZE: number = 18;
-const SHEET_ITEM_FONT_SIZE: number = 16;
+const SHEET_TITLE_FONT_SIZE: number = TYPO_SUBTITLE;
+const SHEET_ITEM_FONT_SIZE: number = TYPO_BODY_L;
 /** 投影不透明度 */
 const SHEET_SHADOW_OPACITY: number = 0.2;
 
