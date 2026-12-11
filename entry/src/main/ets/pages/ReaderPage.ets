@@ -133,6 +133,8 @@ import {
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
+import { BookProgress } from '../core/BookProgress';
+import { CrossDeviceProgress } from '../utils/CrossDeviceProgress';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -1146,6 +1148,11 @@ export struct ReaderPage {
       this.vm.saveProgress(false).catch((raw: ESObject): void => {
         console.warn('[ReaderPage] 自动保存进度失败: ' + `${raw}`);
       });
+      // 跨设备续读：进度随本地一起写进分布式 KV。失败静默，不影响阅读。
+      const remoteSnapshot: BookProgress = BookProgress.of(
+        this.vm.bookName, this.vm.bookAuthor, this.vm.chapterIndex,
+        this.vm.durChapterPos, Date.now(), this.vm.chapterTitle);
+      CrossDeviceProgress.write(getContext(this) as common.Context, remoteSnapshot).catch((): void => {});
     }, AUTO_SAVE_DEBOUNCE_MS);
   }
 
@@ -2098,7 +2105,13 @@ export struct ReaderPage {
       this.progressRestored = true;
       // 书签进来时位置由 boot 里的 jumpToChapterPos 决定，别再被续读位置覆盖
       if (this.targetChapterIndex < 0) {
-        this.restorePageFromPos();
+        this.tryAdoptRemoteProgress().then((adopted: boolean): void => {
+          if (!adopted) {
+            this.restorePageFromPos();
+          }
+        }).catch((): void => {
+          this.restorePageFromPos();
+        });
       }
     }
   }
@@ -5223,6 +5236,34 @@ export struct ReaderPage {
    * repaginate 会把 pageIndex 重置成 0，所以必须排完版再定位。
    * 之前完全没有这一步 —— durChapterPos 存对了也没人读，一进书永远停在第 1 页。
    */
+  /**
+   * 跨设备续读：读另一台设备写下的进度。
+   * 同章只改章内偏移，再交给 restorePageFromPos 定位；跨章走既有 jumpToChapterPos。
+   * 读不到/没授权/不是更新的快照都返回 false，走原来的本地恢复。
+   */
+  private async tryAdoptRemoteProgress(): Promise<boolean> {
+    if (this.vm.bookName.length === 0) {
+      return false;
+    }
+    const remote: BookProgress | null = await CrossDeviceProgress.read(
+      getContext(this) as common.Context, this.vm.bookName, this.vm.bookAuthor);
+    if (remote === null) {
+      return false;
+    }
+    if (!CrossDeviceProgress.shouldAdopt(this.vm.lastReadTime, remote.durChapterTime)) {
+      return false;
+    }
+    if (remote.durChapterIndex === this.vm.chapterIndex) {
+      this.vm.durChapterPos = remote.durChapterPos;
+      return false;
+    }
+    const jumped: boolean = await this.vm.jumpToChapterPos(remote.durChapterIndex, remote.durChapterPos);
+    if (jumped) {
+      this.afterChapterLoaded();
+    }
+    return jumped;
+  }
+
   private restorePageFromPos(): void {
     if (this.pages.length === 0) {
       return;
