@@ -885,7 +885,8 @@ struct AudioPlayPage {
               .width('100%')
             Button('下一章')
               .buttonStyle(ButtonStyleMode.NORMAL)
-              .height(40)
+              // 第一梯队：热区补到 44vp 无障碍基线（原 40vp 偏小），错误态重试按钮更易点按
+              .height(MD3_TOUCH_TARGET_MIN)
               .margin({ top: 12 })
               .onClick((): void => {
                 this.errorText = '';

@@ -29,7 +29,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_T
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_GAP_TEXT_V, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
   HMOS_RADIUS_CARD, HMOS_SCRIM_BASE, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
 import { FeedbackDialog } from '../ui/FeedbackDialog';
 
 const EXIT_CONFIRM_SHEET_HEIGHT: number = 648;
@@ -699,8 +699,9 @@ export struct MyPage {
       .fontColor(this.sponsorQr === channel ? this.colors.onPrimary : this.colors.primary)
       .textAlign(TextAlign.Center)
       .layoutWeight(1)
-      .height(38)
-      .borderRadius(HMOS_RADIUS_BUTTON)
+      // 第一梯队：热区补到 44vp 无障碍基线（原 38vp 偏小），圆角随之保持胶囊
+      .height(MD3_TOUCH_TARGET_MIN)
+      .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
       .backgroundColor(this.sponsorQr === channel
         ? this.colors.primary
         : Md3ColorScheme.withAlpha(this.colors.primary, 0.08))

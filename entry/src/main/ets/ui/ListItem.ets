@@ -347,6 +347,10 @@ export struct AppListItem {
         disabled: { opacity: 0.4 }
       })
       .accessibilityDescription(this.title)
+      // 第一梯队：与卡片/分段控件同一套原生按压反馈。列表项面积大，用 LIGHT + 0.98
+      // （比按钮的 0.94~0.96 更轻），缩放是绘制变换不改布局；与下方 onTouch 的
+      // state layer 背景色、LongPressGesture 长按多选三者互不冲突（守卫测试已锁定）。
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
       .onClick(() => {
         this.handleClick();
       })

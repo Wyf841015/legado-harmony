@@ -360,3 +360,29 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
 `bookshelf_delete` 42/0、`bookshelf_viewmodel` 233/0、`card_press_feedback` 11/0、
 `data_change_bus` 318/0、`group_assign` 40/0、`hidden_books` 18/0、
 `liquid_glass_coverage` 63/0、`ui_wiring` 27/0；`ui_spec_audit` P0 0 / P1 0 / P2 0。
+
+## §15 第一梯队组件鸿蒙 7 化（2026-12-11 10:30–10:45）
+
+### 组件扫描结论（按 ROI 三梯队）
+- 核实后无需改动：`SegmentedControl`（系统 SegmentButton）、`BottomSheet`（bindSheet + 弹簧）、
+  `HdsBottomNav`（隔离试验组件已停用，现网为 `MainTabsPage` 单套 HdsTabs）。
+- 真正落地：ListItem 按压反馈 + 三处热区 44vp。
+
+### 改动落点
+- `ui/ListItem.ets`：加 `clickEffect({ level: LIGHT, scale: 0.98 })`，在 onClick 之前；
+  与 stateStyles(opacity)、LongPressGesture 共存不冲突。
+- `AudioPlayPage.ets`：「下一章」按钮 `height(40)` → `MD3_TOUCH_TARGET_MIN`。
+- `BookshelfPage.ets`：「书源搜索」`height(36)` → `MD3_TOUCH_TARGET_MIN`、
+  `borderRadius(18)` → `MD3_TOUCH_TARGET_MIN / 2`，搜索栏避让常量 60vp 未动。
+- `MyPage.ets`：赞助渠道分段按钮 `height(38)` → `MD3_TOUCH_TARGET_MIN`，
+  同步圆角，补 `MD3_TOUCH_TARGET_MIN` import。
+
+### 真机证据
+- 构建 `BUILD SUCCESSFUL`（22s）；装机 `install bundle successfully.`。
+- 书架搜索模式：`书源搜索` 按钮呈 44vp 胶囊、与 44vp 输入框齐平，书封不被遮挡（截图 tier1_1）。
+- 「我的」页：列表项显示正常；点「主题」成功跳转，主题页卡片/滑杆/色板完整、无白屏（tier1_5）。
+- 「下一章」按钮仅在错误态出现，无法直接触发，以源码守卫 `first_tier_polish` 覆盖。
+
+### 回归自查（2026-12-11 10:45）
+`first_tier_polish` 12/0、`press_feedback` 6/0、`card_press_feedback` 11/0、
+`ui_spec_audit` P0 0 / P1 0 / P2 0。

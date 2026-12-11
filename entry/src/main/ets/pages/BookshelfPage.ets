@@ -1504,9 +1504,10 @@ export struct BookshelfPage {
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onPrimary)
         .fontWeight(FontWeight.Medium)
-        .height(36)
+        // 第一梯队：热区补到 44vp 无障碍基线（原 36vp 偏小）；圆角同步改半高保持胶囊
+        .height(MD3_TOUCH_TARGET_MIN)
         .padding({ left: 14, right: 14 })
-        .borderRadius(18)
+        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
         .backgroundColor(this.colors.primary)
         .margin({ left: 8 })
         .accessibilityDescription('从书源网络搜索书籍')

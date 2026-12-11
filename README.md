@@ -324,6 +324,19 @@
   `data_change_bus` 318/0、`group_assign` 40/0、`hidden_books` 18/0、`liquid_glass_coverage` 63/0、
   `ui_wiring` 27/0；`ui_spec_audit` P0/P1/P2 全 0
 
+**第七层 · 共享组件动效 + 热区 44vp 基线（12-11）**
+- 先做全项目组件扫描与鸿蒙 7 化清单，按 ROI 排三梯队；核实发现清单四项中：
+  `SegmentedControl` 的 `build()` 已走系统 `SegmentButton`（自绘指示器是残留死代码），
+  `BottomSheet` 已是 `bindSheet` 半模态 + 弹簧吸附，`HdsBottomNav` 是已停用的隔离试验组件
+  （现网为 `MainTabsPage` 单套 HdsTabs）——三项已完成或失效，无需改动
+- 真正落地两项：`ui/ListItem` 加原生 `clickEffect`（LIGHT + 0.98，列表项面积大、缩放更轻，
+  与长按多选和 state layer 三者互不冲突）；三处热区 36/38/40vp 统一改用
+  `MD3_TOUCH_TARGET_MIN`（44vp）常量并同步圆角——「下一章」重试按钮 / 「书源搜索」/ 赞助渠道分段
+- 守卫新测试 `first_tier_polish` 12/0，锁定 44vp token 与 clickEffect 防回退；
+  回归 `press_feedback` 6/0、`card_press_feedback` 11/0、`ui_spec_audit` P0/P1/P2 全 0
+- 真机验证：书架搜索栏按钮变为 44vp 胶囊、与输入框高度协调且不遮书封；「我的」页列表项
+  点击正常跳主题页、卡片 / 滑杆 / 色板显示完整，无白屏崩溃
+
 ---
 
 ## 1.0.7 更新
