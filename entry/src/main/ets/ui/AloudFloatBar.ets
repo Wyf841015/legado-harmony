@@ -40,7 +40,7 @@ import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
-import { blurStyleFor } from '../theme/MaterialBlur';
+import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
@@ -145,12 +145,17 @@ export struct AloudFloatBar {
   }
 
   private barBackground(): number {
-    // 与底部导航浮层（页码指示器/导航把手）同一套底色 token，主题自动跟随。
+    // 与底部导航浮层同一套底色 token，主题自动跟随。
     //
-    // 底色**必须半透明**：先前用 0.88 近乎不透明，把背后的模糊整个盖住，
-    // 真机上看到的就是一块实色贴纸（用户反馈「没有半透明、没有玻璃态」）。
-    // 浅色取 0.72（技能给的 0.70~0.75 区间），深色取 0.82 —— 深色压太低时
-    // 模糊层容易糊出浅底，正文压不住。
+    // 底色透明度**由玻璃是否真的会出现**决定（MaterialBlur 里的约定）：
+    //   - 玻璃开着：0.72（浅）/ 0.82（深），让背后的模糊透出来
+    //   - 玻璃关掉 / 设备不支持 / 低算力被策略关：补成实色，
+    //     否则就是一份「半透明脏底」—— 既没有模糊，又让正文糊着看不清
+    // 先前写死 0.88 是把这两种情况折中了：开着玻璃时太实（看起来像贴纸），
+    // 关掉时又偏透，两头都不对。
+    if (!glassOn(GlassScene.TTS_PLAYER_BAR, MaterialPrefs.current())) {
+      return this.withAlpha(this.colors.surfaceContainerHigh, 1.0);
+    }
     return this.withAlpha(this.colors.surfaceContainerHigh, this.isDarkScheme() ? 0.82 : 0.72);
   }
 
