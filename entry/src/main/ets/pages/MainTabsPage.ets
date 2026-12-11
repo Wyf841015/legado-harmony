@@ -416,10 +416,13 @@ export struct MainTabsPage {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor(0x33000000)
-          .onClick((): void => {
-            this.setNavPeek(false);
-          })
+          // 第二梯队：硬编码 0x33000000 → 主题 scrim token + 20% 透明度，暗色主题下同步跟随
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.scrim, 0.2))
+        .onClick((): void => {
+          this.setNavPeek(false);
+        })
+        // 层级修复：HdsTabs 设了 zIndex(1)，浮层必须更高才能盖住内容并接收点击
+        .zIndex(2)
           .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseOut }))
       }
 
@@ -433,9 +436,12 @@ export struct MainTabsPage {
         .justifyContent(FlexAlign.End)
         .alignItems(HorizontalAlign.Center)
         .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 + HANDLE_H + 14 })
-        .opacity(this.dotsVisible ? 1 : 0)
+        // 可见性修复：由「切页才闪现 1.1s」改为常驻半透明（0.55），切页时闪亮再回落。
+        // 底栏隐藏态下用户随时能看见「在第几页」，不必等切页才出现。
+        .opacity(this.dotsVisible ? 1 : 0.55)
         .animation({ duration: 180, curve: Curve.EaseOut })
         .hitTestBehavior(HitTestMode.None)
+        .zIndex(2)
       }
 
       // 悬浮小把手：底栏隐藏时唯一能把它叫回来的入口
@@ -449,6 +455,8 @@ export struct MainTabsPage {
         .alignItems(HorizontalAlign.Center)
         .padding({ bottom: (this.navInset > 0 ? this.navInset : 12) + 6 })
         .hitTestBehavior(HitTestMode.Transparent)
+        // 层级修复：浮层需高于 HdsTabs(zIndex=1)，否则被内容盖住、点击落到书封上
+        .zIndex(2)
       }
     }
     .width('100%')
@@ -524,7 +532,8 @@ export struct MainTabsPage {
           .animation({ duration: 180, curve: Curve.EaseOut })
       }, (i: number) => `${i}`)
     }
-    .padding({ left: 11, right: 11, top: 7, bottom: 7 })
+    // 第二梯队：左右内边距 11 → HMOS_GAP_CARD(12) token，纳入 4vp 间距网格
+    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 7, bottom: 7 })
     .borderRadius(10)
     .backgroundColor(this.colors.surfaceContainerHigh)
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
@@ -537,19 +546,21 @@ export struct MainTabsPage {
    *
    * 隐藏底栏后原本没有任何切 Tab 的办法（在书架/发现页关掉就「卡」在当前页，
    * 只能绕到「我的 → 主题」再打开），这里给一个常驻底部中央的小胶囊兜底。
-   * 视觉做到最小（56×30、单 chevron），热区按规范补到 44vp 高。
+   * 可见性修复：原底色 surfaceContainerHigh 与页面背景接近、单 chevron 18vp 太隐蔽，
+   * 用户反馈「导航弹出按钮丢了」。改用 primaryContainer 强调容器 + 20vp 图标，
+   * 底栏隐藏态下一眼可辨；形态仍保持极简胶囊、热区按规范补到 44vp 高。
    */
   @Builder
   navHandle() {
     Column() {
-      HIcon({ name: 'chevron_up', iconSize: 18, color: this.colors.primary })
+      HIcon({ name: 'chevron_up', iconSize: 20, color: this.colors.onPrimaryContainer })
     }
     .width(HANDLE_W)
     .height(HANDLE_H)
     .justifyContent(FlexAlign.Center)
     .borderRadius(HANDLE_H / 2)
-    .backgroundColor(this.colors.surfaceContainerHigh)
-    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.12) })
+    .backgroundColor(this.colors.primaryContainer)
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onPrimaryContainer, 0.18) })
     .shadow({ radius: 14, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.2), offsetX: 0, offsetY: 4 })
     // 视觉小、热区大：视觉 56×30，命中区扩到 80×46
     .responseRegion({ x: -12, y: -8, width: HANDLE_W + 24, height: 46 })

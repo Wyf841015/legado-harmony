@@ -386,3 +386,39 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
 ### 回归自查（2026-12-11 10:45）
 `first_tier_polish` 12/0、`press_feedback` 6/0、`card_press_feedback` 11/0、
 `ui_spec_audit` P0 0 / P1 0 / P2 0。
+
+## §16 第二梯队核查与规范收敛（2026-12-11 10:45–11:00）
+
+### 清单核查结论（重要：四项均无需改造）
+- 响应式盲区四页：Home / Discovery / My / BookInfo 均为单列列表，无多列网格；
+  「内部列数不变」无改造对象，强加 Grid 会改变交互模型 → 不做。
+- `AppSlider`：`build()` 已用系统 Slider + `trackColor` + `showTips`（519 行）。
+- `DropDownMenu`：已用系统 Button + `bindMenu`（557 行）。
+- `NumberStepper`：`build()` 已用系统 Counter（492 行）；自绘 stepButton 与 −/+ 字形是死代码。
+
+### 改动落点
+- `MainTabsPage.ets:419`：唤出遮罩 `0x33000000` → `Md3ColorScheme.withAlpha(this.colors.scrim, 0.2)`。
+- `MainTabsPage.ets:527`：页码指示器左右 padding `11` → `HMOS_GAP_CARD`(12)。
+- 圆角 `2.5`（小圆点半高）/ `10`（胶囊半高）为几何必需值，合理豁免保留，已写进守卫。
+
+### 真机证据
+- 构建 `BUILD SUCCESSFUL`（16s）；装机 `install bundle successfully.`。
+- 首页书封网格与底栏胶囊显示正常、无白屏（截图 tier2_0）。
+- 两处改动仅在「底栏隐藏 / navPeek 唤出」态出现，无法常规触发，以源码守卫覆盖。
+
+### 回归自查（2026-12-11 11:00）
+`second_tier_polish` 12/0、`main_tabs_layout` 30/0、`ui_wiring` 27/0、
+`first_tier_polish` 12/0；`ui_spec_audit` P0 0 / P1 0 / P2 0。
+
+### 补充：底栏隐藏态入口「丢了」修复（用户反馈，2026-12-11 10:50）
+- 现象：用户关掉底栏后发现页码指示器与唤出把手都看不见。核查 dumpLayout 显示两者其实
+  挂载（把手 bounds `[536,2589][725,2690]`、opacity 1、clickable true），但**根因是层级**：
+  HdsTabs 设 `.zIndex(1)`，三个浮层没有 zIndex（默认 0）→ 被内容盖住，点击落到书封上
+  （实测点把手位置进了阅读页）。
+- 修复：遮罩/页码指示器/导航把手三浮层补 `.zIndex(2)`；页码指示器 opacity 0 → 0.55 常驻
+  （切页闪亮 1.1s 再回落）；把手底色 surfaceContainerHigh → primaryContainer、图标 18→20vp
+  + onPrimaryContainer 强调色。
+- 真机证据（截图 vis_3 / vis_4）：底栏隐藏态下 6 个小圆点 + 主题色上箭头胶囊清晰可见；
+  点击把手成功唤出底栏（6 标签高亮「发现」）且页面正确变暗（scrim 20%）。
+- 守卫 `second_tier_polish` 扩到 16/0（新增 zIndex×3、opacity 0.55、把手配色断言）；
+  `main_tabs_layout` 30/0、`ui_wiring` 27/0、ui_spec_audit 全 0。

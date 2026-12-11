@@ -1,0 +1,75 @@
+/**
+ * 1.0.9 第二梯队守卫：规范收敛 + 清单核查结论锁定。
+ *
+ * 第二梯队清单四项经现网代码核查，三项已完成/目标不成立，避免后续照过期手册返工：
+ *   - 响应式四页（Home/Discovery/My/BookInfo）：现网均为单列表布局，无多列网格，
+ *     「内部列数」无改造对象；强行加 Grid 会改交互模型，高风险低收益。
+ *   - AppSlider：build() 已用系统 Slider + trackColor + showTips。
+ *   - DropDownMenu：已用系统 Button + bindMenu。
+ *   - NumberStepper：build() 已用系统 Counter；自绘 stepButton 与 −/+ 字形是死代码。
+ *
+ * 真正落地的规范收敛（MainTabsPage 两处机器可判定残留）：
+ *   - 遮罩硬编码 0x33000000 → Md3ColorScheme.withAlpha(colors.scrim, 0.2)
+ *   - 页码指示器左右 padding 11 → HMOS_GAP_CARD(12)
+ *   - 两处圆角 2.5 / 10 为几何半高（圆点/胶囊），合理豁免，保留并锁进守卫。
+ *
+ * 静态源码守卫，不动 UI 运行环境。
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const U = require('./rule_test_util');
+const { ok, report } = U;
+
+const ETS = path.join(U.ROOT, 'entry/src/main/ets');
+const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
+
+const tabs = read('pages/MainTabsPage.ets');
+const slider = read('ui/AppSlider.ets');
+const menu = read('ui/DropDownMenu.ets');
+const stepper = read('ui/NumberStepper.ets');
+const seg = read('ui/SegmentedControl.ets');
+const sheet = read('ui/BottomSheet.ets');
+
+console.log('\n[1] MainTabsPage 规范收敛');
+ok(!/\.backgroundColor\(0x33000000\)/.test(tabs),
+  '遮罩不再硬编码 0x33000000');
+ok(/\.backgroundColor\(Md3ColorScheme\.withAlpha\(this\.colors\.scrim, 0\.2\)\)/.test(tabs),
+  '遮罩改用主题 scrim token + 20% 透明度（暗色主题跟随）');
+ok(!/\.padding\(\{ left: 11, right: 11/.test(tabs),
+  '页码指示器左右 padding 不再是魔数 11');
+ok(/\.padding\(\{ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD/.test(tabs),
+  '页码指示器左右 padding 改用 HMOS_GAP_CARD(12) token');
+ok(/\.borderRadius\(2\.5\)/.test(tabs) && /\.borderRadius\(10\)/.test(tabs),
+  '圆角 2.5/10 保留（几何半高：小圆点/胶囊，非非规范档）');
+
+console.log('\n[1b] 底栏隐藏态入口可见性修复');
+ok(/\.opacity\(this\.dotsVisible \? 1 : 0\.55\)/.test(tabs),
+  '页码指示器常驻半透明 0.55（原 0 只在切页闪现，用户反馈「丢了」）');
+ok(/\.backgroundColor\(this\.colors\.primaryContainer\)/.test(tabs),
+  '导航把手底色改 primaryContainer（原 surfaceContainerHigh 与背景接近太隐蔽）');
+ok(/iconSize: 20, color: this\.colors\.onPrimaryContainer/.test(tabs),
+  '导航把手图标 20vp + onPrimaryContainer 强调色（原 18vp primary）');
+const zCount = (tabs.match(/\.zIndex\(2\)/g) || []).length;
+ok(zCount === 3, '遮罩/页码指示器/导航把手三浮层都 zIndex(2) 盖在 HdsTabs(zIndex=1) 之上');
+
+console.log('\n[2] 第二梯队清单核查结论锁定（防照过期手册返工）');
+ok(/\.bindMenu\(this\.systemMenu/.test(menu),
+  'DropDownMenu 已用系统 bindMenu，无需改');
+ok(/系统组件：Slider/.test(slider) && /\.trackColor\(/.test(slider),
+  'AppSlider 已用系统 Slider + trackColor，无需改');
+ok(/系统组件：Counter/.test(stepper) && /Counter\(\)/.test(stepper),
+  'NumberStepper 已用系统 Counter，自绘按钮是死代码');
+ok(/systemSegments\(\)/.test(seg),
+  'SegmentedControl 已用系统 SegmentButton');
+ok(/\.bindSheet\(/.test(sheet),
+  'BottomSheet 已用系统 bindSheet');
+
+console.log('\n[3] 回归守卫');
+const hmosImport = tabs.slice(tabs.indexOf('import {'), tabs.indexOf("from '../theme/HmosTokens'"));
+ok(/HMOS_GAP_CARD/.test(hmosImport),
+  'MainTabsPage 已导入 HMOS_GAP_CARD token（多行 import 块内）');
+ok(/Md3ColorScheme/.test(tabs.split('\n').find(l => l.indexOf("from '../theme/ThemeTokens'") > 0) || ''),
+  'MainTabsPage 已导入 Md3ColorScheme token');
+
+report();

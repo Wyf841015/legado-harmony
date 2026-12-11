@@ -337,6 +337,22 @@
 - 真机验证：书架搜索栏按钮变为 44vp 胶囊、与输入框高度协调且不遮书封；「我的」页列表项
   点击正常跳主题页、卡片 / 滑杆 / 色板显示完整，无白屏崩溃
 
+**第八层 · 第二梯队核查与规范收敛（12-11）**
+- 清单四项经现网代码核查：响应式四页（Home / Discovery / My / BookInfo）实际都是单列列表、
+  没有多列网格，「内部列数」无改造对象，强加 Grid 会改交互模型；AppSlider 已用系统
+  Slider + trackColor + showTips；DropDownMenu 已用系统 Button + bindMenu；
+  NumberStepper 的 `build()` 已用系统 Counter（自绘 stepButton 与 −/+ 字形是死代码）
+- 落地真实残留两处：`MainTabsPage` 唤出遮罩硬编码 `0x33000000` 改为
+  `Md3ColorScheme.withAlpha(colors.scrim, 0.2)`（暗色主题跟随）；页码指示器左右 padding
+  `11` 改 `HMOS_GAP_CARD`(12) token。圆角 `2.5` / `10` 是圆点与胶囊的几何半高，合理豁免保留
+- 守卫新测试 `second_tier_polish` 12/0，同时锁定四项核查结论防止照过期手册返工；
+  回归 `main_tabs_layout` 30/0、`ui_wiring` 27/0、`first_tier_polish` 12/0、`ui_spec_audit` 全 0
+- 真机：首页书封网格与底栏胶囊正常、无白屏；两处改动只在底栏隐藏/唤出态出现，由守卫覆盖
+- 用户反馈该态下「页码指示器和导航把手丢了」——核查发现控件其实挂载但被 HdsTabs(zIndex=1)
+  盖住、且页码指示器默认 opacity=0。根因修复：三个浮层（遮罩/指示器/把手）补 `zIndex(2)`；
+  指示器改常驻半透明 0.55（切页闪亮再回落）；把手底色 surfaceContainerHigh → primaryContainer、
+  图标 18→20vp + onPrimaryContainer。真机确认圆点与主题色把手清晰可见、点击把手能唤出底栏
+
 ---
 
 ## 1.0.7 更新
