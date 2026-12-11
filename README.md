@@ -370,8 +370,8 @@
   回归 first/second_tier、main_tabs_layout、ui_wiring、bookshelf_delete、theme_contrast 全 0
 - 真机：书架书封网格与标题、我的页设置列表标题/副标题、角标数字均显示正常，无截断/重叠
 - 角标回归（用户反馈）：字号收敛后 4 位数（如 1206）撑宽超出封面右边缘。角标改用
-  `TYPO_META`(10fp) 且 `translate x:'-100%'` 按自身宽度贴右边缘，位数再多也不溢出。
-  守卫扩到 54/0，真机确认 1206 完整落在封面内
+  `TYPO_META`(10fp) + `position 100% / translate -100%` 贴右边缘；再按用户要求用
+  `offset x:-4` 向左内缩留呼吸位。守卫扩到 54/0，真机确认 1206 完整且在封面内不贴边
 
 ---
 

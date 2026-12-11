@@ -1686,8 +1686,9 @@ export struct BookshelfPage {
         if (cell.unreadChapterNum > 0) {
           Text(`${cell.unreadChapterNum}`)
             // 角标用最小字号 TYPO_META(10)：4 位数（如 1206）在 12fp 下会撑宽超出封面。
-            // translate x 用百分比（相对自身宽度）让右边缘严格贴封面右边缘，
-            // 位数再多也不会溢出；之前写死 -BADGE_SIZE-8 是按 2 位数宽度算的。
+            // translate x:-100%（相对自身宽度）让右边缘贴封面定位点，
+            // 再用 offset x:-4 固定内缩 4vp 留呼吸位。
+            // 不用 calc：position/translate 里的 calc 百分比在 ArkUI 实测会把角标移出裁剪。
             .fontSize(TYPO_META)
             .fontColor($r('app.color.font_primary'))
             .backgroundColor($r('app.color.card_bg'))
@@ -1698,6 +1699,7 @@ export struct BookshelfPage {
             .textAlign(TextAlign.Center)
             .position({ x: '100%', y: 0 })
             .translate({ x: '-100%', y: 4 })
+            .offset({ x: -4, y: 0 })
         }
 
         // 多选勾选态

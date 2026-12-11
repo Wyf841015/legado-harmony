@@ -87,7 +87,9 @@ console.log('\n[5] 书封未读角标不溢出（字号收敛回归）');
 const shelf = read('pages/BookshelfPage.ets');
 ok(/\.fontSize\(TYPO_META\)/.test(shelf),
   '角标字号用 TYPO_META(10fp)，不再用 CELL_META(12fp) 撑宽 4 位数');
-ok(/\.translate\(\{ x: '-100%', y: 4 \}\)/.test(shelf),
-  '角标 translate x 用 -100% 自身宽度对齐右边缘，位数再多也不溢出封面');
+ok(/\.position\(\{ x: '100%', y: 0 \}\)/.test(shelf) &&
+  /\.translate\(\{ x: '-100%', y: 4 \}\)/.test(shelf) &&
+  /\.offset\(\{ x: -4, y: 0 \}\)/.test(shelf),
+  '角标定位：position 100% + translate -100% 贴右边缘，offset x:-4 固定内缩 4vp');
 
 report();
