@@ -318,7 +318,8 @@ export struct DiscoveryPage {
         .padding({
           left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE,
           // 顶部让出标题栏+分组条：静止时首卡不被压住，滚动时卡片从标题栏下经过触发玻璃态。
-          top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + DISCOVERY_TAB_BAR_H : 0,
+          // 搜索展开时搜索栏 Row 已用 padding-top 让出同样的高度，这里再让一次会产生一截空白。
+          top: USE_HDS_TOP_BAR && !this.showSearch ? HMOS_TITLE_BAR_HEIGHT + DISCOVERY_TAB_BAR_H : 0,
           bottom: HMOS_NAV_FLOAT_RESERVED + HMOS_GAP_SECTION
         })
       }

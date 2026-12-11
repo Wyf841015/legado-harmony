@@ -308,6 +308,22 @@
   把「未定义就静默消失」变成可测项（harmony_symbol_icons 112，0 失败）
 - 真机验证：控制条五个键图标与文字齐全，全屏沉浸不受影响
 
+**第六层 · 书架 / 发现页搜索栏真机回归（12-11）**
+- 背景：交接手册批次把自绘浮层迁成底部半模态后，书架页展开搜索、输入关键词进入空态时，
+  「书源搜索」入口和输入框都点不动；发现页展开搜索后，搜索栏与首卡之间多出一截空白
+- 书架根因：HDS 标题栏 `bottomBuilder`（搜索栏）与内容区 `NavBarContent` 是兄弟分支，
+  内容区在视图树中排在后面，空态铺满时吞掉搜索栏命中；局部 `zIndex`、`hitTestBehavior`、
+  `Refresh.enabled`、`bottomBuilder.height` 逐一试过均无效
+- 修复：把搜索栏从标题栏移到 `bookshelfBody()` 顶层 `Stack` 浮层，与内容同处一层并 `zIndex(10)`；
+  顶部占位 Row 用 `None` 透传分类条点击，搜索栏 Row 加实底防止书封透出造成「重叠」错觉；
+  内容区再加一条 60vp 占位，让筛选结果 / 空态清除按钮不再被搜索栏压住
+- 发现页根因：搜索栏 Row 已用 `padding-top` 让出标题栏 + 分类条高度，Scroll 内 Column 又让一次，
+  双重留白；搜索展开时把 Scroll 的 top padding 归零
+- 真机验证：书架搜索输入后按钮 / 输入框均可点、清除按钮不被遮挡；发现页搜索框与首卡之间无空白
+- 收尾自查全绿：`bookshelf_delete` 42/0、`bookshelf_viewmodel` 233/0、`card_press_feedback` 11/0、
+  `data_change_bus` 318/0、`group_assign` 40/0、`hidden_books` 18/0、`liquid_glass_coverage` 63/0、
+  `ui_wiring` 27/0；`ui_spec_audit` P0/P1/P2 全 0
+
 ---
 
 ## 1.0.7 更新

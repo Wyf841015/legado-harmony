@@ -98,6 +98,14 @@ const PAGE_PADDING: number = 16;
 const CELL_GAP: number = 4;
 const HEADER_HEIGHT: number = 56;
 const TAB_HEIGHT: number = 40;
+/**
+ * HDS 搜索栏浮层顶部避让（vp）：状态栏下内容区起点到分类条底部的距离。
+ * 实测分类条底 ≈ y=452px，内容区起点 ≈ y=128px，设备密度 3 → 约 108vp。
+ * 浮层用它把搜索栏精确放到分类条正下方，避免与分类条重叠。
+ */
+const SEARCH_FLOATING_TOP: number = 108;
+/** 搜索栏浮层可见行高度（TextInput 44 + 底部间距 8 + 余量），供内容区统一下移避让 */
+const SEARCH_BAR_RESERVE: number = 60;
 const SELECTION_BAR_HEIGHT: number = 64;
 /** 进度条高度 / 圆角（vp） */
 /** 角标直径（vp） */
@@ -1308,17 +1316,26 @@ export struct BookshelfPage {
   /** 书架页正文（HdsNavigation / 普通 Navigation 两条分支共用） */
   @Builder
   bookshelfBody(useHds: boolean) {
-    Column() {
-      // HDS 分支搜索框在标题栏 bottomBuilder 里；普通 Navigation 分支没有 bottomBuilder，
-      // 搜索框只能在内容区顶部（普通 Navigation 标题栏不覆盖内容，不会被盖住）。
-      if (!useHds && this.vm.searchMode) {
-        Row() {
-          this.searchBar()
+    // HDS 分支的搜索栏必须放在这个 Stack 的浮层里（见下方 useHds && searchMode 分支）：
+    // 它若留在标题栏 bottomBuilder，会与内容区 NavBarContent 形成兄弟层级冲突，
+    // 空态/加载态一铺满就吞掉搜索栏的点击。浮层与内容同在此 Stack，zIndex 保证命中优先。
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        // 普通 Navigation 分支：搜索框在内容区顶部（标题栏不覆盖内容，无层级冲突）。
+        if (!useHds && this.vm.searchMode) {
+          Row() {
+            this.searchBar()
+          }
+          .width('100%')
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
         }
-        .width('100%')
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
+        // 搜索模式下内容区整体下移，避开浮层搜索栏（书籍/空态按钮不再被遮挡）
+      if (useHds && this.vm.searchMode) {
+        Row()
+          .width('100%')
+          .height(SEARCH_BAR_RESERVE)
       }
-      Refresh({ refreshing: this.isRefreshing, offset: 60, friction: 80 }) {
+        Refresh({ refreshing: this.isRefreshing, offset: 60, friction: 80 }) {
         if (this.vm.isLoading && !this.vm.loadedOnce) {
           Column() {
             LoadingView({
@@ -1377,10 +1394,34 @@ export struct BookshelfPage {
       if (this.vm.isEditMode) {
         this.selectionBar()
       }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.colors.background)
+
+      // HDS 搜索栏浮层：与内容区同处一个 Stack，zIndex 高于 Refresh，
+      // 搜索栏行始终可命中；None 让浮层空白区透传给分类条，不影响分类条点击。
+      if (useHds && this.vm.searchMode) {
+        Column() {
+          // 占位：把搜索栏顶到分类条下方；自身不参与命中，不挡分类条
+          Row()
+            .width('100%')
+            .height(SEARCH_FLOATING_TOP)
+            .hitTestBehavior(HitTestMode.None)
+          // 搜索栏行：带实底，避免书封透出造成「重叠」错觉
+          Row() {
+            this.searchBar()
+          }
+          .width('100%')
+          .backgroundColor(this.colors.surface)
+        }
+        .width('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+        .zIndex(10)
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.colors.background)
   }
 
   /* ── moreSheetContent ──
@@ -1478,18 +1519,14 @@ export struct BookshelfPage {
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 8 })
   }
 
-  /* ── 标题栏内的分类条 + 搜索框：挂 HDS 沉浸材质，与顶部同一块玻璃 ── */
+  /* ── 标题栏内的分类条：挂 HDS 沉浸材质，与顶部同一块玻璃 ──
+   * 搜索框不放这里：bottomBuilder 与内容区 NavBarContent 是兄弟分支且 z 序更低，
+   * 空态铺满内容区时会吞掉搜索栏命中；已移到 bookshelfBody 的顶层 Stack 浮层。
+   */
   @Builder
   shelfTabsInTitleBar() {
     Column() {
       this.groupTabBar()
-      // 搜索框也放标题栏内（内容区会被标题栏蒙版盖住）：展开时紧贴分类条下方。
-      if (this.vm.searchMode) {
-        Row() {
-          this.searchBar()
-        }
-        .width('100%')
-      }
     }
     .width('100%')
     // 真材质：标题栏作用域内才生效；视觉层级在 backgroundColor 之下，

@@ -285,3 +285,78 @@ node test/theme_contrast_test.js       # 应为 233 通过 / 0 失败
 ```bash
 node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结构重写过断言）
 ```
+
+---
+
+## §13 Windows 本机上机验收结果（2026-12-11 09:00–09:10）
+
+### 环境（本机实测，与 Linux 那份互相独立）
+
+| 项 | 值 |
+|---|---|
+| 工程 | `D:/HarmonyOS/Workspace/legado-harmony` |
+| HEAD | `12677f9`（比状态文档写的 `97a72a1` 多一个 docs 提交，代码内容一致） |
+| 构建 | Windows DevEco hvigor `assembleHap --mode module -p product=default --no-daemon` → **BUILD SUCCESSFUL**（产物自带签名） |
+| 装机 | `hdc -t 4DT0224C18033421 install -r entry/build/default/outputs/default/entry-default-signed.hap` → 输出 **`install bundle successfully.`** |
+| 版本 | `bm dump -n com.wyf.legado` → **versionName 1.0.9** |
+| 坑 | 本机 `hdc kill -r` 后设备重连会出现 `need connect-key`，必须显式 `-t 4DT0224C18033421`；路径参数必须带 `MSYS_NO_PATHCONV=1`，否则设备侧 `/data/local/tmp` 被转成 Windows 路径 |
+
+### 已完成（有证据）
+
+- **§0 装包**：通过（判据只认 `install bundle successfully.`，未看退出码）。
+- **静态核对（源码级）**：29 页 71 个浮层已全部转为 `BottomSheet`；`BottomSheet` 页面数 35（含 `ui/` 组件）；
+  V-2 的 7 条副标题都在（多为模板字符串拼接，字面 grep 要搜片段，如 `不可撤销` / `作用于已选` / `删除后不可恢复`）；
+  V-4 的「重新体检」按钮仍在 `BookSourcePage:2051`；V-8 的 `HomePage.progressOverlay` 仍在 438 行、未被误迁。
+- **§12 回归自查**：`theme_contrast` 233/0、`bookshelf_delete` 42/0、`group_assign` 40/0、
+  `hidden_books` 18/0、`ui_wiring` 27/0；`ui_spec_audit` **P0 0 / P1 0 / P2 0**。
+  ⚠ 审计数字比状态文档 §1 的基线（P0 5 / P1 5）**更干净**——后续 `97a72a1` 收尾已清掉，
+  交接文档的基线数字已过期，以此处为准。
+- **V-1（部分）**：BookshelfPage「更多」面板（标题 + 关闭按钮 + 遮罩）、「布局设置」面板
+  （列表/网格分段 + 说明文字「网格列数：3…」+ 关闭按钮）均正常弹出，形态为底部半模态。
+- **V-3（四条路径中三条 + 面板内按钮）**：
+  - 右上角系统关闭按钮：Button bounds `[1071,1143][1206,1278]`，点中心 `(1138,1210)` 后 `SheetPage` 消失 ✅
+  - 点遮罩空白处（`(630,800)`）：`SheetPage` 消失且未穿透误触书本 ✅
+  - 返回键：`SheetPage` 消失 ✅
+  - 面板内「关闭」按钮（布局设置）：关闭 ✅
+  - 面板内「取消」按钮：未单独验（「更多」面板没有该按钮）
+- **V-9（部分）**：书架页、音频播放页实际观感正常，四级文字可辨，主按钮色与背景对比清晰；
+  当前设备用的是自定义色板（黄褐系），不能代表默认预设，默认色板的真机观感仍未验。
+
+### 未完成（不是判定失败，是没跑到）
+
+- **V-1 其余 69 个面板**：只抽查了 BookshelfPage 3 个入口。
+- **V-2**：仅源码核对文案存在，未逐面板肉眼确认副标题显示。
+- **V-4 / V-5 / V-6 / V-7 / V-8（动态触发） / V-10**：未上机。
+  其中 V-7 手机设备无法验大屏；V-5 需要输入框面板；V-6 要切主题（避免擅改用户设置，未做）。
+- 验收中途设备被其他应用的通话/视频浮层干扰一次，已 `aa force-stop` + `aa start` 重置回书架；
+  后续继续验收时先确认 `hdc list targets` 与当前前台页面，避免把别的应用界面当回归。
+
+### 继续验收的落点
+
+从上表「未完成」第一项开始，按 V-1 → V-10 顺序补。每完成一项把证据追加到本节，
+不要改上面的已通过记录；发现回归时先修代码、按 §12 重跑自查，再回来补验。
+
+## §14 搜索栏回归修复复验（2026-12-11 10:00–10:30）
+
+### 触发（浮层系统化后的回归）
+- 书架页：展开搜索、输入关键词进入空态后，「书源搜索」入口与输入框均点不动；
+  恢复可用结构后又出现搜索栏与分类条重叠、筛选结果 / 清除按钮被遮挡
+- 发现页：点顶部搜索展开后，搜索栏与列表首卡之间多出一截空白
+
+### 修复落点
+- `BookshelfPage.ets`：`bookshelfBody()` 由 `Column` 改顶层 `Stack({ alignContent: TopStart })`；
+  搜索栏从标题栏 `bottomBuilder` 移到内容区同层浮层（`zIndex(10)` + `HitTestMode.Transparent`），
+  顶部占位 Row 用 `HitTestMode.None` 透传分类条，搜索栏 Row 加 `colors.surface` 实底；
+  内容区新增 `SEARCH_BAR_RESERVE = 60` 占位下移，让书籍 / 空态按钮避让搜索栏
+- `DiscoveryPage.ets`：Scroll 内 Column 的 `padding.top` 在 `showSearch` 时归零，消除双重留白
+
+### 真机证据
+- 构建 `BUILD SUCCESSFUL`；装机 `install bundle successfully.`（修复版本已上机）
+- 书架：空关键词与有关键词两态下「书源搜索」入口均可点、输入框可输入；
+  搜索栏与分类条不重叠、书封不透出；筛选结果 / 空态清除按钮完整可见，用户确认「好了」
+- 发现：搜索展开后搜索栏紧贴分类条、下方无空白（本轮收尾用户确认「修复了」）
+
+### 回归自查（本轮，2026-12-11 10:26）
+`bookshelf_delete` 42/0、`bookshelf_viewmodel` 233/0、`card_press_feedback` 11/0、
+`data_change_bus` 318/0、`group_assign` 40/0、`hidden_books` 18/0、
+`liquid_glass_coverage` 63/0、`ui_wiring` 27/0；`ui_spec_audit` P0 0 / P1 0 / P2 0。
