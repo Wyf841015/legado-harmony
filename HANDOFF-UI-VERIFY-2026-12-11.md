@@ -556,3 +556,32 @@ node test/bookshelf_delete_test.js     # 42 通过 / 0 失败（本批按其结�
 - 缓存键只含书名时，「严格匹配」会在缓存层被击穿：同名不同作者读到同一条 → 串价。
   必须让匹配维度同时成为缓存维度，否则严格逻辑在 fetch 层生效、缓存层却失效。
 - 纯函数层不读全局设置：把开关值当参数注入，既能 Node 单测双路径，又避免依赖环。
+
+---
+
+## §19 播放浮动控制栏对齐导航栏样式（2026-12-11 12:16）
+
+### 需求
+用户：按照导航栏的样式，改造播放浮动控制栏风格（含朗读和音频），高度也调整和导航栏大小一致。
+
+### 样式基准（第二梯队已 token 化的导航浮层）
+来自 MainTabsPage 的 HdsTabs 悬浮胶囊 + 页码指示器/导航把手：
+- 高度：barHeight = HDS_BAR_H = 56（注意 token `HMOS_NAV_FLOAT_HEIGHT=64` 是旧 HdsBottomNav 用的，
+  当前生效的是 MainTabsPage 内嵌 HdsTabs，实际 56，以 56 为准）
+- 底色：surfaceContainerHigh（主题 token）
+- 描边：onSurface 10%
+- 阴影：radius 12 / onSurface 18% / offsetY 3
+
+### 改动
+- `ui/AudioFloatBar.ets` / `ui/AloudFloatBar.ets`（两栏对称改）：
+  - CAPSULE_H 52 → 56（收起态 COLLAPSED_W=40+8×2=56，正好正圆）
+  - barBackground 透明度 0.72 → 0.88（仍保留一点通透不挡正文，叠 COMPONENT_ULTRA_THICK 模糊）
+  - 加 `.border({ width: 1, color: Md3ColorScheme.withAlpha(onSurface, 0.10) })`
+  - 阴影 纯黑 radius16/offsetY4 → onSurface 18% / radius12 / offsetY3
+- 保留 backgroundBlurStyle：自绘组件用不了 HdsTabs 的 systemMaterialEffect（见 HdsBottomNav 注释），
+  blur 是能拿到的最接近系统沉浸光感的手段。
+
+### 验证
+- 新守卫 `float_bar_nav_style` 21/21（高度/底色/边框/阴影/两栏容器样式逐行一致）。
+- 清缓存后构建 BUILD SUCCESSFUL（1min3s）。
+- 真机：本轮 hdc list targets 仍为空（USB 断连），装机与观感验证待设备恢复。

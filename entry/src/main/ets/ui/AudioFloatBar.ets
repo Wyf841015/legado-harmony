@@ -46,8 +46,12 @@ const KEY_BOOK: string = 'audioFloatBook';
 const KEY_COVER: string = 'audioFloatCover';
 const KEY_BOOK_URL: string = 'audioFloatBookUrl';
 
-/** 胶囊高度（两态一致，只有宽度变） */
-const CAPSULE_H: number = 52;
+/**
+ * 胶囊高度——与底部导航栏 HdsTabs 的 barHeight(HDS_BAR_H=56) 对齐，
+ * 视觉上「浮动播控」和「底部导航」是同一套悬浮胶囊语言。
+ * 收起态宽度 COLLAPSED_W 也正好是 56，成正圆。
+ */
+const CAPSULE_H: number = 56;
 const COVER_SIZE: number = 40;
 /** 比封面小一档：操作键是封面的附属，和封面等大会抢视觉 */
 const BTN_SIZE: number = 32;
@@ -134,8 +138,10 @@ export struct AudioFloatBar {
   }
 
   private barBackground(): number {
-    // 半透明药丸：太实会挡住正文（用户反馈过「有底色」），太透图标又糊
-    return this.withAlpha(this.colors.surfaceContainerHigh, 0.72);
+    // 与底部导航浮层（页码指示器/导航把手）同一套底色 token，主题自动跟随。
+    // 导航是实色 surfaceContainerHigh；浮动栏覆盖在正文上，保留一点通透感
+    // （0.88），再叠 COMPONENT_ULTRA_THICK 模糊，兼顾「同一套语言」与不挡正文。
+    return this.withAlpha(this.colors.surfaceContainerHigh, 0.88);
   }
 
   aboutToAppear(): void {
@@ -467,7 +473,9 @@ export struct AudioFloatBar {
     .borderRadius(CAPSULE_H / 2)
     .backgroundColor(this.barBackground())
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
-    .shadow({ radius: 16, color: this.withAlpha(0x000000, 0.2), offsetX: 0, offsetY: 4 })
+    // 与底部导航浮层同款描边+阴影（onSurface token，深浅主题自动跟随）
+    .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
+    .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.18), offsetX: 0, offsetY: 3 })
     // 页面内拖动：父容器不动，offsetX/offsetY 是稳定的累计位移
     .offset({ x: this.dragDx, y: this.dragDy })
     .gesture(
