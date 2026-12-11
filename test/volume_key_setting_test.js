@@ -34,9 +34,11 @@ console.log('\n== 3. 阅读页读取口径必须带 .b ==');
 ok('读取带 .b 后缀', reader.includes("AppPrefs.getNumber(ctx, 'setting.other.volumeKeyPage.b'"));
 ok('没有读无后缀的旧 key', !reader.includes("AppPrefs.getNumber(ctx, 'setting.other.volumeKeyPage'"));
 
-console.log('\n== 4. 事件接线 ==');
-ok('根容器挂 onKeyEvent', /\.onKeyEvent\(\(event: KeyEvent\): boolean => this\.handleVolumeKey\(event\)\)/.test(reader));
-ok('handleVolumeKey 有按键判断', reader.includes('KeyCode.KEYCODE_VOLUME_UP') && reader.includes('KeyCode.KEYCODE_VOLUME_DOWN'));
+console.log('\n== 4. 事件接线（inputConsumer，不用组件 onKeyEvent）==');
+ok('用 inputConsumer.on 注册 keyPressed', reader.includes("inputConsumer.on('keyPressed'"));
+ok('注册了音量上下键', reader.includes('KeyCode.KEYCODE_VOLUME_UP') && reader.includes('KeyCode.KEYCODE_VOLUME_DOWN'));
+ok('离开页面注销', reader.includes("inputConsumer.off('keyPressed'"));
+ok('没有再挂根容器 onKeyEvent', !reader.includes('.onKeyEvent('));
 ok('有节流', reader.includes('volumeKeyAt < 250'));
 ok('翻页调了既有函数', reader.includes('this.turnPageBackward()') && reader.includes('this.turnPageForward()'));
 

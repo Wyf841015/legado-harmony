@@ -131,6 +131,7 @@ import {
   READER_BAR_ANIMATION_MS, READER_BAR_WIDE_BREAKPOINT,
 } from '../core/ReaderBarLayout';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
+import { inputConsumer } from '@kit.InputKit';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BookProgress } from '../core/BookProgress';
@@ -602,6 +603,10 @@ export struct ReaderPage {
   private volumeKeyPage: boolean = false;
   /** 按键连发节流：长按音量键时每 250ms 最多翻一页 */
   private volumeKeyAt: number = 0;
+  /** 注册状态：on/off 必须用同一个 callback 引用 */
+  private volumeRegistered: boolean = false;
+  private volumeUpCb: () => void = (): void => {};
+  private volumeDownCb: () => void = (): void => {};
   /** 当前段的标记片段缓存：key = 段文本，避免 build 里重复切分 */
   private markingFragCache: Map<string, MarkingFragment[]> = new Map<string, MarkingFragment[]>();
   /** 启用中的字典数（0 = 不显示查词入口） */
@@ -661,6 +666,7 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    this.unregisterVolumeKeys();
     // 退出阅读页自动备份（机会触发，同 upstream ReadBookController.onPause）
     AutoBackupService.run(getContext(this) as common.UIAbilityContext, AutoBackupTrigger.READ_EXIT)
       .catch((raw: ESObject): void => { console.error('[ReaderPage] autoBackup err: ' + `${raw}`); });
@@ -730,34 +736,72 @@ export struct ReaderPage {
     } catch (raw) {
       this.volumeKeyPage = false;
     }
+    if (this.volumeKeyPage) {
+      this.registerVolumeKeys();
+    } else {
+      this.unregisterVolumeKeys();
+    }
   }
 
   /**
-   * 音量键翻页：只在 Down 翻页、Up 吞掉，避免一次按键触发两次；
-   * 长按连发按 250ms 节流，节奏与自动翻页一致。
+   * 音量键翻页走 inputConsumer.on('keyPressed')，不走组件 onKeyEvent。
+   * 原因：onKeyEvent 只有获焦组件才收到，阅读页根 Stack 常态无焦点；
+   * 华为官方对「阅读场景音量键翻页」也是推荐 inputConsumer —— 它会拦截
+   * 系统音量面板，按键只用于翻页。
    */
-  private handleVolumeKey(event: KeyEvent): boolean {
+  private registerVolumeKeys(): void {
+    if (this.volumeRegistered) {
+      return;
+    }
+    try {
+      const upCfg: inputConsumer.KeyPressedConfig = {
+        key: KeyCode.KEYCODE_VOLUME_UP, action: 1, isRepeat: true,
+      };
+      const downCfg: inputConsumer.KeyPressedConfig = {
+        key: KeyCode.KEYCODE_VOLUME_DOWN, action: 1, isRepeat: true,
+      };
+      this.volumeUpCb = (): void => {
+        this.onVolumeKey(true);
+      };
+      this.volumeDownCb = (): void => {
+        this.onVolumeKey(false);
+      };
+      inputConsumer.on('keyPressed', upCfg, this.volumeUpCb);
+      inputConsumer.on('keyPressed', downCfg, this.volumeDownCb);
+      this.volumeRegistered = true;
+    } catch (raw) {
+      console.warn('[ReaderPage] 音量键监听注册失败: ' + `${raw}`);
+    }
+  }
+
+  private unregisterVolumeKeys(): void {
+    if (!this.volumeRegistered) {
+      return;
+    }
+    try {
+      inputConsumer.off('keyPressed', this.volumeUpCb);
+      inputConsumer.off('keyPressed', this.volumeDownCb);
+    } catch (raw) {
+      console.warn('[ReaderPage] 音量键监听注销失败: ' + `${raw}`);
+    }
+    this.volumeRegistered = false;
+  }
+
+  /** 节流后翻页；音量上=上一页，音量下=下一页 */
+  private onVolumeKey(up: boolean): void {
     if (!this.volumeKeyPage) {
-      return false;
-    }
-    const code: number = event.keyCode;
-    if (code !== KeyCode.KEYCODE_VOLUME_UP && code !== KeyCode.KEYCODE_VOLUME_DOWN) {
-      return false;
-    }
-    if (event.type !== KeyType.Down) {
-      return true;
+      return;
     }
     const now: number = Date.now();
     if (now - this.volumeKeyAt < 250) {
-      return true;
+      return;
     }
     this.volumeKeyAt = now;
-    if (code === KeyCode.KEYCODE_VOLUME_UP) {
+    if (up) {
       this.turnPageBackward();
     } else {
       this.turnPageForward();
     }
-    return true;
   }
 
   aboutToAppear(): void {
@@ -7014,7 +7058,6 @@ export struct ReaderPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.vm.backgroundColor())
-    .onKeyEvent((event: KeyEvent): boolean => this.handleVolumeKey(event))
     }
   }
 }
