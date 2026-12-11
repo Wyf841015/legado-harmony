@@ -19,6 +19,7 @@
  * 删除顺序（重要）：先删物理文件，成功后再删记录。
  *   反过来的话，删记录成功、删文件失败 → 沙箱里留下永远看不到也删不掉的孤儿文件。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -39,6 +40,8 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const DELETE_SHEET_HEIGHT: number = 660;
+const ALBUM_EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 /** 图片所在子目录（相对 filesDir） */
@@ -437,9 +440,35 @@ struct CoverAlbumsPage {
       .navBarWidth('100%')
 
       if (this.showAlbumEditor) {
-        this.albumEditorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.isNewAlbum ? '新建相册' : '重命名相册',
+          sheetHeight: ALBUM_EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showAlbumEditor = false;
+          },
+        }) {
+          this.albumEditorSheetContent()
+        }
       } else if (this.deleteKind.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: this.deleteKind === 'album' ? '删除相册' : '删除图片',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteKind = '';
+            this.deleteId = '';
+            this.deleteLabel = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -698,123 +727,88 @@ struct CoverAlbumsPage {
   }
 
   /* ─────────── 相册命名弹窗 ─────────── */
-
+  /* ── albumEditorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  albumEditorOverlay() {
-    Column() {
-      Column() {
-        Text(this.isNewAlbum ? '新建相册' : '重命名相册')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
-        TextInput({ text: this.fAlbumName, placeholder: '如：水墨山水' })
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .placeholderColor(this.colors.onSurfaceVariant)
-          .backgroundColor(this.colors.surfaceContainer)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .margin({ bottom: 14 })
-          .onChange((v: string): void => {
-            this.fAlbumName = v;
-          })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showAlbumEditor = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.submitAlbum();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('86%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  albumEditorSheetContent() {
+    TextInput({ text: this.fAlbumName, placeholder: '如：水墨山水' })
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.colors.onSurfaceVariant)
+      .backgroundColor(this.colors.surfaceContainer)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .margin({ bottom: 14 })
+      .onChange((v: string): void => {
+        this.fAlbumName = v;
+      })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showAlbumEditor = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.submitAlbum();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
-
+  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text(this.deleteKind === 'album' ? '删除相册' : '删除图片')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(this.deleteKind === 'album'
-          ? `确定删除相册「${this.deleteLabel}」？相册里的所有图片会被一并删除，无法恢复。`
-          : '确定删除这张图片？文件会从本机删除，无法恢复。')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteKind = '';
-              this.deleteId = '';
-              this.deleteLabel = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(this.deleteKind === 'album'
+      ? `确定删除相册「${this.deleteLabel}」？相册里的所有图片会被一并删除，无法恢复。`
+      : '确定删除这张图片？文件会从本机删除，无法恢复。')
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteKind = '';
+          this.deleteId = '';
+          this.deleteLabel = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }

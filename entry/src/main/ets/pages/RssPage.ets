@@ -15,6 +15,7 @@
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、
  * 触控 ≥44vp、网格项最小 72vp、顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router, SymbolGlyphModifier } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { common } from '@kit.AbilityKit';
@@ -31,6 +32,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
 
+const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
 const USE_HDS_TOP_BAR: boolean = true;
@@ -269,7 +271,20 @@ export struct RssPage {
       }
 
       if (this.deleteUrl.length > 0) {
-        this.deleteConfirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除订阅源',
+          sheetHeight: DELETE_CONFIRM_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteUrl = '';
+            this.deleteName = '';
+          },
+        }) {
+          this.deleteConfirmSheetContent()
+        }
       } else if (this.menuUrl.length > 0) {
         this.sourceMenuOverlay()
       }
@@ -840,70 +855,49 @@ export struct RssPage {
   }
 
   /* ─────────── 删除二次确认 ─────────── */
-
+  /* ── deleteConfirmSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('删除订阅源')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？该源的已读记录与收藏一并移除。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteUrl = '';
-              this.deleteName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const url: string = this.deleteUrl;
-              this.deleteUrl = '';
-              this.deleteName = '';
-              this.menuUrl = '';
-              this.vm.deleteSource(url).then((): void => {
-                this.afterVmChange();
-              }).catch((e: Error) => {
-                ToastHelper.short(`删除失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteConfirmSheetContent() {
+    Text(`确定删除「${this.deleteName}」？该源的已读记录与收藏一并移除。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteUrl = '';
+          this.deleteName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const url: string = this.deleteUrl;
+          this.deleteUrl = '';
+          this.deleteName = '';
+          this.menuUrl = '';
+          this.vm.deleteSource(url).then((): void => {
+            this.afterVmChange();
+          }).catch((e: Error) => {
+            ToastHelper.short(`删除失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
-    .onClick((): void => {
-      this.deleteUrl = '';
-      this.deleteName = '';
-    })
   }
 }

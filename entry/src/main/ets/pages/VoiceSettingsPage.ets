@@ -22,6 +22,7 @@
  *
  * 数据：data/dao/VoiceDao.ets（本次新建，5 个 DAO）
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -45,6 +46,8 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const DELETE_SHEET_HEIGHT: number = 660;
+const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -420,9 +423,35 @@ struct VoiceSettingsPage {
       .navBarWidth('100%')
 
       if (this.showEditor) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.addLabel(),
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showEditor = false;
+          },
+        }) {
+          this.editorSheetContent()
+        }
       } else if (this.deleteId.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除确认',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteKind = '';
+            this.deleteId = '';
+            this.deleteName = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -933,17 +962,9 @@ struct VoiceSettingsPage {
   }
 
   /* ─────────── 新建弹窗 ─────────── */
-
+  /* ── editorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
-        Text(this.addLabel())
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
+  editorSheetContent() {
 
         Text('名称')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -959,7 +980,7 @@ struct VoiceSettingsPage {
           .margin({ top: 4, bottom: 10 })
           .onChange((v: string): void => {
             this.fName = v;
-          })
+  })
 
         if (this.activeTab === 'cast') {
           Text('匹配式')
@@ -976,7 +997,7 @@ struct VoiceSettingsPage {
             .margin({ top: 4, bottom: 10 })
             .onChange((v: string): void => {
               this.fPattern = v;
-            })
+  })
 
           Row() {
             Text('按正则解析')
@@ -987,8 +1008,8 @@ struct VoiceSettingsPage {
               .selectedColor(this.colors.primary)
               .onChange((v: boolean): void => {
                 this.fUseRegex = v;
-              })
-          }
+  })
+   }
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
 
@@ -1007,8 +1028,8 @@ struct VoiceSettingsPage {
             .margin({ top: 4 })
             .onChange((v: string): void => {
               this.fScope = v;
-            })
-        }
+  })
+   }
 
         Row() {
           Text('取消')
@@ -1021,7 +1042,7 @@ struct VoiceSettingsPage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showEditor = false;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text('创建')
             .fontSize(HMOS_FONT_BODY_L)
@@ -1034,78 +1055,50 @@ struct VoiceSettingsPage {
             .margin({ left: 12 })
             .onClick((): void => {
               this.submit();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 12 })
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   /* ─────────── 删除确认 ─────────── */
-
+  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除确认')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteKind = '';
-              this.deleteId = '';
-              this.deleteName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteName}」？`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteKind = '';
+          this.deleteId = '';
+          this.deleteName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }

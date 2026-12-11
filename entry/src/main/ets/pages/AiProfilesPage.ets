@@ -18,6 +18,7 @@
  *   应用其 providerId、温度、topP、输出上限与推理档位（见 ProviderProfileDao.resolveForModel）。
  * 未覆盖（如实标注）：任务预设按 taskType 自动选择、摘要输出上限/模板编辑。
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -46,6 +47,8 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const DELETE_SHEET_HEIGHT: number = 648;
+const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -464,9 +467,34 @@ struct AiProfilesPage {
       .navBarWidth('100%')
 
       if (this.showEditor) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.isNew ? this.addLabel() : '编辑',
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showEditor = false;
+          },
+        }) {
+          this.editorSheetContent()
+        }
       } else if (this.deleteId.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除确认',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteId = '';
+            this.deleteName = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -816,23 +844,15 @@ struct AiProfilesPage {
   }
 
   /* ─────────── 编辑弹窗 ─────────── */
-
+  /* ── editorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
-        Text(this.isNew ? this.addLabel() : '编辑')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
+  editorSheetContent() {
 
         Scroll() {
           Column() {
             this.field('名称', this.fName, '如：DeepSeek 主模型 / 三句话概括', (v: string): void => {
               this.fName = v;
-            })
+  })
 
             if (this.activeTab === 'model') {
               Text('所属服务商')
@@ -853,10 +873,10 @@ struct AiProfilesPage {
                     .margin({ right: 6, bottom: 6 })
                     .onClick((): void => {
                       this.fProviderId = p.id;
-                    })
+  })
                     .hoverEffect(HoverEffect.Highlight)
                 }, (p: AiProviderConfig): string => p.id)
-              }
+   }
               .width('100%')
               if (this.providers.length === 0) {
                 Text('还没有服务商，请先在「AI 设置」里新增')
@@ -864,23 +884,23 @@ struct AiProfilesPage {
                   .fontColor(this.colors.error)
                   .width('100%')
                   .margin({ bottom: 6 })
-              }
+   }
               this.field('模型标识', this.fModelId, 'deepseek-chat', (v: string): void => {
                 this.fModelId = v;
-              })
+  })
               this.field('上下文窗口（token）', this.fContextWindow, '8192',
                 (v: string): void => {
                   this.fContextWindow = v;
-                })
+  })
               this.field('输出上限（token）', this.fMaxOutput, '2048', (v: string): void => {
                 this.fMaxOutput = v;
-              })
+  })
               this.field('温度（0~2，留空用服务商默认）', this.fTemperature, '0.7', (v: string): void => {
                 this.fTemperature = v;
-              })
+  })
               this.field('top_p（0~1，留空不发）', this.fTopP, '0.9', (v: string): void => {
                 this.fTopP = v;
-              })
+  })
               Text('能力位')
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.onSurfaceVariant)
@@ -899,10 +919,10 @@ struct AiProfilesPage {
                     .margin({ right: 6, bottom: 6 })
                     .onClick((): void => {
                       this.toggleCapability(cap);
-                    })
+  })
                     .hoverEffect(HoverEffect.Highlight)
                 }, (cap: string): string => cap)
-              }
+   }
               .width('100%')
               Text('推理档位（off/auto 不发参数）')
                 .fontSize(HMOS_FONT_CAPTION_M)
@@ -922,10 +942,10 @@ struct AiProfilesPage {
                     .margin({ right: 6, bottom: 6 })
                     .onClick((): void => {
                       this.fReasoning = level;
-                    })
+  })
                     .hoverEffect(HoverEffect.Highlight)
                 }, (level: string): string => level)
-              }
+   }
               .width('100%')
             } else {
               Text('任务类型')
@@ -946,18 +966,18 @@ struct AiProfilesPage {
                     .margin({ right: 6, bottom: 6 })
                     .onClick((): void => {
                       this.fTaskType = t;
-                    })
+  })
                     .hoverEffect(HoverEffect.Highlight)
                 }, (t: string) => t)
-              }
+   }
               .width('100%')
               .margin({ bottom: 10 })
 
               if (this.activeTab === 'task') {
                 this.field('模型档案 ID（可空）', this.fModelProfileId, '留空则用默认模型', (v: string): void => {
                   this.fModelProfileId = v;
-                })
-              }
+  })
+   }
 
               Text(this.activeTab === 'prompt' ? '提示词内容' : '提示模板')
                 .fontSize(HMOS_FONT_CAPTION_M)
@@ -974,11 +994,11 @@ struct AiProfilesPage {
                 .width('100%')
                 .onChange((v: string): void => {
                   this.fInstruction = v;
-                })
-            }
-          }
+  })
+   }
+   }
           .width('100%')
-        }
+   }
         .constraintSize({ maxHeight: 460 })
         .scrollBar(BarState.Off)
 
@@ -993,7 +1013,7 @@ struct AiProfilesPage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showEditor = false;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
@@ -1006,22 +1026,11 @@ struct AiProfilesPage {
             .margin({ left: 12 })
             .onClick((): void => {
               this.submit();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 12 })
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   @Builder
@@ -1047,58 +1056,41 @@ struct AiProfilesPage {
   }
 
   /* ─────────── 删除确认 ─────────── */
-
+  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除确认')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteId = '';
-              this.deleteName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.doDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteName}」？`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteId = '';
+          this.deleteName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.doDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }

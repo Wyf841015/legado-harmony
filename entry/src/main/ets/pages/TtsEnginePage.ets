@@ -19,6 +19,7 @@
  * `CustomDialogController` 声明；P4 的书源页/书架页同样是页内浮层自绘，这里保持一致。
  */
 
+import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -64,6 +65,7 @@ import {
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 全局色板缓存键（P4 主题服务写这里） */
+const DELETE_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 字号（fp） */
@@ -729,7 +731,20 @@ export struct TtsEnginePage {
       }
       // 删除确认浮层
       if (this.deleteVisible) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除引擎',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteVisible = false;
+            this.deleteKey = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -1428,61 +1443,44 @@ export struct TtsEnginePage {
   }
 
   /* ═══════════════ 删除确认浮层 ═══════════════ */
-
+  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除引擎')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-        Text('确定删除「' + this.deleteName + '」？朗读缓存里已合成的音频不会被删除，但这份配置会消失。')
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-          .width('100%')
-          .margin({ top: 8 })
+  deleteSheetContent() {
+    Text('确定删除「' + this.deleteName + '」？朗读缓存里已合成的音频不会被删除，但这份配置会消失。')
+      .fontSize(META_FONT_SIZE)
+      .fontColor(this.secondaryTextColor())
+      .width('100%')
+      .margin({ top: 8 })
 
-        Row() {
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick((): void => {
-              this.deleteVisible = false;
-              this.deleteKey = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onError)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.error)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.onDelete();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('86%')
-      .padding(PAGE_PADDING)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-      .shadow({ radius: MD3_ELEVATION_LEVEL1 * 3, color: this.scrimColor() })
+    Row() {
+      Text('取消')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.primary)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.pressedColor(this.colors.primary))
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .onClick((): void => {
+          this.deleteVisible = false;
+          this.deleteKey = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(SECTION_FONT_SIZE)
+        .fontColor(this.colors.onError)
+        .height(MD3_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.colors.error)
+        .borderRadius(MD3_RADIUS_MEDIUM)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.onDelete();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.scrimColor())
+    .margin({ top: 16 })
   }
 }

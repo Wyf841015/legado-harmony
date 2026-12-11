@@ -10,6 +10,7 @@
  *
  * 数据：viewmodel/ReadRecordViewModel.ets → data/dao/ReadRecordDao.ets
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -30,6 +31,8 @@ import {
 import { HIcon } from '../ui/HarmonyIcon';
 import { readerRouteOf } from '../utils/ReaderRoute';
 
+const CLEAR_CONFIRM_SHEET_HEIGHT: number = 660;
+const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -233,9 +236,34 @@ struct ReadRecordPage {
       .navBarWidth('100%')
 
       if (this.deleteName.length > 0) {
-        this.deleteConfirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除阅读记录',
+          sheetHeight: DELETE_CONFIRM_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteName = '';
+            this.deleteAuthor = '';
+          },
+        }) {
+          this.deleteConfirmSheetContent()
+        }
       } else if (this.showClearConfirm) {
-        this.clearConfirmOverlay()
+        BottomSheet({
+          show: true,
+          title: '清空全部阅读记录',
+          sheetHeight: CLEAR_CONFIRM_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showClearConfirm = false;
+          },
+        }) {
+          this.clearConfirmSheetContent()
+        }
       }
     }
     .width('100%')
@@ -526,135 +554,101 @@ struct ReadRecordPage {
   }
 
   /* ─────────── 删除确认 ─────────── */
-
+  /* ── deleteConfirmSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('删除阅读记录')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」的阅读记录？累计时长会一并扣除。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteName = '';
-              this.deleteAuthor = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const name: string = this.deleteName;
-              const author: string = this.deleteAuthor;
-              this.deleteName = '';
-              this.deleteAuthor = '';
-              let target: ReadRecordRow | null = null;
-              for (let i = 0; i < this.vm.rows.length; i++) {
-                if (this.vm.rows[i].bookName === name && this.vm.rows[i].bookAuthor === author) {
-                  target = this.vm.rows[i];
-                  break;
-                }
-              }
-              if (target !== null) {
-                this.vm.deleteOne(target).then((): void => {
-                  this.afterVm();
-                }).catch((e: Error) => {
-                  ToastHelper.short(`删除失败：${e.message}`);
-                });
-              }
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteConfirmSheetContent() {
+    Text(`确定删除「${this.deleteName}」的阅读记录？累计时长会一并扣除。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteName = '';
+          this.deleteAuthor = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const name: string = this.deleteName;
+          const author: string = this.deleteAuthor;
+          this.deleteName = '';
+          this.deleteAuthor = '';
+          let target: ReadRecordRow | null = null;
+          for (let i = 0; i < this.vm.rows.length; i++) {
+            if (this.vm.rows[i].bookName === name && this.vm.rows[i].bookAuthor === author) {
+              target = this.vm.rows[i];
+              break;
+            }
+          }
+          if (target !== null) {
+            this.vm.deleteOne(target).then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`删除失败：${e.message}`);
+            });
+          }
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   /* ─────────── 清空确认 ─────────── */
-
+  /* ── clearConfirmSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  clearConfirmOverlay() {
-    Column() {
-      Column() {
-        Text('清空全部阅读记录')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`将删除全部 ${this.vm.totalCount} 条记录，累计阅读时长会归零。此操作不可撤销。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showClearConfirm = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('清空')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.showClearConfirm = false;
-              this.vm.clearAll().then((): void => {
-                this.afterVm();
-              }).catch((e: Error) => {
-                ToastHelper.short(`清空失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  clearConfirmSheetContent() {
+    Text(`将删除全部 ${this.vm.totalCount} 条记录，累计阅读时长会归零。此操作不可撤销。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showClearConfirm = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('清空')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.showClearConfirm = false;
+          this.vm.clearAll().then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`清空失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }

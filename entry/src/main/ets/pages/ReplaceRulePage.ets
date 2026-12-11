@@ -34,6 +34,7 @@ import { ReplaceRuleImportItem, ReplaceRuleMergeMode } from '../viewmodel/Replac
 import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 /** 分组管理弹层高度：够放 6-7 个分组 */
@@ -327,7 +328,19 @@ struct ReplaceRulePage {
       } else if (this.showGroupSheet) {
         this.groupManageOverlay()
       } else if (this.showEditor) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.editId === 0 ? '新建替换规则' : '编辑替换规则',
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showEditor = false;
+          },
+        }) {
+          this.editorSheetContent()
+        }
       } else if (this.deleteId !== 0) {
         this.deleteConfirmOverlay()
       }
@@ -1170,58 +1183,50 @@ struct ReplaceRulePage {
   }
 
   /* ─────────── 编辑弹窗 ─────────── */
-
+  /* ── editorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
-        Text(this.editId === 0 ? '新建替换规则' : '编辑替换规则')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
+  editorSheetContent() {
 
         Scroll() {
           Column() {
             this.field('规则名', this.editName, '例如：去广告', (v: string): void => {
               this.editName = v;
-            })
+  })
             this.field('分组（可空）', this.editGroup, '例如：通用', (v: string): void => {
               this.editGroup = v;
-            })
+  })
             this.field('被替换内容', this.editPattern, this.editRegex ? '正则表达式' : '纯文本', (v: string): void => {
               this.editPattern = v;
-            })
+  })
             this.field('替换为', this.editReplacement, '留空表示删除匹配内容', (v: string): void => {
               this.editReplacement = v;
-            })
+  })
 
             this.field('作用范围', this.editScope, '书名/书源名，逗号分隔；空 = 全部', (v: string): void => {
               this.editScope = v;
-            })
+  })
             this.field('排除范围', this.editExcludeScope, '命中这些书名/书源名时不应用', (v: string): void => {
               this.editExcludeScope = v;
-            })
+  })
             this.field('规则超时（毫秒）', this.editTimeout, '0 = 默认 5000', (v: string): void => {
               this.editTimeout = v;
-            })
+  })
 
             this.switchRow('按正则匹配', this.editRegex, (v: boolean): void => {
               this.editRegex = v;
-            })
+  })
             this.switchRow('作用于章节标题', this.editScopeTitle, (v: boolean): void => {
               this.editScopeTitle = v;
-            })
+  })
             this.switchRow('作用于正文', this.editScopeContent, (v: boolean): void => {
               this.editScopeContent = v;
-            })
+  })
             this.switchRow('启用', this.editEnabled, (v: boolean): void => {
               this.editEnabled = v;
-            })
-          }
+  })
+   }
           .width('100%')
-        }
+   }
         .constraintSize({ maxHeight: 380 })
         .scrollBar(BarState.Off)
 
@@ -1231,7 +1236,7 @@ struct ReplaceRulePage {
             .fontColor(this.colors.error)
             .width('100%')
             .margin({ top: 8 })
-        }
+   }
 
         Row() {
           Text('取消')
@@ -1244,7 +1249,7 @@ struct ReplaceRulePage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showEditor = false;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
@@ -1257,22 +1262,11 @@ struct ReplaceRulePage {
             .margin({ left: 12 })
             .onClick((): void => {
               this.submitEditor();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 16 })
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   @Builder

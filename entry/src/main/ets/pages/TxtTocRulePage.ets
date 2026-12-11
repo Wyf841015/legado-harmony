@@ -9,6 +9,7 @@
  *
  * 数据：viewmodel/SmallRuleViewModels.ets → data/dao/SmallRuleDaos.ets → txtTocRules 表
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -31,6 +32,8 @@ import {
 import { TxtTocRule } from '../core/TxtTocRule';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const DELETE_SHEET_HEIGHT: number = 660;
+const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -317,9 +320,34 @@ struct TxtTocRulePage {
       .navBarWidth('100%')
 
       if (this.showEditor) {
-        this.editorOverlay()
+        BottomSheet({
+          show: true,
+          title: this.isNew ? '新建 TXT 目录规则' : '编辑 TXT 目录规则',
+          sheetHeight: EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showEditor = false;
+          },
+        }) {
+          this.editorSheetContent()
+        }
       } else if (this.deleteId !== 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除 TXT 目录规则',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteId = 0;
+            this.deleteName = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       }
     }
     .width('100%')
@@ -576,35 +604,27 @@ struct TxtTocRulePage {
     .padding({ top: 96 })
     .alignItems(HorizontalAlign.Center)
   }
-
+  /* ── editorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  editorOverlay() {
-    Column() {
-      Column() {
-        Text(this.isNew ? '新建 TXT 目录规则' : '编辑 TXT 目录规则')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .width('100%')
-          .margin({ bottom: 12 })
+  editorSheetContent() {
 
         Scroll() {
           Column() {
             this.field('规则名', this.fName, '例如：标准中文网文', (v: string): void => {
               this.fName = v;
-            })
+  })
             this.field('章节规则', this.fChapterRule, '匹配章节标题的正则', (v: string): void => {
               this.fChapterRule = v;
-            })
+  })
             this.field('卷规则（可空）', this.fVolumeRule, '匹配卷标题的正则', (v: string): void => {
               this.fVolumeRule = v;
-            })
+  })
             this.field('示例（可空）', this.fExample, '一段用于测试的样例行', (v: string): void => {
               this.fExample = v;
-            })
+  })
             this.field('排序号', this.fSerial, '数字越小越靠前', (v: string): void => {
               this.fSerial = v;
-            })
+  })
             Row() {
               Text('启用')
                 .fontSize(HMOS_FONT_BODY_M)
@@ -614,13 +634,13 @@ struct TxtTocRulePage {
                 .selectedColor(this.colors.primary)
                 .onChange((v: boolean): void => {
                   this.fEnable = v;
-                })
-            }
+  })
+   }
             .width('100%')
             .height(HMOS_TOUCH_TARGET_MIN)
-          }
+   }
           .width('100%')
-        }
+   }
         .constraintSize({ maxHeight: 380 })
         .scrollBar(BarState.Off)
 
@@ -635,7 +655,7 @@ struct TxtTocRulePage {
             .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
             .onClick((): void => {
               this.showEditor = false;
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
           Text('保存')
             .fontSize(HMOS_FONT_BODY_L)
@@ -648,22 +668,11 @@ struct TxtTocRulePage {
             .margin({ left: 12 })
             .onClick((): void => {
               this.submit();
-            })
+  })
             .hoverEffect(HoverEffect.Highlight)
-        }
+   }
         .width('100%')
         .margin({ top: 16 })
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 
   @Builder
@@ -687,74 +696,57 @@ struct TxtTocRulePage {
     .width('100%')
     .margin({ bottom: 12 })
   }
-
+  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除 TXT 目录规则')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteName}」？`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteId = 0;
-              this.deleteName = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const id: number = this.deleteId;
-              this.deleteId = 0;
-              this.deleteName = '';
-              let target: TxtTocRule | null = null;
-              for (let i = 0; i < this.vm.rules.length; i++) {
-                if (this.vm.rules[i].id === id) {
-                  target = this.vm.rules[i];
-                  break;
-                }
-              }
-              if (target !== null) {
-                this.vm.deleteRule(target).then((): void => {
-                  this.afterVm();
-                }).catch((e: Error) => {
-                  ToastHelper.short(`删除失败：${e.message}`);
-                });
-              }
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteName}」？`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteId = 0;
+          this.deleteName = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const id: number = this.deleteId;
+          this.deleteId = 0;
+          this.deleteName = '';
+          let target: TxtTocRule | null = null;
+          for (let i = 0; i < this.vm.rules.length; i++) {
+            if (this.vm.rules[i].id === id) {
+              target = this.vm.rules[i];
+              break;
+            }
+          }
+          if (target !== null) {
+            this.vm.deleteRule(target).then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`删除失败：${e.message}`);
+            });
+          }
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }

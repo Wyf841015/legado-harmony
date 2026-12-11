@@ -16,6 +16,7 @@
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
  *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
+import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -34,6 +35,9 @@ import { PendingToolCall } from '../ai/AiToolCalling';
 import { AiChatConversation } from '../core/AiChatConversation';
 import { HIcon } from '../ui/HarmonyIcon';
 
+const DELETE_SHEET_HEIGHT: number = 660;
+const RENAME_SHEET_HEIGHT: number = 660;
+const MODEL_EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -196,11 +200,49 @@ struct AiChatPage {
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
       if (this.deleteId.length > 0) {
-        this.deleteOverlay()
+        BottomSheet({
+          show: true,
+          title: '删除对话',
+          sheetHeight: DELETE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.deleteId = '';
+            this.deleteTitle = '';
+          },
+        }) {
+          this.deleteSheetContent()
+        }
       } else if (this.renameId.length > 0) {
-        this.renameOverlay()
+        BottomSheet({
+          show: true,
+          title: '重命名对话',
+          sheetHeight: RENAME_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.renameId = '';
+            this.renameTitle = '';
+          },
+        }) {
+          this.renameSheetContent()
+        }
       } else if (this.showModelEditor) {
-        this.modelEditorOverlay()
+        BottomSheet({
+          show: true,
+          title: '模型名',
+          sheetHeight: MODEL_EDITOR_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showModelEditor = false;
+          },
+        }) {
+          this.modelEditorSheetContent()
+        }
       }
     }
     .width('100%')
@@ -761,207 +803,156 @@ struct AiChatPage {
   }
 
   /* ─────────── 模型名设置 ─────────── */
-
+  /* ── modelEditorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  modelEditorOverlay() {
-    Column() {
-      Column() {
-        Text('模型名')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 4 })
-        Text('填服务商支持的模型标识，例如 deepseek-chat / gpt-4o-mini')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 12 })
-        TextInput({ text: this.modelInput, placeholder: 'deepseek-chat' })
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceContainer)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .onChange((v: string): void => {
-            this.modelInput = v;
-          })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showModelEditor = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.vm.saveModelName(this.ctx(), this.modelInput).then((): void => {
-                this.showModelEditor = false;
-                ToastHelper.short('已保存模型名');
-              }).catch((e: Error) => {
-                ToastHelper.short(`保存失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('86%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  modelEditorSheetContent() {
+    Text('填服务商支持的模型标识，例如 deepseek-chat / gpt-4o-mini')
+      .fontSize(HMOS_FONT_CAPTION_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 12 })
+    TextInput({ text: this.modelInput, placeholder: 'deepseek-chat' })
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurface)
+      .backgroundColor(this.colors.surfaceContainer)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .onChange((v: string): void => {
+        this.modelInput = v;
+      })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.showModelEditor = false;
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          this.vm.saveModelName(this.ctx(), this.modelInput).then((): void => {
+            this.showModelEditor = false;
+            ToastHelper.short('已保存模型名');
+          }).catch((e: Error) => {
+            ToastHelper.short(`保存失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .margin({ top: 16 })
   }
 
   /* ─────────── 重命名会话 ─────────── */
-
+  /* ── renameSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  renameOverlay() {
-    Column() {
-      Column() {
-        Text('重命名对话')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        TextInput({ text: this.renameTitle, placeholder: '给这段对话起个名字' })
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .backgroundColor(this.colors.surfaceContainer)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .width('100%')
-          .onChange((value: string): void => {
-            this.renameTitle = value;
-          })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.renameId = '';
-              this.renameTitle = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const id: string = this.renameId;
-              const title: string = this.renameTitle;
-              this.renameId = '';
-              this.renameTitle = '';
-              this.vm.renameConversation(id, title).then((): void => {
-                this.afterVm();
-              }).catch((e: Error): void => {
-                ToastHelper.short(`重命名失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  renameSheetContent() {
+    TextInput({ text: this.renameTitle, placeholder: '给这段对话起个名字' })
+      .height(HMOS_TOUCH_TARGET_MIN)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurface)
+      .backgroundColor(this.colors.surfaceContainer)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .width('100%')
+      .onChange((value: string): void => {
+        this.renameTitle = value;
+      })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.renameId = '';
+          this.renameTitle = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('保存')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onPrimary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const id: string = this.renameId;
+          const title: string = this.renameTitle;
+          this.renameId = '';
+          this.renameTitle = '';
+          this.vm.renameConversation(id, title).then((): void => {
+            this.afterVm();
+          }).catch((e: Error): void => {
+            ToastHelper.short(`重命名失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .margin({ top: 16 })
   }
 
   /* ─────────── 删除会话 ─────────── */
-
+  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
-  deleteOverlay() {
-    Column() {
-      Column() {
-        Text('删除对话')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.onSurface)
-          .margin({ bottom: 8 })
-        Text(`确定删除「${this.deleteTitle}」？该对话的所有消息会一并删除。`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ bottom: 16 })
-        Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.deleteId = '';
-              this.deleteTitle = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('删除')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onError)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.error)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              const id: string = this.deleteId;
-              this.deleteId = '';
-              this.deleteTitle = '';
-              this.vm.deleteConversation(id).then((): void => {
-                this.afterVm();
-              }).catch((e: Error) => {
-                ToastHelper.short(`删除失败：${e.message}`);
-              });
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }
-        .width('100%')
-      }
-      .width('82%')
-      .padding(HMOS_MARGIN_SIDE)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .borderRadius(MD3_RADIUS_LARGE)
+  deleteSheetContent() {
+    Text(`确定删除「${this.deleteTitle}」？该对话的所有消息会一并删除。`)
+      .fontSize(HMOS_FONT_BODY_M)
+      .fontColor(this.colors.onSurfaceVariant)
+      .margin({ bottom: 16 })
+    Row() {
+      Text('取消')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+        .onClick((): void => {
+          this.deleteId = '';
+          this.deleteTitle = '';
+        })
+        .hoverEffect(HoverEffect.Highlight)
+      Text('删除')
+        .fontSize(HMOS_FONT_BODY_L)
+        .fontColor(this.colors.onError)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.error)
+        .margin({ left: 12 })
+        .onClick((): void => {
+          const id: string = this.deleteId;
+          this.deleteId = '';
+          this.deleteTitle = '';
+          this.vm.deleteConversation(id).then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`删除失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
   }
 }
