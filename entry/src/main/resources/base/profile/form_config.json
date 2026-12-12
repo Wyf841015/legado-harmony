@@ -1,0 +1,18 @@
+{
+  "forms": [
+    {
+      "name": "ContinueReadCard",
+      "displayName": "$string:widget_continue_name",
+      "description": "$string:widget_continue_desc",
+      "src": "./ets/widget/pages/ContinueReadCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": true,
+      "supportDimensions": ["2*4"],
+      "defaultDimension": "2*4",
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "isDynamic": true,
+      "renderingMode": "autoColor"
+    }
+  ]
+}

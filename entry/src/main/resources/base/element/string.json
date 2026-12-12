@@ -9,6 +9,8 @@
     { "name": "perm_sync_reason", "value": "在多台设备间同步阅读进度"
     },
     {
-      "name": "perm_background_reason", "value": "朗读时切到后台继续播放" }
+      "name": "perm_background_reason", "value": "朗读时切到后台继续播放" },
+    { "name": "widget_continue_name", "value": "继续阅读" },
+    { "name": "widget_continue_desc", "value": "显示最近阅读的书与章节，点击回到书架" }
   ]
 }

@@ -68,6 +68,18 @@
        · 章节/封面缓存全在应用沙箱（filesDir / cacheDir），无需权限
        · 已移除从模板带来的 CAMERA / MICROPHONE / WRITE_IMAGEVIDEO / GET_WIFI_INFO
          —— 那是上一个项目的权限，本应用用不到 */
+    "extensionAbilities": [
+      {
+        "name": "EntryFormAbility",
+        "srcEntry": "./ets/entryformability/EntryFormAbility.ets",
+        "label": "$string:widget_continue_name",
+        "description": "$string:widget_continue_desc",
+        "type": "form",
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:form_config" }
+        ]
+      }
+    ],
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET",

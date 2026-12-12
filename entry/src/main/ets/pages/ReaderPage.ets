@@ -68,7 +68,7 @@ import {
   splitTranslatedLines, targetCodeAt, targetIndexOfCode, targetLabelAt, clampTargetIndex, TRANSLATE_TARGET_DEFAULT_INDEX
 } from '../core/TranslatePanel';
 import { Bookmark } from '../core/Bookmark';
-import { relationalStore } from '@kit.ArkData';
+import { relationalStore, preferences } from '@kit.ArkData';
 import {
   AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
   AUTO_TURN_INTERVAL_OPTIONS
@@ -1244,7 +1244,24 @@ export struct ReaderPage {
         this.vm.bookName, this.vm.bookAuthor, this.vm.chapterIndex,
         this.vm.durChapterPos, Date.now(), this.vm.chapterTitle);
       CrossDeviceProgress.write(getContext(this) as common.Context, remoteSnapshot).catch((): void => {});
+      // 服务卡片数据源：与跨设备快照同一时机写入，卡片进程从同 bundle 的 Preferences 读
+      this.syncWidgetSnapshot();
     }, AUTO_SAVE_DEBOUNCE_MS);
+  }
+
+  /** 写「继续阅读」卡片快照；失败静默，绝不影响翻页 */
+  private syncWidgetSnapshot(): void {
+    try {
+      const prefs: preferences.Preferences = preferences.getPreferencesSync(
+        getContext(this) as common.Context, { name: 'legado_widget_data' });
+      prefs.putSync('bookName', this.vm.bookName);
+      prefs.putSync('chapterTitle', this.vm.chapterTitle);
+      prefs.putSync('progressText',
+        '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%');
+      prefs.flushSync();
+    } catch (raw) {
+      console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);
+    }
   }
 
   /**
