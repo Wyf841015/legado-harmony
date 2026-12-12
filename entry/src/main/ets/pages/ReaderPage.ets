@@ -102,6 +102,7 @@ import {
   TapZone
 } from '../viewmodel/ReadBookViewModel';
 import { ContentImages } from '../rule/js/ContentImages';
+import { AloudCoord } from '../utils/AloudCoord';
 import { ReaderImageLoader } from '../service/ReaderImageLoader';
 import { BookChapter } from '../core/BookChapter';
 import { ReaderTheme, ReaderThemeMode } from '../theme/ReaderTheme';
@@ -3306,9 +3307,13 @@ export struct ReaderPage {
       this.syncAloudMediaState(state);
     };
     listener.onPositionCb = (position: ReadAloudPosition): void => {
-      // 章内精确区间：划线与翻页都以它为准，跨页切段也不失配
-      this.aloudStart = position.start;
-      this.aloudEnd = position.end;
+      // 章内精确区间：划线与翻页都以它为准，跨页切段也不失配。
+      // 朗读的 start/end 基于「去图片标记的纯文本」，而阅读页分页/高亮用
+      // vm.paragraphs.join('\n')（保留图片标记）当标尺 —— 含图片的章节里两套
+      // 坐标会差一截。用当前朗读句在标尺里做文本匹配，换算成阅读页坐标。
+      const mapped: [number, number] = this.aloudRangeToReader(position);
+      this.aloudStart = mapped[0];
+      this.aloudEnd = mapped[1];
       const hit: number = this.countAloudHits();
       rlog(`[ALOUD-POS] start=${position.start} end=${position.end} `
         + `pages=${this.pages.length} page=${this.pageIndex} hits=${hit} `
@@ -3354,8 +3359,11 @@ export struct ReaderPage {
     // 从**当前页首行**开始，而不是章节开头（原来是硬编码 segmentIndex = 0，
     // 表现就是「点朗读总是从本章第一句开始」）。段索引要等章节加载 + 切句才知道，
     // 所以走 startAt(章内字符偏移)，由 controller 内部换算。
-    const startOffset: number = this.charPosAtPageStart(this.pageIndex);
-    rlog(`[ALOUD-START] page=${this.pageIndex}/${this.pages.length - 1} offset=${startOffset}`);
+    const readerOffset: number = this.charPosAtPageStart(this.pageIndex);
+    // 阅读页标尺含图片标记，朗读正文不含 —— 反向换算，否则从错误位置起读
+    const startOffset: number = AloudCoord.readerToAloud(this.vm.paragraphs, readerOffset);
+    rlog(`[ALOUD-START] page=${this.pageIndex}/${this.pages.length - 1} `
+      + `readerOffset=${readerOffset} aloudOffset=${startOffset}`);
     const started: boolean = await session.startAt(engine, this.vm.chapterIndex, startOffset,
       this.aloudSpeed, engine.defaultVoice());
     if (!started) {
@@ -5519,6 +5527,20 @@ export struct ReaderPage {
     this.pageSegRanges = all;
   }
 
+  /**
+   * 朗读坐标 → 阅读页坐标（含图片标记的章节需要换算，见 AloudCoord）。
+   */
+  private aloudRangeToReader(position: ReadAloudPosition): [number, number] {
+    const paras: string[] = this.vm.paragraphs;
+    if (!AloudCoord.hasMarkers(paras)) {
+      return [position.start, position.end];
+    }
+    return [
+      AloudCoord.aloudToReader(paras, position.start),
+      AloudCoord.aloudToReader(paras, position.end),
+    ];
+  }
+
   /** 诊断：当前朗读区间在当前页命中几个片段（>0 说明划线数据正确） */
   private countAloudHits(): number {
     if (this.aloudStart < 0 || this.aloudEnd <= this.aloudStart) {
@@ -5573,7 +5595,9 @@ export struct ReaderPage {
     if (session === null || !this.aloudActive) {
       return;
     }
-    const offset: number = this.charPosAtPageStart(this.pageIndex);
+    const readerOffset: number = this.charPosAtPageStart(this.pageIndex);
+    // 阅读页标尺含图片标记，朗读正文不含 —— 反向换算后再 seek
+    const offset: number = AloudCoord.readerToAloud(this.vm.paragraphs, readerOffset);
     // 先设抑制窗口再 seek：position 回调是异步回来的，顺序反了会先跟读一次
     this.aloudSyncUntil = Date.now() + ALOUD_SYNC_SUPPRESS_MS;
     session.seekToOffset(offset).catch((raw: ESObject): void => {
