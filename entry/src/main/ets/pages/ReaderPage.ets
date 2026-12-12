@@ -1270,8 +1270,7 @@ export struct ReaderPage {
         bookUrl: this.vm.bookUrl,
       };
       WidgetSnapshot.write(ctx, data);
-      // formId 由 WidgetSnapshot 内部走系统 API 拿，不再依赖跨进程 Preferences
-      WidgetSnapshot.pushToForms(data).catch((): void => {});
+      WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
     } catch (raw) {
       console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);
     }

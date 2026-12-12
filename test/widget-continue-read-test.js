@@ -53,11 +53,11 @@ ok('应用侧用统一快照工具', reader.includes('WidgetSnapshot.write(ctx, 
 ok('主动推送卡片', reader.includes('WidgetSnapshot.pushToForms('));
 ok('onAddForm 登记 formId', ability.includes('WidgetSnapshot.addFormId('));
 ok('onRemoveForm 注销 formId', ability.includes('WidgetSnapshot.removeFormId('));
-// 修复跨进程 Preferences 覆盖后，formId 改走系统 API 实时查询
-ok('推送用系统 API 拿 formId', snapshotSrc.includes('getPublishedRunningFormInfos')
-  && snapshotSrc.includes('infos[i].formId'));
-ok('推送不再读 formIds', !snapshotSrc.includes("prefs.getSync('formIds'"));
-ok('卡片读快照前清缓存', snapshotSrc.includes('removePreferencesFromCacheSync'));
+// 对齐官方 CardInfoRefresh：formIdList 走 Preferences + 每次清缓存读，系统 API 兜底
+ok('推送走官方 formIdList', snapshotSrc.includes("FORM_IDS_KEY") && snapshotSrc.includes("getSync(FORM_IDS_KEY"));
+ok('系统 API 兜底', snapshotSrc.includes('getPublishedRunningFormInfos'));
+ok('读前清缓存（官方正解）', snapshotSrc.includes('removePreferencesFromCacheSync'));
+ok('addFormId 已恢复登记', snapshotSrc.includes('static addFormId') && !snapshotSrc.includes('// 不再需要'));
 ok('统一工具存在', fs.existsSync(path.join(ROOT, 'entry/src/main/ets/utils/WidgetSnapshot.ets')));
 ok('空快照占位去重', snapshotSrc.includes("bookName: '', chapterTitle:"));
 ok('写书名', snapshotSrc.includes("prefs.putSync('bookName'"));
