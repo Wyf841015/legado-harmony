@@ -1554,8 +1554,8 @@ export class ReadBookViewModel {
     }
     this.mark('N4:http code=' + resp.code + ' len=' + resp.body.length);
     if (!resp.ok) {
-      // 时效签名过期（403 等）：重解析目录拿新直链，重试一次（用户无感）
-      if (!isRetry && looksTimeSensitive(url)) {
+      // 时效签名过期（403/401 等）：即使 URL 特征没命中也强制重解析一次（用户无感）
+      if (!isRetry && (looksTimeSensitive(url) || resp.code === 403 || resp.code === 401)) {
         const retried: string = await this.retryWithFreshChapterUrl(chapter, source);
         if (retried.length > 0) {
           return retried;
@@ -2063,7 +2063,20 @@ export class ReadBookViewModel {
     if (url.length === 0) {
       return '';
     }
-    const resp: StrResponse = await HttpClient.get(url);
+    let resp: StrResponse = await HttpClient.get(url);
+    if (!resp.ok && (looksTimeSensitive(url) || resp.code === 403 || resp.code === 401)) {
+      // 预取也走签名刷新：避免顺读到下一章时因过期直链静默失败（审计 P2-2）
+      const base: string = chapter.baseUrl.length > 0 ? chapter.baseUrl : source.bookSourceUrl;
+      const result: ChapterRefreshResult = await refreshChapterUrl(source, base,
+        this.bookName, this.bookAuthor, this.bookUrl, chapter.index, chapter.title,
+        source.getHeaderMap(DEFAULT_USER_AGENT));
+      if (result.url.length > 0) {
+        const retried: StrResponse = await HttpClient.get(result.url);
+        if (retried.ok) {
+          resp = retried;
+        }
+      }
+    }
     if (!resp.ok) {
       return '';
     }

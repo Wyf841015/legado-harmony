@@ -24,21 +24,42 @@ import { BookInfoViewModel } from '../viewmodel/BookInfoViewModel';
 
 const TAG: string = '[ChapterUrlRefresher]';
 
-/** 时效 URL 的参数特征（小写匹配） */
+/** 时效 URL 的 query 参数特征（小写匹配） */
 const TIME_SENSITIVE_PARAMS: string[] = [
   'sign', 'signature', 'timestamp', 'time', 't', 'token', 'auth_key', 'authkey',
-  'expires', 'expire', 'deadline', 'key', 'nonce', 'access_token', 'st', 'e',
+  'auth', 'expires', 'expire', 'deadline', 'key', 'nonce', 'access_token', 'st', 'e',
+  'ts', '_tk', 'k', 's', 'v', 'hash', 'md5', 'salt', 'secret',
 ];
 
-/**  URL 是否看起来带时效签名参数 */
+/** 时效 URL 的路径段特征（如 /auth/<hash>/<id>/chapter） */
+const TIME_SENSITIVE_PATHS: string[] = [
+  '/auth/', '/sign/', '/token/', '/expire', '/timestamp/', '/signature/',
+];
+
+/**
+ * URL 是否看起来带时效签名（query 参数 or 路径段）。
+ * 先剥离 AnalyzeUrl 的 `{…}` 选项段，避免 body/headers 里的 JSON 干扰判断。
+ */
 export function looksTimeSensitive(url: string): boolean {
-  const q: number = url.indexOf('?');
+  let clean: string = url;
+  const brace: number = clean.indexOf('{');
+  if (brace >= 0) {
+    clean = clean.substring(0, brace);
+  }
+  const lower: string = clean.toLowerCase();
+  // 路径段特征
+  for (const seg of TIME_SENSITIVE_PATHS) {
+    if (lower.indexOf(seg) >= 0) {
+      return true;
+    }
+  }
+  // query 参数特征
+  const q: number = lower.indexOf('?');
   if (q < 0) {
     return false;
   }
-  const query: string = url.substring(q + 1).toLowerCase();
+  const query: string = lower.substring(q + 1);
   for (const key of TIME_SENSITIVE_PARAMS) {
-    // 匹配 key= 出现在参数开头或 & 之后
     if (query.indexOf(key + '=') === 0 || query.indexOf('&' + key + '=') >= 0) {
       return true;
     }
