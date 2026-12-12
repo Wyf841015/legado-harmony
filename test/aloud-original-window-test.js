@@ -12,7 +12,7 @@ const pages = JSON.parse(read('entry/src/main/resources/base/profile/main_pages.
 const ctrl = read('entry/src/main/ets/readaloud/ReadAloudController.ets');
 const page = read('entry/src/main/ets/pages/AloudOriginalPage.ets');
 const win = read('entry/src/main/ets/playback/AloudOriginalWindow.ets');
-const bar = read('entry/src/main/ets/playback/AloudFloatWindow.ets');
+const bar = read('entry/src/main/ets/ui/AloudFloatOverlay.ets');
 
 let pass = 0, fail = 0;
 function ok(name, cond) {
@@ -38,6 +38,7 @@ ok('失败清理半成品', win.includes('fresh.destroyWindow()'));
 
 console.log('\n== 3. 与播控胶囊联动 ==');
 ok('胶囊 show 时拉起跟读窗', bar.includes('AloudOriginalWindow.show()'));
+ok('联动挂在真正的 Overlay 上', bar.includes('static show(): void') && bar.includes('static hide(): void'));
 ok('胶囊 hide 时收起跟读窗', bar.includes('AloudOriginalWindow.hide()'));
 ok('跟读窗不依赖 ViewModel', !page.includes('MarkingViewModel') && !page.includes('ReadBookViewModel'));
 
