@@ -1420,7 +1420,7 @@ export class ReadBookViewModel {
   async loadRawContent(chapter: BookChapter, isRetry: boolean = false): Promise<string> {
     // ① 缓存
     this.mark('C1:cache-read');
-    const cached: string = await ChapterCache.readContent(this.bookUrl, chapter.index);
+    const cached: string = await ChapterCache.readContent(this.bookUrl, chapter.index, chapter.url);
     this.mark('C2:cache len=' + cached.length);
     if (cached.length > 0 && !ReadBookViewModel.isDetailPageContent(cached)
       && !ReadBookViewModel.isBlankHtmlShell(cached)) {

@@ -366,7 +366,7 @@ export class ChapterCache {
   /**
    * 读一章。未缓存 / 读失败 / 空正文都返回 null（调用方不需要区分，统统当未命中重新下载）。
    */
-  static async read(bookUrl: string, index: number): Promise<ChapterCacheEntry | null> {
+  static async read(bookUrl: string, index: number, expectedUrl: string = ''): Promise<ChapterCacheEntry | null> {
     const path: string = ChapterCache.chapterPath(bookUrl, index);
     if (path.length === 0) {
       return null;
@@ -379,14 +379,19 @@ export class ChapterCache {
     if (entry === null) {
       return null;
     }
+    // 换章/换源/插章位移后同一 index 可能是另一章：缓存头 url 与当前章不符即视为未命中。
+    // 只有调用方传了 expectedUrl 且缓存头 url 非空时才校验（兼容旧格式无 url 头的缓存）。
+    if (expectedUrl.length > 0 && entry.url.length > 0 && entry.url !== expectedUrl) {
+      return null;
+    }
     // 命中即刷新「最近阅读」，供 CacheManager 的 LRU 清理用（节流写盘）
     await ChapterCache.touchRead(bookUrl, false);
     return entry;
   }
 
   /** 只要正文；未命中返回空串 */
-  static async readContent(bookUrl: string, index: number): Promise<string> {
-    const entry: ChapterCacheEntry | null = await ChapterCache.read(bookUrl, index);
+  static async readContent(bookUrl: string, index: number, expectedUrl: string = ''): Promise<string> {
+    const entry: ChapterCacheEntry | null = await ChapterCache.read(bookUrl, index, expectedUrl);
     return entry === null ? '' : entry.content;
   }
 
