@@ -16,6 +16,7 @@ import {
   numberToJsString, stringToNumber
 } from './JsValue';
 import { JsInterp, JsEvalError } from './JsInterp';
+import { safeCompile } from '../../SafeRegex';
 
 /** 回调调用器（解释器注入：执行用户函数/箭头函数） */
 export type JsCallbackInvoker = (fn: JsValue, args: JsValue[]) => JsValue;
@@ -151,7 +152,12 @@ export class JsBuiltins {
       const input: string = args.length > 0 ? toJsString(args[0]) : '';
       let re: RegExp;
       try {
-        re = new RegExp(source, flags);
+        // P1-2: 书源 JS 的正则字面量必须走安全编译，高危结构降级为空结果
+        const compiled: RegExp | null = safeCompile(source, flags);
+        if (compiled === null) {
+          return method === 'test' ? JsValue.ofBool(false) : JsValue.null();
+        }
+        re = compiled;
       } catch (e) {
         return null;
       }
@@ -573,11 +579,9 @@ export class JsBuiltins {
     if (forceGlobal) {
       f += 'g';
     }
-    try {
-      return new RegExp(source, f);
-    } catch (e) {
-      return new RegExp(source, '');
-    }
+    // P1-2: 高危正则返回永不匹配的正则，4 个调用方签名不用改
+    const compiled: RegExp | null = safeCompile(source, f);
+    return compiled !== null ? compiled : /(?!)/;
   }
 
   /* ───────────────── 数组 ───────────────── */

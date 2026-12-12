@@ -11,6 +11,7 @@
  */
 import { CastSyntaxConfig, markerTextOf, parseMarkerOf } from './CastSyntax';
 import { ChapterRoleAssignment, CHAPTER_ROLE_QUOTE_CHARS } from './ChapterRoleAssignment';
+import { safeCompile } from '../rule/SafeRegex';
 
 /** 一对引号 */
 class QuotePair {
@@ -332,7 +333,11 @@ function ruleHits(rule: CastRuleSpec, context: string): boolean {
     return context.indexOf(pattern) >= 0;
   }
   try {
-    const re: RegExp = new RegExp(pattern);
+    // P1-5: 用户角色规则走统一安全编译，高危正则跳过（原来直接 new RegExp 会卡 UI）
+    const re: RegExp | null = safeCompile(pattern);
+    if (re === null) {
+      return false;
+    }
     return re.test(context);
   } catch (e) {
     // 非法正则当作字面串处理（保守：至少不会让整章报废）

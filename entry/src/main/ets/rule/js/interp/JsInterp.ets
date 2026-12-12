@@ -27,6 +27,7 @@ import { PrefsSettingsStore } from '../../../utils/PrefsSettingsStore';
 import { JsAsyncCache, JsAsyncOp, JsAsyncPendingError } from './JsAsyncOp';
 import { JsFileApi } from '../JsFileApi';
 import { ZipNative } from '../ZipNative';
+import { safeCompile } from '../../SafeRegex';
 import { Crypto } from '../../../utils/Crypto';
 import { RuleHost } from './RuleHost';
 import { HttpProvider } from './HttpProvider';
@@ -2847,7 +2848,11 @@ export class JsInterp {
         }
         // 取第一个匹配（有捕获组返回组 1，与上游正则习惯一致）
         try {
-          const re: RegExp = new RegExp(sourceRegex);
+          // P1-2: webViewGetSource 用户正则走安全编译，高危返回空串
+          const re: RegExp | null = safeCompile(sourceRegex);
+          if (re === null) {
+            return JsValue.ofStr('');
+          }
           const m: RegExpMatchArray | null = page.match(re);
           if (m === null) {
             return JsValue.ofStr('');
