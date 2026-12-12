@@ -466,10 +466,13 @@ export default class EntryAbility extends UIAbility {
   private stashBookUrl(want: Want): void {
     const bookUrl: string | undefined = want.parameters?.bookUrl as string | undefined;
     if (bookUrl !== undefined && bookUrl.length > 0) {
-      AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
-      // 服务卡片点击续读：书架页据此直接进阅读页，而不是先落书籍详情
+      // 顺序关键：先写「卡片续读」标记，再写 pendingOpenBookUrl。
+      // pendingOpenBookUrl 是 BookshelfPage 的 @StorageLink + @Watch，一写入就
+      // 同步触发消费；若标记还是上一次的 false，会走普通深链分支（落书籍详情）
+      // 而非直达阅读。冷启动碰巧正常是因为那时 BookshelfPage 还没建、无 Watch。
       const target: string | undefined = want.parameters?.target as string | undefined;
       AppStorage.setOrCreate<boolean>('widgetContinueRead', target === 'continue_read');
+      AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
       hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s，卡片续读=%{public}s',
         bookUrl, target === 'continue_read' ? 'true' : 'false');
     }
