@@ -31,6 +31,7 @@ import {
 } from '../service/BookDownloader';
 import { BookDao } from '../data/dao/BookDao';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { refreshChapterUrl } from '../net/ChapterUrlRefresher';
 import { BookSource } from '../core/BookSource';
 import { PayAction, PayKind, PayOutcome } from '../rule/engine/PayAction';
 import { Book, BOOK_TYPE_VIDEO, BOOK_TYPE_IMAGE, BOOK_TYPE_AUDIO, ALL_BOOK_TYPE } from '../core/Book';
@@ -66,6 +67,7 @@ class TocChapterRef implements ChapterRef {
   index: number = 0;
   title: string = '';
   url: string = '';
+  baseUrl: string = '';
 }
 const CIRCLE_BTN_SIZE: number = 36;
 
@@ -350,6 +352,7 @@ struct TocPage {
       ref.index = c.index;
       ref.title = c.title;
       ref.url = c.url;
+      ref.baseUrl = c.baseUrl;
       refs.push(ref);
     }
     if (refs.length === 0) {
@@ -360,7 +363,24 @@ struct TocPage {
     this.downloadTip = `准备下载 0/${refs.length}`;
     try {
       if (this.downloader === null) {
-        this.downloader = new BookDownloader(new HttpChapterContentProvider(), new DownloadOptions());
+        const provider: HttpChapterContentProvider = new HttpChapterContentProvider();
+        provider.setUrlRefresher(async (chapter: ChapterRef): Promise<string> => {
+          const matched: BookChapter | undefined = this.chapters.find(
+            (c: BookChapter): boolean => c.url === chapter.url && c.index === chapter.index);
+          if (matched === undefined || this.sourceEntity === null) {
+            return '';
+          }
+          const base: string = chapter.baseUrl !== undefined && chapter.baseUrl.length > 0
+            ? chapter.baseUrl : matched.baseUrl;
+          if (base.length === 0) {
+            return '';
+          }
+          const result = await refreshChapterUrl(this.sourceEntity, base, this.bookName, '',
+            this.bookUrl, matched.index, matched.title,
+            this.sourceEntity.getHeaderMap(''));
+          return result.url;
+        });
+        this.downloader = new BookDownloader(provider, new DownloadOptions());
       }
       const sink: TocProgressSink = new TocProgressSink((done: number, total: number,
         failed: number): void => {

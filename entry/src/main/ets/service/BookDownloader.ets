@@ -33,6 +33,7 @@ import { ChapterCache } from './ChapterCache';
 import { SettingsBridge, KEY_DOWNLOAD_THREADS, KEY_DOWNLOAD_RETRY, KEY_DOWNLOAD_WIFI_ONLY,
   KEY_PARALLEL_PARSE } from '../utils/SettingsBridge';
 import { canAutoDownload } from '../utils/NetworkStatus';
+import { looksTimeSensitive } from '../net/ChapterUrlRefresher';
 
 /** 默认并发数（同一本书同时下载几章） */
 export const DEFAULT_DOWNLOAD_CONCURRENCY: number = 3;
@@ -72,6 +73,8 @@ export interface ChapterRef {
   title: string;
   /** 章节地址；空串表示这是卷名/占位章，直接跳过 */
   url: string;
+  /** 目录接口地址（签名过期时重解析用，空串则无法刷新） */
+  baseUrl?: string;
 }
 
 /** 取正文的结果。失败不抛异常（与 HttpClient 的约定一致） */
@@ -772,6 +775,13 @@ export class HttpChapterContentProvider implements ChapterContentProvider {
   private useCookieValue: boolean = true;
   /** 同书请求共用一个限流桶（多本书并行时不会互相饿死） */
   private bucketByBook: boolean = true;
+  /** 签名过期时的换链回调（由上层注入，provider 本身不碰 rule 引擎/DB） */
+  private urlRefresher: ((chapter: ChapterRef) => Promise<string>) | null = null;
+
+  /** 注入签名过期换链回调；返回空串表示无法刷新 */
+  setUrlRefresher(fn: (chapter: ChapterRef) => Promise<string>): void {
+    this.urlRefresher = fn;
+  }
 
   constructor(charset: string = '', retry: number = 0, userAgent: string = '') {
     this.charsetValue = charset;
@@ -819,7 +829,20 @@ export class HttpChapterContentProvider implements ChapterContentProvider {
     if (this.bucketByBook && bookUrl.length > 0) {
       req.setLimiterKey(bookUrl);
     }
-    const resp: StrResponse = await HttpClient.request(req);
+    let resp: StrResponse = await HttpClient.request(req);
+    if ((!resp.ok || resp.body.length === 0) && this.urlRefresher !== null
+      && looksTimeSensitive(chapter.url)) {
+      // 时效签名过期：让上层重解析目录拿新直链，换链后重试一次（整本缓存不因过期全军覆没）
+      try {
+        const fresh: string = await this.urlRefresher(chapter);
+        if (fresh.length > 0 && fresh !== chapter.url) {
+          req.url = fresh;
+          resp = await HttpClient.request(req);
+        }
+      } catch (raw) {
+        console.warn('[BookDownloader] 章节签名刷新失败: ' + `${raw}`);
+      }
+    }
     if (!resp.ok) {
       const reason: string = resp.error.length > 0
         ? resp.error : ('HTTP ' + resp.code.toString());
