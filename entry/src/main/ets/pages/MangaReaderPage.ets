@@ -38,6 +38,7 @@ import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { Book } from '../core/Book';
 import { BookSource } from '../core/BookSource';
 import { HttpClient, StrResponse } from '../net/HttpClient';
+import { ChapterRefreshResult, refreshChapterUrl, looksTimeSensitive } from '../net/ChapterUrlRefresher';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { injectSourceContext } from '../rule/engine/SourceContext';
@@ -715,7 +716,7 @@ struct MangaReaderPage {
    * 漫画正文的三种形态（HTML / JSON / 纯文本一行一条）都交给 MangaPageParser，
    * 这里只负责「把书源给的内容原样取回来」—— 不做任何清洗，避免把 <img> 洗掉。
    */
-  private async fetchContentForManga(): Promise<string> {
+  private async fetchContentForManga(isRetry: boolean = false): Promise<string> {
     if (this.bookDao === null || this.sourceDao === null || this.chapterDao === null) {
       return '';
     }
@@ -739,14 +740,27 @@ struct MangaReaderPage {
       }
       const resp: StrResponse = await HttpClient.get(url);
       if (!resp.ok) {
+        // 时效签名过期：重解析目录拿新直链重试一次（用户无感）
+        if (!isRetry && looksTimeSensitive(url)) {
+          const retried: string = await this.retryMangaWithFreshUrl(chapter, source, book.name);
+          if (retried.length > 0) {
+            return retried;
+          }
+        }
         return '';
       }
       const analyzer = new AnalyzeRule(SHARED_JS_EVALUATOR);
       analyzer.setVariableStore(chapter as RuleVariableStore);
       injectSourceContext(analyzer, source);
       analyzer.setContent(resp.body, url);
-      const text: string = await analyzer.getStringAsync(source.ruleContent.content);
+      let text: string = await analyzer.getStringAsync(source.ruleContent.content);
       if (text.length === 0) {
+        if (!isRetry && looksTimeSensitive(url)) {
+          const retried: string = await this.retryMangaWithFreshUrl(chapter, source, book.name);
+          if (retried.length > 0) {
+            return retried;
+          }
+        }
         return '';
       }
       await ChapterCache.write(this.bookUrl, this.chapterIndex, chapter.title, chapter.url,
@@ -757,6 +771,24 @@ struct MangaReaderPage {
         + (raw instanceof Error ? raw.message : String(raw)));
       return '';
     }
+  }
+
+  /** 漫画时效直链过期：重解析目录拿新地址，换 URL 后重试一次 */
+  private async retryMangaWithFreshUrl(chapter: BookChapter, source: BookSource,
+    bookName: string): Promise<string> {
+    const baseUrl: string = chapter.baseUrl.length > 0 ? chapter.baseUrl : source.bookSourceUrl;
+    const result: ChapterRefreshResult = await refreshChapterUrl(
+      source, baseUrl, bookName, this.bookAuthor, this.bookUrl,
+      this.chapterIndex, chapter.title, source.getHeaderMap(''));
+    if (result.url.length === 0) {
+      console.warn('[MangaReaderPage] 章节直链重解析失败：' + result.reason);
+      return '';
+    }
+    chapter.url = result.url;
+    chapter.baseUrl = baseUrl;
+    await ChapterCache.removeChapter(this.bookUrl, this.chapterIndex);
+    console.info('[MangaReaderPage] 章节链接已过期，已自动更新后重新加载');
+    return await this.fetchContentForManga(true);
   }
 
   /** 该页是否处于缩放态 */

@@ -56,6 +56,7 @@ import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, DEFAULT_USER_AGENT } from '../net/HttpClient';
 import { WebViewFetcher } from '../net/WebViewFetcher';
+import { ChapterRefreshResult, refreshChapterUrl, looksTimeSensitive } from '../net/ChapterUrlRefresher';
 import { chineseToSimplified, chineseToTraditional } from '../utils/CjkConvert';
 import { FileUtils } from '../utils/FileUtils';
 import {
@@ -1485,7 +1486,7 @@ export class ReadBookViewModel {
    * sourceRegex（正文取源正则）与 replaceRegex（正文替换）按字段语义做一次预处理，
    * 与上游 WebBook 的口径基本一致（上游对这两个字段还支持 `##` 分隔的多段写法，一期不展开）。
    */
-  private async readNetworkContent(chapter: BookChapter): Promise<string> {
+  private async readNetworkContent(chapter: BookChapter, isRetry: boolean = false): Promise<string> {
     let source: BookSource | null = null;
     this.mark('N1:getSource');
     try {
@@ -1553,6 +1554,13 @@ export class ReadBookViewModel {
     }
     this.mark('N4:http code=' + resp.code + ' len=' + resp.body.length);
     if (!resp.ok) {
+      // 时效签名过期（403 等）：重解析目录拿新直链，重试一次（用户无感）
+      if (!isRetry && looksTimeSensitive(url)) {
+        const retried: string = await this.retryWithFreshChapterUrl(chapter, source);
+        if (retried.length > 0) {
+          return retried;
+        }
+      }
       this.errorText = `请求章节失败（${resp.code}）：${resp.error.length > 0 ? resp.error : url}`;
       return '';
     }
@@ -1633,6 +1641,13 @@ export class ReadBookViewModel {
       text = '';
     }
     if (text.length === 0) {
+      // 请求成功但正文为空也可能是签名过期（站点返回错误页）：重解析再试一次
+      if (!isRetry && looksTimeSensitive(url)) {
+        const retried: string = await this.retryWithFreshChapterUrl(chapter, source);
+        if (retried.length > 0) {
+          return retried;
+        }
+      }
       this.errorText = '正文规则未取到内容（可能是付费/反爬/规则失效）';
       return '';
     }
@@ -1644,6 +1659,28 @@ export class ReadBookViewModel {
       text = await this.appendSubContent(source, chapter, url, pageAnalyzer, text);
     }
     return this.applyContentRulePreprocess(source, text);
+  }
+
+  /**
+   * 时效签名过期时：用目录接口重解析该章最新直链，换 URL 后重试一次。
+   * 返回空串表示重解析失败/无变化，调用方按原错误继续。
+   */
+  private async retryWithFreshChapterUrl(chapter: BookChapter, source: BookSource): Promise<string> {
+    const baseUrl: string = chapter.baseUrl.length > 0 ? chapter.baseUrl : source.bookSourceUrl;
+    const result: ChapterRefreshResult = await refreshChapterUrl(
+      source, baseUrl, this.bookName, this.bookAuthor, this.bookUrl,
+      chapter.index, chapter.title, source.getHeaderMap(DEFAULT_USER_AGENT));
+    if (result.url.length === 0) {
+      console.warn('[Reader] 章节直链重解析失败：' + result.reason);
+      return '';
+    }
+    // 换成新直链并清掉该章正文缓存（缓存里可能存的是旧 URL 抓来的错误页）
+    chapter.url = result.url;
+    chapter.baseUrl = baseUrl;
+    this.processedCache.clear();
+    await ChapterCache.removeChapter(this.bookUrl, chapter.index);
+    this.noticeText = '章节链接已过期，已自动更新后重新加载';
+    return await this.readNetworkContent(chapter, true);
   }
 
   /**
