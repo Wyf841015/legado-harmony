@@ -18,8 +18,18 @@ const SYNC_PERMISSION: Permissions = 'ohos.permission.DISTRIBUTED_DATASYNC' as P
 
 const STORE_ID: string = 'legadoCrossRead';
 const KEY_PREFIX: string = 'p:';
+/** 划线/笔记快照的键前缀（与进度快照分开，互不覆盖） */
+const ANNOTATION_PREFIX: string = 'a:';
 const FNV_OFFSET: number = 2166136261;
 const FNV_PRIME: number = 16777619;
+
+/** 划线快照载荷（ArkTS 要求对象字面量必须有显式类型） */
+export interface AnnotationSnapshot {
+  name: string;
+  author: string;
+  updatedAt: number;
+  json: string;
+}
 
 export class CrossDeviceProgress {
   private static manager: distributedKVStore.KVManager | null = null;
@@ -36,6 +46,17 @@ export class CrossDeviceProgress {
       h = Math.imul(h, FNV_PRIME);
     }
     return KEY_PREFIX + (h >>> 0).toString(36);
+  }
+
+  /** 划线快照键：与进度键同 hash 口径，只换前缀 */
+  static annotationKeyOf(name: string, author: string): string {
+    const raw: string = name + '\u0000' + author;
+    let h: number = FNV_OFFSET;
+    for (let i = 0; i < raw.length; i++) {
+      h ^= raw.charCodeAt(i);
+      h = Math.imul(h, FNV_PRIME);
+    }
+    return ANNOTATION_PREFIX + (h >>> 0).toString(36);
   }
 
   /**
@@ -134,6 +155,59 @@ export class CrossDeviceProgress {
         return null;
       }
       return p;
+    } catch (raw) {
+      return null;
+    }
+  }
+
+  /** 写划线/笔记快照（json 为 MarkingViewModel.exportJson() 的结果） */
+  static async writeAnnotations(ctx: common.Context, name: string, author: string,
+    json: string, updatedAt: number): Promise<void> {
+    if (!await CrossDeviceProgress.init(ctx)) {
+      return;
+    }
+    try {
+      const store: distributedKVStore.SingleKVStore | null = CrossDeviceProgress.store;
+      if (store === null) {
+        return;
+      }
+      const snap: AnnotationSnapshot = {
+        name: name, author: author, updatedAt: updatedAt, json: json,
+      };
+      await store.put(CrossDeviceProgress.annotationKeyOf(name, author), JSON.stringify(snap));
+    } catch (raw) {
+      return;
+    }
+  }
+
+  /** 读划线快照；撞键或格式不对一律当没有 */
+  static async readAnnotations(ctx: common.Context, name: string, author: string): Promise<AnnotationSnapshot | null> {
+    if (!await CrossDeviceProgress.init(ctx)) {
+      return null;
+    }
+    try {
+      const store: distributedKVStore.SingleKVStore | null = CrossDeviceProgress.store;
+      if (store === null) {
+        return null;
+      }
+      const value: boolean | string | number | Uint8Array =
+        await store.get(CrossDeviceProgress.annotationKeyOf(name, author));
+      if (typeof value !== 'string' || value.length === 0) {
+        return null;
+      }
+      const obj = JSON.parse(value) as Record<string, ESObject>;
+      const remoteName: string = typeof obj.name === 'string' ? obj.name as string : '';
+      const remoteAuthor: string = typeof obj.author === 'string' ? obj.author as string : '';
+      const json: string = typeof obj.json === 'string' ? obj.json as string : '';
+      const updatedAt: number = typeof obj.updatedAt === 'number' ? obj.updatedAt as number : 0;
+      // hash 撞键兜底：不是这本书的快照不采用
+      if (remoteName !== name || remoteAuthor !== author || json.length === 0) {
+        return null;
+      }
+      const snap: AnnotationSnapshot = {
+        name: remoteName, author: remoteAuthor, updatedAt: updatedAt, json: json,
+      };
+      return snap;
     } catch (raw) {
       return null;
     }

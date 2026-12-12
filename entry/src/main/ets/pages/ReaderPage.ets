@@ -599,6 +599,9 @@ export struct ReaderPage {
   @State private markingLostCount: number = 0;
   /** 标记 ViewModel（异步创建，未就绪时为 null） */
   private markingVm: MarkingViewModel | null = null;
+  /** A2: 每本书只在首次绑定时拉取一次远端标注，换书重置 */
+  private markingSynced: boolean = false;
+  private markingSyncedBook: string = '';
   /** 音量键翻页：全局开关（AppPrefs），默认关闭 */
   private volumeKeyPage: boolean = false;
   /** 按键连发节流：长按音量键时每 250ms 最多翻一页 */
@@ -1246,6 +1249,10 @@ export struct ReaderPage {
       CrossDeviceProgress.write(getContext(this) as common.Context, remoteSnapshot).catch((): void => {});
       // 服务卡片数据源：与跨设备快照同一时机写入，卡片进程从同 bundle 的 Preferences 读
       this.syncWidgetSnapshot();
+      // A2: 划线/笔记随进度一起推送到另一台设备（自动保存已有防抖，不会每次翻页都写）
+      if (this.markingVm !== null) {
+        this.markingVm.pushAnnotations(getContext(this) as common.Context).catch((): void => {});
+      }
     }, AUTO_SAVE_DEBOUNCE_MS);
   }
 
@@ -5072,9 +5079,22 @@ export struct ReaderPage {
       return;
     }
     const vm: MarkingViewModel = this.markingVm;
+    if (this.markingSynced && this.markingSyncedBook !== this.vm.bookName) {
+      this.markingSynced = false;
+    }
     vm.bindBook(this.vm.bookName, this.vm.bookAuthor, this.vm.bookUrl);
     vm.bindChapter(this.vm.chapterIndex, this.vm.chapterTitle);
     await vm.loadChapter();
+    // A2: 首次绑定这本书时从分布式 KV 合并另一台设备的划线/笔记
+    if (!this.markingSynced) {
+      this.markingSynced = true;
+      this.markingSyncedBook = this.vm.bookName;
+      const added: number = await vm.pullAnnotations(getContext(this) as common.Context);
+      if (added > 0) {
+        await vm.loadChapter();
+        this.refreshMarkingSpans();
+      }
+    }
     this.refreshMarkingSpans();
   }
 

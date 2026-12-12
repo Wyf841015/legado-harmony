@@ -18,6 +18,8 @@
  */
 
 import { relationalStore } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
+import { CrossDeviceProgress } from '../utils/CrossDeviceProgress';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookMarkingDao } from '../data/dao/BookMarkingDao';
 import { BookMarking } from '../core/BookMarking';
@@ -246,6 +248,69 @@ export class MarkingViewModel {
       }));
     }
     return `[\n${list.join(',\n')}\n]`;
+  }
+
+  /* ═══════════ 跨设备同步（划线与笔记）═══════════ */
+
+  /** 同步用完整导出：保留 anchorJson/styleJson，另一台设备可原样恢复定位 */
+  exportSyncJson(): string {
+    return JSON.stringify(this.marks);
+  }
+
+  private latestUpdatedAt(): number {
+    let latest: number = 0;
+    for (let i = 0; i < this.marks.length; i++) {
+      if (this.marks[i].updatedAt > latest) {
+        latest = this.marks[i].updatedAt;
+      }
+    }
+    return latest;
+  }
+
+  /** 推送本书全部划线到分布式 KV；失败静默（同步是增强，不是本地功能的前置） */
+  async pushAnnotations(ctx: common.Context): Promise<void> {
+    if (!this.hasBook()) {
+      return;
+    }
+    await CrossDeviceProgress.writeAnnotations(ctx, this.bookName, this.bookAuthor,
+      this.exportSyncJson(), this.latestUpdatedAt());
+  }
+
+  /**
+   * 从分布式 KV 拉取并合并：按 id upsert，已存在且本地更新则不覆盖。
+   * 返回实际写入条数；调用方据此决定是否重刷列表。
+   */
+  async pullAnnotations(ctx: common.Context): Promise<number> {
+    if (!this.hasBook()) {
+      return 0;
+    }
+    const remote = await CrossDeviceProgress.readAnnotations(ctx, this.bookName, this.bookAuthor);
+    if (remote === null || !CrossDeviceProgress.shouldAdopt(this.latestUpdatedAt(), remote.updatedAt)) {
+      return 0;
+    }
+    const incoming: BookMarking[] = BookMarking.bookMarkingListFromJson(remote.json);
+    if (incoming.length === 0) {
+      return 0;
+    }
+    const localById: Map<string, BookMarking> = new Map<string, BookMarking>();
+    for (let i = 0; i < this.marks.length; i++) {
+      localById.set(this.marks[i].id, this.marks[i]);
+    }
+    const toUpsert: BookMarking[] = [];
+    for (let i = 0; i < incoming.length; i++) {
+      const m: BookMarking = incoming[i];
+      const local: BookMarking | undefined = localById.get(m.id);
+      if (local !== undefined && local.updatedAt >= m.updatedAt) {
+        continue;
+      }
+      toUpsert.push(m);
+    }
+    if (toUpsert.length === 0) {
+      return 0;
+    }
+    await this.requireDao().upsert(...toUpsert);
+    await this.loadBook();
+    return toUpsert.length;
   }
 
   /** 全书划线导出为 Markdown：按章分组，带原文与备注，可直接进 Obsidian / Anki */
