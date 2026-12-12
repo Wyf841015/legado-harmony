@@ -14,23 +14,29 @@ const STORE_NAME: string = 'legado_widget_data';
 const KEY_BOOK: string = 'bookName';
 const KEY_CHAPTER: string = 'chapterTitle';
 const KEY_PROGRESS: string = 'progressText';
+const KEY_BOOK_URL: string = 'bookUrl';
 
 function readSnapshot(ctx: common.Context): formBindingData.FormBindingData {
   let book: string = '继续阅读';
   let chapter: string = '打开应用，选一本书开始阅读';
   let progress: string = '';
+  let bookUrl: string = '';
   try {
     const prefs: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: STORE_NAME });
     const b: preferences.ValueType = prefs.getSync(KEY_BOOK, '');
     const c: preferences.ValueType = prefs.getSync(KEY_CHAPTER, '');
     const p: preferences.ValueType = prefs.getSync(KEY_PROGRESS, '');
+    const u: preferences.ValueType = prefs.getSync(KEY_BOOK_URL, '');
     if (typeof b === 'string' && b.length > 0) book = b;
     if (typeof c === 'string' && c.length > 0) chapter = c;
     if (typeof p === 'string' && p.length > 0) progress = p;
+    if (typeof u === 'string' && u.length > 0) bookUrl = u;
   } catch (raw) {
     // 卡片不该因为读不到数据而白屏，保留占位文案
   }
-  return formBindingData.createFormBindingData({ bookName: book, chapterTitle: chapter, progressText: progress });
+  return formBindingData.createFormBindingData({
+    bookName: book, chapterTitle: chapter, progressText: progress, bookUrl: bookUrl,
+  });
 }
 
 export default class EntryFormAbility extends FormExtensionAbility {

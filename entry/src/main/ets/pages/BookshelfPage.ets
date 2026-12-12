@@ -298,6 +298,19 @@ export struct BookshelfPage {
     if (url.length === 0) {
       return;
     }
+    // 服务卡片「继续阅读」：直接进阅读页，不再先落书籍详情
+    if (AppStorage.get<boolean>('widgetContinueRead') === true) {
+      const cell: ShelfBookCell | undefined = this.vm.cells.find(
+        (b: ShelfBookCell): boolean => b.bookUrl === url);
+      if (cell !== undefined) {
+        AppStorage.setOrCreate<boolean>('widgetContinueRead', false);
+        this.pendingBookUrl = '';
+        this.openBook(cell);
+        return;
+      }
+      // 冷启动时 aboutToAppear 早于书架加载：保留 URL 与标记，reload() 后重试
+      return;
+    }
     this.pendingBookUrl = '';
     const params: Record<string, string> = { 'openBookUrl': url };
     router.pushUrl({ url: 'pages/BookSourcePage', params: params })
@@ -452,6 +465,12 @@ export struct BookshelfPage {
     const task: Promise<void> = this.vm.loadBooks();
     task.then((): void => {
       this.onLoaded();
+      this.consumePendingBookUrl();
+      // 加载完仍找不到那本书（已从书架移除）：清掉续读标记，按普通深链打开详情兜底
+      if (AppStorage.get<boolean>('widgetContinueRead') === true) {
+        AppStorage.setOrCreate<boolean>('widgetContinueRead', false);
+        this.consumePendingBookUrl();
+      }
     }).catch((raw: ESObject): void => {
       // loadBooks 内部已把失败写进 vm.loadError（页面画 ERROR 态），这里只兜底日志
       this.reportError(raw);

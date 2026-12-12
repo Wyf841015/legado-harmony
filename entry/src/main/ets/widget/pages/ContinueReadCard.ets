@@ -10,6 +10,7 @@ struct ContinueReadCard {
   @LocalStorageProp('bookName') bookName: string = '继续阅读';
   @LocalStorageProp('chapterTitle') chapterTitle: string = '打开应用，选一本书开始阅读';
   @LocalStorageProp('progressText') progressText: string = '';
+  @LocalStorageProp('bookUrl') bookUrl: string = '';
 
   build() {
     Column() {
@@ -70,7 +71,7 @@ struct ContinueReadCard {
       postCardAction(this, {
         action: 'router',
         abilityName: 'EntryAbility',
-        params: { target: 'bookshelf' }
+        params: { target: 'continue_read', bookUrl: this.bookUrl }
       });
     })
   }

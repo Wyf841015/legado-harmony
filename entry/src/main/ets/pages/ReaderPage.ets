@@ -1265,6 +1265,8 @@ export struct ReaderPage {
       prefs.putSync('chapterTitle', this.vm.chapterTitle);
       prefs.putSync('progressText',
         '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%');
+      // 卡片点击要直接打开这本书，必须把定位用的 bookUrl 一起带出去
+      prefs.putSync('bookUrl', this.bookUrl);
       prefs.flushSync();
     } catch (raw) {
       console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);

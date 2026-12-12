@@ -13,6 +13,8 @@ const moduleCfg = read('entry/src/main/module.json5');
 const ability = read('entry/src/main/ets/entryformability/EntryFormAbility.ets');
 const card = read('entry/src/main/ets/widget/pages/ContinueReadCard.ets');
 const reader = read('entry/src/main/ets/pages/ReaderPage.ets');
+const abilitySrc = read('entry/src/main/ets/entryability/EntryAbility.ets');
+const shelf = read('entry/src/main/ets/pages/BookshelfPage.ets');
 
 let pass = 0, fail = 0;
 function ok(name, cond) {
@@ -52,5 +54,19 @@ ok('写章节', reader.includes("prefs.putSync('chapterTitle'"));
 ok('写完 flushSync', reader.includes('prefs.flushSync()'));
 ok('自动保存时触发', reader.includes('this.syncWidgetSnapshot();'));
 
+
+console.log('\n== 5. 点击直达阅读 ==');
+ok('快照带 bookUrl', reader.includes("prefs.putSync('bookUrl'"));
+ok('卡片读 bookUrl', card.includes("@LocalStorageProp('bookUrl')"));
+ok('点击传 continue_read', card.includes("target: 'continue_read'"));
+ok('点击传 bookUrl', card.includes('bookUrl: this.bookUrl'));
+ok('Ability 识别标记', abilitySrc.includes("target === 'continue_read'"));
+ok('Ability 写标记', abilitySrc.includes("setOrCreate<boolean>('widgetContinueRead'"));
+ok('书架按标记分支', shelf.includes("AppStorage.get<boolean>('widgetContinueRead')"));
+ok('直达 openBook', shelf.includes('this.openBook(cell)'));
+ok('冷启动保留 URL 待重试', shelf.includes('reload() 后重试'));
+ok('用 vm.cells 找书（非 vm.books）', shelf.includes('this.vm.cells.find('));
+ok('书已移除时清标记兜底', shelf.includes('已从书架移除'));
+ok('加载完成后重试消费', shelf.includes('this.onLoaded();\n      this.consumePendingBookUrl();'));
 console.log(`\n合计 ${pass + fail} 项：${pass} 通过 / ${fail} 失败\n`);
 process.exit(fail > 0 ? 1 : 0);

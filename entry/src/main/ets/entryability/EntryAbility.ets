@@ -467,7 +467,11 @@ export default class EntryAbility extends UIAbility {
     const bookUrl: string | undefined = want.parameters?.bookUrl as string | undefined;
     if (bookUrl !== undefined && bookUrl.length > 0) {
       AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
-      hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s', bookUrl);
+      // 服务卡片点击续读：书架页据此直接进阅读页，而不是先落书籍详情
+      const target: string | undefined = want.parameters?.target as string | undefined;
+      AppStorage.setOrCreate<boolean>('widgetContinueRead', target === 'continue_read');
+      hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s，卡片续读=%{public}s',
+        bookUrl, target === 'continue_read' ? 'true' : 'false');
     }
   }
 
