@@ -547,6 +547,38 @@ struct MangaReaderPage {
     }
   }
 
+  /**
+   * 图片签名过期：清掉本章正文缓存 → 重抓正文（内部会先重解析章节直链）
+   * → 重新解析出带新签名的图片地址，替换整章页面。用户无感。
+   * 失败时保留原页与原错误提示，不破坏阅读。
+   */
+  private async refreshSignedImages(): Promise<void> {
+    try {
+      await ChapterCache.removeChapter(this.bookUrl, this.chapterIndex);
+      const fresh: string = await this.fetchContentForManga();
+      if (fresh.length === 0) {
+        console.warn('[MangaReaderPage] 图片签名刷新：重抓正文失败');
+        return;
+      }
+      const parsed: MangaPage[] = MangaPageParser.parse(fresh, this.currentBaseUrl);
+      if (parsed.length === 0) {
+        console.warn('[MangaReaderPage] 图片签名刷新：解析出 0 页');
+        return;
+      }
+      // 只换图片地址，保留当前阅读页号，避免跳回第 1 页
+      const keep: number = this.visibleStart;
+      this.pages = parsed;
+      this.pageSource.reset(parsed);
+      if (keep >= 0 && keep < parsed.length) {
+        setTimeout((): void => { this.listScroller.scrollToIndex(keep, false); }, 50);
+      }
+      this.imgError = '';
+      console.info('[MangaReaderPage] 图片签名已更新，共 ' + parsed.length + ' 页');
+    } catch (raw) {
+      console.warn('[MangaReaderPage] 图片签名刷新异常：' + `${raw}`);
+    }
+  }
+
   /** 渲染用地址：优先本地缓存，其次原始 URL（Image 支持远程直连） */
   private srcOf(p: MangaPage): string {
     const local: string | undefined = this.localPaths.get(p.index);
@@ -614,6 +646,7 @@ struct MangaReaderPage {
           }
         }
       }
+      this.currentBaseUrl = baseUrl;
 
       // ③ 图片来源：本地解析器抽出的图片优先（章节 resourceUrl），
       //    没有才走书源抓正文 + MangaPageParser。这样本地 EPUB/UMD/PDF 的
@@ -839,6 +872,10 @@ struct MangaReaderPage {
    * Image 组件会给出具体原因（解码失败 / 路径不可读 / 尺寸超限等）。
    */
   @State private imgError: string = '';
+  /** 本章图片签名过期已自动刷新过一次（防 403 死循环），换章时重置 */
+  private imageRefreshRetried: boolean = false;
+  /** 当前章的 baseUrl（图片相对地址补全 + 签名刷新重解析用） */
+  private currentBaseUrl: string = '';
   /** 每页自己的横向滚动控制器（超宽页撑满高度后左右滑看全幅） */
   private hScrollers: Map<number, Scroller> = new Map<number, Scroller>();
 
@@ -1088,6 +1125,7 @@ struct MangaReaderPage {
     this.visibleStart = 0;
     this.seenIndex = -1;
     this.pdfRebuilt = false;
+    this.imageRefreshRetried = false;
     this.resetZoom();
     // 往前翻从章首开始；往回翻落末页（与 replaceUrl 的 toEnd 语义一致）
     this.resumePage = delta > 0 ? 0 : -1;
@@ -1545,6 +1583,12 @@ struct MangaReaderPage {
                         .sourceSize(this.decodeSizeOf(p.index))
                         .onError((err: ImageError): void => {
                           this.imgError = '第 ' + (p.index + 1) + ' 页加载失败：' + err.message;
+                          // 签名过期（auth_key/timestamp）导致 403：自动重抓本章正文换一批新地址。
+                          // 每章只自动刷新一次，避免新签名仍失效时无限重试。
+                          if (!this.imageRefreshRetried && looksTimeSensitive(p.url)) {
+                            this.imageRefreshRetried = true;
+                            this.refreshSignedImages();
+                          }
                         })
                         .interpolation(this.interpolation())
                         .alt($r('app.media.app_icon'))

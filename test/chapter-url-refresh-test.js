@@ -36,4 +36,13 @@ ok('isRetry 防死循环', /fetchContentForManga\(isRetry/.test(manga));
 ok('只对时效 URL 触发', (manga.match(/looksTimeSensitive\(url\)/g) || []).length >= 2);
 
 console.log(`\n合计 ${pass + fail} 项：${pass} 通过 / ${fail} 失败\n`);
+console.log('\n== 4. 漫画图片签名过期自动刷新 ==');
+ok('onError 检测时效图片', manga.includes('looksTimeSensitive(p.url)'));
+ok('每章只刷新一次防死循环', manga.includes('imageRefreshRetried'));
+ok('换章时重置标志', manga.includes('this.imageRefreshRetried = false'));
+ok('清缓存后重抓正文', manga.includes('ChapterCache.removeChapter(this.bookUrl, this.chapterIndex)'));
+ok('刷新后重解析图片', manga.includes('MangaPageParser.parse(fresh, this.currentBaseUrl)'));
+
+console.log(`\n合计（含图片刷新） ${pass + fail} 项\n`);
+
 process.exit(fail > 0 ? 1 : 0);
