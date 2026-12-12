@@ -1214,7 +1214,7 @@ struct MangaReaderPage {
     }
     router.pushUrl({
       url: 'pages/TocPage',
-      params: { bookUrl: this.bookUrl, chapterIndex: this.chapterIndex }
+      params: { bookUrl: this.bookUrl, chapterIndex: this.chapterIndex, bookName: this.bookName }
     }).catch((e: Error) => {
       ToastHelper.short(`打开目录失败：${e.message}`);
     });

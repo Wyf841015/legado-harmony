@@ -952,7 +952,8 @@ export struct BookInfoPage {
       this.topTextButton('目录', true, (): void => {
         router.pushUrl({
           url: 'pages/TocPage',
-          params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
+          params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name,
+            chapterIndex: this.vm.durChapterIndex }
         });
       })
 
