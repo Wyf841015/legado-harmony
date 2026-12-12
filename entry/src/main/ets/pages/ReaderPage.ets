@@ -1265,7 +1265,8 @@ export struct ReaderPage {
         bookName: this.vm.bookName,
         chapterTitle: this.vm.chapterTitle,
         progressText: '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%',
-        bookUrl: this.bookUrl,
+        // 必须用 vm.bookUrl：this.bookUrl 是从未赋值的预留字段，恒为 ''
+        bookUrl: this.vm.bookUrl,
       };
       WidgetSnapshot.write(ctx, data);
       WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});

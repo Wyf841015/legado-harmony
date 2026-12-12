@@ -64,6 +64,7 @@ ok('自动保存时触发', reader.includes('this.syncWidgetSnapshot();'));
 
 console.log('\n== 5. 点击直达阅读 ==');
 ok('快照带 bookUrl', snapshotSrc.includes("prefs.putSync('bookUrl'"));
+ok('快照用 vm.bookUrl（非恒空的预留字段）', reader.includes('bookUrl: this.vm.bookUrl,'));
 ok('卡片读 bookUrl', card.includes("@LocalStorageProp('bookUrl')"));
 ok('点击传 continue_read', card.includes("target: 'continue_read'"));
 ok('点击传 bookUrl', card.includes('bookUrl: this.bookUrl'));
