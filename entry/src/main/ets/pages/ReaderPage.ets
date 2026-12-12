@@ -5384,6 +5384,11 @@ export struct ReaderPage {
   /** 换章之后统一收尾：重新分页 + 回到第 1 页 + 同步虚拟内容高 */
   private afterChapterLoaded(): void {
     this.repaginate(false);
+    // 主层 ForEach 的 key = chapterIndex * 1000 + contentTick，翻页时复用 Scroll。
+    // 跨章跳靠 chapterIndex 变会重建；但「跳到当前章」「同章换位置」「pages 恰好
+    // 没换引用」时 key 不变 → 正文不重建、停在旧屏，表现为跳转时灵时不灵。
+    // 所有换章入口（目录/进度条/确认跳章/跨设备续读）都走这里，统一踢一次强制重建。
+    this.contentTick++;
     this.contentHeight = this.totalPages() * this.viewportHeight;
     this.atChapterEnd = false;
     // 换章后重新加载该章的划线/笔记（异步，不阻塞首屏）
