@@ -30,7 +30,7 @@
 - **建议**：`retryImage` 对 `looksTimeSensitive(url)` 且本章未刷新过 → 清本章正文缓存 →
   复用 `ChapterUrlRefresher` 重抓正文 → 重新 `ContentImages.inject` → 用新 URL 替换；
   每章限一次；`ReaderImageLoader.resetFailures()` 已有，配合清缓存生效。
-- **状态**：待修
+- **状态**：✅ 已修（commit `fc6d19a`；test reader-image-sign-refresh-test 8/0）
 
 ### P1-2 章节新直链只改内存、不回写 DB
 
@@ -40,7 +40,7 @@
   都要再走一遍"失败→重解析→重试"。一旦目录接口也失效或章节 index 漂移导致对齐不上，该章彻底读不了。
 - **建议**：`ChapterRepository` 暴露 `replaceChapterUrl(bookUrl, index, newUrl)`：
   按 (bookUrl, oldUrl) 删旧行、以新 url 插新行；刷新成功后调用。
-- **状态**：待修
+- **状态**：✅ 已修（commit `1615810`；test chapter-url-persist-test 7/0）
 
 ### P1-3 离线整书缓存裸发 GET，无签名刷新
 
@@ -50,7 +50,8 @@
   过期签名整本 403 失败并写 download.failed，无自动恢复。
 - **建议**：给 `ChapterRef` 补 baseUrl；provider.fetch 对 403/空正文且 looksTimeSensitive 的章
   复用 `refreshChapterUrl` 重解析一次；或注入带规则引擎的 provider。
-- **状态**：待修
+- **状态**：✅ 已修（commit `20d1ead`；test download-sign-refresh-test 8/0）
+  TocPage 批量下载已注入；ReaderPage 缓存本章/全本链无 source 上下文暂未注入（行为不变）
 
 ### P2-1 looksTimeSensitive 覆盖缺口（路径式签名）
 
@@ -59,7 +60,7 @@
   短参数名（k/s/_tk）不命中，过期后 403 也不重解析。
 - **建议**：降低门槛——所有 4xx/空正文的时效可疑章都尝试一次 refreshChapterUrl（内部有 index/标题对齐 +
   次数上限，代价可控）；扩充特征到路径段；解析选项段 `{…}` 前先剥离再判断。
-- **状态**：待修
+- **状态**：✅ 已修（commit `56300cf`；test refresh-coverage-test 7/0）
 
 ### P2-2 ±1 章预取裸发 GET
 
@@ -67,7 +68,7 @@
 - **问题**：预取用 DB 缓存 URL 裸发 GET，不过 looksTimeSensitive、不调 refreshChapterUrl，
   连 AnalyzeUrl 选项段和书源限速都绕开；过期章预取静默失败，翻到该章才由主路径补救。
 - **建议**：预取复用 readNetworkContent 的取文函数，或至少 403/空正文时 refreshChapterUrl 重试一次。
-- **状态**：待修
+- **状态**：✅ 已修（commit `56300cf`；test refresh-coverage-test 7/0）
 
 ### P2-3 封面签名过期（书架/首页/发现/详情裸加载）
 
@@ -79,7 +80,7 @@
   `refreshCoverFromNetwork` 只查豆瓣、不用书源 ruleBookInfo.coverUrl 重算。
 - **建议**：统一封装签名封面刷新（按 bookUrl 重跑书源 coverUrl 规则），各 Image 的 onError 触发一次；
   或入库时就把远程封面转 file:// 本地副本（downloadCover 已有能力，扩展到入库/列表加载）。
-- **状态**：待修
+- **状态**：⏸ 评估后暂缓（见文末）
 
 ### P2-4 ChapterCache 不校验 URL
 
@@ -87,14 +88,14 @@
 - **问题**：缓存以 (bookUrl, index) 为唯一键，read 从不校验头部 entry.url 与当前章 url 是否一致；
   目录刷新换章/换源/插章位移后，旧正文被当新章喂给阅读路径。
 - **建议**：read 时比对头部 url，不一致视为未命中并重写；saveToc 重排目录按 index 清缓存。
-- **状态**：待修
+- **状态**：✅ 已修（commit `21d75b9`；test chapter-cache-url-check-test 5/0）
 
 ### P2-5 RSS 图片签名过期
 
 - **位置**：`RssReadPage.ets:271/181` doRefresh 只 reload 缓存 HTML，不重抓订阅源。
 - **问题**：RSS 正文含签名图片过期 403，除非文章重新同步否则一直不显示。
 - **建议**：doRefresh 对含时效签名图片的文章重抓该条目、重算 content 再 loadData。
-- **状态**：待修（优先级最低，反馈概率小）
+- **状态**：⏸ 评估后暂缓（见文末）
 
 ## 核实为非缺陷（不修）
 
@@ -116,3 +117,26 @@
 2. **P2-1 / P2-2**：刷新机制覆盖面与预取，同批。
 3. **P2-3 / P2-4**：封面与缓存一致性。
 4. **P2-5**：RSS，用户无反馈可缓。
+
+
+## 暂缓项说明（评估后未修）
+
+- **P2-3 封面签名过期**：书架/首页/发现/详情页封面裸加载远程 URL，但已有 `backgroundColor` 色块或
+  `alt(app_icon)` 兜底 —— 签名过期显示占位，不会破图/空白崩溃；搜索/推荐页用 `BookCoverView`（onError 回首字）。
+  真正解决需每个页面接入书源规则重算 coverUrl（列表页批量异步下载改动面大、风险高）。封面非阅读核心，本轮不引入风险。
+- **P2-5 RSS 图片签名过期**：RSS 正文图片在 WebView 里，需重抓订阅源条目重算 content，涉及 WebView 拦截+
+  订阅源解析，改动复杂且用户零反馈，暂缓。
+
+## 本轮修复汇总
+
+| 项 | commit | 测试 |
+|---|---|---|
+| P1-1 正文插图签名刷新 | `fc6d19a` | 8/0 |
+| P1-2 章节直链回写 DB | `1615810` | 7/0 |
+| P1-3 离线缓存换链重试 | `20d1ead` | 8/0 |
+| P2-1 签名特征+403 触发 | `56300cf` | 7/0 |
+| P2-2 预取也走刷新 | `56300cf` | 同上 |
+| P2-4 缓存 URL 校验 | `21d75b9` | 5/0 |
+
+全部 BUILD SUCCESSFUL ERROR 0；HAP 归档在 `/vol2/1000/DevEco/hap/`。
+真机未验证（hdc list targets 为空），装新 HAP 后请实测：含图章节插图、目录跳章、离线缓存、预取换章。
