@@ -53,7 +53,11 @@ ok('应用侧用统一快照工具', reader.includes('WidgetSnapshot.write(ctx, 
 ok('主动推送卡片', reader.includes('WidgetSnapshot.pushToForms('));
 ok('onAddForm 登记 formId', ability.includes('WidgetSnapshot.addFormId('));
 ok('onRemoveForm 注销 formId', ability.includes('WidgetSnapshot.removeFormId('));
-ok('推送从 formIds 读取', snapshotSrc.includes("prefs.getSync('formIds'"));
+// 修复跨进程 Preferences 覆盖后，formId 改走系统 API 实时查询
+ok('推送用系统 API 拿 formId', snapshotSrc.includes('getPublishedRunningFormInfos')
+  && snapshotSrc.includes('infos[i].formId'));
+ok('推送不再读 formIds', !snapshotSrc.includes("prefs.getSync('formIds'"));
+ok('卡片读快照前清缓存', snapshotSrc.includes('removePreferencesFromCacheSync'));
 ok('统一工具存在', fs.existsSync(path.join(ROOT, 'entry/src/main/ets/utils/WidgetSnapshot.ets')));
 ok('空快照占位去重', snapshotSrc.includes("bookName: '', chapterTitle:"));
 ok('写书名', snapshotSrc.includes("prefs.putSync('bookName'"));

@@ -1,15 +1,20 @@
 /**
  * 「继续阅读」服务卡片数据源。
  *
- * 两条路径：
- *  1. 应用主进程翻页时写 Preferences + 主动 updateForm 推给所有已添加卡片；
- *  2. 卡片进程 onAddForm 时读 Preferences 兜底（刚添加时主应用未打开过书的场景）。
- * Preferences 仅作兜底：真正保证实时性的是 updateForm 推送。
+ * 快照数据（书名/章节/进度）写 Preferences：主进程是唯一写者；
+ * 卡片进程 onAddForm/onUpdateForm 读它兜底。
+ *
+ * 卡片 formId 绝不再经 Preferences 跨进程传递 —— 官方明确「Preferences 不支持
+ * 多进程」，且 getPreferencesSync 有实例缓存：卡片进程写入的 formIds 主进程
+ * 读不到（或被整份快照覆盖），导致主动推送从不对卡片生效，只能等系统定时
+ * 刷新（updateDuration=1 = 30 分钟），表现为「卡片内容不更新」。
+ * 现在用系统 API getPublishedRunningFormInfos() 实时拿所有已添加卡片的 formId。
  */
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import formProvider from '@ohos.app.form.formProvider';
 import formBindingData from '@ohos.app.form.formBindingData';
+import formInfo from '@ohos.app.form.formInfo';
 
 const STORE_NAME: string = 'legado_widget_data';
 
@@ -30,6 +35,7 @@ export class WidgetSnapshot {
     return d;
   }
 
+  /** 主进程写快照（单写者，不与卡片进程共享这些 key） */
   static write(ctx: common.Context, data: WidgetSnapshotData): void {
     const prefs: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: STORE_NAME });
     prefs.putSync('bookName', data.bookName);
@@ -39,9 +45,11 @@ export class WidgetSnapshot {
     prefs.flushSync();
   }
 
+  /** 卡片进程读快照：读前清缓存，确保拿到主进程刚落盘的值 */
   static read(ctx: common.Context): WidgetSnapshotData {
     const out: WidgetSnapshotData = WidgetSnapshot.empty();
     try {
+      preferences.removePreferencesFromCacheSync(ctx, STORE_NAME);
       const prefs: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: STORE_NAME });
       const b: preferences.ValueType = prefs.getSync('bookName', '');
       const c: preferences.ValueType = prefs.getSync('chapterTitle', '');
@@ -57,58 +65,50 @@ export class WidgetSnapshot {
     return out;
   }
 
-  /** 卡片添加时登记 formId（onAddForm 回调），供主进程主动推送 */
+  /**
+   * 兼容保留：onAddForm/onRemoveForm 仍会调，但 formId 不再用于推送
+   * （推送改走 getPublishedRunningFormInfos，见下）。留空实现避免改动 Ability。
+   */
   static addFormId(ctx: common.Context, formId: string): void {
-    if (formId.length === 0) {
-      return;
-    }
-    const prefs: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: STORE_NAME });
-    const raw: preferences.ValueType = prefs.getSync('formIds', '');
-    const ids: string[] = typeof raw === 'string' && raw.length > 0 ? raw.split(',') : [];
-    if (ids.indexOf(formId) < 0) {
-      ids.push(formId);
-      prefs.putSync('formIds', ids.join(','));
-      prefs.flushSync();
-    }
+    // 不再需要：formId 由系统 API 实时查询
   }
 
-  /** 卡片移除时注销 formId */
   static removeFormId(ctx: common.Context, formId: string): void {
-    const prefs: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: STORE_NAME });
-    const raw: preferences.ValueType = prefs.getSync('formIds', '');
-    if (typeof raw !== 'string' || raw.length === 0) {
-      return;
-    }
-    const ids: string[] = raw.split(',').filter((id: string): boolean => id.length > 0 && id !== formId);
-    prefs.putSync('formIds', ids.join(','));
-    prefs.flushSync();
+    // 不再需要：formId 由系统 API 实时查询
   }
 
   /**
-   * 主动刷新所有已添加的卡片实例（updateDuration=1 是 30 分钟，太慢）。
-   * 失败静默：这是 UI 增强，不应影响阅读。
+   * 主动推送快照给所有已添加的卡片（updateDuration=1 是 30 分钟，太慢）。
+   * formId 来自系统 API，跨进程可靠；失败只记日志，不影响阅读。
    */
-  static async pushToForms(ctx: common.Context, data: WidgetSnapshotData): Promise<void> {
+  static async pushToForms(data: WidgetSnapshotData): Promise<void> {
+    let infos: formInfo.RunningFormInfo[];
     try {
-      const prefs: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: STORE_NAME });
-      const rawIds: preferences.ValueType = prefs.getSync('formIds', '');
-      if (typeof rawIds !== 'string' || rawIds.length === 0) {
-        return;
-      }
-      const ids: string[] = rawIds.split(',');
-      const binding: formBindingData.FormBindingData = formBindingData.createFormBindingData({
-        bookName: data.bookName,
-        chapterTitle: data.chapterTitle,
-        progressText: data.progressText,
-        bookUrl: data.bookUrl,
-      });
-      for (let i = 0; i < ids.length; i++) {
-        if (ids[i].length > 0) {
-          await formProvider.updateForm(ids[i], binding);
-        }
-      }
+      infos = await formProvider.getPublishedRunningFormInfos();
     } catch (raw) {
+      console.warn('[Widget] getRunningFormInfos failed: ' + `${raw}`);
       return;
+    }
+    if (infos.length === 0) {
+      return;
+    }
+    const binding: formBindingData.FormBindingData = formBindingData.createFormBindingData({
+      bookName: data.bookName,
+      chapterTitle: data.chapterTitle,
+      progressText: data.progressText,
+      bookUrl: data.bookUrl,
+    });
+    let pushed: number = 0;
+    for (let i = 0; i < infos.length; i++) {
+      try {
+        await formProvider.updateForm(infos[i].formId, binding);
+        pushed++;
+      } catch (raw) {
+        console.warn('[Widget] updateForm failed: ' + `${raw}`);
+      }
+    }
+    if (pushed > 0) {
+      console.info('[Widget] pushed snapshot to ' + pushed + ' card(s): ' + data.chapterTitle);
     }
   }
 }

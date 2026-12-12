@@ -1270,7 +1270,8 @@ export struct ReaderPage {
         bookUrl: this.vm.bookUrl,
       };
       WidgetSnapshot.write(ctx, data);
-      WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
+      // formId 由 WidgetSnapshot 内部走系统 API 拿，不再依赖跨进程 Preferences
+      WidgetSnapshot.pushToForms(data).catch((): void => {});
     } catch (raw) {
       console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);
     }
@@ -5391,6 +5392,9 @@ export struct ReaderPage {
     this.contentTick++;
     this.contentHeight = this.totalPages() * this.viewportHeight;
     this.atChapterEnd = false;
+    // 换章后同步卡片快照：卡片内容要跟着当前章走，不能只靠翻页时的自动保存
+    // （目录跳章/进度条跳章不走 commitTurn，之前卡片会停在旧章）。
+    this.syncWidgetSnapshot();
     // 换章后重新加载该章的划线/笔记（异步，不阻塞首屏）
     this.initMarking().catch((raw: ESObject): void => {
       console.error('[MARK] 加载失败: ' + `${raw}`);
