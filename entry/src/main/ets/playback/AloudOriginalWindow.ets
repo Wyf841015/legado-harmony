@@ -37,9 +37,9 @@ export class AloudOriginalWindow {
         const props: window.WindowProperties = await fresh.getWindowProperties();
         const w: number = props.windowRect.width;
         const h: number = props.windowRect.height;
-        // 顶部居中，避开底部播控胶囊
-        await fresh.resize(w > 0 ? Math.round(w * 0.86) : 300, 112);
-        await fresh.moveWindowTo(Math.round(w * 0.07), 72);
+        // 顶部居中但下移到状态栏下方（y=72 被状态栏遮挡），加高到 200vp 显示更多文字
+        await fresh.resize(w > 0 ? Math.round(w * 0.9) : 320, 200);
+        await fresh.moveWindowTo(Math.round(w * 0.05), 120);
         AloudOriginalWindow.win = fresh;
         fresh = null;
       } else {

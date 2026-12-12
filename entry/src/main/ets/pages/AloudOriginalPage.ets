@@ -30,16 +30,16 @@ struct AloudOriginalPage {
   build() {
     Column() {
       Text(this.text)
-        .fontSize(15)
+        .fontSize(17)
         .fontColor('#1A1A1A')
-        .lineHeight(22)
-        .maxLines(4)
+        .lineHeight(26)
+        .maxLines(7)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
     }
     .width('100%')
     .height('100%')
-    .padding(10)
+    .padding(14)
     .backgroundColor('#FFFDF7')
     .borderRadius(10)
   }

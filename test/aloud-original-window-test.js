@@ -33,6 +33,8 @@ ok('不设透明背景', !win.includes('setWindowBackgroundColor'));
 ok('隐藏用 moveWindowTo', win.includes('moveWindowTo(OFFSCREEN_X, OFFSCREEN_Y)'));
 ok('隐藏不 destroy', !win.slice(win.indexOf('static async hide()')).includes('destroyWindow'));
 ok('先 show 再 resize', win.indexOf('showWindow()') < win.indexOf('fresh.resize('));
+ok('下移避开状态栏(y=120)', win.includes(', 120)'));
+ok('加高到 200vp', win.includes(', 200)'));
 ok('不抢焦点', win.includes('setWindowFocusable(false)'));
 ok('失败清理半成品', win.includes('fresh.destroyWindow()'));
 

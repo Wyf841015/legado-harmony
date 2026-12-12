@@ -68,7 +68,8 @@ import {
   splitTranslatedLines, targetCodeAt, targetIndexOfCode, targetLabelAt, clampTargetIndex, TRANSLATE_TARGET_DEFAULT_INDEX
 } from '../core/TranslatePanel';
 import { Bookmark } from '../core/Bookmark';
-import { relationalStore, preferences } from '@kit.ArkData';
+import { relationalStore } from '@kit.ArkData';
+import { WidgetSnapshot, WidgetSnapshotData } from '../utils/WidgetSnapshot';
 import {
   AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
   AUTO_TURN_INTERVAL_OPTIONS
@@ -1256,18 +1257,18 @@ export struct ReaderPage {
     }, AUTO_SAVE_DEBOUNCE_MS);
   }
 
-  /** 写「继续阅读」卡片快照；失败静默，绝不影响翻页 */
+  /** 写「继续阅读」卡片快照并主动推送；失败静默，绝不影响翻页 */
   private syncWidgetSnapshot(): void {
     try {
-      const prefs: preferences.Preferences = preferences.getPreferencesSync(
-        getContext(this) as common.Context, { name: 'legado_widget_data' });
-      prefs.putSync('bookName', this.vm.bookName);
-      prefs.putSync('chapterTitle', this.vm.chapterTitle);
-      prefs.putSync('progressText',
-        '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%');
-      // 卡片点击要直接打开这本书，必须把定位用的 bookUrl 一起带出去
-      prefs.putSync('bookUrl', this.bookUrl);
-      prefs.flushSync();
+      const ctx: common.Context = getContext(this) as common.Context;
+      const data: WidgetSnapshotData = {
+        bookName: this.vm.bookName,
+        chapterTitle: this.vm.chapterTitle,
+        progressText: '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%',
+        bookUrl: this.bookUrl,
+      };
+      WidgetSnapshot.write(ctx, data);
+      WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
     } catch (raw) {
       console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);
     }

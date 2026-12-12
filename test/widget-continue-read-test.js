@@ -15,6 +15,7 @@ const card = read('entry/src/main/ets/widget/pages/ContinueReadCard.ets');
 const reader = read('entry/src/main/ets/pages/ReaderPage.ets');
 const abilitySrc = read('entry/src/main/ets/entryability/EntryAbility.ets');
 const shelf = read('entry/src/main/ets/pages/BookshelfPage.ets');
+const snapshotSrc = read('entry/src/main/ets/utils/WidgetSnapshot.ets');
 
 let pass = 0, fail = 0;
 function ok(name, cond) {
@@ -47,16 +48,22 @@ ok('点击走 postCardAction', card.includes('postCardAction(this,'));
 ok('跳转 EntryAbility', card.includes("abilityName: 'EntryAbility'"));
 
 console.log('\n== 4. 数据源 ==');
-ok('卡片进程读 Preferences', ability.includes("getPreferencesSync(ctx, { name: STORE_NAME })"));
-ok('应用侧写同名 Store', reader.includes("{ name: 'legado_widget_data' }"));
-ok('写书名', reader.includes("prefs.putSync('bookName'"));
-ok('写章节', reader.includes("prefs.putSync('chapterTitle'"));
-ok('写完 flushSync', reader.includes('prefs.flushSync()'));
+ok('卡片进程用统一快照工具', ability.includes('WidgetSnapshot.read(ctx)'));
+ok('应用侧用统一快照工具', reader.includes('WidgetSnapshot.write(ctx, data)'));
+ok('主动推送卡片', reader.includes('WidgetSnapshot.pushToForms('));
+ok('onAddForm 登记 formId', ability.includes('WidgetSnapshot.addFormId('));
+ok('onRemoveForm 注销 formId', ability.includes('WidgetSnapshot.removeFormId('));
+ok('推送从 formIds 读取', snapshotSrc.includes("prefs.getSync('formIds'"));
+ok('统一工具存在', fs.existsSync(path.join(ROOT, 'entry/src/main/ets/utils/WidgetSnapshot.ets')));
+ok('空快照占位去重', snapshotSrc.includes("bookName: '', chapterTitle:"));
+ok('写书名', snapshotSrc.includes("prefs.putSync('bookName'"));
+ok('写章节', snapshotSrc.includes("prefs.putSync('chapterTitle'"));
+ok('写完 flushSync', snapshotSrc.includes('prefs.flushSync()'));
 ok('自动保存时触发', reader.includes('this.syncWidgetSnapshot();'));
 
 
 console.log('\n== 5. 点击直达阅读 ==');
-ok('快照带 bookUrl', reader.includes("prefs.putSync('bookUrl'"));
+ok('快照带 bookUrl', snapshotSrc.includes("prefs.putSync('bookUrl'"));
 ok('卡片读 bookUrl', card.includes("@LocalStorageProp('bookUrl')"));
 ok('点击传 continue_read', card.includes("target: 'continue_read'"));
 ok('点击传 bookUrl', card.includes('bookUrl: this.bookUrl'));

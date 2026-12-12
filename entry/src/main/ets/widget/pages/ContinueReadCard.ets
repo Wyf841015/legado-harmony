@@ -27,14 +27,16 @@ struct ContinueReadCard {
       .width('100%')
       .height(36)
 
-      Text(this.bookName)
-        .fontSize(17)
-        .fontWeight(FontWeight.Bold)
-        .fontColor('#FFFFFF')
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-        .margin({ top: 4 })
+      if (this.bookName.length > 0) {
+        Text(this.bookName)
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 4 })
+      }
 
       Text(this.chapterTitle)
         .fontSize(13)
