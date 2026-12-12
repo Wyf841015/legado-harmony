@@ -384,6 +384,26 @@ export class ChapterRepository {
     }
   }
 
+  /**
+   * 章节直链签名过期、重解析拿到新 URL 后，把旧主键行换成新主键行。
+   * chapters 复合主键是 (url, bookUrl)，无法原地改 url —— 删旧行+插新行，
+   * chapter.url 须已改成新 URL（调用方先改），本方法删旧主键行后整行重插。
+   */
+  async replaceChapterUrl(bookUrl: string, chapter: BookChapter, oldUrl: string): Promise<void> {
+    const newUrl: string = chapter.url;
+    if (oldUrl.length === 0 || newUrl.length === 0 || oldUrl === newUrl) {
+      return;
+    }
+    try {
+      await this.runInTransaction(async (): Promise<void> => {
+        await this.chapterDao.deleteByUrl(bookUrl, oldUrl);
+        await this.chapterDao.insert([chapter]);
+      });
+    } catch (raw) {
+      throw new Error('ChapterRepository.replaceChapterUrl: ' + reasonOf(raw));
+    }
+  }
+
   /** 删除某本书的全部目录（删书/换源前调用） */
   async deleteChapterList(bookUrl: string): Promise<void> {
     try {

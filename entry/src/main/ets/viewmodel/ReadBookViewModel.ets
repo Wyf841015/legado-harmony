@@ -1675,8 +1675,17 @@ export class ReadBookViewModel {
       return '';
     }
     // 换成新直链并清掉该章正文缓存（缓存里可能存的是旧 URL 抓来的错误页）
+    const oldUrl: string = chapter.url;
     chapter.url = result.url;
     chapter.baseUrl = baseUrl;
+    // 回写 DB：chapters 主键是 url，不换主键行则冷启动又读回过期旧 URL
+    if (this.chapterRepo !== null && oldUrl !== result.url) {
+      try {
+        await this.chapterRepo.replaceChapterUrl(this.bookUrl, chapter, oldUrl);
+      } catch (raw) {
+        console.warn('[Reader] 新直链回写 DB 失败（本次会话仍可读）: ' + `${raw}`);
+      }
+    }
     this.processedCache.clear();
     await ChapterCache.removeChapter(this.bookUrl, chapter.index);
     this.noticeText = '章节链接已过期，已自动更新后重新加载';

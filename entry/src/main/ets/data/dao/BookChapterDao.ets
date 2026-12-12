@@ -381,6 +381,11 @@ export class BookChapterDao {
     await this.exec('delete from chapters where bookUrl = ?', [bookUrl]);
   }
 
+  /** 删除单章（按复合主键 (bookUrl, url)）——章节直链重签名后换主键用 */
+  async deleteByUrl(bookUrl: string, url: string): Promise<void> {
+    await this.exec('delete from chapters where bookUrl = ? and url = ?', [bookUrl, url]);
+  }
+
   /** 回写单章字数 */
   async upWordCount(bookUrl: string, url: string, wordCount: string): Promise<void> {
     await this.exec('update chapters set wordCount = ? where bookUrl = ? and url = ?',
