@@ -20,9 +20,10 @@ import {
 } from '../core/CacheMaintenance';
 import { ChapterCache } from '../service/ChapterCache';
 import { BookDao } from '../data/dao/BookDao';
+import { common } from '@kit.AbilityKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { CacheManageViewModel, CacheBookRow, DefaultCacheStore,
-  MemoryCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
+  PrefsCacheSettingsStore } from '../viewmodel/CacheManageViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, ThemeTokens } from '../theme/ThemeTokens';
@@ -39,7 +40,8 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITL
 @Component
 struct CacheManagePage {
   @State private vm: CacheManageViewModel =
-    new CacheManageViewModel(new DefaultCacheStore(), new MemoryCacheSettingsStore());
+    new CacheManageViewModel(new DefaultCacheStore(),
+      new PrefsCacheSettingsStore(getContext(this) as common.Context));
 
   @State private ageInput: string = '30';
   @State private quotaInput: string = '0';

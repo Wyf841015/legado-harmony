@@ -13,6 +13,8 @@
  */
 
 import { CacheBookEntry, CacheOverview, ClearResult, CacheManager } from '../service/CacheManager';
+import { preferences } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
 
 /** 缓存服务端口（服务层 CacheManager 的静态 API 子集） */
 export interface CacheStore {
@@ -496,8 +498,42 @@ export class DefaultCacheStore implements CacheStore {
   }
 }
 
-/** 默认装配：进程内 KV（与 SettingsViewModel.MemorySettingsStore 同一套做法；
- *  保护名单重启即失——真机持久化由装配层换 preferences 实现，接口不变） */
+/**
+ * 真机持久化实现：同步 Preferences（接口只读/写字符串，无需改成异步）。
+ *
+ * 为什么不用 AppPrefs：它是 Promise API，而 CacheSettingsStore 是同步端口，
+ * 改接口会波及 init/toggleProtect/ageDays/quotaMB 六处调用点。
+ * Preferences 有完整同步 API（getPreferencesSync/getSync/putSync/flushSync），
+ * 只存 3 个键，每次写后 flushSync 的代价可忽略。
+ */
+export class PrefsCacheSettingsStore implements CacheSettingsStore {
+  private prefs: preferences.Preferences;
+
+  constructor(ctx: common.Context) {
+    this.prefs = preferences.getPreferencesSync(ctx, { name: 'legado_cache_settings' });
+  }
+
+  readString(key: string, fallback: string): string {
+    try {
+      const v: preferences.ValueType = this.prefs.getSync(key, fallback);
+      return typeof v === 'string' ? v : fallback;
+    } catch (raw) {
+      console.warn('[CacheSettings] read failed: ' + `${raw}`);
+      return fallback;
+    }
+  }
+
+  writeString(key: string, value: string): void {
+    try {
+      this.prefs.putSync(key, value);
+      this.prefs.flushSync();
+    } catch (raw) {
+      console.warn('[CacheSettings] write failed: ' + `${raw}`);
+    }
+  }
+}
+
+/** 仅测试用：进程内 KV，重启即失。真机装配见 CacheManagePage 的 PrefsCacheSettingsStore。 */
 export class MemoryCacheSettingsStore implements CacheSettingsStore {
   private data: Map<string, string> = new Map<string, string>();
   readString(key: string, fallback: string): string {
