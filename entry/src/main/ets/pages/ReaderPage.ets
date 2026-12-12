@@ -607,6 +607,13 @@ export struct ReaderPage {
   private volumeRegistered: boolean = false;
   private volumeUpCb: () => void = (): void => {};
   private volumeDownCb: () => void = (): void => {};
+  /**
+   * 离页标记：异步回调（偏好读取、页面快照）返回时页面可能已销毁。
+   * 两类回调都靠它 + captureGen 判活，避免写死页面 / 泄漏 PixelMap。
+   */
+  private pageDestroyed: boolean = false;
+  /** 快照代次：每次抓图 +1，旧回调带着过期 gen 返回就 release 掉 */
+  private captureGen: number = 0;
   /** 当前段的标记片段缓存：key = 段文本，避免 build 里重复切分 */
   private markingFragCache: Map<string, MarkingFragment[]> = new Map<string, MarkingFragment[]>();
   /** 启用中的字典数（0 = 不显示查词入口） */
@@ -666,6 +673,9 @@ export struct ReaderPage {
    * 否则退回书架后定时器还在跑，会继续翻 vm 的页（并在后台反复触发渲染）。
    */
   aboutToDisappear(): void {
+    // 先置位再清理：await 中的偏好读取 / 飞行中的快照回调都要靠它判活
+    this.pageDestroyed = true;
+    this.captureGen = this.captureGen + 1;
     this.unregisterVolumeKeys();
     // 退出阅读页自动备份（机会触发，同 upstream ReadBookController.onPause）
     AutoBackupService.run(getContext(this) as common.UIAbilityContext, AutoBackupTrigger.READ_EXIT)
@@ -736,6 +746,10 @@ export struct ReaderPage {
     } catch (raw) {
       this.volumeKeyPage = false;
     }
+    // P1-4: await 期间可能已退页 —— 此时绝不能再注册全局按键监听
+    if (this.pageDestroyed) {
+      return;
+    }
     if (this.volumeKeyPage) {
       this.registerVolumeKeys();
     } else {
@@ -805,6 +819,8 @@ export struct ReaderPage {
   }
 
   aboutToAppear(): void {
+    this.pageDestroyed = false;
+    this.captureGen = 0;
     this.loadVolumeKeySetting();
     this.loadReaderBg();
     this.applyKeepScreenOn();
@@ -1407,8 +1423,15 @@ export struct ReaderPage {
 
   /** 抓当前页快照：折页层拿它做贴图（失败就退化成无特效，不阻断翻页） */
   private capturePageSnapshot(): void {
+    // P1-3: 代次 + 判活，避免离页后飞行中的回调把 PixelMap 写回死页面
+    const gen: number = this.captureGen + 1;
+    this.captureGen = gen;
     componentSnapshot.get('readerPageSurface')
       .then((pm: image.PixelMap): void => {
+        if (this.pageDestroyed || gen !== this.captureGen) {
+          pm.release().catch((): void => {});
+          return;
+        }
         this.curlSnapshot = pm;
         // 折页层通过 @StorageLink 拿这张图（普通成员传不过去，见 PageCurlOverlay 注释）
         AppStorage.setOrCreate('readerCurlSnapshot', pm);
