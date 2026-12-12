@@ -18,7 +18,8 @@
  * 页面钩子靠不住。
  */
 
-import { AloudOriginalWindow } from '../playback/AloudOriginalWindow';
+// [跟读已停用] 暂时不做跟读悬浮窗，恢复时取消本行注释
+// import { AloudOriginalWindow } from '../playback/AloudOriginalWindow';
 import { ComponentContent, UIContext } from '@kit.ArkUI';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AudioSessionHolder } from '../playback/AudioSession';
@@ -91,7 +92,8 @@ export class AloudFloatOverlay {
       uiCtx.getOverlayManager().addComponentContent(node, OVERLAY_INDEX);
       AloudFloatOverlay.content = node;
       // A3: 跟读原文窗随播控胶囊一起出现（失败静默）
-      AloudOriginalWindow.show().catch((): void => {});
+      // [跟读已停用] 恢复时取消注释
+      // AloudOriginalWindow.show().catch((): void => {});
       hilog.info(DOMAIN, TAG, 'float bar added');
     } catch (raw) {
       // 失败必须留痕：这是用户唯一的后台播控入口，静默失败等于功能消失
@@ -106,7 +108,8 @@ export class AloudFloatOverlay {
       return;
     }
     AloudFloatOverlay.content = null;
-    AloudOriginalWindow.hide().catch((): void => {});
+    // [跟读已停用] 恢复时取消注释
+    // AloudOriginalWindow.hide().catch((): void => {});
     try {
       uiCtx.getOverlayManager().removeComponentContent(node);
       node.dispose();
