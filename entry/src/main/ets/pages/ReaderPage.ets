@@ -608,12 +608,36 @@ export struct ReaderPage {
   private volumeUpCb: () => void = (): void => {};
   private volumeDownCb: () => void = (): void => {};
   /**
+   * 一次性定时器统一入口：离页时全清，避免回调打在死页面上。
+   * 4 处 scrollTo 原来是匿名 setTimeout，页面销毁后仍会执行。
+   */
+  private defer(ms: number, cb: () => void): void {
+    const id: number = setTimeout((): void => {
+      this.pendingTimeouts = this.pendingTimeouts.filter((x: number): boolean => x !== id);
+      if (this.pageDestroyed) {
+        return;
+      }
+      cb();
+    }, ms);
+    this.pendingTimeouts.push(id);
+  }
+
+  private clearDeferred(): void {
+    for (const id of this.pendingTimeouts) {
+      clearTimeout(id);
+    }
+    this.pendingTimeouts = [];
+  }
+
+  /**
    * 离页标记：异步回调（偏好读取、页面快照）返回时页面可能已销毁。
    * 两类回调都靠它 + captureGen 判活，避免写死页面 / 泄漏 PixelMap。
    */
   private pageDestroyed: boolean = false;
   /** 快照代次：每次抓图 +1，旧回调带着过期 gen 返回就 release 掉 */
   private captureGen: number = 0;
+  /** 离页需清理的一次性定时器（scrollTo / 重排等） */
+  private pendingTimeouts: number[] = [];
   /** 当前段的标记片段缓存：key = 段文本，避免 build 里重复切分 */
   private markingFragCache: Map<string, MarkingFragment[]> = new Map<string, MarkingFragment[]>();
   /** 启用中的字典数（0 = 不显示查词入口） */
@@ -676,6 +700,11 @@ export struct ReaderPage {
     // 先置位再清理：await 中的偏好读取 / 飞行中的快照回调都要靠它判活
     this.pageDestroyed = true;
     this.captureGen = this.captureGen + 1;
+    this.clearDeferred();
+    if (this.repaginateTimer !== -1) {
+      clearTimeout(this.repaginateTimer);
+      this.repaginateTimer = -1;
+    }
     this.unregisterVolumeKeys();
     // 退出阅读页自动备份（机会触发，同 upstream ReadBookController.onPause）
     AutoBackupService.run(getContext(this) as common.UIAbilityContext, AutoBackupTrigger.READ_EXIT)
@@ -1750,12 +1779,12 @@ export struct ReaderPage {
       this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
     } catch (e) {
     }
-    setTimeout((): void => {
+    this.defer(16, (): void => {
       try {
         this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
       } catch (e) {
       }
-    }, 16);
+    });
     this.atChapterEnd = false;
     // 翻页后按防抖排一次自动保存：读到一半被强杀也不丢这一段的进度
     this.scheduleAutoSave();
@@ -3592,9 +3621,9 @@ export struct ReaderPage {
     this.contentTick++;
     // 每页内容是独立的一屏（Scroll 里只放当前页），所以翻页后是滚回 0，
     // 不是滚到 page*viewportHeight —— 后者会把新页滚出可视区，顶部出现半截文字。
-    setTimeout((): void => {
+    this.defer(40, (): void => {
       this.pageScroller.scrollTo({ xOffset: 0, yOffset: 0 });
-    }, 40);
+    });
   }
 
   /* ══════════════ 页内朗读 UI ══════════════ */
@@ -4097,9 +4126,9 @@ export struct ReaderPage {
         this.contentTick++;
         // 重建后 Scroll 是新的实例，等它挂上去再滚到目标页
         const targetOffset: number = this.pageIndex * this.viewportHeight;
-        setTimeout((): void => {
+        this.defer(60, (): void => {
           this.pageScroller.scrollTo({ xOffset: 0, yOffset: targetOffset });
-        }, 60);
+        });
         this.statusText = this.vm.errorText;
         if (!ok) {
           ToastHelper.short('书签位置已失效，已停在本章开头');
@@ -4145,25 +4174,37 @@ export struct ReaderPage {
     }, 150);
   }
 
-  private changeFontSize(step: number): void {
+  private async changeFontSize(step: number): Promise<void> {
     // 字号变了每页能放的字就变了，必须重排（保住百分比位置）。
     // 调字号时用户习惯连点（调到舒服为止），同步整章重排会一路顿挫 ——
     // 所以走节流，停手 150ms 后统一排一次（contentHeight 在节流回调里同步）。
-    this.vm.stepFontSize(step);
+    try {
+      await this.vm.stepFontSize(step);
+    } catch (raw) {
+      console.warn('[Reader] setFontSize failed: ' + `${raw}`);
+    }
     this.repaginateDebounced();
   }
 
   /** 繁简切换（VM 内部会重算段落，保持章节与位置） */
-  private changeChineseConvert(type: number): void {
-    this.vm.setChineseConvert(type);
+  private async changeChineseConvert(type: number): Promise<void> {
+    try {
+      await this.vm.setChineseConvert(type);
+    } catch (raw) {
+      console.warn('[Reader] setChineseConvert failed: ' + `${raw}`);
+    }
     // 繁简转换会改字数，分页要重算
     this.repaginate(true);
     this.contentHeight = this.totalPages() * this.viewportHeight;
   }
 
   /** 主题切换 */
-  private changeTheme(mode: number): void {
-    this.vm.setThemeMode(mode);
+  private async changeTheme(mode: number): Promise<void> {
+    try {
+      await this.vm.setThemeMode(mode);
+    } catch (raw) {
+      console.warn('[Reader] setThemeMode failed: ' + `${raw}`);
+    }
     // 第四层③：切到/切离深色主题时，「跟随深色」的护眼要立即重算，
     // 不能等下一分钟定时器才生效（用户反馈主题切了护眼却没跟上）
     this.refreshEyeActive();
@@ -4171,8 +4212,12 @@ export struct ReaderPage {
   }
 
   /** 字体切换 */
-  private changeFontFamily(family: string): void {
-    this.vm.setFontFamily(family);
+  private async changeFontFamily(family: string): Promise<void> {
+    try {
+      await this.vm.setFontFamily(family);
+    } catch (raw) {
+      console.warn('[Reader] setFontFamily failed: ' + `${raw}`);
+    }
   }
 
   /* ─────────────────────────── 取值（绑定用） ─────────────────────────── */
@@ -5344,12 +5389,12 @@ export struct ReaderPage {
     }
     this.pageIndex = this.pageIndexAtCharPos(pos);
     const targetOffset: number = this.pageIndex * this.viewportHeight;
-    setTimeout((): void => {
+    this.defer(60, (): void => {
       try {
         this.pageScroller.scrollTo({ xOffset: 0, yOffset: targetOffset });
       } catch (e) {
       }
-    }, 60);
+    });
     rlog('[PAGE] restore pos=' + pos + ' -> page=' + this.pageIndex);
   }
 
@@ -5901,10 +5946,14 @@ export struct ReaderPage {
               Slider({ value: this.vm.lineSpacing, min: 1, max: 3, step: 0.1 })
                 .width('100%')
                 .selectedColor(this.vm.accentColor())
-                .onChange((value: number) => {
+                .onChange(async (value: number): Promise<void> => {
                   // 行高变了每页能放的行数就变了，必须重排 —— 只存盘不重排的话
                   // 正文不会有任何变化，看着就像设置既没生效也没保存
-                  this.vm.setLineSpacing(value);
+                  try {
+                    await this.vm.setLineSpacing(value);
+                  } catch (raw) {
+                    console.warn('[Reader] setLineSpacing failed: ' + `${raw}`);
+                  }
                   this.repaginateDebounced();
                 })
             }
@@ -5925,8 +5974,12 @@ export struct ReaderPage {
               Slider({ value: this.vm.paragraphGap(), min: 0, max: 32, step: 1 })
                 .width('100%')
                 .selectedColor(this.vm.accentColor())
-                .onChange((value: number) => {
-                  this.vm.setParagraphSpacing(value);
+                .onChange(async (value: number): Promise<void> => {
+                  try {
+                    await this.vm.setParagraphSpacing(value);
+                  } catch (raw) {
+                    console.warn('[Reader] setParagraphSpacing failed: ' + `${raw}`);
+                  }
                   this.repaginateDebounced();
                 })
             }
@@ -6234,8 +6287,12 @@ export struct ReaderPage {
               Blank()
               Toggle({ type: ToggleType.Switch, isOn: this.vm.replaceRuleEnabled })
                 .selectedColor(this.vm.accentColor())
-                .onChange((isOn: boolean) => {
-                  this.vm.setReplaceRuleEnabled(isOn);
+                .onChange(async (isOn: boolean): Promise<void> => {
+                  try {
+                    await this.vm.setReplaceRuleEnabled(isOn);
+                  } catch (raw) {
+                    console.warn('[Reader] setReplaceRuleEnabled failed: ' + `${raw}`);
+                  }
                 })
             }
             .width('100%')
@@ -6247,8 +6304,12 @@ export struct ReaderPage {
               Blank()
               Toggle({ type: ToggleType.Switch, isOn: this.vm.reSegmentEnabled })
                 .selectedColor(this.vm.accentColor())
-                .onChange((isOn: boolean) => {
-                  this.vm.setReSegmentEnabled(isOn);
+                .onChange(async (isOn: boolean): Promise<void> => {
+                  try {
+                    await this.vm.setReSegmentEnabled(isOn);
+                  } catch (raw) {
+                    console.warn('[Reader] setReSegmentEnabled failed: ' + `${raw}`);
+                  }
                 })
             }
             .width('100%')
