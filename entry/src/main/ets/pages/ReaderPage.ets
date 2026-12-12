@@ -1269,8 +1269,11 @@ export struct ReaderPage {
         // 必须用 vm.bookUrl：this.bookUrl 是从未赋值的预留字段，恒为 ''
         bookUrl: this.vm.bookUrl,
       };
-      WidgetSnapshot.write(ctx, data);
-      WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
+      const changed: boolean = WidgetSnapshot.write(ctx, data);
+      // 内容没变（如点当前章、进度%未跳）就不推 IPC，避免翻页时无意义刷新
+      if (changed) {
+        WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
+      }
     } catch (raw) {
       console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);
     }

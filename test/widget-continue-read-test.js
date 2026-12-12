@@ -80,5 +80,11 @@ ok('冷启动保留 URL 待重试', shelf.includes('reload() 后重试'));
 ok('用 vm.cells 找书（非 vm.books）', shelf.includes('this.vm.cells.find('));
 ok('书已移除时清标记兜底', shelf.includes('已从书架移除'));
 ok('加载完成后重试消费', shelf.includes('this.onLoaded();\n      this.consumePendingBookUrl();'));
+console.log('\n== 优化点 ==');
+ok('write 返回是否变化', /static write\(ctx: common\.Context, data: WidgetSnapshotData\): boolean/.test(snapshotSrc));
+ok('重复内容直接 return false', snapshotSrc.includes('return false; // 内容没变'));
+ok('仅在变化时推送', /if \(changed\)/.test(require('fs').readFileSync(path.join(ROOT, 'entry/src/main/ets/pages/ReaderPage.ets'),'utf8')));
+ok('系统 API 兜底仅无 formId 时', snapshotSrc.includes('if (ids.length === 0) {\n      try {\n        const infos'));
+
 console.log(`\n合计 ${pass + fail} 项：${pass} 通过 / ${fail} 失败\n`);
 process.exit(fail > 0 ? 1 : 0);

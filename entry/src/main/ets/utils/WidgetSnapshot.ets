@@ -29,6 +29,9 @@ export interface WidgetSnapshotData {
 }
 
 export class WidgetSnapshot {
+  /** 上次写入/推送的快照，用于去重：数据没变就不写盘、不推 IPC */
+  private static lastSnapshot: WidgetSnapshotData | null = null;
+
   /** 空快照：占位文案只放一处，避免卡片标题与书名都显示「继续阅读」 */
   static empty(): WidgetSnapshotData {
     const d: WidgetSnapshotData = {
@@ -47,13 +50,21 @@ export class WidgetSnapshot {
   }
 
   /** 主进程写快照（单写者，不与卡片进程共享这些 key） */
-  static write(ctx: common.Context, data: WidgetSnapshotData): void {
+  /** @returns 内容是否真的变了（上层据此决定是否推送，省无意义的 IPC） */
+  static write(ctx: common.Context, data: WidgetSnapshotData): boolean {
+    const last: WidgetSnapshotData | null = WidgetSnapshot.lastSnapshot;
+    if (last !== null && last.bookName === data.bookName && last.chapterTitle === data.chapterTitle
+      && last.progressText === data.progressText && last.bookUrl === data.bookUrl) {
+      return false; // 内容没变：不写盘、不推送
+    }
+    WidgetSnapshot.lastSnapshot = data;
     const prefs: preferences.Preferences = WidgetSnapshot.open(ctx);
     prefs.putSync('bookName', data.bookName);
     prefs.putSync('chapterTitle', data.chapterTitle);
     prefs.putSync('progressText', data.progressText);
     prefs.putSync('bookUrl', data.bookUrl);
     prefs.flushSync();
+    return true;
   }
 
   /** 卡片进程读快照：清缓存后读，确保拿到主进程刚落盘的值 */
@@ -132,15 +143,19 @@ export class WidgetSnapshot {
     } catch (raw) {
       console.warn('[Widget] read formIds failed: ' + `${raw}`);
     }
-    try {
-      const infos: formInfo.RunningFormInfo[] = await formProvider.getPublishedRunningFormInfos();
-      for (const info of infos) {
-        if (ids.indexOf(info.formId) < 0) {
-          ids.push(info.formId);
+    // 系统 API 兜底只在 Preferences 一个 formId 都没登记时才查（省一次 IPC）。
+    // 正常路径 formIdList 已有卡片，无需再查。
+    if (ids.length === 0) {
+      try {
+        const infos: formInfo.RunningFormInfo[] = await formProvider.getPublishedRunningFormInfos();
+        for (const info of infos) {
+          if (ids.indexOf(info.formId) < 0) {
+            ids.push(info.formId);
+          }
         }
+      } catch (raw) {
+        console.warn('[Widget] getRunningFormInfos failed: ' + `${raw}`);
       }
-    } catch (raw) {
-      console.warn('[Widget] getRunningFormInfos failed: ' + `${raw}`);
     }
     if (ids.length === 0) {
       return;
