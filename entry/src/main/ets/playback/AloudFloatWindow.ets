@@ -22,6 +22,7 @@
  */
 
 import { window } from '@kit.ArkUI';
+import { AloudOriginalWindow } from './AloudOriginalWindow';
 import { display } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { preferences } from '@kit.ArkData';
@@ -138,6 +139,8 @@ export class AloudFloatWindow {
         }
       }
       AloudFloatWindow.visible = true;
+      // A3: 跟读原文窗随播控胶囊一起出现（失败静默，不影响播控）
+      AloudOriginalWindow.show().catch((): void => {});
     } catch (raw) {
       // 失败必须留痕：胶囊是用户唯一的后台播控入口，静默失败等于功能消失
       hilog.error(DOMAIN, TAG, 'show failed: %{public}s', JSON.stringify(raw));
@@ -175,6 +178,7 @@ export class AloudFloatWindow {
       return;
     }
     AloudFloatWindow.visible = false;
+    AloudOriginalWindow.hide().catch((): void => {});
     const win: window.Window | null = AloudFloatWindow.win;
     if (win === null) {
       return;

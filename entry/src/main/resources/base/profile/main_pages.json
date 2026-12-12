@@ -12,6 +12,7 @@
     "pages/CustomThemePage",
     "pages/ReadAloudPage",
     "pages/AloudFloatPage",
+    "pages/AloudOriginalPage",
     "pages/TtsEnginePage",
     "pages/CacheManagePage",
     "pages/DownloadPage",

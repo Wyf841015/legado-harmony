@@ -30,8 +30,12 @@
  */
 
 import { SpeechSegment, SpeechSplitter, SpeechSplitterConfig } from './SpeechSplitter';
+import { emitter } from '@kit.BasicServicesKit';
 import { TtsEngine, TtsEngineError } from './TtsEngine';
 import { SpeechCache, SpeechCacheKeySpec, headSignatureOf } from './SpeechCache';
+/** 朗读跟读悬浮窗的句子事件（跨窗口，同一应用进程） */
+export const ALOUD_SENTENCE_EVENT: number = 0x5A3D001;
+
 
 /* ══════════════════════════ 状态与接口 ══════════════════════════ */
 
@@ -719,6 +723,13 @@ export class ReadAloudController {
       }
     }
     try {
+      // A3: 通知跟读悬浮窗当前句；只发内容，失败不影响合成
+      try {
+        const filter: emitter.InnerEvent = { eventId: ALOUD_SENTENCE_EVENT };
+        const payload: emitter.EventData = { data: { text: this.speakText(unit.segment.text) } };
+        emitter.emit(filter, payload);
+      } catch (raw) {
+      }
       const audio: ArrayBuffer = await this.engine.synthesize(this.speakText(unit.segment.text),
         this.voiceOf(unit), this.config.speed);
       this.synthesizedCount++;
