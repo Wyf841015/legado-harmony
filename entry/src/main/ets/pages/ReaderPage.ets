@@ -104,6 +104,7 @@ import {
 import { ContentImages } from '../rule/js/ContentImages';
 import { AloudCoord } from '../utils/AloudCoord';
 import { ReaderImageLoader } from '../service/ReaderImageLoader';
+import { looksTimeSensitive } from '../net/ChapterUrlRefresher';
 import { BookChapter } from '../core/BookChapter';
 import { ReaderTheme, ReaderThemeMode } from '../theme/ReaderTheme';
 import { LoadingState, LoadingView } from '../ui/LoadingView';
@@ -696,6 +697,8 @@ export struct ReaderPage {
   @State private imageFailures: Set<string> = new Set<string>();
   /** 正在取图的 URL（普通字段，不需要触发渲染） */
   private imagePending: Set<string> = new Set<string>();
+  /** 正文图片签名过期已自动整章刷新过的章下标（防死循环）；靠 chapterIndex 比较天然区分换章 */
+  private imageRefreshRetriedChapter: number = -1;
 
   /**
    * 离开页面：一定要停掉自动翻页定时器。
@@ -4474,6 +4477,28 @@ export struct ReaderPage {
 
   /** 重试：清掉失败态重新取（同时清加载器里的失败记忆） */
   private retryImage(url: string): void {
+    // 时效签名过期：重取同一 URL 必然再 403。改为整章重抓（内部经
+    // ChapterUrlRefresher 换直链 + 重解析出带新签名的图片地址），每章限一次。
+    if (looksTimeSensitive(url) && this.imageRefreshRetriedChapter !== this.vm.chapterIndex) {
+      this.imageRefreshRetriedChapter = this.vm.chapterIndex;
+      const failures: Set<string> = new Set<string>(this.imageFailures);
+      failures.delete(url);
+      this.imageFailures = failures;
+      this.imagePixels = new Map<string, image.PixelMap>();
+      this.imagePending.clear();
+      ReaderImageLoader.resetFailures();
+      this.vm.refreshCurrentChapter().then((ok: boolean): void => {
+        if (ok) {
+          this.afterChapterLoaded();
+          this.statusText = '图片链接已过期，已自动更新后重新加载';
+        } else {
+          this.statusText = '图片链接已过期，重取失败';
+        }
+      }).catch((raw: ESObject): void => {
+        console.warn('[ReaderPage] 正文图片签名刷新失败: ' + `${raw}`);
+      });
+      return;
+    }
     const failures: Set<string> = new Set<string>(this.imageFailures);
     failures.delete(url);
     this.imageFailures = failures;
