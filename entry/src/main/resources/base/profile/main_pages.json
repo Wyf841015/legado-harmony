@@ -73,6 +73,7 @@
     "pages/SourceDebugPage",
     "pages/GroupManagePage",
     "pages/AddBookUrlPage",
-    "pages/CrashReportPage"
+    "pages/CrashReportPage",
+    "pages/TagManagePage"
   ]
 }

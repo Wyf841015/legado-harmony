@@ -1,0 +1,23 @@
+/** B2 书架标签管理页静态验证 */
+'use strict';
+const fs=require('fs'),path=require('path');
+const R=path.join(__dirname,'..');
+const rd=p=>fs.readFileSync(path.join(R,p),'utf8');
+const dao=rd('entry/src/main/ets/data/dao/TagLibDao.ets');
+const page=rd('entry/src/main/ets/pages/TagManagePage.ets');
+const shelf=rd('entry/src/main/ets/pages/BookshelfPage.ets');
+const routes=JSON.parse(rd('entry/src/main/resources/base/profile/main_pages.json'));
+let p=0,f=0;
+const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
+console.log('\n== B2 标签管理 ==');
+ok('TagLibDao allTags', /async allTags\(\)/.test(dao));
+ok('TagLibDao booksOfTag', /async booksOfTag\(/.test(dao));
+ok('批量打标 applyTag', /async applyTag\(/.test(dao));
+ok('批量清空 clearTags', /async clearTags\(/.test(dao));
+ok('管理页存在', page.includes('struct TagManagePage'));
+ok('搜索/多选/统计', page.includes('搜索标签') && page.includes('Checkbox') && page.includes('本'));
+ok('路由注册', routes.src.includes('pages/TagManagePage'));
+ok('书架多选入口', shelf.includes('pages/TagManagePage'));
+ok('书架标签筛选', shelf.includes("filterTag") && shelf.includes('setKeyword'));
+console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
+process.exit(f>0?1:0);

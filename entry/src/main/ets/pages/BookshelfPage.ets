@@ -272,6 +272,11 @@ export struct BookshelfPage {
     // 所以这里显式消费一次。
     this.consumePendingBookUrl();
     this.consumePendingImportUri();
+    // 标签管理页点标签带过来的筛选：sets keyword = 标签名（matchesKeyword 已含标签匹配）
+    const tagParams: Record<string, Object> = router.getParams() as Record<string, Object>;
+    if (tagParams !== undefined && tagParams !== null && typeof tagParams['filterTag'] === 'string') {
+      this.vm.setKeyword(tagParams['filterTag'] as string);
+    }
     this.loadCompactPref();
     this.vm.setViewportWidth(this.viewWidth);
     // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
@@ -1843,6 +1848,21 @@ export struct BookshelfPage {
           .onClick(() => {
             if (this.vm.selectedCount > 0) {
               this.doHide();
+            }
+          })
+          .hoverEffect(HoverEffect.Highlight)
+        Text('标签')
+          .fontSize(CELL_TITLE_FONT_SIZE)
+          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
+            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .onClick(() => {
+            if (this.vm.selectedCount > 0) {
+              const urls: string[] = this.vm.selectedBooks().map((b): string => b.bookUrl);
+              router.pushUrl({ url: 'pages/TagManagePage', params: { bookUrls: urls } })
+                .catch((e: Error): void => { ToastHelper.short(`打开失败：${e.message}`); });
             }
           })
           .hoverEffect(HoverEffect.Highlight)
