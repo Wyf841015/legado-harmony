@@ -3,13 +3,13 @@
  *
  * 只连用户自己填写的 OPDS 地址，不内置任何公共书库（版权口径）。
  * 流程：输入地址 → HttpClient 取 Atom → OpdsParser 解析 → 目录列表 → 下一页 →
- * 点「加入书架」把条目以 origin='opds' 落库（bookUrl=详情页，单章节指向下载链接）。
- *
- * 诚实标注：OPDS 条目多数是 EPUB/PDF 下载链接，加进书架后阅读器能否直接打开
- * 取决于格式支持（本项目 EPUB 部分支持、PDF 图片型支持），不是所有条目都能读。
+ * 点「加入书架」把 epub 下载到沙箱 books/，按**本地书**入库
+ * （origin='loc_book' + BOOK_TYPE_LOCAL + bookUrl=本地路径），走 LocalBookLoader 解析，
+ * 不能用 origin='opds' —— 项目里没有这个书源，阅读时会报「书源不存在：opds」。
  */
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -19,14 +19,15 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HttpClient } from '../net/HttpClient';
+import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
+import { FileUtils } from '../utils/FileUtils';
 import { parseOpdsFeed, OpdsEntry, OpdsFeed } from '../net/OpdsParser';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
-import { Book, BOOK_TYPE_TEXT } from '../core/Book';
-import { BookChapter } from '../core/BookChapter';
+import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL } from '../core/Book';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const OPDS_ORIGIN: string = 'opds';
+const LOCAL_BOOK_DIR_NAME: string = 'books';
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -98,41 +99,66 @@ struct OpdsPage {
 
   /** 把一条 OPDS 条目加入书架 */
   private async addToShelf(item: OpdsEntry): Promise<void> {
-    if (item.detailUrl.length === 0) {
-      ToastHelper.short('该条目没有可用的详情链接，无法加入');
+    if (item.downloadUrl.length === 0) {
+      ToastHelper.short('该条目没有可下载的文件链接，无法加入书架');
       return;
     }
-    if (this.added.has(item.detailUrl)) {
+    const key: string = item.id.length > 0 ? item.id : item.detailUrl;
+    if (this.added.has(key)) {
       ToastHelper.short('这条已在本次会话加入过');
       return;
     }
     this.busy = true;
     try {
+      // 1. 下载 epub 二进制（HttpClient 默认 ARRAY_BUFFER，resp.bytes 是原始字节）
+      const resp = await HttpClient.get(item.downloadUrl);
+      if (!resp.ok || resp.bytes === undefined || resp.bytes.length === 0) {
+        ToastHelper.short(`下载失败：${resp.error.length > 0 ? resp.error : `HTTP ${resp.code}`}`);
+        return;
+      }
+      // 2. 写进沙箱 books/（与本地导入同一目录）
+      const dirPath: string = `${FileUtils.filesDir()}/${LOCAL_BOOK_DIR_NAME}`;
+      if (!fs.accessSync(dirPath)) {
+        fs.mkdirSync(dirPath);
+      }
+      const safeName: string = `${Date.now()}_${item.title.replace(/[\\:*?"<>|]/g, '_')}.epub`;
+      const target: string = `${dirPath}/${safeName}`;
+      const file = fs.openSync(target, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+      try {
+        fs.writeSync(file.fd, resp.bytes);
+      } finally {
+        fs.closeSync(file);
+      }
+
+      // 3. 用本地书解析链取真实目录（章节、封面）
+      const toc: LocalBookTocResult = await LocalBookLoader.loadToc(target);
+      if (toc.chapters.length === 0) {
+        ToastHelper.short(toc.error.length > 0 ? toc.error : '没有解析到章节');
+        return;
+      }
+
+      // 4. 按本地书入库：origin=loc_book + type 带 BOOK_TYPE_LOCAL 位
       const store = await DbProvider.awaitStore();
       const repo: BookRepository = new BookRepository(store);
       const book: Book = new Book();
-      book.bookUrl = item.detailUrl;
+      book.bookUrl = target;
       book.name = item.title;
       book.author = item.author;
       book.intro = item.summary;
-      book.coverUrl = item.coverUrl;
-      book.origin = OPDS_ORIGIN;
+      book.origin = BOOK_LOCAL_TAG;
       book.originName = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
-      book.customTag = item.format.length > 0 ? item.format : 'OPDS';
-      book.type = BOOK_TYPE_TEXT;
-      book.canUpdate = false;
-      book.totalChapterNum = 1;
-      book.latestChapterTitle = item.title;
+      book.coverUrl = toc.coverPath.length > 0 ? toc.coverPath : item.coverUrl;
+      book.type = (toc.imageBook ? 2 : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
+      book.charset = toc.charset;
+      book.totalChapterNum = toc.chapters.length;
+      book.latestChapterTitle = toc.chapters[toc.chapters.length - 1].title;
       book.latestChapterTime = Date.now();
+      book.canUpdate = false;
+      book.customTag = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
 
-      const ch: BookChapter = new BookChapter();
-      ch.bookUrl = item.detailUrl;
-      ch.url = item.downloadUrl.length > 0 ? item.downloadUrl : item.detailUrl;
-      ch.title = item.title;
-      ch.index = 0;
-      await repo.addBook(book, [ch]);
-      this.added.add(item.detailUrl);
-      ToastHelper.short(`已加入书架：《${item.title}》`);
+      await repo.addBook(book, toc.chapters);
+      this.added.add(key);
+      ToastHelper.short(`已加入书架：《${item.title}》，共 ${toc.chapters.length} 章`);
     } catch (e) {
       ToastHelper.short(`加入失败：${(e as Error).message}`);
     } finally {

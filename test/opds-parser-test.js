@@ -15,7 +15,9 @@ ok('封面/acquisition/详情 link', parser.includes("indexOf('/image')") && par
 ok('next 分页', parser.includes("indexOf('next')"));
 ok('PUBLIC 入口页存在', page.includes('struct OpdsPage'));
 ok('只连 http/https', page.includes("clean.startsWith('http://')") && page.includes("clean.startsWith('https://')"));
-ok('加入书架 origin=opds', page.includes("OPDS_ORIGIN") && page.includes("book.origin = OPDS_ORIGIN"));
+ok('按本地书入库 origin=loc_book', page.includes('book.origin = BOOK_LOCAL_TAG') && page.includes('BOOK_TYPE_LOCAL'));
+ok('下载 epub 写沙箱', page.includes('HttpClient.get(item.downloadUrl)') && page.includes('fs.writeSync(file.fd, resp.bytes)'));
+ok('本地解析链 loadToc', page.includes('LocalBookLoader.loadToc(target)'));
 ok('目录/书区分 isCatalog', parser.includes('isCatalog: boolean'));
 ok('subsection/opds-catalog 识别', parser.includes("indexOf('subsection')") && parser.includes("indexOf('opds-catalog')"));
 ok('目录显示进入', page.includes("Button('进入')"));
