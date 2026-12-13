@@ -4362,9 +4362,23 @@ export struct ReaderPage {
    */
   private tocItemColor(active: boolean): number {
     if (active) {
-      return this.vm.accentColor();
+      // 高亮底色用带 alpha 的颜色，不用 Row.opacity —— 后者会把整行文字一起淡化
+      return this.vm.isDarkTheme() ? 0x3338BDF8 : 0x1A3370FF;
     }
     return this.sheetRootColor();
+  }
+
+  /** 目录浮层专用配色：阅读主题的暗橙 accent 在深色底上看不清，这里统一用高对比冷色 */
+  private tocFg(): number {
+    return this.vm.isDarkTheme() ? 0xFFECEFF4 : 0xFF1F2329;
+  }
+
+  private tocSecondary(): number {
+    return this.vm.isDarkTheme() ? 0xFFB0B7C3 : 0xFF5F6672;
+  }
+
+  private tocAccent(): number {
+    return this.vm.isDarkTheme() ? 0xFF6CB6FF : 0xFF1A73E8;
   }
 
   /**
@@ -5759,12 +5773,12 @@ export struct ReaderPage {
             // 选中态原来只靠颜色区分，太弱；给当前页签加一条下划线
             Text('目录')
               .fontSize(HMOS_FONT_SUBTITLE_M)
-              .fontColor(this.tocTab === 0 ? this.vm.accentColor() : this.vm.secondaryColor())
+              .fontColor(this.tocTab === 0 ? this.tocAccent() : this.tocSecondary())
               .height(TOUCH_TARGET)
               .padding({ left: 16, right: 16 })
               .border({
                 width: { bottom: this.tocTab === 0 ? 2 : 0 },
-                color: this.vm.accentColor()
+                color: this.tocAccent()
               })
               .onClick(() => {
                 this.tocTab = 0;
@@ -5772,12 +5786,12 @@ export struct ReaderPage {
               .hoverEffect(HoverEffect.Highlight)
             Text(`书签（${this.bookMarks.length}）`)
               .fontSize(HMOS_FONT_SUBTITLE_M)
-              .fontColor(this.tocTab === 1 ? this.vm.accentColor() : this.vm.secondaryColor())
+              .fontColor(this.tocTab === 1 ? this.tocAccent() : this.tocSecondary())
               .height(TOUCH_TARGET)
               .padding({ left: 16, right: 16 })
               .border({
                 width: { bottom: this.tocTab === 1 ? 2 : 0 },
-                color: this.vm.accentColor()
+                color: this.tocAccent()
               })
               .onClick(() => {
                 this.tocTab = 1;
@@ -5797,11 +5811,11 @@ export struct ReaderPage {
           Row() {
             Text(this.vm.chapterPositionText())
               .fontSize(HMOS_FONT_BODY_S)
-              .fontColor(this.vm.secondaryColor())
+              .fontColor(this.tocSecondary())
             Blank()
             Text('刷新目录')
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.vm.accentColor())
+              .fontColor(this.tocAccent())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
               .onClick(() => {
@@ -5813,7 +5827,7 @@ export struct ReaderPage {
             // 原来孤零零一个「缓存」，看不出是正文来源还是可点的动作
             Text('正文：' + this.vm.contentSourceText())
               .fontSize(HMOS_FONT_BODY_S)
-              .fontColor(this.vm.secondaryColor())
+              .fontColor(this.tocSecondary())
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 4 })
@@ -5822,7 +5836,7 @@ export struct ReaderPage {
           Row() {
             Text(this.refreshChapterTip.length > 0 ? this.refreshChapterTip : '正文错乱/遇到防盗版段落时用')
               .fontSize(HMOS_FONT_BODY_S)
-              .fontColor(this.vm.secondaryColor())
+              .fontColor(this.tocSecondary())
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5831,7 +5845,7 @@ export struct ReaderPage {
               // 并且点不动，用户只能去书源管理里手动开回来。这里做成双向开关。
               Text(this.sourceEnabled ? '禁用书源' : '启用书源')
                 .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.sourceEnabled ? this.vm.secondaryColor() : this.vm.accentColor())
+                .fontColor(this.sourceEnabled ? this.tocSecondary() : this.tocAccent())
                 .height(TOUCH_TARGET)
                 .padding({ left: 8, right: 8 })
                 .onClick(() => {
@@ -5846,7 +5860,7 @@ export struct ReaderPage {
             // 用浏览器打开当前章节（上游 use_browser_open）
             Text('浏览器')
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.vm.accentColor())
+              .fontColor(this.tocAccent())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
               .onClick(() => {
@@ -5855,7 +5869,7 @@ export struct ReaderPage {
               .hoverEffect(HoverEffect.Highlight)
             Text(this.refreshingChapter ? '重取中…' : '重取本章')
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.refreshingChapter ? this.vm.secondaryColor() : this.vm.accentColor())
+              .fontColor(this.refreshingChapter ? this.tocSecondary() : this.tocAccent())
               .height(TOUCH_TARGET)
               .padding({ left: 8, right: 8 })
               .onClick(() => {
@@ -5874,9 +5888,9 @@ export struct ReaderPage {
                   Text(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
                     .fontSize(HMOS_FONT_BODY_L)
                     .fontColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
-                      ? this.vm.accentColor()
+                      ? this.tocAccent()
                       : (isChapterTitle(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
-                        ? this.vm.textColor() : this.vm.secondaryColor()))
+                        ? this.tocFg() : this.tocSecondary()))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
@@ -5886,8 +5900,6 @@ export struct ReaderPage {
                 .padding({ left: 16, right: 16 })
                 .backgroundColor(this.tocItemColor(
                   this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()))
-                .opacity(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
-                  ? TOC_ACTIVE_OPACITY : 1)
                 .onClick(() => {
                   this.pickChapter(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index);
                 })
