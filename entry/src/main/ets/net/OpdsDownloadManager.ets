@@ -38,6 +38,8 @@ export class OpdsTask {
   author: string = '';
   summary: string = '';
   sourceName: string = '';
+  /** acquisition link 的 MIME（决定下载文件扩展名：epub/zip→cbz/pdf） */
+  format: string = '';
   state: string = OPDS_TASK_WAITING;
   phase: string = '';
   percent: number = 0;
@@ -67,6 +69,7 @@ export class OpdsTask {
     t.author = this.author;
     t.summary = this.summary;
     t.sourceName = this.sourceName;
+    t.format = this.format;
     t.state = this.state;
     t.phase = this.phase;
     t.percent = this.percent;
@@ -242,7 +245,7 @@ export class OpdsDownloadManager {
       }
       const dirPath: string = `${FileUtils.filesDir()}/${LOCAL_BOOK_DIR_NAME}`;
       if (!fs.accessSync(dirPath)) fs.mkdirSync(dirPath);
-      const safeName: string = `${Date.now()}_${task.title.replace(/[\\/:*?"<>|]/g, '_')}.epub`;
+      const safeName: string = `${Date.now()}_${task.title.replace(/[\\/:*?"<>|]/g, '_')}.${this.suffixOf(task)}`;
       const target: string = `${dirPath}/${safeName}`;
       const file = fs.openSync(target, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
       try {
@@ -298,6 +301,24 @@ export class OpdsDownloadManager {
     } finally {
       this.running.delete(task.id);
     }
+  }
+
+  /** 按 URL 后缀或 MIME 推断本地扩展名（默认 epub） */
+  private suffixOf(task: OpdsTask): string {
+    const url: string = task.url.split('?')[0].split('#')[0];
+    const dot: number = url.lastIndexOf('.');
+    if (dot >= 0 && dot < url.length - 1) {
+      const ext: string = url.slice(dot + 1).toLowerCase();
+      // 只认项目支持的格式，未知后缀一律回退到 MIME 判断
+      if (['epub', 'cbz', 'zip', 'pdf', 'txt', 'mobi', 'fb2', 'md', 'umd'].indexOf(ext) >= 0) {
+        return ext === 'zip' ? 'cbz' : ext;
+      }
+    }
+    const mime: string = task.format.toLowerCase();
+    if (mime.indexOf('pdf') >= 0) return 'pdf';
+    if (mime.indexOf('comic') >= 0 || mime.indexOf('zip') >= 0) return 'cbz';
+    if (mime.indexOf('text') >= 0) return 'txt';
+    return 'epub';
   }
 
   /** 带 3 分钟等待的重试下载；被取消/失败返回 null（状态已写好） */

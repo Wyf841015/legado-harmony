@@ -190,6 +190,7 @@ struct OpdsPage {
     task.author = item.author;
     task.summary = item.summary;
     task.sourceName = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
+    task.format = item.format;
     OpdsDownloadManager.shared().enqueue(task);
     this.added.add(id);
     ToastHelper.short(`已加入下载队列：《${item.title}》`);
