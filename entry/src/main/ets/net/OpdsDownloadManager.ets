@@ -293,7 +293,9 @@ export class OpdsDownloadManager {
       book.intro = task.summary;
       book.origin = BOOK_LOCAL_TAG;
       book.originName = task.sourceName.length > 0 ? task.sourceName : 'OPDS';
-      book.coverUrl = toc.coverPath.length > 0 ? toc.coverPath : task.coverUrl;
+      // OPDS 条目的远程封面 URL 优先：书架 Image 对 http 封面支持最稳；
+      // 本地 epub 内嵌封面（toc.coverPath）作兜底（无 OPDS 封面时）。
+      book.coverUrl = task.coverUrl.length > 0 ? task.coverUrl : toc.coverPath;
       book.type = (toc.imageBook ? 2 : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
       book.charset = toc.charset;
       book.totalChapterNum = toc.chapters.length;

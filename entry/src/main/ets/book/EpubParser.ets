@@ -929,6 +929,13 @@ export class EpubParser {
       const notes: string[] = [];
       chapter.text = EpubParser.stripLeadingTitle(EpubParser.plainText(body, notes), title);
       chapter.notes = notes;
+      // 纯图片封面页（如 Gutenberg 的 coverpage-wrapper：文字=0、只有 <image>）跳过，
+      // 不产成章节——否则打开书默认第 0 章是空正文，用户看到「本章正文为空」。
+      // 封面图已由 extractCover 独立提取，跳过不影响封面显示。
+      if (chapter.text.length === 0 && EpubParser.countBodyImages(body, doc) > 0) {
+        EpubParser.warn(result.warnings, '跳过纯图片封面页：' + item.archivePath);
+        continue;
+      }
       if (EPUB_MAX_CHAPTER_CHARS > 0 && chapter.text.length > EPUB_MAX_CHAPTER_CHARS) {
         chapter.text = chapter.text.substring(0, EPUB_MAX_CHAPTER_CHARS);
         EpubParser.warn(result.warnings, '章节「' + title + '」超过 ' + EPUB_MAX_CHAPTER_CHARS + ' 字，已截断');
@@ -989,6 +996,13 @@ export class EpubParser {
   }
 
   /** 正文里的第一个 `<body>`（HTML 模式解析一定会有；XML 模式可能没有，退回文档根） */
+  /** 统计 body 内的图片数（<img> / <image> / svg <image>），用于识别纯图片封面页 */
+  private static countBodyImages(body: HtmlNode, doc: HtmlNode): number {
+    const imgs: HtmlNode[] = EpubParser.findByLocalName(body, 'img');
+    const imageEls: HtmlNode[] = EpubParser.findByLocalName(body, 'image');
+    return imgs.length + imageEls.length;
+  }
+
   private static bodyOf(doc: HtmlNode): HtmlNode {
     const bodies: HtmlNode[] = EpubParser.findByLocalName(doc, 'body');
     return bodies.length > 0 ? bodies[0] : doc;

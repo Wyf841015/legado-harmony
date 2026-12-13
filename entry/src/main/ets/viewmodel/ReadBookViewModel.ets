@@ -756,6 +756,19 @@ export class ReadBookViewModel {
           this.errorText = '本地目录解析失败：' + reasonOf(e);
         }
       }
+      // 自愈：本地书目录首章是空正文（旧版把纯图片封面页当第 0 章入库），
+      // 现场用修复后的解析器重解析替换目录（不入库），避免用户看到「本章正文为空」。
+      if (book.isLocal() && book.bookUrl.length > 0 && list.length > 1
+        && list[0].title === '封面') {
+        try {
+          const result: LocalBookTocResult = await LocalBookLoader.loadToc(book.bookUrl);
+          if (result.error.length === 0 && result.chapters.length > 0) {
+            list = result.chapters;
+          }
+        } catch (_) {
+          // 自愈失败保持原目录，不影响其它逻辑
+        }
+      }
       this.mark('5:chapters=' + list.length);
       // P0 兜底：DB 里是旧目录（新版拆章前的「全文」单章）时，打开仍会把
       // 10MB 一次读进内存闪退。这里按字节区间即时拆一次，不入库只用于本次阅读。

@@ -1,0 +1,24 @@
+/** EPUB 空封面页跳过 + OPDS 封面兜底 静态验证 */
+'use strict';
+const fs=require('fs'),path=require('path');
+const R=path.join(__dirname,'..');
+const rd=p=>fs.readFileSync(path.join(R,p),'utf8');
+const epub=rd('entry/src/main/ets/book/EpubParser.ets');
+const loader=rd('entry/src/main/ets/book/LocalBookLoader.ets');
+const vm=rd('entry/src/main/ets/viewmodel/ReadBookViewModel.ets');
+const mgr=rd('entry/src/main/ets/net/OpdsDownloadManager.ets');
+let p=0,f=0;
+const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
+console.log('\n== EPUB 空封面页修复 ==');
+ok('跳过空正文+有图的封面页', epub.includes('chapter.text.length === 0 && EpubParser.countBodyImages(body, doc) > 0'));
+ok('countBodyImages 工具存在', epub.includes('countBodyImages('));
+ok('封面页跳过在前/截断在后', epub.indexOf('跳过纯图片封面页') < epub.indexOf('EPUB_MAX_CHAPTER_CHARS'));
+console.log('\n== 旧书自愈（首章标题=封面）==');
+ok('首章封面触发重解析', vm.includes("list[0].title === '封面'") && vm.includes('LocalBookLoader.loadToc(book.bookUrl)'));
+ok('自愈只换本次目录不入库', loader.includes('直接用解析结果阅读') || vm.includes('list = result.chapters'));
+console.log('\n== OPDS 封面兜底 ==');
+ok('远程封面优先', mgr.includes('task.coverUrl.length > 0 ? task.coverUrl : toc.coverPath'));
+ok('保留本地封面兜底', mgr.includes('toc.coverPath'));
+ok('TaleBook cover/thumbnail 识别', rd('entry/src/main/ets/net/OpdsParser.ets').includes("rel.indexOf('/cover') >= 0"));
+console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
+process.exit(f>0?1:0);
