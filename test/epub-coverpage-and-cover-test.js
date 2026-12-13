@@ -15,7 +15,7 @@ ok('countBodyImages 工具存在', epub.includes('countBodyImages('));
 ok('封面页跳过在前/截断在后', epub.indexOf('跳过纯图片封面页') < epub.indexOf('EPUB_MAX_CHAPTER_CHARS'));
 console.log('\n== 旧书自愈（首章标题=封面）==');
 ok('首章封面触发重解析', vm.includes("list[0].title === '封面'") && vm.includes('LocalBookLoader.loadToc(book.bookUrl)'));
-ok('自愈只换本次目录不入库', loader.includes('直接用解析结果阅读') || vm.includes('list = result.chapters'));
+ok('自愈只换本次目录不入库', vm.includes('list = result.chapters'));
 console.log('\n== OPDS 封面兜底 ==');
 ok('远程封面优先', mgr.includes('task.coverUrl.length > 0 ? task.coverUrl : toc.coverPath'));
 ok('保留本地封面兜底', mgr.includes('toc.coverPath'));
