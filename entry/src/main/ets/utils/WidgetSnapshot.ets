@@ -179,4 +179,30 @@ export class WidgetSnapshot {
       console.info('[Widget] pushed snapshot to ' + pushed + ' card(s): ' + data.chapterTitle);
     }
   }
+
+  /**
+   * 各阅读页统一入口（文字/漫画/音频/视频都调它）：写快照 + 内容变了才推卡片。
+   * 封装去重与 IPC 判断，调用方只管传自己的进度文案。
+   * 失败静默，绝不影响翻页/播放。
+   */
+  static syncFromReader(ctx: common.Context, bookName: string, chapterTitle: string,
+    progressText: string, bookUrl: string): void {
+    if (bookUrl.length === 0) {
+      return; // 书还没打开，不写空快照覆盖已有卡片
+    }
+    try {
+      const data: WidgetSnapshotData = {
+        bookName: bookName,
+        chapterTitle: chapterTitle.length > 0 ? chapterTitle : '继续阅读',
+        progressText: progressText,
+        bookUrl: bookUrl,
+      };
+      const changed: boolean = WidgetSnapshot.write(ctx, data);
+      if (changed) {
+        WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
+      }
+    } catch (raw) {
+      console.warn('[Widget] syncFromReader failed: ' + `${raw}`);
+    }
+  }
 }

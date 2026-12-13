@@ -11,6 +11,7 @@ import { TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { WidgetSnapshot } from '../utils/WidgetSnapshot';
 import { ToastHelper } from '../ui/ToastHelper';
 import { formatClock } from '../viewmodel/VideoPlaybackPrefs';
 import { AppPrefs } from '../utils/AppPrefs';
@@ -324,6 +325,11 @@ struct AudioPlayPage {
         // 浮动条元数据（浮层拿不到页面态）
         AppStorage.setOrCreate<string>('audioFloatBook', info.bookName);
         AppStorage.setOrCreate<string>('audioFloatCover', info.coverUrl);
+        // 服务卡片：音频也联动（书型全覆盖），每章加载完成同步一次
+        WidgetSnapshot.syncFromReader(getContext(this.page) as common.Context,
+          info.bookName, info.chapterTitle,
+          '第 ' + (info.chapterIndex + 1) + ' 章 · 有声书',
+          this.page.bookUrl);
       }
     }
     const observer: AudioSessionObserver = new PageObserver(this);

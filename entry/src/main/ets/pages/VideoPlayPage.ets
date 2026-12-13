@@ -19,6 +19,7 @@ import { positionOf, savePosition, formatClock } from '../viewmodel/VideoPlaybac
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
+import { WidgetSnapshot } from '../utils/WidgetSnapshot';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
@@ -120,6 +121,11 @@ struct VideoPlayPage {
       if (this.chapterTitle.length === 0) {
         this.chapterTitle = c.title;
       }
+      // 服务卡片：视频也联动（书型全覆盖），用章名兜底书名
+      WidgetSnapshot.syncFromReader(getContext(this) as common.Context,
+        this.chapterTitle.length > 0 ? this.chapterTitle : '视频播放',
+        this.chapterTitle, '第 ' + (this.chapterIndex + 1) + ' 章 · 视频',
+        this.bookUrl);
       const url: string = c.url.length > 0 ? c.url : c.baseUrl;
       this.mediaUrl = url;
       if (url.length === 0) {

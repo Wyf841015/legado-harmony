@@ -39,6 +39,7 @@ import { Book } from '../core/Book';
 import { BookSource } from '../core/BookSource';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { ChapterRefreshResult, refreshChapterUrl, looksTimeSensitive } from '../net/ChapterUrlRefresher';
+import { WidgetSnapshot } from '../utils/WidgetSnapshot';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { injectSourceContext } from '../rule/engine/SourceContext';
@@ -475,6 +476,11 @@ struct MangaReaderPage {
       .catch((e: Error): void => {
         console.warn('[MangaReader] 进度落盘失败: ' + e.message);
       });
+    // 服务卡片：漫画也联动（书型全覆盖），进度按「第 N 章 · 第 M 页」文案
+    WidgetSnapshot.syncFromReader(getContext(this) as common.Context,
+      this.bookName, this.chapterTitle,
+      '第 ' + (this.chapterIndex + 1) + ' 章 · 第 ' + (this.visibleStart + 1) + ' 页',
+      this.bookUrl);
   }
 
   /**

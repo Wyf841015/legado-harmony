@@ -69,7 +69,7 @@ import {
 } from '../core/TranslatePanel';
 import { Bookmark } from '../core/Bookmark';
 import { relationalStore } from '@kit.ArkData';
-import { WidgetSnapshot, WidgetSnapshotData } from '../utils/WidgetSnapshot';
+import { WidgetSnapshot } from '../utils/WidgetSnapshot';
 import {
   AutoTurnAction, AutoTurnState, decideTurn, clampIntervalSeconds, autoTurnLabel,
   AUTO_TURN_INTERVAL_OPTIONS
@@ -1263,23 +1263,11 @@ export struct ReaderPage {
 
   /** 写「继续阅读」卡片快照并主动推送；失败静默，绝不影响翻页 */
   private syncWidgetSnapshot(): void {
-    try {
-      const ctx: common.Context = getContext(this) as common.Context;
-      const data: WidgetSnapshotData = {
-        bookName: this.vm.bookName,
-        chapterTitle: this.vm.chapterTitle,
-        progressText: '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%',
-        // 必须用 vm.bookUrl：this.bookUrl 是从未赋值的预留字段，恒为 ''
-        bookUrl: this.vm.bookUrl,
-      };
-      const changed: boolean = WidgetSnapshot.write(ctx, data);
-      // 内容没变（如点当前章、进度%未跳）就不推 IPC，避免翻页时无意义刷新
-      if (changed) {
-        WidgetSnapshot.pushToForms(ctx, data).catch((): void => {});
-      }
-    } catch (raw) {
-      console.warn('[ReaderPage] widget snapshot failed: ' + `${raw}`);
-    }
+    // 统一走 WidgetSnapshot 公共入口（文字/漫画/音频/视频共用），进度文案按文字书口径
+    WidgetSnapshot.syncFromReader(getContext(this) as common.Context,
+      this.vm.bookName, this.vm.chapterTitle,
+      '第 ' + (this.vm.chapterIndex + 1) + ' 章 · ' + Math.round(this.turnProgress * 100) + '%',
+      this.vm.bookUrl);
   }
 
   /**

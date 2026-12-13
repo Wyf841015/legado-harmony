@@ -464,13 +464,43 @@ export default class EntryAbility extends UIAbility {
    * AppStorage 键只写不读，等于假装支持深链，已由书架页补上消费方。
    */
   private stashBookUrl(want: Want): void {
-    const bookUrl: string | undefined = want.parameters?.bookUrl as string | undefined;
-    if (bookUrl !== undefined && bookUrl.length > 0) {
+    // ⚠ 服务卡片 postCardAction({params:{...}}) 的官方传参形态：
+    //   整个 params 被序列化成 JSON 字符串放进 want.parameters.params，
+    //   而不是散在 want.parameters.bookUrl / .target。
+    //   之前只读后者，永远拿到 undefined → 卡片点击后什么都没发生。
+    // 兼容两种形态：卡片 router(params) + 普通深链（直接 want.parameters.bookUrl）。
+    let bookUrl: string = '';
+    let target: string = '';
+    const packed: string | undefined = want.parameters?.params as string | undefined;
+    if (packed !== undefined && packed.length > 0) {
+      try {
+        const obj: Record<string, Object> = JSON.parse(packed) as Record<string, Object>;
+        const u: Object | undefined = obj['bookUrl'];
+        const t: Object | undefined = obj['target'];
+        if (typeof u === 'string') {
+          bookUrl = u as string;
+        }
+        if (typeof t === 'string') {
+          target = t as string;
+        }
+      } catch (raw) {
+        hilog.warn(DOMAIN, TAG, '卡片 params 解析失败: %{public}s', `${raw}`);
+      }
+    }
+    if (bookUrl.length === 0) {
+      const direct: string | undefined = want.parameters?.bookUrl as string | undefined;
+      if (direct !== undefined) {
+        bookUrl = direct;
+      }
+      const directTarget: string | undefined = want.parameters?.target as string | undefined;
+      if (directTarget !== undefined) {
+        target = directTarget;
+      }
+    }
+    if (bookUrl.length > 0) {
       // 顺序关键：先写「卡片续读」标记，再写 pendingOpenBookUrl。
       // pendingOpenBookUrl 是 BookshelfPage 的 @StorageLink + @Watch，一写入就
-      // 同步触发消费；若标记还是上一次的 false，会走普通深链分支（落书籍详情）
-      // 而非直达阅读。冷启动碰巧正常是因为那时 BookshelfPage 还没建、无 Watch。
-      const target: string | undefined = want.parameters?.target as string | undefined;
+      // 同步触发消费；标记还是上一次的 false 会走普通深链分支（落书籍详情）。
       AppStorage.setOrCreate<boolean>('widgetContinueRead', target === 'continue_read');
       AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
       hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s，卡片续读=%{public}s',
