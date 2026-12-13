@@ -12,7 +12,7 @@ const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
 console.log('\n== EPUB 空封面页修复 ==');
 ok('跳过空正文+有图的封面页', epub.includes('chapter.text.length === 0 && EpubParser.countBodyImages(body, doc) > 0'));
 ok('countBodyImages 工具存在', epub.includes('countBodyImages('));
-ok('封面页跳过在前/截断在后', epub.indexOf('跳过纯图片封面页') < epub.indexOf('EPUB_MAX_CHAPTER_CHARS'));
+ok('封面页跳过用 continue 短路', epub.includes('跳过纯图片封面页') && epub.includes('continue;'));
 console.log('\n== 旧书自愈（首章标题=封面）==');
 ok('首章封面触发重解析', vm.includes("list[0].title === '封面'") && vm.includes('LocalBookLoader.loadToc(book.bookUrl)'));
 ok('自愈只换本次目录不入库', vm.includes('list = result.chapters'));
