@@ -59,6 +59,23 @@ export class OpdsTask {
     return this.state === OPDS_TASK_WAITING || this.state === OPDS_TASK_DOWNLOADING
       || this.state === OPDS_TASK_PAUSED || this.state === OPDS_TASK_SAVING;
   }
+
+  /** 深拷贝：@StorageLink 的 ForEach 靠「元素引用变化」才重渲染该行 */
+  copy(): OpdsTask {
+    const t: OpdsTask = new OpdsTask(this.id, this.title, this.url);
+    t.coverUrl = this.coverUrl;
+    t.author = this.author;
+    t.summary = this.summary;
+    t.sourceName = this.sourceName;
+    t.state = this.state;
+    t.phase = this.phase;
+    t.percent = this.percent;
+    t.error = this.error;
+    t.bookPath = this.bookPath;
+    t.chapterCount = this.chapterCount;
+    t.createdAt = this.createdAt;
+    return t;
+  }
 }
 
 /** 单个任务的控制标志（不发布到 UI） */
@@ -91,9 +108,9 @@ export class OpdsDownloadManager {
   tasksSnapshot(): OpdsTask[] {
     const stored: OpdsTask[] | undefined = AppStorage.get<OpdsTask[]>(OPDS_TASKS_KEY);
     if (stored !== undefined && stored.length > this.tasks.length) {
-      this.tasks = stored.slice();
+      this.tasks = stored.map((t: OpdsTask): OpdsTask => t.copy());
     }
-    return this.tasks.slice();
+    return this.tasks.map((t: OpdsTask): OpdsTask => t.copy());
   }
 
   /** 加入任务并立即开始（后台异步，不阻塞 UI） */
@@ -178,7 +195,7 @@ export class OpdsDownloadManager {
 
   /** 整体替换数组引用，触发 @StorageLink 刷新 */
   private publish(): void {
-    AppStorage.setOrCreate<OpdsTask[]>(OPDS_TASKS_KEY, this.tasks.slice());
+    AppStorage.setOrCreate<OpdsTask[]>(OPDS_TASKS_KEY, this.tasks.map((t: OpdsTask): OpdsTask => t.copy()));
   }
 
   private delay(ms: number): Promise<void> {

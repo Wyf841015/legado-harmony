@@ -12,7 +12,7 @@ const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
 console.log('\n== OPDS 后台下载任务 ==');
 ok('单例管理器', mgr.includes('static shared()') && mgr.includes('private static instance'));
 ok('AppStorage 共享任务', mgr.includes('OPDS_TASKS_KEY') && mgr.includes('AppStorage.setOrCreate'));
-ok('整体替换数组引用', mgr.includes('this.tasks.slice()'));
+ok('整体替换数组+对象引用', mgr.includes('this.tasks.map(') && mgr.includes('t.copy()'));
 ok('暂停/继续/停止/删除/重试', ['pause(', 'resume(', 'stop(', 'remove(', 'retry('].every(x=>mgr.includes(x)));
 ok('3 分钟等待保留', mgr.includes('WAIT_LIMIT_MS: number = 180000'));
 ok('后台执行不阻塞', mgr.includes('void this.run(task)'));
@@ -22,5 +22,8 @@ ok('任务页控制按钮', ['pause','resume','stop','retry'].every(x=>taskPage.
 ok('清空已完成', taskPage.includes('clearFinished()'));
 ok('OPDS 页投递任务', page.includes('OpdsDownloadManager.shared().enqueue(task)'));
 ok('OPDS 页查看入口', page.includes("url: 'pages/OpdsDownloadPage'"));
+ok('深拷贝发布', mgr.includes('copy(): OpdsTask') && mgr.includes('t.copy()'));
+ok('页面定时刷新', taskPage.includes('setInterval') && taskPage.includes('refreshTasks()'));
+ok('ForEach key 带状态', taskPage.includes('task.state}-${task.percent}'));
 console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
 process.exit(f>0?1:0);

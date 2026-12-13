@@ -31,8 +31,26 @@ struct OpdsDownloadPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
   @StorageLink(OPDS_TASKS_KEY) private tasks: OpdsTask[] = [];
   private manager: OpdsDownloadManager = OpdsDownloadManager.shared();
+  private refreshTimer: number = 0;
 
   aboutToAppear(): void {
+    this.refreshTasks();
+    // @StorageLink 深拷贝已能触发刷新；再加 1s 定时兜底，防后台任务在页面后台时状态滞后
+    this.refreshTimer = setInterval((): void => { this.refreshTasks(); }, 1000);
+  }
+
+  aboutToDisappear(): void {
+    if (this.refreshTimer !== 0) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = 0;
+    }
+  }
+
+  onPageShow(): void {
+    this.refreshTasks();
+  }
+
+  private refreshTasks(): void {
     this.tasks = this.manager.tasksSnapshot();
   }
 
@@ -140,7 +158,7 @@ struct OpdsDownloadPage {
             .padding(12)
             .borderRadius(HMOS_RADIUS_CARD)
             .backgroundColor(this.colors.surfaceContainerLow)
-          }, (task: OpdsTask): string => task.id)
+          }, (task: OpdsTask): string => `${task.id}-${task.state}-${task.percent}-${task.phase}`)
 
           if (this.tasks.length === 0) {
             Text('还没有下载任务。在 OPDS 目录里点「加入」，下载会在后台进行，可随时回来查看。')
