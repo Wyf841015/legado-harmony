@@ -453,6 +453,21 @@ export struct MyPage {
 
       Scroll() {
         Column() {
+          // ── OPDS 书库入口（B1，只连用户自填目录，不内置公共书库） ──
+          Column() {
+            AppListItem({
+              title: 'OPDS 书库',
+              subtitle: '连接自己的 Calibre / OPDS 目录',
+              iconText: '\u2630',
+              showDivider: false,
+              colors: this.colors,
+              onItemClick: (): void => {
+                this.go('pages/OpdsPage');
+              }
+            })
+          }
+          .width('100%')
+
           // ── Web 服务卡片（对齐上游 WebServiceSettingBlock） ──
           Column() {
             AppListItem({

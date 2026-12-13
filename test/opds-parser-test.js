@@ -1,0 +1,22 @@
+/** B1 OPDS 解析静态验证（ArkTS 解析器逻辑对齐检查） */
+'use strict';
+const fs=require('fs'),path=require('path');
+const R=path.join(__dirname,'..');
+const rd=p=>fs.readFileSync(path.join(R,p),'utf8');
+const parser=rd('entry/src/main/ets/net/OpdsParser.ets');
+const page=rd('entry/src/main/ets/pages/OpdsPage.ets');
+const routes=JSON.parse(rd('entry/src/main/resources/base/profile/main_pages.json'));
+let p=0,f=0;
+const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
+console.log('\n== B1 OPDS ==');
+ok('用 HtmlParser.parseXml', parser.includes('HtmlParser.parseXml'));
+ok('解析 feed>entry', parser.includes("select('feed > entry')"));
+ok('封面/acquisition/详情 link', parser.includes("indexOf('cover')") && parser.includes("indexOf('acquisition')"));
+ok('next 分页', parser.includes("indexOf('next')"));
+ok('PUBLIC 入口页存在', page.includes('struct OpdsPage'));
+ok('只连 http/https', page.includes("clean.startsWith('http://')") && page.includes("clean.startsWith('https://')"));
+ok('加入书架 origin=opds', page.includes("OPDS_ORIGIN") && page.includes("book.origin = OPDS_ORIGIN"));
+ok('路由注册', routes.src.includes('pages/OpdsPage'));
+ok('我的页入口', fs.readFileSync(path.join(R,'entry/src/main/ets/pages/MyPage.ets'),'utf8').includes('pages/OpdsPage'));
+console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
+process.exit(f>0?1:0);
