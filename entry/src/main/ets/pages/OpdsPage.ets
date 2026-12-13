@@ -9,6 +9,7 @@
  * 取决于格式支持（本项目 EPUB 部分支持、PDF 图片型支持），不是所有条目都能读。
  */
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -81,6 +82,18 @@ struct OpdsPage {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** 站外链接（如反馈群）用浏览器打开，不当 catalog 加载 */
+  private openExternal(item: OpdsEntry): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    ctx.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: item.detailUrl
+    }).catch((e: Error): void => {
+      ToastHelper.short(`打开链接失败：${e.message}`);
+    });
   }
 
   /** 把一条 OPDS 条目加入书架 */
@@ -168,15 +181,36 @@ struct OpdsPage {
           }
           ForEach(this.feed.entries, (item: OpdsEntry) => {
             Row({ space: 12 }) {
+              if (item.coverUrl.length > 0) {
+                Image(item.coverUrl)
+                  .width(40)
+                  .height(56)
+                  .borderRadius(HMOS_RADIUS_CARD)
+                  .objectFit(ImageFit.Cover)
+                  .alt($r('app.media.app_icon'))
+              } else {
+                Stack() {
+                  Text(item.title.length > 0 ? item.title.substring(0, 1) : '书')
+                    .fontSize(HMOS_FONT_BODY_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                }
+                .width(40).height(56)
+                .borderRadius(HMOS_RADIUS_CARD)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+              }
               Column({ space: 4 }) {
                 Text(item.title).fontSize(HMOS_FONT_BODY_M).fontColor(this.colors.onSurface);
-                Text(item.isCatalog ? '目录'
+                Text(item.isExternal ? '站外链接' : item.isCatalog ? '目录'
                   : (item.author.length > 0 ? item.author : '佚名'))
                   .fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.onSurfaceVariant);
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start);
-              if (item.isCatalog) {
+              if (item.isExternal) {
+                Button('打开')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .onClick((): void => { this.openExternal(item); });
+              } else if (item.isCatalog) {
                 Button('进入')
                   .fontSize(HMOS_FONT_CAPTION_M)
                   .onClick((): void => { void this.load(item.detailUrl); });

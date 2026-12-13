@@ -26,6 +26,8 @@ export class OpdsEntry {
   id: string = '';
   /** true = 目录/分类导航入口（无 acquisition），false = 可加入书架的书 */
   isCatalog: boolean = false;
+  /** true = 站外链接（如反馈群），点开用浏览器而非当 catalog 加载 */
+  isExternal: boolean = false;
 }
 
 /** 一页 OPDS 目录 */
@@ -57,33 +59,68 @@ export function parseOpdsFeed(xml: string, baseUrl: string): OpdsFeed {
     const idNode: HtmlNode | null = e.selectFirst('id');
     item.id = idNode !== null ? StringUtils.trim(idNode.text()) : '';
 
-    // link 节点：封面 / 详情 / 下载
+    // link 节点：按 foliate-js 口径先收集标志，再判定条目类型。
+    // 关键：不能只看单个 link —— OPDS 真实 feed 里导航条目的 type 带
+    // `kind=acquisition`（修饰目标 feed），书的封面 rel 是 `.../image` 不是 cover。
     const links: HtmlElements = e.select('link');
+    let hasAcq: boolean = false;
+    let hasNav: boolean = false;
+    let hasImage: boolean = false;
+    let firstCatalogHref: string = '';
+    let firstOtherHref: string = '';
     for (let j = 0; j < links.size(); j++) {
       const l: HtmlNode | null = links.get(j);
       if (l === null) continue;
       const rel: string = l.attr('rel');
       const href: string = l.absUrl('href');
       const type: string = l.attr('type');
-      const isNav: boolean = rel.indexOf('subsection') >= 0
-        || type.indexOf('opds-catalog') >= 0 || type.indexOf('opds+xml') >= 0;
-      if (rel.indexOf('cover') >= 0 && item.coverUrl.length === 0) {
+      // 封面：OPDS 标准是 .../image 与 .../image/thumbnail，不是 cover
+      if (rel.indexOf('/image') >= 0 && item.coverUrl.length === 0) {
         item.coverUrl = href;
-      } else if (rel.indexOf('acquisition') >= 0 && item.downloadUrl.length === 0) {
-        item.downloadUrl = href;
-        item.format = type;
-        item.isCatalog = false;
-      } else if (isNav && item.detailUrl.length === 0) {
-        // 目录导航：进入子目录，不是书
-        item.detailUrl = href;
-        item.isCatalog = true;
-      } else if ((rel.length === 0 || rel.indexOf('alternate') >= 0) && item.detailUrl.length === 0) {
+        hasImage = true;
+      }
+      //  acquisition（含 .../acquisition/buy|borrow|sample、preview）
+      if (rel.indexOf('acquisition') >= 0 || rel === 'preview') {
+        hasAcq = true;
+        if (item.downloadUrl.length === 0) {
+          item.downloadUrl = href;
+          item.format = type;
+        }
+      }
+      // 目录导航：type 含 opds-catalog/opds+xml，或 rel=subsection
+      if (type.indexOf('opds-catalog') >= 0 || type.indexOf('opds+xml') >= 0
+        || rel.indexOf('subsection') >= 0) {
+        hasNav = true;
+        if (firstCatalogHref.length === 0) firstCatalogHref = href;
+      }
+      if (firstOtherHref.length === 0 && (rel.length === 0 || rel.indexOf('alternate') >= 0)) {
+        firstOtherHref = href;
+      }
+      // 站外链接（text/html），记下来给「反馈群组」这类条目用
+      if (type.indexOf('text/html') >= 0 && href.length > 0) {
+        item.isExternal = true;
         item.detailUrl = href;
       }
     }
-    // 没有 detail 但有 id（不少 OPDS 把详情放 id）时用 id 兜底
-    if (item.detailUrl.length === 0 && item.id.length > 0) {
-      item.detailUrl = item.id;
+
+    if (hasAcq) {
+      // 有 acquisition = 书（不管有没有 opds-catalog 类型的详情页 link）
+      item.isCatalog = false;
+    } else if (firstCatalogHref.length > 0 || hasNav) {
+      // 指向子 catalog = 目录
+      item.isCatalog = true;
+      item.isExternal = false;
+      item.detailUrl = firstCatalogHref;
+    } else if (hasImage || item.coverUrl.length > 0) {
+      // 有封面无下载格式（Calibre 删了文件但保留元数据）= 书，只显示元数据
+      item.isCatalog = false;
+    } else {
+      // 剩下既无 acquisition、无子 catalog、无封面 —— 当目录兜底，避免误加书
+      item.isCatalog = true;
+    }
+    if (item.detailUrl.length === 0) {
+      // 书详情页/alternate → 用它；否则 id 兜底（urn: 之类，只作唯一键）
+      item.detailUrl = firstOtherHref.length > 0 ? firstOtherHref : item.id;
     }
     if (item.title.length > 0 || item.detailUrl.length > 0) {
       feed.entries.push(item);
