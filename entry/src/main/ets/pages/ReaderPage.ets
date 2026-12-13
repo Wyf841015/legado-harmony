@@ -4361,22 +4361,22 @@ export struct ReaderPage {
   private tocItemColor(active: boolean): number {
     if (active) {
       // 高亮底色用带 alpha 的颜色，不用 Row.opacity —— 后者会把整行文字一起淡化
-      return this.vm.isDarkTheme() ? 0x3338BDF8 : 0x1A3370FF;
+      return this.isDarkTheme() ? 0x3338BDF8 : 0x1A3370FF;
     }
     return this.sheetRootColor();
   }
 
   /** 目录浮层专用配色：阅读主题的暗橙 accent 在深色底上看不清，这里统一用高对比冷色 */
   private tocFg(): number {
-    return this.vm.isDarkTheme() ? 0xFFECEFF4 : 0xFF1F2329;
+    return this.isDarkTheme() ? 0xFFECEFF4 : 0xFF1F2329;
   }
 
   private tocSecondary(): number {
-    return this.vm.isDarkTheme() ? 0xFFB0B7C3 : 0xFF5F6672;
+    return this.isDarkTheme() ? 0xFFB0B7C3 : 0xFF5F6672;
   }
 
   private tocAccent(): number {
-    return this.vm.isDarkTheme() ? 0xFF6CB6FF : 0xFF1A73E8;
+    return this.isDarkTheme() ? 0xFF6CB6FF : 0xFF1A73E8;
   }
 
   /**

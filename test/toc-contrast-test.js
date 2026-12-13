@@ -18,5 +18,7 @@ ok('目录浮层无残留暗橙 accent', !b.includes('this.vm.accentColor()'));
 ok('目录浮层无残留 secondaryColor', !b.includes('this.vm.secondaryColor()'));
 ok('目录项文字用 tocFg', b.includes('this.tocFg()'));
 ok('页签用 tocAccent', b.includes('this.tocAccent()'));
+ok('深浅判断用 this.isDarkTheme()（FOLLOW_APP 正确）', (s.match(/this\.isDarkTheme\(\) \? 0x/g)||[]).length >= 4);
+ok('目录配色块不用 vm.isDarkTheme()', (()=>{const a=s.indexOf('private tocItemColor'),b=s.indexOf('正文图片块',a);return !s.slice(a,b).includes('vm.isDarkTheme()');})());
 console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
 process.exit(f>0?1:0);
