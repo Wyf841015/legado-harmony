@@ -189,6 +189,8 @@ export class EpubChapter {
   level: number = 0;
   /** 正文图片抽取后的绝对路径（按文档出现顺序）。imageDir 未配置或没图时为空数组 */
   imagePaths: string[] = [];
+  /** 脚注/尾注文字（按出现顺序），正文引用处用 [n] 标注；无脚注时为空数组 */
+  notes: string[] = [];
 }
 
 /** 解析结果。章节列表与元数据都可直接交给 Repository 入库。 */
@@ -924,7 +926,9 @@ export class EpubParser {
       chapter.archivePath = item.archivePath;
       chapter.fragmentId = hit === null ? '' : hit.fragmentId;
       chapter.level = hit === null ? 0 : hit.level;
-      chapter.text = EpubParser.stripLeadingTitle(EpubParser.plainText(body), title);
+      const notes: string[] = [];
+      chapter.text = EpubParser.stripLeadingTitle(EpubParser.plainText(body, notes), title);
+      chapter.notes = notes;
       if (EPUB_MAX_CHAPTER_CHARS > 0 && chapter.text.length > EPUB_MAX_CHAPTER_CHARS) {
         chapter.text = chapter.text.substring(0, EPUB_MAX_CHAPTER_CHARS);
         EpubParser.warn(result.warnings, '章节「' + title + '」超过 ' + EPUB_MAX_CHAPTER_CHARS + ' 字，已截断');
@@ -1002,13 +1006,49 @@ export class EpubParser {
    * 不做的事：`<pre>` 的原样排版保留不了（空白会被折），表格不补制表结构 ——
    * 阅读器要的是可重排的纯文本，不是保真还原。
    */
-  static plainText(body: HtmlNode): string {
+  static plainText(body: HtmlNode, notes?: string[]): string {
     const parts: string[] = [];
-    EpubParser.collectPlainText(body, parts, 0);
+    EpubParser.collectPlainText(body, parts, 0, notes);
     return EpubParser.normalizeText(parts.join(''));
   }
 
-  private static collectPlainText(node: HtmlNode, out: string[], depth: number): void {
+  /**
+   * 脚注识别：EPUB3 `epub:type="footnote/note"` 或常见 class 含 footnote/note。
+   * 命中元素的内容移到 notes（正文引用处留 [n]），不让注文打断正文阅读。
+   */
+  private static isFootnote(node: HtmlNode): boolean {
+    const t: string = EpubParser.attrAny(node, 'type').toLowerCase();
+    if (t === 'footnote' || t === 'note' || t === 'endnote') {
+      return true;
+    }
+    const cls: string = EpubParser.attrAny(node, 'class').toLowerCase();
+    return cls.indexOf('footnote') >= 0 || cls.indexOf('note') >= 0;
+  }
+
+  /** 取属性（含命名空间前缀，如 epub:type / xlink:href）的本地名匹配值 */
+  private static attrAny(node: HtmlNode, local: string): string {
+    const direct: string = node.attrValue(local);
+    if (direct.length > 0) {
+      return direct;
+    }
+    const attrs: Map<string, string> = node.attributes();
+    for (const entry of attrs) {
+      const key: string = entry[0];
+      if (key === local || key.endsWith(':' + local)) {
+        return entry[1];
+      }
+    }
+    return '';
+  }
+
+  /** 把脚注子树的纯文字抽出来（不套 [n] 标记，供章末列表用） */
+  private static noteText(node: HtmlNode): string {
+    const parts: string[] = [];
+    EpubParser.collectPlainText(node, parts, 0, undefined);
+    return EpubParser.normalizeText(parts.join(''));
+  }
+
+  private static collectPlainText(node: HtmlNode, out: string[], depth: number, notes?: string[]): void {
     if (depth > EPUB_MAX_NODE_DEPTH) {
       return;
     }
@@ -1029,11 +1069,20 @@ export class EpubParser {
         out.push('\n');
         continue;
       }
+      // 脚注：移到章末列表，正文引用处留 [n]
+      if (notes !== undefined && EpubParser.isFootnote(child)) {
+        const text: string = EpubParser.noteText(child);
+        if (text.length > 0) {
+          notes.push(text);
+          out.push('[' + notes.length + ']');
+        }
+        continue;
+      }
       const block: boolean = TEXT_BLOCK_TAGS.has(name);
       if (block) {
         out.push('\n');
       }
-      EpubParser.collectPlainText(child, out, depth + 1);
+      EpubParser.collectPlainText(child, out, depth + 1, notes);
       if (block) {
         out.push('\n');
       }

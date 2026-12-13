@@ -445,6 +445,14 @@ export class LocalBookLoader {
         `章节序号越界：${chapter.index} / 共 ${parsed.chapters.length} 章`
       );
     }
+    // 脚注：正文里引用处已标 [n]，把注文集中附在章末，不打断正文阅读
+    if (target.notes.length > 0) {
+      const tail: string[] = [];
+      for (let i = 0; i < target.notes.length; i++) {
+        tail.push('[' + (i + 1) + '] ' + target.notes[i]);
+      }
+      return target.text + '\n\n── 注释 ──\n' + tail.join('\n');
+    }
     return target.text;
   }
 
