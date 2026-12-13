@@ -503,6 +503,10 @@ export default class EntryAbility extends UIAbility {
       // 同步触发消费；标记还是上一次的 false 会走普通深链分支（落书籍详情）。
       AppStorage.setOrCreate<boolean>('widgetContinueRead', target === 'continue_read');
       AppStorage.setOrCreate<string>('pendingOpenBookUrl', bookUrl);
+      // 时间戳令牌：卡片只显示一本书，重复点同一本时 pendingOpenBookUrl 值不变，
+      // @StorageLink 的 @Watch 不会触发 → 第二次点击没反应。时间戳每次必变，
+      // 用它作独立信号强制书架页消费（TocPage 的 playerPendingTs 同款模式）。
+      AppStorage.setOrCreate<number>('widgetNavTs', Date.now());
       hilog.info(DOMAIN, TAG, '待打开书籍: %{public}s，卡片续读=%{public}s',
         bookUrl, target === 'continue_read' ? 'true' : 'false');
     }

@@ -164,6 +164,13 @@ export struct BookshelfPage {
   @StorageLink('pendingOpenBookUrl') @Watch('onPendingBookUrlChanged')
   private pendingBookUrl: string = '';
   /**
+   * 卡片点击导航令牌（EntryAbility 每次点击写 Date.now()）。
+   * 卡片只显示一本书，重复点同一本时 pendingOpenBookUrl 值不变、@Watch 不触发；
+   * 时间戳令牌每次必变，用它兜住「第二次点击没反应」。
+   */
+  @StorageLink('widgetNavTs') @Watch('onWidgetNavTsChanged')
+  private widgetNavTs: number = 0;
+  /**
    * 待处理的导入深链（EntryAbility 从 want.uri 写入，形如 legado://import/xxx?src=...）。
    *
    * 与 pendingBookUrl 同一套消费方式：冷启动在 aboutToAppear 显式取一次，
@@ -281,6 +288,11 @@ export struct BookshelfPage {
 
   /** pendingOpenBookUrl 变化（应用前台收到新 want）时消费 */
   onPendingBookUrlChanged(): void {
+    this.consumePendingBookUrl();
+  }
+
+  /** 卡片点击令牌变化（即使点的是同一本书也必触发） */
+  onWidgetNavTsChanged(): void {
     this.consumePendingBookUrl();
   }
 
