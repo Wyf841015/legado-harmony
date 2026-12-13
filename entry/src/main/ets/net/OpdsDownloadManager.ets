@@ -15,6 +15,7 @@ import { FileUtils } from '../utils/FileUtils';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL } from '../core/Book';
+import { resolveExt } from './OpdsParser';
 
 export const OPDS_TASKS_KEY: string = 'opdsDownloadTasks';
 const LOCAL_BOOK_DIR_NAME: string = 'books';
@@ -38,8 +39,10 @@ export class OpdsTask {
   author: string = '';
   summary: string = '';
   sourceName: string = '';
-  /** acquisition link 的 MIME（决定下载文件扩展名：epub/zip→cbz/pdf） */
+  /** acquisition link 的 MIME */
   format: string = '';
+  /** 已确定的本地扩展名（由解析层 resolveExt 算出，避免 MIME 误判） */
+  ext: string = '';
   state: string = OPDS_TASK_WAITING;
   phase: string = '';
   percent: number = 0;
@@ -70,6 +73,7 @@ export class OpdsTask {
     t.summary = this.summary;
     t.sourceName = this.sourceName;
     t.format = this.format;
+    t.ext = this.ext;
     t.state = this.state;
     t.phase = this.phase;
     t.percent = this.percent;
@@ -303,22 +307,11 @@ export class OpdsDownloadManager {
     }
   }
 
-  /** 按 URL 后缀或 MIME 推断本地扩展名（默认 epub） */
+  /** 本地扩展名：优先用解析层算好的 ext，否则兜底 resolveExt（已修复 epub+zip 误判） */
   private suffixOf(task: OpdsTask): string {
-    const url: string = task.url.split('?')[0].split('#')[0];
-    const dot: number = url.lastIndexOf('.');
-    if (dot >= 0 && dot < url.length - 1) {
-      const ext: string = url.slice(dot + 1).toLowerCase();
-      // 只认项目支持的格式，未知后缀一律回退到 MIME 判断
-      if (['epub', 'cbz', 'zip', 'pdf', 'txt', 'mobi', 'fb2', 'md', 'umd'].indexOf(ext) >= 0) {
-        return ext === 'zip' ? 'cbz' : ext;
-      }
-    }
-    const mime: string = task.format.toLowerCase();
-    if (mime.indexOf('pdf') >= 0) return 'pdf';
-    if (mime.indexOf('comic') >= 0 || mime.indexOf('zip') >= 0) return 'cbz';
-    if (mime.indexOf('text') >= 0) return 'txt';
-    return 'epub';
+    if (task.ext.length > 0) return task.ext;
+    const ext: string = resolveExt(task.url, task.format);
+    return ext.length > 0 ? ext : 'epub';
   }
 
   /** 带 3 分钟等待的重试下载；被取消/失败返回 null（状态已写好） */

@@ -23,7 +23,7 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import { HttpClient } from '../net/HttpClient';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { FileUtils } from '../utils/FileUtils';
-import { parseOpdsFeed, OpdsEntry, OpdsFeed } from '../net/OpdsParser';
+import { parseOpdsFeed, OpdsEntry, OpdsFeed, OpdsDownloadLink } from '../net/OpdsParser';
 import { OpdsSource, OpdsSourceStore } from '../net/OpdsSourceStore';
 import { OpdsDownloadManager, OpdsTask } from '../net/OpdsDownloadManager';
 import { DbProvider } from '../data/db/DbProvider';
@@ -66,6 +66,8 @@ struct OpdsPage {
   /** 二次确认删除：再次点同一源的删除按钮才真删 */
   @State private pendingDeleteUrl: string = '';
   /** 下载进度提示 */
+  /** 多格式时展开选择条的条目（null=没在选） */
+  @State private pendingFormatItem: OpdsEntry | null = null;
   @State private downloading: boolean = false;
   @State private downloadTitle: string = '';
   @State private downloadPhase: string = '';
@@ -174,26 +176,39 @@ struct OpdsPage {
     });
   }
 
-  /** 投递后台下载任务（页面退出后继续跑，可在「下载任务」页查看/控制） */
+  /** 加入书架入口：多格式先展开选择，单格式直接下 */
   private addToShelf(item: OpdsEntry): void {
-    if (item.downloadUrl.length === 0) {
-      ToastHelper.short('该条目没有可下载的文件链接，无法加入书架');
-      return;
-    }
     const id: string = item.id.length > 0 ? item.id : item.detailUrl;
     if (this.added.has(id)) {
       ToastHelper.short('这条已在本次会话加入过');
       return;
     }
-    const task: OpdsTask = new OpdsTask(id, item.title, item.downloadUrl);
+    if (item.downloads.length === 0) {
+      ToastHelper.short('该条目没有本地支持的下载格式（EPUB/PDF/漫画/TXT 等）');
+      return;
+    }
+    if (item.downloads.length === 1) {
+      this.enqueueDownload(item, item.downloads[0]);
+      return;
+    }
+    // 多格式：展开 inline 选择条
+    this.pendingFormatItem = item;
+  }
+
+  /** 选定某个格式，投递后台任务 */
+  private enqueueDownload(item: OpdsEntry, link: OpdsDownloadLink): void {
+    const id: string = item.id.length > 0 ? item.id : item.detailUrl;
+    const task: OpdsTask = new OpdsTask(id, item.title, link.url);
     task.coverUrl = item.coverUrl;
     task.author = item.author;
     task.summary = item.summary;
     task.sourceName = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
-    task.format = item.format;
+    task.format = link.mime;
+    task.ext = link.ext;
     OpdsDownloadManager.shared().enqueue(task);
     this.added.add(id);
-    ToastHelper.short(`已加入下载队列：《${item.title}》`);
+    this.pendingFormatItem = null;
+    ToastHelper.short(`已加入下载队列：《${item.title}》(${link.label})`);
   }
 
   /** 打开下载任务页 */
@@ -375,6 +390,20 @@ struct OpdsPage {
                   Text(item.isExternal ? '站外链接' : item.isCatalog ? '目录'
                     : (item.author.length > 0 ? item.author : '佚名'))
                     .fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.onSurfaceVariant);
+                  // 多格式展开：让用户选 EPUB / PDF / 漫画 等
+                  if (this.pendingFormatItem !== null
+                    && (this.pendingFormatItem.id === item.id || this.pendingFormatItem.detailUrl === item.detailUrl)
+                    && item.downloads.length > 1) {
+                    Row({ space: 6 }) {
+                      ForEach(item.downloads, (link: OpdsDownloadLink) => {
+                        Button(link.label)
+                          .fontSize(HMOS_FONT_CAPTION_M)
+                          .padding({ left: 8, right: 8 })
+                          .onClick((): void => { this.enqueueDownload(item, link); });
+                      }, (link: OpdsDownloadLink): string => link.ext + link.url);
+                    }
+                    .width('100%')
+                  }
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start);
