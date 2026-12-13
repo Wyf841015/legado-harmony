@@ -15,9 +15,9 @@ ok('封面/acquisition/详情 link', parser.includes("indexOf('/image')") && par
 ok('next 分页', parser.includes("indexOf('next')"));
 ok('PUBLIC 入口页存在', page.includes('struct OpdsPage'));
 ok('只连 http/https', page.includes("clean.startsWith('http://')") && page.includes("clean.startsWith('https://')"));
-ok('按本地书入库 origin=loc_book', page.includes('book.origin = BOOK_LOCAL_TAG') && page.includes('BOOK_TYPE_LOCAL'));
-ok('下载 epub 写沙箱', page.includes('HttpClient.get(url)') && page.includes('fs.writeSync(file.fd, got.bytes)'));
-ok('本地解析链 loadToc', page.includes('LocalBookLoader.loadToc(target)'));
+ok('按本地书入库 origin=loc_book', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('book.origin = BOOK_LOCAL_TAG') && fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('BOOK_TYPE_LOCAL'));
+ok('下载 epub 写沙箱', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('HttpClient.get(task.url)') && fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('fs.writeSync(file.fd, bytes)'));
+ok('本地解析链 loadToc', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('LocalBookLoader.loadToc(target)'));
 ok('目录/书区分 isCatalog', parser.includes('isCatalog: boolean'));
 ok('subsection/opds-catalog 识别', parser.includes("indexOf('subsection')") && parser.includes("indexOf('opds-catalog')"));
 ok('目录显示进入', page.includes("Button('进入')"));
@@ -33,11 +33,11 @@ ok('圆形图标按钮', page.includes("name: 'back'") && page.includes("name: '
 ok('右箭头提示', page.includes("name: 'chevron'"));
 ok('删除二次确认', page.includes('pendingDeleteUrl'));
 ok('列表顶部对齐', page.includes('.align(Alignment.Top)'));
-ok('3 分钟重试等待', page.includes('Date.now() + 180000') && page.includes('downloadWithWait'));
-ok('重试进度提示', page.includes('源站正在生成 epub，已等待'));
+ok('3 分钟重试等待', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('WAIT_LIMIT_MS: number = 180000') && fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('downloadWithWait'));
+ok('重试进度提示', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('源站正在生成 epub，已等待'));
 ok('添加源表单', page.includes('newSourceUrl') && page.includes("Button('保存源')"));
-ok('下载进度卡片', page.includes('this.downloading') && page.includes('ProgressType.Linear'));
-ok('阶段百分比', page.includes('downloadPercent') && page.includes('正在解析目录'));
+ok('任务页进度条', rd('entry/src/main/ets/pages/OpdsDownloadPage.ets').includes('ProgressType.Linear'));
+ok('阶段百分比', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes("task.phase = '正在解析目录'") && fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsDownloadManager.ets'),'utf8').includes('task.percent = 75'));
 ok('列表显示封面', page.includes('Image(item.coverUrl)'));
 ok('路由注册', routes.src.includes('pages/OpdsPage'));
 ok('我的页入口', fs.readFileSync(path.join(R,'entry/src/main/ets/pages/MyPage.ets'),'utf8').includes('pages/OpdsPage'));

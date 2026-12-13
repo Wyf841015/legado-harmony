@@ -75,6 +75,7 @@
     "pages/AddBookUrlPage",
     "pages/CrashReportPage",
     "pages/TagManagePage",
-    "pages/OpdsPage"
+    "pages/OpdsPage",
+    "pages/OpdsDownloadPage"
   ]
 }

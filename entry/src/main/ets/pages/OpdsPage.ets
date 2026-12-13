@@ -25,6 +25,7 @@ import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { FileUtils } from '../utils/FileUtils';
 import { parseOpdsFeed, OpdsEntry, OpdsFeed } from '../net/OpdsParser';
 import { OpdsSource, OpdsSourceStore } from '../net/OpdsSourceStore';
+import { OpdsDownloadManager, OpdsTask } from '../net/OpdsDownloadManager';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL } from '../core/Book';
@@ -74,6 +75,7 @@ struct OpdsPage {
 
   aboutToAppear(): void {
     const ctx = getContext(this) as common.UIAbilityContext;
+    OpdsDownloadManager.shared().attach(ctx);
     void OpdsSourceStore.load(ctx).then((list: OpdsSource[]): void => {
       this.sources = list;
     });
@@ -172,128 +174,32 @@ struct OpdsPage {
     });
   }
 
-  /** 延迟等待（源站异步生成 epub 时重试用） */
-  private delay(ms: number): Promise<void> {
-    return new Promise<void>((resolve: () => void): void => {
-      setTimeout((): void => { resolve(); }, ms);
-    });
-  }
-
-  /**
-   * 下载 epub，源站返回 500（异步生成中）时重试，最长等 3 分钟。
-   * 只对「服务端错误/空响应」重试；404/403 是永久失败，不浪费用户时间。
-   */
-  private async downloadWithWait(url: string): Promise<DownloadResult> {
-    const deadline: number = Date.now() + 180000; // 3 分钟
-    let attempt: number = 0;
-    let resp = await HttpClient.get(url);
-    while (Date.now() < deadline) {
-      const empty: boolean = resp.bytes === undefined || resp.bytes.length === 0;
-      // 服务端 5xx / 空响应 = 可能正在生成，值得等；其它状态直接失败
-      const retryable: boolean = !resp.ok && (resp.code >= 500 && resp.code < 600);
-      if (!retryable && !empty) {
-        return new DownloadResult(resp.ok, resp.bytes ?? new Uint8Array(0), resp.error);
-      }
-      if (!retryable && empty && resp.ok) {
-        return new DownloadResult(false, new Uint8Array(0), '空响应');
-      }
-      attempt++;
-      const waited: number = Math.round((Date.now() - (deadline - 180000)) / 1000);
-      this.downloadPhase = `源站正在生成 epub，已等待 ${waited}s（第 ${attempt} 次重试）`;
-      // 等待期进度从 10% 缓慢爬到 50%，不超 50%（后面还有解析/入库）
-      this.downloadPercent = Math.min(50, 10 + Math.round((Date.now() - (deadline - 180000)) / 3600));
-      const gap: number = Math.min(10000, 2000 + attempt * 1000); // 3s→10s 递增
-      await this.delay(gap);
-      resp = await HttpClient.get(url);
-      if (!this.downloading) {
-        return new DownloadResult(false, new Uint8Array(0), '已取消');
-      }
-    }
-    return new DownloadResult(false, new Uint8Array(0),
-      `等待 3 分钟后源站仍未生成 epub（HTTP ${resp.code}）`);
-  }
-
-  /** 把一条 OPDS 条目加入书架 */
-  private async addToShelf(item: OpdsEntry): Promise<void> {
+  /** 投递后台下载任务（页面退出后继续跑，可在「下载任务」页查看/控制） */
+  private addToShelf(item: OpdsEntry): void {
     if (item.downloadUrl.length === 0) {
       ToastHelper.short('该条目没有可下载的文件链接，无法加入书架');
       return;
     }
-    const key: string = item.id.length > 0 ? item.id : item.detailUrl;
-    if (this.added.has(key)) {
+    const id: string = item.id.length > 0 ? item.id : item.detailUrl;
+    if (this.added.has(id)) {
       ToastHelper.short('这条已在本次会话加入过');
       return;
     }
-    this.busy = true;
-    this.downloading = true;
-    this.downloadTitle = item.title;
-    this.downloadPhase = '准备下载';
-    this.downloadPercent = 5;
-    try {
-      // 1. 下载 epub（源站异步生成，500 时重试等待最长 3 分钟）
-      this.downloadPhase = '正在下载';
-      this.downloadPercent = 10;
-      const got = await this.downloadWithWait(item.downloadUrl);
-      if (!got.ok || got.bytes.length === 0) {
-        ToastHelper.short(`下载失败：${got.reason.length > 0 ? got.reason : '空响应'}`);
-        return;
-      }
-      this.downloadPhase = '正在写入';
-      this.downloadPercent = 55;
-      // 2. 写进沙箱 books/（与本地导入同一目录）
-      const dirPath: string = `${FileUtils.filesDir()}/${LOCAL_BOOK_DIR_NAME}`;
-      if (!fs.accessSync(dirPath)) {
-        fs.mkdirSync(dirPath);
-      }
-      const safeName: string = `${Date.now()}_${item.title.replace(/[\\:*?"<>|]/g, '_')}.epub`;
-      const target: string = `${dirPath}/${safeName}`;
-      const file = fs.openSync(target, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
-      try {
-        fs.writeSync(file.fd, got.bytes);
-      } finally {
-        fs.closeSync(file);
-      }
+    const task: OpdsTask = new OpdsTask(id, item.title, item.downloadUrl);
+    task.coverUrl = item.coverUrl;
+    task.author = item.author;
+    task.summary = item.summary;
+    task.sourceName = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
+    OpdsDownloadManager.shared().enqueue(task);
+    this.added.add(id);
+    ToastHelper.short(`已加入下载队列：《${item.title}》`);
+  }
 
-      this.downloadPhase = '正在解析目录';
-      this.downloadPercent = 70;
-      // 3. 用本地书解析链取真实目录（章节、封面）
-      const toc: LocalBookTocResult = await LocalBookLoader.loadToc(target);
-      if (toc.chapters.length === 0) {
-        ToastHelper.short(toc.error.length > 0 ? toc.error : '没有解析到章节');
-        return;
-      }
-
-      this.downloadPhase = '正在加入书架';
-      this.downloadPercent = 90;
-      // 4. 按本地书入库：origin=loc_book + type 带 BOOK_TYPE_LOCAL 位
-      const store = await DbProvider.awaitStore();
-      const repo: BookRepository = new BookRepository(store);
-      const book: Book = new Book();
-      book.bookUrl = target;
-      book.name = item.title;
-      book.author = item.author;
-      book.intro = item.summary;
-      book.origin = BOOK_LOCAL_TAG;
-      book.originName = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
-      book.coverUrl = toc.coverPath.length > 0 ? toc.coverPath : item.coverUrl;
-      book.type = (toc.imageBook ? 2 : BOOK_TYPE_TEXT) | BOOK_TYPE_LOCAL;
-      book.charset = toc.charset;
-      book.totalChapterNum = toc.chapters.length;
-      book.latestChapterTitle = toc.chapters[toc.chapters.length - 1].title;
-      book.latestChapterTime = Date.now();
-      book.canUpdate = false;
-      book.customTag = this.feed.title.length > 0 ? this.feed.title : 'OPDS';
-
-      await repo.addBook(book, toc.chapters);
-      this.added.add(key);
-      ToastHelper.short(`已加入书架：《${item.title}》，共 ${toc.chapters.length} 章`);
-    } catch (e) {
-      ToastHelper.short(`加入失败：${(e as Error).message}`);
-    } finally {
-      this.busy = false;
-      this.downloading = false;
-      this.downloadPercent = 0;
-    }
+  /** 打开下载任务页 */
+  private openDownloads(): void {
+    router.pushUrl({ url: 'pages/OpdsDownloadPage' }).catch((e: Error): void => {
+      ToastHelper.short(`打开失败：${e.message}`);
+    });
   }
 
   build() {
@@ -335,6 +241,15 @@ struct OpdsPage {
         .layoutWeight(1)
         .margin({ left: 8 })
 
+        Stack() {
+          HIcon({ name: 'download', iconSize: 20, color: this.colors.onSurfaceVariant })
+        }
+        .width(HMOS_TOUCH_TARGET_MIN)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .accessibilityDescription('下载任务')
+        .onClick((): void => { this.openDownloads(); })
+        .hoverEffect(HoverEffect.Highlight)
         if (this.currentUrl.length === 0) {
           Stack() {
             HIcon({ name: 'add', iconSize: 20, color: this.colors.onSurfaceVariant })
@@ -353,32 +268,6 @@ struct OpdsPage {
       .alignItems(VerticalAlign.Center)
       .backgroundColor(this.colors.surface)
       .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR));
-
-      // 下载进度卡片（下载/解析/入库期间显示，避免用户以为卡住）
-      if (this.downloading) {
-        Column({ space: 8 }) {
-          Row({ space: 10 }) {
-            Progress({ value: this.downloadPercent, total: 100, type: ProgressType.Linear })
-              .width(80).height(6)
-              .color(this.colors.primary);
-            Text(`正在下载《${this.downloadTitle}》`)
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.onSurface)
-              .layoutWeight(1)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-          }
-          Text(`${this.downloadPhase} · ${this.downloadPercent}%`)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%');
-        }
-        .width('100%')
-        .padding(12)
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 10, bottom: 10 });
-      }
 
       // 添加源内联表单
       if (this.showAddSource && this.currentUrl.length === 0) {
