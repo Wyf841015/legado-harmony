@@ -28,6 +28,10 @@ ok('页面打开站外链接', page.includes("Button('打开')") && page.include
 ok('源存储 Preferences', fs.readFileSync(path.join(R,'entry/src/main/ets/net/OpdsSourceStore.ets'),'utf8').includes('OpdsSourceStore'));
 ok('源列表 add/remove', page.includes('OpdsSourceStore.add') && page.includes('OpdsSourceStore.remove'));
 ok('点源进目录', page.includes('this.openSource(src)'));
+ok('发现页同款顶栏', page.includes('HMOS_TITLE_BAR_HEIGHT') && page.includes('GlassScene.APP_TOP_BAR'));
+ok('圆形图标按钮', page.includes("name: 'back'") && page.includes("name: 'add'"));
+ok('右箭头提示', page.includes("name: 'chevron'"));
+ok('删除二次确认', page.includes('pendingDeleteUrl'));
 ok('添加源表单', page.includes('newSourceUrl') && page.includes("Button('保存源')"));
 ok('下载进度卡片', page.includes('this.downloading') && page.includes('ProgressType.Linear'));
 ok('阶段百分比', page.includes('downloadPercent') && page.includes('正在解析目录'));

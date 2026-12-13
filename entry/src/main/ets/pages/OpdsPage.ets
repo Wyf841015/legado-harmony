@@ -14,10 +14,12 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import {
-  HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_RADIUS_CARD,
-  HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S
+  HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL,
+  HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M,
+  HMOS_TITLE_BAR_HEIGHT
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HttpClient } from '../net/HttpClient';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { FileUtils } from '../utils/FileUtils';
@@ -49,6 +51,8 @@ struct OpdsPage {
   @State private newSourceName: string = '';
   @State private newSourceUrl: string = '';
   @State private showAddSource: boolean = false;
+  /** 二次确认删除：再次点同一源的删除按钮才真删 */
+  @State private pendingDeleteUrl: string = '';
   /** 下载进度提示 */
   @State private downloading: boolean = false;
   @State private downloadTitle: string = '';
@@ -101,8 +105,14 @@ struct OpdsPage {
     ToastHelper.short(`已保存源「${name}」`);
   }
 
-  /** 删除一个源 */
+  /** 删除一个源（二次确认：第一次点只标记，第二次点才真删） */
   private async removeSource(src: OpdsSource): Promise<void> {
+    if (this.pendingDeleteUrl !== src.url) {
+      this.pendingDeleteUrl = src.url;
+      ToastHelper.short('再点一次「确认删除」以删除该源');
+      return;
+    }
+    this.pendingDeleteUrl = '';
     const ctx = getContext(this) as common.UIAbilityContext;
     this.sources = await OpdsSourceStore.remove(ctx, src.url);
     ToastHelper.short(`已删除源「${src.name}」`);
@@ -234,17 +244,15 @@ struct OpdsPage {
 
   build() {
     Column() {
-      // 顶栏
+      // 顶栏（对齐发现页 headerBar：圆形图标按钮 + 双行标题 + 玻璃态）
       Row() {
-        Row({ space: 8 }) {
-          HIcon({ name: 'arrow_back', iconSize: 22, color: this.colors.onSurface });
-          Text(this.currentUrl.length > 0 ? this.feed.title.length > 0 ? this.feed.title : 'OPDS 目录' : 'OPDS 书库')
-            .fontSize(HMOS_FONT_TITLE_S)
-            .fontColor(this.colors.onSurface)
-            .fontWeight(FontWeight.Medium)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        Stack() {
+          HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
         }
+        .width(HMOS_TOUCH_TARGET_MIN)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .accessibilityDescription('返回')
         .onClick((): void => {
           if (this.currentUrl.length > 0) {
             this.backToSources();
@@ -252,18 +260,45 @@ struct OpdsPage {
             router.back();
           }
         })
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1);
-        Blank();
-        if (this.currentUrl.length === 0) {
-          Button('+ 添加源')
+        .hoverEffect(HoverEffect.Highlight)
+
+        Column() {
+          Text(this.currentUrl.length > 0
+            ? (this.feed.title.length > 0 ? this.feed.title : 'OPDS 目录')
+            : 'OPDS 书库')
+            .fontSize(HMOS_FONT_TITLE_M)
+            .fontColor(this.colors.onSurface)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.currentUrl.length === 0 ? `已保存 ${this.sources.length} 个源`
+            : (this.feed.entries.length > 0 ? `${this.feed.entries.length} 个条目` : this.currentUrl))
             .fontSize(HMOS_FONT_CAPTION_M)
-            .onClick((): void => { this.showAddSource = !this.showAddSource; });
+            .fontColor(this.colors.onSurfaceVariant)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .margin({ left: 8 })
+
+        if (this.currentUrl.length === 0) {
+          Stack() {
+            HIcon({ name: 'add', iconSize: 20, color: this.colors.onSurfaceVariant })
+          }
+          .width(HMOS_TOUCH_TARGET_MIN)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .borderRadius(HMOS_RADIUS_FULL)
+          .accessibilityDescription('添加源')
+          .onClick((): void => { this.showAddSource = !this.showAddSource; })
+          .hoverEffect(HoverEffect.Highlight)
         }
       }
       .width('100%')
-      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-      .height(56);
+      .height(HMOS_TITLE_BAR_HEIGHT)
+      .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.colors.surface)
+      .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR));
 
       // 下载进度卡片（下载/解析/入库期间显示，避免用户以为卡住）
       if (this.downloading) {
@@ -317,21 +352,33 @@ struct OpdsPage {
           if (this.currentUrl.length === 0) {
             ForEach(this.sources, (src: OpdsSource) => {
               Row({ space: 12 }) {
-                Text(src.name)
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.colors.onSurface)
-                  .layoutWeight(1)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-                Text(src.url)
+                Stack() {
+                  HIcon({ name: 'rss', iconSize: 20, color: this.colors.primary })
+                }
+                .width(36).height(36)
+                .borderRadius(HMOS_RADIUS_FULL)
+                .backgroundColor(this.colors.surfaceContainerHigh)
+                Column({ space: 2 }) {
+                  Text(src.name)
+                    .fontSize(HMOS_FONT_BODY_M)
+                    .fontColor(this.colors.onSurface)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  Text(src.url)
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start);
+                Text(this.pendingDeleteUrl === src.url ? '确认删除' : '删除')
                   .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(2);
-                Button('删除')
-                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.pendingDeleteUrl === src.url ? this.colors.error : this.colors.onSurfaceVariant)
+                  .padding({ left: 10, right: 10 })
+                  .height(32)
                   .onClick((): void => { void this.removeSource(src); });
+                HIcon({ name: 'chevron', iconSize: 18, color: this.colors.onSurfaceVariant });
               }
               .width('100%')
               .height(HMOS_TOUCH_TARGET_MIN)
@@ -416,6 +463,8 @@ struct OpdsPage {
           }
         }
         .width('100%')
+        .justifyContent(FlexAlign.Start)
+        .alignItems(HorizontalAlign.Start)
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
       }
       .layoutWeight(1)
