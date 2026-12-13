@@ -467,6 +467,7 @@ struct OpdsPage {
         .alignItems(HorizontalAlign.Start)
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%')
     }
