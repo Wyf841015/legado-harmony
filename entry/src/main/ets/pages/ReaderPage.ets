@@ -203,8 +203,6 @@ const BODY_PADDING_BOTTOM: number = BODY_PADDING_V;
 const PAGE_HEIGHT_SAFETY: number = 0;
 /** 段落间距的额外行距补偿（vp）：段距由 VM 给出，这里只补一个最小值避免段落粘在一起 */
 const PARAGRAPH_MIN_GAP: number = 4;
-/** 搜索结果/目录里当前章的高亮底色不透明度 */
-const TOC_ACTIVE_OPACITY: number = 0.12;
 /** 目录窗口半径：只渲染当前章前后各 100 章（一期用普通 ForEach，见 vm.tocWindow 注释） */
 // 目录只渲染当前章附近的条目。原来取 100，在 200+ 章的书里等价于「全渲染」，
 // 而且窗口起点恒为 0 —— 打开目录永远从第 1 章开始，看不到正在读的那章。
