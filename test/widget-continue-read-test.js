@@ -49,8 +49,8 @@ ok('跳转 EntryAbility', card.includes("abilityName: 'EntryAbility'"));
 
 console.log('\n== 4. 数据源 ==');
 ok('卡片进程用统一快照工具', ability.includes('WidgetSnapshot.read(ctx)'));
-ok('应用侧用统一快照工具', reader.includes('WidgetSnapshot.write(ctx, data)'));
-ok('主动推送卡片', reader.includes('WidgetSnapshot.pushToForms('));
+ok('应用侧用统一快照工具', reader.includes('WidgetSnapshot.syncFromReader('));
+ok('主动推送卡片（公共入口内）', snapshotSrc.includes('WidgetSnapshot.pushToForms(ctx, data)') && reader.includes('WidgetSnapshot.syncFromReader('));
 ok('onAddForm 登记 formId', ability.includes('WidgetSnapshot.addFormId('));
 ok('onRemoveForm 注销 formId', ability.includes('WidgetSnapshot.removeFormId('));
 // 对齐官方 CardInfoRefresh：formIdList 走 Preferences + 每次清缓存读，系统 API 兜底
