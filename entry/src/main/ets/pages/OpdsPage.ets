@@ -22,6 +22,7 @@ import { HttpClient } from '../net/HttpClient';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { FileUtils } from '../utils/FileUtils';
 import { parseOpdsFeed, OpdsEntry, OpdsFeed } from '../net/OpdsParser';
+import { OpdsSource, OpdsSourceStore } from '../net/OpdsSourceStore';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL } from '../core/Book';
@@ -43,15 +44,68 @@ struct OpdsPage {
   @State private currentUrl: string = '';
   @State private feed: OpdsFeed = new OpdsFeed();
   @State private busy: boolean = false;
-  /** 已加入书架的 bookUrl，避免重复点 */
+  /** OPDS 源列表（Preferences 持久化） */
+  @State private sources: OpdsSource[] = [];
+  @State private newSourceName: string = '';
+  @State private newSourceUrl: string = '';
+  @State private showAddSource: boolean = false;
+  /** 下载进度提示 */
+  @State private downloading: boolean = false;
+  @State private downloadTitle: string = '';
+  @State private downloadPhase: string = '';
+  @State private downloadPercent: number = 0;
+  /** 已加入书架的条目 key，避免重复点 */
   private added: Set<string> = new Set<string>();
 
   aboutToAppear(): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    void OpdsSourceStore.load(ctx).then((list: OpdsSource[]): void => {
+      this.sources = list;
+    });
     const params: Record<string, Object> = router.getParams() as Record<string, Object>;
     if (params !== undefined && params !== null && typeof params['url'] === 'string') {
       this.urlInput = params['url'] as string;
       void this.load(this.urlInput);
     }
+  }
+
+  /** 点已保存的源：进入它的目录 */
+  private openSource(src: OpdsSource): void {
+    this.urlInput = src.url;
+    void this.load(src.url);
+  }
+
+  /** 返回源列表 */
+  private backToSources(): void {
+    this.currentUrl = '';
+    this.feed = new OpdsFeed();
+  }
+
+  /** 添加/保存一个源 */
+  private async addSource(): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const name: string = this.newSourceName.trim();
+    const url: string = this.newSourceUrl.trim();
+    if (name.length === 0 || url.length === 0) {
+      ToastHelper.short('请填源名称和地址');
+      return;
+    }
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      ToastHelper.short('地址需以 http:// 或 https:// 开头');
+      return;
+    }
+    this.sources = await OpdsSourceStore.add(ctx, name, url);
+    this.newSourceName = '';
+    this.newSourceUrl = '';
+    this.showAddSource = false;
+    ToastHelper.short(`已保存源「${name}」`);
+  }
+
+  /** 删除一个源 */
+  private async removeSource(src: OpdsSource): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    this.sources = await OpdsSourceStore.remove(ctx, src.url);
+    ToastHelper.short(`已删除源「${src.name}」`);
   }
 
   private async load(url: string): Promise<void> {
@@ -109,6 +163,10 @@ struct OpdsPage {
       return;
     }
     this.busy = true;
+    this.downloading = true;
+    this.downloadTitle = item.title;
+    this.downloadPhase = '准备下载';
+    this.downloadPercent = 5;
     try {
       // 1. 下载 epub 二进制（HttpClient 默认 ARRAY_BUFFER，resp.bytes 是原始字节）
       const resp = await HttpClient.get(item.downloadUrl);
@@ -116,6 +174,8 @@ struct OpdsPage {
         ToastHelper.short(`下载失败：${resp.error.length > 0 ? resp.error : `HTTP ${resp.code}`}`);
         return;
       }
+      this.downloadPhase = '正在写入';
+      this.downloadPercent = 55;
       // 2. 写进沙箱 books/（与本地导入同一目录）
       const dirPath: string = `${FileUtils.filesDir()}/${LOCAL_BOOK_DIR_NAME}`;
       if (!fs.accessSync(dirPath)) {
@@ -130,6 +190,8 @@ struct OpdsPage {
         fs.closeSync(file);
       }
 
+      this.downloadPhase = '正在解析目录';
+      this.downloadPercent = 70;
       // 3. 用本地书解析链取真实目录（章节、封面）
       const toc: LocalBookTocResult = await LocalBookLoader.loadToc(target);
       if (toc.chapters.length === 0) {
@@ -137,6 +199,8 @@ struct OpdsPage {
         return;
       }
 
+      this.downloadPhase = '正在加入书架';
+      this.downloadPercent = 90;
       // 4. 按本地书入库：origin=loc_book + type 带 BOOK_TYPE_LOCAL 位
       const store = await DbProvider.awaitStore();
       const repo: BookRepository = new BookRepository(store);
@@ -163,6 +227,8 @@ struct OpdsPage {
       ToastHelper.short(`加入失败：${(e as Error).message}`);
     } finally {
       this.busy = false;
+      this.downloading = false;
+      this.downloadPercent = 0;
     }
   }
 
@@ -172,100 +238,181 @@ struct OpdsPage {
       Row() {
         Row({ space: 8 }) {
           HIcon({ name: 'arrow_back', iconSize: 22, color: this.colors.onSurface });
-          Text('OPDS 书库')
+          Text(this.currentUrl.length > 0 ? this.feed.title.length > 0 ? this.feed.title : 'OPDS 目录' : 'OPDS 书库')
             .fontSize(HMOS_FONT_TITLE_S)
             .fontColor(this.colors.onSurface)
-            .fontWeight(FontWeight.Medium);
+            .fontWeight(FontWeight.Medium)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
         }
-        .onClick((): void => { router.back(); })
-        .height(HMOS_TOUCH_TARGET_MIN);
+        .onClick((): void => {
+          if (this.currentUrl.length > 0) {
+            this.backToSources();
+          } else {
+            router.back();
+          }
+        })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .layoutWeight(1);
         Blank();
+        if (this.currentUrl.length === 0) {
+          Button('+ 添加源')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .onClick((): void => { this.showAddSource = !this.showAddSource; });
+        }
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
       .height(56);
 
-      // 地址输入
-      Row({ space: 8 }) {
-        TextInput({ text: this.urlInput, placeholder: '输入 OPDS 地址（http/https）' })
-          .layoutWeight(1)
-          .onChange((v: string): void => { this.urlInput = v; })
-        Button(this.busy ? '…' : '打开')
-          .enabled(!this.busy)
-          .onClick((): void => { void this.load(this.urlInput); });
+      // 下载进度卡片（下载/解析/入库期间显示，避免用户以为卡住）
+      if (this.downloading) {
+        Column({ space: 8 }) {
+          Row({ space: 10 }) {
+            Progress({ value: this.downloadPercent, total: 100, type: ProgressType.Linear })
+              .width(80).height(6)
+              .color(this.colors.primary);
+            Text(`正在下载《${this.downloadTitle}》`)
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.onSurface)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          Text(`${this.downloadPhase} · ${this.downloadPercent}%`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%');
+        }
+        .width('100%')
+        .padding(12)
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 10, bottom: 10 });
       }
-      .width('100%')
-      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE });
+
+      // 添加源内联表单
+      if (this.showAddSource && this.currentUrl.length === 0) {
+        Column({ space: 8 }) {
+          TextInput({ text: this.newSourceName, placeholder: '源名称（如 Wenku8）' })
+            .width('100%')
+            .onChange((v: string): void => { this.newSourceName = v; });
+          TextInput({ text: this.newSourceUrl, placeholder: 'OPDS 地址（http/https）' })
+            .width('100%')
+            .onChange((v: string): void => { this.newSourceUrl = v; });
+          Button('保存源')
+            .width('100%')
+            .onClick((): void => { void this.addSource(); });
+        }
+        .width('100%')
+        .padding(12)
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE });
+      }
 
       Scroll() {
         Column({ space: HMOS_GAP_SECTION }) {
-          if (this.feed.title.length > 0) {
-            Text(this.feed.title)
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%');
-          }
-          ForEach(this.feed.entries, (item: OpdsEntry) => {
-            Row({ space: 12 }) {
-              if (item.coverUrl.length > 0) {
-                Image(item.coverUrl)
-                  .width(40)
-                  .height(56)
-                  .borderRadius(HMOS_RADIUS_CARD)
-                  .objectFit(ImageFit.Cover)
-                  .alt($r('app.media.app_icon'))
-              } else {
-                Stack() {
-                  Text(item.title.length > 0 ? item.title.substring(0, 1) : '书')
-                    .fontSize(HMOS_FONT_BODY_M)
-                    .fontColor(this.colors.onSurfaceVariant)
-                }
-                .width(40).height(56)
-                .borderRadius(HMOS_RADIUS_CARD)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-              }
-              Column({ space: 4 }) {
-                Text(item.title).fontSize(HMOS_FONT_BODY_M).fontColor(this.colors.onSurface);
-                Text(item.isExternal ? '站外链接' : item.isCatalog ? '目录'
-                  : (item.author.length > 0 ? item.author : '佚名'))
-                  .fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.onSurfaceVariant);
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start);
-              if (item.isExternal) {
-                Button('打开')
+          // ── 源列表视图 ──
+          if (this.currentUrl.length === 0) {
+            ForEach(this.sources, (src: OpdsSource) => {
+              Row({ space: 12 }) {
+                Text(src.name)
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+                Text(src.url)
                   .fontSize(HMOS_FONT_CAPTION_M)
-                  .onClick((): void => { this.openExternal(item); });
-              } else if (item.isCatalog) {
-                Button('进入')
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(2);
+                Button('删除')
                   .fontSize(HMOS_FONT_CAPTION_M)
-                  .onClick((): void => { void this.load(item.detailUrl); });
-              } else {
-                Button(this.added.has(item.detailUrl) ? '已加' : '加入')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .enabled(!this.added.has(item.detailUrl))
-                  .onClick((): void => { void this.addToShelf(item); });
+                  .onClick((): void => { void this.removeSource(src); });
               }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(HMOS_RADIUS_CARD)
+              .backgroundColor(this.colors.surfaceContainerLow)
+              .onClick((): void => { this.openSource(src); });
+            }, (src: OpdsSource): string => src.url);
+
+            if (this.sources.length === 0) {
+              Text('还没有保存的 OPDS 源。点右上「+ 添加源」，填入名称和地址后保存，点源即可进入目录。')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding(24);
             }
-            .width('100%')
-            .padding(10)
-            .borderRadius(HMOS_RADIUS_CARD)
-            .backgroundColor(this.colors.surfaceContainerLow)
-          }, (item: OpdsEntry): string => item.id.length > 0 ? item.id : item.title);
+          } else {
+            // ── 目录视图 ──
+            Row({ space: 8 }) {
+              TextInput({ text: this.urlInput, placeholder: 'OPDS 地址' })
+                .layoutWeight(1)
+                .onChange((v: string): void => { this.urlInput = v; });
+              Button(this.busy ? '…' : '打开')
+                .enabled(!this.busy)
+                .onClick((): void => { void this.load(this.urlInput); });
+            }
+            .width('100%');
 
-          if (this.feed.nextUrl.length > 0) {
-            Button('下一页')
+            ForEach(this.feed.entries, (item: OpdsEntry) => {
+              Row({ space: 12 }) {
+                if (item.coverUrl.length > 0) {
+                  Image(item.coverUrl)
+                    .width(40).height(56)
+                    .borderRadius(HMOS_RADIUS_CARD)
+                    .objectFit(ImageFit.Cover)
+                    .alt($r('app.media.app_icon'))
+                } else {
+                  Stack() {
+                    Text(item.title.length > 0 ? item.title.substring(0, 1) : '书')
+                      .fontSize(HMOS_FONT_BODY_M)
+                      .fontColor(this.colors.onSurfaceVariant)
+                  }
+                  .width(40).height(56)
+                  .borderRadius(HMOS_RADIUS_CARD)
+                  .backgroundColor(this.colors.surfaceContainerHigh)
+                }
+                Column({ space: 4 }) {
+                  Text(item.title).fontSize(HMOS_FONT_BODY_M).fontColor(this.colors.onSurface);
+                  Text(item.isExternal ? '站外链接' : item.isCatalog ? '目录'
+                    : (item.author.length > 0 ? item.author : '佚名'))
+                    .fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.onSurfaceVariant);
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start);
+                if (item.isExternal) {
+                  Button('打开')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .onClick((): void => { this.openExternal(item); });
+                } else if (item.isCatalog) {
+                  Button('进入')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .onClick((): void => { void this.load(item.detailUrl); });
+                } else {
+                  Button(this.added.has(item.id.length > 0 ? item.id : item.detailUrl) ? '已加' : '加入')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .enabled(!this.added.has(item.id.length > 0 ? item.id : item.detailUrl))
+                    .onClick((): void => { void this.addToShelf(item); });
+                }
+              }
               .width('100%')
-              .onClick((): void => { void this.load(this.feed.nextUrl); });
-          }
+              .padding(10)
+              .borderRadius(HMOS_RADIUS_CARD)
+              .backgroundColor(this.colors.surfaceContainerLow)
+            }, (item: OpdsEntry): string => item.id.length > 0 ? item.id : item.title);
 
-          if (this.feed.entries.length === 0 && !this.busy) {
-            Text('输入 OPDS 地址后点「打开」。只连接你自己填写的目录，应用不内置任何书库。')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .width('100%')
-              .textAlign(TextAlign.Center)
-              .padding(24);
+            if (this.feed.nextUrl.length > 0) {
+              Button('下一页')
+                .width('100%')
+                .onClick((): void => { void this.load(this.feed.nextUrl); });
+            }
           }
         }
         .width('100%')
