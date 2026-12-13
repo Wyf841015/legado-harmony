@@ -16,7 +16,7 @@ ok('next 分页', parser.includes("indexOf('next')"));
 ok('PUBLIC 入口页存在', page.includes('struct OpdsPage'));
 ok('只连 http/https', page.includes("clean.startsWith('http://')") && page.includes("clean.startsWith('https://')"));
 ok('按本地书入库 origin=loc_book', page.includes('book.origin = BOOK_LOCAL_TAG') && page.includes('BOOK_TYPE_LOCAL'));
-ok('下载 epub 写沙箱', page.includes('HttpClient.get(item.downloadUrl)') && page.includes('fs.writeSync(file.fd, resp.bytes)'));
+ok('下载 epub 写沙箱', page.includes('HttpClient.get(url)') && page.includes('fs.writeSync(file.fd, got.bytes)'));
 ok('本地解析链 loadToc', page.includes('LocalBookLoader.loadToc(target)'));
 ok('目录/书区分 isCatalog', parser.includes('isCatalog: boolean'));
 ok('subsection/opds-catalog 识别', parser.includes("indexOf('subsection')") && parser.includes("indexOf('opds-catalog')"));
@@ -33,6 +33,8 @@ ok('圆形图标按钮', page.includes("name: 'back'") && page.includes("name: '
 ok('右箭头提示', page.includes("name: 'chevron'"));
 ok('删除二次确认', page.includes('pendingDeleteUrl'));
 ok('列表顶部对齐', page.includes('.align(Alignment.Top)'));
+ok('3 分钟重试等待', page.includes('Date.now() + 180000') && page.includes('downloadWithWait'));
+ok('重试进度提示', page.includes('源站正在生成 epub，已等待'));
 ok('添加源表单', page.includes('newSourceUrl') && page.includes("Button('保存源')"));
 ok('下载进度卡片', page.includes('this.downloading') && page.includes('ProgressType.Linear'));
 ok('阶段百分比', page.includes('downloadPercent') && page.includes('正在解析目录'));

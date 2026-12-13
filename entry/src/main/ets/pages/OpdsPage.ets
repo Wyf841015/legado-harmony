@@ -32,6 +32,17 @@ import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL } from '../core/B
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 
+class DownloadResult {
+  ok: boolean = false;
+  bytes: Uint8Array = new Uint8Array(0);
+  reason: string = '';
+  constructor(ok: boolean, bytes: Uint8Array, reason: string) {
+    this.ok = ok;
+    this.bytes = bytes;
+    this.reason = reason;
+  }
+}
+
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
@@ -161,6 +172,47 @@ struct OpdsPage {
     });
   }
 
+  /** 延迟等待（源站异步生成 epub 时重试用） */
+  private delay(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void): void => {
+      setTimeout((): void => { resolve(); }, ms);
+    });
+  }
+
+  /**
+   * 下载 epub，源站返回 500（异步生成中）时重试，最长等 3 分钟。
+   * 只对「服务端错误/空响应」重试；404/403 是永久失败，不浪费用户时间。
+   */
+  private async downloadWithWait(url: string): Promise<DownloadResult> {
+    const deadline: number = Date.now() + 180000; // 3 分钟
+    let attempt: number = 0;
+    let resp = await HttpClient.get(url);
+    while (Date.now() < deadline) {
+      const empty: boolean = resp.bytes === undefined || resp.bytes.length === 0;
+      // 服务端 5xx / 空响应 = 可能正在生成，值得等；其它状态直接失败
+      const retryable: boolean = !resp.ok && (resp.code >= 500 && resp.code < 600);
+      if (!retryable && !empty) {
+        return new DownloadResult(resp.ok, resp.bytes ?? new Uint8Array(0), resp.error);
+      }
+      if (!retryable && empty && resp.ok) {
+        return new DownloadResult(false, new Uint8Array(0), '空响应');
+      }
+      attempt++;
+      const waited: number = Math.round((Date.now() - (deadline - 180000)) / 1000);
+      this.downloadPhase = `源站正在生成 epub，已等待 ${waited}s（第 ${attempt} 次重试）`;
+      // 等待期进度从 10% 缓慢爬到 50%，不超 50%（后面还有解析/入库）
+      this.downloadPercent = Math.min(50, 10 + Math.round((Date.now() - (deadline - 180000)) / 3600));
+      const gap: number = Math.min(10000, 2000 + attempt * 1000); // 3s→10s 递增
+      await this.delay(gap);
+      resp = await HttpClient.get(url);
+      if (!this.downloading) {
+        return new DownloadResult(false, new Uint8Array(0), '已取消');
+      }
+    }
+    return new DownloadResult(false, new Uint8Array(0),
+      `等待 3 分钟后源站仍未生成 epub（HTTP ${resp.code}）`);
+  }
+
   /** 把一条 OPDS 条目加入书架 */
   private async addToShelf(item: OpdsEntry): Promise<void> {
     if (item.downloadUrl.length === 0) {
@@ -178,10 +230,12 @@ struct OpdsPage {
     this.downloadPhase = '准备下载';
     this.downloadPercent = 5;
     try {
-      // 1. 下载 epub 二进制（HttpClient 默认 ARRAY_BUFFER，resp.bytes 是原始字节）
-      const resp = await HttpClient.get(item.downloadUrl);
-      if (!resp.ok || resp.bytes === undefined || resp.bytes.length === 0) {
-        ToastHelper.short(`下载失败：${resp.error.length > 0 ? resp.error : `HTTP ${resp.code}`}`);
+      // 1. 下载 epub（源站异步生成，500 时重试等待最长 3 分钟）
+      this.downloadPhase = '正在下载';
+      this.downloadPercent = 10;
+      const got = await this.downloadWithWait(item.downloadUrl);
+      if (!got.ok || got.bytes.length === 0) {
+        ToastHelper.short(`下载失败：${got.reason.length > 0 ? got.reason : '空响应'}`);
         return;
       }
       this.downloadPhase = '正在写入';
@@ -195,7 +249,7 @@ struct OpdsPage {
       const target: string = `${dirPath}/${safeName}`;
       const file = fs.openSync(target, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
       try {
-        fs.writeSync(file.fd, resp.bytes);
+        fs.writeSync(file.fd, got.bytes);
       } finally {
         fs.closeSync(file);
       }
