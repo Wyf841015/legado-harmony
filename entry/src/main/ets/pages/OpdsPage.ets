@@ -170,15 +170,22 @@ struct OpdsPage {
             Row({ space: 12 }) {
               Column({ space: 4 }) {
                 Text(item.title).fontSize(HMOS_FONT_BODY_M).fontColor(this.colors.onSurface);
-                Text(item.author.length > 0 ? item.author : '佚名')
+                Text(item.isCatalog ? '目录'
+                  : (item.author.length > 0 ? item.author : '佚名'))
                   .fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.onSurfaceVariant);
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start);
-              Button(this.added.has(item.detailUrl) ? '已加' : '加入')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .enabled(!this.added.has(item.detailUrl))
-                .onClick((): void => { void this.addToShelf(item); });
+              if (item.isCatalog) {
+                Button('进入')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .onClick((): void => { void this.load(item.detailUrl); });
+              } else {
+                Button(this.added.has(item.detailUrl) ? '已加' : '加入')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .enabled(!this.added.has(item.detailUrl))
+                  .onClick((): void => { void this.addToShelf(item); });
+              }
             }
             .width('100%')
             .padding(10)

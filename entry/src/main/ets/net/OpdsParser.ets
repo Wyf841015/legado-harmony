@@ -24,6 +24,8 @@ export class OpdsEntry {
   coverUrl: string = '';
   /** 该条目的 id（去重） */
   id: string = '';
+  /** true = 目录/分类导航入口（无 acquisition），false = 可加入书架的书 */
+  isCatalog: boolean = false;
 }
 
 /** 一页 OPDS 目录 */
@@ -63,11 +65,18 @@ export function parseOpdsFeed(xml: string, baseUrl: string): OpdsFeed {
       const rel: string = l.attr('rel');
       const href: string = l.absUrl('href');
       const type: string = l.attr('type');
+      const isNav: boolean = rel.indexOf('subsection') >= 0
+        || type.indexOf('opds-catalog') >= 0 || type.indexOf('opds+xml') >= 0;
       if (rel.indexOf('cover') >= 0 && item.coverUrl.length === 0) {
         item.coverUrl = href;
       } else if (rel.indexOf('acquisition') >= 0 && item.downloadUrl.length === 0) {
         item.downloadUrl = href;
         item.format = type;
+        item.isCatalog = false;
+      } else if (isNav && item.detailUrl.length === 0) {
+        // 目录导航：进入子目录，不是书
+        item.detailUrl = href;
+        item.isCatalog = true;
       } else if ((rel.length === 0 || rel.indexOf('alternate') >= 0) && item.detailUrl.length === 0) {
         item.detailUrl = href;
       }
