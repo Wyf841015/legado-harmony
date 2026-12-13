@@ -8,7 +8,9 @@ console.log('\n== 目录配色 ==');
 ok('目录专用配色方法存在', s.includes('private tocFg()') && s.includes('private tocSecondary()') && s.includes('private tocAccent()'));
 ok('暗色高对比亮青/亮白', s.includes('0xFF6CB6FF') && s.includes('0xFFECEFF4'));
 ok('高亮底带 alpha（不用 Row.opacity）', s.includes('0x3338BDF8'));
-ok('当前章不再整行 opacity 淡化', !s.includes('TOC_ACTIVE_OPACITY'));
+const _i=s.indexOf('tocSheet() {'),_j=s.indexOf('\n  @Builder',_i+20);
+const _b=s.slice(_i,_j>0?_j:_i+3000);
+ok('当前章不再整行 opacity 淡化', !_b.includes('.opacity('));
 // 提取 tocSheet 块确认没有残留 vm 主题色
 const i=s.indexOf('tocSheet() {'), j=s.indexOf('\n  @Builder',i+20);
 const b=s.slice(i,j>0?j:i+3000);
