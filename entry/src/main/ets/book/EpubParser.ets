@@ -936,6 +936,23 @@ export class EpubParser {
         EpubParser.warn(result.warnings, '跳过纯图片封面页：' + item.archivePath);
         continue;
       }
+      // 大 chunk 多 fragment（Gutenberg 百回塞进少数 chunk）：按 fragment 切成多章，
+      // 让目录显示每一回，而不是跳着显示「第一回/第十六回/第三十回」。
+      const frags: EpubTocEntry[] = EpubParser.matchTocFragments(toc, item.archivePath);
+      const split: EpubChapter[] = frags.length >= 2
+        ? await EpubParser.splitChunkByFragments(raw, item, frags, pkg, extractDir, result, opts)
+        : [];
+      if (split.length > 0) {
+        for (let k = 0; k < split.length; k++) {
+          const sc: EpubChapter = split[k];
+          sc.index = index++;
+          if (EPUB_MAX_CHAPTER_CHARS > 0 && sc.text.length > EPUB_MAX_CHAPTER_CHARS) {
+            sc.text = sc.text.substring(0, EPUB_MAX_CHAPTER_CHARS);
+          }
+          result.chapters.push(sc);
+        }
+        continue;
+      }
       if (EPUB_MAX_CHAPTER_CHARS > 0 && chapter.text.length > EPUB_MAX_CHAPTER_CHARS) {
         chapter.text = chapter.text.substring(0, EPUB_MAX_CHAPTER_CHARS);
         EpubParser.warn(result.warnings, '章节「' + title + '」超过 ' + EPUB_MAX_CHAPTER_CHARS + ' 字，已截断');
@@ -951,6 +968,80 @@ export class EpubParser {
     if (readFailed > 0) {
       EpubParser.warn(result.warnings, '有 ' + readFailed + ' 个 spine 文档读不到内容（已跳过）');
     }
+  }
+
+  /**
+   * 找同一资源下的所有带 fragment 的目录条目（按文档顺序）。
+   * Gutenberg 这类 epub 把上百回塞进少数几个大 chunk，每回一个 #chapter-NNN。
+   * 返回 >=2 条时就按 fragment 把 chunk 切成多章。
+   */
+  private static matchTocFragments(toc: EpubTocEntry[], archivePath: string): EpubTocEntry[] {
+    const key: string = archivePath.toLowerCase();
+    const out: EpubTocEntry[] = [];
+    for (let i = 0; i < toc.length; i++) {
+      const e: EpubTocEntry = toc[i];
+      if (e.archivePath.toLowerCase() === key && e.fragmentId.length > 0 && e.title.length > 0) {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  /** 在 HTML 源码里定位 fragment 标签（id="xxx" 或 id='xxx'）的位置 */
+  private static findFragmentTag(raw: string, fragmentId: string): number {
+    const needle: string = 'id="' + fragmentId + '"';
+    const single: string = "id='" + fragmentId + "'";
+    const i1: number = raw.indexOf(needle);
+    const i2: number = raw.indexOf(single);
+    if (i1 < 0) return i2;
+    if (i2 < 0) return i1;
+    return Math.min(i1, i2);
+  }
+
+  /** 按 fragment 标签把大 chunk 切成多章；不适用（<2 fragment）返回空数组 */
+  private static async splitChunkByFragments(
+    raw: string, item: EpubManifestItem, frags: EpubTocEntry[], pkg: EpubPackage,
+    extractDir: string, result: EpubParseResult, opts?: EpubParseOptions
+  ): Promise<EpubChapter[]> {
+    const out: EpubChapter[] = [];
+    if (frags.length < 2) return out;
+    // 每个 fragment 在源码里的位置；找不到就跳过该 fragment（不切断）
+    const positions: number[] = [];
+    for (let i = 0; i < frags.length; i++) {
+      positions.push(EpubParser.findFragmentTag(raw, frags[i].fragmentId));
+    }
+    // 至少要有 2 个有效锚点才切
+    let valid: number = 0;
+    for (let i = 0; i < positions.length; i++) { if (positions[i] >= 0) valid++; }
+    if (valid < 2) return out;
+    for (let i = 0; i < frags.length; i++) {
+      const start: number = positions[i];
+      if (start < 0) continue;
+      // 下一段起点（有效锚点）作为本段终点
+      let end: number = raw.length;
+      for (let j = i + 1; j < positions.length; j++) {
+        if (positions[j] > start) { end = positions[j]; break; }
+      }
+      const segmentHtml: string = raw.substring(start, end);
+      const doc: HtmlNode = HtmlParser.parse(segmentHtml, '');
+      const body: HtmlNode = EpubParser.bodyOf(doc);
+      const notes: string[] = [];
+      const ch: EpubChapter = new EpubChapter();
+      ch.index = 0; // 主循环统一重排
+      ch.title = frags[i].title;
+      ch.href = item.href;
+      ch.archivePath = item.archivePath;
+      ch.fragmentId = frags[i].fragmentId;
+      ch.level = frags[i].level;
+      ch.text = EpubParser.stripLeadingTitle(EpubParser.plainText(body, notes), ch.title);
+      ch.notes = notes;
+      if (opts === undefined || opts.extractImages !== false) {
+        ch.imagePaths = await EpubParser.extractChapterImages(
+          doc, pkg, item.archivePath, extractDir, opts, result.warnings);
+      }
+      out.push(ch);
+    }
+    return out;
   }
 
   /** 目录里找第一个指向该资源的条目（比较压缩包内相对路径，忽略大小写） */
