@@ -139,8 +139,10 @@ export function parseOpdsFeed(xml: string, baseUrl: string): OpdsFeed {
       const rel: string = l.attr('rel');
       const href: string = l.absUrl('href');
       const type: string = l.attr('type');
-      // 封面：OPDS 标准是 .../image 与 .../image/thumbnail，不是 cover
-      if (rel.indexOf('/image') >= 0 && item.coverUrl.length === 0) {
+      // 封面：OPDS 标准 .../image、.../image/thumbnail；
+      // Calibre/TaleBook 实测用 .../cover 与 .../thumbnail（都认）
+      if ((rel.indexOf('/image') >= 0 || rel.indexOf('/cover') >= 0
+        || rel.indexOf('/thumbnail') >= 0) && item.coverUrl.length === 0) {
         item.coverUrl = href;
         hasImage = true;
       }

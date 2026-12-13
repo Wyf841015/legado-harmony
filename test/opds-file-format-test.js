@@ -78,6 +78,7 @@ ok('OpdsTask 带 ext 字段', mgr.includes('ext: string') && mgr.includes('t.ext
 ok('下载用解析层 ext（不再旧 MIME 猜）', mgr.includes("resolveExt(task.url, task.format)") && !mgr.includes("mime.indexOf('comic')"));
 ok('多格式 UI 选择条', page.includes('pendingFormatItem') && page.includes('enqueueDownload(item, link)'));
 ok('不支持格式提示', page.includes('没有本地支持的下载格式'));
+ok('TaleBook cover/thumbnail 封面识别', parser.includes("rel.indexOf('/cover') >= 0") && parser.includes("rel.indexOf('/thumbnail') >= 0"));
 ok('单格式直接下载', page.includes('if (item.downloads.length === 1)'));
 
 console.log(`\n合计 ${p + f}: ${p} 通过 / ${f} 失败\n`);

@@ -253,7 +253,19 @@ export class OpdsDownloadManager {
       const target: string = `${dirPath}/${safeName}`;
       const file = fs.openSync(target, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
       try {
-        fs.writeSync(file.fd, bytes);
+        // 鸿蒙 fs.writeSync 对大 Uint8Array 视图（byteOffset/byteLength）会报
+        // "Invalid argument. Write failed. Invalid arraybuffer or options"。
+        // 分块写：每块用独立 ArrayBuffer（slice 掉视图偏移），规避该限制。
+        const CHUNK: number = 1024 * 1024;
+        let written: number = 0;
+        while (written < bytes.length) {
+          const end: number = Math.min(written + CHUNK, bytes.length);
+          const chunk: Uint8Array = bytes.subarray(written, end);
+          const buf: ArrayBuffer = chunk.buffer.slice(chunk.byteOffset,
+            chunk.byteOffset + chunk.byteLength) as ArrayBuffer;
+          fs.writeSync(file.fd, buf);
+          written = end;
+        }
       } finally {
         fs.closeSync(file);
       }
