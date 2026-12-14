@@ -61,6 +61,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
 import { Bookmark } from '../core/Bookmark';
+import { PageFlipMode } from '../viewmodel/SettingsViewModel';
 
 /**
  * Image.onComplete 的回调参数（SDK 里是内联匿名类型，ArkTS 严格模式必须显式声明）。
@@ -349,6 +350,18 @@ struct MangaReaderPage {
   private edgeTurnFired: boolean = false;
   /** 翻章进行中（router.replaceUrl 到新页面挂载之间会有一小段空窗） */
   private turning: boolean = false;
+
+  /* ── 图片翻页（页漫：一张图一页，复用文字书的翻页模式设置） ── */
+  /** 与文字书共享的翻页模式（SettingsViewModel 里 PageFlipMode）；SCROLL=4 表示条漫滚动 */
+  @StorageLink('readerPageFlipMode') mangaFlipMode: number = PageFlipMode.COVER;
+  /** 翻页模式下的当前页序号 */
+  @State private mangaPageIndex: number = 0;
+  /** 翻页动画位移（vp）：cover/slide/parallax 用 */
+  @State private flipDx: number = 0;
+  /** 翻页动画透明度：fade 用 */
+  @State private flipOpacity: number = 1;
+  /** 是否正在播翻页动画（防连点） */
+  private flipAnimating: boolean = false;
   /** 工具栏自动收起定时器；-1 = 没有 */
   private toolbarTimer: number = -1;
   /** 第四层④：漫画阅读同样自动全屏沉浸；与文字阅读共用 reader.immersive.b 设置 */
@@ -709,6 +722,11 @@ struct MangaReaderPage {
       const target: number = wantEnd ? parsed.length - 1 : this.resumePage;
       if (target >= 0) {
         this.resumePage = -1;
+        // 翻页模式：直接定位当前页（不依赖列表 scrollToIndex）
+        if (this.isFlipMode()) {
+          this.mangaPageIndex = Math.max(0, Math.min(parsed.length - 1, target));
+          this.visibleStart = this.mangaPageIndex;
+        }
         setTimeout((): void => {
           try {
             // ScrollAlign.START：把目标页对到屏幕顶部，与保存时的语义一致。
@@ -1104,6 +1122,65 @@ struct MangaReaderPage {
    * （状态栏闪一下）。页面重建还会丢掉翻页手势状态，越界翻章容易连触发。
    * 现在直接改 chapterIndex 并复用 load()：状态、工具栏、沉浸全都不动，只有图片换一批。
    */
+  /** 是否走「一张图一页」翻页模式（SCROLL 档保留原条漫滚动） */
+  private isFlipMode(): boolean {
+    if (this.mangaFlipMode === PageFlipMode.SCROLL) {
+      return false;
+    }
+    // 一章只有一张超长条图（条漫）时强制滚动：翻页会把长条压成一页，看不到细节
+    if (this.pages.length <= 1 && this.isWidePage(0)) {
+      return false;
+    }
+    return true;
+  }
+
+  /** 翻页动画时长（与文字书 READER_FLIP 对齐的手感） */
+  private flipDuration(): number {
+    return 260;
+  }
+
+  /**
+   * 图片翻页：forward=true 下一张，false 上一张。
+   * 到章末再翻 → jump(1)；到章首再翻 → jump(-1)；否则在当前章内移动 mangaPageIndex。
+   */
+  private flipPage(forward: boolean): void {
+    if (this.flipAnimating || this.turning || this.pages.length === 0) {
+      return;
+    }
+    const cur: number = this.mangaPageIndex;
+    const isEnd: boolean = cur >= this.pages.length - 1;
+    const isStart: boolean = cur <= 0;
+    // 章末/章首：换章（jump 会重置 mangaPageIndex=0 或 resumeToEnd 落末页）
+    if (forward ? isEnd : isStart) {
+      this.jump(forward ? 1 : -1);
+      return;
+    }
+    this.flipAnimating = true;
+    const mode: number = this.mangaFlipMode;
+    const dist: number = this.listW > 0 ? this.listW : 360;
+    // 动画起止：cover/slide 整页位移；parallax 位移小一点；fade 改透明度
+    if (mode === PageFlipMode.FADE) {
+      this.flipOpacity = 1;
+      this.getUIContext().animateTo({ duration: this.flipDuration() }, (): void => {
+        this.flipOpacity = 0;
+      });
+    } else {
+      this.flipDx = 0;
+      const shift: number = mode === PageFlipMode.PARALLAX ? dist * 0.22 : dist;
+      this.getUIContext().animateTo({ duration: this.flipDuration() }, (): void => {
+        this.flipDx = forward ? -shift : shift;
+      });
+    }
+    setTimeout((): void => {
+      this.mangaPageIndex = forward ? cur + 1 : cur - 1;
+      this.visibleStart = this.mangaPageIndex;
+      this.flipDx = 0;
+      this.flipOpacity = 1;
+      this.flipAnimating = false;
+      this.saveProgress(false);
+    }, this.flipDuration());
+  }
+
   private jump(delta: number): void {
     if (this.turning) {
       return;
@@ -1129,6 +1206,9 @@ struct MangaReaderPage {
     // load() 只在标题为空时回填，换章必须清空，否则一直显示上一章标题
     this.chapterTitle = '';
     this.visibleStart = 0;
+    this.mangaPageIndex = delta < 0 ? Math.max(0, this.pages.length - 1) : 0;
+    this.flipDx = 0;
+    this.flipOpacity = 1;
     this.seenIndex = -1;
     this.pdfRebuilt = false;
     this.imageRefreshRetried = false;
@@ -1526,6 +1606,74 @@ struct MangaReaderPage {
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
+  /**
+   * 页漫翻页视图：一张图一页，点按左右半屏翻页，复用文字书的 cover/slide/parallax/fade。
+   * 图片仍走 srcOf() 的本地缓存优先，解码尺寸沿用 decodeSizeOf()，不额外预加载整章。
+   */
+  @Builder
+  flipPageView() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.pages.length > this.mangaPageIndex) {
+        Image(this.srcOf(this.pages[this.mangaPageIndex]))
+          .width(this.pageW(this.mangaPageIndex))
+          .height(this.pageH(this.mangaPageIndex))
+          .objectFit(this.isWidePage(this.mangaPageIndex) ? ImageFit.Fill : ImageFit.Contain)
+          .sourceSize(this.decodeSizeOf(this.mangaPageIndex))
+          .interpolation(this.interpolation())
+          .alt($r('app.media.app_icon'))
+          .opacity(this.mangaFlipMode === PageFlipMode.FADE ? this.flipOpacity : 1)
+          .translate({ x: this.flipDx })
+          .scale({ x: this.rightToLeft ? -1 : 1 })
+          .onError((err: ImageError): void => {
+            this.imgError = '第 ' + (this.mangaPageIndex + 1) + ' 页加载失败：' + err.message;
+            if (!this.imageRefreshRetried && looksTimeSensitive(this.pages[this.mangaPageIndex].url)) {
+              this.imageRefreshRetried = true;
+              this.refreshSignedImages();
+            }
+          })
+      }
+      // 左右半屏点击区（透明，盖在图上）：左半上一页、右半下一页
+      Row() {
+        Row()
+          .width('50%')
+          .height('100%')
+          .onClick((): void => { this.flipPage(false); })
+        Row()
+          .width('50%')
+          .height('100%')
+          .onClick((): void => { this.flipPage(true); })
+      }
+      .width('100%')
+      .height('100%')
+      // 页码 + 提示浮层
+      if (this.chapterHint.length > 0) {
+        this.chapterHintBar()
+      }
+      if (this.toolbarVisible) {
+        this.bottomBar()
+      }
+      Text((this.mangaPageIndex + 1) + ' / ' + this.pages.length)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+        .borderRadius(HMOS_RADIUS_TAG)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.6))
+        .margin({ bottom: 8 })
+        .hitTestBehavior(HitTestMode.Transparent)
+    }
+    .width('100%')
+    .height('100%')
+    .layoutWeight(1)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    .onAreaChange((oldV: Area, newV: Area): void => {
+      const w: number = Number(newV.width);
+      const h: number = Number(newV.height);
+      if (w > 0 && Math.abs(w - this.listW) > 1) { this.listW = w; }
+      if (h > 0 && Math.abs(h - this.listH) > 1) { this.listH = h; }
+    })
+  }
+
   build() {
     Stack() {
     Navigation() {
@@ -1560,6 +1708,10 @@ struct MangaReaderPage {
           .alignItems(HorizontalAlign.Center)
           .padding(HMOS_MARGIN_SIDE)
         } else if (this.pages.length > 0) {
+          // 页漫翻页模式：一张图一页，复用文字书的翻页特效；条漫模式保留原连续滚动。
+          if (this.isFlipMode()) {
+            this.flipPageView()
+          } else {
           // 竖向连续滚动（条漫模式）+ 浮动工具栏。
           //
           // 工具栏原来是 Column 的第二个子节点（常驻底栏），一直压着画面下沿；
@@ -1806,6 +1958,7 @@ struct MangaReaderPage {
           }
           .layoutWeight(1)
           .width('100%')
+          } // end else 条漫滚动
         } else {
           // 首次加载中
           Column() {

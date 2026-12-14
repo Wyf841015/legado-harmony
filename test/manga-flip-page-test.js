@@ -1,0 +1,23 @@
+/** 漫画页漫翻页（一张图一页 + 翻页特效 + 章末换章）静态验证 */
+'use strict';
+const fs=require('fs'),path=require('path');
+const s=fs.readFileSync(path.join(__dirname,'..','entry/src/main/ets/pages/MangaReaderPage.ets'),'utf8');
+let p=0,f=0;
+const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
+console.log('\n== 漫画翻页 ==');
+ok('复用文字书翻页设置', s.includes("@StorageLink('readerPageFlipMode') mangaFlipMode"));
+ok('SCROLL 档保留条漫滚动', s.includes('mangaFlipMode === PageFlipMode.SCROLL') && s.includes('return false'));
+ok('单张长条图自动滚动', s.includes('this.pages.length <= 1 && this.isWidePage(0)'));
+ok('翻页视图 Builder', s.includes('@Builder\n  flipPageView()'));
+ok('build 分支切换', s.includes('if (this.isFlipMode()) {') && s.includes('this.flipPageView()'));
+ok('左右半屏翻页', s.includes('this.flipPage(false)') && s.includes('this.flipPage(true)'));
+ok('当前页状态', s.includes('@State private mangaPageIndex: number = 0'));
+ok('章末/章首换章', s.includes('jump(forward ? 1 : -1)'));
+ok('cover/slide/parallax 位移', s.includes('mode === PageFlipMode.PARALLAX'));
+ok('fade 透明度', s.includes('mode === PageFlipMode.FADE') && s.includes('flipOpacity'));
+ok('翻页防连点', s.includes('flipAnimating'));
+ok('进度恢复定位页', s.includes('this.mangaPageIndex = Math.max(0, Math.min(parsed.length - 1, target))'));
+ok('页码显示', s.includes("(this.mangaPageIndex + 1) + ' / ' + this.pages.length"));
+ok('图片本地缓存优先', s.includes('Image(this.srcOf(this.pages[this.mangaPageIndex]))'));
+console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
+process.exit(f>0?1:0);
