@@ -5,8 +5,11 @@ const s=fs.readFileSync(path.join(__dirname,'..','entry/src/main/ets/pages/Manga
 let p=0,f=0;
 const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
 console.log('\n== 漫画翻页 ==');
-ok('复用文字书翻页设置', s.includes("@StorageLink('readerPageFlipMode') mangaFlipMode"));
+ok('漫画独立翻页设置（不跟随文字书）', s.includes("@StorageLink('mangaFlipMode') mangaFlipMode"));
 ok('SCROLL 档保留条漫滚动', s.includes('mangaFlipMode === PageFlipMode.SCROLL') && s.includes('return false'));
+ok('更多菜单切换翻页/滚动', s.includes("id: 'flipmode'") && s.includes('toggleFlipMode'));
+ok('切换写 AppStorage + 落盘', s.includes("AppStorage.setOrCreate('mangaFlipMode'") && s.includes("AppPrefs.setNumber(ctx, 'mangaFlipMode'"));
+ok('偏好恢复', s.includes("AppPrefs.getNumber(ctx, 'mangaFlipMode'"));
 ok('单张长条图自动滚动', s.includes('this.pages.length <= 1 && this.isWidePage(0)'));
 ok('翻页视图 Builder', s.includes('@Builder\n  flipPageView()'));
 ok('build 分支切换', s.includes('if (this.isFlipMode()) {') && s.includes('this.flipPageView()'));

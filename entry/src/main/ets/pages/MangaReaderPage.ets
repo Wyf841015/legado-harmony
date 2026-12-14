@@ -352,8 +352,12 @@ struct MangaReaderPage {
   private turning: boolean = false;
 
   /* ── 图片翻页（页漫：一张图一页，复用文字书的翻页模式设置） ── */
-  /** 与文字书共享的翻页模式（SettingsViewModel 里 PageFlipMode）；SCROLL=4 表示条漫滚动 */
-  @StorageLink('readerPageFlipMode') mangaFlipMode: number = PageFlipMode.COVER;
+  /**
+   * 漫画独立翻页模式（不跟随文字书全局设置）：
+   * 0=翻页（一张图一页，用 cover/slide/fade 特效）/ 4=滚动（条漫连续滚动）。
+   * 用户可在「更多」菜单里切；落盘用 AppPrefs，重启保留。
+   */
+  @StorageLink('mangaFlipMode') mangaFlipMode: number = PageFlipMode.COVER;
   /** 翻页模式下的当前页序号 */
   @State private mangaPageIndex: number = 0;
   /** 翻页动画位移（vp）：cover/slide/parallax 用 */
@@ -1122,6 +1126,16 @@ struct MangaReaderPage {
    * （状态栏闪一下）。页面重建还会丢掉翻页手势状态，越界翻章容易连触发。
    * 现在直接改 chapterIndex 并复用 load()：状态、工具栏、沉浸全都不动，只有图片换一批。
    */
+  /** 更多菜单切换：翻页 ↔ 滚动；写 AppStorage + 落盘，立即生效 */
+  private toggleFlipMode(): void {
+    const next: number = this.isFlipMode() ? PageFlipMode.SCROLL : PageFlipMode.COVER;
+    this.mangaFlipMode = next;
+    AppStorage.setOrCreate('mangaFlipMode', next);
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.setNumber(ctx, 'mangaFlipMode', next).catch((): void => {});
+    ToastHelper.short(next === PageFlipMode.SCROLL ? '已切换：连续滚动' : '已切换：翻页模式');
+  }
+
   /** 是否走「一张图一页」翻页模式（SCROLL 档保留原条漫滚动） */
   private isFlipMode(): boolean {
     if (this.mangaFlipMode === PageFlipMode.SCROLL) {
@@ -1468,6 +1482,8 @@ struct MangaReaderPage {
   private moreItems(): SheetActionItem[] {
     const items: SheetActionItem[] = [];
     items.push({ id: 'reload', title: '重新解析本章', description: '图片没加载出来、或书源换过时用' });
+    items.push({ id: 'flipmode', title: this.isFlipMode() ? '切换为滚动模式' : '切换为翻页模式',
+      description: this.isFlipMode() ? '条漫连续滚动阅读' : '一张图一页，像看文字书一样翻页' });
     items.push({ id: 'bookinfo', title: '书籍详情', description: this.bookName.length > 0 ? this.bookName : '章节与书源信息' });
     items.push({ id: 'bookmarks', title: '全部书签', description: '查看这本书以及其它书签' });
     items.push({ id: 'clear', title: '清理本章图片缓存', description: this.cacheText(), destructive: true });
@@ -1476,7 +1492,9 @@ struct MangaReaderPage {
 
   private onMoreAction(id: string): void {
     this.moreVisible = false;
-    if (id === 'reload') {
+    if (id === 'flipmode') {
+      this.toggleFlipMode();
+    } else if (id === 'reload') {
       this.load().catch((e: Error) => {
         ToastHelper.short(`重新解析失败：${e.message}`);
       });
@@ -1552,6 +1570,11 @@ struct MangaReaderPage {
       }).catch((raw: ESObject): void => {
         console.error('[MangaReaderPage] 沉浸设置读取失败: ' + `${raw}`);
       });
+    // 漫画独立翻页模式（默认翻页）：从 AppPrefs 恢复，重启保留
+    AppPrefs.getNumber(ctx, 'mangaFlipMode', PageFlipMode.COVER)
+      .then((v: number): void => {
+        this.mangaFlipMode = v === PageFlipMode.SCROLL ? PageFlipMode.SCROLL : PageFlipMode.COVER;
+      }).catch((): void => {});
     // 漫画布局开关用同步读取（SettingsBridge 缓存已在启动时加载），即时生效
     this.rightToLeft = SettingsBridge.bool(KEY_MANGA_RIGHT_TO_LEFT, false);
     this.cropBorders = SettingsBridge.bool(KEY_MANGA_CROP_BORDERS, false);
