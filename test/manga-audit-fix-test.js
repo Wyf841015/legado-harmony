@@ -1,0 +1,20 @@
+/** 漫画翻页审查修复验证：生命周期清理 + 代际 + 定时器 + 进度早退 */
+'use strict';
+const fs=require('fs'),path=require('path');
+const s=fs.readFileSync(path.join(__dirname,'..','entry/src/main/ets/pages/MangaReaderPage.ets'),'utf8');
+let p=0,f=0;
+const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
+console.log('\n== 审查修复验证 ==');
+ok('P1-1 curlSnapshot 成员 + 旧图 release', s.includes('private curlSnapshot: image.PixelMap | null') && s.includes('this.curlSnapshot.release()'));
+ok('P1-1 discardCurlSnapshot 置 null', s.includes("private discardCurlSnapshot") && s.includes("AppStorage.setOrCreate('readerCurlSnapshot', null)"));
+ok('P1-2 新快照到位才丢旧图（动画中不 release）', (()=>{const a=s.indexOf('新快照到位才丢上一张');return a>0 && s.slice(a,a+200).includes('this.curlSnapshot.release()');})());
+ok('P1-3 cancelCurlAnimations 清双定时器', s.includes('private cancelCurlAnimations') && s.includes('clearInterval(this.curlSweepTimer)') && s.includes('clearTimeout(this.flipTimer)'));
+ok('P1-3 jump 取消动画+丢快照', (()=>{const a=s.indexOf('this.turning = true;');return s.slice(a,a+250).includes('cancelCurlAnimations()') && s.slice(a,a+250).includes('discardCurlSnapshot()');})());
+ok('P1-2 aboutToDisappear 取消动画+丢快照', (()=>{const a=s.indexOf('aboutToDisappear()');return s.slice(a,a+900).includes('cancelCurlAnimations()') && s.slice(a,a+900).includes('discardCurlSnapshot()');})());
+ok('P1-5 toggleFlipMode 切档清理', (()=>{const a=s.indexOf('private toggleFlipMode()');return s.slice(a,a+200).includes('cancelCurlAnimations()') && s.slice(a,a+200).includes('discardCurlSnapshot()');})());
+ok('P1-4 flipTimer 句柄 + 回调复位', s.includes('this.flipTimer = setTimeout') && s.includes('this.flipTimer = -1;'));
+ok('P1-6 翻页模式进度恢复早退', (()=>{const a=s.indexOf('翻页模式没有 List');return a>0 && s.slice(a,a+180).includes('this.progressReady = true;');})());
+ok('P2-1 ratio 未知保守滚动', s.includes('this.ratioOf(0) <= 0 || this.isWidePage(0)'));
+ok('P2-2 快照失败复位 curlDir', (()=>{const a=s.indexOf('[MangaCurl] snapshot failed');return s.slice(a,a+120).includes('this.curlDir = 0;');})());
+console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
+process.exit(f>0?1:0);

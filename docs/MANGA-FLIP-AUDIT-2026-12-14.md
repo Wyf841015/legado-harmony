@@ -1,5 +1,12 @@
 # 漫画翻页改造代码审查（2026-12-14）
 
+## 修复状态（2026-12-14 同日）
+
+- P1-1 ~ P1-6：✅ 已修（commit 见下），静态验证 11/11 + BUILD SUCCESSFUL。
+- P2-1 / P2-2：✅ 已修（同上）。
+- P2-3（折页纸背硬编码浅色）：⏸ 保留未修 —— 漫画页无 isDarkTheme() 方法，
+  强行引入主题判断超出审查修复范围；若后续要做深色折页再单独立项。
+
 ## 审查范围
 `entry/src/main/ets/pages/MangaReaderPage.ets` 最近 4 个 commit 引入的翻页改造：
 - 85cdb71 页漫一张图一页 + cover/slide/fade/parallax

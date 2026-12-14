@@ -386,6 +386,10 @@ struct MangaReaderPage {
   private curlStartY: number = 0;
   private curlDir: number = 0;
   private curlCaptureGen: number = 0;
+  /** 当前折页快照（原生内存，必须显式 release；对照 ReaderPage.discardSnapshot） */
+  private curlSnapshot: image.PixelMap | null = null;
+  /** 普通翻页 setTimeout 句柄（换章/离页要能取消，否则回调写回旧章页位） */
+  private flipTimer: number = -1;
   /** 工具栏自动收起定时器；-1 = 没有 */
   private toolbarTimer: number = -1;
   /** 第四层④：漫画阅读同样自动全屏沉浸；与文字阅读共用 reader.immersive.b 设置 */
@@ -426,6 +430,9 @@ struct MangaReaderPage {
       clearTimeout(this.hintTimer);
       this.hintTimer = -1;
     }
+    // 翻页/卷曲：取消在途动画 + 丢弃原生内存快照（对照 ReaderPage.aboutToDisappear）
+    this.cancelCurlAnimations();
+    this.discardCurlSnapshot();
   }
 
   aboutToAppear(): void {
@@ -752,6 +759,11 @@ struct MangaReaderPage {
           this.visibleStart = this.mangaPageIndex;
         }
         setTimeout((): void => {
+          // 翻页模式没有 List，scrollToIndex 无绑定且会覆盖刚算好的页位 —— 直接早退
+          if (this.isFlipMode()) {
+            this.progressReady = true;
+            return;
+          }
           try {
             // ScrollAlign.START：把目标页对到屏幕顶部，与保存时的语义一致。
             // 末页用 END，让最后一页的底边贴住屏幕底边 —— 这样「再上推就换章」
@@ -1172,6 +1184,33 @@ struct MangaReaderPage {
     return Math.hypot(targetX - startX, 1 - startY);
   }
 
+  /** 丢弃折页快照：PixelMap 是原生内存，必须显式 release（对照 ReaderPage.discardSnapshot） */
+  private discardCurlSnapshot(): void {
+    this.curlCaptureGen = this.curlCaptureGen + 1; // 飞行中的快照回调靠它判活
+    if (this.curlSnapshot !== null) {
+      this.curlSnapshot.release().catch((): void => {});
+      this.curlSnapshot = null;
+    }
+    AppStorage.setOrCreate('readerCurlSnapshot', null);
+  }
+
+  /** 取消所有卷曲/翻页动画：换章、离页、切档都要调，避免回调写死页面或多翻一页 */
+  private cancelCurlAnimations(): void {
+    if (this.curlSweepTimer >= 0) {
+      clearInterval(this.curlSweepTimer);
+      this.curlSweepTimer = -1;
+    }
+    if (this.flipTimer >= 0) {
+      clearTimeout(this.flipTimer);
+      this.flipTimer = -1;
+    }
+    this.flipAnimating = false;
+    this.flipDx = 0;
+    this.flipOpacity = 1;
+    this.curlActive = false;
+    this.curlDir = 0;
+  }
+
   /** 抓当前漫画页快照（给 PageCurlOverlay 当折页纹理） */
   private captureCurlSnapshot(): void {
     const gen: number = this.curlCaptureGen + 1;
@@ -1182,12 +1221,18 @@ struct MangaReaderPage {
           pm.release().catch((): void => {});
           return;
         }
+        // 新快照到位才丢上一张：避免动画中途 release 正在用的纹理
+        if (this.curlSnapshot !== null) {
+          this.curlSnapshot.release().catch((): void => {});
+        }
+        this.curlSnapshot = pm;
         AppStorage.setOrCreate('readerCurlSnapshot', pm);
         this.curlSnapshotRev = this.curlSnapshotRev + 1;
       })
       .catch((raw: ESObject): void => {
         console.warn('[MangaCurl] snapshot failed: ' + `${raw}`);
         this.curlActive = false;
+        this.curlDir = 0;
       });
   }
 
@@ -1298,6 +1343,9 @@ struct MangaReaderPage {
 
   /** 更多菜单切换：翻页 ↔ 滚动；写 AppStorage + 落盘，立即生效 */
   private toggleFlipMode(): void {
+    // 切档时取消在途动画，否则旧档位的回调会在新档位下继续翻页
+    this.cancelCurlAnimations();
+    this.discardCurlSnapshot();
     const next: number = nextPageFlipMode(this.mangaFlipMode);
     this.mangaFlipMode = next;
     AppStorage.setOrCreate('mangaFlipMode', next);
@@ -1312,9 +1360,12 @@ struct MangaReaderPage {
     if (this.mangaFlipMode === PageFlipMode.SCROLL) {
       return false;
     }
-    // 一章只有一张超长条图（条漫）时强制滚动：翻页会把长条压成一页，看不到细节
-    if (this.pages.length <= 1 && this.isWidePage(0)) {
-      return false;
+    // 一章只有一张图时：长条图（条漫）强制滚动；ratio 还没加载出来时保守走滚动，
+    // 避免加载瞬间把长条误判成翻页（图片 onComplete 填充 imgRatios 后 build 会重判）
+    if (this.pages.length <= 1) {
+      if (this.ratioOf(0) <= 0 || this.isWidePage(0)) {
+        return false;
+      }
     }
     return true;
   }
@@ -1356,7 +1407,8 @@ struct MangaReaderPage {
         this.flipDx = forward ? -shift : shift;
       });
     }
-    setTimeout((): void => {
+    this.flipTimer = setTimeout((): void => {
+      this.flipTimer = -1;
       this.mangaPageIndex = forward ? cur + 1 : cur - 1;
       this.visibleStart = this.mangaPageIndex;
       this.flipDx = 0;
@@ -1383,6 +1435,9 @@ struct MangaReaderPage {
       return;
     }
     this.turning = true;
+    // 换章时取消在途翻页/卷曲动画：否则动画回调会把新章页位改回旧章、或多翻一页
+    this.cancelCurlAnimations();
+    this.discardCurlSnapshot();
     this.saveProgress(true);
     this.hideToolbar();
     this.showChapterHint(delta > 0 ? `下一章 · ${target + 1}` : `上一章 · ${target + 1}`);
