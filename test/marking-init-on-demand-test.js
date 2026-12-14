@@ -6,7 +6,7 @@ let p=0,f=0;
 const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
 console.log('\n== 划线按需初始化 ==');
 ok('beginMarking 改 async', s.includes('private async beginMarking(effect: string): Promise<void>'));
-ok('就地 await initMarking', (()=>{const a=s.indexOf('private async beginMarking'),b=s.indexOf('private async initMarking');return a>=0&&b>a&&s.slice(a,b).includes('await this.initMarking()');})());
+ok('就地 await initMarking', (()=>{const a=s.indexOf('private async beginMarking');return a>=0&&s.slice(a,a+500).includes('await this.initMarking()');})());
 ok('不再提示「稍后再试」', !s.includes('标记功能还在初始化，稍后再试'));
 ok('并发保护 markingInitTask', s.includes('markingInitTask: Promise<void> | null') && s.includes('await this.markingInitTask'));
 ok('initMarking 幂等（create 一次）', s.includes('if (this.markingVm === null)') && s.includes('MarkingViewModel.create()'));
