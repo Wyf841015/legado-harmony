@@ -1336,6 +1336,13 @@ export struct ReaderPage {
     if (this.turnDir !== 0 || Date.now() - this.lastDragEndAt < 350) {
       return;
     }
+    // 长按选字松手后系统会补发一次点击：若不抑制，会切出普通菜单，和划线菜单一起弹。
+    // 这里把「刚选完文字」的点击吞掉；清掉选区让下次点击恢复正常。
+    if (this.lastTextSelectAt > 0 && Date.now() - this.lastTextSelectAt < 600) {
+      // 只吞掉这次点击并清时间戳；pickedText 必须保留，否则划线菜单会被一起关掉
+      this.lastTextSelectAt = 0;
+      return;
+    }
     // 同一次点按会被 onClick 与 TapGesture 各派发一次（真机实测两条日志时间戳相同），
     // 不去重的话「呼出菜单」会被立刻再关掉 —— 表现为点中央毫无反应。
     const now: number = Date.now();
@@ -1356,6 +1363,10 @@ export struct ReaderPage {
         curve: motionSpring(),
       }, (): void => {
         this.menuVisible = !this.menuVisible;
+        // 打开普通菜单时清掉残留选区：保证一次只显示一个菜单
+        if (this.menuVisible && this.pickedText.length > 0) {
+          this.clearPickedText();
+        }
       });
       return;
     }
@@ -1399,6 +1410,8 @@ export struct ReaderPage {
   private lastDragEndAt: number = 0;
   /** 上一次内容点按的时间戳（去重用，见 handleContentTap） */
   private lastContentTapAt: number = 0;
+  /** 最近一次文本选择（长按选字）的时间戳：用于抑制松手后补发的点击，避免两个菜单一起弹 */
+  private lastTextSelectAt: number = 0;
 
   /* ── 仿真（卷曲）翻页状态 ── */
   /** 折页层是否激活 */
@@ -2493,6 +2506,14 @@ export struct ReaderPage {
     const e: number = Math.max(s, Math.min(end, paragraph.length));
     const sel: string = paragraph.substring(s, e).trim();
     this.pickedText = sel;
+    if (sel.length > 0) {
+      // 长按选中文字：记录时间（抑制松手补发的点击）+ 关掉普通菜单，两个菜单不共存
+      this.lastTextSelectAt = Date.now();
+      this.menuVisible = false;
+    } else {
+      // 选区被取消：时间戳归零，点击恢复正常
+      this.lastTextSelectAt = 0;
+    }
     // 记下位置：划线要把「段内偏移」换算成「章内偏移」才能存锚点
     this.pickedSegStart = segStart;
     this.pickedParaStart = s;
@@ -5122,6 +5143,7 @@ export struct ReaderPage {
   private clearPickedText(): void {
     this.pickedText = '';
     this.pickedWord = '';
+    this.lastTextSelectAt = 0;
   }
 
   private copyPickedText(): void {
