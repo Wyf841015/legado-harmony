@@ -339,6 +339,13 @@ struct MangaReaderPage {
   private listScroller: Scroller = new Scroller();
   /** 待恢复的页序号（-1 = 不需要恢复） */
   private resumePage: number = -1;
+
+  /* ── 进度锚点（对照参考项目 MangaWebtoonViewportAnchor）──
+   * durChapterPos 只存页序号，图片尺寸变化/相邻章插入都会让页码错位。
+   * 额外按「书+章」存当前页的图片 URL（key），恢复时优先按 key 定位，
+   * 页码只作兜底。存 AppPrefs 不改数据库 schema。 */
+  private anchorKey: string = '';
+  private anchorChapter: number = -1;
   /** 进章后直接落到末页（「上一章」从末尾接读） */
   private resumeToEnd: boolean = false;
   /** 上次进度落盘时间（节流用） */
@@ -362,6 +369,15 @@ struct MangaReaderPage {
    * 用户可在「更多」菜单里切；落盘用 AppPrefs，重启保留。
    */
   @StorageLink('mangaFlipMode') mangaFlipMode: number = PageFlipMode.COVER;
+
+  /* ── 九宫格点击动作（对照参考项目 clickActions）──
+   * 动作码：-1 无 / 0 菜单 / 1 下一页 / 2 上一页 / 3 下一章 / 4 上一章。
+   * 索引 = row*3+col（0=左上 … 8=右下）。默认与上游一致。 */
+  private static readonly DEFAULT_CLICK_ACTIONS: number[] =
+    [-1, -1, 1, 2, 0, 1, 2, 1, 1];
+  @State private clickActions: number[] = MangaReaderPage.DEFAULT_CLICK_ACTIONS.slice();
+  /** 九宫格点击设置弹层 */
+  @State private clipGridVisible: boolean = false;
   /** 翻页模式下的当前页序号 */
   @State private mangaPageIndex: number = 0;
   /** 翻页动画位移（vp）：cover/slide/parallax 用 */
@@ -370,6 +386,8 @@ struct MangaReaderPage {
   @State private flipOpacity: number = 1;
   /** 是否正在播翻页动画（防连点） */
   private flipAnimating: boolean = false;
+  /** 章末过渡态：翻到最后一页再翻一次进入，显示下一章预告卡（对照参考 ChapterTransition） */
+  @State private atChapterTransition: boolean = false;
 
   /* ── 卷曲档（仿真/iOS/谷歌）状态：复用文字书的 PageCurlOverlay + Geometry ── */
   @State private curlActive: boolean = false;
@@ -500,6 +518,57 @@ struct MangaReaderPage {
    *
    * @param force true = 立即写（退出页面/切章时），false = 受 5 秒节流
    */
+  /** 锚点存储键：按书 + 章隔离，URL 做键名会太长，用长度+哈希摘要 */
+  private anchorPrefKey(chapter: number): string {
+    let hash: number = 0;
+    for (let i: number = 0; i < this.bookUrl.length; i++) {
+      hash = (hash * 31 + this.bookUrl.charCodeAt(i)) | 0;
+    }
+    return 'setting.manga.anchor.' + hash + '.' + chapter;
+  }
+
+  /** 读取本章锚点：异步，读取后若章号仍匹配则按 key 定位页位 */
+  private restoreAnchor(chapter: number): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.getString(ctx, this.anchorPrefKey(chapter), '')
+      .then((raw: string): void => {
+        if (raw.length === 0 || chapter !== this.chapterIndex) {
+          return;
+        }
+        try {
+          const obj: object = JSON.parse(raw) as object;
+          const key: string = (obj as Record<string, string>)['key'] ?? '';
+          if (key.length === 0) {
+            return;
+          }
+          const idx: number = this.pages.findIndex((p: MangaPage): boolean => p.url === key);
+          if (idx >= 0) {
+            this.anchorKey = key;
+            this.anchorChapter = chapter;
+            // 锚点命中：异步回调里直接定位（此时 load 的同步恢复早已跑完）
+            this.resumePage = -1;
+            this.mangaPageIndex = idx;
+            this.visibleStart = idx;
+            if (this.isFlipMode()) {
+              this.progressReady = true;
+            } else {
+              setTimeout((): void => {
+                try {
+                  this.listScroller.scrollToIndex(idx, false, ScrollAlign.START);
+                  this.visibleStart = idx;
+                } catch (e) {
+                  console.warn('[MangaReader] 锚点定位失败: ' + `${e}`);
+                }
+                this.progressReady = true;
+              }, 120);
+            }
+          }
+        } catch (e) {
+          console.warn('[MangaReader] 锚点解析失败: ' + `${e}`);
+        }
+      }).catch((): void => {});
+  }
+
   private saveProgress(force: boolean): void {
     const dao: BookDao | null = this.bookDao;
     if (dao === null || this.bookUrl.length === 0) {
@@ -514,6 +583,16 @@ struct MangaReaderPage {
       return;
     }
     this.lastProgressSave = now;
+    // 锚点：记录当前页图片 URL（key），恢复时按 key 定位而非纯页码。
+    // 只在可见页有效时写，避免加载中 pages 为空写入空 key。
+    if (this.visibleStart >= 0 && this.visibleStart < this.pages.length) {
+      this.anchorKey = this.pages[this.visibleStart].url;
+      this.anchorChapter = this.chapterIndex;
+      const ctx = getContext(this) as common.UIAbilityContext;
+      AppPrefs.setString(ctx, this.anchorPrefKey(this.chapterIndex),
+        JSON.stringify({ key: this.anchorKey, chapter: this.anchorChapter }))
+        .catch((): void => {});
+    }
     // durChapterPos 记"本章顶部可见的是第几页" —— 恢复时把这页对到屏幕顶部，
     // 位置才和离开时一致。
     dao.upReadProgress(this.bookUrl, this.chapterIndex, this.visibleStart, now)
@@ -744,6 +823,8 @@ struct MangaReaderPage {
       }
       this.pages = parsed;
       this.pageSource.reset(parsed);
+      // 锚点：图片列表就绪后按 key 精确定位（异步，命中则覆盖下面的页码恢复）
+      this.restoreAnchor(this.chapterIndex);
       // 图片列表就绪再把滚动条拉到上次读到的页。
       // 必须在这一步之后做：List 要先把 item 建出来、量出高度，
       // scrollToIndex 才有落点（提前调用会滚到 0）。
@@ -1297,6 +1378,13 @@ struct MangaReaderPage {
     }, 20);
   }
 
+  /** 章末过渡：预加载相邻章正文到缓存（不切章），让真正换章时秒开 */
+  private prefetchAdjacentChapter(): void {
+    if (!this.hasNext || this.bookUrl.length === 0) { return; }
+    const next: number = this.chapterIndex + 1;
+    ChapterCache.readContent(this.bookUrl, next).catch((): void => {});
+  }
+
   /** 卷曲动画结束后真正翻页（章末换章 / 章内移动） */
   private applyFlipCommit(forward: boolean): void {
     const cur: number = this.mangaPageIndex;
@@ -1315,10 +1403,19 @@ struct MangaReaderPage {
     const forward: boolean = event.offsetX < 0;
     const dir: number = forward ? 1 : -1;
     if (this.curlDir === 0) {
-      if ((forward && this.mangaPageIndex >= this.pages.length - 1) ||
-          (!forward && this.mangaPageIndex <= 0)) {
-        // 卷曲档章首/章末：拖拽直接换章（无卷曲动画，但保证能翻章）
-        this.jump(forward ? 1 : -1);
+      if (forward && this.mangaPageIndex >= this.pages.length - 1) {
+        // 卷曲档章末：与点击档一致，先过渡卡 + 预加载，再翻才换章
+        if (!this.atChapterTransition) {
+          this.atChapterTransition = true;
+          this.prefetchAdjacentChapter();
+        } else {
+          this.atChapterTransition = false;
+          this.jump(1);
+        }
+        return;
+      }
+      if (!forward && this.mangaPageIndex <= 0) {
+        this.jump(-1);
         return;
       }
       this.curlDir = dir;
@@ -1339,6 +1436,37 @@ struct MangaReaderPage {
     const commit: boolean = ratio >= 0.3 || Math.abs(event.offsetX) >= w * 0.3 ||
       (this.curlDir > 0 ? event.velocityX <= -900 : event.velocityX >= 900);
     this.settleCurl(commit);
+  }
+
+  /** 执行九宫格点击动作（对照参考 performMangaClickAction） */
+  private performMangaClickAction(action: number): void {
+    if (action === 0) {
+      this.toggleToolbar();
+    } else if (action === 1) {
+      this.flipPage(true);
+    } else if (action === 2) {
+      this.flipPage(false);
+    } else if (action === 3) {
+      this.jump(1);
+    } else if (action === 4) {
+      this.jump(-1);
+    }
+    // -1 = 无动作
+  }
+
+  /** 按点击坐标算九宫格索引（0..8） */
+  private mangaClickRegionIndex(x: number, y: number, w: number, h: number): number {
+    const col: number = Math.max(0, Math.min(2, Math.floor(x / Math.max(1, w / 3))));
+    const row: number = Math.max(0, Math.min(2, Math.floor(y / Math.max(1, h / 3))));
+    return row * 3 + col;
+  }
+
+  /** 点击九宫格：读配置动作并执行 */
+  private onMangaGridClick(x: number, y: number, w: number, h: number): void {
+    const idx: number = this.mangaClickRegionIndex(x, y, w, h);
+    const action: number = idx >= 0 && idx < this.clickActions.length
+      ? this.clickActions[idx] : 0;
+    this.performMangaClickAction(action);
   }
 
   /** 更多菜单切换：翻页 ↔ 滚动；写 AppStorage + 落盘，立即生效 */
@@ -1379,9 +1507,25 @@ struct MangaReaderPage {
     const cur: number = this.mangaPageIndex;
     const isEnd: boolean = cur >= this.pages.length - 1;
     const isStart: boolean = cur <= 0;
-    // 章末/章首：换章（jump 会重置 mangaPageIndex=0 或 resumeToEnd 落末页）
-    if (forward ? isEnd : isStart) {
-      this.jump(forward ? 1 : -1);
+    // 章末下一页：先进入过渡卡（预告下一章 + 触发预加载），再翻一次才换章
+    if (forward && isEnd) {
+      if (!this.atChapterTransition) {
+        this.atChapterTransition = true;
+        this.prefetchAdjacentChapter();
+      } else {
+        this.atChapterTransition = false;
+        this.jump(1);
+      }
+      return;
+    }
+    // 章首上一章：直接换章（上游章首也有过渡卡，这里简化）
+    if (!forward && isStart) {
+      this.jump(-1);
+      return;
+    }
+    // 从过渡态往回翻：退回最后一页
+    if (!forward && this.atChapterTransition) {
+      this.atChapterTransition = false;
       return;
     }
     this.flipAnimating = true;
@@ -1444,6 +1588,7 @@ struct MangaReaderPage {
     this.flipOpacity = 1;
     this.curlActive = false;
     this.curlDir = 0;
+    this.atChapterTransition = false;
     this.seenIndex = -1;
     this.pdfRebuilt = false;
     this.imageRefreshRetried = false;
@@ -1706,6 +1851,7 @@ struct MangaReaderPage {
     const fIdx: number = PAGE_FLIP_MODES.indexOf(this.mangaFlipMode);
     items.push({ id: 'flipmode', title: '翻页方式：' + (fIdx >= 0 ? PAGE_FLIP_LABELS[fIdx] : '滚动'),
       description: '点按切换 覆盖/滑动/视差/淡入/滚动/仿真/iOS卷曲/谷歌卷曲' });
+    items.push({ id: 'clickgrid', title: '九宫格点击设置', description: '改每格：无/菜单/上下页/上下章' });
     items.push({ id: 'bookinfo', title: '书籍详情', description: this.bookName.length > 0 ? this.bookName : '章节与书源信息' });
     items.push({ id: 'bookmarks', title: '全部书签', description: '查看这本书以及其它书签' });
     items.push({ id: 'clear', title: '清理本章图片缓存', description: this.cacheText(), destructive: true });
@@ -1716,6 +1862,8 @@ struct MangaReaderPage {
     this.moreVisible = false;
     if (id === 'flipmode') {
       this.toggleFlipMode();
+    } else if (id === 'clickgrid') {
+      this.clipGridVisible = true;
     } else if (id === 'reload') {
       this.load().catch((e: Error) => {
         ToastHelper.short(`重新解析失败：${e.message}`);
@@ -1813,6 +1961,34 @@ struct MangaReaderPage {
       }).catch((raw: ESObject): void => {
         console.error('[MangaReaderPage] 画质读取失败: ' + `${raw}`);
       });
+    // 九宫格点击动作：存 JSON 数组，缺失/损坏用默认
+    AppPrefs.getString(ctx, 'setting.manga.clickActions', '')
+      .then((v: string): void => {
+        if (v.length === 0) { return; }
+        try {
+          const arr: number[] = JSON.parse(v) as number[];
+          if (arr.length === 9) {
+            this.clickActions = arr;
+          }
+        } catch (e) {
+          console.warn('[MangaReader] 点击动作解析失败: ' + `${e}`);
+        }
+      }).catch((): void => {});
+  }
+
+  /** 循环切换某格动作：-1→0→1→2→3→4→-1（无/菜单/下页/上页/下章/上章） */
+  private cycleClickAction(slot: number): void {
+    if (slot < 0 || slot >= 9) { return; }
+    const cur: number = this.clickActions[slot];
+    const next: number = cur >= 4 ? -1 : cur + 1;
+    const arr: number[] = this.clickActions.slice();
+    arr[slot] = next;
+    this.clickActions = arr; // 整体替换触发重绘（V1 @State 不感知数组元素内层变化）
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.setString(ctx, 'setting.manga.clickActions', JSON.stringify(arr))
+      .catch((): void => {});
+    const labels: string[] = ['无', '菜单', '下页', '上页', '下章', '上章'];
+    ToastHelper.short('动作：' + labels[next + 1]);
   }
 
   /**
@@ -1860,7 +2036,22 @@ struct MangaReaderPage {
     Stack({ alignContent: Alignment.Bottom }) {
       // 图片 + 三段点击区：内层 Stack 居中，图片铺满、点击层覆盖整屏
       Stack({ alignContent: Alignment.Center }) {
-        if (this.pages.length > this.mangaPageIndex) {
+        if (this.atChapterTransition) {
+          // 章末过渡卡：预告下一章，再翻一次才真正换章（对照参考 ChapterTransition）
+          Column() {
+            Text('本章已读完')
+              .fontSize(HMOS_FONT_TITLE_S)
+              .fontColor(this.colors.onSurface)
+            Text(this.hasNext ? '再翻一页进入下一章' : '已是最后一章')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.colors.primary)
+              .margin({ top: 12 })
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.colors.surfaceContainerLow)
+        } else if (this.pages.length > this.mangaPageIndex) {
           Image(this.srcOf(this.pages[this.mangaPageIndex]))
             .id('mangaFlipImage')
             .width(this.pageW(this.mangaPageIndex))
@@ -1881,24 +2072,15 @@ struct MangaReaderPage {
             })
         }
         // 三段点击区（与文字书一致）：左30%上一页、中40%弹菜单、右30%下一页
-        // 卷曲档：三段点击区不参与（交给拖拽手势），普通档用三段点击
+        // 卷曲档：点击区不参与（交给拖拽手势）；普通档用九宫格点击分区
         if (!this.isCurlMode()) {
           Row() {
-            Row()
-              .width('30%')
-              .height('100%')
-              .onClick((): void => { this.flipPage(false); })
-            Row()
-              .width('40%')
-              .height('100%')
-              .onClick((): void => { this.toggleToolbar(); })
-            Row()
-              .width('30%')
-              .height('100%')
-              .onClick((): void => { this.flipPage(true); })
           }
           .width('100%')
           .height('100%')
+          .onClick((e: ClickEvent): void => {
+            this.onMangaGridClick(e.x, e.y, this.listW, this.listH);
+          })
         }
         // 卷曲档：下层邻页（真实视图，折起区透出它）+ 折页层
         if (this.isCurlMode()) {
@@ -1974,6 +2156,23 @@ struct MangaReaderPage {
       if (w > 0 && Math.abs(w - this.listW) > 1) { this.listW = w; }
       if (h > 0 && Math.abs(h - this.listH) > 1) { this.listH = h; }
     })
+  }
+
+  /** 九宫格配置面板单格 */
+  @Builder
+  clickGridCell(idx: number) {
+    Column() {
+      Text(['无', '菜单', '下页', '上页', '下章', '上章'][this.clickActions[idx] + 1])
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.clickActions[idx] < 0 ? this.colors.onSurfaceVariant : this.colors.primary)
+    }
+    .width('33%')
+    .height(56)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.6))
+    .borderRadius(HMOS_RADIUS_TAG)
+    .margin(2)
+    .onClick((): void => { this.cycleClickAction(idx); })
   }
 
   build() {
@@ -2122,8 +2321,27 @@ struct MangaReaderPage {
                             // 代价是唤出工具栏有半拍延迟，换来双击缩放不被干扰。
                             GestureGroup(GestureMode.Exclusive,
                               TapGesture({ count: 1 })
-                                .onAction((): void => {
-                                  this.toggleToolbar();
+                                .onAction((e: GestureEvent): void => {
+                                  const f = e.fingerList;
+                                  const tx: number = f.length > 0 ? f[0].localX : this.listW / 2;
+                                  const ty: number = f.length > 0 ? f[0].localY : this.listH / 2;
+                                  // 条漫模式：下一页/上一页动作 = 滚动一屏（对照参考项目）
+                                  const idx: number = this.mangaClickRegionIndex(tx, ty, this.listW, this.listH);
+                                  const action: number = idx >= 0 && idx < this.clickActions.length
+                                    ? this.clickActions[idx] : 0;
+                                  if (action === 0) {
+                                    this.toggleToolbar();
+                                  } else if (action === 1 || action === 2) {
+                                    this.listScroller.scrollTo({
+                                      xOffset: 0,
+                                      yOffset: this.listScroller.currentOffset().yOffset
+                                        + (action === 1 ? this.listH * 0.8 : -this.listH * 0.8)
+                                    });
+                                  } else if (action === 3) {
+                                    this.jump(1);
+                                  } else if (action === 4) {
+                                    this.jump(-1);
+                                  }
                                 }),
                               TapGesture({ count: 2 })
                                 .onAction((): void => {
@@ -2305,6 +2523,44 @@ struct MangaReaderPage {
         this.moreVisible = false;
       }
     })
+    // 九宫格点击配置弹层（自绘，与 BottomSheet 同层）
+    if (this.clipGridVisible) {
+      Column() {
+        Text('点击区域设置')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.colors.onSurface)
+          .margin({ bottom: 8 })
+        Text('点每格切换动作：无 → 菜单 → 下页 → 上页 → 下章 → 上章')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ bottom: 16 })
+        Column() {
+          ForEach([0, 1, 2, 3, 4, 5, 6, 7, 8], (slot: number): void => {
+            Row() {
+              ForEach([0, 1, 2], (col: number): void => {
+                this.clickGridCell(slot - slot % 3 + col)
+              })
+            }
+            .width('100%')
+          })
+        }
+        .width('100%')
+        Row() {
+          Text('完成')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.primary)
+            .padding({ left: 20, right: 20, top: 10, bottom: 10 })
+            .onClick((): void => { this.clipGridVisible = false; })
+        }
+        .margin({ top: 16 })
+      }
+      .padding(20)
+      .backgroundColor(this.colors.surfaceContainer)
+      .borderRadius(HMOS_RADIUS_CARD)
+      .width('86%')
+      .onClick((): void => {})
+    }
     }
     .width('100%')
     .height('100%')
