@@ -604,6 +604,8 @@ export struct ReaderPage {
   @State private markingLostCount: number = 0;
   /** 标记 ViewModel（异步创建，未就绪时为 null） */
   private markingVm: MarkingViewModel | null = null;
+  /** 初始化进行中的 Promise：并发点划线时复用，避免重复 create */
+  private markingInitTask: Promise<void> | null = null;
   /** A2: 每本书只在首次绑定时拉取一次远端标注，换书重置 */
   private markingSynced: boolean = false;
   private markingSyncedBook: string = '';
@@ -5125,19 +5127,34 @@ export struct ReaderPage {
    * 幂等：ViewModel 只创建一次，书/章变化时重新绑定并重新加载。
    */
   private async initMarking(): Promise<void> {
-    if (this.markingVm === null) {
-      try {
-        this.markingVm = await MarkingViewModel.create();
-      } catch (raw) {
-        console.error('[MARK] 初始化失败: ' + `${raw}`);
+    // 已有一个初始化在跑：并发调用复用同一个 Promise，避免重复 create 导致状态错乱
+    if (this.markingInitTask !== null) {
+      await this.markingInitTask;
+      if (this.markingVm !== null) {
         return;
       }
+    }
+    if (this.markingVm === null) {
+      const task: Promise<void> = (async (): Promise<void> => {
+        try {
+          this.markingVm = await MarkingViewModel.create();
+        } catch (raw) {
+          console.error('[MARK] 初始化失败: ' + `${raw}`);
+        }
+      })();
+      this.markingInitTask = task;
+      await task;
+      this.markingInitTask = null;
     }
     if (this.vm.bookName.length === 0) {
       // 书还没打开，等 afterChapterLoaded 再试
       return;
     }
-    const vm: MarkingViewModel = this.markingVm;
+    const maybeVm: MarkingViewModel | null = this.markingVm;
+    if (maybeVm === null) {
+      return;
+    }
+    const vm: MarkingViewModel = maybeVm;
     if (this.markingSynced && this.markingSyncedBook !== this.vm.bookName) {
       this.markingSynced = false;
     }
@@ -5213,9 +5230,14 @@ export struct ReaderPage {
   }
 
   /** 打开标记面板（新建） */
-  private beginMarking(effect: string): void {
+  private async beginMarking(effect: string): Promise<void> {
+    // 划线可能在换章前就被点到：这里就地等初始化完成，不再「稍后再试」。
+    // initMarking 幂等（只 create 一次 + 重复 bindBook/bindChapter 安全），可重复调用。
     if (this.markingVm === null) {
-      ToastHelper.short('标记功能还在初始化，稍后再试');
+      await this.initMarking();
+    }
+    if (this.markingVm === null) {
+      ToastHelper.short('标记功能初始化失败，请重新打开书本');
       return;
     }
     if (this.pickedText.length === 0) {
