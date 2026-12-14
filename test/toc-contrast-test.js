@@ -16,7 +16,7 @@ const i=s.indexOf('tocSheet() {'), j=s.indexOf('\n  @Builder',i+20);
 const b=s.slice(i,j>0?j:i+3000);
 ok('目录浮层无残留暗橙 accent', !b.includes('this.vm.accentColor()'));
 ok('目录浮层无残留 secondaryColor', !b.includes('this.vm.secondaryColor()'));
-ok('目录项文字用 tocFg', b.includes('this.tocFg()'));
+ok('目录章节统一亮色（不按标题格式区分明暗）', b.includes('? this.tocAccent() : this.tocFg())'));
 ok('页签用 tocAccent', b.includes('this.tocAccent()'));
 ok('深浅判断用 this.isDarkTheme()（FOLLOW_APP 正确）', (s.match(/this\.isDarkTheme\(\) \? 0x/g)||[]).length >= 4);
 ok('目录配色块不用 vm.isDarkTheme()', (()=>{const a=s.indexOf('private tocItemColor'),b=s.indexOf('正文图片块',a);return !s.slice(a,b).includes('vm.isDarkTheme()');})());

@@ -329,7 +329,7 @@ function isChapterTitle(title: string): boolean {
   if (title.length === 0) {
     return false;
   }
-  return /第\s*[0-9一二三四五六七八九十百千零〇两]+\s*[章节回卷]/.test(title);
+  return /第\s*[0-9一二三四五六七八九十百千零〇○两]+\s*[章节回卷]/.test(title);
 }
 
 /**
@@ -5886,9 +5886,7 @@ export struct ReaderPage {
                   Text(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
                     .fontSize(HMOS_FONT_BODY_L)
                     .fontColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
-                      ? this.tocAccent()
-                      : (isChapterTitle(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
-                        ? this.tocFg() : this.tocSecondary()))
+                      ? this.tocAccent() : this.tocFg())
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
