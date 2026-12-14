@@ -1635,54 +1635,67 @@ struct MangaReaderPage {
    */
   @Builder
   flipPageView() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.pages.length > this.mangaPageIndex) {
-        Image(this.srcOf(this.pages[this.mangaPageIndex]))
-          .width(this.pageW(this.mangaPageIndex))
-          .height(this.pageH(this.mangaPageIndex))
-          .objectFit(this.isWidePage(this.mangaPageIndex) ? ImageFit.Fill : ImageFit.Contain)
-          .sourceSize(this.decodeSizeOf(this.mangaPageIndex))
-          .interpolation(this.interpolation())
-          .alt($r('app.media.app_icon'))
-          .opacity(this.mangaFlipMode === PageFlipMode.FADE ? this.flipOpacity : 1)
-          .translate({ x: this.flipDx })
-          .scale({ x: this.rightToLeft ? -1 : 1 })
-          .onError((err: ImageError): void => {
-            this.imgError = '第 ' + (this.mangaPageIndex + 1) + ' 页加载失败：' + err.message;
-            if (!this.imageRefreshRetried && looksTimeSensitive(this.pages[this.mangaPageIndex].url)) {
-              this.imageRefreshRetried = true;
-              this.refreshSignedImages();
-            }
-          })
-      }
-      // 左右半屏点击区（透明，盖在图上）：左半上一页、右半下一页
-      Row() {
-        Row()
-          .width('50%')
-          .height('100%')
-          .onClick((): void => { this.flipPage(false); })
-        Row()
-          .width('50%')
-          .height('100%')
-          .onClick((): void => { this.flipPage(true); })
+    Stack({ alignContent: Alignment.Bottom }) {
+      // 图片 + 三段点击区：内层 Stack 居中，图片铺满、点击层覆盖整屏
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.pages.length > this.mangaPageIndex) {
+          Image(this.srcOf(this.pages[this.mangaPageIndex]))
+            .width(this.pageW(this.mangaPageIndex))
+            .height(this.pageH(this.mangaPageIndex))
+            .objectFit(this.isWidePage(this.mangaPageIndex) ? ImageFit.Fill : ImageFit.Contain)
+            .sourceSize(this.decodeSizeOf(this.mangaPageIndex))
+            .interpolation(this.interpolation())
+            .alt($r('app.media.app_icon'))
+            .opacity(this.mangaFlipMode === PageFlipMode.FADE ? this.flipOpacity : 1)
+            .translate({ x: this.flipDx })
+            .scale({ x: this.rightToLeft ? -1 : 1 })
+            .onError((err: ImageError): void => {
+              this.imgError = '第 ' + (this.mangaPageIndex + 1) + ' 页加载失败：' + err.message;
+              if (!this.imageRefreshRetried && looksTimeSensitive(this.pages[this.mangaPageIndex].url)) {
+                this.imageRefreshRetried = true;
+                this.refreshSignedImages();
+              }
+            })
+        }
+        // 三段点击区（与文字书一致）：左30%上一页、中40%弹菜单、右30%下一页
+        Row() {
+          Row()
+            .width('30%')
+            .height('100%')
+            .onClick((): void => { this.flipPage(false); })
+          Row()
+            .width('40%')
+            .height('100%')
+            .onClick((): void => { this.toggleToolbar(); })
+          Row()
+            .width('30%')
+            .height('100%')
+            .onClick((): void => { this.flipPage(true); })
+        }
+        .width('100%')
+        .height('100%')
       }
       .width('100%')
       .height('100%')
-      // 页码 + 提示浮层
+      // 章节提示浮层（贴底）
       if (this.chapterHint.length > 0) {
         this.chapterHintBar()
       }
+      // 工具栏（贴底）—— 放在独立 Column 里避免被点击层盖住
       if (this.toolbarVisible) {
-        this.bottomBar()
+        Column() {
+          this.bottomBar()
+          Text((this.mangaPageIndex + 1) + ' / ' + this.pages.length)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.6))
+            .margin({ bottom: 8 })
+            .hitTestBehavior(HitTestMode.Transparent)
+        }
+        .width('100%')
       }
-      Text((this.mangaPageIndex + 1) + ' / ' + this.pages.length)
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-        .borderRadius(HMOS_RADIUS_TAG)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.6))
-        .margin({ bottom: 8 })
-        .hitTestBehavior(HitTestMode.Transparent)
     }
     .width('100%')
     .height('100%')
