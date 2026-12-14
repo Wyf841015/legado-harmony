@@ -61,7 +61,11 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
 import { Bookmark } from '../core/Bookmark';
-import { PageFlipMode } from '../viewmodel/SettingsViewModel';
+import { PageFlipMode, PAGE_FLIP_MODES, PAGE_FLIP_LABELS, nextPageFlipMode } from '../viewmodel/SettingsViewModel';
+import { image } from '@kit.ImageKit';
+import { componentSnapshot } from '@kit.ArkUI';
+import { PageCurlOverlay } from '../ui/PageCurlOverlay';
+import { PageCurlGeometry } from '../core/PageCurlGeometry';
 
 /**
  * Image.onComplete 的回调参数（SDK 里是内联匿名类型，ArkTS 严格模式必须显式声明）。
@@ -366,6 +370,22 @@ struct MangaReaderPage {
   @State private flipOpacity: number = 1;
   /** 是否正在播翻页动画（防连点） */
   private flipAnimating: boolean = false;
+
+  /* ── 卷曲档（仿真/iOS/谷歌）状态：复用文字书的 PageCurlOverlay + Geometry ── */
+  @State private curlActive: boolean = false;
+  @State private curlTouchX: number = 0;
+  @State private curlTouchY: number = 0;
+  @State private curlCornerX: number = 0;
+  @State private curlCornerY: number = 0;
+  @State private curlMaxSpan: number = 0;
+  @State private curlSnapshotRev: number = 0;
+  private curlForward: boolean = true;
+  private curlSweepTimer: number = -1;
+  private curlSettleTimer: number = -1;
+  private curlStartX: number = 0;
+  private curlStartY: number = 0;
+  private curlDir: number = 0;
+  private curlCaptureGen: number = 0;
   /** 工具栏自动收起定时器；-1 = 没有 */
   private toolbarTimer: number = -1;
   /** 第四层④：漫画阅读同样自动全屏沉浸；与文字阅读共用 reader.immersive.b 设置 */
@@ -1126,14 +1146,165 @@ struct MangaReaderPage {
    * （状态栏闪一下）。页面重建还会丢掉翻页手势状态，越界翻章容易连触发。
    * 现在直接改 chapterIndex 并复用 load()：状态、工具栏、沉浸全都不动，只有图片换一批。
    */
+  /** 当前档是否卷曲三档 */
+  private isCurlMode(): boolean {
+    const m: number = this.mangaFlipMode;
+    return m === PageFlipMode.SIMULATION || m === PageFlipMode.IOS_CURL || m === PageFlipMode.GOOGLE_CURL;
+  }
+
+  /** 三档页角 y：仿真跟触点、iOS 顶角、谷歌底角（与文字书同口径） */
+  private curlCornerYFor(forward: boolean, capturedY: number): number {
+    const h: number = this.listH > 0 ? this.listH : 720;
+    if (this.mangaFlipMode === PageFlipMode.IOS_CURL) {
+      return 1; // 顶角：从下往上卷
+    }
+    if (this.mangaFlipMode === PageFlipMode.GOOGLE_CURL) {
+      return h - 1; // 底角：从上往下卷
+    }
+    return PageCurlGeometry.cornerY(forward, capturedY, h); // 仿真：跟触点上下半屏
+  }
+
+  private computeCurlMaxSpan(forward: boolean): number {
+    const w: number = this.listW > 0 ? this.listW : 360;
+    const targetX: number = forward ? -w : w * 2;
+    const startX: number = this.curlTouchX;
+    const startY: number = this.curlTouchY;
+    return Math.hypot(targetX - startX, 1 - startY);
+  }
+
+  /** 抓当前漫画页快照（给 PageCurlOverlay 当折页纹理） */
+  private captureCurlSnapshot(): void {
+    const gen: number = this.curlCaptureGen + 1;
+    this.curlCaptureGen = gen;
+    componentSnapshot.get('mangaFlipImage')
+      .then((pm: image.PixelMap): void => {
+        if (gen !== this.curlCaptureGen) {
+          pm.release().catch((): void => {});
+          return;
+        }
+        AppStorage.setOrCreate('readerCurlSnapshot', pm);
+        this.curlSnapshotRev = this.curlSnapshotRev + 1;
+      })
+      .catch((raw: ESObject): void => {
+        console.warn('[MangaCurl] snapshot failed: ' + `${raw}`);
+        this.curlActive = false;
+      });
+  }
+
+  private beginCurl(forward: boolean, x: number, y: number): void {
+    const w: number = this.listW > 0 ? this.listW : 360;
+    this.curlForward = forward;
+    this.curlCornerX = forward ? w : 0;
+    this.curlCornerY = this.curlCornerYFor(forward, y);
+    this.curlTouchX = x;
+    this.curlTouchY = y;
+    this.curlMaxSpan = this.computeCurlMaxSpan(forward);
+    this.curlActive = true;
+    this.captureCurlSnapshot();
+  }
+
+  private updateCurl(x: number, y: number): void {
+    const w: number = this.listW > 0 ? this.listW : 360;
+    this.curlTouchX = PageCurlGeometry.dragX(this.curlForward, x, w);
+    this.curlTouchY = y;
+    this.curlSnapshotRev = this.curlSnapshotRev + 1;
+  }
+
+  /** 松手提交/取消：commit 时折缝扫过整页，动画结束再换页/换章 */
+  private settleCurl(commit: boolean): void {
+    if (!commit) {
+      const w: number = this.listW > 0 ? this.listW : 360;
+      const h: number = this.listH > 0 ? this.listH : 720;
+      const target = PageCurlGeometry.settledTouch(this.curlForward, false, w, h);
+      this.getUIContext().animateTo({
+        duration: 240,
+        curve: Curve.FastOutSlowIn,
+        onFinish: (): void => { this.curlActive = false; this.curlDir = 0; }
+      }, (): void => {
+        this.curlTouchX = target.x;
+        this.curlTouchY = target.y;
+        this.curlSnapshotRev = this.curlSnapshotRev + 1;
+      });
+      return;
+    }
+    const w: number = this.listW > 0 ? this.listW : 360;
+    const targetX: number = this.curlForward ? -w : w * 2;
+    const startX: number = this.curlTouchX;
+    const startY: number = this.curlTouchY;
+    const steps: number = 14;
+    const stepX: number = (targetX - startX) / steps;
+    const stepY: number = (1 - startY) / steps;
+    let frame: number = 0;
+    if (this.curlSweepTimer >= 0) { clearInterval(this.curlSweepTimer); }
+    this.curlSweepTimer = setInterval((): void => {
+      frame = frame + 1;
+      if (frame >= steps) {
+        clearInterval(this.curlSweepTimer);
+        this.curlSweepTimer = -1;
+        this.curlActive = false;
+        this.curlDir = 0;
+        this.applyFlipCommit(this.curlForward);
+        return;
+      }
+      this.curlTouchX = startX + stepX * frame;
+      this.curlTouchY = startY + stepY * frame;
+      this.curlSnapshotRev = this.curlSnapshotRev + 1;
+    }, 20);
+  }
+
+  /** 卷曲动画结束后真正翻页（章末换章 / 章内移动） */
+  private applyFlipCommit(forward: boolean): void {
+    const cur: number = this.mangaPageIndex;
+    if ((forward && cur >= this.pages.length - 1) || (!forward && cur <= 0)) {
+      this.jump(forward ? 1 : -1);
+      return;
+    }
+    this.mangaPageIndex = forward ? cur + 1 : cur - 1;
+    this.visibleStart = this.mangaPageIndex;
+    this.saveProgress(false);
+  }
+
+  /** 卷曲档拖拽手势：首次移动定方向，跟手更新触点，松手按位移/甩速判定 */
+  private onMangaCurlDragUpdate(event: GestureEvent): void {
+    if (this.listW <= 0) { return; }
+    const forward: boolean = event.offsetX < 0;
+    const dir: number = forward ? 1 : -1;
+    if (this.curlDir === 0) {
+      if ((forward && this.mangaPageIndex >= this.pages.length - 1) ||
+          (!forward && this.mangaPageIndex <= 0)) {
+        // 卷曲档章首/章末：拖拽直接换章（无卷曲动画，但保证能翻章）
+        this.jump(forward ? 1 : -1);
+        return;
+      }
+      this.curlDir = dir;
+      this.beginCurl(forward, this.curlStartX, this.curlStartY);
+    }
+    if (this.curlDir !== dir) { return; }
+    this.updateCurl(this.curlStartX + event.offsetX, this.curlStartY + event.offsetY);
+  }
+
+  private onMangaCurlDragEnd(event: GestureEvent): void {
+    if (this.curlDir === 0 || !this.curlActive) {
+      this.curlDir = 0;
+      this.curlActive = false;
+      return;
+    }
+    const w: number = this.listW > 0 ? this.listW : 360;
+    const ratio: number = Math.abs(this.curlTouchX - this.curlCornerX) / w;
+    const commit: boolean = ratio >= 0.3 || Math.abs(event.offsetX) >= w * 0.3 ||
+      (this.curlDir > 0 ? event.velocityX <= -900 : event.velocityX >= 900);
+    this.settleCurl(commit);
+  }
+
   /** 更多菜单切换：翻页 ↔ 滚动；写 AppStorage + 落盘，立即生效 */
   private toggleFlipMode(): void {
-    const next: number = this.isFlipMode() ? PageFlipMode.SCROLL : PageFlipMode.COVER;
+    const next: number = nextPageFlipMode(this.mangaFlipMode);
     this.mangaFlipMode = next;
     AppStorage.setOrCreate('mangaFlipMode', next);
     const ctx = getContext(this) as common.UIAbilityContext;
     AppPrefs.setNumber(ctx, 'mangaFlipMode', next).catch((): void => {});
-    ToastHelper.short(next === PageFlipMode.SCROLL ? '已切换：连续滚动' : '已切换：翻页模式');
+    const idx: number = PAGE_FLIP_MODES.indexOf(next);
+    ToastHelper.short('翻页方式：' + (idx >= 0 ? PAGE_FLIP_LABELS[idx] : '滚动'));
   }
 
   /** 是否走「一张图一页」翻页模式（SCROLL 档保留原条漫滚动） */
@@ -1223,6 +1394,8 @@ struct MangaReaderPage {
     this.mangaPageIndex = delta < 0 ? Math.max(0, this.pages.length - 1) : 0;
     this.flipDx = 0;
     this.flipOpacity = 1;
+    this.curlActive = false;
+    this.curlDir = 0;
     this.seenIndex = -1;
     this.pdfRebuilt = false;
     this.imageRefreshRetried = false;
@@ -1482,8 +1655,9 @@ struct MangaReaderPage {
   private moreItems(): SheetActionItem[] {
     const items: SheetActionItem[] = [];
     items.push({ id: 'reload', title: '重新解析本章', description: '图片没加载出来、或书源换过时用' });
-    items.push({ id: 'flipmode', title: this.isFlipMode() ? '切换为滚动模式' : '切换为翻页模式',
-      description: this.isFlipMode() ? '条漫连续滚动阅读' : '一张图一页，像看文字书一样翻页' });
+    const fIdx: number = PAGE_FLIP_MODES.indexOf(this.mangaFlipMode);
+    items.push({ id: 'flipmode', title: '翻页方式：' + (fIdx >= 0 ? PAGE_FLIP_LABELS[fIdx] : '滚动'),
+      description: '点按切换 覆盖/滑动/视差/淡入/滚动/仿真/iOS卷曲/谷歌卷曲' });
     items.push({ id: 'bookinfo', title: '书籍详情', description: this.bookName.length > 0 ? this.bookName : '章节与书源信息' });
     items.push({ id: 'bookmarks', title: '全部书签', description: '查看这本书以及其它书签' });
     items.push({ id: 'clear', title: '清理本章图片缓存', description: this.cacheText(), destructive: true });
@@ -1573,7 +1747,7 @@ struct MangaReaderPage {
     // 漫画独立翻页模式（默认翻页）：从 AppPrefs 恢复，重启保留
     AppPrefs.getNumber(ctx, 'mangaFlipMode', PageFlipMode.COVER)
       .then((v: number): void => {
-        this.mangaFlipMode = v === PageFlipMode.SCROLL ? PageFlipMode.SCROLL : PageFlipMode.COVER;
+        this.mangaFlipMode = PAGE_FLIP_MODES.indexOf(v) >= 0 ? v : PageFlipMode.COVER;
       }).catch((): void => {});
     // 漫画布局开关用同步读取（SettingsBridge 缓存已在启动时加载），即时生效
     this.rightToLeft = SettingsBridge.bool(KEY_MANGA_RIGHT_TO_LEFT, false);
@@ -1640,6 +1814,7 @@ struct MangaReaderPage {
       Stack({ alignContent: Alignment.Center }) {
         if (this.pages.length > this.mangaPageIndex) {
           Image(this.srcOf(this.pages[this.mangaPageIndex]))
+            .id('mangaFlipImage')
             .width(this.pageW(this.mangaPageIndex))
             .height(this.pageH(this.mangaPageIndex))
             .objectFit(this.isWidePage(this.mangaPageIndex) ? ImageFit.Fill : ImageFit.Contain)
@@ -1658,23 +1833,66 @@ struct MangaReaderPage {
             })
         }
         // 三段点击区（与文字书一致）：左30%上一页、中40%弹菜单、右30%下一页
-        Row() {
-          Row()
-            .width('30%')
-            .height('100%')
-            .onClick((): void => { this.flipPage(false); })
-          Row()
-            .width('40%')
-            .height('100%')
-            .onClick((): void => { this.toggleToolbar(); })
-          Row()
-            .width('30%')
-            .height('100%')
-            .onClick((): void => { this.flipPage(true); })
+        // 卷曲档：三段点击区不参与（交给拖拽手势），普通档用三段点击
+        if (!this.isCurlMode()) {
+          Row() {
+            Row()
+              .width('30%')
+              .height('100%')
+              .onClick((): void => { this.flipPage(false); })
+            Row()
+              .width('40%')
+              .height('100%')
+              .onClick((): void => { this.toggleToolbar(); })
+            Row()
+              .width('30%')
+              .height('100%')
+              .onClick((): void => { this.flipPage(true); })
+          }
+          .width('100%')
+          .height('100%')
         }
-        .width('100%')
-        .height('100%')
+        // 卷曲档：下层邻页（真实视图，折起区透出它）+ 折页层
+        if (this.isCurlMode()) {
+          Image(this.srcOf(this.pages[Math.max(0, Math.min(this.pages.length - 1,
+            this.mangaPageIndex + (this.curlForward ? 1 : -1)))]))
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Contain)
+            .scale({ x: this.rightToLeft ? -1 : 1 })
+          PageCurlOverlay({
+            snapshotRev: this.curlSnapshotRev,
+            touchX: this.curlTouchX,
+            touchY: this.curlTouchY,
+            cornerX: this.curlCornerX,
+            cornerY: this.curlCornerY,
+            maxSpan: this.curlMaxSpan,
+            pageWidth: this.listW,
+            pageHeight: this.listH,
+            backPaperColor: 'rgba(250, 246, 238, 1)',
+            edgeHighlightColor: 'rgba(255, 255, 255, 0.75)',
+            active: this.curlActive
+          })
+        }
       }
+      // 卷曲档：短点（非拖拽）弹菜单，与文字书 TapZone.MENU 一致
+      .onClick((): void => {
+        if (this.isCurlMode() && this.curlDir === 0) { this.toggleToolbar(); }
+      })
+      // 卷曲档拖拽手势：盖在最上层（toolbar 除外，toolbar 在更外层）
+      .gesture(
+        PanGesture({ fingers: 1, distance: 4 })
+          .onActionStart((event: GestureEvent): void => {
+            this.curlStartX = event.fingerList.length > 0 ? event.fingerList[0].localX : 0;
+            this.curlStartY = event.fingerList.length > 0 ? event.fingerList[0].localY : 0;
+          })
+          .onActionUpdate((event: GestureEvent): void => {
+            if (this.isCurlMode()) { this.onMangaCurlDragUpdate(event); }
+          })
+          .onActionEnd((event: GestureEvent): void => {
+            if (this.isCurlMode()) { this.onMangaCurlDragEnd(event); }
+          })
+      )
       .width('100%')
       .height('100%')
       // 章节提示浮层（贴底）

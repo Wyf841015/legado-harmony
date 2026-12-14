@@ -1,0 +1,24 @@
+/** 漫画卷曲翻页（第二阶段：仿真/iOS/谷歌卷曲）静态验证 */
+'use strict';
+const fs=require('fs'),path=require('path');
+const s=fs.readFileSync(path.join(__dirname,'..','entry/src/main/ets/pages/MangaReaderPage.ets'),'utf8');
+let p=0,f=0;
+const ok=(n,c)=>{console.log((c?'  ✓ ':'  ✗ ')+n);c?p++:f++;};
+console.log('\n== 漫画卷曲翻页（第二阶段）==');
+ok('复用 PageCurlOverlay', s.includes("import { PageCurlOverlay }") && s.includes('PageCurlOverlay({'));
+ok('复用 PageCurlGeometry', s.includes("import { PageCurlGeometry }") && s.includes('PageCurlGeometry.dragX'));
+ok('isCurlMode 三档判定', s.includes('m === PageFlipMode.SIMULATION') && s.includes('PageFlipMode.GOOGLE_CURL'));
+ok('三档页角差异(iOS顶/谷歌底/仿真跟触点)', s.includes("mangaFlipMode === PageFlipMode.IOS_CURL") && s.includes("mangaFlipMode === PageFlipMode.GOOGLE_CURL") && s.includes('PageCurlGeometry.cornerY'));
+ok('抓图快照 componentSnapshot', s.includes("componentSnapshot.get('mangaFlipImage')") && s.includes("AppStorage.setOrCreate('readerCurlSnapshot'"));
+ok('图片 id 供快照', s.includes(".id('mangaFlipImage')"));
+ok('beginCurl/updateCurl/settleCurl', s.includes('private beginCurl') && s.includes('private updateCurl') && s.includes('private settleCurl'));
+ok('拖拽手势 PanGesture', s.includes('PanGesture({ fingers: 1') && s.includes('onMangaCurlDragUpdate') && s.includes('onMangaCurlDragEnd'));
+ok('下层邻页真实视图', s.includes('Math.max(0, Math.min(this.pages.length - 1'));
+ok('卷曲档点按弹菜单', s.includes('if (this.isCurlMode() && this.curlDir === 0) { this.toggleToolbar(); }'));
+ok('章末/章首拖拽换章', s.includes('this.jump(forward ? 1 : -1);\n        return;'));
+ok('8档循环选择', s.includes('nextPageFlipMode(this.mangaFlipMode)') && s.includes('PAGE_FLIP_LABELS[fIdx]'));
+ok('偏好恢复全8档', s.includes("PAGE_FLIP_MODES.indexOf(v) >= 0"));
+ok('普通档保留三段点击', s.includes('if (!this.isCurlMode()) {') && s.includes("width('40%')"));
+ok('换章清 curl 状态', s.includes('this.curlDir = 0;'));
+console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
+process.exit(f>0?1:0);
