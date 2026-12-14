@@ -120,6 +120,9 @@ const LINE_SPACE_REGEX: RegExp = /[\u3000\s]+/g;
 /** 段落 trim 用的空白判定（上游 `it.code <= 0x20 || it == '　'`） */
 const PARAGRAPH_BLANK_CODES: number = 0x20;
 
+/** 目录每页章节数（配合翻页按钮浏览全部章节） */
+const TOC_PAGE_SIZE: number = 41;
+
 /**
  * ArkUI `Scroll.onScroll` 的 yOffset 正方向与「内容滚动偏移」相反
  * （SDK 注释：正值表示向上滑动 = 已滚动距离变小）。
@@ -2978,6 +2981,16 @@ export class ReadBookViewModel {
    * 一期用普通 ForEach 渲染，一次给几千行会明显拖慢弹层打开；
    * 二期换 LazyForEach + IDataSource，这里的方法签名不用变。
    */
+  /** 目录第 start 章起、最多 size 章（翻页用，可浏览全部章节） */
+  tocPage(start: number, size: number): BookChapter[] {
+    if (this.chapters.length === 0) {
+      return [];
+    }
+    const from: number = Math.max(0, Math.min(start, this.chapters.length - 1));
+    const to: number = Math.min(this.chapters.length, from + size);
+    return this.chapters.slice(from, to);
+  }
+
   tocWindow(half: number): BookChapter[] {
     if (this.chapters.length === 0) {
       return [];

@@ -207,6 +207,8 @@ const PARAGRAPH_MIN_GAP: number = 4;
 // 目录只渲染当前章附近的条目。原来取 100，在 200+ 章的书里等价于「全渲染」，
 // 而且窗口起点恒为 0 —— 打开目录永远从第 1 章开始，看不到正在读的那章。
 const TOC_WINDOW_HALF: number = 20;
+/** 目录每页章节数（翻页浏览全部） */
+const TOC_PAGE_SIZE: number = 41;
 /** 取不到布局尺寸时的兜底（vp） */
 const FALLBACK_VIEWPORT_WIDTH: number = 360;
 const FALLBACK_VIEWPORT_HEIGHT: number = 640;
@@ -357,6 +359,8 @@ export struct ReaderPage {
 
   /** 全部阅读状态 */
   @State vm: ReadBookViewModel = new ReadBookViewModel();
+  /** 目录翻页：当前页起始章索引（0-based），打开目录时定位到当前章 */
+  @State private tocPageStart: number = 0;
   /** 跨页面实例的诊断阶段：@State vm 被重建时 vm.debugStage 会丢，
    *  AppStorage 里的值能留住，联机看界面即可判断真正走到哪一步 */
   @StorageLink('dbgStage') dbgStage: string = '-';
@@ -4086,6 +4090,10 @@ export struct ReaderPage {
   private openToc(): void {
     this.sheetMode = 1;
     this.sheetVisible = true;
+    // 目录定位到当前章所在页（每页 41 章），翻页按钮可浏览全部
+    this.tocPageStart = Math.max(0, Math.min(
+      this.currentChapterIndex() - TOC_WINDOW_HALF,
+      Math.max(0, this.vm.chapterCount - TOC_PAGE_SIZE)));
     this.refreshSourceEnabled();
     this.loadBookMarks();
   }
@@ -4267,6 +4275,17 @@ export struct ReaderPage {
   /** 该主题是否深色（色块描边用） */
   private themeIsDark(mode: ReaderThemeMode): boolean {
     return ReaderTheme.isDark(mode);
+  }
+
+  /** 目录翻页页码文案，如「21-41 / 101」 */
+  private tocPageLabel(): string {
+    const total: number = this.vm.chapterCount;
+    if (total === 0) {
+      return '0 / 0';
+    }
+    const from: number = this.tocPageStart + 1;
+    const to: number = Math.min(total, this.tocPageStart + TOC_PAGE_SIZE);
+    return `${from}-${to} / ${total}`;
   }
 
   /** 当前章的绝对序号（目录高亮用） */
@@ -5830,6 +5849,36 @@ export struct ReaderPage {
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 4 })
 
+          // 目录翻页行：窗口渲染一页章节，靠按钮浏览全部（超长书不全量渲染避免卡顿）
+          Row() {
+            Text('◀ 上一页')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.tocPageStart <= 0 ? this.tocSecondary() : this.tocAccent())
+              .height(TOUCH_TARGET)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => {
+                this.tocPageStart = Math.max(0, this.tocPageStart - TOC_PAGE_SIZE);
+              })
+            Blank()
+            Text(this.tocPageLabel())
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontColor(this.tocSecondary())
+            Blank()
+            Text('下一页 ▶')
+              .fontSize(HMOS_FONT_BODY_M)
+              .fontColor(this.tocPageStart + TOC_PAGE_SIZE >= this.vm.chapterCount
+                ? this.tocSecondary() : this.tocAccent())
+              .height(TOUCH_TARGET)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => {
+                if (this.tocPageStart + TOC_PAGE_SIZE < this.vm.chapterCount) {
+                  this.tocPageStart += TOC_PAGE_SIZE;
+                }
+              })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, bottom: 8 })
+
           // 「刷新目录」只重解析章节列表，正文仍读缓存；正文错乱时要的是下面这个
           Row() {
             Text(this.refreshChapterTip.length > 0 ? this.refreshChapterTip : '正文错乱/遇到防盗版段落时用')
@@ -5879,13 +5928,13 @@ export struct ReaderPage {
           .padding({ left: 16, right: 16, bottom: 8 })
           .alignItems(VerticalAlign.Center)
 
-          List({ initialIndex: Math.max(0, this.currentChapterIndex() - this.vm.tocWindowStart(TOC_WINDOW_HALF)) }) {
-            ForEach(this.vm.tocWindow(TOC_WINDOW_HALF), (chapter: BookChapter, index: number) => {
+          List({ initialIndex: 0 }) {
+            ForEach(this.vm.tocPage(this.tocPageStart, TOC_PAGE_SIZE), (chapter: BookChapter, index: number) => {
               ListItem() {
                 Row() {
-                  Text(this.vm.chapterLabelAt(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index))
+                  Text(this.vm.chapterLabelAt(this.tocPageStart + index))
                     .fontSize(HMOS_FONT_BODY_L)
-                    .fontColor(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()
+                    .fontColor(this.tocPageStart + index === this.currentChapterIndex()
                       ? this.tocAccent() : this.tocFg())
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5895,9 +5944,9 @@ export struct ReaderPage {
                 .height(TOUCH_TARGET)
                 .padding({ left: 16, right: 16 })
                 .backgroundColor(this.tocItemColor(
-                  this.vm.tocWindowStart(TOC_WINDOW_HALF) + index === this.currentChapterIndex()))
+                  this.tocPageStart + index === this.currentChapterIndex()))
                 .onClick(() => {
-                  this.pickChapter(this.vm.tocWindowStart(TOC_WINDOW_HALF) + index);
+                  this.pickChapter(this.tocPageStart + index);
                 })
                 .hoverEffect(HoverEffect.Highlight)
               }
