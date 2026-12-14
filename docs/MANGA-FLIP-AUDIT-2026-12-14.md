@@ -3,7 +3,10 @@
 ## 修复状态（2026-12-14 同日）
 
 - P1-1 ~ P1-6：✅ 已修（commit 见下），静态验证 11/11 + BUILD SUCCESSFUL。
-- P2-1 / P2-2：✅ 已修（同上）。
+- P2-2：✅ 已修（同上）。
+- P2-1：⏸ 已回退 —— 原修复在 isFlipMode 里加 ratioOf(0)<=0 判定，但翻页视图的
+  Image 没有 onComplete 填 imgRatios，导致翻页模式下 ratio 恒 0、所有漫画被判成
+  滚动（真机回归「所有漫画都变成单图模式」）。回退后 isFlipMode 仅看 mangaFlipMode。
 - P2-3（折页纸背硬编码浅色）：⏸ 保留未修 —— 漫画页无 isDarkTheme() 方法，
   强行引入主题判断超出审查修复范围；若后续要做深色折页再单独立项。
 

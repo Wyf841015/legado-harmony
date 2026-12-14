@@ -14,7 +14,7 @@ ok('P1-2 aboutToDisappear 取消动画+丢快照', (()=>{const a=s.indexOf('abou
 ok('P1-5 toggleFlipMode 切档清理', (()=>{const a=s.indexOf('private toggleFlipMode()');return s.slice(a,a+200).includes('cancelCurlAnimations()') && s.slice(a,a+200).includes('discardCurlSnapshot()');})());
 ok('P1-4 flipTimer 句柄 + 回调复位', s.includes('this.flipTimer = setTimeout') && s.includes('this.flipTimer = -1;'));
 ok('P1-6 翻页模式进度恢复早退', (()=>{const a=s.indexOf('翻页模式没有 List');return a>0 && s.slice(a,a+180).includes('this.progressReady = true;');})());
-ok('P2-1 ratio 未知保守滚动', s.includes('this.ratioOf(0) <= 0 || this.isWidePage(0)'));
+ok('回归修复 isFlipMode 仅看 mangaFlipMode', s.includes('return this.mangaFlipMode !== PageFlipMode.SCROLL;') && !s.includes('this.ratioOf(0) <= 0 || this.isWidePage(0)'));
 ok('P2-2 快照失败复位 curlDir', (()=>{const a=s.indexOf('[MangaCurl] snapshot failed');return s.slice(a,a+120).includes('this.curlDir = 0;');})());
 console.log(`\n合计 ${p+f}: ${p} 通过 / ${f} 失败\n`);
 process.exit(f>0?1:0);

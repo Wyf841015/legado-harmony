@@ -1357,17 +1357,10 @@ struct MangaReaderPage {
 
   /** 是否走「一张图一页」翻页模式（SCROLL 档保留原条漫滚动） */
   private isFlipMode(): boolean {
-    if (this.mangaFlipMode === PageFlipMode.SCROLL) {
-      return false;
-    }
-    // 一章只有一张图时：长条图（条漫）强制滚动；ratio 还没加载出来时保守走滚动，
-    // 避免加载瞬间把长条误判成翻页（图片 onComplete 填充 imgRatios 后 build 会重判）
-    if (this.pages.length <= 1) {
-      if (this.ratioOf(0) <= 0 || this.isWidePage(0)) {
-        return false;
-      }
-    }
-    return true;
+    // 仅由漫画独立翻页档决定：SCROLL=滚动，其它档=翻页。
+    // ⚠ 不要用 isWidePage/ratioOf 做条漫自动判定 —— 翻页视图的 Image 没有
+    // onComplete 填 imgRatios，翻页模式下 ratio 恒为 0，会把所有漫画判成滚动（回归）。
+    return this.mangaFlipMode !== PageFlipMode.SCROLL;
   }
 
   /** 翻页动画时长（与文字书 READER_FLIP 对齐的手感） */
