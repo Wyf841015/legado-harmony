@@ -23,6 +23,7 @@
     "pages/ReadRecordOverviewPage",
     "pages/BookReadConfigPage",
     "pages/BookmarkPage",
+    "pages/MarkingListPage",
     "pages/DictRulePage",
     "pages/TxtTocRulePage",
     "pages/HighlightTagRulePage",

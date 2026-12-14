@@ -899,12 +899,31 @@ export struct ReaderPage {
     this.boot();
   }
 
+  /** 划线列表点条目后写 AppStorage，回阅读页这里消费并跳章 */
+  private async consumeMarkJump(): Promise<void> {
+    const chapter: number | undefined = AppStorage.get<number>('markJumpChapter');
+    if (chapter === undefined) {
+      return;
+    }
+    AppStorage.delete('markJumpChapter');
+    const pos: number = AppStorage.get<number>('markJumpPos') ?? 0;
+    AppStorage.delete('markJumpPos');
+    if (chapter < 0 || chapter >= this.vm.chapterCount) {
+      return;
+    }
+    // 用现成方法一次跳章 + 章内定位（划线锚点就是章内字符偏移）
+    await this.vm.jumpToChapterPos(chapter, pos);
+    this.afterChapterLoaded();
+  }
+
   onPageShow(): void {
     this.dbgStage = this.dbgStage + '|show';
     // 第四层④：每次「进入/回到阅读」都把全屏沉浸重新落到窗口。
     // 从设置页、系统下拉等路径回来时窗口各系统条状态可能被别的页面改过，
     // 只靠 aboutToAppear 恢复一次会漏掉这些路径（表现为回到阅读后状态栏又冒出来）。
     this.applyWindowImmersive(this.immersiveOn);
+    // 从划线列表点条目返回：跳到对应章节与章内位置
+    this.consumeMarkJump();
     // 从「高亮规则 / 分组规则」等页面返回时规则可能已改，重新载入一次。
     // 失败只降级为「没有高亮」，不影响阅读（VM 内部已 try/catch）。
     if (this.bootStarted) {
@@ -5012,6 +5031,10 @@ export struct ReaderPage {
       router.pushUrl({ url: 'pages/SourceDebugPage', params: { type: 'book' } })
         .catch((): void => {
         });
+    } else if (id === 'list_marks') {
+      AppStorage.setOrCreate<string>('markBookName', this.vm.bookName);
+      AppStorage.setOrCreate<string>('markBookAuthor', this.vm.bookAuthor);
+      router.pushUrl({ url: 'pages/MarkingListPage' }).catch((): void => {});
     } else if (id === 'export_marks') {
       this.exportMarkings();
     } else if (id === 'read_stats') {

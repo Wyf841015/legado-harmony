@@ -290,6 +290,12 @@ export const READER_ACTIONS: ReaderAction[] = [
     desc: '查看本书与全局阅读统计',
   },
   {
+    id: 'list_marks', label: '查看划线', icon: 'bookmark', group: ACTION_GROUP_DATA, order: 50.5,
+    inTopBar: false, inMoreMenu: true, inLongPress: false,
+    implemented: true, needsChapter: false,
+    desc: '列表查看本书全部划线与笔记，点击跳到对应章节',
+  },
+  {
     id: 'export_marks', label: '导出划线', icon: 'download', group: ACTION_GROUP_DATA, order: 51,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
     implemented: true, needsChapter: false,
