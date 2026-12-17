@@ -199,7 +199,7 @@ const SpeechSegment = SplitterMod.SpeechSegment;
 
   // ① 启动朗读必须按当前页偏移，不能再硬编码 0
   ok(rp.indexOf('session.startAt(') >= 0, '启动朗读走 startAt(章内字符偏移)');
-  ok(rp.indexOf('const startOffset: number = this.charPosAtPageStart(this.pageIndex)') >= 0,
+  ok(rp.indexOf('const readerOffset: number = this.charPosAtPageStart(this.pageIndex)') >= 0,
     '启动偏移取当前页首行');
   ok(rp.indexOf('session.start(engine, this.vm.chapterIndex, 0,') < 0,
     '旧的「硬编码 segmentIndex = 0」已移除');

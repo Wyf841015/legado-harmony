@@ -46,6 +46,7 @@ function main() {
     console.log("    \\\"select bookSourceName as n, ruleSearch as s, ruleBookInfo as bi, ruleToc as t, \\");
     console.log("     ruleContent as c, jsLib as js, exploreUrl as e from book_sources where enabled=1\\\"\" \\");
     console.log('    > .workbuddy/tmp/sources.json');
+    console.log('0 通过 / 0 失败（跳过：未提供真机导出的书源数据）');
     process.exit(0);
   }
 

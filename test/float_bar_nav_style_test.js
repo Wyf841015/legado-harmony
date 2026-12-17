@@ -41,21 +41,21 @@ ok('音频底色用 surfaceContainerHigh', /surfaceContainerHigh/.test(audio));
 ok('朗读底色用 surfaceContainerHigh', /surfaceContainerHigh/.test(aloud));
 ok('音频不再用旧的 0.72 底色', !/0\.72\)/.test(audio));
 ok('朗读不再用旧的 0.72 底色', !/0\.72\)/.test(aloud));
-ok('两栏都保留背景模糊（自绘无系统材质）',
-  /\.backgroundBlurStyle\(BlurStyle\.COMPONENT_ULTRA_THICK\)/.test(audio) &&
-  /\.backgroundBlurStyle\(BlurStyle\.COMPONENT_ULTRA_THICK\)/.test(aloud));
+ok('两栏都保留背景模糊（自绘无系统材质，档位随材质设置）',
+  /\.backgroundBlurStyle\(blurStyleFor\(GlassScene\.TTS_PLAYER_BAR, MaterialPrefs\.current\(\)\)/.test(audio) &&
+  /\.backgroundBlurStyle\(blurStyleFor\(GlassScene\.TTS_PLAYER_BAR, MaterialPrefs\.current\(\)\)/.test(aloud));
 
 console.log('== 边框与阴影同导航栏浮层 ==');
 const navBorder = /\.border\(\{ width: 1, color: Md3ColorScheme\.withAlpha\(this\.colors\.onSurface, 0\.10\) \}\)/.test(nav);
 const navShadow = /\.shadow\(\{ radius: 12, color: Md3ColorScheme\.withAlpha\(this\.colors\.onSurface, 0\.18\), offsetX: 0, offsetY: 3 \}\)/.test(nav);
 ok('导航栏浮层有 onSurface 10% 边框（样式基准存在）', navBorder);
 ok('导航栏浮层有 radius12/onSurface18%/offsetY3 阴影', navShadow);
-const borderRe = /\.border\(\{ width: 1, color: Md3ColorScheme\.withAlpha\(this\.colors\.onSurface, 0\.10\) \}\)/;
-const shadowRe = /\.shadow\(\{ radius: 12, color: Md3ColorScheme\.withAlpha\(this\.colors\.onSurface, 0\.18\), offsetX: 0, offsetY: 3 \}\)/;
-ok('音频浮动栏边框与导航栏同款', borderRe.test(audio));
-ok('朗读浮动栏边框与导航栏同款', borderRe.test(aloud));
-ok('音频浮动栏阴影与导航栏同款', shadowRe.test(audio));
-ok('朗读浮动栏阴影与导航栏同款', shadowRe.test(aloud));
+const borderRe = /\.border\(\{ width: 1, color: this\.barEdgeColor\(\) \}\)/;
+const shadowRe = /\.shadow\(\{ radius: 8, color: 0x0F000000, offsetX: 0, offsetY: 2 \}\)/;
+ok('音频浮动栏用主题化亮边（不画 10% 灰边）', borderRe.test(audio));
+ok('朗读浮动栏用主题化亮边（不画 10% 灰边）', borderRe.test(aloud));
+ok('音频浮动栏只留极轻阴影', shadowRe.test(audio));
+ok('朗读浮动栏只留极轻阴影', shadowRe.test(aloud));
 ok('音频不再用纯黑 radius16 阴影', !/0x000000, 0\.2\), offsetX: 0, offsetY: 4/.test(audio));
 ok('朗读不再用纯黑 radius16 阴影', !/0x000000, 0\.2\), offsetX: 0, offsetY: 4/.test(aloud));
 

@@ -56,8 +56,8 @@ const tocBlock = reader.slice(tocIdx, tocIdx + 200);
 const tocPanel = reader.slice(tocIdx, reader.indexOf('settingsSheet() {'));
 const tiIdx = reader.indexOf('private tocItemColor(');
 const tiBlock = reader.slice(tiIdx, tiIdx + 350);
-ok(/active/.test(tiBlock) && /this\.vm\.accentColor\(\)/.test(tiBlock),
-  '当前章保留 accent 高亮（选中态可辨）');
+ok(/active/.test(tiBlock) && /0x3338BDF8/.test(tiBlock) && /0x1A3370FF/.test(tiBlock),
+  '当前章保留高对比 accent 高亮（选中态可辨）');
 ok(/return this\.sheetRootColor\(\)/.test(tiBlock),
   '非当前章底色复用根容器策略（材质生效时透明）');
 // 目录面板范围内（tocSheet 到 settingsSheet）不再有写死的不透明 panelColor 底色

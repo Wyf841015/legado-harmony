@@ -848,13 +848,14 @@ export class StringUtils {
 
   /**
    * 中文排序比较（StringExtensions.cnCompare）。
-   * 鸿蒙声明里没有 ICU Collator，这里用 localeCompare（系统 ICU 决定顺序），
-   * 系统不具备 ICU 时会退化成 code point 顺序，结果仍然稳定。
+   * 鸿蒙声明里没有 ICU Collator，这里用 localeCompare 并显式指定简体中文 locale，
+   * 让「丙/丁/甲/乙」「李四/王五/张三」按拼音而不是码位排；
+   * 系统不具备 ICU 时会退化成稳定的 code point 顺序。
    */
   static cnCompare(a: string, b: string): number {
     const sa: string = a === null || a === undefined ? '' : a;
     const sb: string = b === null || b === undefined ? '' : b;
-    return sa.localeCompare(sb);
+    return sa.localeCompare(sb, 'zh-Hans-CN');
   }
 
   /** 纯 code point 比较（不依赖 ICU，结果可复现；用于必须稳定排序的场景） */

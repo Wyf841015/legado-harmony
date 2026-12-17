@@ -41,7 +41,7 @@ ok('上一章 / 下一章仍在（翻章不退化）',
 
 console.log('== 2. 目录 / 书签 / 分享 / 设置 接到真实能力 ==');
 ok('目录跳 TocPage 并带 bookUrl + chapterIndex',
-  /url: 'pages\/TocPage',\s*\n\s*params: \{ bookUrl: this\.bookUrl, chapterIndex: this\.chapterIndex \}/.test(page));
+  /url: 'pages\/TocPage',\s*\n\s*params: \{ bookUrl: this\.bookUrl, chapterIndex: this\.chapterIndex(?:, bookName: this\.bookName)? \}/.test(page));
 ok('书签写 BookmarkDao（不是只弹 Toast）',
   /new BookmarkDao\(store\)/.test(page) && /await dao\.insert\(mark\)/.test(page));
 ok('分享走系统 Share Kit（与文字阅读页同一套）',

@@ -62,9 +62,10 @@ ok('放大态工具栏让位（opacity + hitTest 都关）',
 
 console.log('== 3. 单击 / 双击不打架 ==');
 ok('单击与双击包在 Exclusive 组里',
-  /GestureGroup\(GestureMode\.Exclusive,\s*\n\s*TapGesture\(\{ count: 1 \}\)[\s\S]{0,400}?TapGesture\(\{ count: 2 \}\)/
+  /GestureGroup\(GestureMode\.Exclusive,\s*\n\s*TapGesture\(\{ count: 1 \}\)[\s\S]{0,2000}?TapGesture\(\{ count: 2 \}\)/
     .test(page));
-ok('单击调 toggleToolbar', /TapGesture\(\{ count: 1 \}\)\s*\n\s*\.onAction\(\(\): void => \{\s*\n\s*this\.toggleToolbar\(\);/.test(page));
+ok('单击调 toggleToolbar（九宫格中间区域）',
+  /TapGesture\(\{ count: 1 \}\)\s*\n\s*\.onAction\(\(e: GestureEvent\): void => \{[\s\S]{0,900}?if \(action === 0\) \{[\s\S]{0,80}?this\.toggleToolbar\(\);/.test(page));
 ok('双击仍是缩放（没被单击挤掉）',
   /TapGesture\(\{ count: 2 \}\)\s*\n\s*\.onAction\(\(\): void => \{[\s\S]{0,500}?this\.zoomScale = 2;/.test(page));
 

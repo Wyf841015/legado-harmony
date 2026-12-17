@@ -155,7 +155,7 @@ struct TagManagePage {
       // 顶栏
       Row() {
         Row({ space: 8 }) {
-          HIcon({ name: 'arrow_back', iconSize: 22, color: this.colors.onSurface });
+          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface });
           Text('标签管理')
             .fontSize(HMOS_FONT_TITLE_S)
             .fontColor(this.colors.onSurface)

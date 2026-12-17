@@ -117,6 +117,8 @@ async function main() {
     source_debug: 'SourceDebugPage',
     read_stats: 'ReadRecordOverviewPage',
     export_marks: 'exportMarkings',
+    /* 2026-12-17：划线列表页已从 ReaderPage 接通 */
+    list_marks: 'pages/MarkingListPage',
     /* 2026-12-03 接线：以下 6 项此前标未实现，现已接 */
     full_screen: 'toggleImmersive',
     keep_screen_on: 'toggleKeepScreenOn',

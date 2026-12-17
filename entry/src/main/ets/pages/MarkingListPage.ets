@@ -8,6 +8,7 @@
 import { router } from '@kit.ArkUI';
 import { MarkingViewModel, MarkingRow } from '../viewmodel/MarkingViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HIcon } from '../ui/HarmonyIcon';
 import { MD3_RADIUS_LARGE, Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import {
   HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_RADIUS_CARD,
@@ -102,12 +103,9 @@ struct MarkingListPage {
     Column() {
       // 标题栏
       Row() {
-        Text('‹')
-          .fontSize(28)
-          .fontColor(this.colors.onSurface)
+        HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
           .width(44)
           .height(44)
-          .textAlign(TextAlign.Center)
           .onClick(() => { router.back(); })
         Text('划线和笔记')
           .fontSize(HMOS_FONT_TITLE_S)

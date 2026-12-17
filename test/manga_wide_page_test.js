@@ -130,8 +130,8 @@ ok('视口未量到时给保守值，绝不按上限解码（首帧防爆）',
   /this\.listW > 0 \? this\.listW : 360/.test(page));
 
 console.log('== 4. 加载失败可见 ==');
-ok('Image 挂 onError（唯一，不重复挂）',
-  (page.match(/\.onError\(\(err: ImageError\)/g) || []).length === 1);
+ok('两条渲染路径都挂 onError（封面/翻页 + 列表页）',
+  (page.match(/\.onError\(\(err: ImageError\)/g) || []).length === 2);
 ok('错误写进 @State 显示', /@State private imgError: string/.test(page));
 ok('页脚渲染错误文案', /Text\(this\.imgError\)/.test(page));
 ok('解码尺寸按显示尺寸自动算（非固定值）', /decodeSizeOf\(index: number\): ImageDecodeSize/.test(page));
