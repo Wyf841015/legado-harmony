@@ -1257,12 +1257,18 @@ struct MangaReaderPage {
     return PageCurlGeometry.cornerY(forward, capturedY, h); // 仿真：跟触点上下半屏
   }
 
+  private curlSettleTargetY(): number {
+    const h: number = this.listH > 0 ? this.listH : 720;
+    const ratio: number = Math.min(Math.max(this.curlStartY / h, 0), 1);
+    return Math.max(1, h * (0.06 + 0.12 * ratio));
+  }
+
   private computeCurlMaxSpan(forward: boolean): number {
     const w: number = this.listW > 0 ? this.listW : 360;
     const targetX: number = forward ? -w : w * 2;
     const startX: number = this.curlTouchX;
     const startY: number = this.curlTouchY;
-    return Math.hypot(targetX - startX, 1 - startY);
+    return Math.hypot(targetX - startX, this.curlSettleTargetY() - startY);
   }
 
   /** 丢弃折页快照：PixelMap 是原生内存，必须显式 release（对照 ReaderPage.discardSnapshot） */
@@ -1355,11 +1361,12 @@ struct MangaReaderPage {
     }
     const w: number = this.listW > 0 ? this.listW : 360;
     const targetX: number = this.curlForward ? -w : w * 2;
+    const targetY: number = this.curlSettleTargetY();
     const startX: number = this.curlTouchX;
     const startY: number = this.curlTouchY;
     const steps: number = 14;
     const stepX: number = (targetX - startX) / steps;
-    const stepY: number = (1 - startY) / steps;
+    const stepY: number = (targetY - startY) / steps;
     let frame: number = 0;
     if (this.curlSweepTimer >= 0) { clearInterval(this.curlSweepTimer); }
     this.curlSweepTimer = setInterval((): void => {
@@ -2094,6 +2101,7 @@ struct MangaReaderPage {
             snapshotRev: this.curlSnapshotRev,
             touchX: this.curlTouchX,
             touchY: this.curlTouchY,
+            capturedY: this.curlStartY,
             cornerX: this.curlCornerX,
             cornerY: this.curlCornerY,
             maxSpan: this.curlMaxSpan,

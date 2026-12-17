@@ -1464,13 +1464,23 @@ export struct ReaderPage {
    * 收尾目标跨度：折页层拿它归一化进度与淡出（终点处 fade 恰好归零）。
    * 终点是扫过整页的左上远处（−w,−h），不是对角线镜像点 —— 后者折起区才半页。
    */
-  private computeCurlMaxSpan(forward: boolean): number {
+  private curlSettleTargetY(): number {
+    const h: number = this.viewportHeight;
+    if (h <= 0) {
+      return 1;
+    }
+    // 起手越靠下，扫出终点略往下；仍紧贴顶边（>0），不会触发 calculate 的 y 夹取。
+    const ratio: number = Math.min(Math.max(this.curlStartY / h, 0), 1);
+    return Math.max(1, h * (0.06 + 0.12 * ratio));
+  }
+
+  private computeCurlMaxSpan(forward: boolean, capturedY: number = this.curlStartY): number {
     const targetX: number = forward
       ? -this.viewportWidth
       : this.viewportWidth * 2;
-    const targetY: number = 1;
+    const targetY: number = this.curlSettleTargetY();
     const cornerX: number = forward ? this.viewportWidth : 0;
-    const cornerY: number = this.curlCornerYFor(forward, this.viewportHeight / 2);
+    const cornerY: number = this.curlCornerYFor(forward, capturedY);
     const span: number = Math.hypot(targetX - cornerX, targetY - cornerY);
     return span > 1 ? span : Math.hypot(this.viewportWidth, this.viewportHeight);
   }
@@ -1537,7 +1547,7 @@ export struct ReaderPage {
     this.curlForward = forward;
     this.curlCornerX = forward ? this.viewportWidth : 0;
     this.curlCornerY = this.curlCornerYFor(forward, startY);
-    this.curlMaxSpan = this.computeCurlMaxSpan(forward);
+    this.curlMaxSpan = this.computeCurlMaxSpan(forward, startY);
     this.curlTouchX = startX;
     this.curlTouchY = startY;
     this.curlActive = true;
@@ -1567,7 +1577,7 @@ export struct ReaderPage {
       const targetX: number = this.curlForward
         ? -this.viewportWidth
         : this.viewportWidth * 2;
-      const targetY: number = 1;
+      const targetY: number = this.curlSettleTargetY();
       const startX: number = this.curlTouchX;
       const startY: number = this.curlTouchY;
       const travel: number = Math.hypot(targetX - startX, targetY - startY);
@@ -1773,9 +1783,11 @@ export struct ReaderPage {
         : (this.pageFlip === PageFlipMode.GOOGLE_CURL ? 0
           : PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight));
       this.curlForward = forward;
+      this.curlStartX = startX;
+      this.curlStartY = startY;
       this.curlCornerX = forward ? this.viewportWidth : 0;
       this.curlCornerY = this.curlCornerYFor(forward, startY);
-      this.curlMaxSpan = this.computeCurlMaxSpan(forward);
+      this.curlMaxSpan = this.computeCurlMaxSpan(forward, startY);
       this.curlTouchX = startX;
       this.curlTouchY = startY;
       this.curlActive = true;
@@ -6984,6 +6996,7 @@ export struct ReaderPage {
           snapshotRev: this.curlSnapshotRev,
           touchX: this.curlTouchX,
           touchY: this.curlTouchY,
+          capturedY: this.curlStartY,
           cornerX: this.curlCornerX,
           cornerY: this.curlCornerY,
           maxSpan: this.curlMaxSpan,

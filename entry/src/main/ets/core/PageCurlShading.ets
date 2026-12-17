@@ -108,11 +108,16 @@ export class PageCurlShading {
    * （折线是垂直平分线，这正是它到两端点的距离）。
    * 纸卷起来时这个宽度就是滚轴尺度，取它当半径。
    */
-  static rollRadius(touchToCornerDistance: number): number {
+  static rollRadius(touchToCornerDistance: number, verticalFactor: number = 0.5): number {
     if (!Number.isFinite(touchToCornerDistance) || touchToCornerDistance <= 0) {
       return CURL_MIN_ROLL_RADIUS;
     }
-    return Math.max(touchToCornerDistance * 0.5, CURL_MIN_ROLL_RADIUS);
+    // 起手位置越高，卷轴越紧（半径小）；越靠底边越松（半径大）。
+    // 默认 0.5 保持旧观感，老调用方传一个参数时结果不变。
+    const v: number = PageCurlShading.clamp(
+      Number.isFinite(verticalFactor) ? verticalFactor : 0.5, 0, 1);
+    const gain: number = 0.85 + 0.30 * v;
+    return Math.max(touchToCornerDistance * 0.5 * gain, CURL_MIN_ROLL_RADIUS);
   }
 
   /**
@@ -128,9 +133,11 @@ export class PageCurlShading {
    * 阴影强度（0.4 .. 1.0）：翻起初期纸还平、投影很淡；越翻越高越实。
    * 对应 PageCurl-Core 的 ShadowIntensityProfile.forTime。
    */
-  static shadowIntensity(progress: number): number {
+  static shadowIntensity(progress: number, verticalFactor: number = 0.5): number {
     const p: number = PageCurlShading.clamp(progress, 0, 1);
-    const shade: number = p * CURL_SHADOW_RAMP;
+    const v: number = PageCurlShading.clamp(
+      Number.isFinite(verticalFactor) ? verticalFactor : 0.5, 0, 1);
+    const shade: number = p * CURL_SHADOW_RAMP * (0.9 + 0.2 * v);
     if (shade >= 1) {
       return 1;
     }
@@ -148,10 +155,11 @@ export class PageCurlShading {
    * @param edgeFade 收尾淡出系数 0..1（1 = 正常，0 = 完全淡出）
    */
   static shadowBands(touchToCornerDistance: number, progress: number,
-    edgeFade: number = 1): CurlShadowBand[] {
-    const radius: number = PageCurlShading.rollRadius(touchToCornerDistance);
+    edgeFade: number = 1, verticalFactor: number = 0.5): CurlShadowBand[] {
+    const radius: number = PageCurlShading.rollRadius(
+      touchToCornerDistance, verticalFactor);
     const spread: number = PageCurlShading.spreadRadius(radius);
-    const intensity: number = PageCurlShading.shadowIntensity(progress);
+    const intensity: number = PageCurlShading.shadowIntensity(progress, verticalFactor);
     const fade: number = PageCurlShading.clamp(edgeFade, 0, 1);
     const out: CurlShadowBand[] = [];
     for (let i = 0; i < CURL_FADE_STEPS.length; i++) {
@@ -182,19 +190,23 @@ export class PageCurlShading {
    * 之前这里是手拍 4 档（0.22 / 0.04 / −0.05 / −0.13），折缝侧只有 −0.05，
    * 折起区因此平得像色块 —— 那正是「不理想」的主要来源之一。
    */
-  static cylinderLuma(t: number): number {
+  static cylinderLuma(t: number, tiltFactor: number = 0): number {
     const u: number = PageCurlShading.clamp(t, 0, 1);
     const theta: number = u * Math.PI / 2;
-    return 0.55 * Math.sin(2 * theta) - 0.30 * Math.cos(theta) - 0.10;
+    const base: number = 0.55 * Math.sin(2 * theta) - 0.30 * Math.cos(theta) - 0.10;
+    // 斜捏（折线与底边夹角大）时纸面受光更平，柱面明暗对比减弱。
+    const tilt: number = PageCurlShading.clamp(
+      Number.isFinite(tiltFactor) ? tiltFactor : 0, 0, 1);
+    return base * (1 - 0.25 * tilt);
   }
 
   /** 柱面渐变的采样档（t 从 0 到 1，等距 count 档） */
-  static cylinderStops(count: number = 6): CurlCylinderStop[] {
+  static cylinderStops(count: number = 6, tiltFactor: number = 0): CurlCylinderStop[] {
     const n: number = Math.max(Math.floor(count), 2);
     const out: CurlCylinderStop[] = [];
     for (let i = 0; i < n; i++) {
       const t: number = i / (n - 1);
-      out.push(new CurlCylinderStop(t, PageCurlShading.cylinderLuma(t)));
+      out.push(new CurlCylinderStop(t, PageCurlShading.cylinderLuma(t, tiltFactor)));
     }
     return out;
   }

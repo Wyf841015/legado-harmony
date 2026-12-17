@@ -474,5 +474,28 @@ const Shading = S.PageCurlShading;
     '旧的「y 写回页角」已移除（那会让折线永远是竖的）');
 }
 
+/* ═══════════ 13. 位置感应：同进度下不同起手位置参数不同 ═══════════ */
+
+{
+  const top = Shading.rollRadius(200, 0);
+  const mid = Shading.rollRadius(200, 0.5);
+  const bottom = Shading.rollRadius(200, 1);
+  near(mid, 100, 1e-9, '默认 0.5 保持旧半径 100（老调用方零回归）');
+  ok(top < mid && mid < bottom, '起手越靠下卷轴越松：半径随纵向位置单调增');
+
+  ok(Shading.shadowIntensity(0.5, 0) < Shading.shadowIntensity(0.5, 0.5),
+    '同进度下上方起手投影更淡');
+  ok(Shading.shadowIntensity(0.5, 0.5) < Shading.shadowIntensity(0.5, 1),
+    '同进度下下方起手投影更实');
+  const bandsTop = Shading.shadowBands(200, 1, 1, 0);
+  const bandsBottom = Shading.shadowBands(200, 1, 1, 1);
+  ok(bandsBottom[0].offset > bandsTop[0].offset, '下方起手半影带更宽');
+
+  const flat = Shading.cylinderLuma(0.5, 0);
+  const tilted = Shading.cylinderLuma(0.5, 1);
+  near(flat, 0.237868, 1e-6, 'tilt=0 保持旧柱面亮度');
+  ok(Math.abs(tilted) < Math.abs(flat), '斜捏时柱面明暗对比减弱');
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

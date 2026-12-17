@@ -74,6 +74,8 @@ export struct PageCurlOverlay {
   /** 触点（vp） */
   @Prop @Watch('redraw') touchX: number = 0;
   @Prop @Watch('redraw') touchY: number = 0;
+  /** 起手 y（vp）；-1 表示未提供，退化为中性 0.5。位置感应只对起手位置敏感 */
+  @Prop capturedY: number = -1;
   /** 锁定的页角 */
   @Prop @Watch('redraw') cornerX: number = 0;
   @Prop @Watch('redraw') cornerY: number = 0;
@@ -107,9 +109,14 @@ export struct PageCurlOverlay {
     }
   }
 
+  private tiltFactor(f: PageCurlFrame): number {
+    const angle: number = Math.abs(f.degrees);
+    return Math.min(Math.max(angle / 90, 0), 1);
+  }
+
   /** 柱面光照：从折线侧（t=0）到页角侧（t=1）铺多档 cos 亮度 */
   private paintCylinder(ctx: CanvasRenderingContext2D, f: PageCurlFrame,
-    w: number, h: number, fade: number): void {
+    w: number, h: number, fade: number, tilt: number): void {
     // corner 关于折线的镜像点正是 touch，所以「折线中点 → corner」就是纸卷展开的参数轴
     const fromX: number = (f.corner.x + f.touch.x) / 2;
     const fromY: number = (f.corner.y + f.touch.y) / 2;
@@ -119,7 +126,7 @@ export struct PageCurlOverlay {
       return;
     }
     const grad: CanvasGradient = ctx.createLinearGradient(fromX, fromY, toX, toY);
-    const stops: CurlCylinderStop[] = PageCurlShading.cylinderStops(6);
+    const stops: CurlCylinderStop[] = PageCurlShading.cylinderStops(6, tilt);
     for (let i = 0; i < stops.length; i++) {
       const luma: number = stops[i].luma * fade;
       const alpha: number = Math.min(Math.abs(luma), 1);
@@ -155,6 +162,10 @@ export struct PageCurlOverlay {
     if (fade <= 0.002) {
       return;
     }
+    // 起手位置（上/下半屏）只改参数，不改折线拓扑：避免此前的自交/撕裂回归。
+    const verticalFactor: number = this.capturedY >= 0 && h > 0
+      ? Math.min(Math.max(this.capturedY / h, 0), 1) : 0.5;
+    const backGain: number = 0.85 + 0.30 * verticalFactor;
 
     const frame: PageCurlFrame | null = PageCurlGeometry.calculate(
       w, h, this.touchX, this.touchY, new CurlPoint(this.cornerX, this.cornerY));
@@ -195,7 +206,7 @@ export struct PageCurlOverlay {
     ctx.save();
     tracePeeledPath(ctx, frame);
     ctx.clip();
-    this.paintCylinder(ctx, frame, w, h, fade);
+    this.paintCylinder(ctx, frame, w, h, fade, this.tiltFactor(frame));
     ctx.restore();
 
     // ── B 的背面阴影：叠加一点整体压暗（折缝侧最重） ──
@@ -205,9 +216,9 @@ export struct PageCurlOverlay {
     ctx.clip();
     const backGrad: CanvasGradient = ctx.createLinearGradient(
       frame.start1.x, frame.start1.y, frame.touch.x, frame.touch.y);
-    backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.5 * fade));
-    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.18 * fade));
-    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.03 * fade));
+    backGrad.addColorStop(0, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.5 * fade * backGain));
+    backGrad.addColorStop(0.55, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.18 * fade * backGain));
+    backGrad.addColorStop(1, rgbaOf(CURL_BACK_SHADOW_ARGB, 0.03 * fade * backGain));
     ctx.fillStyle = backGrad;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
@@ -223,7 +234,8 @@ export struct PageCurlOverlay {
     ctx.restore();
 
     // ── 折缝投到下方的影子：3 段半影带（由宽到窄叠），取代原来的单根 3px 硬线 ──
-    const bands: CurlShadowBand[] = PageCurlShading.shadowBands(span, progress, fade);
+    const bands: CurlShadowBand[] = PageCurlShading.shadowBands(
+      span, progress, fade, verticalFactor);
     for (let i = 0; i < bands.length; i++) {
       const band: CurlShadowBand = bands[i];
       if (band.offset < 0.5 || band.alpha <= 0.001) {
