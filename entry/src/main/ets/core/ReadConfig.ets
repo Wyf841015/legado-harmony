@@ -130,6 +130,8 @@ export const PAGE_ANIM_NONE: number = 5;
 export const PAGE_ANIM_IOS_CURL: number = 6;
 export const PAGE_ANIM_GOOGLE_CURL: number = 7;
 export const PAGE_ANIM_PARALLAX: number = 8;
+/** 本地扩展档：仿真2（参考项目 cornerY 分区），上游 PageAnim.kt 无此值 */
+export const PAGE_ANIM_SIMULATION2: number = 9;
 
 /** 全部合法值（校验 / 单测用；新增档位要同时加进来） */
 export const ALL_PAGE_ANIMS: number[] = [

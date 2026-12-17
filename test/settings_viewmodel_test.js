@@ -185,7 +185,7 @@ function makeVm(withPublisher) {
   check(G, 'backgroundImageUri', d.backgroundImageUri, '');
 
   check(G, 'DARK_MODE_LABELS 条数', VM.DARK_MODE_LABELS.length, 3);
-  check(G, 'PAGE_FLIP_LABELS 条数', VM.PAGE_FLIP_LABELS.length, 8);
+  check(G, 'PAGE_FLIP_LABELS 条数', VM.PAGE_FLIP_LABELS.length, 9);
   check(G, 'CHINESE_CONVERT_LABELS 条数', VM.SETTINGS_CHINESE_CONVERT_LABELS.length, 3);
   check(G, 'BACKGROUND_LABELS 条数', VM.SETTINGS_BACKGROUND_LABELS.length, 6);
   check(G, 'FONT_CHOICES 条数', VM.SETTINGS_FONT_CHOICES.length, 4);
@@ -685,6 +685,12 @@ function makeVm(withPublisher) {
   // 双接口口径：给 AppStorage/ReaderPage 的必须是枚举值，给 Select 的必须是下标
   check(G, 'pageFlipIndex 给枚举值(谷歌卷曲=8)', vm.pageFlipIndex(), VM.PageFlipMode.GOOGLE_CURL);
   check(G, 'pageFlipOptionIndex 给下标(谷歌卷曲=7)', vm.pageFlipOptionIndex(), 7);
+  vm.setPageFlipAt(8);
+  check(G, '仿真2 → PAGE_ANIM_SIMULATION2', vm.pageAnimValue(),
+    ReadConfigMod.PAGE_ANIM_SIMULATION2);
+  check(G, '仿真2文案', vm.pageFlipLabel(), '仿真2');
+  check(G, 'pageFlipIndex 给枚举值(仿真2=9)', vm.pageFlipIndex(), VM.PageFlipMode.SIMULATION2);
+  check(G, 'pageFlipOptionIndex 给下标(仿真2=8)', vm.pageFlipOptionIndex(), 8);
   vm.setPageFlipAt(5);
   check(G, '仿真的枚举值 = 6', vm.pageFlipIndex(), VM.PageFlipMode.SIMULATION);
   check(G, '仿真的选项下标 = 5', vm.pageFlipOptionIndex(), 5);
@@ -699,6 +705,8 @@ function makeVm(withPublisher) {
     VM.PageFlipMode.SCROLL);
   check(G, '反解 SIMULATION', VM.SettingsViewModel.pageFlipFromPageAnim(
     ReadConfigMod.PAGE_ANIM_SIMULATION), VM.PageFlipMode.SIMULATION);
+  check(G, '反解 SIMULATION2', VM.SettingsViewModel.pageFlipFromPageAnim(
+    ReadConfigMod.PAGE_ANIM_SIMULATION2), VM.PageFlipMode.SIMULATION2);
   // 「无动画」已从设置页撤档，历史配置统一落到滚动（观感最接近）
   check(G, '反解历史 NONE → 滚动', VM.SettingsViewModel.pageFlipFromPageAnim(
     ReadConfigMod.PAGE_ANIM_NONE), VM.PageFlipMode.SCROLL);
@@ -799,12 +807,15 @@ function testPageFlipCycle() {
     ring.indexOf(VM.PageFlipMode.IOS_CURL) >= 0);
   ok(G, '轮转结果里包含谷歌卷曲',
     ring.indexOf(VM.PageFlipMode.GOOGLE_CURL) >= 0);
+  ok(G, '轮转结果里包含仿真2',
+    ring.indexOf(VM.PageFlipMode.SIMULATION2) >= 0);
 
   /* 逐档验证：路径必须与选项表顺序一致 */
   const expectedOrder = [
     VM.PageFlipMode.SLIDE, VM.PageFlipMode.PARALLAX, VM.PageFlipMode.FADE,
     VM.PageFlipMode.SCROLL, VM.PageFlipMode.SIMULATION,
-    VM.PageFlipMode.IOS_CURL, VM.PageFlipMode.GOOGLE_CURL, VM.PageFlipMode.COVER
+    VM.PageFlipMode.IOS_CURL, VM.PageFlipMode.GOOGLE_CURL, VM.PageFlipMode.SIMULATION2,
+    VM.PageFlipMode.COVER
   ];
   let c2 = VM.PageFlipMode.COVER;
   for (let i = 0; i < expectedOrder.length; i++) {
@@ -816,8 +827,10 @@ function testPageFlipCycle() {
   const fromSim = VM.nextPageFlipMode(VM.PageFlipMode.SIMULATION);
   check(G, '仿真之后是 iOS 卷曲（旧实现会跳到谷歌卷曲）', fromSim, VM.PageFlipMode.IOS_CURL);
 
-  /* 谷歌卷曲(8) 之后必须回覆盖，不能跳过 */
-  check(G, '谷歌卷曲之后回到覆盖', VM.nextPageFlipMode(VM.PageFlipMode.GOOGLE_CURL),
+  /* 谷歌卷曲(8) 之后是仿真2(9)，仿真2 之后回覆盖 */
+  check(G, '谷歌卷曲之后是仿真2', VM.nextPageFlipMode(VM.PageFlipMode.GOOGLE_CURL),
+    VM.PageFlipMode.SIMULATION2);
+  check(G, '仿真2之后回到覆盖', VM.nextPageFlipMode(VM.PageFlipMode.SIMULATION2),
     VM.PageFlipMode.COVER);
 
   /* 不在可选表里的值：历史 NONE(5) 已不再提供，应回到第一档 */

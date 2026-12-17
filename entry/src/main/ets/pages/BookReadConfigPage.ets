@@ -24,7 +24,8 @@ import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
 import { Book } from '../core/Book';
 import { ReadConfig, READ_CONFIG_UNSET, PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE,
   PAGE_ANIM_COVER, PAGE_ANIM_SLIDE, PAGE_ANIM_SIMULATION, PAGE_ANIM_SCROLL, PAGE_ANIM_FADE,
-  PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX } from '../core/ReadConfig';
+  PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX,
+  PAGE_ANIM_SIMULATION2 } from '../core/ReadConfig';
 import { BookDao } from '../data/dao/BookDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -42,8 +43,9 @@ const PLAY_MODE_LABELS: string[] = ['顺序', '随机', '单章'];
 
 /** 翻页动画（与 core/ReadConfig 的 PAGE_ANIM_* 一一对应） */
 const PAGE_ANIMS: number[] = [PAGE_ANIM_COVER, PAGE_ANIM_SLIDE, PAGE_ANIM_SIMULATION, PAGE_ANIM_SCROLL,
-  PAGE_ANIM_FADE, PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX];
-const PAGE_ANIM_LABELS: string[] = ['覆盖', '平移', '仿真', '滚动', '淡入', '无', 'iOS 卷曲', 'Google 卷曲', '视差'];
+  PAGE_ANIM_FADE, PAGE_ANIM_NONE, PAGE_ANIM_IOS_CURL, PAGE_ANIM_GOOGLE_CURL, PAGE_ANIM_PARALLAX,
+  PAGE_ANIM_SIMULATION2];
+const PAGE_ANIM_LABELS: string[] = ['覆盖', '平移', '仿真', '滚动', '淡入', '无', 'iOS 卷曲', 'Google 卷曲', '视差', '仿真2'];
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

@@ -398,6 +398,49 @@ export class PageCurlGeometry {
     return pageHeight;
   }
 
+  /**
+   * 参考项目 ReaderCurlTouchPolicy.cornerY 的分区口径（仿真2 专用）。
+   * 前翻按起手 y 是否在上半屏选顶角/底角；回翻固定底角。
+   */
+  static cornerYSectioned(forward: boolean, capturedY: number, pageHeight: number): number {
+    if (pageHeight <= 0) {
+      return 0;
+    }
+    if (!forward) {
+      return pageHeight;
+    }
+    return capturedY <= pageHeight / 2 ? 0 : pageHeight;
+  }
+
+  /**
+   * 参考项目 ReaderCurlTouchPolicy.dragY 的分区口径（仿真2 专用）。
+   * 起手落在上 1/3~1/2 时贴顶边，1/2~2/3 时贴底边，其余跟手。
+   */
+  static dragYSectioned(forward: boolean, capturedY: number, currentY: number,
+    pageHeight: number): number {
+    if (pageHeight <= 0) {
+      return currentY;
+    }
+    if (!forward) {
+      return pageHeight;
+    }
+    if (capturedY > pageHeight / 3 && capturedY < pageHeight / 2) {
+      return 1;
+    }
+    if (capturedY >= pageHeight / 2 && capturedY < pageHeight * 2 / 3) {
+      return pageHeight;
+    }
+    return currentY;
+  }
+
+  /** 参考项目 ReaderCurlTouchPolicy.programmaticY（仿真2 自动翻页起手 y） */
+  static programmaticYSectioned(forward: boolean, sourceY: number, pageHeight: number): number {
+    if (!forward) {
+      return pageHeight;
+    }
+    return sourceY > pageHeight / 2 ? pageHeight * 0.9 : 1;
+  }
+
   /** 程序化翻页时的初始触点 x */
   static programmaticX(forward: boolean, pageWidth: number): number {
     return forward ? pageWidth * 0.9 : 0;

@@ -1448,6 +1448,7 @@ export struct ReaderPage {
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
     return this.pageFlip === PageFlipMode.SIMULATION
+      || this.pageFlip === PageFlipMode.SIMULATION2
       || this.pageFlip === PageFlipMode.IOS_CURL
       || this.pageFlip === PageFlipMode.GOOGLE_CURL;
   }
@@ -1496,6 +1497,12 @@ export struct ReaderPage {
       // 原来这里返回 0（顶角）→ 回翻时折角落在 (0,0) 左上角，
       // 整页贴图被挤到左上角一小块。真书是从底角往上掀，统一回到底部。
       return this.viewportHeight;
+    }
+    if (this.pageFlip === PageFlipMode.SIMULATION2) {
+      // 原项目 ReaderCurlTouchPolicy.cornerY 的分区口径：
+      // 前翻按起手 y 选顶角/底角，回翻固定底角。
+      return PageCurlGeometry.cornerYSectioned(
+        forward, capturedY, this.viewportHeight);
     }
     return PageCurlGeometry.cornerY(forward, capturedY, this.viewportHeight);
   }
@@ -1561,7 +1568,10 @@ export struct ReaderPage {
   /** 拖拽中：触点跟手（夹在页内，避免贝塞尔塌陷） */
   private updateCurl(x: number, y: number): void {
     this.curlTouchX = PageCurlGeometry.dragX(this.curlForward, x, this.viewportWidth);
-    this.curlTouchY = y;
+    this.curlTouchY = this.pageFlip === PageFlipMode.SIMULATION2
+      ? PageCurlGeometry.dragYSectioned(
+        this.curlForward, this.curlStartY, y, this.viewportHeight)
+      : y;
     this.curlSnapshotRev = this.curlSnapshotRev + 1;
   }
 
@@ -1781,7 +1791,10 @@ export struct ReaderPage {
       const startX: number = PageCurlGeometry.programmaticX(forward, this.viewportWidth);
       const startY: number = this.pageFlip === PageFlipMode.IOS_CURL ? this.viewportHeight
         : (this.pageFlip === PageFlipMode.GOOGLE_CURL ? 0
-          : PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight));
+          : (this.pageFlip === PageFlipMode.SIMULATION2
+            ? PageCurlGeometry.programmaticYSectioned(
+              true, this.viewportHeight / 2, this.viewportHeight)
+            : PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight)));
       this.curlForward = forward;
       this.curlStartX = startX;
       this.curlStartY = startY;
@@ -2040,6 +2053,9 @@ export struct ReaderPage {
     }
     if (mode === PageFlipMode.SIMULATION) {
       return '仿真';
+    }
+    if (mode === PageFlipMode.SIMULATION2) {
+      return '仿真2';
     }
     if (mode === PageFlipMode.IOS_CURL) {
       return 'iOS 卷曲';

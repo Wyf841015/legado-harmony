@@ -1242,7 +1242,8 @@ struct MangaReaderPage {
   /** 当前档是否卷曲三档 */
   private isCurlMode(): boolean {
     const m: number = this.mangaFlipMode;
-    return m === PageFlipMode.SIMULATION || m === PageFlipMode.IOS_CURL || m === PageFlipMode.GOOGLE_CURL;
+    return m === PageFlipMode.SIMULATION || m === PageFlipMode.SIMULATION2
+      || m === PageFlipMode.IOS_CURL || m === PageFlipMode.GOOGLE_CURL;
   }
 
   /** 三档页角 y：仿真跟触点、iOS 顶角、谷歌底角（与文字书同口径） */
@@ -1254,7 +1255,10 @@ struct MangaReaderPage {
     if (this.mangaFlipMode === PageFlipMode.GOOGLE_CURL) {
       return h - 1; // 底角：从上往下卷
     }
-    return PageCurlGeometry.cornerY(forward, capturedY, h); // 仿真：跟触点上下半屏
+    if (this.mangaFlipMode === PageFlipMode.SIMULATION2) {
+      return PageCurlGeometry.cornerYSectioned(forward, capturedY, h);
+    }
+    return PageCurlGeometry.cornerY(forward, capturedY, h); // 仿真：固定底角
   }
 
   private curlSettleTargetY(): number {
@@ -1337,8 +1341,11 @@ struct MangaReaderPage {
 
   private updateCurl(x: number, y: number): void {
     const w: number = this.listW > 0 ? this.listW : 360;
+    const h: number = this.listH > 0 ? this.listH : 720;
     this.curlTouchX = PageCurlGeometry.dragX(this.curlForward, x, w);
-    this.curlTouchY = y;
+    this.curlTouchY = this.mangaFlipMode === PageFlipMode.SIMULATION2
+      ? PageCurlGeometry.dragYSectioned(this.curlForward, this.curlStartY, y, h)
+      : y;
     this.curlSnapshotRev = this.curlSnapshotRev + 1;
   }
 
@@ -1857,7 +1864,7 @@ struct MangaReaderPage {
     items.push({ id: 'reload', title: '重新解析本章', description: '图片没加载出来、或书源换过时用' });
     const fIdx: number = PAGE_FLIP_MODES.indexOf(this.mangaFlipMode);
     items.push({ id: 'flipmode', title: '翻页方式：' + (fIdx >= 0 ? PAGE_FLIP_LABELS[fIdx] : '滚动'),
-      description: '点按切换 覆盖/滑动/视差/淡入/滚动/仿真/iOS卷曲/谷歌卷曲' });
+      description: '点按切换 覆盖/滑动/视差/淡入/滚动/仿真/iOS卷曲/谷歌卷曲/仿真2' });
     items.push({ id: 'clickgrid', title: '九宫格点击设置', description: '改每格：无/菜单/上下页/上下章' });
     items.push({ id: 'bookinfo', title: '书籍详情', description: this.bookName.length > 0 ? this.bookName : '章节与书源信息' });
     items.push({ id: 'bookmarks', title: '全部书签', description: '查看这本书以及其它书签' });

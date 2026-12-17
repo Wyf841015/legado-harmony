@@ -173,8 +173,8 @@ console.log('\n== 8. 档位表一致性（静态读源码，避免加载 @kit.* 
   const vmSrc = fs.readFileSync(path.join(ETS, 'viewmodel/SettingsViewModel.ets'), 'utf8');
   const labelsMatch = vmSrc.match(/PAGE_FLIP_LABELS: string\[\] = \[([^\]]+)\]/);
   const labels = labelsMatch === null ? [] : labelsMatch[1].split(',').map((x) => x.trim().replace(/^'|'$/g, ''));
-  ok('标签 8 档', labels.length === 8, labels.join('|'));
-  const expectOrder = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真', 'iOS 卷曲', '谷歌卷曲'];
+  ok('标签 9 档', labels.length === 9, labels.join('|'));
+  const expectOrder = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真', 'iOS 卷曲', '谷歌卷曲', '仿真2'];
   ok('标签顺序与设计一致', JSON.stringify(labels) === JSON.stringify(expectOrder), labels.join('|'));
   const enumOf = (name) => {
     const m = vmSrc.match(new RegExp(name + '\\s*=\\s*(\\d+)'));
@@ -193,7 +193,30 @@ console.log('\n== 8. 档位表一致性（静态读源码，避免加载 @kit.* 
   ok('ReadConfig 有 PAGE_ANIM_GOOGLE_CURL=7', /PAGE_ANIM_GOOGLE_CURL:\s*number\s*=\s*7/.test(rcSrc));
   const readerSrc = fs.readFileSync(path.join(ETS, 'pages/ReaderPage.ets'), 'utf8');
   ok('阅读页循环切换覆盖 8 档', /\(this\.pageFlip \+ 1\) % 8/.test(readerSrc));
-  ok('卷曲族判定含三档', /PageFlipMode\.SIMULATION[\s\S]{0,120}PageFlipMode\.IOS_CURL[\s\S]{0,120}PageFlipMode\.GOOGLE_CURL/.test(readerSrc));
+  ok('卷曲族判定含四档', /PageFlipMode\.SIMULATION[\s\S]{0,160}PageFlipMode\.SIMULATION2[\s\S]{0,160}PageFlipMode\.IOS_CURL[\s\S]{0,160}PageFlipMode\.GOOGLE_CURL/.test(readerSrc));
+}
+
+/* ═══════════ 9. 仿真2：cornerY / dragY / programmaticY 分区 ═══════════ */
+
+{
+  ok('前翻上半屏起手 → 顶角', PageCurlGeometry.cornerYSectioned(true, 100, 800) === 0,
+    PageCurlGeometry.cornerYSectioned(true, 100, 800));
+  ok('前翻下半屏起手 → 底角', PageCurlGeometry.cornerYSectioned(true, 700, 800) === 800,
+    PageCurlGeometry.cornerYSectioned(true, 700, 800));
+  ok('回翻固定底角', PageCurlGeometry.cornerYSectioned(false, 100, 800) === 800,
+    PageCurlGeometry.cornerYSectioned(false, 100, 800));
+  ok('上 1/3~1/2 起手贴顶边', PageCurlGeometry.dragYSectioned(true, 320, 500, 800) === 1,
+    PageCurlGeometry.dragYSectioned(true, 320, 500, 800));
+  ok('1/2~2/3 起手贴底边', PageCurlGeometry.dragYSectioned(true, 520, 300, 800) === 800,
+    PageCurlGeometry.dragYSectioned(true, 520, 300, 800));
+  ok('两端区间跟手', PageCurlGeometry.dragYSectioned(true, 100, 180, 800) === 180,
+    PageCurlGeometry.dragYSectioned(true, 100, 180, 800));
+  ok('回翻 dragY 固定底边', PageCurlGeometry.dragYSectioned(false, 100, 180, 800) === 800,
+    PageCurlGeometry.dragYSectioned(false, 100, 180, 800));
+  ok('自动前翻上半源 → 顶边起手', PageCurlGeometry.programmaticYSectioned(true, 200, 800) === 1,
+    PageCurlGeometry.programmaticYSectioned(true, 200, 800));
+  ok('自动前翻下半源 → 0.9h 起手', PageCurlGeometry.programmaticYSectioned(true, 600, 800) === 720,
+    PageCurlGeometry.programmaticYSectioned(true, 600, 800));
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);

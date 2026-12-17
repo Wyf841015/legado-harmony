@@ -68,6 +68,7 @@ import {
   PAGE_ANIM_SCROLL,
   PAGE_ANIM_SLIDE,
   PAGE_ANIM_SIMULATION,
+  PAGE_ANIM_SIMULATION2,
   PAGE_ANIM_IOS_CURL,
   PAGE_ANIM_GOOGLE_CURL,
   ReadConfig,
@@ -158,6 +159,8 @@ export enum PageFlipMode {
   SCROLL = 4,
   /** 仿真（PAGE_ANIM_SIMULATION）：Canvas 折页卷曲，页角跟触点 */
   SIMULATION = 6,
+  /** 仿真2：参考项目 cornerY 分区，按起手 y 选顶角/底角 */
+  SIMULATION2 = 9,
   /** iOS 卷曲（PAGE_ANIM_IOS_CURL）：锁定底角，整页从下往上卷 */
   IOS_CURL = 7,
   /** 谷歌卷曲（PAGE_ANIM_GOOGLE_CURL）：锁定顶角，从上往下卷 */
@@ -169,7 +172,7 @@ export enum PageFlipMode {
 /** 深浅色档位文案（顺序 = DarkModeSetting） */
 export const DARK_MODE_LABELS: string[] = ['跟随系统', '强制浅色', '强制深色'];
 /** 翻页方式文案（顺序 = PageFlipMode） */
-export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真', 'iOS 卷曲', '谷歌卷曲'];
+export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入淡出', '滚动', '仿真', 'iOS 卷曲', '谷歌卷曲', '仿真2'];
 
 /**
  * 选项顺序表：下标 = UI 选项顺序，值 = PageFlipMode 枚举值。
@@ -181,7 +184,8 @@ export const PAGE_FLIP_LABELS: string[] = ['覆盖', '滑动', '视差', '淡入
  */
 export const PAGE_FLIP_MODES: number[] = [
   PageFlipMode.COVER, PageFlipMode.SLIDE, PageFlipMode.PARALLAX, PageFlipMode.FADE,
-  PageFlipMode.SCROLL, PageFlipMode.SIMULATION, PageFlipMode.IOS_CURL, PageFlipMode.GOOGLE_CURL
+  PageFlipMode.SCROLL, PageFlipMode.SIMULATION, PageFlipMode.IOS_CURL, PageFlipMode.GOOGLE_CURL,
+  PageFlipMode.SIMULATION2
 ];
 
 /**
@@ -321,7 +325,7 @@ export function normalizePageFlipMode(value: number): number {
   if (v === PageFlipMode.SLIDE || v === PageFlipMode.PARALLAX
     || v === PageFlipMode.FADE || v === PageFlipMode.SCROLL
     || v === PageFlipMode.SIMULATION || v === PageFlipMode.IOS_CURL
-    || v === PageFlipMode.GOOGLE_CURL) {
+    || v === PageFlipMode.GOOGLE_CURL || v === PageFlipMode.SIMULATION2) {
     return v;
   }
   return PageFlipMode.COVER;
@@ -1164,6 +1168,8 @@ export class SettingsViewModel {
         return PAGE_ANIM_FADE;
       case PageFlipMode.SIMULATION:
         return PAGE_ANIM_SIMULATION;
+      case PageFlipMode.SIMULATION2:
+        return PAGE_ANIM_SIMULATION2;
       case PageFlipMode.IOS_CURL:
         return PAGE_ANIM_IOS_CURL;
       case PageFlipMode.GOOGLE_CURL:
@@ -1189,6 +1195,8 @@ export class SettingsViewModel {
         return PageFlipMode.FADE;
       case PAGE_ANIM_SIMULATION:
         return PageFlipMode.SIMULATION;
+      case PAGE_ANIM_SIMULATION2:
+        return PageFlipMode.SIMULATION2;
       case PAGE_ANIM_IOS_CURL:
         return PageFlipMode.IOS_CURL;
       case PAGE_ANIM_GOOGLE_CURL:
