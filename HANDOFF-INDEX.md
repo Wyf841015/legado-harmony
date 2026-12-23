@@ -1,5 +1,11 @@
 # legado-harmony 交接入口（HANDOFF-INDEX）
 
+> ## 最新批次（2026-12-24）：8 个新功能待真机测试
+> 接手请先读 [`HANDOFF-NEW-FEATURES-2026-12-24.md`](HANDOFF-NEW-FEATURES-2026-12-24.md)，
+> 然后按 [`HANDOFF-NEW-FEATURES-VERIFY-2026-12-24.md`](HANDOFF-NEW-FEATURES-VERIFY-2026-12-24.md) 的 §0 装包、V-1…V-20 验收；
+> 本批代码审查（P0 0 / P1 5 确定 + 1 待真机 / P2 7）在 [`docs/AUDIT-NEW-FEATURES-2026-12-24.md`](docs/AUDIT-NEW-FEATURES-2026-12-24.md)。
+> 以下为历史批次记录，旧清单不因本批失效。
+
 > ## 接手人第一件事
 > 打开 [`HANDOFF-REALDEVICE-VERIFY-2026-12-03.md`](HANDOFF-REALDEVICE-VERIFY-2026-12-03.md)，
 > 按 §0 装包、按 V-1…V-8 逐项上机验。**本文只回答「项目到哪一步、环境是什么、哪里有坑」，不重复验收步骤。**
