@@ -61,6 +61,10 @@ import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { AnalyzeUrl, AnalyzeUrlParams, JsEvaluator } from '../rule/engine/AnalyzeUrl';
 import { DEFAULT_USER_AGENT, RequestCancellation, StrResponse } from '../net/HttpClient';
 import { deviceSearchCapacity, DeviceSearchCapacity } from '../service/SearchCapacity';
+import {
+  SourceQualityStore, compareSourcesByQuality,
+  QUALITY_OUTCOME_SUCCESS, QUALITY_OUTCOME_EMPTY, QUALITY_OUTCOME_FAILED
+} from '../service/SourceQualityStore';
 import { StringUtils } from '../utils/StringUtils';
 
 /* ═══════════════════════ 常量 ═══════════════════════ */
@@ -1000,6 +1004,8 @@ export class SearchViewModel {
   private activeWord: string = '';
   private jsBridge: JsBridgeLike | null = null;
   private keywordStore: SearchKeywordStore = new MemorySearchKeywordStore();
+  /** 书源搜索质量统计（成功率/耗时/连续失败；偏好设置未初始化时退化为内存） */
+  private sourceQuality: SourceQualityStore = SourceQualityStore.load();
   private listener: SearchListener | null = null;
   private concurrency: number = SEARCH_DEFAULT_CONCURRENCY;
   /**
@@ -1103,6 +1109,11 @@ export class SearchViewModel {
   /** 替换关键字存储（默认内存；页面传 RdbSearchKeywordStore.fromProvider()） */
   setKeywordStore(store: SearchKeywordStore): void {
     this.keywordStore = store;
+  }
+
+  /** 替换质量统计存储（单测注入；生产默认从 preferences 读取） */
+  setSourceQualityStore(store: SourceQualityStore): void {
+    this.sourceQuality = store;
   }
 
   /** 挂 listener（逐步返回的通知出口） */
@@ -1318,6 +1329,10 @@ export class SearchViewModel {
 
     // ② 过滤分组 + 建进度行（分片让出，避免 3700 行一次性占满主线程）
     const planned: BookSource[] = this.filterSources(enabled, group, sourceUrls);
+    // 同权重下按历史搜索质量排序；连续失败源软熔断排到末尾，权重仍是第一优先
+    planned.sort((a: BookSource, b: BookSource): number => {
+      return compareSourcesByQuality(a, b, this.sourceQuality);
+    });
     const runnable: BookSource[] = [];
     const rows: SearchSourceRow[] = [];
     for (let i = 0; i < planned.length; i++) {
@@ -1424,6 +1439,7 @@ export class SearchViewModel {
     this.flushUiArrays();
     this.lastSummary = this.buildSummary(finalState);
     await this.saveKeyword(word);
+    this.sourceQuality.save();
     this.notifyFinished();
     return this.lastSummary;
   }
@@ -2242,6 +2258,14 @@ export class SearchViewModel {
     }
     if (elapsed > 0) {
       row.elapsedMs = elapsed;
+    }
+    // 只统计真实终态（取消 / 暂停退回不调用 settle）
+    if (row.status === SearchSourceStatus.SUCCESS) {
+      this.sourceQuality.recordOutcome(row.url, QUALITY_OUTCOME_SUCCESS, elapsed);
+    } else if (row.status === SearchSourceStatus.EMPTY) {
+      this.sourceQuality.recordOutcome(row.url, QUALITY_OUTCOME_EMPTY, elapsed);
+    } else if (row.status === SearchSourceStatus.FAILED) {
+      this.sourceQuality.recordOutcome(row.url, QUALITY_OUTCOME_FAILED, elapsed);
     }
     if (row.status === SearchSourceStatus.FAILED && row.name.length > 0 && !this.failedNames.has(row.name)) {
       this.failedNames.add(row.name);
