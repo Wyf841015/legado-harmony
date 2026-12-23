@@ -6,6 +6,8 @@
  * 点击条目：写 AppStorage 的跳转键后 router.back()，阅读页 onPageShow 读取并跳到对应章。
  */
 import { router } from '@kit.ArkUI';
+import { picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { MarkingViewModel, MarkingRow } from '../viewmodel/MarkingViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -86,6 +88,55 @@ struct MarkingListPage {
     router.back();
   }
 
+  private safeFileBase(): string {
+    const raw: string = this.bookName.trim().length > 0 ? this.bookName.trim() : 'book_markings';
+    return raw.replace(/[\\/:*?"<>|]/g, '_');
+  }
+
+  private saveTextFile(fileName: string, content: string, okText: string): void {
+    const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    opts.newFileNames = [fileName];
+    const pickerView: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    pickerView.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      try {
+        const file: fs.File = fs.openSync(uris[0],
+          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try {
+          fs.writeSync(file.fd, content);
+        } finally {
+          fs.closeSync(file);
+        }
+        ToastHelper.short(okText);
+      } catch (raw) {
+        ToastHelper.short(`写入文件失败：${raw}`);
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
+  }
+
+  private exportMarkdownFile(): void {
+    const vm: MarkingViewModel | null = this.vm;
+    if (vm === null || this.rows.length === 0) {
+      ToastHelper.short('还没有可导出的划线');
+      return;
+    }
+    this.saveTextFile(`${this.safeFileBase()}.md`, vm.exportMarkdown(), '已导出 Markdown');
+  }
+
+  private exportJsonFile(): void {
+    const vm: MarkingViewModel | null = this.vm;
+    if (vm === null || this.rows.length === 0) {
+      ToastHelper.short('还没有可导出的划线');
+      return;
+    }
+    this.saveTextFile(`${this.safeFileBase()}.json`, vm.exportJson(), '已导出 JSON');
+  }
+
+
   @Builder
   filterTab(label: string, value: number) {
     Text(label)
@@ -111,6 +162,16 @@ struct MarkingListPage {
           .fontSize(HMOS_FONT_TITLE_S)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
+        Text('MD')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 10, bottom: 10 })
+          .onClick((): void => { this.exportMarkdownFile(); })
+        Text('JSON')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 10, bottom: 10 })
+          .onClick((): void => { this.exportJsonFile(); })
         Text(this.rows.length + ' 条')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
