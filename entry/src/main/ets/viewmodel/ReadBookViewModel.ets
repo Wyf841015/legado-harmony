@@ -385,6 +385,18 @@ export class ReaderSettings {
       if (typeof o.paragraphSpacing === 'number') {
         s.paragraphSpacing = o.paragraphSpacing as number;
       }
+      if (typeof o.letterSpacing === 'number') {
+        s.letterSpacing = o.letterSpacing as number;
+      }
+      if (typeof o.pagePadding === 'number') {
+        s.pagePadding = o.pagePadding as number;
+      }
+      if (typeof o.firstLineIndent === 'number') {
+        s.firstLineIndent = o.firstLineIndent as number;
+      }
+      if (typeof o.pageFlipMode === 'number') {
+        s.pageFlipMode = o.pageFlipMode as number;
+      }
       // fontId 优先：设置本体写的是 id，直接拿 family 比对是读不到的
       if (typeof o.fontId === 'string') {
         s.fontFamily = fontFamilyOf(o.fontId as string);

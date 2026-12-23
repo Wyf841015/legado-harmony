@@ -149,6 +149,14 @@ struct BookReadConfigPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
+      Button('体检')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .height(CIRCLE_BTN_SIZE)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/ReadingCheckupPage' }).catch((): void => {});
+        })
       Button(this.saving ? '保存中' : '保存')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onPrimary)

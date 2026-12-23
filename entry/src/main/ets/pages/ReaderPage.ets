@@ -272,7 +272,7 @@ class UcTextMeasurer implements TextMeasurer {
     this.utils = utils;
   }
 measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: number,
-    letterSpacing: number): number {
+    letterSpacing: number, fontWeight: number = 400): number {
     if (maxWidth <= 0 || text.length === 0) {
       return 0;
     }
@@ -288,7 +288,8 @@ measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: numb
         textContent: '中',
         fontSize: fontSize,
         constraintWidth: maxWidth,
-        maxLines: 1
+        maxLines: 1,
+        fontWeight: fontWeight
       };
       const oneLine = this.utils.measureTextSize(oneLineOptions);
       const oneLinePx: number = typeof oneLine.height === 'number'
@@ -299,7 +300,8 @@ measureHeight(text: string, fontSize: number, lineHeight: number, maxWidth: numb
         textContent: text,
         fontSize: fontSize,
         constraintWidth: maxWidth,
-        letterSpacing: letterSpacing
+        letterSpacing: letterSpacing,
+        fontWeight: fontWeight
       };
       const size = this.utils.measureTextSize(options);
       const hPx: number = typeof size.height === 'number' ? size.height : Number(size.height);
@@ -611,6 +613,18 @@ export struct ReaderPage {
   private markingSyncedBook: string = '';
   /** 音量键翻页：全局开关（AppPrefs），默认关闭 */
   private volumeKeyPage: boolean = false;
+  /** 从阅读体检页返回后，检测设置变更时间戳 */
+  private settingsAppliedAt: number = 0;
+  /** 连续阅读休息提醒 */
+  private restTimer: number = -1;
+  private readSessionSince: number = 0;
+  private lastRestReminderAt: number = 0;
+  /** P2 阅读尺 / 字重 / 对齐（AppPrefs 持久化） */
+  @State private rulerOn: boolean = false;
+  @State private rulerY: number = 100;
+  private rulerDragStartY: number = 0;
+  @State private textWeight: number = 0;
+  @State private textAlignMode: number = 0;
   /** 按键连发节流：长按音量键时每 250ms 最多翻一页 */
   private volumeKeyAt: number = 0;
   /** 注册状态：on/off 必须用同一个 callback 引用 */
@@ -774,6 +788,10 @@ export struct ReaderPage {
     this.autoTurnOn = false;
     this.stopAutoTurnTimer();
     this.stopEyeTimer();
+    if (this.restTimer >= 0) {
+      clearInterval(this.restTimer);
+      this.restTimer = -1;
+    }
     this.cancelCurlAnimations();
   }
 
@@ -865,6 +883,8 @@ export struct ReaderPage {
     this.loadVolumeKeySetting();
     this.loadReaderBg();
     this.applyKeepScreenOn();
+    this.loadReaderExtras();
+    this.startRestReminder();
     this.applyImmersive();
     // 沉浸阅读没有系统状态栏，底栏自己画时间/电量：进页面刷一次，之后每 30s 跟一次
     this.refreshStatusInfo();
@@ -924,6 +944,16 @@ export struct ReaderPage {
     this.applyWindowImmersive(this.immersiveOn);
     // 从划线列表点条目返回：跳到对应章节与章内位置
     this.consumeMarkJump();
+    // 从阅读体检页返回：设置可能有变，重新读盘并重排
+    const appliedAt: number | undefined = AppStorage.get<number>('readerSettingsChangedAt');
+    if (appliedAt !== undefined && appliedAt !== this.settingsAppliedAt) {
+      this.settingsAppliedAt = appliedAt;
+      this.vm.loadSettings().then((): void => {
+        this.repaginate(true);
+      }).catch((raw: ESObject): void => {
+        console.warn('[ReaderPage] 体检后重载设置失败: ' + `${raw}`);
+      });
+    }
     // 从「高亮规则 / 分组规则」等页面返回时规则可能已改，重新载入一次。
     // 失败只降级为「没有高亮」，不影响阅读（VM 内部已 try/catch）。
     if (this.bootStarted) {
@@ -2137,7 +2167,8 @@ export struct ReaderPage {
               .letterSpacing(this.vm.bodyLetterSpacing())
               .fontColor(index === 0 ? this.vm.titleColor() : this.vm.textColor())
               .fontFamily(this.vm.fontFamily)
-              .textAlign(TextAlign.Start)
+              .fontWeight(index === 0 ? FontWeight.Medium : this.bodyFontWeight())
+              .textAlign(index === 0 ? TextAlign.Center : this.bodyTextAlign())
               // 允许选择（同时给用户复制能力）；选中后弹「查词」
               .copyOption(CopyOptions.LocalDevice)
               .onTextSelectionChange((start: number, end: number): void => {
@@ -4669,7 +4700,7 @@ export struct ReaderPage {
         ? TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST
         : TextHeightAdaptivePolicy.MAX_LINES_FIRST)
       // 标题居中 + 加粗：原来标题和正文只差一个颜色，视觉上几乎分不出是标题
-      .fontWeight(isTitle ? FontWeight.Medium : FontWeight.Normal)
+      .fontWeight(isTitle ? FontWeight.Medium : this.bodyFontWeight())
       .lineHeight(this.vm.bodyLineHeight())
       .letterSpacing(this.vm.bodyLetterSpacing())
       .fontColor(isTitle ? this.vm.titleColor() : this.vm.textColor())
@@ -4684,7 +4715,7 @@ export struct ReaderPage {
       .onTextSelectionChange((start: number, end: number): void => {
         this.onParagraphSelected(paragraph, start, end, segStart);
       })
-      .textAlign(isTitle ? TextAlign.Center : TextAlign.Start)
+      .textAlign(isTitle ? TextAlign.Center : this.bodyTextAlign())
 
       // 段评气泡（bubble.package / forceSoftware）：该段有段评数时显示气泡
       if (cachedReviewCount(paragraph) > 0) {
@@ -5502,7 +5533,8 @@ export struct ReaderPage {
       pageWidth: usableW,
       pageHeight: usableH,
       paragraphGap: this.paragraphGap(),
-      letterSpacing: this.vm.bodyLetterSpacing()
+      letterSpacing: this.vm.bodyLetterSpacing(),
+      fontWeight: this.bodyWeightValue()
     };
     let measured: Pages = [];
     const bodyParas: string[] = this.bodyParagraphs();
@@ -6138,6 +6170,30 @@ export struct ReaderPage {
   settingsSheet() {
         Scroll() {
           Column({ space: 12 }) {
+            Row() {
+              Column() {
+                Text('阅读体检')
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.vm.textColor())
+                Text('30 秒版式体检 + 当前设置检查')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.vm.secondaryColor())
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Text('打开 ›')
+                .fontSize(HMOS_FONT_BODY_S)
+                .fontColor(this.vm.accentColor())
+            }
+            .width('100%')
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => {
+              this.sheetVisible = false;
+              router.pushUrl({ url: 'pages/ReadingCheckupPage' }).catch((): void => {});
+            })
+
             // 字号
             Row() {
               Text('字号')
@@ -6554,6 +6610,66 @@ export struct ReaderPage {
                 })
             }
             .width('100%')
+
+            // 阅读尺（行聚焦）
+            Row() {
+              Column() {
+                Text('阅读尺')
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.vm.textColor())
+                Text('高亮当前阅读带，上下淡出；可拖动色带')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.vm.secondaryColor())
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.rulerOn })
+                .selectedColor(this.vm.accentColor())
+                .onChange((on: boolean): void => {
+                  this.toggleRuler(on);
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // 字重 / 对比（类似阅读器 font weight 增强）
+            Row() {
+              Text('字重')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.vm.textColor())
+              Blank()
+              Button(this.textWeightLabel())
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .height(HMOS_BUTTON_HEIGHT_NORMAL)
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.vm.accentColor())
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => {
+                  this.cycleTextWeight();
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // 文本对齐
+            Row() {
+              Text('对齐')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.vm.textColor())
+              Blank()
+              Button(this.textAlignLabel())
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .height(HMOS_BUTTON_HEIGHT_NORMAL)
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.vm.accentColor())
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => {
+                  this.cycleTextAlign();
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 24 })
@@ -6561,6 +6677,124 @@ export struct ReaderPage {
         .width('100%')
         .height('100%')
         .scrollBar(BarState.Off)
+  }
+
+  /** 读取阅读尺 / 字重 / 对齐偏好 */
+  private loadReaderExtras(): void {
+    const ctx = getContext(this);
+    AppPrefs.getNumber(ctx, 'reader.ruler.b', 0).then((v: number): void => {
+      this.rulerOn = v !== 0;
+      if (this.rulerOn) {
+        this.rulerY = this.defaultRulerY();
+      }
+    }).catch((): void => {});
+    AppPrefs.getNumber(ctx, 'reader.textWeight.b', 0).then((v: number): void => {
+      this.textWeight = Math.max(0, Math.min(2, Math.round(v)));
+    }).catch((): void => {});
+    AppPrefs.getNumber(ctx, 'reader.textAlign.b', 0).then((v: number): void => {
+      this.textAlignMode = v === 1 ? 1 : 0;
+    }).catch((): void => {});
+  }
+
+  private defaultRulerY(): number {
+    const h: number = this.viewportHeight > 0 ? this.viewportHeight : 640;
+    return Math.max(40, Math.round(h * 0.32));
+  }
+
+  private rulerBandHeight(): number {
+    const lh: number = this.vm.bodyLineHeight() > 0 ? this.vm.bodyLineHeight() : 32;
+    return Math.max(48, Math.round(lh * 3));
+  }
+
+  private toggleRuler(on: boolean): void {
+    this.rulerOn = on;
+    if (on) {
+      this.rulerY = this.defaultRulerY();
+    }
+    AppPrefs.setNumber(getContext(this), 'reader.ruler.b', on ? 1 : 0)
+      .catch((): void => {});
+    ToastHelper.short(on ? '已开启阅读尺，可拖动色带' : '已关闭阅读尺');
+  }
+
+  private moveRuler(y: number): void {
+    const maxY: number = Math.max(0, this.viewportHeight - this.rulerBandHeight() - 24);
+    this.rulerY = Math.max(0, Math.min(maxY, Math.round(y)));
+  }
+
+  private textWeightLabel(): string {
+    if (this.textWeight === 2) {
+      return '加粗';
+    }
+    if (this.textWeight === 1) {
+      return '中等';
+    }
+    return '默认';
+  }
+
+  private bodyWeightValue(): number {
+    if (this.textWeight === 2) {
+      return 700;
+    }
+    if (this.textWeight === 1) {
+      return 500;
+    }
+    return 400;
+  }
+
+  private bodyFontWeight(): FontWeight {
+    if (this.textWeight === 2) {
+      return FontWeight.Bold;
+    }
+    if (this.textWeight === 1) {
+      return FontWeight.Medium;
+    }
+    return FontWeight.Normal;
+  }
+
+  private cycleTextWeight(): void {
+    this.textWeight = (this.textWeight + 1) % 3;
+    AppPrefs.setNumber(getContext(this), 'reader.textWeight.b', this.textWeight)
+      .catch((): void => {});
+    this.repaginateDebounced();
+    ToastHelper.short(`字重：${this.textWeightLabel()}`);
+  }
+
+  private textAlignLabel(): string {
+    return this.textAlignMode === 1 ? '两端对齐' : '默认左对齐';
+  }
+
+  private bodyTextAlign(): TextAlign {
+    return this.textAlignMode === 1 ? TextAlign.JUSTIFY : TextAlign.Start;
+  }
+
+  private cycleTextAlign(): void {
+    this.textAlignMode = this.textAlignMode === 1 ? 0 : 1;
+    AppPrefs.setNumber(getContext(this), 'reader.textAlign.b', this.textAlignMode)
+      .catch((): void => {});
+    this.repaginateDebounced();
+    ToastHelper.short(`对齐：${this.textAlignLabel()}`);
+  }
+
+  private startRestReminder(): void {
+    this.readSessionSince = Date.now();
+    this.lastRestReminderAt = 0;
+    if (this.restTimer < 0) {
+      this.restTimer = setInterval((): void => {
+        this.checkRestReminder();
+      }, 60000);
+    }
+  }
+
+  private checkRestReminder(): void {
+    if (this.pageDestroyed) {
+      return;
+    }
+    const now: number = Date.now();
+    const limit: number = 40 * 60 * 1000;
+    if (now - this.readSessionSince >= limit && now - this.lastRestReminderAt >= limit) {
+      this.lastRestReminderAt = now;
+      ToastHelper.long('已连续阅读 40 分钟，建议休息 5 分钟并远眺 20 秒');
+    }
   }
 
   /**
@@ -7096,6 +7330,40 @@ export struct ReaderPage {
           .height('100%')
           .backgroundColor(this.eyeOverlayColor())
           .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      // ②'' 阅读尺（行聚焦）：上下淡出，中间色带可拖动；色带吃掉拖动，其余不吃点击
+      if (this.rulerOn) {
+        Column()
+          .position({ x: 0, y: 0 })
+          .width('100%')
+          .height(Math.max(0, this.rulerY))
+          .backgroundColor(0x66000000)
+          .hitTestBehavior(HitTestMode.None)
+        Column()
+          .position({ x: 0, y: this.rulerY + this.rulerBandHeight() })
+          .width('100%')
+          .height(Math.max(0, this.viewportHeight - this.rulerY - this.rulerBandHeight()))
+          .backgroundColor(0x66000000)
+          .hitTestBehavior(HitTestMode.None)
+        Column()
+          .position({ x: 0, y: this.rulerY })
+          .width('100%')
+          .height(this.rulerBandHeight())
+          .backgroundColor(0x14000000)
+          .border({
+            width: { top: 1, bottom: 1 },
+            color: this.vm.accentColor()
+          })
+          .gesture(
+            PanGesture({ direction: PanDirection.Vertical, distance: 4 })
+              .onActionStart((): void => {
+                this.rulerDragStartY = this.rulerY;
+              })
+              .onActionUpdate((event: GestureEvent): void => {
+                this.moveRuler(this.rulerDragStartY + event.offsetY);
+              })
+          )
       }
 
       // ②'' 文本选择菜单（GAP-P0-02）

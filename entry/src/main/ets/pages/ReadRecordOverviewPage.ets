@@ -25,6 +25,7 @@ import { DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
 import { ReadReport, ReadReportStats, ReadCalendarCell, ReportBook, ReportMonthCell, REPORT_MODE_MONTH, REPORT_MODE_YEAR } from '../viewmodel/ReadReport';
 import { ReadRecordDetailRow } from '../data/dao/ReadRecordDao';
+import { ReadingHabitReport, HabitTip, analyzeReadingHabits } from '../core/ReadingHabit';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
@@ -74,6 +75,7 @@ struct ReadRecordOverviewPage {
   @State private reportMonth: number = new Date().getMonth() + 1;
   @State private reportStats: ReadReportStats = new ReadReportStats();
   @State private calendarCells: ReadCalendarCell[] = [];
+  @State private habitReport: ReadingHabitReport = new ReadingHabitReport();
   private overviewDetails: ReadRecordDetailRow[] = [];
 
   /** 首次进入时框架会调；「从子页返回」时由 onPageShow 调同一条链路 */
@@ -109,6 +111,7 @@ struct ReadRecordOverviewPage {
         this.reportYear = now.getFullYear();
         this.reportMonth = now.getMonth() + 1;
         this.rebuildReport();
+        this.habitReport = analyzeReadingHabits(this.vm.overviewSessions, Date.now());
       }).catch((raw: ESObject): void => {
         this.errorText = `${raw}`;
       });
@@ -231,6 +234,114 @@ struct ReadRecordOverviewPage {
     }
     .layoutWeight(1)
     .alignItems(HorizontalAlign.Center)
+  }
+
+  /** 阅读习惯体检卡片（近 30 天会话统计 + 休息/护眼提示） */
+  @Builder
+  habitCard() {
+    Column() {
+      Row() {
+        Text('阅读习惯体检')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text(`近 30 天`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (!this.habitReport.hasData) {
+        Text('还没有足够的阅读会话数据')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 8 })
+      } else {
+        Row() {
+          Column() {
+            Text(this.habitReport.totalText)
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.primary)
+            Text('累计时长')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Column() {
+            Text(this.habitReport.avgPerDayText)
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.onSurface)
+            Text('日均')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Column() {
+            Text(`${this.habitReport.readDays} 天`)
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.onSurface)
+            Text('阅读天数')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Column() {
+            Text(`${this.habitReport.lateNightPercent}%`)
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.habitReport.lateNightPercent >= 30 ? this.colors.error : this.colors.onSurface)
+            Text('深夜占比')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .margin({ top: 10 })
+      }
+      ForEach(this.habitReport.tips, (tip: HabitTip) => {
+        Row() {
+          Text(tip.severity === 'warn' ? '!' : (tip.severity === 'ok' ? '✓' : 'i'))
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(tip.severity === 'warn' ? this.colors.error
+              : (tip.severity === 'ok' ? this.colors.tertiary : this.colors.onSurfaceVariant))
+            .width(18)
+          Column() {
+            Text(tip.title)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurface)
+            Text(tip.detail)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .margin({ top: 8 })
+        .alignItems(VerticalAlign.Top)
+      }, (tip: HabitTip) => tip.id)
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** 月报 / 年报卡片 */
@@ -666,6 +777,8 @@ struct ReadRecordOverviewPage {
               this.reportCard()
               Column().height(HMOS_GAP_CARD)
               this.calendarHeatmap()
+              Column().height(HMOS_GAP_CARD)
+              this.habitCard()
               Column().height(HMOS_GAP_CARD)
               this.rankingCard()
             }

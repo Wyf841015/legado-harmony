@@ -223,6 +223,8 @@ export class ReadRecordViewModel {
   ranking: ReadRecord[] = [];
   /** 全量天粒度明细（月报 / 年报 / 月历用；loadOverview 时加载） */
   overviewDetails: ReadRecordDetailRow[] = [];
+  /** 全量时段明细（阅读习惯体检用；loadOverview 时加载） */
+  overviewSessions: ReadRecordSession[] = [];
 
   /**
    * 加载概览数据。
@@ -246,6 +248,11 @@ export class ReadRecordViewModel {
         this.overviewDetails = await this.requireDao().getAllDetails();
       } catch (e) {
         this.overviewDetails = [];
+      }
+      try {
+        this.overviewSessions = await this.requireDao().getAllSessionsAllDevices();
+      } catch (e) {
+        this.overviewSessions = [];
       }
     } finally {
       this.overviewLoading = false;
