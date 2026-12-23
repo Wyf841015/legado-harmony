@@ -661,11 +661,11 @@ export class ReadRecordRepository {
     }
   }
 
-  /** 有阅读记录的日期（倒序，日历打点用） */
+  /** 有阅读记录的日期（倒序，日历打点用）；deviceId 为空 = 单设备视角聚合所有设备 */
   async getReadDates(deviceId: string): Promise<string[]> {
     try {
       if (deviceId.length === 0) {
-        return [];
+        return await this.recordDao.getAllReadDatesAllDevices();
       }
       return await this.recordDao.getAllReadDates(deviceId);
     } catch (raw) {
@@ -679,16 +679,18 @@ export class ReadRecordRepository {
    */
   async getDailyTotals(deviceId: string, limit: number): Promise<DailyReadTotal[]> {
     try {
-      if (deviceId.length === 0) {
-        return [];
-      }
       const size: number = limit <= 0 ? 30 : limit;
-      const dates: string[] = await this.recordDao.getAllReadDates(deviceId);
+      const allDevices: boolean = deviceId.length === 0;
+      const dates: string[] = allDevices
+        ? await this.recordDao.getAllReadDatesAllDevices()
+        : await this.recordDao.getAllReadDates(deviceId);
       const out: DailyReadTotal[] = [];
       const count: number = dates.length < size ? dates.length : size;
       for (let i = 0; i < count; i++) {
         const date: string = dates[i];
-        const rows: ReadRecordDetailRow[] = await this.recordDao.getDetailsByDate(deviceId, date);
+        const rows: ReadRecordDetailRow[] = allDevices
+          ? await this.recordDao.getDetailsByDateAllDevices(date)
+          : await this.recordDao.getDetailsByDate(deviceId, date);
         let readTime: number = 0;
         let readWords: number = 0;
         for (const row of rows) {
@@ -703,11 +705,14 @@ export class ReadRecordRepository {
     }
   }
 
-  /** 某天所有书的明细（日历点开某天） */
+  /** 某天所有书的明细（日历点开某天）；deviceId 为空 = 聚合所有设备 */
   async getDetailsByDate(deviceId: string, date: string): Promise<ReadRecordDetailRow[]> {
     try {
-      if (deviceId.length === 0 || date.length === 0) {
+      if (date.length === 0) {
         return [];
+      }
+      if (deviceId.length === 0) {
+        return await this.recordDao.getDetailsByDateAllDevices(date);
       }
       return await this.recordDao.getDetailsByDate(deviceId, date);
     } catch (raw) {

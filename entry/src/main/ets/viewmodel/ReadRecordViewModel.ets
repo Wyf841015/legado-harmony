@@ -221,6 +221,8 @@ export class ReadRecordViewModel {
   overviewLoading: boolean = false;
   /** 概览口径的排行（按累计时长降序） */
   ranking: ReadRecord[] = [];
+  /** 全量天粒度明细（月报 / 年报 / 月历用；loadOverview 时加载） */
+  overviewDetails: ReadRecordDetailRow[] = [];
 
   /**
    * 加载概览数据。
@@ -239,6 +241,12 @@ export class ReadRecordViewModel {
       const sorted: ReadRecord[] = all.slice();
       sorted.sort((a: ReadRecord, b: ReadRecord): number => b.readTime - a.readTime);
       this.ranking = sorted;
+      // 月报 / 年报需要跨月明细；单设备视角 deviceId 为空，DAO 直接读全表
+      try {
+        this.overviewDetails = await this.requireDao().getAllDetails();
+      } catch (e) {
+        this.overviewDetails = [];
+      }
     } finally {
       this.overviewLoading = false;
     }

@@ -681,6 +681,19 @@ export class ReadRecordDao {
       [deviceId, date], (rs, idx) => this.readDetail(rs, idx));
   }
 
+  /** 所有设备的阅读日期（单设备视角 deviceId 为空串时聚合用） */
+  async getAllReadDatesAllDevices(): Promise<string[]> {
+    return await this.scalarList(
+      `SELECT DISTINCT date FROM ${READ_RECORD_DETAIL_TABLE} ORDER BY date DESC`, this.emptyArgs());
+  }
+
+  /** 某天所有设备、所有书的统计 */
+  async getDetailsByDateAllDevices(date: string): Promise<ReadRecordDetailRow[]> {
+    return await this.selectList(
+      `SELECT * FROM ${READ_RECORD_DETAIL_TABLE} WHERE date = ? ORDER BY lastReadTime DESC`,
+      [date], (rs, idx) => this.readDetail(rs, idx));
+  }
+
   /** 某天按书名/作者模糊搜索 */
   async searchDetailsByDate(deviceId: string, date: string, query: string): Promise<ReadRecordDetailRow[]> {
     const sql = `SELECT * FROM ${READ_RECORD_DETAIL_TABLE}` +

@@ -23,6 +23,8 @@ import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
 import { ReadRecordViewModel } from '../viewmodel/ReadRecordViewModel';
 import { DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
+import { ReadReport, ReadReportStats, ReadCalendarCell, ReportBook, ReportMonthCell, REPORT_MODE_MONTH, REPORT_MODE_YEAR } from '../viewmodel/ReadReport';
+import { ReadRecordDetailRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
@@ -66,6 +68,13 @@ struct ReadRecordOverviewPage {
 
   @State private vm: ReadRecordViewModel = new ReadRecordViewModel(null);
   @State private errorText: string = '';
+  /** 月报 / 年报 / 月历状态 */
+  @State private reportMode: number = REPORT_MODE_MONTH;
+  @State private reportYear: number = new Date().getFullYear();
+  @State private reportMonth: number = new Date().getMonth() + 1;
+  @State private reportStats: ReadReportStats = new ReadReportStats();
+  @State private calendarCells: ReadCalendarCell[] = [];
+  private overviewDetails: ReadRecordDetailRow[] = [];
 
   /** 首次进入时框架会调；「从子页返回」时由 onPageShow 调同一条链路 */
   aboutToAppear(): void {
@@ -94,10 +103,57 @@ struct ReadRecordOverviewPage {
       ReadRecordViewModel.create().then((vm: ReadRecordViewModel): Promise<void> => {
         this.vm = vm;
         return vm.loadOverview();
+      }).then((): void => {
+        this.overviewDetails = this.vm.overviewDetails.slice();
+        const now: Date = new Date();
+        this.reportYear = now.getFullYear();
+        this.reportMonth = now.getMonth() + 1;
+        this.rebuildReport();
       }).catch((raw: ESObject): void => {
         this.errorText = `${raw}`;
       });
   
+  }
+
+  private rebuildReport(): void {
+    const details: ReadRecordDetailRow[] = this.overviewDetails;
+    if (this.reportMode === REPORT_MODE_YEAR) {
+      this.reportStats = ReadReport.buildStats(details, this.reportYear, 0, true);
+    } else {
+      this.reportStats = ReadReport.buildStats(details, this.reportYear, this.reportMonth, false);
+    }
+    this.calendarCells = ReadReport.calendarCells(details, this.reportYear, this.reportMonth,
+      ReadReport.dateKey(new Date()));
+  }
+
+  private setReportMode(mode: number): void {
+    this.reportMode = mode;
+    this.rebuildReport();
+  }
+
+  private shiftMonth(delta: number): void {
+    let y: number = this.reportYear;
+    let m: number = this.reportMonth + delta;
+    while (m < 1) {
+      m += 12;
+      y--;
+    }
+    while (m > 12) {
+      m -= 12;
+      y++;
+    }
+    this.reportYear = y;
+    this.reportMonth = m;
+    this.rebuildReport();
+  }
+
+  private shiftYear(delta: number): void {
+    this.reportYear = this.reportYear + delta;
+    this.rebuildReport();
+  }
+
+  private reportMetricText(value: string): string {
+    return value.length > 0 ? value : '—';
   }
 
   /** 热力图用的最大值（决定色阶上限） */
@@ -175,6 +231,279 @@ struct ReadRecordOverviewPage {
     }
     .layoutWeight(1)
     .alignItems(HorizontalAlign.Center)
+  }
+
+  /** 月报 / 年报卡片 */
+  @Builder
+  reportCard() {
+    Column() {
+      Row() {
+        Text('阅读报告')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text('月报')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.reportMode === REPORT_MODE_MONTH ? this.colors.primary : this.colors.onSurfaceVariant)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .backgroundColor(this.reportMode === REPORT_MODE_MONTH
+            ? this.colors.surfaceContainerHigh : Color.Transparent)
+          .borderRadius(HMOS_RADIUS_TAG)
+          .onClick((): void => { this.setReportMode(REPORT_MODE_MONTH); })
+        Text('年报')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.reportMode === REPORT_MODE_YEAR ? this.colors.primary : this.colors.onSurfaceVariant)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .backgroundColor(this.reportMode === REPORT_MODE_YEAR
+            ? this.colors.surfaceContainerHigh : Color.Transparent)
+          .borderRadius(HMOS_RADIUS_TAG)
+          .margin({ left: 4 })
+          .onClick((): void => { this.setReportMode(REPORT_MODE_YEAR); })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Text('‹')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.primary)
+          .width(32).height(32)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            if (this.reportMode === REPORT_MODE_YEAR) {
+              this.shiftYear(-1);
+            } else {
+              this.shiftMonth(-1);
+            }
+          })
+        Text(this.reportMode === REPORT_MODE_YEAR
+          ? `${this.reportYear} 年` : `${this.reportYear} 年 ${this.reportMonth} 月`)
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+        Text('›')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.primary)
+          .width(32).height(32)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => {
+            if (this.reportMode === REPORT_MODE_YEAR) {
+              this.shiftYear(1);
+            } else {
+              this.shiftMonth(1);
+            }
+          })
+      }
+      .width('100%')
+      .margin({ top: 4, bottom: 4 })
+      .alignItems(VerticalAlign.Center)
+
+      if (!this.reportStats.hasData) {
+        Text('这个时间段还没有阅读记录')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 8 })
+      } else {
+        Row() {
+          this.reportMetric('阅读时长', this.reportMetricText(this.reportStats.totalReadTimeText), this.colors.primary)
+          this.reportMetric('阅读天数', `${this.reportStats.readDays} 天`, this.colors.onSurface)
+          this.reportMetric('日均时长', this.reportMetricText(this.reportStats.avgPerReadDayText), this.colors.secondary)
+        }
+        .width('100%')
+        .margin({ top: 8 })
+        Row() {
+          this.reportMetric('最长连续', `${this.reportStats.longestStreak} 天`, this.colors.onSurface)
+          this.reportMetric('阅读书籍', `${this.reportStats.bookCount} 本`, this.colors.onSurface)
+          this.reportMetric('累计字数', this.reportMetricText(this.reportStats.totalReadWordsText), this.colors.tertiary)
+        }
+        .width('100%')
+        .margin({ top: 4 })
+
+        if (this.reportStats.topBooks.length > 0) {
+          Text('本月最爱书籍')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ top: 12, bottom: 4 })
+          ForEach(this.reportStats.topBooks, (b: ReportBook, i: number) => {
+            Row() {
+              Text(`${i + 1}`)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.primary)
+                .width(20)
+              Text(b.name)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(b.readTimeText)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.onSurfaceVariant)
+            }
+            .width('100%')
+            .padding({ top: 3, bottom: 3 })
+          }, (b: ReportBook, i: number) => `${b.name}#${b.author}#${i}`)
+        }
+
+        if (this.reportMode === REPORT_MODE_YEAR) {
+          Text('月度分布')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .width('100%')
+            .margin({ top: 10, bottom: 6 })
+          Row() {
+            ForEach(this.reportStats.months, (m: ReportMonthCell) => {
+              Column() {
+                Column()
+                  .width(8)
+                  .height(Math.max(2, Math.round(m.ratio * 40)))
+                  .borderRadius(4)
+                  .backgroundColor(m.readTime > 0 ? this.colors.primary : this.colors.surfaceContainerHigh)
+                Text(`${m.month}`)
+                  .fontSize(9)
+                  .fontColor(this.colors.onSurfaceVariant)
+                  .margin({ top: 4 })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Center)
+              .justifyContent(FlexAlign.End)
+              .height(66)
+              .accessibilityText(`${m.month}月 ${m.readTimeText}`)
+            }, (m: ReportMonthCell) => `month-${m.month}`)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Bottom)
+        }
+      }
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  reportMetric(label: string, value: string, color: number) {
+    Column() {
+      Text(value)
+        .fontSize(HMOS_FONT_BODY_S)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(color)
+        .maxLines(1)
+      Text(label)
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .margin({ top: 2 })
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 月历热力图（周一开头，7 列） */
+  @Builder
+  calendarHeatmap() {
+    Column() {
+      Row() {
+        Text('阅读日历')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        Text('‹')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.primary)
+          .width(28).height(28)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => { this.shiftMonth(-1); })
+        Text(`${this.reportYear}年${this.reportMonth}月`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurface)
+          .width(96)
+          .textAlign(TextAlign.Center)
+        Text('›')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.primary)
+          .width(28).height(28)
+          .textAlign(TextAlign.Center)
+          .onClick((): void => { this.shiftMonth(1); })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        ForEach(['一', '二', '三', '四', '五', '六', '日'], (w: string) => {
+          Text(w)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+        }, (w: string) => `week-${w}`)
+      }
+      .width('100%')
+      .margin({ top: 8, bottom: 4 })
+
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(this.calendarCells, (c: ReadCalendarCell, idx: number) => {
+          Column() {
+            if (c.inMonth) {
+              Text(`${c.day}`)
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(c.readTime > 0 ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+            }
+          }
+          .width('14.28%')
+          .height(38)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(HMOS_RADIUS_TAG)
+          .margin({ bottom: 4 })
+          .backgroundColor(c.readTime > 0 ? this.colors.primary : this.colors.surfaceContainerHigh)
+          .opacity(c.inMonth ? (c.readTime > 0 ? HEAT_LEVELS[c.level] : 0.75) : 0)
+          .border({
+            width: c.isToday ? 1 : 0,
+            color: c.isToday ? this.colors.primary : Color.Transparent
+          })
+          .accessibilityText(c.inMonth
+            ? `${c.date}：${c.readTime > 0 ? ReadReport.formatDuration(c.readTime) : '未阅读'}`
+            : '空白')
+        }, (c: ReadCalendarCell, idx: number) => `cal-${idx}-${c.date}`)
+      }
+      .width('100%')
+
+      Row() {
+        Text('少')
+          .fontSize(9)
+          .fontColor(this.colors.onSurfaceVariant)
+        Column()
+          .width(12).height(12).borderRadius(3)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .margin({ left: 4, right: 4 })
+        Column()
+          .width(12).height(12).borderRadius(3)
+          .backgroundColor(this.colors.primary).opacity(0.42)
+          .margin({ right: 4 })
+        Column()
+          .width(12).height(12).borderRadius(3)
+          .backgroundColor(this.colors.primary).opacity(0.95)
+        Text('多')
+          .fontSize(9)
+          .fontColor(this.colors.onSurfaceVariant)
+          .margin({ left: 4 })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** 近 30 天热力图 */
@@ -334,7 +663,9 @@ struct ReadRecordOverviewPage {
             Column() {
               this.summaryCard()
               Column().height(HMOS_GAP_CARD)
-              this.heatmap()
+              this.reportCard()
+              Column().height(HMOS_GAP_CARD)
+              this.calendarHeatmap()
               Column().height(HMOS_GAP_CARD)
               this.rankingCard()
             }
