@@ -29,6 +29,8 @@
  * 由调用方把实体字段搬进 AiProviderConfig 即可（字段名一致，逐字段赋值即可）。
  */
 
+import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, RequestCancellation } from '../net/HttpClient';
 import { JsonUtils } from '../utils/JsonUtils';
 import { ChatRole, PromptMessage } from './PromptBuilder';
@@ -444,6 +446,15 @@ export interface AiHttpTransport {
   /** 可选：拉模型列表用 GET。老的单测假传输没实现时，调用方明确报「传输不支持」。 */
   getJson?(url: string, headers: Map<string, string>,
     timeoutMs: number, retry: number, cancellation?: RequestCancellation | null): Promise<AiHttpResult>;
+  /**
+   * 可选：真流式 POST。每收到一块响应文本就调 onChunk，全部结束后返回聚合结果
+   * （body 为完整原始 SSE 文本）。老的单测假传输未实现时回退 postJson。
+   */
+  postJsonStream?(url: string, body: string, headers: Map<string, string>,
+    timeoutMs: number, retry: number, onChunk: (text: string) => void,
+    cancellation?: RequestCancellation | null): Promise<AiHttpResult>;
+  /** 可选：当前传输是否真的能边收边回调（默认 postJsonStream 存在即视为支持，测试假实现可不写） */
+  supportsStreaming?(): boolean;
 }
 
 /** 默认传输：走 net/HttpClient（带限流 + 指数退避重试 + 字符集智能解码） */
@@ -470,6 +481,110 @@ export class HttpClientTransport implements AiHttpTransport {
       return AiHttpResult.success(resp.code, resp.body, cost);
     }
     return AiHttpResult.failure(resp.code, resp.error.length > 0 ? resp.error : 'HTTP ' + resp.code, cost);
+  }
+
+  supportsStreaming(): boolean {
+    try {
+      return typeof http.createHttp === 'function';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * 真流式 POST：@ohos.net.http requestInStream + dataReceive。
+   * onChunk 收到的是解码后的响应文本片段（可能把一帧 SSE 切在任意位置，由上层攒帧）。
+   */
+  async postJsonStream(url: string, body: string, headers: Map<string, string>,
+    timeoutMs: number, retry: number, onChunk: (text: string) => void,
+    cancellation: RequestCancellation | null = null): Promise<AiHttpResult> {
+    const startedAt: number = Date.now();
+    // Node 单测/未注入 NetworkKit 的平台没有 createHttp：退回普通请求（无增量但保持可用）
+    let request: http.HttpRequest;
+    try {
+      request = http.createHttp();
+    } catch (raw) {
+      return await this.postJson(url, body, headers, timeoutMs, retry, cancellation);
+    }
+    let statusCode: number = 0;
+    let fullBody: string = '';
+    let settled: boolean = false;
+    const decoder = util.TextDecoder.create('utf-8');
+    try {
+      const headerObj: Record<string, string> = {};
+      headers.forEach((value: string, key: string): void => {
+        headerObj[key] = value;
+      });
+      request.on('dataReceive', (chunk: ArrayBuffer): void => {
+        if (settled) {
+          return;
+        }
+        try {
+          const text: string = decoder.decodeToString(new Uint8Array(chunk), { stream: true });
+          if (text.length > 0) {
+            fullBody += text;
+            try {
+              onChunk(text);
+            } catch (ignore) {
+              // 回调异常不能打断网络读取
+            }
+          }
+        } catch (ignore) {
+          // 单块解码异常忽略，后续块继续
+        }
+      });
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.POST,
+        header: headerObj,
+        extraData: body,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+        expectDataType: http.HttpDataType.STRING,
+        usingCache: false
+      };
+      if (cancellation !== null) {
+        cancellation.bind(request);
+      }
+      statusCode = await request.requestInStream(url, options);
+      try {
+        const tail: string = decoder.decodeToString(new Uint8Array(0), { stream: false });
+        if (tail.length > 0) {
+          fullBody += tail;
+        }
+      } catch (ignore) {
+        // 冲刷尾巴失败忽略
+      }
+      settled = true;
+      const cost: number = Date.now() - startedAt;
+      if (statusCode >= 200 && statusCode < 300) {
+        return AiHttpResult.success(statusCode, fullBody, cost);
+      }
+      return AiHttpResult.failure(statusCode, 'HTTP ' + statusCode, cost);
+    } catch (raw) {
+      settled = true;
+      const cost: number = Date.now() - startedAt;
+      if (RequestCancellation.isCancelled(cancellation)) {
+        return AiHttpResult.failure(statusCode, '已取消', cost);
+      }
+      const e = raw as Error;
+      const msg: string = e !== undefined && e !== null && e.message !== undefined
+        ? e.message : `${raw}`;
+      return AiHttpResult.failure(statusCode, '网络请求失败：' + msg, cost);
+    } finally {
+      if (cancellation !== null) {
+        cancellation.unbind();
+      }
+      try {
+        request.off('dataReceive');
+      } catch (ignore) {
+        // 解绑失败不影响结果
+      }
+      try {
+        request.destroy();
+      } catch (ignore) {
+        // destroy 失败不影响结果
+      }
+    }
   }
 
   /** GET（拉 /models），复用同一套超时/重试/取消/解码逻辑 */
@@ -528,6 +643,79 @@ export class AiTestResult {
   modelCount: number = 0;
   models: AiAvailableModel[] = [];
   costMs: number = 0;
+}
+
+/** 增量 SSE 解析：只负责把 `delta.content` 取出回调给 UI，最终结果仍由 parseSseResponse 生成 */
+class SseDeltaState {
+  private buffer: string = '';
+  private onDelta: (delta: string) => void;
+  private done: boolean = false;
+
+  constructor(onDelta: (delta: string) => void) {
+    this.onDelta = onDelta;
+  }
+
+  feed(chunk: string): void {
+    if (this.done || chunk.length === 0) {
+      return;
+    }
+    this.buffer += chunk;
+    this.buffer = this.buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    while (true) {
+      const idx: number = this.buffer.indexOf('\n\n');
+      if (idx < 0) {
+        break;
+      }
+      const event: string = this.buffer.substring(0, idx);
+      this.buffer = this.buffer.substring(idx + 2);
+      this.consumeEvent(event);
+    }
+  }
+
+  private consumeEvent(event: string): void {
+    const lines: string[] = event.split('\n');
+    const dataParts: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line: string = lines[i];
+      if (line.startsWith('data:')) {
+        dataParts.push(line.substring(5).replace(/^\s+/, ''));
+      }
+    }
+    if (dataParts.length === 0) {
+      return;
+    }
+    const payload: string = dataParts.join('\n').trim();
+    if (payload.length === 0 || payload === '[DONE]') {
+      if (payload === '[DONE]') {
+        this.done = true;
+      }
+      return;
+    }
+    const root: Record<string, ESObject> | null = JsonUtils.parseObject(payload);
+    if (root === null) {
+      return;
+    }
+    const choices: ESObject[] = JsonUtils.getArray(root, 'choices') ?? [];
+    if (choices.length === 0) {
+      return;
+    }
+    const first: Record<string, ESObject> | null = JsonUtils.parseObject(JsonUtils.stringify(choices[0]));
+    if (first === null) {
+      return;
+    }
+    const delta: Record<string, ESObject> | null = JsonUtils.getObject(first, 'delta');
+    if (delta === null) {
+      return;
+    }
+    const piece: string = OpenAiCompatProvider.extractContent(delta);
+    if (piece.length > 0) {
+      try {
+        this.onDelta(piece);
+      } catch (ignore) {
+        // UI 回调异常不能打断解析
+      }
+    }
+  }
 }
 
 // ───────────────────────── OpenAI 兼容实现 ─────────────────────────
@@ -614,14 +802,24 @@ export class OpenAiCompatProvider implements AiProvider {
   }
 
   /**
-   * 流式版本。**与真流式的差异见文件头**：这里发 stream=true，
-   * 但等整个 body 到齐后才解析 SSE 分块并累加，没有增量回调。
+   * 流式版本。传 onDelta 且传输层支持 postJsonStream 时，真实增量回调；
+   * 否则退回完整 body 后解析（老假传输/不支持流式平台仍可用）。
    */
-  async streamChat(req: ChatRequest): Promise<ChatResponse> {
-    return await this.execute(req, true);
+  async streamChat(req: ChatRequest, onDelta: ((delta: string) => void) | null = null): Promise<ChatResponse> {
+    if (onDelta !== null) {
+      const canStream: boolean = this.transport.postJsonStream !== undefined
+        && (this.transport.supportsStreaming === undefined || this.transport.supportsStreaming());
+      if (!canStream) {
+        // 上层想要真流式但当前传输不支持（测试替身 / 无 NetworkKit 平台）：
+        // 退回非流式请求，保证聊天仍可用（UI 会走原有分段显示）。
+        return await this.execute(req, false, null);
+      }
+    }
+    return await this.execute(req, true, onDelta);
   }
 
-  private async execute(req: ChatRequest, stream: boolean): Promise<ChatResponse> {
+  private async execute(req: ChatRequest, stream: boolean,
+    onDelta: ((delta: string) => void) | null = null): Promise<ChatResponse> {
     const name: string = this.config.name.length > 0 ? this.config.name : this.config.id;
 
     // ① 配置自检（不含密钥）
@@ -645,9 +843,21 @@ export class OpenAiCompatProvider implements AiProvider {
 
     // ④ 发请求；传输层异常也要变成带上下文的错（且已脱敏）
     let res: AiHttpResult;
+    const canStream: boolean = stream && onDelta !== null && this.transport.postJsonStream !== undefined
+      && (this.transport.supportsStreaming === undefined || this.transport.supportsStreaming());
+    const deltaParser: SseDeltaState | null = canStream ? new SseDeltaState(onDelta as (delta: string) => void) : null;
     try {
-      res = await this.transport.postJson(url, body, headers, this.config.timeoutMs,
-        this.config.retry, req.cancellation);
+      if (canStream && this.transport.postJsonStream !== undefined) {
+        res = await this.transport.postJsonStream(url, body, headers, this.config.timeoutMs,
+          this.config.retry, (text: string): void => {
+            if (deltaParser !== null) {
+              deltaParser.feed(text);
+            }
+          }, req.cancellation);
+      } else {
+        res = await this.transport.postJson(url, body, headers, this.config.timeoutMs,
+          this.config.retry, req.cancellation);
+      }
     } catch (e) {
       const err = e as Error;
       const msg: string = err !== undefined && err !== null && err.message !== undefined

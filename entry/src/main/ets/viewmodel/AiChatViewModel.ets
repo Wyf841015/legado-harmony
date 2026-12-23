@@ -222,6 +222,8 @@ export class AiChatViewModel {
   private streamTimerId: number = -1;
   /** 当前分段显示的完整文本（停止时用于补全气泡，不丢内容） */
   private streamFullText: string = '';
+  /** 真流式增量气泡 id（空串 = 当前没有真流式增量气泡） */
+  private liveBubbleId: string = '';
 
   /* ── 工具调用（function calling）状态 ── */
 
@@ -345,6 +347,7 @@ export class AiChatViewModel {
     token.cancel();
     this.wasStopped = true;
     this.finishStream();
+    this.discardLiveBubble();
     this.cancelPendingTools();
     this.lastMessage = '已停止生成';
   }
@@ -569,16 +572,26 @@ export class AiChatViewModel {
       req.tools = this.toolExecutor === null ? [] : availableTools();
       this.toolRoundQuestion = text;
 
-      // 3. 调用（非流式：一次拿完整回复；令牌让「停止生成」能中断底层请求）
+      // 3. 调用：优先真流式（传输层支持 postJsonStream 时逐块回调）；否则 provider 内部自动回退完整响应
       const provider = AiProviderFactory.create(cfg);
-      const resp: ChatResponse = await provider.chat(req);
+      this.liveBubbleId = '';
+      const liveBubbleId: string = `live_${now}`;
+      const onDelta = (delta: string): void => {
+        if (token.cancelled || this.wasStopped || delta.length === 0) {
+          return;
+        }
+        this.appendLiveDelta(liveBubbleId, delta, userMsg.id);
+      };
+      const resp: ChatResponse = await provider.streamChat(req, onDelta);
       if (token.cancelled || this.wasStopped) {
         // 停止生成：用户消息已落库，但不落半截助手消息，也不改会话标题
+        this.discardLiveBubble();
         this.lastMessage = '已停止生成';
         return false;
       }
       // 模型请求执行工具 → 走工具编排（不落助手正文、不分段显示）
       if (resp.hasToolCalls()) {
+        this.discardLiveBubble();
         return await this.handleToolCalls(resp.toolCalls, cfg, provider, resp.reasoning);
       }
       const replyText: string = resp.hasText() ? resp.text : '(模型返回空内容)';
@@ -596,12 +609,16 @@ export class AiChatViewModel {
       botMsg.branchIndex = 0;
       await this.requireMsg().insert(botMsg);
 
-      this.bubbles = this.bubbles.concat([
-        new ChatBubble(botMsg.id, 'assistant', '', hhmm(replyAt), false,
-          resp.reasoning, userMsg.id, 0)
-      ]);
-      // 底层非流式，但前端分段展开，长回复不再"憋到最后一下"才出现
-      this.streamReply(replyText, botMsg.id);
+      const replacedLive: boolean = this.replaceLiveBubble(botMsg.id, replyAt, replyText,
+        resp.reasoning, userMsg.id);
+      if (!replacedLive) {
+        this.bubbles = this.bubbles.concat([
+          new ChatBubble(botMsg.id, 'assistant', '', hhmm(replyAt), false,
+            resp.reasoning, userMsg.id, 0)
+        ]);
+        // 传输层不支持真流式时，前端分段展开，长回复不再"憋到最后一下"才出现
+        this.streamReply(replyText, botMsg.id);
+      }
 
       // 5. 首条消息把会话名改成提问摘要
       if (this.activeTitle === '新对话') {
@@ -615,6 +632,7 @@ export class AiChatViewModel {
       this.lastMessage = '';
       return true;
     } catch (raw) {
+      this.discardLiveBubble();
       if (token.cancelled || this.wasStopped) {
         this.lastMessage = '已停止生成';
       } else {
@@ -627,6 +645,75 @@ export class AiChatViewModel {
         this.cancellation = null;
       }
     }
+  }
+
+  /** 真流式增量：首块到达时创建助手气泡，后续把增量追加到气泡末尾 */
+  private appendLiveDelta(bubbleId: string, delta: string, parentId: string): void {
+    if (this.liveBubbleId.length === 0) {
+      this.liveBubbleId = bubbleId;
+      this.isStreaming = true;
+      this.streamFullText = delta;
+      this.bubbles = this.bubbles.concat([
+        new ChatBubble(bubbleId, 'assistant', delta, hhmm(Date.now()), false, '', parentId, 0)
+      ]);
+      return;
+    }
+    this.streamFullText += delta;
+    const next: ChatBubble[] = [];
+    for (let i = 0; i < this.bubbles.length; i++) {
+      const b: ChatBubble = this.bubbles[i];
+      if (b.id === bubbleId) {
+        next.push(new ChatBubble(b.id, b.role, b.text + delta, b.timeText,
+          b.isMine, b.reasoning, b.parentMessageId, b.branchIndex));
+      } else {
+        next.push(b);
+      }
+    }
+    this.bubbles = next;
+  }
+
+  /** 真流式失败/停止/转工具调用时移除半截气泡，不留下假消息 */
+  private discardLiveBubble(): void {
+    const id: string = this.liveBubbleId;
+    this.liveBubbleId = '';
+    this.streamFullText = '';
+    this.isStreaming = false;
+    if (id.length === 0) {
+      return;
+    }
+    const next: ChatBubble[] = [];
+    for (let i = 0; i < this.bubbles.length; i++) {
+      if (this.bubbles[i].id !== id) {
+        next.push(this.bubbles[i]);
+      }
+    }
+    this.bubbles = next;
+  }
+
+  /** 真流式完成后把临时气泡替换为已落库的最终消息 id + 完整文本 */
+  private replaceLiveBubble(finalId: string, replyAt: number, text: string,
+    reasoning: string, parentId: string): boolean {
+    const id: string = this.liveBubbleId;
+    if (id.length === 0) {
+      return false;
+    }
+    this.liveBubbleId = '';
+    this.streamFullText = '';
+    this.isStreaming = false;
+    const next: ChatBubble[] = [];
+    let replaced: boolean = false;
+    for (let i = 0; i < this.bubbles.length; i++) {
+      const b: ChatBubble = this.bubbles[i];
+      if (b.id === id) {
+        next.push(new ChatBubble(finalId, 'assistant', text, hhmm(replyAt), false,
+          reasoning, parentId, 0));
+        replaced = true;
+      } else {
+        next.push(b);
+      }
+    }
+    this.bubbles = next;
+    return replaced;
   }
 
   /**
