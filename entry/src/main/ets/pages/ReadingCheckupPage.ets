@@ -17,10 +17,12 @@ import {
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
 import { AppSettings, SettingsViewModel } from '../viewmodel/SettingsViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   ReadingPrescription, CheckupReport, CheckupIssue, CheckupPalette, CheckupSettings,
-  evaluateCheckup, buildPrescriptionFromChoice, encodePrescription, decodePrescription
+  evaluateCheckup, buildPrescriptionFromChoice, encodePrescription, decodePrescription,
+  estimateCharsPerLine
 } from '../core/ReadingCheckup';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -189,6 +191,13 @@ struct ReadingCheckupPage {
     return buildPrescriptionFromChoice(this.checkupSettings(), name);
   }
 
+  /** 所选处方（不是已应用设置）的每行字数估算，供摘要显示 */
+  private prescriptionChars(p: ReadingPrescription): number {
+    const s = new CheckupSettings(p.fontSize, p.lineSpacing, p.paragraphSpacing,
+      p.letterSpacing, p.pagePadding, '');
+    return estimateCharsPerLine(s, this.winWidth);
+  }
+
   private paragraphText(p: ReadingPrescription): string {
     return p.paragraphSpacing < 0 ? '跟随行高' : `${p.paragraphSpacing} vp`;
   }
@@ -291,7 +300,7 @@ struct ReadingCheckupPage {
           .fontSize(HMOS_FONT_BODY_S)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onSurface)
-        Text(`字号 ${this.prescription.fontSize}fp · 行距 ${this.prescription.lineSpacing} 倍 · 段距 ${this.paragraphText(this.prescription)} · 边距 ${this.prescription.pagePadding}vp · 每行约 ${this.report.charsPerLine} 字`)
+        Text(`字号 ${this.prescription.fontSize}fp · 行距 ${this.prescription.lineSpacing} 倍 · 段距 ${this.paragraphText(this.prescription)} · 边距 ${this.prescription.pagePadding}vp · 每行约 ${this.prescriptionChars(this.prescription)} 字`)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 4 })
@@ -430,9 +439,13 @@ struct ReadingCheckupPage {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      Text('查看 ›')
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.primary)
+      Row({ space: 2 }) {
+        Text('查看')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+        HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.primary })
+      }
+      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)

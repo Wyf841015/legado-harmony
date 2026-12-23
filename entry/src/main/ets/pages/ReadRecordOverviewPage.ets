@@ -376,36 +376,36 @@ struct ReadRecordOverviewPage {
       .alignItems(VerticalAlign.Center)
 
       Row() {
-        Text('‹')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontColor(this.colors.primary)
-          .width(32).height(32)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => {
-            if (this.reportMode === REPORT_MODE_YEAR) {
-              this.shiftYear(-1);
-            } else {
-              this.shiftMonth(-1);
-            }
-          })
+        Row() {
+          HIcon({ name: 'chevron_left', iconSize: 18, color: this.colors.primary })
+        }
+        .width(32).height(32)
+        .justifyContent(FlexAlign.Center)
+        .onClick((): void => {
+          if (this.reportMode === REPORT_MODE_YEAR) {
+            this.shiftYear(-1);
+          } else {
+            this.shiftMonth(-1);
+          }
+        })
         Text(this.reportMode === REPORT_MODE_YEAR
           ? `${this.reportYear} 年` : `${this.reportYear} 年 ${this.reportMonth} 月`)
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
-        Text('›')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontColor(this.colors.primary)
-          .width(32).height(32)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => {
-            if (this.reportMode === REPORT_MODE_YEAR) {
-              this.shiftYear(1);
-            } else {
-              this.shiftMonth(1);
-            }
-          })
+        Row() {
+          HIcon({ name: 'chevron_right', iconSize: 18, color: this.colors.primary })
+        }
+        .width(32).height(32)
+        .justifyContent(FlexAlign.Center)
+        .onClick((): void => {
+          if (this.reportMode === REPORT_MODE_YEAR) {
+            this.shiftYear(1);
+          } else {
+            this.shiftMonth(1);
+          }
+        })
       }
       .width('100%')
       .margin({ top: 4, bottom: 4 })
@@ -421,7 +421,7 @@ struct ReadRecordOverviewPage {
         Row() {
           this.reportMetric('阅读时长', this.reportMetricText(this.reportStats.totalReadTimeText), this.colors.primary)
           this.reportMetric('阅读天数', `${this.reportStats.readDays} 天`, this.colors.onSurface)
-          this.reportMetric('日均时长', this.reportMetricText(this.reportStats.avgPerReadDayText), this.colors.secondary)
+          this.reportMetric('阅读日均', this.reportMetricText(this.reportStats.avgPerReadDayText), this.colors.secondary)
         }
         .width('100%')
         .margin({ top: 8 })
@@ -434,7 +434,7 @@ struct ReadRecordOverviewPage {
         .margin({ top: 4 })
 
         if (this.reportStats.topBooks.length > 0) {
-          Text('本月最爱书籍')
+          Text(this.reportMode === REPORT_MODE_YEAR ? '年度最爱书籍' : '本月最爱书籍')
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .width('100%')
@@ -525,23 +525,23 @@ struct ReadRecordOverviewPage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('‹')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontColor(this.colors.primary)
-          .width(28).height(28)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => { this.shiftMonth(-1); })
+        Row() {
+          HIcon({ name: 'chevron_left', iconSize: 16, color: this.colors.primary })
+        }
+        .width(28).height(28)
+        .justifyContent(FlexAlign.Center)
+        .onClick((): void => { this.shiftMonth(-1); })
         Text(`${this.reportYear}年${this.reportMonth}月`)
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurface)
           .width(96)
           .textAlign(TextAlign.Center)
-        Text('›')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontColor(this.colors.primary)
-          .width(28).height(28)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => { this.shiftMonth(1); })
+        Row() {
+          HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.primary })
+        }
+        .width(28).height(28)
+        .justifyContent(FlexAlign.Center)
+        .onClick((): void => { this.shiftMonth(1); })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)

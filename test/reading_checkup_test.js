@@ -71,8 +71,27 @@ const bad = C.evaluateCheckup(settings({
 eq(bad.warnCount, 5, '偏紧/偏大组合产生 5 项建议');
 const badLine = bad.items.find((i) => i.id === 'line_length');
 ok(badLine && !badLine.passed, '每行字数判不通过');
-eq(badLine.fixField, 'fontSize', '字数过少时优先减字号');
-eq(badLine.fixValue, 38, '字号减 2');
+eq(badLine.fixField, 'fontSize', '字数过少时减字号');
+eq(badLine.fixValue, 21, '字号按达标值建议 21（不是只减 2）');
+const badFixed = C.evaluateCheckup(settings({ fontSize: 21, letterSpacing: 3, pagePadding: 8 }), 360, lightPalette);
+const badFixedLine = badFixed.items.find((i) => i.id === 'line_length');
+ok(badFixedLine && badFixedLine.passed, '采用建议 21 后每行字数通过');
+
+// 默认设置（22fp / 20vp）在常见 360/384/412vp 屏应直接通过，避免体检默认就报错
+for (const width of [360, 384, 412]) {
+  const d = C.evaluateCheckup(settings(), width, lightPalette);
+  const dl = d.items.find((i) => i.id === 'line_length');
+  ok(dl && dl.passed, `默认设置 ${width}vp 每行字数通过`, dl && dl.note);
+}
+// 极窄屏边距无法再修时，一键建议应直接给可回落到的字号
+const narrow = C.evaluateCheckup(settings({ fontSize: 22, pagePadding: 20 }), 320, lightPalette);
+const narrowLine = narrow.items.find((i) => i.id === 'line_length');
+ok(narrowLine && !narrowLine.passed, '320vp 默认设置每行字数偏少');
+eq(narrowLine.fixField, 'fontSize', '边距到下限仍不够时改字号');
+eq(narrowLine.fixValue, 20, '按 320vp 算出字号 20 达标');
+const narrowFixed = C.evaluateCheckup(settings({ fontSize: 20, pagePadding: 20 }), 320, lightPalette);
+const narrowFixedLine = narrowFixed.items.find((i) => i.id === 'line_length');
+ok(narrowFixedLine && narrowFixedLine.passed, '320vp 采用字号建议后通过');
 const badSpacing = bad.items.find((i) => i.id === 'line_spacing');
 eq(badSpacing.fixValue, 1.9, '行距建议 1.9');
 const badLetter = bad.items.find((i) => i.id === 'letter_spacing');

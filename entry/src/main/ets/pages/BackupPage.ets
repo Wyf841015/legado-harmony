@@ -42,6 +42,10 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION
   HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 const CONFIRM_RESTORE_SHEET_HEIGHT: number = 456;
+/** 导入 Legado ZIP 的安全上限（避免异常压缩包拖垮内存/存储） */
+const LEGADO_ZIP_MAX_BYTES: number = 64 * 1024 * 1024;
+const LEGADO_ZIP_MAX_FILES: number = 200;
+const LEGADO_ZIP_MAX_UNPACKED_BYTES: number = 128 * 1024 * 1024;
 
 
 @Entry
@@ -343,8 +347,14 @@ struct BackupPage {
         fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       try {
         const stat: fs.Stat = fs.statSync(srcFile.fd);
+        if (stat.size > LEGADO_ZIP_MAX_BYTES) {
+          throw new Error('备份包过大（上限 64MB）');
+        }
         const buf: ArrayBuffer = new ArrayBuffer(stat.size);
         const readLen: number = fs.readSync(srcFile.fd, buf);
+        if (readLen !== stat.size) {
+          throw new Error('读取备份文件不完整');
+        }
         fs.writeSync(dstFile.fd, buf.slice(0, readLen));
       } finally {
         fs.closeSync(dstFile);
@@ -356,6 +366,26 @@ struct BackupPage {
       }
       await zlib.decompressFile(zipPath, destDir, { keepTopLevelFolder: false });
       const relFiles: string[] = fs.listFileSync(destDir, { recursion: true });
+      if (relFiles.length > LEGADO_ZIP_MAX_FILES) {
+        throw new Error('备份包文件过多（上限 200 个）');
+      }
+      let unpackedBytes: number = 0;
+      for (let i = 0; i < relFiles.length; i++) {
+        const relCheck: string = relFiles[i];
+        if (relCheck.indexOf('..') >= 0 || relCheck.startsWith('/')) {
+          throw new Error('备份包包含非法路径');
+        }
+        const fullCheck: string = FileUtils.getPath(destDir, [relCheck]);
+        try {
+          const stCheck: fs.Stat = fs.statSync(fullCheck);
+          unpackedBytes += stCheck.size;
+        } catch (ignore) {
+          // 忽略单个 stat 失败，继续后续校验
+        }
+        if (unpackedBytes > LEGADO_ZIP_MAX_UNPACKED_BYTES) {
+          throw new Error('备份包解压内容过大（上限 128MB）');
+        }
+      }
       const zipFiles: LegadoZipFile[] = [];
       for (let i = 0; i < relFiles.length; i++) {
         const rel: string = relFiles[i];

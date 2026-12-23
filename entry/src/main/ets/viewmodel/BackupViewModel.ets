@@ -524,7 +524,11 @@ export class BackupViewModel {
     const snap: BackupSnapshot = result.snapshot;
     this.previewSnapshot = snap;
     this.previewTime = formatBackupTime(snap.createdAt);
-    this.previewDescribe = BackupManager.describe(snap);
+    let desc: string = BackupManager.describe(snap);
+    if (result.skippedItems !== undefined && result.skippedItems > 0) {
+      desc += ` · 跳过 ${result.skippedItems} 条无法解析的条目`;
+    }
+    this.previewDescribe = desc;
     this.previewError = validateRestore(result);
   }
 

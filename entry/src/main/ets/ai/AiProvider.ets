@@ -494,97 +494,156 @@ export class HttpClientTransport implements AiHttpTransport {
   /**
    * 真流式 POST：@ohos.net.http requestInStream + dataReceive。
    * onChunk 收到的是解码后的响应文本片段（可能把一帧 SSE 切在任意位置，由上层攒帧）。
+   *
+   * 两个关键点：
+   * - requestInStream 的 Promise 可能只给响应码；必须等 dataEnd 事件才说明响应体收完，
+   *   否则会在最后几块到达前 settled=true 并把它们丢掉。
+   * - retry 只在尚未收到任何片段时重试；已经向 UI 发过增量后无法回滚气泡，直接失败。
    */
   async postJsonStream(url: string, body: string, headers: Map<string, string>,
     timeoutMs: number, retry: number, onChunk: (text: string) => void,
     cancellation: RequestCancellation | null = null): Promise<AiHttpResult> {
     const startedAt: number = Date.now();
-    // Node 单测/未注入 NetworkKit 的平台没有 createHttp：退回普通请求（无增量但保持可用）
-    let request: http.HttpRequest;
-    try {
-      request = http.createHttp();
-    } catch (raw) {
-      return await this.postJson(url, body, headers, timeoutMs, retry, cancellation);
-    }
-    let statusCode: number = 0;
-    let fullBody: string = '';
-    let settled: boolean = false;
-    const decoder = util.TextDecoder.create('utf-8');
-    try {
-      const headerObj: Record<string, string> = {};
-      headers.forEach((value: string, key: string): void => {
-        headerObj[key] = value;
-      });
-      request.on('dataReceive', (chunk: ArrayBuffer): void => {
-        if (settled) {
-          return;
+    const extra: number = Number.isFinite(retry) && retry > 0 ? Math.floor(retry) : 0;
+    const maxAttempts: number = Math.max(1, extra + 1);
+    let lastFailure: AiHttpResult = AiHttpResult.failure(0, '网络请求失败', 0);
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (RequestCancellation.isCancelled(cancellation)) {
+        return AiHttpResult.failure(0, '已取消', Date.now() - startedAt);
+      }
+      let request: http.HttpRequest;
+      try {
+        request = http.createHttp();
+      } catch (raw) {
+        // Node 单测/未注入 NetworkKit 的平台没有 createHttp：退回普通请求（无增量但保持可用）
+        return await this.postJson(url, body, headers, timeoutMs, retry, cancellation);
+      }
+      let statusCode: number = 0;
+      let fullBody: string = '';
+      let emitted: boolean = false;
+      let dataEnded: boolean = false;
+      let settled: boolean = false;
+      let retryable: boolean = false;
+      let result: AiHttpResult = AiHttpResult.failure(0, '网络请求失败', 0);
+      const decoder = util.TextDecoder.create('utf-8');
+      try {
+        const headerObj: Record<string, string> = {};
+        headers.forEach((value: string, key: string): void => {
+          headerObj[key] = value;
+        });
+        request.on('dataReceive', (chunk: ArrayBuffer): void => {
+          if (settled) {
+            return;
+          }
+          try {
+            const text: string = decoder.decodeToString(new Uint8Array(chunk), { stream: true });
+            if (text.length > 0) {
+              emitted = true;
+              fullBody += text;
+              try {
+                onChunk(text);
+              } catch (ignore) {
+                // 回调异常不能打断网络读取
+              }
+            }
+          } catch (ignore) {
+            // 单块解码异常忽略，后续块继续
+          }
+        });
+        request.on('dataEnd', (): void => {
+          dataEnded = true;
+        });
+        const options: http.HttpRequestOptions = {
+          method: http.RequestMethod.POST,
+          header: headerObj,
+          extraData: body,
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+          expectDataType: http.HttpDataType.STRING,
+          usingCache: false
+        };
+        if (cancellation !== null) {
+          cancellation.bind(request);
+        }
+        statusCode = await request.requestInStream(url, options);
+        if (statusCode >= 200 && statusCode < 300) {
+          // 等待 dataEnd：Promise 可能只返回响应码，后面 dataReceive 还会继续到达
+          while (!dataEnded) {
+            if (RequestCancellation.isCancelled(cancellation)) {
+              throw new Error('已取消');
+            }
+            await new Promise<void>((resolve: () => void): void => {
+              setTimeout((): void => {
+                resolve();
+              }, 50);
+            });
+          }
+          try {
+            const tail: string = decoder.decodeToString(new Uint8Array(0), { stream: false });
+            if (tail.length > 0) {
+              fullBody += tail;
+            }
+          } catch (ignore) {
+            // 冲刷尾巴失败忽略
+          }
+          settled = true;
+          const cost: number = Date.now() - startedAt;
+          return AiHttpResult.success(statusCode, fullBody, cost);
+        }
+        settled = true;
+        const cost: number = Date.now() - startedAt;
+        result = AiHttpResult.failure(statusCode, 'HTTP ' + statusCode, cost);
+        if (statusCode >= 500 && !emitted && attempt + 1 < maxAttempts) {
+          retryable = true;
+        }
+      } catch (raw) {
+        settled = true;
+        const cost: number = Date.now() - startedAt;
+        if (RequestCancellation.isCancelled(cancellation)) {
+          return AiHttpResult.failure(statusCode, '已取消', cost);
+        }
+        const e = raw as Error;
+        const msg: string = e !== undefined && e !== null && e.message !== undefined
+          ? e.message : `${raw}`;
+        result = AiHttpResult.failure(statusCode, '网络请求失败：' + msg, cost);
+        if (!emitted && attempt + 1 < maxAttempts) {
+          retryable = true;
+        }
+      } finally {
+        settled = true;
+        if (cancellation !== null) {
+          cancellation.unbind();
         }
         try {
-          const text: string = decoder.decodeToString(new Uint8Array(chunk), { stream: true });
-          if (text.length > 0) {
-            fullBody += text;
-            try {
-              onChunk(text);
-            } catch (ignore) {
-              // 回调异常不能打断网络读取
-            }
-          }
+          request.off('dataReceive');
         } catch (ignore) {
-          // 单块解码异常忽略，后续块继续
+          // 解绑失败不影响结果
         }
+        try {
+          request.off('dataEnd');
+        } catch (ignore) {
+          // 解绑失败不影响结果
+        }
+        try {
+          request.destroy();
+        } catch (ignore) {
+          // destroy 失败不影响结果
+        }
+      }
+      lastFailure = result;
+      if (!retryable) {
+        return result;
+      }
+      // 指数退避重试（最多 1.5s）；取消在下轮开头检查/退避后退出
+      const backoff: number = Math.min(1500, 250 * (attempt + 1));
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout((): void => {
+          resolve();
+        }, backoff);
       });
-      const options: http.HttpRequestOptions = {
-        method: http.RequestMethod.POST,
-        header: headerObj,
-        extraData: body,
-        connectTimeout: timeoutMs,
-        readTimeout: timeoutMs,
-        expectDataType: http.HttpDataType.STRING,
-        usingCache: false
-      };
-      if (cancellation !== null) {
-        cancellation.bind(request);
-      }
-      statusCode = await request.requestInStream(url, options);
-      try {
-        const tail: string = decoder.decodeToString(new Uint8Array(0), { stream: false });
-        if (tail.length > 0) {
-          fullBody += tail;
-        }
-      } catch (ignore) {
-        // 冲刷尾巴失败忽略
-      }
-      settled = true;
-      const cost: number = Date.now() - startedAt;
-      if (statusCode >= 200 && statusCode < 300) {
-        return AiHttpResult.success(statusCode, fullBody, cost);
-      }
-      return AiHttpResult.failure(statusCode, 'HTTP ' + statusCode, cost);
-    } catch (raw) {
-      settled = true;
-      const cost: number = Date.now() - startedAt;
-      if (RequestCancellation.isCancelled(cancellation)) {
-        return AiHttpResult.failure(statusCode, '已取消', cost);
-      }
-      const e = raw as Error;
-      const msg: string = e !== undefined && e !== null && e.message !== undefined
-        ? e.message : `${raw}`;
-      return AiHttpResult.failure(statusCode, '网络请求失败：' + msg, cost);
-    } finally {
-      if (cancellation !== null) {
-        cancellation.unbind();
-      }
-      try {
-        request.off('dataReceive');
-      } catch (ignore) {
-        // 解绑失败不影响结果
-      }
-      try {
-        request.destroy();
-      } catch (ignore) {
-        // destroy 失败不影响结果
-      }
     }
+    return lastFailure;
   }
 
   /** GET（拉 /models），复用同一套超时/重试/取消/解码逻辑 */

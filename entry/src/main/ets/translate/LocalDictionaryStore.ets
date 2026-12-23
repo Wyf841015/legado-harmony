@@ -15,6 +15,10 @@ import {
 
 export const LOCAL_DICT_PREFIX: string = 'local://';
 export const LOCAL_DICT_DIR_NAME: string = 'local_dicts';
+/** 词典 ZIP 导入的安全上限（避免异常压缩包拖垮内存/存储） */
+const LOCAL_DICT_ZIP_MAX_BYTES: number = 200 * 1024 * 1024;
+const LOCAL_DICT_MAX_FILES: number = 500;
+const LOCAL_DICT_MAX_UNPACKED_BYTES: number = 512 * 1024 * 1024;
 
 export class LocalDictImportItem {
   id: string = '';
@@ -71,8 +75,16 @@ export class LocalDictionaryStore {
       let bytes: Uint8Array;
       try {
         const stat: fs.Stat = fs.statSync(srcFile.fd);
+        if (stat.size > LOCAL_DICT_ZIP_MAX_BYTES) {
+          result.error = '词典 ZIP 过大（上限 200MB）';
+          return result;
+        }
         const buf: ArrayBuffer = new ArrayBuffer(stat.size);
         const readLen: number = fs.readSync(srcFile.fd, buf);
+        if (readLen !== stat.size) {
+          result.error = '读取词典 ZIP 不完整';
+          return result;
+        }
         bytes = new Uint8Array(buf.slice(0, readLen));
       } finally {
         fs.closeSync(srcFile);
@@ -88,6 +100,26 @@ export class LocalDictionaryStore {
       }
       await zlib.decompressFile(zipPath, tmpDir, { keepTopLevelFolder: false });
       const allRel: string[] = fs.listFileSync(tmpDir, { recursion: true });
+      if (allRel.length > LOCAL_DICT_MAX_FILES) {
+        throw new Error('词典 ZIP 文件过多（上限 500 个）');
+      }
+      let unpackedBytes: number = 0;
+      for (let i = 0; i < allRel.length; i++) {
+        const relCheck: string = allRel[i];
+        if (relCheck.indexOf('..') >= 0 || relCheck.startsWith('/')) {
+          throw new Error('词典 ZIP 包含非法路径');
+        }
+        const fullCheck: string = FileUtils.getPath(tmpDir, [relCheck]);
+        try {
+          const stCheck: fs.Stat = fs.statSync(fullCheck);
+          unpackedBytes += stCheck.size;
+        } catch (ignore) {
+          // 忽略单个 stat 失败，继续后续校验
+        }
+        if (unpackedBytes > LOCAL_DICT_MAX_UNPACKED_BYTES) {
+          throw new Error('词典 ZIP 解压内容过大（上限 512MB）');
+        }
+      }
       const allFiles: string[] = allRel.map((rel: string): string => FileUtils.getPath(tmpDir, [rel]));
       const lowerAll: string[] = allRel.map((rel: string): string => rel.toLowerCase());
       const ifoIndexes: number[] = [];
@@ -122,6 +154,11 @@ export class LocalDictionaryStore {
         const written3: boolean = await FileUtils.writeBytes(
           FileUtils.getPath(targetDir, [dictName]), await FileUtils.readBytes(allFiles[dictPos]));
         if (!written1 || !written2 || !written3) {
+          try {
+            await FileUtils.deletePath(targetDir, true);
+          } catch (ignore) {
+            // 清理半成品失败不影响其它词典
+          }
           continue;
         }
         const item = new LocalDictImportItem();

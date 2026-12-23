@@ -966,6 +966,13 @@ export struct ReaderPage {
     // 在播就保证胶囊在场。之前 show() 全项目只有一个调用点
     // （播放页 aboutToDisappear），从别的路径回来就永远不显示 ——
     // 用户看到的就是「后台在播，但胶囊不见了」。
+    // 从设置页/后台回来时重新开始计算连续阅读，离开期间的时间不能算进休息提醒。
+    this.resumeRestReminder();
+  }
+
+  /** 页面离开（push 设置/体检页或切后台）：暂停连续阅读计时，避免后台累计误提醒 */
+  onPageHide(): void {
+    this.pauseRestReminder();
   }
 
   /**
@@ -6182,9 +6189,13 @@ export struct ReaderPage {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              Text('打开 ›')
-                .fontSize(HMOS_FONT_BODY_S)
-                .fontColor(this.vm.accentColor())
+              Row({ space: 2 }) {
+                Text('打开')
+                  .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.vm.accentColor())
+                HIcon({ name: 'chevron_right', iconSize: 16, color: this.vm.accentColor() })
+              }
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
             .height(HMOS_TOUCH_TARGET_MIN)
@@ -6689,10 +6700,25 @@ export struct ReaderPage {
       }
     }).catch((): void => {});
     AppPrefs.getNumber(ctx, 'reader.textWeight.b', 0).then((v: number): void => {
-      this.textWeight = Math.max(0, Math.min(2, Math.round(v)));
+      if (this.pageDestroyed) {
+        return;
+      }
+      const next: number = Math.max(0, Math.min(2, Math.round(v)));
+      if (next !== this.textWeight) {
+        this.textWeight = next;
+        // 分页测量用字重（bodyWeightValue）会影响每页行数；首屏 boot 可能已按默认 400 量过
+        this.repaginateDebounced();
+      }
     }).catch((): void => {});
     AppPrefs.getNumber(ctx, 'reader.textAlign.b', 0).then((v: number): void => {
-      this.textAlignMode = v === 1 ? 1 : 0;
+      if (this.pageDestroyed) {
+        return;
+      }
+      const next: number = v === 1 ? 1 : 0;
+      if (next !== this.textAlignMode) {
+        this.textAlignMode = next;
+        this.repaginateDebounced();
+      }
     }).catch((): void => {});
   }
 
@@ -6776,13 +6802,27 @@ export struct ReaderPage {
   }
 
   private startRestReminder(): void {
+    this.resumeRestReminder();
+  }
+
+  /** 开始或恢复连续阅读计时；重复调用会清零（页面显示/回到前台时用） */
+  private resumeRestReminder(): void {
     this.readSessionSince = Date.now();
     this.lastRestReminderAt = 0;
     if (this.restTimer < 0) {
       this.restTimer = setInterval((): void => {
         this.checkRestReminder();
-      }, 60000);
+      }, 1000 * 60);
     }
+  }
+
+  /** 离开页面/切后台时停止计时，返回页面再重新开始 */
+  private pauseRestReminder(): void {
+    if (this.restTimer >= 0) {
+      clearInterval(this.restTimer);
+      this.restTimer = -1;
+    }
+    this.readSessionSince = 0;
   }
 
   private checkRestReminder(): void {

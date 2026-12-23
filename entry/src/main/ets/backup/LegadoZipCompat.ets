@@ -130,6 +130,7 @@ export function parseLegadoZipFiles(files: LegadoZipFile[]): BackupParseResult {
   snap.version = BACKUP_VERSION;
   snap.createdAt = 0;
   let recognized: number = 0;
+  let skipped: number = 0;
 
   for (let idx = 0; idx < files.length; idx++) {
     const f: LegadoZipFile = files[idx];
@@ -165,39 +166,45 @@ export function parseLegadoZipFiles(files: LegadoZipFile[]): BackupParseResult {
     for (let i = 0; i < arr.length; i++) {
       const item: ESObject = arr[i];
       if (!JsonUtils.isPlainObject(item)) {
+        skipped++;
         continue;
       }
       const obj: Record<string, ESObject> = item as Record<string, ESObject>;
-      if (kind === 'sources') {
-        const parsed: BookSource = bookSourceFromObject(obj);
-        if (parsed.bookSourceUrl.length > 0) {
-          snap.bookSources.push(parsed);
+      try {
+        if (kind === 'sources') {
+          const parsed: BookSource = bookSourceFromObject(obj);
+          if (parsed.bookSourceUrl.length > 0) {
+            snap.bookSources.push(parsed);
+          }
+        } else if (kind === 'books') {
+          const parsed: Book = bookFromObject(obj);
+          if (parsed.bookUrl.length > 0) {
+            snap.books.push(parsed);
+          }
+        } else if (kind === 'groups') {
+          snap.bookGroups.push(bookGroupFromObject(obj));
+        } else if (kind === 'rules') {
+          snap.replaceRules.push(replaceRuleFromObject(obj));
+        } else if (kind === 'bookmarks') {
+          const parsed: Bookmark = bookmarkFromObject(obj);
+          if (parsed.bookName.length > 0) {
+            snap.bookmarks.push(parsed);
+          }
+        } else if (kind === 'readRecords') {
+          snap.readRecords.push(readRecordFromObject(obj));
+        } else if (kind === 'readRecordDetails') {
+          snap.readRecordDetails.push(readRecordDetailFromObject(obj));
+        } else if (kind === 'readRecordSessions') {
+          snap.readRecordSessions.push(readRecordSessionFromObject(obj));
+        } else if (kind === 'rssSources') {
+          const parsed: RssSource | null = rssSourceFromObject(obj);
+          if (parsed !== null) {
+            snap.rssSources.push(parsed);
+          }
         }
-      } else if (kind === 'books') {
-        const parsed: Book = bookFromObject(obj);
-        if (parsed.bookUrl.length > 0) {
-          snap.books.push(parsed);
-        }
-      } else if (kind === 'groups') {
-        snap.bookGroups.push(bookGroupFromObject(obj));
-      } else if (kind === 'rules') {
-        snap.replaceRules.push(replaceRuleFromObject(obj));
-      } else if (kind === 'bookmarks') {
-        const parsed: Bookmark = bookmarkFromObject(obj);
-        if (parsed.bookName.length > 0) {
-          snap.bookmarks.push(parsed);
-        }
-      } else if (kind === 'readRecords') {
-        snap.readRecords.push(readRecordFromObject(obj));
-      } else if (kind === 'readRecordDetails') {
-        snap.readRecordDetails.push(readRecordDetailFromObject(obj));
-      } else if (kind === 'readRecordSessions') {
-        snap.readRecordSessions.push(readRecordSessionFromObject(obj));
-      } else if (kind === 'rssSources') {
-        const parsed: RssSource | null = rssSourceFromObject(obj);
-        if (parsed !== null) {
-          snap.rssSources.push(parsed);
-        }
+      } catch (e) {
+        // 单条坏数据跳过，其它条目继续导入（不再让一个坏字段中断整包）
+        skipped++;
       }
     }
   }
@@ -210,7 +217,8 @@ export function parseLegadoZipFiles(files: LegadoZipFile[]): BackupParseResult {
     ok: true,
     snapshot: snap,
     version: BACKUP_VERSION,
-    error: ''
+    error: '',
+    skippedItems: skipped
   };
   return result;
 }

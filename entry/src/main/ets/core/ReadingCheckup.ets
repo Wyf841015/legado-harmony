@@ -7,7 +7,7 @@
  *        "pagePadding":20,"letterSpacing":0,"preset":"standard"}
  */
 
-export const CHECKUP_TARGET_CHARS_MIN: number = 18;
+export const CHECKUP_TARGET_CHARS_MIN: number = 14;
 export const CHECKUP_TARGET_CHARS_MAX: number = 32;
 export const CHECKUP_LINE_SPACING_MIN: number = 1.6;
 export const CHECKUP_LINE_SPACING_MAX: number = 2.4;
@@ -214,21 +214,55 @@ export function evaluateCheckup(settings: CheckupSettings, screenWidthVp: number
   // 1. 每行字数
   if (chars >= CHECKUP_TARGET_CHARS_MIN && chars <= CHECKUP_TARGET_CHARS_MAX) {
     report.items.push(new CheckupIssue('line_length', '每行字数', `${chars} 字`,
-      true, 'ok', '处于中文长文舒适区间（20~32 字）', '', '', 0));
+      true, 'ok', `处于中文长文舒适区间（${CHECKUP_TARGET_CHARS_MIN}~${CHECKUP_TARGET_CHARS_MAX} 字）`, '', '', 0));
   } else if (chars < CHECKUP_TARGET_CHARS_MIN) {
-    const isFontBig: boolean = settings.fontSize >= 24;
+    const cw: number = Math.max(1, settings.fontSize + settings.letterSpacing);
+    const maxPadForMin: number = Math.floor((screenWidthVp - CHECKUP_TARGET_CHARS_MIN * cw) / 2);
+    let fixField: string = 'pagePadding';
+    let fixValue: number = settings.pagePadding;
+    if (maxPadForMin >= CHECKUP_PAGE_PADDING_MIN && settings.pagePadding > maxPadForMin) {
+      // 减少边距就能让每行达到下限（直接给到刚好达标的最小改动，避免反复点“采用建议”）
+      fixField = 'pagePadding';
+      fixValue = clampNum(maxPadForMin, CHECKUP_PAGE_PADDING_MIN, CHECKUP_PAGE_PADDING_MAX);
+    } else {
+      // 边距已到下限仍不够：按当前边距计算能达标的最大字号；不能只减 2（可能永远到不了）
+      const maxFont: number = Math.floor((screenWidthVp - settings.pagePadding * 2)
+        / CHECKUP_TARGET_CHARS_MIN) - settings.letterSpacing;
+      fixField = 'fontSize';
+      fixValue = clampNum(Math.floor(maxFont), CHECKUP_FONT_SIZE_MIN, CHECKUP_FONT_SIZE_MAX);
+    }
     report.items.push(new CheckupIssue('line_length', '每行字数', `${chars} 字`,
       false, 'warn', '每行字数偏少，视线频繁换行容易累',
-      '适当减小字号或左右页边距，让每行约 20~32 字',
-      isFontBig ? 'fontSize' : 'pagePadding',
-      isFontBig ? clampNum(settings.fontSize - 2, CHECKUP_FONT_SIZE_MIN, CHECKUP_FONT_SIZE_MAX)
-        : clampNum(settings.pagePadding - 4, CHECKUP_PAGE_PADDING_MIN, CHECKUP_PAGE_PADDING_MAX)));
+      `适当减小字号或左右页边距，让每行约 ${CHECKUP_TARGET_CHARS_MIN}~${CHECKUP_TARGET_CHARS_MAX} 字`,
+      fixField, fixValue));
   } else {
+    const cw: number = Math.max(1, settings.fontSize + settings.letterSpacing);
+    let fixField: string = 'pagePadding';
+    let fixValue: number = settings.pagePadding;
+    let pad: number = settings.pagePadding;
+    while (pad < CHECKUP_PAGE_PADDING_MAX
+      && Math.floor(Math.max(0, screenWidthVp - pad * 2) / cw) > CHECKUP_TARGET_CHARS_MAX) {
+      pad += 1;
+    }
+    if (Math.floor(Math.max(0, screenWidthVp - pad * 2) / cw) <= CHECKUP_TARGET_CHARS_MAX) {
+      fixField = 'pagePadding';
+      fixValue = pad;
+    } else {
+      let fs: number = settings.fontSize;
+      while (fs < CHECKUP_FONT_SIZE_MAX
+        && Math.floor(Math.max(0, screenWidthVp - settings.pagePadding * 2)
+          / Math.max(1, fs + settings.letterSpacing)) > CHECKUP_TARGET_CHARS_MAX) {
+        fs += 1;
+      }
+      fixField = 'fontSize';
+      fixValue = fs;
+    }
     report.items.push(new CheckupIssue('line_length', '每行字数', `${chars} 字`,
       false, 'warn', '每行字数偏多，回读下一行时容易串行',
       '适当增大左右页边距或字号，缩短每行长度',
-      'pagePadding', clampNum(settings.pagePadding + 4,
-        CHECKUP_PAGE_PADDING_MIN, CHECKUP_PAGE_PADDING_MAX)));
+      fixField, clampNum(fixValue, fixField === 'fontSize'
+        ? CHECKUP_FONT_SIZE_MIN : CHECKUP_PAGE_PADDING_MIN,
+        fixField === 'fontSize' ? CHECKUP_FONT_SIZE_MAX : CHECKUP_PAGE_PADDING_MAX)));
   }
 
   // 2. 行距

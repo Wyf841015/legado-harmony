@@ -327,6 +327,8 @@ export interface BackupParseResult {
   /** 备份文件里声明的版本；解析不到为 0 */
   version: number;
   error: string;
+  /** 解析时跳过/无法转换的条目数（目前 Legado ZIP 使用；0/未定义表示无跳过） */
+  skippedItems?: number;
 }
 
 /** 空解析结果 */

@@ -57,6 +57,8 @@ export class ReadReportStats {
   avgPerReadDayText: string = '';
   longestStreak: number = 0;
   currentStreak: number = 0;
+  /** 所选时间段末尾的连续阅读天数（不是"截至今天"的当前连续；UI 不展示，供导出/后续使用） */
+  trailingStreak: number = 0;
   topBooks: ReportBook[] = [];
   months: ReportMonthCell[] = [];
   hasData: boolean = false;
@@ -264,7 +266,8 @@ export class ReadReport {
     out.bookCount = books.size;
     out.hasData = dates.length > 0;
     out.longestStreak = streak[0];
-    out.currentStreak = streak[1];
+    out.trailingStreak = streak[1];
+    out.currentStreak = streak[1]; // 兼容旧字段；新代码请用 trailingStreak
     out.avgPerReadDay = out.readDays > 0 ? Math.round(out.totalReadTime / out.readDays) : 0;
     out.avgPerReadDayText = ReadReport.formatDuration(out.avgPerReadDay);
     if (isYear) {

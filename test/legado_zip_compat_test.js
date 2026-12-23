@@ -149,6 +149,13 @@ const minimal = Zip.parseLegadoZipFiles([
 ok(minimal.ok, '缺字段的最小书籍条目可解析');
 eq(minimal.snapshot.books[0].name, '最小书', '最小条目字段可用');
 
+const mixed = Zip.parseLegadoZipFiles([
+  new Zip.LegadoZipFile('bookshelf.json', JSON.stringify([null, {bookUrl: 'ok', name: '好条目'}, 'bad'])),
+]);
+ok(mixed.ok, '混合坏条目仍解析成功');
+eq(mixed.snapshot.books.length, 1, '好条目保留');
+eq(mixed.skippedItems, 2, '跳过非对象坏条目并计数');
+
 console.log('== 4. 纯 JS ZIP 写出可被标准 unzip 读取 ==');
 const zipBytes = Zip.buildLegadoZipBytes(files);
 ok(zipBytes instanceof Uint8Array && zipBytes.length > 100, '生成 ZIP 字节');

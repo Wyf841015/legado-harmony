@@ -56,6 +56,32 @@ function isLateNight(ms: number): boolean {
   return h >= 23 || h < 5;
 }
 
+/** 会话与每天 [23:00, 次日 05:00] 深夜窗口的重叠时长（处理跨午夜会话） */
+function lateNightOverlapMs(start: number, end: number): number {
+  if (end <= start) {
+    return 0;
+  }
+  let total: number = 0;
+  const day: Date = new Date(start);
+  day.setHours(0, 0, 0, 0);
+  // 从前一天开始扫：凌晨 00:00–05:00 属于「前一天 23:00 开始」的深夜窗口
+  day.setDate(day.getDate() - 1);
+  while (day.getTime() <= end) {
+    const y: number = day.getFullYear();
+    const m: number = day.getMonth();
+    const d: number = day.getDate();
+    const nightStart: number = new Date(y, m, d, 23, 0, 0, 0).getTime();
+    const nightEnd: number = new Date(y, m, d + 1, 5, 0, 0, 0).getTime();
+    const from: number = Math.max(start, nightStart);
+    const to: number = Math.min(end, nightEnd);
+    if (to > from) {
+      total += to - from;
+    }
+    day.setDate(d + 1);
+  }
+  return total;
+}
+
 export function formatHabitDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) {
     return '0 分';
@@ -93,15 +119,17 @@ export function analyzeReadingHabits(sessions: ReadRecordSession[], nowMs: numbe
     out.sessionCount++;
     out.totalMs += dur;
     dates.add(localDateKey(start));
+    const endDay: string = localDateKey(Math.max(start, end - 1));
+    if (endDay !== localDateKey(start)) {
+      dates.add(endDay);
+    }
     if (dur > out.maxSessionMs) {
       out.maxSessionMs = dur;
     }
     if (dur >= HABIT_LONG_SESSION_MS) {
       out.longSessionCount++;
     }
-    if (isLateNight(start)) {
-      out.lateNightMs += dur;
-    }
+    out.lateNightMs += lateNightOverlapMs(start, end);
   }
   out.hasData = out.sessionCount > 0;
   out.totalText = formatHabitDuration(out.totalMs);

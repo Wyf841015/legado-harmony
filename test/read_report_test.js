@@ -72,7 +72,7 @@ eq(stats.totalReadTime, 125 * 60000, '当月总时长');
 eq(stats.readDays, 3, '当月阅读天数');
 eq(stats.bookCount, 2, '当月书籍数');
 eq(stats.longestStreak, 2, '最长连续天数');
-eq(stats.currentStreak, 1, '当前连续（尾段）');
+eq(stats.trailingStreak, 1, '区间末尾连续天数');
 eq(stats.topBooks.length, 2, '排行 2 本');
 eq(stats.topBooks[0].name, 'B', '按累计时长排序第一');
 eq(stats.topBooks[0].readTime, 75 * 60000, 'B 累计 75 分钟');

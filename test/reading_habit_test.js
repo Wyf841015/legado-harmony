@@ -87,6 +87,12 @@ eq(early.lateNightPercent, 100, '凌晨 1 点 100% 深夜');
 const noon = H.analyzeReadingHabits([session('2026-12-24', 12, 0, 30)], now);
 eq(noon.lateNightPercent, 0, '中午 0% 深夜');
 
+console.log('== 3b. 跨午夜按重叠时长计算 ==');
+// 22:50 起读 100 分钟到 00:30：深夜重叠 23:00–00:30 = 90 分钟
+const crossNight = H.analyzeReadingHabits([session('2026-12-23', 22, 50, 100)], now);
+eq(crossNight.lateNightPercent, 90, '跨午夜只算重叠深夜 90%');
+eq(crossNight.readDays, 2, '跨午夜记到两个自然日');
+
 console.log('== 4. 格式化 ==');
 eq(H.formatHabitDuration(0), '0 分', '0');
 eq(H.formatHabitDuration(3600000), '1 小时', '1 小时');
