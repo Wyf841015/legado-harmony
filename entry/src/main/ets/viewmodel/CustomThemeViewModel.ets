@@ -52,6 +52,17 @@ export async function saveCustomTheme(ctx: common.Context, name: string, seed: n
   return next;
 }
 
+/** 批量合并导入主题（同 id 覆盖名称/时间），一次落盘 */
+export async function mergeCustomThemes(ctx: common.Context, entries: CustomThemeEntry[],
+  incoming: CustomThemeEntry[]): Promise<CustomThemeEntry[]> {
+  let next: CustomThemeEntry[] = entries;
+  for (let i = 0; i < incoming.length; i++) {
+    next = upsertEntry(next, incoming[i]);
+  }
+  await saveCustomThemes(ctx, next);
+  return next;
+}
+
 /** 删除一条并落盘，返回新列表 */
 export async function deleteCustomTheme(ctx: common.Context, id: string,
   entries: CustomThemeEntry[]): Promise<CustomThemeEntry[]> {

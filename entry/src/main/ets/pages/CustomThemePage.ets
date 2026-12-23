@@ -21,7 +21,8 @@ import {
   CustomThemeEntry, buildCustomScheme, colorOfHsl, hslOf, schemeNameOfSeed
 } from '../theme/CustomThemeRegistry';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { fileIo as fs } from '@kit.CoreFileKit';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { AppPrefs } from '../utils/AppPrefs';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
@@ -29,8 +30,9 @@ import { MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
 import { MD3_RADIUS_FULL, Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { SystemChrome } from '../theme/SystemChrome';
 import {
-  loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme
+  loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme, mergeCustomThemes
 } from '../viewmodel/CustomThemeViewModel';
+import { exportThemePack, parseThemePack, ThemePackParseResult } from '../theme/ThemePackIO';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 import {
@@ -247,6 +249,85 @@ struct CustomThemePage {
       ToastHelper.short(`已删除「${entry.name}」`);
     } catch (raw) {
       ToastHelper.short(`删除失败：${raw instanceof Error ? (raw as Error).message : `${raw}`}`);
+    }
+  }
+
+  /** 导出已保存的自定义主题为主题包 JSON */
+  private exportThemePackFile(): void {
+    if (this.entries.length === 0) {
+      ToastHelper.short('还没有保存的自定义主题可导出');
+      return;
+    }
+    const content: string = exportThemePack(this.entries, Date.now());
+    const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    opts.newFileNames = [`legado_themes_${Date.now()}.json`];
+    const pickerView: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    pickerView.save(opts).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        return;
+      }
+      try {
+        const file: fs.File = fs.openSync(uris[0],
+          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try {
+          fs.writeSync(file.fd, content);
+        } finally {
+          fs.closeSync(file);
+        }
+        ToastHelper.short(`已导出 ${this.entries.length} 套主题`);
+      } catch (raw) {
+        ToastHelper.short(`写入主题包失败：${raw}`);
+      }
+    }).catch((raw: ESObject): void => {
+      ToastHelper.short(`导出失败：${raw}`);
+    });
+  }
+
+  /** 选择主题包 JSON 或上游主题导出 JSON，合并到自定义主题列表 */
+  private async importThemePackFile(): Promise<void> {
+    const opts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['主题包 JSON|.json'];
+    const pickerView: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    let uris: string[] = [];
+    try {
+      uris = await pickerView.select(opts);
+    } catch (raw) {
+      ToastHelper.short(`选择文件失败：${raw}`);
+      return;
+    }
+    if (uris.length === 0) {
+      return;
+    }
+    let text: string = '';
+    try {
+      const file: fs.File = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+      try {
+        const stat: fs.Stat = fs.statSync(file.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(file.fd, buf);
+        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch (raw) {
+      ToastHelper.short(`读取主题包失败：${raw}`);
+      return;
+    }
+    const parsed: ThemePackParseResult = parseThemePack(text);
+    if (!parsed.ok) {
+      ToastHelper.short(parsed.error.length > 0 ? parsed.error : '主题包解析失败');
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    try {
+      const next: CustomThemeEntry[] = await mergeCustomThemes(ctx, this.entries, parsed.entries);
+      this.entries = next;
+      const skippedText: string = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条` : '';
+      ToastHelper.long(`已导入 ${parsed.entries.length} 套主题${skippedText}`);
+    } catch (raw) {
+      ToastHelper.short(`保存主题包失败：${raw}`);
     }
   }
 
@@ -473,11 +554,28 @@ struct CustomThemePage {
   @Builder
   listCard() {
     Column() {
-      Text(`已保存 ${this.entries.length} 套`)
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.tertiary)
-        .width('100%')
-        .margin({ bottom: 8 })
+      Row() {
+        Text(`已保存 ${this.entries.length} 套`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+          .layoutWeight(1)
+        Text('导入主题包')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.importThemePackFile();
+          })
+        Text('导出主题包')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+          .onClick((): void => {
+            this.exportThemePackFile();
+          })
+      }
+      .width('100%')
+      .margin({ bottom: 8 })
       if (this.entries.length === 0) {
         Text('还没有保存的自定义主题')
           .fontSize(HMOS_FONT_CAPTION_M)
