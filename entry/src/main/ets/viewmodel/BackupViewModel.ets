@@ -17,6 +17,7 @@ import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup
 import { AppPrefs, PREF_LAST_BACKUP_AT } from '../utils/AppPrefs';
 
 import { BackupManager, BackupSnapshot, BackupParseResult, BACKUP_VERSION, BackupSetting } from '../backup/BackupManager';
+import { buildLegadoZipFiles, parseLegadoZipFiles, LegadoZipFile } from '../backup/LegadoZipCompat';
 import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
@@ -121,6 +122,13 @@ export class BackupTextResult {
   ok: boolean = false;
   name: string = '';
   text: string = '';
+  error: string = '';
+}
+
+export class LegadoZipBuildResult {
+  ok: boolean = false;
+  name: string = '';
+  files: LegadoZipFile[] = [];
   error: string = '';
 }
 
@@ -426,6 +434,45 @@ export class BackupViewModel {
     } finally {
       this.busy = false;
     }
+  }
+
+  /**
+   * 采集 → 范围裁剪 → Legado ZIP 文件列表。
+   * 真正的 ZIP 压缩由页面层 zlib 完成；本方法保持纯逻辑，便于单测。
+   */
+  async buildLegadoZip(nowMs: number, onStep?: BackupProgress): Promise<LegadoZipBuildResult> {
+    const out: LegadoZipBuildResult = new LegadoZipBuildResult();
+    try {
+      if (this.backupScope.isEmpty()) {
+        out.error = '备份范围全关了，至少保留一类数据';
+        return out;
+      }
+      this.report(onStep, '正在收集要备份的数据…');
+      const collected: BackupSnapshot = await this.dataPort.collect();
+      const snap: BackupSnapshot = applyBackupScope(collected, this.backupScope);
+      if (snap.isEmpty()) {
+        out.error = '当前没有可备份的数据（书源/书籍/规则都是空的）';
+        return out;
+      }
+      this.report(onStep, '正在生成 Legado 备份文件…');
+      out.files = buildLegadoZipFiles(snap);
+      const t: number = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : Date.now();
+      out.name = `legado_backup_${t}.zip`;
+      out.ok = out.files.length > 0;
+      if (!out.ok) {
+        out.error = 'Legado 备份内容为空';
+      }
+    } catch (raw) {
+      out.error = 'Legado 备份生成失败：' + String(raw);
+    }
+    return out;
+  }
+
+  /** 解析已解压的 Legado JSON 文件 → 预览字段（之后走同一个 restore 流程） */
+  previewLegadoZipFiles(files: LegadoZipFile[]): void {
+    this.errorText = '';
+    this.resetPreview();
+    this.applyParsed(parseLegadoZipFiles(files));
   }
 
   /** 读取备份文本 → 解析 → 预览字段（不落库） */

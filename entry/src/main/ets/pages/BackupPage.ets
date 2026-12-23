@@ -21,8 +21,12 @@ import { AutoBackupService, PREF_AUTO_BACKUP_ON, PREF_AUTO_ON_EXIT, PREF_AUTO_ON
   PREF_AUTO_INTERVAL_MS, AutoBackupTrigger } from '../backup/AutoBackupService';
 import { common } from '@kit.AbilityKit';
 import { BackupViewModel, DefaultBackupDataPort, MemoryBackupFilePort, BackupScope,
-  DefaultWebDavPort, RestoreSummary, formatBackupTime, BackupTextResult } from '../viewmodel/BackupViewModel';
+  DefaultWebDavPort, RestoreSummary, formatBackupTime, BackupTextResult,
+  LegadoZipBuildResult } from '../viewmodel/BackupViewModel';
 import { WebDavEntry } from '../backup/BackupManager';
+import { LegadoZipFile, buildLegadoZipBytes, legadoZipBaseName } from '../backup/LegadoZipCompat';
+import { FileUtils } from '../utils/FileUtils';
+import zlib from '@ohos.zlib';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -251,6 +255,141 @@ struct BackupPage {
   }
 
   /**
+   * 导出安卓 Legado 兼容 ZIP（根目录放 bookshelf.json 等 9 个 JSON）。
+   * 使用纯 JS store ZIP，不依赖系统压缩目录时对顶层目录的处理差异。
+   */
+  private exportLegadoZipToFile(): void {
+    if (this.vm.busy) {
+      return;
+    }
+    this.vm.busy = true;
+    this.vm.errorText = '';
+    this.beginProgress('正在生成 Legado ZIP…');
+    this.vm.buildLegadoZip(Date.now(), (step: string): void => {
+      this.progressText = step;
+    }).then((built: LegadoZipBuildResult): void => {
+      if (!built.ok) {
+        this.endProgress();
+        this.vm.busy = false;
+        this.vm.errorText = built.error;
+        ToastHelper.short(built.error);
+        return;
+      }
+      const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      opts.newFileNames = [built.name];
+      const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+      pickerInst.save(opts).then((uris: string[]): void => {
+        if (uris.length === 0) {
+          this.endProgress();
+          this.vm.busy = false;
+          return;
+        }
+        try {
+          const bytes: Uint8Array = buildLegadoZipBytes(built.files);
+          const buffer: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+          const file: fs.File = fs.openSync(uris[0],
+            fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+          try {
+            fs.writeSync(file.fd, buffer);
+          } finally {
+            fs.closeSync(file);
+          }
+          ToastHelper.long(`Legado ZIP 已导出（${Math.ceil(bytes.length / 1024)} KB）`);
+        } catch (raw) {
+          ToastHelper.short(`写入 Legado ZIP 失败：${raw}`);
+        } finally {
+          this.endProgress();
+          this.vm.busy = false;
+        }
+      }).catch((raw: ESObject): void => {
+        this.endProgress();
+        this.vm.busy = false;
+        ToastHelper.short(`导出失败：${raw}`);
+      });
+    }).catch((raw: ESObject): void => {
+      this.endProgress();
+      this.vm.busy = false;
+      ToastHelper.short(`生成 Legado ZIP 失败：${raw}`);
+    });
+  }
+
+  /** 选择安卓 Legado 备份 ZIP → 解压到缓存 → 读取 JSON → 同一套预览/恢复流程 */
+  private async pickLegadoZipFile(): Promise<void> {
+    if (this.vm.busy) {
+      return;
+    }
+    const opts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['Legado 备份|.zip'];
+    const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    let uris: string[] = [];
+    try {
+      uris = await pickerInst.select(opts);
+    } catch (raw) {
+      ToastHelper.short(`选择文件失败：${raw}`);
+      return;
+    }
+    if (uris.length === 0) {
+      return;
+    }
+    this.vm.busy = true;
+    const stamp: number = Date.now();
+    const zipPath: string = FileUtils.getPath(FileUtils.cacheDir(), [`legado_import_${stamp}.zip`]);
+    const destDir: string = FileUtils.getPath(FileUtils.cacheDir(), [`legado_import_${stamp}`]);
+    try {
+      const srcFile: fs.File = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+      const dstFile: fs.File = fs.openSync(zipPath,
+        fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        const stat: fs.Stat = fs.statSync(srcFile.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(srcFile.fd, buf);
+        fs.writeSync(dstFile.fd, buf.slice(0, readLen));
+      } finally {
+        fs.closeSync(dstFile);
+        fs.closeSync(srcFile);
+      }
+      await FileUtils.deletePath(destDir, true);
+      if (!await FileUtils.makeDirs(destDir)) {
+        throw new Error('无法创建解压目录');
+      }
+      await zlib.decompressFile(zipPath, destDir, { keepTopLevelFolder: false });
+      const relFiles: string[] = fs.listFileSync(destDir, { recursion: true });
+      const zipFiles: LegadoZipFile[] = [];
+      for (let i = 0; i < relFiles.length; i++) {
+        const rel: string = relFiles[i];
+        if (!rel.toLowerCase().endsWith('.json')) {
+          continue;
+        }
+        const full: string = FileUtils.getPath(destDir, [rel]);
+        const text: string = await FileUtils.readText(full, 'utf-8');
+        zipFiles.push(new LegadoZipFile(legadoZipBaseName(rel), text));
+      }
+      this.vm.previewLegadoZipFiles(zipFiles);
+      if (this.vm.previewOk) {
+        ToastHelper.short(`已读取 Legado 备份（${zipFiles.length} 个文件）`);
+      } else {
+        ToastHelper.short(this.vm.previewError.length > 0 ? this.vm.previewError : 'Legado 备份解析失败');
+      }
+    } catch (raw) {
+      ToastHelper.short(`导入 Legado 备份失败：${raw}`);
+    } finally {
+      this.vm.busy = false;
+      try {
+        await FileUtils.deletePath(destDir, true);
+      } catch (ignore) {
+        // 清理失败不影响结果
+      }
+      try {
+        fs.unlinkSync(zipPath);
+      } catch (ignore) {
+        // 清理失败不影响结果
+      }
+    }
+  }
+
+  /**
    * 从用户选的文件解析备份（替代手输沙箱路径）。
    *
    * 原来恢复要手输 `backup/legado_backup_….json` —— 那是应用沙箱内的路径，
@@ -460,9 +599,20 @@ struct BackupPage {
               }
               .width('100%')
               .margin({ top: 12 })
+              Button('导出 Legado ZIP（安卓兼容）', { type: ButtonType.Normal })
+                .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
+                .backgroundColor($r('app.color.card_bg'))
+                .fontColor($r('app.color.brand'))
+                .margin({ top: 8 })
+                .enabled(!this.vm.busy)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => { this.exportLegadoZipToFile(); })
               Text('「导出到文件」会弹出系统文件选择器，位置由你自己定 —— 这样备份文件在文件管理器里能找到')
                 .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
                 .width('100%').margin({ top: 6 }).lineHeight(17)
+              Text('Legado ZIP 含 bookshelf.json / bookSource.json 等 9 个 JSON，可直接给安卓 legado 恢复')
+                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .width('100%').margin({ top: 4 }).lineHeight(17)
               if (this.vm.lastSavedName.length > 0) {
                 Text(`最近备份：${this.vm.lastSavedName}`).fontSize(HMOS_FONT_BODY_S)
                   .fontColor($r('app.color.text2')).margin({ top: 8 })
@@ -482,7 +632,7 @@ struct BackupPage {
             Column() {
               Text('恢复').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text1'))
-              Text('选择备份文件（.json），先解析预览再恢复。')
+              Text('选择本项目 .json 备份或安卓 Legado .zip 备份，先解析预览再恢复。')
                 .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
                 .margin({ top: 4 }).lineHeight(17)
               Button('选择备份文件…', { type: ButtonType.Normal })
@@ -493,6 +643,14 @@ struct BackupPage {
                 .enabled(!this.vm.busy)
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.pickBackupFile(); })
+              Button('导入 Legado ZIP…', { type: ButtonType.Normal })
+                .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
+                .backgroundColor($r('app.color.card_bg'))
+                .fontColor($r('app.color.brand'))
+                .margin({ top: 8 })
+                .enabled(!this.vm.busy)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+                .onClick((): void => { this.pickLegadoZipFile(); })
 
               // 预览结果
               if (this.vm.previewOk) {
