@@ -31,6 +31,7 @@ import {
   dictRulesToJson, parseDictRulesJson, SmallRuleParseResult
 } from '../viewmodel/SmallRuleIO';
 import { DictRule } from '../core/DictRule';
+import { LocalDictionaryStore, LOCAL_DICT_PREFIX, LocalDictImportResult, LocalDictImportItem } from '../translate/LocalDictionaryStore';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const DELETE_SHEET_HEIGHT: number = 660;
@@ -162,6 +163,53 @@ struct DictRulePage {
     }).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });
+  }
+
+  /** 导入本地 StarDict 词典 ZIP：解压入库 + 自动创建 local:// 字典规则 */
+  private async importLocalDictZip(): Promise<void> {
+    const opts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['本地词典 ZIP|.zip'];
+    const pickerView: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
+    let uris: string[] = [];
+    try {
+      uris = await pickerView.select(opts);
+    } catch (raw) {
+      ToastHelper.short(`选择文件失败：${raw}`);
+      return;
+    }
+    if (uris.length === 0) {
+      return;
+    }
+    ToastHelper.short('正在导入本地词典…');
+    const result: LocalDictImportResult = await LocalDictionaryStore.importZip(uris[0]);
+    if (!result.ok) {
+      ToastHelper.short(result.error.length > 0 ? result.error : '导入失败');
+      return;
+    }
+    let saved: number = 0;
+    for (let i = 0; i < result.items.length; i++) {
+      const item: LocalDictImportItem = result.items[i];
+      let ruleName: string = item.name.trim().length > 0 ? item.name.trim() : item.id;
+      let seq: number = 2;
+      while (this.vm.rules.some((r: DictRule): boolean => r.name === ruleName)) {
+        ruleName = `${item.name} ${seq}`;
+        seq++;
+      }
+      const rule: DictRule = new DictRule();
+      rule.name = ruleName;
+      rule.urlRule = LOCAL_DICT_PREFIX + item.id;
+      rule.showRule = '';
+      rule.sortNumber = this.vm.rules.length + i;
+      rule.enabled = true;
+      const ok: boolean = await this.vm.save(rule, true, '');
+      if (ok) {
+        saved++;
+      }
+    }
+    await this.vm.load();
+    this.syncSource();
+    ToastHelper.short(saved > 0 ? `已导入 ${saved} 本本地词典` : '本地词典保存失败');
   }
 
   /** 导出全部字典规则为 JSON */
@@ -426,6 +474,14 @@ struct DictRulePage {
         .onChange((v: string): void => {
           this.vm.setKeyword(v);
         })
+      Text('本地词典')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.primary)
+        .padding({ left: 8, right: 4, top: 8, bottom: 8 })
+        .onClick((): void => {
+          this.importLocalDictZip();
+        })
+        .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })

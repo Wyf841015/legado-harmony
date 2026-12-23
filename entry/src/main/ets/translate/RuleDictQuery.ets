@@ -24,6 +24,7 @@ import { AnalyzeRule } from '../rule/engine/AnalyzeRule';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { DictRule } from '../core/DictRule';
 import { DictEntry, DictLookup, DictQueryProvider } from './DictLookup';
+import { LOCAL_DICT_PREFIX, LocalDictionaryStore, localDictIdFromUrl } from './LocalDictionaryStore';
 import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 
 /** 字典请求的读超时（ms）：查词是交互动作，不能像下载正文那样等 60 秒 */
@@ -54,6 +55,11 @@ export class RuleDictQuery implements DictQueryProvider {
     }
     if (rule.urlRule.trim().length === 0) {
       throw new Error('字典「' + rule.name + '」没有取词 URL 规则');
+    }
+    // 本地词典：urlRule = local://<id>，不联网，直接读 filesDir/local_dicts/<id>
+    if (rule.urlRule.trim().startsWith(LOCAL_DICT_PREFIX)) {
+      const localId: string = localDictIdFromUrl(rule.urlRule);
+      return await LocalDictionaryStore.query(localId, keyword, rule.name, rule.sortNumber);
     }
     const params: AnalyzeUrlParams = {
       key: keyword,
