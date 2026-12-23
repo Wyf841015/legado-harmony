@@ -2,13 +2,33 @@
 
 > 审查范围：`a1d28a9..5603353`（8 个提交，36 个文件，+5116 / −45 行），覆盖 Legado ZIP 备份、书源质量、StarDict 本地词典、划线导出、AI 真流式、主题包、阅读月报/月历、阅读体检/习惯/阅读舒适度设置。
 >
-> 审查方式：逐文件读 diff + 关键调用链 grep + Node 定向测试 + 全量 fail-closed 基线（结果见 §3）。**本轮只审查，不修改源码**；修复建议与影响面列在每项后面，交给接手人决定/执行。
+> 审查方式：逐文件读 diff + 关键调用链 grep + Node 定向测试 + 全量 fail-closed 基线（结果见 §3）。**审查发现已在 2026-12-24 修复，修复提交 `93a1e74`；本报告保留原始发现并标注已修复状态，待真机复验。**
+
+## 修复后状态（2026-12-24，commit 93a1e74）
+
+| 编号 | 修复要点 | 验证 |
+|---|---|---|
+| P1-1 | 每行字数舒适下限调整为 14（默认 22fp/20vp 在 360–412vp 通过）；一键建议改为按公式算到达标值（减边距或减字号），不再只减 2；文案统一 `14~32` | `reading_checkup_test.js` 57/0（含 320vp 窄屏、默认屏宽） |
+| P1-2 | `loadReaderExtras` 读到持久化字重/对齐变化后 `repaginateDebounced()`；忽略销毁后回调 | 源码核查 + 编译通过；待真机 |
+| P1-3 | `onPageShow` reset/重启连续阅读计时；新增 `onPageHide` 暂停并清理 timer，后台/设置页时间不再累计 | 源码核查 + 编译通过；待真机 |
+| P1-4 | `postJsonStream` 按 `retry` 进行有限重试；只在未收到任何片段时重试，避免重复 UI 内容；5xx/网络错误退避重试 | 编译通过；native 路径待真机验证 |
+| P1-5 | 流式在 2xx 后等待 `dataEnd` 事件（轮询期间检查取消），再 flush decoder、返回完整 body；不再按 `requestInStream` promise 提前 destroy | 编译通过；待真机慢速长回复验证 |
+| P1-6 | 6 处 `Text('‹')/Text('›')/Text('打开 ›')/Text('查看 ›')` 改为 `HIcon(chevron_left/chevron_right)` | `harmony_symbol_icons_test.js` **112/0** |
+| P2-1 | 体检摘要的每行字数改为按所选 `prescription` 调用 `estimateCharsPerLine` 计算 | 编译通过 |
+| P2-2 | 体检文案统一使用 `14~32` 常量 | `reading_checkup_test.js` 57/0 |
+| P2-3 | 年度报告标题切为「年度最爱书籍」 | 编译通过 |
+| P2-4 | UI 标签「日均时长」改为「阅读日均」；新增 `trailingStreak`（保留 `currentStreak` 兼容旧调用） | `read_report_test.js` 40/0 |
+| P2-5 | 深夜占比按会话与 23:00–次日 05:00 的真实重叠时长计算；跨午夜记到两个自然日 | `reading_habit_test.js` 21/0 |
+| P2-6 | Legado ZIP / 词典 ZIP 增加大小、文件数、解压总量、路径 `..` 检查；读取不完整直接拒绝；半成品目录清理 | 编译通过；待真机 |
+| P2-7 | `parseLegadoZipFiles` 逐项 try/catch，坏条目跳过并统计 `skippedItems`；预览描述追加「跳过 N 条」 | `legado_zip_compat_test.js` 40/0 |
+
+---
 
 ## 0. 结论
 
-- **P0：0 项**（未发现会导致编译失败、必然崩溃或必然破坏数据的问题）。
-- **P1：5 项确定 + 1 项待真机确认**（见 §1；其中阅读体检默认设置的状态/一键修复是主功能可见缺陷；P1-6 是本批新增代码导致既有单测失败）。
-- **P2：7 项**（见 §2）。
+- **审查时 P0：0 项**（未发现会导致编译失败、必然崩溃或必然破坏数据的问题）。
+- **审查时 P1：5 项确定 + 1 项待真机确认**（见 §1；其中阅读体检默认设置的状态/一键修复是主功能可见缺陷；P1-6 是本批新增代码导致既有单测失败）。**均已修复，见顶部修复表。**
+- **审查时 P2：7 项**（见 §2）。**均已修复，见顶部修复表。**
 - **测试覆盖缺口**：新测试全部是纯逻辑/假传输测试，没有 UI 页面、系统文件选择器、真实 `requestInStream`、Android Legado 往返或 StarDict 真实词典 ZIP 的验证；见 §3。
 
 ---
@@ -138,25 +158,29 @@ node test/reading_checkup_test.js   # 现有测试只覆盖 16fp+12padding 的�
 
 - 本批新增 8 个测试文件：`ai_stream_delta_test.js`、`legado_zip_compat_test.js`、`read_report_test.js`、`reading_checkup_test.js`、`reading_habit_test.js`、`source_quality_test.js`、`stardict_parser_test.js`、`theme_pack_io_test.js`；均通过（见交接文档基线）。
 - **缺口**：
-  - `reading_checkup_test.js` 只测 16fp/12padding 的好配置和个别坏配置，未断言 App 默认配置 22fp/20vp 的体检结果可修复性（因此漏掉 P1-1）；
+  - `reading_checkup_test.js` 已补默认配置（22fp/20vp 在 360/384/412vp）与 320vp 窄屏一键建议回归；仍无 UI 页面测试；
   - `ai_stream_delta_test.js` 使用内存 fake transport，未覆盖 `HttpClientTransport.postJsonStream` 的 `requestInStream/dataReceive` 时序、重试、取消、dataEnd（覆盖不到 P1-4/P1-5）；
-  - `legado_zip_compat_test.js` 用 Node 校验 ZIP 字节，不代表 Android Legado 真能恢复，也未测真实文件选择器/大 ZIP/坏条目；
+  - `legado_zip_compat_test.js` 用 Node 校验 ZIP 字节，不代表 Android Legado 真能恢复，也未测真实文件选择器/大 ZIP；已补非对象坏条目跳过计数测试；
   - `stardict_parser_test.js` 只测纯解析，未测 ZIP 导入（`LocalDictionaryStore.importZip`）与实际查词；
   - 所有新页面无 UI/E2E 测试（`ReadingCheckupPage`、`ReadRecordOverviewPage` 新卡片、`BackupPage` 新入口、`CustomThemePage` 新按钮、`MarkingListPage` 导出按钮、`DictRulePage` 导入按钮）。
 
 **全量 fail-closed 基线**（命令：`node /home/admin/.hermes/skills/project-handoff-documentation/scripts/fail-closed-test-baseline.js --dir=test --pattern=_test.js --timeout=120000`）：
 
-**实测结果（2026-12-24 06:19，全量 200 个 `test/*_test.js`）**：
+**实测结果（2026-12-24 07:14，全量 200 个 `test/*_test.js`，修复后）**：
 
-- **原始 fail-closed 输出**：`文件数: 200 断言: 10395 通过 / 8 失败`，`结论: 8 个文件未通过`：
-  - `harmony_symbol_icons_test.js` `EXIT1`：**111 通过 / 1 失败**（P1-6，真实回归）；
-  - 7 个新测试文件 `UNPARSED`：`legado_zip_compat_test.js`、`read_report_test.js`、`reading_checkup_test.js`、`reading_habit_test.js`、`source_quality_test.js`、`stardict_parser_test.js`、`theme_pack_io_test.js`。原因：这些测试输出 `通过 N，失败 0`（中文逗号），脚本的 `parseCounts()` 目前只识别 `N 通过 / 0 失败` 等格式，**不是测试失败**。
-- **7 个 UNPARSED 逐个直接重跑**（`node test/<file>`）：`legado_zip_compat_test.js` 37/0、`read_report_test.js` 40/0、`reading_checkup_test.js` 49/0、`reading_habit_test.js` 19/0、`source_quality_test.js` 17/0、`stardict_parser_test.js` 19/0、`theme_pack_io_test.js` 29/0（合计 **210 通过 / 0 失败**）。
-- **有效基线**：**200 个文件 / 10716 条断言通过 / 1 个文件失败**；唯一真实失败是 `harmony_symbol_icons_test.js`（P1-6，111/1），其余全过（含 7 个格式未解析文件人工重跑）。注意：`real_source_api_coverage_test.js` 本次脚本输出 `0 通过 / 0 失败`，属无前置数据探针（历史已知，不计通过）。
-- 后续如要脚本自动解析新测试，应给 `parseCounts()` 增加 `通过\s*(\d+)[，,]\s*失败\s*(\d+)` 规则，**不要放松 fail-closed 判据**。
+- **原始 fail-closed 输出**：`文件数: 200 断言: 10507 通过 / 7 失败`，`结论: 7 个文件未通过`；7 个全部是 `UNPARSED`，**没有真实失败**：
+  - `legado_zip_compat_test.js`、`read_report_test.js`、`reading_checkup_test.js`、`reading_habit_test.js`、`source_quality_test.js`、`stardict_parser_test.js`、`theme_pack_io_test.js`。原因：这些测试输出 `通过 N，失败 0`（中文逗号），脚本的 `parseCounts()` 只识别 `N 通过 / 0 失败` 等格式，**不是测试失败**。
+- **7 个 UNPARSED 逐个直接重跑**（`node test/<file>`）：`legado_zip_compat_test.js` 40/0、`read_report_test.js` 40/0、`reading_checkup_test.js` 57/0、`reading_habit_test.js` 21/0、`source_quality_test.js` 17/0、`stardict_parser_test.js` 19/0、`theme_pack_io_test.js` 29/0（合计 **223 通过 / 0 失败**）。
+- **有效基线**：**200 个文件 / 10730 条断言通过 / 0 文件失败**；`harmony_symbol_icons_test.js` 现为 **112/0**（P1-6 已修复）。注意：`real_source_api_coverage_test.js` 本次脚本输出 `0 通过 / 0 失败`，属无前置数据探针（历史已知，不计通过）。
+- 后续如需脚本自动解析新测试，应给 `parseCounts()` 增加 `通过\s*(\d+)[，,]\s*失败\s*(\d+)` 规则，**不要放松 fail-closed 判据**。
+
 
 ---
 
-## 4. 审查未改源码声明
+## 4. 修复后复验（2026-12-24，commit 93a1e74）
 
-本次仅阅读、验证与写文档；`git status` 除既有未跟踪 `tmpFile1797513849026` 外无源码改动。上述 P1/P2 若要在交付测试前修，建议先修 P1-1、P1-2、P1-3（都属确定性行为问题且改动小），P1-4/P1-5 需要先决定重试策略和真机验证。
+- 已修复：P1-1～P1-6 与 P2-1～P2-7 全部落地，详见顶部修复状态表；本次只改源码/测试与交接文档，未改版本号、未改 FnDepot、未碰 `tmpFile1797513849026`。
+- 定向回归：`reading_checkup_test.js` 57/0、`reading_habit_test.js` 21/0、`read_report_test.js` 40/0、`legado_zip_compat_test.js` 40/0、`harmony_symbol_icons_test.js` 112/0、`ai_stream_delta_test.js` 8/0、`ai_provider_test.js` 246/0、`backup_v2_test.js` 83/0、`backup_viewmodel_test.js` 111/0、`paginator_test.js` 27/0、`read_record_viewmodel_test.js` 43/0、`source_quality_test.js` 17/0、`stardict_parser_test.js` 19/0、`theme_pack_io_test.js` 29/0。
+- 构建：`bash /vol2/1000/DevEco/scripts/build.sh` → `BUILD SUCCESSFUL`、0 错误（06:59–07:00）；HAP `/vol2/1000/DevEco/hap/com.wyf.legado-1.1.2-20261224-070045.hap`，SHA256 `c8622161bfef4ffb956ee70dbc03ca30f09f8390edccd36e51eaeb5ccf83dbfb`（未签名）。
+- 全量 fail-closed 基线：见 §3 最新结果。
+- **仍需真机确认**：P1-2/P1-3/P1-4/P1-5/P2-6 的 UI 与原生网络/文件行为，以及真实 Android Legado 往返、StarDict 真实 ZIP、文件选择器保存；本轮未连真机（`hdc list targets = [Empty]`）。

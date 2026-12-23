@@ -2,7 +2,7 @@
 
 > 接手第一件事：打开 **[`HANDOFF-NEW-FEATURES-VERIFY-2026-12-24.md`](HANDOFF-NEW-FEATURES-VERIFY-2026-12-24.md)**，按 §0 装包，再按 V-1…V-20 上机。
 > 本文只说明「改了什么、为什么、哪里有坑、还剩什么」，不重复验收步骤。
-> 代码审查报告见 [`docs/AUDIT-NEW-FEATURES-2026-12-24.md`](docs/AUDIT-NEW-FEATURES-2026-12-24.md)：**P0 0 项 / P1 5 项确定 + 1 项待真机确认 / P2 7 项；本轮审查没有改源码**。
+> 代码审查报告见 [`docs/AUDIT-NEW-FEATURES-2026-12-24.md`](docs/AUDIT-NEW-FEATURES-2026-12-24.md)：审查时 P0 0 / P1 6 / P2 7；**全部修复已提交 `93a1e74`，待真机复验**（修复状态表见审计报告顶部）。
 > 更早批次仍看 [`HANDOFF-INDEX.md`](HANDOFF-INDEX.md)；历史验收清单不因本批失效。
 
 ---
@@ -26,17 +26,17 @@
 
 ---
 
-## 1. 环境事实（2026-12-24 06:0x 在本机实测）
+## 1. 环境事实（2026-12-24 07:0x 本机实测）
 
 | 项 | 值 |
 |---|---|
 | 工程根 | `/vol3/1000/hermes/legado-harmony` |
-| 分支 / 功能 HEAD | `master` / **`5603353`**（文档提交在它之上，见 `git log -1`） |
-| 远端 | 本地跟踪 `origin/master` = `a1d28a9`；功能提交 **领先 8 个、未推送**（以 `git branch -vv` / `git status -sb` 为准） |
+| 分支 / 功能 HEAD | `master` / **`93a1e74`**（审查修复提交；文档提交在它之上，见 `git log -1`） |
+| 远端 | 以 `git branch -vv` / `git ls-remote origin refs/heads/master` 为准（修复与交接文档已推送，最终 SHA 以远端输出为准） |
 | 版本 / 包名 | `versionName 1.1.2` / `versionCode 1001102` / `com.wyf.legado` |
-| 构建 | `bash /vol2/1000/DevEco/scripts/build.sh`（约 60–75 秒；看 `BUILD SUCCESSFUL` 与 `ERROR 数: 0`） |
-| 最新产物 | `/vol2/1000/DevEco/hap/com.wyf.legado-1.1.2-20261224-060135.hap`<br>约 24 MB；SHA256 `f3d51baf37b2bbe41a1ce33a06a1a58035e1c4058f8d521aa21b3f1cc496a96e` |
-| 产物一致性 | 与 `Release/entry-default-unsigned.hap` SHA256 完全一致；构建发生在最后一次源码修改之后（本审查只新增文档，没有改源码） |
+| 构建 | `bash /vol2/1000/DevEco/scripts/build.sh`（约 60–110 秒；看 `BUILD SUCCESSFUL` 与 `ERROR 数: 0`） |
+| 最新产物 | `/vol2/1000/DevEco/hap/com.wyf.legado-1.1.2-20261224-070045.hap`<br>约 24 MB；SHA256 `c8622161bfef4ffb956ee70dbc03ca30f09f8390edccd36e51eaeb5ccf83dbfb` |
+| 产物一致性 | 与 `Release/entry-default-unsigned.hap` SHA256 完全一致；构建发生在修复提交 `93a1e74` 之后、文档更新之前 |
 | 是否签名 | **否**。`build-profile.json5` 没有 `signingConfig`；`build.sh` 只产出 `entry-default-unsigned.hap`，装机前必须签名 |
 | 签名材料 | `/vol2/1000/DevEco/sign/`：`com.wyf.legado.p7b`（与当前包名匹配）、`app-cert-legado.cer`、`app-cert-legado-chain.cer`、`profile-wyf.json`、`app.p12` 等；另有 `com_hermes_legado.p7b` 是旧包名，别用错 |
 | 重签/安装脚本 | `WYF_KEYSTORE_PWD=<问用户要> bash /vol2/1000/DevEco/scripts/rebuild-install-wyf.sh` |
@@ -103,24 +103,26 @@
 - 处方码：`LD1-` + base64url(JSON)，只含版式参数（fontSize/lineSpacing/paragraphSpacing/pagePadding/letterSpacing/preset），不含书籍/正文/账号；解码校验字段类型、版本、范围。
 - 阅读页新增：阅读尺（开关、可拖动色带，AppPrefs 键 `reader.ruler.b`）、字重（默认/中等/加粗，`reader.textWeight.b`）、对齐（左对齐/两端对齐，`reader.textAlign.b`）；`ReaderSettings.fromJson` 修复了漏读 letterSpacing/pagePadding/firstLineIndent/pageFlipMode。
 - 应用处方后写 `AppStorage('readerSettingsChangedAt')`；ReaderPage `onPageShow` 检测到变化会 `vm.loadSettings()` + `repaginate(true)`。
-- 连续阅读 40 分钟提醒：ReaderPage `setInterval(60000)`；当前实现见审查 P1-3（后台/其他页面时间也会累计）。
+- 连续阅读 40 分钟提醒：ReaderPage `setInterval(60000)`；已修复 P1-3：`onPageHide` 暂停并清理 timer，`onPageShow` 清零重新计，离开页面/后台时间不计入。
 - 习惯卡片：`ReadRecordOverviewPage` 用 `vm.overviewSessions` 调 `analyzeReadingHabits(sessions, Date.now())`。
 
 ---
 
-## 3. 已知问题与测试时如何定性
+## 3. 已修复问题与真机复验重点
 
-完整证据/行号见 [`docs/AUDIT-NEW-FEATURES-2026-12-24.md`](docs/AUDIT-NEW-FEATURES-2026-12-24.md)。交接测试时先知道这些，不要误判为测试环境问题：
+审计发现（P1 6 项、P2 7 项）已在提交 `93a1e74` 修复；测试时按以下重点确认修复效果（明细见 `docs/AUDIT-NEW-FEATURES-2026-12-24.md`）：
 
-| 编号 | 现象 | 级别 | 期望处理 |
-|---|---|---|---|
-| P1-1 | 默认 22fp / 20vp 在 360–412vp 屏做体检「每行字数偏少」，点「采用建议」只减边距，最多到 15 字，无法变绿 | P1 确定 | 记录屏宽/截图/次数；等修复后再验收 |
-| P1-2 | 上次设过「中等/加粗」字重，重启 App 打开书，正文按新字重渲染但分页仍可能按默认 400 测 | P1 确定 | 验证页底是否截字/页数变化；记录 |
-| P1-3 | 阅读页切后台/设置页后再回来，连续阅读计时包含离开时间；可能立刻弹 40 分钟提醒 | P1 确定 | 用短时切后台测试并记录；不要改系统时间 |
-| P1-4 | AI 流式请求失败时不重试（非流式原本有 retry） | P1 确定 | 测试断网/慢网流式失败现象，记录到审计项 |
-| P1-5 | AI 流式结束可能丢最后一块（要真机慢流验证） | P1 待真机 | 用长回复/限速端点对最后字符 |
-| P1-6 | 新页面 `Text('‹')/Text('›')` 等触发既有 `harmony_symbol_icons_test.js` 失败（111 通过 / 1 失败） | P1 确定 | 按审查改为 HIcon；测试时不要误判为环境问题 |
-| P2-1~7 | 体检摘要字数不随选中处方变、文案区间 18 vs 20、年度报告标题写「本月」、日均口径、深夜统计按开始时间、ZIP 无资源限制、Legado 单条坏数据可能中断整包 | P2 | 只记录，不阻塞主验收 |
+| 编号 | 修复内容 | 复验 |
+|---|---|---|
+| P1-1 | 每行字数下限 14；默认 22fp/20vp 在 360/384/412vp 通过；一键建议直达达标值 | V-7；`reading_checkup_test.js` 57/0 |
+| P1-2 | 持久化字重/对齐加载后重新分页 | V-12 重启首开检查页底/页数 |
+| P1-3 | `onPageHide` 暂停计时；`onPageShow` 清零重新计 | V-14 切后台回来后不提前提醒 |
+| P1-4 | 流式请求按 `retry` 重试（只在未收到片段时重试，避免重复内容） | V-15 断网重试/慢网络 |
+| P1-5 | 2xx 流式等待 `dataEnd` 再 flush/返回；等待期间可取消 | V-15 长回复慢流核对最后字符 |
+| P1-6 | 6 处箭头/› 字形改用 `HIcon` | `harmony_symbol_icons_test.js` 112/0；V-4 |
+| P2-1~7 | 体检摘要按所选处方算字数；文案 14~32；年度标题；阅读日均+`trailingStreak`；跨午夜深夜重叠；ZIP 限制；Legado 坏条目跳过并显示 | V-4/V-7/V-8/V-17/V-18；对应定向测试通过 |
+
+**仍需真机确认**：P1-2、P1-3、P1-4、P1-5、P2-6 的界面/原生网络/文件行为；Android Legado 真恢复、StarDict 真实 ZIP、文件选择器保存路径。其余修复以单测/编译为准。
 
 **测试数据保护**：Legado ZIP / JSON 恢复会覆盖/合并书源、书架、替换规则、书签、阅读记录、RSS、设置。先在测试前用应用自身「JSON 备份」另存一份，或只在可丢失的测试 profile 上做；不要拿用户主书架直接试恢复。WebDAV 密码/AI key 不写进任何证据文件。
 
@@ -128,31 +130,33 @@
 
 ## 4. 测试基线与构建验证
 
-- 新增/相关定向测试（本机已运行）：
-  - `node test/legado_zip_compat_test.js`（37/0）
+- 新增/相关定向测试（修复后本机已运行）：
+  - `node test/legado_zip_compat_test.js`（40/0）
   - `node test/source_quality_test.js`（17/0）
   - `node test/stardict_parser_test.js`（19/0）
   - `node test/ai_stream_delta_test.js`（8/0）
+  - `node test/ai_provider_test.js`（246/0）
   - `node test/theme_pack_io_test.js`（29/0）
   - `node test/read_report_test.js`（40/0）
-  - `node test/reading_checkup_test.js`（49/0）
-  - `node test/reading_habit_test.js`（19/0）
-  - 回归：`paginator_test.js` 27/0、`read_record_viewmodel_test.js` 43/0
-- 构建：`bash /vol2/1000/DevEco/scripts/build.sh` → `BUILD SUCCESSFUL`、`ERROR 数: 0`（2026-12-24 05:59–06:00 本机实测；产物见 §1）。
-- **全量 fail-closed 基线**（2026-12-24 06:19 实测，200 个 `test/*_test.js`）：
-  - 脚本原始输出 `文件数: 200 断言: 10395 通过 / 8 失败`。
-  - 8 个非通过项中：`harmony_symbol_icons_test.js` 是真实回归（111/1，P1-6）；其余 7 个是脚本不认识 `通过 N，失败 0` 格式（UNPARSED），逐个直接重跑全部通过（37+40+49+19+17+19+29 = 210 通过 / 0 失败）。
-  - **有效基线：200 个文件 / 10716 通过 / 1 个文件失败（仅 harmony_symbol_icons_test.js）**；明细见 `docs/AUDIT-NEW-FEATURES-2026-12-24.md` §3。
+  - `node test/reading_checkup_test.js`（57/0）
+  - `node test/reading_habit_test.js`（21/0）
+  - `node test/harmony_symbol_icons_test.js`（112/0，P1-6 修复）
+  - 回归：`paginator_test.js` 27/0、`read_record_viewmodel_test.js` 43/0、`backup_v2_test.js` 83/0、`backup_viewmodel_test.js` 111/0
+- 构建：`bash /vol2/1000/DevEco/scripts/build.sh` → `BUILD SUCCESSFUL`、`ERROR 数: 0`（2026-12-24 06:59–07:00 本机实测；产物见 §1）。
+- **全量 fail-closed 基线**（2026-12-24 07:14 实测，200 个 `test/*_test.js`，修复后）：
+  - 原始脚本输出 `文件数: 200 断言: 10507 通过 / 7 失败`；7 个失败全部是 `UNPARSED`（新测试输出 `通过 N，失败 0`，脚本 `parseCounts()` 未识别），没有真实失败。
+  - 7 个 UNPARSED 逐个直接重跑全部通过：40+40+57+21+17+19+29 = **223 通过 / 0 失败**。
+  - **有效基线：200 个文件 / 10730 通过 / 0 文件失败**；`harmony_symbol_icons_test.js` 已从 111/1 修复为 **112/0**。明细见 `docs/AUDIT-NEW-FEATURES-2026-12-24.md` §3。
 
 ---
 
 ## 5. 还剩什么
 
 1. **真机验收**：本批 0 项上机；按 VERIFY 文档 V-1…V-20 执行，记录证据。
-2. **待决定修复**：审查 P1-1/2/3（确定性，改动小）、P1-4（重试策略）、P1-5（真机确认 `requestInStream` 时序）、P1-6（字形图标回归，改 HIcon）；P2 见审计文档。本轮审查按要求未改源码。
-3. **未做兼容验证**：Android Legado 真恢复、StarDict `.dict.dz`（不支持是当前设计）、大 ZIP、主题包/划线在真机文件选择器的保存路径。
+2. **修复状态**：审查 P1 6 项、P2 7 项已全部修复并提交 `93a1e74`；其中 P1-2/3/4/5、P2-6 及相关 UI/原生网络/文件路径仍需真机复验，详见 §3 与审计报告修复表。
+3. **未做兼容验证**：Android Legado 真恢复、StarDict `.dict.dz`（不支持是当前设计）、真实大/恶意 ZIP 限制、主题包/划线在真机文件选择器的保存路径。
 4. **未升版本/未写功能 README**：本批保持 `1.1.2`，没有改 `README.md` 版本说明或 FnDepot；需要发布时再按项目约定更新 `AppScope/app.json5`（versionName/versionCode）、`oh-package.json5` 版本与 README 更新段。
-5. **未推送 GitHub**：`origin/master` 仍是 `a1d28a9`，本地领先 8 个功能提交。只有明确要求才推。
+5. **GitHub**：修复提交、交接文档与本批新功能的完整历史已随本次 `master` 推送；最终远端 SHA 以 `git ls-remote origin refs/heads/master` 为准。
 
 ---
 
