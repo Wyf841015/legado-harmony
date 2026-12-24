@@ -211,6 +211,24 @@ struct BackupPage {
   }
 
   /**
+   * 鸿蒙 fs.writeSync 对大 ArrayBuffer / 带 byteOffset 的 Uint8Array 视图会报
+   * "Invalid argument. Write failed. Invalid arraybuffer or options"（见
+   * OpdsDownloadManager 同款处理）。按 1MB 分块、每块独立 ArrayBuffer 写出。
+   */
+  private writeBytesChunked(fd: number, bytes: Uint8Array): void {
+    const CHUNK: number = 1024 * 1024;
+    let written: number = 0;
+    while (written < bytes.length) {
+      const end: number = Math.min(written + CHUNK, bytes.length);
+      const chunk: Uint8Array = bytes.subarray(written, end);
+      const buf: ArrayBuffer = chunk.buffer.slice(chunk.byteOffset,
+        chunk.byteOffset + chunk.byteLength) as ArrayBuffer;
+      fs.writeSync(fd, buf);
+      written = end;
+    }
+  }
+
+  /**
    * 导出备份到用户选的位置。
    *
    * 「立即备份」走的是 `createBackup` → `filePort.saveText`，默认装配是
@@ -223,10 +241,12 @@ struct BackupPage {
     }
     this.vm.busy = true;
     this.vm.errorText = '';
+    this.beginProgress('正在生成备份文件…');
     this.vm.buildBackupText(Date.now(), (step: string): void => {
       this.progressText = step;
     }).then((built: BackupTextResult): void => {
       if (!built.ok) {
+        this.endProgress();
         this.vm.busy = false;
         this.vm.errorText = built.error;
         ToastHelper.short(built.error);
@@ -236,23 +256,33 @@ struct BackupPage {
       opts.newFileNames = [built.name];
       const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(getContext(this));
       pickerInst.save(opts).then((uris: string[]): void => {
-        this.vm.busy = false;
         if (uris.length === 0) {
+          this.endProgress();
+          this.vm.busy = false;
           return;                     // 用户取消，不是错误
         }
-        const file: fs.File = fs.openSync(uris[0],
-          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
         try {
-          fs.writeSync(file.fd, built.text);
+          const file: fs.File = fs.openSync(uris[0],
+            fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+          try {
+            fs.writeSync(file.fd, built.text);
+          } finally {
+            fs.closeSync(file);
+          }
+          ToastHelper.long(`备份已导出（${Math.ceil(built.text.length / 1024)} KB）`);
+        } catch (raw) {
+          ToastHelper.short(`写入备份失败：${raw}`);
         } finally {
-          fs.closeSync(file);
+          this.endProgress();
+          this.vm.busy = false;
         }
-        ToastHelper.long(`备份已导出（${Math.ceil(built.text.length / 1024)} KB）`);
       }).catch((raw: ESObject): void => {
+        this.endProgress();
         this.vm.busy = false;
         ToastHelper.short(`导出失败：${raw}`);
       });
     }).catch((raw: ESObject): void => {
+      this.endProgress();
       this.vm.busy = false;
       ToastHelper.short(`备份失败：${raw}`);
     });
@@ -290,12 +320,10 @@ struct BackupPage {
         }
         try {
           const bytes: Uint8Array = buildLegadoZipBytes(built.files);
-          const buffer: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset,
-            bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
           const file: fs.File = fs.openSync(uris[0],
             fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
           try {
-            fs.writeSync(file.fd, buffer);
+            this.writeBytesChunked(file.fd, bytes);
           } finally {
             fs.closeSync(file);
           }
@@ -365,14 +393,27 @@ struct BackupPage {
         throw new Error('无法创建解压目录');
       }
       await zlib.decompressFile(zipPath, destDir, { keepTopLevelFolder: false });
-      const relFiles: string[] = fs.listFileSync(destDir, { recursion: true });
+      // fs.listFileSync(recursion=true) 在鸿蒙上返回带前导 '/' 的相对路径（如
+      // "/bookshelf.json"），先规范化为真正相对路径，再判路径穿越与读文件。
+      const rawRelFiles: string[] = fs.listFileSync(destDir, { recursion: true });
+      const relFiles: string[] = [];
+      for (let i = 0; i < rawRelFiles.length; i++) {
+        let rel: string = rawRelFiles[i].replace(/\\/g, '/');
+        while (rel.startsWith('/')) {
+          rel = rel.substring(1);
+        }
+        if (rel.length === 0 || rel === '.' || rel === '..') {
+          continue;
+        }
+        relFiles.push(rel);
+      }
       if (relFiles.length > LEGADO_ZIP_MAX_FILES) {
         throw new Error('备份包文件过多（上限 200 个）');
       }
       let unpackedBytes: number = 0;
       for (let i = 0; i < relFiles.length; i++) {
         const relCheck: string = relFiles[i];
-        if (relCheck.indexOf('..') >= 0 || relCheck.startsWith('/')) {
+        if (relCheck.split('/').indexOf('..') >= 0) {
           throw new Error('备份包包含非法路径');
         }
         const fullCheck: string = FileUtils.getPath(destDir, [relCheck]);

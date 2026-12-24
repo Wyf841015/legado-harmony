@@ -138,8 +138,11 @@ struct MarkingListPage {
 
 
   @Builder
-  filterTab(label: string, value: number) {
-    Text(label)
+  filterTab(labelPrefix: string, value: number) {
+    // 计数放在 Builder 内部直接依赖 this.rows：
+    // 若把拼接好的字符串按值传进来，rows 异步刷新后 chip 计数不会重算。
+    Text(labelPrefix + ' ' + (value === 0 ? this.rows.length
+      : this.rows.filter((r: MarkingRow) => value === 1 ? !r.hasNote : r.hasNote).length))
       .fontSize(HMOS_FONT_BODY_M)
       .fontColor(this.filter === value ? this.colors.primary : this.colors.onSurfaceVariant)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -166,11 +169,15 @@ struct MarkingListPage {
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
           .padding({ left: 8, right: 8, top: 10, bottom: 10 })
+          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('导出 Markdown')
           .onClick((): void => { this.exportMarkdownFile(); })
         Text('JSON')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
           .padding({ left: 8, right: 8, top: 10, bottom: 10 })
+          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('导出 JSON')
           .onClick((): void => { this.exportJsonFile(); })
         Text(this.rows.length + ' 条')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -182,9 +189,9 @@ struct MarkingListPage {
 
       // 筛选：全部 / 划线 / 笔记
       Row() {
-        this.filterTab('全部 ' + this.rows.length, 0)
-        this.filterTab('划线 ' + this.rows.filter((r: MarkingRow) => !r.hasNote).length, 1)
-        this.filterTab('笔记 ' + this.rows.filter((r: MarkingRow) => r.hasNote).length, 2)
+        this.filterTab('全部', 0)
+        this.filterTab('划线', 1)
+        this.filterTab('笔记', 2)
       }
       .width('100%')
       .padding({ left: 16, right: 16, bottom: 8 })

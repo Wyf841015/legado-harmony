@@ -19,7 +19,7 @@ import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
-  HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+  HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_MARGIN_SIDE, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { ReadRecordViewModel } from '../viewmodel/ReadRecordViewModel';
 import { DailyReadTotal } from '../data/repository/ReadRecordRepository';
 import { ReadRecord } from '../core/ReadRecord';
@@ -357,19 +357,25 @@ struct ReadRecordOverviewPage {
         Text('月报')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.reportMode === REPORT_MODE_MONTH ? this.colors.primary : this.colors.onSurfaceVariant)
+          .height(HMOS_TOUCH_TARGET_MIN - 8)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .backgroundColor(this.reportMode === REPORT_MODE_MONTH
             ? this.colors.surfaceContainerHigh : Color.Transparent)
           .borderRadius(HMOS_RADIUS_TAG)
+          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('切换为月报')
           .onClick((): void => { this.setReportMode(REPORT_MODE_MONTH); })
         Text('年报')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.reportMode === REPORT_MODE_YEAR ? this.colors.primary : this.colors.onSurfaceVariant)
+          .height(HMOS_TOUCH_TARGET_MIN - 8)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .backgroundColor(this.reportMode === REPORT_MODE_YEAR
             ? this.colors.surfaceContainerHigh : Color.Transparent)
           .borderRadius(HMOS_RADIUS_TAG)
           .margin({ left: 4 })
+          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('切换为年报')
           .onClick((): void => { this.setReportMode(REPORT_MODE_YEAR); })
       }
       .width('100%')
@@ -379,8 +385,9 @@ struct ReadRecordOverviewPage {
         Row() {
           HIcon({ name: 'chevron_left', iconSize: 18, color: this.colors.primary })
         }
-        .width(32).height(32)
+        .width(HMOS_TOUCH_TARGET_MIN - 8).height(HMOS_TOUCH_TARGET_MIN - 8)
         .justifyContent(FlexAlign.Center)
+        .accessibilityDescription('上一时间段')
         .onClick((): void => {
           if (this.reportMode === REPORT_MODE_YEAR) {
             this.shiftYear(-1);
@@ -397,8 +404,9 @@ struct ReadRecordOverviewPage {
         Row() {
           HIcon({ name: 'chevron_right', iconSize: 18, color: this.colors.primary })
         }
-        .width(32).height(32)
+        .width(HMOS_TOUCH_TARGET_MIN - 8).height(HMOS_TOUCH_TARGET_MIN - 8)
         .justifyContent(FlexAlign.Center)
+        .accessibilityDescription('下一时间段')
         .onClick((): void => {
           if (this.reportMode === REPORT_MODE_YEAR) {
             this.shiftYear(1);

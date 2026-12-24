@@ -12,8 +12,7 @@
  *
  * 保存路径：Book.readConfigObj() → 改字段 → setReadConfigObj() → BookDao.update()。
  *
- * 未实现（诚实标注）：有声增益的实时试听、TTS 引擎参数透传、
- * 「恢复跟随全局」按钮、翻页动画真机预览。
+ * 未实现（诚实标注）：有声增益的实时试听、翻页动画真机预览。
  */
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -29,6 +28,7 @@ import { ReadConfig, READ_CONFIG_UNSET, PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_
 import { BookDao } from '../data/dao/BookDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ToastHelper } from '../ui/ToastHelper';
+import { TtsEngineStore } from '../playback/TtsEngineStore';
 
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -65,6 +65,12 @@ struct BookReadConfigPage {
 
   /** 正在编辑的配置（保存时才写回 Book） */
   @State private cfg: ReadConfig = new ReadConfig();
+  /** 文本编辑弹层：1=TTS 引擎，2=图片样式 */
+  @State private editorVisible: boolean = false;
+  @State private editorKind: number = 1;
+  @State private editorText: string = '';
+  /** 可选 TTS 引擎 key（来自 TtsEngineStore） */
+  @State private ttsOptions: string[] = [];
   private book: Book | null = null;
 
   aboutToAppear(): void {
@@ -96,11 +102,50 @@ struct BookReadConfigPage {
       this.book = book;
       this.bookTitle = book.name;
       this.cfg = book.readConfigObj();
+      try {
+        await TtsEngineStore.shared().load();
+        const opts: string[] = [];
+        const enabled = TtsEngineStore.shared().listEnabled();
+        for (let i = 0; i < enabled.length; i++) {
+          if (enabled[i].engineKey.length > 0) {
+            opts.push(enabled[i].engineKey);
+          }
+        }
+        this.ttsOptions = opts;
+      } catch (_e) {
+        // 引擎库不可用时仍允许手动输入 engineKey
+      }
     } catch (raw) {
       this.errorText = `${raw}`;
     } finally {
       this.loading = false;
     }
+  }
+
+  /**
+   * ReadConfig 是普通 class（非 @Observed）：@State 只观察顶层引用变化。
+   * 直接写 this.cfg.playMode / pageAnim 等字段虽然会改内存值，但不会触发 UI 重绘，
+   * 用户看到的就是「点了没反应」。每次改完整体替换一次实例即可立即刷新。
+   */
+  private commitCfg(): void {
+    this.cfg = this.cfg.clone();
+  }
+
+  private openTextEditor(kind: number): void {
+    this.editorKind = kind;
+    this.editorText = kind === 1 ? this.cfg.ttsEngine : this.cfg.imageStyle;
+    this.editorVisible = true;
+  }
+
+  private applyTextEditor(): void {
+    const value: string = this.editorText.trim();
+    if (this.editorKind === 1) {
+      this.cfg.ttsEngine = value;
+    } else {
+      this.cfg.imageStyle = value;
+    }
+    this.commitCfg();
+    this.editorVisible = false;
   }
 
   private async save(): Promise<void> {
@@ -185,9 +230,14 @@ struct BookReadConfigPage {
       .margin({ top: 12, bottom: 6 })
   }
 
-  /** 开关行 */
+  /**
+   * 开关行。
+   * ⚠ @Builder 参数按值传递，不能把 this.cfg.xxx 当 value 传进来：
+   *   那样改完 cfg 后 Builder 不会重绘（用户看到「点了没反应」）。
+   *   这里只传 which，直接在 Builder 内读 this.cfg。
+   */
   @Builder
-  switchRow(label: string, hint: string, value: boolean, which: number) {
+  switchRow(label: string, hint: string, which: number) {
     Row() {
       Column() {
         Text(label)
@@ -201,7 +251,10 @@ struct BookReadConfigPage {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      Toggle({ type: ToggleType.Switch, isOn: value })
+      Toggle({ type: ToggleType.Switch,
+        isOn: which === 1 ? this.cfg.reverseToc
+          : which === 2 ? this.cfg.useReplaceRule
+            : which === 3 ? this.cfg.reSegment : this.cfg.splitLongChapter })
         .onChange((on: boolean): void => {
           if (which === 1) {
             this.cfg.reverseToc = on;
@@ -212,6 +265,7 @@ struct BookReadConfigPage {
           } else {
             this.cfg.splitLongChapter = on;
           }
+          this.commitCfg();
         })
     }
     .width('100%')
@@ -220,9 +274,9 @@ struct BookReadConfigPage {
     .alignItems(VerticalAlign.Center)
   }
 
-  /** 单选胶囊行（当前值高亮） */
+  /** 单选胶囊行（当前值高亮；同样只传 which，Builder 内直接读 this.cfg） */
   @Builder
-  chipRow(label: string, labels: string[], values: number[], current: number, which: number) {
+  chipRow(label: string, which: number) {
     Column() {
       Text(label)
         .fontSize(HMOS_FONT_BODY_S)
@@ -230,26 +284,32 @@ struct BookReadConfigPage {
         .width('100%')
         .margin({ bottom: 6 })
       Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(labels, (text: string, i: number) => {
-          Text(text)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(current === values[i] ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-            .height(28)
-            .padding({ left: 10, right: 10 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(current === values[i] ? this.colors.primary
-              : this.colors.surfaceContainerHigh)
-            .margin({ right: 6, bottom: 6 })
-            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .onClick((): void => {
-              if (which === 1) {
-                this.cfg.playMode = values[i];
-              } else if (which === 2) {
-                this.cfg.pageAnim = values[i];
-              }
-            })
-            .hoverEffect(HoverEffect.Highlight)
-        }, (text: string) => `${label}-${text}`)
+        ForEach(which === 1 ? PLAY_MODE_LABELS : PAGE_ANIM_LABELS,
+          (text: string, i: number) => {
+            Text(text)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
+                === (which === 1 ? PLAY_MODES[i] : PAGE_ANIMS[i])
+                ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+              .height(38)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
+                === (which === 1 ? PLAY_MODES[i] : PAGE_ANIMS[i])
+                ? this.colors.primary : this.colors.surfaceContainerHigh)
+              .margin({ right: 6, bottom: 6 })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .accessibilityDescription(`${label}：${text}`)
+              .onClick((): void => {
+                if (which === 1) {
+                  this.cfg.playMode = PLAY_MODES[i];
+                } else if (which === 2) {
+                  this.cfg.pageAnim = PAGE_ANIMS[i];
+                }
+                this.commitCfg();
+              })
+              .hoverEffect(HoverEffect.Highlight)
+          }, (text: string) => `${label}-${text}`)
       }
       .width('100%')
     }
@@ -260,6 +320,57 @@ struct BookReadConfigPage {
 
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
+
+  /** TTS 引擎 / 图片样式编辑弹层 */
+  @Builder
+  editorSheet() {
+    Column({ space: 12 }) {
+      Text(this.editorKind === 1 ? '本书 TTS 引擎' : '本书图片样式')
+        .fontSize(HMOS_FONT_TITLE_S)
+        .fontColor(this.colors.onSurface)
+        .width('100%')
+      TextInput({ text: this.editorText,
+        placeholder: this.editorKind === 1 ? '留空表示跟随全局，可填引擎 key' : '留空表示默认，可填 CSS 样式' })
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .onChange((v: string): void => { this.editorText = v; })
+      if (this.editorKind === 1 && this.ttsOptions.length > 0) {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.ttsOptions, (key: string) => {
+            Text(key)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.editorText === key ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(this.editorText === key ? this.colors.primary
+                : this.colors.surfaceContainerHigh)
+              .onClick((): void => { this.editorText = key; })
+          }, (key: string) => key)
+        }
+        .width('100%')
+      }
+      Row({ space: 8 }) {
+        Button(this.editorKind === 1 ? '跟随全局' : '恢复默认')
+          .layoutWeight(1)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .fontColor(this.colors.onSurfaceVariant)
+          .onClick((): void => {
+            this.editorText = '';
+            this.applyTextEditor();
+          })
+        Button('确定')
+          .layoutWeight(1)
+          .backgroundColor(this.colors.primary)
+          .fontColor(this.colors.onPrimary)
+          .onClick((): void => { this.applyTextEditor(); })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .alignItems(HorizontalAlign.Start)
+  }
 
   build() {
     Navigation() {
@@ -289,11 +400,11 @@ struct BookReadConfigPage {
             Column() {
               this.sectionTitle('翻页与排版')
               Column() {
-                this.chipRow('翻页动画', PAGE_ANIM_LABELS, PAGE_ANIMS, this.cfg.pageAnim, 2)
-                this.switchRow('拆分长章节', '超长章节按段落切开，避免单页过长', this.cfg.splitLongChapter, 4)
-                this.switchRow('重新分段', '按当前排版重新切分段落', this.cfg.reSegment, 3)
-                this.switchRow('使用替换规则', '阅读时应用「替换净化」规则', this.cfg.useReplaceRule, 2)
-                this.switchRow('反向目录', '目录从后往前排（部分日轻习惯）', this.cfg.reverseToc, 1)
+                this.chipRow('翻页动画', 2)
+                this.switchRow('拆分长章节', '超长章节按段落切开，避免单页过长', 4)
+                this.switchRow('重新分段', '按当前排版重新切分段落', 3)
+                this.switchRow('使用替换规则', '阅读时应用「替换净化」规则', 2)
+                this.switchRow('反向目录', '目录从后往前排（部分日轻习惯）', 1)
               }
               .width('100%')
               .padding(HMOS_GAP_CARD)
@@ -302,7 +413,7 @@ struct BookReadConfigPage {
 
               this.sectionTitle('听书与自动播放')
               Column() {
-                this.chipRow('自动播放模式', PLAY_MODE_LABELS, PLAY_MODES, this.cfg.playMode, 1)
+                this.chipRow('自动播放模式', 1)
                 Row() {
                   Text('有声增益')
                     .fontSize(HMOS_FONT_BODY_S)
@@ -321,6 +432,7 @@ struct BookReadConfigPage {
                     .margin({ left: 8 })
                     .onChange((v: number): void => {
                       this.cfg.audioGain = Math.round(v);
+                      this.commitCfg();
                     })
                 }
                 .width('100%')
@@ -344,10 +456,14 @@ struct BookReadConfigPage {
                     .fontColor(this.colors.onSurfaceVariant)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
                 }
                 .width('100%')
                 .height(HMOS_TOUCH_TARGET_MIN)
                 .alignItems(VerticalAlign.Center)
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                .accessibilityDescription('设置本书 TTS 引擎')
+                .onClick((): void => { this.openTextEditor(1); })
 
                 Row() {
                   Text('图片样式')
@@ -359,10 +475,14 @@ struct BookReadConfigPage {
                     .fontColor(this.colors.onSurfaceVariant)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  HIcon({ name: 'chevron_right', iconSize: 16, color: this.colors.onSurfaceVariant })
                 }
                 .width('100%')
                 .height(HMOS_TOUCH_TARGET_MIN)
                 .alignItems(VerticalAlign.Center)
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                .accessibilityDescription('设置本书图片样式')
+                .onClick((): void => { this.openTextEditor(2); })
               }
               .width('100%')
               .padding(HMOS_GAP_CARD)
@@ -388,6 +508,12 @@ struct BookReadConfigPage {
       .height('100%')
       .backgroundColor(this.colors.background)
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
+      .bindSheet($$this.editorVisible, this.editorSheet(), {
+        height: 320,
+        dragBar: true,
+        showClose: true,
+        backgroundColor: this.colors.surfaceContainerLow
+      })
     }
     .hideTitleBar(false)
     .title(this.navTitle, {

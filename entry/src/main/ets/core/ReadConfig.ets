@@ -105,6 +105,23 @@ export class ReadConfig {
   toJson(): string {
     return JSON.stringify(this);
   }
+
+  /** 显式拷贝：ArkTS 禁用 Object.assign，UI 刷新靠整体替换 @State 引用 */
+  clone(): ReadConfig {
+    const next: ReadConfig = new ReadConfig();
+    next.openCredits = this.openCredits;
+    next.closeCredits = this.closeCredits;
+    next.playMode = this.playMode;
+    next.audioGain = this.audioGain;
+    next.reverseToc = this.reverseToc;
+    next.useReplaceRule = this.useReplaceRule;
+    next.reSegment = this.reSegment;
+    next.pageAnim = this.pageAnim;
+    next.imageStyle = this.imageStyle;
+    next.ttsEngine = this.ttsEngine;
+    next.splitLongChapter = this.splitLongChapter;
+    return next;
+  }
 }
 
 /** 播放模式（对应 legado constant/PlayMode） */

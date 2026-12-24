@@ -99,14 +99,25 @@ export class LocalDictionaryStore {
         return result;
       }
       await zlib.decompressFile(zipPath, tmpDir, { keepTopLevelFolder: false });
-      const allRel: string[] = fs.listFileSync(tmpDir, { recursion: true });
+      // fs.listFileSync(recursion=true) 返回带前导 '/' 的相对路径，规范化后再校验
+      const rawRel: string[] = fs.listFileSync(tmpDir, { recursion: true });
+      const allRel: string[] = [];
+      for (let i = 0; i < rawRel.length; i++) {
+        let rel: string = rawRel[i].replace(/\\/g, '/');
+        while (rel.startsWith('/')) {
+          rel = rel.substring(1);
+        }
+        if (rel.length > 0 && rel !== '.' && rel !== '..') {
+          allRel.push(rel);
+        }
+      }
       if (allRel.length > LOCAL_DICT_MAX_FILES) {
         throw new Error('词典 ZIP 文件过多（上限 500 个）');
       }
       let unpackedBytes: number = 0;
       for (let i = 0; i < allRel.length; i++) {
         const relCheck: string = allRel[i];
-        if (relCheck.indexOf('..') >= 0 || relCheck.startsWith('/')) {
+        if (relCheck.split('/').indexOf('..') >= 0) {
           throw new Error('词典 ZIP 包含非法路径');
         }
         const fullCheck: string = FileUtils.getPath(tmpDir, [relCheck]);

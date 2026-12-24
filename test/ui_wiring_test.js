@@ -103,7 +103,9 @@ function main() {
     contains(boot.slice(0, 2600), 'await this.vm.loadHighlightRules();',
       'boot 里进书后载入');
     const show = reader.slice(reader.indexOf('onPageShow(): void {'));
-    contains(show.slice(0, 900), 'this.vm.loadHighlightRules()', 'onPageShow 刷新（规则页返回后生效）');
+    const showEnd = show.indexOf('onPageHide(');
+    const showBody = show.slice(0, showEnd > 0 ? showEnd : 2000);
+    contains(showBody, 'this.vm.loadHighlightRules()', 'onPageShow 刷新（规则页返回后生效）');
     // 降级：失败不能影响阅读
     const loadBody = readVm.slice(readVm.indexOf('async loadHighlightRules(): Promise<void> {'));
     contains(loadBody.slice(0, 700), 'this.highlightRules = [];', '失败降级为空规则');

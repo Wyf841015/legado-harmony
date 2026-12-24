@@ -478,6 +478,8 @@ struct DictRulePage {
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.primary)
         .padding({ left: 8, right: 4, top: 8, bottom: 8 })
+        .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .accessibilityDescription('导入本地 StarDict 词典 ZIP')
         .onClick((): void => {
           this.importLocalDictZip();
         })

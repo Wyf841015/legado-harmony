@@ -53,6 +53,7 @@ import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { ImmersiveMaterialConfig, MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
 import { setShelfTocPrefetcher } from '../service/ShelfTocPrefetchRegistry';
 import { DefaultShelfTocPrefetcher } from '../service/ShelfTocPrefetcher';
+import { showLaunchNotices } from '../utils/LaunchNotice';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -382,6 +383,11 @@ export default class EntryAbility extends UIAbility {
       } catch (e) {
         hilog.warn(DOMAIN, TAG, 'getWindowAvoidArea 不可用，跳过系统条高度记录');
       }
+      // 版本升级后首次启动弹出当前版本更新说明（按版本号落盘，仅弹一次）
+      showLaunchNotices(win.getUIContext(), this.context)
+        .catch((e: Error): void => {
+          hilog.warn(DOMAIN, TAG, 'showLaunchNotices failed: %{public}s', e.message);
+        });
       // 保持屏幕常亮由阅读页按需开启（用户可能希望自动熄屏），这里不设
     }).catch((e: BusinessError) => {
       hilog.error(DOMAIN, TAG, 'getMainWindow failed: %{public}s', e.message);

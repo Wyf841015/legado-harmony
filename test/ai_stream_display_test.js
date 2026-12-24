@@ -9,6 +9,7 @@
  *
  * 定时器用可控替身，不靠真实 sleep，断言稳定。
  */
+const fs = require('fs');
 const path = require('path');
 const Module = require('module');
 const U = require('./ai_test_util');
@@ -141,6 +142,15 @@ console.log('\n== 5. 重复 finishStream 幂等 ==');
   vm.finishStream();
   eq(vm.bubbles[0].text, '旧文本', '无 streamFullText 时不乱改气泡');
   eq(vm.isStreaming, false, '仍是停止态');
+}
+
+console.log('\n== 6. ForEach key 在分段显示期间随文本长度变化（真机 UI 刷新）==');
+{
+  const page = fs.readFileSync(path.join(__dirname, '..', 'entry/src/main/ets/pages/AiChatPage.ets'), 'utf8');
+  ok(page.includes('this.vm.isStreaming ? b.text.length : 0'),
+    'ForEach key 在 isStreaming 时纳入 b.text.length，避免同 id 气泡复用旧 Text 节点');
+  ok(page.includes('${b.id}#${this.reasoningExpanded(b.id) ? 1 : 0}#${this.vm.isStreaming ? b.text.length : 0}'),
+    '流式分段期间 key 唯一、流式结束后 key 稳定');
 }
 
 /** 清掉本用例残留的定时器，避免影响后续用例 */

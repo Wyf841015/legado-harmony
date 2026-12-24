@@ -2,9 +2,29 @@
   "app": {
     "bundleName": "com.wyf.legado",
     "vendor": "hermes",
-    "versionCode": 1001102,
-    "versionName": "1.1.2",
-    "icon": "$media:app_icon",
-    "label": "$string:app_name"
+    "versionCode": 1001200,
+    "versionName": "1.2.0",
+    "icon": "$media:app_icon_a_pine_gold",
+    "label": "$string:app_name",
+    "alternateIcons": [
+      { "name": "a_pine_gold", "icon": "$media:app_icon_a_pine_gold" },
+      { "name": "a_ocean_mint", "icon": "$media:app_icon_a_ocean_mint" },
+      { "name": "a_royal_gold", "icon": "$media:app_icon_a_royal_gold" },
+      { "name": "a_ivory_ink", "icon": "$media:app_icon_a_ivory_ink" },
+      { "name": "a_terracotta", "icon": "$media:app_icon_a_terracotta" },
+      { "name": "a_violet_lilac", "icon": "$media:app_icon_a_violet_lilac" },
+      { "name": "b_pine_gold", "icon": "$media:app_icon_b_pine_gold" },
+      { "name": "b_ocean_mint", "icon": "$media:app_icon_b_ocean_mint" },
+      { "name": "b_royal_gold", "icon": "$media:app_icon_b_royal_gold" },
+      { "name": "b_ivory_ink", "icon": "$media:app_icon_b_ivory_ink" },
+      { "name": "b_terracotta", "icon": "$media:app_icon_b_terracotta" },
+      { "name": "b_violet_lilac", "icon": "$media:app_icon_b_violet_lilac" },
+      { "name": "c_pine_gold", "icon": "$media:app_icon_c_pine_gold" },
+      { "name": "c_ocean_mint", "icon": "$media:app_icon_c_ocean_mint" },
+      { "name": "c_royal_gold", "icon": "$media:app_icon_c_royal_gold" },
+      { "name": "c_ivory_ink", "icon": "$media:app_icon_c_ivory_ink" },
+      { "name": "c_terracotta", "icon": "$media:app_icon_c_terracotta" },
+      { "name": "c_violet_lilac", "icon": "$media:app_icon_c_violet_lilac" }
+    ]
   }
 }

@@ -105,6 +105,21 @@ export class SourceQualityStore {
     return rec !== undefined ? rec : null;
   }
 
+  /** 全部统计记录（供设置页展示与重置） */
+  allRecords(): SourceQualityRecord[] {
+    const out: SourceQualityRecord[] = [];
+    this.records.forEach((rec: SourceQualityRecord): void => {
+      out.push(rec);
+    });
+    return out;
+  }
+
+  /** 清空统计并同步落盘；不改动任何书源本身 */
+  clear(): void {
+    this.records.clear();
+    this.save();
+  }
+
   hasHistory(sourceUrl: string): boolean {
     const rec: SourceQualityRecord | null = this.get(sourceUrl);
     return rec !== null && rec.attempts > 0;

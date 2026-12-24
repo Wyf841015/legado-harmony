@@ -116,8 +116,8 @@ async function main() {
     ai_chat: 'openAiChatWithContext',
     source_debug: 'SourceDebugPage',
     read_stats: 'ReadRecordOverviewPage',
-    export_marks: 'exportMarkings',
-    /* 2026-12-17：划线列表页已从 ReaderPage 接通 */
+    export_marks: 'pages/MarkingListPage',
+    /* 2026-12-17：划线列表页已从 ReaderPage 接通，查看/导出共用同一入口 */
     list_marks: 'pages/MarkingListPage',
     /* 2026-12-03 接线：以下 6 项此前标未实现，现已接 */
     full_screen: 'toggleImmersive',

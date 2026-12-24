@@ -533,7 +533,7 @@ struct AiChatPage {
         ListItem() {
           this.bubble(b)
         }
-      }, (b: ChatBubble) => `${b.id}#${this.reasoningExpanded(b.id) ? 1 : 0}`)
+      }, (b: ChatBubble) => `${b.id}#${this.reasoningExpanded(b.id) ? 1 : 0}#${this.vm.isStreaming ? b.text.length : 0}`)
       // 工具调用：写入类工具需用户确认后才执行（对齐上游 confirmationRequiredTools）
       if (this.vm.awaitingToolConfirm && this.vm.pendingTools.length > 0) {
         ListItem() {

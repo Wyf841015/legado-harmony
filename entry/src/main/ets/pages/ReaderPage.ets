@@ -44,6 +44,7 @@ import {
   AppPrefs, PREF_EYE_ON, PREF_EYE_INTENSITY, PREF_EYE_AUTO_NIGHT, PREF_EYE_SCHEDULE,
   PREF_EYE_START, PREF_EYE_END
 } from '../utils/AppPrefs';
+import { SettingsBridge } from '../utils/SettingsBridge';
 import {
   isEyeProtectionActive, filterColorForIntensity, nowMinutesOf, clampIntensity,
   EYE_DEFAULT_INTENSITY, EyeFilterColor
@@ -615,10 +616,12 @@ export struct ReaderPage {
   private volumeKeyPage: boolean = false;
   /** 从阅读体检页返回后，检测设置变更时间戳 */
   private settingsAppliedAt: number = 0;
-  /** 连续阅读休息提醒 */
+  /** 连续阅读休息提醒（开关与时长可在「阅读设置 → 阅读舒适度」调整） */
   private restTimer: number = -1;
   private readSessionSince: number = 0;
   private lastRestReminderAt: number = 0;
+  private restReminderEnabled: boolean = true;
+  private restReminderMinutes: number = 40;
   /** P2 阅读尺 / 字重 / 对齐（AppPrefs 持久化） */
   @State private rulerOn: boolean = false;
   @State private rulerY: number = 100;
@@ -967,6 +970,8 @@ export struct ReaderPage {
     // （播放页 aboutToDisappear），从别的路径回来就永远不显示 ——
     // 用户看到的就是「后台在播，但胶囊不见了」。
     // 从设置页/后台回来时重新开始计算连续阅读，离开期间的时间不能算进休息提醒。
+    // 先重载阅读尺 / 休息提醒偏好，保证在设置页改完后立刻生效。
+    this.loadReaderExtras();
     this.resumeRestReminder();
   }
 
@@ -5118,12 +5123,12 @@ export struct ReaderPage {
       router.pushUrl({ url: 'pages/SourceDebugPage', params: { type: 'book' } })
         .catch((): void => {
         });
-    } else if (id === 'list_marks') {
+    } else if (id === 'list_marks' || id === 'export_marks') {
+      // 查看/导出划线统一走划线列表页：顶栏提供 MD / JSON 两种导出，
+      // 不再在读者菜单里留一条只导出 MD、文件名也未清洗的重复路径。
       AppStorage.setOrCreate<string>('markBookName', this.vm.bookName);
       AppStorage.setOrCreate<string>('markBookAuthor', this.vm.bookAuthor);
       router.pushUrl({ url: 'pages/MarkingListPage' }).catch((): void => {});
-    } else if (id === 'export_marks') {
-      this.exportMarkings();
     } else if (id === 'read_stats') {
       router.pushUrl({ url: 'pages/ReadRecordOverviewPage' })
         .catch((): void => {
@@ -5284,47 +5289,6 @@ export struct ReaderPage {
     }
     this.refreshMarkingSpans();
   }
-
-  /**
-   * 导出全书划线：先确保绑定当前书，再按书名+作者取整本书的标记。
-   * 走 DocumentViewPicker 让用户自己选落点，不硬编码目录。
-   */
-  private exportMarkings(): void {
-    this.initMarking().then((): void => {
-      const vm: MarkingViewModel | null = this.markingVm;
-      if (vm === null || vm.bookName.length === 0) {
-        ToastHelper.short('书还没打开，暂时无法导出');
-        return;
-      }
-      vm.loadBook().then((): void => {
-        if (vm.rows.length === 0) {
-          ToastHelper.short('这本书还没有划线和笔记');
-          return;
-        }
-        const content: string = vm.exportMarkdown();
-        const name: string = `markings_${Date.now()}.md`;
-        const opts = new picker.DocumentSaveOptions();
-        opts.newFileNames = [name];
-        const pickerView = new picker.DocumentViewPicker(getContext(this));
-        pickerView.save(opts).then((uris: string[]): void => {
-          if (uris.length === 0) {
-            return;
-          }
-          const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
-          fs.writeSync(file.fd, content);
-          fs.closeSync(file);
-          ToastHelper.short(`已导出 ${vm.rows.length} 条划线`);
-        }).catch((raw: ESObject): void => {
-          ToastHelper.short(`导出失败：${raw}`);
-        });
-      }).catch((raw: ESObject): void => {
-        ToastHelper.short(`读取划线失败：${raw}`);
-      });
-    }).catch((raw: ESObject): void => {
-      ToastHelper.short(`标记未就绪：${raw}`);
-    });
-  }
-
 
   /** 重新解析当前章的可渲染标记区间（换章/增删后都要调） */
   private refreshMarkingSpans(): void {
@@ -6681,6 +6645,26 @@ export struct ReaderPage {
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
+
+            // 休息提醒：跳全局「阅读设置 → 阅读舒适度」调整开关与间隔
+            Row() {
+              Text('休息提醒')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.vm.textColor())
+              Blank()
+              Text(this.restReminderEnabled ? `每 ${this.restReminderMinutes} 分钟` : '已关闭')
+                .fontSize(HMOS_FONT_BODY_S)
+                .fontColor(this.vm.secondaryColor())
+              HIcon({ name: 'chevron_right', iconSize: 16, color: this.vm.accentColor() })
+            }
+            .width('100%')
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .alignItems(VerticalAlign.Center)
+            .accessibilityDescription('设置连续阅读休息提醒')
+            .onClick((): void => {
+              this.sheetVisible = false;
+              router.pushUrl({ url: 'pages/SettingsOtherPage' }).catch((): void => {});
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 24 })
@@ -6720,6 +6704,13 @@ export struct ReaderPage {
         this.repaginateDebounced();
       }
     }).catch((): void => {});
+    AppPrefs.getNumber(ctx, 'reader.restReminder.enabled.b', 1).then((v: number): void => {
+      this.restReminderEnabled = v !== 0;
+    }).catch((): void => {});
+    AppPrefs.getString(ctx, 'reader.restReminder.minutes', '40').then((v: string): void => {
+      const n: number = Number(v);
+      this.restReminderMinutes = Number.isFinite(n) ? Math.max(10, Math.min(180, Math.round(n))) : 40;
+    }).catch((): void => {});
   }
 
   private defaultRulerY(): number {
@@ -6739,6 +6730,7 @@ export struct ReaderPage {
     }
     AppPrefs.setNumber(getContext(this), 'reader.ruler.b', on ? 1 : 0)
       .catch((): void => {});
+    SettingsBridge.notify('reader.ruler.b', on ? '1' : '0');
     ToastHelper.short(on ? '已开启阅读尺，可拖动色带' : '已关闭阅读尺');
   }
 
@@ -6809,6 +6801,10 @@ export struct ReaderPage {
   private resumeRestReminder(): void {
     this.readSessionSince = Date.now();
     this.lastRestReminderAt = 0;
+    if (!this.restReminderEnabled) {
+      this.pauseRestReminder();
+      return;
+    }
     if (this.restTimer < 0) {
       this.restTimer = setInterval((): void => {
         this.checkRestReminder();
@@ -6826,14 +6822,15 @@ export struct ReaderPage {
   }
 
   private checkRestReminder(): void {
-    if (this.pageDestroyed) {
+    if (this.pageDestroyed || !this.restReminderEnabled) {
       return;
     }
     const now: number = Date.now();
-    const limit: number = 40 * 60 * 1000;
+    const minutes: number = Math.max(10, Math.min(180, this.restReminderMinutes));
+    const limit: number = minutes * 60 * 1000;
     if (now - this.readSessionSince >= limit && now - this.lastRestReminderAt >= limit) {
       this.lastRestReminderAt = now;
-      ToastHelper.long('已连续阅读 40 分钟，建议休息 5 分钟并远眺 20 秒');
+      ToastHelper.long(`已连续阅读 ${minutes} 分钟，建议休息 5 分钟并远眺 20 秒`);
     }
   }
 

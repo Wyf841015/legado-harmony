@@ -302,7 +302,7 @@ export function evaluateCheckup(settings: CheckupSettings, screenWidthVp: number
 
   // 5. 页边距
   if (settings.pagePadding >= 12 && settings.pagePadding <= 48) {
-    report.items.push(new CheckupIssue('page_padding', '左右页边<|place_holder_mm_span_0442|>', `${Math.round(settings.pagePadding)} vp`,
+    report.items.push(new CheckupIssue('page_padding', '左右页边距', `${Math.round(settings.pagePadding)} vp`,
       true, 'ok', '页边留白合适，单手握持不易挡住首字', '', '', 0));
   } else {
     report.items.push(new CheckupIssue('page_padding', '左右页边距', `${Math.round(settings.pagePadding)} vp`,

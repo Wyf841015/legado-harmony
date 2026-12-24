@@ -19,6 +19,8 @@ import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { FileUtils } from '../utils/FileUtils';
 import { flush, logDir } from '../service/AppLogger';
+import { allReleaseNotes, releaseNotesFor } from '../utils/ReleaseNotes';
+import { showTextDialog } from '../utils/LaunchNotice';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
@@ -256,6 +258,51 @@ struct AboutPage {
 
             // ── 基本信息 ──
             this.card('基本信息', this.infoLines())
+
+            // ── 版本说明 ──
+            Column() {
+              Text('版本说明')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.onSurfaceVariant)
+                .width('100%')
+                .margin({ bottom: 8 })
+              Row() {
+                Text('当前版本更新说明')
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                HIcon({ name: 'right', iconSize: 16, color: this.colors.onSurfaceVariant })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .alignItems(VerticalAlign.Center)
+              .accessibilityDescription('查看当前版本更新说明')
+              .onClick((): void => {
+                showTextDialog(this.getUIContext(), `版本更新 ${this.versionName}`,
+                  releaseNotesFor(this.versionName));
+              })
+              .hoverEffect(HoverEffect.Highlight)
+              Row() {
+                Text('全部版本更新说明')
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                HIcon({ name: 'right', iconSize: 16, color: this.colors.onSurfaceVariant })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+              .alignItems(VerticalAlign.Center)
+              .accessibilityDescription('查看全部版本更新说明')
+              .onClick((): void => {
+                showTextDialog(this.getUIContext(), '更新说明（全部版本）', allReleaseNotes(), true);
+              })
+              .hoverEffect(HoverEffect.Highlight)
+            }
+            .width('100%')
+            .padding(HMOS_GAP_CARD)
+            .margin({ top: HMOS_GAP_CARD })
+            .borderRadius(HMOS_RADIUS_CARD)
+            .backgroundColor(this.colors.surfaceContainerLow)
 
             // ── 第三方组件 ──
             this.card('开源与第三方组件', this.thirdParty())

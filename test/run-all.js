@@ -21,7 +21,7 @@
  *   一旦其中真有失败，接手人会把它当成自己引入的回归。
  *
  *   本脚本的判据是 **fail-closed**：
- *     · 四种已知格式都解析；
+ *   四种已知格式都解析；
  *     · 解析不出来的文件 → 记为 UNPARSED，**并使整体退出码非 0**；
  *     · 超时 / 崩溃 / 非 0 退出 → 记为 FAIL。
  *
@@ -63,6 +63,9 @@ function parseCounts(out) {
       map: (m) => ({ passed: Number(m[1]), failed: Number(m[2]) }) },
     // 264 条通过 / 0 条失败
     { re: /(\d+)\s*条通过\s*\/\s*(\d+)\s*条失败/,
+      map: (m) => ({ passed: Number(m[1]), failed: Number(m[2]) }) },
+    // 通过 53，失败 0（新测试统一格式，中文/英文逗号）
+    { re: /通过\s*(\d+)[，,]\s*失败\s*(\d+)/,
       map: (m) => ({ passed: Number(m[1]), failed: Number(m[2]) }) },
     // 通过 32/32（斜杠后是总数）
     { re: /通过\s*(\d+)\s*\/\s*(\d+)(?!\s*条?\s*失败)/,

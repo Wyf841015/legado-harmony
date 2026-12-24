@@ -411,7 +411,7 @@ struct ReadingCheckupPage {
         .width('100%')
         .padding({ top: 8, bottom: 8 })
         .border({ width: { bottom: 1 }, color: this.colors.outlineVariant })
-      }, (item: CheckupIssue) => item.id)
+      }, (item: CheckupIssue) => `${item.id}|${item.passed}|${item.value}|${item.detail}|${item.suggestion}`)
       Text(`通过 ${this.report.passedCount} 项，建议调整 ${this.report.warnCount} 项。体检结果只保存在本机，不联网。`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)

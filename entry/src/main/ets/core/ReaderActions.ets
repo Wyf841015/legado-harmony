@@ -299,7 +299,7 @@ export const READER_ACTIONS: ReaderAction[] = [
     id: 'export_marks', label: '导出划线', icon: 'download', group: ACTION_GROUP_DATA, order: 51,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
     implemented: true, needsChapter: false,
-    desc: '把本书划线与笔记导出为 Markdown',
+    desc: '打开划线列表，可选导出 Markdown / JSON',
   },
   /* 「进度同步」原本是本表唯一一个 implemented:false 的数据项，已删除：
      它和「整库备份 / WebDAV 恢复」能力重叠 —— 备份 JSON 里本就带 durChapterIndex，

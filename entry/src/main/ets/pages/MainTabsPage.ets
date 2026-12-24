@@ -34,6 +34,8 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { glassOn } from '../theme/MaterialBlur';
+import { initAppIcon } from '../utils/AppIconManager';
+import { showLaunchNotices } from '../utils/LaunchNotice';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -133,6 +135,10 @@ export struct MainTabsPage {
 
   aboutToAppear(): void {
     this.loadNavPrefs();
+    // 启动时恢复用户选中的应用图标（写 AppStorage，供图标选择页标记当前项）
+    initAppIcon(getContext(this)).catch((): void => {});
+    // 版本升级后首次启动弹出更新说明的兜底入口（Ability 层已先调用，内部单飞防重）
+    showLaunchNotices(this.getUIContext(), getContext(this)).catch((): void => {});
     // 断点观察器：把窗口宽度发布到 AppStorage，供各页 @StorageProp(BP_WIDTH) 响应式使用。
     // 放在这里而不是 EntryAbility：px2vp() 依赖 UI 上下文。
     BreakpointObserver.install();

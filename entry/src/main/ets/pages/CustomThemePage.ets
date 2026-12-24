@@ -563,6 +563,8 @@ struct CustomThemePage {
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('导入主题包')
           .onClick((): void => {
             this.importThemePackFile();
           })
@@ -570,6 +572,8 @@ struct CustomThemePage {
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.primary)
           .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('导出主题包')
           .onClick((): void => {
             this.exportThemePackFile();
           })

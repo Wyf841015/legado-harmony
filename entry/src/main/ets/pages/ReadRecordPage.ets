@@ -276,6 +276,22 @@ struct ReadRecordPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
+      // 阅读概览（月报 / 年报 / 月历热力图 / 阅读习惯）之前只藏在 ⋮ 菜单里，
+      // 曝光太低；这里给一个常驻可见入口，⋮ 菜单保留刷新与清空。
+      Text('概览')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .padding({ left: 10, right: 10 })
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .accessibilityDescription('阅读概览：月报年报与阅读习惯')
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
       Text(this.vm.isMultiSelect ? '完成' : '多选')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.primary)
@@ -311,11 +327,6 @@ struct ReadRecordPage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
         .bindMenu([
-          { value: '阅读概览', action: () => {
-            router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
-              ToastHelper.short(`打开失败：${e.message}`);
-            });
-          } },
           { value: '刷新', action: () => {
             this.vm.refresh().then((): void => {
               this.afterVm();

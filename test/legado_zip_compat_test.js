@@ -173,5 +173,37 @@ cp.execFileSync('unzip', ['-t', tmpZip]);
 ok(true, 'unzip -t 校验通过');
 fs.unlinkSync(tmpZip);
 
+console.log('== 5. 大文本 UTF-8 / CRC32 / 真机内存回归守卫 ==');
+eq(Zip.zipCrc32(Buffer.from('123456789')), 0xCBF43926, 'CRC32 标准校验值');
+const zipSrc = fs.readFileSync(path.join(ETS, 'backup/LegadoZipCompat.ets'), 'utf8');
+ok(!/out\.push\(/.test(zipSrc), 'utf8Bytes 不再用 number[] 逐字节 push（避免 TaggedArray 扩容崩溃）');
+ok(zipSrc.includes('new util.TextEncoder()'), '优先使用原生 TextEncoder 一次分配');
+ok(zipSrc.includes('new Uint8Array(utf8ByteLength(text))'), '回退路径预分配 Uint8Array');
+ok(zipSrc.includes('CRC32_TABLE'), 'CRC32 使用查表法');
+
+// 2MB 中文 + emoji 文本：覆盖多字节 UTF-8 与大 ZIP 写出
+const bigText = '中文测试📚'.repeat(300000);
+const bigFiles = [new Zip.LegadoZipFile('bookshelf.json', JSON.stringify([{ bookUrl: 'big', name: bigText }]))];
+const bigZip = Zip.buildLegadoZipBytes(bigFiles);
+ok(bigZip.length > 2 * 1024 * 1024, '大文本生成完整 ZIP 字节');
+const bigZipPath = path.join(os.tmpdir(), `legado-zip-big-${process.pid}.zip`);
+fs.writeFileSync(bigZipPath, Buffer.from(bigZip));
+cp.execFileSync('unzip', ['-t', bigZipPath]);
+const bigRead = cp.execFileSync('unzip', ['-p', bigZipPath, 'bookshelf.json'], {
+  encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+});
+eq(JSON.parse(bigRead)[0].name, bigText, '大中文/emoji 文本往返无损');
+fs.unlinkSync(bigZipPath);
+
+const pageSrc = fs.readFileSync(path.join(ETS, 'pages/BackupPage.ets'), 'utf8');
+ok(pageSrc.includes('writeBytesChunked'), 'ZIP 写出走 1MB 分块，规避大 ArrayBuffer 限制');
+ok(pageSrc.includes('1024 * 1024'), '分块大小为 1MB');
+const exportFn = pageSrc.slice(pageSrc.indexOf('private exportBackupToFile'), pageSrc.indexOf('private exportLegadoZipToFile'));
+eq((exportFn.match(/this\.endProgress\(\)/g) || []).length, 5, 'JSON 导出所有分支均清理进度');
+ok(pageSrc.includes("while (rel.startsWith('/'))"), 'ZIP 导入规范化 listFileSync 前导斜杠');
+ok(!pageSrc.includes("relCheck.startsWith('/')"), 'ZIP 导入不再把前导斜杠误判为路径穿越');
+const dictSrc = fs.readFileSync(path.join(ETS, 'translate/LocalDictionaryStore.ets'), 'utf8');
+ok(dictSrc.includes("while (rel.startsWith('/'))"), '词典 ZIP 导入同步规范化前导斜杠');
+
 console.log(`\n通过 ${pass}，失败 ${fail}`);
 process.exit(fail > 0 ? 1 : 0);

@@ -14,6 +14,9 @@ ok('新页面存在', page.includes('struct MarkingListPage'));
 ok('路由注册', routes.includes('pages/MarkingListPage'));
 ok('全书标记 loadBook', page.includes('vm.loadBook()'));
 ok('筛选 全部/划线/笔记', page.includes("filterTab('全部") && page.includes("filterTab('划线") && page.includes("filterTab('笔记"));
+ok('筛选计数在 Builder 内依赖 this.rows 而非按值传参',
+  page.includes('filterTab(labelPrefix: string, value: number)') &&
+  page.includes("Text(labelPrefix + ' ' + (value === 0 ? this.rows.length"));
 ok('点条目跳转', page.includes('MARK_JUMP_CHAPTER') && page.includes('router.back()'));
 ok('更多菜单加查看划线', actions.includes("id: 'list_marks'") && actions.includes("label: '查看划线'"));
 ok('ReaderPage 打开列表', reader.includes("url: 'pages/MarkingListPage'"));

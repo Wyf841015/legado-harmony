@@ -23,6 +23,7 @@ import { RssSource } from '../core/RssSource';
 import { bookSourceToObject, bookSourceFromObject } from './BookSourceIO';
 import { rssSourceToObject, rssSourceFromObject } from './RssSourceIO';
 import { JsonUtils } from '../utils/JsonUtils';
+import { util } from '@kit.ArkTS';
 
 export const LEGADO_ZIP_BOOKSHELF: string = 'bookshelf.json';
 export const LEGADO_ZIP_BOOK_SOURCE: string = 'bookSource.json';
@@ -230,8 +231,8 @@ export function parseLegadoZipFiles(files: LegadoZipFile[]): BackupParseResult {
 // 自己写标准 ZIP（method=0，UTF-8 文件名），保证文件固定在 ZIP 根目录。
 // 备份文件都是 JSON 文本，store 不压缩对体积影响很小，导入侧仍可读任意 deflate ZIP。
 
-function utf8Bytes(text: string): Uint8Array {
-  const out: number[] = [];
+function utf8ByteLength(text: string): number {
+  let n: number = 0;
   for (let i = 0; i < text.length; i++) {
     let code: number = text.charCodeAt(i);
     if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
@@ -242,22 +243,70 @@ function utf8Bytes(text: string): Uint8Array {
       }
     }
     if (code < 0x80) {
-      out.push(code);
+      n += 1;
     } else if (code < 0x800) {
-      out.push(0xC0 | (code >> 6));
-      out.push(0x80 | (code & 0x3F));
+      n += 2;
     } else if (code < 0x10000) {
-      out.push(0xE0 | (code >> 12));
-      out.push(0x80 | ((code >> 6) & 0x3F));
-      out.push(0x80 | (code & 0x3F));
+      n += 3;
     } else {
-      out.push(0xF0 | (code >> 18));
-      out.push(0x80 | ((code >> 12) & 0x3F));
-      out.push(0x80 | ((code >> 6) & 0x3F));
-      out.push(0x80 | (code & 0x3F));
+      n += 4;
     }
   }
-  return new Uint8Array(out);
+  return n;
+}
+
+/**
+ * 字符串 → UTF-8 字节。
+ *
+ * 大备份 JSON 可达数十 MB：不能用 `number[]` 逐字节 push —— ArkTS 的 TaggedArray
+ * 在千万级元素扩容时会触发内存/容量异常并直接杀进程（真机 V-16 已复现）。
+ * 优先用原生 TextEncoder 一次分配；不可用时回退「两遍法预分配 Uint8Array」，
+ * 两条路径都没有动态数组扩容。
+ */
+function utf8Bytes(text: string): Uint8Array {
+  try {
+    const encoder: util.TextEncoder = new util.TextEncoder();
+    return encoder.encodeInto(text);
+  } catch (e) {
+    const out: Uint8Array = new Uint8Array(utf8ByteLength(text));
+    let pos: number = 0;
+    for (let i = 0; i < text.length; i++) {
+      let code: number = text.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+        const low: number = text.charCodeAt(i + 1);
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+          code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+          i++;
+        }
+      }
+      if (code < 0x80) {
+        out[pos] = code;
+        pos += 1;
+      } else if (code < 0x800) {
+        out[pos] = 0xC0 | (code >> 6);
+        pos += 1;
+        out[pos] = 0x80 | (code & 0x3F);
+        pos += 1;
+      } else if (code < 0x10000) {
+        out[pos] = 0xE0 | (code >> 12);
+        pos += 1;
+        out[pos] = 0x80 | ((code >> 6) & 0x3F);
+        pos += 1;
+        out[pos] = 0x80 | (code & 0x3F);
+        pos += 1;
+      } else {
+        out[pos] = 0xF0 | (code >> 18);
+        pos += 1;
+        out[pos] = 0x80 | ((code >> 12) & 0x3F);
+        pos += 1;
+        out[pos] = 0x80 | ((code >> 6) & 0x3F);
+        pos += 1;
+        out[pos] = 0x80 | (code & 0x3F);
+        pos += 1;
+      }
+    }
+    return out;
+  }
 }
 
 function writeU16(out: Uint8Array, off: number, value: number): void {
@@ -272,14 +321,25 @@ function writeU32(out: Uint8Array, off: number, value: number): void {
   out[off + 3] = (value >>> 24) & 0xFF;
 }
 
-/** 标准 ZIP CRC32（IEEE 802.3） */
+function createCrc32Table(): Uint32Array {
+  const table: Uint32Array = new Uint32Array(256);
+  for (let n: number = 0; n < 256; n++) {
+    let c: number = n;
+    for (let k: number = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? ((c >>> 1) ^ 0xEDB88320) : (c >>> 1);
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+}
+
+const CRC32_TABLE: Uint32Array = createCrc32Table();
+
+/** 标准 ZIP CRC32（IEEE 802.3，查表法：大文件逐字节计算耗时约为位循环法的 1/8） */
 export function zipCrc32(bytes: Uint8Array): number {
   let crc: number = 0xFFFFFFFF;
-  for (let i = 0; i < bytes.length; i++) {
-    crc = (crc ^ bytes[i]) & 0xFFFFFFFF;
-    for (let k = 0; k < 8; k++) {
-      crc = (crc & 1) !== 0 ? ((crc >>> 1) ^ 0xEDB88320) : (crc >>> 1);
-    }
+  for (let i: number = 0; i < bytes.length; i++) {
+    crc = (CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8)) >>> 0;
   }
   return (crc ^ 0xFFFFFFFF) >>> 0;
 }

@@ -121,6 +121,11 @@ export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
     sw('setting.other.showReadTime', '显示阅读时长', '任务列表与书架显示累计阅读时长', true),
     sw('setting.other.compactList', '紧凑列表', '列表项使用更小的行高，一屏显示更多', false),
   ]),
+  new SettingGroup('阅读舒适度', [
+    sw('reader.ruler', '阅读尺', '阅读时高亮当前阅读带、上下淡出；可在阅读页拖动色带', false),
+    sw('reader.restReminder.enabled', '连续阅读休息提醒', '连续阅读达到设定时长后提醒休息与远眺', true),
+    txt('reader.restReminder.minutes', '休息提醒间隔（分钟）', '范围 10–180 分钟，默认 40', '40', '40'),
+  ]),
   new SettingGroup('行为', [
     sw('setting.other.confirmDelete', '删除前二次确认', '关闭后删除书籍不再弹确认框（不推荐，误删无法恢复）', true),
     sw('setting.other.keepScreenOn', '阅读时保持常亮', '阅读页不自动熄屏', true),
@@ -129,6 +134,7 @@ export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
   ]),
   new SettingGroup('数据', [
     txt('setting.other.cacheDirName', '缓存目录名', '相对应用数据目录，改动后需重启生效', 'cache', 'cache'),
+    nav('书源搜索质量统计', '查看连续失败降权与软熔断状态，可重置统计', 'pages/SourceQualityPage'),
   ]),
 ];
 

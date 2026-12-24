@@ -24,8 +24,8 @@ function ok(name, cond) {
 }
 
 console.log('== 1. 工具栏改成浮层（不再是常驻底栏） ==');
-ok('图片区容器是 Stack（浮层才能叠在图片上）',
-  /} else if \(this\.pages\.length > 0\) \{[\s\S]{0,300}?Stack\(\{ alignContent: Alignment\.Bottom \}\) \{\s*\n\s*List\(\{ scroller: this\.listScroller \}\)/
+ok('图片区容器是 Stack（浮层才能叠在图片上；页漫翻页分支单独在前）',
+  /} else if \(this\.pages\.length > 0\) \{[\s\S]{0,300}?if \(this\.isFlipMode\(\)\) \{[\s\S]{0,200}?\} else \{[\s\S]{0,400}?Stack\(\{ alignContent: Alignment\.Bottom \}\) \{\s*\n\s*List\(\{ scroller: this\.listScroller \}\)/
     .test(page));
 ok('List 撑满 Stack（height 100%），不再给底栏让出 layoutWeight 的空间',
   /\.expandSafeArea\(\[SafeAreaType\.SYSTEM\], \[SafeAreaEdge\.BOTTOM\]\)\s*\n\s*\.width\('100%'\)\s*\n\s*\.height\('100%'\)/
