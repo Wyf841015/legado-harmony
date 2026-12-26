@@ -16,7 +16,11 @@
  */
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG,
   HMOS_TOUCH_TARGET_MIN, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
@@ -255,6 +259,9 @@ struct BookReadConfigPage {
         isOn: which === 1 ? this.cfg.reverseToc
           : which === 2 ? this.cfg.useReplaceRule
             : which === 3 ? this.cfg.reSegment : this.cfg.splitLongChapter })
+        .selectedColor(switchSelectedColor(this.colors))
+        .switchPointColor(switchPointColor(this.colors))
+        .switchStyle(switchStyleFor(this.colors))
         .onChange((on: boolean): void => {
           if (which === 1) {
             this.cfg.reverseToc = on;

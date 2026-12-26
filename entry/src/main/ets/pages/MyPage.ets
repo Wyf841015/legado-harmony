@@ -29,7 +29,8 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_T
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_GAP_TEXT_V, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
   HMOS_RADIUS_CARD, HMOS_SCRIM_BASE, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, switchSelectedColor, switchPointColor, switchStyleFor } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { FeedbackDialog } from '../ui/FeedbackDialog';
 
 const EXIT_CONFIRM_SHEET_HEIGHT: number = 648;
@@ -378,7 +379,7 @@ export struct MyPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 }
               }
             },
@@ -386,7 +387,7 @@ export struct MyPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 }
               }
             }
@@ -464,6 +465,21 @@ export struct MyPage {
               colors: this.colors,
               onItemClick: (): void => {
                 this.go('pages/OpdsPage');
+              }
+            })
+          }
+          .width('100%')
+
+          // ── WebDAV 书库入口（浏览自己的 WebDAV 网盘，下载导入并直接阅读） ──
+          Column() {
+            AppListItem({
+              title: 'WebDAV 书库',
+              subtitle: '连接自己的 WebDAV 网盘阅读书籍',
+              iconText: '\u2601',
+              showDivider: false,
+              colors: this.colors,
+              onItemClick: (): void => {
+                this.go('pages/RemoteBookPage');
               }
             })
           }
@@ -558,6 +574,9 @@ export struct MyPage {
   webToggle() {
     Row() {
       Toggle({ type: ToggleType.Switch, isOn: this.webServiceOn })
+        .selectedColor(switchSelectedColor(this.colors))
+        .switchPointColor(switchPointColor(this.colors))
+        .switchStyle(switchStyleFor(this.colors))
         .enabled(!this.webServiceBusy)
         .onChange((on: boolean): void => {
           this.toggleWebService(on);
@@ -667,7 +686,7 @@ export struct MyPage {
         }
         .width('100%')
         .padding(10)
-        .backgroundColor('#FFFFFF')
+        .backgroundColor(SemanticColors.qrBackgroundHex())
         .borderRadius(HMOS_RADIUS_CARD)
         .margin({ top: 12 })
 

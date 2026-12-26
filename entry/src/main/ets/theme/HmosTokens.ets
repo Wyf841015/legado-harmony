@@ -22,8 +22,8 @@
 
 /**
  * 基础色（ARGB，前两位透明度）。系统默认主题色为「宇宙蓝」，背景为「雪域灰」。
- * 深色模式下同名 Token 对应不同数值 —— 页面通过 $r('app.color.*') 拿资源，
- * 这里的 number 形态供阅读器/动态计算等拿不到 Resource 的场景使用。
+ * 深色模式下同名 Token 对应不同数值 —— 页面统一通过 ThemeTokens / ResourceColorTokens
+ * 拿随主题变化的语义色；这里的 number 形态供阅读器/动态计算等场景使用。
  */
 export const HMOS_BRAND_LIGHT: number = 0xFFB25534;
 export const HMOS_BRAND_DARK: number = 0xFFE8A184;

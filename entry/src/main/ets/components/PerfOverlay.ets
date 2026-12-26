@@ -13,6 +13,8 @@ import { SettingsBridge, KEY_SHOW_PERF_OVERLAY } from '../utils/SettingsBridge';
 import {
   HMOS_FONT_CAPTION_M, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
+import { ThemeTokens } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 
 /** 采样窗口（ms） */
 const SAMPLE_WINDOW_MS: number = 1000;
@@ -71,15 +73,15 @@ export struct PerfOverlay {
       Column() {
         Text(`FPS≈${this.fps}  刷新率 ${this.refreshRate > 0 ? this.refreshRate : '?'}`)
           .fontSize(HMOS_FONT_CAPTION_M)
-          // 调试浮层：任何主题下都固定黑底白字，保证数据可读，故不接主题 token。
-          .fontColor('#FFFFFF')
+          // 调试浮层：任何主题下都固定深底白字，保证数据可读（token 由 SemanticColors 统一给出）。
+          .fontColor(SemanticColors.perfOverlayFg())
         Text(`运行 ${this.elapsedSec}s`)
           .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor('#FFFFFF')
+          .fontColor(SemanticColors.perfOverlayFg())
       }
       .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-      // 同上：调试浮层固定半透明黑底。
-      .backgroundColor('#99000000')
+      // 同上：调试浮层固定半透明深底。
+      .backgroundColor(SemanticColors.perfOverlayBg(ThemeTokens.current()))
       .borderRadius(HMOS_RADIUS_TAG)
       .hitTestBehavior(HitTestMode.Transparent)
       .margin({ top: 40, right: 8 })

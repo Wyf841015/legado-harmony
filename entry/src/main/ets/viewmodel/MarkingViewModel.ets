@@ -19,7 +19,8 @@
 
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
-import { CrossDeviceProgress } from '../utils/CrossDeviceProgress';
+import { pushAnnotations as syncPushAnnotations, pullAnnotations as syncPullAnnotations,
+  shouldAdoptProgress } from '../sync/SyncManager';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookMarkingDao } from '../data/dao/BookMarkingDao';
 import { BookMarking } from '../core/BookMarking';
@@ -267,12 +268,12 @@ export class MarkingViewModel {
     return latest;
   }
 
-  /** 推送本书全部划线到分布式 KV；失败静默（同步是增强，不是本地功能的前置） */
+  /** 推送本书全部划线到同步落地缓存；失败静默（同步是增强，不是本地功能的前置） */
   async pushAnnotations(ctx: common.Context): Promise<void> {
     if (!this.hasBook()) {
       return;
     }
-    await CrossDeviceProgress.writeAnnotations(ctx, this.bookName, this.bookAuthor,
+    await syncPushAnnotations(ctx, this.bookName, this.bookAuthor,
       this.exportSyncJson(), this.latestUpdatedAt());
   }
 
@@ -284,8 +285,8 @@ export class MarkingViewModel {
     if (!this.hasBook()) {
       return 0;
     }
-    const remote = await CrossDeviceProgress.readAnnotations(ctx, this.bookName, this.bookAuthor);
-    if (remote === null || !CrossDeviceProgress.shouldAdopt(this.latestUpdatedAt(), remote.updatedAt)) {
+    const remote = await syncPullAnnotations(ctx, this.bookName, this.bookAuthor);
+    if (remote === null || !await shouldAdoptProgress(ctx, this.latestUpdatedAt(), remote.updatedAt)) {
       return 0;
     }
     const incoming: BookMarking[] = BookMarking.bookMarkingListFromJson(remote.json);

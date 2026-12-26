@@ -1,74 +1,62 @@
 /*
- * 第四层②「目录/设置半模态接 HDS 真材质」守卫测试。
+ * 阅读页半模态（目录/设置/翻译/词典）面板底色守卫测试。
  *
- * 关键约束（踩过的坑）：
- *  1. SheetOptions.systemMaterial 是 API 26 才有的字段 —— 直接给 bindSheet 传材质，
- *     不要在 builder 根组件上挂 .systemMaterial()（内容区自绘组件不在系统作用域，无效）。
- *  2. backgroundColor 默认 Color.White 会整片盖住材质 —— 材质生效时必须显式 Transparent；
- *     材质关闭/不支持时用不透明 panelColor 兜底（深色下发黑、正文重影的老坑）。
- *  3. 场景映射：目录→CHAPTER_LIST_SHEET、设置→SETTINGS_DIALOG、翻译/词典→BOTTOM_SHEET，
- *     全部走 ImmersiveMaterialConfig，尊重用户总开关与低算力降级。
+ * 历史演变：
+ *  1. 最初背景写死 Color.White，深色主题看不清；
+ *  2. 第四层②改为 systemMaterial + backgroundColor: Transparent；
+ *  3. 真机强制深色复核（2026-12-26）发现：只要传 systemMaterial，系统 SheetPage 的
+ *     backgroundColor 就被置为系统深底 #FF202224，materialColor 叠色也不提亮，
+ *     结果「深底 + 浅色阅读主题深色字」。
+ *  因此阅读页半模态固定使用不透明 panelColor（withAlpha(..., 1)）实底，systemMaterial 置 undefined，
+ *  面板内部根容器统一走 sheetRootColor()，保证任何 App/阅读深浅组合下底字同源。
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const U = require('./rule_test_util');
-const { ok, eq, report } = U;
+const { ok, report } = U;
 
 const ETS = path.join(U.ROOT, 'entry/src/main/ets');
 const reader = fs.readFileSync(path.join(ETS, 'pages/ReaderPage.ets'), 'utf8');
-const sheetDts = fs.readFileSync(path.join(U.ROOT, '.compiler/types/arkui/common.d.ts'), 'utf8');
 
-console.log('\n[1] SDK 声明与导入');
-ok(/systemMaterial\?: SystemUiMaterial;/.test(sheetDts),
-  'SheetOptions 声明含 systemMaterial 字段（API 26）');
-ok(/import \{ ImmersiveMaterialConfig, GlassScene \} from '\.\.\/theme\/ImmersiveMaterialConfig'/.test(reader),
-  'ReaderPage 导入材质配置与场景枚举');
-
-console.log('\n[2] bindSheet 选项');
+console.log('\n[1] bindSheet 选项（不透明阅读面板实底）');
 const bsIdx = reader.indexOf('.bindSheet($$this.sheetVisible, this.sheetContent, {');
-const bsBlock = reader.slice(bsIdx, bsIdx + 1400);
-ok(/systemMaterial:/.test(bsBlock), 'bindSheet 传 systemMaterial 选项');
-ok(/backgroundColor:/.test(bsBlock) && /Color\.Transparent/.test(bsBlock),
-  '材质生效时 backgroundColor 显式透明');
-ok(/(0xFF000000 \| \(this\.vm\.panelColor\(\) & 0x00FFFFFF\))/.test(bsBlock),
-  '材质关闭时保留不透明 panelColor 兜底');
-ok(!/blurStyle:\s*BlurStyle\.NONE/.test(bsBlock),
-  '移除原来写死的 BlurStyle.NONE（由系统材质接管模糊）');
+const bsBlock = reader.slice(bsIdx, bsIdx + 1200);
+ok(/systemMaterial:\s*undefined/.test(bsBlock),
+  '阅读页半模态显式关闭 systemMaterial（防止系统 SheetPage 深色底覆盖阅读面板色）');
+ok(/backgroundColor:\s*Md3ColorScheme\.withAlpha\(this\.vm\.panelColor\(\), 1\)/.test(bsBlock),
+  'backgroundColor 使用不透明 panelColor（withAlpha 置 alpha=1，不透正文、不随系统变深）');
+ok(!/Color\.Transparent/.test(bsBlock),
+  '阅读页半模态不再使用 Color.Transparent 背景（避免透出系统深底或正文重影）');
+ok(!/blurStyle:\s*BlurStyle\.NONE/.test(bsBlock), '不写死 BlurStyle.NONE');
+ok(/showClose:\s*false/.test(bsBlock) && /title:\s*undefined/.test(bsBlock),
+  '关闭系统标题与系统关闭图标（改由 readerSheetHeader 自绘阅读主题字色）');
 
-console.log('\n[3] 场景映射与材质开关');
-const smIdx = reader.indexOf('private sheetMaterial()');
-const smBlock = reader.slice(smIdx, smIdx + 500);
-ok(/GlassScene\.CHAPTER_LIST_SHEET/.test(smBlock), '目录→目录抽屉场景');
-ok(/GlassScene\.SETTINGS_DIALOG/.test(smBlock), '设置→设置弹窗场景');
-ok(/GlassScene\.BOTTOM_SHEET/.test(smBlock), '翻译/词典→底部面板场景');
-ok(/ImmersiveMaterialConfig\.materialFor\(/.test(smBlock),
-  '材质经 materialFor 组装（含用户总开关与低算力降级判断）');
-
+console.log('\n[2] 根容器底色统一同源');
 const srIdx = reader.indexOf('private sheetRootColor()');
-const srBlock = reader.slice(srIdx, srIdx + 400);
-ok(/sheetMaterial\(\) === undefined/.test(srBlock), '根底色按材质是否生效分支');
-ok(/Color\.Transparent/.test(srBlock), '材质生效时根容器透明让材质透上来');
+const srBlock = reader.slice(srIdx, srIdx + 260);
+ok(srIdx > 0 && /return Md3ColorScheme\.withAlpha\(this\.vm\.panelColor\(\), 1\);/.test(srBlock),
+  'sheetRootColor() 固定返回不透明阅读 panelColor');
 
-console.log('\n[4] 目录列表与面板上方材质一致（用户反馈：下半部分实色块不好看）');
+console.log('\n[3] 目录列表与面板底色一致');
 const tocIdx = reader.indexOf('tocSheet() {');
 const tocBlock = reader.slice(tocIdx, tocIdx + 200);
 const tocPanel = reader.slice(tocIdx, reader.indexOf('settingsSheet() {'));
 const tiIdx = reader.indexOf('private tocItemColor(');
 const tiBlock = reader.slice(tiIdx, tiIdx + 350);
-ok(/active/.test(tiBlock) && /0x3338BDF8/.test(tiBlock) && /0x1A3370FF/.test(tiBlock),
-  '当前章保留高对比 accent 高亮（选中态可辨）');
-ok(/return this\.sheetRootColor\(\)/.test(tiBlock),
-  '非当前章底色复用根容器策略（材质生效时透明）');
-// 目录面板范围内（tocSheet 到 settingsSheet）不再有写死的不透明 panelColor 底色
-ok(!/backgroundColor\(0xFF000000 \| \(this\.vm\.panelColor\(\)/.test(tocPanel),
-  '目录/书签列表不再写死不透明底色（与上半部分毛玻璃分界）');
+ok(/active/.test(tiBlock) && /withAlpha\(this\.vm\.accentColor\(\), 0\.20\)/.test(tiBlock),
+  '当前章保留 accent 高亮（选中态可辨，token 派生）');
+ok(/return this\.sheetRootColor\(\)/.test(tiBlock), '非当前章底色复用 sheetRootColor()');
+ok(!/backgroundColor\(Md3ColorScheme\.withAlpha\(this\.vm\.panelColor\(\), 1\)\)/.test(tocPanel),
+  '目录/书签列表不写死重复底色（统一走 sheetRootColor()）');
 ok((tocPanel.match(/backgroundColor\(this\.sheetRootColor\(\)\)/g) || []).length >= 3,
-  '列表容器与书签面板底色均走 sheetRootColor() 统一材质');
-
-console.log('\n[5] 负向守卫');
+  '列表容器与书签面板底色均走 sheetRootColor()');
 ok(/Column\(\)/.test(tocBlock), '目录面板仍是 Column 根容器（未改结构）');
-ok(!/\.systemMaterial\(/.test(tocPanel),
-  '不在 builder 内部挂 .systemMaterial()（内容区非系统作用域，无效）');
+ok(!/\.systemMaterial\(/.test(tocPanel), '目录面板内部不挂 .systemMaterial()');
 
-report();
+console.log('\n[4] 自绘标题栏与内容同源');
+ok(reader.includes('this.readerSheetHeader()') && reader.includes('fontColor(this.tocFg())') &&
+  reader.includes('color: this.tocSecondary()'),
+  '自绘标题/关闭图标取 tocFg()/tocSecondary()');
+
+report('阅读页半模态实底配色守卫');

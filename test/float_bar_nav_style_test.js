@@ -51,7 +51,7 @@ const navShadow = /\.shadow\(\{ radius: 12, color: Md3ColorScheme\.withAlpha\(th
 ok('导航栏浮层有 onSurface 10% 边框（样式基准存在）', navBorder);
 ok('导航栏浮层有 radius12/onSurface18%/offsetY3 阴影', navShadow);
 const borderRe = /\.border\(\{ width: 1, color: this\.barEdgeColor\(\) \}\)/;
-const shadowRe = /\.shadow\(\{ radius: 8, color: 0x0F000000, offsetX: 0, offsetY: 2 \}\)/;
+const shadowRe = /\.shadow\(\{ radius: 8, color: SemanticColors\.floatShadow\(this\.colors\), offsetX: 0, offsetY: 2 \}\)/;
 ok('音频浮动栏用主题化亮边（不画 10% 灰边）', borderRe.test(audio));
 ok('朗读浮动栏用主题化亮边（不画 10% 灰边）', borderRe.test(aloud));
 ok('音频浮动栏只留极轻阴影', shadowRe.test(audio));

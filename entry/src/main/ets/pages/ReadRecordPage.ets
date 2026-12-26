@@ -29,6 +29,7 @@ import {
   ReadRecordViewModel, ReadRecordRow, READ_RECORD_VIEW_LABELS, READ_RECORD_VIEW_BOOK
 } from '../viewmodel/ReadRecordViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { readerRouteOf } from '../utils/ReaderRoute';
 
 const CLEAR_CONFIRM_SHEET_HEIGHT: number = 660;
@@ -46,6 +47,7 @@ function resolveColors(): Md3ColorScheme {
 struct ReadRecordPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private recordMoreExpanded: boolean = false;
   @State private vm: ReadRecordViewModel = new ReadRecordViewModel(null);
   /** 阅读记录数据源：记录会越攒越多（每本读过的书一条），用 LazyForEach 只建可视区 */
   private recordSource: ArrayDataSource<ReadRecordRow> = new ArrayDataSource<ReadRecordRow>([], (): ReadRecordRow => new ReadRecordRow('', '', 0, 0, '', ''));
@@ -316,7 +318,23 @@ struct ReadRecordPage {
           this.vm.toggleSearch();
         })
         .hoverEffect(HoverEffect.Highlight)
-      Stack() {
+      DropDownMenu({
+        actions: [
+          { id: 'refresh', title: '刷新', action: () => {
+            this.vm.refresh().then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } },
+          { id: 'clear', title: '清空全部记录', destructive: true, action: () => {
+            this.showClearConfirm = true;
+          } }
+        ] as DropDownAction[],
+        expanded: $recordMoreExpanded,
+        colors: this.colors,
+      }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -326,18 +344,7 @@ struct ReadRecordPage {
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
-        .bindMenu([
-          { value: '刷新', action: () => {
-            this.vm.refresh().then((): void => {
-              this.afterVm();
-            }).catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } },
-          { value: '清空全部记录', action: () => {
-            this.showClearConfirm = true;
-          } }
-        ])
+      }
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

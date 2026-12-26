@@ -26,6 +26,8 @@ import {
 import {
   CurlCylinderStop, CurlShadowBand, PageCurlShading
 } from '../core/PageCurlShading';
+import { SemanticColors } from '../theme/SemanticColors';
+import { ThemeTokens } from '../theme/ThemeTokens';
 
 /** 折起多边形：三条边（两条二次贝塞尔 + 一条直线到触点） */
 function tracePeeledPath(ctx: CanvasRenderingContext2D, f: PageCurlFrame): void {
@@ -89,9 +91,9 @@ export struct PageCurlOverlay {
    */
   @Prop maxSpan: number = 0;
   /** 纸背底色（rgba 字符串）—— 调用方按当前主题传入，折页区才不会和正文两个色 */
-  @Prop backPaperColor: string = 'rgba(250, 246, 238, 1)';
+  @Prop backPaperColor: string = SemanticColors.backPaperRgba(ThemeTokens.forDark(false).background);
   /** 纸背边缘高光（rgba 字符串）—— 模拟纸张那一两像素的厚度 */
-  @Prop edgeHighlightColor: string = 'rgba(255, 255, 255, 0.75)';
+  @Prop edgeHighlightColor: string = SemanticColors.edgeHighlightRgba(false);
   /**
    * 是否激活（false = 整层清空）。
    * 必须挂 @Watch：置 false 时不重绘，画布会留着「折出屏幕外」那一帧 ——
@@ -182,7 +184,7 @@ export struct PageCurlOverlay {
     ctx.globalCompositeOperation = 'destination-out';
     tracePeeledPath(ctx, frame);
     // destination-out 合成只取 alpha，颜色值本身无关；固定黑避免误认为主题色硬编码。
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = SemanticColors.canvasClearHex();
     ctx.fill();
     ctx.restore();
 

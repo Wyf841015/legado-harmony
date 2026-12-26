@@ -18,6 +18,7 @@
  *      这套控件在真机上能点（bindMenu/SegmentButton 点不动）
  */
 import { BottomSheet } from '../ui/BottomSheet';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { router } from '@kit.ArkUI';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_SCRIM_BASE, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -35,7 +36,11 @@ import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { Md3ColorScheme } from '../theme/ThemeTokens';
+import { Md3ColorScheme,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { ThemeTokens } from '../theme/ThemeTokens';
 import { SourceVariableStore } from '../rule/engine/SourceVariableStore';
 
@@ -61,6 +66,7 @@ const VAR_EDITOR_SHEET_HEIGHT: number = 472;
 @Entry
 @Component
 struct BookSourceEditPage {
+  @State private editMoreExpanded: boolean = false;
   @State private sourceName: string = '';
   @State private sourceUrl: string = '';
   @State private sourceGroup: string = '';
@@ -278,31 +284,21 @@ struct BookSourceEditPage {
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
         .textAlign(TextAlign.Center)
-      Text('更多')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .width(56)
-        .textAlign(TextAlign.End)
-        .bindMenu([
-          {
-            value: '调试此书源',
-            action: (): void => {
-              this.openDebug();
-            }
-          },
-          {
-            value: '登录',
-            action: (): void => {
-              this.openLogin();
-            }
-          },
-          {
-            value: '变量',
-            action: (): void => {
-              this.openVarEditor();
-            }
-          }
-        ])
+      DropDownMenu({
+        actions: [
+          { id: 'debug', title: '调试此书源', action: (): void => { this.openDebug(); } },
+          { id: 'login', title: '登录', action: (): void => { this.openLogin(); } },
+          { id: 'var', title: '变量', action: (): void => { this.openVarEditor(); } }
+        ] as DropDownAction[],
+        expanded: $editMoreExpanded,
+        colors: this.colors,
+      }) {
+        Text('更多')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.primary)
+          .width(56)
+          .textAlign(TextAlign.End)
+      }
     }
     .width('100%')
     .height(48)
@@ -377,11 +373,17 @@ struct BookSourceEditPage {
   @Builder
   varEditorSheetContent() {
     TextInput({ placeholder: '变量名', text: this.varKey })
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.colors.onSurfaceVariant)
       .onChange((v: string): void => { this.varKey = v; })
     TextInput({ placeholder: '值', text: this.varValue })
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.colors.onSurfaceVariant)
       .onChange((v: string): void => { this.varValue = v; })
       .margin({ top: 8 })
     TextInput({ placeholder: '说明（可选）', text: this.varComment })
+      .fontColor(this.colors.onSurface)
+      .placeholderColor(this.colors.onSurfaceVariant)
       .onChange((v: string): void => { this.varComment = v; })
       .margin({ top: 8 })
     Row() {
@@ -406,10 +408,12 @@ struct BookSourceEditPage {
       Text(title)
         .fontSize(HMOS_FONT_BODY_L)
         .fontWeight(FontWeight.Medium)
+        .fontColor(this.colors.onSurface)
         .width('100%')
       if (subtitle.length > 0) {
         Text(subtitle)
           .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurfaceVariant)
           .opacity(0.6)
           .width('100%')
           .margin({ top: 2 })
@@ -430,11 +434,14 @@ struct BookSourceEditPage {
     Column() {
       Text(label)
         .fontSize(HMOS_FONT_BODY_S)
+        .fontColor(this.colors.onSurfaceVariant)
         .opacity(0.7)
         .width('100%')
       TextInput({ text: value, placeholder: hint })
         .height(36)
         .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
         .width('100%')
         .margin({ top: 2 })
         .onChange((v: string): void => {
@@ -467,11 +474,14 @@ struct BookSourceEditPage {
     Column() {
       Text(label)
         .fontSize(HMOS_FONT_BODY_S)
+        .fontColor(this.colors.onSurfaceVariant)
         .opacity(0.7)
         .width('100%')
       TextInput({ text: value, placeholder: hint })
         .height(36)
         .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .placeholderColor(this.colors.onSurfaceVariant)
         .width('100%')
         .margin({ top: 2 })
         .onChange((v: string): void => {
@@ -529,9 +539,11 @@ struct BookSourceEditPage {
         Text(`${this.openSection === index ? '▾' : '▸'} ${title}`)
           .fontSize(HMOS_FONT_BODY_M)
           .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
           .layoutWeight(1)
         Text(`${this.filledCount(fields, map)}/${fields.length} 已填`)
           .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.colors.onSurfaceVariant)
           .opacity(0.6)
       }
       .width('100%')
@@ -605,6 +617,7 @@ struct BookSourceEditPage {
             Row() {
               Text('类型')
                 .fontSize(HMOS_FONT_BODY_S)
+                .fontColor(this.colors.onSurfaceVariant)
                 .opacity(0.7)
               Blank()
               Text(TYPE_LABELS[this.typeIndex])
@@ -625,10 +638,12 @@ struct BookSourceEditPage {
             Row() {
               Text('权重')
                 .fontSize(HMOS_FONT_BODY_S)
+                .fontColor(this.colors.onSurfaceVariant)
                 .opacity(0.7)
               Blank()
               TextInput({ text: this.weightText, placeholder: '0' })
                 .type(InputType.Number)
+                .fontColor(this.colors.onSurface)
                 .width(90)
                 .height(34)
                 .fontSize(HMOS_FONT_BODY_M)
@@ -643,8 +658,12 @@ struct BookSourceEditPage {
             Row() {
               Text('启用')
                 .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.sourceEnabled })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((on: boolean): void => {
                   this.sourceEnabled = on;
                 })
@@ -655,8 +674,12 @@ struct BookSourceEditPage {
             Row() {
               Text('参与发现')
                 .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.enabledExplore })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((on: boolean): void => {
                   this.enabledExplore = on;
                 })
@@ -701,6 +724,9 @@ struct BookSourceEditPage {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
               Toggle({ type: ToggleType.Switch, isOn: this.eventListener })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((on: boolean): void => {
                   this.eventListener = on;
                 })
@@ -720,6 +746,9 @@ struct BookSourceEditPage {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
               Toggle({ type: ToggleType.Switch, isOn: this.customButton })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((on: boolean): void => {
                   this.customButton = on;
                 })

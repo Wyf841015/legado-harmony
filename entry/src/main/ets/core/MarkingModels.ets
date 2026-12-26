@@ -9,13 +9,15 @@
  * 实体 `core/BookMarking.ets` 只管「一行数据长什么样」，且明确约定
  * 「anchorJson / styleJson 由 domain 层序列化，本层只承载不解析」。
  * 本文件就是那个 domain 层：定义锚点/样式模型、负责 JSON 编解码、负责定位。
- * 两者分开后，实体层保持零依赖，本文件也可以保持零依赖（MD5 由上层传入）。
+ * 两者分开后，实体层保持零依赖，本文件仅依赖 theme/PresetPalettes 的纯色板常量
+ * （不含 ArkUI/AppStorage），同样可在 Node 侧逐条断言，不必上真机试错。
  *
  * ── 为什么定位要在这里而不是页面里 ──
  * 同一段文字在章内可能出现多次、正文可能被替换规则改写、换行与全角空格不一致 ——
  * 这些都要靠「文本匹配 + 就近位置 + 去空白兜底」三级容错。放在纯逻辑层可以直接
  * 在 Node 里逐条断言，不必上真机试错。
  */
+import { PresetPalettes } from '../theme/PresetPalettes';
 
 /* ══════════════════════════════════════════════════════════════
    表名
@@ -51,8 +53,8 @@ export const MARKING_EFFECTS: string[] = [
   MARK_SOLID, MARK_WAVE, MARK_DASHED, MARK_STRIKE, MARK_HIGHLIGHT, MARK_BG, MARK_TEXT,
 ];
 
-/** 标记默认颜色：绿色（上游 MarkingEffect.DEFAULT_COLOR = 0xFF63C37D） */
-export const MARKING_DEFAULT_COLOR: number = 0xFF63C37D;
+/** 标记默认颜色：绿色（与 PresetPalettes / 上游 MarkingEffect.DEFAULT_COLOR 同源） */
+export const MARKING_DEFAULT_COLOR: number = PresetPalettes.MARKING_DEFAULT;
 
 /* 下划线模式（对齐 Android Paint / 上游 underlineMode 取值） */
 export const UNDERLINE_NONE: number = 0;
@@ -62,8 +64,8 @@ export const UNDERLINE_WAVE: number = 3;
 export const UNDERLINE_STRIKE: number = 6;
 export const UNDERLINE_HIGHLIGHT: number = 7;
 
-/** 背景色统一叠加的透明度（约 20%），避免不透明底盖住正文 */
-export const BG_ALPHA_MASK: number = 0x33000000;
+/** 背景色统一叠加的透明度（约 20%），与 PresetPalettes.markingBgAlphaMask() 同源 */
+export const BG_ALPHA_MASK: number = PresetPalettes.MARKING_BG_ALPHA_MASK;
 
 /* ══════════════════════════════════════════════════════════════
    样式

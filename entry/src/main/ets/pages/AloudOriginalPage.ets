@@ -4,6 +4,7 @@
  */
 import { emitter } from '@kit.BasicServicesKit';
 import { ALOUD_SENTENCE_EVENT } from '../readaloud/ReadAloudController';
+import { SemanticColors } from '../theme/SemanticColors';
 
 @Entry
 @Component
@@ -31,7 +32,7 @@ struct AloudOriginalPage {
     Column() {
       Text(this.text)
         .fontSize(17)
-        .fontColor('#1A1A1A')
+        .fontColor(SemanticColors.aloudCardFg())
         .lineHeight(26)
         .maxLines(7)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -40,7 +41,7 @@ struct AloudOriginalPage {
     .width('100%')
     .height('100%')
     .padding(14)
-    .backgroundColor('#FFFDF7')
+    .backgroundColor(SemanticColors.aloudCardBg())
     .borderRadius(10)
   }
 }

@@ -16,10 +16,13 @@ import { ToastHelper } from '../ui/ToastHelper';
 import { BubblePackageManager } from '../service/BubblePackageManager';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_FONT_CAPTION_L, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 
 @Entry
 @Component
 struct SettingsBubblePage {
+@StorageLink('appColorScheme') private colors: Md3ColorScheme = ThemeTokens.current();
   /** 从 ZIP 导入气泡包（整份校验通过才替换） */
   private async importPackages(): Promise<void> {
     const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -68,7 +71,7 @@ struct SettingsBubblePage {
       Row() {
         Text('导入气泡包 ZIP')
           .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor($r('app.color.font_primary'))
+          .fontColor(ResourceColorTokens.font_primary(this.colors))
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .padding({ top: 10, bottom: 10 })
@@ -78,7 +81,7 @@ struct SettingsBubblePage {
           .hoverEffect(HoverEffect.Highlight)
         Text('导出气泡包 ZIP')
           .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor($r('app.color.font_primary'))
+          .fontColor(ResourceColorTokens.font_primary(this.colors))
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .padding({ top: 10, bottom: 10 })

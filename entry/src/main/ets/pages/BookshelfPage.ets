@@ -35,12 +35,15 @@ import { BookGroup } from '../core/BookGroup';
 import { BookGroupDao } from '../data/dao/BookGroupDao';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_MEDIUM, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY, MD3_ELEVATION_LEVEL1 } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { BookshelfIO, BookListImportResult, BookListItem } from '../backup/BookshelfIO';
 import { Book } from '../core/Book';
 import { DbProvider } from '../data/db/DbProvider';
@@ -92,6 +95,7 @@ const HIDDEN_SHEET_HEIGHT: number = 560;
 const IMPORT_SHEET_HEIGHT: number = 420;
 const LAYOUT_SHEET_HEIGHT: number = 420;
 const MORE_SHEET_HEIGHT: number = 520;
+const REMOTE_CHOICE_SHEET_HEIGHT: number = 300;
 /** 封面占位字字号（fp） */
 const COVER_INITIAL_FONT_SIZE: number = 28;
 /** 页面间距（vp） */
@@ -151,6 +155,8 @@ export struct BookshelfPage {
   private shelfScroller: ListScroller = new ListScroller();
 
   /** 全部派生状态都在这一个 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
+  @State private moreMenuExpanded: boolean = false;
+  @State private batchGroupMenuExpanded: boolean = false;
   @State private vm: BookshelfViewModel = new BookshelfViewModel(tryRepository());
   /** 主题色板（P4 主题服务写入 AppStorage） */
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
@@ -185,6 +191,8 @@ export struct BookshelfPage {
   @State private showLayoutPanel: boolean = false;
   /** 更多菜单浮层（原生菜单无二级子菜单，14 项搬到这里自绘） */
   @State private showMorePanel: boolean = false;
+  /** 「远程书籍」二级选择：OPDS 书库 / WebDAV 书库 */
+  @State private showRemoteChoice: boolean = false;
   @State private isRefreshing: boolean = false;
   @State private showBookListExport: boolean = false;
   @State private showBookListImport: boolean = false;
@@ -750,6 +758,18 @@ export struct BookshelfPage {
     });
   }
 
+  /** 书架「远程书籍」→ 弹出 OPDS / WebDAV 二选一 */
+  private openRemoteChoice(): void {
+    this.showMorePanel = false;
+    this.showRemoteChoice = true;
+  }
+
+  /** 选中远程书库类型后直接跳转对应页面 */
+  private goRemoteBookPage(url: string): void {
+    this.showRemoteChoice = false;
+    this.navTo(url);
+  }
+
   /** 更新目录：逐本触发目录刷新（上游 RefreshToc），失败书给出提示 */
   private refreshToc(): void {
     const books = this.vm.selectedBooks();
@@ -1018,33 +1038,38 @@ export struct BookshelfPage {
           this.toggleSearch();
         })
 
-        Stack() {
-          HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+        DropDownMenu({
+          actions: [
+            { id: 'global_search', title: '全局搜索', action: () => { this.openSourceSearch(); } },
+            { id: 'remote', title: '远程书籍', action: () => { this.openRemoteChoice(); } },
+            { id: 'local', title: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
+            { id: 'update_toc', title: '更新目录', action: () => { this.refreshToc(); } },
+            { id: 'layout', title: '布局设置', action: () => { this.showLayoutPanel = true; } },
+            { id: 'sort', title: '排序与筛选', action: () => { this.showSortPanel = true; } },
+            { id: 'groups', title: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
+            { id: 'add_url', title: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
+            { id: 'select', title: '选择模式', action: () => { this.vm.enterEditMode(); } },
+            { id: 'hidden', title: '显示隐藏的书', action: () => { this.openHiddenBooks(); } },
+            { id: 'cache', title: '缓存管理', action: () => { this.navTo('pages/CacheManagePage'); } },
+            { id: 'export', title: '导出书单', action: () => { this.exportBookshelf(); } },
+            { id: 'import', title: '导入书单', action: () => { this.importBookshelf(); } },
+            { id: 'log', title: '日志', action: () => { this.navTo('pages/ReadRecordPage'); } }
+          ] as DropDownAction[],
+          expanded: $moreMenuExpanded,
+          colors: this.colors,
+        }) {
+          Stack() {
+            HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+          }
+          .width(CIRCLE_BTN_SIZE)
+          .height(CIRCLE_BTN_SIZE)
+          .borderRadius(CIRCLE_BTN_SIZE / 2)
+          .backgroundColor(this.colors.surfaceContainerHigh)
+          .alignContent(Alignment.Center)
+          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+          .accessibilityDescription('更多菜单')
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         }
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .alignContent(Alignment.Center)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .accessibilityDescription('更多菜单')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .bindMenu([
-{ value: '全局搜索', action: () => { this.openSourceSearch(); } },
-{ value: '远程书籍', action: () => { this.navTo('pages/ImportRemotePage'); } },
-            { value: '添加本地', action: () => { this.navTo('pages/ImportLocalPage'); } },
-            { value: '更新目录', action: () => { this.refreshToc(); } },
-            { value: '布局设置', action: () => { this.showLayoutPanel = true; } },
-            { value: '排序与筛选', action: () => { this.showSortPanel = true; } },
-            { value: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
-            { value: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
-            { value: '选择模式', action: () => { this.vm.enterEditMode(); } },
-            { value: '显示隐藏的书', action: () => { this.openHiddenBooks(); } },
-            { value: '缓存管理', action: () => { this.navTo('pages/CacheManagePage'); } },
-            { value: '导出书单', action: () => { this.exportBookshelf(); } },
-            { value: '导入书单', action: () => { this.importBookshelf(); } },
-            { value: '日志', action: () => { this.navTo('pages/ReadRecordPage'); } }
-        ])
       }
     }
     .height('100%')
@@ -1079,6 +1104,10 @@ export struct BookshelfPage {
    * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
    */
   onBackPress(): boolean {
+    if (this.showRemoteChoice) {
+      this.showRemoteChoice = false;
+      return true;
+    }
     if (this.showMorePanel) {
       this.showMorePanel = false;
       return true;
@@ -1139,7 +1168,7 @@ export struct BookshelfPage {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
                   subTitleColor: this.colors.onSurfaceVariant,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -1149,7 +1178,7 @@ export struct BookshelfPage {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
                   subTitleColor: this.colors.onSurfaceVariant,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -1345,6 +1374,21 @@ export struct BookshelfPage {
           this.moreSheetContent()
         }
       }
+      if (this.showRemoteChoice) {
+        BottomSheet({
+          show: true,
+          title: '远程书籍',
+          sheetHeight: REMOTE_CHOICE_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.showRemoteChoice = false;
+          },
+        }) {
+          this.remoteChoiceSheetContent()
+        }
+      }
     }
     .width('100%')
     .height('100%')
@@ -1472,8 +1516,8 @@ export struct BookshelfPage {
         MdListItem({ title: '全局搜索', colors: this.colors, onItemClick: (): void => {
           this.showMorePanel = false; this.openSourceSearch();
         } })
-        MdListItem({ title: '远程书籍', colors: this.colors, onItemClick: (): void => {
-          this.showMorePanel = false; this.navTo('pages/ImportRemotePage');
+        MdListItem({ title: '远程书籍', subtitle: '选择 OPDS 或 WebDAV 书库', colors: this.colors, onItemClick: (): void => {
+          this.openRemoteChoice();
         } })
         MdListItem({ title: '添加本地', colors: this.colors, onItemClick: (): void => {
           this.showMorePanel = false; this.navTo('pages/ImportLocalPage');
@@ -1516,6 +1560,33 @@ export struct BookshelfPage {
     }
     .scrollBar(BarState.Off)
     .constraintSize({ maxHeight: '62%' })
+  }
+
+  /* ── remoteChoiceSheetContent ──
+   * 「远程书籍」的二级选择：OPDS 书库 / WebDAV 书库，选中后直接跳转对应页面。
+   */
+  @Builder
+  remoteChoiceSheetContent() {
+    Column() {
+      MdListItem({
+        title: 'OPDS 书库',
+        subtitle: '连接 OPDS / Calibre 书源，下载书籍加入书架',
+        colors: this.colors,
+        onItemClick: (): void => {
+          this.goRemoteBookPage('pages/OpdsPage');
+        }
+      })
+      MdListItem({
+        title: 'WebDAV 书库',
+        subtitle: '添加多个 WebDAV 源，加密保存密码，浏览并导入书籍',
+        showDivider: false,
+        colors: this.colors,
+        onItemClick: (): void => {
+          this.goRemoteBookPage('pages/RemoteBookPage');
+        }
+      })
+    }
+    .width('100%')
   }
 
   /* ── 搜索输入 ── */
@@ -1726,8 +1797,8 @@ export struct BookshelfPage {
             // 再用 offset x:-4 固定内缩 4vp 留呼吸位。
             // 不用 calc：position/translate 里的 calc 百分比在 ArkUI 实测会把角标移出裁剪。
             .fontSize(TYPO_META)
-            .fontColor($r('app.color.font_primary'))
-            .backgroundColor($r('app.color.card_bg'))
+            .fontColor(ResourceColorTokens.font_primary(this.colors))
+            .backgroundColor(ResourceColorTokens.card_bg(this.colors))
             .height(BADGE_SIZE + 2)
             .constraintSize({ minWidth: BADGE_SIZE + 6 })
             .padding({ left: 3, right: 3 })
@@ -1774,19 +1845,21 @@ export struct BookshelfPage {
   }
 
   /** 「分组」下拉菜单：每个自定义分组两行（加入 / 移出） */
-  private groupMenu(): MenuElement[] {
-    const out: MenuElement[] = [];
+  private groupMenu(): DropDownAction[] {
+    const out: DropDownAction[] = [];
     const groups: BookGroup[] = this.customGroups();
     for (let i = 0; i < groups.length; i++) {
       const g: BookGroup = groups[i];
       out.push({
-        value: `加入「${g.groupName}」`,
+        id: `join_${g.groupId}`,
+        title: `加入「${g.groupName}」`,
         action: (): void => {
           this.applyGroup(g, true);
         }
       });
       out.push({
-        value: `移出「${g.groupName}」`,
+        id: `leave_${g.groupId}`,
+        title: `移出「${g.groupName}」`,
         action: (): void => {
           this.applyGroup(g, false);
         }
@@ -1866,15 +1939,22 @@ export struct BookshelfPage {
             }
           })
           .hoverEffect(HoverEffect.Highlight)
-        Text('分组')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 && this.customGroups().length > 0
-            ? this.colors.onSurface
-            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .bindMenu(this.customGroups().length === 0 ? [] : this.groupMenu())
+        DropDownMenu({
+          actions: this.groupMenu(),
+          actionMode: true,
+          triggerLayoutWeight: 1,
+          expanded: $batchGroupMenuExpanded,
+          colors: this.colors,
+        }) {
+          Text('分组')
+            .fontSize(CELL_TITLE_FONT_SIZE)
+            .fontColor(this.vm.selectedCount > 0 && this.customGroups().length > 0
+              ? this.colors.onSurface
+              : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+            .height(MD3_TOUCH_TARGET_MIN)
+        }
         Text('移出')
           .fontSize(CELL_TITLE_FONT_SIZE)
           .fontColor(this.vm.groupId > 0 ? this.colors.onSurfaceVariant

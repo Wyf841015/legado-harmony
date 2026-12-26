@@ -39,7 +39,11 @@ import {
   HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const DELETE_SHEET_HEIGHT: number = 660;
@@ -458,7 +462,9 @@ struct RuleSubPage {
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ right: 6 })
         Toggle({ type: ToggleType.Switch, isOn: r.autoUpdate })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((v: boolean): void => {
             if (this.dao === null) {
               return;

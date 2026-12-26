@@ -1,4 +1,5 @@
-import { ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 /**
  * 崩溃报告页（上游 ui/about/CrashReportScreen.kt）。
  *
@@ -26,6 +27,7 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 @Entry
 @Component
 struct CrashReportPage {
+@StorageLink('appColorScheme') private colors: Md3ColorScheme = ThemeTokens.current();
   @State private records: CrashRecord[] = [];
   @State private loading: boolean = true;
   @State private detailName: string = '';
@@ -162,7 +164,7 @@ struct CrashReportPage {
       // 标题栏
       Row() {
         Row() {
-          HIcon({ name: 'back', iconSize: 20, color: $r('app.color.font_primary') })
+          HIcon({ name: 'back', iconSize: 20, color: ResourceColorTokens.font_primary(this.colors) })
         }
         .width(40).height(40)
         .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -171,12 +173,12 @@ struct CrashReportPage {
         .onClick((): void => { router.back(); }).hoverEffect(HoverEffect.Highlight)
 
         Text('崩溃报告').fontSize(20).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.font_primary'))
+          .fontColor(ResourceColorTokens.font_primary(this.colors))
         Blank()
         if (this.records.length > 0) {
           Text('清空')
             .fontSize(HMOS_FONT_BODY_M)
-            .fontColor($r('app.color.danger'))
+            .fontColor(ResourceColorTokens.danger(this.colors))
             .height(40)
             .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .padding({ left: 8, right: 8 })
@@ -188,20 +190,20 @@ struct CrashReportPage {
       }
       .width('100%').height(HMOS_TITLE_BAR_HEIGHT)
       .padding({ left: 8, right: HMOS_MARGIN_SIDE })
-      .backgroundColor($r('app.color.comp_background_primary'))
+      .backgroundColor(ResourceColorTokens.comp_background_primary(this.colors))
       .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       if (!this.recordingEnabled) {
         Text('「禁用崩溃上报」已开启：新的崩溃不会被记录（已有记录仍可查看）')
           .fontSize(HMOS_FONT_BODY_S)
-          .fontColor($r('app.color.warning'))
+          .fontColor(ResourceColorTokens.warning(this.colors))
           .width('100%')
           .padding({ left: 16, right: 16, top: 8, bottom: 4 })
       }
 
       Text(this.summaryText)
         .fontSize(HMOS_FONT_BODY_M)
-        .fontColor($r('app.color.text3'))
+        .fontColor(ResourceColorTokens.text3(this.colors))
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
@@ -211,13 +213,13 @@ struct CrashReportPage {
           Row() {
             Text(this.detailName)
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor($r('app.color.text2'))
+              .fontColor(ResourceColorTokens.text2(this.colors))
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('复制')
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor($r('app.color.brand'))
+              .fontColor(ResourceColorTokens.brand(this.colors))
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .padding({ left: 8, right: 8 })
@@ -227,7 +229,7 @@ struct CrashReportPage {
               .hoverEffect(HoverEffect.Highlight)
             Text('返回列表')
               .fontSize(HMOS_FONT_BODY_M)
-              .fontColor($r('app.color.text3'))
+              .fontColor(ResourceColorTokens.text3(this.colors))
               .height(32)
               .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
               .padding({ left: 8, right: 8 })
@@ -244,7 +246,7 @@ struct CrashReportPage {
             Text(this.detailText)
               .fontSize(HMOS_FONT_BODY_S)
               .fontFamily('monospace')
-              .fontColor($r('app.color.text1'))
+              .fontColor(ResourceColorTokens.text1(this.colors))
               .width('100%')
               .padding(16)
               .copyOption(CopyOptions.LocalDevice)
@@ -257,21 +259,21 @@ struct CrashReportPage {
       } else if (this.loading) {
         Column() {
           LoadingProgress().width(28).height(28)
-          Text('读取中…').fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text3')).margin({ top: 8 })
+          Text('读取中…').fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 8 })
         }
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.records.length === 0) {
         Column() {
-          HIcon({ name: 'check', iconSize: 40, color: $r('app.color.text3') })
+          HIcon({ name: 'check', iconSize: 40, color: ResourceColorTokens.text3(this.colors) })
           Text('没有崩溃记录')
             .fontSize(HMOS_FONT_BODY_L)
-            .fontColor($r('app.color.text2'))
+            .fontColor(ResourceColorTokens.text2(this.colors))
             .margin({ top: 10 })
           Text('应用崩溃时会在这里留一份记录，方便排查；只存本机，不上报')
             .fontSize(HMOS_FONT_BODY_S)
-            .fontColor($r('app.color.text3'))
+            .fontColor(ResourceColorTokens.text3(this.colors))
             .textAlign(TextAlign.Center)
             .margin({ top: 6 })
             .padding({ left: 32, right: 32 })
@@ -287,13 +289,13 @@ struct CrashReportPage {
                 Column() {
                   Text(record.displayReason())
                     .fontSize(HMOS_FONT_BODY_M)
-                    .fontColor($r('app.color.text1'))
+                    .fontColor(ResourceColorTokens.text1(this.colors))
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .width('100%')
                   Text(`${record.timeText()} · ${formatSize(record.bytes)}`)
                     .fontSize(HMOS_FONT_BODY_S)
-                    .fontColor($r('app.color.text3'))
+                    .fontColor(ResourceColorTokens.text3(this.colors))
                     .margin({ top: 4 })
                 }
                 .alignItems(HorizontalAlign.Start)
@@ -301,7 +303,7 @@ struct CrashReportPage {
 
                 Text('删除')
                   .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor($r('app.color.danger'))
+                  .fontColor(ResourceColorTokens.danger(this.colors))
                   .height(36)
                   .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .padding({ left: 8, right: 8 })
@@ -312,7 +314,7 @@ struct CrashReportPage {
               }
               .width('100%')
               .padding(12)
-              .backgroundColor($r('app.color.card_bg'))
+              .backgroundColor(ResourceColorTokens.card_bg(this.colors))
               .borderRadius(HMOS_RADIUS_CARD)
               .onClick((): void => {
                 this.openDetail(record);
@@ -328,7 +330,7 @@ struct CrashReportPage {
         // 目录位置说明：用户要取证时需要知道文件在哪
         Text(`记录目录：${crashDir().length > 0 ? crashDir() : '（沙箱未就绪）'}`)
           .fontSize(HMOS_FONT_BODY_S)
-          .fontColor($r('app.color.text3'))
+          .fontColor(ResourceColorTokens.text3(this.colors))
           .width('100%')
           .padding({ left: 16, right: 16, top: 6, bottom: 10 })
           .maxLines(2)
@@ -337,7 +339,7 @@ struct CrashReportPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.comp_background_primary'))
+    .backgroundColor(ResourceColorTokens.comp_background_primary(this.colors))
     .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
   }
 }

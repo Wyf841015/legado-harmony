@@ -290,9 +290,13 @@ struct OpdsPage {
         Column({ space: 8 }) {
           TextInput({ text: this.newSourceName, placeholder: '源名称（如 Wenku8）' })
             .width('100%')
+            .fontColor(this.colors.onSurface)
+            .placeholderColor(this.colors.onSurfaceVariant)
             .onChange((v: string): void => { this.newSourceName = v; });
           TextInput({ text: this.newSourceUrl, placeholder: 'OPDS 地址（http/https）' })
             .width('100%')
+            .fontColor(this.colors.onSurface)
+            .placeholderColor(this.colors.onSurfaceVariant)
             .onChange((v: string): void => { this.newSourceUrl = v; });
           Button('保存源')
             .width('100%')
@@ -360,6 +364,8 @@ struct OpdsPage {
             Row({ space: 8 }) {
               TextInput({ text: this.urlInput, placeholder: 'OPDS 地址' })
                 .layoutWeight(1)
+                .fontColor(this.colors.onSurface)
+                .placeholderColor(this.colors.onSurfaceVariant)
                 .onChange((v: string): void => { this.urlInput = v; });
               Button(this.busy ? '…' : '打开')
                 .enabled(!this.busy)

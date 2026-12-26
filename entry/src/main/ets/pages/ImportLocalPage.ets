@@ -364,7 +364,7 @@ struct ImportLocalPage {
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
           .width('100%')
-        Text('浏览远程书库目录，下载后按本地书导入（密码不保存）')
+        Text('浏览远程书库目录，支持多 WebDAV 源与加密保存密码')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')

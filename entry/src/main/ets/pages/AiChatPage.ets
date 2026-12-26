@@ -30,6 +30,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { AiChatViewModel, ChatBubble } from '../viewmodel/AiChatViewModel';
 import { PendingToolCall } from '../ai/AiToolCalling';
 import { AiChatConversation } from '../core/AiChatConversation';
@@ -254,7 +255,7 @@ struct AiChatPage {
   @Builder
   listTopBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
+      HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .accessibilityDescription('返回')
@@ -473,7 +474,7 @@ struct AiChatPage {
   @Builder
   chatTopBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
+      HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .accessibilityDescription('返回会话列表')

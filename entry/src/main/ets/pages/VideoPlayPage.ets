@@ -34,6 +34,7 @@ import {
   HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -441,7 +442,7 @@ struct VideoPlayPage {
               .autoPlay(false)
               .objectFit(ImageFit.Contain)
               // 视频画面容器固定黑底（媒体内容区不跟随应用主题）。
-              .backgroundColor(Color.Black)
+              .backgroundColor(SemanticColors.videoBackdrop())
               .borderRadius(HMOS_RADIUS_CARD)
               .onPrepared((event: PreparedInfo): void => {
                 this.duration = event.duration;

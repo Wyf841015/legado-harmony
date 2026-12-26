@@ -31,6 +31,7 @@
  */
 import { TYPO_BODY } from '../theme/Typography';
 import { foregroundOn } from '../theme/CustomThemeRegistry';
+import { SemanticColors } from '../theme/SemanticColors';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -120,8 +121,8 @@ export function sameColorIgnoringAlpha(a: number, b: number): boolean {
 struct SwatchCheckMark {
   /** 绘制框边长（vp），与色块边长一致 */
   @Prop markSize: number = COLOR_PICKER_SWATCH_SIZE;
-  /** 勾的颜色（AARRGGBB） */
-  @Prop markColor: number = 0xFFFFFF;
+  /** 勾的颜色（AARRGGBB），默认按浅色底取深墨 */
+  @Prop markColor: number = SemanticColors.onColor(ThemeTokens.forDark(false).surface);
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
 

@@ -285,12 +285,12 @@ export class ReaderTheme {
     isDark: false,
   });
 
-  /** 黄栌：暖黄纸底 #F3E7D3 + 棕系文字，模拟旧纸阅读，正文 8.9:1 */
+  /** 黄栌：暖黄纸底 #F3E7D3 + 棕系文字，模拟旧纸阅读，正文 10.7:1（次级文字 ≥4.5:1） */
   static readonly PARCHMENT: ReaderPalette = new ReaderPalette({
     background: 0xFFF3E7D3,
     text: 0xFF3A2F22,
     titleText: 0xFF2A2118,
-    secondaryText: 0xFF7A6A55,
+    secondaryText: 0xFF6E5E49,
     divider: 0x1F3A2F22,
     accent: 0xFFA6501F,
     selectionBackground: 0x33A6501F,
@@ -300,18 +300,18 @@ export class ReaderTheme {
     isDark: false,
   });
 
-  /** 青苔：叶绿底 #E9F0E6，文字取同色相深绿，正文 11.7:1 */
+  /** 青苔：叶绿底 #E9F0E6，文字取同色相深绿，正文 11.7:1（强调色对面板 ≥4.5:1） */
   static readonly EYE_CARE: ReaderPalette = new ReaderPalette({
     background: 0xFFE9F0E6,
     text: 0xFF26302A,
     titleText: 0xFF16201A,
     secondaryText: 0xFF5F6E63,
     divider: 0x1F26302A,
-    accent: 0xFF3E7A52,
-    selectionBackground: 0x333E7A52,
+    accent: 0xFF357047,
+    selectionBackground: 0x33357047,
     panelBackground: 0xD9E9F0E6,
     panelForeground: 0xFF16201A,
-    ttsHighlight: 0x333E7A52,
+    ttsHighlight: 0x33357047,
     isDark: false,
   });
 
@@ -330,12 +330,12 @@ export class ReaderTheme {
     isDark: true,
   });
 
-  /** 纯黑：纯黑底，OLED 省电档，强调色仍走暖橙 */
+  /** 纯黑：纯黑底，OLED 省电档，强调色仍走暖橙（次级文字对面板 ≥4.5:1） */
   static readonly PURE_BLACK: ReaderPalette = new ReaderPalette({
     background: 0xFF000000,
     text: 0xFF9A9A9A,
     titleText: 0xFFB0B0B0,
-    secondaryText: 0xFF7A7A7A,
+    secondaryText: 0xFF858585,
     divider: 0x1FFFFFFF,
     accent: 0xFFE0A184,
     selectionBackground: 0x33E0A184,

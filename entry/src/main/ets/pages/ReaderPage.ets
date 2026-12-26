@@ -23,7 +23,7 @@ import { AutoBackupService, AutoBackupTrigger } from '../backup/AutoBackupServic
 import { batteryInfo, pasteboard, BusinessError } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
-import { MeasureUtils, MeasureOptions, uiMaterial } from '@kit.ArkUI';
+import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
 import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
@@ -31,8 +31,12 @@ import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { motionSpring } from '../theme/MotionSpring';
-import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
@@ -45,6 +49,7 @@ import {
   PREF_EYE_START, PREF_EYE_END
 } from '../utils/AppPrefs';
 import { SettingsBridge } from '../utils/SettingsBridge';
+import { KEY_READER_ONE_HAND } from '../utils/SettingsBridge';
 import {
   isEyeProtectionActive, filterColorForIntensity, nowMinutesOf, clampIntensity,
   EYE_DEFAULT_INTENSITY, EyeFilterColor
@@ -124,7 +129,9 @@ import {
 import { MarkingViewModel } from '../viewmodel/MarkingViewModel';
 import { MarkingSheet } from './MarkingSheet';
 import { BP_WIDTH, BP_FOLD, BpFold } from '../theme/BreakpointObserver';
-import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD, HMOS_BREAKPOINT_XL } from '../theme/HmosTokens';
+import {
+  readerMaxWidthFor, CHECKUP_AUTO_TURN_ON_KEY, CHECKUP_AUTO_TURN_SECONDS_KEY
+} from '../core/ReadingCheckup';
 import {
   MarkingSpan, MarkingFragment, TextProcessStyle,
   MARK_SOLID, MARKING_DEFAULT_COLOR, UNDERLINE_NONE,
@@ -139,7 +146,7 @@ import { inputConsumer } from '@kit.InputKit';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BookProgress } from '../core/BookProgress';
-import { CrossDeviceProgress } from '../utils/CrossDeviceProgress';
+import { pushProgress, pullProgress, shouldAdoptProgress } from '../sync/SyncManager';
 
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
@@ -628,6 +635,12 @@ export struct ReaderPage {
   private rulerDragStartY: number = 0;
   @State private textWeight: number = 0;
   @State private textAlignMode: number = 0;
+  /**
+   * 单手模式（AppPrefs 持久化 reader.oneHand.b）：
+   * 点屏幕上/下/左/右任意处翻下一页，只有中间区域弹菜单；上一页靠右滑。
+   * 入口在阅读页「更多」菜单第一项。
+   */
+  @State private oneHandOn: boolean = false;
   /** 按键连发节流：长按音量键时每 250ms 最多翻一页 */
   private volumeKeyAt: number = 0;
   /** 注册状态：on/off 必须用同一个 callback 引用 */
@@ -698,16 +711,8 @@ export struct ReaderPage {
    * 翻页/卷曲几何全部按窄视口重算，不需要改动画代码。
    */
   private readerMaxWidth(): number {
-    if (this.winWidth >= HMOS_BREAKPOINT_XL) {
-      return 900;
-    }
-    if (this.winWidth >= HMOS_BREAKPOINT_MD) {
-      return 780;
-    }
-    if (this.winWidth >= HMOS_BREAKPOINT_SM) {
-      return 720;
-    }
-    return Number.MAX_SAFE_INTEGER;
+    // 与阅读体检共用同一口径（core/ReadingCheckup.readerMaxWidthFor），避免两处断点漂移
+    return readerMaxWidthFor(this.winWidth);
   }
   @State viewportHeight: number = FALLBACK_VIEWPORT_HEIGHT;
   /**
@@ -790,6 +795,7 @@ export struct ReaderPage {
     }
     this.autoTurnOn = false;
     this.stopAutoTurnTimer();
+    this.syncAutoTurnMirror();
     this.stopEyeTimer();
     if (this.restTimer >= 0) {
       clearInterval(this.restTimer);
@@ -956,6 +962,8 @@ export struct ReaderPage {
       }).catch((raw: ESObject): void => {
         console.warn('[ReaderPage] 体检后重载设置失败: ' + `${raw}`);
       });
+      // 体检页也可能改了护眼滤光/夜间时段：重新读盘让滤光即时生效
+      this.loadEyeSettings().catch((): void => {});
     }
     // 从「高亮规则 / 分组规则」等页面返回时规则可能已改，重新载入一次。
     // 失败只降级为「没有高亮」，不影响阅读（VM 内部已 try/catch）。
@@ -1312,11 +1320,11 @@ export struct ReaderPage {
       this.vm.saveProgress(false).catch((raw: ESObject): void => {
         console.warn('[ReaderPage] 自动保存进度失败: ' + `${raw}`);
       });
-      // 跨设备续读：进度随本地一起写进分布式 KV。失败静默，不影响阅读。
+      // 跨设备续读：进度随本地一起写进同步落地缓存（必写分布式 KV，可选远端同步）
       const remoteSnapshot: BookProgress = BookProgress.of(
         this.vm.bookName, this.vm.bookAuthor, this.vm.chapterIndex,
         this.vm.durChapterPos, Date.now(), this.vm.chapterTitle);
-      CrossDeviceProgress.write(getContext(this) as common.Context, remoteSnapshot).catch((): void => {});
+      pushProgress(getContext(this) as common.Context, remoteSnapshot).catch((): void => {});
       // 服务卡片数据源：与跨设备快照同一时机写入，卡片进程从同 bundle 的 Preferences 读
       this.syncWidgetSnapshot();
       // A2: 划线/笔记随进度一起推送到另一台设备（自动保存已有防抖，不会每次翻页都写）
@@ -1393,7 +1401,15 @@ export struct ReaderPage {
     }
     this.lastContentTapAt = now;
     const safeWidth: number = width > 0 ? width : FALLBACK_VIEWPORT_WIDTH;
-    const zone: TapZone = this.vm.tapZoneOf(x / safeWidth);
+    // 单手模式：上/下/左/右都翻下一页，只有中间区域弹菜单；关闭时保持原左/中/右三分区
+    let zone: TapZone;
+    if (this.oneHandOn) {
+      const safeHeight: number = this.viewportHeight > 0 ? this.viewportHeight : FALLBACK_VIEWPORT_HEIGHT;
+      const yRatio: number = y >= 0 ? y / safeHeight : -1;
+      zone = this.vm.tapZoneForOneHand(x / safeWidth, yRatio);
+    } else {
+      zone = this.vm.tapZoneOf(x / safeWidth);
+    }
     rlog('[TURN] tap zone=' + zone + ' off=' + Math.round(this.currentOffsetY()) +
       ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.pageFlip +
       ' content=' + Math.round(this.contentHeight));
@@ -1951,7 +1967,16 @@ export struct ReaderPage {
   /** 松手：进度 ≥ 0.35 或甩速 ≥ 900 提交，否则回弹（上游 release 判定） */
   private onTurnDragEnd(velocityX: number): void {
     this.lastDragEndAt = Date.now();
-    if (this.turnDir === 0 || this.pageFlip === PageFlipMode.SCROLL) {
+    if (this.pageFlip === PageFlipMode.SCROLL) {
+      // 滚动模式没有「页」：单手模式下点击只能前进，右滑（正向甩动）回退一屏补上「上一页」
+      if (this.oneHandOn && velocityX >= 900) {
+        this.scrollBackOneScreen();
+      }
+      this.turnDir = 0;
+      this.turnProgress = 0;
+      return;
+    }
+    if (this.turnDir === 0) {
       this.turnDir = 0;
       this.turnProgress = 0;
       return;
@@ -1983,6 +2008,13 @@ export struct ReaderPage {
     }, () => {
       this.turnProgress = 0;
     });
+  }
+
+  /** 滚动模式单手右滑：向上回退一屏（对齐分页模式右滑上一页） */
+  private scrollBackOneScreen(): void {
+    const step: number = this.viewportHeight > 0 ? this.viewportHeight : FALLBACK_VIEWPORT_HEIGHT;
+    const target: number = Math.max(0, this.currentOffsetY() - step);
+    this.pageScroller.scrollTo({ xOffset: 0, yOffset: target });
   }
 
   /** 手势触点绝对 x（vp）；拿不到就用起点兜底 */
@@ -2065,18 +2097,12 @@ export struct ReaderPage {
 
   /** 纸背底色：正文背景提亮一档（卷起来那面比正面更亮） */
   private backPaperColor(): string {
-    const bg: number = this.vm.backgroundColor();
-    const r0: number = (bg >>> 16) & 0xFF;
-    const g0: number = (bg >>> 8) & 0xFF;
-    const b0: number = bg & 0xFF;
-    // 提亮 72%：纸背接近白。只提 35% 时折起区还是米灰，整片看过去像蒙了层灰
-    const lift = (v: number): number => Math.min(255, Math.round(v + (255 - v) * 0.72));
-    return `rgba(${lift(r0)}, ${lift(g0)}, ${lift(b0)}, 1)`;
+    return SemanticColors.backPaperRgba(this.vm.backgroundColor());
   }
 
   /** 纸背边缘高光：亮色主题用白，暗色主题用浅灰（纯白在暗色下像描边） */
   private edgeHighlightColor(): string {
-    return this.vm.isDarkTheme() ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.80)';
+    return SemanticColors.edgeHighlightRgba(this.vm.isDarkTheme());
   }
 
   /** 翻页档位文案 */
@@ -2391,11 +2417,21 @@ export struct ReaderPage {
    */
   private toggleAutoTurn(on: boolean): void {
     this.autoTurnOn = on;
+    this.syncAutoTurnMirror();
     if (!on) {
       this.stopAutoTurnTimer();
       return;
     }
     this.startAutoTurnTimer();
+  }
+
+  /**
+   * 自动翻页是阅读页会话态（未落盘），镜像到 AppStorage 供阅读体检页读取；
+   * 键名由 core/ReadingCheckup 统一导出。
+   */
+  private syncAutoTurnMirror(): void {
+    AppStorage.setOrCreate<boolean>(CHECKUP_AUTO_TURN_ON_KEY, this.autoTurnOn);
+    AppStorage.setOrCreate<number>(CHECKUP_AUTO_TURN_SECONDS_KEY, this.autoTurnSeconds);
   }
 
   private startAutoTurnTimer(): void {
@@ -2427,6 +2463,7 @@ export struct ReaderPage {
     if (action === AutoTurnAction.STOP) {
       this.autoTurnOn = false;
       this.stopAutoTurnTimer();
+      this.syncAutoTurnMirror();
       ToastHelper.short('已到全书末尾，自动翻页停止');
       return;
     }
@@ -2453,6 +2490,7 @@ export struct ReaderPage {
   /** 改变间隔：开着的话按新间隔重建定时器 */
   private setAutoTurnSeconds(seconds: number): void {
     this.autoTurnSeconds = clampIntervalSeconds(seconds);
+    this.syncAutoTurnMirror();
     if (this.autoTurnOn) {
       this.startAutoTurnTimer();
     }
@@ -2793,7 +2831,7 @@ export struct ReaderPage {
    */
   private eyeOverlayColor(): number {
     if (!this.eyeActive) {
-      return 0x00000000;
+      return SemanticColors.transparent();
     }
     const color: EyeFilterColor = filterColorForIntensity(this.eyeIntensity);
     if (this.isDarkTheme()) {
@@ -3200,8 +3238,11 @@ export struct ReaderPage {
           .selected(clampTargetIndex(this.translateTarget))
           .value(targetLabelAt(this.translateTarget))
           .font({ size: 14 })
+          // 输入框本体在阅读面板上 → 取阅读主题强调色；下拉弹层底色由系统按**应用**色模式决定，
+          // 选项文字必须取应用色板，否则「App 深色 + 既白主题」时弹层是深底、选项字还是深色。
           .fontColor(this.vm.accentColor())
-          .selectedOptionFontColor(this.vm.accentColor())
+          .selectedOptionFontColor(ThemeTokens.current().primary)
+          .optionFontColor(ThemeTokens.current().onSurface)
           .backgroundColor(this.vm.backgroundColor())
           .onSelect((index: number) => {
             this.translateTarget = clampTargetIndex(index);
@@ -3780,7 +3821,8 @@ export struct ReaderPage {
       HIcon({
         name: this.aloudPlaying ? 'pause' : 'play',
         iconSize: 24,
-        color: Color.White
+        // 强调色上的图标按强调色亮度自动取深/浅（亮橙 accent 配白图标只有 2:1）
+        color: SemanticColors.onAccent(this.vm.accentColor())
       })
     }
     .width(56)
@@ -3966,6 +4008,7 @@ export struct ReaderPage {
           max: 2.0,
           step: 0.1,
           showBubble: false,
+          colors: this.readerControlColors(),
           onChange: (e: SliderChangeEvent): void => {
             this.onAloudSpeedChange(e.value);
           },
@@ -3987,6 +4030,7 @@ export struct ReaderPage {
           max: 1,
           step: 0.05,
           showBubble: false,
+          colors: this.readerControlColors(),
           onChange: (e: SliderChangeEvent): void => {
             this.onAloudVolumeChange(e.value);
           },
@@ -4090,7 +4134,7 @@ export struct ReaderPage {
     .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.97))
     .borderRadius(HMOS_RADIUS_BUTTON)
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
-    .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })
+    .shadow({ radius: 20, color: SemanticColors.shadow(ThemeTokens.current()), offsetX: 0, offsetY: -4 })
     .clip(true)
     .position({ x: this.aloudBarX(), y: this.aloudBarY() })
   }
@@ -4463,52 +4507,89 @@ export struct ReaderPage {
   /* ───────── 系统组件：Navigation 标题栏 + bindSheet 半模态 ───────── */
 
   /**
-   * 第四层②：按半模态内容选 HDS 沉浸材质档位。
-   *   · 目录（mode 1）→ 目录抽屉：极厚，长列表滚动不透底层正文
-   *   · 设置（mode 2）→ 设置弹窗：极厚，表单文字多
-   *   · 翻译（mode 3）/ 词典（mode 4）→ 底部面板：极厚
-   * 材质关闭、不支持或低算力被策略关掉时返回 undefined，
-   * bindSheet 改用不透明 panelColor 兜底（见 build() 的 backgroundColor 分支）。
-   */
-  private sheetMaterial(): uiMaterial.Material | undefined {
-    const scene: GlassScene = this.sheetMode === 1 ? GlassScene.CHAPTER_LIST_SHEET
-      : (this.sheetMode === 2 ? GlassScene.SETTINGS_DIALOG : GlassScene.BOTTOM_SHEET);
-    return ImmersiveMaterialConfig.materialFor(scene);
-  }
-
-  /**
-   * 半模态内部根容器底色：材质生效时透明（让 bindSheet 的系统材质透上来），
-   * 否则用不透明 panelColor 兜底。列表项自身底色保持不变 —— 那是文字可读性的保证。
+   * 阅读页半模态（目录/设置/翻译/词典/更多）统一使用不透明阅读面板色实底，不接 systemMaterial：
+   * 真机实测强制深色 App + 浅色阅读主题下，传 systemMaterial 会让系统 SheetPage 底色变成
+   * 深色系弹窗色（#202224）且 materialColor 叠色不提亮，导致深底压深色文字。
+   * 直接用不透明 panelColor（withAlpha 置 alpha=1，避免半透明叠到正文上），与 vm 文字色严格同源。
    */
   private sheetRootColor(): number {
-    return this.sheetMaterial() === undefined
-      ? (0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
-      : Color.Transparent;
+    return Md3ColorScheme.withAlpha(this.vm.panelColor(), 1);
   }
 
   /**
    * 目录条目底色：材质生效时非当前章透明，让整块面板统一是同一张毛玻璃；
    * 当前章保留 accent 高亮（选中态必须能一眼认出）。材质关闭时沿用原不透明底色。
+   * 高亮底色取阅读主题 accent 的 20%（= ReaderPalette.selectionBackground 同一口径），
+   * 不再写死冷蓝 —— 目录与阅读主题同源，换主题不会串色。
    */
   private tocItemColor(active: boolean): number {
     if (active) {
       // 高亮底色用带 alpha 的颜色，不用 Row.opacity —— 后者会把整行文字一起淡化
-      return this.isDarkTheme() ? 0x3338BDF8 : 0x1A3370FF;
+      return Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.20);
     }
     return this.sheetRootColor();
   }
 
-  /** 目录浮层专用配色：阅读主题的暗橙 accent 在深色底上看不清，这里统一用高对比冷色 */
+  /** 目录浮层前景/次级/强调色：全部取阅读主题 palette，与正文、设置面板同源 */
   private tocFg(): number {
-    return this.isDarkTheme() ? 0xFFECEFF4 : 0xFF1F2329;
+    return this.vm.textColor();
   }
 
   private tocSecondary(): number {
-    return this.isDarkTheme() ? 0xFFB0B7C3 : 0xFF5F6672;
+    return this.vm.secondaryColor();
   }
 
   private tocAccent(): number {
-    return this.isDarkTheme() ? 0xFF6CB6FF : 0xFF1A73E8;
+    return this.vm.accentColor();
+  }
+
+  /**
+   * 阅读主题派生的子控件色板（朗读语速/音量滑条、正文加载/错误视图用）：
+   * 子组件不传 colors 时会落回 defaultColors()（App 色板快照），强制深色 App + 浅色阅读主题下
+   * 会出现浅灰轨道/浅色提示字印到浅色阅读纸上。这里克隆并覆写为阅读主题 palette。
+   */
+  private readerControlColors(): Md3ColorScheme {
+    const sc: Md3ColorScheme = ThemeTokens.current().copy();
+    sc.primary = this.vm.accentColor();
+    sc.primaryContainer = this.vm.accentColor();
+    sc.onPrimaryContainer = Md3ColorScheme.withAlpha(this.vm.panelColor(), 1);
+    sc.onPrimary = Md3ColorScheme.withAlpha(this.vm.backgroundColor(), 1);
+    sc.onSurfaceVariant = this.vm.secondaryColor();
+    sc.outlineVariant = this.vm.dividerColor();
+    sc.surface = Md3ColorScheme.withAlpha(this.vm.panelColor(), 1);
+    sc.surfaceVariant = Md3ColorScheme.withAlpha(this.vm.textColor(), 0.16);
+    sc.surfaceContainerHighest = sc.surfaceVariant;
+    return sc;
+  }
+
+  private sheetTitleText(): string {
+    return this.sheetMode === 1
+      ? `目录（${this.vm.chapterCount}）`
+      : (this.sheetMode === 3 ? '翻译本章' : (this.sheetMode === 4 ? `词典 · ${this.dictWord}` : '阅读设置'));
+  }
+
+  /** 自绘半模态标题栏：系统 title / showClose 字色只跟系统色模式，强制深色下与阅读面板字色错配 */
+  @Builder
+  readerSheetHeader() {
+    Row() {
+      Text(this.sheetTitleText())
+        .fontSize(HMOS_FONT_SUBTITLE_M)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.tocFg())
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      HIcon({ name: 'close', iconSize: HMOS_FONT_SUBTITLE_M, color: this.tocSecondary() })
+        .width(TOUCH_TARGET)
+        .height(TOUCH_TARGET)
+        .accessibilityDescription('关闭')
+        .onClick(() => {
+          this.sheetVisible = false;
+        })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 4, bottom: 4 })
+    .alignItems(VerticalAlign.Center)
   }
 
   /**
@@ -4988,10 +5069,52 @@ export struct ReaderPage {
     return a.implemented ? this.vm.textColor() : this.vm.secondaryColor();
   }
 
+  /**
+   * 「更多」第一项：单手模式开关。
+   * 放在动作分组之前固定第一位，不参与注册表排序（它是开关不是动作）。
+   * Toggle 自身不吃触摸，整行点击统一走 Row.onClick，避免行与开关各触发一次导致翻转两次。
+   */
+  @Builder
+  oneHandRow() {
+    Row({ space: 10 }) {
+      HIcon({ name: 'drag_handle', iconSize: MORE_ROW_ICON_SIZE, color: this.vm.textColor() })
+        .width(26)
+      Column() {
+        Text('单手模式')
+          .fontSize(MORE_ROW_LABEL_SIZE)
+          .fontColor(this.vm.textColor())
+          .maxLines(1)
+        Text('点任意处翻下一页，中间弹菜单；右滑回上一页')
+          .fontSize(MORE_ROW_DESC_SIZE)
+          .fontColor(this.vm.secondaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: this.oneHandOn })
+        .selectedColor(switchSelectedColor(this.readerControlColors()))
+        .switchPointColor(switchPointColor(this.readerControlColors()))
+        .switchStyle(switchStyleFor(this.readerControlColors()))
+        .hitTestBehavior(HitTestMode.None)
+    }
+    .width('100%')
+    .height(HMOS_TOUCH_TARGET_MIN + 10)
+    .padding({ left: 16, right: 16 })
+    .onClick((): void => {
+      this.toggleOneHand(!this.oneHandOn);
+    })
+    .hoverEffect(HoverEffect.Highlight)
+    .accessibilityDescription('单手模式开关')
+  }
+
   @Builder
   moreSheetContent() {
     Scroll() {
       Column() {
+        // 第一项固定为单手模式开关（用户约定：放第一个位置）
+        this.oneHandRow()
         ForEach(this.actions.moreMenuGrouped(), (g: ReaderActionGroup) => {
           Text(g.label)
             .fontSize(HMOS_FONT_CAPTION_M)
@@ -5561,12 +5684,13 @@ export struct ReaderPage {
     if (this.vm.bookName.length === 0) {
       return false;
     }
-    const remote: BookProgress | null = await CrossDeviceProgress.read(
+    const remote: BookProgress | null = await pullProgress(
       getContext(this) as common.Context, this.vm.bookName, this.vm.bookAuthor);
     if (remote === null) {
       return false;
     }
-    if (!CrossDeviceProgress.shouldAdopt(this.vm.lastReadTime, remote.durChapterTime)) {
+    if (!await shouldAdoptProgress(getContext(this) as common.Context,
+      this.vm.lastReadTime, remote.durChapterTime)) {
       return false;
     }
     if (remote.durChapterIndex === this.vm.chapterIndex) {
@@ -5869,15 +5993,24 @@ export struct ReaderPage {
 
   @Builder
   sheetContent() {
-    if (this.sheetMode === 1) {
-      this.tocSheet()
-    } else if (this.sheetMode === 3) {
-      this.translateSheetContent()
-    } else if (this.sheetMode === 4) {
-      this.dictSheetContent()
-    } else {
-      this.settingsSheet()
+    Column() {
+      this.readerSheetHeader()
+      Column() {
+        if (this.sheetMode === 1) {
+          this.tocSheet()
+        } else if (this.sheetMode === 3) {
+          this.translateSheetContent()
+        } else if (this.sheetMode === 4) {
+          this.dictSheetContent()
+        } else {
+          this.settingsSheet()
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
     }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -6381,6 +6514,9 @@ export struct ReaderPage {
                 }
                 Blank()
                 Toggle({ type: ToggleType.Switch, isOn: this.eyeOn })
+                  .selectedColor(switchSelectedColor(this.readerControlColors()))
+                  .switchPointColor(switchPointColor(this.readerControlColors()))
+                  .switchStyle(switchStyleFor(this.readerControlColors()))
                   .onChange((on: boolean): void => {
                     this.toggleEye(on);
                     this.persistEye();
@@ -6396,8 +6532,8 @@ export struct ReaderPage {
                     .fontColor(this.vm.secondaryColor())
                   Slider({ value: this.eyeIntensity, min: 0, max: 100, step: 5 })
                     .layoutWeight(1)
-                    .margin({ left: 8 })
                     .selectedColor(this.vm.accentColor())
+                    .margin({ left: 8 })
                     .onChange((value: number): void => {
                       this.eyeIntensity = clampIntensity(value);
                       this.refreshEyeActive();
@@ -6419,6 +6555,9 @@ export struct ReaderPage {
                     .fontColor(this.vm.secondaryColor())
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.eyeAutoNight })
+                    .selectedColor(switchSelectedColor(this.readerControlColors()))
+                    .switchPointColor(switchPointColor(this.readerControlColors()))
+                    .switchStyle(switchStyleFor(this.readerControlColors()))
                     .onChange((on: boolean): void => {
                       this.eyeAutoNight = on;
                       this.refreshEyeActive();
@@ -6436,6 +6575,9 @@ export struct ReaderPage {
                     .fontColor(this.vm.secondaryColor())
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.eyeSchedule })
+                    .selectedColor(switchSelectedColor(this.readerControlColors()))
+                    .switchPointColor(switchPointColor(this.readerControlColors()))
+                    .switchStyle(switchStyleFor(this.readerControlColors()))
                     .onChange((on: boolean): void => {
                       this.eyeSchedule = on;
                       this.refreshEyeActive();
@@ -6451,6 +6593,9 @@ export struct ReaderPage {
                     TextInput({ text: this.eyeStart, placeholder: '22:00' })
                       .height(HMOS_BUTTON_HEIGHT_NORMAL)
                       .fontSize(HMOS_FONT_BODY_M)
+                      .fontColor(this.vm.textColor())
+                      .placeholderColor(this.vm.secondaryColor())
+                      .backgroundColor(Md3ColorScheme.withAlpha(this.vm.textColor(), 0.08))
                       .layoutWeight(1)
                       .onChange((v: string): void => {
                         this.eyeStart = v;
@@ -6464,6 +6609,9 @@ export struct ReaderPage {
                     TextInput({ text: this.eyeEnd, placeholder: '07:00' })
                       .height(HMOS_BUTTON_HEIGHT_NORMAL)
                       .fontSize(HMOS_FONT_BODY_M)
+                      .fontColor(this.vm.textColor())
+                      .placeholderColor(this.vm.secondaryColor())
+                      .backgroundColor(Md3ColorScheme.withAlpha(this.vm.textColor(), 0.08))
                       .layoutWeight(1)
                       .onChange((v: string): void => {
                         this.eyeEnd = v;
@@ -6510,6 +6658,9 @@ export struct ReaderPage {
                   .margin({ right: 8 })
               }
               Toggle({ type: ToggleType.Switch, isOn: this.autoTurnOn })
+                .selectedColor(switchSelectedColor(this.readerControlColors()))
+                .switchPointColor(switchPointColor(this.readerControlColors()))
+                .switchStyle(switchStyleFor(this.readerControlColors()))
                 .onChange((on: boolean): void => {
                   this.toggleAutoTurn(on);
                 })
@@ -6551,14 +6702,17 @@ export struct ReaderPage {
                   .fontColor(this.vm.effectiveReplaceNames.length > 0
                     ? this.vm.accentColor() : this.vm.secondaryColor())
                   .backgroundColor(this.vm.effectiveReplaceNames.length > 0
-                    ? 0x22FF9800 : 0x00000000)
+                    ? Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.13)
+                    : SemanticColors.transparent())
                   .borderRadius(HMOS_RADIUS_SMALL)
                   .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                   .margin({ left: 8 })
               }
               Blank()
               Toggle({ type: ToggleType.Switch, isOn: this.vm.replaceRuleEnabled })
-                .selectedColor(this.vm.accentColor())
+                .selectedColor(switchSelectedColor(this.readerControlColors()))
+                .switchPointColor(switchPointColor(this.readerControlColors()))
+                .switchStyle(switchStyleFor(this.readerControlColors()))
                 .onChange(async (isOn: boolean): Promise<void> => {
                   try {
                     await this.vm.setReplaceRuleEnabled(isOn);
@@ -6575,7 +6729,9 @@ export struct ReaderPage {
                 .fontColor(this.vm.textColor())
               Blank()
               Toggle({ type: ToggleType.Switch, isOn: this.vm.reSegmentEnabled })
-                .selectedColor(this.vm.accentColor())
+                .selectedColor(switchSelectedColor(this.readerControlColors()))
+                .switchPointColor(switchPointColor(this.readerControlColors()))
+                .switchStyle(switchStyleFor(this.readerControlColors()))
                 .onChange(async (isOn: boolean): Promise<void> => {
                   try {
                     await this.vm.setReSegmentEnabled(isOn);
@@ -6600,7 +6756,9 @@ export struct ReaderPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.rulerOn })
-                .selectedColor(this.vm.accentColor())
+                .selectedColor(switchSelectedColor(this.readerControlColors()))
+                .switchPointColor(switchPointColor(this.readerControlColors()))
+                .switchStyle(switchStyleFor(this.readerControlColors()))
                 .onChange((on: boolean): void => {
                   this.toggleRuler(on);
                 })
@@ -6704,6 +6862,9 @@ export struct ReaderPage {
         this.repaginateDebounced();
       }
     }).catch((): void => {});
+    AppPrefs.getNumber(ctx, 'reader.oneHand.b', 0).then((v: number): void => {
+      this.oneHandOn = v !== 0;
+    }).catch((): void => {});
     AppPrefs.getNumber(ctx, 'reader.restReminder.enabled.b', 1).then((v: number): void => {
       this.restReminderEnabled = v !== 0;
     }).catch((): void => {});
@@ -6732,6 +6893,20 @@ export struct ReaderPage {
       .catch((): void => {});
     SettingsBridge.notify('reader.ruler.b', on ? '1' : '0');
     ToastHelper.short(on ? '已开启阅读尺，可拖动色带' : '已关闭阅读尺');
+  }
+
+  /**
+   * 单手模式开关（入口：阅读页「更多」第一项）。
+   * 开启后点击分区改为「中间弹菜单、其余翻下一页」，上一页靠右滑；关闭恢复左/中/右三分区。
+   */
+  private toggleOneHand(on: boolean): void {
+    this.oneHandOn = on;
+    AppPrefs.setNumber(getContext(this), 'reader.oneHand.b', on ? 1 : 0)
+      .catch((): void => {});
+    SettingsBridge.notify(KEY_READER_ONE_HAND + '.b', on ? '1' : '0');
+    ToastHelper.short(on
+      ? '已开启单手模式：点任意处翻下一页，中间弹菜单，右滑回上一页'
+      : '已关闭单手模式');
   }
 
   private moveRuler(y: number): void {
@@ -7088,6 +7263,7 @@ export struct ReaderPage {
               state: this.showError() ? LoadingState.ERROR : LoadingState.LOADING,
               message: this.statusMessage(),
               detail: this.showError() ? this.vm.contentSourceText() : this.vm.chapterTitle,
+              colors: this.readerControlColors(),
               onRetry: () => {
                 this.retryLoad();
               }
@@ -7348,7 +7524,7 @@ export struct ReaderPage {
         .height('100%')
         .justifyContent(FlexAlign.Center)
         // 阅读器翻页画布固定黑底（绘图容器，不跟随应用主题）。
-        .backgroundColor(Color.Black)
+        .backgroundColor(SemanticColors.canvasBackdrop())
         .opacity(0.92)
       }
 
@@ -7375,19 +7551,19 @@ export struct ReaderPage {
           .position({ x: 0, y: 0 })
           .width('100%')
           .height(Math.max(0, this.rulerY))
-          .backgroundColor(0x66000000)
+          .backgroundColor(SemanticColors.rulerMask(ThemeTokens.current()))
           .hitTestBehavior(HitTestMode.None)
         Column()
           .position({ x: 0, y: this.rulerY + this.rulerBandHeight() })
           .width('100%')
           .height(Math.max(0, this.viewportHeight - this.rulerY - this.rulerBandHeight()))
-          .backgroundColor(0x66000000)
+          .backgroundColor(SemanticColors.rulerMask(ThemeTokens.current()))
           .hitTestBehavior(HitTestMode.None)
         Column()
           .position({ x: 0, y: this.rulerY })
           .width('100%')
           .height(this.rulerBandHeight())
-          .backgroundColor(0x14000000)
+          .backgroundColor(SemanticColors.rulerBand(ThemeTokens.current()))
           .border({
             width: { top: 1, bottom: 1 },
             color: this.vm.accentColor()
@@ -7588,7 +7764,7 @@ export struct ReaderPage {
           .backgroundColor(Md3ColorScheme.withAlpha(this.vm.panelColor(), 0.97))
           .borderRadius(HMOS_RADIUS_BUTTON)
           .border({ width: 1, color: Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5) })
-          .shadow({ radius: 20, color: 0x26000000, offsetX: 0, offsetY: -4 })
+          .shadow({ radius: 20, color: SemanticColors.shadow(ThemeTokens.current()), offsetX: 0, offsetY: -4 })
           .clip(true)
           .margin({ left: 16, right: 16, bottom: 12 + this.navInsetVp() })
         }
@@ -7607,6 +7783,12 @@ export struct ReaderPage {
         sheetHeight: MORE_SHEET_HEIGHT,
         showClose: true,
         bottomInset: this.navInsetVp(),
+        // 面板底/材质赋色/标题字色与 moreSheetContent 的阅读主题色同源，
+        // 避免强制深色下「App 深底 + 阅读浅主题深字」导致看不清
+        usePanelTheme: true,
+        panelBg: this.vm.panelColor(),
+        panelFg: this.vm.textColor(),
+        panelDark: this.isDarkTheme(),
         // 内容来自 contentSlot，不显示 items 空态
         showEmptyHint: false,
         onClose: () => {
@@ -7666,25 +7848,13 @@ export struct ReaderPage {
     .bindSheet($$this.sheetVisible, this.sheetContent, {
       height: this.sheetMode === 1 ? 420 : (this.sheetMode === 3 ? 560 : (this.sheetMode === 4 ? 520 : 460)),
       dragBar: true,
-      showClose: true,
-      // 第四层②：目录/设置半模态接 HDS 沉浸材质。
-      //   · systemMaterial 是 SheetOptions 从 API 26 起才有的字段
-      //     （见 .compiler/types/arkui/common.d.ts SheetOptions.systemMaterial），
-      //     lxmusic 真机已验证可行。
-      //   · backgroundColor 默认 Color.White：不透明底色会整片盖住材质，
-      //     材质生效时必须显式改 Transparent；材质关闭/不支持时回退到不透明 panelColor，
-      //     避免透出正文造成重影 + 深色主题下发黑（这是之前踩过的坑，不能回退）。
-      //   · blurStyle 交给 systemMaterial 自己管，不再强制 NONE。
-      systemMaterial: this.sheetMaterial(),
-      backgroundColor: this.sheetMaterial() === undefined
-        ? (0xFF000000 | (this.vm.panelColor() & 0x00FFFFFF))
-        : Color.Transparent,
-      title: {
-        title: this.sheetMode === 1
-          ? `目录（${this.vm.chapterCount}）`
-          : (this.sheetMode === 3 ? '翻译本章'
-            : (this.sheetMode === 4 ? `词典 · ${this.dictWord}` : '阅读设置'))
-      }
+      showClose: false,
+      // 阅读面板固定用不透明阅读主题 panelColor 实底（不接 systemMaterial，防强制深色下
+      // 系统 SheetPage 深底盖住面板色导致深底深字）；背景色与 sheetRootColor() 完全一致。
+      systemMaterial: undefined,
+      backgroundColor: Md3ColorScheme.withAlpha(this.vm.panelColor(), 1),
+      // 标题与关闭按钮在 sheetContent 顶部自绘（readerSheetHeader，取阅读主题字色）
+      title: undefined
     })
     .width('100%')
     .height('100%')

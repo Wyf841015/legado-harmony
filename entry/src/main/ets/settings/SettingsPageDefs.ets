@@ -135,6 +135,7 @@ export const SETTINGS_OTHER_GROUPS: SettingGroup[] = [
   new SettingGroup('数据', [
     txt('setting.other.cacheDirName', '缓存目录名', '相对应用数据目录，改动后需重启生效', 'cache', 'cache'),
     nav('书源搜索质量统计', '查看连续失败降权与软熔断状态，可重置统计', 'pages/SourceQualityPage'),
+    nav('同步管理', '进度、划线与设备清单跨设备同步，支持本地协同、WebDAV 与 KOSync', 'pages/SyncPage'),
   ]),
 ];
 

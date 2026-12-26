@@ -19,6 +19,7 @@
  * 全部是纯函数，可在本机单测（对齐关系、确定性、明暗差异）。
  */
 import { Md3ColorScheme } from './ThemeTokens';
+import { SemanticColors } from './SemanticColors';
 
 /** 自定义主题名前缀 */
 export const CUSTOM_PREFIX: string = 'CUSTOM#';
@@ -117,9 +118,9 @@ export function luminanceOf(color: number): number {
   return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
 }
 
-/** 该色上应该用黑字还是白字 */
+/** 该色上应该用黑字还是白字（统一走 SemanticColors.onColor） */
 export function foregroundOn(color: number): number {
-  return luminanceOf(color) > 0.45 ? 0x000000 : 0xFFFFFF;
+  return SemanticColors.onColor(color);
 }
 
 /** RGB → HSL（h:0..360, s:0..1, l:0..1） */

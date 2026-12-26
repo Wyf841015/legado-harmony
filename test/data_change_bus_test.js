@@ -249,7 +249,7 @@ function bodyOf(src, sigRegex) {
     BookVoiceCastingPage: 'loadVoices', CastCapsuleStylePage: 'loadAll',
     CoverAlbumsPage: 'loadAlbums', CrashReportPage: 'reload', ExploreBooksPage: 'reload',
     GroupManagePage: 'reload', HighlightGroupRulePage: 'reload', MangaReaderPage: 'loadMangaPrefs',
-    RemoteBookPage: 'loadServers', SourceDebugPage: 'loadSources', TocPage: 'loadCacheBadges',
+    RemoteBookPage: 'loadSources', SourceDebugPage: 'loadSources', TocPage: 'loadCacheBadges',
     TtsCachePage: 'refresh', TxtTocRulePreviewPage: 'loadRules', VoiceSettingsPage: 'loadAll',
   };
   for (const name of Object.keys(groupB)) {

@@ -562,3 +562,30 @@ export class ThemeTokens {
     return ThemeTokens.forDark(darkTheme).applyAmoled(darkTheme, isAmoled);
   }
 }
+
+/**
+ * 开关（Toggle）MD3 语义配色 —— 全工程 56 处开关共用，避免深色主题下
+ * 「亮 primary 轨道 + 系统默认浅灰拇指」糊成一片（浅蓝底浅灰点看不清）。
+ *   · 选中轨道：primaryContainer（深色是可读的深蓝/深暖色，浅色是柔和浅色）
+ *   · 拇指：onPrimaryContainer（与选中轨道永远高对比，深浅主题都成立）
+ *   · 未选中轨道：surfaceContainerHighest，半透明时先合成到不透明的 surface 上
+ */
+export function switchSelectedColor(colors: Md3ColorScheme): number {
+  return colors.primaryContainer;
+}
+
+/** 开关拇指色：与 switchSelectedColor() 成对使用 */
+export function switchPointColor(colors: Md3ColorScheme): number {
+  return colors.onPrimaryContainer;
+}
+
+/** 开关双态样式（未选中轨道 + 拇指色） */
+export function switchStyleFor(colors: Md3ColorScheme): SwitchStyle {
+  const offTrack: number = Md3ColorScheme.alphaOf(colors.surfaceContainerHighest) < 255
+    ? Md3ColorScheme.over(colors.surfaceContainerHighest, colors.surface)
+    : colors.surfaceContainerHighest;
+  return {
+    unselectedColor: offTrack,
+    pointColor: switchPointColor(colors),
+  };
+}

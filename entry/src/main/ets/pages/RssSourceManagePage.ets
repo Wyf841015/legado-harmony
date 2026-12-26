@@ -24,7 +24,11 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
   HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL, HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
 
@@ -963,7 +967,9 @@ struct RssSourceManagePage {
         .margin({ left: 10 })
 
         Toggle({ type: ToggleType.Switch, isOn: row.enabled })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((_: boolean): void => {
             this.vm.toggleEnabled(row.url).then((): void => {
               this.afterVm();
@@ -1059,7 +1065,9 @@ struct RssSourceManagePage {
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: this.importOverwrite })
-        .selectedColor(this.colors.primary)
+        .selectedColor(switchSelectedColor(this.colors))
+        .switchPointColor(switchPointColor(this.colors))
+        .switchStyle(switchStyleFor(this.colors))
         .onChange((v: boolean): void => {
           this.importOverwrite = v;
         })

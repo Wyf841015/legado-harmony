@@ -30,7 +30,12 @@ import zlib from '@ohos.zlib';
 import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
+import { Md3ColorScheme, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { picker } from '@kit.CoreFileKit';
@@ -51,6 +56,7 @@ const LEGADO_ZIP_MAX_UNPACKED_BYTES: number = 128 * 1024 * 1024;
 @Entry
 @Component
 struct BackupPage {
+@StorageLink('appColorScheme') private colors: Md3ColorScheme = ThemeTokens.current();
   @State private vm: BackupViewModel =
     new BackupViewModel(new DefaultBackupDataPort(getContext(this) as common.UIAbilityContext),
       new MemoryBackupFilePort());
@@ -576,7 +582,7 @@ struct BackupPage {
         Row() {
           // 返回：规范「非一级页面必须有明确返回」；热区 44vp
           Row() {
-            HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
+            HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
           }
           .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
           .justifyContent(FlexAlign.Center)
@@ -584,14 +590,14 @@ struct BackupPage {
           .onClick((): void => { router.back(); })
 
           Text('备份与恢复').fontSize(20).fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.font_primary'))
+            .fontColor(ResourceColorTokens.font_primary(this.colors))
           Blank()
           Text(this.progressText.length > 0 ? `处理中 ${this.progressElapsed}s` : '')
-            .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.font_tertiary'))
+            .fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.font_tertiary(this.colors))
         }
         .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
         // 沉浸光感（HarmonyOS 7）：顶部悬浮 ULTRA_THIN + 兜底底色
-        .backgroundColor($r('app.color.comp_background_primary'))
+        .backgroundColor(ResourceColorTokens.comp_background_primary(this.colors))
         .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
         // 操作进度：告诉用户在做什么、等了多少秒（短操作一闪而过，长操作不至于像卡死）
@@ -600,10 +606,10 @@ struct BackupPage {
             LoadingProgress()
               .width(16)
               .height(16)
-              .color($r('app.color.font_secondary'))
+              .color(ResourceColorTokens.font_secondary(this.colors))
             Text(`${this.progressText}（已等待 ${this.progressElapsed} 秒）`)
               .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor($r('app.color.font_secondary'))
+              .fontColor(ResourceColorTokens.font_secondary(this.colors))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .margin({ left: 6 })
@@ -615,7 +621,7 @@ struct BackupPage {
         }
 
         if (this.vm.errorText.length > 0) {
-          Text(this.vm.errorText).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.danger'))
+          Text(this.vm.errorText).fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.danger(this.colors))
             .width('100%').padding({ left: 16, right: 16, bottom: 8 })
         }
 
@@ -624,9 +630,9 @@ struct BackupPage {
             // ── 备份卡 ──
             Column() {
               Text('备份').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text1'))
+                .fontColor(ResourceColorTokens.text1(this.colors))
               Text('采集书源 / 书架 / 分组 / 替换规则 / 书签 / 阅读记录 / RSS / 应用设置，序列化为 JSON。')
-                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .margin({ top: 4 }).lineHeight(17)
 
               // 备份范围：关掉的类别不进快照。放在按钮上方而不是藏进子页，
@@ -646,7 +652,7 @@ struct BackupPage {
 
               if (this.excludedScopeText().length > 0) {
                 Text(this.excludedScopeText())
-                  .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.warn'))
+                  .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.warn(this.colors))
                   .margin({ top: 6 })
               }
 
@@ -654,16 +660,16 @@ struct BackupPage {
                 Button('立即备份', { type: ButtonType.Normal })
                   .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON)
                   .layoutWeight(1)
-                  .backgroundColor($r('app.color.brand'))
-                  .fontColor($r('app.color.scrim'))
+                  .backgroundColor(ResourceColorTokens.brand(this.colors))
+                  .fontColor(ResourceColorTokens.scrim(this.colors))
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.doBackup(); })
                 Button('导出到文件', { type: ButtonType.Normal })
                   .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON)
                   .layoutWeight(1).margin({ left: 8 })
-                  .backgroundColor($r('app.color.card_bg'))
-                  .fontColor($r('app.color.brand'))
+                  .backgroundColor(ResourceColorTokens.card_bg(this.colors))
+                  .fontColor(ResourceColorTokens.brand(this.colors))
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.exportBackupToFile(); })
@@ -672,52 +678,52 @@ struct BackupPage {
               .margin({ top: 12 })
               Button('导出 Legado ZIP（安卓兼容）', { type: ButtonType.Normal })
                 .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor($r('app.color.card_bg'))
-                .fontColor($r('app.color.brand'))
+                .backgroundColor(ResourceColorTokens.card_bg(this.colors))
+                .fontColor(ResourceColorTokens.brand(this.colors))
                 .margin({ top: 8 })
                 .enabled(!this.vm.busy)
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.exportLegadoZipToFile(); })
               Text('「导出到文件」会弹出系统文件选择器，位置由你自己定 —— 这样备份文件在文件管理器里能找到')
-                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .width('100%').margin({ top: 6 }).lineHeight(17)
               Text('Legado ZIP 含 bookshelf.json / bookSource.json 等 9 个 JSON，可直接给安卓 legado 恢复')
-                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .width('100%').margin({ top: 4 }).lineHeight(17)
               if (this.vm.lastSavedName.length > 0) {
                 Text(`最近备份：${this.vm.lastSavedName}`).fontSize(HMOS_FONT_BODY_S)
-                  .fontColor($r('app.color.text2')).margin({ top: 8 })
+                  .fontColor(ResourceColorTokens.text2(this.colors)).margin({ top: 8 })
                 // 不给用户看 memory:// 这种内部地址 —— 它既不是文件也点不开，
                 // 展示出来只会让人以为备份"已经存好了"。要文件就用「导出到文件」。
                 Text('仅存在于应用内存中，退出应用即失效；要留文件请用「导出到文件」')
                   .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor($r('app.color.text3'))
+                  .fontColor(ResourceColorTokens.text3(this.colors))
                   .width('100%').margin({ top: 2 }).lineHeight(17)
               }
             }
             .width('100%').padding(16)
-            .backgroundColor($r('app.color.card_bg'))
+            .backgroundColor(ResourceColorTokens.card_bg(this.colors))
             .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 恢复卡 ──
             Column() {
               Text('恢复').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text1'))
+                .fontColor(ResourceColorTokens.text1(this.colors))
               Text('选择本项目 .json 备份或安卓 Legado .zip 备份，先解析预览再恢复。')
-                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .margin({ top: 4 }).lineHeight(17)
               Button('选择备份文件…', { type: ButtonType.Normal })
                 .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor($r('app.color.brand'))
-                .fontColor($r('app.color.scrim'))
+                .backgroundColor(ResourceColorTokens.brand(this.colors))
+                .fontColor(ResourceColorTokens.scrim(this.colors))
                 .margin({ top: 12 })
                 .enabled(!this.vm.busy)
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { this.pickBackupFile(); })
               Button('导入 Legado ZIP…', { type: ButtonType.Normal })
                 .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor($r('app.color.card_bg'))
-                .fontColor($r('app.color.brand'))
+                .backgroundColor(ResourceColorTokens.card_bg(this.colors))
+                .fontColor(ResourceColorTokens.brand(this.colors))
                 .margin({ top: 8 })
                 .enabled(!this.vm.busy)
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -728,48 +734,48 @@ struct BackupPage {
                 Column() {
                   Row() {
                     Text(`版本 ${this.vm.previewVersion}`).fontSize(HMOS_FONT_BODY_M)
-                      .fontColor($r('app.color.text2'))
+                      .fontColor(ResourceColorTokens.text2(this.colors))
                     Blank()
-                    Text(this.vm.previewTime).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
+                    Text(this.vm.previewTime).fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
                   }.width('100%')
                   Text(this.vm.previewDescribe).fontSize(HMOS_FONT_BODY_M)
-                    .fontColor($r('app.color.text1')).margin({ top: 6 })
+                    .fontColor(ResourceColorTokens.text1(this.colors)).margin({ top: 6 })
                   if (this.vm.previewError.length > 0) {
                     Text(this.vm.previewError).fontSize(HMOS_FONT_BODY_S)
-                      .fontColor($r('app.color.warn')).margin({ top: 6 })
+                      .fontColor(ResourceColorTokens.warn(this.colors)).margin({ top: 6 })
                   }
                 }
                 .width('100%').padding(12).margin({ top: 10 })
-                .backgroundColor($r('app.color.fill'))
+                .backgroundColor(ResourceColorTokens.fill(this.colors))
                 .borderRadius(HMOS_RADIUS_SMALL)
               } else if (this.vm.previewError.length > 0) {
                 Text(this.vm.previewError).fontSize(HMOS_FONT_BODY_S)
-                  .fontColor($r('app.color.danger')).margin({ top: 8 })
+                  .fontColor(ResourceColorTokens.danger(this.colors)).margin({ top: 8 })
               }
 
               // 冲突策略
               Text('书源冲突策略').fontSize(HMOS_FONT_BODY_M).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text1')).margin({ top: 14 })
+                .fontColor(ResourceColorTokens.text1(this.colors)).margin({ top: 14 })
               Row({ space: 8 }) {
                 ForEach([0, 1, 2], (index: number) => {
                   Button(this.modeLabel(index), { type: ButtonType.Normal })
                     .height(36).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                     .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                     .backgroundColor(index === this.mergeModeIndex
-                      ? $r('app.color.brand') : $r('app.color.fill'))
+                      ? ResourceColorTokens.brand(this.colors) : ResourceColorTokens.fill(this.colors))
                     .fontColor(index === this.mergeModeIndex
-                      ? $r('app.color.scrim') : $r('app.color.text2'))
+                      ? ResourceColorTokens.scrim(this.colors) : ResourceColorTokens.text2(this.colors))
                     .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                     .onClick((): void => { this.doPickMode(index); })
                 }, (index: number): string => String(index))
               }.width('100%').margin({ top: 8 })
               Text(this.vm.sourceMergeModeLabel() + '；书籍按 bookUrl 覆盖；规则按 id 恢复。')
-                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 6 })
+                .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 6 })
 
               Button('恢复到设备', { type: ButtonType.Normal })
                 .height(44).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor($r('app.color.warn_bg'))
-                .fontColor($r('app.color.warn'))
+                .backgroundColor(ResourceColorTokens.warn_bg(this.colors))
+                .fontColor(ResourceColorTokens.warn(this.colors))
                 .margin({ top: 12 })
                 .enabled(this.vm.canRestore() && !this.vm.busy)
                 .opacity(this.vm.canRestore() && !this.vm.busy ? 1 : 0.4)
@@ -777,31 +783,31 @@ struct BackupPage {
                 .onClick((): void => { this.showRestoreConfirm = true; })
             }
             .width('100%').padding(16).margin({ top: 12 })
-            .backgroundColor($r('app.color.card_bg'))
+            .backgroundColor(ResourceColorTokens.card_bg(this.colors))
             .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 恢复结果 ──
             if (this.vm.summary !== null) {
               Column() {
                 Text('恢复结果').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text1'))
+                  .fontColor(ResourceColorTokens.text1(this.colors))
                 Text(this.vm.summary.text()).fontSize(HMOS_FONT_BODY_M)
                   .fontColor(this.vm.summary.isEmpty()
-                    ? $r('app.color.text3') : $r('app.color.success'))
+                    ? ResourceColorTokens.text3(this.colors) : ResourceColorTokens.success(this.colors))
                   .margin({ top: 6 })
               }
               .width('100%').padding(16).margin({ top: 12 })
               .alignItems(HorizontalAlign.Start)
-              .backgroundColor($r('app.color.card_bg'))
+              .backgroundColor(ResourceColorTokens.card_bg(this.colors))
               .borderRadius(HMOS_RADIUS_CARD)
             }
 
             // ── WebDAV 云备份卡 ──
             Column() {
               Text('WebDAV 云备份').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text1'))
+                .fontColor(ResourceColorTokens.text1(this.colors))
               if (this.vm.wdLastError.length > 0) {
-                Text(this.vm.wdLastError).fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.danger'))
+                Text(this.vm.wdLastError).fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.danger(this.colors))
                   .margin({ top: 4 })
               }
               TextInput({ text: this.vm.wdBaseUrl, placeholder: 'https://dav.example.com/dav' })
@@ -818,7 +824,7 @@ struct BackupPage {
                 // 密码可见切换：坚果云等会生成一长串应用密码，看不见根本没法核对
                 Text(this.wdPasswordVisible ? '隐藏' : '显示')
                   .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor($r('app.color.brand'))
+                  .fontColor(ResourceColorTokens.brand(this.colors))
                   .height(40)
                   .padding({ left: 10, right: 10 })
                   .textAlign(TextAlign.Center)
@@ -836,24 +842,24 @@ struct BackupPage {
                 Button('测试连接', { type: ButtonType.Normal })
                   .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor($r('app.color.fill'))
-                  .fontColor($r('app.color.text1'))
+                  .backgroundColor(ResourceColorTokens.fill(this.colors))
+                  .fontColor(ResourceColorTokens.text1(this.colors))
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.runWebDavCheck(); })
                 Button('保存设置', { type: ButtonType.Normal })
                   .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor($r('app.color.fill'))
-                  .fontColor($r('app.color.text1'))
+                  .backgroundColor(ResourceColorTokens.fill(this.colors))
+                  .fontColor(ResourceColorTokens.text1(this.colors))
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { this.doSaveWebDavPrefs(); })
                 Button('上传备份', { type: ButtonType.Normal })
                   .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
                   .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor($r('app.color.brand'))
-                  .fontColor($r('app.color.scrim'))
+                  .backgroundColor(ResourceColorTokens.brand(this.colors))
+                  .fontColor(ResourceColorTokens.scrim(this.colors))
                   .enabled(!this.vm.busy)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => {
@@ -874,20 +880,20 @@ struct BackupPage {
 
               if (this.vm.wdCheckMessage.length > 0) {
                 Text(this.vm.wdCheckMessage).fontSize(HMOS_FONT_BODY_S)
-                  .fontColor(this.vm.wdChecked ? $r('app.color.success') : $r('app.color.warn'))
+                  .fontColor(this.vm.wdChecked ? ResourceColorTokens.success(this.colors) : ResourceColorTokens.warn(this.colors))
                   .margin({ top: 6 })
               }
 
               if (this.vm.wdBackups.length > 0) {
                 Text('远端备份（点击拉取预览，确认后在上面的恢复卡里执行）')
-                  .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 8 })
+                  .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 8 })
                 ForEach(this.vm.wdBackups, (entry: WebDavEntry) => {
                   Row() {
-                    Text(entry.name).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text1'))
+                    Text(entry.name).fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text1(this.colors))
                       .layoutWeight(1).maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                     Text(formatBackupTime(entry.lastModified)).fontSize(HMOS_FONT_BODY_S)
-                      .fontColor($r('app.color.text3'))
+                      .fontColor(ResourceColorTokens.text3(this.colors))
                   }
                   .width('100%').padding({ top: 8, bottom: 8 })
                   .onClick((): void => {
@@ -908,8 +914,11 @@ struct BackupPage {
               // ── 自动备份设置 ──
               Row() {
                 Text('自动备份').fontSize(HMOS_FONT_BODY_M).fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text1'))
+                  .fontColor(ResourceColorTokens.text1(this.colors))
                 Toggle({ type: ToggleType.Switch, isOn: this.autoOn })
+                  .selectedColor(switchSelectedColor(this.colors))
+                  .switchPointColor(switchPointColor(this.colors))
+                  .switchStyle(switchStyleFor(this.colors))
                   .onChange((v: boolean): void => {
                     this.autoOn = v;
                     const ctx = getContext(this) as common.UIAbilityContext;
@@ -919,9 +928,12 @@ struct BackupPage {
               .width('100%').margin({ top: 14 })
               if (this.autoOn) {
                 Row() {
-                  Text('退出 App 时自动备份').fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text2'))
+                  Text('退出 App 时自动备份').fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text2(this.colors))
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.autoOnExit })
+                    .selectedColor(switchSelectedColor(this.colors))
+                    .switchPointColor(switchPointColor(this.colors))
+                    .switchStyle(switchStyleFor(this.colors))
                     .onChange((v: boolean): void => {
                       this.autoOnExit = v;
                       const ctx = getContext(this) as common.UIAbilityContext;
@@ -930,9 +942,12 @@ struct BackupPage {
                 }
                 .width('100%').margin({ top: 6 })
                 Row() {
-                  Text('退出阅读页时自动备份').fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text2'))
+                  Text('退出阅读页时自动备份').fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text2(this.colors))
                     .layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.autoOnReadExit })
+                    .selectedColor(switchSelectedColor(this.colors))
+                    .switchPointColor(switchPointColor(this.colors))
+                    .switchStyle(switchStyleFor(this.colors))
                     .onChange((v: boolean): void => {
                       this.autoOnReadExit = v;
                       const ctx = getContext(this) as common.UIAbilityContext;
@@ -941,16 +956,28 @@ struct BackupPage {
                 }
                 .width('100%').margin({ top: 6 })
                 Text('距上次备份满 24 小时才触发；同一天已上传过则跳过。需先保存 WebDAV 设置。')
-                  .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3')).margin({ top: 6 })
+                  .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 6 })
               }
+              // ── 同步管理入口（进度 / 划线 / 设备清单，复用本页 WebDAV 配置） ──
+              Row() {
+                Text('同步管理（进度 / 划线 / 设备清单）')
+                  .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text1(this.colors))
+                  .layoutWeight(1)
+                Text('进入 >').fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text2(this.colors))
+              }
+              .width('100%')
+              .height(MD3_TOUCH_TARGET_MIN)
+              .margin({ top: 8 })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .onClick((): void => { router.pushUrl({ url: 'pages/SyncPage' }); })
             }
             .width('100%').padding(16).margin({ top: 12 })
-            .backgroundColor($r('app.color.card_bg'))
+            .backgroundColor(ResourceColorTokens.card_bg(this.colors))
             .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 说明 ──
             Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 的地址 / 账号 / 密码 / 远端目录 / 设备名都会保存，下次进入自动填好。密码存在应用私有目录内，界面以圆点遮码显示，不写日志、不随备份导出。')
-              .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+              .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
               .width('100%').margin({ top: 16 }).lineHeight(18)
           }
           .width('100%').padding({ left: 16, right: 16, bottom: 24 })
@@ -959,7 +986,7 @@ struct BackupPage {
         .scrollBar(BarState.Auto)
       }
       .width('100%').height('100%')
-      .backgroundColor($r('app.color.page_bg'))
+      .backgroundColor(ResourceColorTokens.page_bg(this.colors))
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
       // ── 恢复二次确认（遮罩层） ──
@@ -970,6 +997,8 @@ struct BackupPage {
           sheetHeight: CONFIRM_RESTORE_SHEET_HEIGHT,
           showClose: true,
           showEmptyHint: false,
+          // 显式传响应式色板：外壳标题/关闭图标/兜底底色与 confirmRestoreSheetContent 同源
+          colors: this.colors,
           onClose: (): void => {
             this.showRestoreConfirm = false;
           },
@@ -994,11 +1023,11 @@ struct BackupPage {
     Row() {
       Text(label)
         .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor($r('app.color.text1'))
+        .fontColor(ResourceColorTokens.text1(this.colors))
         .layoutWeight(1)
       Checkbox({ name: label })
         .select(checked)
-        .selectedColor($r('app.color.brand'))
+        .selectedColor(ResourceColorTokens.brand(this.colors))
         .width(20)
         .height(20)
         .onChange((value: boolean): void => {
@@ -1013,21 +1042,21 @@ struct BackupPage {
   confirmRestoreSheetContent() {
     Text(`${this.vm.previewDescribe}\n书源冲突策略：${this.vm.sourceMergeModeLabel()}。`
       + '同名书源/书籍将被覆盖，此操作不可撤销。')
-      .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
+      .fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
       .margin({ bottom: 16 }).lineHeight(20)
     Row() {
       Text('取消')
-        .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.brand'))
+        .fontSize(HMOS_FONT_BODY_L).fontColor(ResourceColorTokens.brand(this.colors))
         .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
         .textAlign(TextAlign.Center)
-        .backgroundColor($r('app.color.fill'))
+        .backgroundColor(ResourceColorTokens.fill(this.colors))
         .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
         .onClick((): void => { this.showRestoreConfirm = false; })
       Text('恢复')
-        .fontSize(HMOS_FONT_BODY_L).fontColor($r('app.color.scrim'))
+        .fontSize(HMOS_FONT_BODY_L).fontColor(ResourceColorTokens.scrim(this.colors))
         .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
         .textAlign(TextAlign.Center)
-        .backgroundColor($r('app.color.warn'))
+        .backgroundColor(ResourceColorTokens.warn(this.colors))
         .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
         .margin({ left: 12 })
         .onClick((): void => { this.doRestore(); })

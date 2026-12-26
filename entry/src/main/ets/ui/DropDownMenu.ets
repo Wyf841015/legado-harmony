@@ -70,6 +70,8 @@ const DROP_DOWN_OPTION_FONT_SIZE: number = TYPO_BODY;
 const DROP_DOWN_CHECK_FONT_SIZE: number = TYPO_BODY_L;
 /** 面板投影不透明度 */
 const DROP_DOWN_SHADOW_OPACITY: number = 0.16;
+/** 触发条描边不透明度：比纯 outlineVariant 更可辨识，又不抢主色 */
+const DROP_DOWN_TRIGGER_BORDER_OPACITY: number = 0.22;
 /** 禁用态不透明度（M3 disabled content 38%） */
 const DROP_DOWN_DISABLED_OPACITY: number = 0.38;
 /** 多选已选多项时的触发条文案模板（{n} 替换为已选数量） */
@@ -94,6 +96,22 @@ export interface DropDownOption {
   id: string;
   /** 展示文案 */
   title: string;
+}
+
+/**
+ * 动作菜单项：点击立即执行，无选中态。
+ * 用于替换页面里散落的「value + action 数组菜单」—— 数组形式无法给菜单文字/底板
+ * 指定主题 token，深色主题下会退回系统色模式导致看不清。
+ */
+export interface DropDownAction {
+  /** 稳定 id（ForEach key） */
+  id: string;
+  /** 展示文案 */
+  title: string;
+  /** 破坏性动作（清空/删除）用 error 色 */
+  destructive?: boolean;
+  /** 点击立即执行 */
+  action: () => void;
 }
 
 /** 菜单分组：一组筛选维度（如「状态」「排序」），每组内独立选中 */
@@ -156,6 +174,14 @@ export struct DropDownMenu {
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
   @Prop colors: Md3ColorScheme = defaultColors();
+  /** 动作菜单项（非空时进入动作模式：无选中态，点完即执行并收起） */
+  @Prop actions: DropDownAction[] = [];
+  /** 强制动作模式（actions 可能为空时避免掉回筛选模式显示「暂无可选项」） */
+  @Prop actionMode: boolean = false;
+  /** 动作模式下触发区在父 Row 中的 layoutWeight（0 = 按内容宽度，1 = 撑满剩余空间） */
+  @Prop triggerLayoutWeight: number = 0;
+  /** 筛选模式下也使用 triggerSlot 自定义触发区（而非默认胶囊 Button） */
+  @Prop customTrigger: boolean = false;
   /** 展开状态（双向绑定：组件点触发条会改它，页面也可主动收起） */
   @Link expanded: boolean;
   /** 选项点选回调 */
@@ -167,6 +193,8 @@ export struct DropDownMenu {
   /** 点「重置」 */
   onReset: () => void = () => {
   };
+  /** 触发区插槽：动作模式下用尾随闭包传入，保留页面原有的图标/文字按钮外观 */
+  @BuilderParam triggerSlot: () => void = this.defaultTrigger;
 
   /** 当前激活的分组下标 */
   @State private activeGroupIndex: number = 0;
@@ -174,6 +202,11 @@ export struct DropDownMenu {
   @State private pressedOptionId: string = '';
 
   /* ─────────── 以下为逻辑方法（都不叫 build） ─────────── */
+
+  /** 是否动作菜单模式（actions 非空或显式声明） */
+  private isActionMode(): boolean {
+    return this.actionMode || this.actions.length > 0;
+  }
 
   /** 是否分组（决定触发条是否可用） */
   private hasGroups(): boolean {
@@ -254,7 +287,7 @@ export struct DropDownMenu {
 
   /** 展开/收起：状态没变就不回调 */
   private setExpanded(next: boolean): void {
-    if (!this.isEnabled || !this.hasGroups()) {
+    if (!this.isEnabled || (!this.isActionMode() && !this.hasGroups())) {
       return;
     }
     if (this.expanded === next) {
@@ -280,12 +313,12 @@ export struct DropDownMenu {
     this.pressedOptionId = '';
   }
 
-  /** 点某个选项：报告给页面；单选点完收起，多选保持展开 */
-  private handleOptionTap(option: DropDownOption): void {
+  /** 点某个选项：报告给页面（优先用调用方传入的所属分组，避免多组弹层时错用激活标签下标）；单选点完收起 */
+  private handleOptionTap(option: DropDownOption, groupHint?: DropDownMenuGroup): void {
     if (!this.isEnabled) {
       return;
     }
-    const group: DropDownMenuGroup | undefined = this.activeGroup();
+    const group: DropDownMenuGroup | undefined = groupHint !== undefined ? groupHint : this.activeGroup();
     if (group === undefined) {
       return;
     }
@@ -328,14 +361,18 @@ export struct DropDownMenu {
     return this.hasSelection() ? this.colors.primary : this.colors.onSurface;
   }
 
-  /** 触发条底色：展开态换成 secondaryContainer 明确「面板已打开」 */
+  /** 触发条底色：展开态换成 secondaryContainer 明确「面板已打开」；
+   *  收起态用 surfaceContainerHighest（比 surfaceContainerHigh 高一档），
+   *  强制深色下与页面底色拉开可辨识的层次，不再「按钮融进背景」。 */
   private triggerBackground(): number {
-    return this.expanded ? this.colors.secondaryContainer : this.colors.surfaceContainerHigh;
+    return this.expanded ? this.colors.secondaryContainer : this.colors.surfaceContainerHighest;
   }
 
-  /** 触发条描边 */
+  /** 触发条描边：收起态用 onSurface 低透明度自适应描边，深浅主题都能看清按钮轮廓；展开态用 secondary */
   private triggerBorderColor(): number {
-    return this.expanded ? this.colors.secondary : this.colors.outlineVariant;
+    return this.expanded
+      ? this.colors.secondary
+      : Md3ColorScheme.withAlpha(this.colors.onSurface, DROP_DOWN_TRIGGER_BORDER_OPACITY);
   }
 
   /** 分组标签色 */
@@ -370,10 +407,35 @@ export struct DropDownMenu {
     return Md3ColorScheme.withAlpha(this.colors.scrim, DROP_DOWN_SHADOW_OPACITY);
   }
 
+  /** 点动作项：先收起再执行（避免动作里打开新弹层与菜单重叠） */
+  private handleAction(action: DropDownAction): void {
+    if (!this.isEnabled) {
+      return;
+    }
+    this.setExpanded(false);
+    action.action();
+  }
+
+  /** 动作项文字色：破坏性动作用 error，其余 onSurface */
+  private actionColor(action: DropDownAction): number {
+    return action.destructive === true ? this.colors.error : this.colors.onSurface;
+  }
+
+  /**
+   * 系统菜单底板：材质开启时保持全透明把玻璃透出来；
+   * 材质关闭/设备不支持时用主题 surfaceContainerHigh 兜底，避免深色主题下退回系统白底。
+   */
+  private menuBackgroundColor(): number {
+    return ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU) === undefined
+      ? this.colors.surfaceContainerHigh
+      : Md3ColorScheme.withAlpha(this.colors.surfaceContainerHigh, 0);
+  }
+
   /* ─────────── 以下为 UI 片段 ─────────── */
 
+  /** 筛选模式默认触发条（动作模式由调用方用尾随闭包覆盖） */
   @Builder
-  triggerView() {
+  defaultTrigger() {
     Row() {
       Text(this.triggerText())
         .layoutWeight(1)
@@ -507,23 +569,34 @@ export struct DropDownMenu {
       offsetY: MD3_ELEVATION_LEVEL3,
     })
   }
+  /** 菜单分组头：自定义 Builder 让分组标题文字也走 token，而非系统色模式 */
+  @Builder
+  groupHeaderText(title: string) {
+    Text(title)
+      .fontSize(DROP_DOWN_ARROW_FONT_SIZE)
+      .fontColor(this.colors.onSurfaceVariant)
+      .padding({ left: DROP_DOWN_PANEL_GAP, right: DROP_DOWN_PANEL_GAP, top: DROP_DOWN_PANEL_GAP })
+  }
+
   /** 系统菜单内容：分组 + 选项（选中态用 HIcon checkmark，不再拼 Unicode 勾号） */
   @Builder
   systemMenu() {
     Menu() {
       ForEach(this.groups, (g: DropDownMenuGroup) => {
-        MenuItemGroup({ header: g.title }) {
+        MenuItemGroup({ header: () => { this.groupHeaderText(g.title); } }) {
           ForEach(g.options, (o: DropDownOption) => {
             MenuItem() {
               Row({ space: 6 }) {
                 Text(o.title)
+                  .fontSize(DROP_DOWN_OPTION_FONT_SIZE)
+                  .fontColor(this.colors.onSurface)
                 if (this.isSelected(o.id)) {
                   HIcon({ name: 'checkmark', iconSize: 14, color: this.colors.primary })
                 }
               }
             }
               .onClick(() => {
-                this.handleOptionTap(o);
+                this.handleOptionTap(o, g);
               })
               .hoverEffect(HoverEffect.Highlight)
           }, (o: DropDownOption) => g.id + '|' + o.id)
@@ -531,9 +604,11 @@ export struct DropDownMenu {
       }, (g: DropDownMenuGroup) => g.id)
 
       if (this.showReset && this.hasSelection()) {
-        MenuItem({
-          content: this.resetText
-        })
+        MenuItem() {
+          Text(this.resetText)
+            .fontSize(DROP_DOWN_OPTION_FONT_SIZE)
+            .fontColor(this.colors.error)
+        }
           .onClick(() => {
             this.handleReset();
           })
@@ -542,37 +617,88 @@ export struct DropDownMenu {
     }
   }
 
-  build() {
-    Column() {
-      if (this.hasGroups()) {
-        // 系统组件：Button + bindMenu（弹出层、遮罩、关闭、键盘可达性由框架实现）
-        Button(this.triggerText())
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .fontSize(DROP_DOWN_TRIGGER_FONT_SIZE)
-          .fontColor(this.triggerColor())
-          .backgroundColor(this.triggerBackground())
-          .borderRadius(MD3_RADIUS_FULL)
-          .border({ width: 1, color: this.triggerBorderColor() })
-          .enabled(this.isEnabled)
-          .bindMenu(this.systemMenu, {
-            onDisappear: () => {
-              this.setExpanded(false);
-            },
-            // 下拉菜单的液态玻璃（POPUP_MENU）：MenuOptions 继承 ContextMenuOptions，
-            // 后者带 systemMaterial 字段。
-            // 材质关闭/设备不支持时 materialFor 返回 undefined，等价于不设置，行为不变。
-            systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU)
+  /** 动作菜单内容：纯动作列表，文字色走主题 token（破坏性动作用 error） */
+  @Builder
+  actionMenu() {
+    Menu() {
+      ForEach(this.actions, (a: DropDownAction) => {
+        MenuItem() {
+          Row({ space: 6 }) {
+            Text(a.title)
+              .fontSize(DROP_DOWN_OPTION_FONT_SIZE)
+              .fontColor(this.actionColor(a))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+          .onClick(() => {
+            this.handleAction(a);
           })
-      } else {
-        Text(this.emptyText)
-          .fontSize(DROP_DOWN_GROUP_TAB_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .margin({ top: DROP_DOWN_PANEL_GAP })
-      }
+          .hoverEffect(HoverEffect.Highlight)
+      }, (a: DropDownAction) => a.id)
     }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .margin({ top: DROP_DOWN_PANEL_GAP })
+  }
+
+  build() {
+    if (this.isActionMode()) {
+      // 动作模式：保留调用方原本的图标/文字触发按钮外观，只把系统菜单换成 token 化 Menu()
+      Stack() {
+        this.triggerSlot()
+      }
+      .layoutWeight(this.triggerLayoutWeight)
+      .bindMenu(this.actionMenu, {
+        onDisappear: () => {
+          this.setExpanded(false);
+        },
+        // 下拉菜单的液态玻璃（POPUP_MENU）：MenuOptions 继承 ContextMenuOptions，
+        // 后者带 systemMaterial 与 backgroundColor。材质关闭时用主题色兜底。
+        backgroundColor: this.menuBackgroundColor(),
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU)
+      })
+    } else if (this.customTrigger && this.hasGroups()) {
+      // 筛选模式 + 自定义触发器：分组与选中勾仍走 systemMenu，触发按钮外观交给页面插槽
+      Stack() {
+        this.triggerSlot()
+      }
+      .layoutWeight(this.triggerLayoutWeight)
+      .enabled(this.isEnabled)
+      .bindMenu(this.systemMenu, {
+        onDisappear: () => {
+          this.setExpanded(false);
+        },
+        backgroundColor: this.menuBackgroundColor(),
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU)
+      })
+    } else {
+      Column() {
+        if (this.hasGroups()) {
+          // 系统组件：Button + bindMenu（弹出层、遮罩、关闭、键盘可达性由框架实现）
+          Button(this.triggerText())
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .height(MD3_TOUCH_TARGET_MIN)
+            .fontSize(DROP_DOWN_TRIGGER_FONT_SIZE)
+            .fontColor(this.triggerColor())
+            .backgroundColor(this.triggerBackground())
+            .borderRadius(MD3_RADIUS_FULL)
+            .border({ width: 1, color: this.triggerBorderColor() })
+            .enabled(this.isEnabled)
+            .bindMenu(this.systemMenu, {
+              onDisappear: () => {
+                this.setExpanded(false);
+              },
+              backgroundColor: this.menuBackgroundColor(),
+              systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU)
+            })
+        } else {
+          Text(this.emptyText)
+            .fontSize(DROP_DOWN_GROUP_TAB_FONT_SIZE)
+            .fontColor(this.colors.onSurfaceVariant)
+            .margin({ top: DROP_DOWN_PANEL_GAP })
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .margin({ top: DROP_DOWN_PANEL_GAP })
+    }
   }
 }

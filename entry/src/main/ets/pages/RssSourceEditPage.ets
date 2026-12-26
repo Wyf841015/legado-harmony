@@ -12,6 +12,7 @@
  * 数据：RssViewModel ← RssSourceDao；参数 sourceUrl 为空表示新建。
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -19,7 +20,11 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { RssViewModel } from '../viewmodel/RssViewModel';
 import { RssSource } from '../core/RssSource';
 
@@ -41,6 +46,7 @@ class RssSourceEditParams {
 struct RssSourceEditPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private rssEditMoreExpanded: boolean = false;
   @State private vm: RssViewModel = new RssViewModel(null);
   /** 是否新建（sourceUrl 为空） */
   @State private isNew: boolean = true;
@@ -243,29 +249,28 @@ struct RssSourceEditPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('更多')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 8, right: 8 })
-        .bindMenu([
-          {
-            value: '调试此源',
-            action: (): void => {
-              router.pushUrl({
-                url: 'pages/SourceDebugPage', params: { type: 'rss', sourceUrl: this.fUrl }
-              }).catch((): void => {});
-            }
-          },
-          {
-            value: '登录',
-            action: (): void => {
-              router.pushUrl({
-                url: 'pages/SourceLoginPage', params: { type: 'rss', sourceKey: this.fUrl }
-              }).catch((): void => {});
-            }
-          }
-        ])
+      DropDownMenu({
+        actions: [
+          { id: 'debug', title: '调试此源', action: (): void => {
+            router.pushUrl({
+              url: 'pages/SourceDebugPage', params: { type: 'rss', sourceUrl: this.fUrl }
+            }).catch((): void => {});
+          } },
+          { id: 'login', title: '登录', action: (): void => {
+            router.pushUrl({
+              url: 'pages/SourceLoginPage', params: { type: 'rss', sourceKey: this.fUrl }
+            }).catch((): void => {});
+          } }
+        ] as DropDownAction[],
+        expanded: $rssEditMoreExpanded,
+        colors: this.colors,
+      }) {
+        Text('更多')
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .height(CIRCLE_BTN_SIZE)
+          .padding({ left: 8, right: 8 })
+      }
       Text('保存')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onPrimary)
@@ -311,7 +316,9 @@ struct RssSourceEditPage {
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.fEnabled })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((v: boolean): void => {
             this.fEnabled = v;
           })
@@ -331,7 +338,9 @@ struct RssSourceEditPage {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.fSingleUrl })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((v: boolean): void => {
             this.fSingleUrl = v;
           })

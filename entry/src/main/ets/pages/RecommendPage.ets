@@ -22,6 +22,7 @@ import {
   HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -109,7 +110,7 @@ export struct RecommendPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -118,7 +119,7 @@ export struct RecommendPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }

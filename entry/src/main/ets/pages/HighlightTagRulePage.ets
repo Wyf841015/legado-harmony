@@ -25,7 +25,11 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { HighlightTagRuleViewModel } from '../viewmodel/SmallRuleViewModels';
 import {
   highlightTagRulesToJson, parseHighlightTagRulesJson, SmallRuleParseResult
@@ -487,7 +491,9 @@ struct HighlightTagRulePage {
           .margin({ right: 8 })
         if (!this.vm.isMultiSelect) {
           Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((_: boolean): void => {
               this.vm.toggle(rule).then((): void => {
                 this.afterVm();
@@ -582,7 +588,9 @@ struct HighlightTagRulePage {
             .fontColor(this.colors.onSurface)
             .layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.fEnabled })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((v: boolean): void => {
               this.fEnabled = v;
   })

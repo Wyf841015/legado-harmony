@@ -179,15 +179,17 @@ function newVm() {
   eq(prefStore.get('webdavBaseUrl'), 'https://dav.example.com/dav',
     '备份页保存后，RemoteBookPage 的 "webdavBaseUrl" 能读到');
 
-  // 远端目录必须分开：共用会让远程书籍页跑进备份目录
-  ok(rp.indexOf("const PREF_WD_REMOTE_DIR: string = 'webdavRemoteDir';") >= 0,
-    'RemoteBookPage 用的是 webdavRemoteDir');
+  // 远端目录必须分开：备份页不写 webdavRemoteDir，多源版书库用自己的源配置目录
+  ok(rp.indexOf("const PREF_WD_REMOTE_DIR: string = 'webdavRemoteDir';") < 0,
+    '多源版 RemoteBookPage 不再直接读写 webdavRemoteDir（目录由每个源独立配置）');
   ok(!prefStore.has('webdavRemoteDir'),
     '备份页不写 webdavRemoteDir（否则远程书籍页会被带到备份目录）');
 
-  // 密码键只给备份页用，RemoteBookPage 仍保持每次手输
-  ok(rp.indexOf('webdavPassword') < 0,
-    'RemoteBookPage 不读密码键（那里仍是每次手输，行为不变）');
+  // 密码键只由备份页写；RemoteBookPage 只一键带入表单内存，源密码另由 HUKS 加密存放
+  ok(rp.indexOf("const PREF_WD_BACKUP_PASSWORD: string = 'webdavPassword';") >= 0,
+    'RemoteBookPage 可一键带入备份页已保存的密码到表单内存');
+  ok(rp.indexOf('AppPrefs.setString(ctx, PREF_WD_BACKUP_PASSWORD') < 0,
+    'RemoteBookPage 不把密码写回 preferences（行为不变）');
 }
 
 /* ═══════════ 3. 失败与降级 ═══════════ */

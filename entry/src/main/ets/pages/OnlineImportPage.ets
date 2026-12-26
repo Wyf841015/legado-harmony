@@ -56,7 +56,11 @@ import {
   HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -1098,6 +1102,9 @@ struct OnlineImportPage {
               .fontColor(this.colors.onSurfaceVariant)
               .layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.addToGroup })
+              .selectedColor(switchSelectedColor(this.colors))
+              .switchPointColor(switchPointColor(this.colors))
+              .switchStyle(switchStyleFor(this.colors))
               .onChange((on: boolean): void => {
                 this.addToGroup = on;
               })

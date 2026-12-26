@@ -12,6 +12,7 @@
  * 位值语义：`groupId` 本身就是位值（1、2、4…），由 DAO 自动分配。
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -42,6 +43,7 @@ function resolveColors(): Md3ColorScheme {
 struct BookGroupPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private groupMoreExpanded: boolean = false;
   @State private groups: BookGroup[] = [];
   @State private counts: string = '';
   @State private newName: string = '';
@@ -295,6 +297,8 @@ struct BookGroupPage {
           TextInput({ text: this.editingName, placeholder: '新分组名' })
             .height(36)
             .fontSize(HMOS_FONT_BODY_S)
+            .fontColor(this.colors.onSurface)
+            .placeholderColor(this.colors.onSurfaceVariant)
             .onChange((v: string): void => {
               this.editingName = v;
             })
@@ -360,28 +364,30 @@ struct BookGroupPage {
             this.toggleShow(group);
           })
           .hoverEffect(HoverEffect.Highlight)
-        Text('更多')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .margin({ left: 6 })
-          .bindMenu([
-            {
-              value: group.isPrivate ? '取消私密分组' : '设为私密分组',
-              action: () => { this.togglePrivate(group); }
-            },
-            {
-              value: group.enableRefresh ? '关闭下拉刷新' : '允许下拉刷新',
-              action: () => { this.toggleRefresh(group); }
-            },
-            { value: `排序：${SORT_LABELS[this.sortIndexOf(group.bookSort)]} ▸ 跟随全局`, action: () => { this.setSort(group, -1); } },
-            { value: '排序：最新阅读', action: () => { this.setSort(group, 0); } },
-            { value: '排序：书名', action: () => { this.setSort(group, 1); } },
-            { value: '排序：作者', action: () => { this.setSort(group, 2); } },
-            { value: '排序：手动', action: () => { this.setSort(group, 3); } }
-          ])
+        DropDownMenu({
+          actions: [
+            { id: 'private', title: group.isPrivate ? '取消私密分组' : '设为私密分组',
+              action: () => { this.togglePrivate(group); } },
+            { id: 'refresh', title: group.enableRefresh ? '关闭下拉刷新' : '允许下拉刷新',
+              action: () => { this.toggleRefresh(group); } },
+            { id: 'sort_global', title: `排序：${SORT_LABELS[this.sortIndexOf(group.bookSort)]} ▸ 跟随全局`,
+              action: () => { this.setSort(group, -1); } },
+            { id: 'sort_recent', title: '排序：最新阅读', action: () => { this.setSort(group, 0); } },
+            { id: 'sort_name', title: '排序：书名', action: () => { this.setSort(group, 1); } },
+            { id: 'sort_author', title: '排序：作者', action: () => { this.setSort(group, 2); } },
+            { id: 'sort_manual', title: '排序：手动', action: () => { this.setSort(group, 3); } }
+          ] as DropDownAction[],
+          expanded: $groupMoreExpanded,
+          colors: this.colors,
+        }) {
+          Text('更多')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.onSurfaceVariant)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .borderRadius(HMOS_RADIUS_TAG)
+            .backgroundColor(this.colors.surfaceContainerHigh)
+            .margin({ left: 6 })
+        }
         Text('删除')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.error)
@@ -420,6 +426,8 @@ struct BookGroupPage {
                   .height(40)
                   .layoutWeight(1)
                   .fontSize(HMOS_FONT_BODY_S)
+                  .fontColor(this.colors.onSurface)
+                  .placeholderColor(this.colors.onSurfaceVariant)
                   .onChange((v: string): void => {
                     this.newName = v;
                   })

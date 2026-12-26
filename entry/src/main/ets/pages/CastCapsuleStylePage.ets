@@ -37,7 +37,12 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL,
   HMOS_FONT_PRIMARY_DARK
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { PresetPalettes } from '../theme/PresetPalettes';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -56,14 +61,17 @@ class ColorOption {
   }
 }
 
-const BG_COLORS: ColorOption[] = [
-  new ColorOption('跟随主题', 0),
-  new ColorOption('白', 0xFFFFFFFF),
-  new ColorOption('浅灰', 0xFFF1F3F5),
-  new ColorOption('米黄', 0xFFFDF6E3),
-  new ColorOption('深灰', 0xFF2B2B2B),
-  new ColorOption('墨黑', 0xFF121212)
-];
+/** 常用底色（0 = 跟随主题）：色板定义在 theme/PresetPalettes，页面只做映射 */
+function buildBgColorOptions(): ColorOption[] {
+  const out: ColorOption[] = [];
+  const presets = PresetPalettes.capsuleBgPresets();
+  for (let i = 0; i < presets.length; i++) {
+    out.push(new ColorOption(presets[i].label, presets[i].value));
+  }
+  return out;
+}
+
+const BG_COLORS: ColorOption[] = buildBgColorOptions();
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -322,7 +330,7 @@ struct CastCapsuleStylePage {
             Text('旁白')
               .fontSize(HMOS_FONT_CAPTION_L)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
+              .fontColor(this.bgColor !== 0 && this.bgColor < PresetPalettes.CAPSULE_LIGHT_THRESHOLD
                 ? HMOS_FONT_PRIMARY_DARK : this.colors.onSurface)
               .margin({ left: this.showAvatar ? 6 : 10 })
           }
@@ -330,7 +338,7 @@ struct CastCapsuleStylePage {
           if (this.showPool) {
             Text('默认音色')
               .fontSize(HMOS_FONT_BODY_S)
-              .fontColor(this.bgColor !== 0 && this.bgColor < 0xFF808080
+              .fontColor(this.bgColor !== 0 && this.bgColor < PresetPalettes.CAPSULE_LIGHT_THRESHOLD
                 ? Md3ColorScheme.withAlpha(HMOS_FONT_PRIMARY_DARK, 0.8) : this.colors.onSurfaceVariant)
               .margin({ left: 6 })
           }
@@ -532,7 +540,9 @@ struct CastCapsuleStylePage {
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: checked })
-        .selectedColor(this.colors.primary)
+        .selectedColor(switchSelectedColor(this.colors))
+        .switchPointColor(switchPointColor(this.colors))
+        .switchStyle(switchStyleFor(this.colors))
         .onChange((isOn: boolean): void => {
           onChange(isOn);
         })

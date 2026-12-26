@@ -17,7 +17,8 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { DownloadViewModel, sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, ThemeTokens } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { router } from '@kit.ArkUI';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
@@ -28,6 +29,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITL
 @Entry
 @Component
 struct DownloadPage {
+@StorageLink('appColorScheme') private colors: Md3ColorScheme = ThemeTokens.current();
   @State private vm: DownloadViewModel = new DownloadViewModel(sharedDownloader());
 
 
@@ -79,7 +81,7 @@ struct DownloadPage {
       Row() {
         // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
         Row() {
-          HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
+          HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
         }
         .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
         .justifyContent(FlexAlign.Center)
@@ -87,17 +89,17 @@ struct DownloadPage {
         .onClick((): void => { router.back(); })
 
         Text('下载管理').fontSize(20).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.font_primary'))
+          .fontColor(ResourceColorTokens.font_primary(this.colors))
         Blank()
-        Text(this.vm.stateLabel).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.font_emphasize'))
+        Text(this.vm.stateLabel).fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.font_emphasize(this.colors))
       }
       .width('100%').height(HMOS_TITLE_BAR_HEIGHT).padding({ left: 8, right: HMOS_MARGIN_SIDE })
       // 沉浸光感（HarmonyOS 7）：顶部悬浮组件 ULTRA_THIN；不支持的设备自动回落到 backgroundColor
-      .backgroundColor($r('app.color.comp_background_primary'))
+      .backgroundColor(ResourceColorTokens.comp_background_primary(this.colors))
       .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
 
       if (this.vm.errorText.length > 0) {
-        Text(this.vm.errorText).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.danger'))
+        Text(this.vm.errorText).fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.danger(this.colors))
           .width('100%').padding({ left: 16, right: 16, bottom: 8 })
       }
 
@@ -107,63 +109,63 @@ struct DownloadPage {
           Column() {
             if (this.vm.bookName.length > 0) {
               Text(this.vm.bookName).fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text1'))
+                .fontColor(ResourceColorTokens.text1(this.colors))
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             } else {
               Text('暂无下载任务').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text2'))
+                .fontColor(ResourceColorTokens.text2(this.colors))
             }
-            Text(this.vm.progressText).fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text3'))
+            Text(this.vm.progressText).fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text3(this.colors))
               .margin({ top: 6 })
             Progress({ value: this.vm.percent, total: 100, type: ProgressType.Linear })
               .width('100%').margin({ top: 10 })
-              .color($r('app.color.brand'))
-              .backgroundColor($r('app.color.fill'))
+              .color(ResourceColorTokens.brand(this.colors))
+              .backgroundColor(ResourceColorTokens.fill(this.colors))
             Row() {
-              Text(`成功 ${this.vm.success}`).fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
-              Text(`跳过 ${this.vm.skipped}`).fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+              Text(`成功 ${this.vm.success}`).fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
+              Text(`跳过 ${this.vm.skipped}`).fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .margin({ left: 12 })
               Text(`失败 ${this.vm.failed}`).fontSize(HMOS_FONT_BODY_S)
-                .fontColor(this.vm.failed > 0 ? $r('app.color.danger') : $r('app.color.text3'))
+                .fontColor(this.vm.failed > 0 ? ResourceColorTokens.danger(this.colors) : ResourceColorTokens.text3(this.colors))
                 .margin({ left: 12 })
               Blank()
               Text(`并发 ${this.vm.concurrency} · 在飞 ${this.vm.running}`)
-                .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+                .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
             }.width('100%').margin({ top: 8 })
 
             if (this.vm.lastError.length > 0) {
-              Text(this.vm.lastError).fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.warn'))
+              Text(this.vm.lastError).fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.warn(this.colors))
                 .maxLines(2).margin({ top: 6 })
             }
             if (this.vm.failedIndices.length > 0) {
               Text(`失败章节：${this.vm.failedText}`).fontSize(HMOS_FONT_BODY_S)
-                .fontColor($r('app.color.danger')).margin({ top: 6 })
+                .fontColor(ResourceColorTokens.danger(this.colors)).margin({ top: 6 })
             }
           }
           .width('100%').padding(16)
-          .backgroundColor($r('app.color.card_bg'))
+          .backgroundColor(ResourceColorTokens.card_bg(this.colors))
           .borderRadius(HMOS_RADIUS_CARD)
 
           // ── 控制行 ──
           Row({ space: 8 }) {
             Button(this.vm.pausedLabel(), { type: ButtonType.Normal })
               .height(44).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor($r('app.color.fill'))
-              .fontColor($r('app.color.text1'))
+              .backgroundColor(ResourceColorTokens.fill(this.colors))
+              .fontColor(ResourceColorTokens.text1(this.colors))
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => { this.doTogglePause(); })
             Button('续传失败', { type: ButtonType.Normal })
               .height(44).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor($r('app.color.fill'))
-              .fontColor($r('app.color.text1'))
+              .backgroundColor(ResourceColorTokens.fill(this.colors))
+              .fontColor(ResourceColorTokens.text1(this.colors))
               .enabled(this.vm.failedIndices.length > 0 || this.vm.failed > 0)
               .opacity(this.vm.failedIndices.length > 0 || this.vm.failed > 0 ? 1 : 0.4)
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => { this.doResumeFailed(); })
             Button('取消下载', { type: ButtonType.Normal })
               .height(44).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor($r('app.color.warn_bg'))
-              .fontColor($r('app.color.warn'))
+              .backgroundColor(ResourceColorTokens.warn_bg(this.colors))
+              .fontColor(ResourceColorTokens.warn(this.colors))
               .enabled(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停')
               .opacity(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停' ? 1 : 0.4)
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
@@ -175,12 +177,12 @@ struct DownloadPage {
           if (this.vm.failedIndices.length > 0 && this.vm.bookUrl.length > 0) {
             Row() {
               Text('清除失败记录（不影响已缓存章节）')
-                .fontSize(HMOS_FONT_BODY_M).fontColor($r('app.color.text2'))
+                .fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
               Blank()
               Button('清除').height(36).fontSize(HMOS_FONT_BODY_M)
               .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .backgroundColor($r('app.color.fill'))
-                .fontColor($r('app.color.text2'))
+                .backgroundColor(ResourceColorTokens.fill(this.colors))
+                .fontColor(ResourceColorTokens.text2(this.colors))
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => {
                   this.vm.clearFailed(this.vm.bookUrl);
@@ -188,7 +190,7 @@ struct DownloadPage {
                 })
             }
             .width('100%').padding(12).margin({ top: 12 })
-            .backgroundColor($r('app.color.card_bg'))
+            .backgroundColor(ResourceColorTokens.card_bg(this.colors))
             .borderRadius(HMOS_RADIUS_CARD)
           }
 
@@ -196,14 +198,14 @@ struct DownloadPage {
           Column() {
             Row() {
               Text('同时下载章节数').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text1'))
+                .fontColor(ResourceColorTokens.text1(this.colors))
               Blank()
               Text(String(this.vm.concurrency)).fontSize(HMOS_FONT_BODY_L)
-                .fontColor($r('app.color.brand'))
+                .fontColor(ResourceColorTokens.brand(this.colors))
             }.width('100%')
             Slider({ value: this.vm.concurrency, min: 1, max: 16, step: 1 })
               .width('100%').margin({ top: 8 })
-              .selectedColor($r('app.color.brand'))
+              .selectedColor(ResourceColorTokens.brand(this.colors))
               .onChange((value: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
                   this.vm.setConcurrency(value);
@@ -211,15 +213,15 @@ struct DownloadPage {
                 }
               })
             Text('并发过高可能触发书源限流或封禁').fontSize(HMOS_FONT_BODY_S)
-              .fontColor($r('app.color.text3')).margin({ top: 4 })
+              .fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 4 })
           }
           .width('100%').padding(16).margin({ top: 12 })
-          .backgroundColor($r('app.color.card_bg'))
+          .backgroundColor(ResourceColorTokens.card_bg(this.colors))
           .borderRadius(HMOS_RADIUS_CARD)
 
           // ── 说明 ──
           Text('发起下载：在书详情页选择「缓存整本」或「缓存未读」。失败章节会记录序号，本页可一键续传。')
-            .fontSize(HMOS_FONT_BODY_S).fontColor($r('app.color.text3'))
+            .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
             .width('100%').margin({ top: 16 }).lineHeight(18)
         }
         .width('100%').padding({ left: 16, right: 16, bottom: 24 })
@@ -228,7 +230,7 @@ struct DownloadPage {
       .scrollBar(BarState.Auto)
       }
       .width('100%').height('100%')
-      .backgroundColor($r('app.color.page_bg'))
+      .backgroundColor(ResourceColorTokens.page_bg(this.colors))
       .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
 
     }

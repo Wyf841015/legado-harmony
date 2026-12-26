@@ -304,7 +304,13 @@ export struct SegmentedControl {
   systemSegments() {
     SegmentButton({
       options: SegmentButtonOptions.tab({
-        buttons: this.buttonsTuple()
+        buttons: this.buttonsTuple(),
+        // 系统 SegmentButton 默认选中底是系统浅灰（强制深色下变成 #E5E5E5 亮块），
+        // 显式接主题 token，保持鸿蒙原生形态的同时深浅主题都协调。
+        backgroundColor: this.colors.surfaceContainerLow,
+        selectedBackgroundColor: this.colors.secondaryContainer,
+        fontColor: this.colors.onSurfaceVariant,
+        selectedFontColor: this.colors.onSecondaryContainer,
       }),
       selectedIndexes: this.selectedIndexes,
       onItemClicked: (index: number) => {

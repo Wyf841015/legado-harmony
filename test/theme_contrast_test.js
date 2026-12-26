@@ -184,6 +184,7 @@ console.log('\n== 5. 阅读器五套正文（加严 ≥7.0）==');
   const expected = {
     PAPER: '既白', PARCHMENT: '黄栌', EYE_CARE: '青苔', NIGHT: '月黑', PURE_BLACK: '纯黑',
   };
+  const argb = (n) => '#' + (n >>> 0).toString(16).padStart(8, '0').toUpperCase();
   for (const name of Object.keys(expected)) {
     const p = paletteOf(name);
     const bg = hex(p.background);
@@ -191,6 +192,12 @@ console.log('\n== 5. 阅读器五套正文（加严 ≥7.0）==');
     ok(`${expected[name]}（${bg}）正文 ${r1(c)}:1 ≥ 7.0`, c >= 7.0);
     const accent = ratio(hex(p.accent), bg);
     ok(`${expected[name]} 强调色 ${r1(accent)}:1 ≥ 3.0`, accent >= 3.0);
+    // 浮层（目录/设置/更多）面板上：次级文字与强调色都承担正文级信息，按 4.5 钉死。
+    const panel = composite(argb(p.panelBackground), bg);
+    const secOnPanel = ratio(hex(p.secondaryText), panel);
+    ok(`${expected[name]} 次级文字 on 浮层面板 ${r1(secOnPanel)}:1 ≥ 4.5`, secOnPanel >= 4.5);
+    const accOnPanel = ratio(hex(p.accent), panel);
+    ok(`${expected[name]} 强调色 on 浮层面板 ${r1(accOnPanel)}:1 ≥ 4.5`, accOnPanel >= 4.5);
   }
   const names = (readerSrc.match(/return '(既白|黄栌|青苔|月黑|纯黑)'/g) || []).length;
   ok(`展示名已换成国风（命中 ${names} 套）`, names >= 5);

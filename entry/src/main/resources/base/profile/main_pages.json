@@ -80,6 +80,7 @@
     "pages/OpdsPage",
     "pages/OpdsDownloadPage",
     "pages/SourceQualityPage",
-    "pages/AppIconPage"
+    "pages/AppIconPage",
+    "pages/SyncPage"
   ]
 }

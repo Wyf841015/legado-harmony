@@ -29,6 +29,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG,
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { HIcon } from '../ui/HarmonyIcon';
 import {
   ExploreViewModel, ExploreSourceRow, ExploreKindRow, ExploreGroupOption,
@@ -161,7 +162,7 @@ export struct DiscoveryPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -170,7 +171,7 @@ export struct DiscoveryPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }

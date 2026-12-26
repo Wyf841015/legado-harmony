@@ -10,6 +10,7 @@
 
 import { HIcon } from '../ui/HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { AloudSessionHolder } from '../playback/AloudSessionHolder';
 import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { TtsEngineStore } from '../playback/TtsEngineStore';
@@ -212,7 +213,7 @@ struct AloudFloatPage {
   }
 
   private shadowColor(): number {
-    return this.withAlpha(0x000000, 0.18);
+    return SemanticColors.windowShadow(this.colors);
   }
 
   private withAlpha(color: number, alpha: number): number {

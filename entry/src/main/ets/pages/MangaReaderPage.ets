@@ -57,6 +57,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT,
   HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
@@ -2114,8 +2115,9 @@ struct MangaReaderPage {
             maxSpan: this.curlMaxSpan,
             pageWidth: this.listW,
             pageHeight: this.listH,
-            backPaperColor: 'rgba(250, 246, 238, 1)',
-            edgeHighlightColor: 'rgba(255, 255, 255, 0.75)',
+            backPaperColor: SemanticColors.backPaperRgba(this.colors.background),
+            edgeHighlightColor: SemanticColors.edgeHighlightRgba(
+              SemanticColors.isDarkScheme(this.colors)),
             active: this.curlActive
           })
         }

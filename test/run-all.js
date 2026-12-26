@@ -138,10 +138,10 @@ function main() {
         `${status === 'PASS' ? '✓' : '✗'} ${f.padEnd(42)} ${String(passed).padStart(5)} 通过` +
         ` / ${String(failed).padStart(3)} 失败  (${ms}ms)${tail}`
       );
-      if (status === 'UNPARSED') {
-        // 把末尾几行打出来，方便补格式
-        const lines = out.trim().split('\n').slice(-3).join(' | ');
-        console.log(`    输出末尾: ${lines.slice(0, 200)}`);
+      if (status === 'UNPARSED' || status.startsWith('EXIT')) {
+        // 把末尾几行打出来，方便定位崩溃/解析问题
+        const lines = out.trim().split('\n').slice(-6).join(' | ');
+        console.log(`    输出末尾: ${lines.slice(0, 400)}`);
       }
     }
   }

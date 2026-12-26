@@ -105,6 +105,8 @@ export const KEY_DOWNLOAD_RETRY: string = 'setting.download.retry';
 export const KEY_DOWNLOAD_WIFI_ONLY: string = 'setting.download.wifiOnly';
 /** 阅读尺开关（落盘键 reader.ruler.b，阅读页设置面板与全局阅读设置共用） */
 export const KEY_READER_RULER: string = 'reader.ruler';
+/** 单手模式开关（落盘键 reader.oneHand.b，入口在阅读页「更多」第一项） */
+export const KEY_READER_ONE_HAND: string = 'reader.oneHand';
 /** 连续阅读休息提醒开关（落盘键 reader.restReminder.enabled.b） */
 export const KEY_REST_REMINDER_ENABLED: string = 'reader.restReminder.enabled';
 /** 连续阅读休息提醒间隔（分钟，文本键 reader.restReminder.minutes） */

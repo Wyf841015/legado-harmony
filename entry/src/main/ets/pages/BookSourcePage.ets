@@ -61,10 +61,13 @@ import {
   MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL1,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
 } from '../theme/ThemeTokens';
 import { LoadingView, LoadingState } from '../ui/LoadingView';
 import { ToastHelper } from '../ui/ToastHelper';
-import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
+import { DropDownMenu, DropDownAction, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import {
   classifyScanText, ScanDecision, ACTION_IMPORT_JSON, KIND_BOOK_SOURCE, KIND_RSS_SOURCE,
   KIND_ADD_TO_SHELF
@@ -183,6 +186,7 @@ function reasonOf(raw: ESObject): string {
 @Component
 struct BookSourcePage {
   /** 全部派生状态都在这一组 @Observed 对象里（字段扁平，见 ViewModel 文件头） */
+  @State private sourceMoreExpanded: boolean = false;
   @State private vm: BookSourceViewModel = new BookSourceViewModel(tryRepository());
   /** 书源列表数据源：书源可达上千条，必须 LazyForEach（只建可视区 + 少量缓冲） */
   private rowSource: ArrayDataSource<SourceRow> = new ArrayDataSource<SourceRow>([], (): SourceRow => new SourceRow());
@@ -1115,73 +1119,48 @@ struct BookSourcePage {
           }).catch(() => {});
         })
 
-        Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurfaceVariant })
-        }
-        .width(MD3_TOUCH_TARGET_MIN)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .backgroundColor(Color.Transparent)
-        .accessibilityDescription('更多操作')
-        .bindMenu([
-          {
-            value: '新建书源',
-            action: () => {
+        DropDownMenu({
+          actions: [
+            { id: 'create', title: '新建书源', action: () => {
               router.pushUrl({ url: 'pages/BookSourceEditPage' }).catch((e: Error) => {
                 ToastHelper.short(`打开失败：${e.message}`);
               });
-            }
-          },
-          {
-            // 多选入口：此前只有长按行 400ms 能进，拖拽把手/点击会抢手势，
-            // 用户普遍找不到 → 表现为「无法多选」。菜单里给一个明确入口。
-            value: '多选书源',
-            action: () => {
+            } },
+            { id: 'multi', title: '多选书源', action: () => {
               this.vm.enterEditMode();
               this.syncRows();
-            }
-          },
-          {
-            value: '体检',
-            action: () => {
+            } },
+            { id: 'check', title: '体检', action: () => {
               if (this.vm.checkRan) {
                 this.vm.showCheckPanel();
               } else {
                 this.runCheck(false);
               }
-            }
-          },
-          {
-            value: '在线体检',
-            action: () => {
+            } },
+            { id: 'online_check', title: '在线体检', action: () => {
               this.vm.openOnlineCheckPanel();
-            }
-          },
-          {
-            value: '扫码导入',
-            action: () => {
-              this.scanImport();
-            }
-          },
-          {
-            value: '导入',
-            action: () => {
+            } },
+            { id: 'scan', title: '扫码导入', action: () => { this.scanImport(); } },
+            { id: 'import', title: '导入', action: () => {
               this.clearPickedFile();
               this.vm.openImportPanel();
-            }
-          },
-          {
-            value: '导出',
-            action: () => {
-              this.vm.openExportPanel();
-            }
-          },
-          {
-            value: '登录',
-            action: () => {
+            } },
+            { id: 'export', title: '导出', action: () => { this.vm.openExportPanel(); } },
+            { id: 'login', title: '登录', action: () => {
               router.pushUrl({ url: 'pages/SourceLoginPage' }).catch(() => {});
-            }
+            } }
+          ] as DropDownAction[],
+          expanded: $sourceMoreExpanded,
+          colors: this.colors,
+        }) {
+          Button({ type: ButtonType.Circle }) {
+            HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurfaceVariant })
           }
-        ])
+          .width(MD3_TOUCH_TARGET_MIN)
+          .height(MD3_TOUCH_TARGET_MIN)
+          .backgroundColor(Color.Transparent)
+          .accessibilityDescription('更多操作')
+        }
       }
     }
     .alignItems(VerticalAlign.Center)
@@ -1624,7 +1603,9 @@ struct BookSourcePage {
 
         Column() {
           Toggle({ type: ToggleType.Switch, isOn: row.enabled })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((isOn: boolean) => {
               this.toggleSourceEnabled(row, isOn);
             })
@@ -2148,9 +2129,10 @@ struct BookSourcePage {
             .fontColor(this.secondaryTextColor())
             .margin({ bottom: 4 })
           Row() {
-            Text('超时(秒)').fontSize(CHIP_FONT_SIZE).width(66)
+            Text('超时(秒)').fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface).width(66)
             TextInput({ text: `${this.vm.onlineTimeoutSeconds}` })
               .type(InputType.Number)
+              .fontColor(this.colors.onSurface)
               .width(64)
               .height(CONTROL_HEIGHT)
               .onChange((v: string): void => {
@@ -2159,9 +2141,10 @@ struct BookSourcePage {
                   this.vm.onlineTimeoutSeconds = Math.floor(n);
                 }
               })
-            Text('线程').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
+            Text('线程').fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface).margin({ left: 12 })
             TextInput({ text: `${this.vm.onlineThreadCount}` })
               .type(InputType.Number)
+              .fontColor(this.colors.onSurface)
               .width(64)
               .height(CONTROL_HEIGHT)
               .onChange((v: string): void => {
@@ -2175,9 +2158,10 @@ struct BookSourcePage {
           .alignItems(VerticalAlign.Center)
 
           Row() {
-            Text('最多(0=全部)').fontSize(CHIP_FONT_SIZE).width(96)
+            Text('最多(0=全部)').fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface).width(96)
             TextInput({ text: `${this.vm.onlineLimit}` })
               .type(InputType.Number)
+              .fontColor(this.colors.onSurface)
               .width(64)
               .height(CONTROL_HEIGHT)
               .onChange((v: string): void => {
@@ -2186,8 +2170,9 @@ struct BookSourcePage {
                   this.vm.onlineLimit = Math.floor(n);
                 }
               })
-            Text('关键词').fontSize(CHIP_FONT_SIZE).margin({ left: 12 })
+            Text('关键词').fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface).margin({ left: 12 })
             TextInput({ text: this.vm.onlineKeyword })
+              .fontColor(this.colors.onSurface)
               .width(100)
               .height(CONTROL_HEIGHT)
               .onChange((v: string): void => {
@@ -2198,8 +2183,11 @@ struct BookSourcePage {
           .alignItems(VerticalAlign.Center)
 
           Row() {
-            Text('快速模式（独立项并发）').fontSize(CHIP_FONT_SIZE).layoutWeight(1)
+            Text('快速模式（独立项并发）').fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface).layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineQuickMode })
+              .selectedColor(switchSelectedColor(this.colors))
+              .switchPointColor(switchPointColor(this.colors))
+              .switchStyle(switchStyleFor(this.colors))
               .onChange((v: boolean): void => {
                 this.vm.onlineQuickMode = v;
               })
@@ -2209,7 +2197,7 @@ struct BookSourcePage {
 
           Row() {
             Column() {
-              Text('不通过自动禁用').fontSize(CHIP_FONT_SIZE)
+              Text('不通过自动禁用').fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface)
               Text('任一开启项失败即禁用，禁用的源不出现在发现页')
                 .fontSize(CHIP_FONT_SIZE)
                 .fontColor(this.secondaryTextColor())
@@ -2217,6 +2205,9 @@ struct BookSourcePage {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineAutoDisable })
+              .selectedColor(switchSelectedColor(this.colors))
+              .switchPointColor(switchPointColor(this.colors))
+              .switchStyle(switchStyleFor(this.colors))
               .onChange((v: boolean): void => {
                 this.vm.onlineAutoDisable = v;
               })
@@ -2230,8 +2221,11 @@ struct BookSourcePage {
             .margin({ top: 6, bottom: 2 })
           ForEach(ONLINE_CHECK_KEYS, (key: string) => {
             Row() {
-              Text(onlineCheckLabel(key)).fontSize(CHIP_FONT_SIZE).layoutWeight(1)
+              Text(onlineCheckLabel(key)).fontSize(CHIP_FONT_SIZE).fontColor(this.colors.onSurface).layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.vm.onlineCheckFlag(key) })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((v: boolean): void => {
                   this.vm.setOnlineCheckFlag(key, v);
                 })
@@ -2520,6 +2514,9 @@ struct BookSourcePage {
                 .fontColor(this.colors.onSurface)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.vm.importKeepName })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((on: boolean): void => {
                   this.vm.setImportKeepName(on);
   })

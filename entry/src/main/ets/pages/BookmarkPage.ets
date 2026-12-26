@@ -26,6 +26,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { BookmarkViewModel, BookmarkRow } from '../viewmodel/BookmarkViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { readerRouteOf } from '../utils/ReaderRoute';
 import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
@@ -48,6 +49,7 @@ function resolveColors(): Md3ColorScheme {
 struct BookmarkPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private bookmarkMoreExpanded: boolean = false;
   @State private vm: BookmarkViewModel = new BookmarkViewModel(null);
 
   /**
@@ -287,7 +289,25 @@ struct BookmarkPage {
           this.vm.toggleSearch();
         })
         .hoverEffect(HoverEffect.Highlight)
-      Stack() {
+      DropDownMenu({
+        actions: [
+          { id: 'export_json', title: '导出 JSON', action: () => { this.exportBookmarks(true); } },
+          { id: 'export_md', title: '导出 Markdown', action: () => { this.exportBookmarks(false); } },
+          { id: 'refresh', title: '刷新', action: () => {
+            this.vm.refresh().then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } },
+          { id: 'clear', title: '清空全部书签', destructive: true, action: () => {
+            this.showClearConfirm = true;
+          } }
+        ] as DropDownAction[],
+        expanded: $bookmarkMoreExpanded,
+        colors: this.colors,
+      }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -297,24 +317,7 @@ struct BookmarkPage {
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
-        .bindMenu([
-          { value: '导出 JSON', action: () => {
-            this.exportBookmarks(true);
-          } },
-          { value: '导出 Markdown', action: () => {
-            this.exportBookmarks(false);
-          } },
-          { value: '刷新', action: () => {
-            this.vm.refresh().then((): void => {
-              this.afterVm();
-            }).catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } },
-          { value: '清空全部书签', action: () => {
-            this.showClearConfirm = true;
-          } }
-        ])
+      }
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

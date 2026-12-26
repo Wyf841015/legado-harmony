@@ -32,6 +32,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { parseImportUri } from '../core/QrImport';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -54,6 +55,7 @@ class WebParams {
 struct WebViewPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private webMoreExpanded: boolean = false;
   @State private targetUrl: string = '';
   @State private pageTitle: string = '';
   @State private cookieKey: string = '';
@@ -337,7 +339,22 @@ struct WebViewPage {
           }
         })
         .hoverEffect(HoverEffect.Highlight)
-      Stack() {
+      DropDownMenu({
+        actions: [
+          { id: 'copy_url', title: '复制当前地址', action: () => { this.copyUrl(); } },
+          { id: 'save_cookie', title: '保存 Cookie 到本站点', action: () => { this.saveCookies(); } },
+          { id: 'reload', title: '重新加载', action: () => {
+            try {
+              this.controller.refresh();
+            } catch (raw) {
+              ToastHelper.short('刷新失败');
+            }
+          } }
+        ] as DropDownAction[],
+        expanded: $webMoreExpanded,
+        colors: this.colors,
+      }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -347,21 +364,7 @@ struct WebViewPage {
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多')
-        .bindMenu([
-          { value: '复制当前地址', action: () => {
-            this.copyUrl();
-          } },
-          { value: '保存 Cookie 到本站点', action: () => {
-            this.saveCookies();
-          } },
-          { value: '重新加载', action: () => {
-            try {
-              this.controller.refresh();
-            } catch (raw) {
-              ToastHelper.short('刷新失败');
-            }
-          } }
-        ])
+      }
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

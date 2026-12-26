@@ -53,7 +53,7 @@ ok('pushAnnotations 存在', vmSrc.includes('async pushAnnotations(ctx: common.C
 ok('pullAnnotations 存在', vmSrc.includes('async pullAnnotations(ctx: common.Context)'));
 ok('按 id 合并', vmSrc.includes('localById.get(m.id)'));
 ok('本地更新则不覆盖', vmSrc.includes('local.updatedAt >= m.updatedAt'));
-ok('用 shouldAdopt 判定新旧', vmSrc.includes('CrossDeviceProgress.shouldAdopt('));
+ok('用统一同步策略判定新旧', vmSrc.includes('shouldAdoptProgress('));
 ok('upsert 写回', vmSrc.includes('.upsert(...toUpsert)'));
 
 console.log('\n== 3. 页面接线 ==');

@@ -32,7 +32,11 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON,
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
@@ -249,7 +253,9 @@ struct BookInfoEditPage {
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.fCanUpdate })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((v: boolean): void => {
             this.fCanUpdate = v;
           })

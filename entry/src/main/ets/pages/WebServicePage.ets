@@ -20,7 +20,11 @@ import {HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION
   HMOS_RADIUS_CARD, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL, HMOS_FONT_TITLE_S,
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const DEFAULT_WEB_PORT: number = 1122;
@@ -165,6 +169,9 @@ struct WebServicePage {
                   .fontColor(this.colors.onSurface)
                   .layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.running })
+                  .selectedColor(switchSelectedColor(this.colors))
+                  .switchPointColor(switchPointColor(this.colors))
+                  .switchStyle(switchStyleFor(this.colors))
                   .enabled(!this.busy)
                   .onChange((on: boolean): void => {
                     if (on) {

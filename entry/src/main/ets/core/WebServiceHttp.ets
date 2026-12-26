@@ -8,6 +8,8 @@
  * 但「解析对不对 / 路由对不对 / 有没有把用户数据原样吐进 HTML（XSS）」都能在这里钉死。
  */
 
+import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+
 /** 支持的 HTTP 方法（只做 GET/HEAD，其余一律 405） */
 export enum WebHttpMethod {
   GET = 0,
@@ -275,19 +277,31 @@ function pageShell(title: string, inner: string): string {
     + '<footer>由 legado-harmony 内置 Web 服务提供</footer></body></html>';
 }
 
-/** 样式表（单独一条路由，省得每个页面重复塞 CSS） */
-export const WEB_SERVICE_CSS: string = 'body{margin:0;font:16px/1.7 system-ui,"Noto Sans SC",sans-serif;'
-  + 'background:#121212;color:#e6e6e6}'
-  + 'header{padding:14px 18px;border-bottom:1px solid #2a2a2a;font-weight:600}'
-  + 'header a{color:#a8c7fa;text-decoration:none}'
-  + 'main{padding:18px;max-width:820px;margin:0 auto}'
-  + 'footer{padding:20px 18px;color:#666;font-size:12px;text-align:center}'
-  + 'ul{list-style:none;padding:0}li{padding:10px 0;border-bottom:1px solid #222}'
-  + 'a{color:#a8c7fa;text-decoration:none}a:hover{text-decoration:underline}'
-  + '.meta{color:#888;font-size:13px}'
-  + 'p{margin:0 0 1em;text-indent:2em}'
-  + '.nav{display:flex;justify-content:space-between;margin:18px 0}'
-  + '.empty{color:#888}';
+/**
+ * 按当前主题色板生成内置 Web 服务的 CSS（全部颜色来自 MD3 token，无硬编码色值）。
+ * 局域网浏览器访问时跟随应用当前配色，切换主题后下一次请求即时生效。
+ */
+export function webServiceCss(scheme: Md3ColorScheme): string {
+  const rgb = (argb: number): string => Md3ColorScheme.toRgbHex(argb);
+  const link: string = rgb(scheme.primary);
+  const muted: string = rgb(scheme.onSurfaceVariant);
+  const divider: string = rgb(scheme.outlineVariant);
+  return 'body{margin:0;font:16px/1.7 system-ui,"Noto Sans SC",sans-serif;'
+    + `background:${rgb(scheme.background)};color:${rgb(scheme.onBackground)}}`
+    + `header{padding:14px 18px;border-bottom:1px solid ${divider};font-weight:600}`
+    + `header a{color:${link};text-decoration:none}`
+    + 'main{padding:18px;max-width:820px;margin:0 auto}'
+    + `footer{padding:20px 18px;color:${muted};font-size:12px;text-align:center}`
+    + `ul{list-style:none;padding:0}li{padding:10px 0;border-bottom:1px solid ${divider}}`
+    + `a{color:${link};text-decoration:none}a:hover{text-decoration:underline}`
+    + `.meta{color:${muted};font-size:13px}`
+    + 'p{margin:0 0 1em;text-indent:2em}'
+    + '.nav{display:flex;justify-content:space-between;margin:18px 0}'
+    + `.empty{color:${muted}}`;
+}
+
+/** 兼容旧导出（服务实际按当前主题动态生成 webServiceCss） */
+export const WEB_SERVICE_CSS: string = webServiceCss(ThemeTokens.forDark(true));
 
 /** 书架条目（渲染用最小字段） */
 export class WebBookItem {

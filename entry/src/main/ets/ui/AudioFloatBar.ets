@@ -37,6 +37,7 @@ import { AudioSessionHolder, AudioSession } from '../playback/AudioSession';
 import { curves, display } from '@kit.ArkUI';
 import { HIcon } from './HarmonyIcon';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { GlassScene, ImmersiveMaterialConfig } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
@@ -175,7 +176,7 @@ export struct AudioFloatBar {
 
   /** 玻璃亮边：浅色纯白、深色 40% 白（派音 c_glass_edge 同一口径） */
   private barEdgeColor(): number {
-    return this.isDarkScheme() ? 0x66FFFFFF : 0xFFFFFFFF;
+    return SemanticColors.glassEdge(this.isDarkScheme());
   }
 
   aboutToAppear(): void {
@@ -519,7 +520,7 @@ export struct AudioFloatBar {
     .border({ width: 1, color: this.barEdgeColor() })
     // 派音悬浮控件不画阴影（加了就成了「浮起来的一块白牌」）。这里只留极轻一层，
     // 保证在浅色正文上仍有浮起层次，但不足以压成实色。
-    .shadow({ radius: 8, color: 0x0F000000, offsetX: 0, offsetY: 2 })
+    .shadow({ radius: 8, color: SemanticColors.floatShadow(this.colors), offsetX: 0, offsetY: 2 })
     // 页面内拖动：父容器不动，offsetX/offsetY 是稳定的累计位移
     .offset({ x: this.dragDx, y: this.dragDy })
     .gesture(

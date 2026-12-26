@@ -17,6 +17,8 @@
 
 import { TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { Md3ColorScheme, ThemeTokens, MD3_TOUCH_TARGET_MIN, MD3_RADIUS_EXTRA_LARGE } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
+import { PresetPalettes } from '../theme/PresetPalettes';
 import {
   MARK_SOLID, MARKING_EFFECTS, MARKING_DEFAULT_COLOR,
   effectToStyle, styleDisplayColor,
@@ -50,18 +52,10 @@ const TITLE_FONT_SIZE: number = TYPO_BODY_L;
 const SMALL_FONT_SIZE: number = TYPO_CAPTION;
 
 /**
- * 可选的标记颜色（对齐上游色板的常用色，去掉过于鲜艳的）。
- * 用 0xFF 开头的 ARGB 数值，与 MarkingModels 的样式口径一致。
+ * 可选的标记颜色：色板已收口到 theme/PresetPalettes（页面不再写死颜色字面量）。
+ * 保留同名导出给旧调用方引用。
  */
-export const MARKING_PALETTE: number[] = [
-  0xFF63C37D, // 绿（默认）
-  0xFF4A9EE8, // 蓝
-  0xFFE8A33D, // 橙
-  0xFFE05C5C, // 红
-  0xFF9B6BD6, // 紫
-  0xFF2BB3A3, // 青
-  0xFF666666, // 灰
-];
+export const MARKING_PALETTE: number[] = PresetPalettes.markingPalette();
 
 @Component
 export struct MarkingSheet {
@@ -99,8 +93,8 @@ export struct MarkingSheet {
   onClose: () => void = () => {
   };
 
-  /** 色板（省略则读全局） */
-  colors: Md3ColorScheme = defaultColors();
+  /** 色板：绑定 AppStorage 响应式刷新（组件常驻阅读页，普通字段/@Prop 默认值只在创建时取一次快照） */
+  @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = defaultColors();
 
   /** 效果中文名 */
   private effectLabel(e: string): string {
@@ -161,7 +155,7 @@ export struct MarkingSheet {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor(0x52000000)
+          .backgroundColor(SemanticColors.modalScrim(ThemeTokens.current()))
           .onClick(() => {
             this.onClose();
           })

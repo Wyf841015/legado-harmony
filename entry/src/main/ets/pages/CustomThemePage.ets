@@ -27,7 +27,12 @@ import { AppPrefs } from '../utils/AppPrefs';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { MaterialGlobalConfig } from '../theme/ImmersiveMaterialConfig';
-import { MD3_RADIUS_FULL, Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { ARGB_MASK_ALPHA, MD3_RADIUS_FULL, Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { PresetPalettes } from '../theme/PresetPalettes';
 import { SystemChrome } from '../theme/SystemChrome';
 import {
   loadCustomThemes, saveCustomTheme, deleteCustomTheme, applyCustomTheme, mergeCustomThemes
@@ -53,11 +58,8 @@ const MATERIAL_PREVIEW_GLASS_H: number = 44;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
 
-/** 几个好看的起手种子色 */
-const SEED_PRESETS: number[] = [
-  0xFF3F51B5, 0xFF009688, 0xFFE91E63, 0xFFFF9800,
-  0xFF673AB7, 0xFF2196F3, 0xFF795548, 0xFF4CAF50
-];
+/** 几个好看的起手种子色：色板定义在 theme/PresetPalettes，页面不再写死颜色字面量 */
+const SEED_PRESETS: number[] = PresetPalettes.themeSeedPresets();
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -592,7 +594,7 @@ struct CustomThemePage {
               .width(28)
               .height(28)
               .borderRadius(HMOS_RADIUS_CARD)
-              .backgroundColor(entry.seed | 0xFF000000)
+              .backgroundColor(entry.seed | ARGB_MASK_ALPHA)
             Column() {
               Text(entry.name)
                 .fontSize(HMOS_FONT_BODY_M)
@@ -830,7 +832,9 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.showBottomNav })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((on: boolean): void => {
             this.showBottomNav = on;
             // 立即广播：主框架（MainTabsPage）不会重建，只靠 preferences 永远看不到变化
@@ -1052,7 +1056,9 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.matEnabled })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((on: boolean): void => {
             this.matEnabled = on;
             this.persistMaterialPrefs();
@@ -1104,7 +1110,9 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.matDarkGlass })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((on: boolean): void => {
             this.matDarkGlass = on;
             this.persistMaterialPrefs();
@@ -1127,7 +1135,9 @@ struct CustomThemePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.matLowPower })
-          .selectedColor(this.colors.primary)
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
           .onChange((on: boolean): void => {
             this.matLowPower = on;
             this.persistMaterialPrefs();

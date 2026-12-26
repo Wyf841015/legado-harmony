@@ -35,6 +35,9 @@ import {
   MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL1,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
 } from '../theme/ThemeTokens';
 import { ToastHelper } from '../ui/ToastHelper';
 import { SystemTtsEngine, SystemVoiceInfo } from '../readaloud/SystemTtsEngine';
@@ -1034,7 +1037,9 @@ export struct TtsEnginePage {
 
         Column() {
           Toggle({ type: ToggleType.Switch, isOn: config.enabled })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((isOn: boolean): void => {
               this.toggleEnabled(config, isOn);
             })
@@ -1090,7 +1095,9 @@ export struct TtsEnginePage {
         this.rowWithLabel('启用')
         Row() {
           Toggle({ type: ToggleType.Switch, isOn: this.draftEnabled })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((isOn: boolean): void => {
               this.draftEnabled = isOn;
             })

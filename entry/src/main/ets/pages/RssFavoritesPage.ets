@@ -26,6 +26,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 
 const CLEAR_SHEET_HEIGHT: number = 420;
 const DELETE_SHEET_HEIGHT: number = 420;
@@ -54,6 +55,7 @@ function timeText(ms: number): string {
 struct RssFavoritesPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private favMoreExpanded: boolean = false;
   @State private stars: RssStar[] = [];
   @State private keyword: string = '';
   @State private isLoading: boolean = false;
@@ -444,7 +446,29 @@ struct RssFavoritesPage {
       Text(` ${this.stars.length}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Stack() {
+      DropDownMenu({
+        actions: [
+          { id: 'group_add', title: '加入分组…', action: () => {
+            this.groupAction = 'add';
+            this.groupDraft = '';
+          } },
+          { id: 'group_remove', title: '移出分组…', action: () => {
+            this.groupAction = 'remove';
+            this.groupDraft = '';
+          } },
+          { id: 'refresh', title: '刷新', action: () => {
+            this.load().catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } },
+          { id: 'clear', title: '清空全部收藏', destructive: true, action: () => {
+            this.showClearConfirm = true;
+          } }
+        ] as DropDownAction[],
+        expanded: $favMoreExpanded,
+        colors: this.colors,
+      }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -454,24 +478,7 @@ struct RssFavoritesPage {
         .borderRadius(CIRCLE_BTN_SIZE / 2)
         .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
-        .bindMenu([
-          { value: '加入分组…', action: () => {
-            this.groupAction = 'add';
-            this.groupDraft = '';
-          } },
-          { value: '移出分组…', action: () => {
-            this.groupAction = 'remove';
-            this.groupDraft = '';
-          } },
-          { value: '刷新', action: () => {
-            this.load().catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } },
-          { value: '清空全部收藏', action: () => {
-            this.showClearConfirm = true;
-          } }
-        ])
+      }
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

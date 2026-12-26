@@ -328,9 +328,9 @@ console.log('\n== 多选入口与勾选刷新 ==');
 {
   const page = read('pages/BookSourcePage.ets');
 
-  // ① 菜单里要有明确的进多选入口（不能只靠长按）
-  ok(/value:\s*'多选书源'/.test(page), '更多菜单里有「多选书源」入口');
-  const menuEntry = page.substring(page.indexOf("value: '多选书源'"));
+  // ① 菜单里要有明确的进多选入口（不能只靠长按）；已迁移到 DropDownMenu 的 title 字段
+  ok(/(?:value|title):\s*'多选书源'/.test(page), '更多菜单里有「多选书源」入口');
+  const menuEntry = page.substring(page.search(/(?:value|title):\s*'多选书源'/));
   ok(menuEntry.substring(0, 260).indexOf('enterEditMode()') >= 0,
     '多选入口调用 enterEditMode()');
 

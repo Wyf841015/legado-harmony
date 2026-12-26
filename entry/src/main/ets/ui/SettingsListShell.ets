@@ -24,7 +24,12 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON,
   HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { AppPrefs } from '../utils/AppPrefs';
 import { SettingItem, SettingGroup, SettingKind } from '../settings/SettingsPageDefs';
 
@@ -189,7 +194,7 @@ export struct SettingsListShell {
     Column() {
       // 标题栏
       Row() {
-        HIcon({ name: 'back', iconSize: 24, color: $r('app.color.font_primary') })
+        HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
           .accessibilityDescription('返回')
@@ -303,7 +308,9 @@ export struct SettingsListShell {
         if (it.kind === SettingKind.SWITCH) {
           // 待实现的项不给拨：拨了也不会生效，那才是假设置
           Toggle({ type: ToggleType.Switch, isOn: this.boolOf(it.key, it.defaultBool) })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .enabled(it.implemented)
             .onChange((v: boolean): void => {
               if (!it.implemented) {

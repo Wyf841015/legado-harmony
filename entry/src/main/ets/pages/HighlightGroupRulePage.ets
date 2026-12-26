@@ -35,13 +35,18 @@ import {
  ,
   HMOS_BUTTON_HEIGHT_NORMAL
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { PresetPalettes } from '../theme/PresetPalettes';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 常用文字色 / 底色候选（覆盖阅读场景即可，不做完整取色器） */
-const TEXT_COLORS: number[] = [0xFFD32F2F, 0xFF1976D2, 0xFF388E3C, 0xFFF57C00, 0xFF7B1FA2, 0xFF000000];
-const BG_COLORS: number[] = [0xFFFFF59D, 0xFFB2DFDB, 0xFFFFCCBC, 0xFFE1BEE7, 0xFFCFD8DC];
+const TEXT_COLORS: number[] = PresetPalettes.highlightTextColors();
+const BG_COLORS: number[] = PresetPalettes.highlightBgColors();
 
 const TARGET_LABELS: string[] = ['全部', '标题', '正文'];
 const TARGET_VALUES: number[] = [HIGHLIGHT_TARGET_ALL, HIGHLIGHT_TARGET_TITLE, HIGHLIGHT_TARGET_BODY];
@@ -574,6 +579,9 @@ struct HighlightGroupRulePage {
             .fontColor(this.colors.onSurface)
             .layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.hlNpManual })
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((on: boolean): void => {
               this.hlNpManual = on;
             })
@@ -827,6 +835,9 @@ struct HighlightGroupRulePage {
             .fontColor(this.colors.onSurface)
             .layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.hlItalic })
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((on: boolean): void => {
               this.hlItalic = on;
             })
@@ -974,6 +985,9 @@ struct HighlightGroupRulePage {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
               Toggle({ type: ToggleType.Switch, isOn: rule.enabled })
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((): void => {
                   this.toggleHl(rule);
                 })

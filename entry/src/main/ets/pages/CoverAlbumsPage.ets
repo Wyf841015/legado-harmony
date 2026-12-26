@@ -38,6 +38,8 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const DELETE_SHEET_HEIGHT: number = 660;
@@ -691,14 +693,14 @@ struct CoverAlbumsPage {
                 .borderRadius(HMOS_RADIUS_SMALL)
               Stack() {
                   HIcon({ name: 'close', iconSize: 20,
-                    color: Color.White })
+                    color: SemanticColors.onScrim() })
                 }
                 .animation({ duration: 150, curve: Curve.FastOutSlowIn })
                 .width(22)
                 .height(22)
                 .responseRegion({ x: 0, y: -11, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                 .borderRadius(HMOS_RADIUS_SMALL)
-                .backgroundColor($r('app.color.scrim'))
+                .backgroundColor(ResourceColorTokens.scrim(this.colors))
                 .margin({ top: 4, right: 4 })
                 .accessibilityDescription('删除图片')
                 .onClick((): void => {

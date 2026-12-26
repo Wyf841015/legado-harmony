@@ -22,7 +22,11 @@ import { SHARED_JS_EVALUATOR } from '../rule/js/JsEvaluatorAdapter';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_SUBTITLE_L, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -225,6 +229,7 @@ struct SourceLoginFormPage {
         Text(`${this.sourceName} 登录`)
           .fontSize(HMOS_FONT_BODY_L)
           .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
         Blank()
         Text('').width(32)
       }
@@ -260,6 +265,12 @@ struct SourceLoginFormPage {
                     }))
                       .selected(this.indexOfValue(f))
                       .value(this.values.get(f.name) ?? '')
+                      // 系统 Select 的下拉弹层底色由系统按应用色模式决定，选项文字必须显式给 token，
+                      // 否则深色主题下会回落到系统浅色默认字色，与弹层底色错配。
+                      .fontColor(this.colors.onSurface)
+                      .selectedOptionFontColor(this.colors.primary)
+                      .optionFontColor(this.colors.onSurface)
+                      .backgroundColor(this.colors.surfaceContainerHigh)
                       .onSelect((index: number): void => {
                         if (index >= 0 && index < f.chars.length) {
                           this.values.set(f.name, f.chars[index]);
@@ -268,9 +279,12 @@ struct SourceLoginFormPage {
                       .width('100%')
                   } else if (f.type === 'toggle') {
                     Row() {
-                      Text(f.name).fontSize(HMOS_FONT_BODY_M)
+                      Text(f.name).fontSize(HMOS_FONT_BODY_M).fontColor(this.colors.onSurface)
                       Blank()
                       Toggle({ type: ToggleType.Switch, isOn: (this.values.get(f.name) ?? '') === 'true' })
+                        .selectedColor(switchSelectedColor(this.colors))
+                        .switchPointColor(switchPointColor(this.colors))
+                        .switchStyle(switchStyleFor(this.colors))
                         .onChange((on: boolean): void => {
                           this.values.set(f.name, on ? 'true' : 'false');
                         })

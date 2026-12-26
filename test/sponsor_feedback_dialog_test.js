@@ -39,10 +39,10 @@ ok('打开时默认支付宝（进窗即可扫码，不用先点一下）',
 ok('切渠道直接改 sponsorQr（不重开浮层）', /this\.sponsorQr = channel;/.test(my));
 
 console.log('== 2. 二维码恒白底（扫码器依赖白底黑码） ==');
-ok('二维码外层容器背景为 #FFFFFF',
-  /\.backgroundColor\('#FFFFFF'\)/.test(my));
+ok('二维码外层容器背景为 SemanticColors.qrBackgroundHex()（恒白）',
+  /\.backgroundColor\(SemanticColors\.qrBackgroundHex\(\)\)/.test(my));
 ok('容器有内边距 + 圆角（码不贴边）',
-  /\.padding\(10\)[\s\S]{0,80}?\.backgroundColor\('#FFFFFF'\)[\s\S]{0,80}?\.borderRadius\(HMOS_RADIUS_CARD\)/.test(my));
+  /\.padding\(10\)[\s\S]{0,80}?\.backgroundColor\(SemanticColors\.qrBackgroundHex\(\)\)[\s\S]{0,80}?\.borderRadius\(HMOS_RADIUS_CARD\)/.test(my));
 ok('提示写清可长按保存', /扫一扫 · 长按图片可保存/.test(my));
 
 console.log('== 3. 反馈入口（我的 → 反馈与建议） ==');

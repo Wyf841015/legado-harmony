@@ -104,6 +104,13 @@ export const TAP_ZONE_LEFT_MAX_RATIO: number = 0.3;
 export const TAP_ZONE_RIGHT_MIN_RATIO: number = 0.7;
 
 /**
+ * 单手模式：中间「菜单区」的横向/纵向比例区间。
+ * 落在 [0.3, 0.7] × [0.3, 0.7] 内才弹菜单，其余（上/下/左/右）全部翻下一页。
+ */
+export const TAP_ZONE_CENTER_MIN_RATIO: number = 0.3;
+export const TAP_ZONE_CENTER_MAX_RATIO: number = 0.7;
+
+/**
  * 章节标题前置噪声的字符类（正则片段）。
  * 上游用的是 `\p{P}`（任意 Unicode 标点）；ArkTS 的 RegExp 对 unicode property escape 的支持
  * 依运行时而定，为了两端（真机 / Node 断言）行为一致，这里显式列出 ASCII 标点 + 中日韩标点区段。
@@ -2976,6 +2983,18 @@ export class ReadBookViewModel {
       return TapZone.NEXT;
     }
     return TapZone.MENU;
+  }
+
+  /**
+   * 单手模式点击判定：只有屏幕中间区域弹菜单，上/下/左/右其余位置一律翻下一页。
+   * 上一页只能右滑（手势层已有右滑回退），点击不再分区回退，避免单手握持误触。
+   * yRatio < 0 表示调用方没给纵坐标，此时退化为只按横向判断中央区域。
+   */
+  tapZoneForOneHand(xRatio: number, yRatio: number): TapZone {
+    const inX: boolean = xRatio >= TAP_ZONE_CENTER_MIN_RATIO && xRatio <= TAP_ZONE_CENTER_MAX_RATIO;
+    const inY: boolean = yRatio < 0
+      || (yRatio >= TAP_ZONE_CENTER_MIN_RATIO && yRatio <= TAP_ZONE_CENTER_MAX_RATIO);
+    return inX && inY ? TapZone.MENU : TapZone.NEXT;
   }
 
   /* ═════════════════ 目录 / 辅助 ═════════════════ */

@@ -36,7 +36,11 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const EDITOR_SHEET_HEIGHT: number = 660;
@@ -632,7 +636,9 @@ struct BookVoiceCastingPage {
             .fontColor(this.colors.onSurface)
             .layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.edLocked })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((v: boolean): void => {
               this.edLocked = v;
   })

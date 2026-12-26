@@ -10,8 +10,11 @@
  *     参考项目已按「约六成」调轻，直接用它的值，不再自己拍脑袋）；
  *   · 收尾时长 settleDurationMillis 按剩余距离折算，下限是基准的 25%。
  *
- * 本文件**纯数学、零 UI 依赖**，可在 Node 侧单测（不引 Canvas / ArkUI）。
+ * 本文件**纯数学、零 UI 依赖**（仅从 theme/SemanticColors 取纯函数阴影色），
+ * 可在 Node 侧单测（不引 Canvas / ArkUI）。
  */
+
+import { SemanticColors } from '../theme/SemanticColors';
 
 /** 折页点 */
 export class CurlPoint {
@@ -74,10 +77,10 @@ export class PageCurlFrame {
   }
 }
 
-/** 折页三档阴影（参考项目 ReaderCurlVisualPolicy 的取值） */
-export const CURL_BACK_SHADOW_ARGB: number = 0x29111111;
-export const CURL_FRONT_SHADOW_ARGB: number = 0x4D111111;
-export const CURL_FOLDER_SHADOW_ARGB: number = 0x73333333;
+/** 折页三档阴影（颜色统一从 SemanticColors 取，此处仅导出兼容别名） */
+export const CURL_BACK_SHADOW_ARGB: number = SemanticColors.curlShadowBack();
+export const CURL_FRONT_SHADOW_ARGB: number = SemanticColors.curlShadowFront();
+export const CURL_FOLDER_SHADOW_ARGB: number = SemanticColors.curlShadowFolder();
 
 /** 收尾时长下限占基准的比例 */
 const MIN_SETTLE_FRACTION: number = 0.25;

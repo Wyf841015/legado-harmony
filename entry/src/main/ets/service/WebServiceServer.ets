@@ -20,8 +20,9 @@ import { socket } from '@kit.NetworkKit';
 import {
   WebRequest, WebResponse, parseHttpRequest, routeOf, WebRoute, WebRouteMatch,
   renderMessageHtml, renderShelfHtml, renderTocHtml, renderChapterHtml, WebBookItem,
-  WebChapterItem, WEB_SERVICE_CSS, WebHttpMethod
+  WebChapterItem, webServiceCss, WebHttpMethod
 } from '../core/WebServiceHttp';
+import { ThemeTokens } from '../theme/ThemeTokens';
 
 /** 单次请求最大字节数 */
 const MAX_REQUEST_BYTES: number = 8192;
@@ -242,7 +243,7 @@ export class WebServiceServer {
       return new WebResponse(200, 'ok', 'text/plain; charset=utf-8');
     }
     if (match.route === WebRoute.STYLE) {
-      return new WebResponse(200, WEB_SERVICE_CSS, 'text/css; charset=utf-8');
+      return new WebResponse(200, webServiceCss(ThemeTokens.current()), 'text/css; charset=utf-8');
     }
     if (match.route === WebRoute.SHELF) {
       const books: WebBookItem[] = await this.provider.shelf();

@@ -27,8 +27,10 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL, HMOS_RADIUS_FULL,
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
 
@@ -36,6 +38,10 @@ const SOURCE_MENU_SHEET_HEIGHT: number = 660;
 
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 更多菜单：管理区选项 id 前缀（与分组 id 隔离） */
+const RSS_MORE_ID_MANAGE: string = '__rss_manage_source';
+const RSS_MORE_ID_REFRESH: string = '__rss_refresh';
+const RSS_MORE_GROUP_PREFIX: string = '__rss_grp:';
 /** 沉浸顶栏试点开关：true = HdsNavigation 沉浸渐变顶栏，false = 普通 Navigation */
 const USE_HDS_TOP_BAR: boolean = true;
 
@@ -65,6 +71,8 @@ const QUICK_ENTRIES: QuickEntry[] = [
 @Component
 export struct RssPage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+  /** 顶栏更多菜单展开态（DropDownMenu @Link） */
+  @State private rssMoreExpanded: boolean = false;
 
   /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
   private navPathStack: NavPathStack = new NavPathStack();
@@ -203,7 +211,7 @@ export struct RssPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -212,7 +220,7 @@ export struct RssPage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -426,19 +434,31 @@ export struct RssPage {
       .onClick((): void => {
         this.vm.toggleSearch();
       })
-      // 更多：订阅源管理入口
-      Stack() {
-        HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+      // 更多：订阅源管理入口 + 分组筛选（统一走 DropDownMenu，菜单文字/分组头/底板色走主题 token）
+      DropDownMenu({
+        label: '更多',
+        groups: this.moreMenuGroups(),
+        selectedIds: this.moreMenuSelectedIds(),
+        showTriggerSelection: false,
+        customTrigger: true,
+        expanded: $rssMoreExpanded,
+        colors: this.colors,
+        onSelect: (e: DropDownSelectEvent): void => {
+          this.onMoreMenuSelect(e);
+        },
+      }) {
+        Stack() {
+          HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .backgroundColor(this.colors.surfaceContainerHigh)
+        .alignContent(Alignment.Center)
+        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .accessibilityDescription('更多菜单')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       }
-      .width(36)
-      .height(36)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.colors.surfaceContainerHigh)
-      .alignContent(Alignment.Center)
-      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .accessibilityDescription('更多菜单')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .bindMenu(this.moreMenu())
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -447,52 +467,53 @@ export struct RssPage {
 
   /**
    * 更多菜单，逐项对照上游 RssScreen.kt 的 rssMenuGroups：
-   *   group#1 rss_manage  → 订阅源管理
-   *   group#2 rss_groups  → 分组列表（全部 + 源里出现过的所有分组）
-   * 上游还有一个「刷新」在别处，这里一并保留，方便手动重新拉取。
+   *   group#1 rss_manage  → 订阅源管理（另保留「刷新」，方便手动重新拉取）
+   *   group#2 rss_groups  → 分组列表（全部 + 源里出现过的所有分组，当前分组带选中勾）
+   * 管理项与分组项用不同 id 前缀隔离，避免分组名恰好撞车。
    */
-  @Builder
-  moreMenu() {
-    Menu() {
-      MenuItemGroup({ header: '管理' }) {
-        MenuItem() {
-          Text('订阅源管理')
-        }
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-        MenuItem() {
-          Text('刷新')
-        }
-        .onClick((): void => {
-          this.vm.refresh().then((): void => {
-            this.afterVmChange();
-          }).catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      }
-      MenuItemGroup({ header: '分组' }) {
-        ForEach(this.vm.groupOptions, (opt: RssGroupOption): void => {
-          MenuItem() {
-            Row({ space: 4 }) {
-              Text(`${opt.label} (${opt.count})`)
-              if (this.currentGroupKey() === opt.group) {
-                HIcon({ name: 'checkmark', iconSize: 14, color: this.colors.primary })
-              }
-            }
-          }
-          .onClick((): void => {
-            this.vm.setGroup(opt.group);
-            this.afterVmChange();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        }, (opt: RssGroupOption): string => opt.group)
-      }
+  private moreMenuGroups(): DropDownMenuGroup[] {
+    const manageOptions: DropDownOption[] = [
+      { id: RSS_MORE_ID_MANAGE, title: '订阅源管理' },
+      { id: RSS_MORE_ID_REFRESH, title: '刷新' },
+    ];
+    const groupOptions: DropDownOption[] = [];
+    const opts: RssGroupOption[] = this.vm.groupOptions;
+    for (let i = 0; i < opts.length; i++) {
+      const opt: RssGroupOption = opts[i];
+      groupOptions.push({
+        id: RSS_MORE_GROUP_PREFIX + opt.group,
+        title: `${opt.label} (${opt.count})`,
+      });
+    }
+    return [
+      { id: 'manage', title: '管理', options: manageOptions },
+      { id: 'groups', title: '分组', options: groupOptions },
+    ];
+  }
+
+  private moreMenuSelectedIds(): string[] {
+    return [RSS_MORE_GROUP_PREFIX + this.currentGroupKey()];
+  }
+
+  private onMoreMenuSelect(e: DropDownSelectEvent): void {
+    if (e.optionId === RSS_MORE_ID_MANAGE) {
+      router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch((err: Error) => {
+        ToastHelper.short(`打开失败：${err.message}`);
+      });
+      return;
+    }
+    if (e.optionId === RSS_MORE_ID_REFRESH) {
+      this.vm.refresh().then((): void => {
+        this.afterVmChange();
+      }).catch((err: Error) => {
+        ToastHelper.short(`刷新失败：${err.message}`);
+      });
+      return;
+    }
+    if (e.optionId.indexOf(RSS_MORE_GROUP_PREFIX) === 0) {
+      const groupKey: string = e.optionId.substring(RSS_MORE_GROUP_PREFIX.length);
+      this.vm.setGroup(groupKey);
+      this.afterVmChange();
     }
   }
 
@@ -516,6 +537,7 @@ export struct RssPage {
         .height(36)
         .fontSize(HMOS_FONT_BODY_M)
         .backgroundColor(Color.Transparent)
+        .fontColor(this.colors.onSurface)
         .placeholderColor(this.colors.onSurfaceVariant)
         .onChange((value: string): void => {
           this.vm.setKeyword(value);

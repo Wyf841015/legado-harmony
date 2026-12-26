@@ -28,11 +28,16 @@ import {
   HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
 import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
 import { ReplaceRuleImportItem, ReplaceRuleMergeMode } from '../viewmodel/ReplaceRuleIO';
 import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 
@@ -54,6 +59,7 @@ function resolveColors(): Md3ColorScheme {
 struct ReplaceRulePage {
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
 
+  @State private ruleMoreExpanded: boolean = false;
   @State private vm: ReplaceRuleViewModel = new ReplaceRuleViewModel(null);
 
   /**
@@ -386,7 +392,32 @@ struct ReplaceRulePage {
           this.vm.toggleSearch();
         })
         .hoverEffect(HoverEffect.Highlight)
-      Stack() {
+      DropDownMenu({
+        actions: [
+          { id: 'multi', title: this.vm.isMultiSelect ? '完成多选' : '多选',
+            action: () => { this.vm.toggleMultiSelect(); } },
+          { id: 'import_json', title: '导入 JSON', action: () => { this.importRules(); } },
+          { id: 'import_online', title: '在线导入', action: () => {
+            this.onlineUrl = '';
+            this.showOnlineImport = true;
+          } },
+          { id: 'export_json', title: '导出 JSON', action: () => { this.exportRules(); } },
+          { id: 'sort_name_asc', title: '名称升序', action: () => { this.vm.sortBy(1); } },
+          { id: 'sort_name_desc', title: '名称降序', action: () => { this.vm.sortBy(2); } },
+          { id: 'sort_new', title: '新建在前', action: () => { this.vm.sortBy(3); } },
+          { id: 'sort_old', title: '旧的在前', action: () => { this.vm.sortBy(4); } },
+          { id: 'sort_default', title: '恢复默认顺序', action: () => {
+            this.vm.refresh().then((): void => {
+              this.afterVm();
+            }).catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } }
+        ] as DropDownAction[],
+        expanded: $ruleMoreExpanded,
+        colors: this.colors,
+      }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -397,40 +428,7 @@ struct ReplaceRulePage {
         .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
         .accessibilityDescription('更多菜单')
-        .bindMenu([
-          { value: this.vm.isMultiSelect ? '完成多选' : '多选', action: () => {
-            this.vm.toggleMultiSelect();
-          } },
-          { value: '导入 JSON', action: () => {
-            this.importRules();
-          } },
-          { value: '在线导入', action: () => {
-            this.onlineUrl = '';
-            this.showOnlineImport = true;
-          } },
-          { value: '导出 JSON', action: () => {
-            this.exportRules();
-          } },
-          { value: '名称升序', action: () => {
-            this.vm.sortBy(1);
-          } },
-          { value: '名称降序', action: () => {
-            this.vm.sortBy(2);
-          } },
-          { value: '新建在前', action: () => {
-            this.vm.sortBy(3);
-          } },
-          { value: '旧的在前', action: () => {
-            this.vm.sortBy(4);
-          } },
-          { value: '恢复默认顺序', action: () => {
-            this.vm.refresh().then((): void => {
-              this.afterVm();
-            }).catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } }
-        ])
+      }
       Stack() {
           HIcon({ name: 'add', iconSize: 20,
             color: this.colors.onPrimary })
@@ -1080,7 +1078,9 @@ struct ReplaceRulePage {
           .layoutWeight(1)
         if (!this.vm.isMultiSelect) {
           Toggle({ type: ToggleType.Switch, isOn: rule.isEnabled })
-            .selectedColor(this.colors.primary)
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
             .onChange((_: boolean): void => {
               this.vm.toggleEnabled(rule).then((): void => {
                 this.afterVm();
@@ -1314,7 +1314,9 @@ struct ReplaceRulePage {
         .fontColor(this.colors.onSurface)
         .layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: on })
-        .selectedColor(this.colors.primary)
+        .selectedColor(switchSelectedColor(this.colors))
+        .switchPointColor(switchPointColor(this.colors))
+        .switchStyle(switchStyleFor(this.colors))
         .onChange(onChange)
     }
     .width('100%')

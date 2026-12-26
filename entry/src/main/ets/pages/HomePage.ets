@@ -36,7 +36,13 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_FONT_DISPLAY_S, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_NAV_FLOAT_RESERVED, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
+} from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { HomeViewModel } from '../viewmodel/HomeViewModel';
 import { PriceSum } from '../core/bookmeta/DoubanPriceAggregator';
 import { formatPriceSum } from '../core/bookmeta/BookPrice';
@@ -46,6 +52,7 @@ import { BookSourceMergeMode } from '../backup/BookSourceIO';
 import { WebDavEntry } from '../backup/BackupManager';
 import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { SettingsBridge, KEY_HIDE_RECENT } from '../utils/SettingsBridge';
 
 const RESULT_DETAIL_SHEET_HEIGHT: number = 520;
@@ -88,6 +95,7 @@ export struct HomePage {
   /** HdsNavigation 顶栏所需导航栈（本页无子页跳转，仅作构造参数） */
   private navPathStack: NavPathStack = new NavPathStack();
 
+  @State private homeMoreExpanded: boolean = false;
   @State private vm: HomeViewModel = new HomeViewModel(null);
   // ArkUI 规则：@State 持有 @Observed 对象时，只有整体替换才触发刷新，
   // 对象内部属性变化感知不到（要 @ObjectLink，但那边得是子组件）。
@@ -256,10 +264,13 @@ export struct HomePage {
 
   /** 原生顶栏「更多」：用系统动作菜单承载原 bindMenu 的四项，保证原生命中层可点 */
   private showMoreMenu(): void {
-    const b1: promptAction.Button = { text: '刷新数据', color: '#333333' };
-    const b2: promptAction.Button = { text: '阅读目标', color: '#333333' };
-    const b3: promptAction.Button = { text: '设置', color: '#333333' };
-    const b4: promptAction.Button = { text: '备份与恢复', color: '#333333' };
+    // 按钮文字色必须跟主题走：写死 '#333333' 在深色主题的系统深底菜单上几乎看不见。
+    // 动作菜单底色由系统按应用色模式决定，取当前色板的 primary 深浅两档都够对比。
+    const actionColor: string = Md3ColorScheme.toRgbHex(ThemeTokens.current().primary);
+    const b1: promptAction.Button = { text: '刷新数据', color: actionColor };
+    const b2: promptAction.Button = { text: '阅读目标', color: actionColor };
+    const b3: promptAction.Button = { text: '设置', color: actionColor };
+    const b4: promptAction.Button = { text: '备份与恢复', color: actionColor };
     promptAction.showActionMenu({ title: '更多', buttons: [b1, b2, b3, b4] }).then((res: promptAction.ActionMenuSuccessResponse) => {
       switch (res.index) {
         case 0:
@@ -349,7 +360,7 @@ export struct HomePage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -358,7 +369,7 @@ export struct HomePage {
               contentStyle: {
                 titleStyle: {
                   mainTitleColor: this.colors.onSurface,
-                  mainTitleShadowColor: '#99000000'
+                  mainTitleShadowColor: SemanticColors.titleShadowHex(this.colors)
                 },
                 menuStyle: { iconColor: this.colors.onSurfaceVariant }
               }
@@ -588,6 +599,9 @@ export struct HomePage {
               })
               .hoverEffect(HoverEffect.Highlight)
             Toggle({ type: ToggleType.Switch, isOn: this.draft.isVisible(cardId) })
+              .selectedColor(switchSelectedColor(this.colors))
+              .switchPointColor(switchPointColor(this.colors))
+              .switchStyle(switchStyleFor(this.colors))
               .margin({ left: 10 })
               .onChange((on: boolean): void => {
                 this.draft.setVisible(cardId, on);
@@ -738,7 +752,21 @@ export struct HomePage {
           this.showLayoutSheet = true;
         })
         .hoverEffect(HoverEffect.Highlight)
-      Stack() {
+      DropDownMenu({
+        actions: [
+          { id: 'refresh', title: '刷新数据', action: () => {
+            this.vm.refresh().catch((e: Error) => {
+              ToastHelper.short(`刷新失败：${e.message}`);
+            });
+          } },
+          { id: 'goal', title: '阅读目标', action: () => { this.openGoalEditor(); } },
+          { id: 'settings', title: '设置', action: () => { this.go('pages/SettingsPage'); } },
+          { id: 'backup', title: '备份与恢复', action: () => { this.go('pages/BackupPage'); } }
+        ] as DropDownAction[],
+        expanded: $homeMoreExpanded,
+        colors: this.colors,
+      }) {
+        Stack() {
           HIcon({ name: 'more', iconSize: 20,
             color: this.colors.onSurfaceVariant })
         }
@@ -750,22 +778,7 @@ export struct HomePage {
         .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('更多菜单')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .bindMenu([
-          { value: '刷新数据', action: () => {
-            this.vm.refresh().catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } },
-          { value: '阅读目标', action: () => {
-            this.openGoalEditor();
-          } },
-          { value: '设置', action: () => {
-            this.go('pages/SettingsPage');
-          } },
-          { value: '备份与恢复', action: () => {
-            this.go('pages/BackupPage');
-          } }
-        ])
+      }
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -1194,7 +1207,7 @@ export struct HomePage {
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.End)
-    .backgroundColor($r('app.color.scrim'))
+    .backgroundColor(ResourceColorTokens.scrim(this.colors))
     .onClick((): void => {
       this.showBackupSheet = false;
     })
@@ -1236,7 +1249,7 @@ export struct HomePage {
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.End)
-    .backgroundColor($r('app.color.scrim'))
+    .backgroundColor(ResourceColorTokens.scrim(this.colors))
     .onClick((): void => {
       this.showRestoreSheet = false;
     })
@@ -1577,7 +1590,7 @@ export struct HomePage {
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.scrim'))
+    .backgroundColor(ResourceColorTokens.scrim(this.colors))
   }
   /* ── resultDetailSheetContent ──
    * 内容由系统半模态（bindSheet）承载：遮罩/动画/拖拽把手/关闭按钮/

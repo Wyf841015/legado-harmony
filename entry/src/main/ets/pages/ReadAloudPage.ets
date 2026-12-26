@@ -38,6 +38,7 @@ import {
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL1,
 } from '../theme/ThemeTokens';
+import { SemanticColors } from '../theme/SemanticColors';
 import { ToastHelper } from '../ui/ToastHelper';
 import { WindowImmersive } from '../theme/WindowImmersive';
 import { MediaSessionBridge, MediaSessionHooks, MediaPlaybackState } from '../playback/MediaSessionBridge';
@@ -1539,7 +1540,7 @@ export struct ReadAloudPage {
     if (index === this.highlightIndex) {
       return this.colors.primaryContainer;
     }
-    return 0x00000000;
+    return SemanticColors.transparent();
   }
 
   /** 段列表某行的前景色 */

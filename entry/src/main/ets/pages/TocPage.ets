@@ -44,6 +44,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TITLE_BAR_HEIGHT,
   HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { readerRouteOf } from '../utils/ReaderRoute';
 
@@ -553,7 +554,7 @@ struct TocPage {
         // 框架会把所有项一次性建出来（等于退回 ForEach），几千章目录照样卡。
         if (this.chapters.length === 0) {
           Column() {
-            HIcon({ name: 'list', iconSize: 24, color: $r('app.color.font_primary') })
+            HIcon({ name: 'list', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
               .margin({ bottom: 12 })
             Text(this.keyword.trim().length > 0
               ? '没有匹配的章节'
@@ -610,7 +611,7 @@ struct TocPage {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+        .backgroundColor(ResourceColorTokens.scrim(this.colors))
         .onClick((): void => {
           this.showMore = false;
         })

@@ -107,7 +107,7 @@ const sliderColored = (themePage.match(/\.selectedColor\(this\.colors\.primary\)
 ok('所有 Slider 都设了 selectedColor', sliderCount > 0 && sliderColored >= sliderCount,
   `${sliderColored}/${sliderCount}`);
 const toggleCount = (themePage.match(/Toggle\(\{\s*type:\s*ToggleType\.Switch/g) || []).length;
-const toggleColored = (themePage.match(/Toggle\(\{[\s\S]{0,120}?\.selectedColor\(this\.colors\.primary\)/g) || []).length;
+const toggleColored = (themePage.match(/Toggle\(\{[\s\S]{0,160}?\.selectedColor\(switchSelectedColor\(this\.colors\)\)/g) || []).length;
 ok('所有 Switch 都设了 selectedColor', toggleCount > 0 && toggleColored >= toggleCount,
   `${toggleColored}/${toggleCount}`);
 

@@ -32,6 +32,7 @@
 import { TYPO_SUBTITLE, TYPO_BODY_L } from '../theme/Typography';
 import { HIcon } from './HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 import { curves, display } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -167,6 +168,18 @@ export struct BottomSheet {
   /** 当前色板（由页面按主题解析后传入，省略则走 defaultColors()） */
   /** @Prop：主题切换时色板是「换整个对象」，普通字段只在创建时赋值一次，不会跟着变（深色下会糊成一片） */
   @Prop colors: Md3ColorScheme = defaultColors();
+  /**
+   * 面板配色跟随外部色板（阅读器「更多」面板用）：
+   * 阅读页内容插槽（moreSheetContent）的文字/图标全部取阅读主题色（vm.textColor 等），
+   * 若面板底色与材质仍按 App 深浅色走，「强制深色 App + 浅色阅读主题」时会出现
+   * 深玻璃底 + 深色正文（反向「强制浅色 App + 月黑主题」则是浅底浅字）。
+   * 开启后：材质赋色混入 panelBg、材质关闭时兜底不透明 panelBg、标题与关闭图标用 panelFg。
+   * 默认 false：其它页面保持原有 App 色板行为完全不变。
+   */
+  @Prop usePanelTheme: boolean = false;
+  @Prop panelBg: number = 0;
+  @Prop panelFg: number = 0;
+  @Prop panelDark: boolean = false;
   /** 是否在选项列表上方显示过滤框（如「搜索范围」里快速找分组/书源） */
   @Prop filterable: boolean = false;
   /** 过滤框占位文案 */
@@ -408,13 +421,14 @@ export struct BottomSheet {
       Text(this.title)
         .fontSize(SHEET_TITLE_FONT_SIZE)
         .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors.onSurface)
+        .fontColor(this.usePanelTheme ? this.panelFg : this.colors.onSurface)
         .layoutWeight(1)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
       if (this.showClose) {
-        HIcon({ name: 'close', iconSize: SHEET_TITLE_FONT_SIZE, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'close', iconSize: SHEET_TITLE_FONT_SIZE,
+          color: this.usePanelTheme ? this.panelFg : this.colors.onSurfaceVariant })
           .width(MD3_TOUCH_TARGET_MIN)
           .height(MD3_TOUCH_TARGET_MIN)
           // 纯图标关闭按钮，没有可见文字可给读屏识别。
@@ -540,6 +554,11 @@ export struct BottomSheet {
   @Builder
   sheetBody() {
     Column() {
+      // 阅读面板模式下系统标题栏文字跟随系统色模式（强制深色下为白字），
+      // 改为自绘标题栏并关闭系统标题/关闭图标，保证标题与内容文字同一套色。
+      if (this.usePanelTheme) {
+        this.header()
+      }
       if (this.filterable) {
         this.filterBar()
       }
@@ -562,6 +581,39 @@ export struct BottomSheet {
     .padding({ left: SHEET_PADDING_H, right: SHEET_PADDING_H, bottom: 16 })
   }
 
+  /**
+   * 半模态面板底色。
+   *
+   * SheetOptions.backgroundColor 的默认值是写死的 Color.White（不跟深浅色）——
+   * 深色主题下会变成「白底 + 浅色字」，整张菜单看不清。材质生效时必须透明让材质透上来，
+   * 材质关闭/不支持时用 surfaceContainerLow 兜底（与面板内容取的 token 同源）。
+   */
+  /**
+   * 半模态材质：普通调用点保持 App 深浅（materialFor）；
+   * usePanelTheme 阅读面板强制返回 undefined —— 真机实测（强制深色 App + 浅色阅读主题）下，
+   * 一旦传 systemMaterial，系统 SheetPage 会把 backgroundColor 强制重置为系统深底 #202224，
+   * materialColor 叠色也无法提亮，结果「深底 #202224 + 阅读深色字」整页看不清。
+   * 阅读面板改用 sheetBackground() 的不透明 panelBg 实底，底字严格同源。
+   */
+  private sheetSystemMaterial(scene: GlassScene): uiMaterial.Material | undefined {
+    if (this.usePanelTheme) {
+      return undefined;
+    }
+    return ImmersiveMaterialConfig.materialFor(scene);
+  }
+
+  private sheetBackground(): number {
+    if (this.sheetSystemMaterial(GlassScene.BOTTOM_SHEET) === undefined) {
+      return this.usePanelTheme ? Md3ColorScheme.withAlpha(this.panelBg, 1) : this.colors.surfaceContainerLow;
+    }
+    return Color.Transparent;
+  }
+
+  /** usePanelTheme 时自绘标题栏，故不再下发系统 title（系统标题字色只跟系统色模式走） */
+  private sheetTitleOption(): SheetTitleOptions | undefined {
+    return this.usePanelTheme ? undefined : { title: this.title };
+  }
+
   build() {
     // 系统组件：bindSheet 半模态（拖拽、遮罩、关闭按钮、标题栏全部由框架实现）
     Column()
@@ -570,13 +622,12 @@ export struct BottomSheet {
       .bindSheet($$this.sheetVisible, this.sheetBody, {
         height: this.sheetHeight,
         dragBar: true,
-        showClose: this.showClose,
-        title: { title: this.title },
+        showClose: this.usePanelTheme ? false : this.showClose,
+        title: this.sheetTitleOption(),
         // 半模态面板的液态玻璃（BOTTOM_SHEET），由 SheetOptions.systemMaterial 提供。
-        // 此前本文件 import 了 ImmersiveMaterialConfig/GlassScene 却从未使用，
-        // 面板一直是纯色 surfaceContainerLow。
-        // 材质关闭/设备不支持时 materialFor 返回 undefined，等价于不设置，行为不变。
-        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.BOTTOM_SHEET),
+        // 材质关闭/不支持时由 backgroundColor 兜底（不能留默认白底，深色主题会看不清）。
+        systemMaterial: this.sheetSystemMaterial(GlassScene.BOTTOM_SHEET),
+        backgroundColor: this.sheetBackground(),
         onDisappear: () => {
           this.onClose();
         }

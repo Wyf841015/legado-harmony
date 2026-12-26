@@ -181,6 +181,8 @@ struct TagManagePage {
               Row({ space: 8 }) {
                 TextInput({ text: this.newTag, placeholder: '输入标签名，逗号可加多个' })
                   .layoutWeight(1)
+                  .fontColor(this.colors.onSurface)
+                  .placeholderColor(this.colors.onSurfaceVariant)
                   .onChange((v: string): void => { this.newTag = v; })
                 Button('添加')
                   .onClick((): void => { void this.addTagToTargets(); });
@@ -201,6 +203,8 @@ struct TagManagePage {
           // 搜索
           TextInput({ text: this.keyword, placeholder: '搜索标签' })
             .width('100%')
+            .fontColor(this.colors.onSurface)
+            .placeholderColor(this.colors.onSurfaceVariant)
             .onChange((v: string): void => { this.keyword = v; });
 
           // 标签列表（点标签 = 进书架筛选；长按/勾选 = 选中用于去掉）
