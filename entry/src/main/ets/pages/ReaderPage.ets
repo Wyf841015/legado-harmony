@@ -128,6 +128,7 @@ import {
 } from '../core/ReaderActions';
 import { MarkingViewModel } from '../viewmodel/MarkingViewModel';
 import { MarkingSheet } from './MarkingSheet';
+import { TOP_CUTOUT_INSET_KEY } from '../theme/WindowImmersive';
 import { BP_WIDTH, BP_FOLD, BpFold } from '../theme/BreakpointObserver';
 import {
   readerMaxWidthFor, CHECKUP_AUTO_TURN_ON_KEY, CHECKUP_AUTO_TURN_SECONDS_KEY
@@ -543,6 +544,20 @@ export struct ReaderPage {
   private keepScreenOn: boolean = true;
   /** 沉浸模式（隐藏状态栏/导航栏）；进页面按设置恢复，离开复位 */
   private immersiveOn: boolean = false;
+  /**
+   * 顶部挖孔避让高度（vp）：EntryAbility 通过 avoidAreaChange 持续发布。
+   * 全屏沉浸时系统不再为页面避让状态栏/挖孔，正文顶部要自己补这段距离。
+   */
+  @StorageProp(TOP_CUTOUT_INSET_KEY) @Watch('onCutoutInsetChange')
+  private cutoutTopInsetVp: number = 0;
+  /** 实际落到正文根层 top padding 的值（仅沉浸态非零，@State 驱动重渲染） */
+  @State private topSafeInsetVp: number = 0;
+
+  private onCutoutInsetChange(): void {
+    if (this.immersiveOn) {
+      this.topSafeInsetVp = this.cutoutTopInsetVp;
+    }
+  }
   @State private translating: boolean = false;
   @State private translateTip: string = '';
   @State private translateText: string = '';
@@ -2228,6 +2243,8 @@ export struct ReaderPage {
       }
       .width('100%')
       .height('100%')
+      // 与主正文层同步避让挖孔，翻页动画过程中邻页文字不钻进打孔区
+      .padding({ top: this.topSafeInsetVp })
       .scrollBar(BarState.Off)
       .initialOffset({ xOffset: 0, yOffset: 0 })
       .hitTestBehavior(HitTestMode.None)
@@ -7061,6 +7078,9 @@ export struct ReaderPage {
    * 把两条系统栏真正隐藏；退出时逆序，先恢复系统条再退出全屏布局，避免内容跳一下。
    */
   private applyWindowImmersive(on: boolean): void {
+    // 全屏布局 + 隐藏系统条后页面不再自动避让挖孔，正文顶部补安全区；
+    // 退出沉浸时归零（系统条已恢复，避让由系统负责）。
+    this.topSafeInsetVp = on ? this.cutoutTopInsetVp : 0;
     window.getLastWindow(getContext(this)).then((win: window.Window): void => {
       if (on) {
         const hiddenBars: Array<'status' | 'navigation'> = [];
@@ -7399,6 +7419,9 @@ export struct ReaderPage {
       .width('100%')
       .height('100%')
       .constraintSize({ maxWidth: this.readerMaxWidth() })
+      // 全屏沉浸时正文顶部避让挖孔屏；padding 计入本层高度，Scroll 视口随之变矮，
+      // onViewportAreaChange 会自动触发 repaginate，分页不会多算一屏。
+      .padding({ top: this.topSafeInsetVp })
       .id('readerPageSurface')
       .backgroundColor(this.vm.backgroundColor())
       // 点击捕获必须和 PanGesture 在**同一层**：

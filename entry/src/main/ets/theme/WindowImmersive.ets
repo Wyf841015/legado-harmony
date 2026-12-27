@@ -22,8 +22,57 @@ import { AppPrefs } from '../utils/AppPrefs';
 export const IMMERSIVE_PREF_KEY: string = 'reader.immersive.b';
 /** 默认开启：进入阅读 / 播放即自动全屏沉浸 */
 export const IMMERSIVE_PREF_DEFAULT: number = 1;
+/**
+ * 顶部避让高度（vp）：由 EntryAbility 在窗口就绪时写入并持续订阅。
+ * 沉浸全屏（setWindowLayoutFullScreen(true) + 隐藏系统条）后页面不再自动避让
+ * 系统条与挖孔，正文页按此值补 top padding（非沉浸时为 0，系统已自动避让）。
+ * 计算口径与 tvbox-harmony 的 ScreenAdapter.getTopSafeAreaSync 一致：
+ * 取 TYPE_SYSTEM 与 TYPE_CUTOUT 顶部高度的较大值。
+ */
+export const TOP_CUTOUT_INSET_KEY: string = 'topCutoutInsetVp';
+
+/** avoidAreaChange 监听只装一次，常驻主窗口生命周期 */
+let insetWatchInstalled: boolean = false;
+let insetWindowRef: window.Window | null = null;
+const onAvoidAreaChange = (data: window.AvoidAreaOptions): void => {
+  if (data.type === window.AvoidAreaType.TYPE_SYSTEM
+    || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
+    if (insetWindowRef !== null) {
+      WindowImmersive.publishTopInset(insetWindowRef);
+    }
+  }
+};
 
 export class WindowImmersive {
+  /** 读取当前窗口顶部避让高度（vp），并发布到 AppStorage */
+  static publishTopInset(win: window.Window): void {
+    try {
+      const sys: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      const cutout: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+      const topPx: number = Math.max(sys.topRect.height, cutout.topRect.height);
+      AppStorage.setOrCreate<number>(TOP_CUTOUT_INSET_KEY, topPx > 0 ? px2vp(topPx) : 0);
+    } catch (raw) {
+      console.warn('[WindowImmersive] 读取顶部避让区失败: ' + `${raw}`);
+    }
+  }
+
+  /**
+   * 订阅主窗口避让区变化（挖孔/状态栏显隐、折叠屏/旋转都会触发）。
+   * 放在 EntryAbility.onWindowStageCreate 调一次即可，不需要页面各自注册/解绑。
+   */
+  static watchTopInset(win: window.Window): void {
+    WindowImmersive.publishTopInset(win);
+    if (insetWatchInstalled) {
+      return;
+    }
+    insetWatchInstalled = true;
+    insetWindowRef = win;
+    try {
+      win.on('avoidAreaChange', onAvoidAreaChange);
+    } catch (raw) {
+      console.warn('[WindowImmersive] 注册 avoidAreaChange 失败: ' + `${raw}`);
+    }
+  }
   /** 把沉浸态落到窗口；失败只打日志，不打断播放/阅读 */
   static apply(ctx: common.Context, on: boolean): void {
     window.getLastWindow(ctx).then((win: window.Window): void => {

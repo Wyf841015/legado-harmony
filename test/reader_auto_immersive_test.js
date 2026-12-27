@@ -121,4 +121,30 @@ ok(/this\.turning = true/.test(mangaJump) && /this\.turning = false/.test(mangaJ
 ok(/if \(this\.turning\) \{\s*\n\s*return;/.test(mangaJump), '锁定期内直接忽略重复翻章');
 ok(!/mangaChapterHandoff/.test(manga), '不再依赖跨实例接力标记');
 
+console.log('\n[8] 全屏模式正文顶部避让挖孔屏');
+const moduleJson5 = fs.readFileSync(path.join(U.ROOT, 'entry/src/main/module.json5'), 'utf8');
+const winImmersive = fs.readFileSync(path.join(ETS, 'theme/WindowImmersive.ets'), 'utf8');
+const entryAbility = fs.readFileSync(path.join(ETS, 'entryability/EntryAbility.ets'), 'utf8');
+ok(/"name": "avoid_cutout"/.test(moduleJson5) && /"value": "true"/.test(moduleJson5.slice(
+  moduleJson5.indexOf('"name": "avoid_cutout"'), moduleJson5.indexOf('"name": "avoid_cutout"') + 80)),
+  'module.json5 开启 avoid_cutout，使 TYPE_CUTOUT 成为有效避让区');
+ok(/TOP_CUTOUT_INSET_KEY: string = 'topCutoutInsetVp'/.test(winImmersive),
+  'WindowImmersive 定义顶部避让高度键');
+ok(/AvoidAreaType\.TYPE_CUTOUT/.test(winImmersive) &&
+  /AvoidAreaType\.TYPE_SYSTEM/.test(winImmersive) &&
+  /Math\.max\(sys\.topRect\.height, cutout\.topRect\.height\)/.test(winImmersive),
+  '取系统条与挖孔顶部高度的较大值（与 tvbox ScreenAdapter 同口径）');
+ok(/win\.on\('avoidAreaChange', onAvoidAreaChange\)/.test(winImmersive),
+  '订阅避让区变化，折叠/旋转/隐藏系统条时动态更新');
+ok(/WindowImmersive\.watchTopInset\(win\)/.test(entryAbility),
+  'EntryAbility 窗口就绪时启动避让区监听');
+ok(/@StorageProp\(TOP_CUTOUT_INSET_KEY\) @Watch\('onCutoutInsetChange'\)/.test(reader),
+  'ReaderPage 订阅顶部避让高度并响应变化');
+ok(/this\.topSafeInsetVp = on \? this\.cutoutTopInsetVp : 0/.test(apply),
+  '沉浸时启用顶部避让，退出沉浸归零');
+const surface = reader.slice(reader.indexOf(".id('readerPageSurface')") - 260,
+  reader.indexOf(".id('readerPageSurface')") + 40);
+ok(/\.padding\(\{ top: this\.topSafeInsetVp \}\)/.test(surface),
+  '正文根层 readerPageSurface 顶部应用避让 padding（视口随动，不影响分页）');
+
 report();

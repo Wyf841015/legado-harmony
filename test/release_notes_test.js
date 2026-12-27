@@ -1,9 +1,9 @@
 /**
- * 1.3.0 版本号与应用内更新记录守卫。
+ * 1.3.1 版本号与应用内更新记录守卫。
  *
  * 覆盖：
- *  ① 版本号四处一致（AppScope/app.json5 1.3.0 / 1001300、两份 oh-package.json5、README）
- *  ② ReleaseNotes.ets / README.md / docs/CHANGELOG.md 三处 1.3.0 更新内容一致
+ *  ① 版本号四处一致（AppScope/app.json5 1.3.1 / 1001310、两份 oh-package.json5、README）
+ *  ② ReleaseNotes.ets / README.md / docs/CHANGELOG.md 三处 1.3.1 更新内容一致
  *  ③ 【新增】/【修复】/【优化】三类不加序号，具体内容连续编号
  *  ④ 升级后首次弹窗接线（EntryAbility + MainTabsPage + LaunchNotice + NoticeDialog）
  *  ⑤ 关于页手动查看当前 / 全部版本更新说明入口
@@ -86,21 +86,21 @@ function main() {
   const aboutPage = read(ETS + 'pages/AboutPage.ets');
 
   console.log('\n[1] 版本号一致');
-  contains(appJson5, '"versionCode": 1001300', 'versionCode 升到 1001300');
-  contains(appJson5, '"versionName": "1.3.0"', 'versionName 升到 1.3.0');
-  contains(rootPkg, '"version": "1.3.0"', '根 oh-package 版本 1.3.0');
-  contains(entryPkg, '"version": "1.3.0"', 'entry oh-package 版本 1.3.0');
-  contains(readme, '| 版本 | 1.3.0 |', 'README 现状版本 1.3.0');
-  ok(!appJson5.includes('1.2.0') && !rootPkg.includes('1.2.0') && !entryPkg.includes('1.2.0'),
-    '版本文件无 1.2.0 残留');
-  contains(releaseNotes, "'1.3.0': NOTE_130", '更新记录注册 1.3.0');
-  contains(releaseNotes, "const VERSION_ORDER: string[] = ['1.3.0', '1.2.0']",
-    '全部版本顺序包含 1.3.0 与 1.2.0');
+  contains(appJson5, '"versionCode": 1001310', 'versionCode 升到 1001310');
+  contains(appJson5, '"versionName": "1.3.1"', 'versionName 升到 1.3.1');
+  contains(rootPkg, '"version": "1.3.1"', '根 oh-package 版本 1.3.1');
+  contains(entryPkg, '"version": "1.3.1"', 'entry oh-package 版本 1.3.1');
+  contains(readme, '| 版本 | 1.3.1 |', 'README 现状版本 1.3.1');
+  ok(!appJson5.includes('1.3.0') && !rootPkg.includes('1.3.0') && !entryPkg.includes('1.3.0'),
+    '版本文件无 1.3.0 残留');
+  contains(releaseNotes, "'1.3.1': NOTE_131", '更新记录注册 1.3.1');
+  contains(releaseNotes, "const VERSION_ORDER: string[] = ['1.3.1', '1.3.0', '1.2.0']",
+    '全部版本顺序包含 1.3.1、1.3.0 与 1.2.0');
 
   console.log('\n[2] 应用内更新记录与文档一致');
-  const etsBody = noteFromEts(releaseNotes, '1.3.0');
-  const readmeBody = between(readme, '### 1.3.0', '### 1.2.0');
-  const changeBody = between(changelog, '## 1.3.0 更新', '## 1.2.0 更新').split('施工记录')[0];
+  const etsBody = noteFromEts(releaseNotes, '1.3.1');
+  const readmeBody = between(readme, '### 1.3.1', '### 1.3.0');
+  const changeBody = between(changelog, '## 1.3.1 更新', '## 1.3.0 更新').split('施工记录')[0];
   const etsParsed = parseNotes(etsBody);
   const readmeParsed = parseNotes(readmeBody);
   const changeParsed = parseNotes(changeBody);
@@ -113,7 +113,7 @@ function main() {
   ok(JSON.stringify(etsParsed.cats) === JSON.stringify(readmeParsed.cats) &&
     JSON.stringify(etsParsed.cats) === JSON.stringify(changeParsed.cats),
     '三处类别抬头一致');
-  ok(etsParsed.details.length >= 20, '具体内容不少于 20 条', etsParsed.details.length);
+  ok(etsParsed.details.length >= 9, '具体内容不少于 9 条', etsParsed.details.length);
   ok(JSON.stringify(etsParsed.details) === JSON.stringify(readmeParsed.details),
     '应用内更新记录与 README 具体内容逐条一致');
   ok(JSON.stringify(etsParsed.details) === JSON.stringify(changeParsed.details),
@@ -128,7 +128,7 @@ function main() {
   }
   ok(!/^\s*\d+\.\s*【(新增|修复|优化)】/m.test(etsBody), '应用内分类抬头不参与编号');
   ok(etsBody.includes('【新增】\n1. '), '应用内具体内容带序号');
-  ok(etsBody.includes('1.3.0 更新内容：\n'), '应用内首行版本副标题正确');
+  ok(etsBody.includes('1.3.1 更新内容：\n'), '应用内首行版本副标题正确');
 
   console.log('\n[3] 首弹机制与弹窗格式');
   contains(launchNotice, 'release_notes_seen_${version}', '按版本号落盘已读标记');

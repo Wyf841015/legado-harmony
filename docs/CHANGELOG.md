@@ -7,6 +7,34 @@ README 里只保留面向使用者的要点，两者不重复。
 
 ---
 
+## 1.3.1 更新
+
+（承接 **1.3.0 发布之后**的全部改动；面向用户要点见 README 更新日志，应用内首次升级弹窗与「关于 → 查看更新说明」共用 `entry/src/main/ets/utils/ReleaseNotes.ets`）
+
+**新增**
+1. 安卓版网络语音引擎原文导入：在「朗读引擎」页点「导入」直接粘贴 url,{json} 原文，自动翻译编码函数与算术表达式，并拆分请求方法、body、header 与 contentType，无需手工改写模板；
+2. 显式编码占位符：新增 {{speakTextEncoded}} 与 {{speakTextDoubleEncoded}}，在 POST body 中也能精确控制 URL 编码次数，兼容需要双重编码的语音接口；
+3. 全屏阅读正文顶部避让挖孔屏：开启避让元数据并动态监听顶部安全区，沉浸全屏时正文与翻页邻页按挖孔高度留白，旋转或折叠变化实时跟随。
+
+**修复**
+1. 冷启动闪现图标固定为默认图标：系统启动窗口图标透明化，应用内启动闪屏读取用户选中的图标并显示圆环放大淡入动画，版本更新首弹等闪屏结束后再出现；
+2. 配置新朗读引擎后不会自动切换：新建引擎直接设为当前，引擎列表增加「使用 / 当前」切换按钮，返回朗读页时当前播放会话立即跟随切换；
+3. 导入语音引擎后调语速没有作用：依赖语速的算术表达式不再按默认语速固化为常量，改为直连 {{speakSpeed}} 按倍速实时换算，纯常量表达式仍按原语义求值；
+4. 导入浮层软键盘弹出后「解析并编辑」按钮被遮挡：按钮移至输入框上方，输入后可立即解析，避免按返回键直接关闭浮层丢失输入。
+
+**优化**
+1. 导入反馈与占位符说明：明确提示已直连语速与已求值的表达式数量，占位符列表补充两种文本编码占位符；
+2. 启动闪屏与挖孔避让守卫补强：新增启动图标、闪屏时序、顶部避让高度与原文导入解析的守卫测试，锁定关键接线防止回退。
+
+施工记录（关键决策与验证）：
+
+- 挖孔避让：`entry/src/main/module.json5` 开启 `avoid_cutout` 元数据（API 12+ 默认不把挖孔算作避让区）；`WindowImmersive.watchTopInset` 取 `Math.max(TYPE_SYSTEM, TYPE_CUTOUT)` 顶部高度并监听 `avoidAreaChange`，发布到 `AppStorage('topCutoutInsetVp')`；`ReaderPage` 在正文根层与翻页邻页同步补顶部 padding，padding 计入层内高度后 `onViewportAreaChange` 自动触发重排。真机沉浸状态下 `readerPageSurface` 正文首行从 y=76px 起，避让生效。
+- 动态启动闪屏：`startWindowIcon` 是静态 manifest 资源，无法随 `setAlternateIcon` 变化，因此改为全透明图 `$media:start_window_transparent` 避免冷启动闪默认图标；`EntryAbility.onCreate` 提前 `initAppIcon` 写入 `AppStorage('appIconId')`，`SplashOverlay` 读取选中图标播放圆环 + 放大淡入动画（配色全走主题 token），`LaunchNotice` 加闪屏闸门与 3.2s 兜底避免首弹盖住动画。真机切换图标后冷启动比对闪屏中心，60% 像素变化且主色随选中图标改变。
+- 安卓语音原文导入：`AndroidTtsImport.ets` 纯函数解析 `url,{json}`，翻译 `java.encodeURI` 到 `{{speakTextEncoded}}` / `{{speakTextDoubleEncoded}}`，拆分 JSON 选项；算术表达式分两类处理——含 `speakSpeed` 的直连 `{{speakSpeed}}`（本工程 0..80 口径与安卓一致，经 `TtsTemplate.resolveSpeakSpeed` 按倍速实时换算），纯常量按 Java 整数除法求值。真机落盘 `spd={{speakSpeed}}`，实测 `spd=3/5/10` 对应音频 2.45s/1.96s/1.31s；导入浮层「解析并编辑」移至输入框上方以避开软键盘。
+- 引擎切换闭环：`TtsEngineStore.save()` 新建引擎直接设为当前，`choose()` 落盘切换；`TtsEnginePage` 行尾增加「使用 / 当前」；`ReadAloudPage.onPageShow()` 调 `syncSessionEngine()` 让当前播放会话即时跟随。
+- 回归基线：`node test/run-all.js --quiet` 通过 210 文件 / 11502 断言 / 0 失败；`assembleHap BUILD SUCCESSFUL`（arm64-v8a 发布包），真机完成启动闪屏、挖孔避让、原文导入与语速联动验证。
+
+---
 ## 1.3.0 更新
 
 （承接 **1.2.0 发布之后**的全部改动；面向用户要点见 README 更新日志，应用内首次升级弹窗与「关于 → 查看更新说明」共用 `entry/src/main/ets/utils/ReleaseNotes.ets`）

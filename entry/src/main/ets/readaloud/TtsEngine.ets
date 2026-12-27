@@ -173,6 +173,10 @@ export interface TtsTransport {
 
 /** 模板占位符名 */
 export const TTS_PLACEHOLDER_TEXT: string = '{{speakText}}';
+/** 显式单次 URL 编码文本（POST body 里需要自己编码的源用，如百度 tex） */
+export const TTS_PLACEHOLDER_TEXT_ENCODED: string = '{{speakTextEncoded}}';
+/** 显式双重 URL 编码文本（服务端会做两次解码的源，如 Android 版百度 text2audio） */
+export const TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED: string = '{{speakTextDoubleEncoded}}';
 export const TTS_PLACEHOLDER_SPEED: string = '{{speakSpeed}}';
 export const TTS_PLACEHOLDER_VOICE: string = '{{speakVoice}}';
 export const TTS_PLACEHOLDER_SPEED_TIMES: string = '{{speakSpeedTimes}}';
@@ -351,9 +355,15 @@ export class TtsTemplate {
 
   /** 按参数替换模板里的全部占位符 */
   static apply(template: string, params: TtsTemplateParams): string {
-    const inserted: string = params.encodeText
-      ? TtsTemplate.encodeComponent(params.text) : params.text;
-    let out: string = TtsTemplate.replaceAll(template, TTS_PLACEHOLDER_TEXT, inserted);
+    // 显式编码占位符不受 encodeText 影响：URL 与 POST body 里都能精确控制编码次数。
+    // 百度 text2audio 的 tex 服务端解码两次，Android 版规则用双重 java.encodeURI，
+    // 本工程导入后落到 {{speakTextDoubleEncoded}}，在 POST body 里也能正确合成。
+    const once: string = TtsTemplate.encodeComponent(params.text);
+    const twice: string = TtsTemplate.encodeComponent(once);
+    let out: string = TtsTemplate.replaceAll(template, TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED, twice);
+    out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_TEXT_ENCODED, once);
+    const inserted: string = params.encodeText ? once : params.text;
+    out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_TEXT, inserted);
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_SPEED_TIMES, params.speedTimes);
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_SPEED, `${params.speakSpeed}`);
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_VOICE, params.voice);
@@ -362,7 +372,9 @@ export class TtsTemplate {
 
   /** 模板里是否含文本占位符（url 与 body 都查：有的源只从 POST body 取文本） */
   static containsTextPlaceholder(template: string): boolean {
-    return template.indexOf(TTS_PLACEHOLDER_TEXT) >= 0;
+    return template.indexOf(TTS_PLACEHOLDER_TEXT) >= 0
+      || template.indexOf(TTS_PLACEHOLDER_TEXT_ENCODED) >= 0
+      || template.indexOf(TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED) >= 0;
   }
 
   /**

@@ -196,6 +196,32 @@ function main() {
   }
   ok(missing === 0, '18 枚图标 PNG 资源均存在且非空', 'missing=' + missing);
 
+  // ── ⑥ 启动闪屏：显示用户选中图标（参照 tvbox-harmony） ──
+  console.log('\n[6] 启动闪屏显示选中图标');
+  const splash = read(ETS + 'components/SplashOverlay.ets');
+  const entryAbility = read(ETS + 'entryability/EntryAbility.ets');
+  const launchNotice = read(ETS + 'utils/LaunchNotice.ets');
+  const transparentPng = path.join(__ROOT,
+    'entry/src/main/resources/base/media/start_window_transparent.png');
+  ok(fs.existsSync(transparentPng) && fs.statSync(transparentPng).size > 1024,
+    '存在透明启动窗口图标资源');
+  contains(moduleJson5, '"startWindowIcon": "$media:start_window_transparent"',
+    '系统 startWindowIcon 改透明，避免冷启动先闪默认图标');
+  contains(entryAbility, 'initAppIcon(this.context)', 'EntryAbility 启动即恢复选中图标');
+  contains(splash, '@Prop iconId: string = DEFAULT_APP_ICON_ID',
+    '闪屏接收选中图标 ID（@StorageLink 由主框架持有并传入）');
+  contains(mainTabs, '@StorageLink(APP_ICON_STORAGE_KEY) appIconId: string',
+    '主框架订阅选中图标 ID');
+  contains(splash, 'getAppIconById(this.iconId).res', '闪屏显示选中图标资源');
+  contains(splash, 'ProgressType.Ring', '闪屏画环动画');
+  contains(splash, 'this.colors.primary', '闪屏配色走 MD3 token');
+  contains(mainTabs, 'SplashOverlay({', '主框架挂载启动闪屏');
+  contains(mainTabs, 'iconId: this.appIconId', '闪屏传入选中图标');
+  contains(mainTabs, '.zIndex(3000)', '闪屏位于主框架最高层级');
+  contains(mainTabs, 'releaseLaunchNotices();', '闪屏结束放行版本首弹');
+  contains(launchNotice, 'export function releaseLaunchNotices(): void',
+    '版本首弹等待闪屏结束，不互相遮挡');
+
   console.log(`\n通过 ${pass}，失败 ${fail}`);
   if (fail > 0) { process.exitCode = 1; }
 }

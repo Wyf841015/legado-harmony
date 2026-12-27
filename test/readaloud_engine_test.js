@@ -72,6 +72,7 @@ function loadEts(file) {
 }
 
 const ENGINE = loadEts(path.join(ETS, 'readaloud', 'TtsEngine.ets'));
+const IMPORT = loadEts(path.join(ETS, 'readaloud', 'AndroidTtsImport.ets'));
 const CACHE = loadEts(path.join(ETS, 'readaloud', 'SpeechCache.ets'));
 const CTRL = loadEts(path.join(ETS, 'readaloud', 'ReadAloudController.ets'));
 
@@ -806,6 +807,89 @@ async function main() {
     eq(ctrl8.getState(), CTRL.ReadAloudState.IDLE, '章不存在 → 回到 IDLE');
     eq(ctrl8.hasFinished(), true, '章不存在按整本结束处理');
   }
+
+  // ── [F] 编码占位符 + Android 版 url,{json} 导入 ──
+  console.log('\n[F] 编码占位符与 Android 版配置导入');
+  const sample = 'A&B=C%D 你好';
+  const once = encodeURIComponent(sample);
+  const twice = encodeURIComponent(once);
+  const bodyParams = new ENGINE.TtsTemplateParams();
+  bodyParams.text = sample;
+  bodyParams.encodeText = false;
+  eq(ENGINE.TtsTemplate.apply('tex={{speakText}}', bodyParams), 'tex=' + sample,
+    'POST body 原始占位符不编码');
+  eq(ENGINE.TtsTemplate.apply('tex={{speakTextEncoded}}', bodyParams), 'tex=' + once,
+    'POST body 单次编码占位符');
+  eq(ENGINE.TtsTemplate.apply('tex={{speakTextDoubleEncoded}}', bodyParams), 'tex=' + twice,
+    'POST body 双重编码占位符');
+  const urlParams = new ENGINE.TtsTemplateParams();
+  urlParams.text = sample;
+  urlParams.encodeText = true;
+  eq(ENGINE.TtsTemplate.apply('tex={{speakText}}', urlParams), 'tex=' + once,
+    'GET url 原始占位符自动单次编码');
+  ok(ENGINE.TtsTemplate.containsTextPlaceholder('tex={{speakTextEncoded}}'),
+    '单次编码占位符通过文本占位符校验');
+  ok(ENGINE.TtsTemplate.containsTextPlaceholder('tex={{speakTextDoubleEncoded}}'),
+    '双重编码占位符通过文本占位符校验');
+
+  const userCfg = 'http://tts.baidu.com/text2audio,{\n'
+    + '"method": "POST",\n'
+    + '"body": "tex={{java.encodeURI(java.encodeURI(speakText))}}'
+    + '&spd={{(speakSpeed + 5) / 25+ 4}}&per=3&cuid=baidu_speech_demo&idx=1'
+    + '&cod=2&lan=zh&ctp=1&pdt=505&vol=5&aue=6&pit=5&_res_tag_=audio"\n}';
+  const parsed = IMPORT.parseAndroidTtsSource(userCfg, 5);
+  eq(parsed.ok, true, '用户给出的百度配置解析成功');
+  eq(parsed.method, 'POST', '识别 POST 方法');
+  eq(parsed.urlTemplate, 'http://tts.baidu.com/text2audio', 'URL 模板正确');
+  ok(parsed.bodyTemplate.indexOf('tex={{speakTextDoubleEncoded}}') >= 0,
+    '双重 java.encodeURI → speakTextDoubleEncoded');
+  ok(parsed.bodyTemplate.indexOf('&spd={{speakSpeed}}&') >= 0,
+    '依赖 speakSpeed 的算术表达式直连 {{speakSpeed}}（调语速实时生效）');
+  ok(parsed.bodyTemplate.indexOf('&per=3&') >= 0, '其余表单参数原样保留');
+  eq(parsed.evaluatedCount, 0, '没有固化成常量的语速表达式');
+  eq(parsed.speedLinkedCount, 1, '直连 1 处语速表达式');
+  ok(parsed.hint.indexOf('调语速会同步生效') >= 0, '给出语速联动提示');
+
+  const importedProfile = new ENGINE.HttpTtsProfile();
+  importedProfile.name = parsed.name;
+  importedProfile.urlTemplate = parsed.urlTemplate;
+  importedProfile.method = parsed.method;
+  importedProfile.bodyTemplate = parsed.bodyTemplate;
+  importedProfile.headerText = 'Content-Type: application/x-www-form-urlencoded';
+  const importedReq = ENGINE.HttpTtsEngine.prepareRequest(importedProfile, sample, '', 1.0);
+  eq(importedReq.method, 'POST', '导入配置生成的请求为 POST');
+  eq(importedReq.body,
+    'tex=' + twice
+    + '&spd=5&per=3&cuid=baidu_speech_demo&idx=1&cod=2&lan=zh&ctp=1'
+    + '&pdt=505&vol=5&aue=6&pit=5&_res_tag_=audio',
+    '导入配置 1.0x 生成的 body 与 Android 版等价');
+  const importedFast = ENGINE.HttpTtsEngine.prepareRequest(importedProfile, sample, '', 1.5);
+  ok(importedFast.body.indexOf('&spd=10&') >= 0, '导入配置 1.5x 语速联动为 spd=10');
+  const importedSlow = ENGINE.HttpTtsEngine.prepareRequest(importedProfile, sample, '', 0.8);
+  ok(importedSlow.body.indexOf('&spd=3&') >= 0, '导入配置 0.8x 语速联动为 spd=3');
+
+  const plain = IMPORT.parseAndroidTtsSource('https://x.com/tts?text={{speakText}}');
+  eq(plain.ok, true, '纯 URL 也能导入');
+  eq(plain.method, 'GET', '无 body 默认 GET');
+  eq(plain.bodyTemplate, '', '无 body 时 body 为空');
+  const withHeader = IMPORT.parseAndroidTtsSource(
+    'https://x.com/tts?text={{speakText}},{"method":"POST",'
+    + '"body":"t={{java.encodeURI(speakText)}}&v={{2 * 5}}&r={{speakSpeed * 2}}",'
+    + '"header":{"Content-Type":"application/json"},"contentType":"audio/mpeg"}');
+  eq(withHeader.ok, true, '带 header/contentType 的 JSON 解析成功');
+  eq(withHeader.method, 'POST', 'POST 方法识别');
+  ok(withHeader.bodyTemplate.indexOf('t={{speakTextEncoded}}') >= 0, '单层 encodeURI 翻译');
+  ok(withHeader.bodyTemplate.indexOf('&v=10') >= 0, '纯常量乘法表达式求值');
+  ok(withHeader.bodyTemplate.indexOf('&r={{speakSpeed}}') >= 0, '含 speakSpeed 的乘法直连语速');
+  ok(withHeader.headerText.indexOf('Content-Type') >= 0, 'header 对象转文本');
+  eq(withHeader.contentType, 'audio/mpeg', 'contentType 提取');
+  const unknown = IMPORT.parseAndroidTtsSource(
+    'https://x.com/tts,{"body":"t={{unknownFunc(speakText)}}"}');
+  ok(unknown.bodyTemplate.indexOf('{{unknownFunc(speakText)}}') >= 0,
+    '不认识的表达式原样保留');
+  eq(IMPORT.parseAndroidTtsSource('https://x.com/tts,{bad json}').ok, false,
+    '坏 JSON 返回失败');
+  eq(IMPORT.parseAndroidTtsSource('').ok, false, '空输入返回失败');
 
   console.log(`\n═════ ${pass} 通过 / ${fail} 失败 ═════`);
   process.exit(fail === 0 ? 0 : 1);

@@ -168,8 +168,10 @@ eq(STORE.responseFormatLabel(F.AUTO), '自动判断', 'AUTO 标签');
 eq(STORE.responseFormatLabel(F.BASE64_JSON), 'JSON+base64', 'base64 标签');
 eq(STORE.allCloudProviders().length, 7, '厂商候选 7 个');
 eq(STORE.allResponseFormats().length, 3, '响应格式候选 3 个');
-eq(STORE.allPlaceholders().length, 4, '占位符提示 4 条');
+eq(STORE.allPlaceholders().length, 6, '占位符提示 6 条（含单次/双重编码文本）');
 contains(STORE.allPlaceholders()[0].placeholder, '{{speakText}}', '第一条提示是 speakText');
+contains(STORE.allPlaceholders()[1].placeholder, '{{speakTextEncoded}}', '第二条提示是单次编码');
+contains(STORE.allPlaceholders()[2].placeholder, '{{speakTextDoubleEncoded}}', '第三条提示是双重编码');
 eq(S.kindOf('cloud_tts'), K.CLOUD, 'kindOf cloud');
 eq(S.kindOf('乱写'), K.HTTP, 'kindOf 未知 → HTTP');
 eq(S.providerOf('azure_speech'), P.AZURE_SPEECH, 'providerOf azure');
@@ -505,8 +507,13 @@ async function storeTests() {
   eq(store.list().length, 2, '两条都在');
   eq(store.listByKind(K.HTTP).length, 1, '按种类分栏 HTTP=1');
   eq(store.listByKind(K.CLOUD).length, 1, '按种类分栏 云端=1');
-  eq(store.selectedKey(), 'httpTts:1', '首次保存自动选中第一条');
-  eq(store.selected().engineKey, 'httpTts:1', 'selected() 返回选中项');
+  eq(store.selectedKey(), 'cloud:1', '新建引擎自动切为当前（配好即用）');
+  eq(store.selected().engineKey, 'cloud:1', 'selected() 返回选中项');
+  eq(await store.choose('httpTts:1'), true, 'choose() 切换并落盘');
+  eq(store.selectedKey(), 'httpTts:1', 'choose() 后选中项已变化');
+  eq(await store.choose('not-exist'), false, 'choose() 拒绝不存在的引擎');
+  eq(store.selectedKey(), 'httpTts:1', 'choose() 失败不改变选中项');
+  eq(await store.choose('cloud:1'), true, 'choose() 切回云端引擎');
 
   // 停用后 selected 回退到第一个启用项
   b.enabled = false;
@@ -871,6 +878,15 @@ async function sessionTests() {
     fail++;
     console.log('  ✗ [K] 抛异常: ' + (e && e.stack ? e.stack : e));
   }
+  // [L] 引擎切换入口与 Android 原文导入入口守卫
+  const enginePage = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/TtsEnginePage.ets'), 'utf8');
+  const aloudPage = fs.readFileSync(path.join(__ROOT, 'entry/src/main/ets/pages/ReadAloudPage.ets'), 'utf8');
+  contains(enginePage, "Text('使用')", '引擎列表有「使用」切换按钮');
+  contains(enginePage, 'chooseEngine(config)', '引擎列表点击「使用」落盘切换');
+  contains(enginePage, 'parseAndroidTtsSource(', '引擎页接入 Android 原文导入');
+  contains(enginePage, "Text('导入')", '顶栏有「导入」入口');
+  contains(aloudPage, 'syncSessionEngine()', '返回朗读页时会话引擎跟随切换');
+
   console.log(`\n通过 ${pass} / 失败 ${fail}`);
   process.exit(fail === 0 ? 0 : 1);
 })();

@@ -67,8 +67,10 @@ import {
   responseFormatLabel,
 } from '../playback/TtsEngineStore';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { parseAndroidTtsSource } from '../readaloud/AndroidTtsImport';
 
 const EDITOR_SHEET_HEIGHT: number = 620;
+const IMPORT_SHEET_HEIGHT: number = 420;
 
 /** 全局色板缓存键（P4 主题服务写这里） */
 const DELETE_SHEET_HEIGHT: number = 660;
@@ -153,6 +155,11 @@ export struct TtsEnginePage {
   @State private testBusy: boolean = false;
   @State private testOk: boolean = false;
   @State private testText: string = '';
+
+  /* ── Android 原文导入浮层 ── */
+  @State private importVisible: boolean = false;
+  @State private importText: string = '';
+  @State private importError: string = '';
 
   /* ── 删除确认 ── */
   @State private deleteVisible: boolean = false;
@@ -379,6 +386,32 @@ export struct TtsEnginePage {
     this.testBusy = false;
   }
 
+  /** 粘贴 Android 版 `url,{json}` 原文 → 翻译成原生模板并打开编辑浮层 */
+  private applyImport(): void {
+    const parsed = parseAndroidTtsSource(this.importText, TTS_SOURCE_SPEED_DEFAULT);
+    if (!parsed.ok) {
+      this.importError = parsed.error;
+      return;
+    }
+    const engineKey: string = TtsEngineStore.nextEngineKey(
+      TtsEngineKind.HTTP, TtsEngineStore.shared().list());
+    const draft: TtsEngineConfig = TtsEngineConfig.createHttp(parsed.name, engineKey);
+    draft.urlTemplate = parsed.urlTemplate;
+    draft.method = parsed.method;
+    draft.bodyTemplate = parsed.bodyTemplate;
+    draft.headerText = parsed.headerText;
+    draft.contentType = parsed.contentType;
+    this.activeTabIndex = TAB_HTTP;
+    this.fillDraft(draft);
+    this.editingKey = '';
+    this.importVisible = false;
+    this.importError = '';
+    this.editorVisible = true;
+    if (parsed.hint.length > 0) {
+      this.noticeText = parsed.hint;
+    }
+  }
+
   /** 配置 → 各个 @State 字段（编辑框绑定用） */
   private fillDraft(config: TtsEngineConfig): void {
     this.draftKind = config.kind;
@@ -497,6 +530,23 @@ export struct TtsEnginePage {
     this.refreshLists();
     if (saved) {
       ToastHelper.short((enabled ? '已启用：' : '已停用：') + config.name);
+      return;
+    }
+    this.noticeText = store.lastError();
+    ToastHelper.long(store.lastError());
+  }
+
+  /** 设为当前朗读引擎（落盘；返回朗读页立即生效） */
+  private async chooseEngine(config: TtsEngineConfig): Promise<void> {
+    if (!config.enabled) {
+      ToastHelper.short('请先启用该引擎');
+      return;
+    }
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    const ok: boolean = await store.choose(config.engineKey);
+    this.refreshLists();
+    if (ok) {
+      ToastHelper.short('已切换为：' + config.name);
       return;
     }
     this.noticeText = store.lastError();
@@ -648,19 +698,78 @@ export struct TtsEnginePage {
 
   @Builder
   navMenus() {
-    Button() {
-      Text('新建')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.primary)
+    Row() {
+      Button() {
+        Text('导入')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+      }
+      .height(MD3_TOUCH_TARGET_MIN)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.pressedColor(this.colors.primary))
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick((): void => {
+        this.importVisible = true;
+        this.importError = '';
+      })
+
+      Button() {
+        Text('新建')
+          .fontSize(SECTION_FONT_SIZE)
+          .fontColor(this.colors.primary)
+      }
+      .height(MD3_TOUCH_TARGET_MIN)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.pressedColor(this.colors.primary))
+      .borderRadius(MD3_RADIUS_MEDIUM)
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .onClick((): void => {
+        this.openCreate();
+      })
     }
-    .height(MD3_TOUCH_TARGET_MIN)
-    .padding({ left: 12, right: 12 })
-    .backgroundColor(this.pressedColor(this.colors.primary))
-    .borderRadius(MD3_RADIUS_MEDIUM)
-    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-    .onClick((): void => {
-      this.openCreate();
-    })
+  }
+
+  /** Android 版配置导入浮层 */
+  @Builder
+  importSheetContent() {
+    Column() {
+      Text('粘贴 Android 版阅读的网络 TTS 配置（url,{json}），自动翻译 java.encodeURI 与算术表达式')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .width('100%')
+      // 「解析并编辑」放在输入框上方：软键盘弹起时内容整体上移，
+      // 按钮仍留在键盘上方可见可点，不用先按返回收键盘（按返回会直接关掉导入浮层）。
+      Row() {
+        Button('解析并编辑')
+          .fontSize(BODY_FONT_SIZE)
+          .fontColor(this.colors.onPrimary)
+          .backgroundColor(this.colors.primary)
+          .borderRadius(MD3_RADIUS_MEDIUM)
+          .height(FIELD_HEIGHT)
+          .onClick((): void => {
+            this.applyImport();
+          })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+      .margin({ top: 8, bottom: 8 })
+      this.textArea(this.importText,
+        'http://tts.baidu.com/text2audio,{"method":"POST","body":"tex={{java.encodeURI(java.encodeURI(speakText))}}&spd={{(speakSpeed + 5) / 25+ 4}}&per=3&..."}',
+        160, (value: string): void => {
+          this.importText = value;
+          this.importError = '';
+        })
+      if (this.importError.length > 0) {
+        Text(this.importError)
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.error)
+          .width('100%')
+          .margin({ top: 6 })
+      }
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8, bottom: 8 })
   }
 
   /** 编辑浮层标题 */
@@ -681,6 +790,10 @@ export struct TtsEnginePage {
    * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
    */
   onBackPress(): boolean {
+    if (this.importVisible) {
+      this.importVisible = false;
+      return true;
+    }
     if (this.deleteVisible) {
       this.deleteVisible = false;
       return true;
@@ -745,6 +858,23 @@ export struct TtsEnginePage {
           },
         }) {
           this.editorSheetContent()
+        }
+      }
+      // Android 原文导入浮层
+      if (this.importVisible) {
+        BottomSheet({
+          show: true,
+          title: '导入 Android 版引擎配置',
+          sheetHeight: IMPORT_SHEET_HEIGHT,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.importVisible = false;
+            this.importError = '';
+          },
+        }) {
+          this.importSheetContent()
         }
       }
       // 删除确认浮层
@@ -1043,6 +1173,24 @@ export struct TtsEnginePage {
             .onChange((isOn: boolean): void => {
               this.toggleEnabled(config, isOn);
             })
+          if (config.enabled && TtsEngineStore.shared().selectedKey() === config.engineKey) {
+            Text('当前')
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.colors.primary)
+              .height(28)
+              .padding({ left: 6, right: 6 })
+          } else {
+            Text('使用')
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.colors.primary)
+              .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .padding({ left: 6, right: 6 })
+              .onClick((): void => {
+                this.chooseEngine(config);
+              })
+              .hoverEffect(HoverEffect.Highlight)
+          }
           Text('删除')
             .fontSize(META_FONT_SIZE)
             .fontColor(this.colors.error)

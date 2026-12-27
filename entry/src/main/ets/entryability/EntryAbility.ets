@@ -54,6 +54,8 @@ import { ImmersiveMaterialConfig, MaterialGlobalConfig } from '../theme/Immersiv
 import { setShelfTocPrefetcher } from '../service/ShelfTocPrefetchRegistry';
 import { DefaultShelfTocPrefetcher } from '../service/ShelfTocPrefetcher';
 import { showLaunchNotices } from '../utils/LaunchNotice';
+import { initAppIcon } from '../utils/AppIconManager';
+import { WindowImmersive } from '../theme/WindowImmersive';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -151,6 +153,13 @@ export default class EntryAbility extends UIAbility {
       console.warn('[EntryAbility] 读崩溃记录开关失败: ' + e.message);
     });
     installCrashHandler();
+    // 应用图标选择尽早读盘写入 AppStorage('appIconId')：
+    // 冷启动闪屏 SplashOverlay 用 @StorageLink 绑定它，比页面 aboutToAppear 更早
+    // 才能让闪屏首帧就显示用户选中的图标（系统 startWindowIcon 是静态资源，已改透明）。
+    initAppIcon(this.context).catch((e: Error): void => {
+      hilog.warn(DOMAIN, TAG, 'initAppIcon failed: %{public}s', e.message);
+    });
+
     // 翻页动画档位：preferences 落盘（AppStorage 只是进程内镜像）
     // 0 覆盖 / 1 滑动 / 2 视差 / 3 淡入淡出 / 4 滚动 / 5 无动画
     AppStorage.setOrCreate('readerPageFlipMode', 0);
@@ -383,7 +392,10 @@ export default class EntryAbility extends UIAbility {
       } catch (e) {
         hilog.warn(DOMAIN, TAG, 'getWindowAvoidArea 不可用，跳过系统条高度记录');
       }
-      // 版本升级后首次启动弹出当前版本更新说明（按版本号落盘，仅弹一次）
+      // 订阅顶部避让区（系统条 + 挖孔）：全屏沉浸时阅读页正文据此避让打孔屏
+      WindowImmersive.watchTopInset(win);
+      // 版本升级后首次启动弹出当前版本更新说明（按版本号落盘，仅弹一次）。
+      // 内部会等启动闪屏结束再弹，避免自定义弹窗盖住闪屏。
       showLaunchNotices(win.getUIContext(), this.context)
         .catch((e: Error): void => {
           hilog.warn(DOMAIN, TAG, 'showLaunchNotices failed: %{public}s', e.message);

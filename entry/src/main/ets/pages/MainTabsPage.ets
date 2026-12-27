@@ -35,7 +35,9 @@ import { GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { glassOn } from '../theme/MaterialBlur';
 import { initAppIcon } from '../utils/AppIconManager';
-import { showLaunchNotices } from '../utils/LaunchNotice';
+import { APP_ICON_STORAGE_KEY, DEFAULT_APP_ICON_ID } from '../utils/AppIconManager';
+import { showLaunchNotices, releaseLaunchNotices } from '../utils/LaunchNotice';
+import { SplashOverlay } from '../components/SplashOverlay';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -66,6 +68,9 @@ const DOTS_HOLD_MS: number = 1100;
 /** 页码指示器的圆点下标（模块级常量，避免每次 build 新建数组） */
 const TAB_DOTS: number[] = [0, 1, 2, 3, 4, 5];
 
+/** 启动闪屏每个进程只放一次，避免从子页返回主框架时重播 */
+let splashPlayedInProcess: boolean = false;
+
 /** HdsTabs 悬浮胶囊高度（与 HdsBottomNav 原常量一致） */
 const HDS_BAR_H: number = 56;
 
@@ -89,6 +94,11 @@ export struct MainTabsPage {
    * 不能写 preferences，也不能让正文留白跟着跳（弹出来时内容不该被顶上去）。
    */
   @State private navPeek: boolean = false;
+
+  /** 用户选中的应用图标（启动闪屏与图标选择页同源） */
+  @StorageLink(APP_ICON_STORAGE_KEY) appIconId: string = DEFAULT_APP_ICON_ID;
+  /** 冷启动闪屏：显示选中图标的圆环放大动画，结束后移除 */
+  @State private showSplash: boolean = true;
 
   /** 主题色板：小把手/遮罩跟页面同源（换肤后立刻跟上） */
   @StorageLink(APP_COLOR_SCHEME_KEY) colors: Md3ColorScheme = defaultColors();
@@ -139,6 +149,9 @@ export struct MainTabsPage {
     initAppIcon(getContext(this)).catch((): void => {});
     // 版本升级后首次启动弹出更新说明的兜底入口（Ability 层已先调用，内部单飞防重）
     showLaunchNotices(this.getUIContext(), getContext(this)).catch((): void => {});
+    // 启动闪屏只在冷启动首次进入主框架时播放一次
+    this.showSplash = !splashPlayedInProcess;
+    splashPlayedInProcess = true;
     // 断点观察器：把窗口宽度发布到 AppStorage，供各页 @StorageProp(BP_WIDTH) 响应式使用。
     // 放在这里而不是 EntryAbility：px2vp() 依赖 UI 上下文。
     BreakpointObserver.install();
@@ -483,6 +496,17 @@ export struct MainTabsPage {
         .hitTestBehavior(HitTestMode.Transparent)
         // 层级修复：浮层需高于 HdsTabs(zIndex=1)，否则被内容盖住、点击落到书封上
         .zIndex(2)
+      }
+
+      // 启动闪屏：最后挂载、最高层级，盖住主框架；动画结束后放行更新说明首弹
+      if (this.showSplash) {
+        SplashOverlay({
+          iconId: this.appIconId,
+          onDone: (): void => {
+            this.showSplash = false;
+            releaseLaunchNotices();
+          }
+        }).zIndex(3000)
       }
     }
     .width('100%')

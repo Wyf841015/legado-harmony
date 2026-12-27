@@ -41,6 +41,8 @@ import {
   TTS_PLACEHOLDER_SPEED,
   TTS_PLACEHOLDER_SPEED_TIMES,
   TTS_PLACEHOLDER_TEXT,
+  TTS_PLACEHOLDER_TEXT_ENCODED,
+  TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED,
   TTS_PLACEHOLDER_VOICE,
   TTS_SOURCE_SPEED_DEFAULT,
   TTS_SOURCE_SPEED_MAX,
@@ -154,7 +156,9 @@ export class PlaceholderHint {
 /** 全部可用占位符（含 {{speakSpeedTimes}}，它容易被漏掉但很有用） */
 export function allPlaceholders(): PlaceholderHint[] {
   return [
-    new PlaceholderHint(TTS_PLACEHOLDER_TEXT, '要朗读的文本（GET 请求里会自动做 URL 编码）'),
+    new PlaceholderHint(TTS_PLACEHOLDER_TEXT, '要朗读的文本（GET 的 url 模板里会自动做 URL 编码，POST body 里原样）'),
+    new PlaceholderHint(TTS_PLACEHOLDER_TEXT_ENCODED, '单次 URL 编码的文本（POST body 里需要自己编码时用）'),
+    new PlaceholderHint(TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED, '双重 URL 编码的文本（Android 版 java.encodeURI(java.encodeURI(speakText)) 等价）'),
     new PlaceholderHint(TTS_PLACEHOLDER_SPEED, '语速，0..80 的整数（5 = 原速，legado 口径）'),
     new PlaceholderHint(TTS_PLACEHOLDER_SPEED_TIMES, '倍速，形如 1.0 / 1.5（只认浮点倍速的源用这个）'),
     new PlaceholderHint(TTS_PLACEHOLDER_VOICE, '音色标识（云端一般是 voice name）'),
@@ -683,6 +687,20 @@ export class TtsEngineStore {
     this.selectedEngineKey = engineKey;
   }
 
+  /**
+   * 记住选中的引擎并落盘（引擎设置页「使用」按钮调用）。
+   * select() 只改内存，必须走这里才能在退出设置页、重新进入朗读页后仍然生效。
+   */
+  async choose(engineKey: string): Promise<boolean> {
+    const target: TtsEngineConfig | null = this.find(engineKey);
+    if (target === null || !target.enabled) {
+      this.lastErrorText = '所选引擎不存在或已停用';
+      return false;
+    }
+    this.select(engineKey);
+    return await this.persist();
+  }
+
   /** 最近一次错误（空串 = 正常） */
   lastError(): string {
     return this.lastErrorText;
@@ -711,7 +729,8 @@ export class TtsEngineStore {
     if (!replaced) {
       this.engines.push(normalized);
     }
-    if (this.selectedEngineKey.length === 0) {
+    if (!replaced || this.selectedEngineKey.length === 0) {
+      // 新建引擎直接切为当前：否则内置系统引擎一直占着选中位，用户配好新引擎却用不上
       this.selectedEngineKey = normalized.engineKey;
     }
     // 配置改了 → 丢掉旧实例，下次按新配置重建（否则改 URL/音色不生效）
@@ -919,7 +938,9 @@ export class TtsEngineStore {
         problems.push('url 模板不能为空');
       } else if (!TtsTemplate.containsTextPlaceholder(config.urlTemplate)
         && !TtsTemplate.containsTextPlaceholder(config.bodyTemplate)) {
-        problems.push('url 与 body 模板里都必须有一个 ' + TTS_PLACEHOLDER_TEXT + ' 占位符');
+        problems.push('url 或 body 模板里必须有一个 ' + TTS_PLACEHOLDER_TEXT
+          + '（或 ' + TTS_PLACEHOLDER_TEXT_ENCODED + ' / '
+          + TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED + '）占位符');
       }
       if (!TtsEngineStore.isKnownMethod(config.method)) {
         problems.push('请求方法只能是 GET / POST / PUT / DELETE');

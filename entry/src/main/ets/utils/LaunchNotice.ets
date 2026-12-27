@@ -14,6 +14,46 @@ import { openNoticeDialog } from './NoticeDialog';
  */
 let launchNoticeShowing: boolean = false;
 
+/**
+ * 启动闪屏闸门：系统启动窗口是静态资源，用户选中图标的展示改由 MainTabsPage 的
+ * SplashOverlay 完成（约 2.7s）。首弹若在这之前弹出会盖住闪屏，所以排队等闪屏结束。
+ * 兜底 3.2s 自动放行，保证闪屏异常时更新说明仍不会出现丢失。
+ */
+let splashFinished: boolean = false;
+let splashWaiters: Array<() => void> = [];
+let splashFallbackTimer: number = -1;
+
+/** 闪屏结束（或跳过）时调用，放行已排队的更新说明首弹 */
+export function releaseLaunchNotices(): void {
+  if (splashFinished) {
+    return;
+  }
+  splashFinished = true;
+  if (splashFallbackTimer >= 0) {
+    clearTimeout(splashFallbackTimer);
+    splashFallbackTimer = -1;
+  }
+  const list: Array<() => void> = splashWaiters;
+  splashWaiters = [];
+  for (let i = 0; i < list.length; i++) {
+    list[i]();
+  }
+}
+
+function waitForSplash(): Promise<void> {
+  if (splashFinished) {
+    return Promise.resolve();
+  }
+  if (splashFallbackTimer < 0) {
+    splashFallbackTimer = setTimeout((): void => {
+      releaseLaunchNotices();
+    }, 3200);
+  }
+  return new Promise<void>((resolve: () => void): void => {
+    splashWaiters.push(resolve);
+  });
+}
+
 /** 生成某个版本的「已读」偏好键 */
 export function releaseNotesAckKey(version: string): string {
   return `release_notes_seen_${version}`;
@@ -32,6 +72,8 @@ export async function showLaunchNotices(uiContext: UIContext, ctx: common.Contex
 }
 
 async function showLaunchNoticesInner(uiContext: UIContext, ctx: common.Context): Promise<void> {
+  // 等启动闪屏收场再弹，避免自定义弹窗盖在选中图标的闪屏动画上
+  await waitForSplash();
   let version: string = '';
   try {
     const info: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(

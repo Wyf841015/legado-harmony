@@ -26,6 +26,13 @@
       {
         "name": "ohos.arkui.UIMaterial.state",
         "value": "enable"
+      },
+      {
+        /* 让 TYPE_CUTOUT / SafeAreaType.CUTOUT 成为有效避让区（API 12+）。
+           默认挖孔不算避让区，阅读页全屏沉浸时正文会被打孔屏遮住；
+           打开后 WindowImmersive 才能读到顶部挖孔高度并让正文避让。 */
+        "name": "avoid_cutout",
+        "value": "true"
       }
     ],
     "abilities": [
@@ -35,7 +42,10 @@
         "description": "$string:EntryAbility_desc",
         "icon": "$media:app_icon_a_pine_gold",
         "label": "$string:EntryAbility_label",
-        "startWindowIcon": "$media:app_icon_a_pine_gold",
+        /* 系统启动窗口的图标是静态 manifest 资源，不能随 setAlternateIcon 动态变化。
+           用全透明图避免冷启动先闪一下默认图标；真正显示用户选中图标的是
+           MainTabsPage 挂载的 SplashOverlay（参照 tvbox-harmony）。 */
+        "startWindowIcon": "$media:start_window_transparent",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "skills": [

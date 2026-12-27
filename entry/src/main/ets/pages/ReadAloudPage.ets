@@ -295,7 +295,22 @@ export struct ReadAloudPage {
     if (this.session !== null) {
       this.session.rebindListener(this.listener);
       this.refreshFromSession();
+      // 从引擎设置页切了引擎 → 立即把当前会话切过去（引擎与音色未变时内部直接返回）
+      this.syncSessionEngine().catch((raw: ESObject): void => {
+        console.error('[ReadAloudPage] 返回时切换引擎失败: ' + `${raw}`);
+      });
     }
+  }
+
+  /** 返回朗读页时把会话引擎与 store 当前选择对齐 */
+  private async syncSessionEngine(): Promise<void> {
+    const session: ReadAloudSession | null = this.session;
+    const engine: TtsEngineConfig | null = this.currentEngine();
+    if (session === null || engine === null) {
+      return;
+    }
+    await session.switchEngine(engine, this.currentVoice());
+    this.refreshFromSession();
   }
 
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
@@ -640,12 +655,20 @@ export struct ReadAloudPage {
       ? this.engines[this.engineIndex].engineKey : store.selectedKey();
     this.engines = list;
     this.noEngine = list.length === 0;
-    let index: number = 0;
-    for (let i: number = 0; i < list.length; i++) {
-      if (list[i].engineKey === previousKey) {
-        index = i;
-        break;
+    // 优先跟随 store 里落盘的选中引擎（引擎设置页「使用」/新建后即时生效），
+    // 选中的被停用或删除时再退回上一次的引擎，最后兜底第一项。
+    const preferredKeys: string[] = [store.selectedKey(), previousKey];
+    let index: number = -1;
+    for (let k: number = 0; k < preferredKeys.length && index < 0; k++) {
+      for (let i: number = 0; i < list.length; i++) {
+        if (list[i].engineKey === preferredKeys[k]) {
+          index = i;
+          break;
+        }
       }
+    }
+    if (index < 0) {
+      index = 0;
     }
     this.engineIndex = index;
     this.voices = list.length > 0 ? list[index].voices : [];
