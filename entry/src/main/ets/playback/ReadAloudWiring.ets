@@ -29,11 +29,17 @@ import {
   ReadAloudPosition,
   ReadAloudState,
 } from '../readaloud/ReadAloudController';
+import { SpeechVoiceChoice } from '../readaloud/ReadAloudController';
+import { RoutedSpeechVoice, SpeechEngineRoute, SpeechIdentity, SpeechVoiceRouter } from
+  '../readaloud/SpeechVoiceRouter';
+import { ReadAloudSpeech } from '../core/ReadAloudSpeech';
 import { SpeechSegment } from '../readaloud/SpeechSplitter';
+import { propagateRoleMarkers } from '../readaloud/SpeechRolePropagation';
 import { SpeechCache } from '../readaloud/SpeechCache';
 import { createFileSpeechCache } from '../readaloud/FileSpeechCacheStore';
 import {
-  AudioDownloadService, AudioDownloadResult, ChapterAudioProgress, ReadAloudAudioDownloadDao
+  AudioDownloadService, AudioDownloadResult, AudioDownloadSegmentRoute, ChapterAudioProgress,
+  ReadAloudAudioDownloadDao
 } from '../data/dao/ReadAloudAudioDownloadDao';
 import { relationalStore } from '@kit.ArkData';
 import { TtsEngineStore } from './TtsEngineStore';
@@ -43,10 +49,11 @@ import { TtsEngineKind } from '../readaloud/TtsEngine';
 import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
 import { CastSyntaxConfig, speakTextOf, speakPlanOf } from '../core/CastSyntax';
 import {
-  CastVoiceBinding, resolveCastVoice, injectRoleMarkers, CastInjectResult,
+  CastVoiceBinding, CastVoiceMatch, resolveCastVoice, injectRoleMarkers, CastInjectResult,
   CastRuleSpec, assignRolesByRules
 } from '../core/CastMarkup';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
+import { SpeakerCharacterSpec, resolveLocalSpeakers } from '../core/LocalSpeakerResolver';
 import { AvPlayerSink } from './AvPlayerSink';
 
 /* ══════════════════════════ 路由参数 ══════════════════════════ */
@@ -127,9 +134,16 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
   private castRules: CastRuleSpec[] = [];
   /** 书范围标识（书名/源地址，用于规则的 scope 判定） */
   private bookScope: string = '';
+  /** 本地人物档案（分配表与正则规则都没命中时，按对话引导语自动识别） */
+  private localSpeakers: SpeakerCharacterSpec[] = [];
 
   constructor(vm: ReadBookViewModel) {
     this.vm = vm;
+  }
+
+  /** 注入人物档案，用于自动识别对话角色（空数组 = 关闭本地识别） */
+  setLocalSpeakers(characters: SpeakerCharacterSpec[]): void {
+    this.localSpeakers = characters === null || characters === undefined ? [] : characters;
   }
 
   /** 注入正则规则（分配表没数据时的兜底来源） */
@@ -173,7 +187,8 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
     // 多角色：把「哪句归谁」注入成正文标记（读不到分配就原样朗读）
     const config: CastSyntaxConfig | null = this.castSyntax;
     const loader = this.assignmentLoader;
-    if (config !== null && (loader !== null || this.castRules.length > 0)) {
+    if (config !== null && (loader !== null || this.castRules.length > 0
+      || this.localSpeakers.length > 0)) {
       try {
         let rows: ChapterRoleAssignment[] = [];
         if (loader !== null) {
@@ -183,10 +198,18 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
         if (rows.length === 0 && this.castRules.length > 0) {
           rows = assignRolesByRules(content, this.castRules, this.bookScope);
         }
+        // 规则也没命中 → 按本书人物档案（姓名/别名）+ 引导语自动识别说话人
+        if (rows.length === 0 && this.localSpeakers.length > 0) {
+          rows = resolveLocalSpeakers(content, this.localSpeakers);
+        }
         if (rows.length > 0) {
           const injected: CastInjectResult = injectRoleMarkers(content, rows, config);
           if (injected.injected > 0) {
-            return new ReadAloudChapter(chapterIndex, this.displayTitle(chapter), injected.text);
+            // 引号内被 SpeechSplitter 切成多段时，把角色标记延续到后续段首，
+            // 否则只有引号起点那一段能路由到角色音色、其余段落回落到旁白
+            const propagated = propagateRoleMarkers(injected.text, config);
+            return new ReadAloudChapter(chapterIndex, this.displayTitle(chapter),
+              propagated.inserted > 0 ? propagated.text : injected.text);
           }
         }
       } catch (e) {
@@ -451,6 +474,11 @@ export class ReadAloudSession {
   private castSyntax: CastSyntaxConfig | null = null;
   /** 角色 → 音色 绑定（来自 cast_characters；空 = 全部用配置音色） */
   private castBindings: CastVoiceBinding[] = [];
+  /** 音色目录（read_aloud_voices）：voiceId → 引擎种类/引擎 id/speakerId 的权威来源 */
+  private voiceCatalog: ReadAloudSpeech[] = [];
+  private voiceById: Map<string, ReadAloudSpeech> = new Map<string, ReadAloudSpeech>();
+  /** 旁白/未知角色的兜底音色 id（来自 book_voice_bindings） */
+  private fallbackVoiceIds: string[] = [];
   /** 分配来源（与 setCastSyntax 的先后顺序无关，两个都齐了才注入） */
   private pendingAssignmentLoader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null = null;
 
@@ -1131,7 +1159,10 @@ export class ReadAloudSession {
     ctrl.setSpeakText((raw: string): string => this.speakText(raw));
     // 多角色：按标记里的角色/声音池取音色（没绑定就回落到配置音色）
     ctrl.setSpeakVoice((raw: string): string => this.voiceFor(raw));
+    // 多角色引擎路由：按角色绑定的音色反查所属引擎实例（system / http / cloud_tts）
+    // 必须先赋值 controller 再刷新路由，否则 refreshVoiceRouter 看到的是 null 而直接返回
     this.controller = ctrl;
+    this.refreshVoiceRouter();
     // 控制器就绪 → 开始定时把位置推给页面落盘（后台播放时页面可能已销毁，
     // 存盘不能依赖页面存活；startProgressPersist 幂等）
     this.startProgressPersist();
@@ -1150,6 +1181,8 @@ export class ReadAloudSession {
   /**
    * 按段取音色：解析标记里的角色/声音池，查绑定表。
    * 没有标记或没绑定 → 返回空串（控制器回落到配置音色）。
+   *
+   * 这一条是 VoiceRouter 未命中音色目录时的兼容回退（旧数据里 voiceId 可能是手填串）。
    */
   private voiceFor(raw: string): string {
     const config: CastSyntaxConfig | null = this.castSyntax;
@@ -1162,6 +1195,142 @@ export class ReadAloudSession {
     }
     const pick = resolveCastVoice(this.castBindings, plan.role, plan.pool, '');
     return pick.voiceId;
+  }
+
+  /* ── 多角色语音路由与引擎切换 ── */
+
+  /** 注入音色目录（read_aloud_voices；空数组 = 按单引擎模式朗读） */
+  setVoiceCatalog(voices: ReadAloudSpeech[]): void {
+    this.voiceCatalog = voices === null || voices === undefined ? [] : voices;
+    this.voiceById.clear();
+    for (let i: number = 0; i < this.voiceCatalog.length; i++) {
+      const v: ReadAloudSpeech = this.voiceCatalog[i];
+      if (v.id.length > 0) {
+        this.voiceById.set(v.id, v);
+      }
+    }
+    this.refreshVoiceRouter();
+  }
+
+  /** 注入旁白/未知角色的兜底音色 id（按优先级排列） */
+  setVoiceFallbacks(voiceIds: string[]): void {
+    this.fallbackVoiceIds = voiceIds === null || voiceIds === undefined ? [] : voiceIds;
+    this.refreshVoiceRouter();
+  }
+
+  /** 刷新控制器上的按段路由钩子（目录/绑定/配置任一变化都要重挂） */
+  private refreshVoiceRouter(): void {
+    const ctrl: ReadAloudController | null = this.controller;
+    if (ctrl === null) {
+      return;
+    }
+    if (this.voiceCatalog.length === 0
+      || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0)) {
+      ctrl.setVoiceRouter(null);
+      return;
+    }
+    ctrl.setVoiceRouter((raw: string, voice: string): SpeechVoiceChoice | null => {
+      return this.routeFor(raw, voice);
+    });
+  }
+
+  /**
+   * 按段解析「角色 → 音色 → 引擎」：
+   *   1. 用 CastMarkup 的标记解析 + 绑定表取主选音色；
+   *      旁白段（无角色标记）以旁白绑定为主选，对标 BuildSpeechPlanUseCase.narrationVoice；
+   *   2. 回退链 = 旁白/未知绑定 → 当前配置音色，对标 BuildSpeechPlanUseCase；
+   *   3. 用 SpeechVoiceRouter 过滤「可用 + 所属引擎已配置启用」，落到可执行音色；
+   *   4. 按目标引擎 key 取 TtsEngine 实例，缓存 key 同步用目标 engineKey 隔离。
+   *
+   * 目录为空 / 目标引擎不存在 → 返回 null，控制器按当前单引擎朗读，
+   * 保证多角色配置出错也绝不阻断基础朗读。
+   */
+  private routeFor(raw: string, voice: string): SpeechVoiceChoice | null {
+    const config: CastSyntaxConfig | null = this.castSyntax;
+    if (config === null || this.voiceCatalog.length === 0
+      || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0)) {
+      return null;
+    }
+    const plan = speakPlanOf(config, raw);
+    const pick = plan.role.length > 0
+      ? resolveCastVoice(this.castBindings, plan.role, plan.pool, '')
+      : null;
+    const store: TtsEngineStore = TtsEngineStore.shared();
+    const enabledEngines: TtsEngineConfig[] = store.listEnabled();
+    if (enabledEngines.length === 0) {
+      return null;
+    }
+    const current: TtsEngineConfig | null = this.engine;
+    const defaultRoute: SpeechEngineRoute = current === null
+      ? new SpeechEngineRoute(TtsEngineKind.SYSTEM, '', voice)
+      : SpeechIdentity.splitEngineKey(current.engineKey);
+    defaultRoute.speakerId = voice;
+
+    const configured: ReadAloudSpeech | undefined = voice.length > 0
+      ? this.voiceById.get(voice) : undefined;
+    let primary: ReadAloudSpeech | null = null;
+    if (pick !== null && pick.match !== CastVoiceMatch.NONE) {
+      primary = this.voiceById.get(pick.voiceId) ?? null;
+    } else if (plan.role.length === 0 && this.fallbackVoiceIds.length > 0) {
+      // 旁白 / 叙述段：旁白绑定优先，其次当前配置音色
+      primary = this.voiceById.get(this.fallbackVoiceIds[0]) ?? configured ?? null;
+    }
+    const fallbacks: ReadAloudSpeech[] = [];
+    for (let i: number = 0; i < this.fallbackVoiceIds.length; i++) {
+      const one: ReadAloudSpeech | undefined = this.voiceById.get(this.fallbackVoiceIds[i]);
+      if (one !== undefined && (primary === null || one.id !== primary.id)) {
+        fallbacks.push(one);
+      }
+    }
+    if (configured !== undefined && (primary === null || configured.id !== primary.id)) {
+      fallbacks.push(configured);
+    }
+    const routed: RoutedSpeechVoice = SpeechVoiceRouter.route(primary, fallbacks,
+      [TtsEngineKind.SYSTEM, TtsEngineKind.HTTP, TtsEngineKind.CLOUD], defaultRoute,
+      (v: ReadAloudSpeech): boolean => {
+        return ReadAloudSession.isVoiceExecutable(v, enabledEngines);
+      });
+    const target: TtsEngineConfig | null = ReadAloudSession.engineConfigFor(
+      routed.engineKey, enabledEngines);
+    if (target === null) {
+      return null;
+    }
+    const choice: SpeechVoiceChoice = new SpeechVoiceChoice();
+    choice.engine = store.createEngine(target);
+    choice.engineKey = target.engineKey;
+    choice.voice = routed.speakerId.length > 0 ? routed.speakerId
+      : (voice.length > 0 ? voice : target.defaultVoice());
+    choice.voiceId = routed.voice === null
+      ? SpeechIdentity.runtimeDefaultId(defaultRoute) : routed.voice.id;
+    choice.speakerId = routed.speakerId;
+    choice.usedFallback = routed.usedFallback;
+    return choice;
+  }
+
+  /** 音色所属引擎是否已配置并启用（对标 SpeechVoiceRouter 的 isExecutable） */
+  private static isVoiceExecutable(v: ReadAloudSpeech, engines: TtsEngineConfig[]): boolean {
+    const key: string = SpeechIdentity.engineKeyOf(v.engineType, v.engineId);
+    for (let i: number = 0; i < engines.length; i++) {
+      if (engines[i].engineKey === key) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static engineConfigFor(engineKey: string,
+    engines: TtsEngineConfig[]): TtsEngineConfig | null {
+    for (let i: number = 0; i < engines.length; i++) {
+      if (engines[i].engineKey === engineKey) {
+        return engines[i];
+      }
+    }
+    return null;
+  }
+
+  /** 注入人物档案（本地自动识别对话角色，空数组 = 关闭） */
+  setLocalSpeakers(characters: SpeakerCharacterSpec[]): void {
+    this.chapterSource.setLocalSpeakers(characters);
   }
 
   /** 注入正则规则（分配表为空时按规则即时生成） */
@@ -1178,14 +1347,15 @@ export class ReadAloudSession {
   /** 注入角色→音色绑定（空数组 = 关闭多角色配音） */
   setCastBindings(bindings: CastVoiceBinding[]): void {
     this.castBindings = bindings === null || bindings === undefined ? [] : bindings;
+    this.refreshVoiceRouter();
   }
 
-  /** 注入符号配置（null = 不去标记） */
   /**
    * 把当前章（或指定章）的每一句音频先合成落盘。
    *
-   * 复用与播放同一条缓存路径（createFileSpeechCache + buildConfig 的
-   * engineKey/voice/speed 四个 key 维度），所以「下载过的章」播放时是真命中缓存。
+   * 复用与播放同一条缓存路径与按段路由（speakText / routeFor），
+   * 所以多角色换引擎、去角色标记后的缓存 key 与播放完全一致，
+   * 「下载过的章」播放时是真命中缓存。
    * 引擎/缓存任一缺失就返回 null（调用方提示，不静默不动）。
    */
   async downloadChapterAudio(chapterIndex: number,
@@ -1211,8 +1381,19 @@ export class ReadAloudSession {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       const dao: ReadAloudAudioDownloadDao = new ReadAloudAudioDownloadDao(store);
       const tts = TtsEngineStore.shared().createEngine(engine);
+      const routeOf = (raw: string, v: string): AudioDownloadSegmentRoute => {
+        const routed: AudioDownloadSegmentRoute = new AudioDownloadSegmentRoute();
+        routed.text = this.speakText(raw);
+        const choice: SpeechVoiceChoice | null = this.routeFor(raw, v);
+        if (choice !== null) {
+          routed.voice = choice.voice;
+          routed.engineKey = choice.engineKey;
+          routed.engine = choice.engine;
+        }
+        return routed;
+      };
       const service: AudioDownloadService = new AudioDownloadService(cache, tts, dao,
-        this.buildConfig(engine));
+        this.buildConfig(engine), routeOf);
       return await service.downloadChapter(this.bookUrl, chapter, true, onProgress);
     } catch (raw) {
       const err = raw as Error;
@@ -1225,6 +1406,7 @@ export class ReadAloudSession {
   setCastSyntax(config: CastSyntaxConfig | null): void {
     this.castSyntax = config;
     this.chapterSource.setCastInjection(config, this.pendingAssignmentLoader);
+    this.refreshVoiceRouter();
   }
 
   /** 控制器配置：bookUrl / engineKey / voice / speed 是缓存 key 的四个必填维度 */

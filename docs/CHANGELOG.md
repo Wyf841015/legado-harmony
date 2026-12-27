@@ -7,6 +7,33 @@ README 里只保留面向使用者的要点，两者不重复。
 
 ---
 
+## 1.3.2 施工记录（开发中，未发布）
+
+（承接 **1.3.1 发布之后**的全部改动；面向用户要点见 README 更新日志）
+
+**新增**
+1. 多角色朗读引擎自动路由：按角色绑定音色反查所属引擎，逐段在 system / 云 / HTTP 引擎之间自动切换，缓存 key 同时按引擎与音色隔离；
+2. 音色目录权威副本与回退链：`read_aloud_voices` 以已配置引擎音色同步，保留用户 `enabled` / `excluded`，角色音色不可用时按回退链逐项筛选，全失败回落 `runtime-default`；
+3. 本地人物档案自动识别角色：依据 `book_character_profiles` 姓名/别名匹配引号前引导语，唯一命中才归属，支持繁体与古典白话说话动词；
+4. 同一引号内多段角色延续：长对白被 `SpeechSplitter` 切为多段后，引号内后续段首自动补角色标记，保证高亮/进度粒度不变而音色不回落。
+
+**修复**
+1. 本地书目录落库 `bookUrl` 为空：TXT/EPUB 等解析器只产出 `chapter.url`，`BookRepository.addBook` / `saveToc` 与 `ChapterRepository.replaceChapterList` 落库前统一回填 `bookUrl`，目录页不再显示「还没有目录」；
+2. CRLF 文本目录规则漏选：`TxtParser.sampleText()` 与 `countChapterLikeMatches()` 在规则选择样本中统一 CRLF → LF，避免引擎差异把 `.{0,30}$` 卡在 `\r` 上导致解析成「1 章 · 全文」。
+
+施工记录（关键决策与验证）：
+
+- 对标参考项目 `legado-ref` 的 `SpeechVoiceRouter.kt` / `BuildSpeechPlanUseCase.kt` / `LocalCharacterSpeakerResolver.kt`，新增 `readaloud/SpeechVoiceRouter.ets`（稳定音色 ID `voice:<32hex>`、引擎 key 与 `TtsEngineConfig.engineKey` 对齐、目录同步与回退路由）、`core/LocalSpeakerResolver.ets`（人物档案自动识别）、`readaloud/SpeechRolePropagation.ets`（引号内角色传播）。
+- `ReadAloudController` 新增 `SpeechVoiceChoice`，合成与缓存按段取引擎/音色；`ReadAloudWiring` 注入音色目录、回退链与人物档案，并在 `ReaderChapterSource.loadChapter()` 串起「DB 角色分配 → 正则规则 → 本地人物档案 → 标记注入 → 引号内传播」。修复 `ensureController()` 中 `controller` 赋值与 `refreshVoiceRouter()` 的先后顺序（此前 `router=false`）。
+- `AudioDownloadService` 复用 `speakText()` 与 `routeFor()`，下载本章音频与播放使用完全一致的角色文本、音色、引擎与缓存 key；补 `[ReadAloudRoute]` 诊断日志（`router` / `engine` / `voice` / `voiceId` / `fallback` / `text`，下载侧 `source=download`）。
+- 古典白话「叫X道」主谓歧义：`忽被祖師看見，叫孫悟空道「...」` 中「孙悟空」是宾语而非说话人。新增 `calledObjectAt()` 排除宾语，并用 `clauseSubjectOf()` 回溯前半句唯一主语；同时扩展繁体/副词说话动词与词边界集合。
+- 模拟器端到端验证（Mate 90 Pro，WebDAV 导入公版《西遊記》对话密集测试书，两套百度 HTTP 引擎 `per0` / `per3`，6 个人物档案 + 7 条角色绑定）：
+  - 目录从「1 章 · 全文」恢复为 4 章，`TocPage` 显示 `xiyouji_role_test · 4 章` 与全部章节；
+  - 清缓存后逐段路由日志确认 `router=true` 且按角色换引擎：标题/旁白 `httpTts:1 per0`，`忽被祖師看見，叫孫悟空道...` → `httpTts:2 per3`（祖师），`悟空道：「弟子誠心聽講...` → `httpTts:1 per0`，`望師父恕罪。」` 与长对白续句仍为 `per0`；
+  - 下载本章音频日志出现 `source=download` 且按段切换引擎。
+- 回归基线：`node test/run-all.js` 通过 212 文件 / 11584 断言 / 0 失败（新增 `test/multi_role_route_test.js`、`test/local_toc_bookurl_test.js` 与 CRLF 目录规则守卫）；`assembleHap BUILD SUCCESSFUL`。
+
+---
 ## 1.3.1 更新
 
 （承接 **1.3.0 发布之后**的全部改动；面向用户要点见 README 更新日志，应用内首次升级弹窗与「关于 → 查看更新说明」共用 `entry/src/main/ets/utils/ReleaseNotes.ets`）

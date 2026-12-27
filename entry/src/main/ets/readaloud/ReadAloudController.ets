@@ -145,6 +145,28 @@ export class NoopReadAloudListener implements ReadAloudListener {
   }
 }
 
+/**
+ * 一段正文最终使用的引擎/音色路由（由装配层按角色解析）。
+ *
+ * 多角色朗读的关键：同一个会话里不同段可能落到不同 TtsEngine（系统 TTS / HTTP 源 / 云端），
+ * 所以「音色 + 引擎实例 + 缓存用的 engineKey」必须作为一个整体一起返回，
+ * 否则缓存会串、或者换了引擎却还在用旧实例。
+ */
+export class SpeechVoiceChoice {
+  /** 本段实际用来合成音频的引擎；null = 用控制器默认引擎 */
+  engine: TtsEngine | null = null;
+  /** 本段进缓存 key 的引擎标识；空 = 用 config.engineKey */
+  engineKey: string = '';
+  /** 本段实际传给 synthesize 的 voice 标识；空 = 用 config.voice */
+  voice: string = '';
+  /** 音色目录 id（多角色时为 ReadAloudSpeech.id，用于诊断与 UI 展示） */
+  voiceId: string = '';
+  /** 引擎侧 speakerId（云端 voice name / HTTP 源 toneID） */
+  speakerId: string = '';
+  /** 是否用到了回退音色 */
+  usedFallback: boolean = false;
+}
+
 /** 控制器配置 */
 export class ReadAloudControllerConfig {
   /** 书号（进缓存 key；同一本书的不同章节共享缓存目录） */
@@ -213,6 +235,15 @@ export class ReadAloudController {
    * 接线后按角色/声音池取音色，多角色朗读才有区分度。
    */
   private speakVoice: (raw: string) => string = (raw: string): string => '';
+  /**
+   * 「这段用哪个引擎 + 哪个音色」的钩子（多角色路由）。
+   * 优先级高于 speakVoice；传 null = 退回单引擎模式。
+   * 放在这里而不是直接读 DB：控制器保持纯函数可测，角色绑定与目录由装配层负责。
+   */
+  private voiceRouter: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null = null;
+  /** 同一 unit 的路由缓存：一次合成里 cacheSpec / voiceOf / engineOf 会连查三次 */
+  private routeUnit: ReadAloudUnit | null = null;
+  private routeChoice: SpeechVoiceChoice | null = null;
   private config: ReadAloudControllerConfig;
   private listener: ReadAloudListener = new NoopReadAloudListener();
 
@@ -266,12 +297,82 @@ export class ReadAloudController {
   /** 注入「按段取音色」钩子（传 null = 全部用配置音色） */
   setSpeakVoice(hook: ((raw: string) => string) | null): void {
     this.speakVoice = hook === null ? (raw: string): string => '' : hook;
+    this.routeUnit = null;
+    this.routeChoice = null;
+    this.clearPrefetch();
   }
 
-  /** 当前这段实际使用的音色（钩子为空则用配置音色） */
+  /**
+   * 注入「按段路由到引擎 + 音色」钩子（传 null = 回到单引擎模式）。
+   * 换路由 = 换合成来源，预取结果必须作废。
+   */
+  setVoiceRouter(hook: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null): void {
+    this.voiceRouter = hook;
+    this.routeUnit = null;
+    this.routeChoice = null;
+    this.clearPrefetch();
+  }
+
+  /** 解析某一段的路由（同 unit 复用上次结果；钩子异常一律回退单引擎） */
+  private voiceChoiceOf(unit: ReadAloudUnit): SpeechVoiceChoice | null {
+    const hook: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null = this.voiceRouter;
+    if (hook === null) {
+      return null;
+    }
+    if (this.routeUnit === unit) {
+      return this.routeChoice;
+    }
+    let picked: SpeechVoiceChoice | null = null;
+    try {
+      picked = hook(unit.segment.text, this.config.voice);
+    } catch (e) {
+      console.warn('[ReadAloudRoute] hook error: ' + `${e}`);
+      picked = null;
+    }
+    this.routeUnit = unit;
+    this.routeChoice = picked;
+    return picked;
+  }
+
+  /** 公开诊断入口：查看一段正文最终路由到哪个引擎/音色 */
+  voiceRouteOf(raw: string): SpeechVoiceChoice | null {
+    const hook: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null = this.voiceRouter;
+    if (hook === null) {
+      return null;
+    }
+    try {
+      return hook(raw, this.config.voice);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 当前这段实际使用的音色（ VoiceRouter 优先，其次 speakVoice，最后配置音色） */
   private voiceOf(unit: ReadAloudUnit): string {
+    const choice: SpeechVoiceChoice | null = this.voiceChoiceOf(unit);
+    if (choice !== null && choice.voice.length > 0) {
+      return choice.voice;
+    }
     const picked: string = this.speakVoice(unit.segment.text);
     return picked.length > 0 ? picked : this.config.voice;
+  }
+
+  /** 当前这段实际使用的合成引擎 */
+  private engineOf(unit: ReadAloudUnit): TtsEngine {
+    const choice: SpeechVoiceChoice | null = this.voiceChoiceOf(unit);
+    if (choice !== null && choice.engine !== null) {
+      return choice.engine;
+    }
+    return this.engine;
+  }
+
+  /** 当前这段进缓存 key 的引擎标识（多引擎混跑时不串缓存） */
+  private engineKeyOf(unit: ReadAloudUnit): string {
+    const choice: SpeechVoiceChoice | null = this.voiceChoiceOf(unit);
+    if (choice !== null && choice.engineKey.length > 0) {
+      return choice.engineKey;
+    }
+    return this.config.engineKey;
   }
 
   /** 注入「去标记后的朗读文本」钩子（传 null 恢复恒等） */
@@ -285,6 +386,8 @@ export class ReadAloudController {
 
   setConfig(config: ReadAloudControllerConfig): void {
     this.config = config;
+    this.routeUnit = null;
+    this.routeChoice = null;
   }
 
   getConfig(): ReadAloudControllerConfig {
@@ -732,7 +835,14 @@ export class ReadAloudController {
       //   emitter.emit(filter, payload);
       // } catch (raw) {
       // }
-      const audio: ArrayBuffer = await this.engine.synthesize(this.speakText(unit.segment.text),
+      const choice: SpeechVoiceChoice | null = this.voiceChoiceOf(unit);
+      console.info(`[ReadAloudRoute] router=${this.voiceRouter !== null}`
+        + ` engine=${this.engineKeyOf(unit)} voice=${this.voiceOf(unit)}`
+        + ` voiceId=${choice === null ? '' : choice.voiceId}`
+        + ` fallback=${choice === null ? false : choice.usedFallback}`
+        + ` text=${this.speakText(unit.segment.text).substring(0, 24)}`);
+      const engine: TtsEngine = this.engineOf(unit);
+      const audio: ArrayBuffer = await engine.synthesize(this.speakText(unit.segment.text),
         this.voiceOf(unit), this.config.speed);
       this.synthesizedCount++;
       if (audio.byteLength === 0) {
@@ -909,7 +1019,7 @@ export class ReadAloudController {
       this.config.bookUrl,
       unit.chapter.index,
       unit.segmentIndex,
-      this.config.engineKey,
+      this.engineKeyOf(unit),
       // 用「这段实际用的音色」而不是全局音色：多角色时不同角色不共用缓存
       this.voiceOf(unit),
       SpeechCacheKeySpec.percentOf(this.config.speed),

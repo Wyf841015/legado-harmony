@@ -322,6 +322,11 @@ export class ChapterRepository {
         }
       }
       for (const chapter of chapters) {
+        // 本地书拆分/占位章自愈后的目录由解析器产出，bookUrl 可能为空；
+        // 与 appendChapters 同口径回填，避免目录页按 bookUrl 查不到章节。
+        if (chapter.bookUrl.length === 0) {
+          chapter.bookUrl = bookUrl;
+        }
         if (chapter.wordCount.length === 0) {
           const old: string | undefined = kept.get(chapter.url);
           if (old !== undefined) {

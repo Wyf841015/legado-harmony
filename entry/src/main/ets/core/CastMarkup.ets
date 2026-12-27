@@ -14,7 +14,7 @@ import { ChapterRoleAssignment, CHAPTER_ROLE_QUOTE_CHARS } from './ChapterRoleAs
 import { safeCompile } from '../rule/SafeRegex';
 
 /** 一对引号 */
-class QuotePair {
+export class QuotePair {
   /** 开引号字符 */
   open: string = '';
   /** 对应的闭引号字符 */
@@ -30,7 +30,7 @@ class QuotePair {
  * 引号配对表（与上游 ContentProcessor 的计数口径一致）。
  * 弯引号/直角引号/直引号各一对；单引号 `'` 也计入（与上游同一份字符集合）。
  */
-const QUOTE_PAIRS: QuotePair[] = [
+export const QUOTE_PAIRS: QuotePair[] = [
   new QuotePair('\u201C', '\u201D'),  // “ ”
   new QuotePair('\u2018', '\u2019'),  // ‘ ’
   new QuotePair('\u300C', '\u300D'),  // 「 」

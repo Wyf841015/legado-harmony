@@ -69,6 +69,11 @@ import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 import { CastSyntaxConfig, decodeCastSyntax } from '../core/CastSyntax';
 import { CastVoiceBinding, CastRuleSpec } from '../core/CastMarkup';
+import { SpeakerCharacterSpec } from '../core/LocalSpeakerResolver';
+import { ReadAloudSpeech, READ_ALOUD_MANAGED_BY_CONFIGURED_TTS } from '../core/ReadAloudSpeech';
+import { buildEngineVoiceEntries, syncVoiceCatalog, VoiceCatalogEntry } from
+  '../readaloud/SpeechVoiceRouter';
+import { ReadAloudVoiceDao } from '../data/dao/TtsDao';
 import { RegexCastRuleDao, VoicePoolDao, VoiceBindingDao, VoiceBindingRow } from '../data/dao/VoiceDao';
 import { CharacterProfileDao } from '../data/dao/BookLoreDao';
 import { BookCharacterProfile } from '../core/BookKnowledge';
@@ -488,7 +493,9 @@ export struct ReadAloudPage {
     // 交给全局持有者 —— 页面销毁后它还要继续播，不能再跟着页面走
     AloudSessionHolder.set(session, this.bookUrl);
     this.wireListener(session);
-    // 多角色识别符号：有配置就剥掉标记再念（读不到就当没有，不影响朗读）
+    // 多角色识别符号：默认符号先挂上，让分配表/正则规则/本地人物识别都能生效；
+    // 用户自定义符号读出来后再覆盖（读不到就当没有，不影响朗读）
+    session.setCastSyntax(new CastSyntaxConfig());
     const uiCtx = getContext(this) as common.Context;
     AppPrefs.getString(uiCtx, CAST_SYNTAX_KEY, '').then((text: string) => {
       if (text.length === 0) {
@@ -677,7 +684,6 @@ export struct ReadAloudPage {
     }
   }
 
-  /** 当前引擎（没有引擎时 null） */
   /**
    * 多角色配音：读本书的角色→音色绑定，并把「哪句归谁」的读取器交给朗读会话。
    *
@@ -693,6 +699,19 @@ export struct ReadAloudPage {
       const bookUrl: string = this.bookUrl;
       session.setCastAssignmentLoader((chapterIndex: number): Promise<ChapterRoleAssignment[]> => {
         return assignDao.byChapter(bookUrl, chapterIndex);
+      });
+      // 音色目录：把已配置引擎的音色同步进 read_aloud_voices，
+      // 让角色绑定能从 voiceId 反查引擎类型/引擎 id/speakerId 实现自动换引擎
+      this.syncVoiceCatalog(store, session).catch((e: Error) => {
+        console.warn('[ReadAloud] 同步音色目录失败: ' + e.message);
+      });
+      // 旁白/未知角色的回退音色链（对标 BuildSpeechPlanUseCase 的 fallbackVoices）
+      this.loadVoiceFallbacks(store, session, bookUrl).catch((e: Error) => {
+        console.warn('[ReadAloud] 读旁白兜底音色失败: ' + e.message);
+      });
+      // 人物档案：正文里没有现成分配表时，按姓名/别名 + 对话引导语自动识别说话人
+      this.loadLocalSpeakers(store, session, bookUrl).catch((e: Error) => {
+        console.warn('[ReadAloud] 读人物档案失败: ' + e.message);
       });
       // 正则规则兜底：分配表为空时按规则即时生成角色
       const ruleDao: RegexCastRuleDao = new RegexCastRuleDao(store);
@@ -793,6 +812,97 @@ export struct ReadAloudPage {
         return out;
       });
     });
+  }
+
+  /**
+   * 把 TtsEngineStore 中已配置引擎的音色同步进 read_aloud_voices，并注入朗读会话。
+   *
+   * 对标参考项目 SyncReadAloudVoicesUseCase：
+   *   · 只回收 managedBy = configured_tts 的旧行，用户手加音色/源目录不受影响；
+   *   · 稳定 id 由 (engineType, engineId, speakerId) 推出，重复进朗读页不会翻倍；
+   *   · 用户的 enabled / excluded 开关在同步时保留。
+   */
+  private async syncVoiceCatalog(store: relationalStore.RdbStore,
+    session: ReadAloudSession): Promise<void> {
+    const dao: ReadAloudVoiceDao = new ReadAloudVoiceDao(store);
+    const entries: VoiceCatalogEntry[] = buildEngineVoiceEntries(
+      TtsEngineStore.shared().listEnabled());
+    const existing: ReadAloudSpeech[] = await dao.list('');
+    const synced = syncVoiceCatalog(existing, entries,
+      [READ_ALOUD_MANAGED_BY_CONFIGURED_TTS]);
+    const byId: Map<string, ReadAloudSpeech> = new Map<string, ReadAloudSpeech>();
+    for (let i: number = 0; i < existing.length; i++) {
+      byId.set(existing[i].id, existing[i]);
+    }
+    for (let i: number = 0; i < synced.voices.length; i++) {
+      const v: ReadAloudSpeech = synced.voices[i];
+      const old: ReadAloudSpeech | undefined = byId.get(v.id);
+      if (old === undefined || !this.sameVoiceRow(old, v)) {
+        await dao.upsert(v);
+      }
+    }
+    const usable: ReadAloudSpeech[] = [];
+    for (let i: number = 0; i < synced.voices.length; i++) {
+      if (synced.voices[i].isUsable()) {
+        usable.push(synced.voices[i]);
+      }
+    }
+    session.setVoiceCatalog(usable);
+  }
+
+  private sameVoiceRow(a: ReadAloudSpeech, b: ReadAloudSpeech): boolean {
+    return a.engineType === b.engineType && a.engineId === b.engineId
+      && a.speakerId === b.speakerId && a.displayName === b.displayName
+      && a.managedBy === b.managedBy && a.enabled === b.enabled
+      && a.available === b.available && a.excluded === b.excluded
+      && a.revision === b.revision;
+  }
+
+  /** 旁白/未知角色的回退音色（按 BuildSpeechPlanUseCase 的优先级） */
+  private async loadVoiceFallbacks(store: relationalStore.RdbStore,
+    session: ReadAloudSession, bookUrl: string): Promise<void> {
+    const rows: VoiceBindingRow[] = await new VoiceBindingDao(store).byBook(bookUrl);
+    const priority: string[] = ['narrator', 'unknown', 'unknown_male', 'unknown_female',
+      'male_lead', 'female_lead', 'male_supporting', 'female_supporting'];
+    const ids: string[] = [];
+    for (let p: number = 0; p < priority.length; p++) {
+      for (let i: number = 0; i < rows.length; i++) {
+        if (rows[i].subjectType === priority[p] && rows[i].voiceId.trim().length > 0) {
+          ids.push(rows[i].voiceId.trim());
+        }
+      }
+    }
+    session.setVoiceFallbacks(ids);
+  }
+
+  /** 人物档案 → 本地说话人识别候选（声音池标签从 cast_characters 回填） */
+  private async loadLocalSpeakers(store: relationalStore.RdbStore,
+    session: ReadAloudSession, bookUrl: string): Promise<void> {
+    const profiles: BookCharacterProfile[] =
+      await new CharacterProfileDao(store).byBook(bookUrl, false);
+    if (profiles.length === 0) {
+      session.setLocalSpeakers([]);
+      return;
+    }
+    const castRows: CastCharacter[] = await new CastCharacterDao(store).byBook(bookUrl);
+    const poolOf: Map<string, string> = new Map<string, string>();
+    for (let i: number = 0; i < castRows.length; i++) {
+      const c: CastCharacter = castRows[i];
+      if (c.poolLabel.trim().length > 0 && !poolOf.has(c.name)) {
+        poolOf.set(c.name, c.poolLabel.trim());
+      }
+    }
+    const specs: SpeakerCharacterSpec[] = [];
+    for (let i: number = 0; i < profiles.length; i++) {
+      const p: BookCharacterProfile = profiles[i];
+      if (p.name.trim().length === 0) {
+        continue;
+      }
+      const pool: string | undefined = poolOf.get(p.name);
+      specs.push(new SpeakerCharacterSpec(p.id, p.name, p.aliases(),
+        pool === undefined ? '' : pool));
+    }
+    session.setLocalSpeakers(specs);
   }
 
   /**

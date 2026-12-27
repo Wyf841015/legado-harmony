@@ -637,6 +637,9 @@ export class TxtParser {
     if (sample === null || sample === undefined || sample.length === 0) {
       return 0;
     }
+    // 统一 CRLF → LF：部分 JS 引擎的 multiline `$` 只认 \n 不认 \r，
+    // 会让以 `.{0,30}$` 结尾的内置目录规则在 CRLF 文本上漏选。
+    sample = sample.replace(/\r\n/g, '\n');
     const re: RegExp = TxtParser.withGlobal(pattern);
     let num: number = 0;
     let start: number = 0;
@@ -1188,7 +1191,8 @@ static async splitLongChapters(
     if (lastBreak > 0) {
       text = text.substring(0, lastBreak);
     }
-    return text;
+    // 选规则只关心行首/行尾，CRLF 统一成 LF，避免引擎差异把 `$` 卡在 \r 上
+    return text.replace(/\r\n/g, '\n');
   }
 
   /** 按 serialNumber 升序（稳定：相同序号保持传入顺序） */

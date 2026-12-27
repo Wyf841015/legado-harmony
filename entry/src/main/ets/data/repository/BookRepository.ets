@@ -540,6 +540,13 @@ export class BookRepository {
       await this.runInTransaction(async (): Promise<void> => {
         await this.bookDao.insert([book]);
         if (chapters.length > 0) {
+          // 本地书解析器（TXT/EPUB/MOBI 等）只填 chapter.url，不填 bookUrl；
+          // 落库前统一回填，否则 chapters.bookUrl 为空，目录页按 bookUrl 查不到任何章节。
+          for (const chapter of chapters) {
+            if (chapter.bookUrl.length === 0) {
+              chapter.bookUrl = book.bookUrl;
+            }
+          }
           const chunks: BookChapter[][] = chunkOf<BookChapter>(chapters, SHELF_MAX_BIND_PARAMETERS);
           for (const part of chunks) {
             await this.chapterDao.insert(part);
@@ -809,6 +816,10 @@ export class BookRepository {
         }
       }
       for (const chapter of chapters) {
+        // 本地书刷新目录时解析器只给 chapter.url，bookUrl 由仓储层回填（与 appendChapters 同口径）
+        if (chapter.bookUrl.length === 0) {
+          chapter.bookUrl = book.bookUrl;
+        }
         if (chapter.wordCount.length === 0) {
           const kept: string | undefined = oldWordCounts.get(chapter.url);
           if (kept !== undefined) {

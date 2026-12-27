@@ -243,6 +243,25 @@ async function main() {
   ok('100KB 文件覆盖全篇', rs.chapters[0].start === 0 && rs.chapters[0].end === smallSize);
 
   fs.rmSync(work, { recursive: true, force: true });
+
+  console.log('== 6. CRLF 文本的目录规则选择 ==');
+  const crlfPath = path.join(work, 'crlf.txt');
+  fs.mkdirSync(work, { recursive: true });
+  const filler = '文本正文内容，用来拉开章节之间的距离。'.repeat(80);
+  const crlfBody = ['第一章 祖师问道', filler, '第二章 八戒战妖', filler,
+    '第三章 角色对白', '这一段是第三章的正文。'].join('\r\n') + '\r\n';
+  fs.writeFileSync(crlfPath, crlfBody, 'utf8');
+  const co = TxtParser.defaultOptions();
+  co.bookUrl = crlfPath;
+  co.bookName = 'CRLF样本';
+  const rc = await TxtParser.parseFile(crlfPath, co);
+  ok('CRLF 样本命中内置目录规则', rc.usedRule.length > 0, rc.usedRule);
+  ok('CRLF 样本解析出 3 章正文', rc.chapters.length === 3, rc.chapters.length);
+  ok('CRLF 样本章节标题正确',
+    rc.chapters.map((c) => c.title).join('|') === '第一章 祖师问道|第二章 八戒战妖|第三章 角色对白',
+    rc.chapters.map((c) => c.title).join('|'));
+
+  fs.rmSync(work, { recursive: true, force: true });
   console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
   if (fail > 0) {
     process.exit(1);
