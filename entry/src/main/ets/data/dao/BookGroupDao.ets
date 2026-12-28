@@ -127,6 +127,28 @@ export class BookGroupDao {
     return id;
   }
 
+  /** 备份恢复：按原 groupId 写回完整分组字段（内置负值分组不落表） */
+  async upsertAll(groups: BookGroup[]): Promise<number> {
+    let count: number = 0;
+    for (let i = 0; i < groups.length; i++) {
+      const g: BookGroup = groups[i];
+      if (g.groupId <= 0) {
+        continue;
+      }
+      if (!isGroupBit(g.groupId)) {
+        continue;
+      }
+      await this.store.executeSql(
+        `insert or replace into ${TABLE_BOOK_GROUP} `
+          + '(groupId, groupName, cover, `order`, enableRefresh, `show`, bookSort, isPrivate) '
+          + 'values (?, ?, ?, ?, ?, ?, ?, ?)',
+        [g.groupId, g.groupName, g.cover.length > 0 ? g.cover : null, g.order,
+          g.enableRefresh ? 1 : 0, g.show ? 1 : 0, g.bookSort, g.isPrivate ? 1 : 0]);
+      count += 1;
+    }
+    return count;
+  }
+
   async rename(groupId: number, groupName: string): Promise<void> {
     await this.store.executeSql(
       `update ${TABLE_BOOK_GROUP} set groupName = ? where groupId = ?`, [groupName, groupId]);

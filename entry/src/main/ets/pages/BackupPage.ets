@@ -977,7 +977,7 @@ struct BackupPage {
             .borderRadius(HMOS_RADIUS_CARD)
 
             // ── 说明 ──
-            Text('分组恢复一期不落库（无分组表 DAO），数量会在预览与结果中如实标注。WebDAV 的地址 / 账号 / 密码 / 远端目录 / 设备名都会保存，下次进入自动填好。密码存在应用私有目录内，界面以圆点遮码显示，不写日志、不随备份导出。')
+            Text('分组会随备份采集并在恢复时写回。WebDAV 的地址 / 账号 / 密码 / 远端目录 / 设备名都会保存，下次进入自动填好。密码存在应用私有目录内，界面以圆点遮码显示，不写日志、不随备份导出。')
               .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
               .width('100%').margin({ top: 16 }).lineHeight(18)
           }

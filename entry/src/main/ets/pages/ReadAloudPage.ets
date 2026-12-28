@@ -51,6 +51,7 @@ import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } 
 import { ReadAloudPosition, ReadAloudState } from '../readaloud/ReadAloudController';
 import { SpeechSegment } from '../readaloud/SpeechSplitter';
 import { TtsEngineConfig, TtsEngineStore } from '../playback/TtsEngineStore';
+import { CloudTtsEngineSync } from '../playback/CloudTtsEngineSync';
 import { AudioDownloadResult, ChapterAudioProgress } from '../data/dao/ReadAloudAudioDownloadDao';
 import {
   PageAloudListener,
@@ -397,25 +398,30 @@ export struct ReadAloudPage {
    *   参数 → 引擎列表 → 打开书（目录）→ 建会话 → 从阅读位置开始播。
    * 任何一步失败都落到 `bootFailed + errorText`，页面显示可读原因与重试按钮。
    */
+  /** 本书 ReadConfig.ttsEngine（单本朗读引擎覆盖；空串 = 跟随全局选中引擎） */
+  private bookTtsEngine: string = '';
+
   /**
-   * 查书籍元数据（封面 / 书名 / 作者）。
+   * 查书籍元数据（封面 / 书名 / 作者）与本书朗读引擎覆盖。
    *
    * 朗读页从路由只拿到 bookUrl，但沉浸式播放页要展示封面和书名。
    * 不阻塞 boot：查不到就用「书名首字」占位，朗读本身不受影响。
    */
-  private loadBookMeta(): void {
+  private async loadBookMeta(): Promise<void> {
     const url: string = this.bookUrl;
     if (url.length === 0) {
       return;
     }
-    DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
-      return new BookDao(store).getBook(url);
-    }).then((book: Book | null) => {
+    try {
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const book: Book | null = await new BookDao(store).getBook(url);
       if (book === null) {
         return;
       }
       this.bookName = book.name;
       this.bookAuthor = book.author;
+      // 单本书朗读设置里的 TTS 引擎覆盖
+      this.bookTtsEngine = book.readConfigObj().ttsEngine;
       // 立刻写 AppStorage：全局胶囊（OverlayManager）没有页面态，只能从这里取。
       // 不写的话，一直停在播放页期间胶囊显示的是「书」占位字。
       AppStorage.setOrCreate<string>('aloudFloatBook', book.name);
@@ -423,10 +429,10 @@ export struct ReadAloudPage {
       // 自定义封面优先，与书架展示口径一致
       this.coverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
       AppStorage.setOrCreate<string>('aloudFloatCover', this.coverUrl);
-    }).catch((raw: ESObject): void => {
+    } catch (raw) {
       // 封面缺失不该拦住朗读
       console.warn('[ReadAloud] 书籍元数据读取失败: ' + `${raw}`);
-    });
+    }
   }
 
   private async boot(): Promise<void> {
@@ -447,13 +453,15 @@ export struct ReadAloudPage {
       AudioFloatOverlay.setSuppressed(true);
       await AudioSessionHolder.releaseAsync();
     }
-    this.loadBookMeta();
+    await this.loadBookMeta();
 
     const store: TtsEngineStore = TtsEngineStore.shared();
     try {
       await store.load();
       // 内置系统朗读引擎（鸿蒙）：没有时补一条，保证「装上就能读」
       await store.ensureSystemEngine();
+      // 云引擎页写的是 DB，朗读页读的是 TtsEngineStore：进入前先同步一次
+      await CloudTtsEngineSync.sync();
     } catch (raw) {
       this.failBoot('读取引擎配置失败：' + TtsEngineStore.reasonOf(raw));
       return;
@@ -733,9 +741,9 @@ export struct ReadAloudPage {
       ? this.engines[this.engineIndex].engineKey : store.selectedKey();
     this.engines = list;
     this.noEngine = list.length === 0;
-    // 优先跟随 store 里落盘的选中引擎（引擎设置页「使用」/新建后即时生效），
-    // 选中的被停用或删除时再退回上一次的引擎，最后兜底第一项。
-    const preferredKeys: string[] = [store.selectedKey(), previousKey];
+    // 优先使用本书 ReadConfig.ttsEngine，其次跟随 store 里落盘的选中引擎
+    // （引擎设置页「使用」/新建后即时生效），选中的被停用或删除时再退回上一次的引擎，最后兜底第一项。
+    const preferredKeys: string[] = [this.bookTtsEngine, store.selectedKey(), previousKey];
     let index: number = -1;
     for (let k: number = 0; k < preferredKeys.length && index < 0; k++) {
       for (let i: number = 0; i < list.length; i++) {
@@ -987,7 +995,7 @@ export struct ReadAloudPage {
     session: ReadAloudSession, bookUrl: string): Promise<void> {
     const rows: VoiceBindingRow[] = await new VoiceBindingDao(store).byBook(bookUrl);
     const priority: string[] = ['narrator', 'unknown', 'unknown_male', 'unknown_female',
-      'male_lead', 'female_lead', 'male_supporting', 'female_supporting'];
+      'male_lead', 'female_lead', 'male_supporting', 'female_supporting', 'default'];
     const ids: string[] = [];
     for (let p: number = 0; p < priority.length; p++) {
       for (let i: number = 0; i < rows.length; i++) {

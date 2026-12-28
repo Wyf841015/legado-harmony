@@ -201,6 +201,12 @@ export class RssStarDao {
       `delete from ${TABLE_RSS_STAR} where origin = ? and link = ?`, [origin, link]);
   }
 
+  /** 删除某个订阅源下的全部收藏（删源时一并清理，避免收藏夹残留孤儿） */
+  async deleteByOrigin(origin: string): Promise<void> {
+    await this.store.executeSql(
+      `delete from ${TABLE_RSS_STAR} where origin = ?`, [origin]);
+  }
+
   async clear(): Promise<void> {
     await this.store.executeSql(`delete from ${TABLE_RSS_STAR}`, []);
   }

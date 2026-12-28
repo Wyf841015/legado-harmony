@@ -299,6 +299,9 @@ struct ImportRemotePage {
             .margin({ right: 8 })
             .onClick((): void => {
               this.kind = o.key;
+              if (this.kind === 'rss' && this.mergeMode === BookSourceMergeMode.DUPLICATE) {
+                this.mergeMode = BookSourceMergeMode.OVERWRITE;
+              }
             })
             .hoverEffect(HoverEffect.Highlight)
         }, (o: KindOption) => o.key)
@@ -313,19 +316,21 @@ struct ImportRemotePage {
         .margin({ bottom: 6 })
       Row() {
         ForEach(MERGE_OPTIONS, (o: MergeOption) => {
-          Text(o.label)
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.mergeMode === o.mode ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-            .height(30)
-            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 12, right: 12 })
-            .borderRadius(HMOS_RADIUS_FULL)
-            .backgroundColor(this.mergeMode === o.mode ? this.colors.primary : this.colors.surfaceContainer)
-            .margin({ right: 8 })
-            .onClick((): void => {
-              this.mergeMode = o.mode;
-            })
-            .hoverEffect(HoverEffect.Highlight)
+          if (this.kind === 'booksource' || o.mode !== BookSourceMergeMode.DUPLICATE) {
+            Text(o.label)
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.mergeMode === o.mode ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+              .height(30)
+              .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .padding({ left: 12, right: 12 })
+              .borderRadius(HMOS_RADIUS_FULL)
+              .backgroundColor(this.mergeMode === o.mode ? this.colors.primary : this.colors.surfaceContainer)
+              .margin({ right: 8 })
+              .onClick((): void => {
+                this.mergeMode = o.mode;
+              })
+              .hoverEffect(HoverEffect.Highlight)
+          }
         }, (o: MergeOption) => `${o.mode}`)
       }
       .width('100%')

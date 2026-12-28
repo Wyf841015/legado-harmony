@@ -61,6 +61,7 @@
     "pages/ImportLocalPage",
     "pages/RemoteBookPage",
     "pages/ImportRemotePage",
+    "pages/AppLogPage",
     "pages/OnlineImportPage",
     "pages/TxtTocRulePreviewPage",
     "pages/WebViewPage",

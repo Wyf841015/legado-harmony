@@ -155,7 +155,7 @@ export class LocalBookLoader {
    * LocalBookTocResult（BookChapter[] 已是公共实体，EPUB 的 EpubChapter 在此转换）。
    * 失败不抛异常——error 字段非空即失败（与各解析器 Result.error 的口径一致）。
    */
-  static async loadToc(path: string): Promise<LocalBookTocResult> {
+  static async loadToc(path: string, splitLongChapter: boolean = true): Promise<LocalBookTocResult> {
     const result: LocalBookTocResult = new LocalBookTocResult();
     const kind: LocalBookKind = LocalBookLoader.detectKind(path);
     result.kind = kind;
@@ -166,7 +166,7 @@ export class LocalBookLoader {
     try {
       switch (kind) {
         case LocalBookKind.TXT:
-          return await LocalBookLoader.loadTxtToc(path, result);
+          return await LocalBookLoader.loadTxtToc(path, result, splitLongChapter);
         case LocalBookKind.EPUB:
           return await LocalBookLoader.loadEpubToc(path, result);
         case LocalBookKind.MOBI:
@@ -180,7 +180,7 @@ export class LocalBookLoader {
         case LocalBookKind.FB2:
           return await LocalBookLoader.loadFb2Toc(path, result);
         case LocalBookKind.MARKDOWN:
-          return await LocalBookLoader.loadMarkdownToc(path, result);
+          return await LocalBookLoader.loadMarkdownToc(path, result, splitLongChapter);
         default:
           result.error = '不支持的本地书格式：' + path;
           return result;
@@ -233,9 +233,12 @@ export class LocalBookLoader {
 
   /* ─────────────── 各格式目录装载 ─────────────── */
 
-  private static async loadTxtToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
+  private static async loadTxtToc(path: string, result: LocalBookTocResult,
+    splitLongChapter: boolean = true): Promise<LocalBookTocResult> {
     // TxtParseResult 无 error 字段：解析失败走 throw（由 loadToc 外层 catch 收敛），失败时不进这行
-    const parsed = await TxtParser.parseFile(path, TxtParser.defaultOptions());
+    const options = TxtParser.defaultOptions();
+    options.splitLongChapter = splitLongChapter;
+    const parsed = await TxtParser.parseFile(path, options);
     result.chapters = parsed.chapters;
     result.charset = parsed.charset;
     result.intro = parsed.intro;
@@ -422,8 +425,11 @@ export class LocalBookLoader {
     return result;
   }
 
-  private static async loadMarkdownToc(path: string, result: LocalBookTocResult): Promise<LocalBookTocResult> {
-    const parsed = await MarkdownParser.parseFile(path, MarkdownParser.defaultOptions(path));
+  private static async loadMarkdownToc(path: string, result: LocalBookTocResult,
+    splitLongChapter: boolean = true): Promise<LocalBookTocResult> {
+    const options = MarkdownParser.defaultOptions(path);
+    options.splitLongChapter = splitLongChapter;
+    const parsed = await MarkdownParser.parseFile(path, options);
     if (parsed.error.length > 0) {
       result.error = parsed.error;
       return result;

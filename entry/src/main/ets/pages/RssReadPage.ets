@@ -353,23 +353,26 @@ struct RssReadPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ left: 8 })
 
-      Stack() {
-        HIcon({
-          name: this.starred ? 'star' : 'star_outline',
-          iconSize: 22,
-          color: this.starred ? this.colors.primary : this.colors.onSurface
+      // 网页直开 / 起始页模式没有文章对象，收藏按钮不显示（否则点击是空操作）
+      if (this.article !== null) {
+        Stack() {
+          HIcon({
+            name: this.starred ? 'star' : 'star_outline',
+            iconSize: 22,
+            color: this.starred ? this.colors.primary : this.colors.onSurface
+          })
+        }
+        .width(HMOS_TOUCH_TARGET_MIN)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .borderRadius(HMOS_RADIUS_FULL)
+        .accessibilityDescription('收藏')
+        .onClick((): void => {
+          this.toggleStar().catch((e: Error) => {
+            ToastHelper.short(`操作失败：${e.message}`);
+          });
         })
+        .hoverEffect(HoverEffect.Highlight)
       }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('收藏')
-      .onClick((): void => {
-        this.toggleStar().catch((e: Error) => {
-          ToastHelper.short(`操作失败：${e.message}`);
-        });
-      })
-      .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
         HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })

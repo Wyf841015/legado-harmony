@@ -33,6 +33,7 @@ import { CloudTtsEngineDao, ReadAloudVoiceDao } from '../data/dao/TtsDao';
 import { CloudTtsEngineEntity } from '../core/CloudTtsEngineEntity';
 import { ReadAloudSpeech } from '../core/ReadAloudSpeech';
 import { CloudTtsProvider } from '../readaloud/TtsEngine';
+import { CloudTtsEngineSync } from '../playback/CloudTtsEngineSync';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
@@ -169,6 +170,8 @@ struct CloudTtsEnginesPage {
         out.push(new EngineBundle(engines[i], vs));
       }
       this.bundles = out;
+      // 引擎/音色变更后同步到朗读用的 TtsEngineStore（否则保存了朗读页看不到）
+      await CloudTtsEngineSync.sync();
     } catch (raw) {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
       this.bundles = [];

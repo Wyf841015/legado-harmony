@@ -131,6 +131,12 @@ export class RssReadRecordDao {
     await this.store.executeSql(
       `delete from ${TABLE_RSS_READ_RECORD} where record = ?`, [record]);
   }
+
+  /** 删除某个订阅源下的全部阅读记录（删源时一并清理） */
+  async deleteByOrigin(origin: string): Promise<void> {
+    await this.store.executeSql(
+      `delete from ${TABLE_RSS_READ_RECORD} where origin = ?`, [origin]);
+  }
 }
 
 /**

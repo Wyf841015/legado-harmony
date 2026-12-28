@@ -23,10 +23,14 @@ import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { ChatConversationDao, ChatMessageDao, ProviderProfileDao } from '../data/dao/AiChatDao';
+import { PromptPresetDao, TaskPresetDao } from '../data/dao/AiProfileDao';
+import { AiTaskRunner, AiTaskType, TaskInput, TaskResult } from '../ai/AiTaskRunner';
+import { AiPromptPreset } from '../core/AiPromptPreset';
+import { AiTaskPreset } from '../core/AiTaskPreset';
 import { AiChatConversation } from '../core/AiChatConversation';
 import { AiChatMessage } from '../core/AiChatMessage';
 import { AiProviderConfig, AiProviderFactory, ChatRequest, ChatResponse, OpenAiCompatProvider } from '../ai/AiProvider';
-import { ChatRole, PromptMessage } from '../ai/PromptBuilder';
+import { ChatRole, PromptMessage, PromptBuilder } from '../ai/PromptBuilder';
 import {
   AiToolCall, AiToolResult, PendingToolCall, availableTools, requiresConfirmation,
   argsSummary, toolCallsToJson
@@ -152,6 +156,8 @@ export class AiChatViewModel {
   private convDao: ChatConversationDao | null = null;
   private msgDao: ChatMessageDao | null = null;
   private providerDao: ProviderProfileDao | null = null;
+  private promptDao: PromptPresetDao | null = null;
+  private taskDao: TaskPresetDao | null = null;
 
   /* ── 数据 ── */
 
@@ -206,6 +212,181 @@ export class AiChatViewModel {
       out.push(messages[i]);
     }
     return out;
+  }
+
+  /** 提示词预设（taskType=chat）→ 对话 system 前缀；没有/停用返回空 */
+  private async chatPromptInstruction(): Promise<string> {
+    if (this.promptDao === null) {
+      return '';
+    }
+    try {
+      const list: AiPromptPreset[] = await this.promptDao.all();
+      for (let i = 0; i < list.length; i++) {
+        const p: AiPromptPreset = list[i];
+        if (p.isUsable() && p.taskType.toLowerCase() === 'chat') {
+          return p.instruction.trim();
+        }
+      }
+    } catch (raw) {
+      console.warn('[AiChat] 读取提示词预设失败: ' + AiChatViewModel.reasonOf(raw));
+    }
+    return '';
+  }
+
+  /** 按模型上下文窗口裁剪历史：保留 system 与最新消息，从最旧的非 system 消息开始丢 */
+  private fitToWindow(messages: PromptMessage[], contextWindow: number,
+    maxOutputTokens: number): PromptMessage[] {
+    if (contextWindow <= 0) {
+      return messages;
+    }
+    const reserve: number = maxOutputTokens > 0 ? maxOutputTokens : 0;
+    const budget: number = Math.max(512, contextWindow - reserve);
+    const systems: PromptMessage[] = [];
+    const rest: PromptMessage[] = [];
+    for (let i = 0; i < messages.length; i++) {
+      if (messages[i].isSystem()) {
+        systems.push(messages[i]);
+      } else {
+        rest.push(messages[i]);
+      }
+    }
+    let kept: PromptMessage[] = rest;
+    while (kept.length > 1
+      && PromptBuilder.estimateMessagesTokens(systems.concat(kept)) > budget) {
+      kept = kept.slice(1);
+    }
+    const out: PromptMessage[] = [];
+    for (let i = 0; i < systems.length; i++) {
+      out.push(systems[i]);
+    }
+    for (let i = 0; i < kept.length; i++) {
+      out.push(kept[i]);
+    }
+    return out;
+  }
+
+  /** 历史消息 + 阅读上下文 + 用户提示词预设（system 在前），再按模型窗口裁剪 */
+  private async buildRequestMessages(messages: PromptMessage[],
+    cfg: AiProviderConfig | null = null): Promise<PromptMessage[]> {
+    let out: PromptMessage[] = this.withReadingContext(messages);
+    const instruction: string = await this.chatPromptInstruction();
+    if (instruction.length > 0) {
+      const next: PromptMessage[] = [PromptMessage.system(instruction)];
+      for (let i = 0; i < out.length; i++) {
+        next.push(out[i]);
+      }
+      out = next;
+    }
+    if (cfg !== null) {
+      out = this.fitToWindow(out, cfg.contextWindow, cfg.maxTokens);
+    }
+    return out;
+  }
+
+  /**
+   * 摘要当前对话：用「摘要任务」预设（taskType=summary，优先 isDefault 的启用项）执行 AiTaskRunner，
+   * 结果作为一条助手消息落库。没有任务预设时用内置章节摘要模板。
+   */
+  async summarizeActive(): Promise<boolean> {
+    if (this.isSending) {
+      return false;
+    }
+    if (this.activeId.length === 0) {
+      this.lastMessage = '请先打开一个对话';
+      return false;
+    }
+    if (this.providerDao === null || this.msgDao === null) {
+      this.lastMessage = 'AI 数据层未就绪';
+      return false;
+    }
+    if (this.bubbles.length === 0) {
+      this.lastMessage = '当前对话没有可摘要的内容';
+      return false;
+    }
+    let cfg: AiProviderConfig | null = null;
+    try {
+      cfg = await this.providerDao.resolveForModel(this.modelName);
+    } catch (raw) {
+      this.lastMessage = `读取服务商配置失败：${AiChatViewModel.reasonOf(raw)}`;
+      return false;
+    }
+    if (cfg === null) {
+      this.lastMessage = '尚未配置 AI 服务商';
+      return false;
+    }
+    this.isSending = true;
+    this.lastMessage = '';
+    try {
+      const lines: string[] = [];
+      for (let i = 0; i < this.bubbles.length; i++) {
+        const b: ChatBubble = this.bubbles[i];
+        lines.push((b.isMine ? '用户：' : '助手：') + b.text);
+      }
+      const content: string = lines.join('\n');
+      const input: TaskInput = new TaskInput();
+      input.taskType = AiTaskType.CHAPTER_SUMMARY;
+      input.content = content;
+      input.bookName = this.readingBookName.length > 0 ? this.readingBookName : '当前对话';
+      input.chapterTitle = this.readingChapterTitle;
+      if (this.taskDao !== null) {
+        const presets: AiTaskPreset[] = await this.taskDao.all();
+        let picked: AiTaskPreset | null = null;
+        for (let i = 0; i < presets.length; i++) {
+          const p: AiTaskPreset = presets[i];
+          if (!p.enabled) {
+            continue;
+          }
+          const t: string = p.taskType.toLowerCase();
+          if (t !== 'summary' && t !== 'chapter_summary' && t !== 'book_summary') {
+            continue;
+          }
+          if (picked === null || p.isDefault) {
+            picked = p;
+          }
+          if (p.isDefault) {
+            break;
+          }
+        }
+        if (picked !== null) {
+          picked.applyTo(input);
+          if (picked.modelProfileId.length > 0) {
+            const presetCfg: AiProviderConfig | null =
+              await this.providerDao.resolveForModel(picked.modelProfileId);
+            if (presetCfg !== null) {
+              cfg = presetCfg;
+            }
+          }
+        }
+      }
+      const runner: AiTaskRunner = new AiTaskRunner(AiProviderFactory.create(cfg), undefined, cfg);
+      const result: TaskResult = await runner.run(input);
+      if (!result.ok || result.text.trim().length === 0) {
+        this.lastMessage = result.error.length > 0 ? `摘要失败：${result.error}` : '摘要返回空内容';
+        return false;
+      }
+      const now: number = Date.now();
+      const botMsg: AiChatMessage = new AiChatMessage();
+      botMsg.id = `m_${now}_s`;
+      botMsg.conversationId = this.activeId;
+      botMsg.role = 'assistant';
+      botMsg.partsJson = partsOfMessage(result.text, result.reasoning);
+      botMsg.createdAt = now;
+      botMsg.thinkingDuration = 0;
+      botMsg.parentMessageId = '';
+      botMsg.branchIndex = 0;
+      await this.msgDao.insert(botMsg);
+      this.bubbles = this.bubbles.concat([
+        new ChatBubble(botMsg.id, 'assistant', result.text, hhmm(now), false,
+          result.reasoning, '', 0)
+      ]);
+      this.conversations = await this.requireConv().all();
+      return true;
+    } catch (raw) {
+      this.lastMessage = `摘要失败：${AiChatViewModel.reasonOf(raw)}`;
+      return false;
+    } finally {
+      this.isSending = false;
+    }
   }
 
   /* ── 状态 ── */
@@ -267,19 +448,22 @@ export class AiChatViewModel {
 
   constructor(convDao: ChatConversationDao | null, msgDao: ChatMessageDao | null,
     providerDao: ProviderProfileDao | null, toolExecutor: AiToolExecutor | null = null,
-    toolStore: relationalStore.RdbStore | null = null) {
+    toolStore: relationalStore.RdbStore | null = null,
+    promptDao: PromptPresetDao | null = null, taskDao: TaskPresetDao | null = null) {
     this.convDao = convDao;
     this.msgDao = msgDao;
     this.providerDao = providerDao;
     this.toolExecutor = toolExecutor;
     this.toolStore = toolStore;
+    this.promptDao = promptDao;
+    this.taskDao = taskDao;
   }
 
   static async create(): Promise<AiChatViewModel> {
     const store: relationalStore.RdbStore = await DbProvider.awaitStore();
     return new AiChatViewModel(
       new ChatConversationDao(store), new ChatMessageDao(store), new ProviderProfileDao(store),
-      new AiToolExecutor(store), store);
+      new AiToolExecutor(store), store, new PromptPresetDao(store), new TaskPresetDao(store));
   }
 
   /** 测试注入工具执行器（Node 里传假对象） */
@@ -567,7 +751,7 @@ export class AiChatViewModel {
         const role: ChatRole = b.role === 'user' ? ChatRole.USER : ChatRole.ASSISTANT;
         msgs.push(new PromptMessage(role, b.text));
       }
-      req.messages = this.withReadingContext(msgs);
+      req.messages = await this.buildRequestMessages(msgs, cfg);
       // 暴露本工程已接入的工具；无工具执行器时不发 tools（行为退回旧版）
       req.tools = this.toolExecutor === null ? [] : availableTools();
       this.toolRoundQuestion = text;
@@ -898,7 +1082,7 @@ export class AiChatViewModel {
 
     const req: ChatRequest = new ChatRequest();
     req.model = cfg.model.length > 0 ? cfg.model : this.modelName;
-    req.messages = this.withReadingContext(msgs);
+    req.messages = await this.buildRequestMessages(msgs, cfg);
     req.cancellation = this.cancellation !== null ? this.cancellation : new RequestCancellation();
     // 第二轮不再发 tools：避免模型继续点工具导致无限循环（最多两轮）
     req.tools = [];
@@ -1030,7 +1214,7 @@ export class AiChatViewModel {
     try {
       const req: ChatRequest = new ChatRequest();
       req.model = cfg.model.length > 0 ? cfg.model : this.modelName;
-      req.messages = this.withReadingContext(msgs);
+      req.messages = await this.buildRequestMessages(msgs, cfg);
       req.cancellation = token;
       const resp: ChatResponse = await AiProviderFactory.create(cfg).chat(req);
       if (token.cancelled || this.wasStopped) {

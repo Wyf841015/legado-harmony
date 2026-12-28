@@ -142,12 +142,10 @@ struct TagManagePage {
     }
   }
 
-  /** 点标签：带 tag 回书架页筛选 */
+  /** 点标签：设置待筛选标签后返回书架（BookshelfPage 是嵌入组件，不能当路由 push） */
   private openTag(tag: string): void {
-    router.pushUrl({ url: 'pages/BookshelfPage', params: { filterTag: tag } })
-      .catch((e: Error): void => {
-        ToastHelper.short(`打开失败：${e.message}`);
-      });
+    AppStorage.setOrCreate<string>('pendingShelfFilterTag', tag);
+    router.back();
   }
 
   build() {

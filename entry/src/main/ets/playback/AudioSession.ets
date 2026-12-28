@@ -20,6 +20,7 @@ import { BookSource } from '../core/BookSource';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookRepository } from '../data/repository/BookRepository';
 import { Book } from '../core/Book';
+import { PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE } from '../core/ReadConfig';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates, looksLikeMediaUrl } from '../net/MediaUrlExtractor';
 import { AudioResolveResult, resolveFromHtml } from '../net/AudioUrlResolver';
@@ -169,6 +170,10 @@ export class AudioSession {
   duration: number = 0;
   speed: number = 1;
   volume: number = 1;
+  /** 单本书播放模式（ReadConfig.playMode；默认顺序） */
+  private playMode: number = PLAY_MODE_ORDER;
+  /** 单本书有声增益（ReadConfig.audioGain；<0 表示跟随全局/无增益） */
+  private audioGain: number = -1;
 
   constructor(bookUrl: string, chapterIndex: number, chapterTitle: string, context: common.Context) {
     this.bookUrl = bookUrl;
@@ -289,7 +294,29 @@ export class AudioSession {
 
   /** 浮层/外部触发的切章（相对） */
   async switchChapter(delta: number): Promise<void> {
+    if (delta > 0 && this.playMode === PLAY_MODE_RANDOM && this.chapterDao !== null) {
+      const total: number = await this.chapterDao.getChapterCount(this.bookUrl);
+      if (total > 1) {
+        let target: number = this.chapterIndex;
+        for (let i = 0; i < 8 && target === this.chapterIndex; i++) {
+          target = Math.floor(Math.random() * total);
+        }
+        if (target !== this.chapterIndex) {
+          await this.switchToChapter(target);
+          return;
+        }
+      }
+    }
     await this.switchToChapter(this.chapterIndex + delta);
+  }
+
+  /** 本章播完后的自动下一章：单章循环 / 随机 / 顺序 */
+  private async advanceOnCompleted(): Promise<void> {
+    if (this.playMode === PLAY_MODE_SINGLE) {
+      await this.switchToChapter(this.chapterIndex);
+      return;
+    }
+    await this.switchChapter(1);
   }
 
   /** 跳到指定章节下标（目录/书签点章用） */
@@ -382,12 +409,18 @@ export class AudioSession {
     }
   }
 
+  /** 实际输出音量：用户音量 × 本书有声增益（0..100 → 0%..100% 提升，上限 1.0） */
+  private effectiveVolume(): number {
+    const factor: number = this.audioGain >= 0 ? 1 + this.audioGain / 100 : 1;
+    return Math.max(0, Math.min(1, this.volume * factor));
+  }
+
   setVolume(volume: number): void {
     this.volume = volume;
     const p: media.AVPlayer | null = this.player;
     if (p !== null) {
       try {
-        p.setVolume(volume);
+        p.setVolume(this.effectiveVolume());
       } catch (e) {
         console.warn(`${TAG} setVolume 失败: ${e}`);
       }
@@ -441,6 +474,10 @@ export class AudioSession {
           this.loadedBookName = book.name;
           this.loadedBookAuthor = book.author;
           this.loadedCoverUrl = book.customCoverUrl.length > 0 ? book.customCoverUrl : book.coverUrl;
+          // 单本书阅读设置：播放模式 / 有声增益
+          const cfg = book.readConfigObj();
+          this.playMode = cfg.playMode >= 0 ? cfg.playMode : PLAY_MODE_ORDER;
+          this.audioGain = cfg.audioGain;
           // 封面异步晚到时重推元数据（state 可能已经 playing 过了）
           this.syncMedia().catch((): void => {});
           const origin: string = book.origin;
@@ -863,7 +900,7 @@ export class AudioSession {
           console.warn(`${TAG} 播放态 setSpeed 失败: ${e}`);
         }
         try {
-          p.setVolume(this.volume);
+          p.setVolume(this.effectiveVolume());
         } catch (e) {
           console.warn(`${TAG} 播放态 setVolume 失败: ${e}`);
         }
@@ -880,7 +917,7 @@ export class AudioSession {
         this._playing = false;
         this.persistPosition(true);
         this.seconds = 0;
-        this.switchChapter(1).catch((raw: ESObject): void => {
+        this.advanceOnCompleted().catch((raw: ESObject): void => {
           // 自动下一章失败（DB 异常等）必须留痕，否则表现为「播完就停了」且无提示
           console.warn(`${TAG} 播完自动下一章失败: ${raw}`);
         });

@@ -7,10 +7,9 @@
  *
  * 端口注入：BackupDataPort（DAO 读写）+ BackupFilePort（本地文件），测试用 Fake 跑真逻辑。
  *
- * 范围约定（诚实标注）：
- *   · WebDAV：服务层已有配置/传输类型，本页一期只做本地备份/恢复，WebDAV 配置 UI 待接线；
- *   · 分组恢复：P1 无 book_groups DAO，服务层 groupsToRestore 只给数据不落库，
- *     恢复汇总里分组数如实展示但标注「不落库」。
+ * 范围约定：
+ *   · WebDAV：配置/传输已有实现，本页负责本地备份/恢复与 WebDAV 面板；
+ *   · 分组恢复：BookGroupDao.upsertAll 写回完整字段（内置负值分组不落表）。
  */
 
 import { WebDavClient, WebDavConfig, WebDavEntry, WebDavResult } from '../backup/BackupManager';
@@ -21,6 +20,8 @@ import { buildLegadoZipFiles, parseLegadoZipFiles, LegadoZipFile } from '../back
 import { BookSourceMergeMode, BookSourceMergeResult } from '../backup/BookSourceIO';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
+import { BookGroupDao } from '../data/dao/BookGroupDao';
+import { BookGroup } from '../core/BookGroup';
 import { BookDao } from '../data/dao/BookDao';
 import { ReplaceRuleDao } from '../data/dao/ReplaceRuleDao';
 import { BookmarkDao } from '../data/dao/BookmarkDao';
@@ -110,6 +111,7 @@ export interface BackupDataPort {
   restoreSources(snap: BackupSnapshot, mode: BookSourceMergeMode): Promise<BookSourceMergeResult>;
   restoreBooks(snap: BackupSnapshot): Promise<number>;
   restoreRules(snap: BackupSnapshot): Promise<number>;
+  restoreGroups(snap: BackupSnapshot): Promise<number>;
   /* ── v2：书签 / 阅读记录三表 / RSS / 设置 ── */
   restoreBookmarks(snap: BackupSnapshot): Promise<number>;
   restoreReadRecords(snap: BackupSnapshot): Promise<number>;
@@ -294,17 +296,18 @@ export class RestoreSummary {
   readRecordsRestored: number = 0;
   rssRestored: number = 0;
   settingsRestored: number = 0;
-  /** 分组只透传不落库（P1 无 DAO），如实标注 */
+  bookGroupsRestored: number = 0;
+  /** 分组恢复失败时的如实标注（成功为空） */
   groupsNote: string = '';
   isEmpty(): boolean {
     return this.sourcesAdded === 0 && this.sourcesUpdated === 0 && this.sourcesSkipped === 0
-      && this.booksRestored === 0 && this.rulesRestored === 0
+      && this.booksRestored === 0 && this.rulesRestored === 0 && this.bookGroupsRestored === 0
       && this.bookmarksRestored === 0 && this.readRecordsRestored === 0
       && this.rssRestored === 0 && this.settingsRestored === 0;
   }
   text(): string {
     return `书源 新增${this.sourcesAdded}/更新${this.sourcesUpdated}/跳过${this.sourcesSkipped}`
-      + ` · 书籍 ${this.booksRestored} · 规则 ${this.rulesRestored}`
+      + ` · 书籍 ${this.booksRestored} · 规则 ${this.rulesRestored} · 分组 ${this.bookGroupsRestored}`
       + ` · 书签 ${this.bookmarksRestored} · 阅读记录 ${this.readRecordsRestored}`
       + ` · RSS ${this.rssRestored} · 设置 ${this.settingsRestored}${this.groupsNote}`;
   }
@@ -582,6 +585,8 @@ export class BackupViewModel {
       s.booksRestored = await this.dataPort.restoreBooks(snap);
       this.report(onStep, `正在恢复替换规则（${countOf(snap.replaceRules)} 条）…`);
       s.rulesRestored = await this.dataPort.restoreRules(snap);
+      this.report(onStep, `正在恢复分组（${countOf(snap.bookGroups)} 个）…`);
+      s.bookGroupsRestored = await this.dataPort.restoreGroups(snap);
       // v2 四类。顺序放在书籍之后：书签/阅读记录都以书名+作者为业务键，
       // 书先进库，统计页打开时关联得上。
       this.report(onStep, `正在恢复书签（${countOf(snap.bookmarks)} 条）…`);
@@ -592,9 +597,6 @@ export class BackupViewModel {
       s.rssRestored = await this.dataPort.restoreRssSources(snap);
       this.report(onStep, '正在恢复应用设置…');
       s.settingsRestored = await this.dataPort.restoreSettings(snap);
-      if (snap.bookGroups.length > 0) {
-        s.groupsNote = `（分组 ${snap.bookGroups.length} 个未落库）`;
-      }
       this.summary = s;
       this.toastText = s.isEmpty() ? '备份与现有数据一致，未做修改' : '恢复完成';
     } catch (raw) {
@@ -964,9 +966,10 @@ export class DefaultBackupDataPort implements BackupDataPort {
     const sourceDao: BookSourceDao = new BookSourceDao(store);
     const bookDao: BookDao = new BookDao(store);
     const ruleDao: ReplaceRuleDao = new ReplaceRuleDao(store);
-    // 分组实体无 DAO（P1），备份侧传空数组：书分组计数为 0 如实展示
+    const groupDao: BookGroupDao = new BookGroupDao(store);
+    const groups: BookGroup[] = await groupDao.all();
     const snap: BackupSnapshot =
-      await BackupManager.collectFromDaos(sourceDao, bookDao, ruleDao, [], Date.now());
+      await BackupManager.collectFromDaos(sourceDao, bookDao, ruleDao, groups, Date.now());
     // v2：书签 / 阅读记录三表 / RSS。单表读失败只跳过该表（见 collectExtras 注释）
     await BackupManager.collectExtras(snap, new BookmarkDao(store),
       new ReadRecordDao(store), new RssSourceDao(store));
@@ -1048,6 +1051,15 @@ export class DefaultBackupDataPort implements BackupDataPort {
   restoreRules(snap: BackupSnapshot): Promise<number> {
     return this.withStore(async (store): Promise<number> => {
       return BackupManager.restoreReplaceRules(new ReplaceRuleDao(store), snap);
+    });
+  }
+  restoreGroups(snap: BackupSnapshot): Promise<number> {
+    return this.withStore(async (store): Promise<number> => {
+      const groups: BookGroup[] = BackupManager.groupsToRestore(snap);
+      if (groups.length === 0) {
+        return 0;
+      }
+      return new BookGroupDao(store).upsertAll(groups);
     });
   }
   private async withStore<T>(fn: (store: relationalStore.RdbStore) => Promise<T>): Promise<T> {

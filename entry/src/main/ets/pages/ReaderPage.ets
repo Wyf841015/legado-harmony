@@ -1145,6 +1145,14 @@ export struct ReaderPage {
     }, 15000);
     const ok: boolean = await this.vm.openBook(url);
     clearTimeout(timerId);
+    // 单本书的翻页动画覆盖（BookReadConfigPage 保存的 pageAnim）；未设置沿用全局
+    if (ok) {
+      const book = this.vm.currentBook();
+      if (book !== null) {
+        const anim: number = book.readConfigObj().pageAnim;
+        this.pageFlipOverride = anim >= 0 ? SettingsViewModel.pageFlipFromPageAnim(anim) : -1;
+      }
+    }
     // 书签跳转：openBook 会按"上次阅读进度"恢复，这里再覆盖成书签指定的章与位置
     if (ok && this.targetChapterIndex >= 0) {
       const jumped: boolean = await this.vm.jumpToChapterPos(this.targetChapterIndex,
@@ -1432,7 +1440,7 @@ export struct ReaderPage {
       zone = this.vm.tapZoneOf(x / safeWidth);
     }
     rlog('[TURN] tap zone=' + zone + ' off=' + Math.round(this.currentOffsetY()) +
-      ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.pageFlip +
+      ' vh=' + Math.round(this.viewportHeight) + ' mode=' + this.effectivePageFlip() +
       ' content=' + Math.round(this.contentHeight));
     if (zone === TapZone.MENU) {
       this.getUIContext().animateTo({
@@ -1472,6 +1480,12 @@ export struct ReaderPage {
 
   /** 翻页方式：0 覆盖 / 1 滑动 / 2 无动画 / 3 滚动（滚动走连续滚动，不翻转） */
   @StorageLink('readerPageFlipMode') pageFlip: number = PageFlipMode.COVER;
+  /** 单本书 ReadConfig.pageAnim 覆盖值（-1 = 沿用全局） */
+  private pageFlipOverride: number = -1;
+  /** 当前生效的翻页方式：单本覆盖优先，其次全局设置 */
+  private effectivePageFlip(): number {
+    return this.pageFlipOverride >= 0 ? this.pageFlipOverride : this.pageFlip;
+  }
   /** 翻转方向：+1 下一页 / -1 上一页 / 0 未翻转 */
   @State turnDir: number = 0;
   /** 翻转进度 0..1 */
@@ -1526,10 +1540,10 @@ export struct ReaderPage {
 
   /** 是否走仿真（卷曲）翻页 */
   private isCurlMode(): boolean {
-    return this.pageFlip === PageFlipMode.SIMULATION
-      || this.pageFlip === PageFlipMode.SIMULATION2
-      || this.pageFlip === PageFlipMode.IOS_CURL
-      || this.pageFlip === PageFlipMode.GOOGLE_CURL;
+    return this.effectivePageFlip() === PageFlipMode.SIMULATION
+      || this.effectivePageFlip() === PageFlipMode.SIMULATION2
+      || this.effectivePageFlip() === PageFlipMode.IOS_CURL
+      || this.effectivePageFlip() === PageFlipMode.GOOGLE_CURL;
   }
 
   /**
@@ -1569,15 +1583,15 @@ export struct ReaderPage {
     // 顶角和底角原来写反了：注释写「iOS 卷曲固定底角、谷歌卷曲固定顶角」，
     // 代码却是 iOS→0（顶角）、谷歌→viewportHeight（底角）。选 iOS 卷曲时
     // 折角从右上角掀起来，观感完全不对。
-    if (this.pageFlip === PageFlipMode.IOS_CURL) {
+    if (this.effectivePageFlip() === PageFlipMode.IOS_CURL) {
       return this.viewportHeight;
     }
-    if (this.pageFlip === PageFlipMode.GOOGLE_CURL) {
+    if (this.effectivePageFlip() === PageFlipMode.GOOGLE_CURL) {
       // 原来这里返回 0（顶角）→ 回翻时折角落在 (0,0) 左上角，
       // 整页贴图被挤到左上角一小块。真书是从底角往上掀，统一回到底部。
       return this.viewportHeight;
     }
-    if (this.pageFlip === PageFlipMode.SIMULATION2) {
+    if (this.effectivePageFlip() === PageFlipMode.SIMULATION2) {
       // 原项目 ReaderCurlTouchPolicy.cornerY 的分区口径：
       // 前翻按起手 y 选顶角/底角，回翻固定底角。
       return PageCurlGeometry.cornerYSectioned(
@@ -1647,7 +1661,7 @@ export struct ReaderPage {
   /** 拖拽中：触点跟手（夹在页内，避免贝塞尔塌陷） */
   private updateCurl(x: number, y: number): void {
     this.curlTouchX = PageCurlGeometry.dragX(this.curlForward, x, this.viewportWidth);
-    this.curlTouchY = this.pageFlip === PageFlipMode.SIMULATION2
+    this.curlTouchY = this.effectivePageFlip() === PageFlipMode.SIMULATION2
       ? PageCurlGeometry.dragYSectioned(
         this.curlForward, this.curlStartY, y, this.viewportHeight)
       : y;
@@ -1750,15 +1764,15 @@ export struct ReaderPage {
     }
     const w: number = this.viewportWidth;
     const p: number = this.turnProgress;
-    if (this.pageFlip === PageFlipMode.COVER) {
+    if (this.effectivePageFlip() === PageFlipMode.COVER) {
       // 覆盖：当前页整页移走，露出下层那一页（前进往左、回翻往右）
       return this.turnDir > 0 ? -w * p : w * p;
     }
-    if (this.pageFlip === PageFlipMode.SLIDE) {
+    if (this.effectivePageFlip() === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? -w * p : w * p;
     }
     // 视差：上层走得快、下层走得慢，两层错开才是视差
-    if (this.pageFlip === PageFlipMode.PARALLAX) {
+    if (this.effectivePageFlip() === PageFlipMode.PARALLAX) {
       return this.turnDir > 0 ? -w * p : w * p;
     }
     return 0;
@@ -1771,17 +1785,17 @@ export struct ReaderPage {
     }
     const w: number = this.viewportWidth;
     const p: number = this.turnProgress;
-    if (this.pageFlip === PageFlipMode.COVER) {
+    if (this.effectivePageFlip() === PageFlipMode.COVER) {
       // 覆盖：下层页原地不动，等当前页移开
       return 0;
     }
-    if (this.pageFlip === PageFlipMode.SLIDE) {
+    if (this.effectivePageFlip() === PageFlipMode.SLIDE) {
       return this.turnDir > 0 ? w * (1 - p) : -w * (1 - p);
     }
     // 视差：两层同向走，下层只走 22%（上游 ReaderParallaxPolicy.movementFraction）。
     // 之前写成 `w * (1 - p) * 0.22`，那是「从另一侧滑入」，属于滑动档的做法，
     // 视差要的是两页朝同一方向、一快一慢地错开。
-    if (this.pageFlip === PageFlipMode.PARALLAX) {
+    if (this.effectivePageFlip() === PageFlipMode.PARALLAX) {
       return this.turnDir > 0 ? -w * p * 0.22 : w * p * 0.22;
     }
     return 0;
@@ -1792,10 +1806,10 @@ export struct ReaderPage {
     if (this.turnDir === 0) {
       return 1;
     }
-    if (this.pageFlip === PageFlipMode.NONE) {
+    if (this.effectivePageFlip() === PageFlipMode.NONE) {
       return 0;
     }
-    if (this.pageFlip === PageFlipMode.FADE) {
+    if (this.effectivePageFlip() === PageFlipMode.FADE) {
       // 原来只让邻页淡入、当前页不动，等于「叠一层再硬切」，不是淡入淡出
       return 1 - this.turnProgress;
     }
@@ -1804,7 +1818,7 @@ export struct ReaderPage {
 
   /** 邻页透明度：淡入淡出档用（上游 FADE 的 next.alpha = progress） */
   private neighborOpacity(): number {
-    if (this.pageFlip === PageFlipMode.FADE) {
+    if (this.effectivePageFlip() === PageFlipMode.FADE) {
       return this.turnProgress;
     }
     return 1;
@@ -1843,7 +1857,7 @@ export struct ReaderPage {
   }
 
   private startTurn(forward: boolean): boolean {
-    if (this.pageFlip === PageFlipMode.SCROLL || this.turnDir !== 0) {
+    if (this.effectivePageFlip() === PageFlipMode.SCROLL || this.turnDir !== 0) {
       return false;
     }
     const from: number = this.currentOffsetY();
@@ -1868,9 +1882,9 @@ export struct ReaderPage {
       this.turnToOffset = target;
       this.turnProgress = 1;
       const startX: number = PageCurlGeometry.programmaticX(forward, this.viewportWidth);
-      const startY: number = this.pageFlip === PageFlipMode.IOS_CURL ? this.viewportHeight
-        : (this.pageFlip === PageFlipMode.GOOGLE_CURL ? 0
-          : (this.pageFlip === PageFlipMode.SIMULATION2
+      const startY: number = this.effectivePageFlip() === PageFlipMode.IOS_CURL ? this.viewportHeight
+        : (this.effectivePageFlip() === PageFlipMode.GOOGLE_CURL ? 0
+          : (this.effectivePageFlip() === PageFlipMode.SIMULATION2
             ? PageCurlGeometry.programmaticYSectioned(
               true, this.viewportHeight / 2, this.viewportHeight)
             : PageCurlGeometry.cornerY(true, this.viewportHeight / 2, this.viewportHeight)));
@@ -1894,7 +1908,7 @@ export struct ReaderPage {
     this.turnDir = forward ? 1 : -1;
     this.turnToOffset = target;
     this.turnProgress = 0;
-    const duration: number = this.pageFlip === PageFlipMode.NONE ? 0 : this.turnDuration(this.viewportWidth);
+    const duration: number = this.effectivePageFlip() === PageFlipMode.NONE ? 0 : this.turnDuration(this.viewportWidth);
     this.getUIContext().animateTo({
       duration: duration,
       curve: Curve.FastOutSlowIn,
@@ -1959,7 +1973,7 @@ export struct ReaderPage {
 
   /** 拖拽中：跟手更新进度（方向锁定后不再改向，等价上游 lockedDirection） */
   private onTurnDragUpdate(dx: number): void {
-    if (this.pageFlip === PageFlipMode.SCROLL || this.viewportWidth <= 0) {
+    if (this.effectivePageFlip() === PageFlipMode.SCROLL || this.viewportWidth <= 0) {
       return;
     }
     if (this.turnDir === 0) {
@@ -1988,7 +2002,7 @@ export struct ReaderPage {
   /** 松手：进度 ≥ 0.35 或甩速 ≥ 900 提交，否则回弹（上游 release 判定） */
   private onTurnDragEnd(velocityX: number): void {
     this.lastDragEndAt = Date.now();
-    if (this.pageFlip === PageFlipMode.SCROLL) {
+    if (this.effectivePageFlip() === PageFlipMode.SCROLL) {
       // 滚动模式没有「页」：单手模式下点击只能前进，右滑（正向甩动）回退一屏补上「上一页」
       if (this.oneHandOn && velocityX >= 900) {
         this.scrollBackOneScreen();
@@ -2169,6 +2183,7 @@ export struct ReaderPage {
     }
     const next: number = PAGE_FLIP_MODES[index];
     this.pageFlip = next;
+    this.pageFlipOverride = next;
     AppStorage.setOrCreate('readerPageFlipMode', next);
     try {
       const svm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
@@ -2183,7 +2198,7 @@ export struct ReaderPage {
   /**
    * 点一下切到下一档，并落盘。
    *
-   * ⚠️ 这里以前写的是 `(this.pageFlip + 1) % 8`，是错的 —— `pageFlip` 存的是
+   * ⚠️ 这里以前写的是 `(this.effectivePageFlip() + 1) % 8`，是错的 —— `pageFlip` 存的是
    * **PageFlipMode 枚举值**，而 `setPageFlipAt()` 收的是 **PAGE_FLIP_MODES 的下标**。
    * 两者只在 COVER..SCROLL（0..4）区间恰好相等，之后就错位：
    *
@@ -2192,7 +2207,7 @@ export struct ReaderPage {
    *
    * 后果有两个，都不轻：
    *   ① iOS 卷曲**永远切不到**（从 SIMULATION 按枚举+1 得到 7，再当下标查得 GOOGLE_CURL）
-   *   ② 枚举值被当成下标写回 `this.pageFlip` 和 AppStorage，等于往配置里塞脏数据；
+   *   ② 枚举值被当成下标写回 `this.effectivePageFlip()` 和 AppStorage，等于往配置里塞脏数据；
    *      一旦当前是 GOOGLE_CURL(8)，(8+1)%8=1 直接跳到 SLIDE，连 COVER 都回不去
    *
    * 正确做法：拿当前枚举值去 PAGE_FLIP_MODES 里反查下标 → 下标 +1 取模 → 再转回枚举值。
@@ -2200,9 +2215,10 @@ export struct ReaderPage {
    * 所以轮转天然跳过「无动画」，与设置页给出的选项一致。
    */
   private cyclePageFlip(): void {
-    const next: number = nextPageFlipMode(this.pageFlip);
+    const next: number = nextPageFlipMode(this.effectivePageFlip());
     const nextIdx: number = pageFlipOptionOf(next);
     this.pageFlip = next;
+    this.pageFlipOverride = next;
     // 只写设置本体：以前这里还额外写了顶层的 readerPageFlipMode，两份会失步
     // （实测 prefs 里顶层 6、readingSettings 里 7），重启后按哪个来全看加载顺序。
     AppStorage.setOrCreate('readerPageFlipMode', next);
@@ -4648,13 +4664,37 @@ export struct ReaderPage {
    *
    * @param url 图片地址（已由 ContentImages 补全成绝对地址）
    */
+  /** 正文图片宽度（本书 ReadConfig.imageStyle：FULL=铺满 / SINGLE=单图 / TEXT=小图） */
+  private bookImageWidth(): string {
+    const style: string = this.vm.imageStyle.toUpperCase();
+    if (style === 'SINGLE') {
+      return '80%';
+    }
+    if (style === 'TEXT') {
+      return '45%';
+    }
+    return '100%';
+  }
+
+  /** 正文图片最大高度：FULL/SINGLE 给更大展示区，默认仍夹在 45% 视口 */
+  private bookImageMaxHeight(): number {
+    const style: string = this.vm.imageStyle.toUpperCase();
+    if (style === 'SINGLE') {
+      return this.viewportHeight * 0.85;
+    }
+    if (style === 'FULL') {
+      return this.viewportHeight * 0.7;
+    }
+    return this.viewportHeight * 0.45;
+  }
+
   @Builder
   imageBlockView(url: string, keyPrefix: string) {
     Column() {
       if (this.imagePixels.get(url) !== undefined) {
         Image(this.imagePixels.get(url))
-          .width('100%')
-          .constraintSize({ maxHeight: this.viewportHeight * 0.45 })
+          .width(this.bookImageWidth())
+          .constraintSize({ maxHeight: this.bookImageMaxHeight() })
           .objectFit(ImageFit.Contain)
           .borderRadius(HMOS_RADIUS_TAG)
           .onAppear(() => {
@@ -5199,8 +5239,8 @@ export struct ReaderPage {
       { value: PAGE_FLIP_LABELS[7] },
       { value: PAGE_FLIP_LABELS[8] }
     ])
-      .selected(pageFlipOptionOf(this.pageFlip) < 0 ? 0 : pageFlipOptionOf(this.pageFlip))
-      .value(this.pageFlipLabelOf(this.pageFlip))
+      .selected(pageFlipOptionOf(this.effectivePageFlip()) < 0 ? 0 : pageFlipOptionOf(this.effectivePageFlip()))
+      .value(this.pageFlipLabelOf(this.effectivePageFlip()))
       .font({ size: HMOS_FONT_BODY_M })
       .fontColor(this.vm.accentColor())
       .selectedOptionFontColor(this.vm.accentColor())
@@ -6267,9 +6307,9 @@ export struct ReaderPage {
             ForEach(this.vm.tocPage(this.tocPageStart, TOC_PAGE_SIZE), (chapter: BookChapter, index: number) => {
               ListItem() {
                 Row() {
-                  Text(this.vm.chapterLabelAt(this.tocPageStart + index))
+                  Text(this.vm.chapterLabelAt(chapter.index))
                     .fontSize(HMOS_FONT_BODY_L)
-                    .fontColor(this.tocPageStart + index === this.currentChapterIndex()
+                    .fontColor(chapter.index === this.currentChapterIndex()
                       ? this.tocAccent() : this.tocFg())
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -6279,9 +6319,9 @@ export struct ReaderPage {
                 .height(TOUCH_TARGET)
                 .padding({ left: 16, right: 16 })
                 .backgroundColor(this.tocItemColor(
-                  this.tocPageStart + index === this.currentChapterIndex()))
+                  chapter.index === this.currentChapterIndex()))
                 .onClick(() => {
-                  this.pickChapter(this.tocPageStart + index);
+                  this.pickChapter(chapter.index);
                 })
                 .hoverEffect(HoverEffect.Highlight)
               }
@@ -7353,8 +7393,8 @@ export struct ReaderPage {
         // 下一页垫在当前页下面（覆盖效果要能露出它）
         // 前进/回翻都要垫一层邻页：Cover 的「当前页移走露出下一层」全靠它。
         // 原来只在 turnDir > 0 时画，回翻就成了一片空白（用户看到「回翻没动画」）。
-        if (this.turnDir !== 0 && this.pageFlip !== PageFlipMode.SCROLL
-          && this.pageFlip !== PageFlipMode.FADE && this.vm.paragraphs.length > 0) {
+        if (this.turnDir !== 0 && this.effectivePageFlip() !== PageFlipMode.SCROLL
+          && this.effectivePageFlip() !== PageFlipMode.FADE && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()
           }
@@ -7491,7 +7531,7 @@ export struct ReaderPage {
         }
         // 只有淡入淡出档需要把邻页盖在当前页上面；
         // 覆盖/滑动/视差都由下面那层统一渲染，这里再画一层就是三重重影
-        if (this.turnDir !== 0 && this.pageFlip === PageFlipMode.FADE
+        if (this.turnDir !== 0 && this.effectivePageFlip() === PageFlipMode.FADE
           && this.vm.paragraphs.length > 0) {
           Column() {
             this.neighborLayer()

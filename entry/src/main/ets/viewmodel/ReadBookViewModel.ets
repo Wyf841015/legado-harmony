@@ -590,6 +590,12 @@ export class ReadBookViewModel {
   replaceRuleEnabled: boolean = true;
   /** 正文重新分段（本书 ReadConfig.reSegment） */
   reSegmentEnabled: boolean = false;
+  /** 目录倒序（本书 ReadConfig.reverseToc） */
+  reverseToc: boolean = false;
+  /** 超长章节按段拆分（本书 ReadConfig.splitLongChapter） */
+  splitLongChapter: boolean = true;
+  /** 图片样式（本书 ReadConfig.imageStyle；FULL/SINGLE 影响正文图片排版） */
+  imageStyle: string = '';
   paragraphIndent: string = DEFAULT_PARAGRAPH_INDENT;
 
   // ────────── 加载 / 错误状态 ──────────
@@ -766,7 +772,7 @@ export class ReadBookViewModel {
       // 旧版本遗留），现场用 LocalBookLoader 从文件重新解析并入库，自愈。
       if (list.length === 0 && book.isLocal() && book.bookUrl.length > 0) {
         try {
-          const result: LocalBookTocResult = await LocalBookLoader.loadToc(book.bookUrl);
+          const result: LocalBookTocResult = await LocalBookLoader.loadToc(book.bookUrl, this.splitLongChapter);
           if (result.error.length === 0 && result.chapters.length > 0) {
             // 直接用解析结果阅读（不入库，避免已存在的书 insert 冲突）
             list = result.chapters;
@@ -783,7 +789,7 @@ export class ReadBookViewModel {
       if (book.isLocal() && book.bookUrl.length > 0 && list.length > 1
         && list[0].title === '封面') {
         try {
-          const result: LocalBookTocResult = await LocalBookLoader.loadToc(book.bookUrl);
+          const result: LocalBookTocResult = await LocalBookLoader.loadToc(book.bookUrl, this.splitLongChapter);
           if (result.error.length === 0 && result.chapters.length > 0) {
             list = result.chapters;
           }
@@ -794,7 +800,7 @@ export class ReadBookViewModel {
       this.mark('5:chapters=' + list.length);
       // P0 兜底：DB 里是旧目录（新版拆章前的「全文」单章）时，打开仍会把
       // 10MB 一次读进内存闪退。这里按字节区间即时拆一次，不入库只用于本次阅读。
-      if (book.isLocal() && book.bookUrl.length > 0 && list.length > 0) {
+      if (book.isLocal() && book.bookUrl.length > 0 && list.length > 0 && this.splitLongChapter) {
         try {
           const oversized: boolean = list.some((c: BookChapter): boolean =>
             !c.isVolume && c.end - c.start > SPLIT_CHAPTER_MIN_BYTES);
@@ -1363,6 +1369,9 @@ export class ReadBookViewModel {
     const cfg: ReadConfig = book.readConfigObj();
     this.reSegmentEnabled = cfg.reSegment;
     this.replaceRuleEnabled = book.useReplaceRule(cfg.useReplaceRule !== false);
+    this.reverseToc = cfg.reverseToc;
+    this.splitLongChapter = cfg.splitLongChapter;
+    this.imageStyle = cfg.imageStyle;
     // 上次阅读时间原样带出，保存进度时「只前进不后退」由页面控制
     this.lastReadTime = book.durChapterTime;
   }
@@ -3012,14 +3021,22 @@ export class ReadBookViewModel {
    * 一期用普通 ForEach 渲染，一次给几千行会明显拖慢弹层打开；
    * 二期换 LazyForEach + IDataSource，这里的方法签名不用变。
    */
-  /** 目录第 start 章起、最多 size 章（翻页用，可浏览全部章节） */
+  /** 目录第 start 章起、最多 size 章（翻页用，可浏览全部章节）；reverseToc 时按倒序展示 */
   tocPage(start: number, size: number): BookChapter[] {
     if (this.chapters.length === 0) {
       return [];
     }
-    const from: number = Math.max(0, Math.min(start, this.chapters.length - 1));
-    const to: number = Math.min(this.chapters.length, from + size);
-    return this.chapters.slice(from, to);
+    const total: number = this.chapters.length;
+    const from: number = Math.max(0, Math.min(start, total - 1));
+    const to: number = Math.min(total, from + size);
+    if (!this.reverseToc) {
+      return this.chapters.slice(from, to);
+    }
+    const actualFrom: number = Math.max(0, total - to);
+    const actualTo: number = total - from;
+    const out: BookChapter[] = this.chapters.slice(actualFrom, actualTo);
+    out.reverse();
+    return out;
   }
 
   tocWindow(half: number): BookChapter[] {

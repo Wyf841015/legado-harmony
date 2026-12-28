@@ -210,6 +210,12 @@ export class TtsEngineConfig {
   baseUrl: string = '';
   /** API Key（只在本地文件里；UI 里以密码框编辑，日志/错误文案里必须脱敏） */
   apiKey: string = '';
+  /** Secret Key（双密钥厂商；同 apiKey 口径保存/脱敏） */
+  secretKey: string = '';
+  /** 区域（Azure/AWS 等） */
+  region: string = '';
+  /** App ID（火山/阿里云等） */
+  appId: string = '';
   /** 模型名 */
   model: string = '';
   /** 音频格式 */
@@ -292,6 +298,9 @@ export class TtsEngineConfig {
     c.provider = this.provider;
     c.baseUrl = this.baseUrl;
     c.apiKey = this.apiKey;
+    c.secretKey = this.secretKey;
+    c.region = this.region;
+    c.appId = this.appId;
     c.model = this.model;
     c.audioFormat = this.audioFormat;
     c.language = this.language;
@@ -328,6 +337,9 @@ export class TtsEngineConfig {
     config.provider = TtsEngineStore.providerOf(entity.provider);
     config.baseUrl = entity.baseUrl;
     config.apiKey = entity.apiKey;
+    config.secretKey = entity.secretKey;
+    config.region = entity.region;
+    config.appId = entity.appId;
     config.model = entity.model;
     config.enabled = entity.enabled;
     return config;
@@ -420,6 +432,9 @@ export class TtsEngineConfig {
     profile.provider = this.provider;
     profile.baseUrl = this.baseUrl;
     profile.apiKey = this.apiKey;
+    profile.secretKey = this.secretKey;
+    profile.region = this.region;
+    profile.appId = this.appId;
     profile.model = this.model;
     profile.audioFormat = this.audioFormat;
     profile.language = this.language;
@@ -753,6 +768,63 @@ export class TtsEngineStore {
       this.selectedEngineKey = '';
     }
     return await this.persist();
+  }
+
+  /**
+   * 把 DB 里启用的云引擎同步成 TtsEngineStore 里的 `cloud:*` 配置。
+   * 朗读页只读 store，不同步的话 CloudTtsEnginesPage 里配的引擎永远不会出现在可选列表。
+   */
+  async applyCloudEntities(entities: CloudTtsEngineEntity[],
+    voicesByEngineId?: Map<string, string[]>): Promise<void> {
+    const kept: TtsEngineConfig[] = [];
+    for (let i: number = 0; i < this.engines.length; i++) {
+      if (this.engines[i].kind !== TtsEngineKind.CLOUD) {
+        kept.push(this.engines[i]);
+      }
+    }
+    const nextCloud: TtsEngineConfig[] = [];
+    for (let i: number = 0; i < entities.length; i++) {
+      const entity: CloudTtsEngineEntity = entities[i];
+      const config: TtsEngineConfig = TtsEngineConfig.fromCloudEntity(entity);
+      if (voicesByEngineId !== undefined) {
+        const vs: string[] | undefined = voicesByEngineId.get(entity.id);
+        if (vs !== undefined && vs.length > 0) {
+          config.voices = vs;
+        }
+      }
+      nextCloud.push(config);
+    }
+    const next: TtsEngineConfig[] = kept.concat(nextCloud);
+    let changed: boolean = next.length !== this.engines.length;
+    if (!changed) {
+      for (let i: number = 0; i < next.length; i++) {
+        if (TtsEngineStore.configToJson(next[i]) !== TtsEngineStore.configToJson(this.engines[i])) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) {
+      return;
+    }
+    this.engines = next;
+    let selectedValid: boolean = false;
+    for (let i: number = 0; i < this.engines.length; i++) {
+      if (this.engines[i].engineKey === this.selectedEngineKey && this.engines[i].enabled) {
+        selectedValid = true;
+        break;
+      }
+    }
+    if (!selectedValid) {
+      this.selectedEngineKey = '';
+      for (let i: number = 0; i < this.engines.length; i++) {
+        if (this.engines[i].enabled) {
+          this.selectedEngineKey = this.engines[i].engineKey;
+          break;
+        }
+      }
+    }
+    await this.persist();
   }
 
   /** 整表覆盖（导入/恢复用） */
@@ -1137,6 +1209,9 @@ export class TtsEngineStore {
     out += ',"provider":' + TtsTemplate.jsonString(config.provider);
     out += ',"baseUrl":' + TtsTemplate.jsonString(config.baseUrl);
     out += ',"apiKey":' + TtsTemplate.jsonString(config.apiKey);
+    out += ',"secretKey":' + TtsTemplate.jsonString(config.secretKey);
+    out += ',"region":' + TtsTemplate.jsonString(config.region);
+    out += ',"appId":' + TtsTemplate.jsonString(config.appId);
     out += ',"model":' + TtsTemplate.jsonString(config.model);
     out += ',"audioFormat":' + TtsTemplate.jsonString(config.audioFormat);
     out += ',"language":' + TtsTemplate.jsonString(config.language);
@@ -1175,6 +1250,9 @@ export class TtsEngineStore {
       JsonUtils.getString(record, 'provider', CloudTtsProvider.OPENAI_SPEECH));
     config.baseUrl = JsonUtils.getString(record, 'baseUrl', '');
     config.apiKey = JsonUtils.getString(record, 'apiKey', '');
+    config.secretKey = JsonUtils.getString(record, 'secretKey', '');
+    config.region = JsonUtils.getString(record, 'region', '');
+    config.appId = JsonUtils.getString(record, 'appId', '');
     config.model = JsonUtils.getString(record, 'model', '');
     config.audioFormat = JsonUtils.getString(record, 'audioFormat', 'mp3');
     config.language = JsonUtils.getString(record, 'language', 'zh-CN');

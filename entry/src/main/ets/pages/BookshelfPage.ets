@@ -211,6 +211,9 @@ export struct BookshelfPage {
    */
   @StorageLink('pendingImportUri') @Watch('onPendingImportUriChanged')
   private pendingImportUri: string = '';
+  /** 标签管理页点标签后带回来的筛选词（BookshelfPage 是嵌入组件，只能走 AppStorage） */
+  @StorageLink('pendingShelfFilterTag') @Watch('onPendingFilterTagChanged')
+  private pendingShelfFilterTag: string = '';
   /** 页面可用宽度（用于响应式列数；由主体 onAreaChange 更新） */
   @State private viewWidth: number = 360;
   /** 排序浮层是否展开 */
@@ -307,6 +310,7 @@ export struct BookshelfPage {
     // 所以这里显式消费一次。
     this.consumePendingBookUrl();
     this.consumePendingImportUri();
+    this.consumePendingFilterTag();
     // 标签管理页点标签带过来的筛选：sets keyword = 标签名（matchesKeyword 已含标签匹配）
     const tagParams: Record<string, Object> = router.getParams() as Record<string, Object>;
     if (tagParams !== undefined && tagParams !== null && typeof tagParams['filterTag'] === 'string') {
@@ -336,6 +340,20 @@ export struct BookshelfPage {
   /** pendingOpenBookUrl 变化（应用前台收到新 want）时消费 */
   onPendingBookUrlChanged(): void {
     this.consumePendingBookUrl();
+  }
+
+  /** 标签管理页点标签后返回：把标签词设为书架搜索词 */
+  onPendingFilterTagChanged(): void {
+    this.consumePendingFilterTag();
+  }
+
+  private consumePendingFilterTag(): void {
+    const tag: string = this.pendingShelfFilterTag;
+    if (tag.length === 0) {
+      return;
+    }
+    this.pendingShelfFilterTag = '';
+    this.vm.setKeyword(tag);
   }
 
   /** 卡片点击令牌变化（即使点的是同一本书也必触发） */
@@ -1078,14 +1096,15 @@ export struct BookshelfPage {
             { id: 'update_toc', title: '更新目录', action: () => { this.refreshToc(); } },
             { id: 'layout', title: '布局设置', action: () => { this.showLayoutPanel = true; } },
             { id: 'sort', title: '排序与筛选', action: () => { this.showSortPanel = true; } },
-            { id: 'groups', title: '分组管理', action: () => { this.navTo('pages/GroupManagePage'); } },
+            { id: 'groups', title: '分组管理', action: () => { this.navTo('pages/BookGroupPage'); } },
             { id: 'add_url', title: '添加网址', action: () => { this.navTo('pages/AddBookUrlPage'); } },
             { id: 'select', title: '选择模式', action: () => { this.vm.enterEditMode(); } },
             { id: 'hidden', title: '显示隐藏的书', action: () => { this.openHiddenBooks(); } },
             { id: 'cache', title: '缓存管理', action: () => { this.navTo('pages/CacheManagePage'); } },
             { id: 'export', title: '导出书单', action: () => { this.exportBookshelf(); } },
             { id: 'import', title: '导入书单', action: () => { this.importBookshelf(); } },
-            { id: 'log', title: '日志', action: () => { this.navTo('pages/ReadRecordPage'); } }
+            { id: 'import_remote', title: '导入远程', action: () => { this.navTo('pages/ImportRemotePage'); } },
+            { id: 'log', title: '日志', action: () => { this.navTo('pages/AppLogPage'); } }
           ] as DropDownAction[],
           expanded: $moreMenuExpanded,
           colors: this.colors,
@@ -1107,10 +1126,28 @@ export struct BookshelfPage {
     .padding({ right: HMOS_MARGIN_SIDE })
   }
 
+  private currentGroupAllowsRefresh(): boolean {
+    const gid: number = this.vm.groupId;
+    if (gid <= 0) {
+      return true;
+    }
+    for (let i = 0; i < this.vm.groups.length; i++) {
+      if (this.vm.groups[i].groupId === gid) {
+        return this.vm.groups[i].enableRefresh;
+      }
+    }
+    return true;
+  }
+
   /** 下拉刷新：对齐上游 AppPullToRefresh —— 更新当前组目录（限量），失败不阻断 */
   private pullRefresh(): void {
     if (this.vm.isEditMode) {
       this.isRefreshing = false;
+      return;
+    }
+    if (!this.currentGroupAllowsRefresh()) {
+      this.isRefreshing = false;
+      ToastHelper.short('当前分组已关闭下拉刷新');
       return;
     }
     const targets = this.vm.allVisibleBooks();
@@ -1562,7 +1599,7 @@ export struct BookshelfPage {
           this.showMorePanel = false; this.showSortPanel = true;
         } })
         MdListItem({ title: '分组管理', colors: this.colors, onItemClick: (): void => {
-          this.showMorePanel = false; this.navTo('pages/GroupManagePage');
+          this.showMorePanel = false; this.navTo('pages/BookGroupPage');
         } })
         MdListItem({ title: '添加网址', colors: this.colors, onItemClick: (): void => {
           this.showMorePanel = false; this.navTo('pages/AddBookUrlPage');
@@ -1582,8 +1619,11 @@ export struct BookshelfPage {
         MdListItem({ title: '导入书单', colors: this.colors, onItemClick: (): void => {
           this.showMorePanel = false; this.importBookshelf();
         } })
+        MdListItem({ title: '导入远程', colors: this.colors, onItemClick: (): void => {
+          this.showMorePanel = false; this.navTo('pages/ImportRemotePage');
+        } })
         MdListItem({ title: '日志', colors: this.colors, showDivider: false, onItemClick: (): void => {
-          this.showMorePanel = false; this.navTo('pages/ReadRecordPage');
+          this.showMorePanel = false; this.navTo('pages/AppLogPage');
         } })
       }
       .width('100%')

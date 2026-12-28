@@ -752,6 +752,12 @@ export class CloudTtsProfile {
   baseUrl: string = '';
   /** API Key（OpenAI 类放 Authorization，Azure 放 Ocp-Apim-Subscription-Key） */
   apiKey: string = '';
+  /** Secret Key（火山/阿里云等双密钥厂商） */
+  secretKey: string = '';
+  /** 区域（Azure/AWS 等） */
+  region: string = '';
+  /** App ID（火山/阿里云等） */
+  appId: string = '';
   /** 模型名 */
   model: string = '';
   /** 音频格式（mp3 / wav / pcm），决定请求里的 response_format */
@@ -778,8 +784,12 @@ export class CloudTtsEngine implements TtsEngine {
   }
 
   async synthesize(text: string, voice: string, speed: number): Promise<ArrayBuffer> {
-    if (this.profile.apiKey.trim().length === 0) {
-      throw new TtsEngineError(this.profile.name, '未配置 API Key', 0, this.profile.baseUrl);
+    const hasApiKey: boolean = this.profile.apiKey.trim().length > 0;
+    const hasSecretPair: boolean = this.profile.secretKey.trim().length > 0
+      && this.profile.appId.trim().length > 0;
+    if (!hasApiKey && !hasSecretPair) {
+      throw new TtsEngineError(this.profile.name, '未配置 API Key 或 Secret Key + App ID', 0,
+        this.profile.baseUrl);
     }
     if (text.trim().length === 0) {
       throw new TtsEngineError(this.profile.name, '待合成文本为空', 0, this.profile.baseUrl);
@@ -809,6 +819,11 @@ export class CloudTtsEngine implements TtsEngine {
     return base;
   }
 
+  /** 首选鉴权 key：apiKey 为空时用 secretKey 兜底 */
+  static authKeyOf(profile: CloudTtsProfile): string {
+    return profile.apiKey.trim().length > 0 ? profile.apiKey.trim() : profile.secretKey.trim();
+  }
+
   /** 拼请求（纯函数，供断言） */
   static prepareRequest(profile: CloudTtsProfile, text: string, voice: string,
     speed: number): TtsHttpRequest {
@@ -819,12 +834,13 @@ export class CloudTtsEngine implements TtsEngine {
     }
     const request: TtsHttpRequest = new TtsHttpRequest();
     request.method = 'POST';
+    const authKey: string = CloudTtsEngine.authKeyOf(profile);
     const format: string = profile.audioFormat.length > 0 ? profile.audioFormat : 'mp3';
 
     if (style === CloudTtsRequestStyle.OPENAI_JSON) {
       request.url = base + '/audio/speech';
       request.headers.set('Content-Type', 'application/json');
-      request.headers.set('Authorization', 'Bearer ' + profile.apiKey);
+      request.headers.set('Authorization', 'Bearer ' + authKey);
       // OpenAI 的 speed 合法区间是 0.25..4.0
       const clampedSpeed: number = TtsTemplate.clamp(speed > 0 ? speed : 1, 0.25, 4);
       request.body = '{'
@@ -840,7 +856,10 @@ export class CloudTtsEngine implements TtsEngine {
     if (style === CloudTtsRequestStyle.AZURE_SSML) {
       request.url = base + '/cognitiveservices/v1';
       request.headers.set('Content-Type', 'application/ssml+xml');
-      request.headers.set('Ocp-Apim-Subscription-Key', profile.apiKey);
+      request.headers.set('Ocp-Apim-Subscription-Key', authKey);
+      if (profile.region.trim().length > 0) {
+        request.headers.set('Ocp-Apim-Subscription-Region', profile.region.trim());
+      }
       request.headers.set('X-Microsoft-OutputFormat', 'audio-24khz-48kbitrate-mono-mp3');
       // prosody rate 用百分比：1.5 倍 → +50%，0.8 倍 → -20%
       const percent: number = Math.round(((speed > 0 ? speed : 1) - 1) * 100);
@@ -856,14 +875,33 @@ export class CloudTtsEngine implements TtsEngine {
     // 通用 JSON：字段名按厂商约定（text/voice/speed/format/model），响应里是 base64 音频
     request.url = base + '/tts';
     request.headers.set('Content-Type', 'application/json');
-    request.headers.set('Authorization', 'Bearer ' + profile.apiKey);
-    request.body = '{'
+    request.headers.set('Authorization', 'Bearer ' + authKey);
+    if (profile.appId.trim().length > 0) {
+      request.headers.set('X-App-Id', profile.appId.trim());
+    }
+    if (profile.secretKey.trim().length > 0) {
+      request.headers.set('X-Secret-Key', profile.secretKey.trim());
+    }
+    if (profile.region.trim().length > 0) {
+      request.headers.set('X-Region', profile.region.trim());
+    }
+    let body: string = '{'
       + '"model":' + TtsTemplate.jsonString(profile.model)
       + ',"text":' + TtsTemplate.jsonString(text)
       + ',"voice":' + TtsTemplate.jsonString(voice)
       + ',"speed":' + TtsTemplate.formatMultiplier(speed > 0 ? speed : 1)
-      + ',"format":' + TtsTemplate.jsonString(format)
-      + '}';
+      + ',"format":' + TtsTemplate.jsonString(format);
+    // 双密钥/区域/应用 id 透传给需要它们的厂商（云端引擎字段不能只存不发）
+    if (profile.appId.trim().length > 0) {
+      body += ',"appId":' + TtsTemplate.jsonString(profile.appId.trim());
+    }
+    if (profile.secretKey.trim().length > 0) {
+      body += ',"secretKey":' + TtsTemplate.jsonString(profile.secretKey.trim());
+    }
+    if (profile.region.trim().length > 0) {
+      body += ',"region":' + TtsTemplate.jsonString(profile.region.trim());
+    }
+    request.body = body + '}';
     return request;
   }
 

@@ -1017,7 +1017,7 @@ export class BackupManager {
     return fresh.length;
   }
 
-  /** 分组恢复：本层只给出数据，落库由调用方（暂无 BookGroupDao） */
+  /** 分组恢复：本层只给出数据，落库由调用方（BookGroupDao）完成 */
   static groupsToRestore(snap: BackupSnapshot): BookGroup[] {
     return snap.bookGroups;
   }

@@ -188,6 +188,9 @@ struct TocPage {
           if (this.bookName.length === 0) {
             this.bookName = b.name;
           }
+          // 单本书 ReadConfig.reverseToc：打开目录即按倒序展示
+          this.reversed = b.readConfigObj().reverseToc;
+          this.syncVisible();
         }
         return Promise.resolve();
       }).then((): Promise<void> => {

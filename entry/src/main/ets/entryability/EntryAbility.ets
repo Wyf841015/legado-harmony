@@ -56,6 +56,7 @@ import { DefaultShelfTocPrefetcher } from '../service/ShelfTocPrefetcher';
 import { showLaunchNotices } from '../utils/LaunchNotice';
 import { initAppIcon } from '../utils/AppIconManager';
 import { WindowImmersive } from '../theme/WindowImmersive';
+import { RuleSubPuller } from '../service/RuleSubPuller';
 
 const DOMAIN: number = 0x0e01;
 const TAG: string = 'Legado';
@@ -252,6 +253,7 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<boolean>('dbReady', true);
       AppStorage.setOrCreate<string>('dbError', '');
       hilog.info(DOMAIN, TAG, 'database ready');
+      this.runRuleSubAutoUpdate();
     } catch (e) {
       const err = e as BusinessError;
       this.dbReady = false;
@@ -437,6 +439,27 @@ export default class EntryAbility extends UIAbility {
     // 数据库若首次初始化失败过，回到前台再试一次（用户可能刚清了空间）
     if (!this.dbReady) {
       this.initDatabase(this.context);
+    } else {
+      this.runRuleSubAutoUpdate();
+    }
+  }
+
+  /** 规则订阅自动更新：距上次更新 >= 24h 且开启 autoUpdate 的订阅在启动/回前台时拉一次 */
+  private runRuleSubAutoUpdate(): void {
+    if (!this.dbReady) {
+      return;
+    }
+    try {
+      const store = DbProvider.getStore();
+      RuleSubPuller.runAutoUpdateIfDue(store).then((count: number) => {
+        if (count > 0) {
+          hilog.info(DOMAIN, TAG, 'ruleSub autoUpdate: %{public}d 个订阅已更新', count);
+        }
+      }).catch((raw: ESObject): void => {
+        hilog.warn(DOMAIN, TAG, 'ruleSub autoUpdate err: %{public}s', `${raw}`);
+      });
+    } catch (raw) {
+      hilog.warn(DOMAIN, TAG, 'ruleSub autoUpdate err: %{public}s', `${raw}`);
     }
   }
 

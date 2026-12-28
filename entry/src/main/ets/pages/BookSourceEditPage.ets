@@ -26,6 +26,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION
 import { relationalStore } from '@kit.ArkData';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
   BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO, createBookSource } from '../core/BookSource';
+import { parseStringMap, loginInfoMapToJson } from '../core/BaseSource';
 import {
   SEARCH_RULE_FIELDS, BOOK_INFO_RULE_FIELDS, TOC_RULE_FIELDS, CONTENT_RULE_FIELDS,
   RuleField, searchRuleToMap, bookInfoRuleToMap, tocRuleToMap, contentRuleToMap,
@@ -42,7 +43,6 @@ import { Md3ColorScheme,
   switchStyleFor,
 } from '../theme/ThemeTokens';
 import { ThemeTokens } from '../theme/ThemeTokens';
-import { SourceVariableStore } from '../rule/engine/SourceVariableStore';
 
 const PAGE_PADDING: number = 16;
 const SECTION_GAP: number = 14;
@@ -102,6 +102,8 @@ struct BookSourceEditPage {
   @State private varKey: string = '';
   @State private varValue: string = '';
   @State private varComment: string = '';
+  /** 书源变量（持久化到 BaseSource 的 sourceVariable_<key> 缓存，与运行时读取同一份） */
+  @State private sourceVars: Map<string, string> = new Map<string, string>();
   @State private saving: boolean = false;
   @State private loadError: string = '';
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
@@ -109,6 +111,7 @@ struct BookSourceEditPage {
   /** 编辑现有书源时为原 url；新建时为空 */
   private originalUrl: string = '';
   private isNew: boolean = true;
+  private sourceEntity: BookSource | null = null;
 
   aboutToAppear(): void {
     this.applyParams();
@@ -137,6 +140,8 @@ struct BookSourceEditPage {
       this.bookInfoMap = bookInfoRuleToMap(empty);
       this.tocMap = tocRuleToMap(empty);
       this.contentMap = contentRuleToMap(empty);
+      this.sourceEntity = null;
+      this.sourceVars = new Map<string, string>();
       return;
     }
     try {
@@ -164,6 +169,8 @@ struct BookSourceEditPage {
       this.loginCheckJs = source.loginCheckJs;
       this.coverDecodeJs = source.coverDecodeJs;
       this.variableComment = source.variableComment;
+      this.sourceEntity = source;
+      this.sourceVars = parseStringMap(source.getVariable());
       this.searchMap = searchRuleToMap(source);
       this.bookInfoMap = bookInfoRuleToMap(source);
       this.tocMap = tocRuleToMap(source);
@@ -248,12 +255,14 @@ struct BookSourceEditPage {
       target.loginCheckJs = this.loginCheckJs.trim();
       target.coverDecodeJs = this.coverDecodeJs.trim();
       target.variableComment = this.variableComment.trim();
+      target.setVariable(loginInfoMapToJson(this.sourceVars));
       target.lastUpdateTime = Date.now();
       if (this.isNew) {
         await dao.insert(target);
       } else {
         await dao.update(target);
       }
+      this.sourceEntity = target;
       ToastHelper.short(this.isNew ? '已新建书源' : '已保存');
       router.back();
     } catch (raw) {
@@ -364,14 +373,29 @@ struct BookSourceEditPage {
       ToastHelper.short('请填写变量名');
       return;
     }
-    const vars: Map<string, string> = SourceVariableStore.of(this.sourceUrl);
-    vars.set(key, this.varValue);
+    const next: Map<string, string> = new Map<string, string>(this.sourceVars);
+    next.set(key, this.varValue);
+    this.sourceVars = next;
+    // 运行时读取的是 BaseSource.getVariable()（gCache → PersistentSourceCache）；
+    // 老实现只写 SourceVariableStore 内存 Map，重启/离开页面就丢。
+    if (this.sourceEntity !== null) {
+      this.sourceEntity.setVariable(loginInfoMapToJson(next));
+      ToastHelper.short(`变量 ${key} 已保存`);
+    } else {
+      ToastHelper.short(`变量 ${key} 已记录，保存书源后生效`);
+    }
     this.showVarEditor = false;
-    ToastHelper.short(`变量 ${key} 已保存（本次会话有效）`);
   }
   /* ── varEditorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
   @Builder
   varEditorSheetContent() {
+    if (this.sourceVars.size > 0) {
+      Text(`已有变量：${this.sourceVars.size} 个`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 8 })
+    }
     TextInput({ placeholder: '变量名', text: this.varKey })
       .fontColor(this.colors.onSurface)
       .placeholderColor(this.colors.onSurfaceVariant)

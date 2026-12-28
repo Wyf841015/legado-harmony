@@ -13,6 +13,8 @@
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
+import { RssStarDao } from '../data/dao/RssExtraDaos';
+import { RssReadRecordDao } from '../data/dao/RssReadRecordDao';
 import { RssSource } from '../core/RssSource';
 import { parseRssSources, exportRssSources, RssSourceParseResult, RssSourceParseIssue } from '../backup/RssSourceIO';
 import { HttpClient } from '../net/HttpClient';
@@ -376,6 +378,10 @@ export class RssViewModel {
     try {
       const dao: RssSourceDao = this.requireDao();
       await dao.deleteByUrl(url);
+      // 与确认弹窗的文案一致：源的收藏与已读记录一并移除
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      await new RssStarDao(store).deleteByOrigin(url);
+      await new RssReadRecordDao(store).deleteByOrigin(url);
       await this.loadSources();
       this.lastMessage = '已删除';
       return true;
@@ -409,9 +415,14 @@ export class RssViewModel {
   async deleteBatch(urls: string[]): Promise<number> {
     try {
       const dao: RssSourceDao = this.requireDao();
+      const store: relationalStore.RdbStore = await DbProvider.awaitStore();
+      const starDao: RssStarDao = new RssStarDao(store);
+      const recordDao: RssReadRecordDao = new RssReadRecordDao(store);
       let n: number = 0;
       for (let i = 0; i < urls.length; i++) {
         await dao.deleteByUrl(urls[i]);
+        await starDao.deleteByOrigin(urls[i]);
+        await recordDao.deleteByOrigin(urls[i]);
         n += 1;
       }
       await this.loadSources();

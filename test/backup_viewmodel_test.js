@@ -354,7 +354,7 @@ check('formatBackupTime', '0 → 未知时间', BVM.formatBackupTime(0), '未知
   check('summaryFromMerge', 'updated 映射', s.sourcesUpdated, 2);
   check('summaryFromMerge', 'skipped 映射', s.sourcesSkipped, 1);
   check('summaryFromMerge', '汇总文本', s.text(),
-    '书源 新增3/更新2/跳过1 · 书籍 0 · 规则 0 · 书签 0 · 阅读记录 0 · RSS 0 · 设置 0');
+    '书源 新增3/更新2/跳过1 · 书籍 0 · 规则 0 · 分组 0 · 书签 0 · 阅读记录 0 · RSS 0 · 设置 0');
 }
 
 /* ═══ Fake 端口 ═══ */
@@ -387,6 +387,10 @@ class FakeDataPort {
   async restoreRules(snap) {
     this.calls.push('restoreRules');
     return this.rulesRestored;
+  }
+  async restoreGroups(snap) {
+    this.calls.push('restoreGroups');
+    return snap.bookGroups.length;
   }
   /* v2 四类（接口扩了，假端口必须跟上，否则 restore() 会走进 catch 分支） */
   async restoreBookmarks(snap) {
@@ -486,6 +490,7 @@ function makeSnapshot(nSources, nBooks, nGroups, nRules, createdAt) {
     checkTrue('restore', '发起 restoreSources', port.calls.some((c) => c[0] === 'restoreSources'));
     checkTrue('restore', '发起 restoreBooks', port.calls.some((c) => c === 'restoreBooks'));
     checkTrue('restore', '发起 restoreRules', port.calls.some((c) => c === 'restoreRules'));
+    checkTrue('restore', '发起 restoreGroups', port.calls.some((c) => c === 'restoreGroups'));
     checkTrue('restore', '发起 restoreBookmarks', port.calls.some((c) => c === 'restoreBookmarks'));
     checkTrue('restore', '发起 restoreReadRecords', port.calls.some((c) => c === 'restoreReadRecords'));
     checkTrue('restore', '发起 restoreRssSources', port.calls.some((c) => c === 'restoreRssSources'));
@@ -493,6 +498,7 @@ function makeSnapshot(nSources, nBooks, nGroups, nRules, createdAt) {
     checkTrue('restore', '合并模式透传', port.calls.some((c) => c[0] === 'restoreSources' && c[1] === 0));
     check('restore', '汇总书源', vm.summary.sourcesAdded, 2);
     check('restore', '汇总书籍', vm.summary.booksRestored, 4);
+    check('restore', '汇总分组', vm.summary.bookGroupsRestored, 2);
     check('restore', '汇总规则', vm.summary.rulesRestored, 5);
     check('restore', '汇总书签', vm.summary.bookmarksRestored, 7);
     check('restore', '汇总阅读记录', vm.summary.readRecordsRestored, 8);
@@ -500,7 +506,7 @@ function makeSnapshot(nSources, nBooks, nGroups, nRules, createdAt) {
     check('restore', '汇总设置', vm.summary.settingsRestored, 10);
     checkContains('restore', '汇总文本含书签', vm.summary.text(), '书签 7');
     checkContains('restore', '汇总文本含设置', vm.summary.text(), '设置 10');
-    checkContains('restore', '分组未落库标注', vm.summary.groupsNote, '分组 2 个未落库');
+    checkContains('restore', '汇总文本含分组', vm.summary.text(), '分组 2');
     checkContains('restore', '汇总文本', vm.summary.text(), '书源 新增2/更新1/跳过1 · 书籍 4 · 规则 5');
     check('restore', 'toast 完成', vm.toastText, '恢复完成');
   }

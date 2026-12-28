@@ -500,6 +500,19 @@ struct AiChatPage {
           this.renameTitle = this.vm.activeTitle;
         })
         .hoverEffect(HoverEffect.Highlight)
+      Text('摘要')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .padding({ left: 6, right: 6 })
+        .onClick((): void => {
+          this.vm.summarizeActive().then((): void => {
+            this.afterVm();
+          }).catch((e: Error) => {
+            ToastHelper.short(`摘要失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
       if (this.vm.isSending) {
         Text(this.vm.isStreaming ? '流式生成中…' : '生成中…（非流式）')
           .fontSize(HMOS_FONT_CAPTION_M)
