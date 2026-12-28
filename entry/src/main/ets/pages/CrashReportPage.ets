@@ -163,14 +163,14 @@ struct CrashReportPage {
     Column() {
       // 标题栏
       Row() {
-        Row() {
-          HIcon({ name: 'back', iconSize: 20, color: ResourceColorTokens.font_primary(this.colors) })
+        Button({ type: ButtonType.Circle }) {
+          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
         }
-        .width(40).height(40)
-        .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .justifyContent(FlexAlign.Center)
+        .width(HMOS_TOUCH_TARGET_MIN).height(HMOS_TOUCH_TARGET_MIN)
+        .backgroundColor(Color.Transparent)
         .accessibilityDescription('返回上一页')
-        .onClick((): void => { router.back(); }).hoverEffect(HoverEffect.Highlight)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .onClick((): void => { router.back(); })
 
         Text('崩溃报告').fontSize(20).fontWeight(FontWeight.Bold)
           .fontColor(ResourceColorTokens.font_primary(this.colors))

@@ -37,7 +37,7 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
@@ -46,7 +46,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 const PICKER_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 原始 HTML 展示上限（超长截断，避免一屏卡死） */
 const RAW_PREVIEW_LIMIT: number = 4000;
 
@@ -351,12 +351,11 @@ struct SourceDebugPage {
   navMenus() {
     Row({ space: 8 }) {
       Text('开始')
-        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.running ? this.colors.onSurfaceVariant : this.colors.onPrimary)
-        .height(30)
-        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 16, right: 16 })
-        .borderRadius(HMOS_RADIUS_CARD)
+        .borderRadius(HMOS_RADIUS_FULL)
         .backgroundColor(this.running ? this.colors.surfaceContainerHigh : this.colors.primary)
         .onClick((): void => {
           this.runDebug().catch((e: Error) => {

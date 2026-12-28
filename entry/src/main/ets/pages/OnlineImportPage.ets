@@ -63,7 +63,7 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 与上游 OnLineImportViewModel 一致：去掉这个尾部标记后再发请求 */
 const NO_UA_SUFFIX: string = '#requestWithoutUA';
 /** 上游 ReadBookConfig.configFileName（注意不是 config.json） */

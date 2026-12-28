@@ -223,7 +223,7 @@ struct OpdsPage {
       // 顶栏（对齐发现页 headerBar：圆形图标按钮 + 双行标题 + 玻璃态）
       Row() {
         Stack() {
-          HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
         }
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
@@ -258,7 +258,7 @@ struct OpdsPage {
         .margin({ left: 8 })
 
         Stack() {
-          HIcon({ name: 'download', iconSize: 20, color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'download', iconSize: 22, color: this.colors.onSurface })
         }
         .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
@@ -268,7 +268,7 @@ struct OpdsPage {
         .hoverEffect(HoverEffect.Highlight)
         if (this.currentUrl.length === 0) {
           Stack() {
-            HIcon({ name: 'add', iconSize: 20, color: this.colors.onSurfaceVariant })
+            HIcon({ name: 'add', iconSize: 22, color: this.colors.onSurface })
           }
           .width(HMOS_TOUCH_TARGET_MIN)
           .height(HMOS_TOUCH_TARGET_MIN)

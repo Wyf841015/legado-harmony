@@ -45,7 +45,7 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 沙箱内存书的子目录 */
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 

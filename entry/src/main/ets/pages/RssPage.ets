@@ -419,16 +419,14 @@ export struct RssPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      // 搜索（统一 36vp 圆形实心按钮，与首页/推荐/发现一致）
+      // 搜索（统一 44vp 透明圆钮，与全应用顶栏一致）
       Stack() {
-        HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
       }
-      .width(36)
-      .height(36)
+      .width(44)
+      .height(44)
       .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.colors.surfaceContainerHigh)
       .alignContent(Alignment.Center)
-      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .accessibilityDescription('搜索')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
@@ -448,14 +446,12 @@ export struct RssPage {
         },
       }) {
         Stack() {
-          HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
         }
-        .width(36)
-        .height(36)
+        .width(44)
+        .height(44)
         .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .alignContent(Alignment.Center)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('更多菜单')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       }

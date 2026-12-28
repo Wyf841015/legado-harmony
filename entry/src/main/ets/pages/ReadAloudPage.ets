@@ -1852,7 +1852,7 @@ export struct ReadAloudPage {
       // 右上角：语音引擎入口，一个图标（和左侧返回书籍对称）。
       // 用 audio 图标而不是齿轮：这里代表「声音/朗读引擎」，不是「设置」。
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'audio', iconSize: 22, color: this.colors.primary })
+        HIcon({ name: 'audio', iconSize: 22, color: this.colors.onSurface })
       }
       .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)

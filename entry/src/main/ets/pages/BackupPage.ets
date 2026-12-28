@@ -581,12 +581,13 @@ struct BackupPage {
         // ── 标题栏 ──
         Row() {
           // 返回：规范「非一级页面必须有明确返回」；热区 44vp
-          Row() {
-            HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
+          Button({ type: ButtonType.Circle }) {
+            HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
           }
           .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
-          .justifyContent(FlexAlign.Center)
+          .backgroundColor(Color.Transparent)
           .accessibilityDescription('返回上一页')
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => { router.back(); })
 
           Text('备份与恢复').fontSize(20).fontWeight(FontWeight.Bold)

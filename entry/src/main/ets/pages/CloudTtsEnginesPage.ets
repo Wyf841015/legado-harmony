@@ -49,7 +49,7 @@ const DELETE_SHEET_HEIGHT: number = 420;
 const VOICE_EDITOR_SHEET_HEIGHT: number = 420;
 const EDITOR_SHEET_HEIGHT: number = 620;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -538,7 +538,7 @@ struct CloudTtsEnginesPage {
   navMenus() {
     Row({ space: 8 }) {
       Text('导入')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .padding({ left: 6, right: 6 })
         .height(CIRCLE_BTN_SIZE)
@@ -547,7 +547,7 @@ struct CloudTtsEnginesPage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Text('导出')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .padding({ left: 6, right: 6 })
         .height(CIRCLE_BTN_SIZE)
@@ -556,7 +556,7 @@ struct CloudTtsEnginesPage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Stack() {
-          HIcon({ name: 'add', iconSize: 20,
+          HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })

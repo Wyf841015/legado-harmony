@@ -48,7 +48,7 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 /** 备份页保存的连接信息（仅用于「带入备份账号」） */
 const PREF_WD_BASE_URL: string = 'webdavBaseUrl';
@@ -437,27 +437,30 @@ struct RemoteBookPage {
   navMenus() {
     Row({ space: 8 }) {
       if (this.activeSource === null) {
-        Text('+')
-          .fontSize(HMOS_FONT_TITLE_S)
-          .fontColor(this.colors.primary)
-          .width(CIRCLE_BTN_SIZE)
-          .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
-          .borderRadius(CIRCLE_BTN_SIZE / 2)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .accessibilityDescription('添加 WebDAV 源')
+        Stack() {
+          HIcon({ name: 'add', iconSize: 22, color: this.colors.onSurface })
+        }
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .accessibilityDescription('添加 WebDAV 源')
           .onClick((): void => { this.openAddForm(); })
           .hoverEffect(HoverEffect.Highlight)
       } else if (this.connected) {
-        Text(this.loading ? '…' : '\u21BB')
-          .fontSize(HMOS_FONT_SUBTITLE_L)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width(CIRCLE_BTN_SIZE)
-          .height(CIRCLE_BTN_SIZE)
-          .textAlign(TextAlign.Center)
-          .borderRadius(CIRCLE_BTN_SIZE / 2)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .accessibilityDescription('刷新')
+        Stack() {
+          if (this.loading) {
+            LoadingProgress()
+              .width(20)
+              .height(20)
+              .color(this.colors.primary)
+          } else {
+            HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
+          }
+        }
+        .width(CIRCLE_BTN_SIZE)
+        .height(CIRCLE_BTN_SIZE)
+        .borderRadius(CIRCLE_BTN_SIZE / 2)
+        .accessibilityDescription('刷新')
           .onClick((): void => { this.loadDir(); })
           .hoverEffect(HoverEffect.Highlight)
       }

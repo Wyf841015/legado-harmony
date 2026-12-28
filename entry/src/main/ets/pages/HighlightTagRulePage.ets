@@ -40,7 +40,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -361,8 +361,7 @@ struct HighlightTagRulePage {
       Text('导入')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(32)
-        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
         .margin({ right: 8 })
         .onClick((): void => {
@@ -372,8 +371,7 @@ struct HighlightTagRulePage {
       Text('导出')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(32)
-        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
         .margin({ right: 8 })
         .onClick((): void => {
@@ -383,8 +381,7 @@ struct HighlightTagRulePage {
       Text(this.vm.isMultiSelect ? '完成' : '多选')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(32)
-        .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
         .margin({ right: 8 })
         .onClick((): void => {
@@ -392,7 +389,7 @@ struct HighlightTagRulePage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Stack() {
-          HIcon({ name: 'add', iconSize: 20,
+          HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })

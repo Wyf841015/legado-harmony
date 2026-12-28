@@ -32,7 +32,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 赞助二维码放大后的边长（vp）；720×1080 的原图按宽度铺满、高度自适应 */
 const SPONSOR_QR_WIDTH: number = 260;
 /** 赞助浮层遮罩不透明度 */

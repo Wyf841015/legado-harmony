@@ -543,7 +543,7 @@ struct SettingsPage {
   navTitle() {
     Row({ space: 4 }) {
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
       }
       .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)
@@ -573,11 +573,10 @@ struct SettingsPage {
   navMenus() {
     Row({ space: 8 }) {
       Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
       }
       .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)
-      .backgroundColor(this.colors.surfaceContainerHigh)
       .accessibilityDescription('搜索设置')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {

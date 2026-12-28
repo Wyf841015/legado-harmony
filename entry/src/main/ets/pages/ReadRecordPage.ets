@@ -35,7 +35,7 @@ import { readerRouteOf } from '../utils/ReaderRoute';
 const CLEAR_CONFIRM_SHEET_HEIGHT: number = 660;
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -281,12 +281,10 @@ struct ReadRecordPage {
       // 阅读概览（月报 / 年报 / 月历热力图 / 阅读习惯）之前只藏在 ⋮ 菜单里，
       // 曝光太低；这里给一个常驻可见入口，⋮ 菜单保留刷新与清空。
       Text('概览')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 10, right: 10 })
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('阅读概览：月报年报与阅读习惯')
         .onClick((): void => {
           router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
@@ -295,8 +293,9 @@ struct ReadRecordPage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Text(this.vm.isMultiSelect ? '完成' : '多选')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 8, right: 8 })
         .onClick((): void => {
           this.vm.toggleMultiSelect();
@@ -304,14 +303,13 @@ struct ReadRecordPage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Stack() {
-          HIcon({ name: 'search', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'search', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
         .accessibilityDescription('搜索')
         .onClick((): void => {
@@ -335,14 +333,13 @@ struct ReadRecordPage {
         colors: this.colors,
       }) {
         Stack() {
-          HIcon({ name: 'more', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'more', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
       }
     }

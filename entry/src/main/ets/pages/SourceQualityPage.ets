@@ -56,10 +56,9 @@ struct SourceQualityPage {
   navMenus() {
     Row() {
       Button(this.rows.length > 0 ? '重置统计' : '统计为空')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN - 8)
-        .backgroundColor(this.colors.surfaceContainerHigh)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .enabled(this.rows.length > 0)
         .onClick((): void => { this.confirmReset = true; })
     }

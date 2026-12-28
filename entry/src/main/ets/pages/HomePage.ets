@@ -18,7 +18,7 @@
  *   · 阅读目标与最近备份时间 → utils/AppPrefs.ets（preferences 落盘，重启不丢）
  *
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
- * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 36vp。
+ * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 44vp。
  */
 import { router, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
@@ -70,7 +70,7 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const USE_HDS_TOP_BAR: boolean = true;
 
 /** 顶部圆形按钮尺寸（对齐截图的圆形图标按钮） */
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 环形进度直径 */
 const RING_SIZE: number = 132;
 
@@ -737,14 +737,12 @@ export struct HomePage {
       // HIcon 渲染的是裸 SymbolGlyph，直接给它宽高只会撑开布局、字形不居中，
       // 圆形按钮场景必须 Stack 定框（与 DiscoveryPage.topBar 同款写法）。
       Stack() {
-        HIcon({ name: 'gearshape', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'gearshape', iconSize: 22, color: this.colors.onSurface })
       }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .alignContent(Alignment.Center)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('首页组件')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
@@ -767,15 +765,13 @@ export struct HomePage {
         colors: this.colors,
       }) {
         Stack() {
-          HIcon({ name: 'more', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'more', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .alignContent(Alignment.Center)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('更多菜单')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       }

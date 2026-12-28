@@ -21,7 +21,7 @@ import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { HMOS_TOUCH_TARGET_MIN,
+import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
@@ -1092,7 +1092,7 @@ struct BookSourcePage {
       if (this.vm.isEditMode) {
         Button() {
           Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.primary)
         }
         .height(MD3_TOUCH_TARGET_MIN)
@@ -1105,7 +1105,7 @@ struct BookSourcePage {
       } else {
         Button() {
           Text('调试')
-            .fontSize(SECTION_FONT_SIZE)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.primary)
         }
         .height(MD3_TOUCH_TARGET_MIN)
@@ -1154,7 +1154,7 @@ struct BookSourcePage {
           colors: this.colors,
         }) {
           Button({ type: ButtonType.Circle }) {
-            HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurfaceVariant })
+            HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
           }
           .width(MD3_TOUCH_TARGET_MIN)
           .height(MD3_TOUCH_TARGET_MIN)

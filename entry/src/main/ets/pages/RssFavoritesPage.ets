@@ -33,7 +33,7 @@ const DELETE_SHEET_HEIGHT: number = 420;
 const GROUP_INPUT_SHEET_HEIGHT: number = 520;
 const ITEM_MENU_SHEET_HEIGHT: number = 480;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -469,14 +469,13 @@ struct RssFavoritesPage {
         colors: this.colors,
       }) {
         Stack() {
-          HIcon({ name: 'more', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'more', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('更多菜单')
       }
     }

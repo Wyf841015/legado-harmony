@@ -395,11 +395,10 @@ struct HighlightGroupRulePage {
   navMenus() {
     Row({ space: 8 }) {
       Text('分组管理')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-        .borderRadius(HMOS_RADIUS_TAG)
-        .backgroundColor(this.colors.surfaceContainerHigh)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .padding({ left: 10, right: 10 })
         .onClick((): void => {
           router.pushUrl({ url: 'pages/BookGroupPage' });
         })

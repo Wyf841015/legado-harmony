@@ -39,7 +39,7 @@ import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 单章最多保留的命中片段数（防止某章刷屏） */
 const MAX_HITS_PER_CHAPTER: number = 3;
 /** 片段前后保留的上下文长度 */

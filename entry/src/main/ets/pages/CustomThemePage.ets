@@ -56,7 +56,7 @@ const MATERIAL_PREVIEW_BAND_H: number = 76;
 const MATERIAL_PREVIEW_GLASS_H: number = 44;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 /** 几个好看的起手种子色：色板定义在 theme/PresetPalettes，页面不再写死颜色字面量 */
 const SEED_PRESETS: number[] = PresetPalettes.themeSeedPresets();
@@ -343,11 +343,10 @@ struct CustomThemePage {
   navMenus() {
     Row({ space: 8 }) {
       Text(this.dark ? '暗色预览' : '亮色预览')
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-        .borderRadius(HMOS_RADIUS_TAG)
-        .backgroundColor(this.colors.surfaceContainerHigh)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.primary)
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .padding({ left: 10, right: 10 })
         .onClick((): void => {
           this.dark = !this.dark;
           // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）

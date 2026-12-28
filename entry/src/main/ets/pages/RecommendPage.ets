@@ -227,15 +227,13 @@ export struct RecommendPage {
   navMenus() {
     Row({ space: 8 }) {
       Stack() {
-        HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
       }
-      .width(36)
-      .height(36)
+      .width(44)
+      .height(44)
       .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.colors.surfaceContainerHigh)
       .alignContent(Alignment.Center)
       .accessibilityDescription('刷新推荐')
-      .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => { this.loadData(true); })
     }

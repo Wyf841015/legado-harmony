@@ -73,7 +73,7 @@ struct OpdsDownloadPage {
       // 顶栏（发现页同款）
       Row() {
         Stack() {
-          HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
         }
         .width(HMOS_TOUCH_TARGET_MIN).height(HMOS_TOUCH_TARGET_MIN)
         .borderRadius(HMOS_RADIUS_FULL)
@@ -86,9 +86,10 @@ struct OpdsDownloadPage {
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 8 })
         Text('清空已完成')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 8, right: 8 })
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.primary)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .padding({ left: 10, right: 10 })
           .onClick((): void => {
             this.manager.clearFinished();
             ToastHelper.short('已清空结束的任务');

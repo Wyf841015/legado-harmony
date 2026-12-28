@@ -39,7 +39,7 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 /** 自动播放模式（顺序/随机/单章） */
 const PLAY_MODES: number[] = [PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE];
@@ -199,15 +199,14 @@ struct BookReadConfigPage {
   navMenus() {
     Row({ space: 8 }) {
       Button('体检')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .onClick((): void => {
           router.pushUrl({ url: 'pages/ReadingCheckupPage' }).catch((): void => {});
         })
       Button(this.saving ? '保存中' : '保存')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onPrimary)
         .height(CIRCLE_BTN_SIZE)
         .backgroundColor(this.colors.primary)

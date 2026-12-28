@@ -31,7 +31,7 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 排行最多显示多少本 */
 const RANKING_LIMIT: number = 10;
 /** 热力图每周列数（30 天约 5 列） */
@@ -181,10 +181,9 @@ struct ReadRecordOverviewPage {
   navMenus() {
     Row({ space: 8 }) {
       Button('记录')
-        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           router.back();

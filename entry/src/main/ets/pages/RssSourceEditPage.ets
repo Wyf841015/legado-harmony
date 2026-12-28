@@ -29,7 +29,7 @@ import { RssViewModel } from '../viewmodel/RssViewModel';
 import { RssSource } from '../core/RssSource';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -267,7 +267,7 @@ struct RssSourceEditPage {
       }) {
         Text('更多')
           .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
+          .fontColor(this.colors.primary)
           .height(CIRCLE_BTN_SIZE)
           .padding({ left: 8, right: 8 })
       }

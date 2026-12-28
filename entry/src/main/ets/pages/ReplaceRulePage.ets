@@ -9,7 +9,7 @@
  * 数据：viewmodel/ReplaceRuleViewModel.ets → data/dao/ReplaceRuleDao.ets（完整 CRUD，此前零 UI 引用）
  *
  * HarmonyOS 7 规范：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
- * 顶部标题栏沉浸光感 ULTRA_THIN、圆形按钮 36vp。
+ * 顶部标题栏沉浸光感 ULTRA_THIN、圆形按钮 44vp。
  */
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -43,7 +43,7 @@ const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 分组管理弹层高度：够放 6-7 个分组 */
 const GROUP_SHEET_HEIGHT: number = 420;
 /** 导入预览弹层高度 */
@@ -378,14 +378,13 @@ struct ReplaceRulePage {
     Row({ space: 8 }) {
       // 返回
       Stack() {
-          HIcon({ name: 'search', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'search', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
         .accessibilityDescription('搜索')
         .onClick((): void => {
@@ -418,19 +417,18 @@ struct ReplaceRulePage {
         colors: this.colors,
       }) {
         Stack() {
-          HIcon({ name: 'more', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'more', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .margin({ right: 8 })
         .accessibilityDescription('更多菜单')
       }
       Stack() {
-          HIcon({ name: 'add', iconSize: 20,
+          HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })

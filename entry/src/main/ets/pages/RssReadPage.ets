@@ -334,7 +334,7 @@ struct RssReadPage {
   headerBar() {
     Row() {
       Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -356,8 +356,8 @@ struct RssReadPage {
       Stack() {
         HIcon({
           name: this.starred ? 'star' : 'star_outline',
-          iconSize: 20,
-          color: this.starred ? this.colors.primary : this.colors.onSurfaceVariant
+          iconSize: 22,
+          color: this.starred ? this.colors.primary : this.colors.onSurface
         })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
@@ -372,7 +372,7 @@ struct RssReadPage {
       .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
-        HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -384,7 +384,7 @@ struct RssReadPage {
       .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
-        HIcon({ name: 'open_in_new', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'open_in_new', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -396,7 +396,7 @@ struct RssReadPage {
       .hoverEffect(HoverEffect.Highlight)
 
       Stack() {
-        HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)

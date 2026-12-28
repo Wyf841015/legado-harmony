@@ -52,7 +52,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -395,15 +395,20 @@ struct BookLorePage {
   navMenus() {
     Row({ space: 8 }) {
       this.extractButton()
-      Text(this.isLoading ? '…' : '\u21BB')
-        .fontSize(HMOS_FONT_SUBTITLE_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .textAlign(TextAlign.Center)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .accessibilityDescription('刷新')
+      Stack() {
+        if (this.isLoading) {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color(this.colors.primary)
+        } else {
+          HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
+        }
+      }
+      .width(CIRCLE_BTN_SIZE)
+      .height(CIRCLE_BTN_SIZE)
+      .borderRadius(CIRCLE_BTN_SIZE / 2)
+      .accessibilityDescription('刷新')
         .onClick((): void => {
           this.loadAll().then((): void => {
             ToastHelper.short('已刷新');

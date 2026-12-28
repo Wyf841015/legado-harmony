@@ -50,7 +50,7 @@ const DELETE_SHEET_HEIGHT: number = 420;
 const EDITOR_SHEET_HEIGHT: number = 620;
 const MODEL_PICKER_SHEET_HEIGHT: number = 520;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -481,7 +481,7 @@ struct AiSettingsPage {
   navMenus() {
     Row({ space: 8 }) {
       Stack() {
-          HIcon({ name: 'add', iconSize: 20,
+          HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
         }
         .width(CIRCLE_BTN_SIZE)

@@ -35,7 +35,7 @@ import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG, HMOS_RADIUS_SMALL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { ResourceColorTokens } from '../theme/ResourceColorTokens';
@@ -45,7 +45,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 const DELETE_SHEET_HEIGHT: number = 660;
 const ALBUM_EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 图片所在子目录（相对 filesDir） */
 const COVER_DIR: string = 'covers';
 /** 相册内每行图片数 */
@@ -483,7 +483,7 @@ struct CoverAlbumsPage {
     Row({ space: 8 }) {
       if (this.mode === ViewMode.LIST) {
         Stack() {
-            HIcon({ name: 'add', iconSize: 20,
+            HIcon({ name: 'add', iconSize: 22,
               color: this.colors.onPrimary })
           }
           .animation({ duration: 150, curve: Curve.FastOutSlowIn })
@@ -498,12 +498,11 @@ struct CoverAlbumsPage {
           .hoverEffect(HoverEffect.Highlight)
       } else {
         Text('导入图片')
-          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onPrimary)
-          .height(30)
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .padding({ left: 12, right: 12 })
-          .borderRadius(HMOS_RADIUS_CARD)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .padding({ left: 14, right: 14 })
+          .borderRadius(HMOS_RADIUS_FULL)
           .backgroundColor(this.colors.primary)
           .onClick((): void => {
             this.importImages();

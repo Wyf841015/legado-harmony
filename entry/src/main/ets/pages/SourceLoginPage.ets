@@ -45,7 +45,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 const CLEAR_SHEET_HEIGHT: number = 648;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -405,13 +405,10 @@ struct SourceLoginPage {
   navMenus() {
     Row({ space: 8 }) {
       Text(this.onlyLoginSources ? '全部' : '仅需登录')
-        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(30)
-        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .margin({ right: 6 })
         .onClick((): void => {
           this.onlyLoginSources = !this.onlyLoginSources;
@@ -421,14 +418,13 @@ struct SourceLoginPage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Stack() {
-          HIcon({ name: 'refresh', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'refresh', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('刷新')
         .onClick((): void => {
           this.load().catch((e: Error) => {

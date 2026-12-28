@@ -58,7 +58,7 @@ function toParserRule(d: DbTocRule): ParserTocRule {
   };
   return out;
 }
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 预览最多展示的匹配行数 */
 const MAX_PREVIEW_ROWS: number = 60;
 /** 默认样例（贴进去就能看到效果） */
@@ -322,13 +322,10 @@ struct TxtTocRulePreviewPage {
   navMenus() {
     Row({ space: 8 }) {
       Text('自动识别')
-        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(30)
-        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 12, right: 12 })
-        .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .onClick((): void => {
           this.autoDetect();
         })

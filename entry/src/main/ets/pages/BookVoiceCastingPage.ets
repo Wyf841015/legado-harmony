@@ -46,7 +46,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 const EDITOR_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 旁白主体的固定 id */
 const SUBJECT_NARRATOR: string = 'narrator';
 /** 兜底主体的固定 id */
@@ -345,14 +345,13 @@ struct BookVoiceCastingPage {
   navMenus() {
     Row({ space: 8 }) {
       Stack() {
-          HIcon({ name: 'refresh', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'refresh', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('刷新')
         .onClick((): void => {
           this.load().catch((e: Error) => {

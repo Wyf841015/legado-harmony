@@ -140,7 +140,7 @@ struct ExploreBooksPage {
   headerBar() {
     Row() {
       Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -168,7 +168,7 @@ struct ExploreBooksPage {
       .margin({ left: 8 })
 
       Stack() {
-        HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)

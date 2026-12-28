@@ -14,7 +14,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import {
   HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_RADIUS_CARD,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_TOUCH_TARGET_MIN,
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN,
   HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
@@ -154,21 +154,26 @@ struct TagManagePage {
     Column() {
       // 顶栏
       Row() {
-        Row({ space: 8 }) {
-          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface });
-          Text('标签管理')
-            .fontSize(HMOS_FONT_TITLE_S)
-            .fontColor(this.colors.onSurface)
-            .fontWeight(FontWeight.Medium);
+        Button({ type: ButtonType.Circle }) {
+          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
         }
-        .onClick((): void => { router.back(); })
+        .width(HMOS_TOUCH_TARGET_MIN)
         .height(HMOS_TOUCH_TARGET_MIN)
-        .justifyContent(FlexAlign.Start);
-        Blank();
+        .backgroundColor(Color.Transparent)
+        .accessibilityDescription('返回')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .onClick((): void => { router.back(); })
+        Text('标签管理')
+          .fontSize(HMOS_FONT_TITLE_S)
+          .fontColor(this.colors.onSurface)
+          .fontWeight(FontWeight.Medium)
+          .margin({ left: 4 })
+        Blank()
       }
       .width('100%')
-      .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
-      .height(56);
+      .padding({ left: 8, right: HMOS_MARGIN_SIDE })
+      .height(HMOS_TITLE_BAR_HEIGHT)
+      .alignItems(VerticalAlign.Center)
 
       Scroll() {
         Column({ space: HMOS_GAP_SECTION }) {

@@ -23,7 +23,7 @@ import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typ
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import {
   Md3ColorScheme,
@@ -750,13 +750,12 @@ export struct TtsEnginePage {
     Row() {
       Button() {
         Text('导入')
-          .fontSize(SECTION_FONT_SIZE)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.primary)
       }
       .height(MD3_TOUCH_TARGET_MIN)
       .padding({ left: 12, right: 12 })
-      .backgroundColor(this.pressedColor(this.colors.primary))
-      .borderRadius(MD3_RADIUS_MEDIUM)
+      .backgroundColor(Color.Transparent)
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.importVisible = true;
@@ -765,7 +764,7 @@ export struct TtsEnginePage {
 
       Button() {
         Text('新建')
-          .fontSize(SECTION_FONT_SIZE)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.primary)
       }
       .height(MD3_TOUCH_TARGET_MIN)

@@ -95,7 +95,7 @@ struct MultiRoleRecognitionPage {
   navMenus() {
     Row({ space: 8 }) {
       Text('恢复默认')
-        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
         .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 10, right: 10 })

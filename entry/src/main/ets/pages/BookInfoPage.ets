@@ -932,7 +932,7 @@ export struct BookInfoPage {
   @Builder
   topBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 24, color: this.colors.onSurface })
+      HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
         .accessibilityDescription('返回')
@@ -977,7 +977,7 @@ export struct BookInfoPage {
         }
       })
 
-      HIcon({ name: 'ellipsis_circle', iconSize: TOP_ICON_SIZE, color: this.colors.primary })
+      HIcon({ name: 'ellipsis_circle', iconSize: TOP_ICON_SIZE, color: this.colors.onSurface })
         .width(MD3_TOUCH_TARGET_MIN)
         .height(MD3_TOUCH_TARGET_MIN)
         .accessibilityDescription('更多')

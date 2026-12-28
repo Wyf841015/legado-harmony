@@ -19,7 +19,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { HIcon } from '../ui/HarmonyIcon';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_M,
-  HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
+  HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
   HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -271,7 +271,7 @@ struct RssArticleListPage {
   headerBar() {
     Row() {
       Stack() {
-        HIcon({ name: 'back', iconSize: 20, color: this.colors.onSurface })
+        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -299,7 +299,7 @@ struct RssArticleListPage {
 
       if (this.vm.unread > 0) {
         Text('全部已读')
-          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.primary)
           .height(HMOS_TOUCH_TARGET_MIN)
           .padding({ left: 8, right: 8 })
@@ -310,7 +310,7 @@ struct RssArticleListPage {
       }
 
       Stack() {
-        HIcon({ name: 'time', iconSize: 20, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'time', iconSize: 22, color: this.colors.onSurface })
       }
       .width(HMOS_TOUCH_TARGET_MIN)
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -329,7 +329,7 @@ struct RssArticleListPage {
             .height(20)
             .color(this.colors.primary)
         } else {
-          HIcon({ name: 'refresh', iconSize: 20, color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
         }
       }
       .width(HMOS_TOUCH_TARGET_MIN)

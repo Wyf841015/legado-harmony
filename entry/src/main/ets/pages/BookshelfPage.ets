@@ -143,7 +143,7 @@ const SELECTION_BAR_HEIGHT: number = 64;
 /** 角标直径（vp） */
 const BADGE_SIZE: number = 16;
 /** 顶部圆形按钮尺寸（对齐上游三个/两个圆形按钮） */
-const CIRCLE_BTN_SIZE: number = 32;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 遮罩不透明度（M3 scrim 标准值 32%） */
 const SCRIM_OPACITY: number = 0.32;
 /** 其它不透明度 */
@@ -1045,7 +1045,7 @@ export struct BookshelfPage {
       if (this.vm.isEditMode) {
         Button() {
           Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
+            .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.primary)
         }
         .height(MD3_TOUCH_TARGET_MIN)
@@ -1056,16 +1056,14 @@ export struct BookshelfPage {
           this.vm.exitEditMode();
         })
       } else {
-        // 统一 36vp 圆形实心按钮（与首页/推荐/发现/订阅一致）；Stack 包 HIcon 保证居中
+        // 顶栏统一 44vp 透明圆钮（图标 22vp onSurface）；Stack 包 HIcon 保证居中
         Stack() {
-          HIcon({ name: 'search', iconSize: 20, color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
         }
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .alignContent(Alignment.Center)
-        .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription('搜索')
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => {
@@ -1093,14 +1091,12 @@ export struct BookshelfPage {
           colors: this.colors,
         }) {
           Stack() {
-            HIcon({ name: 'more', iconSize: 20, color: this.colors.onSurfaceVariant })
+            HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
           }
           .width(CIRCLE_BTN_SIZE)
           .height(CIRCLE_BTN_SIZE)
           .borderRadius(CIRCLE_BTN_SIZE / 2)
-          .backgroundColor(this.colors.surfaceContainerHigh)
           .alignContent(Alignment.Center)
-          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
           .accessibilityDescription('更多菜单')
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         }

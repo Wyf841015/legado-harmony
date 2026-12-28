@@ -34,7 +34,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 
 const CONFIRM_SHEET_HEIGHT: number = 632;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -216,14 +216,13 @@ struct TtsCachePage {
   navMenus() {
     Row({ space: 8 }) {
       Stack() {
-          HIcon({ name: 'refresh', iconSize: 20,
-            color: this.colors.onSurfaceVariant })
+          HIcon({ name: 'refresh', iconSize: 22,
+            color: this.colors.onSurface })
         }
         .animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .width(CIRCLE_BTN_SIZE)
         .height(CIRCLE_BTN_SIZE)
         .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.surfaceContainerHigh)
         .accessibilityDescription('刷新统计')
         .onClick((): void => {
           this.refresh();

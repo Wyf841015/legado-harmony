@@ -55,7 +55,7 @@ import { pickBgmUris, importBgmTracks } from '../playback/BgmPlayer';
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
+const CIRCLE_BTN_SIZE: number = 44;
 /** 音效预设混响档位（0 = 不加混响；其余为平台 PresetReverb 档位号） */
 const REVERB_OPTIONS: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
@@ -704,11 +704,8 @@ struct VoiceSettingsPage {
       Text('引擎')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(30)
-        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 10, right: 10 })
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .margin({ right: 6 })
         .accessibilityDescription('朗读引擎配置')
         .onClick((): void => {
@@ -720,11 +717,8 @@ struct VoiceSettingsPage {
       Text('云引擎')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
-        .height(30)
-        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .height(HMOS_TOUCH_TARGET_MIN)
         .padding({ left: 10, right: 10 })
-        .borderRadius(HMOS_RADIUS_CARD)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
         .margin({ right: 6 })
         .accessibilityDescription('云 TTS 引擎')
         .onClick((): void => {
@@ -734,13 +728,11 @@ struct VoiceSettingsPage {
         })
         .hoverEffect(HoverEffect.Highlight)
       Stack() {
-        HIcon({ name: 'music', iconSize: 16, color: this.colors.onSurfaceVariant })
+        HIcon({ name: 'music', iconSize: 22, color: this.colors.onSurface })
       }
-      .width(32)
-      .height(32)
-      .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .borderRadius(HMOS_RADIUS_CARD)
-      .backgroundColor(this.colors.surfaceContainerHigh)
+      .width(CIRCLE_BTN_SIZE)
+      .height(CIRCLE_BTN_SIZE)
+      .borderRadius(CIRCLE_BTN_SIZE / 2)
       .margin({ right: 8 })
       .accessibilityDescription('TTS 缓存')
       .onClick((): void => {
@@ -750,7 +742,7 @@ struct VoiceSettingsPage {
       })
       .hoverEffect(HoverEffect.Highlight)
       Stack() {
-        HIcon({ name: 'add', iconSize: 20, color: this.colors.onPrimary })
+        HIcon({ name: 'add', iconSize: 22, color: this.colors.onPrimary })
       }
       .animation({ duration: 150, curve: Curve.FastOutSlowIn })
       .width(CIRCLE_BTN_SIZE)
