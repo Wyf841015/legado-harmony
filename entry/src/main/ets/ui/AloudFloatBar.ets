@@ -47,8 +47,6 @@ import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { common } from '@kit.AbilityKit';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-/** 展开态标记：全局浮层宿主据此把展开条水平居中（收起态仍贴右下角） */
-const KEY_EXPANDED: string = 'aloudFloatExpanded';
 /** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
 const KEY_BOOK: string = 'aloudFloatBook';
 const KEY_COVER: string = 'aloudFloatCover';
@@ -103,9 +101,9 @@ export struct AloudFloatBar {
    * 点击后自己翻转。
    */
   @State private playing: boolean = true;
-  /** 是否展开（弹簧切换到这一层状态）；走 AppStorage 让浮层宿主同步居中 */
-  @StorageLink(KEY_EXPANDED) private expanded: boolean = false;
-  /** 窗口宽度（vp）：展开态限制最大宽度，避免超出屏幕 */
+  /** 是否展开（弹簧切换到这一层状态） */
+  @State private expanded: boolean = false;
+  /** 窗口宽度（vp）：展开态用于计算水平居中位移与最大宽度 */
   @StorageProp(BP_WIDTH) private winWidth: number = 360;
   /** 收起态封面缩略图的缩放，给展开时一点"呼吸"感 */
   @State private coverScale: number = 1.0;
@@ -263,11 +261,17 @@ export struct AloudFloatBar {
     return voice === '默认音色' ? '' : voice;
   }
 
-  private bookLabel(): string {
-    return this.bookName.length > 0 ? this.bookName : '朗读';
+  /** 展开条横向偏移：收起态沿用用户拖动位置；展开态忽略拖动、相对屏幕水平居中 */
+  private barOffsetX(): number {
+    if (!this.expanded) {
+      return this.dragDx;
+    }
+    // 父级 Stack 以 BottomEnd 对齐并留 right 16：展开前右沿在 winWidth - 16，
+    // 居中需要的右沿在 (winWidth + width) / 2，两者相减即偏移量。
+    return 16 + this.barWidth() / 2 - this.winWidth / 2;
   }
 
-  /** 中文按 1 字 1 字号、其他字符按 0.55 字号估算标题宽，用于精确计算展开条宽度 */
+  /** 中文按 1 字 1 字号、其他字符按 0.55 字号估算文本宽，用于精确计算展开条宽度 */
   private labelWidth(text: string, fontSize: number, maxWidth: number): number {
     let units: number = 0;
     for (let i: number = 0; i < text.length; i++) {
@@ -281,14 +285,9 @@ export struct AloudFloatBar {
       return COLLAPSED_W;
     }
     const firstW: number = this.csShowAvatar ? this.avatarSize() : 28;
-    const name: string = this.csShowName ? this.bookLabel() : '';
     const pool: string = this.csShowPool ? this.voiceLabel() : '';
     let children: number = 7; // 首项 + 5 个播控键 + 关闭
     let w: number = PAD * 2 + firstW + BTN_SIZE * 5 + CLOSE_SIZE;
-    if (name.length > 0) {
-      children += 1;
-      w += this.labelWidth(name, 12, 80);
-    }
     if (pool.length > 0) {
       children += 1;
       w += this.labelWidth(pool, 11, 60);
@@ -552,14 +551,6 @@ export struct AloudFloatBar {
         })
       }
 
-      if (this.expanded && this.csShowName) {
-        Text(this.bookLabel())
-          .fontSize(12)
-          .fontColor(this.colors.onSurface)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-      }
       if (this.expanded && this.csShowPool && this.voiceLabel().length > 0) {
         Text(this.voiceLabel())
           .fontSize(11)
@@ -646,8 +637,8 @@ export struct AloudFloatBar {
     // 派音悬浮控件不画阴影（加了就成了「浮起来的一块白牌」）。这里只留极轻一层，
     // 保证在浅色正文上仍有浮起层次，但不足以压成实色。
     .shadow({ radius: 8, color: SemanticColors.floatShadow(this.colors), offsetX: 0, offsetY: 2 })
-    // 页面内拖动：父容器不动，offsetX/offsetY 是稳定的累计位移
-    .offset({ x: this.dragDx, y: this.dragDy })
+    // 页面内拖动：收起态跟随拖动；展开态水平居中（忽略拖动偏移，避免被用户之前拖到右边后超出屏幕）
+    .offset({ x: this.barOffsetX(), y: this.dragDy })
     .gesture(
       PanGesture({ fingers: 1, distance: 6 })
         .onActionStart((): void => {
@@ -678,35 +669,19 @@ export struct AloudFloatBar {
  * 必须是顶层 `@Builder`：`wrapBuilder` / `ComponentContent` 不收成员方法，
  * 也没法传参 —— 这正是这个胶囊坚持自包含的原因。
  */
-@Component
-struct AloudFloatOverlayHost {
-  @StorageLink(KEY_EXPANDED) private expanded: boolean = false;
-
-  build() {
-    // OverlayManager 默认把节点居中放；外层全屏 Stack 把节点压到底部。
-    // 收起态贴右下角；展开态这条变宽的控制条改为水平居中，避免右侧超出屏幕。
-    Stack({ alignContent: Alignment.Bottom }) {
-      Row() {
-        AloudFloatBar()
-      }
-      .width('100%')
-      .justifyContent(this.expanded ? FlexAlign.Center : FlexAlign.End)
-      .padding({ left: 16, right: 16, bottom: 120 })
-      .hitTestBehavior(HitTestMode.Transparent)
-    }
-    .width('100%')
-    .height('100%')
-    .hitTestBehavior(HitTestMode.Transparent)
-  }
-}
-
 @Builder
 export function aloudFloatOverlayBuilder(): void {
   // ⚠ OverlayManager 默认把节点**居中**放在页面上（官方文档明确写了），
   // 直接给胶囊加 margin 是没用的 —— 它会飘在正文正中间挡字。
-  // 所以外面包一层全屏 Stack，把胶囊推到底部；展开时由宿主居中。
+  // 所以外面包一层全屏 Stack，把胶囊推到右下角；展开态的居中由 AloudFloatBar.barOffsetX 计算。
   //
   // 这层必须 hitTestBehavior(Transparent)：否则它铺满屏幕后会吃掉所有点击，
   // 页面上的按钮、翻页手势全都会失效。
-  AloudFloatOverlayHost()
+  Stack({ alignContent: Alignment.BottomEnd }) {
+    AloudFloatBar()
+      .margin({ right: 16, bottom: 120 })
+  }
+  .width('100%')
+  .height('100%')
+  .hitTestBehavior(HitTestMode.Transparent)
 }
