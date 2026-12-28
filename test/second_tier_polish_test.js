@@ -80,6 +80,9 @@ ok(/系统组件：Slider/.test(slider) && /\.trackColor\(/.test(slider),
   'AppSlider 已用系统 Slider + trackColor，无需改');
 ok(/系统组件：Counter/.test(stepper) && /Counter\(\)/.test(stepper),
   'NumberStepper 已用系统 Counter，自绘按钮是死代码');
+ok(/\.width\(STEPPER_COUNTER_VALUE_WIDTH\)/.test(stepper) &&
+  /\.width\(STEPPER_COUNTER_VALUE_WIDTH\)[\s\S]{0,220}\.textAlign\(TextAlign\.Center\)/.test(stepper),
+  'Counter 数值文本显式定宽并水平居中（否则 textAlign 不生效，数字偏右/裁切）');
 ok(/systemSegments\(\)/.test(seg),
   'SegmentedControl 已用系统 SegmentButton');
 ok(/\.bindSheet\(/.test(sheet),

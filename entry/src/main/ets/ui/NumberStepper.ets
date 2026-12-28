@@ -44,6 +44,8 @@ const STEPPER_BUTTON_SIZE: number = 32;
 const STEPPER_TOUCH_EXPAND: number = 6;
 /** 中间数值区最小宽度（vp） */
 const STEPPER_VALUE_MIN_WIDTH: number = 48;
+/** Counter 内数值文本宽度（vp）：显式定宽，textAlign(Center) 才会生效 */
+const STEPPER_COUNTER_VALUE_WIDTH: number = 64;
 /** ± / 数值字号（fp） */
 const STEPPER_BUTTON_FONT_SIZE: number = TYPO_SUBTITLE;
 const STEPPER_VALUE_FONT_SIZE: number = TYPO_BODY_L;
@@ -494,10 +496,12 @@ export struct NumberStepper {
     // 系统组件：Counter（鸿蒙按钮式步进器），加减按钮由框架渲染并处理命中
     Counter() {
       Text(this.displayValue())
+        .width(STEPPER_COUNTER_VALUE_WIDTH)
+        .height(STEPPER_HEIGHT)
         .fontSize(16)
         .fontColor(this.colors.onSurface)
         .textAlign(TextAlign.Center)
-        .constraintSize({ minWidth: 56 })
+        .align(Alignment.Center)
     }
     .height(40)
     .enableDec(this.isEnabled && this.canDecrease())
