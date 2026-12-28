@@ -7,36 +7,51 @@ README 里只保留面向使用者的要点，两者不重复。
 
 ---
 
-## 1.3.2 施工记录（开发中，未发布）
+## 1.4.0 更新
 
-（承接 **1.3.1 发布之后**的全部改动；面向用户要点见 README 更新日志）
+（承接 **1.3.1 发布之后**的全部改动；面向用户要点见 README 更新日志，应用内首次升级弹窗与「关于 → 查看更新说明」共用 `entry/src/main/ets/utils/ReleaseNotes.ets`）
 
 **新增**
-1. 多角色朗读引擎自动路由：按角色绑定音色反查所属引擎，逐段在 system / 云 / HTTP 引擎之间自动切换，缓存 key 同时按引擎与音色隔离；
-2. 音色目录权威副本与回退链：`read_aloud_voices` 以已配置引擎音色同步，保留用户 `enabled` / `excluded`，角色音色不可用时按回退链逐项筛选，全失败回落 `runtime-default`；
-3. 本地人物档案自动识别角色：依据 `book_character_profiles` 姓名/别名匹配引号前引导语，唯一命中才归属，支持繁体与古典白话说话动词；
-4. 同一引号内多段角色延续：长对白被 `SpeechSplitter` 切为多段后，引号内后续段首自动补角色标记，保证高亮/进度粒度不变而音色不回落；
-5. 语音设置升级为设置一级菜单：`MyPage.otherItems()` 插入「阅读设置」与「书签」之间，从 `MorePage` 移除，`SettingsSearchIndex` 分组同步为「其它」；`VoiceSettingsPage` 顶栏新增「引擎」，集中承载引擎 / 音色池 / 多角色 / BGM / 音效与角色胶囊样式、多角色识别符号入口；
-6. 音色池完整接线：池/成员可编辑、启停、设默认；无角色旁白段按段序号在默认池启用成员间稳定轮换（`core/VoicePoolRotation.ets`），命中角色标记的段落仍优先角色绑定；
-7. 「以角色」正则规则真正生效：`VoiceSettingsPage.submit()` 将 `poolKind` 修正为 `role`（此前 `voice` 导致规则被跳过），保存 `itemId` / `voiceEffect` / `enabled` / `scope`，`ReadAloudPage.loadCastBindings()` 把规则生成的绑定并入 `CastVoiceBinding[]` 交给 `ReadAloudWiring.routeFor()`；
-8. 音效预设落地：`core/VoiceEffectResolver.ets` 把预设名解析为 `pitch` / `speedFactor` / `reverbPreset` / `metal` / `tag`；`TtsEngine.synthesize` 增加可选 `pitch`，`SystemTtsEngine` 下发 `extra['pitch']`，控制器与下载服务把 `speedFactor` 乘入语速并把 `effectTag` 计入缓存签名；
-9. BGM 朗读背景音乐：`playback/BgmPlayer.ets` 通过 `DocumentViewPicker` 导入音频到 `${filesDir}/bgm`、AVPlayer 探测时长，独立 AVPlayer 循环播放并按朗读状态（播放/暂停/停止）同步朗读页、浮动条与会话释放；朗读 BGM 池与音量写入 `AppPrefs`，任何一步失败静默降级。
+1. 多角色朗读自动识别与逐段换引擎：按角色绑定音色反查所属引擎，逐段在系统 / 云 / HTTP 引擎间自动切换，合成缓存按角色、引擎与音色隔离；
+2. 免配置自动角色配音：开启多角色朗读且未配置角色规则 / 人物档案时，自动从正文引号引导语识别高频说话人，并轮换绑定当前可用音色；
+3. 本地人物档案自动识别说话人：按书中人物姓名与别名匹配引号前引导语，唯一命中才归属，支持繁体与古典白话说话动词，并排除「叫某人道」的宾语歧义；
+4. 同一引号内多段角色延续：长对白被切分为多段后，后续段首自动补角色标记，续句保持角色音色，不回落旁白；
+5. 语音设置升级为一级菜单：从「更多」移到「阅读设置」与「书签」之间，统一收口引擎 / 音色池 / 多角色 / BGM / 音效与识别符号、角色胶囊样式入口；
+6. 音色池完整接线：支持创建 / 编辑音色池与成员、启停、设为默认，无角色旁白段按段序号在默认池成员间轮换音色；
+7. 音色池与引擎音色目录打通：朗读引擎保存后自动同步 read_aloud_voices，音色池可直接添加；语音列表为空的 HTTP 引擎自动生成默认音色，避免选不到；
+8. 「以角色」正则规则真正生效：规则保存为 role 类型并支持目标音色、变声预设、启用状态与作用域，命中引号对白后逐段切换音色与音效；
+9. 「音效」预设落地：支持创建 / 编辑音高、语速倍率等参数（混响、金属音保存时收敛），按预设名解析并作用于 TTS 音高、合成语速与缓存 key；
+10. 「BGM」朗读背景音乐：支持导入本地音频到应用私有目录、关联 BGM 池、设置朗读 BGM 池与音量，随播放 / 暂停 / 停止及会话释放循环播放，失败静默降级；
+11. 阅读设置 / 云 TTS / 备份分组 / 封面相册 / AI 服务商与模型预设等后台设置项接通，原本只改界面不生效的选项真正落入业务链路；
+12. 朗读引擎列表每条新增显式「编辑」按钮，保留左侧名称区域点击编辑，入口更直观；
+13. 角色胶囊样式与朗读浮动条外观设置接通：支持头像偏移 / 缩放等配置的即时预览与持久化，浮动条封面按居中规则显示；
 
 **修复**
-1. 本地书目录落库 `bookUrl` 为空：TXT/EPUB 等解析器只产出 `chapter.url`，`BookRepository.addBook` / `saveToc` 与 `ChapterRepository.replaceChapterList` 落库前统一回填 `bookUrl`，目录页不再显示「还没有目录」；
-2. CRLF 文本目录规则漏选：`TxtParser.sampleText()` 与 `countChapterLikeMatches()` 在规则选择样本中统一 CRLF → LF，避免引擎差异把 `.{0,30}$` 卡在 `\r` 上导致解析成「1 章 · 全文」；
-3. 书架布局设置没有持久化：布局模式（列表/网格）此前只改内存态，重启即回到默认网格。现在通过 `AppPrefs` 落盘 `setting.bookshelf.layoutMode.i`，冷启动读回并保持，网格列数仍随屏宽重算。
-4. 朗读引擎请求方法（GET/POST/PUT/DELETE）按钮无法点击：`chipRow` 通过 `@Builder` 形参 `[this.draftMethodIndex]` 传入选中态，ArkUI 按值冻结，点击事件其实到达但选中色不刷新。改为 `which` 分派 + builder 内 `isChipSelected()` 直接读 `@State`，补 `clickEffect` 与热区；`HighlightGroupRulePage` 的 `chipRow` / `colorRow` 同步改为 `chipCurrent()` / `colorCurrent()` + `applyColor()` 分派。
-5. 所有页面顶部栏压盖正文：阅读 / 漫画 / 朗读 / 音频播放页只在 `aboutToDisappear()` 恢复系统条，而 `router.pushUrl` 跳子页只触发 `onPageHide()`，子页继承「布局全屏 + 隐藏系统条」，标题栏顶到状态栏下。四个沉浸页均补 `onPageHide()` 复位，并把 `WindowImmersive.apply` 与两处 `applyWindowImmersive` 的链式 `.then` 改为独立调用，防止前一条被拒时后一条跳过。
-6. 书架顶部栏压住书封上部：`HdsNavigation.titleBar.content.bottomBuilder` 挂载分类条后，标题栏实际占高比 `HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT`（96vp）更大，实测分类条底 y=528、首张书卡/列表首行顶 y=472，重叠 56px（28vp）。新增 `TITLE_BAR_EXTRA_RESERVE = 24`，网格与列表主体 top padding 同步补足；修复后网格书卡顶 y≈560、列表首行顶 y=556，与分类条保持 14～16vp 正常间距。
-7. 语音设置选择芯片与列表项编辑后不刷新：`choiceChip(text, selected: boolean, ...)` 与历史 `TtsEnginePage` 同类，`@Builder` 基本类型形参按值冻结，导致 BGM 池选择、音效预设选择、混响档位点击后背景色不切换；改为 `which/key` 分派 + `chipSelected()` 直接读 `@State`。同时把音色池/正则规则/音效预设列表 `ForEach` 的 key 补入 `updatedAt / enabled / isDefault`，修复保存后列表行文案陈旧。BGM 播放器 `setVolume` 移至 AVPlayer `prepared` 之后，避免 `prepare()` 前调用导致起播失败。
-8. 阅读页「更多」翻页动画点不动：该项原来是 `Button(this.pageFlipLabelOf(this.pageFlip))` 点击轮转，真机点不动且轮转不直观。改为系统 `Select` 下拉框（项目内已验证可用的表单控件），新增 `ReaderPage.pageFlipSelect()` / `morePageFlipRow()` 与 `applyPageFlip(index)`，`moreSheetContent()` 对 `page_flip` 单独渲染下拉行；下标与枚举经 `PAGE_FLIP_MODES` / `pageFlipOptionOf()` 互转，`applyPageFlip` 同时写 `AppStorage('readerPageFlipMode')` 与 `SettingsViewModel.setPageFlipAt(index) + save()`，与「阅读设置」面板共用同一份配置；`ReaderActions` 描述同步改为「下拉选择翻页动画」。
-9. 全应用顶栏按钮风格不统一：源头是朗读页右上「语音设置」用了 `primary` 而左上返回用 `onSurface`，语音设置页的「引擎 / 云引擎」带 `primary 12%` 胶囊底、缓存入口是 32×32 `surfaceContainerHigh` 方块。逐页盘点 57 个 `pages/*.ets`（48 个顶栏 `@Builder` + 内嵌 `Row` 顶栏）后归并为五条统一规范：① 返回按钮 44vp 透明圆钮（`Button(Circle)` + `stateStyles` 按压缩放）+ 22vp `onSurface`；② 顶栏图标按钮 44vp 透明圆钮 + 22vp `onSurface`（`CIRCLE_BTN_SIZE` 全局由 36/32 统一为 44，去掉 `surfaceContainerHigh` 底片）；③ 顶栏文字操作 14vp（`HMOS_FONT_BODY_M`）`primary`、热区 44vp、无底色（移除 `primary 12%` 胶囊与 30/32 固定高度）；④ 新建/添加主操作 44vp `primary` 实心圆 + 22vp `onPrimary`；⑤ 一级页 `navTitle` 品牌图标保留 `primary`。`Row` 包裹的返回（下载 / 缓存 / 备份 / 崩溃报告 / 标记列表 / 标签管理）统一换成圆形按钮，`+`、`…`、`\u21BB` 等字形改为 `HIcon` / `LoadingProgress`，`BookLorePage` / `RemoteBookPage` 刷新按钮补加载态。新增守卫 `test/topbar_style_guard_test.js` 锁定上述规范。
+1. 本地书目录落库 bookUrl：TXT / EPUB 等解析器只填章节 url，仓储层统一回填 bookUrl，修复目录页显示「还没有目录」；
+2. CRLF 换行文本目录规则漏选：目录规则样本统一 CRLF → LF，避免内置行尾规则在部分 JS 引擎漏选，修复目录变成「1 章 · 全文」；
+3. 书架布局设置未持久化：列表 / 网格选择写入 preferences，冷启动保持上次布局，网格列数仍随屏宽自动计算；
+4. 朗读引擎请求方法按钮点不动：@Builder 数组形参按值冻结导致选中态不刷新，改为 builder 内直接读 @State 并按 which 分派，同步修复高亮分组规则页同类芯片；
+5. 页面顶部栏压盖正文 / 书架书封上部：沉浸页跳子页时补 onPageHide() 恢复系统条，书架主体增加标题栏分类条占位；
+6. 语音设置芯片与列表项编辑后不刷新：选择芯片按值冻结改为 which/key 分派直接读 @State，列表 ForEach key 纳入 updatedAt / enabled / isDefault，BGM 音量在 AVPlayer prepared 后设置；
+7. 阅读页「更多」翻页动画点不动：改为系统 Select 下拉框，9 档动画一目了然，选中即生效并在重启后保持，与「阅读设置」共用配置；
+8. 全应用顶栏按钮风格不统一：返回 / 图标统一 44vp 透明圆钮 + 22vp 正文色图标，顶栏文字操作 14vp 主题色无底色，新建 / 添加主操作 44vp 主题色实心圆，并用矢量图标替换 +、…、刷新箭头；
+9. 多角色切换 / 单引擎模式失效：关闭多角色后卸载按段路由并短路 routeFor()，角色绑定 / 规则 / 人物档案 / 旁白轮换 / 音效预设全部不参与，修复仍换引擎的问题；
+10. 数字步进器数字不居中 / 被裁切、加减号不显示、点击无变化、数值不刷新：系统 Counter 改自绘 Row 步进器，按下即步进、Text 覆盖层刷新、加减按钮透明底与无障碍文案统一，设置页字号 / 首行缩进、朗读引擎语速与语速范围、书源权重同步修复；
+11. 朗读浮动播控条封面偏移、展开显示多余书名与「默认音色」占位：收起 / 展开封面均保持正中对齐，移除多余文案；
+12. 音色池卡片添加成员被折叠吞掉：卡片仅标题区域可折叠，展开区按钮点击不再折叠，成员选择区显示可用音色并可直接添加；
+13. 引擎保存后音色池仍无可用音色：保存引擎时与进入音色池时同步 read_aloud_voices，修复缓存不同步与旧数据；
+14. 书源管理权重步进器减号错误显示为关闭图标：统一改为 minus / plus 矢量图标并同步无障碍文案；
+15. 多角色开关打开但无角色规则时界面无反馈：朗读页模式卡补充未配置提示，并支持免配置自动识别角色配音；HTTP 引擎无语音列表时自动生成默认音色；
+16. 设置界面残留未接线项：封面相册、AI 服务商 / 模型预设、角色胶囊样式、BGM / 朗读浮动条、书源 / 订阅 / 标签 / 日志等入口与后台消费补齐；
 
 **优化**
-1. 朗读模式与当前引擎辨识（`ReadAloudWiring.voiceMode()`）：`ReaderChapterSource` 新增 `castRuleCount() / localSpeakerCount()`，`ReadAloudSession.voiceMode()` 汇总角色绑定 / 正则规则 / 人物档案 / 旁白轮换成员，输出两态标签「多角色朗读 / 单引擎朗读」与一行摘要；`ReadAloudPage` 首屏新增 `voiceModeCard()` 状态卡，多角色时显示摘要，单引擎时显示「当前引擎」+ `engineSelect()`（`Select` 下拉，`applyEngineByIndex` 统一处理切换并 `TtsEngineStore.choose()` 落盘）；`TtsEnginePage` 顶部新增 `currentEngineBanner()`（当前引擎名 + 种类 + 多角色配置摘要），列表「当前」徽标改为实心强调，`systemCard()` 补系统引擎「当前」标识。
-2. 多角色 / 单引擎随时切换开关：朗读播放页模式卡顶部新增「多角色朗读」`Toggle` 开关，不再依赖停用规则或删绑定来间接实现单引擎；关闭后整条按段路由短路，所有段落使用当前引擎与所选音色，状态落盘 `readAloudMultiRole` 并在重启后保持。
-3. 单引擎开关真正生效：关闭多角色时此前只跳过角色绑定，仍保留旁白音色池轮换分支，而轮换音色可能属于其他引擎，导致听感上仍在换音色/换引擎。现在 `refreshVoiceRouter()` 在单引擎模式下直接卸载路由钩子、`routeFor()` 入口短路返回 `null`，旁白轮换、角色绑定、音效预设一律不参与；模式摘要中的「旁白轮换」也只在开关打开时展示。
+1. 朗读设置统一归口：阅读页 / 朗读页统一进入「语音设置」，清理重复分隔线，多角色识别符号入口并入角色设置区；
+2. 朗读模式一眼可辨：朗读播放页首屏新增模式状态卡显示「多角色朗读 / 单引擎朗读」，多角色列出角色绑定 / 规则 / 人物档案 / 旁白轮换数量，单引擎直接显示「当前引擎」下拉；
+3. 朗读引擎页当前引擎更醒目：顶部新增当前引擎横幅与多角色配置摘要，列表与系统卡片用实心「当前」徽标标识；
+4. 多角色 / 单引擎随时切换：模式卡新增「多角色朗读」开关，切换即刻落盘并重开当前段，重启后保持；
+5. 音色管理入口更直观：音色池卡片操作区按钮完整保留，引擎列表显式「编辑」入口，保存反馈与空态提示更清晰；
+6. 数字步进器交互统一：全应用步进器重绘为自绘控件，支持长按连续步进、范围钳制与按下反馈，触控区保持 44vp；
+7. 全量守卫测试同步：更新版本 / 更新记录守卫并补充多角色、音色同步、顶栏样式、步进器等防回归断言；
 
 施工记录（关键决策与验证）：
 
@@ -82,6 +97,16 @@ README 里只保留面向使用者的要点，两者不重复。
   - `test/voice_feature_completion_test.js` 新增 1 条守卫（共 38 条）；定向结果：`voice_feature_completion_test` 38、`multi_role_route_test` 72、`readaloud_store_test` 174 全部 0 失败；
   - 构建：`hvigor BUILD SUCCESSFUL in 40 s 498 ms`，`install bundle successfully`；
   - 模拟器缓存对比验证（模拟器 hilog 未输出 JS 日志，改用朗读音频缓存集合对比）：同一本多角色书、同一章文本，清空 `read_aloud_cache` 后单引擎模式播完两章共 17 个缓存文件，全部为当前引擎 per0 合成结果；切回多角色重播同一章，同一段文本生成了单引擎模式不存在的缓存文件（`e6a91c...`，按角色路由到另一引擎/音色），而单引擎模式的缓存集合中没有该文件，证明单引擎模式不再走角色绑定与旁白轮换路由。
+
+
+**1.4.0 收尾阶段补充施工记录**
+
+- 全应用顶栏按钮规范统一（`70b36f3`）：返回 / 图标按钮 44vp 透明圆钮 + 22vp `onSurface` 图标，文字操作 14vp `primary` 无底色，主操作 `primary` 实心圆；`+` / `…` / 刷新箭头改为矢量图标；新增 `test/topbar_style_guard_test.js` 守卫。
+- 设置界面与后台消费补齐（`7f20385` / `dc13a3f`）：阅读设置、云 TTS 同步、备份分组、AI 服务商/模型预设、封面相册、角色胶囊样式、BGM、朗读浮动条、书源/订阅/标签/日志等残留未接线入口接通。
+- 数字步进器重做（`8d49a10` → `a1288ac` / `2a763be`）：系统 `Counter` 改为自绘 `Row`（减号 / 分隔线 / 居中数值 / 分隔线 / 加号），`Text` 覆盖层保证随值刷新，按下即步进不依赖 `click/up`，加减号透明底恢复可见，书源权重步进器统一 `minus` / `plus` 图标；设置页字号 / 首行缩进、朗读引擎语源语速与语速范围、书源权重同步修复。
+- 朗读浮动条与角色胶囊（`b3ae086` / `b0ef1cc` / `de51c88` / `6fd8d82` / `d2e365d`）：收起与展开封面忽略头像偏移保持正中对齐，展开条移除书名与「默认音色」占位文案。
+- 朗读引擎与音色池闭环（`b2069af` / `ed1b09a` / `2e648b0` / `de001cc` / `1052a76`）：引擎列表增加显式「编辑」按钮；保存引擎/进入音色池同步 `read_aloud_voices`；音色池卡片仅标题可折叠，点击添加成员不再被外层折叠吞掉；HTTP 引擎无语音列表时自动生成默认音色；新增 `core/AutoCastDetector.ets` 从正文引号引导语自动识别高频说话人并由会话按可用音色轮换绑定，实现免配置自动角色配音；`multi_role_route_test.js` 81/81 通过。
+- 版本收尾：`AppScope/app.json5` versionCode `1001400` / versionName `1.4.0`，两份 `oh-package.json5` 同步 1.4.0；`README.md`、`docs/CHANGELOG.md`、`utils/ReleaseNotes.ets` 三处 1.4.0 更新内容逐条一致，`test/release_notes_test.js` 守卫更新并通过。
 
 ---
 ## 1.3.1 更新
