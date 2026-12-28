@@ -91,12 +91,12 @@ const icon = read('ui/HarmonyIcon.ets');
 /* ═══════════ 1. 权重三连控件：两个按钮用 Stack 定框并居中 ═══════════ */
 
 {
-  // 减权重（X 图标）应包在 Stack 里
-  const minus = blockAfter(page, "HIcon({ name: 'close', iconSize: WEIGHT_ICON_SIZE", 340);
+  // 减权重（− 图标）应包在 Stack 里
+  const minus = blockAfter(page, "HIcon({ name: 'minus', iconSize: WEIGHT_ICON_SIZE", 340);
   ok(minus.length > 50, '找到减权重按钮');
   ok(minus.indexOf('})') >= 0, '减权重按钮里确实用了 HIcon');
   // 往前看它是否在 Stack 内
-  const minusIdx = page.indexOf("HIcon({ name: 'close', iconSize: WEIGHT_ICON_SIZE");
+  const minusIdx = page.indexOf("HIcon({ name: 'minus', iconSize: WEIGHT_ICON_SIZE");
   const beforeMinus = page.substring(Math.max(0, minusIdx - 400), minusIdx);
   ok(beforeMinus.indexOf('Stack() {') >= 0, '减权重按钮被 Stack 包裹（修复「文字没居中」）');
 
@@ -106,19 +106,17 @@ const icon = read('ui/HarmonyIcon.ets');
   ok(afterMinus.indexOf(`.height(WEIGHT_BTN_SIZE)`) >= 0, '减权重按钮高度用 WEIGHT_BTN_SIZE');
   ok(afterMinus.indexOf('alignContent(Alignment.Center)') >= 0, '减权重按钮 alignContent 居中');
 
-  // 加权重（+）同样处理
-  // 注意：文件里有一行注释写着「原来是 Text('+') 用 SECTION_FONT_SIZE…」，
-  // 用裸 indexOf("Text('+')") 会先命中注释。这里必须对齐到真实调用（紧跟 fontSize(WEIGHT_ICON_SIZE)）。
-  const plusIdx = page.indexOf("Text('+')\n                .fontSize(WEIGHT_ICON_SIZE)");
-  ok(plusIdx > 0, '找到加权重按钮（按真实调用定位，不命中注释）');
+  // 加权重（+）同样用 HIcon，和减号同源同尺寸
+  const plusIdx = page.indexOf("HIcon({ name: 'plus', iconSize: WEIGHT_ICON_SIZE");
+  ok(plusIdx > 0, '找到加权重按钮');
   const beforePlus = page.substring(Math.max(0, plusIdx - 400), plusIdx);
   ok(beforePlus.indexOf('Stack() {') >= 0, '加权重按钮被 Stack 包裹');
   const afterPlus = page.substring(plusIdx, plusIdx + 460);
   ok(afterPlus.indexOf(`.width(WEIGHT_BTN_SIZE)`) >= 0, '加权重按钮宽度用 WEIGHT_BTN_SIZE');
   ok(afterPlus.indexOf('alignContent(Alignment.Center)') >= 0, '加权重按钮 alignContent 居中');
 
-  // 两个按钮字号必须一致（原来 icon 18 / Text 15，一大一小）
-  eq(afterPlus.indexOf('fontSize(WEIGHT_ICON_SIZE)') >= 0, true, '+ 字号与图标同为 WEIGHT_ICON_SIZE');
+  // 两个按钮图标尺寸必须一致
+  ok(afterPlus.indexOf('iconSize: WEIGHT_ICON_SIZE') >= 0, '+ 图标与 − 图标同为 WEIGHT_ICON_SIZE');
   ok(page.indexOf("Text('+')\n                .fontSize(SECTION_FONT_SIZE)") < 0,
     '不再用 SECTION_FONT_SIZE 画加号（和图标 18 不匹配）');
 
@@ -231,8 +229,8 @@ const icon = read('ui/HarmonyIcon.ets');
 
   // 本页 magic number 28 不许再散落在权重控件里
   const weightBlock = page.substring(
-    page.indexOf("HIcon({ name: 'close', iconSize: WEIGHT_ICON_SIZE"),
-    page.indexOf("HIcon({ name: 'close', iconSize: WEIGHT_ICON_SIZE") + 1600);
+    page.indexOf("HIcon({ name: 'minus', iconSize: WEIGHT_ICON_SIZE"),
+    page.indexOf("HIcon({ name: 'minus', iconSize: WEIGHT_ICON_SIZE") + 1600);
   ok(weightBlock.indexOf('.width(28)') < 0, '权重控件里不再有魔法数字 28');
   ok(weightBlock.indexOf('.height(28)') < 0, '权重控件里不再有魔法数字 28');
 }

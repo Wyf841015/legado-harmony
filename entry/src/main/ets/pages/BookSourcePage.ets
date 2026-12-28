@@ -1616,7 +1616,7 @@ struct BookSourcePage {
             // **字形本身不会居中**（HarmonyIcon 里已注明「需要居中的场景由调用方用 Stack 包裹」）。
             // 这就是「每条记录的删除按钮文字没有居中」的根因 —— 必须用 Stack 定框。
             Stack() {
-              HIcon({ name: 'close', iconSize: WEIGHT_ICON_SIZE, color: this.colors.onSurfaceVariant })
+              HIcon({ name: 'minus', iconSize: WEIGHT_ICON_SIZE, color: this.colors.onSurfaceVariant })
             }
             .width(WEIGHT_BTN_SIZE)
             .height(WEIGHT_BTN_SIZE)
@@ -1624,7 +1624,7 @@ struct BookSourcePage {
             .borderRadius(MD3_RADIUS_SMALL)
             .backgroundColor(this.pressedColor(this.colors.onSurface))
             .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .accessibilityDescription('关闭')
+            .accessibilityDescription('权重减一')
             .onClick(() => {
               this.changeWeight(row.bookSourceUrl, false);
             })
@@ -1646,12 +1646,9 @@ struct BookSourcePage {
               })
               .hoverEffect(HoverEffect.Highlight)
 
-            // 权重加一。同样用 Stack 定框，且字号与左侧图标一致 ——
-            // 原来是 Text('+') 用 SECTION_FONT_SIZE(15) 对着 iconSize 18，两边字形一大一小。
+            // 权重加一。同样用 Stack 定框，图标与减号同源同尺寸避免字形大小不一。
             Stack() {
-              Text('+')
-                .fontSize(WEIGHT_ICON_SIZE)
-                .fontColor(this.colors.onSurfaceVariant)
+              HIcon({ name: 'plus', iconSize: WEIGHT_ICON_SIZE, color: this.colors.onSurfaceVariant })
             }
             .width(WEIGHT_BTN_SIZE)
             .height(WEIGHT_BTN_SIZE)
@@ -1659,6 +1656,7 @@ struct BookSourcePage {
             .borderRadius(MD3_RADIUS_SMALL)
             .backgroundColor(this.pressedColor(this.colors.onSurface))
             .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+            .accessibilityDescription('权重加一')
             .onClick(() => {
               this.changeWeight(row.bookSourceUrl, true);
             })
