@@ -907,6 +907,10 @@ struct VoiceSettingsPage {
               .margin({ left: 8 })
           }
           .width('100%')
+          .onClick((): void => {
+            this.togglePool(p);
+          })
+          .hoverEffect(HoverEffect.Highlight)
 
           if (this.expandedPool === p.id) {
             Row({ space: 8 }) {
@@ -1018,10 +1022,6 @@ struct VoiceSettingsPage {
         .margin({ bottom: 8 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
-        .onClick((): void => {
-          this.togglePool(p);
-        })
-        .hoverEffect(HoverEffect.Highlight)
       }, (p: VoicePool) => `${p.id}_${p.updatedAt}_${p.isDefault ? 1 : 0}`)
     }
   }
