@@ -64,6 +64,7 @@ function loadEts(file) {
 const ROUTER = loadEts(path.join(ETS, 'readaloud', 'SpeechVoiceRouter.ets'));
 const SPEECH = loadEts(path.join(ETS, 'core', 'ReadAloudSpeech.ets'));
 const LOCAL = loadEts(path.join(ETS, 'core', 'LocalSpeakerResolver.ets'));
+const AUTO = loadEts(path.join(ETS, 'core', 'AutoCastDetector.ets'));
 const CTRL = loadEts(path.join(ETS, 'readaloud', 'ReadAloudController.ets'));
 const TTS = loadEts(path.join(ETS, 'readaloud', 'TtsEngine.ets'));
 const CACHE = loadEts(path.join(ETS, 'readaloud', 'SpeechCache.ets'));
@@ -325,6 +326,19 @@ async function main() {
     eq(entries[0].speakerId, 'default', '默认 speakerId = default');
     eq(entries[0].engineId, '7', 'engineId 从 httpTts:7 解析');
     eq(entries[0].displayName, '男声', '默认音色直接用引擎名展示');
+  }
+
+  console.log('\n[C3] AutoCastDetector 从正文自动识别说话人');
+  {
+    const text = '林动说道：“第一句。”炎帝笑道：“第二句。”林动又问道：“第三句？”'
+      + '“第四句。”炎帝答道。'
+      + '众人议论纷纷，他说：“别吵了。”';
+    const names = AUTO.detectAutoSpeakers(text);
+    eq(names.length, 2, '识别出 2 个高频角色');
+    eq(names.includes('林动'), true, '识别出 林动');
+    eq(names.includes('炎帝'), true, '识别出 炎帝');
+    eq(names.includes('众人'), false, '过滤掉泛称「众人」');
+    eq(names.includes('他'), false, '过滤掉代词「他」');
   }
 
   console.log('\n[D] LocalSpeakerResolver 人物档案自动识别');

@@ -54,6 +54,7 @@ import {
 } from '../core/CastMarkup';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { SpeakerCharacterSpec, resolveLocalSpeakers } from '../core/LocalSpeakerResolver';
+import { detectAutoSpeakers } from '../core/AutoCastDetector';
 import { VoiceEffectPreset } from '../core/VoiceEffectPreset';
 import { rotatedVoiceOf } from '../core/VoicePoolRotation';
 import { resolveVoiceEffectParams } from '../core/VoiceEffectResolver';
@@ -139,9 +140,33 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
   private bookScope: string = '';
   /** 本地人物档案（分配表与正则规则都没命中时，按对话引导语自动识别） */
   private localSpeakers: SpeakerCharacterSpec[] = [];
+  /** 免配置自动角色：从正文引导语里抽人名 → 会话负责按音色目录分配 */
+  private autoCastBinder: ((names: string[]) => CastVoiceBinding[]) | null = null;
+  private autoCastSink: ((bindings: CastVoiceBinding[]) => void) | null = null;
+  private autoCastActive: boolean = false;
 
   constructor(vm: ReadBookViewModel) {
     this.vm = vm;
+  }
+
+  /** 注入自动角色音色分配器（names → bindings；sink 回写会话） */
+  setAutoCast(binder: ((names: string[]) => CastVoiceBinding[]) | null,
+    sink: ((bindings: CastVoiceBinding[]) => void) | null): void {
+    this.autoCastBinder = binder;
+    this.autoCastSink = sink;
+  }
+
+  autoCastReady(): boolean {
+    return this.autoCastBinder !== null;
+  }
+
+  autoCastActiveCount(): number {
+    return this.autoCastActive ? 1 : 0;
+  }
+
+  /** 自动识别说话人是否启用（供朗读模式状态卡判断） */
+  setAutoCastActive(active: boolean): void {
+    this.autoCastActive = active;
   }
 
   /** 注入人物档案，用于自动识别对话角色（空数组 = 关闭本地识别） */
@@ -201,7 +226,7 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
     const config: CastSyntaxConfig | null = this.castSyntax;
     const loader = this.assignmentLoader;
     if (config !== null && (loader !== null || this.castRules.length > 0
-      || this.localSpeakers.length > 0)) {
+      || this.localSpeakers.length > 0 || this.autoCastBinder !== null)) {
       try {
         let rows: ChapterRoleAssignment[] = [];
         if (loader !== null) {
@@ -214,6 +239,27 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
         // 规则也没命中 → 按本书人物档案（姓名/别名）+ 引导语自动识别说话人
         if (rows.length === 0 && this.localSpeakers.length > 0) {
           rows = resolveLocalSpeakers(content, this.localSpeakers);
+        }
+        // 仍为空 → 免配置自动角色：从正文里挑高频说话人名，按可用音色轮询绑定
+        if (rows.length === 0 && this.autoCastBinder !== null) {
+          const autoNames: string[] = detectAutoSpeakers(content);
+          if (autoNames.length > 0) {
+            const specs: SpeakerCharacterSpec[] = [];
+            for (let i: number = 0; i < autoNames.length; i++) {
+              specs.push(new SpeakerCharacterSpec('auto:' + autoNames[i], autoNames[i], [], ''));
+            }
+            const autoRows: ChapterRoleAssignment[] = resolveLocalSpeakers(content, specs);
+            if (autoRows.length > 0) {
+              const autoBindings: CastVoiceBinding[] = this.autoCastBinder(autoNames);
+              if (autoBindings.length > 0) {
+                rows = autoRows;
+                this.autoCastActive = true;
+                if (this.autoCastSink !== null) {
+                  this.autoCastSink(autoBindings);
+                }
+              }
+            }
+          }
         }
         if (rows.length > 0) {
           const injected: CastInjectResult = injectRoleMarkers(content, rows, config);
@@ -495,6 +541,8 @@ export class ReadAloudVoiceMode {
   ruleCount: number = 0;
   /** 本地人物档案数 */
   speakerCount: number = 0;
+  /** 是否启用免配置自动角色配音（按正文自动识别角色并分配音色） */
+  autoCast: boolean = false;
   /** 音色池轮换成员数 */
   rotationCount: number = 0;
   /** 一行可读摘要 */
@@ -514,6 +562,10 @@ export class ReadAloudSession {
   private castSyntax: CastSyntaxConfig | null = null;
   /** 角色 → 音色 绑定（来自 cast_characters；空 = 全部用配置音色） */
   private castBindings: CastVoiceBinding[] = [];
+  /** 是否存在用户显式配置的角色绑定（有则关闭免配置自动配音） */
+  private explicitCastBindings: boolean = false;
+  /** 当前 castBindings 是否由正文自动识别生成 */
+  private autoCastBindingsActive: boolean = false;
   /**
    * 多角色朗读总开关（朗读页开关，默认开）。
    * 关闭 = 单引擎朗读：整条按段路由短路（角色绑定 / 正则规则 / 人物档案 / 旁白音色池轮换 /
@@ -567,6 +619,9 @@ export class ReadAloudSession {
     this.listener = listener;
     this.sink = sink === undefined ? new AvPlayerSink() : sink;
     this.chapterSource = new ReaderChapterSource(this.vm);
+    this.chapterSource.setAutoCast(
+      (names: string[]): CastVoiceBinding[] => this.assignAutoCastBindings(names),
+      (bindings: CastVoiceBinding[]): void => this.applyAutoCastBindings(bindings));
     this.sink.setProgressListener((playedMs: number, durationMs: number): void => {
       const ratio: number = ReadAloudController.progressRatioOf(playedMs, durationMs);
       this.audioRatio = ratio;
@@ -1455,7 +1510,57 @@ export class ReadAloudSession {
 
   /** 注入角色→音色绑定（空数组 = 关闭多角色配音） */
   setCastBindings(bindings: CastVoiceBinding[]): void {
-    this.castBindings = bindings === null || bindings === undefined ? [] : bindings;
+    const list: CastVoiceBinding[] = bindings === null || bindings === undefined ? [] : bindings;
+    // 页面异步读到显式配置时不要把正文自动识别刚生成的绑定冲掉
+    if (list.length === 0 && this.autoCastBindingsActive) {
+      return;
+    }
+    this.explicitCastBindings = list.length > 0;
+    this.autoCastBindingsActive = false;
+    this.castBindings = list;
+    this.refreshVoiceRouter();
+  }
+
+  /** 正文自动识别出的角色名 → 依次绑定可用音色 */
+  private assignAutoCastBindings(names: string[]): CastVoiceBinding[] {
+    const out: CastVoiceBinding[] = [];
+    if (!this.multiRoleEnabled || this.voiceCatalog.length === 0 || this.explicitCastBindings) {
+      return out;
+    }
+    // 角色音色优先用非「旁白」类音色，旁白引擎留作叙述段兜底
+    const pool: ReadAloudSpeech[] = [];
+    const rest: ReadAloudSpeech[] = [];
+    for (let i: number = 0; i < this.voiceCatalog.length; i++) {
+      const v: ReadAloudSpeech = this.voiceCatalog[i];
+      if (v.displayName.indexOf('旁白') >= 0 || v.displayName.toLowerCase().indexOf('narrat') >= 0) {
+        rest.push(v);
+      } else {
+        pool.push(v);
+      }
+    }
+    for (let i: number = 0; i < rest.length; i++) {
+      pool.push(rest[i]);
+    }
+    let voiceIndex: number = 0;
+    for (let i: number = 0; i < names.length; i++) {
+      const name: string = names[i].trim();
+      if (name.length === 0) {
+        continue;
+      }
+      const v: ReadAloudSpeech = pool[voiceIndex % pool.length];
+      voiceIndex++;
+      out.push(new CastVoiceBinding(name, '', v.id, ''));
+    }
+    return out;
+  }
+
+  /** 自动角色绑定写回会话并刷新按段路由 */
+  private applyAutoCastBindings(bindings: CastVoiceBinding[]): void {
+    if (bindings.length === 0) {
+      return;
+    }
+    this.autoCastBindingsActive = true;
+    this.castBindings = bindings;
     this.refreshVoiceRouter();
   }
 
@@ -1482,7 +1587,12 @@ export class ReadAloudSession {
     out.ruleCount = this.chapterSource.castRuleCount();
     out.speakerCount = this.chapterSource.localSpeakerCount();
     out.rotationCount = this.rotationVoiceIds.length;
-    out.configured = out.bindingCount > 0 || out.ruleCount > 0 || out.speakerCount > 0;
+    const explicitCast: boolean = this.explicitCastBindings || out.bindingCount > 0
+      || out.ruleCount > 0 || out.speakerCount > 0;
+    out.autoCast = this.multiRoleEnabled && !explicitCast
+      && this.chapterSource.autoCastReady() && this.voiceCatalog.length > 0;
+    out.configured = out.bindingCount > 0 || out.ruleCount > 0 || out.speakerCount > 0
+      || out.autoCast;
     out.multiRole = out.multiRoleOn && out.configured;
     out.rotation = out.rotationCount > 0;
     // 只给两态标签：多角色朗读 / 单引擎朗读。音色池轮换仍属单引擎（引擎只有一个、
@@ -1490,14 +1600,19 @@ export class ReadAloudSession {
     out.modeLabel = out.multiRole ? '多角色朗读' : '单引擎朗读';
     const parts: string[] = [];
     if (out.multiRole) {
-      if (out.bindingCount > 0) {
-        parts.push(`${out.bindingCount} 个角色绑定`);
-      }
-      if (out.ruleCount > 0) {
-        parts.push(`${out.ruleCount} 条正则规则`);
-      }
-      if (out.speakerCount > 0) {
-        parts.push(`${out.speakerCount} 个人物档案`);
+      if (out.autoCast) {
+        parts.push(out.bindingCount > 0 ? `自动识别 ${out.bindingCount} 个角色`
+          : '自动识别角色配音');
+      } else {
+        if (out.bindingCount > 0) {
+          parts.push(`${out.bindingCount} 个角色绑定`);
+        }
+        if (out.ruleCount > 0) {
+          parts.push(`${out.ruleCount} 条正则规则`);
+        }
+        if (out.speakerCount > 0) {
+          parts.push(`${out.speakerCount} 个人物档案`);
+        }
       }
     }
     // 旁白音色池轮换只在多角色开关打开时生效；单引擎模式整条路由短路，不展示避免误导
