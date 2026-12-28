@@ -34,7 +34,8 @@ README 里只保留面向使用者的要点，两者不重复。
 
 **优化**
 1. 朗读模式与当前引擎辨识（`ReadAloudWiring.voiceMode()`）：`ReaderChapterSource` 新增 `castRuleCount() / localSpeakerCount()`，`ReadAloudSession.voiceMode()` 汇总角色绑定 / 正则规则 / 人物档案 / 旁白轮换成员，输出两态标签「多角色朗读 / 单引擎朗读」与一行摘要；`ReadAloudPage` 首屏新增 `voiceModeCard()` 状态卡，多角色时显示摘要，单引擎时显示「当前引擎」+ `engineSelect()`（`Select` 下拉，`applyEngineByIndex` 统一处理切换并 `TtsEngineStore.choose()` 落盘）；`TtsEnginePage` 顶部新增 `currentEngineBanner()`（当前引擎名 + 种类 + 多角色配置摘要），列表「当前」徽标改为实心强调，`systemCard()` 补系统引擎「当前」标识。
-2. 多角色 / 单引擎随时切换开关：朗读播放页模式卡顶部新增「多角色朗读」`Toggle` 开关，不再依赖停用规则或删绑定来间接实现单引擎；关闭后所有段落走当前引擎与所选音色（保留旁白音色池轮换，它只换音色不换引擎），状态落盘 `readAloudMultiRole` 并在重启后保持。
+2. 多角色 / 单引擎随时切换开关：朗读播放页模式卡顶部新增「多角色朗读」`Toggle` 开关，不再依赖停用规则或删绑定来间接实现单引擎；关闭后整条按段路由短路，所有段落使用当前引擎与所选音色，状态落盘 `readAloudMultiRole` 并在重启后保持。
+3. 单引擎开关真正生效：关闭多角色时此前只跳过角色绑定，仍保留旁白音色池轮换分支，而轮换音色可能属于其他引擎，导致听感上仍在换音色/换引擎。现在 `refreshVoiceRouter()` 在单引擎模式下直接卸载路由钩子、`routeFor()` 入口短路返回 `null`，旁白轮换、角色绑定、音效预设一律不参与；模式摘要中的「旁白轮换」也只在开关打开时展示。
 
 施工记录（关键决策与验证）：
 
@@ -74,6 +75,12 @@ README 里只保留面向使用者的要点，两者不重复。
   - `test/voice_feature_completion_test.js` 新增 1 条守卫断言（共 37 条）；定向结果：`voice_feature_completion_test` 37、`multi_role_route_test` 72、`readaloud_store_test` 174（`[J]/[K]` 平台模块跳过）、`voice_settings_and_topbar_guard_test` 32 全部 0 失败；
   - 构建：`hvigor BUILD SUCCESSFUL in 1 min 6 s 953 ms`，`install bundle successfully`；
   - 模拟器端到端验证：多角色书朗读页开关默认开（`checked=true`），标签「多角色朗读 · 按角色自动切换」与摘要正常；关开关后标签即时变「单引擎朗读」，出现「当前引擎」`Select`（百度男声 per0），当前段重开（第 2 段 → 第 4 段）；`aa force-stop` 重启后仍为关、单引擎、当前引擎下拉正常；重新打开后恢复「多角色朗读」与摘要。
+- 单引擎开关失效修复（只跑相关定向测试）：
+  - 根因：`routeFor()` 在关闭多角色时只把 `plan` 置空，仍落入「旁白音色池轮换」分支；测试书轮换池含属于 `httpTts:2` 的 per3 音色，`SpeechVoiceRouter.route()` 按音色反查引擎后仍会换到另一引擎，听感与多角色无异；
+  - 修复：`refreshVoiceRouter()` 增加 `!this.multiRoleEnabled` 直接 `setVoiceRouter(null)`；`routeFor()` 入口短路返回 `null`；`voiceMode()` 摘要「旁白轮换」改为仅在开关打开时显示；
+  - `test/voice_feature_completion_test.js` 新增 1 条守卫（共 38 条）；定向结果：`voice_feature_completion_test` 38、`multi_role_route_test` 72、`readaloud_store_test` 174 全部 0 失败；
+  - 构建：`hvigor BUILD SUCCESSFUL in 40 s 498 ms`，`install bundle successfully`；
+  - 模拟器缓存对比验证（模拟器 hilog 未输出 JS 日志，改用朗读音频缓存集合对比）：同一本多角色书、同一章文本，清空 `read_aloud_cache` 后单引擎模式播完两章共 17 个缓存文件，全部为当前引擎 per0 合成结果；切回多角色重播同一章，同一段文本生成了单引擎模式不存在的缓存文件（`e6a91c...`，按角色路由到另一引擎/音色），而单引擎模式的缓存集合中没有该文件，证明单引擎模式不再走角色绑定与旁白轮换路由。
 
 ---
 ## 1.3.1 更新

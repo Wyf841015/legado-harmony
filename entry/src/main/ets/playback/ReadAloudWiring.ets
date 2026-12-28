@@ -516,8 +516,9 @@ export class ReadAloudSession {
   private castBindings: CastVoiceBinding[] = [];
   /**
    * 多角色朗读总开关（朗读页开关，默认开）。
-   * 关闭 = 单引擎朗读：不走角色绑定 / 正则规则 / 人物档案，所有段落用当前引擎与所选音色
-   * （旁白音色池轮换仍按原逻辑生效，它只换音色不换引擎）。
+   * 关闭 = 单引擎朗读：整条按段路由短路（角色绑定 / 正则规则 / 人物档案 / 旁白音色池轮换 /
+   * 音效预设全部不参与），所有段落用当前引擎与所选音色。
+   * 注意：旁白轮换音色可能属于其他引擎，不能只跳过角色绑定保留轮换，否则仍会换音色/换引擎。
    */
   private multiRoleEnabled: boolean = true;
   /** 音色目录（read_aloud_voices）：voiceId → 引擎种类/引擎 id/speakerId 的权威来源 */
@@ -1306,7 +1307,7 @@ export class ReadAloudSession {
     if (ctrl === null) {
       return;
     }
-    if (this.voiceCatalog.length === 0
+    if (!this.multiRoleEnabled || this.voiceCatalog.length === 0
       || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0
         && this.rotationVoiceIds.length === 0)) {
       ctrl.setVoiceRouter(null);
@@ -1336,13 +1337,14 @@ export class ReadAloudSession {
         && this.rotationVoiceIds.length === 0)) {
       return null;
     }
-    // 单引擎模式且没有旁白轮换：直接回落到控制器当前引擎与音色，不做任何路由
-    if (!this.multiRoleEnabled && this.rotationVoiceIds.length === 0) {
+    // 单引擎模式：完全不走按段路由（角色绑定、正则规则、人物档案、旁白轮换、音效预设全部不参与），
+    // 控制器直接用当前引擎与所选音色。注意旁白轮换音色可能属于其他引擎，
+    // 之前只跳过角色绑定保留轮换，实际仍在换音色/换引擎，所以单引擎必须整条路由短路。
+    if (!this.multiRoleEnabled) {
       return null;
     }
-    // 关闭多角色时按「无角色」处理：不解析角色标记，不套角色绑定与音效预设
-    const plan = this.multiRoleEnabled ? speakPlanOf(config, raw) : null;
-    const pick = plan !== null && plan.role.length > 0
+    const plan = speakPlanOf(config, raw);
+    const pick = plan.role.length > 0
       ? resolveCastVoice(this.castBindings, plan.role, plan.pool, '')
       : null;
     const store: TtsEngineStore = TtsEngineStore.shared();
@@ -1363,13 +1365,13 @@ export class ReadAloudSession {
     if (pick !== null && pick.match !== CastVoiceMatch.NONE) {
       primary = this.voiceById.get(pick.voiceId) ?? null;
       effectName = pick.voiceEffect;
-    } else if (plan === null || plan.role.length === 0) {
-      // 旁白 / 叙述段（或单引擎模式）：先按音色池轮换，其次旁白绑定，最后当前配置音色
+    } else if (plan.role.length === 0) {
+      // 旁白 / 叙述段：先按音色池轮换，其次旁白绑定，最后当前配置音色
       const rotatedId: string = rotatedVoiceOf(this.rotationVoiceIds, segmentIndex);
       if (rotatedId.length > 0) {
         primary = this.voiceById.get(rotatedId) ?? null;
       }
-      if (primary === null && plan !== null && this.fallbackVoiceIds.length > 0) {
+      if (primary === null && this.fallbackVoiceIds.length > 0) {
         primary = this.voiceById.get(this.fallbackVoiceIds[0]) ?? configured ?? null;
       }
       if (primary === null) {
@@ -1378,7 +1380,7 @@ export class ReadAloudSession {
     }
     const effect = resolveVoiceEffectParams(this.effectPresets, effectName);
     const fallbacks: ReadAloudSpeech[] = [];
-    for (let i: number = 0; plan !== null && i < this.fallbackVoiceIds.length; i++) {
+    for (let i: number = 0; i < this.fallbackVoiceIds.length; i++) {
       const one: ReadAloudSpeech | undefined = this.voiceById.get(this.fallbackVoiceIds[i]);
       if (one !== undefined && (primary === null || one.id !== primary.id)) {
         fallbacks.push(one);
@@ -1498,7 +1500,8 @@ export class ReadAloudSession {
         parts.push(`${out.speakerCount} 个人物档案`);
       }
     }
-    if (out.rotationCount > 0) {
+    // 旁白音色池轮换只在多角色开关打开时生效；单引擎模式整条路由短路，不展示避免误导
+    if (out.multiRoleOn && out.rotationCount > 0) {
       parts.push(`旁白轮换 ${out.rotationCount} 个音色`);
     }
     out.summary = parts.join(' · ');

@@ -186,8 +186,12 @@ ok(prefs.includes("PREF_READ_ALOUD_MULTI_ROLE: string = 'readAloudMultiRole'")
   && aloud.includes('session.restartCurrentSegment()')
   && wiring.includes('setMultiRoleEnabled(on: boolean): void')
   && wiring.includes('async restartCurrentSegment(): Promise<boolean>')
-  && wiring.includes('if (!this.multiRoleEnabled && this.rotationVoiceIds.length === 0)')
+  && wiring.includes('if (!this.multiRoleEnabled || this.voiceCatalog.length === 0')
+  && wiring.includes('if (!this.multiRoleEnabled) {')
+  && wiring.indexOf('if (!this.multiRoleEnabled) {') < wiring.indexOf('rotatedVoiceOf(this.rotationVoiceIds, segmentIndex)')
   && wiring.includes('out.multiRole = out.multiRoleOn && out.configured'),
   '朗读页有「多角色朗读」开关：切换立即落盘、生效并重开当前段，重启后保持');
+ok(wiring.includes('if (out.multiRoleOn && out.rotationCount > 0)'),
+  '单引擎模式短路整条按段路由（含旁白轮换），不会因轮换音色属于其他引擎而继续换引擎');
 
 report();
