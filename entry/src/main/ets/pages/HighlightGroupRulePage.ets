@@ -467,19 +467,99 @@ struct HighlightGroupRulePage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** chipRow 字段编号 */
+  private static readonly CHIP_BG_FIT: number = 0;
+  private static readonly CHIP_TARGET: number = 1;
+  private static readonly CHIP_UNDERLINE: number = 2;
+  private static readonly CHIP_WEIGHT: number = 3;
+
+  /** colorRow 字段编号 */
+  private static readonly COLOR_UNDERLINE: number = 0;
+  private static readonly COLOR_BORDER: number = 1;
+  private static readonly COLOR_TEXT_NIGHT: number = 2;
+  private static readonly COLOR_BG_NIGHT: number = 3;
+  private static readonly COLOR_BORDER_NIGHT: number = 4;
+  private static readonly COLOR_UNDERLINE_NIGHT: number = 5;
+
+  /** 选中态从 @State 直接读，不依赖 @Builder 形参（按值传入不刷新） */
+  private chipCurrent(which: number): number {
+    if (which === HighlightGroupRulePage.CHIP_BG_FIT) {
+      return this.hlBgFit;
+    }
+    if (which === HighlightGroupRulePage.CHIP_TARGET) {
+      return this.hlTarget;
+    }
+    if (which === HighlightGroupRulePage.CHIP_UNDERLINE) {
+      return this.hlUnderline;
+    }
+    if (which === HighlightGroupRulePage.CHIP_WEIGHT) {
+      return this.hlWeight;
+    }
+    return -1;
+  }
+
+  private colorCurrent(which: number): number {
+    if (which === HighlightGroupRulePage.COLOR_UNDERLINE) {
+      return this.hlUnderlineColor;
+    }
+    if (which === HighlightGroupRulePage.COLOR_BORDER) {
+      return this.hlBorderColor;
+    }
+    if (which === HighlightGroupRulePage.COLOR_TEXT_NIGHT) {
+      return this.hlTextNight;
+    }
+    if (which === HighlightGroupRulePage.COLOR_BG_NIGHT) {
+      return this.hlBgNight;
+    }
+    if (which === HighlightGroupRulePage.COLOR_BORDER_NIGHT) {
+      return this.hlBorderNight;
+    }
+    if (which === HighlightGroupRulePage.COLOR_UNDERLINE_NIGHT) {
+      return this.hlUnderlineNight;
+    }
+    return 0;
+  }
+
+  private applyColor(which: number, c: number): void {
+    if (which === HighlightGroupRulePage.COLOR_UNDERLINE) {
+      this.hlUnderlineColor = c;
+    } else if (which === HighlightGroupRulePage.COLOR_BORDER) {
+      this.hlBorderColor = c;
+    } else if (which === HighlightGroupRulePage.COLOR_TEXT_NIGHT) {
+      this.hlTextNight = c;
+    } else if (which === HighlightGroupRulePage.COLOR_BG_NIGHT) {
+      this.hlBgNight = c;
+    } else if (which === HighlightGroupRulePage.COLOR_BORDER_NIGHT) {
+      this.hlBorderNight = c;
+    } else if (which === HighlightGroupRulePage.COLOR_UNDERLINE_NIGHT) {
+      this.hlUnderlineNight = c;
+    }
+  }
+
   @Builder
-  chipRow(labels: string[], values: number[], current: number, onPick: (i: number) => void) {
+  chipRow(labels: string[], values: number[], which: number) {
     Flex({ wrap: FlexWrap.Wrap }) {
       ForEach(labels, (label: string, i: number) => {
         Text(label)
           .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(current === values[i] ? this.colors.onPrimary : this.colors.onSurfaceVariant)
+          .fontColor(this.chipCurrent(which) === values[i]
+            ? this.colors.onPrimary : this.colors.onSurfaceVariant)
           .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(current === values[i] ? this.colors.primary : this.colors.surfaceContainerHigh)
+          .backgroundColor(this.chipCurrent(which) === values[i]
+            ? this.colors.primary : this.colors.surfaceContainerHigh)
           .margin({ right: 6, bottom: 6 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
           .onClick((): void => {
-            onPick(i);
+            if (which === HighlightGroupRulePage.CHIP_BG_FIT) {
+              this.hlBgFit = values[i];
+            } else if (which === HighlightGroupRulePage.CHIP_TARGET) {
+              this.hlTarget = values[i];
+            } else if (which === HighlightGroupRulePage.CHIP_UNDERLINE) {
+              this.hlUnderline = values[i];
+            } else if (which === HighlightGroupRulePage.CHIP_WEIGHT) {
+              this.hlWeight = values[i];
+            }
           })
           .hoverEffect(HoverEffect.Highlight)
       }, (label: string, i: number) => `${label}-${i}`)
@@ -489,7 +569,7 @@ struct HighlightGroupRulePage {
 
   /** 颜色候选行：0 表示「不设置」（夜间色 undefined ≡ 跟随浅色） */
   @Builder
-  colorRow(label: string, current: number, onPick: (c: number) => void) {
+  colorRow(label: string, which: number) {
     Column() {
       Text(label)
         .fontSize(HMOS_FONT_CAPTION_M)
@@ -504,11 +584,11 @@ struct HighlightGroupRulePage {
             .responseRegion({ x: 0, y: -10, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
             .borderRadius(HMOS_RADIUS_FULL)
             .backgroundColor(c)
-            .borderWidth(current === c ? 2 : 0)
+            .borderWidth(this.colorCurrent(which) === c ? 2 : 0)
             .borderColor(this.colors.primary)
             .margin({ right: 6, bottom: 6 })
             .onClick((): void => {
-              onPick(c);
+              this.applyColor(which, c);
             })
             .hoverEffect(HoverEffect.Highlight)
         }, (c: number, i: number) => `${label}-${i}`)
@@ -519,7 +599,7 @@ struct HighlightGroupRulePage {
           .borderRadius(HMOS_RADIUS_TAG)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .onClick((): void => {
-            onPick(0);
+            this.applyColor(which, 0);
           })
           .hoverEffect(HoverEffect.Highlight)
       }
@@ -549,9 +629,7 @@ struct HighlightGroupRulePage {
           (v: string): void => {
             this.hlUnderlineSvg = v;
           })
-        this.colorRow('下划线颜色', this.hlUnderlineColor, (c: number): void => {
-          this.hlUnderlineColor = c;
-        })
+        this.colorRow('下划线颜色', HighlightGroupRulePage.COLOR_UNDERLINE)
         this.fieldBox('下划线粗细', this.hlUnderlineWidth, '1', false, (v: string): void => {
           this.hlUnderlineWidth = v;
         })
@@ -567,9 +645,7 @@ struct HighlightGroupRulePage {
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ top: 6, bottom: 4 })
-        this.chipRow(BG_FIT_LABELS, BG_FIT_VALUES, this.hlBgFit, (i: number): void => {
-          this.hlBgFit = BG_FIT_VALUES[i];
-        })
+        this.chipRow(BG_FIT_LABELS, BG_FIT_VALUES, HighlightGroupRulePage.CHIP_BG_FIT)
         this.fieldBox('背景图缩放', this.hlBgScale, '1', false, (v: string): void => {
           this.hlBgScale = v;
         })
@@ -617,24 +693,14 @@ struct HighlightGroupRulePage {
         }
         .width('100%')
 
-        this.colorRow('边框颜色', this.hlBorderColor, (c: number): void => {
-          this.hlBorderColor = c;
-        })
+        this.colorRow('边框颜色', HighlightGroupRulePage.COLOR_BORDER)
         this.fieldBox('边框粗细', this.hlBorderWidth, '1', false, (v: string): void => {
           this.hlBorderWidth = v;
         })
-        this.colorRow('夜间文字色（不设=跟随浅色）', this.hlTextNight, (c: number): void => {
-          this.hlTextNight = c;
-        })
-        this.colorRow('夜间背景色', this.hlBgNight, (c: number): void => {
-          this.hlBgNight = c;
-        })
-        this.colorRow('夜间边框色', this.hlBorderNight, (c: number): void => {
-          this.hlBorderNight = c;
-        })
-        this.colorRow('夜间下划线色', this.hlUnderlineNight, (c: number): void => {
-          this.hlUnderlineNight = c;
-        })
+        this.colorRow('夜间文字色（不设=跟随浅色）', HighlightGroupRulePage.COLOR_TEXT_NIGHT)
+        this.colorRow('夜间背景色', HighlightGroupRulePage.COLOR_BG_NIGHT)
+        this.colorRow('夜间边框色', HighlightGroupRulePage.COLOR_BORDER_NIGHT)
+        this.colorRow('夜间下划线色', HighlightGroupRulePage.COLOR_UNDERLINE_NIGHT)
       }
     }
     .width('100%')
@@ -807,27 +873,21 @@ struct HighlightGroupRulePage {
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ bottom: 4 })
-        this.chipRow(TARGET_LABELS, TARGET_VALUES, this.hlTarget, (i: number): void => {
-          this.hlTarget = TARGET_VALUES[i];
-        })
+        this.chipRow(TARGET_LABELS, TARGET_VALUES, HighlightGroupRulePage.CHIP_TARGET)
 
         Text('下划线样式')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ top: 4, bottom: 4 })
-        this.chipRow(UNDERLINE_LABELS, UNDERLINE_VALUES, this.hlUnderline, (i: number): void => {
-          this.hlUnderline = UNDERLINE_VALUES[i];
-        })
+        this.chipRow(UNDERLINE_LABELS, UNDERLINE_VALUES, HighlightGroupRulePage.CHIP_UNDERLINE)
 
         Text('字重')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
           .margin({ top: 4, bottom: 4 })
-        this.chipRow(WEIGHT_LABELS, WEIGHT_VALUES, this.hlWeight, (i: number): void => {
-          this.hlWeight = WEIGHT_VALUES[i];
-        })
+        this.chipRow(WEIGHT_LABELS, WEIGHT_VALUES, HighlightGroupRulePage.CHIP_WEIGHT)
 
         Row() {
           Text('斜体')

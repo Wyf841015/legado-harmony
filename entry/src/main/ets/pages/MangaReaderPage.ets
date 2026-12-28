@@ -435,6 +435,14 @@ struct MangaReaderPage {
     this.loadMangaPrefs();
   }
 
+  onPageHide(): void {
+    // router.pushUrl 跳子页只触发 onPageHide、不销毁本页（aboutToDisappear 不跑）。
+    // 不在这里恢复系统条，子页就会继承全屏布局、顶部栏顶进状态栏。
+    if (this.immersiveOn) {
+      this.applyWindowImmersive(false);
+    }
+  }
+
   aboutToDisappear(): void {
     // 退出必须立即写：节流窗口内离开的话，这次阅读位置就丢了
     this.saveProgress(true);
@@ -1926,15 +1934,22 @@ struct MangaReaderPage {
     window.getLastWindow(getContext(this)).then((win: window.Window): void => {
       if (on) {
         const hiddenBars: Array<'status' | 'navigation'> = [];
+        // 两条调用独立发出，避免其中一条在跳转瞬间被拒导致另一条跳过
         win.setWindowLayoutFullScreen(true)
-          .then((): Promise<void> => win.setWindowSystemBarEnable(hiddenBars))
+          .catch((raw: ESObject): void => {
+            console.error('[MangaReaderPage] 沉浸进入失败: ' + `${raw}`);
+          });
+        win.setWindowSystemBarEnable(hiddenBars)
           .catch((raw: ESObject): void => {
             console.error('[MangaReaderPage] 沉浸进入失败: ' + `${raw}`);
           });
       } else {
         const shownBars: Array<'status' | 'navigation'> = ['status', 'navigation'];
         win.setWindowSystemBarEnable(shownBars)
-          .then((): Promise<void> => win.setWindowLayoutFullScreen(false))
+          .catch((raw: ESObject): void => {
+            console.error('[MangaReaderPage] 沉浸复位失败: ' + `${raw}`);
+          });
+        win.setWindowLayoutFullScreen(false)
           .catch((raw: ESObject): void => {
             console.error('[MangaReaderPage] 沉浸复位失败: ' + `${raw}`);
           });

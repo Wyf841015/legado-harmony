@@ -203,6 +203,13 @@ struct AudioPlayPage {
     }
   }
 
+  /** 跳目录/子页时恢复系统条：onPageHide 不销毁本页，aboutToDisappear 不会执行 */
+  onPageHide(): void {
+    if (this.immersiveOn) {
+      WindowImmersive.apply(getContext(this) as common.Context, false);
+    }
+  }
+
   aboutToDisappear(): void {
     // 第五层①：离页恢复系统条，否则回到书架会顶到状态栏底下
     if (this.immersiveOn) {

@@ -15,12 +15,15 @@ README 里只保留面向使用者的要点，两者不重复。
 1. 多角色朗读引擎自动路由：按角色绑定音色反查所属引擎，逐段在 system / 云 / HTTP 引擎之间自动切换，缓存 key 同时按引擎与音色隔离；
 2. 音色目录权威副本与回退链：`read_aloud_voices` 以已配置引擎音色同步，保留用户 `enabled` / `excluded`，角色音色不可用时按回退链逐项筛选，全失败回落 `runtime-default`；
 3. 本地人物档案自动识别角色：依据 `book_character_profiles` 姓名/别名匹配引号前引导语，唯一命中才归属，支持繁体与古典白话说话动词；
-4. 同一引号内多段角色延续：长对白被 `SpeechSplitter` 切为多段后，引号内后续段首自动补角色标记，保证高亮/进度粒度不变而音色不回落。
+4. 同一引号内多段角色延续：长对白被 `SpeechSplitter` 切为多段后，引号内后续段首自动补角色标记，保证高亮/进度粒度不变而音色不回落；
+5. 语音设置升级为设置一级菜单：`MyPage.otherItems()` 插入「阅读设置」与「书签」之间，从 `MorePage` 移除，`SettingsSearchIndex` 分组同步为「其它」；`VoiceSettingsPage` 顶栏新增「引擎」，集中承载引擎 / 音色池 / 多角色 / BGM / 音效与角色胶囊样式、多角色识别符号入口。
 
 **修复**
 1. 本地书目录落库 `bookUrl` 为空：TXT/EPUB 等解析器只产出 `chapter.url`，`BookRepository.addBook` / `saveToc` 与 `ChapterRepository.replaceChapterList` 落库前统一回填 `bookUrl`，目录页不再显示「还没有目录」；
 2. CRLF 文本目录规则漏选：`TxtParser.sampleText()` 与 `countChapterLikeMatches()` 在规则选择样本中统一 CRLF → LF，避免引擎差异把 `.{0,30}$` 卡在 `\r` 上导致解析成「1 章 · 全文」；
 3. 书架布局设置没有持久化：布局模式（列表/网格）此前只改内存态，重启即回到默认网格。现在通过 `AppPrefs` 落盘 `setting.bookshelf.layoutMode.i`，冷启动读回并保持，网格列数仍随屏宽重算。
+4. 朗读引擎请求方法（GET/POST/PUT/DELETE）按钮无法点击：`chipRow` 通过 `@Builder` 形参 `[this.draftMethodIndex]` 传入选中态，ArkUI 按值冻结，点击事件其实到达但选中色不刷新。改为 `which` 分派 + builder 内 `isChipSelected()` 直接读 `@State`，补 `clickEffect` 与热区；`HighlightGroupRulePage` 的 `chipRow` / `colorRow` 同步改为 `chipCurrent()` / `colorCurrent()` + `applyColor()` 分派。
+5. 所有页面顶部栏压盖正文：阅读 / 漫画 / 朗读 / 音频播放页只在 `aboutToDisappear()` 恢复系统条，而 `router.pushUrl` 跳子页只触发 `onPageHide()`，子页继承「布局全屏 + 隐藏系统条」，标题栏顶到状态栏下。四个沉浸页均补 `onPageHide()` 复位，并把 `WindowImmersive.apply` 与两处 `applyWindowImmersive` 的链式 `.then` 改为独立调用，防止前一条被拒时后一条跳过。
 
 施工记录（关键决策与验证）：
 
@@ -35,6 +38,10 @@ README 里只保留面向使用者的要点，两者不重复。
 - 书架布局持久化：`AppPrefs` 新增 `PREF_SHELF_LAYOUT_MODE`（`setting.bookshelf.layoutMode.i`，取值与 `ShelfLayoutMode` 一致：0=网格、1=列表；与上游 `bookshelfLayoutMode` 取值相反，故另起键名避免混淆）。`BookshelfViewModel` 新增 `ShelfPrefsPort` 注入接口、`loadLayoutPref()` / `attachPrefsPort()`，`setLayout()` 与 `toggleLayout()` 统一落盘；`layoutUserTouched` 防止用户刚切完布局被迟到的异步读回覆盖；页面 `aboutToAppear` 注入基于 `AppPrefs` 的 `BookshelfPrefsPort` 并读回。`test/bookshelf_viewmodel_test.js` 新增 `[4b]` 21 条断言（冷启动读回、非法值回落、读写异常、竞态、页面静态锁）。
 - 模拟器端到端验证：点击「更多 → 布局设置 → 列表」后 preferences 落盘 `1.000000`、书架变宽行；`aa force-stop` + 重启后仍为列表；再切回网格落盘 `0.000000`、重启后仍为网格卡片。
 - 回归基线：`node test/run-all.js` 通过 212 文件 / 11605 断言 / 0 失败（新增 `test/multi_role_route_test.js`、`test/local_toc_bookurl_test.js`、CRLF 目录规则守卫与书架布局持久化守卫）；`assembleHap BUILD SUCCESSFUL`。
+- 朗读设置归口与顶部栏修复（按用户要求只跑相关定向测试，不跑全量）：
+  - `ReaderPage.openAloudSettings()` 与 `ReadAloudPage.openEngineSettings()` 统一指向 `pages/VoiceSettingsPage`，顶栏入口文案改为「语音设置」；`VoiceSettingsPage` 顶栏新增「引擎」进入 `TtsEnginePage`，清理 `limitsCard` 重复分隔线并把多角色识别符号入口并入角色设置区；
+  - 新增 `test/voice_settings_and_topbar_guard_test.js`（30 条断言）锁定入口归口、一级菜单顺序、`@Builder` 选中态读 `@State` 与四个沉浸页 `onPageHide` 复位；相关定向测试 `cast_syntax_test.js` 57、`cast_markup_test.js` 46、`multi_role_route_test.js` 72、`accessibility_descriptions_test.js` 6、`aloud-coord-test.js` 11 全部通过；
+  - 模拟器端到端验证：阅读页 → 朗读 → 语音设置 → 朗读引擎，顶栏从修复前的 y=0 恢复为 y=137；点击 POST 后 GET 选中色 `(219,228,245)` → `(236,237,239)`、POST `(236,237,239)` → `(219,228,245)`；「我的」页一级菜单顺序为「阅读设置 → 语音设置 → 书签」；`assembleHap BUILD SUCCESSFUL`。
 
 ---
 ## 1.3.1 更新

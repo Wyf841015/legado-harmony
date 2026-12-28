@@ -1,5 +1,12 @@
 /**
- * 语音设置页（设置 → 语音；书籍详情 → 语音旁白也走这里）。
+ * 语音设置页 —— 朗读相关设置的统一归口入口。
+ *
+ * 入口口径（阅读页 / 朗读播放页 / 我的 → 语音设置 均指向本页）：
+ *   · 顶栏「引擎」→ 朗读引擎页（HTTP 源 / 云端引擎 / 系统音色 / 试听）
+ *   · 顶栏「云引擎」→ 云端引擎音色配置
+ *   · 顶栏音乐图标 → TTS 缓存
+ *   · 四 tab：音色池 / BGM / 以角色 / 音效
+ *   · 「以角色」tab 收纳多角色朗读的高级设置（识别符号、角色胶囊样式）
  *
  * 迁移来源（GPL-3.0，legado 上游 HapeLee/legado-with-MD3 的朗读增强部分）：
  *   一个页面对齐上游 5 个路由：
@@ -16,9 +23,8 @@
  *   以角色 — 正则规则（名称/匹配式/是否正则/作用域/启停）+ 新建 + 删除
  *   音效   — 预设（音高/语速/混响/金属度/内置标记）
  *
- * 未覆盖（如实标注）：MainRouteCastCapsuleStyle（角色胶囊样式）、
- * MainRouteMultiRoleRecognition（多角色识别符号配置）—— 已落地为 MultiRoleRecognitionPage；
- * 本页底部列明，不做点了没反应的入口。
+ * 多角色识别符号与角色胶囊样式已落地为独立页，
+ * 统一收纳在「以角色」tab 的高级设置卡片里，不做点了没反应的入口。
  *
  * 数据：data/dao/VoiceDao.ets（本次新建，5 个 DAO）
  */
@@ -401,7 +407,9 @@ struct VoiceSettingsPage {
               } else {
                 this.effectTab()
               }
-              this.limitsCard()
+              if (this.activeTab === 'cast') {
+                this.limitsCard()
+              }
               Blank().height(HMOS_GAP_SECTION)
             }
             .width('100%')
@@ -466,6 +474,22 @@ struct VoiceSettingsPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
+      Text('引擎')
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.primary)
+        .height(30)
+        .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+        .padding({ left: 10, right: 10 })
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
+        .margin({ right: 6 })
+        .accessibilityDescription('朗读引擎配置')
+        .onClick((): void => {
+          router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
+        })
+        .hoverEffect(HoverEffect.Highlight)
       Text('云引擎')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.primary)
@@ -761,6 +785,19 @@ struct VoiceSettingsPage {
 
   @Builder
   castTab() {
+    Column() {
+      Text('自动识别角色并按角色切换音色与引擎，无需逐章手动设置。'
+        + '需要微调时，再用下面的规则与高级设置。')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .padding(HMOS_GAP_CARD)
+        .borderRadius(HMOS_RADIUS_CARD)
+        .backgroundColor(this.colors.surfaceContainerLow)
+        .margin({ bottom: HMOS_GAP_CARD })
+    }
+    .width('100%')
+
     if (this.rules.length === 0) {
       this.emptyView('还没有匹配规则\n规则决定「谁说的话用哪个音色」，支持正则与作用域')
     } else {
@@ -885,9 +922,16 @@ struct VoiceSettingsPage {
     }
   }
 
+  /** 多角色朗读高级设置：只在「以角色」tab 展示，避免其它 tab 被无关配置打扰 */
   @Builder
   limitsCard() {
     Column() {
+      Text('多角色朗读 · 高级设置')
+        .fontSize(HMOS_FONT_BODY_S)
+        .fontColor(this.colors.primary)
+        .width('100%')
+        .margin({ bottom: 6 })
+
       // 角色胶囊样式：已实现，直接进
       Row() {
         Column() {
@@ -913,8 +957,6 @@ struct VoiceSettingsPage {
         });
       })
       .hoverEffect(HoverEffect.Highlight)
-
-      Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
 
       Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
 

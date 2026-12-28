@@ -46,7 +46,6 @@ struct MorePage {
   private items: MoreItem[] = [
     new MoreItem('AI 设置', '服务商、API Key 与默认模型', 'pages/AiSettingsPage'),
     new MoreItem('网页浏览', '打开任意网页（书源登录 / 规则调试的底座）', 'pages/WebViewPage'),
-    new MoreItem('语音设置', '音色池 / BGM / 以角色规则 / 音效', 'pages/VoiceSettingsPage', 'tab', 'pool'),
     new MoreItem('书源管理', '导入 / 校验 / 启停书源', 'pages/BookSourcePage'),
     new MoreItem('缓存管理', '章节缓存总览与清理（支持保护名单）', 'pages/CacheManagePage'),
     new MoreItem('备份与恢复', '本地 / WebDAV 备份与恢复', 'pages/BackupPage'),

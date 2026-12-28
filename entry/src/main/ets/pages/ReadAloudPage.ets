@@ -318,6 +318,13 @@ export struct ReadAloudPage {
     this.refreshFromSession();
   }
 
+  /** 跳引擎设置/目录等子页时恢复系统条：onPageHide 不销毁本页，aboutToDisappear 不会执行 */
+  onPageHide(): void {
+    if (this.immersiveOn) {
+      WindowImmersive.apply(getContext(this) as common.Context, false);
+    }
+  }
+
   /** 页面销毁：停播 + 释放播放器（MediaKit 的 AVPlayer 必须显式 release） */
   aboutToDisappear(): void {
     // 第五层①：离页恢复系统条，否则回到阅读页/书架会顶到状态栏底下
@@ -1626,10 +1633,10 @@ export struct ReadAloudPage {
     return engine.name;
   }
 
-  /** 去引擎设置页 */
+  /** 朗读设置统一归口到「语音设置」，与阅读页、设置页入口保持一致 */
   private openEngineSettings(): void {
-    router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((raw: ESObject): void => {
-      ToastHelper.long('打开引擎设置失败：' + TtsEngineStore.reasonOf(raw));
+    router.pushUrl({ url: 'pages/VoiceSettingsPage' }).catch((raw: ESObject): void => {
+      ToastHelper.long('打开语音设置失败：' + TtsEngineStore.reasonOf(raw));
     });
   }
 
@@ -1724,7 +1731,7 @@ export struct ReadAloudPage {
       .width(MD3_TOUCH_TARGET_MIN)
       .height(MD3_TOUCH_TARGET_MIN)
       .backgroundColor(Color.Transparent)
-      .accessibilityDescription('朗读引擎设置')
+      .accessibilityDescription('语音设置')
       .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         this.openEngineSettings();

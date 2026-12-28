@@ -72,7 +72,7 @@ const MAIN_SETTINGS_ENTRIES: SearchEntry[] = [
   // ── 跳转类入口 ──
   new SearchEntry('AI 设置', '更多', '服务商、API Key 与默认模型', 'ai 模型 大模型 llm', 'pages/AiSettingsPage'),
   new SearchEntry('网页浏览', '更多', '打开任意网页', 'webview 浏览器 browser', 'pages/WebViewPage'),
-  new SearchEntry('语音设置', '更多', '音色池 / BGM / 以角色规则 / 音效', 'tts 朗读 voice 音色 bgm', 'pages/VoiceSettingsPage'),
+  new SearchEntry('语音设置', '其它', '引擎 / 音色池 / 多角色 / BGM / 音效', 'tts 朗读 voice 音色 bgm 引擎 多角色', 'pages/VoiceSettingsPage'),
   new SearchEntry('书源管理', '更多', '导入 / 校验 / 启停书源', '书源 source 导入', 'pages/BookSourcePage'),
   new SearchEntry('缓存管理', '更多', '章节缓存总览与清理', '缓存 cache 清理', 'pages/CacheManagePage'),
   new SearchEntry('备份与恢复', '更多', '本地 / WebDAV 备份与恢复', '备份 恢复 backup webdav', 'pages/BackupPage'),

@@ -1001,6 +1001,12 @@ export struct ReaderPage {
   /** 页面离开（push 设置/体检页或切后台）：暂停连续阅读计时，避免后台累计误提醒 */
   onPageHide(): void {
     this.pauseRestReminder();
+    // router.pushUrl 跳子页只触发 onPageHide、不销毁本页（aboutToDisappear 不跑）。
+    // 不在这里恢复系统条，子页就会继承「布局全屏 + 隐藏系统条」，
+    // 表现为所有被打开的子页顶部栏顶进状态栏、压住第一行内容。
+    if (this.immersiveOn) {
+      this.applyWindowImmersive(false);
+    }
   }
 
   /**
@@ -3785,10 +3791,10 @@ export struct ReaderPage {
     return '定时';
   }
 
-  /** 朗读设置：引擎/音色/试听在引擎页，音色下载也在那里 */
+  /** 朗读设置统一归口到「语音设置」：引擎、音色池、多角色、BGM、音效都在同一处 */
   private openAloudSettings(): void {
-    router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((raw: ESObject): void => {
-      ToastHelper.short('打开朗读设置失败：' + `${raw}`);
+    router.pushUrl({ url: 'pages/VoiceSettingsPage' }).catch((raw: ESObject): void => {
+      ToastHelper.short('打开语音设置失败：' + `${raw}`);
     });
   }
 
@@ -7084,15 +7090,23 @@ export struct ReaderPage {
     window.getLastWindow(getContext(this)).then((win: window.Window): void => {
       if (on) {
         const hiddenBars: Array<'status' | 'navigation'> = [];
+        // 两条调用必须独立发出：链式 .then 时若前一条在跳转瞬间被拒，
+        // 后一条永不执行，窗口会停在半沉浸态，目标页标题栏顶进状态栏。
         win.setWindowLayoutFullScreen(true)
-          .then((): Promise<void> => win.setWindowSystemBarEnable(hiddenBars))
+          .catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 沉浸进入失败: ' + `${raw}`);
+          });
+        win.setWindowSystemBarEnable(hiddenBars)
           .catch((raw: ESObject): void => {
             console.error('[ReaderPage] 沉浸进入失败: ' + `${raw}`);
           });
       } else {
         const shownBars: Array<'status' | 'navigation'> = ['status', 'navigation'];
         win.setWindowSystemBarEnable(shownBars)
-          .then((): Promise<void> => win.setWindowLayoutFullScreen(false))
+          .catch((raw: ESObject): void => {
+            console.error('[ReaderPage] 沉浸复位失败: ' + `${raw}`);
+          });
+        win.setWindowLayoutFullScreen(false)
           .catch((raw: ESObject): void => {
             console.error('[ReaderPage] 沉浸复位失败: ' + `${raw}`);
           });

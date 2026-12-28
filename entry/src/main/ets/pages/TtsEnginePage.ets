@@ -756,10 +756,7 @@ export struct TtsEnginePage {
       .margin({ top: 8, bottom: 8 })
       this.textArea(this.importText,
         'http://tts.baidu.com/text2audio,{"method":"POST","body":"tex={{java.encodeURI(java.encodeURI(speakText))}}&spd={{(speakSpeed + 5) / 25+ 4}}&per=3&..."}',
-        160, (value: string): void => {
-          this.importText = value;
-          this.importError = '';
-        })
+        160, TtsEnginePage.TA_IMPORT)
       if (this.importError.length > 0) {
         Text(this.importError)
           .fontSize(META_FONT_SIZE)
@@ -1226,9 +1223,7 @@ export struct TtsEnginePage {
       Column({ space: 10 }) {
         // ① 通用字段
         this.fieldLabel('名称')
-        this.textField(this.draftName, '给这个引擎起个名字', (value: string): void => {
-          this.draftName = value;
-        })
+        this.textField(this.draftName, '给这个引擎起个名字', TtsEnginePage.TF_NAME)
 
         this.fieldLabel('引擎标识（进朗读缓存 key；新建时自动生成）')
         Text(this.editingKey.length > 0 ? this.editingKey : '保存时自动生成')
@@ -1262,46 +1257,32 @@ export struct TtsEnginePage {
           this.fieldLabel('url 模板（必须含 {{speakText}}）')
           this.textArea(this.draftUrlTemplate,
             'https://tts.example.com/speak?text={{speakText}}&speed={{speakSpeed}}&voice={{speakVoice}}',
-            TEXTAREA_HEIGHT, (value: string): void => {
-              this.draftUrlTemplate = value;
-            })
+            TEXTAREA_HEIGHT, TtsEnginePage.TA_URL_TEMPLATE)
           this.placeholderHints()
 
           this.fieldLabel('请求方法')
-          this.chipRow(METHOD_LABELS, [this.draftMethodIndex], (index: number): void => {
-            this.draftMethodIndex = index;
-          })
+          this.chipRow(METHOD_LABELS, TtsEnginePage.CHIP_METHOD)
 
           this.fieldLabel('header（JSON 对象或多行 key: value）')
           this.textArea(this.draftHeaderText,
             '{"User-Agent":"Mozilla/5.0"}\n或\nAuthorization: Bearer xxx', TEXTAREA_HEIGHT,
-            (value: string): void => {
-              this.draftHeaderText = value;
-            })
+            TtsEnginePage.TA_HEADER)
 
           this.fieldLabel('POST body 模板（GET 请求留空）')
           this.textArea(this.draftBodyTemplate, '{"text":"{{speakText}}","speed":"{{speakSpeedTimes}}"}',
-            TEXTAREA_HEIGHT, (value: string): void => {
-              this.draftBodyTemplate = value;
-            })
+            TEXTAREA_HEIGHT, TtsEnginePage.TA_BODY)
 
           this.fieldLabel('返回类型（留空按响应推断）')
           this.textField(this.draftContentType, 'audio/mpeg 或 application/json',
-            (value: string): void => {
-              this.draftContentType = value;
-            })
+            TtsEnginePage.TF_CONTENT_TYPE)
 
           this.fieldLabel('响应格式')
           this.chipRow(allResponseFormats().map((f: TtsResponseFormat): string => responseFormatLabel(f)),
-            [this.draftFormatIndex], (index: number): void => {
-              this.draftFormatIndex = index;
-            })
+            TtsEnginePage.CHIP_FORMAT)
 
           if (TtsEnginePage.formatAt(this.draftFormatIndex) === TtsResponseFormat.BASE64_JSON) {
             this.fieldLabel('音频字段路径（JSON+base64 时用）')
-            this.textField(this.draftAudioJsonField, 'data / data.audio', (value: string): void => {
-              this.draftAudioJsonField = value;
-            })
+            this.textField(this.draftAudioJsonField, 'data / data.audio', TtsEnginePage.TF_AUDIO_JSON_FIELD)
           }
 
           this.rowWithLabel('源语速（0..80，5 = 原速）')
@@ -1321,14 +1302,10 @@ export struct TtsEnginePage {
           // ③ 云端字段
           this.fieldLabel('厂商（决定请求怎么拼）')
           this.chipRow(allCloudProviders().map((p: CloudTtsProvider): string => cloudProviderLabel(p)),
-            [this.draftProviderIndex], (index: number): void => {
-              this.draftProviderIndex = index;
-            })
+            TtsEnginePage.CHIP_PROVIDER)
 
           this.fieldLabel('baseUrl')
-          this.textField(this.draftBaseUrl, 'https://api.openai.com/v1', (value: string): void => {
-            this.draftBaseUrl = value;
-          })
+          this.textField(this.draftBaseUrl, 'https://api.openai.com/v1', TtsEnginePage.TF_BASE_URL)
 
           this.fieldLabel('API Key（只存本机，错误提示里会被抹掉）')
           TextInput({ text: this.draftApiKey, placeholder: 'sk-…' })
@@ -1346,27 +1323,19 @@ export struct TtsEnginePage {
 
           this.fieldLabel('模型')
           this.textField(this.draftModel, 'gpt-4o-mini-tts / tts-1',
-            (value: string): void => {
-              this.draftModel = value;
-            })
+            TtsEnginePage.TF_MODEL)
 
           this.fieldLabel('音频格式')
-          this.textField(this.draftAudioFormat, 'mp3 / wav / pcm', (value: string): void => {
-            this.draftAudioFormat = value;
-          })
+          this.textField(this.draftAudioFormat, 'mp3 / wav / pcm', TtsEnginePage.TF_AUDIO_FORMAT)
 
           this.fieldLabel('语言（SSML 的 xml:lang）')
-          this.textField(this.draftLanguage, 'zh-CN', (value: string): void => {
-            this.draftLanguage = value;
-          })
+          this.textField(this.draftLanguage, 'zh-CN', TtsEnginePage.TF_LANGUAGE)
         }
 
         // ④ 两类共用：音色 + 语速范围
         this.fieldLabel('语音列表（逗号分隔，留空用引擎默认音色）')
         this.textArea(this.draftVoicesText, 'zh-CN-XiaoxiaoNeural, en-US-AriaNeural', 60,
-          (value: string): void => {
-            this.draftVoicesText = value;
-          })
+          TtsEnginePage.TA_VOICES)
 
         this.rowWithLabel('语速范围下限（朗读页滑块的左端）')
         NumberStepper({
@@ -1497,8 +1466,29 @@ export struct TtsEnginePage {
       .margin({ top: 8 })
   }
 
+  /** 字段分派编号：textField（与 applyTextField 对齐） */
+  private static readonly TF_NAME: number = 0;
+  private static readonly TF_CONTENT_TYPE: number = 1;
+  private static readonly TF_AUDIO_JSON_FIELD: number = 2;
+  private static readonly TF_BASE_URL: number = 3;
+  private static readonly TF_MODEL: number = 4;
+  private static readonly TF_AUDIO_FORMAT: number = 5;
+  private static readonly TF_LANGUAGE: number = 6;
+
+  /** 字段分派编号：textArea */
+  private static readonly TA_IMPORT: number = 0;
+  private static readonly TA_URL_TEMPLATE: number = 1;
+  private static readonly TA_HEADER: number = 2;
+  private static readonly TA_BODY: number = 3;
+  private static readonly TA_VOICES: number = 4;
+
+  /** 芯片分派编号：chipRow */
+  private static readonly CHIP_METHOD: number = 0;
+  private static readonly CHIP_FORMAT: number = 1;
+  private static readonly CHIP_PROVIDER: number = 2;
+
   @Builder
-  textField(value: string, placeholder: string, onChange: (value: string) => void) {
+  textField(value: string, placeholder: string, which: number) {
     TextInput({ text: value, placeholder: placeholder })
       .fontSize(BODY_FONT_SIZE)
       .height(FIELD_HEIGHT)
@@ -1508,12 +1498,26 @@ export struct TtsEnginePage {
       .borderRadius(MD3_RADIUS_MEDIUM)
       .padding({ left: 12, right: 12 })
       .onChange((text: string): void => {
-        onChange(text);
+        if (which === TtsEnginePage.TF_NAME) {
+          this.draftName = text;
+        } else if (which === TtsEnginePage.TF_CONTENT_TYPE) {
+          this.draftContentType = text;
+        } else if (which === TtsEnginePage.TF_AUDIO_JSON_FIELD) {
+          this.draftAudioJsonField = text;
+        } else if (which === TtsEnginePage.TF_BASE_URL) {
+          this.draftBaseUrl = text;
+        } else if (which === TtsEnginePage.TF_MODEL) {
+          this.draftModel = text;
+        } else if (which === TtsEnginePage.TF_AUDIO_FORMAT) {
+          this.draftAudioFormat = text;
+        } else if (which === TtsEnginePage.TF_LANGUAGE) {
+          this.draftLanguage = text;
+        }
       })
   }
 
   @Builder
-  textArea(value: string, placeholder: string, height: number, onChange: (value: string) => void) {
+  textArea(value: string, placeholder: string, height: number, which: number) {
     TextArea({ text: value, placeholder: placeholder })
       .fontSize(BODY_FONT_SIZE)
       .height(height)
@@ -1523,25 +1527,71 @@ export struct TtsEnginePage {
       .borderRadius(MD3_RADIUS_MEDIUM)
       .padding(10)
       .onChange((text: string): void => {
-        onChange(text);
+        if (which === TtsEnginePage.TA_IMPORT) {
+          this.importText = text;
+          this.importError = '';
+        } else if (which === TtsEnginePage.TA_URL_TEMPLATE) {
+          this.draftUrlTemplate = text;
+        } else if (which === TtsEnginePage.TA_HEADER) {
+          this.draftHeaderText = text;
+        } else if (which === TtsEnginePage.TA_BODY) {
+          this.draftBodyTemplate = text;
+        } else if (which === TtsEnginePage.TA_VOICES) {
+          this.draftVoicesText = text;
+        }
       })
   }
 
-  /** 一行可选芯片（单选）：labels + 当前选中下标 */
+  /**
+   * 一行可选芯片（单选）：labels + 当前选中下标 + 字段分派编号。
+   *
+   * 不用回调参数：ArkUI 的 @Builder 按值传参会把函数形参在事件闭包里失效，
+   * 表现就是「GET / POST / PUT / DELETE 点了没反应」。改为 which 分派到 @State。
+   */
+  /** 芯片选中态直接从 @State 读：@Builder 的数组形参按值传入，不随 @State 刷新 */
+  private isChipSelected(which: number, index: number): boolean {
+    if (which === TtsEnginePage.CHIP_METHOD) {
+      return this.draftMethodIndex === index;
+    }
+    if (which === TtsEnginePage.CHIP_FORMAT) {
+      return this.draftFormatIndex === index;
+    }
+    if (which === TtsEnginePage.CHIP_PROVIDER) {
+      return this.draftProviderIndex === index;
+    }
+    return false;
+  }
+
+  /**
+   * 一行可选芯片（单选）：labels + 字段分派编号。
+   *
+   * ⚠ 选中态必须在 builder 内部直接读 @State（isChipSelected），
+   * 不能把 `[this.draftXxxIndex]` 当数组形参传进来：
+   * @Builder 形参按值传入，ForEach 子项的属性不对其建立响应式依赖，
+   * 点击回调虽已执行，选中色却不会刷新（表现为「GET/POST/PUT/DELETE 点不动」）。
+   */
   @Builder
-  chipRow(labels: string[], selected: number[], onPick: (index: number) => void) {
-    Flex({ wrap: FlexWrap.Wrap }) {
+  chipRow(labels: string[], which: number) {
+    Row() {
       ForEach(labels, (label: string, index: number) => {
         Text(label)
           .fontSize(CHIP_FONT_SIZE)
-          .fontColor(selected.indexOf(index) >= 0 ? this.colors.onSecondaryContainer : this.secondaryTextColor())
-          .backgroundColor(selected.indexOf(index) >= 0
+          .fontColor(this.isChipSelected(which, index)
+            ? this.colors.onSecondaryContainer : this.secondaryTextColor())
+          .backgroundColor(this.isChipSelected(which, index)
             ? this.colors.secondaryContainer : this.colors.surfaceVariant)
           .borderRadius(CHIP_RADIUS)
           .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 6, bottom: 6 })
           .margin({ right: 6, bottom: 6 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
           .onClick((): void => {
-            onPick(index);
+            if (which === TtsEnginePage.CHIP_METHOD) {
+              this.draftMethodIndex = index;
+            } else if (which === TtsEnginePage.CHIP_FORMAT) {
+              this.draftFormatIndex = index;
+            } else if (which === TtsEnginePage.CHIP_PROVIDER) {
+              this.draftProviderIndex = index;
+            }
           })
           .hoverEffect(HoverEffect.Highlight)
       }, (label: string, index: number) => `chip-${index}-${label}`)

@@ -79,16 +79,24 @@ export class WindowImmersive {
       if (on) {
         const hiddenBars: Array<'status' | 'navigation'> = [];
         win.setWindowLayoutFullScreen(true)
-          .then((): Promise<void> => win.setWindowSystemBarEnable(hiddenBars))
           .catch((raw: ESObject): void => {
-            console.error('[WindowImmersive] 进入沉浸失败: ' + `${raw}`);
+            console.error('[WindowImmersive] 布局全屏失败: ' + `${raw}`);
+          });
+        win.setWindowSystemBarEnable(hiddenBars)
+          .catch((raw: ESObject): void => {
+            console.error('[WindowImmersive] 隐藏系统条失败: ' + `${raw}`);
           });
       } else {
         const shownBars: Array<'status' | 'navigation'> = ['status', 'navigation'];
-        win.setWindowSystemBarEnable(shownBars)
-          .then((): Promise<void> => win.setWindowLayoutFullScreen(false))
+        // ⚠ 两条调用必须独立发出：链式 .then 时只要前一条在页面跳转瞬间被拒，
+        // 后一条就永远不会执行，窗口会停留在全屏布局 → 所有目标页标题栏顶进状态栏。
+        win.setWindowLayoutFullScreen(false)
           .catch((raw: ESObject): void => {
-            console.error('[WindowImmersive] 退出沉浸失败: ' + `${raw}`);
+            console.error('[WindowImmersive] 退出全屏布局失败: ' + `${raw}`);
+          });
+        win.setWindowSystemBarEnable(shownBars)
+          .catch((raw: ESObject): void => {
+            console.error('[WindowImmersive] 恢复系统条失败: ' + `${raw}`);
           });
       }
     }).catch((raw: ESObject): void => {
