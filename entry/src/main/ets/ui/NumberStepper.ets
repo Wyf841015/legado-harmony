@@ -398,14 +398,6 @@ export struct NumberStepper {
     return available ? base : Md3ColorScheme.withAlpha(base, STEPPER_DISABLED_OPACITY);
   }
 
-  /** 按钮底色：按下叠 state layer，其余透明（alpha=0 的 token 色，不用色值字面量） */
-  private buttonBackground(dir: number): number {
-    if (this.pressedDir === dir) {
-      return Md3ColorScheme.withAlpha(this.colors.onSurface, MD3_STATE_PRESS_OPACITY);
-    }
-    return Md3ColorScheme.withAlpha(this.colors.onSurface, 0);
-  }
-
   aboutToDisappear(): void {
     this.stopRepeat();
   }
@@ -421,7 +413,10 @@ export struct NumberStepper {
       .fontColor(this.buttonColor(dir))
       .textAlign(TextAlign.Center)
       .borderRadius(MD3_RADIUS_FULL)
-      .backgroundColor(this.buttonBackground(dir))
+      // 未按下必须是真正的 Color.Transparent；withAlpha(onSurface, 0) 在 ArkUI 数字色值上会渲染成黑实心圆
+      .backgroundColor(this.pressedDir === dir
+        ? Md3ColorScheme.withAlpha(this.colors.onSurface, MD3_STATE_PRESS_OPACITY)
+        : Color.Transparent)
       // 视觉 32vp、可点 44vp：只扩响应区，不改布局尺寸
       .responseRegion({
         x: -STEPPER_TOUCH_EXPAND,
