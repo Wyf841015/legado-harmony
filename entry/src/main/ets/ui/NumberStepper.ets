@@ -230,6 +230,10 @@ export struct NumberStepper {
       return;
     }
     this.value = clamped;
+    // 按钮/长按改值时，若中间输入框仍处于编辑态，草稿也必须同步，否则 UI 仍显示旧值
+    if (this.editing && source !== StepperChangeSource.INPUT) {
+      this.editingText = this.displayValue();
+    }
     const event: StepperValueEvent = {
       value: clamped,
       previous: previous,
@@ -418,35 +422,49 @@ export struct NumberStepper {
   @Builder
   valueView() {
     Row() {
-      if (this.editable) {
-        TextInput({ text: this.inputText() })
-          .layoutWeight(1)
+      Stack() {
+        if (this.editable) {
+          TextInput({ text: this.inputText() })
+            .width('100%')
+            .height('100%')
+            .fontSize(STEPPER_VALUE_FONT_SIZE)
+            .fontColor(this.colors.onSurface)
+            .textAlign(TextAlign.Center)
+            .caretColor(this.colors.primary)
+            .backgroundColor(Color.Transparent)
+            .padding(0)
+            .borderRadius(0)
+            .enterKeyType(EnterKeyType.Done)
+            .onChange((text: string) => {
+              this.handleInputChange(text);
+            })
+            .onSubmit(() => {
+              this.commitInput();
+            })
+            .onEditChange((isEditing: boolean) => {
+              this.handleEditChange(isEditing);
+            })
+        }
+        // 非编辑态盖一层纯 Text 显示格式化值：TextInput 的 text 参数在部分 API 上
+        // 不会随 @Link 变化立刻刷新，用 Text 保证 ±/长按改值后 UI 同步更新。
+        // None 命中测试让点击穿透到下面的 TextInput 触发编辑。
+        if (!this.editable || !this.editing) {
+          Row() {
+            Text(this.displayValue())
+              .fontSize(STEPPER_VALUE_FONT_SIZE)
+              .fontColor(this.colors.onSurface)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
           .height('100%')
-          .fontSize(STEPPER_VALUE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .textAlign(TextAlign.Center)
-          .caretColor(this.colors.primary)
-          .backgroundColor(Color.Transparent)
-          .padding(0)
-          .borderRadius(0)
-          .enterKeyType(EnterKeyType.Done)
-          .onChange((text: string) => {
-            this.handleInputChange(text);
-          })
-          .onSubmit(() => {
-            this.commitInput();
-          })
-          .onEditChange((isEditing: boolean) => {
-            this.handleEditChange(isEditing);
-          })
-      } else {
-        Text(this.displayValue())
-          .layoutWeight(1)
-          .height('100%')
-          .fontSize(STEPPER_VALUE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .textAlign(TextAlign.Center)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .hitTestBehavior(this.editable ? HitTestMode.None : HitTestMode.Default)
+        }
       }
+      .layoutWeight(1)
+      .height('100%')
+      .constraintSize({ minWidth: STEPPER_VALUE_MIN_WIDTH })
 
       if (this.suffix.length > 0) {
         Text(this.suffix)
