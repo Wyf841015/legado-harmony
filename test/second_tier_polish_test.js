@@ -78,11 +78,12 @@ ok(/\.bindMenu\(this\.systemMenu/.test(menu),
   'DropDownMenu 已用系统 bindMenu，无需改');
 ok(/系统组件：Slider/.test(slider) && /\.trackColor\(/.test(slider),
   'AppSlider 已用系统 Slider + trackColor，无需改');
-ok(/系统组件：Counter/.test(stepper) && /Counter\(\)/.test(stepper),
-  'NumberStepper 已用系统 Counter，自绘按钮是死代码');
-ok(/\.width\(STEPPER_COUNTER_VALUE_WIDTH\)/.test(stepper) &&
-  /\.width\(STEPPER_COUNTER_VALUE_WIDTH\)[\s\S]{0,220}\.textAlign\(TextAlign\.Center\)/.test(stepper),
-  'Counter 数值文本显式定宽并水平居中（否则 textAlign 不生效，数字偏右/裁切）');
+ok(!/Counter\(\)/.test(stepper) && /this\.stepButton\(-1, STEPPER_MINUS_TEXT\)/.test(stepper) &&
+  /this\.valueView\(\)/.test(stepper),
+  'NumberStepper 改自绘 Row（系统 Counter 数字不居中且会裁切）');
+ok(/TextInput\(\{ text: this\.inputText\(\) \}\)[\s\S]{0,500}\.textAlign\(TextAlign\.Center\)/.test(stepper) &&
+  /Text\(this\.displayValue\(\)\)[\s\S]{0,300}\.textAlign\(TextAlign\.Center\)/.test(stepper),
+  'NumberStepper 输入态/只读态数值文本均 textAlign(Center)');
 ok(/systemSegments\(\)/.test(seg),
   'SegmentedControl 已用系统 SegmentButton');
 ok(/\.bindSheet\(/.test(sheet),

@@ -34,6 +34,7 @@ import {
   Md3ColorScheme,
   ThemeTokens,
   MD3_RADIUS_FULL,
+  MD3_RADIUS_SMALL,
   MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY,
 } from '../theme/ThemeTokens';
@@ -44,8 +45,6 @@ const STEPPER_BUTTON_SIZE: number = 32;
 const STEPPER_TOUCH_EXPAND: number = 6;
 /** 中间数值区最小宽度（vp） */
 const STEPPER_VALUE_MIN_WIDTH: number = 48;
-/** Counter 内数值文本宽度（vp）：显式定宽，textAlign(Center) 才会生效 */
-const STEPPER_COUNTER_VALUE_WIDTH: number = 64;
 /** ± / 数值字号（fp） */
 const STEPPER_BUTTON_FONT_SIZE: number = TYPO_SUBTITLE;
 const STEPPER_VALUE_FONT_SIZE: number = TYPO_BODY_L;
@@ -493,25 +492,26 @@ export struct NumberStepper {
     .alignItems(VerticalAlign.Center)
   }
   build() {
-    // 系统组件：Counter（鸿蒙按钮式步进器），加减按钮由框架渲染并处理命中
-    Counter() {
-      Text(this.displayValue())
-        .width(STEPPER_COUNTER_VALUE_WIDTH)
-        .height(STEPPER_HEIGHT)
-        .fontSize(16)
-        .fontColor(this.colors.onSurface)
-        .textAlign(TextAlign.Center)
-        .align(Alignment.Center)
+    // 自绘 Row 而不是系统 Counter：Counter 内部对子 Text 的布局不可控，
+    // textAlign(Center) 不生效，数字会右偏并在多字符时被右侧按钮裁切。
+    Row() {
+      this.stepButton(-1, STEPPER_MINUS_TEXT)
+      Divider()
+        .vertical(true)
+        .height(20)
+        .color(this.colors.outlineVariant)
+      this.valueView()
+      Divider()
+        .vertical(true)
+        .height(20)
+        .color(this.colors.outlineVariant)
+      this.stepButton(1, STEPPER_PLUS_TEXT)
     }
-    .height(40)
-    .enableDec(this.isEnabled && this.canDecrease())
-    .enableInc(this.isEnabled && this.canIncrease())
-    .onDec(() => {
-      this.handleStepClick(-1);
-    })
-    .onInc(() => {
-      this.handleStepClick(1);
-    })
+    .height(STEPPER_HEIGHT)
+    .borderRadius(MD3_RADIUS_SMALL)
+    .border({ width: 1, color: this.colors.outlineVariant })
+    .backgroundColor(Color.Transparent)
+    .alignItems(VerticalAlign.Center)
     .opacity(this.isEnabled ? 1 : STEPPER_DISABLED_OPACITY)
     .accessibilityText(this.suffix.length > 0 ? `数值${this.displayValue()}${this.suffix}` : `数值${this.displayValue()}`)
   }
