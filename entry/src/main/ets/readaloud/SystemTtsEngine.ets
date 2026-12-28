@@ -246,7 +246,8 @@ export class SystemTtsEngine implements TtsEngine {
    * 排队期间上层若 stop 了，这里仍会跑完（上层用 runToken 判失效），
    * 不做取消是为了不把「取消」语义扩散到引擎层。
    */
-  async synthesize(text: string, voice: string, speed: number): Promise<ArrayBuffer> {
+  async synthesize(text: string, voice: string, speed: number,
+    pitch: number = 1): Promise<ArrayBuffer> {
     const body: string = text.trim();
     if (body.length === 0) {
       throw new TtsEngineError(this.describe(), '文本为空', 0, '', '');
@@ -259,12 +260,12 @@ export class SystemTtsEngine implements TtsEngine {
     });
     await prev;
     try {
-      return await this.speakOnce(body, voice, speed, true);
+      return await this.speakOnce(body, voice, speed, true, pitch);
     } catch (raw) {
       // 带语速参数被拒（部分机型/版本不认）→ 去参数重试一次，保证能出声
       const err: TtsEngineError = raw as TtsEngineError;
       if (err !== null && err !== undefined && err.statusCode === 401) {
-        return await this.speakOnce(body, voice, speed, false);
+        return await this.speakOnce(body, voice, speed, false, pitch);
       }
       throw raw as Error;
     } finally {
@@ -277,14 +278,14 @@ export class SystemTtsEngine implements TtsEngine {
    * @param withExtras false 时只发文档字段，不带语速/音量/音调
    */
   private async speakOnce(text: string, voice: string, speed: number,
-    withExtras: boolean): Promise<ArrayBuffer> {
+    withExtras: boolean, pitch: number = 1): Promise<ArrayBuffer> {
     const engine: textToSpeech.TextToSpeechEngine = await this.ensureEngine();
     const person: number = SystemTtsEngine.personOf(voice, this.person);
     // 音色与「实例实际创建时的音色」不一致 → 必须重建实例（createEngine 时 person 就固定了）
     if (person !== this.enginePerson) {
       await this.releaseEngine();
       this.person = person;
-      return await this.speakOnce(text, voice, speed, withExtras);
+      return await this.speakOnce(text, voice, speed, withExtras, pitch);
     }
     this.seq++;
     const requestId: string = `legado${this.seq}`;
@@ -320,7 +321,8 @@ export class SystemTtsEngine implements TtsEngine {
       // 语速：系统口径为 0.5~2.0 的倍率；控制器给的 speed 已是倍速，直接夹取
       extra['speed'] = Math.min(2.0, Math.max(0.5, speed));
       extra['volume'] = 1.0;
-      extra['pitch'] = 1.0;
+      // 音高倍率：音效预设按角色下发；1.0 = 不变声
+      extra['pitch'] = Math.min(2.0, Math.max(0.5, pitch > 0 ? pitch : 1));
     }
     const speakParams: textToSpeech.SpeakParams = {
       requestId: requestId,

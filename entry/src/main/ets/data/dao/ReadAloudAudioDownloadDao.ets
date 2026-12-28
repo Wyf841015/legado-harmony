@@ -209,6 +209,10 @@ export class AudioDownloadSegmentRoute {
   engineKey: string = '';
   /** 实际合成引擎；null = 用默认引擎 */
   engine: TtsEngine | null = null;
+  /** 音效参数（与播放链路共用缓存 key 与合成参数） */
+  pitch: number = 1;
+  speedFactor: number = 1;
+  effectTag: string = '';
 }
 
 /**
@@ -222,11 +226,13 @@ export class AudioDownloadService {
   private engine: TtsEngine;
   private dao: ReadAloudAudioDownloadDao;
   private config: ReadAloudControllerConfig;
-  private routeOf: ((raw: string, voice: string) => AudioDownloadSegmentRoute) | null;
+  private routeOf: ((raw: string, voice: string,
+    segmentIndex?: number) => AudioDownloadSegmentRoute) | null;
 
   constructor(cache: SpeechCache, engine: TtsEngine, dao: ReadAloudAudioDownloadDao,
     config: ReadAloudControllerConfig,
-    routeOf: ((raw: string, voice: string) => AudioDownloadSegmentRoute) | null = null) {
+    routeOf: ((raw: string, voice: string,
+      segmentIndex?: number) => AudioDownloadSegmentRoute) | null = null) {
     this.cache = cache;
     this.engine = engine;
     this.dao = dao;
@@ -236,10 +242,12 @@ export class AudioDownloadService {
 
   /** 这条缓存相对路径（与 ReadAloudController.cacheSpec 同口径） */
   private specOf(bookUrl: string, chapterIndex: number, segmentIndex: number,
-    text: string, engineKey: string, voice: string): SpeechCacheKeySpec {
+    text: string, engineKey: string, voice: string, speedFactor: number = 1,
+    effectTag: string = ''): SpeechCacheKeySpec {
+    const factor: number = speedFactor > 0 ? speedFactor : 1;
     return new SpeechCacheKeySpec(bookUrl, chapterIndex, segmentIndex,
-      engineKey, voice, SpeechCacheKeySpec.percentOf(this.config.speed),
-      headSignatureOf(text));
+      engineKey, voice, SpeechCacheKeySpec.percentOf(this.config.speed * factor),
+      headSignatureOf(text) + effectTag);
   }
 
   /**
@@ -263,7 +271,7 @@ export class AudioDownloadService {
     for (let i = 0; i < segments.length; i++) {
       const seg: SpeechSegment = segments[i];
       const routed: AudioDownloadSegmentRoute | null = this.routeOf === null
-        ? null : this.routeOf(seg.text, this.config.voice);
+        ? null : this.routeOf(seg.text, this.config.voice, i);
       const text: string = routed === null ? seg.text : routed.text;
       const voice: string = routed === null || routed.voice.length === 0
         ? this.config.voice : routed.voice;
@@ -272,7 +280,8 @@ export class AudioDownloadService {
       const engine: TtsEngine = routed !== null && routed.engine !== null
         ? routed.engine : this.engine;
       const spec: SpeechCacheKeySpec = this.specOf(bookUrl, chapter.index, i,
-        text, engineKey, voice);
+        text, engineKey, voice, routed === null ? 1 : routed.speedFactor,
+        routed === null ? '' : routed.effectTag);
       // keyOf / relativePath 是实例方法（缓存有自己的 hasher 与根目录）
       const relative: string = this.cache.relativePath(this.cache.keyOf(spec));
       if (skipCached) {
@@ -289,7 +298,10 @@ export class AudioDownloadService {
       try {
         console.info(`[ReadAloudRoute] source=download engine=${engineKey} voice=${voice}`
           + ` text=${text.substring(0, 24)}`);
-        const audio: ArrayBuffer = await engine.synthesize(text, voice, this.config.speed);
+        const factor: number = routed === null || routed.speedFactor <= 0
+          ? 1 : routed.speedFactor;
+        const audio: ArrayBuffer = await engine.synthesize(text, voice,
+          this.config.speed * factor, routed === null ? 1 : routed.pitch);
         if (audio.byteLength === 0) {
           result.failed++;
           result.lastError = '引擎返回空音频';

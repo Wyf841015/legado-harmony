@@ -16,7 +16,11 @@ README 里只保留面向使用者的要点，两者不重复。
 2. 音色目录权威副本与回退链：`read_aloud_voices` 以已配置引擎音色同步，保留用户 `enabled` / `excluded`，角色音色不可用时按回退链逐项筛选，全失败回落 `runtime-default`；
 3. 本地人物档案自动识别角色：依据 `book_character_profiles` 姓名/别名匹配引号前引导语，唯一命中才归属，支持繁体与古典白话说话动词；
 4. 同一引号内多段角色延续：长对白被 `SpeechSplitter` 切为多段后，引号内后续段首自动补角色标记，保证高亮/进度粒度不变而音色不回落；
-5. 语音设置升级为设置一级菜单：`MyPage.otherItems()` 插入「阅读设置」与「书签」之间，从 `MorePage` 移除，`SettingsSearchIndex` 分组同步为「其它」；`VoiceSettingsPage` 顶栏新增「引擎」，集中承载引擎 / 音色池 / 多角色 / BGM / 音效与角色胶囊样式、多角色识别符号入口。
+5. 语音设置升级为设置一级菜单：`MyPage.otherItems()` 插入「阅读设置」与「书签」之间，从 `MorePage` 移除，`SettingsSearchIndex` 分组同步为「其它」；`VoiceSettingsPage` 顶栏新增「引擎」，集中承载引擎 / 音色池 / 多角色 / BGM / 音效与角色胶囊样式、多角色识别符号入口；
+6. 音色池完整接线：池/成员可编辑、启停、设默认；无角色旁白段按段序号在默认池启用成员间稳定轮换（`core/VoicePoolRotation.ets`），命中角色标记的段落仍优先角色绑定；
+7. 「以角色」正则规则真正生效：`VoiceSettingsPage.submit()` 将 `poolKind` 修正为 `role`（此前 `voice` 导致规则被跳过），保存 `itemId` / `voiceEffect` / `enabled` / `scope`，`ReadAloudPage.loadCastBindings()` 把规则生成的绑定并入 `CastVoiceBinding[]` 交给 `ReadAloudWiring.routeFor()`；
+8. 音效预设落地：`core/VoiceEffectResolver.ets` 把预设名解析为 `pitch` / `speedFactor` / `reverbPreset` / `metal` / `tag`；`TtsEngine.synthesize` 增加可选 `pitch`，`SystemTtsEngine` 下发 `extra['pitch']`，控制器与下载服务把 `speedFactor` 乘入语速并把 `effectTag` 计入缓存签名；
+9. BGM 朗读背景音乐：`playback/BgmPlayer.ets` 通过 `DocumentViewPicker` 导入音频到 `${filesDir}/bgm`、AVPlayer 探测时长，独立 AVPlayer 循环播放并按朗读状态（播放/暂停/停止）同步朗读页、浮动条与会话释放；朗读 BGM 池与音量写入 `AppPrefs`，任何一步失败静默降级。
 
 **修复**
 1. 本地书目录落库 `bookUrl` 为空：TXT/EPUB 等解析器只产出 `chapter.url`，`BookRepository.addBook` / `saveToc` 与 `ChapterRepository.replaceChapterList` 落库前统一回填 `bookUrl`，目录页不再显示「还没有目录」；
@@ -25,6 +29,7 @@ README 里只保留面向使用者的要点，两者不重复。
 4. 朗读引擎请求方法（GET/POST/PUT/DELETE）按钮无法点击：`chipRow` 通过 `@Builder` 形参 `[this.draftMethodIndex]` 传入选中态，ArkUI 按值冻结，点击事件其实到达但选中色不刷新。改为 `which` 分派 + builder 内 `isChipSelected()` 直接读 `@State`，补 `clickEffect` 与热区；`HighlightGroupRulePage` 的 `chipRow` / `colorRow` 同步改为 `chipCurrent()` / `colorCurrent()` + `applyColor()` 分派。
 5. 所有页面顶部栏压盖正文：阅读 / 漫画 / 朗读 / 音频播放页只在 `aboutToDisappear()` 恢复系统条，而 `router.pushUrl` 跳子页只触发 `onPageHide()`，子页继承「布局全屏 + 隐藏系统条」，标题栏顶到状态栏下。四个沉浸页均补 `onPageHide()` 复位，并把 `WindowImmersive.apply` 与两处 `applyWindowImmersive` 的链式 `.then` 改为独立调用，防止前一条被拒时后一条跳过。
 6. 书架顶部栏压住书封上部：`HdsNavigation.titleBar.content.bottomBuilder` 挂载分类条后，标题栏实际占高比 `HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT`（96vp）更大，实测分类条底 y=528、首张书卡/列表首行顶 y=472，重叠 56px（28vp）。新增 `TITLE_BAR_EXTRA_RESERVE = 24`，网格与列表主体 top padding 同步补足；修复后网格书卡顶 y≈560、列表首行顶 y=556，与分类条保持 14～16vp 正常间距。
+7. 语音设置选择芯片与列表项编辑后不刷新：`choiceChip(text, selected: boolean, ...)` 与历史 `TtsEnginePage` 同类，`@Builder` 基本类型形参按值冻结，导致 BGM 池选择、音效预设选择、混响档位点击后背景色不切换；改为 `which/key` 分派 + `chipSelected()` 直接读 `@State`。同时把音色池/正则规则/音效预设列表 `ForEach` 的 key 补入 `updatedAt / enabled / isDefault`，修复保存后列表行文案陈旧。BGM 播放器 `setVolume` 移至 AVPlayer `prepared` 之后，避免 `prepare()` 前调用导致起播失败。
 
 施工记录（关键决策与验证）：
 
@@ -43,6 +48,14 @@ README 里只保留面向使用者的要点，两者不重复。
   - `ReaderPage.openAloudSettings()` 与 `ReadAloudPage.openEngineSettings()` 统一指向 `pages/VoiceSettingsPage`，顶栏入口文案改为「语音设置」；`VoiceSettingsPage` 顶栏新增「引擎」进入 `TtsEnginePage`，清理 `limitsCard` 重复分隔线并把多角色识别符号入口并入角色设置区；
   - 新增 `test/voice_settings_and_topbar_guard_test.js`（30 条断言）锁定入口归口、一级菜单顺序、`@Builder` 选中态读 `@State` 与四个沉浸页 `onPageHide` 复位；相关定向测试 `cast_syntax_test.js` 57、`cast_markup_test.js` 46、`multi_role_route_test.js` 72、`accessibility_descriptions_test.js` 6、`aloud-coord-test.js` 11 全部通过；
   - 模拟器端到端验证：阅读页 → 朗读 → 语音设置 → 朗读引擎，顶栏从修复前的 y=0 恢复为 y=137；点击 POST 后 GET 选中色 `(219,228,245)` → `(236,237,239)`、POST `(236,237,239)` → `(219,228,245)`；「我的」页一级菜单顺序为「阅读设置 → 语音设置 → 书签」；`assembleHap BUILD SUCCESSFUL`。
+- 语音设置四 tab 补齐并接入朗读链路（「开始补」，只跑相关定向测试）：
+  - DAO 补齐编辑 API：`VoicePoolDao` 的 `setMemberEnabled / setPoolEnabled / setDefault / removeMember`，`BgmPoolDao` 的 `setPoolEnabled / setTrackEnabled / setTrackVolume / addTrackToPool / removeTrackFromPool`，`RegexCastRuleDao` 的 `update / setEnabled`，`VoiceEffectPresetDao` 的 `renameAndSave`；`VoiceSettingsPage` 四 tab 全部打通新建/编辑/启停/选择/导入；
+  - 纯逻辑核心：`core/VoicePoolRotation.ets`（`enabledVoiceIdsOf / rotatedVoiceOf / pickRotationPoolId`，`RotationPoolSpec` 规避 `arkts-no-obj-literals-as-types`）与 `core/VoiceEffectResolver.ets`（`resolveVoiceEffectParams`，音高夹取 0.25～4、语速倍率 0.5～2）；
+  - 朗读链路：`ReadAloudWiring` 新增 `setVoicePoolRotation / setVoiceEffectPresets`，`routeFor()` 按段注入旋转音色与音效参数；`ReadAloudController` 与 `AudioDownloadService` 把 `speedFactor` / `pitch` / `effectTag` 同步到合成与缓存 key；`AppPrefs` 新增 `PREF_READ_ALOUD_BGM_POOL` / `PREF_READ_ALOUD_BGM_VOLUME`（默认 0.25）；
+  - ArkTS 踩坑：`fs.mkdirSync(dir, true)` 而非 `{ recursive: true }`；换行芯片需 `Flex({ wrap: FlexWrap.Wrap })` 而非 `Row().flexWrap(Wrap.Wrap)`；`@Builder` 内不能写局部 `const` 再用于 UI 属性；`primary = configured ?? null` 处理 `undefined` / `null` 差异；
+  - 新增 `test/voice_feature_completion_test.js`（31 条断言，含 BGM `prepared` 后设音量守卫）；定向结果：31 / 32 / 72 / 46 / 57 / 174 全部 0 失败；`hvigor BUILD SUCCESSFUL in 42 s 482 ms` 且 `install bundle successfully`；
+  - 模拟器端到端验证：创建「旁白轮换池」含 `per0` / `per3`，朗读日志确认旁白段在两音色间轮换；创建「低沉慢速」预设（音高 1.40、语速 1.60）并绑定正则规则「悟空 / 林动 / 百度女声 per3 · per3 / 低沉慢速」，朗读日志出现 `effect=p140s160`；BGM 池「轻音乐池」选择与 25% 音量偏好、各芯片选中态与编辑后列表刷新、冷启动四项数据保留均验证通过；
+  - 环境限制：模拟器 shell 为 uid 2000 且无 root，`/sdcard` 不存在、`/storage/media/100/local/files` 与 `/mnt/user/100/currentUser/filemgr/Download` 均 `permission denied`，`DocumentViewPicker` 无法看到 `/data/local/tmp`，故 BGM 音频真实导入与独立音轨出声未在本模拟器闭环，需在真机（可写媒体目录）上验收；代码链路与降级路径已由守卫与构建覆盖。
 
 ---
 ## 1.3.1 更新

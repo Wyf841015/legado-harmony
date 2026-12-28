@@ -5,61 +5,59 @@
  *   · 顶栏「引擎」→ 朗读引擎页（HTTP 源 / 云端引擎 / 系统音色 / 试听）
  *   · 顶栏「云引擎」→ 云端引擎音色配置
  *   · 顶栏音乐图标 → TTS 缓存
+ *   · 顶栏加号 → 按当前 tab 新建池 / 规则 / 音效预设
  *   · 四 tab：音色池 / BGM / 以角色 / 音效
  *   · 「以角色」tab 收纳多角色朗读的高级设置（识别符号、角色胶囊样式）
  *
- * 迁移来源（GPL-3.0，legado 上游 HapeLee/legado-with-MD3 的朗读增强部分）：
- *   一个页面对齐上游 5 个路由：
- *     MainRouteVoicePool（音色池）
- *     MainRouteBgmPool（BGM 池）
- *     MainRouteRegexCastRule + MainRouteMultiRoleRule（正则以角色 / 多角色规则，同一套规则表）
- *     MainRouteVoiceEffect（音效预设）
- *   上游拆成 4-5 个 Activity，数据同源（同一组 voice_* / bgm_* / regex_cast_* 表）、
- *   交互同构（列表 + 增删 + 开关）。这里用「一页 + 四 tab」表达。
+ * 四个 tab 都可真正编辑并落到朗读链路：
+ *   · 音色池：成员从 read_aloud_voices 选择、启停、默认池；旁白按段轮换
+ *   · BGM：从本机导入音频、加入/移出池、启停与音量；朗读时独立音轨循环播放
+ *   · 以角色：正则规则（角色名/匹配式/作用域/目标音色/音效预设/启停），
+ *     poolKind 固定为 'role'，朗读页按规则生成角色分配并绑定音色
+ *   · 音效：音高/语速/混响/金属音/启停的参数编辑，按预设名被角色与规则引用
  *
- * tab：
- *   音色池 — 池列表（名称/分组/默认/启用）+ 展开看成员 + 新建 + 删除
- *   BGM    — 池列表 + 曲目库（名称/时长/音量/启用）
- *   以角色 — 正则规则（名称/匹配式/是否正则/作用域/启停）+ 新建 + 删除
- *   音效   — 预设（音高/语速/混响/金属度/内置标记）
- *
- * 多角色识别符号与角色胶囊样式已落地为独立页，
- * 统一收纳在「以角色」tab 的高级设置卡片里，不做点了没反应的入口。
- *
- * 数据：data/dao/VoiceDao.ets（本次新建，5 个 DAO）
+ * 数据：data/dao/VoiceDao.ets、data/dao/TtsDao.ets。
  */
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
 import { DbProvider } from '../data/db/DbProvider';
 import {
   VoicePoolDao, BgmPoolDao, RegexCastRuleDao, VoiceEffectPresetDao
 } from '../data/dao/VoiceDao';
+import { ReadAloudVoiceDao } from '../data/dao/TtsDao';
 import { VoicePool, VoicePoolMember } from '../core/VoicePoolEntities';
 import { BgmPool, BgmTrack } from '../core/BgmPoolEntities';
-import { RegexCastRule } from '../core/RegexCastRule';
-import { VoiceEffectPreset } from '../core/VoiceEffectPreset';
+import { RegexCastRule, REGEX_CAST_POOL_ROLE } from '../core/RegexCastRule';
+import { VoiceEffectPreset, VOICE_EFFECT_PITCH_MIN, VOICE_EFFECT_PITCH_MAX,
+  VOICE_EFFECT_SPEED_MIN, VOICE_EFFECT_SPEED_MAX } from '../core/VoiceEffectPreset';
+import { ReadAloudSpeech } from '../core/ReadAloudSpeech';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
-  HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
-  HMOS_RADIUS_CARD, HMOS_FONT_TITLE_S, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
+  HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
+  HMOS_RADIUS_CARD, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG,
-  HMOS_DIALOG_MAX_WIDTH
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
-  switchSelectedColor,
-  switchPointColor,
-  switchStyleFor,
+import { Md3ColorScheme, ThemeTokens,
+  switchSelectedColor, switchPointColor, switchStyleFor,
 } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import {
+  AppPrefs, PREF_READ_ALOUD_BGM_POOL, PREF_READ_ALOUD_BGM_VOLUME,
+  DEFAULT_READ_ALOUD_BGM_VOLUME
+} from '../utils/AppPrefs';
+import { pickBgmUris, importBgmTracks } from '../playback/BgmPlayer';
 
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 36;
+/** 音效预设混响档位（0 = 不加混响；其余为平台 PresetReverb 档位号） */
+const REVERB_OPTIONS: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -83,7 +81,6 @@ const VOICE_TABS: VoiceTab[] = [
   new VoiceTab('effect', '音效')
 ];
 
-/** 毫秒 → m:ss */
 function durationText(ms: number): string {
   if (ms <= 0) {
     return '—';
@@ -95,14 +92,20 @@ function durationText(ms: number): string {
 }
 
 class VoiceParams {
-  /** 初始 tab：pool / bgm / cast / effect */
   tab: string = 'pool';
 }
 
 @Entry
 @Component
 struct VoiceSettingsPage {
+  private static readonly CHIP_BGM_NONE: number = 0;
+  private static readonly CHIP_BGM_POOL: number = 1;
+  private static readonly CHIP_EFFECT_NONE: number = 2;
+  private static readonly CHIP_EFFECT_PRESET: number = 3;
+  private static readonly CHIP_REVERB: number = 4;
+
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+  @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   @State private activeTab: string = 'pool';
   @State private isLoading: boolean = false;
@@ -113,20 +116,38 @@ struct VoiceSettingsPage {
   @State private tracks: BgmTrack[] = [];
   @State private rules: RegexCastRule[] = [];
   @State private effects: VoiceEffectPreset[] = [];
+  @State private voices: ReadAloudSpeech[] = [];
 
-  /** 展开的音色池 id（'' = 无） */
+  /** 展开的音色池 id（'' = 无）及成员 */
   @State private expandedPool: string = '';
   @State private poolMembers: VoicePoolMember[] = [];
+  @State private memberPickerFor: string = '';
   /** 展开的 BGM 池曲目 */
   @State private expandedBgm: string = '';
   @State private bgmTracks: BgmTrack[] = [];
+  @State private trackPickerFor: string = '';
+  /** 朗读背景音乐池与音量 */
+  @State private activeBgmPoolId: string = '';
+  @State private bgmVolume: number = DEFAULT_READ_ALOUD_BGM_VOLUME;
 
-  /* 新建弹窗（按 tab 复用同一套输入） */
+  /* 新建 / 编辑弹窗 */
   @State private showEditor: boolean = false;
+  @State private editorKind: string = '';
+  @State private editingId: string = '';
   @State private fName: string = '';
+  @State private fGroup: string = '';
   @State private fPattern: string = '';
   @State private fUseRegex: boolean = true;
   @State private fScope: string = '';
+  @State private fExcludeScope: string = '';
+  @State private fVoiceId: string = '';
+  @State private fVoiceEffect: string = '';
+  @State private fPoolLabel: string = '';
+  @State private fPitch: number = 1;
+  @State private fSpeed: number = 1;
+  @State private fReverbPreset: number = 0;
+  @State private fMetal: boolean = false;
+  @State private fEnabled: boolean = true;
 
   /* 删除确认 */
   @State private deleteKind: string = '';
@@ -137,15 +158,10 @@ struct VoiceSettingsPage {
   private bgmDao: BgmPoolDao | null = null;
   private ruleDao: RegexCastRuleDao | null = null;
   private effectDao: VoiceEffectPresetDao | null = null;
+  private voiceDao: ReadAloudVoiceDao | null = null;
 
-  /** 首次显示紧跟 aboutToAppear，跳过一次，避免开页查两遍库 */
   private firstShowHandled: boolean = false;
 
-  /**
-   * 从子页返回时刷新。本页是 @Entry 页面，这个钩子由框架调用;
-   * 缺了它就是「在子页改完数据，返回看到的还是旧列表」。
-   * 这里调用的方法与 aboutToAppear 里是同一个，行为一致。
-   */
   onPageShow(): void {
     if (!this.firstShowHandled) {
       this.firstShowHandled = true;
@@ -164,10 +180,19 @@ struct VoiceSettingsPage {
       this.bgmDao = new BgmPoolDao(store);
       this.ruleDao = new RegexCastRuleDao(store);
       this.effectDao = new VoiceEffectPresetDao(store);
+      this.voiceDao = new ReadAloudVoiceDao(store);
       return this.loadAll();
     }).catch((e: Error) => {
       ToastHelper.short(`加载失败：${e.message}`);
     });
+    const ctx: common.Context = getContext(this) as common.Context;
+    AppPrefs.getString(ctx, PREF_READ_ALOUD_BGM_POOL, '').then((v: string): void => {
+      this.activeBgmPoolId = v;
+    }).catch(() => {});
+    AppPrefs.getNumber(ctx, PREF_READ_ALOUD_BGM_VOLUME, DEFAULT_READ_ALOUD_BGM_VOLUME)
+      .then((v: number): void => {
+        this.bgmVolume = v;
+      }).catch(() => {});
   }
 
   private async loadAll(): Promise<void> {
@@ -186,6 +211,15 @@ struct VoiceSettingsPage {
       }
       if (this.effectDao !== null) {
         this.effects = await this.effectDao.all();
+      }
+      if (this.voiceDao !== null) {
+        this.voices = await this.voiceDao.selectable('');
+      }
+      if (this.expandedPool.length > 0 && this.poolDao !== null) {
+        this.poolMembers = await this.poolDao.membersOf(this.expandedPool);
+      }
+      if (this.expandedBgm.length > 0 && this.bgmDao !== null) {
+        this.bgmTracks = await this.bgmDao.tracksOf(this.expandedBgm);
       }
     } catch (raw) {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
@@ -207,16 +241,37 @@ struct VoiceSettingsPage {
     return this.effects.length;
   }
 
-  /* ── 音色池展开 ── */
+  private voiceLabelOf(voiceId: string): string {
+    for (let i = 0; i < this.voices.length; i++) {
+      if (this.voices[i].id === voiceId) {
+        const label: string = this.voices[i].displayName.trim();
+        return label.length > 0 ? label : voiceId;
+      }
+    }
+    return voiceId.length > 0 ? voiceId : '未指定（跟随当前音色）';
+  }
+
+  private poolNameOf(poolId: string): string {
+    for (let i = 0; i < this.pools.length; i++) {
+      if (this.pools[i].id === poolId) {
+        return this.pools[i].name;
+      }
+    }
+    return '';
+  }
+
+  /* ── 音色池：展开 / 成员编辑 ── */
 
   private togglePool(p: VoicePool): void {
     if (this.expandedPool === p.id) {
       this.expandedPool = '';
       this.poolMembers = [];
+      this.memberPickerFor = '';
       return;
     }
     this.expandedPool = p.id;
     this.poolMembers = [];
+    this.memberPickerFor = '';
     if (this.poolDao !== null) {
       this.poolDao.membersOf(p.id).then((list: VoicePoolMember[]) => {
         this.poolMembers = list;
@@ -224,16 +279,59 @@ struct VoiceSettingsPage {
     }
   }
 
-  /* ── BGM 池展开 ── */
+  private addPoolMember(poolId: string, voiceId: string): void {
+    if (this.poolDao === null) {
+      return;
+    }
+    this.poolDao.addMember(poolId, voiceId).then((): Promise<void> => this.loadAll())
+      .catch((e: Error) => ToastHelper.short(`添加失败：${e.message}`));
+  }
+
+  private removePoolMember(poolId: string, voiceId: string): void {
+    if (this.poolDao === null) {
+      return;
+    }
+    this.poolDao.removeMember(poolId, voiceId).then((): Promise<void> => this.loadAll())
+      .catch((e: Error) => ToastHelper.short(`移除失败：${e.message}`));
+  }
+
+  private togglePoolMember(poolId: string, m: VoicePoolMember): void {
+    if (this.poolDao === null) {
+      return;
+    }
+    this.poolDao.setMemberEnabled(poolId, m.voiceId, !m.enabled)
+      .then((): Promise<void> => this.loadAll()).catch(() => {});
+  }
+
+  private togglePoolEnabled(p: VoicePool): void {
+    if (this.poolDao === null) {
+      return;
+    }
+    this.poolDao.setPoolEnabled(p.id, !p.enabled)
+      .then((): Promise<void> => this.loadAll()).catch(() => {});
+  }
+
+  private makePoolDefault(p: VoicePool): void {
+    if (this.poolDao === null) {
+      return;
+    }
+    this.poolDao.setDefault(p.id).then((): Promise<void> => this.loadAll())
+      .then((): void => ToastHelper.short('已设为默认音色池'))
+      .catch(() => {});
+  }
+
+  /* ── BGM：展开 / 曲目导入与关联 ── */
 
   private toggleBgm(p: BgmPool): void {
     if (this.expandedBgm === p.id) {
       this.expandedBgm = '';
       this.bgmTracks = [];
+      this.trackPickerFor = '';
       return;
     }
     this.expandedBgm = p.id;
     this.bgmTracks = [];
+    this.trackPickerFor = '';
     if (this.bgmDao !== null) {
       this.bgmDao.tracksOf(p.id).then((list: BgmTrack[]) => {
         this.bgmTracks = list;
@@ -241,13 +339,126 @@ struct VoiceSettingsPage {
     }
   }
 
-  /* ── 新建 ── */
+  private async importTracks(): Promise<void> {
+    try {
+      const ctx: common.Context = getContext(this) as common.Context;
+      const uris: string[] = await pickBgmUris(ctx);
+      if (uris.length === 0 || this.bgmDao === null) {
+        return;
+      }
+      ToastHelper.short(`正在导入 ${uris.length} 个音频…`);
+      const imported: BgmTrack[] = await importBgmTracks(ctx, uris);
+      for (let i = 0; i < imported.length; i++) {
+        await this.bgmDao.insertTrack(imported[i]);
+      }
+      await this.loadAll();
+      ToastHelper.short(imported.length > 0 ? `已导入 ${imported.length} 首曲目` : '没有可导入的音频文件');
+    } catch (raw) {
+      ToastHelper.short('导入失败：' + `${raw}`);
+    }
+  }
 
-  private openEditor(): void {
+  private addTrackToPool(poolId: string, trackId: string): void {
+    if (this.bgmDao === null) {
+      return;
+    }
+    this.bgmDao.addTrackToPool(poolId, trackId).then((): Promise<void> => this.loadAll())
+      .catch(() => {});
+  }
+
+  private removeTrackFromPool(poolId: string, trackId: string): void {
+    if (this.bgmDao === null) {
+      return;
+    }
+    this.bgmDao.removeTrackFromPool(poolId, trackId).then((): Promise<void> => this.loadAll())
+      .catch(() => {});
+  }
+
+  private toggleTrackEnabled(t: BgmTrack): void {
+    if (this.bgmDao === null) {
+      return;
+    }
+    this.bgmDao.setTrackEnabled(t.id, !t.enabled)
+      .then((): Promise<void> => this.loadAll()).catch(() => {});
+  }
+
+  private setBgmPoolActive(poolId: string): void {
+    this.activeBgmPoolId = poolId;
+    AppPrefs.setString(getContext(this) as common.Context, PREF_READ_ALOUD_BGM_POOL, poolId)
+      .catch(() => {});
+  }
+
+  private setBgmVolume(v: number): void {
+    this.bgmVolume = v;
+    AppPrefs.setNumber(getContext(this) as common.Context, PREF_READ_ALOUD_BGM_VOLUME, v)
+      .catch(() => {});
+  }
+
+  /* ── 新建 / 编辑弹窗 ── */
+
+  private openEditor(kind: string, id: string): void {
+    this.editorKind = kind;
+    this.editingId = id;
     this.fName = '';
+    this.fGroup = '';
     this.fPattern = '';
     this.fUseRegex = true;
     this.fScope = '';
+    this.fExcludeScope = '';
+    this.fVoiceId = '';
+    this.fVoiceEffect = '';
+    this.fPoolLabel = '';
+    this.fPitch = 1;
+    this.fSpeed = 1;
+    this.fReverbPreset = 0;
+    this.fMetal = false;
+    this.fEnabled = true;
+
+    if (kind === 'cast' && id.length > 0) {
+      for (let i = 0; i < this.rules.length; i++) {
+        const r: RegexCastRule = this.rules[i];
+        if (`${r.id}` === id) {
+          this.fName = r.name;
+          this.fPattern = r.pattern;
+          this.fUseRegex = r.useRegex;
+          this.fScope = r.scope;
+          this.fExcludeScope = r.excludeScope;
+          this.fVoiceId = r.itemId;
+          this.fVoiceEffect = r.voiceEffect;
+          this.fPoolLabel = this.poolNameOf(r.poolId);
+          this.fEnabled = r.enabled;
+          break;
+        }
+      }
+    } else if (kind === 'effect' && id.length > 0) {
+      for (let i = 0; i < this.effects.length; i++) {
+        const e: VoiceEffectPreset = this.effects[i];
+        if (e.name === id) {
+          this.fName = e.name;
+          this.fPitch = e.pitch;
+          this.fSpeed = e.speed;
+          this.fReverbPreset = e.reverbPreset;
+          this.fMetal = e.metal;
+          this.fEnabled = e.enabled;
+          break;
+        }
+      }
+    } else if (kind === 'pool' && id.length > 0) {
+      for (let i = 0; i < this.pools.length; i++) {
+        if (this.pools[i].id === id) {
+          this.fName = this.pools[i].name;
+          this.fGroup = this.pools[i].groupName;
+          break;
+        }
+      }
+    } else if (kind === 'bgm' && id.length > 0) {
+      for (let i = 0; i < this.bgmPools.length; i++) {
+        if (this.bgmPools[i].id === id) {
+          this.fName = this.bgmPools[i].name;
+          break;
+        }
+      }
+    }
     this.showEditor = true;
   }
 
@@ -258,72 +469,87 @@ struct VoiceSettingsPage {
       return;
     }
     const now: number = Date.now();
-    if (this.activeTab === 'pool' && this.poolDao !== null) {
-      const p = new VoicePool();
-      p.id = `vp_${now}`;
+    if (this.editorKind === 'pool' && this.poolDao !== null) {
+      const editing: VoicePool | undefined = this.pools.find((p: VoicePool): boolean => p.id === this.editingId);
+      const p: VoicePool = editing === undefined ? new VoicePool() : editing;
+      p.id = editing === undefined ? `vp_${now}` : p.id;
       p.name = name;
+      p.groupName = this.fGroup.trim();
       p.enabled = true;
-      p.createdAt = now;
       p.updatedAt = now;
+      if (editing === undefined) {
+        p.createdAt = now;
+      }
       this.poolDao.insertPool(p).then((): Promise<void> => this.loadAll()).then((): void => {
-        this.showEditor = false;
-        ToastHelper.short('已新建音色池');
-      }).catch((e: Error) => {
-        ToastHelper.short(`新建失败：${e.message}`);
-      });
-    } else if (this.activeTab === 'bgm' && this.bgmDao !== null) {
-      const p = new BgmPool();
-      p.id = `bp_${now}`;
+        this.closeEditor();
+        ToastHelper.short(editing === undefined ? '已新建音色池' : '已更新音色池');
+      }).catch((e: Error) => ToastHelper.short(`保存失败：${e.message}`));
+    } else if (this.editorKind === 'bgm' && this.bgmDao !== null) {
+      const editing: BgmPool | undefined = this.bgmPools.find((p: BgmPool): boolean => p.id === this.editingId);
+      const p: BgmPool = editing === undefined ? new BgmPool() : editing;
+      p.id = editing === undefined ? `bp_${now}` : p.id;
       p.name = name;
       p.enabled = true;
-      p.createdAt = now;
       p.updatedAt = now;
+      if (editing === undefined) {
+        p.createdAt = now;
+      }
       this.bgmDao.insertPool(p).then((): Promise<void> => this.loadAll()).then((): void => {
-        this.showEditor = false;
-        ToastHelper.short('已新建 BGM 池');
-      }).catch((e: Error) => {
-        ToastHelper.short(`新建失败：${e.message}`);
-      });
-    } else if (this.activeTab === 'cast' && this.ruleDao !== null) {
+        this.closeEditor();
+        ToastHelper.short(editing === undefined ? '已新建 BGM 池' : '已更新 BGM 池');
+      }).catch((e: Error) => ToastHelper.short(`保存失败：${e.message}`));
+    } else if (this.editorKind === 'cast' && this.ruleDao !== null) {
       if (this.fPattern.trim().length === 0) {
         ToastHelper.short('匹配式不能为空');
         return;
       }
       const r = new RegexCastRule();
-      r.id = now;  // RegexCastRule.id 是 INTEGER 主键
+      r.id = this.editingId.length > 0 ? parseInt(this.editingId) : now;
       r.name = name;
       r.pattern = this.fPattern.trim();
       r.useRegex = this.fUseRegex;
-      r.poolKind = 'voice';
+      // 关键：朗读页只认 'role'；'voice' 会让规则被跳过（历史缺陷）
+      r.poolKind = REGEX_CAST_POOL_ROLE;
+      r.poolId = this.fPoolLabel.length > 0
+        ? this.pools.find((p: VoicePool): boolean => p.name === this.fPoolLabel)?.id ?? '' : '';
+      r.itemId = this.fVoiceId;
+      r.voiceEffect = this.fVoiceEffect;
       r.scope = this.fScope.trim();
-      r.enabled = true;
-      r.order = this.rules.length;
+      r.excludeScope = this.fExcludeScope.trim();
+      r.enabled = this.fEnabled;
+      r.order = this.editingId.length > 0 ? r.order : this.rules.length;
       r.createdAt = now;
       r.updatedAt = now;
       this.ruleDao.insert(r).then((): Promise<void> => this.loadAll()).then((): void => {
-        this.showEditor = false;
-        ToastHelper.short('已新建匹配规则');
-      }).catch((e: Error) => {
-        ToastHelper.short(`新建失败：${e.message}`);
-      });
-    } else if (this.activeTab === 'effect' && this.effectDao !== null) {
+        this.closeEditor();
+        ToastHelper.short('已保存匹配规则');
+      }).catch((e: Error) => ToastHelper.short(`保存失败：${e.message}`));
+    } else if (this.editorKind === 'effect' && this.effectDao !== null) {
+      const editing: VoiceEffectPreset | undefined = this.effects.find(
+        (e: VoiceEffectPreset): boolean => e.name === this.editingId);
       const p = new VoiceEffectPreset();
       p.name = name;
-      p.pitch = 1;
-      p.speed = 1;
-      p.metal = false;
-      p.enabled = true;
-      p.builtin = false;
-      p.order = this.effects.length;
-      p.createdAt = now;
+      p.pitch = Math.min(VOICE_EFFECT_PITCH_MAX, Math.max(VOICE_EFFECT_PITCH_MIN, this.fPitch));
+      p.speed = Math.min(VOICE_EFFECT_SPEED_MAX, Math.max(VOICE_EFFECT_SPEED_MIN, this.fSpeed));
+      p.reverbPreset = this.fReverbPreset;
+      p.metal = this.fMetal;
+      p.enabled = this.fEnabled;
+      p.builtin = editing === undefined ? false : editing.builtin;
+      p.order = editing === undefined ? this.effects.length : editing.order;
+      p.createdAt = editing === undefined ? now : editing.createdAt;
       p.updatedAt = now;
-      this.effectDao.upsert(p).then((): Promise<void> => this.loadAll()).then((): void => {
-        this.showEditor = false;
-        ToastHelper.short('已新建音效预设');
-      }).catch((e: Error) => {
-        ToastHelper.short(`新建失败：${e.message}`);
-      });
+      const oldName: string = editing === undefined ? '' : editing.name;
+      this.effectDao.renameAndSave(oldName, p).then((): Promise<void> => this.loadAll()).then((): void => {
+        this.closeEditor();
+        ToastHelper.short(editing === undefined ? '已新建音效预设' : '已更新音效预设');
+      }).catch((e: Error) => ToastHelper.short(`保存失败：${e.message}`));
     }
+  }
+
+  private closeEditor(): void {
+    this.showEditor = false;
+    this.editorKind = '';
+    this.editingId = '';
   }
 
   private confirmDelete(kind: string, id: string, name: string): void {
@@ -343,8 +569,9 @@ struct VoiceSettingsPage {
       op = this.poolDao.deletePool(id);
     } else if (kind === 'bgm' && this.bgmDao !== null) {
       op = this.bgmDao.deletePool(id);
+    } else if (kind === 'track' && this.bgmDao !== null) {
+      op = this.bgmDao.deleteTrack(id);
     } else if (kind === 'cast' && this.ruleDao !== null) {
-      // deleteById 接收 number（regex_cast_rules 主键是 INTEGER）
       op = this.ruleDao.deleteById(parseInt(id));
     } else if (kind === 'effect' && this.effectDao !== null) {
       op = this.effectDao.deleteBuiltinFalse(id);
@@ -352,14 +579,14 @@ struct VoiceSettingsPage {
     if (op === null) {
       return;
     }
+    if (kind === 'bgm' && this.activeBgmPoolId === id) {
+      this.setBgmPoolActive('');
+    }
     op.then((): Promise<void> => this.loadAll()).then((): void => {
       ToastHelper.short('已删除');
-    }).catch((e: Error) => {
-      ToastHelper.short(`删除失败：${e.message}`);
-    });
+    }).catch((e: Error) => ToastHelper.short(`删除失败：${e.message}`));
   }
 
-  /** 新建按钮文案（按 tab 变） */
   private addLabel(): string {
     if (this.activeTab === 'pool') {
       return '新建音色池';
@@ -373,18 +600,19 @@ struct VoiceSettingsPage {
     return '新建音效预设';
   }
 
-  /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
-  @StorageProp(BP_WIDTH) winWidth: number = 360;
+  private editorTitle(): string {
+    return this.editingId.length > 0 ? `编辑${this.addLabel().substring(2)}` : this.addLabel();
+  }
 
-  /**
-   * 返回键：逐层关闭自绘弹窗，都关完了才交还系统。
-   *
-   * 自绘 Overlay 不进系统弹窗栈，不拦截的话按返回会直接退出当前页，
-   * 用户看着像「取消了」，其实页面已经退了 —— 这是 33 个有弹窗的页面共同的坑。
-   */
   onBackPress(): boolean {
     if (this.showEditor) {
-      this.showEditor = false;
+      this.closeEditor();
+      return true;
+    }
+    if (this.deleteId.length > 0) {
+      this.deleteKind = '';
+      this.deleteId = '';
+      this.deleteName = '';
       return true;
     }
     return false;
@@ -437,13 +665,13 @@ struct VoiceSettingsPage {
       if (this.showEditor) {
         BottomSheet({
           show: true,
-          title: this.addLabel(),
+          title: this.editorTitle(),
           sheetHeight: EDITOR_SHEET_HEIGHT,
           showClose: true,
           showEmptyHint: false,
           colors: this.colors,
           onClose: (): void => {
-            this.showEditor = false;
+            this.closeEditor();
           },
         }) {
           this.editorSheetContent()
@@ -470,7 +698,6 @@ struct VoiceSettingsPage {
     .height('100%')
   }
 
-  /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
     Row({ space: 8 }) {
@@ -523,19 +750,18 @@ struct VoiceSettingsPage {
       })
       .hoverEffect(HoverEffect.Highlight)
       Stack() {
-          HIcon({ name: 'add', iconSize: 20,
-            color: this.colors.onPrimary })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription(this.addLabel())
-        .onClick((): void => {
-          this.openEditor();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        HIcon({ name: 'add', iconSize: 20, color: this.colors.onPrimary })
+      }
+      .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+      .width(CIRCLE_BTN_SIZE)
+      .height(CIRCLE_BTN_SIZE)
+      .borderRadius(CIRCLE_BTN_SIZE / 2)
+      .backgroundColor(this.colors.primary)
+      .accessibilityDescription(this.addLabel())
+      .onClick((): void => {
+        this.openEditor(this.activeTab, '');
+      })
+      .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -570,12 +796,61 @@ struct VoiceSettingsPage {
     .backgroundColor(this.colors.surface)
   }
 
+  /** 通用行操作按钮（避免重复样式） */
+  @Builder
+  actionChip(text: string, danger: boolean, onClick: () => void) {
+    Text(text)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(danger ? this.colors.error : this.colors.primary)
+      .height(28)
+      .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .padding({ left: 10, right: 10 })
+      .borderRadius(HMOS_RADIUS_TAG)
+      .backgroundColor(Md3ColorScheme.withAlpha(danger ? this.colors.error : this.colors.primary, 0.10))
+      .onClick(onClick)
+      .hoverEffect(HoverEffect.Highlight)
+  }
+
+  /** 选中态芯片：selected 不经过 @Builder 形参，直接读 @State，避免按值冻结 */
+  @Builder
+  choiceChip(text: string, which: number, key: string, onClick: () => void) {
+    Text(text)
+      .fontSize(HMOS_FONT_CAPTION_L)
+      .fontColor(this.chipSelected(which, key) ? this.colors.onSecondaryContainer : this.colors.onSurfaceVariant)
+      .height(28)
+      .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+      .padding({ left: 10, right: 10 })
+      .borderRadius(HMOS_RADIUS_TAG)
+      .backgroundColor(this.chipSelected(which, key) ? this.colors.secondaryContainer : this.colors.surfaceContainerHigh)
+      .onClick(onClick)
+      .hoverEffect(HoverEffect.Highlight)
+  }
+
+  private chipSelected(which: number, key: string): boolean {
+    if (which === VoiceSettingsPage.CHIP_BGM_NONE) {
+      return this.activeBgmPoolId.length === 0;
+    }
+    if (which === VoiceSettingsPage.CHIP_BGM_POOL) {
+      return this.activeBgmPoolId === key;
+    }
+    if (which === VoiceSettingsPage.CHIP_EFFECT_NONE) {
+      return this.fVoiceEffect.length === 0;
+    }
+    if (which === VoiceSettingsPage.CHIP_EFFECT_PRESET) {
+      return this.fVoiceEffect === key;
+    }
+    if (which === VoiceSettingsPage.CHIP_REVERB) {
+      return this.fReverbPreset === Number(key);
+    }
+    return false;
+  }
+
   /* ─────────── 音色池 ─────────── */
 
   @Builder
   poolTab() {
     if (this.pools.length === 0) {
-      this.emptyView('还没有音色池\n音色池把多个 TTS 音色打包成一组，朗读时轮换使用')
+      this.emptyView('还没有音色池\n音色池把多个音色打包成一组，旁白朗读时按段轮换使用')
     } else {
       ForEach(this.pools, (p: VoicePool) => {
         Column() {
@@ -608,6 +883,16 @@ struct VoiceSettingsPage {
                     .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.12))
                     .margin({ left: 6 })
                 }
+                if (!p.enabled) {
+                  Text('已停用')
+                    .fontSize(HMOS_FONT_CAPTION_L)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .height(20)
+                    .padding({ left: 6, right: 6 })
+                    .borderRadius(HMOS_RADIUS_TAG)
+                    .backgroundColor(this.colors.surfaceContainerHigh)
+                    .margin({ left: 6 })
+                }
                 Blank()
               }
               .width('100%')
@@ -623,6 +908,67 @@ struct VoiceSettingsPage {
           .width('100%')
 
           if (this.expandedPool === p.id) {
+            Row({ space: 8 }) {
+              this.actionChip('添加成员', false, (): void => {
+                this.memberPickerFor = this.memberPickerFor.length > 0 ? '' : p.id;
+              })
+              this.actionChip(p.isDefault ? '默认池' : '设为默认', false, (): void => {
+                this.makePoolDefault(p);
+              })
+              this.actionChip(p.enabled ? '停用' : '启用', false, (): void => {
+                this.togglePoolEnabled(p);
+              })
+              this.actionChip('编辑', false, (): void => {
+                this.openEditor('pool', p.id);
+              })
+              this.actionChip('删除', true, (): void => {
+                this.confirmDelete('pool', p.id, p.name);
+              })
+            }
+            .width('100%')
+            .margin({ top: 8 })
+
+            if (this.memberPickerFor === p.id) {
+              Column() {
+                Text('从可用音色中添加成员')
+                  .fontSize(HMOS_FONT_CAPTION_M)
+                  .fontColor(this.colors.primary)
+                  .width('100%')
+                  .margin({ bottom: 4 })
+                if (this.voices.length === 0) {
+                  Text('还没有可用音色，请先在「引擎」或「云引擎」里配置')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.onSurfaceVariant)
+                    .width('100%')
+                } else {
+                  ForEach(this.voices, (v: ReadAloudSpeech) => {
+                    Row() {
+                      Text(v.displayName)
+                        .fontSize(HMOS_FONT_CAPTION_M)
+                        .fontColor(this.colors.onSurface)
+                        .layoutWeight(1)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Text('添加')
+                        .fontSize(HMOS_FONT_CAPTION_M)
+                        .fontColor(this.colors.primary)
+                        .padding({ left: 10, right: 6 })
+                        .onClick((): void => {
+                          this.addPoolMember(p.id, v.id);
+                        })
+                    }
+                    .width('100%')
+                    .constraintSize({ minHeight: 32 })
+                  }, (v: ReadAloudSpeech) => v.id)
+                }
+              }
+              .width('100%')
+              .padding(8)
+              .margin({ top: 6 })
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.06))
+            }
+
             if (this.poolMembers.length === 0) {
               Text('这个池还没有成员音色')
                 .fontSize(HMOS_FONT_CAPTION_M)
@@ -630,32 +976,40 @@ struct VoiceSettingsPage {
                 .width('100%')
                 .margin({ top: 8 })
             } else {
-              Text(`成员 ${this.poolMembers.length}`)
+              Text(`成员 ${this.poolMembers.length}（旁白按段轮换）`)
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.primary)
                 .width('100%')
                 .margin({ top: 8, bottom: 4 })
               ForEach(this.poolMembers, (m: VoicePoolMember) => {
-                Text(`· ${m.voiceId}${m.enabled ? '' : '（已禁用）'}`)
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .width('100%')
-                  .margin({ bottom: 2 })
-              }, (m: VoicePoolMember) => m.voiceId)
+                Row() {
+                  Column() {
+                    Text(this.voiceLabelOf(m.voiceId))
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(m.enabled ? this.colors.onSurface : this.colors.onSurfaceVariant)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    Text(m.voiceId)
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(this.colors.onSurfaceVariant)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                  this.actionChip(m.enabled ? '停用' : '启用', false, (): void => {
+                    this.togglePoolMember(p.id, m);
+                  })
+                  this.actionChip('移除', true, (): void => {
+                    this.removePoolMember(p.id, m.voiceId);
+                  })
+                }
+                .width('100%')
+                .margin({ bottom: 4 })
+              }, (m: VoicePoolMember) => `${m.voiceId}_${m.enabled ? 1 : 0}`)
             }
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.error)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 12, right: 12 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-              .margin({ top: 8 })
-              .onClick((): void => {
-                this.confirmDelete('pool', p.id, p.name);
-              })
-              .hoverEffect(HoverEffect.Highlight)
           }
         }
         .width('100%')
@@ -667,7 +1021,7 @@ struct VoiceSettingsPage {
           this.togglePool(p);
         })
         .hoverEffect(HoverEffect.Highlight)
-      }, (p: VoicePool) => p.id)
+      }, (p: VoicePool) => `${p.id}_${p.updatedAt}_${p.isDefault ? 1 : 0}`)
     }
   }
 
@@ -675,11 +1029,60 @@ struct VoiceSettingsPage {
 
   @Builder
   bgmTab() {
+    Row() {
+      Text('朗读背景音乐：选中一个池后，朗读时循环播放；音量建议低于人声')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .layoutWeight(1)
+      this.actionChip('导入音频', false, (): void => {
+        this.importTracks();
+      })
+    }
+    .width('100%')
+    .padding(HMOS_GAP_CARD)
+    .borderRadius(HMOS_RADIUS_CARD)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .margin({ bottom: HMOS_GAP_CARD })
+
+    if (this.bgmPools.length > 0) {
+      Text(`朗读 BGM 池（${this.bgmPools.length}）`)
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .margin({ bottom: 6 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        this.choiceChip('不播放', VoiceSettingsPage.CHIP_BGM_NONE, '', (): void => {
+          this.setBgmPoolActive('');
+        })
+        ForEach(this.bgmPools, (p: BgmPool) => {
+          this.choiceChip(p.name, VoiceSettingsPage.CHIP_BGM_POOL, p.id, (): void => {
+            this.setBgmPoolActive(p.id);
+          })
+        }, (p: BgmPool) => `${p.id}_${p.updatedAt}_${p.enabled ? 1 : 0}`)
+      }
+      .width('100%')
+      .margin({ bottom: 10 })
+
+      Row() {
+        Text(`BGM 音量 ${Math.round(this.bgmVolume * 100)}%`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width(110)
+        Slider({ value: this.bgmVolume, min: 0, max: 1, step: 0.05 })
+          .layoutWeight(1)
+          .onChange((v: number): void => {
+            this.setBgmVolume(v);
+          })
+      }
+      .width('100%')
+      .margin({ bottom: HMOS_GAP_CARD })
+    }
+
     if (this.bgmPools.length === 0 && this.tracks.length === 0) {
-      this.emptyView('还没有 BGM\nBGM 池用于朗读时按场景播放背景音乐')
+      this.emptyView('还没有 BGM\n点右上「导入音频」选择本机 mp3/wav，再建池关联曲目')
     } else {
       if (this.bgmPools.length > 0) {
-        Text(`BGM 池（${this.bgmPools.length}）`)
+        Text(`BGM 池列表（${this.bgmPools.length}）`)
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
@@ -697,6 +1100,62 @@ struct VoiceSettingsPage {
             }
             .width('100%')
             if (this.expandedBgm === p.id) {
+              Row({ space: 6 }) {
+                this.actionChip('关联曲目', false, (): void => {
+                  this.trackPickerFor = this.trackPickerFor.length > 0 ? '' : p.id;
+                })
+                this.actionChip('编辑', false, (): void => {
+                  this.openEditor('bgm', p.id);
+                })
+                this.actionChip('删除', true, (): void => {
+                  this.confirmDelete('bgm', p.id, p.name);
+                })
+              }
+              .width('100%')
+              .margin({ top: 8 })
+
+              if (this.trackPickerFor === p.id) {
+                Column() {
+                  Text('从曲目库关联到本池')
+                    .fontSize(HMOS_FONT_CAPTION_M)
+                    .fontColor(this.colors.primary)
+                    .width('100%')
+                    .margin({ bottom: 4 })
+                  if (this.tracks.length === 0) {
+                    Text('曲目库为空，先点「导入音频」')
+                      .fontSize(HMOS_FONT_CAPTION_M)
+                      .fontColor(this.colors.onSurfaceVariant)
+                  } else {
+                    ForEach(this.tracks, (t: BgmTrack) => {
+                      Row() {
+                        Text(t.name)
+                          .fontSize(HMOS_FONT_CAPTION_M)
+                          .fontColor(this.colors.onSurface)
+                          .layoutWeight(1)
+                        Text(this.bgmTracks.some((x: BgmTrack): boolean => x.id === t.id) ? '已关联' : '加入')
+                          .fontSize(HMOS_FONT_CAPTION_M)
+                          .fontColor(this.colors.primary)
+                          .padding({ left: 8, right: 4 })
+                          .onClick((): void => {
+                            if (this.bgmTracks.some((x: BgmTrack): boolean => x.id === t.id)) {
+                              this.removeTrackFromPool(p.id, t.id);
+                            } else {
+                              this.addTrackToPool(p.id, t.id);
+                            }
+                          })
+                      }
+                      .width('100%')
+                      .constraintSize({ minHeight: 32 })
+                    }, (t: BgmTrack) => `${t.id}_${t.updatedAt}_${t.enabled ? 1 : 0}`)
+                  }
+                }
+                .width('100%')
+                .padding(8)
+                .margin({ top: 6 })
+                .borderRadius(HMOS_RADIUS_BUTTON)
+                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.06))
+              }
+
               if (this.bgmTracks.length === 0) {
                 Text('这个池还没有曲目')
                   .fontSize(HMOS_FONT_CAPTION_M)
@@ -710,21 +1169,8 @@ struct VoiceSettingsPage {
                     .fontColor(this.colors.onSurfaceVariant)
                     .width('100%')
                     .margin({ top: 4 })
-                }, (t: BgmTrack) => t.id)
+                }, (t: BgmTrack) => `${t.id}_${t.updatedAt}_${t.enabled ? 1 : 0}`)
               }
-              Text('删除')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.error)
-                .height(28)
-                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 12, right: 12 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-                .margin({ top: 8 })
-                .onClick((): void => {
-                  this.confirmDelete('bgm', p.id, p.name);
-                })
-                .hoverEffect(HoverEffect.Highlight)
             }
           }
           .width('100%')
@@ -736,7 +1182,7 @@ struct VoiceSettingsPage {
             this.toggleBgm(p);
           })
           .hoverEffect(HoverEffect.Highlight)
-        }, (p: BgmPool) => p.id)
+        }, (p: BgmPool) => `${p.id}_${p.updatedAt}_${p.enabled ? 1 : 0}`)
       }
 
       if (this.tracks.length > 0) {
@@ -751,11 +1197,11 @@ struct VoiceSettingsPage {
               Column() {
                 Text(t.name)
                   .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.colors.onSurface)
+                  .fontColor(t.enabled ? this.colors.onSurface : this.colors.onSurfaceVariant)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .width('100%')
-                Text(t.path)
+                Text(`${durationText(t.durationMs)} · ${t.path}`)
                   .fontSize(HMOS_FONT_CAPTION_M)
                   .fontColor(this.colors.onSurfaceVariant)
                   .maxLines(1)
@@ -764,14 +1210,17 @@ struct VoiceSettingsPage {
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
-              Text(durationText(t.durationMs))
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.onSurfaceVariant)
+              this.actionChip(t.enabled ? '停用' : '启用', false, (): void => {
+                this.toggleTrackEnabled(t);
+              })
+              this.actionChip('删除', true, (): void => {
+                this.confirmDelete('track', t.id, t.name);
+              })
             }
             .width('100%')
             .constraintSize({ minHeight: HMOS_TOUCH_TARGET_MIN })
             .alignItems(VerticalAlign.Center)
-          }, (t: BgmTrack) => t.id)
+          }, (t: BgmTrack) => `${t.id}_${t.updatedAt}_${t.enabled ? 1 : 0}`)
         }
         .width('100%')
         .padding(HMOS_GAP_CARD)
@@ -799,7 +1248,7 @@ struct VoiceSettingsPage {
     .width('100%')
 
     if (this.rules.length === 0) {
-      this.emptyView('还没有匹配规则\n规则决定「谁说的话用哪个音色」，支持正则与作用域')
+      this.emptyView('还没有匹配规则\n点右上「+」新建：命中引导语的角色名、匹配式、目标音色')
     } else {
       ForEach(this.rules, (r: RegexCastRule) => {
         Column() {
@@ -827,30 +1276,39 @@ struct VoiceSettingsPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
             .margin({ top: 6 })
-          if (r.scope.length > 0) {
-            Text(`作用域：${r.scope}`)
+          Text(`音色：${this.voiceLabelOf(r.itemId)}${r.voiceEffect.length > 0 ? ` · 音效：${r.voiceEffect}` : ''}`)
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+            .width('100%')
+            .margin({ top: 4 })
+          if (r.scope.length > 0 || r.excludeScope.length > 0) {
+            Text(`作用域：${r.scope.length > 0 ? r.scope : '全书'}${r.excludeScope.length > 0 ? ` · 排除：${r.excludeScope}` : ''}`)
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.onSurfaceVariant)
               .width('100%')
               .margin({ top: 4 })
           }
-          Row() {
+          Row({ space: 6 }) {
+            Toggle({ type: ToggleType.Switch, isOn: r.enabled })
+              .selectedColor(switchSelectedColor(this.colors))
+              .switchPointColor(switchPointColor(this.colors))
+              .switchStyle(switchStyleFor(this.colors))
+              .onChange((v: boolean): void => {
+                if (this.ruleDao !== null) {
+                  this.ruleDao.setEnabled(r.id, v)
+                    .then((): Promise<void> => this.loadAll()).catch(() => {});
+                }
+              })
             Text(r.enabled ? '已启用' : '已停用')
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(r.enabled ? this.colors.primary : this.colors.onSurfaceVariant)
             Blank()
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.error)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 12, right: 12 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-              .onClick((): void => {
-                this.confirmDelete('cast', `${r.id}`, r.name);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+            this.actionChip('编辑', false, (): void => {
+              this.openEditor('cast', `${r.id}`);
+            })
+            this.actionChip('删除', true, (): void => {
+              this.confirmDelete('cast', `${r.id}`, r.name);
+            })
           }
           .width('100%')
           .margin({ top: 8 })
@@ -860,7 +1318,7 @@ struct VoiceSettingsPage {
         .margin({ bottom: 8 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
-      }, (r: RegexCastRule) => `${r.id}`)
+      }, (r: RegexCastRule) => `${r.id}_${r.updatedAt}`)
     }
   }
 
@@ -869,7 +1327,7 @@ struct VoiceSettingsPage {
   @Builder
   effectTab() {
     if (this.effects.length === 0) {
-      this.emptyView('还没有音效预设\n预设用于调整音高、语速与混响（如「低沉」「孩子气」）')
+      this.emptyView('还没有音效预设\n点右上「+」新建：调整音高、语速、混响与金属音')
     } else {
       ForEach(this.effects, (e: VoiceEffectPreset) => {
         Column() {
@@ -877,7 +1335,7 @@ struct VoiceSettingsPage {
             Text(e.name)
               .fontSize(HMOS_FONT_BODY_L)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.colors.onSurface)
+              .fontColor(e.enabled ? this.colors.onSurface : this.colors.onSurfaceVariant)
               .layoutWeight(1)
             if (e.builtin) {
               Text('内置')
@@ -892,37 +1350,34 @@ struct VoiceSettingsPage {
           .width('100%')
           Text(`音高 ${e.pitch.toFixed(2)} · 语速 ${e.speed.toFixed(2)}`
             + `${e.reverbPreset > 0 ? ` · 混响 ${e.reverbPreset}` : ''}`
-            + `${e.metal ? ' · 金属音' : ''}`)
+            + `${e.metal ? ' · 金属音' : ''}`
+            + `${e.enabled ? '' : ' · 已停用'}`)
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .width('100%')
             .margin({ top: 4 })
-          if (!e.builtin) {
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.error)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 12, right: 12 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-              .margin({ top: 8 })
-              .onClick((): void => {
+          Row({ space: 6 }) {
+            this.actionChip('编辑', false, (): void => {
+              this.openEditor('effect', e.name);
+            })
+            if (!e.builtin) {
+              this.actionChip('删除', true, (): void => {
                 this.confirmDelete('effect', e.name, e.name);
               })
-              .hoverEffect(HoverEffect.Highlight)
+            }
           }
+          .margin({ top: 8 })
         }
         .width('100%')
         .padding(HMOS_GAP_CARD)
         .margin({ bottom: 8 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
-      }, (e: VoiceEffectPreset) => `${e.name}`)
+      }, (e: VoiceEffectPreset) => `${e.name}_${e.updatedAt}`)
     }
   }
 
-  /** 多角色朗读高级设置：只在「以角色」tab 展示，避免其它 tab 被无关配置打扰 */
+  /** 多角色朗读高级设置：只在「以角色」tab 展示 */
   @Builder
   limitsCard() {
     Column() {
@@ -932,7 +1387,6 @@ struct VoiceSettingsPage {
         .width('100%')
         .margin({ bottom: 6 })
 
-      // 角色胶囊样式：已实现，直接进
       Row() {
         Column() {
           Text('角色胶囊样式')
@@ -1007,111 +1461,277 @@ struct VoiceSettingsPage {
     .alignItems(HorizontalAlign.Center)
   }
 
-  /* ─────────── 新建弹窗 ─────────── */
-  /* ── editorSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
+  /* ─────────── 新建 / 编辑弹窗 ─────────── */
+
   @Builder
   editorSheetContent() {
+    Column() {
+      Text(this.editorKind === 'pool' || this.editorKind === 'bgm' ? '名称' : '名称（角色名 / 预设名）')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+      TextInput({ text: this.fName, placeholder: '例如：旁白组 / 张三 / 低沉' })
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .fontSize(HMOS_FONT_BODY_M)
+        .fontColor(this.colors.onSurface)
+        .backgroundColor(this.colors.surfaceContainer)
+        .borderRadius(HMOS_RADIUS_BUTTON)
+        .width('100%')
+        .margin({ top: 4, bottom: 10 })
+        .onChange((v: string): void => {
+          this.fName = v;
+        })
 
-        Text('名称')
+      if (this.editorKind === 'pool') {
+        Text('分组（可空）')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
-        TextInput({ text: this.fName, placeholder: '例如：旁白组 / 男声组 / 低沉' })
+        TextInput({ text: this.fGroup, placeholder: '例如：男声 / 女声' })
           .height(HMOS_TOUCH_TARGET_MIN)
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
           .backgroundColor(this.colors.surfaceContainer)
           .borderRadius(HMOS_RADIUS_BUTTON)
           .width('100%')
-          .margin({ top: 4, bottom: 10 })
+          .margin({ top: 4 })
           .onChange((v: string): void => {
-            this.fName = v;
-  })
+            this.fGroup = v;
+          })
+      }
 
-        if (this.activeTab === 'cast') {
-          Text('匹配式')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-          TextInput({ text: this.fPattern, placeholder: '如：「张三」说|张三道' })
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-            .backgroundColor(this.colors.surfaceContainer)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .width('100%')
-            .margin({ top: 4, bottom: 10 })
-            .onChange((v: string): void => {
-              this.fPattern = v;
-  })
-
-          Row() {
-            Text('按正则解析')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.onSurface)
-              .layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: this.fUseRegex })
-              .selectedColor(switchSelectedColor(this.colors))
-              .switchPointColor(switchPointColor(this.colors))
-              .switchStyle(switchStyleFor(this.colors))
-              .onChange((v: boolean): void => {
-                this.fUseRegex = v;
-  })
-   }
+      if (this.editorKind === 'cast') {
+        Text('匹配式（引导语/文字）')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
+        TextInput({ text: this.fPattern, placeholder: '如：张三(说|道|笑道)|「张三」' })
           .height(HMOS_TOUCH_TARGET_MIN)
-
-          Text('作用域（可空）')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .width('100%')
-            .margin({ top: 6 })
-          TextInput({ text: this.fScope, placeholder: '留空 = 全书' })
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-            .backgroundColor(this.colors.surfaceContainer)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .width('100%')
-            .margin({ top: 4 })
-            .onChange((v: string): void => {
-              this.fScope = v;
-  })
-   }
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .margin({ top: 4, bottom: 8 })
+          .onChange((v: string): void => {
+            this.fPattern = v;
+          })
 
         Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
+          Text('按正则解析')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
             .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
-              this.showEditor = false;
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('创建')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
-              this.submit();
-  })
-            .hoverEffect(HoverEffect.Highlight)
-   }
+          Toggle({ type: ToggleType.Switch, isOn: this.fUseRegex })
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
+            .onChange((v: boolean): void => {
+              this.fUseRegex = v;
+            })
+        }
         .width('100%')
-        .margin({ top: 12 })
+        .height(HMOS_TOUCH_TARGET_MIN)
+
+        Text('作用域（可空，书名或书源地址子串）')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 6 })
+        TextInput({ text: this.fScope, placeholder: '留空 = 全书' })
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .margin({ top: 4 })
+          .onChange((v: string): void => {
+            this.fScope = v;
+          })
+
+        Text('排除作用域（可空）')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+          .margin({ top: 6 })
+        TextInput({ text: this.fExcludeScope, placeholder: '留空 = 不排除' })
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onSurface)
+          .backgroundColor(this.colors.surfaceContainer)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .width('100%')
+          .margin({ top: 4 })
+          .onChange((v: string): void => {
+            this.fExcludeScope = v;
+          })
+
+        Text(`目标音色：${this.voiceLabelOf(this.fVoiceId)}`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .margin({ top: 10, bottom: 4 })
+        this.voiceChoiceList()
+
+        Text(`变声预设：${this.fVoiceEffect.length > 0 ? this.fVoiceEffect : '不变声'}`)
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.primary)
+          .width('100%')
+          .margin({ top: 8, bottom: 4 })
+        Flex({ wrap: FlexWrap.Wrap }) {
+          this.choiceChip('不变声', VoiceSettingsPage.CHIP_EFFECT_NONE, '', (): void => {
+            this.fVoiceEffect = '';
+          })
+          ForEach(this.effects, (e: VoiceEffectPreset) => {
+            this.choiceChip(e.name, VoiceSettingsPage.CHIP_EFFECT_PRESET, e.name, (): void => {
+              this.fVoiceEffect = e.name;
+            })
+          }, (e: VoiceEffectPreset) => e.name)
+        }
+        .width('100%')
+      }
+
+      if (this.editorKind === 'effect') {
+        Text(`音高 ${this.fPitch.toFixed(2)}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+        Slider({ value: this.fPitch, min: VOICE_EFFECT_PITCH_MIN, max: VOICE_EFFECT_PITCH_MAX, step: 0.05 })
+          .width('100%')
+          .onChange((v: number): void => {
+            this.fPitch = v;
+          })
+        Text(`语速倍率 ${this.fSpeed.toFixed(2)}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+        Slider({ value: this.fSpeed, min: VOICE_EFFECT_SPEED_MIN, max: VOICE_EFFECT_SPEED_MAX, step: 0.05 })
+          .width('100%')
+          .onChange((v: number): void => {
+            this.fSpeed = v;
+          })
+        Text(`混响档位 ${this.fReverbPreset}`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(REVERB_OPTIONS, (v: number) => {
+            this.choiceChip(`${v}`, VoiceSettingsPage.CHIP_REVERB, `${v}`, (): void => {
+              this.fReverbPreset = v;
+            })
+          }, (v: number) => `${v}`)
+        }
+        .width('100%')
+        .margin({ top: 4 })
+        Row() {
+          Text('金属音（机器人/电话感）')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.fMetal })
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
+            .onChange((v: boolean): void => {
+              this.fMetal = v;
+            })
+        }
+        .width('100%')
+        .height(HMOS_TOUCH_TARGET_MIN)
+        .margin({ top: 6 })
+      }
+
+      if (this.editorKind === 'cast' || this.editorKind === 'effect') {
+        Row() {
+          Text('启用')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontColor(this.colors.onSurface)
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.fEnabled })
+            .selectedColor(switchSelectedColor(this.colors))
+            .switchPointColor(switchPointColor(this.colors))
+            .switchStyle(switchStyleFor(this.colors))
+            .onChange((v: boolean): void => {
+              this.fEnabled = v;
+            })
+        }
+        .width('100%')
+        .height(HMOS_TOUCH_TARGET_MIN)
+      }
+
+      Row() {
+        Text('取消')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.primary)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
+          .onClick((): void => {
+            this.closeEditor();
+          })
+          .hoverEffect(HoverEffect.Highlight)
+        Text('保存')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontColor(this.colors.onPrimary)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .borderRadius(HMOS_RADIUS_BUTTON)
+          .backgroundColor(this.colors.primary)
+          .margin({ left: 12 })
+          .onClick((): void => {
+            this.submit();
+          })
+          .hoverEffect(HoverEffect.Highlight)
+      }
+      .width('100%')
+      .margin({ top: 12 })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  voiceChoiceList() {
+    Column() {
+      if (this.voices.length === 0) {
+        Text('还没有可用音色，请先在「引擎」或「云引擎」里配置')
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurfaceVariant)
+          .width('100%')
+      } else {
+        ForEach(this.voices, (v: ReadAloudSpeech) => {
+          Row() {
+            Text(v.displayName)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.fVoiceId === v.id ? this.colors.primary : this.colors.onSurface)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.fVoiceId === v.id) {
+              Text('已选')
+                .fontSize(HMOS_FONT_CAPTION_M)
+                .fontColor(this.colors.primary)
+            }
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 32 })
+          .onClick((): void => {
+            this.fVoiceId = v.id;
+          })
+        }, (v: ReadAloudSpeech) => v.id)
+      }
+    }
+    .width('100%')
+    .padding(8)
+    .borderRadius(HMOS_RADIUS_BUTTON)
+    .backgroundColor(this.colors.surfaceContainer)
   }
 
   /* ─────────── 删除确认 ─────────── */
-  /* ── deleteSheetContent（系统半模态承载：遮罩/动画/关闭/材质/安全区由框架负责）── */
+
   @Builder
   deleteSheetContent() {
     Text(`确定删除「${this.deleteName}」？`)

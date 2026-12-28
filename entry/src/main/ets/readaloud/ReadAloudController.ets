@@ -165,6 +165,16 @@ export class SpeechVoiceChoice {
   speakerId: string = '';
   /** 是否用到了回退音色 */
   usedFallback: boolean = false;
+  /** 音效预设解析出的音高倍率（1 = 不变声） */
+  pitch: number = 1;
+  /** 音效预设解析出的语速倍率（1 = 不变声，与用户倍速相乘） */
+  speedFactor: number = 1;
+  /** 进缓存 key 的音效标签（中性为 ''，避免不同变声预设共用旧音频） */
+  effectTag: string = '';
+  /** 混响档位（0 = 不加混响；仅作参数记录） */
+  reverbPreset: number = 0;
+  /** 金属音开关（仅作参数记录） */
+  metal: boolean = false;
 }
 
 /** 控制器配置 */
@@ -240,7 +250,8 @@ export class ReadAloudController {
    * 优先级高于 speakVoice；传 null = 退回单引擎模式。
    * 放在这里而不是直接读 DB：控制器保持纯函数可测，角色绑定与目录由装配层负责。
    */
-  private voiceRouter: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null = null;
+  private voiceRouter: ((raw: string, voice: string,
+    segmentIndex?: number) => SpeechVoiceChoice | null) | null = null;
   /** 同一 unit 的路由缓存：一次合成里 cacheSpec / voiceOf / engineOf 会连查三次 */
   private routeUnit: ReadAloudUnit | null = null;
   private routeChoice: SpeechVoiceChoice | null = null;
@@ -306,7 +317,8 @@ export class ReadAloudController {
    * 注入「按段路由到引擎 + 音色」钩子（传 null = 回到单引擎模式）。
    * 换路由 = 换合成来源，预取结果必须作废。
    */
-  setVoiceRouter(hook: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null): void {
+  setVoiceRouter(hook: ((raw: string, voice: string,
+    segmentIndex?: number) => SpeechVoiceChoice | null) | null): void {
     this.voiceRouter = hook;
     this.routeUnit = null;
     this.routeChoice = null;
@@ -315,7 +327,8 @@ export class ReadAloudController {
 
   /** 解析某一段的路由（同 unit 复用上次结果；钩子异常一律回退单引擎） */
   private voiceChoiceOf(unit: ReadAloudUnit): SpeechVoiceChoice | null {
-    const hook: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null = this.voiceRouter;
+    const hook: ((raw: string, voice: string,
+      segmentIndex?: number) => SpeechVoiceChoice | null) | null = this.voiceRouter;
     if (hook === null) {
       return null;
     }
@@ -324,7 +337,7 @@ export class ReadAloudController {
     }
     let picked: SpeechVoiceChoice | null = null;
     try {
-      picked = hook(unit.segment.text, this.config.voice);
+      picked = hook(unit.segment.text, this.config.voice, unit.segmentIndex);
     } catch (e) {
       console.warn('[ReadAloudRoute] hook error: ' + `${e}`);
       picked = null;
@@ -335,13 +348,14 @@ export class ReadAloudController {
   }
 
   /** 公开诊断入口：查看一段正文最终路由到哪个引擎/音色 */
-  voiceRouteOf(raw: string): SpeechVoiceChoice | null {
-    const hook: ((raw: string, voice: string) => SpeechVoiceChoice | null) | null = this.voiceRouter;
+  voiceRouteOf(raw: string, segmentIndex: number = 0): SpeechVoiceChoice | null {
+    const hook: ((raw: string, voice: string,
+      segmentIndex?: number) => SpeechVoiceChoice | null) | null = this.voiceRouter;
     if (hook === null) {
       return null;
     }
     try {
-      return hook(raw, this.config.voice);
+      return hook(raw, this.config.voice, segmentIndex);
     } catch (e) {
       return null;
     }
@@ -840,10 +854,13 @@ export class ReadAloudController {
         + ` engine=${this.engineKeyOf(unit)} voice=${this.voiceOf(unit)}`
         + ` voiceId=${choice === null ? '' : choice.voiceId}`
         + ` fallback=${choice === null ? false : choice.usedFallback}`
+        + ` effect=${choice === null ? '' : choice.effectTag}`
         + ` text=${this.speakText(unit.segment.text).substring(0, 24)}`);
       const engine: TtsEngine = this.engineOf(unit);
+      const speedFactor: number = choice === null ? 1 : choice.speedFactor;
+      const pitch: number = choice === null ? 1 : choice.pitch;
       const audio: ArrayBuffer = await engine.synthesize(this.speakText(unit.segment.text),
-        this.voiceOf(unit), this.config.speed);
+        this.voiceOf(unit), this.config.speed * (speedFactor > 0 ? speedFactor : 1), pitch);
       this.synthesizedCount++;
       if (audio.byteLength === 0) {
         if (reportError) {
@@ -1013,8 +1030,12 @@ export class ReadAloudController {
 
   /* ────────────────── 内部：杂项 ────────────────── */
 
-  /** 缓存 key（书 + 章序号 + 段序号 + 引擎 + 音色 + 倍速） */
+  /** 缓存 key（书 + 章序号 + 段序号 + 引擎 + 音色 + 倍速 + 音效标签） */
   private cacheSpec(unit: ReadAloudUnit): SpeechCacheKeySpec {
+    const choice: SpeechVoiceChoice | null = this.voiceChoiceOf(unit);
+    const speedFactor: number = choice === null ? 1
+      : (choice.speedFactor > 0 ? choice.speedFactor : 1);
+    const effectTag: string = choice === null ? '' : choice.effectTag;
     return new SpeechCacheKeySpec(
       this.config.bookUrl,
       unit.chapter.index,
@@ -1022,9 +1043,9 @@ export class ReadAloudController {
       this.engineKeyOf(unit),
       // 用「这段实际用的音色」而不是全局音色：多角色时不同角色不共用缓存
       this.voiceOf(unit),
-      SpeechCacheKeySpec.percentOf(this.config.speed),
-      // 去标记后的文本才算缓存 key：改符号配置后不会拿到旧音频
-      headSignatureOf(this.speakText(unit.segment.text)),
+      SpeechCacheKeySpec.percentOf(this.config.speed * speedFactor),
+      // 去标记后的文本才算缓存 key；音效标签一并进签名，避免换预设复用旧音频
+      headSignatureOf(this.speakText(unit.segment.text)) + effectTag,
     );
   }
 

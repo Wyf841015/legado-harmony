@@ -23,6 +23,7 @@
 
 import { ReadAloudSession } from './ReadAloudWiring';
 import { MediaSessionBridge } from './MediaSessionBridge';
+import { BgmPlayer } from './BgmPlayer';
 
 export class AloudSessionHolder {
   private static current: ReadAloudSession | null = null;
@@ -75,6 +76,7 @@ export class AloudSessionHolder {
     const session: ReadAloudSession | null = AloudSessionHolder.current;
     AloudSessionHolder.current = null;
     AloudSessionHolder.currentBookUrl = '';
+    BgmPlayer.shared().stop();
     if (session !== null) {
       await session.release();
     }

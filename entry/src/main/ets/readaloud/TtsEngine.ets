@@ -81,9 +81,10 @@ export interface TtsEngine {
    * @param text 待合成文本（已由 SpeechSplitter 切好的整句）
    * @param voice 音色标识（httpTTS 源里一般不用；云端是 voice/name 字段）
    * @param speed 播放倍速，1.0 = 原速；由引擎按自身能力映射（HTTP 源会换算成 0..80）
+   * @param pitch 音高倍率，1.0 = 不变声；系统 TTS 通过 extra['pitch'] 下发，其余引擎可忽略
    * @returns 音频字节；失败时抛 TtsEngineError
    */
-  synthesize(text: string, voice: string, speed: number): Promise<ArrayBuffer>;
+  synthesize(text: string, voice: string, speed: number, pitch?: number): Promise<ArrayBuffer>;
 }
 
 /** 引擎自述信息（日志 / 缓存 key / 设置页展示用，不参与合成） */

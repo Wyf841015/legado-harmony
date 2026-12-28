@@ -16,6 +16,8 @@ import { AloudFloatWindow } from '../playback/AloudFloatWindow';
 import { TtsEngineStore } from '../playback/TtsEngineStore';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { BgmPlayer } from '../playback/BgmPlayer';
 
 const DOMAIN: number = 0x1A2B;
 const TAG: string = 'AloudFloatPage';
@@ -156,6 +158,8 @@ struct AloudFloatPage {
     }
     session.toggle().then((): void => {
       AppStorage.setOrCreate<boolean>('aloudFloatPlaying', session.isPlaying());
+      BgmPlayer.shared().applyFromPrefs(getContext(this) as common.Context,
+        session.isPlaying() ? 'playing' : 'paused').catch((): void => {});
     }).catch((raw: ESObject): void => {
       hilog.warn(DOMAIN, TAG, 'toggle failed: %{public}s', TtsEngineStore.reasonOf(raw));
     });

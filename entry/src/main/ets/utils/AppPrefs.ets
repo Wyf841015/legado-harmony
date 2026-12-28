@@ -53,6 +53,12 @@ export const PREF_EYE_SCHEDULE: string = 'eyeProtectionSchedule';
 export const PREF_EYE_START: string = 'eyeProtectionStart';
 export const PREF_EYE_END: string = 'eyeProtectionEnd';
 
+/** 朗读背景音乐池 id（'' = 不播放 BGM；取 bgm_pools.id） */
+export const PREF_READ_ALOUD_BGM_POOL: string = 'readAloudBgmPoolId';
+/** 朗读背景音乐音量（0..1，默认 0.25，避免盖过人声） */
+export const PREF_READ_ALOUD_BGM_VOLUME: string = 'readAloudBgmVolume';
+export const DEFAULT_READ_ALOUD_BGM_VOLUME: number = 0.25;
+
 /** 默认阅读目标（分钟）—— 与上游 ReadingGoalCard 默认一致 */
 export const DEFAULT_READING_GOAL_MINUTES: number = 30;
 

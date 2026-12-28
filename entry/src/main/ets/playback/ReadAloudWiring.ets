@@ -54,6 +54,9 @@ import {
 } from '../core/CastMarkup';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { SpeakerCharacterSpec, resolveLocalSpeakers } from '../core/LocalSpeakerResolver';
+import { VoiceEffectPreset } from '../core/VoiceEffectPreset';
+import { rotatedVoiceOf } from '../core/VoicePoolRotation';
+import { resolveVoiceEffectParams } from '../core/VoiceEffectResolver';
 import { AvPlayerSink } from './AvPlayerSink';
 
 /* ══════════════════════════ 路由参数 ══════════════════════════ */
@@ -479,6 +482,10 @@ export class ReadAloudSession {
   private voiceById: Map<string, ReadAloudSpeech> = new Map<string, ReadAloudSpeech>();
   /** 旁白/未知角色的兜底音色 id（来自 book_voice_bindings） */
   private fallbackVoiceIds: string[] = [];
+  /** 音色池轮换：启用成员的音色 id 列表（只作用于旁白段） */
+  private rotationVoiceIds: string[] = [];
+  /** 音效预设目录（按角色/规则引用的预设名解析音高与语速） */
+  private effectPresets: VoiceEffectPreset[] = [];
   /** 分配来源（与 setCastSyntax 的先后顺序无关，两个都齐了才注入） */
   private pendingAssignmentLoader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null = null;
 
@@ -1218,6 +1225,17 @@ export class ReadAloudSession {
     this.refreshVoiceRouter();
   }
 
+  /** 注入音色池轮换列表（旁白段按段序号依次取音色；空数组 = 关闭轮换） */
+  setVoicePoolRotation(voiceIds: string[]): void {
+    this.rotationVoiceIds = voiceIds === null || voiceIds === undefined ? [] : voiceIds;
+    this.refreshVoiceRouter();
+  }
+
+  /** 注入音效预设目录（角色/规则按预设名取音高与语速） */
+  setVoiceEffectPresets(presets: VoiceEffectPreset[]): void {
+    this.effectPresets = presets === null || presets === undefined ? [] : presets;
+  }
+
   /** 刷新控制器上的按段路由钩子（目录/绑定/配置任一变化都要重挂） */
   private refreshVoiceRouter(): void {
     const ctrl: ReadAloudController | null = this.controller;
@@ -1225,12 +1243,14 @@ export class ReadAloudSession {
       return;
     }
     if (this.voiceCatalog.length === 0
-      || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0)) {
+      || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0
+        && this.rotationVoiceIds.length === 0)) {
       ctrl.setVoiceRouter(null);
       return;
     }
-    ctrl.setVoiceRouter((raw: string, voice: string): SpeechVoiceChoice | null => {
-      return this.routeFor(raw, voice);
+    ctrl.setVoiceRouter((raw: string, voice: string,
+      segmentIndex?: number): SpeechVoiceChoice | null => {
+      return this.routeFor(raw, voice, segmentIndex === undefined ? 0 : segmentIndex);
     });
   }
 
@@ -1245,10 +1265,11 @@ export class ReadAloudSession {
    * 目录为空 / 目标引擎不存在 → 返回 null，控制器按当前单引擎朗读，
    * 保证多角色配置出错也绝不阻断基础朗读。
    */
-  private routeFor(raw: string, voice: string): SpeechVoiceChoice | null {
+  private routeFor(raw: string, voice: string, segmentIndex: number = 0): SpeechVoiceChoice | null {
     const config: CastSyntaxConfig | null = this.castSyntax;
     if (config === null || this.voiceCatalog.length === 0
-      || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0)) {
+      || (this.castBindings.length === 0 && this.fallbackVoiceIds.length === 0
+        && this.rotationVoiceIds.length === 0)) {
       return null;
     }
     const plan = speakPlanOf(config, raw);
@@ -1269,12 +1290,24 @@ export class ReadAloudSession {
     const configured: ReadAloudSpeech | undefined = voice.length > 0
       ? this.voiceById.get(voice) : undefined;
     let primary: ReadAloudSpeech | null = null;
+    let effectName: string = '';
     if (pick !== null && pick.match !== CastVoiceMatch.NONE) {
       primary = this.voiceById.get(pick.voiceId) ?? null;
-    } else if (plan.role.length === 0 && this.fallbackVoiceIds.length > 0) {
-      // 旁白 / 叙述段：旁白绑定优先，其次当前配置音色
-      primary = this.voiceById.get(this.fallbackVoiceIds[0]) ?? configured ?? null;
+      effectName = pick.voiceEffect;
+    } else if (plan.role.length === 0) {
+      // 旁白 / 叙述段：先按音色池轮换，其次旁白绑定，最后当前配置音色
+      const rotatedId: string = rotatedVoiceOf(this.rotationVoiceIds, segmentIndex);
+      if (rotatedId.length > 0) {
+        primary = this.voiceById.get(rotatedId) ?? null;
+      }
+      if (primary === null && this.fallbackVoiceIds.length > 0) {
+        primary = this.voiceById.get(this.fallbackVoiceIds[0]) ?? configured ?? null;
+      }
+      if (primary === null) {
+        primary = configured ?? null;
+      }
     }
+    const effect = resolveVoiceEffectParams(this.effectPresets, effectName);
     const fallbacks: ReadAloudSpeech[] = [];
     for (let i: number = 0; i < this.fallbackVoiceIds.length; i++) {
       const one: ReadAloudSpeech | undefined = this.voiceById.get(this.fallbackVoiceIds[i]);
@@ -1304,6 +1337,11 @@ export class ReadAloudSession {
       ? SpeechIdentity.runtimeDefaultId(defaultRoute) : routed.voice.id;
     choice.speakerId = routed.speakerId;
     choice.usedFallback = routed.usedFallback;
+    choice.pitch = effect.pitch;
+    choice.speedFactor = effect.speedFactor;
+    choice.effectTag = effect.tag;
+    choice.reverbPreset = effect.reverbPreset;
+    choice.metal = effect.metal;
     return choice;
   }
 
@@ -1381,14 +1419,19 @@ export class ReadAloudSession {
       const store: relationalStore.RdbStore = await DbProvider.awaitStore();
       const dao: ReadAloudAudioDownloadDao = new ReadAloudAudioDownloadDao(store);
       const tts = TtsEngineStore.shared().createEngine(engine);
-      const routeOf = (raw: string, v: string): AudioDownloadSegmentRoute => {
+      const routeOf = (raw: string, v: string,
+        segmentIndex?: number): AudioDownloadSegmentRoute => {
         const routed: AudioDownloadSegmentRoute = new AudioDownloadSegmentRoute();
         routed.text = this.speakText(raw);
-        const choice: SpeechVoiceChoice | null = this.routeFor(raw, v);
+        const choice: SpeechVoiceChoice | null = this.routeFor(raw, v,
+          segmentIndex === undefined ? 0 : segmentIndex);
         if (choice !== null) {
           routed.voice = choice.voice;
           routed.engineKey = choice.engineKey;
           routed.engine = choice.engine;
+          routed.pitch = choice.pitch;
+          routed.speedFactor = choice.speedFactor;
+          routed.effectTag = choice.effectTag;
         }
         return routed;
       };

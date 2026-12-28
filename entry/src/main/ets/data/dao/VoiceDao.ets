@@ -181,6 +181,26 @@ export class VoicePoolDao {
       [poolId, voiceId]);
   }
 
+  async setMemberEnabled(poolId: string, voiceId: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_VOICE_POOL_MEMBER} set enabled = ? where poolId = ? and voiceId = ?`,
+      [enabled ? 1 : 0, poolId, voiceId]);
+  }
+
+  async setPoolEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_VOICE_POOL} set enabled = ?, updatedAt = ? where id = ?`,
+      [enabled ? 1 : 0, Date.now(), id]);
+  }
+
+  /** 设为默认池时顺手清掉其它池的 isDefault，保证全局只有一个默认池 */
+  async setDefault(id: string): Promise<void> {
+    await this.store.executeSql(`update ${TABLE_VOICE_POOL} set isDefault = 0`, []);
+    await this.store.executeSql(
+      `update ${TABLE_VOICE_POOL} set isDefault = 1, updatedAt = ? where id = ?`,
+      [Date.now(), id]);
+  }
+
   async removeMember(poolId: string, voiceId: string): Promise<void> {
     await this.store.executeSql(
       `delete from ${TABLE_VOICE_POOL_MEMBER} where poolId = ? and voiceId = ?`, [poolId, voiceId]);
@@ -306,6 +326,12 @@ export class BgmPoolDao {
     await this.store.executeSql(`delete from ${TABLE_BGM_POOL} where id = ?`, [id]);
   }
 
+  async setPoolEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_BGM_POOL} set enabled = ?, updatedAt = ? where id = ?`,
+      [enabled ? 1 : 0, Date.now(), id]);
+  }
+
   async insertTrack(t: BgmTrack): Promise<void> {
     await this.store.executeSql(
       `insert or replace into ${TABLE_BGM_TRACK}` +
@@ -318,6 +344,18 @@ export class BgmPoolDao {
   async deleteTrack(id: string): Promise<void> {
     await this.store.executeSql(`delete from ${TABLE_BGM_POOL_MEMBER} where trackId = ?`, [id]);
     await this.store.executeSql(`delete from ${TABLE_BGM_TRACK} where id = ?`, [id]);
+  }
+
+  async setTrackEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_BGM_TRACK} set enabled = ?, updatedAt = ? where id = ?`,
+      [enabled ? 1 : 0, Date.now(), id]);
+  }
+
+  async setTrackVolume(id: string, volume: number): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_BGM_TRACK} set volume = ?, updatedAt = ? where id = ?`,
+      [Math.min(1, Math.max(0, volume)), Date.now(), id]);
   }
 
   async addTrackToPool(poolId: string, trackId: string): Promise<void> {
@@ -416,6 +454,21 @@ export class RegexCastRuleDao {
     await this.store.executeSql(
       `delete from ${TABLE_REGEX_CAST_RULE} where id = ?`, [id]);
   }
+
+  async update(r: RegexCastRule): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_REGEX_CAST_RULE} set name = ?, pattern = ?, useRegex = ?, poolKind = ?, ` +
+      `poolId = ?, itemId = ?, voiceEffect = ?, groupId = ?, enabled = ?, \`order\` = ?, ` +
+      `scope = ?, excludeScope = ?, updatedAt = ? where id = ?`,
+      [r.name, r.pattern, r.useRegex ? 1 : 0, r.poolKind, r.poolId, r.itemId, r.voiceEffect,
+        r.groupId, r.enabled ? 1 : 0, r.order, r.scope, r.excludeScope, r.updatedAt, r.id]);
+  }
+
+  async setEnabled(id: number, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_REGEX_CAST_RULE} set enabled = ?, updatedAt = ? where id = ?`,
+      [enabled ? 1 : 0, Date.now(), id]);
+  }
 }
 
 // ═══════════════════════════ 音效预设 ═══════════════════════════
@@ -465,6 +518,15 @@ export class VoiceEffectPresetDao {
   async deleteBuiltinFalse(name: string): Promise<void> {
     await this.store.executeSql(
       `delete from ${TABLE_VOICE_EFFECT_PRESET} where name = ? and builtin = 0`, [name]);
+  }
+
+  /** 预设名是主键：改名要先删旧行再写新行（同一事务里防中途失败丢数据） */
+  async renameAndSave(oldName: string, p: VoiceEffectPreset): Promise<void> {
+    if (oldName !== p.name && oldName.length > 0) {
+      await this.store.executeSql(
+        `delete from ${TABLE_VOICE_EFFECT_PRESET} where name = ?`, [oldName]);
+    }
+    await this.upsert(p);
   }
 }
 

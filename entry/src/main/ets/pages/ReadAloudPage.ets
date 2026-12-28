@@ -74,7 +74,11 @@ import { ReadAloudSpeech, READ_ALOUD_MANAGED_BY_CONFIGURED_TTS } from '../core/R
 import { buildEngineVoiceEntries, syncVoiceCatalog, VoiceCatalogEntry } from
   '../readaloud/SpeechVoiceRouter';
 import { ReadAloudVoiceDao } from '../data/dao/TtsDao';
-import { RegexCastRuleDao, VoicePoolDao, VoiceBindingDao, VoiceBindingRow } from '../data/dao/VoiceDao';
+import { RegexCastRuleDao, VoicePoolDao, VoiceBindingDao, VoiceBindingRow,
+  VoiceEffectPresetDao } from '../data/dao/VoiceDao';
+import { VoiceEffectPreset } from '../core/VoiceEffectPreset';
+import { enabledVoiceIdsOf, pickRotationPoolId } from '../core/VoicePoolRotation';
+import { BgmPlayer } from '../playback/BgmPlayer';
 import { CharacterProfileDao } from '../data/dao/BookLoreDao';
 import { BookCharacterProfile } from '../core/BookKnowledge';
 import { RegexCastRule } from '../core/RegexCastRule';
@@ -554,6 +558,9 @@ export struct ReadAloudPage {
       this.playing = state === ReadAloudState.PLAYING;
       this.refreshFromSession();
       this.syncMediaState(state);
+      // 朗读 BGM：跟随朗读状态起播/暂停/停止，失败静默降级，绝不阻断朗读
+      BgmPlayer.shared().applyFromPrefs(getContext(this) as common.Context, `${state}`)
+        .catch((): void => {});
     };
     this.listener.onPositionCb = (position: ReadAloudPosition): void => {
       this.applyPosition(position);
@@ -608,6 +615,7 @@ export struct ReadAloudPage {
   private async shutdownAndWait(): Promise<void> {
     const session: ReadAloudSession | null = this.session;
     this.session = null;
+    BgmPlayer.shared().stop();
     // 媒体会话先撤：避免播控命令打到已释放的播放器
     await this.mediaSession.destroy();
     this.lastMediaChapter = '';
@@ -707,6 +715,14 @@ export struct ReadAloudPage {
       session.setCastAssignmentLoader((chapterIndex: number): Promise<ChapterRoleAssignment[]> => {
         return assignDao.byChapter(bookUrl, chapterIndex);
       });
+      // 音效预设目录：角色/正则规则按预设名解析音高与语速
+      new VoiceEffectPresetDao(store).all().then((presets: VoiceEffectPreset[]): void => {
+        session.setVoiceEffectPresets(presets);
+      }).catch(() => {});
+      // 音色池轮换：选默认池（或第一个启用且有成员的池），旁白段按段轮换音色
+      this.loadVoicePoolRotation(store, session).catch((e: Error) => {
+        console.warn('[ReadAloud] 读音色池轮换失败: ' + e.message);
+      });
       // 音色目录：把已配置引擎的音色同步进 read_aloud_voices，
       // 让角色绑定能从 voiceId 反查引擎类型/引擎 id/speakerId 实现自动换引擎
       this.syncVoiceCatalog(store, session).catch((e: Error) => {
@@ -720,16 +736,18 @@ export struct ReadAloudPage {
       this.loadLocalSpeakers(store, session, bookUrl).catch((e: Error) => {
         console.warn('[ReadAloud] 读人物档案失败: ' + e.message);
       });
-      // 正则规则兜底：分配表为空时按规则即时生成角色
+      // 正则规则兜底：分配表为空时按规则即时生成角色；
+      // 规则上选的目标音色(itemId)与音效预设(voiceEffect)并进绑定表，让 routeFor 真正消费
       const ruleDao: RegexCastRuleDao = new RegexCastRuleDao(store);
       const poolDao: VoicePoolDao = new VoicePoolDao(store);
-      ruleDao.allRules().then((rules: RegexCastRule[]) => {
+      const ruleBindingsTask: Promise<CastVoiceBinding[]> = ruleDao.allRules().then((rules: RegexCastRule[]) => {
         return poolDao.allPools().then((pools: VoicePool[]) => {
           const nameOf: Map<string, string> = new Map<string, string>();
           for (let i = 0; i < pools.length; i++) {
             nameOf.set(pools[i].id, pools[i].name);
           }
           const specs: CastRuleSpec[] = [];
+          const ruleBindings: CastVoiceBinding[] = [];
           for (let i = 0; i < rules.length; i++) {
             const r: RegexCastRule = rules[i];
             if (!r.enabled || r.poolKind !== 'role') {
@@ -747,11 +765,18 @@ export struct ReadAloudPage {
             spec.scope = r.scope;
             spec.excludeScope = r.excludeScope;
             specs.push(spec);
+            if (r.name.trim().length > 0
+              && (r.itemId.trim().length > 0 || r.voiceEffect.trim().length > 0)) {
+              ruleBindings.push(new CastVoiceBinding(r.name.trim(), spec.poolLabel,
+                r.itemId.trim(), r.voiceEffect.trim()));
+            }
           }
           session.setCastRules(specs, bookUrl);
+          return ruleBindings;
         });
       }).catch((e: Error) => {
         console.warn('[ReadAloud] 读多角色规则失败: ' + e.message);
+        return [] as CastVoiceBinding[];
       });
       // 两个来源：cast_characters（多角色页，带声音池）+ book_voice_bindings
       // （书籍语音绑定页，按角色 id 绑音色）。前者优先，后者作为兜底 ——
@@ -767,11 +792,43 @@ export struct ReadAloudPage {
         }
         return this.mergeVoiceBindings(store, bookUrl, bindings);
       }).then((merged: CastVoiceBinding[]) => {
-        session.setCastBindings(merged);
+        // 正则规则的目标音色/音效作为兜底补充（显式角色绑定优先）
+        return ruleBindingsTask.then((ruleBindings: CastVoiceBinding[]): void => {
+          const out: CastVoiceBinding[] = merged.slice(0);
+          for (let i = 0; i < ruleBindings.length; i++) {
+            const rb: CastVoiceBinding = ruleBindings[i];
+            let exists: boolean = false;
+            for (let j = 0; j < out.length; j++) {
+              if (out[j].name === rb.name && (out[j].voiceId.length > 0
+                || out[j].voiceEffect.length > 0)) {
+                exists = true;
+                break;
+              }
+            }
+            if (!exists) {
+              out.push(rb);
+            }
+          }
+          session.setCastBindings(out);
+        });
       });
     }).catch((e: Error) => {
       console.warn('[ReadAloud] 读多角色配置失败: ' + e.message);
     });
+  }
+
+  /** 音色池轮换：默认池优先，其次第一个启用且有成员的池 */
+  private async loadVoicePoolRotation(store: relationalStore.RdbStore,
+    session: ReadAloudSession): Promise<void> {
+    const poolDao: VoicePoolDao = new VoicePoolDao(store);
+    const pools: VoicePool[] = await poolDao.allPools();
+    const membersByPool: Map<string, string[]> = new Map<string, string[]>();
+    for (let i = 0; i < pools.length; i++) {
+      const rows = await poolDao.membersOf(pools[i].id);
+      membersByPool.set(pools[i].id, enabledVoiceIdsOf(rows));
+    }
+    const picked: string = pickRotationPoolId(pools, membersByPool);
+    session.setVoicePoolRotation(picked.length === 0 ? [] : (membersByPool.get(picked) ?? []));
   }
 
   /**
