@@ -233,27 +233,6 @@ export struct AloudFloatBar {
     return this.avatarSize() / 2 * ratio;
   }
 
-  /**
-   * 收起态是只有封面的圆形悬浮按钮，必须保持封面与白底同心；
-   * 样式里的头像偏移只在展开成胶囊条（有文字/按钮的空间）时生效，
-   * 且按胶囊高度留白钳制，避免大偏移把封面推出圆角边界。
-   */
-  private avatarOffsetX(): number {
-    if (!this.expanded) {
-      return 0;
-    }
-    const room: number = Math.max(0, (this.barWidth() - this.avatarSize()) / 2 - PAD);
-    return Math.max(-room, Math.min(room, this.csAvatarDx));
-  }
-
-  private avatarOffsetY(): number {
-    if (!this.expanded) {
-      return 0;
-    }
-    const room: number = Math.max(0, (CAPSULE_H - this.avatarSize()) / 2);
-    return Math.max(-room, Math.min(room, this.csAvatarDy));
-  }
-
   /** 空音色不再显示「默认音色」占位，展开条也更紧凑 */
   private voiceLabel(): string {
     const session: ReadAloudSession | null = this.session();
@@ -504,7 +483,6 @@ export struct AloudFloatBar {
         .scale({ x: this.coverScale, y: this.coverScale })
         .rotate({ angle: this.coverAngle })
         .margin({ left: this.expanded ? PAD : 0 })
-        .offset({ x: this.avatarOffsetX(), y: this.avatarOffsetY() })
         .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
       // 单击展开/收起，双击回播放页。
       //
