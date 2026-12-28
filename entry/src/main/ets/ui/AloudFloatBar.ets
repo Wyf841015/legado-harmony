@@ -42,6 +42,8 @@ import { SemanticColors } from '../theme/SemanticColors';
 import { GlassScene, ImmersiveMaterialConfig } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
+import { CastCapsuleStyleData, CastCapsuleStyleStore, CAST_CAPSULE_STYLE_VERSION_KEY } from '../playback/CastCapsuleStyleStore';
+import { common } from '@kit.AbilityKit';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
@@ -114,6 +116,18 @@ export struct AloudFloatBar {
   };
 
   @StorageLink(APP_COLOR_SCHEME_KEY) private colors: Md3ColorScheme = resolveColors();
+  @StorageLink(CAST_CAPSULE_STYLE_VERSION_KEY) @Watch('onCapsuleStyleChanged')
+  private capsuleStyleVer: number = 0;
+  @State private csCornerRadius: number = 100;
+  @State private csBgColor: number = 0;
+  @State private csBgColorNight: number = 0;
+  @State private csAvatarRadius: number = 100;
+  @State private csAvatarScale: number = 100;
+  @State private csAvatarDx: number = 0;
+  @State private csAvatarDy: number = 0;
+  @State private csShowAvatar: boolean = true;
+  @State private csShowName: boolean = true;
+  @State private csShowPool: boolean = true;
 
   /** 拖动位移（vp）——相对初始停靠点 */
   @State private dragDx: number = 0;
@@ -146,6 +160,9 @@ export struct AloudFloatBar {
   }
 
   private barBackground(): number {
+    if (this.capsuleBgOverride() !== 0) {
+      return this.capsuleBgOverride();
+    }
     // 玻璃底色**取场景配置里的 tint，不要自己算主题色透明度**。
     //
     // 依据（对标 lxmusic-harmony / 派音的悬浮控件配方）：
@@ -171,7 +188,73 @@ export struct AloudFloatBar {
     return SemanticColors.glassEdge(this.isDarkScheme());
   }
 
+  private loadCapsuleStyle(force: boolean = false): void {
+    const ctx = getContext(this) as common.Context;
+    CastCapsuleStyleStore.load(ctx, force).then((d: CastCapsuleStyleData): void => {
+      this.csCornerRadius = d.cornerRadius;
+      this.csBgColor = d.bgColor;
+      this.csBgColorNight = d.bgColorNight;
+      this.csAvatarRadius = d.avatarRadius;
+      this.csAvatarScale = d.avatarScale;
+      this.csAvatarDx = d.avatarDx;
+      this.csAvatarDy = d.avatarDy;
+      this.csShowAvatar = d.showAvatar;
+      this.csShowName = d.showName;
+      this.csShowPool = d.showPool;
+    }).catch((): void => {
+    });
+  }
+
+  private onCapsuleStyleChanged(): void {
+    this.loadCapsuleStyle(true);
+  }
+
+  private capsuleBgOverride(): number {
+    const styleColor: number = this.isDarkScheme() && this.csBgColorNight !== 0
+      ? this.csBgColorNight : this.csBgColor;
+    return styleColor;
+  }
+
+  private capsuleRadius(): number {
+    const ratio: number = Math.max(0, Math.min(100, this.csCornerRadius)) / 100;
+    return CAPSULE_H / 2 * ratio;
+  }
+
+  private avatarSize(): number {
+    const ratio: number = Math.max(0, Math.min(100, this.csAvatarScale)) / 100;
+    return Math.max(18, COVER_SIZE * ratio);
+  }
+
+  private avatarRadiusPx(): number {
+    const ratio: number = Math.max(0, Math.min(100, this.csAvatarRadius)) / 100;
+    return this.avatarSize() / 2 * ratio;
+  }
+
+  private voiceLabel(): string {
+    const session: ReadAloudSession | null = this.session();
+    const voice: string = session !== null ? session.currentVoice() : '';
+    return voice.length > 0 ? voice : '默认音色';
+  }
+
+  private barWidth(): number {
+    if (!this.expanded) {
+      return COLLAPSED_W;
+    }
+    let w: number = EXPANDED_W;
+    if (this.csShowName) {
+      w += 84;
+    }
+    if (this.csShowPool) {
+      w += 64;
+    }
+    if (!this.csShowAvatar) {
+      w -= (COVER_SIZE - 28);
+    }
+    return Math.min(360, w);
+  }
+
   aboutToAppear(): void {
+    this.loadCapsuleStyle(false);
     this.syncPlaying();
     // 每 1.5 秒跟会话对一次状态。
     //
@@ -346,32 +429,33 @@ export struct AloudFloatBar {
 
   build() {
     Row({ space: GAP }) {
-      // ── 封面：唯一的形态开关 ──
-      Stack() {
-        if (this.effectiveCover().length > 0) {
-          Image(this.effectiveCover())
-            .width(COVER_SIZE)
-            .height(COVER_SIZE)
-            .borderRadius(COVER_SIZE / 2)
-            .objectFit(ImageFit.Cover)
-            .draggable(false)
-        } else {
-          Text(this.bookName.length > 0 ? this.bookName.substring(0, 1) : '书')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.onSecondaryContainer)
+      // ── 封面：唯一的形态开关（角色胶囊样式可关头像，但保留可点播控入口） ──
+      if (this.csShowAvatar) {
+        Stack() {
+          if (this.effectiveCover().length > 0) {
+            Image(this.effectiveCover())
+              .width('100%')
+              .height('100%')
+              .borderRadius(this.avatarRadiusPx())
+              .objectFit(ImageFit.Cover)
+              .draggable(false)
+          } else {
+            Text(this.bookName.length > 0 ? this.bookName.substring(0, 1) : '书')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.onSecondaryContainer)
+          }
         }
-      }
-      .width(COVER_SIZE)
-      .height(COVER_SIZE)
-      .borderRadius(COVER_SIZE / 2)
-      .backgroundColor(this.colors.secondaryContainer)
-      .clip(true)
-      .scale({ x: this.coverScale, y: this.coverScale })
-      // 自转：只有封面转，胶囊壳子不动
-      .rotate({ angle: this.coverAngle })
-      .margin({ left: PAD })
-      .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
+        .width(this.avatarSize())
+        .height(this.avatarSize())
+        .borderRadius(this.avatarRadiusPx())
+        .backgroundColor(this.colors.secondaryContainer)
+        .clip(true)
+        .scale({ x: this.coverScale, y: this.coverScale })
+        .rotate({ angle: this.coverAngle })
+        .margin({ left: PAD })
+        .offset({ x: this.csAvatarDx, y: this.csAvatarDy })
+        .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
       // 单击展开/收起，双击回播放页。
       //
       // 必须用 GestureGroup(Exclusive) 而不是 onClick + TapGesture：两者并存时
@@ -399,6 +483,40 @@ export struct AloudFloatBar {
             })
         )
       )
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          HIcon({
+            name: this.playing ? 'pause' : 'play',
+            iconSize: 16,
+            color: this.colors.onPrimary
+          })
+        }
+        .width(28)
+        .height(28)
+        .backgroundColor(this.colors.primary)
+        .margin({ left: PAD })
+        .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
+        .onClick((): void => {
+          this.toggleExpanded();
+        })
+      }
+
+      if (this.expanded && this.csShowName) {
+        Text(this.bookName.length > 0 ? this.bookName : '朗读')
+          .fontSize(12)
+          .fontColor(this.colors.onSurface)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 80 })
+      }
+      if (this.expanded && this.csShowPool) {
+        Text(this.voiceLabel())
+          .fontSize(11)
+          .fontColor(this.withAlpha(this.colors.onSurface, 0.65))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 60 })
+      }
 
       // ── 展开态：5 个播控键 + 一个弱化关闭 ──
       if (this.expanded) {
@@ -455,9 +573,9 @@ export struct AloudFloatBar {
       }
     }
     // 宽度是弹簧的主角：收起 56 → 展开 276，中间由框架插值到整数帧
-    .width(this.expanded ? EXPANDED_W : COLLAPSED_W)
+    .width(this.barWidth())
     .height(CAPSULE_H)
-    .borderRadius(CAPSULE_H / 2)
+    .borderRadius(this.capsuleRadius())
     .backgroundColor(this.barBackground())
     // 走项目统一的材质映射（与 ui/BottomNav 同一套）：
     //   - 档位由主题页「界面材质 → 强度」决定，用户关掉材质时 blurStyleFor 返回 NONE

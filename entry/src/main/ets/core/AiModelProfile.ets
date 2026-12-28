@@ -329,6 +329,7 @@ export class AiModelProfile {
       config.topP = params.topP;
     }
     config.reasoningLevel = params.reasoningLevel;
+    config.capabilities = this.capabilityList();
     return config;
   }
 

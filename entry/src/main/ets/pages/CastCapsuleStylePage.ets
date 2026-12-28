@@ -20,8 +20,8 @@
  * 本页带实时预览：改任何参数，上方那条胶囊立刻变。上游同样是「所见即所得」，
  * 因为调圆角/偏移这类数值，光看数字没法判断效果。
  *
- * 未覆盖（如实标注）：bgImage / bgImageNight 目前只存路径，不做图片选择器；
- *   胶囊的真实渲染在朗读控制器（ReadAloudController）里，本页只负责存配置。
+ * 已接入：朗读悬浮胶囊 AloudFloatBar（颜色/圆角/头像几何/显示项）与 AloudFloatPage；
+ *   bgImage / bgImageNight 暂未提供图片选择器（保留字段兼容上游数据）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
@@ -43,6 +43,7 @@ import { Md3ColorScheme, ThemeTokens,
   switchStyleFor,
 } from '../theme/ThemeTokens';
 import { PresetPalettes } from '../theme/PresetPalettes';
+import { CastCapsuleStyleStore } from '../playback/CastCapsuleStyleStore';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const CIRCLE_BTN_SIZE: number = 44;
@@ -154,7 +155,9 @@ struct CastCapsuleStylePage {
     if (this.ctx === null) {
       return;
     }
-    AppPrefs.setNumber(this.ctx, `${P}${key}`, value).catch((e: Error) => {
+    AppPrefs.setNumber(this.ctx, `${P}${key}`, value).then((): void => {
+      CastCapsuleStyleStore.bump();
+    }).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });
   }
@@ -163,7 +166,9 @@ struct CastCapsuleStylePage {
     if (this.ctx === null) {
       return;
     }
-    AppPrefs.setNumber(this.ctx, `${P}${key}.b`, value ? 1 : 0).catch((e: Error) => {
+    AppPrefs.setNumber(this.ctx, `${P}${key}.b`, value ? 1 : 0).then((): void => {
+      CastCapsuleStyleStore.bump();
+    }).catch((e: Error) => {
       ToastHelper.short(`保存失败：${e.message}`);
     });
   }
@@ -199,6 +204,7 @@ struct CastCapsuleStylePage {
       AppPrefs.setNumber(ctx, `${P}showName.b`, 1),
       AppPrefs.setNumber(ctx, `${P}showPool.b`, 1)
     ]).then((): void => {
+      CastCapsuleStyleStore.bump();
       ToastHelper.short('已恢复默认');
     }).catch((e: Error) => {
       ToastHelper.short(`恢复失败：${e.message}`);
@@ -557,10 +563,10 @@ struct CastCapsuleStylePage {
         .fontColor(this.colors.tertiary)
         .width('100%')
         .margin({ bottom: 4 })
-      Text('· 胶囊是朗读时正文上方那条「头像 + 角色名 + 音色池」的提示条\n'
+      Text('· 胶囊是朗读时的悬浮播控条；本页样式即时作用于朗读悬浮胶囊\n'
         + '· 底色选「跟随主题」时沿用正文反色派生的淡底，深浅色自动适配\n'
-        + '· 夜间底色 / 夜间背景图字段已存档，等朗读控制器接上夜间配色后生效\n'
-        + '· 本页只存配置，实际绘制在 ReadAloudController 侧')
+        + '· 夜间底色在深色主题下生效；背景图暂未提供选择器\n'
+        + '· 关闭头像时保留一个播放/暂停小按钮，避免无法展开播控')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')

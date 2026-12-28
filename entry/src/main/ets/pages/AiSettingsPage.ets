@@ -7,8 +7,7 @@
  *
  * 本页覆盖：
  *   · 服务商列表 + 新增/编辑/删除（baseUrl / apiKey / 认证方式 / 对话路径）
- *     ⚠️ 服务商**启停**开关本页尚未实现（此前注释误称已做，已更正）。
- *     若要补：参照 BookSourceEditPage.ets:637 的 Toggle 写法 + DAO 落库 enabled 字段。
+ *   · 服务商启用/停用开关（enabled 字段；停用后 firstEnabled / byId 不再选中）
  *   · 默认模型名（与「AI 对话」页共用 preferences 键 PREF_AI_CHAT_MODEL）
  *
  * **边界**：模型档案 / 提示词预设 / 摘要任务三张表的编辑 UI 在 pages/AiProfilesPage
@@ -93,6 +92,7 @@ struct AiSettingsPage {
   @State private fModelsUrl: string = '';
   @State private fHeaders: string = '';
   @State private fServiceType: string = AI_SERVICE_TYPE_TEXT;
+  @State private fEnabled: boolean = true;
   @State private testStatus: string = '';
   @State private isTesting: boolean = false;
   @State private fetchedModels: AiAvailableModel[] = [];
@@ -187,6 +187,7 @@ struct AiSettingsPage {
     this.fModelsUrl = '';
     this.fHeaders = '';
     this.fServiceType = AI_SERVICE_TYPE_TEXT;
+    this.fEnabled = true;
     this.testStatus = '';
     this.fetchedModels = [];
   }
@@ -208,6 +209,7 @@ struct AiSettingsPage {
     this.fChatPath = c.chatPath;
     this.fModelsUrl = c.modelsUrl;
     this.fServiceType = c.serviceType;
+    this.fEnabled = c.enabled;
     const headers: string[] = [];
     c.extraHeaders.forEach((value: string, key: string): void => {
       headers.push(JSON.stringify(key) + ': ' + JSON.stringify(value));
@@ -276,6 +278,7 @@ struct AiSettingsPage {
     cfg.chatPath = this.fChatPath.trim().length > 0 ? this.fChatPath.trim() : '/chat/completions';
     cfg.modelsUrl = this.fModelsUrl.trim();
     cfg.serviceType = this.fServiceType;
+    cfg.enabled = this.fEnabled;
     cfg.protocol = this.fServiceType === AI_SERVICE_TYPE_IMAGE
       ? AI_PROTOCOL_OPENAI_IMAGES : AI_PROTOCOL_OPENAI_CHAT;
     headers.forEach((value: string, key: string): void => {
@@ -288,6 +291,18 @@ struct AiSettingsPage {
     return cfg;
   }
 
+  /** 切换服务商启用状态；停用后不再参与默认模型解析（回退到第一个启用项） */
+  private toggleProvider(c: AiProviderConfig, enabled: boolean): void {
+    if (this.dao === null) {
+      return;
+    }
+    this.dao.setEnabled(c.id, enabled).then((): Promise<void> => this.load()).then((): void => {
+      ToastHelper.short(enabled ? '已启用服务商' : '已停用服务商');
+    }).catch((e: Error): void => {
+      ToastHelper.short(`操作失败：${e.message}`);
+    });
+  }
+
   /** 保存配置。图像服务商允许落库（如实标注未移植），但文本校验只对文本配置生效 */
   private persist(cfg: AiProviderConfig): Promise<void> {
     if (this.dao === null) {
@@ -295,8 +310,8 @@ struct AiSettingsPage {
     }
     const now: number = Date.now();
     const op: Promise<void> = this.isNew
-      ? this.dao.insert(cfg, true, now)
-      : this.dao.update(cfg, true, now);
+      ? this.dao.insert(cfg, cfg.enabled, now)
+      : this.dao.update(cfg, cfg.enabled, now);
     return op.then((): Promise<void> => this.load());
   }
 
@@ -537,6 +552,16 @@ struct AiSettingsPage {
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
+              .onClick((): void => {
+                this.openEdit(c);
+              })
+
+              Toggle({ type: ToggleType.Switch, isOn: c.enabled })
+                .selectedColor(this.colors.primary)
+                .margin({ right: 6 })
+                .onChange((isOn: boolean): void => {
+                  this.toggleProvider(c, isOn);
+                })
 
               Text(c.serviceType === AI_SERVICE_TYPE_IMAGE ? '图像·未移植' : authLabel(c.authType))
                 .fontSize(HMOS_FONT_CAPTION_L)
@@ -552,16 +577,13 @@ struct AiSettingsPage {
           }
           .width('100%')
           .padding({ top: 8, bottom: 8 })
-          .onClick((): void => {
-            this.openEdit(c);
-          })
           .hoverEffect(HoverEffect.Highlight)
           .gesture(LongPressGesture().onAction((): void => {
             this.deleteId = c.id;
             this.deleteName = c.name;
           }))
           Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
-        }, (c: AiProviderConfig) => c.id)
+        }, (c: AiProviderConfig) => `${c.id}_${c.enabled ? 1 : 0}`)
       }
     }
     .width('100%')
@@ -809,10 +831,14 @@ struct AiSettingsPage {
               .margin({ bottom: 6 })
             Row() {
               this.serviceChip(AI_SERVICE_TYPE_TEXT, '文本对话')
-              this.serviceChip(AI_SERVICE_TYPE_IMAGE, '图像（未移植）')
    }
             .width('100%')
             .margin({ bottom: 8 })
+            Text('图像服务商暂未移植，已不再作为新建选项；已有图像记录仍可保留或删除。')
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.colors.onSurfaceVariant)
+              .width('100%')
+              .margin({ bottom: 8 })
 
             Text('认证方式')
               .fontSize(HMOS_FONT_CAPTION_M)

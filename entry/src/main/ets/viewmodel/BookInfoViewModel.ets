@@ -38,6 +38,7 @@
  *     这里只做「删旧书插新书 + 写新目录」（BookRepository.replaceBook + saveToc），
  *     进度字段从旧书原样带到新书上，其余迁移策略留给后续任务。
  */
+import { CoverAlbumRuntime } from '../service/CoverAlbumRuntime';
 import { http } from '@kit.NetworkKit';
 import { BookRepository } from '../data/repository/BookRepository';
 import { AnalyzeUrlFetcher, SearchFetcher, bookTypeOfSourceType } from './SearchViewModel';
@@ -3305,7 +3306,11 @@ export class BookInfoViewModel {
     if (this.cachedCoverPath.length > 0) {
       return 'file://' + this.cachedCoverPath;
     }
-    return this.coverUrl;
+    if (this.coverUrl.length > 0) {
+      return this.coverUrl;
+    }
+    // 无书封 → 默认封面相册随机占位（未选相册时返回空串，页面退回首字占位）
+    return CoverAlbumRuntime.defaultCoverFor(this.bookUrl, false);
   }
 
   /** 副信息行：分类 · 字数 · 来源（空项自动跳过） */

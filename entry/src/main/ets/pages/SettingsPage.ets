@@ -69,6 +69,7 @@ import { NumberStepper, StepperValueEvent } from '../ui/NumberStepper';
 import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
 import { ToastHelper } from '../ui/ToastHelper';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HIcon } from '../ui/HarmonyIcon';
@@ -167,6 +168,7 @@ struct SettingsPage {
     this.vm.applyTheme();
     this.syncFromVm();
     this.loadHeavyJsSetting();
+    this.syncBackgroundImageFromPrefs();
     this.applyFocusParam();
   }
 
@@ -265,6 +267,8 @@ struct SettingsPage {
   private commit(): void {
     this.vm.save();
     this.syncFromVm();
+    // 阅读页在页面栈里时靠这个时间戳发现设置已变，返回时重载排版与背景
+    AppStorage.setOrCreate<number>('readerSettingsChangedAt', Date.now());
   }
 
   /* ── 阅读排版事件 ── */
@@ -391,6 +395,20 @@ struct SettingsPage {
     ToastHelper.short('已退回主题背景');
   }
 
+  /** 把主题页写入的 readerBgImage 同步到设置页（背景图以该偏好为唯一真相源） */
+  private syncBackgroundImageFromPrefs(): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.getString(ctx, 'readerBgImage', '').then((uri: string): void => {
+      if (uri === this.vm.backgroundImageUri) {
+        return;
+      }
+      this.vm.setBackgroundImage(uri);
+      this.vm.save();
+      this.bump();
+    }).catch((): void => {
+    });
+  }
+
   /** 从相册选背景图 */
   private pickBackgroundImage(): void {
     const task: Promise<void> = this.selectImageFromPicker();
@@ -411,9 +429,34 @@ struct SettingsPage {
     if (result.photoUris.length === 0) {
       return;
     }
-    this.vm.setBackgroundImage(result.photoUris[0]);
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const dir: string = `${ctx.filesDir}/reader_bg`;
+    const dest: string = `${dir}/bg_${Date.now()}.jpg`;
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir);
+      }
+      fs.copyFileSync(result.photoUris[0], dest);
+    } catch (raw) {
+      ToastHelper.short(`保存背景图失败：${raw instanceof Error ? raw.message : `${raw}`}`);
+      return;
+    }
+    this.vm.setBackgroundImage(dest);
+    await AppPrefs.setString(ctx, 'readerBgImage', dest);
     this.commit();
+    this.bump();
     ToastHelper.short('背景图已更新');
+  }
+
+  /** 清除阅读页背景图（同时清偏好，阅读页立即不再显示） */
+  private clearBackgroundImage(): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppPrefs.setString(ctx, 'readerBgImage', '').catch((): void => {
+    });
+    this.vm.clearBackgroundImage();
+    this.commit();
+    this.bump();
+    ToastHelper.short('已清除背景图');
   }
 
   /** 选图失败（用户取消 / 无权限）统一提示，不抛到 UI 线程 */
@@ -793,7 +836,7 @@ struct SettingsPage {
           isEnabled: this.vm.hasBackgroundImage(),
           colors: this.colors,
           onItemClick: (): void => {
-            this.onClearBackgroundImage();
+            this.clearBackgroundImage();
           },
         })
       }

@@ -306,6 +306,7 @@ export class ProviderProfileDao {
   private readConfig(rs: relationalStore.ResultSet, idx: Map<string, number>): AiProviderConfig {
     const cfg = new AiProviderConfig();
     cfg.id = readStr(rs, idx, 'id');
+    cfg.enabled = readBoolOr(rs, idx, 'enabled', true);
     cfg.name = readStr(rs, idx, 'name');
     cfg.baseUrl = readStr(rs, idx, 'baseUrl');
     cfg.apiKey = readStr(rs, idx, 'apiKey');

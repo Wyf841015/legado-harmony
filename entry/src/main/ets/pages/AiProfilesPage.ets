@@ -50,6 +50,8 @@ import { HIcon } from '../ui/HarmonyIcon';
 const DELETE_SHEET_HEIGHT: number = 648;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 提示词预设目前只被 AI 对话（taskType=chat）消费 */
+const PROMPT_TASK_TYPES: string[] = ['chat'];
 const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
@@ -123,6 +125,8 @@ struct AiProfilesPage {
   // 提示词 / 任务
   @State private fInstruction: string = '';
   @State private fModelProfileId: string = '';
+  @State private fEnabled: boolean = true;
+  @State private fIsDefault: boolean = false;
 
   /* 删除确认 */
   @State private deleteId: string = '';
@@ -224,7 +228,7 @@ struct AiProfilesPage {
     this.isNew = true;
     this.editId = '';
     this.fName = '';
-    this.fTaskType = 'summary';
+    this.fTaskType = this.activeTab === 'prompt' ? 'chat' : 'summary';
     this.fModelId = '';
     this.fContextWindow = '8192';
     this.fMaxOutput = '2048';
@@ -235,6 +239,8 @@ struct AiProfilesPage {
     this.fCapabilities = [AI_CAPABILITY_CHAT];
     this.fInstruction = '';
     this.fModelProfileId = '';
+    this.fEnabled = true;
+    this.fIsDefault = false;
     this.showEditor = true;
   }
 
@@ -251,6 +257,7 @@ struct AiProfilesPage {
     this.fTopP = p.topP >= 0 ? `${p.topP}` : '';
     this.fReasoning = p.reasoningLevel;
     this.fCapabilities = m.capabilityList();
+    this.fEnabled = m.enabled;
     this.showEditor = true;
   }
 
@@ -264,6 +271,7 @@ struct AiProfilesPage {
     this.fName = p.name;
     this.fTaskType = p.taskType;
     this.fInstruction = p.instruction;
+    this.fEnabled = p.enabled;
     this.showEditor = true;
   }
 
@@ -274,6 +282,8 @@ struct AiProfilesPage {
     this.fTaskType = t.taskType;
     this.fInstruction = t.promptTemplate;
     this.fModelProfileId = t.modelProfileId;
+    this.fEnabled = t.enabled;
+    this.fIsDefault = t.isDefault;
     this.showEditor = true;
   }
 
@@ -325,7 +335,7 @@ struct AiProfilesPage {
       params.reasoningLevel = this.fReasoning;
       m.setParams(params);
       m.setCapabilities(this.fCapabilities);
-      m.enabled = true;
+      m.enabled = this.fEnabled;
       m.sortNumber = this.models.length;
       m.createdAt = now;
       m.updatedAt = now;
@@ -348,7 +358,7 @@ struct AiProfilesPage {
       p.name = name;
       p.taskType = this.fTaskType;
       p.instruction = this.fInstruction.trim();
-      p.enabled = true;
+      p.enabled = this.fEnabled;
       p.builtIn = false;
       p.sortNumber = this.prompts.length;
       p.createdAt = now;
@@ -373,18 +383,36 @@ struct AiProfilesPage {
       t.taskType = this.fTaskType;
       t.modelProfileId = this.fModelProfileId.trim();
       t.promptTemplate = this.fInstruction.trim();
-      t.enabled = true;
-      t.isDefault = false;
+      t.enabled = this.fEnabled;
+      t.isDefault = this.fIsDefault;
       t.sortNumber = this.tasks.length;
       t.createdAt = now;
       t.updatedAt = now;
-      this.taskDao.upsert(t).then((): Promise<void> => this.loadAll()).then((): void => {
+      this.taskDao.upsert(t).then((): Promise<void> | void => {
+        if (this.taskDao !== null && t.isDefault) {
+          return this.taskDao.clearDefaultExcept(t.taskType, t.id);
+        }
+        return;
+      }).then((): Promise<void> => this.loadAll()).then((): void => {
         this.showEditor = false;
         ToastHelper.short('已保存任务预设');
       }).catch((e: Error) => {
         ToastHelper.short(`保存失败：${e.message}`);
       });
     }
+  }
+
+  /** 快速切换任务预设默认项（同一 taskType 只保留一条） */
+  private toggleDefaultTask(t: AiTaskPreset): void {
+    if (this.taskDao === null) {
+      return;
+    }
+    this.taskDao.setDefault(t.id, t.taskType, !t.isDefault).then((): Promise<void> => this.loadAll())
+      .then((): void => {
+        ToastHelper.short(!t.isDefault ? '已设为默认预设' : '已取消默认');
+      }).catch((e: Error): void => {
+        ToastHelper.short(`操作失败：${e.message}`);
+      });
   }
 
   private doDelete(): void {
@@ -626,7 +654,7 @@ struct AiProfilesPage {
         .margin({ bottom: 8 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
-      }, (m: AiModelProfile) => m.id)
+      }, (m: AiModelProfile) => `${m.id}_${m.enabled ? 1 : 0}_${m.updatedAt}`)
     }
   }
 
@@ -712,7 +740,7 @@ struct AiProfilesPage {
         .margin({ bottom: 8 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
-      }, (p: AiPromptPreset) => p.id)
+      }, (p: AiPromptPreset) => `${p.id}_${p.enabled ? 1 : 0}_${p.updatedAt}`)
     }
   }
 
@@ -766,6 +794,18 @@ struct AiProfilesPage {
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(t.isDefault ? '取消默认' : '设为默认')
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.primary)
+              .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .padding({ left: 10, right: 10 })
+              .borderRadius(HMOS_RADIUS_TAG)
+              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+              .onClick((): void => {
+                this.toggleDefaultTask(t);
+              })
+              .hoverEffect(HoverEffect.Highlight)
             Text('编辑')
               .fontSize(HMOS_FONT_CAPTION_L)
               .fontColor(this.colors.primary)
@@ -774,6 +814,7 @@ struct AiProfilesPage {
               .padding({ left: 10, right: 10 })
               .borderRadius(HMOS_RADIUS_TAG)
               .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+              .margin({ left: 8 })
               .onClick((): void => {
                 this.openEditTask(t);
               })
@@ -801,7 +842,7 @@ struct AiProfilesPage {
         .margin({ bottom: 8 })
         .borderRadius(HMOS_RADIUS_CARD)
         .backgroundColor(this.colors.surfaceContainerLow)
-      }, (t: AiTaskPreset) => t.id)
+      }, (t: AiTaskPreset) => `${t.id}_${t.enabled ? 1 : 0}_${t.isDefault ? 1 : 0}_${t.updatedAt}`)
     }
   }
 
@@ -829,7 +870,7 @@ struct AiProfilesPage {
         .width('100%')
         .margin({ bottom: 4 })
       Text('· 模型档案已接入调用侧：AI 对话/知识抽取按默认模型名匹配档案，应用服务商、温度、top_p、输出上限与推理档位\n'
-        + '· 任务预设按 taskType 自动选择尚未接入；摘要输出上限/模板编辑待做\n'
+        + '· 任务预设按 taskType 优先取 isDefault 的启用项；摘要任务已接入\n'
         + '· 内置提示词不可编辑/删除（防止误改默认行为）')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -954,7 +995,7 @@ struct AiProfilesPage {
                 .width('100%')
                 .margin({ bottom: 6 })
               Flex({ wrap: FlexWrap.Wrap }) {
-                ForEach(TASK_TYPES, (t: string) => {
+                ForEach(this.activeTab === 'prompt' ? PROMPT_TASK_TYPES : TASK_TYPES, (t: string) => {
                   Text(t)
                     .fontSize(HMOS_FONT_CAPTION_L)
                     .fontColor(this.fTaskType === t ? this.colors.onPrimary : this.colors.onSurfaceVariant)
@@ -996,7 +1037,38 @@ struct AiProfilesPage {
                   this.fInstruction = v;
   })
    }
-   }
+
+            Row() {
+              Text('启用')
+                .fontSize(HMOS_FONT_BODY_M)
+                .fontColor(this.colors.onSurface)
+                .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.fEnabled })
+                .selectedColor(this.colors.primary)
+                .onChange((isOn: boolean): void => {
+                  this.fEnabled = isOn;
+                })
+            }
+            .width('100%')
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .margin({ top: 8 })
+
+            if (this.activeTab === 'task') {
+              Row() {
+                Text('设为该任务类型的默认预设')
+                  .fontSize(HMOS_FONT_BODY_M)
+                  .fontColor(this.colors.onSurface)
+                  .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.fIsDefault })
+                  .selectedColor(this.colors.primary)
+                  .onChange((isOn: boolean): void => {
+                    this.fIsDefault = isOn;
+                  })
+              }
+              .width('100%')
+              .height(HMOS_TOUCH_TARGET_MIN)
+            }
+            }
           .width('100%')
    }
         .constraintSize({ maxHeight: 460 })

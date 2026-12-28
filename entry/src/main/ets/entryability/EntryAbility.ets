@@ -38,6 +38,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { DbProvider } from '../data/db/DbProvider';
 import { SourceSelfCheck } from '../service/SourceSelfCheck';
 import { TtsEngineStore } from '../playback/TtsEngineStore';
+import { CoverAlbumRuntime } from '../service/CoverAlbumRuntime';
 import { TtsEngine } from '../readaloud/TtsEngine';
 import { SystemTtsEngine } from '../readaloud/SystemTtsEngine';
 import { DEFAULT_COLOR_SCHEME_NAME, ColorSchemes } from '../theme/ColorScheme';
@@ -253,6 +254,8 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<boolean>('dbReady', true);
       AppStorage.setOrCreate<string>('dbError', '');
       hilog.info(DOMAIN, TAG, 'database ready');
+      CoverAlbumRuntime.refresh(this.context).catch((): void => {
+      });
       this.runRuleSubAutoUpdate();
     } catch (e) {
       const err = e as BusinessError;

@@ -214,6 +214,10 @@ export class AiChatErrorText {
 export class AiProviderConfig {
   /** 主键（对齐 AiProviderProfile.id） */
   id: string = '';
+  /** 是否启用（ai_provider_profiles.enabled） */
+  enabled: boolean = true;
+  /** 模型档案能力位（来自 AiModelProfile.capabilityList；空表示未标注） */
+  capabilities: string[] = [];
   /** 展示名，同时用于错误上下文 */
   name: string = '';
   /** 协议标识，见 AI_PROTOCOL_OPENAI_CHAT */
@@ -252,6 +256,11 @@ export class AiProviderConfig {
   retry: number = 0;
   /** 额外请求头（如 OpenRouter 的 HTTP-Referer） */
   extraHeaders: Map<string, string> = new Map<string, string>();
+
+  /** 模型档案标注了某能力位才返回 true；未标注（空）按兼容旧行为放行 */
+  supports(capability: string): boolean {
+    return this.capabilities.length === 0 || this.capabilities.indexOf(capability) >= 0;
+  }
 
   /** 配置自检；返回 '' 表示可用，否则返回中文原因（不含密钥） */
   validate(): string {

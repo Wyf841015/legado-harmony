@@ -18,6 +18,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { BgmPlayer } from '../playback/BgmPlayer';
+import { CastCapsuleStyleData, CastCapsuleStyleStore, CAST_CAPSULE_STYLE_VERSION_KEY } from '../playback/CastCapsuleStyleStore';
 
 const DOMAIN: number = 0x1A2B;
 const TAG: string = 'AloudFloatPage';
@@ -49,35 +50,88 @@ struct AloudFloatPage {
   @StorageLink('aloudFloatCover') private cover: string = '';
   /** 书名（只取首字做占位） */
   @StorageLink('aloudFloatBook') private bookName: string = '';
+  @StorageLink(CAST_CAPSULE_STYLE_VERSION_KEY) @Watch('onCapsuleStyleChanged')
+  private capsuleStyleVer: number = 0;
+  @State private csCornerRadius: number = 100;
+  @State private csBgColor: number = 0;
+  @State private csBgColorNight: number = 0;
+  @State private csAvatarRadius: number = 100;
+  @State private csAvatarScale: number = 100;
+  @State private csAvatarDx: number = 0;
+  @State private csAvatarDy: number = 0;
+  @State private csShowAvatar: boolean = true;
+
+  aboutToAppear(): void {
+    this.loadCapsuleStyle();
+  }
+
+  private onCapsuleStyleChanged(): void {
+    this.loadCapsuleStyle();
+  }
+
+  private loadCapsuleStyle(): void {
+    const ctx = getContext(this) as common.Context;
+    CastCapsuleStyleStore.load(ctx, true).then((d: CastCapsuleStyleData): void => {
+      this.csCornerRadius = d.cornerRadius;
+      this.csBgColor = d.bgColor;
+      this.csBgColorNight = d.bgColorNight;
+      this.csAvatarRadius = d.avatarRadius;
+      this.csAvatarScale = d.avatarScale;
+      this.csAvatarDx = d.avatarDx;
+      this.csAvatarDy = d.avatarDy;
+      this.csShowAvatar = d.showAvatar;
+    }).catch((): void => {
+    });
+  }
+
+  private isDarkScheme(): boolean {
+    const c: number = this.colors.surfaceContainerHigh;
+    return (((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) + (c & 0xFF)) / 3 / 255 < 0.3;
+  }
+
+  private capsuleRadius(): number {
+    return CAPSULE_H / 2 * (Math.max(0, Math.min(100, this.csCornerRadius)) / 100);
+  }
+
+  private avatarSize(): number {
+    return Math.max(18, COVER_SIZE * Math.max(0, Math.min(100, this.csAvatarScale)) / 100);
+  }
+
+  private avatarRadiusPx(): number {
+    return this.avatarSize() / 2 * Math.max(0, Math.min(100, this.csAvatarRadius)) / 100;
+  }
 
   build() {
     Row({ space: 4 }) {
       // 封面缩略图（圆形）：没有封面就用书名首字
-      Stack() {
-        if (this.cover.length > 0) {
-          Image(this.cover)
-            .width(COVER_SIZE)
-            .height(COVER_SIZE)
-            .borderRadius(COVER_SIZE / 2)
-            .objectFit(ImageFit.Cover)
-            .draggable(false)
-        } else {
-          Text(this.initial())
-            .fontSize(16)
-            .fontColor(this.colors.onSecondaryContainer)
+      if (this.csShowAvatar) {
+        Stack() {
+          if (this.cover.length > 0) {
+            Image(this.cover)
+              .width('100%')
+              .height('100%')
+              .borderRadius(this.avatarRadiusPx())
+              .objectFit(ImageFit.Cover)
+              .draggable(false)
+          } else {
+            Text(this.initial())
+              .fontSize(16)
+              .fontColor(this.colors.onSecondaryContainer)
+          }
         }
+        .width(this.avatarSize())
+        .height(this.avatarSize())
+        .borderRadius(this.avatarRadiusPx())
+        .clip(true)
+        .backgroundColor(this.colors.secondaryContainer)
+        .margin({ left: 4 })
+        .offset({ x: this.csAvatarDx, y: this.csAvatarDy })
+        .accessibilityDescription('回到播放页')
+        .onClick((): void => {
+          this.openPlayer();
+        })
+        .hoverEffect(HoverEffect.Highlight)
       }
-      .width(COVER_SIZE)
-      .height(COVER_SIZE)
-      .borderRadius(COVER_SIZE / 2)
-      .clip(true)
-      .backgroundColor(this.colors.secondaryContainer)
-      .margin({ left: 4 })
-      .accessibilityDescription('回到播放页')
-      .onClick((): void => {
-        this.openPlayer();
-      })
-      .hoverEffect(HoverEffect.Highlight)
 
       // 播放 / 暂停
       //
@@ -126,7 +180,7 @@ struct AloudFloatPage {
     .backgroundColor(this.barBackground())
     // 999（全圆）而不是 28：圆角阶梯只允许 0/4/8/16/20/32/999，
     // 胶囊本来就该是全圆两端，用全圆既合规又是想要的效果
-    .borderRadius(999)
+    .borderRadius(this.capsuleRadius())
     // 毛玻璃：透出底下正文又有质感。子窗口若不支持模糊，会退化成半透明色，仍然可读
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
     .shadow({ radius: 18, color: this.shadowColor(), offsetX: 0, offsetY: 4 })
@@ -210,6 +264,11 @@ struct AloudFloatPage {
   }
 
   private barBackground(): number {
+    const styleColor: number = this.isDarkScheme() && this.csBgColorNight !== 0
+      ? this.csBgColorNight : this.csBgColor;
+    if (styleColor !== 0) {
+      return styleColor;
+    }
     // 药丸底色要够透。0.96 → 0.72 用户仍反馈「有底色」（截图里白得看不见正文），
     // 再降到 0.30：配合 backgroundBlurStyle，正文透得出来但仍然能托住图标。
     // 子窗口若不支持模糊，0.30 会偏透 —— 图标另有自己的底色保证可读。

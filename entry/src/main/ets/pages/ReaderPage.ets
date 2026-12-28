@@ -993,7 +993,8 @@ export struct ReaderPage {
     // （播放页 aboutToDisappear），从别的路径回来就永远不显示 ——
     // 用户看到的就是「后台在播，但胶囊不见了」。
     // 从设置页/后台回来时重新开始计算连续阅读，离开期间的时间不能算进休息提醒。
-    // 先重载阅读尺 / 休息提醒偏好，保证在设置页改完后立刻生效。
+    // 先重载阅读尺 / 休息提醒偏好与背景图，保证在设置页改完后立刻生效。
+    this.loadReaderBg();
     this.loadReaderExtras();
     this.resumeRestReminder();
   }

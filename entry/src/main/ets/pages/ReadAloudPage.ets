@@ -930,13 +930,19 @@ export struct ReadAloudPage {
             continue;
           }
           let duplicated: boolean = false;
+          let duplicateAt: number = -1;
           for (let j = 0; j < out.length; j++) {
             if (out[j].name === name) {
               duplicated = true;
+              duplicateAt = j;
               break;
             }
           }
           if (duplicated) {
+            // 用户锁定过的绑定优先于多角色页/自动生成的同名绑定
+            if (row.locked && duplicateAt >= 0) {
+              out[duplicateAt] = new CastVoiceBinding(name, out[duplicateAt].poolLabel, row.voiceId, '');
+            }
             continue;
           }
           out.push(new CastVoiceBinding(name, '', row.voiceId, ''));

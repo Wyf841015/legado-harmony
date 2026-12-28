@@ -205,6 +205,9 @@ export class BgmPlayer {
   private currentTrackVolume: number = 1;
   /** 用户暂停朗读时保留当前曲目，resume 时续播 */
   private paused: boolean = false;
+  /** 当前池的全部可用曲目（多曲目按顺序轮播） */
+  private playlist: BgmTrack[] = [];
+  private playlistIndex: number = 0;
 
   static shared(): BgmPlayer {
     if (BgmPlayer.instance === null) {
@@ -250,25 +253,81 @@ export class BgmPlayer {
     }
   }
 
-  /** 起播/续播（已播同一曲目且只是暂停则直接 resume） */
+  /** 起播/续播（暂停中且当前曲目仍在本次播放列表里则直接 resume） */
   async start(tracks: BgmTrack[], volume: number): Promise<void> {
-    if (tracks.length === 0 || tracks[0].path.length === 0) {
+    const usable: BgmTrack[] = [];
+    for (let i = 0; i < tracks.length; i++) {
+      if (tracks[i].path.length > 0) {
+        usable.push(tracks[i]);
+      }
+    }
+    if (usable.length === 0) {
       this.stop();
       return;
     }
     this.volume = Math.min(1, Math.max(0, volume));
-    const chosen = tracks[0];
-    if (this.paused && this.player !== null && this.currentPath === chosen.path) {
-      this.paused = false;
-      try {
-        this.player.setVolume(this.volume * this.currentTrackVolume);
-        this.player.play();
-      } catch (e) {
-        this.stop();
+    if (this.paused && this.player !== null && this.currentPath.length > 0) {
+      let stillInList: boolean = false;
+      for (let i = 0; i < usable.length; i++) {
+        if (usable[i].path === this.currentPath) {
+          stillInList = true;
+          break;
+        }
       }
+      if (stillInList) {
+        this.paused = false;
+        try {
+          this.player.setVolume(this.volume * this.currentTrackVolume);
+          this.player.play();
+        } catch (e) {
+          this.stop();
+        }
+        return;
+      }
+    }
+    this.playlist = usable;
+    this.playlistIndex = 0;
+    await this.playTrackAt(0);
+  }
+
+  /** 释放当前 AVPlayer/fd（不清 playlist，供切歌和 stop 共用） */
+  private releasePlayer(): void {
+    const player: media.AVPlayer | null = this.player;
+    const fd: number = this.fd;
+    this.player = null;
+    this.fd = -1;
+    if (player !== null) {
+      try {
+        player.stop();
+      } catch (e) {
+        // 已经 completed 的播放器 stop 会抛，忽略
+      }
+      try {
+        player.release();
+      } catch (e) {
+        // 忽略
+      }
+    }
+    if (fd >= 0) {
+      try {
+        fs.closeSync(fd);
+      } catch (e) {
+        // 忽略
+      }
+    }
+  }
+
+  /** 播 playlist[index]；多曲目时播完自动切下一首（循环整个列表） */
+  private async playTrackAt(index: number): Promise<void> {
+    if (index < 0 || index >= this.playlist.length) {
       return;
     }
-    await this.stop();
+    const chosen: BgmTrack = this.playlist[index];
+    if (chosen.path.length === 0) {
+      return;
+    }
+    this.releasePlayer();
+    this.playlistIndex = index;
     this.currentPath = chosen.path;
     this.currentTrackVolume = chosen.volume > 0 ? Math.min(1, chosen.volume) : 1;
     let player: media.AVPlayer | null = null;
@@ -277,9 +336,20 @@ export class BgmPlayer {
       const file: fs.File = fs.openSync(chosen.path, fs.OpenMode.READ_ONLY);
       fd = file.fd;
       player = await media.createAVPlayer();
-      player.loop = true;
+      player.loop = this.playlist.length <= 1;
+      const thisPlayer: media.AVPlayer = player;
       player.on('error', (): void => {
-        this.stop();
+        if (this.player === thisPlayer) {
+          this.stop();
+        }
+      });
+      player.on('stateChange', (state: media.AVPlayerState): void => {
+        if (state === 'completed' && this.player === thisPlayer && this.playlist.length > 1) {
+          const next: number = (this.playlistIndex + 1) % this.playlist.length;
+          this.playTrackAt(next).catch((): void => {
+            this.stop();
+          });
+        }
       });
       const descriptor: media.AVFileDescriptor = {
         fd: fd,
@@ -297,7 +367,6 @@ export class BgmPlayer {
         player.on('stateChange', (state: media.AVPlayerState): void => {
           if (state === 'prepared') {
             clearTimeout(timer);
-            // 音量只能在 prepared 之后设置（与 AvPlayerSink 一致）
             try {
               player?.setVolume(this.volume * this.currentTrackVolume);
             } catch (raw) {
@@ -351,31 +420,11 @@ export class BgmPlayer {
 
   /** 停止并释放播放器与 fd */
   stop(): void {
-    const player: media.AVPlayer | null = this.player;
-    const fd: number = this.fd;
-    this.player = null;
-    this.fd = -1;
+    this.playlist = [];
+    this.playlistIndex = 0;
+    this.releasePlayer();
     this.currentPath = '';
     this.currentTrackVolume = 1;
     this.paused = false;
-    if (player !== null) {
-      try {
-        player.stop();
-      } catch (e) {
-        // 忽略
-      }
-      try {
-        player.release();
-      } catch (e) {
-        // 忽略
-      }
-    }
-    if (fd >= 0) {
-      try {
-        fs.closeSync(fd);
-      } catch (e) {
-        // 忽略
-      }
-    }
   }
 }

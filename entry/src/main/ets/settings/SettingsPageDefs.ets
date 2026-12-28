@@ -150,7 +150,7 @@ export const SETTINGS_LAB_GROUPS: SettingGroup[] = [
   ]),
   new SettingGroup('调试', [
     sw('setting.lab.verboseLog', '详细日志', '把调试信息写入应用日志文件', false),
-    sw('setting.lab.showPerfOverlay', '性能浮层', '在页面右上角显示帧率与耗时', false),
+    sw('setting.lab.showPerfOverlay', '性能浮层', '在阅读页右上角显示帧率与耗时', false),
   ]),
 ];
 
@@ -174,7 +174,7 @@ export const SETTINGS_TRANSLATION_GROUPS: SettingGroup[] = [
 export const SETTINGS_MANGA_GROUPS: SettingGroup[] = [
   new SettingGroup('阅读方式', [
     sw('setting.manga.rightToLeft', '从右到左翻页', '日漫习惯；关闭则从左到右', false),
-    sw('setting.manga.cropBorders', '自动裁白边', '裁掉扫描件四周白边，显示区域更大', false),
+    sw('setting.manga.cropBorders', '自动裁白边', '近似裁边：放大并裁掉四周约 4% 边缘', false),
     sw('setting.manga.doublePageLandscape', '横屏双页', '横屏时并排显示两页', true),
   ]),
   new SettingGroup('加载', [

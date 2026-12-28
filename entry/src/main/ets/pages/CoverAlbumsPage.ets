@@ -26,6 +26,8 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import fs from '@ohos.file.fs';
 import common from '@ohos.app.ability.common';
 import { ToastHelper } from '../ui/ToastHelper';
+import { AppPrefs } from '../utils/AppPrefs';
+import { CoverAlbumRuntime, PREF_SELECTED_COVER_ALBUM } from '../service/CoverAlbumRuntime';
 import { DbProvider } from '../data/db/DbProvider';
 import { CoverAlbumDao } from '../data/dao/CoverAlbumDao';
 import { CoverAlbum, CoverAlbumImage } from '../core/CoverAlbum';
@@ -89,6 +91,8 @@ struct CoverAlbumsPage {
   @State private images: CoverAlbumImage[] = [];
   @State private isLoading: boolean = false;
   @State private loadError: string = '';
+  /** 设为默认封面相册的相册 id（'' = 不使用相册封面） */
+  @State private selectedAlbumId: string = '';
 
   /* 相册命名弹窗 */
   @State private showAlbumEditor: boolean = false;
@@ -121,6 +125,10 @@ struct CoverAlbumsPage {
 
   aboutToAppear(): void {
     this.ctx = getContext(this) as common.Context;
+    AppPrefs.getString(this.ctx, PREF_SELECTED_COVER_ALBUM, '').then((id: string): void => {
+      this.selectedAlbumId = id;
+    }).catch((): void => {
+    });
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
       this.dao = new CoverAlbumDao(store);
       return this.loadAlbums();
@@ -244,6 +252,20 @@ struct CoverAlbumsPage {
     });
   }
 
+  /** 设为 / 取消默认封面相册（无封面的书会从该相册随机取一张） */
+  private toggleDefaultAlbum(a: CoverAlbum): void {
+    if (this.ctx === null) {
+      return;
+    }
+    const next: string = this.selectedAlbumId === a.id ? '' : a.id;
+    this.selectedAlbumId = next;
+    CoverAlbumRuntime.setSelectedAlbum(this.ctx, next).then((): void => {
+      ToastHelper.short(next.length > 0 ? '已设为默认封面相册' : '已取消默认封面相册');
+    }).catch((e: Error): void => {
+      ToastHelper.short(`保存失败：${e.message}`);
+    });
+  }
+
   private doDelete(): void {
     if (this.dao === null || this.ctx === null) {
       return;
@@ -263,6 +285,15 @@ struct CoverAlbumsPage {
         }
       } catch (e) {
         // 目录不存在或删不掉都不阻断记录清理
+      }
+      if (this.selectedAlbumId === id) {
+        this.selectedAlbumId = '';
+        if (this.ctx !== null) {
+          AppPrefs.setString(this.ctx, PREF_SELECTED_COVER_ALBUM, '').catch((): void => {
+          });
+          CoverAlbumRuntime.refresh(this.ctx).catch((): void => {
+          });
+        }
       }
       this.dao.deleteAlbum(id).then((): Promise<void> => {
         if (this.mode === ViewMode.ALBUM && this.currentAlbumId === id) {
@@ -292,6 +323,10 @@ struct CoverAlbumsPage {
       }
     }
     this.dao.deleteImage(id).then((): Promise<void> => this.loadImages()).then((): void => {
+      if (this.ctx !== null && this.selectedAlbumId === this.currentAlbumId) {
+        CoverAlbumRuntime.refresh(this.ctx).catch((): void => {
+        });
+      }
       ToastHelper.short('已删除图片');
     }).catch((e: Error) => {
       ToastHelper.short(`删除失败：${e.message}`);
@@ -381,6 +416,10 @@ struct CoverAlbumsPage {
       }
     }
     await this.loadImages();
+    if (this.ctx !== null && this.selectedAlbumId === this.currentAlbumId) {
+      CoverAlbumRuntime.refresh(this.ctx).catch((): void => {
+      });
+    }
     if (failed > 0) {
       ToastHelper.short(`导入 ${ok} 张，${failed} 张失败`);
     } else {
@@ -520,7 +559,7 @@ struct CoverAlbumsPage {
   @Builder
   listView() {
     Column() {
-      Text('相册是一组自定义封面图，分为浅色 / 深色两套。选好相册后，阅读背景会从相册里随机取图。')
+      Text('相册是一组自定义封面图，分为浅色 / 深色两套。设为默认封面相册后，没有封面的书会从这里随机取一张封面。')
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
         .width('100%')
@@ -583,6 +622,18 @@ struct CoverAlbumsPage {
             }
             .width('100%')
             Row() {
+              Text(r.album.id === this.selectedAlbumId ? '取消默认' : '设为默认封面')
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.primary)
+                .height(28)
+                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+                .padding({ left: 10, right: 10 })
+                .borderRadius(HMOS_RADIUS_TAG)
+                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
+                .onClick((): void => {
+                  this.toggleDefaultAlbum(r.album);
+                })
+                .hoverEffect(HoverEffect.Highlight)
               Text('重命名')
                 .fontSize(HMOS_FONT_CAPTION_L)
                 .fontColor(this.colors.primary)
@@ -623,7 +674,7 @@ struct CoverAlbumsPage {
             this.enterAlbum(r.album);
           })
           .hoverEffect(HoverEffect.Highlight)
-        }, (r: AlbumRow) => r.album.id)
+        }, (r: AlbumRow) => `${r.album.id}_${r.album.id === this.selectedAlbumId ? 1 : 0}_${r.album.updatedAt}`)
       }
     }
     .width('100%')

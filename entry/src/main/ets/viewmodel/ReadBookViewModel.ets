@@ -26,7 +26,7 @@ import { HighlightRule } from '../core/HighlightRule';
 import { HighlightSpan, splitByHighlightRules } from '../core/HighlightSpans';
 import { HighlightRuleDao } from '../data/dao/RuleStyleDao';
 import { PrefsSettingsStore } from '../utils/PrefsSettingsStore';
-import { fontFamilyOf, fontIdOfFamily, PageFlipMode, SETTINGS_STORE_KEY, SettingsViewModel } from './SettingsViewModel';
+import { fontFamilyOf, fontIdOfFamily, PageFlipMode, SETTINGS_STORE_KEY, SettingsViewModel, colorLuminance } from './SettingsViewModel';
 import { Book } from '../core/Book';
 import { SourceCallback } from '../rule/engine/SourceCallback';
 import {
@@ -316,6 +316,9 @@ export class ReaderSettings {
   fontFamily: string = '';
   /** 背景档位，见 ReaderThemeMode */
   themeMode: number = ReaderThemeMode.PARCHMENT;
+  /** 自定义背景色（优先于 themeMode，alpha=0 时退回 themeMode） */
+  useCustomBackground: boolean = false;
+  customBackgroundColor: number = 0;
   /** 繁简：CHINESE_CONVERT_NONE / T2S / S2T */
   chineseConvert: number = CHINESE_CONVERT_NONE;
   /** 全局默认是否启用替换净化（单本书的 ReadConfig.useReplaceRule 优先） */
@@ -341,6 +344,9 @@ export class ReaderSettings {
       this.letterSpacing = src.letterSpacing;
       this.pagePadding = src.pagePadding;
       this.firstLineIndent = src.firstLineIndent;
+      this.pageFlipMode = src.pageFlipMode;
+      this.useCustomBackground = src.useCustomBackground;
+      this.customBackgroundColor = src.customBackgroundColor;
     }
   }
 
@@ -420,6 +426,12 @@ export class ReaderSettings {
       }
       if (typeof o.replaceRuleDefault === 'boolean') {
         s.replaceRuleDefault = o.replaceRuleDefault as boolean;
+      }
+      if (typeof o.useCustomBackground === 'boolean') {
+        s.useCustomBackground = o.useCustomBackground as boolean;
+      }
+      if (typeof o.customBackgroundColor === 'number') {
+        s.customBackgroundColor = o.customBackgroundColor as number;
       }
     } catch (e) {
       return new ReaderSettings();
@@ -577,6 +589,8 @@ export class ReadBookViewModel {
   paragraphSpacing: number = READER_PARAGRAPH_SPACING_DEFAULT;
   fontFamily: string = '';
   themeMode: number = ReaderThemeMode.PARCHMENT;
+  useCustomBackground: boolean = false;
+  customBackgroundColor: number = 0;
   chineseConvert: number = CHINESE_CONVERT_NONE;
   /**
    * 本章真正改动了文本的替换规则名（上游 BookContent.effectiveReplaceRules 的等价物）。
@@ -2705,6 +2719,8 @@ export class ReadBookViewModel {
     this.firstLineIndent = settings.firstLineIndent;
     this.fontFamily = settings.fontFamily;
     this.themeMode = settings.themeMode;
+    this.useCustomBackground = settings.useCustomBackground;
+    this.customBackgroundColor = settings.customBackgroundColor;
     this.chineseConvert = settings.chineseConvert;
     // 书的 ReadConfig 优先；这里只落全局默认，applyBook 会再与本书合一次
     this.replaceRuleEnabled = settings.replaceRuleDefault;
@@ -2721,6 +2737,8 @@ export class ReadBookViewModel {
     s.firstLineIndent = this.firstLineIndent;
     s.fontFamily = this.fontFamily;
     s.themeMode = this.themeMode;
+    s.useCustomBackground = this.useCustomBackground;
+    s.customBackgroundColor = this.customBackgroundColor;
     s.chineseConvert = this.chineseConvert;
     s.replaceRuleDefault = this.replaceRuleEnabled;
     s.normalize();
@@ -2756,6 +2774,11 @@ export class ReadBookViewModel {
       // 于是字体、颜色怎么改都不落盘（字号/行距那些能存纯粹是因为这里列了）。
       svm.setFontId(fontIdOfFamily(this.fontFamily));
       svm.setReaderThemeMode(this.themeMode);
+      // setReaderThemeMode 的契约是「选预设即退出自定义背景」；排版保存不是换主题，
+      // 自定义背景色要原样保留（换主题由 setThemeMode 先清）。
+      if (this.useCustomBackground && (this.customBackgroundColor & 0xFF000000) !== 0) {
+        svm.pickCustomBackground(this.customBackgroundColor);
+      }
       svm.save();
       rlog('[SETTINGS] saved fs=' + this.fontSize + ' ls=' + this.lineSpacing +
         ' ps=' + this.paragraphSpacing + ' pad=' + this.pagePadding +
@@ -2796,6 +2819,9 @@ export class ReadBookViewModel {
   async setThemeMode(mode: number): Promise<void> {
     const normalized: number = mode < 0 || mode > 5 ? ReaderThemeMode.PARCHMENT : mode;
     this.themeMode = normalized;
+    // 用户在阅读页显式换主题预设 → 退出自定义背景色（字体等其它改动保存时不再误清）
+    this.useCustomBackground = false;
+    this.customBackgroundColor = 0;
     await this.saveSettings();
   }
 
@@ -2875,7 +2901,22 @@ export class ReadBookViewModel {
 
   /** 当前配色（FOLLOW_APP 档在没有全局色板时会退回亮色 MD3，不会崩） */
   palette(): ReaderPalette {
-    return ReaderTheme.palette(ReaderTheme.fromValue(this.themeMode));
+    const base: ReaderPalette = ReaderTheme.palette(ReaderTheme.fromValue(this.themeMode));
+    if (!this.useCustomBackground || (this.customBackgroundColor & 0xFF000000) === 0) {
+      return base;
+    }
+    const out: ReaderPalette = base.copy();
+    const dark: boolean = colorLuminance(this.customBackgroundColor) < 0.5;
+    const textPalette: ReaderPalette = dark ? ReaderTheme.NIGHT : ReaderTheme.PAPER;
+    out.background = this.customBackgroundColor;
+    out.text = textPalette.text;
+    out.titleText = textPalette.titleText;
+    out.secondaryText = textPalette.secondaryText;
+    out.divider = textPalette.divider;
+    out.panelBackground = this.customBackgroundColor;
+    out.panelForeground = textPalette.text;
+    out.isDark = dark;
+    return out;
   }
 
   /** 正文区背景色 */

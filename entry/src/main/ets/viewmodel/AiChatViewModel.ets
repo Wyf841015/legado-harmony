@@ -26,6 +26,7 @@ import { ChatConversationDao, ChatMessageDao, ProviderProfileDao } from '../data
 import { PromptPresetDao, TaskPresetDao } from '../data/dao/AiProfileDao';
 import { AiTaskRunner, AiTaskType, TaskInput, TaskResult } from '../ai/AiTaskRunner';
 import { AiPromptPreset } from '../core/AiPromptPreset';
+import { AI_CAPABILITY_TOOLS } from '../core/AiModelProfile';
 import { AiTaskPreset } from '../core/AiTaskPreset';
 import { AiChatConversation } from '../core/AiChatConversation';
 import { AiChatMessage } from '../core/AiChatMessage';
@@ -752,8 +753,9 @@ export class AiChatViewModel {
         msgs.push(new PromptMessage(role, b.text));
       }
       req.messages = await this.buildRequestMessages(msgs, cfg);
-      // 暴露本工程已接入的工具；无工具执行器时不发 tools（行为退回旧版）
-      req.tools = this.toolExecutor === null ? [] : availableTools();
+      // 暴露本工程已接入的工具；无工具执行器或模型档案没标 tools 能力位时不发 tools
+      req.tools = (this.toolExecutor === null || !cfg.supports(AI_CAPABILITY_TOOLS))
+        ? [] : availableTools();
       this.toolRoundQuestion = text;
 
       // 3. 调用：优先真流式（传输层支持 postJsonStream 时逐块回调）；否则 provider 内部自动回退完整响应

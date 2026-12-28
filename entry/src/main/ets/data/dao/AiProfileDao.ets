@@ -129,6 +129,12 @@ export class ModelProfileDao {
         m.capabilities, m.defaultParamsJson, b01(m.enabled), m.sortNumber, m.createdAt, m.updatedAt]);
   }
 
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_AI_MODEL_PROFILE} set enabled = ?, updatedAt = ? where id = ?`,
+      [b01(enabled), Date.now(), id]);
+  }
+
   async deleteById(id: string): Promise<void> {
     await this.store.executeSql(`delete from ${TABLE_AI_MODEL_PROFILE} where id = ?`, [id]);
   }
@@ -235,6 +241,12 @@ export class PromptPresetDao {
         p.sortNumber, p.createdAt, p.updatedAt]);
   }
 
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_AI_PROMPT_PRESET} set enabled = ?, updatedAt = ? where id = ?`,
+      [b01(enabled), Date.now(), id]);
+  }
+
   /** 只允许删非内置预设 */
   async deleteCustom(id: string): Promise<void> {
     await this.store.executeSql(
@@ -304,6 +316,29 @@ export class TaskPresetDao {
       [t.id, t.taskType, t.name, t.modelProfileId, t.promptTemplate, t.paramsJson,
         t.chunkPolicyJson, b01(t.enabled), b01(t.isDefault), t.sortNumber,
         t.createdAt, t.updatedAt]);
+  }
+
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_AI_TASK_PRESET} set enabled = ?, updatedAt = ? where id = ?`,
+      [b01(enabled), Date.now(), id]);
+  }
+
+  /** 同一 taskType 只能有一条默认；把除 keepId 外的默认清掉 */
+  async clearDefaultExcept(taskType: string, keepId: string): Promise<void> {
+    await this.store.executeSql(
+      `update ${TABLE_AI_TASK_PRESET} set isDefault = 0, updatedAt = ? ` +
+      `where taskType = ? and id <> ? and isDefault = 1`,
+      [Date.now(), taskType, keepId]);
+  }
+
+  async setDefault(id: string, taskType: string, isDefault: boolean): Promise<void> {
+    if (isDefault) {
+      await this.clearDefaultExcept(taskType, id);
+    }
+    await this.store.executeSql(
+      `update ${TABLE_AI_TASK_PRESET} set isDefault = ?, updatedAt = ? where id = ?`,
+      [b01(isDefault), Date.now(), id]);
   }
 
   async deleteById(id: string): Promise<void> {

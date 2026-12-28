@@ -27,6 +27,7 @@ import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { AppPrefs } from '../utils/AppPrefs';
+import { CoverAlbumRuntime, COVER_ALBUM_VERSION_KEY } from '../service/CoverAlbumRuntime';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, ShelfPrefsPort, SHELF_GRID_GAP,
   SHELF_GRID_SIDE_PADDING } from '../viewmodel/BookshelfViewModel';
@@ -254,6 +255,9 @@ export struct BookshelfPage {
   @State private preferCustomCover: boolean = true;
   /** 显示阅读时长（对照上游 setting.other.showReadTime），默认开 */
   @State private showReadTime: boolean = true;
+  /** 默认封面相册缓存版本（加载/切换后自增，触发 coverOf 重算） */
+  @State private albumCoverTick: number = 0;
+  @StorageLink(COVER_ALBUM_VERSION_KEY) private coverAlbumVer: number = 0;
 
   /* ── 数据刷新：Tab 内页面拿不到 onPageShow 生命周期，靠数据总线驱动 ──
    *
@@ -327,6 +331,11 @@ export struct BookshelfPage {
     });
     // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
     // 改成 awaitStore() 等 DB 就绪后再注入仓储，然后重拉书架。
+    CoverAlbumRuntime.ensureLoaded(getContext(this) as common.Context).then((): void => {
+      this.albumCoverTick += 1;
+      this.vm.rebuildVisible();
+    }).catch((): void => {
+    });
     DbProvider.awaitStore().then((store: relationalStore.RdbStore): void => {
       this.vm.attachRepository(new BookRepository(store));
       this.reload();
@@ -442,10 +451,18 @@ export struct BookshelfPage {
    * 关掉「优先自定义封面」就退回书源封面；两个都空时返回空串走占位字。
    */
   private coverOf(cell: ShelfBookCell): string {
-    if (this.preferCustomCover) {
-      return cell.coverUrl;
+    const cover: string = this.preferCustomCover ? cell.coverUrl
+      : (cell.originCoverUrl.length > 0 ? cell.originCoverUrl : cell.coverUrl);
+    if (cover.length > 0) {
+      return cover;
     }
-    return cell.originCoverUrl.length > 0 ? cell.originCoverUrl : cell.coverUrl;
+    if (this.albumCoverTick >= 0 && this.coverAlbumVer >= 0) {
+      const dark: boolean = ((this.colors.surface >> 16 & 0xFF) * 0.299 +
+        (this.colors.surface >> 8 & 0xFF) * 0.587 +
+        (this.colors.surface & 0xFF) * 0.114) / 255 < 0.5;
+      return CoverAlbumRuntime.defaultCoverFor(cell.bookUrl, dark);
+    }
+    return '';
   }
 
   /**

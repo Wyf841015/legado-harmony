@@ -14,7 +14,8 @@
  *   · BGM：从本机导入音频、加入/移出池、启停与音量；朗读时独立音轨循环播放
  *   · 以角色：正则规则（角色名/匹配式/作用域/目标音色/音效预设/启停），
  *     poolKind 固定为 'role'，朗读页按规则生成角色分配并绑定音色
- *   · 音效：音高/语速/混响/金属音/启停的参数编辑，按预设名被角色与规则引用
+ *   · 音效：音高/语速/启停的参数编辑，按预设名被角色与规则引用
+ *     （混响/金属音播放链路暂不支持，编辑器不再暴露，保存时清掉旧值）
  *
  * 数据：data/dao/VoiceDao.ets、data/dao/TtsDao.ets。
  */
@@ -531,8 +532,9 @@ struct VoiceSettingsPage {
       p.name = name;
       p.pitch = Math.min(VOICE_EFFECT_PITCH_MAX, Math.max(VOICE_EFFECT_PITCH_MIN, this.fPitch));
       p.speed = Math.min(VOICE_EFFECT_SPEED_MAX, Math.max(VOICE_EFFECT_SPEED_MIN, this.fSpeed));
-      p.reverbPreset = this.fReverbPreset;
-      p.metal = this.fMetal;
+      // 当前播放链路不支持混响/金属音：清掉旧值，避免设置看似生效
+      p.reverbPreset = 0;
+      p.metal = false;
       p.enabled = this.fEnabled;
       p.builtin = editing === undefined ? false : editing.builtin;
       p.order = editing === undefined ? this.effects.length : editing.order;
@@ -1319,7 +1321,7 @@ struct VoiceSettingsPage {
   @Builder
   effectTab() {
     if (this.effects.length === 0) {
-      this.emptyView('还没有音效预设\n点右上「+」新建：调整音高、语速、混响与金属音')
+      this.emptyView('还没有音效预设\n点右上「+」新建：调整音高、语速（仅系统 TTS 引擎支持变调）')
     } else {
       ForEach(this.effects, (e: VoiceEffectPreset) => {
         Column() {
@@ -1341,8 +1343,6 @@ struct VoiceSettingsPage {
           }
           .width('100%')
           Text(`音高 ${e.pitch.toFixed(2)} · 语速 ${e.speed.toFixed(2)}`
-            + `${e.reverbPreset > 0 ? ` · 混响 ${e.reverbPreset}` : ''}`
-            + `${e.metal ? ' · 金属音' : ''}`
             + `${e.enabled ? '' : ' · 已停用'}`)
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
@@ -1603,35 +1603,11 @@ struct VoiceSettingsPage {
           .onChange((v: number): void => {
             this.fSpeed = v;
           })
-        Text(`混响档位 ${this.fReverbPreset}`)
+        Text('音高变调仅系统 TTS 引擎生效；HTTP/云端 TTS 不支持音高参数。混响/金属音当前播放链路不支持，已移除编辑项。')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)
           .width('100%')
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(REVERB_OPTIONS, (v: number) => {
-            this.choiceChip(`${v}`, VoiceSettingsPage.CHIP_REVERB, `${v}`, (): void => {
-              this.fReverbPreset = v;
-            })
-          }, (v: number) => `${v}`)
-        }
-        .width('100%')
-        .margin({ top: 4 })
-        Row() {
-          Text('金属音（机器人/电话感）')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurface)
-            .layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.fMetal })
-            .selectedColor(switchSelectedColor(this.colors))
-            .switchPointColor(switchPointColor(this.colors))
-            .switchStyle(switchStyleFor(this.colors))
-            .onChange((v: boolean): void => {
-              this.fMetal = v;
-            })
-        }
-        .width('100%')
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .margin({ top: 6 })
+          .margin({ top: 6 })
       }
 
       if (this.editorKind === 'cast' || this.editorKind === 'effect') {
