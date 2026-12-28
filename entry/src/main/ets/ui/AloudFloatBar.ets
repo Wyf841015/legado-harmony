@@ -43,9 +43,12 @@ import { GlassScene, ImmersiveMaterialConfig } from '../theme/ImmersiveMaterialC
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 import { CastCapsuleStyleData, CastCapsuleStyleStore, CAST_CAPSULE_STYLE_VERSION_KEY } from '../playback/CastCapsuleStyleStore';
+import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { common } from '@kit.AbilityKit';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 展开态标记：全局浮层宿主据此把展开条水平居中（收起态仍贴右下角） */
+const KEY_EXPANDED: string = 'aloudFloatExpanded';
 /** 全局浮层拿不到页面态，书名/封面只能走 AppStorage（播放时由会话侧写入） */
 const KEY_BOOK: string = 'aloudFloatBook';
 const KEY_COVER: string = 'aloudFloatCover';
@@ -100,8 +103,10 @@ export struct AloudFloatBar {
    * 点击后自己翻转。
    */
   @State private playing: boolean = true;
-  /** 是否展开（弹簧切换到这一层状态） */
-  @State private expanded: boolean = false;
+  /** 是否展开（弹簧切换到这一层状态）；走 AppStorage 让浮层宿主同步居中 */
+  @StorageLink(KEY_EXPANDED) private expanded: boolean = false;
+  /** 窗口宽度（vp）：展开态限制最大宽度，避免超出屏幕 */
+  @StorageProp(BP_WIDTH) private winWidth: number = 360;
   /** 收起态封面缩略图的缩放，给展开时一点"呼吸"感 */
   @State private coverScale: number = 1.0;
   /** 封面旋转角度（播放中持续自转，像唱片） */
@@ -251,30 +256,54 @@ export struct AloudFloatBar {
     return Math.max(-room, Math.min(room, this.csAvatarDy));
   }
 
+  /** 空音色不再显示「默认音色」占位，展开条也更紧凑 */
   private voiceLabel(): string {
     const session: ReadAloudSession | null = this.session();
     const voice: string = session !== null ? session.currentVoice() : '';
-    return voice.length > 0 ? voice : '默认音色';
+    return voice === '默认音色' ? '' : voice;
+  }
+
+  private bookLabel(): string {
+    return this.bookName.length > 0 ? this.bookName : '朗读';
+  }
+
+  /** 中文按 1 字 1 字号、其他字符按 0.55 字号估算标题宽，用于精确计算展开条宽度 */
+  private labelWidth(text: string, fontSize: number, maxWidth: number): number {
+    let units: number = 0;
+    for (let i: number = 0; i < text.length; i++) {
+      units += text.charCodeAt(i) > 255 ? 1 : 0.55;
+    }
+    return Math.min(maxWidth, Math.max(fontSize * 2, Math.ceil(units * fontSize)));
   }
 
   private barWidth(): number {
     if (!this.expanded) {
       return COLLAPSED_W;
     }
-    let w: number = EXPANDED_W;
-    if (this.csShowName) {
-      w += 84;
+    const firstW: number = this.csShowAvatar ? this.avatarSize() : 28;
+    const name: string = this.csShowName ? this.bookLabel() : '';
+    const pool: string = this.csShowPool ? this.voiceLabel() : '';
+    let children: number = 7; // 首项 + 5 个播控键 + 关闭
+    let w: number = PAD * 2 + firstW + BTN_SIZE * 5 + CLOSE_SIZE;
+    if (name.length > 0) {
+      children += 1;
+      w += this.labelWidth(name, 12, 80);
     }
-    if (this.csShowPool) {
-      w += 64;
+    if (pool.length > 0) {
+      children += 1;
+      w += this.labelWidth(pool, 11, 60);
     }
-    if (!this.csShowAvatar) {
-      w -= (COVER_SIZE - 28);
-    }
-    return Math.min(360, w);
+    // 子项间距：children 个子项之间有 children-1 个 GAP
+    w += GAP * (children - 1);
+    const maxW: number = Math.max(COLLAPSED_W, Math.min(360, this.winWidth - 32));
+    return Math.min(maxW, w);
   }
 
   aboutToAppear(): void {
+    // 新浮层实例默认收起；避免上次展开态残留在 AppStorage 里
+    if (this.expanded) {
+      this.expanded = false;
+    }
     this.loadCapsuleStyle(false);
     this.syncPlaying();
     // 每 1.5 秒跟会话对一次状态。
@@ -292,6 +321,7 @@ export struct AloudFloatBar {
       this.syncTimer = -1;
     }
     this.stopRotation();
+    this.expanded = false;
   }
 
   /** 回到播放页（全局浮层没有宿主页面，只能自己起跳） */
@@ -523,14 +553,14 @@ export struct AloudFloatBar {
       }
 
       if (this.expanded && this.csShowName) {
-        Text(this.bookName.length > 0 ? this.bookName : '朗读')
+        Text(this.bookLabel())
           .fontSize(12)
           .fontColor(this.colors.onSurface)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 80 })
+          .layoutWeight(1)
       }
-      if (this.expanded && this.csShowPool) {
+      if (this.expanded && this.csShowPool && this.voiceLabel().length > 0) {
         Text(this.voiceLabel())
           .fontSize(11)
           .fontColor(this.withAlpha(this.colors.onSurface, 0.65))
@@ -648,19 +678,35 @@ export struct AloudFloatBar {
  * 必须是顶层 `@Builder`：`wrapBuilder` / `ComponentContent` 不收成员方法，
  * 也没法传参 —— 这正是这个胶囊坚持自包含的原因。
  */
+@Component
+struct AloudFloatOverlayHost {
+  @StorageLink(KEY_EXPANDED) private expanded: boolean = false;
+
+  build() {
+    // OverlayManager 默认把节点居中放；外层全屏 Stack 把节点压到底部。
+    // 收起态贴右下角；展开态这条变宽的控制条改为水平居中，避免右侧超出屏幕。
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row() {
+        AloudFloatBar()
+      }
+      .width('100%')
+      .justifyContent(this.expanded ? FlexAlign.Center : FlexAlign.End)
+      .padding({ left: 16, right: 16, bottom: 120 })
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+}
+
 @Builder
 export function aloudFloatOverlayBuilder(): void {
   // ⚠ OverlayManager 默认把节点**居中**放在页面上（官方文档明确写了），
   // 直接给胶囊加 margin 是没用的 —— 它会飘在正文正中间挡字。
-  // 所以外面包一层全屏 Stack，把胶囊推到右下角。
+  // 所以外面包一层全屏 Stack，把胶囊推到底部；展开时由宿主居中。
   //
   // 这层必须 hitTestBehavior(Transparent)：否则它铺满屏幕后会吃掉所有点击，
   // 页面上的按钮、翻页手势全都会失效。
-  Stack({ alignContent: Alignment.BottomEnd }) {
-    AloudFloatBar()
-      .margin({ right: 16, bottom: 120 })
-  }
-  .width('100%')
-  .height('100%')
-  .hitTestBehavior(HitTestMode.Transparent)
+  AloudFloatOverlayHost()
 }
