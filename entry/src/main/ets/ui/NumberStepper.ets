@@ -36,7 +36,6 @@ import {
   MD3_RADIUS_FULL,
   MD3_RADIUS_SMALL,
   MD3_TOUCH_TARGET_MIN,
-  MD3_STATE_PRESS_OPACITY,
 } from '../theme/ThemeTokens';
 
 /** 按钮视觉尺寸（vp）：比 44 触控基线小，靠 responseRegion 补齐可点区域 */
@@ -59,8 +58,6 @@ const STEPPER_SUFFIX_GAP: number = 2;
 const STEPPER_REPEAT_DELAY_MS: number = 400;
 /** 连发间隔（ms） */
 const STEPPER_REPEAT_INTERVAL_MS: number = 80;
-/** 连发结束后多久内的 click 视为「长按抬手」的多余事件（ms） */
-const STEPPER_CLICK_SUPPRESS_MS: number = 400;
 /** 默认步长（step <= 0 时兜底，避免原地不动） */
 const STEPPER_DEFAULT_STEP: number = 1;
 /** 数值最多显示几位小数（防止 step=0.001 时字数撑爆中间区） */
@@ -143,21 +140,12 @@ export struct NumberStepper {
   @State private editing: boolean = false;
   /** 输入草稿 */
   @State private editingText: string = '';
-  /** 按下的按钮方向：0 无、-1 减、1 加（只用于叠 state layer） */
-  @State private pressedDir: number = 0;
   /** 长按起手定时器 id */
   private repeatDelayTimer: number = -1;
   /** 长按连发定时器 id */
   private repeatTimer: number = -1;
   /** 当前连发方向 */
   private repeatDir: number = 0;
-  /**
-   * 最近一次连发的时间戳（ms）。
-   * 用它（而不是布尔开关）判定「抬手时那次 click 是不是长按的尾巴」：
-   * 如果手指滑出按钮再抬起，click 根本不会来，布尔开关就会一直挂着，
-   * 把下一次正常的单击也吞掉 —— 时间窗口不会留下这种残留状态。
-   */
-  private lastRepeatTime: number = 0;
 
   /* ─────────── 以下为逻辑方法（都不叫 build） ─────────── */
 
@@ -347,8 +335,8 @@ export struct NumberStepper {
       return;
     }
     this.stopRepeat();
-    this.lastRepeatTime = 0;
-    this.pressedDir = dir;
+    // 按下立即走一步：不依赖 onClick/UP 结算（onTouch 中改状态或父滚动容器都可能吞掉 click/up）
+    this.applyDelta(dir, StepperChangeSource.BUTTON);
     if (!this.longPressRepeat) {
       return;
     }
@@ -359,14 +347,12 @@ export struct NumberStepper {
       if (this.repeatDir !== dir) {
         return;
       }
-      this.lastRepeatTime = Date.now();
       this.applyDelta(dir, StepperChangeSource.LONG_PRESS);
       const interval: number = this.repeatIntervalMs > 0
         ? this.repeatIntervalMs
         : STEPPER_REPEAT_INTERVAL_MS;
       this.repeatTimer = setInterval(() => {
         const before: number = this.value;
-        this.lastRepeatTime = Date.now();
         this.applyDelta(dir, StepperChangeSource.LONG_PRESS);
         if (this.value === before) {
           // 已到边界：停掉连发，免得空转
@@ -376,19 +362,9 @@ export struct NumberStepper {
     }, delay);
   }
 
-  /** 抬手/取消：清定时器并复位按下态 */
-  private endRepeat(): void {
+  /** 抬手/取消：只清定时器；单步已在按下时结算 */
+  private endTouch(): void {
     this.stopRepeat();
-    this.pressedDir = 0;
-  }
-
-  /** 点一次按钮：紧跟在连发之后的那次 click 吞掉，避免多跳一格 */
-  private handleStepClick(dir: number): void {
-    if (this.lastRepeatTime > 0 && Date.now() - this.lastRepeatTime <= STEPPER_CLICK_SUPPRESS_MS) {
-      this.lastRepeatTime = 0;
-      return;
-    }
-    this.applyDelta(dir, StepperChangeSource.BUTTON);
   }
 
   /** 按钮字形颜色：不可用方向按 38% 降透明度 */
@@ -413,10 +389,9 @@ export struct NumberStepper {
       .fontColor(this.buttonColor(dir))
       .textAlign(TextAlign.Center)
       .borderRadius(MD3_RADIUS_FULL)
-      // 未按下必须是真正的 Color.Transparent；withAlpha(onSurface, 0) 在 ArkUI 数字色值上会渲染成黑实心圆
-      .backgroundColor(this.pressedDir === dir
-        ? Md3ColorScheme.withAlpha(this.colors.onSurface, MD3_STATE_PRESS_OPACITY)
-        : Color.Transparent)
+      // 用 Color.Transparent 而不是 withAlpha(onSurface, 0)（后者在 ArkUI 数字色值上会渲染成黑实心圆）；
+      // 按下反馈交给下面的 stateStyles opacity，避免在 onTouch Down 里改 @State 触发重绘打断触摸序列
+      .backgroundColor(Color.Transparent)
       // 视觉 32vp、可点 44vp：只扩响应区，不改布局尺寸
       .responseRegion({
         x: -STEPPER_TOUCH_EXPAND,
@@ -429,14 +404,13 @@ export struct NumberStepper {
         pressed: { opacity: 0.6 },
         disabled: { opacity: 0.4 }
       })
-      .onClick(() => {
-        this.handleStepClick(dir);
-      })
+      // 直接走 onTouch Down 结算：不要 onClick（onTouch 更新状态或父滚动容器都会吞 click），
+      // 也不要等 UP 才结算——按下即有反馈，即使父容器取消了手势也已经生效。
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) {
           this.beginRepeat(dir);
         } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-          this.endRepeat();
+          this.endTouch();
         }
       })
   }
