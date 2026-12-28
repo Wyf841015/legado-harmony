@@ -68,6 +68,10 @@ import {
 } from '../playback/TtsEngineStore';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { parseAndroidTtsSource } from '../readaloud/AndroidTtsImport';
+import { DbProvider } from '../data/db/DbProvider';
+import { RegexCastRuleDao, VoicePoolDao } from '../data/dao/VoiceDao';
+import { VoicePool } from '../core/VoicePoolEntities';
+import { RegexCastRule, REGEX_CAST_POOL_ROLE } from '../core/RegexCastRule';
 
 const EDITOR_SHEET_HEIGHT: number = 620;
 const IMPORT_SHEET_HEIGHT: number = 420;
@@ -181,6 +185,13 @@ export struct TtsEnginePage {
   @State private downloadingPerson: number = 0;
   /** 下载进度文案 */
   @State private downloadText: string = '';
+
+  /** 当前生效的朗读引擎（顶部状态横幅，让「正在用哪一个」一眼可见） */
+  @State private currentEngineName: string = '';
+  @State private currentEngineKind: string = '';
+  @State private currentEngineKey: string = '';
+  /** 多角色配置摘要（有规则/音色池时提示朗读会按角色自动切换） */
+  @State private multiRoleHint: string = '';
 
   /* ═══════════════════════ 生命周期 ═══════════════════════ */
 
@@ -312,6 +323,7 @@ export struct TtsEnginePage {
     }
     this.refreshLists();
     this.loading = false;
+    void this.refreshMultiRoleHint();
     if (store.lastError().length > 0) {
       this.noticeText = store.lastError();
     }
@@ -331,6 +343,43 @@ export struct TtsEnginePage {
     const store: TtsEngineStore = TtsEngineStore.shared();
     this.httpEngines = store.listByKind(TtsEngineKind.HTTP);
     this.cloudEngines = store.listByKind(TtsEngineKind.CLOUD);
+    const sel: TtsEngineConfig | null = store.selected();
+    this.currentEngineKey = sel === null ? '' : sel.engineKey;
+    this.currentEngineName = sel === null ? '' : sel.name;
+    this.currentEngineKind = sel === null ? '' : sel.kindLabel();
+  }
+
+  /** 多角色配置摘要（正则规则 / 音色池），失败静默降级为空串 */
+  private async refreshMultiRoleHint(): Promise<void> {
+    try {
+      const store = await DbProvider.awaitStore();
+      const rules: RegexCastRule[] = await new RegexCastRuleDao(store).allRules();
+      let ruleCount: number = 0;
+      for (let i: number = 0; i < rules.length; i++) {
+        if (rules[i].enabled && rules[i].poolKind === REGEX_CAST_POOL_ROLE) {
+          ruleCount++;
+        }
+      }
+      const pools: VoicePool[] = await new VoicePoolDao(store).allPools();
+      let poolCount: number = 0;
+      for (let i: number = 0; i < pools.length; i++) {
+        if (pools[i].enabled) {
+          poolCount++;
+        }
+      }
+      const parts: string[] = [];
+      if (ruleCount > 0) {
+        parts.push(`${ruleCount} 条角色规则`);
+      }
+      if (poolCount > 0) {
+        parts.push(`${poolCount} 个音色池`);
+      }
+      this.multiRoleHint = parts.length > 0
+        ? `已配置 ${parts.join(' · ')}，朗读时按角色自动切换引擎`
+        : '未配置多角色规则；朗读时使用当前引擎';
+    } catch (e) {
+      this.multiRoleHint = '';
+    }
   }
 
   /** 当前栏位对应的引擎种类 */
@@ -806,6 +855,7 @@ export struct TtsEnginePage {
     Navigation() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
+          this.currentEngineBanner()
           this.tabBar()
           this.systemCard()
 
@@ -908,6 +958,42 @@ export struct TtsEnginePage {
     .navBarWidth('100%')
   }
 
+  /* ── 顶部状态横幅：当前生效引擎 + 多角色提示 ── */
+  @Builder
+  currentEngineBanner() {
+    Column() {
+      Row() {
+        Text('当前引擎')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+        Blank()
+        Text(this.currentEngineName.length > 0
+          ? this.currentEngineName + (this.currentEngineKind.length > 0 ? '（' + this.currentEngineKind + '）' : '')
+          : '未选择引擎')
+          .fontSize(BODY_FONT_SIZE)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.currentEngineName.length > 0 ? this.colors.primary : this.colors.error)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '70%' })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(this.multiRoleHint.length > 0
+        ? this.multiRoleHint
+        : '朗读时若本书启用多角色（角色绑定 / 正则规则 / 人物档案），会按角色自动切换引擎')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.secondaryTextColor())
+        .width('100%')
+        .margin({ top: 4 })
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 8 })
+  }
+
   /* ── 两栏切换 ── */
   @Builder
   tabBar() {
@@ -952,6 +1038,18 @@ export struct TtsEnginePage {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
+
+        if (this.currentEngineKey === TtsEngineStore.SYSTEM_ENGINE_KEY) {
+          Text('当前')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.colors.onPrimary)
+            .backgroundColor(this.colors.primary)
+            .borderRadius(CHIP_RADIUS)
+            .height(28)
+            .padding({ left: 8, right: 8 })
+            .textAlign(TextAlign.Center)
+            .margin({ right: 8 })
+        }
 
         Text(this.systemTesting ? '合成中…' : '试听')
           .fontSize(CHIP_FONT_SIZE)
@@ -1170,19 +1268,25 @@ export struct TtsEnginePage {
             .onChange((isOn: boolean): void => {
               this.toggleEnabled(config, isOn);
             })
-          if (config.enabled && TtsEngineStore.shared().selectedKey() === config.engineKey) {
+          if (config.enabled && this.currentEngineKey === config.engineKey) {
             Text('当前')
               .fontSize(META_FONT_SIZE)
-              .fontColor(this.colors.primary)
+              .fontColor(this.colors.onPrimary)
+              .backgroundColor(this.colors.primary)
+              .borderRadius(CHIP_RADIUS)
               .height(28)
-              .padding({ left: 6, right: 6 })
+              .padding({ left: 8, right: 8 })
+              .textAlign(TextAlign.Center)
           } else {
             Text('使用')
               .fontSize(META_FONT_SIZE)
               .fontColor(this.colors.primary)
+              .backgroundColor(this.colors.surfaceContainerHigh)
+              .borderRadius(CHIP_RADIUS)
               .height(28)
               .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 6, right: 6 })
+              .padding({ left: 8, right: 8 })
+              .textAlign(TextAlign.Center)
               .onClick((): void => {
                 this.chooseEngine(config);
               })

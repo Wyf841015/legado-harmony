@@ -164,7 +164,7 @@ export const READER_ACTIONS: ReaderAction[] = [
     id: 'page_flip', label: '翻页动画', icon: 'refresh', group: ACTION_GROUP_VIEW, order: 21,
     inTopBar: false, inMoreMenu: true, inLongPress: false,
     implemented: true, needsChapter: false,
-    desc: '轮转 8 档翻页动画（覆盖/滑动/视差/淡入淡出/滚动/仿真/卷曲/无）',
+    desc: '下拉选择翻页动画（覆盖 / 滑动 / 视差 / 淡入淡出 / 滚动 / 仿真 / 卷曲）',
   },
   {
     id: 'theme', label: '主题', icon: 'star', group: ACTION_GROUP_VIEW, order: 22,

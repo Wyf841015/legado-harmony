@@ -155,4 +155,28 @@ ok(aloud.includes('BgmPlayer.shared().applyFromPrefs(')
   && read('playback/AloudSessionHolder.ets').includes('BgmPlayer.shared().stop()'),
   '朗读页 / 浮动条 / 会话释放均同步 BGM 状态');
 
+console.log('\n[5] 朗读模式辨识与翻页动画下拉');
+const reader = read('pages/ReaderPage.ets');
+const ttsPage = read('pages/TtsEnginePage.ets');
+ok(wiring.includes('class ReadAloudVoiceMode') && wiring.includes('voiceMode(): ReadAloudVoiceMode')
+  && wiring.includes("out.modeLabel = out.multiRole ? '多角色朗读' : '单引擎朗读'")
+  && wiring.includes('this.chapterSource.castRuleCount()')
+  && wiring.includes('this.chapterSource.localSpeakerCount()'),
+  '会话按角色绑定/规则/人物档案统一算出两态模式（多角色朗读 / 单引擎朗读）');
+ok(aloud.includes('voiceModeCard()') && aloud.includes('engineSelect()')
+  && aloud.includes('Select(this.engines.map(') && aloud.includes('this.applyEngineByIndex(index)')
+  && aloud.includes('this.currentEngineName()'),
+  '朗读页状态卡显示模式，单引擎时用 Select 显示并切换当前引擎');
+ok(aloud.includes('TtsEngineStore.shared().choose(engine.engineKey)'),
+  '朗读页切换引擎会落盘，重启后仍记住当前引擎');
+ok(ttsPage.includes('currentEngineBanner()') && ttsPage.includes('currentEngineKey === config.engineKey')
+  && ttsPage.includes('currentEngineKey === TtsEngineStore.SYSTEM_ENGINE_KEY')
+  && ttsPage.includes('refreshMultiRoleHint()'),
+  '朗读引擎页顶部横幅显示当前引擎与多角色提示，系统引擎卡片同样有「当前」标识');
+ok(reader.includes('pageFlipSelect()') && reader.includes('morePageFlipRow(')
+  && reader.includes('private applyPageFlip(index: number)')
+  && reader.includes('svm.setPageFlipAt(index)')
+  && reader.includes('AppStorage.setOrCreate(\'readerPageFlipMode\', next)'),
+  '阅读页更多菜单与阅读设置面板均用下拉框选翻页动画，并写同一份配置');
+
 report();

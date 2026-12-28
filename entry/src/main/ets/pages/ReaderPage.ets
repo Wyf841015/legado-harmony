@@ -99,7 +99,7 @@ import {
   HIGHLIGHT_UNDERLINE_NONE, HIGHLIGHT_UNDERLINE_STRIKE
 } from '../core/HighlightRule';
 import {
-  PageFlipMode, SettingsViewModel, PAGE_FLIP_MODES,
+  PageFlipMode, SettingsViewModel, PAGE_FLIP_MODES, PAGE_FLIP_LABELS,
   nextPageFlipMode, pageFlipOptionOf,
 } from '../viewmodel/SettingsViewModel';
 import { router, window } from '@kit.ArkUI';
@@ -2156,6 +2156,28 @@ export struct ReaderPage {
       return '无动画';
     }
     return '覆盖';
+  }
+
+  /**
+   * 下拉框直接选翻页动画（下标 = PAGE_FLIP_MODES / PAGE_FLIP_LABELS 的下标）。
+   * 与设置页 `SettingsPage.applyPageFlip` 写同一份配置：AppStorage 立即生效 +
+   * SettingsViewModel 落盘，避免两份失步。
+   */
+  private applyPageFlip(index: number): void {
+    if (index < 0 || index >= PAGE_FLIP_MODES.length) {
+      return;
+    }
+    const next: number = PAGE_FLIP_MODES[index];
+    this.pageFlip = next;
+    AppStorage.setOrCreate('readerPageFlipMode', next);
+    try {
+      const svm: SettingsViewModel = new SettingsViewModel(new PrefsSettingsStore());
+      svm.load();
+      svm.setPageFlipAt(index);
+      svm.save();
+    } catch (e) {
+      console.error('[TURN] save pageFlip failed: ' + e);
+    }
   }
 
   /**
@@ -5145,7 +5167,13 @@ export struct ReaderPage {
             .width('100%')
             .padding({ left: 16, right: 16, top: 14, bottom: 4 })
           ForEach(g.items, (a: ReaderAction) => {
-            this.moreActionRow(a)
+            if (a.id === 'page_flip') {
+              // 翻页动画档位多（9 档），点击循环不直观且真机点不动；
+              // 与设置页保持一致，直接使用已验证可用的系统 Select 下拉框。
+              this.morePageFlipRow(a)
+            } else {
+              this.moreActionRow(a)
+            }
           }, (a: ReaderAction) => `more-${a.id}-${a.implemented}-${a.needsChapter}`)
         }, (g: ReaderActionGroup) => `grp-${g.group}`)
       }
@@ -5155,6 +5183,59 @@ export struct ReaderPage {
     .width('100%')
     .constraintSize({ maxHeight: MORE_SHEET_MAX_SCROLL })
     .scrollBar(BarState.Off)
+  }
+
+  /** 翻页动画下拉框（更多菜单 / 阅读设置面板共用） */
+  @Builder
+  pageFlipSelect() {
+    Select([
+      { value: PAGE_FLIP_LABELS[0] },
+      { value: PAGE_FLIP_LABELS[1] },
+      { value: PAGE_FLIP_LABELS[2] },
+      { value: PAGE_FLIP_LABELS[3] },
+      { value: PAGE_FLIP_LABELS[4] },
+      { value: PAGE_FLIP_LABELS[5] },
+      { value: PAGE_FLIP_LABELS[6] },
+      { value: PAGE_FLIP_LABELS[7] },
+      { value: PAGE_FLIP_LABELS[8] }
+    ])
+      .selected(pageFlipOptionOf(this.pageFlip) < 0 ? 0 : pageFlipOptionOf(this.pageFlip))
+      .value(this.pageFlipLabelOf(this.pageFlip))
+      .font({ size: HMOS_FONT_BODY_M })
+      .fontColor(this.vm.accentColor())
+      .selectedOptionFontColor(this.vm.accentColor())
+      .optionFontColor(this.vm.textColor())
+      .backgroundColor(Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.12))
+      .onSelect((index: number): void => {
+        this.applyPageFlip(index);
+      })
+  }
+
+  /** 更多菜单中的「翻页动画」行：右侧是 Select 下拉，直接选目标档位 */
+  @Builder
+  morePageFlipRow(a: ReaderAction) {
+    Row({ space: 10 }) {
+      HIcon({ name: a.icon, iconSize: MORE_ROW_ICON_SIZE, color: this.moreRowColor(a) })
+        .width(26)
+      Column() {
+        Text(a.label)
+          .fontSize(MORE_ROW_LABEL_SIZE)
+          .fontColor(this.moreRowColor(a))
+          .maxLines(1)
+        Text(a.desc)
+          .fontSize(MORE_ROW_DESC_SIZE)
+          .fontColor(this.vm.secondaryColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      this.pageFlipSelect()
+    }
+    .width('100%')
+    .height(HMOS_TOUCH_TARGET_MIN + 10)
+    .padding({ left: 16, right: 16 })
   }
 
   @Builder
@@ -6691,24 +6772,16 @@ export struct ReaderPage {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
-            // 翻页动画档位（设置页的分段/菜单控件在真机点不动，这里用 Button 循环）
+            // 翻页动画档位：与更多菜单、设置页一致，改用 Select 下拉直选
             Row() {
               Text('翻页动画')
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
-              Button(this.pageFlipLabelOf(this.pageFlip))
-                .buttonStyle(ButtonStyleMode.NORMAL)
-                .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.vm.accentColor())
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
-                  this.cyclePageFlip();
-                })
+              this.pageFlipSelect()
             }
             .width('100%')
+            .alignItems(VerticalAlign.Center)
 
             // 正文净化 / 重新分段
             Row() {

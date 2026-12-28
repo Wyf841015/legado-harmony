@@ -54,6 +54,7 @@ import {
   ReadAloudRouteParams,
   ReadAloudSession,
   ReadAloudText,
+  ReadAloudVoiceMode,
   ReaderChapterSource
 } from '../playback/ReadAloudWiring';
 import { BookChapter } from '../core/BookChapter';
@@ -186,6 +187,10 @@ export struct ReadAloudPage {
   /** 当前引擎的音色列表与选中下标 */
   @State private voices: string[] = [];
   @State private voiceIndex: number = 0;
+  /** 朗读模式（多角色 / 音色池轮换 / 单引擎），首屏状态卡显示 */
+  @State private voiceModeLabel: string = '单引擎朗读';
+  @State private voiceModeSummary: string = '';
+  @State private voiceModeMultiRole: boolean = false;
 
   /** 语速 / 音量 / 段定位滑块（AppSlider 是 @Link 双向绑定，必须是 @State） */
   @State private speedValue: number = SPEED_DEFAULT;
@@ -648,6 +653,19 @@ export struct ReadAloudPage {
     if (sinkError.length > 0) {
       this.errorText = sinkError;
     }
+    this.refreshVoiceMode();
+  }
+
+  /** 从会话取朗读模式摘要，刷新首屏「多角色 / 单引擎」状态卡 */
+  private refreshVoiceMode(): void {
+    const session: ReadAloudSession | null = this.session;
+    if (session === null) {
+      return;
+    }
+    const mode: ReadAloudVoiceMode = session.voiceMode();
+    this.voiceModeLabel = mode.modeLabel;
+    this.voiceModeSummary = mode.summary;
+    this.voiceModeMultiRole = mode.multiRole;
   }
 
   /** 位置 → 章信息 / 段下标 / 高亮行 / 进度 */
@@ -720,7 +738,9 @@ export struct ReadAloudPage {
         session.setVoiceEffectPresets(presets);
       }).catch(() => {});
       // 音色池轮换：选默认池（或第一个启用且有成员的池），旁白段按段轮换音色
-      this.loadVoicePoolRotation(store, session).catch((e: Error) => {
+      this.loadVoicePoolRotation(store, session).then((): void => {
+        this.refreshVoiceMode();
+      }).catch((e: Error) => {
         console.warn('[ReadAloud] 读音色池轮换失败: ' + e.message);
       });
       // 音色目录：把已配置引擎的音色同步进 read_aloud_voices，
@@ -772,6 +792,7 @@ export struct ReadAloudPage {
             }
           }
           session.setCastRules(specs, bookUrl);
+          this.refreshVoiceMode();
           return ruleBindings;
         });
       }).catch((e: Error) => {
@@ -810,6 +831,7 @@ export struct ReadAloudPage {
             }
           }
           session.setCastBindings(out);
+          this.refreshVoiceMode();
         });
       });
     }).catch((e: Error) => {
@@ -946,6 +968,7 @@ export struct ReadAloudPage {
       await new CharacterProfileDao(store).byBook(bookUrl, false);
     if (profiles.length === 0) {
       session.setLocalSpeakers([]);
+      this.refreshVoiceMode();
       return;
     }
     const castRows: CastCharacter[] = await new CastCharacterDao(store).byBook(bookUrl);
@@ -967,6 +990,7 @@ export struct ReadAloudPage {
         pool === undefined ? '' : pool));
     }
     session.setLocalSpeakers(specs);
+    this.refreshVoiceMode();
   }
 
   /**
@@ -1638,15 +1662,22 @@ export struct ReadAloudPage {
         break;
       }
     }
-    if (target < 0 || target === this.engineIndex) {
+    await this.applyEngineByIndex(target);
+  }
+
+  /** 按下标切换当前引擎（Select 下拉与旧 DropDown 共用） */
+  private async applyEngineByIndex(target: number): Promise<void> {
+    if (target < 0 || target >= this.engines.length || target === this.engineIndex) {
       return;
     }
     this.engineIndex = target;
     this.voices = this.engines[target].voices;
     this.voiceIndex = 0;
-    TtsEngineStore.shared().select(engineKey);
     const engine: TtsEngineConfig = this.engines[target];
+    // 选中并落盘：重启后仍记住当前引擎（与引擎设置页「使用」同一套持久化）
+    TtsEngineStore.shared().choose(engine.engineKey).catch((): void => {});
     this.speedValue = this.clampSpeed(this.speedValue);
+    this.refreshVoiceMode();
     const session: ReadAloudSession | null = this.session;
     if (session === null) {
       return;
@@ -2121,6 +2152,8 @@ export struct ReadAloudPage {
         // 播放器主区：封面 → 章节 → 进度 → 传输控制 → 辅助
         this.coverHero()
         this.chapterInfo()
+        // 朗读模式状态卡：一眼区分多角色 / 音色池轮换 / 单引擎，单引擎可直接看当前引擎并切换
+        this.voiceModeCard()
         // 语速/音量提到内容上方：调这两个是听书时最高频的操作，
         // 埋在分段列表下面要滚半天才够得到。
         this.speedVolumeSection()
@@ -2360,6 +2393,92 @@ export struct ReadAloudPage {
       .padding({ left: 4, right: 4 })
     }
     .width('100%')
+  }
+
+  /* ── 朗读模式状态卡（多角色 / 音色池轮换 / 单引擎） ── */
+  @Builder
+  voiceModeCard() {
+    Column() {
+      Row() {
+        Text(this.voiceModeLabel)
+          .fontSize(CHIP_FONT_SIZE)
+          .fontColor(this.voiceModeMultiRole
+            ? this.colors.onPrimaryContainer : this.colors.onSecondaryContainer)
+          .backgroundColor(this.voiceModeMultiRole
+            ? this.colors.primaryContainer : this.colors.secondaryContainer)
+          .borderRadius(CHIP_RADIUS)
+          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 3, bottom: 3 })
+        Blank()
+        Text(this.voiceModeMultiRole ? '按角色自动切换' : '单一引擎')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .maxLines(1)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.voiceModeMultiRole) {
+        Text(this.voiceModeSummary.length > 0
+          ? this.voiceModeSummary
+          : '按角色绑定与规则自动切换引擎与音色')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.secondaryTextColor())
+          .width('100%')
+          .margin({ top: 6 })
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      } else {
+        Row() {
+          Text('当前引擎')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+          Blank()
+          if (this.engines.length > 0) {
+            this.engineSelect()
+          } else {
+            Text(this.currentEngineName())
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.colors.onSurface)
+          }
+        }
+        .width('100%')
+        .margin({ top: 6 })
+        .alignItems(VerticalAlign.Center)
+
+        if (this.voiceModeSummary.length > 0) {
+          Text(this.voiceModeSummary)
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+            .margin({ top: 4 })
+        }
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(MD3_RADIUS_LARGE)
+  }
+
+  /** 当前引擎下拉（Select，与设置页同为项目内真机验证可用的控件） */
+  @Builder
+  engineSelect() {
+    Select(this.engines.map((e: TtsEngineConfig): SelectOption => {
+      const item: SelectOption = { value: e.name + '（' + e.kindLabel() + '）' };
+      return item;
+    }))
+      .selected(this.engineIndex)
+      .value(this.engineIndex >= 0 && this.engineIndex < this.engines.length
+        ? this.engines[this.engineIndex].name + '（' + this.engines[this.engineIndex].kindLabel() + '）'
+        : this.currentEngineName())
+      .font({ size: META_FONT_SIZE })
+      .fontColor(this.colors.primary)
+      .selectedOptionFontColor(this.colors.primary)
+      .optionFontColor(this.colors.onSurface)
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .onSelect((index: number): void => {
+        void this.applyEngineByIndex(index);
+      })
   }
 
   /* ── 引擎选择 + 音色 ── */

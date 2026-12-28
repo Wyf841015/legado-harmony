@@ -155,6 +155,16 @@ export class ReaderChapterSource implements ReadAloudChapterSource {
     this.bookScope = bookScope;
   }
 
+  /** 当前已注入的正则规则数（朗读页状态展示用） */
+  castRuleCount(): number {
+    return this.castRules.length;
+  }
+
+  /** 当前已注入的本地人物档案数（朗读页状态展示用） */
+  localSpeakerCount(): number {
+    return this.localSpeakers.length;
+  }
+
   /** 注入多角色所需的两样东西（符号配置 + 分配来源） */
   setCastInjection(config: CastSyntaxConfig | null,
     loader: ((chapterIndex: number) => Promise<ChapterRoleAssignment[]>) | null): void {
@@ -464,6 +474,29 @@ const BASE_CHARS_PER_SEC: number = 4.5;
  * await session.release();                  // onDisappear：停播 + 释放播放器
  * ```
  */
+/**
+ * 朗读模式摘要（朗读页首屏状态卡用）：
+ * 明确区分「多角色朗读」与「单引擎朗读」，以及旁白音色池轮换。
+ */
+export class ReadAloudVoiceMode {
+  /** 是否启用多角色朗读（有角色绑定 / 正则规则 / 人物档案任一） */
+  multiRole: boolean = false;
+  /** 是否启用旁白音色池轮换 */
+  rotation: boolean = false;
+  /** 模式短标签 */
+  modeLabel: string = '单引擎朗读';
+  /** 角色绑定数 */
+  bindingCount: number = 0;
+  /** 正则规则数 */
+  ruleCount: number = 0;
+  /** 本地人物档案数 */
+  speakerCount: number = 0;
+  /** 音色池轮换成员数 */
+  rotationCount: number = 0;
+  /** 一行可读摘要 */
+  summary: string = '';
+}
+
 export class ReadAloudSession {
   private vm: ReadBookViewModel = new ReadBookViewModel();
   private chapterSource: ReaderChapterSource;
@@ -1386,6 +1419,35 @@ export class ReadAloudSession {
   setCastBindings(bindings: CastVoiceBinding[]): void {
     this.castBindings = bindings === null || bindings === undefined ? [] : bindings;
     this.refreshVoiceRouter();
+  }
+
+  /** 朗读模式摘要：让 UI 一眼看出多角色 / 音色池轮换 / 单引擎，以及当前生效配置数 */
+  voiceMode(): ReadAloudVoiceMode {
+    const out: ReadAloudVoiceMode = new ReadAloudVoiceMode();
+    out.bindingCount = this.castBindings.length;
+    out.ruleCount = this.chapterSource.castRuleCount();
+    out.speakerCount = this.chapterSource.localSpeakerCount();
+    out.rotationCount = this.rotationVoiceIds.length;
+    out.multiRole = out.bindingCount > 0 || out.ruleCount > 0 || out.speakerCount > 0;
+    out.rotation = out.rotationCount > 0;
+    // 只给两态标签：多角色朗读 / 单引擎朗读。音色池轮换仍属单引擎（引擎只有一个、
+    // 只是旁白换音色），放进 summary 说明，避免首屏标签出现第三种状态让人误判。
+    out.modeLabel = out.multiRole ? '多角色朗读' : '单引擎朗读';
+    const parts: string[] = [];
+    if (out.bindingCount > 0) {
+      parts.push(`${out.bindingCount} 个角色绑定`);
+    }
+    if (out.ruleCount > 0) {
+      parts.push(`${out.ruleCount} 条正则规则`);
+    }
+    if (out.speakerCount > 0) {
+      parts.push(`${out.speakerCount} 个人物档案`);
+    }
+    if (out.rotationCount > 0) {
+      parts.push(`旁白轮换 ${out.rotationCount} 个音色`);
+    }
+    out.summary = parts.join(' · ');
+    return out;
   }
 
   /**

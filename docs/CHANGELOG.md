@@ -30,6 +30,10 @@ README 里只保留面向使用者的要点，两者不重复。
 5. 所有页面顶部栏压盖正文：阅读 / 漫画 / 朗读 / 音频播放页只在 `aboutToDisappear()` 恢复系统条，而 `router.pushUrl` 跳子页只触发 `onPageHide()`，子页继承「布局全屏 + 隐藏系统条」，标题栏顶到状态栏下。四个沉浸页均补 `onPageHide()` 复位，并把 `WindowImmersive.apply` 与两处 `applyWindowImmersive` 的链式 `.then` 改为独立调用，防止前一条被拒时后一条跳过。
 6. 书架顶部栏压住书封上部：`HdsNavigation.titleBar.content.bottomBuilder` 挂载分类条后，标题栏实际占高比 `HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT`（96vp）更大，实测分类条底 y=528、首张书卡/列表首行顶 y=472，重叠 56px（28vp）。新增 `TITLE_BAR_EXTRA_RESERVE = 24`，网格与列表主体 top padding 同步补足；修复后网格书卡顶 y≈560、列表首行顶 y=556，与分类条保持 14～16vp 正常间距。
 7. 语音设置选择芯片与列表项编辑后不刷新：`choiceChip(text, selected: boolean, ...)` 与历史 `TtsEnginePage` 同类，`@Builder` 基本类型形参按值冻结，导致 BGM 池选择、音效预设选择、混响档位点击后背景色不切换；改为 `which/key` 分派 + `chipSelected()` 直接读 `@State`。同时把音色池/正则规则/音效预设列表 `ForEach` 的 key 补入 `updatedAt / enabled / isDefault`，修复保存后列表行文案陈旧。BGM 播放器 `setVolume` 移至 AVPlayer `prepared` 之后，避免 `prepare()` 前调用导致起播失败。
+8. 阅读页「更多」翻页动画点不动：该项原来是 `Button(this.pageFlipLabelOf(this.pageFlip))` 点击轮转，真机点不动且轮转不直观。改为系统 `Select` 下拉框（项目内已验证可用的表单控件），新增 `ReaderPage.pageFlipSelect()` / `morePageFlipRow()` 与 `applyPageFlip(index)`，`moreSheetContent()` 对 `page_flip` 单独渲染下拉行；下标与枚举经 `PAGE_FLIP_MODES` / `pageFlipOptionOf()` 互转，`applyPageFlip` 同时写 `AppStorage('readerPageFlipMode')` 与 `SettingsViewModel.setPageFlipAt(index) + save()`，与「阅读设置」面板共用同一份配置；`ReaderActions` 描述同步改为「下拉选择翻页动画」。
+
+**优化**
+1. 朗读模式与当前引擎辨识（`ReadAloudWiring.voiceMode()`）：`ReaderChapterSource` 新增 `castRuleCount() / localSpeakerCount()`，`ReadAloudSession.voiceMode()` 汇总角色绑定 / 正则规则 / 人物档案 / 旁白轮换成员，输出两态标签「多角色朗读 / 单引擎朗读」与一行摘要；`ReadAloudPage` 首屏新增 `voiceModeCard()` 状态卡，多角色时显示摘要，单引擎时显示「当前引擎」+ `engineSelect()`（`Select` 下拉，`applyEngineByIndex` 统一处理切换并 `TtsEngineStore.choose()` 落盘）；`TtsEnginePage` 顶部新增 `currentEngineBanner()`（当前引擎名 + 种类 + 多角色配置摘要），列表「当前」徽标改为实心强调，`systemCard()` 补系统引擎「当前」标识。
 
 施工记录（关键决策与验证）：
 
@@ -56,6 +60,13 @@ README 里只保留面向使用者的要点，两者不重复。
   - 新增 `test/voice_feature_completion_test.js`（31 条断言，含 BGM `prepared` 后设音量守卫）；定向结果：31 / 32 / 72 / 46 / 57 / 174 全部 0 失败；`hvigor BUILD SUCCESSFUL in 42 s 482 ms` 且 `install bundle successfully`；
   - 模拟器端到端验证：创建「旁白轮换池」含 `per0` / `per3`，朗读日志确认旁白段在两音色间轮换；创建「低沉慢速」预设（音高 1.40、语速 1.60）并绑定正则规则「悟空 / 林动 / 百度女声 per3 · per3 / 低沉慢速」，朗读日志出现 `effect=p140s160`；BGM 池「轻音乐池」选择与 25% 音量偏好、各芯片选中态与编辑后列表刷新、冷启动四项数据保留均验证通过；
   - 环境限制：模拟器 shell 为 uid 2000 且无 root，`/sdcard` 不存在、`/storage/media/100/local/files` 与 `/mnt/user/100/currentUser/filemgr/Download` 均 `permission denied`，`DocumentViewPicker` 无法看到 `/data/local/tmp`，故 BGM 音频真实导入与独立音轨出声未在本模拟器闭环，需在真机（可写媒体目录）上验收；代码链路与降级路径已由守卫与构建覆盖。
+- 翻页动画下拉框与朗读模式辨识（只跑相关定向测试）：
+  - `ReaderPage`：新增 `pageFlipSelect()`（9 档 `PAGE_FLIP_LABELS`，`selected(pageFlipOptionOf(this.pageFlip))`，`onSelect → applyPageFlip(index)`）与 `morePageFlipRow()`，`moreSheetContent()` 对 `page_flip` 走下拉行；`settingsSheet()` 原 `Button(cyclePageFlip)` 一并替换为同一 `pageFlipSelect()`；`cyclePageFlip()` 保留作为 `onMoreAction('page_flip')` 的兜底分支；
+  - `ReadAloudWiring` / `ReadAloudPage` / `TtsEnginePage`：`ReadAloudVoiceMode` 两态标签（`multiRole ? '多角色朗读' : '单引擎朗读'`，音色池轮换降为摘要说明，避免首屏出现第三种状态），`voiceModeCard()` + `engineSelect()`，引擎切换走 `TtsEngineStore.choose()` 落盘；`TtsEnginePage` 新增 `currentEngineBanner()` / `refreshMultiRoleHint()`，列表「当前」实心徽标与系统卡片「当前」标识；
+  - `test/voice_feature_completion_test.js` 新增 `[5]` 5 条守卫断言（共 36 条）；定向结果：`voice_feature_completion_test` 36、`voice_settings_and_topbar_guard_test` 32、`multi_role_route_test` 72、`readaloud_store_test` 174（`[J]/[K]` 平台模块跳过）、`reader_actions_test` 113、`reader_bottom_menu_test` 82、`reader_menu_trim_test` 24、`accessibility_descriptions_test` 6、`reader_aloud_bar_test` 87、`page_curl_geometry_test` 44 全部 0 失败（`player_immersive_test` 的「退出顺序」为既有失败，与本次改动无关）；
+  - 构建：`hvigor BUILD SUCCESSFUL in 44 s 39 ms`，`install bundle successfully`；
+  - 模拟器端到端验证：阅读页「更多 → 显示 → 翻页动画」为 `Select`（值「滑动」），展开 9 个选项，选「淡入淡出」后值即时变为「淡入淡出」，`aa force-stop` 重启后仍为「淡入淡出」；「阅读设置」面板同一项也为 `Select` 且值同步；
+  - 朗读模式验证：多角色书（7 角色绑定 / 1 条规则 / 6 个人物档案）首屏显示「多角色朗读 · 按角色自动切换」与摘要；临时停用唯一角色规则并导入一本无角色配置的普通书后，首屏显示「单引擎朗读」+「当前引擎」`Select`（当时为「百度女声 per3（HTTP 源）」），下拉切到「百度男声 per0」后值即时变化，重启后仍记住（`choose()` 落盘生效），随后恢复规则并删除临时书；「朗读引擎」页顶部横幅显示「当前引擎 百度男声 per0（HTTP 源）」与「已配置 1 条角色规则 · 1 个音色池，朗读时按角色自动切换引擎」，列表当前项为实心「当前」徽标；验证结束后已重新启用角色规则，多角色书恢复「多角色朗读」。
 
 ---
 ## 1.3.1 更新
