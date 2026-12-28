@@ -271,12 +271,22 @@ export function buildEngineVoiceEntries(engines: EngineVoiceSource[]): VoiceCata
   const out: VoiceCatalogEntry[] = [];
   for (let i: number = 0; i < engines.length; i++) {
     const e: EngineVoiceSource = engines[i];
-    if (e.engineKey.length === 0 || e.voices.length === 0) {
+    if (e.engineKey.length === 0) {
       continue;
     }
     const route: SpeechEngineRoute = SpeechIdentity.splitEngineKey(e.engineKey);
-    for (let j: number = 0; j < e.voices.length; j++) {
-      const speaker: string = e.voices[j].trim();
+    if (route.engineType !== READ_ALOUD_ENGINE_SYSTEM && route.engineId.length === 0) {
+      continue;
+    }
+    // HTTP 源常把音色写死在 body（如百度 per=0/3/4），voices 留空代表「整个引擎就是一个音色」；
+    // 这时生成一条 default 音色目录，让它在音色池/角色绑定里可选。
+    const defaultOnly: boolean = e.voices.length === 0 && e.kind === TtsEngineKind.HTTP;
+    if (!defaultOnly && e.voices.length === 0) {
+      continue;
+    }
+    const speakers: string[] = defaultOnly ? ['default'] : e.voices;
+    for (let j: number = 0; j < speakers.length; j++) {
+      const speaker: string = speakers[j].trim();
       if (speaker.length === 0) {
         continue;
       }
@@ -284,7 +294,9 @@ export function buildEngineVoiceEntries(engines: EngineVoiceSource[]): VoiceCata
       entry.engineType = route.engineType;
       entry.engineId = route.engineId;
       entry.speakerId = speaker;
-      entry.displayName = e.name.length > 0 ? e.name + ' · ' + speaker : speaker;
+      entry.displayName = defaultOnly
+        ? (e.name.length > 0 ? e.name : '默认音色')
+        : (e.name.length > 0 ? e.name + ' · ' + speaker : speaker);
       entry.managedBy = READ_ALOUD_MANAGED_BY_CONFIGURED_TTS;
       out.push(entry);
     }

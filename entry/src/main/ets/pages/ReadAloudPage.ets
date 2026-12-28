@@ -2497,6 +2497,15 @@ export struct ReadAloudPage {
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       } else {
+        if (this.multiRoleOn) {
+          Text('多角色朗读已开启，但还没有角色配置（角色绑定 / 正则规则 / 人物档案）；先到「语音设置 → 以角色」添加规则或给角色绑定音色后才会按角色切换')
+            .fontSize(META_FONT_SIZE)
+            .fontColor(this.secondaryTextColor())
+            .width('100%')
+            .margin({ top: 6 })
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
         Row() {
           Text('当前引擎')
             .fontSize(META_FONT_SIZE)

@@ -314,6 +314,19 @@ async function main() {
     ok(s5.voices.some((v) => v.speakerId === 'alloy'), 'scope 外的云端音色不受影响');
   }
 
+  console.log('\n[C2] HTTP 引擎 voices 为空时生成 default 音色');
+  {
+    const entries = ROUTER.buildEngineVoiceEntries([
+      { engineKey: 'httpTts:7', name: '男声', kind: TTS.TtsEngineKind.HTTP, enabled: true, voices: [] },
+      { engineKey: 'httpTts:', name: '空 id', kind: TTS.TtsEngineKind.HTTP, enabled: true,
+        voices: [] },
+    ]);
+    eq(entries.length, 1, 'HTTP 空 voices + 无 id 的引擎跳过；只生成有效引擎的默认音色');
+    eq(entries[0].speakerId, 'default', '默认 speakerId = default');
+    eq(entries[0].engineId, '7', 'engineId 从 httpTts:7 解析');
+    eq(entries[0].displayName, '男声', '默认音色直接用引擎名展示');
+  }
+
   console.log('\n[D] LocalSpeakerResolver 人物档案自动识别');
   {
     const lin = new LOCAL.SpeakerCharacterSpec('c1', '林动', ['小动'], '男青年');
