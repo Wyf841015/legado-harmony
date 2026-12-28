@@ -34,6 +34,7 @@ README 里只保留面向使用者的要点，两者不重复。
 
 **优化**
 1. 朗读模式与当前引擎辨识（`ReadAloudWiring.voiceMode()`）：`ReaderChapterSource` 新增 `castRuleCount() / localSpeakerCount()`，`ReadAloudSession.voiceMode()` 汇总角色绑定 / 正则规则 / 人物档案 / 旁白轮换成员，输出两态标签「多角色朗读 / 单引擎朗读」与一行摘要；`ReadAloudPage` 首屏新增 `voiceModeCard()` 状态卡，多角色时显示摘要，单引擎时显示「当前引擎」+ `engineSelect()`（`Select` 下拉，`applyEngineByIndex` 统一处理切换并 `TtsEngineStore.choose()` 落盘）；`TtsEnginePage` 顶部新增 `currentEngineBanner()`（当前引擎名 + 种类 + 多角色配置摘要），列表「当前」徽标改为实心强调，`systemCard()` 补系统引擎「当前」标识。
+2. 多角色 / 单引擎随时切换开关：朗读播放页模式卡顶部新增「多角色朗读」`Toggle` 开关，不再依赖停用规则或删绑定来间接实现单引擎；关闭后所有段落走当前引擎与所选音色（保留旁白音色池轮换，它只换音色不换引擎），状态落盘 `readAloudMultiRole` 并在重启后保持。
 
 施工记录（关键决策与验证）：
 
@@ -67,6 +68,12 @@ README 里只保留面向使用者的要点，两者不重复。
   - 构建：`hvigor BUILD SUCCESSFUL in 44 s 39 ms`，`install bundle successfully`；
   - 模拟器端到端验证：阅读页「更多 → 显示 → 翻页动画」为 `Select`（值「滑动」），展开 9 个选项，选「淡入淡出」后值即时变为「淡入淡出」，`aa force-stop` 重启后仍为「淡入淡出」；「阅读设置」面板同一项也为 `Select` 且值同步；
   - 朗读模式验证：多角色书（7 角色绑定 / 1 条规则 / 6 个人物档案）首屏显示「多角色朗读 · 按角色自动切换」与摘要；临时停用唯一角色规则并导入一本无角色配置的普通书后，首屏显示「单引擎朗读」+「当前引擎」`Select`（当时为「百度女声 per3（HTTP 源）」），下拉切到「百度男声 per0」后值即时变化，重启后仍记住（`choose()` 落盘生效），随后恢复规则并删除临时书；「朗读引擎」页顶部横幅显示「当前引擎 百度男声 per0（HTTP 源）」与「已配置 1 条角色规则 · 1 个音色池，朗读时按角色自动切换引擎」，列表当前项为实心「当前」徽标；验证结束后已重新启用角色规则，多角色书恢复「多角色朗读」。
+- 朗读页多角色 / 单引擎切换开关（只跑相关定向测试）：
+  - `AppPrefs` 新增 `PREF_READ_ALOUD_MULTI_ROLE = 'readAloudMultiRole'`（默认 1）；`ReadAloudSession` 新增 `multiRoleEnabled`（默认 true）、`setMultiRoleEnabled()`、`multiRoleOn()`、`restartCurrentSegment()`（仅在播放中按当前位置重开当前段）；`voiceFor()` 加开关守卫，`routeFor()` 关闭且无旁白轮换时直接返回 `null`，有轮换时 `plan = null` 不解析角色标记、不套角色绑定与音效预设，仅保留旁白音色池轮换；`ReadAloudVoiceMode` 新增 `multiRoleOn / configured`，`multiRole = multiRoleOn && configured`；
+  - `ReadAloudPage.voiceModeCard()` 顶部新增「多角色朗读」`Toggle` 开关（`switchSelectedColor / switchPointColor / switchStyleFor` 取自 `ThemeTokens`，与朗读引擎页一致），`onToggleMultiRole()` 同步会话开关、落盘并重开当前段（值未变时早退，避免初始化回显重复触发）；`boot()` 读回偏好并 `session.setMultiRoleEnabled(on)`；
+  - `test/voice_feature_completion_test.js` 新增 1 条守卫断言（共 37 条）；定向结果：`voice_feature_completion_test` 37、`multi_role_route_test` 72、`readaloud_store_test` 174（`[J]/[K]` 平台模块跳过）、`voice_settings_and_topbar_guard_test` 32 全部 0 失败；
+  - 构建：`hvigor BUILD SUCCESSFUL in 1 min 6 s 953 ms`，`install bundle successfully`；
+  - 模拟器端到端验证：多角色书朗读页开关默认开（`checked=true`），标签「多角色朗读 · 按角色自动切换」与摘要正常；关开关后标签即时变「单引擎朗读」，出现「当前引擎」`Select`（百度男声 per0），当前段重开（第 2 段 → 第 4 段）；`aa force-stop` 重启后仍为关、单引擎、当前引擎下拉正常；重新打开后恢复「多角色朗读」与摘要。
 
 ---
 ## 1.3.1 更新

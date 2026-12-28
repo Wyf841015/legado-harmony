@@ -37,6 +37,9 @@ import {
   MD3_TOUCH_TARGET_MIN,
   MD3_STATE_PRESS_OPACITY,
   MD3_ELEVATION_LEVEL1,
+  switchSelectedColor,
+  switchPointColor,
+  switchStyleFor,
 } from '../theme/ThemeTokens';
 import { SemanticColors } from '../theme/SemanticColors';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -87,7 +90,7 @@ import { VoicePool } from '../core/VoicePoolEntities';
 import { ChapterRoleAssignment } from '../core/ChapterRoleAssignment';
 import { CastCharacterDao, ChapterRoleAssignmentDao } from '../data/dao/CastDao';
 import { CastCharacter } from '../core/CastCharacter';
-import { AppPrefs } from '../utils/AppPrefs';
+import { AppPrefs, PREF_READ_ALOUD_MULTI_ROLE } from '../utils/AppPrefs';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 
 /** 全局色板缓存键（P4 主题服务写这里） */
@@ -187,10 +190,12 @@ export struct ReadAloudPage {
   /** 当前引擎的音色列表与选中下标 */
   @State private voices: string[] = [];
   @State private voiceIndex: number = 0;
-  /** 朗读模式（多角色 / 音色池轮换 / 单引擎），首屏状态卡显示 */
+  /** 朗读模式（多角色 / 单引擎），首屏状态卡显示 */
   @State private voiceModeLabel: string = '单引擎朗读';
   @State private voiceModeSummary: string = '';
   @State private voiceModeMultiRole: boolean = false;
+  /** 多角色朗读开关（关 = 单引擎朗读），落盘到 preferences */
+  @State private multiRoleOn: boolean = true;
 
   /** 语速 / 音量 / 段定位滑块（AppSlider 是 @Link 双向绑定，必须是 @State） */
   @State private speedValue: number = SPEED_DEFAULT;
@@ -520,6 +525,13 @@ export struct ReadAloudPage {
       const config: CastSyntaxConfig = decodeCastSyntax(text);
       session.setCastSyntax(config);
     }).catch((): void => {});
+    // 多角色朗读开关（默认开）：关掉后按单引擎朗读，重启后保持上次选择
+    AppPrefs.getNumber(uiCtx, PREF_READ_ALOUD_MULTI_ROLE, 1).then((value: number) => {
+      const on: boolean = value !== 0;
+      this.multiRoleOn = on;
+      session.setMultiRoleEnabled(on);
+      this.refreshVoiceMode();
+    }).catch((): void => {});
     this.loadCastBindings(session);
     const opened: boolean = await session.openBook(this.bookUrl);
     if (!opened) {
@@ -666,6 +678,32 @@ export struct ReadAloudPage {
     this.voiceModeLabel = mode.modeLabel;
     this.voiceModeSummary = mode.summary;
     this.voiceModeMultiRole = mode.multiRole;
+    this.multiRoleOn = mode.multiRoleOn;
+  }
+
+  /**
+   * 多角色朗读开关：关掉即单引擎朗读（所有段落走当前引擎与所选音色），
+   * 打开按角色绑定 / 正则规则 / 人物档案自动切换。切换后立即落盘并重开当前段。
+   */
+  private onToggleMultiRole(on: boolean): void {
+    // 初始化回显 / 偏好异步回读时 onChange 也会触发，值没变就不重复处理
+    if (on === this.multiRoleOn) {
+      return;
+    }
+    this.multiRoleOn = on;
+    const session: ReadAloudSession | null = this.session;
+    if (session !== null) {
+      session.setMultiRoleEnabled(on);
+      this.refreshVoiceMode();
+    }
+    AppPrefs.setNumber(getContext(this) as common.Context, PREF_READ_ALOUD_MULTI_ROLE, on ? 1 : 0)
+      .catch((): void => {});
+    this.noticeText = on ? '已开启多角色朗读' : '已切换到单引擎朗读';
+    if (session !== null) {
+      session.restartCurrentSegment().then((): void => {
+        this.refreshFromSession();
+      }).catch((): void => {});
+    }
   }
 
   /** 位置 → 章信息 / 段下标 / 高亮行 / 进度 */
@@ -2399,6 +2437,23 @@ export struct ReadAloudPage {
   @Builder
   voiceModeCard() {
     Column() {
+      Row() {
+        Text('多角色朗读')
+          .fontSize(META_FONT_SIZE)
+          .fontColor(this.colors.onSurface)
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.multiRoleOn })
+          .selectedColor(switchSelectedColor(this.colors))
+          .switchPointColor(switchPointColor(this.colors))
+          .switchStyle(switchStyleFor(this.colors))
+          .onChange((isOn: boolean): void => {
+            this.onToggleMultiRole(isOn);
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ bottom: 8 })
+
       Row() {
         Text(this.voiceModeLabel)
           .fontSize(CHIP_FONT_SIZE)

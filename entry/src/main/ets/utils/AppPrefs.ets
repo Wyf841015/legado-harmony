@@ -58,6 +58,8 @@ export const PREF_READ_ALOUD_BGM_POOL: string = 'readAloudBgmPoolId';
 /** 朗读背景音乐音量（0..1，默认 0.25，避免盖过人声） */
 export const PREF_READ_ALOUD_BGM_VOLUME: string = 'readAloudBgmVolume';
 export const DEFAULT_READ_ALOUD_BGM_VOLUME: number = 0.25;
+/** 朗读模式开关：1 = 多角色朗读，0 = 单引擎朗读（默认 1，未配置多角色时等同单引擎） */
+export const PREF_READ_ALOUD_MULTI_ROLE: string = 'readAloudMultiRole';
 
 /** 默认阅读目标（分钟）—— 与上游 ReadingGoalCard 默认一致 */
 export const DEFAULT_READING_GOAL_MINUTES: number = 30;

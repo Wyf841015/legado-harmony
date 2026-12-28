@@ -178,5 +178,16 @@ ok(reader.includes('pageFlipSelect()') && reader.includes('morePageFlipRow(')
   && reader.includes('svm.setPageFlipAt(index)')
   && reader.includes('AppStorage.setOrCreate(\'readerPageFlipMode\', next)'),
   '阅读页更多菜单与阅读设置面板均用下拉框选翻页动画，并写同一份配置');
+ok(prefs.includes("PREF_READ_ALOUD_MULTI_ROLE: string = 'readAloudMultiRole'")
+  && aloud.includes('Toggle({ type: ToggleType.Switch, isOn: this.multiRoleOn })')
+  && aloud.includes('this.onToggleMultiRole(isOn)')
+  && aloud.includes('session.setMultiRoleEnabled(on)')
+  && aloud.includes('PREF_READ_ALOUD_MULTI_ROLE, on ? 1 : 0')
+  && aloud.includes('session.restartCurrentSegment()')
+  && wiring.includes('setMultiRoleEnabled(on: boolean): void')
+  && wiring.includes('async restartCurrentSegment(): Promise<boolean>')
+  && wiring.includes('if (!this.multiRoleEnabled && this.rotationVoiceIds.length === 0)')
+  && wiring.includes('out.multiRole = out.multiRoleOn && out.configured'),
+  '朗读页有「多角色朗读」开关：切换立即落盘、生效并重开当前段，重启后保持');
 
 report();

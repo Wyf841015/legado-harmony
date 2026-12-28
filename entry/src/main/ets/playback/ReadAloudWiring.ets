@@ -479,10 +479,14 @@ const BASE_CHARS_PER_SEC: number = 4.5;
  * 明确区分「多角色朗读」与「单引擎朗读」，以及旁白音色池轮换。
  */
 export class ReadAloudVoiceMode {
-  /** 是否启用多角色朗读（有角色绑定 / 正则规则 / 人物档案任一） */
+  /** 是否启用多角色朗读（开关打开且配置了角色绑定 / 正则规则 / 人物档案任一） */
   multiRole: boolean = false;
   /** 是否启用旁白音色池轮换 */
   rotation: boolean = false;
+  /** 多角色朗读开关是否打开（与是否已配置无关，供 UI 开关回显） */
+  multiRoleOn: boolean = true;
+  /** 是否已配置多角色内容（绑定 / 规则 / 人物档案任一） */
+  configured: boolean = false;
   /** 模式短标签 */
   modeLabel: string = '单引擎朗读';
   /** 角色绑定数 */
@@ -510,6 +514,12 @@ export class ReadAloudSession {
   private castSyntax: CastSyntaxConfig | null = null;
   /** 角色 → 音色 绑定（来自 cast_characters；空 = 全部用配置音色） */
   private castBindings: CastVoiceBinding[] = [];
+  /**
+   * 多角色朗读总开关（朗读页开关，默认开）。
+   * 关闭 = 单引擎朗读：不走角色绑定 / 正则规则 / 人物档案，所有段落用当前引擎与所选音色
+   * （旁白音色池轮换仍按原逻辑生效，它只换音色不换引擎）。
+   */
+  private multiRoleEnabled: boolean = true;
   /** 音色目录（read_aloud_voices）：voiceId → 引擎种类/引擎 id/speakerId 的权威来源 */
   private voiceCatalog: ReadAloudSpeech[] = [];
   private voiceById: Map<string, ReadAloudSpeech> = new Map<string, ReadAloudSpeech>();
@@ -1063,6 +1073,27 @@ export class ReadAloudSession {
     return true;
   }
 
+  /**
+   * 按当前位置重开当前段。
+   * 多角色开关切换后调用：换路由 = 换引擎/音色 = 换缓存 key，
+   * 正在播的那一段必须重新合成才能立刻听到新模式；未在播放时不动，
+   * 下次起播自然按新配置走。
+   */
+  async restartCurrentSegment(): Promise<boolean> {
+    if (this.state() !== ReadAloudState.PLAYING) {
+      return false;
+    }
+    const engine: TtsEngineConfig | null = this.engine;
+    if (engine === null) {
+      return false;
+    }
+    const position: ReadAloudPosition = this.position();
+    if (!position.isValid()) {
+      return false;
+    }
+    return await this.start(engine, position.chapterIndex, position.segmentIndex, this.speed, this.voice);
+  }
+
   /** 页面临走：停播 + 释放播放器 + 清缓存引用 */
   /**
    * 换一个页面回调桥。
@@ -1226,7 +1257,7 @@ export class ReadAloudSession {
    */
   private voiceFor(raw: string): string {
     const config: CastSyntaxConfig | null = this.castSyntax;
-    if (config === null || this.castBindings.length === 0) {
+    if (!this.multiRoleEnabled || config === null || this.castBindings.length === 0) {
       return '';
     }
     const plan = speakPlanOf(config, raw);
@@ -1305,8 +1336,13 @@ export class ReadAloudSession {
         && this.rotationVoiceIds.length === 0)) {
       return null;
     }
-    const plan = speakPlanOf(config, raw);
-    const pick = plan.role.length > 0
+    // 单引擎模式且没有旁白轮换：直接回落到控制器当前引擎与音色，不做任何路由
+    if (!this.multiRoleEnabled && this.rotationVoiceIds.length === 0) {
+      return null;
+    }
+    // 关闭多角色时按「无角色」处理：不解析角色标记，不套角色绑定与音效预设
+    const plan = this.multiRoleEnabled ? speakPlanOf(config, raw) : null;
+    const pick = plan !== null && plan.role.length > 0
       ? resolveCastVoice(this.castBindings, plan.role, plan.pool, '')
       : null;
     const store: TtsEngineStore = TtsEngineStore.shared();
@@ -1327,13 +1363,13 @@ export class ReadAloudSession {
     if (pick !== null && pick.match !== CastVoiceMatch.NONE) {
       primary = this.voiceById.get(pick.voiceId) ?? null;
       effectName = pick.voiceEffect;
-    } else if (plan.role.length === 0) {
-      // 旁白 / 叙述段：先按音色池轮换，其次旁白绑定，最后当前配置音色
+    } else if (plan === null || plan.role.length === 0) {
+      // 旁白 / 叙述段（或单引擎模式）：先按音色池轮换，其次旁白绑定，最后当前配置音色
       const rotatedId: string = rotatedVoiceOf(this.rotationVoiceIds, segmentIndex);
       if (rotatedId.length > 0) {
         primary = this.voiceById.get(rotatedId) ?? null;
       }
-      if (primary === null && this.fallbackVoiceIds.length > 0) {
+      if (primary === null && plan !== null && this.fallbackVoiceIds.length > 0) {
         primary = this.voiceById.get(this.fallbackVoiceIds[0]) ?? configured ?? null;
       }
       if (primary === null) {
@@ -1342,7 +1378,7 @@ export class ReadAloudSession {
     }
     const effect = resolveVoiceEffectParams(this.effectPresets, effectName);
     const fallbacks: ReadAloudSpeech[] = [];
-    for (let i: number = 0; i < this.fallbackVoiceIds.length; i++) {
+    for (let i: number = 0; plan !== null && i < this.fallbackVoiceIds.length; i++) {
       const one: ReadAloudSpeech | undefined = this.voiceById.get(this.fallbackVoiceIds[i]);
       if (one !== undefined && (primary === null || one.id !== primary.id)) {
         fallbacks.push(one);
@@ -1421,27 +1457,46 @@ export class ReadAloudSession {
     this.refreshVoiceRouter();
   }
 
-  /** 朗读模式摘要：让 UI 一眼看出多角色 / 音色池轮换 / 单引擎，以及当前生效配置数 */
+  /** 朗读模式开关：开启多角色朗读 / 关闭走单引擎朗读（朗读页开关调用） */
+  setMultiRoleEnabled(on: boolean): void {
+    const next: boolean = on !== false;
+    if (this.multiRoleEnabled === next) {
+      return;
+    }
+    this.multiRoleEnabled = next;
+    this.refreshVoiceRouter();
+  }
+
+  /** 多角色朗读开关当前是否打开 */
+  multiRoleOn(): boolean {
+    return this.multiRoleEnabled;
+  }
+
+  /** 朗读模式摘要：让 UI 一眼看出多角色 / 单引擎，以及当前生效配置数 */
   voiceMode(): ReadAloudVoiceMode {
     const out: ReadAloudVoiceMode = new ReadAloudVoiceMode();
+    out.multiRoleOn = this.multiRoleEnabled;
     out.bindingCount = this.castBindings.length;
     out.ruleCount = this.chapterSource.castRuleCount();
     out.speakerCount = this.chapterSource.localSpeakerCount();
     out.rotationCount = this.rotationVoiceIds.length;
-    out.multiRole = out.bindingCount > 0 || out.ruleCount > 0 || out.speakerCount > 0;
+    out.configured = out.bindingCount > 0 || out.ruleCount > 0 || out.speakerCount > 0;
+    out.multiRole = out.multiRoleOn && out.configured;
     out.rotation = out.rotationCount > 0;
     // 只给两态标签：多角色朗读 / 单引擎朗读。音色池轮换仍属单引擎（引擎只有一个、
     // 只是旁白换音色），放进 summary 说明，避免首屏标签出现第三种状态让人误判。
     out.modeLabel = out.multiRole ? '多角色朗读' : '单引擎朗读';
     const parts: string[] = [];
-    if (out.bindingCount > 0) {
-      parts.push(`${out.bindingCount} 个角色绑定`);
-    }
-    if (out.ruleCount > 0) {
-      parts.push(`${out.ruleCount} 条正则规则`);
-    }
-    if (out.speakerCount > 0) {
-      parts.push(`${out.speakerCount} 个人物档案`);
+    if (out.multiRole) {
+      if (out.bindingCount > 0) {
+        parts.push(`${out.bindingCount} 个角色绑定`);
+      }
+      if (out.ruleCount > 0) {
+        parts.push(`${out.ruleCount} 条正则规则`);
+      }
+      if (out.speakerCount > 0) {
+        parts.push(`${out.speakerCount} 个人物档案`);
+      }
     }
     if (out.rotationCount > 0) {
       parts.push(`旁白轮换 ${out.rotationCount} 个音色`);
