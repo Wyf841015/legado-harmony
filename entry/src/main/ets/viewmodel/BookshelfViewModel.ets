@@ -53,6 +53,7 @@ import {
   BOOK_GROUP_ID_VIDEO,
 } from '../core/BookGroup';
 import { StringUtils } from '../utils/StringUtils';
+import { PREF_SHELF_LAYOUT_MODE } from '../utils/AppPrefs';
 import { BookInfoViewModel } from './BookInfoViewModel';
 import { ChapterRepository } from '../data/repository/ChapterRepository';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
@@ -117,6 +118,18 @@ const SHELF_BUILT_IN_GROUPS: BuiltInGroupDef[] = [
 export enum ShelfLayoutMode {
   GRID = 0,
   LIST = 1,
+}
+
+/**
+ * 书架偏好读写端口。
+ *
+ * 页面注入 AppPrefs（基于 preferences 落盘），ViewModel 只依赖这个接口：
+ * 既能持久化布局，又不把 UIAbilityContext / @kit.ArkData 带进纯逻辑层，
+ * Node 断言可直接用内存实现验证「修改 → 落盘 → 冷启动读回」。
+ */
+export interface ShelfPrefsPort {
+  getNumber(key: string, def: number): Promise<number>;
+  setNumber(key: string, value: number): Promise<void>;
 }
 
 /* ═══════════════════════ 书架单元（UI 直接绑定的扁平视图模型） ═══════════════════════ */
@@ -763,14 +776,65 @@ export class BookshelfViewModel {
     }
   }
 
-  /* ═══════════ 布局 ═══════════ */
+  /* ═══════════ 布局（含持久化） ═══════════ */
 
-  /** 切网格/列表 */
+  /** 偏好端口；由页面注入 AppPrefs 实现，未注入时布局切换只改内存态（如纯逻辑测试） */
+  private prefsPort: ShelfPrefsPort | null = null;
+  /** 最近一次屏宽（vp）；读取持久化布局后据此重算网格列数 */
+  private viewportWidthVp: number = 0;
+  /** 用户已经主动切过布局：忽略迟到的异步读回，避免覆盖用户刚点下的选择 */
+  private layoutUserTouched: boolean = false;
+
+  /** 注入持久化端口（页面 aboutToAppear 里调用） */
+  attachPrefsPort(port: ShelfPrefsPort): void {
+    this.prefsPort = port;
+  }
+
+  /**
+   * 冷启动读取已保存的布局。
+   * 键不存在或值非法时保持默认 GRID；读失败不抛，不能让配置读取拖垮书架。
+   */
+  async loadLayoutPref(): Promise<ShelfLayoutMode> {
+    const port: ShelfPrefsPort | null = this.prefsPort;
+    if (port !== null && !this.layoutUserTouched) {
+      try {
+        const raw: number = await port.getNumber(PREF_SHELF_LAYOUT_MODE, ShelfLayoutMode.GRID);
+        if (!this.layoutUserTouched && (raw === ShelfLayoutMode.GRID || raw === ShelfLayoutMode.LIST)) {
+          this.applyLayout(raw);
+        }
+      } catch (raw) {
+        console.warn('[BookshelfVM] 书架布局读取失败: ' + `${raw}`);
+      }
+    }
+    return this.layout;
+  }
+
+  /** 切网格/列表，并立即落盘 */
   setLayout(layout: ShelfLayoutMode): void {
+    this.layoutUserTouched = true;
+    this.applyLayout(layout);
+    this.persistLayout(layout);
+  }
+
+  /** 只改内存态（布局值 + 派生列数） */
+  private applyLayout(layout: ShelfLayoutMode): void {
     this.layout = layout;
     if (layout === ShelfLayoutMode.LIST) {
       this.gridColumns = 1;
+    } else if (this.viewportWidthVp > 0) {
+      this.gridColumns = BookshelfViewModel.computeGridColumns(this.viewportWidthVp);
     }
+  }
+
+  /** 异步写盘；失败只记日志，不影响当前会话内的布局切换 */
+  private persistLayout(layout: ShelfLayoutMode): void {
+    const port: ShelfPrefsPort | null = this.prefsPort;
+    if (port === null) {
+      return;
+    }
+    port.setNumber(PREF_SHELF_LAYOUT_MODE, layout).catch((raw: ESObject): void => {
+      console.warn('[BookshelfVM] 书架布局保存失败: ' + `${raw}`);
+    });
   }
 
   toggleLayout(): void {
@@ -782,6 +846,7 @@ export class BookshelfViewModel {
    * 列表模式恒为 1 列。
    */
   setViewportWidth(widthVp: number): void {
+    this.viewportWidthVp = widthVp;
     if (this.layout === ShelfLayoutMode.LIST) {
       this.gridColumns = 1;
       return;

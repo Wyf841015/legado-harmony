@@ -408,6 +408,113 @@ console.log('\n[4] 网格列数推导（宽屏多列 / 窄屏少列）');
   eq(vm.layout, ShelfLayoutMode.GRID, 'toggleLayout 切回网格');
 }
 
+/* ═══════════════════════ 测试 4b：书架布局持久化 ═══════════════════════ */
+console.log('\n[4b] 书架布局持久化（列表/网格跨冷启动保持）');
+{
+  const AP = loadEts(path.join(ETS, 'utils/AppPrefs.ets'));
+  const KEY = AP.PREF_SHELF_LAYOUT_MODE;
+  eq(typeof KEY, 'string', 'AppPrefs 导出书架布局键');
+  ok(KEY.length > 0, '书架布局键非空', KEY);
+
+  // 内存 preferences：模拟同一份落盘配置跨多轮冷启动
+  const store = new Map();
+  const port = {
+    async getNumber(key, def) {
+      return store.has(key) ? store.get(key) : def;
+    },
+    async setNumber(key, value) {
+      store.set(key, value);
+    },
+  };
+
+  // 未注入端口时切换只改内存，不报错（纯逻辑/预览场景）
+  const bare = new BookshelfViewModel(null);
+  bare.setLayout(ShelfLayoutMode.LIST);
+  eq(bare.layout, ShelfLayoutMode.LIST, '无端口时 setLayout 仍改内存态');
+
+  // 首次冷启动：无持久化值 → 默认 GRID
+  const boot1 = new BookshelfViewModel(null);
+  boot1.attachPrefsPort(port);
+  boot1.setViewportWidth(360);
+  eq(await boot1.loadLayoutPref(), ShelfLayoutMode.GRID, '首次启动默认网格');
+  eq(store.has(KEY), false, '首次启动不主动写默认键');
+
+  // 用户切到列表 → 立即落盘
+  boot1.setLayout(ShelfLayoutMode.LIST);
+  eq(store.get(KEY), ShelfLayoutMode.LIST, 'setLayout(LIST) 写入 preferences');
+  eq(boot1.gridColumns, 1, '列表模式列数 1');
+
+  // 模拟冷启动：新 VM 读同一份落盘配置，即使屏宽 900 也保持列表
+  const boot2 = new BookshelfViewModel(null);
+  boot2.attachPrefsPort(port);
+  boot2.setViewportWidth(900);
+  eq(await boot2.loadLayoutPref(), ShelfLayoutMode.LIST, '冷启动读回列表布局');
+  eq(boot2.gridColumns, 1, '冷启动读回列表后列数仍为 1');
+
+  // 顶栏快捷切换 toggleLayout 也落盘
+  boot2.toggleLayout();
+  eq(store.get(KEY), ShelfLayoutMode.GRID, 'toggleLayout 写入 preferences');
+  eq(boot2.gridColumns, BookshelfViewModel.computeGridColumns(900), '切回网格按屏宽重算列数');
+
+  const boot3 = new BookshelfViewModel(null);
+  boot3.attachPrefsPort(port);
+  boot3.setViewportWidth(900);
+  eq(await boot3.loadLayoutPref(), ShelfLayoutMode.GRID, '冷启动读回网格布局');
+  eq(boot3.gridColumns, BookshelfViewModel.computeGridColumns(900), '冷启动网格列数按屏宽重算');
+
+  // 非法值（旧版本残留 / 手动改坏）回落默认 GRID
+  store.set(KEY, 99);
+  const boot4 = new BookshelfViewModel(null);
+  boot4.attachPrefsPort(port);
+  eq(await boot4.loadLayoutPref(), ShelfLayoutMode.GRID, '非法布局值回落网格');
+
+  // 读取失败不抛，保持默认
+  const brokenRead = {
+    async getNumber() { throw new Error('pref read failed'); },
+    async setNumber() {},
+  };
+  const boot5 = new BookshelfViewModel(null);
+  boot5.attachPrefsPort(brokenRead);
+  eq(await boot5.loadLayoutPref(), ShelfLayoutMode.GRID, '读取失败回落默认且不抛');
+
+  // 写盘失败不抛，内存态仍正确生效
+  const brokenWrite = {
+    async getNumber(k, d) { return d; },
+    async setNumber() { throw new Error('pref write failed'); },
+  };
+  const boot6 = new BookshelfViewModel(null);
+  boot6.attachPrefsPort(brokenWrite);
+  boot6.setLayout(ShelfLayoutMode.LIST);
+  eq(boot6.layout, ShelfLayoutMode.LIST, '写盘失败不影响当前会话布局');
+
+  // 竞态：用户先手动切换，迟到的异步读回不能覆盖用户选择
+  const delayed = new Map([[KEY, ShelfLayoutMode.GRID]]);
+  const slowPort = {
+    async getNumber(key, def) {
+      return delayed.has(key) ? delayed.get(key) : def;
+    },
+    async setNumber(key, value) {
+      delayed.set(key, value);
+    },
+  };
+  const boot7 = new BookshelfViewModel(null);
+  boot7.attachPrefsPort(slowPort);
+  boot7.setLayout(ShelfLayoutMode.LIST);
+  eq(await boot7.loadLayoutPref(), ShelfLayoutMode.LIST, '迟到读回不覆盖用户已选布局');
+
+  // 静态锁：页面必须注入端口并读回，布局面板两处入口都走 VM
+  const shelfSrc = fs.readFileSync(ETS + '/pages/BookshelfPage.ets', 'utf8');
+  ok(shelfSrc.indexOf('attachPrefsPort(new BookshelfPrefsPort(getContext(this)))') >= 0,
+    'aboutToAppear 必须注入 AppPrefs 端口');
+  ok(shelfSrc.indexOf('this.vm.loadLayoutPref()') >= 0,
+    'aboutToAppear 必须读回已保存布局');
+  ok(shelfSrc.indexOf('new BookshelfPrefsPort(getContext(this))') >= 0,
+    '页面必须构造 AppPrefs 端口实现');
+  ok(shelfSrc.indexOf('this.vm.setLayout(ShelfLayoutMode.LIST)') >= 0
+    && shelfSrc.indexOf('this.vm.setLayout(ShelfLayoutMode.GRID)') >= 0,
+    '布局面板的列表/网格入口都走 setLayout（带落盘）');
+}
+
 /* ═══════════════════════ 测试 5：排序（6 种 + 方向） ═══════════════════════ */
 console.log('\n[5] 排序：6 种方式 + 升降序');
 {

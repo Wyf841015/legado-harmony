@@ -24,10 +24,11 @@
  */
 import { TYPO_BODY, TYPO_CAPTION, TYPO_META } from '../theme/Typography';
 import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { AppPrefs } from '../utils/AppPrefs';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, SHELF_GRID_GAP,
+import { BookshelfViewModel, ShelfBookCell, ShelfGroupTab, ShelfLayoutMode, ShelfPrefsPort, SHELF_GRID_GAP,
   SHELF_GRID_SIDE_PADDING } from '../viewmodel/BookshelfViewModel';
 import { BOOK_GROUP_ID_ALL } from '../core/BookGroup';
 import { BookRepository, ShelfFilter, ShelfSort } from '../data/repository/BookRepository';
@@ -57,6 +58,26 @@ import {
 } from '../theme/HmosTokens';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
+
+/**
+ * 把 AppPrefs（preferences 落盘）接到 BookshelfViewModel 的偏好端口。
+ * 这样 VM 不依赖 UIAbilityContext，纯逻辑测试可直接喂内存端口。
+ */
+class BookshelfPrefsPort implements ShelfPrefsPort {
+  private ctx: common.Context;
+
+  constructor(ctx: common.Context) {
+    this.ctx = ctx;
+  }
+
+  getNumber(key: string, def: number): Promise<number> {
+    return AppPrefs.getNumber(this.ctx, key, def);
+  }
+
+  setNumber(key: string, value: number): Promise<void> {
+    return AppPrefs.setNumber(this.ctx, key, value);
+  }
+}
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 /* 单本书长按菜单的动作序号（@Builder 不能收函数，靠序号分派） */
@@ -287,6 +308,13 @@ export struct BookshelfPage {
     }
     this.loadCompactPref();
     this.vm.setViewportWidth(this.viewWidth);
+    // 书架布局（列表/网格）必须跨冷启动保持：注入 preferences 端口并读回已保存值。
+    this.vm.attachPrefsPort(new BookshelfPrefsPort(getContext(this)));
+    this.vm.loadLayoutPref().then((): void => {
+      this.vm.setViewportWidth(this.viewWidth);
+    }).catch((raw: ESObject): void => {
+      console.error('[BookshelfPage] 书架布局读取失败: ' + `${raw}`);
+    });
     // DB 异步初始化竞态：构造时 getStore() 拿不到 → repo=null → 书架永远失败。
     // 改成 awaitStore() 等 DB 就绪后再注入仓储，然后重拉书架。
     DbProvider.awaitStore().then((store: relationalStore.RdbStore): void => {

@@ -30,6 +30,13 @@ export const PREF_LAST_BACKUP_AT: string = 'lastBackupAt';
 export const PREF_PAGE_FLIP_MODE: string = 'readerPageFlipMode';
 
 /**
+ * 书架布局模式（0 = 网格 ShelfLayoutMode.GRID，1 = 列表 ShelfLayoutMode.LIST）。
+ * 注意与上游 legado 的 bookshelfLayoutMode（0=列表，1=网格）取值相反，所以另起键名，
+ * 避免和上游导入的配置混淆。
+ */
+export const PREF_SHELF_LAYOUT_MODE: string = 'setting.bookshelf.layoutMode.i';
+
+/**
  * 「允许重计算书源」开关（0 关 / 1 开）。
  *
  * 关（默认）：JS 规则单次求值上限 20 万步，超了判死循环。

@@ -19,7 +19,8 @@ README 里只保留面向使用者的要点，两者不重复。
 
 **修复**
 1. 本地书目录落库 `bookUrl` 为空：TXT/EPUB 等解析器只产出 `chapter.url`，`BookRepository.addBook` / `saveToc` 与 `ChapterRepository.replaceChapterList` 落库前统一回填 `bookUrl`，目录页不再显示「还没有目录」；
-2. CRLF 文本目录规则漏选：`TxtParser.sampleText()` 与 `countChapterLikeMatches()` 在规则选择样本中统一 CRLF → LF，避免引擎差异把 `.{0,30}$` 卡在 `\r` 上导致解析成「1 章 · 全文」。
+2. CRLF 文本目录规则漏选：`TxtParser.sampleText()` 与 `countChapterLikeMatches()` 在规则选择样本中统一 CRLF → LF，避免引擎差异把 `.{0,30}$` 卡在 `\r` 上导致解析成「1 章 · 全文」；
+3. 书架布局设置没有持久化：布局模式（列表/网格）此前只改内存态，重启即回到默认网格。现在通过 `AppPrefs` 落盘 `setting.bookshelf.layoutMode.i`，冷启动读回并保持，网格列数仍随屏宽重算。
 
 施工记录（关键决策与验证）：
 
@@ -31,7 +32,9 @@ README 里只保留面向使用者的要点，两者不重复。
   - 目录从「1 章 · 全文」恢复为 4 章，`TocPage` 显示 `xiyouji_role_test · 4 章` 与全部章节；
   - 清缓存后逐段路由日志确认 `router=true` 且按角色换引擎：标题/旁白 `httpTts:1 per0`，`忽被祖師看見，叫孫悟空道...` → `httpTts:2 per3`（祖师），`悟空道：「弟子誠心聽講...` → `httpTts:1 per0`，`望師父恕罪。」` 与长对白续句仍为 `per0`；
   - 下载本章音频日志出现 `source=download` 且按段切换引擎。
-- 回归基线：`node test/run-all.js` 通过 212 文件 / 11584 断言 / 0 失败（新增 `test/multi_role_route_test.js`、`test/local_toc_bookurl_test.js` 与 CRLF 目录规则守卫）；`assembleHap BUILD SUCCESSFUL`。
+- 书架布局持久化：`AppPrefs` 新增 `PREF_SHELF_LAYOUT_MODE`（`setting.bookshelf.layoutMode.i`，取值与 `ShelfLayoutMode` 一致：0=网格、1=列表；与上游 `bookshelfLayoutMode` 取值相反，故另起键名避免混淆）。`BookshelfViewModel` 新增 `ShelfPrefsPort` 注入接口、`loadLayoutPref()` / `attachPrefsPort()`，`setLayout()` 与 `toggleLayout()` 统一落盘；`layoutUserTouched` 防止用户刚切完布局被迟到的异步读回覆盖；页面 `aboutToAppear` 注入基于 `AppPrefs` 的 `BookshelfPrefsPort` 并读回。`test/bookshelf_viewmodel_test.js` 新增 `[4b]` 21 条断言（冷启动读回、非法值回落、读写异常、竞态、页面静态锁）。
+- 模拟器端到端验证：点击「更多 → 布局设置 → 列表」后 preferences 落盘 `1.000000`、书架变宽行；`aa force-stop` + 重启后仍为列表；再切回网格落盘 `0.000000`、重启后仍为网格卡片。
+- 回归基线：`node test/run-all.js` 通过 212 文件 / 11605 断言 / 0 失败（新增 `test/multi_role_route_test.js`、`test/local_toc_bookurl_test.js`、CRLF 目录规则守卫与书架布局持久化守卫）；`assembleHap BUILD SUCCESSFUL`。
 
 ---
 ## 1.3.1 更新
