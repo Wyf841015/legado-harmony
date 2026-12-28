@@ -125,6 +125,12 @@ const CELL_GAP: number = 4;
 const HEADER_HEIGHT: number = 56;
 const TAB_HEIGHT: number = 40;
 /**
+ * HDS 标题栏 bottomBuilder（分类条）实际比 HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT 多占的高度。
+ * 分类条挂在 HdsNavigation.titleBar.content.bottomBuilder 内，框架会额外加上下 padding，
+ * 实测分类条底 y=528、书卡顶 y=472，不补这段差值就会压住书封上部约 28vp。
+ */
+const TITLE_BAR_EXTRA_RESERVE: number = 24;
+/**
  * HDS 搜索栏浮层顶部避让（vp）：状态栏下内容区起点到分类条底部的距离。
  * 实测分类条底 ≈ y=452px，内容区起点 ≈ y=128px，设备密度 3 → 约 108vp。
  * 浮层用它把搜索栏精确放到分类条正下方，避免与分类条重叠。
@@ -1746,7 +1752,7 @@ export struct BookshelfPage {
     .columnsGap(SHELF_GRID_GAP)
     .rowsGap(SHELF_GRID_GAP)
     .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING,
-      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT : 0,
+      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT + TITLE_BAR_EXTRA_RESERVE : 0,
       bottom: USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : PAGE_PADDING })
     .layoutWeight(1)
     .width('100%')
@@ -1784,7 +1790,7 @@ export struct BookshelfPage {
     .width('100%')
     .divider({ strokeWidth: 0 })
     .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING,
-      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT : 0,
+      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT + TITLE_BAR_EXTRA_RESERVE : 0,
       bottom: USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : 0 })
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.onBodyWidth(Number.parseFloat(`${newArea.width}`));

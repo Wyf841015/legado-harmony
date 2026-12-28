@@ -100,4 +100,11 @@ const otherImmersive = allPages.filter((n) =>
 ok(otherImmersive.length === 0,
   '不存在遗漏的自行操作沉浸窗口页面：' + JSON.stringify(otherImmersive));
 
+console.log('\n[5] 书架 HDS 标题栏含 bottomBuilder 分类条的顶部避让');
+const shelf = read('pages/BookshelfPage.ets');
+ok(/const TITLE_BAR_EXTRA_RESERVE: number = \d+;/.test(shelf),
+  '书架定义分类条额外占位常量');
+ok((shelf.match(/top: USE_HDS_TOP_BAR \? HMOS_TITLE_BAR_HEIGHT \+ TAB_HEIGHT \+ TITLE_BAR_EXTRA_RESERVE : 0/g) || []).length === 2,
+  '网格与列表主体均按 HDS 标题栏 + 分类条实际高度避让');
+
 report();

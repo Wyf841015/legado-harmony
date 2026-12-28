@@ -24,6 +24,7 @@ README 里只保留面向使用者的要点，两者不重复。
 3. 书架布局设置没有持久化：布局模式（列表/网格）此前只改内存态，重启即回到默认网格。现在通过 `AppPrefs` 落盘 `setting.bookshelf.layoutMode.i`，冷启动读回并保持，网格列数仍随屏宽重算。
 4. 朗读引擎请求方法（GET/POST/PUT/DELETE）按钮无法点击：`chipRow` 通过 `@Builder` 形参 `[this.draftMethodIndex]` 传入选中态，ArkUI 按值冻结，点击事件其实到达但选中色不刷新。改为 `which` 分派 + builder 内 `isChipSelected()` 直接读 `@State`，补 `clickEffect` 与热区；`HighlightGroupRulePage` 的 `chipRow` / `colorRow` 同步改为 `chipCurrent()` / `colorCurrent()` + `applyColor()` 分派。
 5. 所有页面顶部栏压盖正文：阅读 / 漫画 / 朗读 / 音频播放页只在 `aboutToDisappear()` 恢复系统条，而 `router.pushUrl` 跳子页只触发 `onPageHide()`，子页继承「布局全屏 + 隐藏系统条」，标题栏顶到状态栏下。四个沉浸页均补 `onPageHide()` 复位，并把 `WindowImmersive.apply` 与两处 `applyWindowImmersive` 的链式 `.then` 改为独立调用，防止前一条被拒时后一条跳过。
+6. 书架顶部栏压住书封上部：`HdsNavigation.titleBar.content.bottomBuilder` 挂载分类条后，标题栏实际占高比 `HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT`（96vp）更大，实测分类条底 y=528、首张书卡/列表首行顶 y=472，重叠 56px（28vp）。新增 `TITLE_BAR_EXTRA_RESERVE = 24`，网格与列表主体 top padding 同步补足；修复后网格书卡顶 y≈560、列表首行顶 y=556，与分类条保持 14～16vp 正常间距。
 
 施工记录（关键决策与验证）：
 
