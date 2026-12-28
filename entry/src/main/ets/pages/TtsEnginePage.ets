@@ -1291,16 +1291,28 @@ export struct TtsEnginePage {
               })
               .hoverEffect(HoverEffect.Highlight)
           }
-          Text('删除')
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.error)
-            .height(28)
-            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 6, right: 6 })
-            .onClick((): void => {
-              this.askDelete(config);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+          Row() {
+            Text('编辑')
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.colors.primary)
+              .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .padding({ left: 6, right: 6 })
+              .onClick((): void => {
+                this.openEdit(config);
+              })
+              .hoverEffect(HoverEffect.Highlight)
+            Text('删除')
+              .fontSize(META_FONT_SIZE)
+              .fontColor(this.colors.error)
+              .height(28)
+              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
+              .padding({ left: 6, right: 6 })
+              .onClick((): void => {
+                this.askDelete(config);
+              })
+              .hoverEffect(HoverEffect.Highlight)
+          }
         }
         .alignItems(HorizontalAlign.End)
         .justifyContent(FlexAlign.Center)
