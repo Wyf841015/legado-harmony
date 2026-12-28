@@ -52,6 +52,7 @@ import {
   DEFAULT_READ_ALOUD_BGM_VOLUME
 } from '../utils/AppPrefs';
 import { pickBgmUris, importBgmTracks } from '../playback/BgmPlayer';
+import { syncConfiguredTtsVoices } from '../playback/VoiceCatalogSync';
 
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
@@ -162,6 +163,7 @@ struct VoiceSettingsPage {
   private voiceDao: ReadAloudVoiceDao | null = null;
 
   private firstShowHandled: boolean = false;
+  private dbStore: relationalStore.RdbStore | null = null;
 
   onPageShow(): void {
     if (!this.firstShowHandled) {
@@ -177,6 +179,7 @@ struct VoiceSettingsPage {
       this.activeTab = params.tab;
     }
     DbProvider.awaitStore().then((store: relationalStore.RdbStore) => {
+      this.dbStore = store;
       this.poolDao = new VoicePoolDao(store);
       this.bgmDao = new BgmPoolDao(store);
       this.ruleDao = new RegexCastRuleDao(store);
@@ -212,6 +215,10 @@ struct VoiceSettingsPage {
       }
       if (this.effectDao !== null) {
         this.effects = await this.effectDao.all();
+      }
+      if (this.dbStore !== null) {
+        // 先按已配置引擎重建 read_aloud_voices，引擎页刚保存的音色才能出现在音色池成员选择里
+        await syncConfiguredTtsVoices(this.dbStore);
       }
       if (this.voiceDao !== null) {
         this.voices = await this.voiceDao.selectable('');

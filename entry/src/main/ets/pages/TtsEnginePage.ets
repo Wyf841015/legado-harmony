@@ -25,6 +25,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
+import { relationalStore } from '@kit.ArkData';
 import {
   Md3ColorScheme,
   ThemeTokens,
@@ -72,6 +73,7 @@ import { DbProvider } from '../data/db/DbProvider';
 import { RegexCastRuleDao, VoicePoolDao } from '../data/dao/VoiceDao';
 import { VoicePool } from '../core/VoicePoolEntities';
 import { RegexCastRule, REGEX_CAST_POOL_ROLE } from '../core/RegexCastRule';
+import { syncConfiguredTtsVoices } from '../playback/VoiceCatalogSync';
 
 const EDITOR_SHEET_HEIGHT: number = 620;
 const IMPORT_SHEET_HEIGHT: number = 420;
@@ -347,6 +349,9 @@ export struct TtsEnginePage {
     this.currentEngineKey = sel === null ? '' : sel.engineKey;
     this.currentEngineName = sel === null ? '' : sel.name;
     this.currentEngineKind = sel === null ? '' : sel.kindLabel();
+    // 引擎配置变化后同步 read_aloud_voices，音色池立即能看到新音色
+    DbProvider.awaitStore().then((db: relationalStore.RdbStore) => syncConfiguredTtsVoices(db))
+      .catch(() => {});
   }
 
   /** 多角色配置摘要（正则规则 / 音色池），失败静默降级为空串 */
