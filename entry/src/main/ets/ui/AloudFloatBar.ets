@@ -453,7 +453,7 @@ export struct AloudFloatBar {
         .clip(true)
         .scale({ x: this.coverScale, y: this.coverScale })
         .rotate({ angle: this.coverAngle })
-        .margin({ left: PAD })
+        .margin({ left: this.expanded ? PAD : 0 })
         .offset({ x: this.csAvatarDx, y: this.csAvatarDy })
         .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
       // 单击展开/收起，双击回播放页。
@@ -494,7 +494,7 @@ export struct AloudFloatBar {
         .width(28)
         .height(28)
         .backgroundColor(this.colors.primary)
-        .margin({ left: PAD })
+        .margin({ left: this.expanded ? PAD : 0 })
         .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
         .onClick((): void => {
           this.toggleExpanded();
@@ -573,6 +573,10 @@ export struct AloudFloatBar {
       }
     }
     // 宽度是弹簧的主角：收起 56 → 展开 276，中间由框架插值到整数帧
+    // 收起态只有封面：主轴居中 + 不再靠固定左 margin 定位，
+    // 这样头像尺寸按「胶囊样式」缩小时封面仍在圆形正中间（border 占位也不会偏）。
+    .justifyContent(this.expanded ? FlexAlign.Start : FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
     .width(this.barWidth())
     .height(CAPSULE_H)
     .borderRadius(this.capsuleRadius())

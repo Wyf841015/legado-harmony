@@ -62,13 +62,16 @@ ok('朗读不再用纯黑 radius16 阴影', !/0x000000, 0\.2\), offsetX: 0, offs
 console.log('== 两栏样式一致性 ==');
 // 抽出两栏的容器样式块比对（高度/圆角/底色/边框/阴影应逐字一致）
 const styleLines = (src) => src.split('\n').filter((l) =>
-  /\.height\(CAPSULE_H\)|\.borderRadius\(CAPSULE_H \/ 2\)|\.backgroundColor\(this\.barBackground\(\)\)/.test(l) ||
+  /\.height\(CAPSULE_H\)|\.borderRadius\(CAPSULE_H \/ 2\)|\.borderRadius\(this\.capsuleRadius\(\)\)|\.backgroundColor\(this\.barBackground\(\)\)/.test(l) ||
   borderRe.test(l) || shadowRe.test(l) || /backgroundBlurStyle/.test(l)
-).map((l) => l.trim());
+).map((l) => l.trim().replace('.borderRadius(this.capsuleRadius())', '.borderRadius(CAPSULE_H / 2)'));
 const aStyle = styleLines(audio);
 const lStyle = styleLines(aloud);
 ok('两栏容器样式行数一致', aStyle.length === lStyle.length, `${aStyle.length} vs ${lStyle.length}`);
 ok('两栏容器样式逐行一致', aStyle.join('|') === lStyle.join('|'));
+const centeredRe = /\.justifyContent\(this\.expanded \? FlexAlign\.Start : FlexAlign\.Center\)/;
+ok('两栏收起态封面主轴居中、展开态左对齐',
+  centeredRe.test(audio) && centeredRe.test(aloud));
 
 console.log('\n通过 ' + pass + '/' + (pass + fail));
 process.exit(fail > 0 ? 1 : 0);

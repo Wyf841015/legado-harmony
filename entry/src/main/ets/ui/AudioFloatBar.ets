@@ -418,7 +418,7 @@ export struct AudioFloatBar {
       .scale({ x: this.coverScale, y: this.coverScale })
       // 自转：只有封面转，胶囊壳子不动
       .rotate({ angle: this.coverAngle })
-      .margin({ left: PAD })
+      .margin({ left: this.expanded ? PAD : 0 })
       .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
       // 单击展开/收起，双击回播放页。
       //
@@ -503,6 +503,8 @@ export struct AudioFloatBar {
       }
     }
     // 宽度是弹簧的主角：收起 56 → 展开 276，中间由框架插值到整数帧
+    .justifyContent(this.expanded ? FlexAlign.Start : FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
     .width(this.expanded ? EXPANDED_W : COLLAPSED_W)
     .height(CAPSULE_H)
     .borderRadius(CAPSULE_H / 2)
