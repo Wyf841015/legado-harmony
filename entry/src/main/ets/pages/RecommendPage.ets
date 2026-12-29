@@ -24,7 +24,7 @@ import {
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { SemanticColors } from '../theme/SemanticColors';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-
+import { AppButton, APP_BTN_MD, APP_BTN_PRIMARY } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /**
@@ -268,10 +268,14 @@ export struct RecommendPage {
         .fontColor(this.colors.onSurfaceVariant)
         .margin({ top: 12 })
         .textAlign(TextAlign.Center)
-      Button('重试')
-        .margin({ top: 20 })
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { this.loadData(true); })
+      AppButton({
+        label: '重试',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_MD,
+        marginTop: 20,
+        onTap: (): void => { this.loadData(true); }
+      })
     }
     .width('100%')
     .layoutWeight(1)

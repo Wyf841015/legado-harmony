@@ -18,7 +18,7 @@ import {
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -58,12 +58,13 @@ struct AddBookUrlPage {
           .fontSize(HMOS_FONT_TITLE_S)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('返回')
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .responseRegion({ x: -10, y: 0, width: 44, height: HMOS_TOUCH_TARGET_MIN })
-          .onClick(() => { router.back(); }).hoverEffect(HoverEffect.Highlight)
+        AppButton({
+          label: '返回',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          onTap: () => { router.back(); }
+        })
       }
       .width('100%')
       .height(HMOS_TITLE_BAR_HEIGHT)
@@ -87,16 +88,15 @@ struct AddBookUrlPage {
         .padding({ left: 12, right: 12 })
         .onChange((v: string): void => { this.url = v; })
 
-      Text('从书源搜索')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onPrimary)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .width('100%')
-        .textAlign(TextAlign.Center)
-        .margin({ top: HMOS_GAP_CARD })
-        .onClick(() => { this.searchByUrl(); }).hoverEffect(HoverEffect.Highlight)
+      AppButton({
+        label: '从书源搜索',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fullWidth: true,
+        marginTop: 12,
+        onTap: () => { this.searchByUrl(); }
+      })
     }
     .width('100%')
     .height('100%')

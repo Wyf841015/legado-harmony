@@ -25,7 +25,7 @@ import { ExploreBooksViewModel, ExploreBookRow, ExploreBooksStatus } from '../vi
 import { ExploreKindRow, ExploreKindStatus } from '../viewmodel/ExploreViewModel';
 import { SearchBook } from '../core/SearchBook';
 import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
-
+import { AppButton, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const BOOK_INFO_PAGE_URL: string = 'pages/BookInfoPage';
 
@@ -195,26 +195,21 @@ struct ExploreBooksPage {
       Scroll() {
         Row() {
           ForEach(this.vm.kinds, (kind: ExploreKindRow) => {
-            Text(kind.name)
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(kind.url === this.vm.kindUrl ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-              .height(32)
-              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 14, right: 14 })
-              .borderRadius(HMOS_RADIUS_FULL)
-              .backgroundColor(kind.url === this.vm.kindUrl
-                ? this.colors.primary
-                : this.colors.surfaceContainerHigh)
-              .margin({ right: 8 })
-              .onClick((): void => {
+            AppButton({
+              label: kind.name,
+              colors: this.colors,
+              variant: (kind.url === this.vm.kindUrl ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+              sizeTier: APP_BTN_MD,
+              marginRight: 8,
+              onTap: (): void => {
                 if (kind.url === this.vm.kindUrl) {
                   return;
                 }
                 this.vm.open(this.sourceUrl, this.sourceName, kind.url, kind.name).catch((e: Error) => {
                   ToastHelper.short(`切换分类失败：${e.message}`);
                 });
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }, (kind: ExploreKindRow) => `${kind.name}-${kind.url}`)
         }
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -327,17 +322,18 @@ struct ExploreBooksPage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.error)
           .textAlign(TextAlign.Center)
-        Button('重试')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(36)
-          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .margin({ top: 12 })
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '重试',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          marginTop: 12,
+          onTap: (): void => {
             this.vm.retry().catch((e: Error) => {
               ToastHelper.short(`重试失败：${e.message}`);
             });
-          })
+          }
+        })
       } else if (this.vm.status === ExploreBooksStatus.EMPTY) {
         Text('这个分类下没有书')
           .fontSize(HMOS_FONT_BODY_L)
@@ -360,14 +356,14 @@ struct ExploreBooksPage {
     Column() {
       if (this.vm.rows.length > 0) {
         if (this.vm.hasMore) {
-          Button(this.vm.loadingMore ? '加载中…' : '加载更多')
-            .buttonStyle(ButtonStyleMode.NORMAL)
-            .height(40)
-            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .width('100%')
-            .enabled(!this.vm.loadingMore)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => {
+          AppButton({
+            label: this.vm.loadingMore ? '加载中…' : '加载更多',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_MD,
+            isEnabled: !this.vm.loadingMore,
+            fullWidth: true,
+            onTap: (): void => {
               this.vm.loadMore()
                 .then((): void => {
                   this.syncRows();
@@ -375,7 +371,8 @@ struct ExploreBooksPage {
                 .catch((e: Error): void => {
                   ToastHelper.short(`加载失败：${e.message}`);
                 });
-            })
+            }
+          })
         } else {
           Text('没有更多了')
             .fontSize(HMOS_FONT_CAPTION_L)

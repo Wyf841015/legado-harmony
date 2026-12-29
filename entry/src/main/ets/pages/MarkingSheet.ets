@@ -23,6 +23,7 @@ import {
   MARK_SOLID, MARKING_EFFECTS, MARKING_DEFAULT_COLOR,
   effectToStyle, styleDisplayColor,
 } from '../core/MarkingModels';
+import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SHEET, HMOS_RADIUS_SMALL,
   HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';;
@@ -177,15 +178,15 @@ export struct MarkingSheet {
               .fontSize(TITLE_FONT_SIZE)
               .fontColor(this.colors.onSurface)
               .layoutWeight(1)
-            Text('关闭')
-              .fontSize(SMALL_FONT_SIZE)
-              .fontColor(this.colors.onSurfaceVariant)
-              .height(MD3_TOUCH_TARGET_MIN)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
+            AppButton({
+              label: '关闭',
+              colors: this.colors,
+              variant: APP_BTN_TEXT_SUBTLE,
+              sizeTier: APP_BTN_LG,
+              onTap: () => {
                 this.onClose();
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16 })
@@ -205,18 +206,15 @@ export struct MarkingSheet {
           // 效果选择
           Row({ space: 8 }) {
             ForEach(MARKING_EFFECTS, (e: string) => {
-              Text(this.effectLabel(e))
-                .fontSize(SMALL_FONT_SIZE)
-                .fontColor(this.effect === e ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                .backgroundColor(this.effect === e ? this.colors.primary : this.colors.surfaceContainerHigh)
-                .height(30)
-                .padding({ left: 10, right: 10 })
-                .borderRadius(HMOS_RADIUS_FULL)
-                .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .onClick(() => {
+              AppButton({
+                label: this.effectLabel(e),
+                colors: this.colors,
+                variant: (this.effect === e ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                sizeTier: APP_BTN_SM,
+                onTap: () => {
                   this.onEffect(e);
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }, (e: string) => `mk-eff-${e}`)
           }
           .width('100%')
@@ -253,35 +251,27 @@ export struct MarkingSheet {
           // 按钮
           Row({ space: 10 }) {
             if (this.isEditing) {
-              Text('删除')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.colors.error)
-                .height(MD3_TOUCH_TARGET_MIN)
-                .padding({ left: 16, right: 16 })
-                .borderRadius(HMOS_RADIUS_BUTTON)
-                .border({ width: 1, color: this.colors.error })
-                .onClick(() => {
+              AppButton({
+                label: '删除',
+                colors: this.colors,
+                variant: APP_BTN_DANGER_TONAL,
+                sizeTier: APP_BTN_LG,
+                onTap: (): void => {
                   this.onDelete();
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             Blank()
-            Text(this.busy ? '保存中…' : '保存')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.onPrimary)
-              .backgroundColor(this.selectedText.length === 0 || this.busy
-                ? this.colors.surfaceContainerHigh : this.colors.primary)
-              .opacity(this.selectedText.length === 0 || this.busy ? 0.5 : 1)
-              .height(MD3_TOUCH_TARGET_MIN)
-              .padding({ left: 24, right: 24 })
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .onClick(() => {
-                if (this.selectedText.length === 0 || this.busy) {
-                  return;
-                }
+            AppButton({
+              label: this.busy ? '保存中…' : '保存',
+              colors: this.colors,
+              variant: APP_BTN_PRIMARY,
+              sizeTier: APP_BTN_LG,
+              isEnabled: this.selectedText.length > 0 && !this.busy,
+              onTap: (): void => {
                 this.onSave();
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 14, bottom: 16 })

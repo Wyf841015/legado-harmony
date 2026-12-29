@@ -39,7 +39,7 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_FULL, HMOS_RADIUS_TAG
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -288,22 +288,19 @@ struct ImportRemotePage {
         .margin({ bottom: 6 })
       Row() {
         ForEach(KIND_OPTIONS, (o: KindOption) => {
-          Text(o.label)
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.kind === o.key ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-            .height(30)
-            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 14, right: 14 })
-            .borderRadius(HMOS_RADIUS_FULL)
-            .backgroundColor(this.kind === o.key ? this.colors.primary : this.colors.surfaceContainer)
-            .margin({ right: 8 })
-            .onClick((): void => {
+          AppButton({
+            label: o.label,
+            colors: this.colors,
+            variant: (this.kind === o.key ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+            sizeTier: APP_BTN_SM,
+            marginRight: 8,
+            onTap: (): void => {
               this.kind = o.key;
               if (this.kind === 'rss' && this.mergeMode === BookSourceMergeMode.DUPLICATE) {
                 this.mergeMode = BookSourceMergeMode.OVERWRITE;
               }
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (o: KindOption) => o.key)
       }
       .width('100%')
@@ -317,42 +314,35 @@ struct ImportRemotePage {
       Row() {
         ForEach(MERGE_OPTIONS, (o: MergeOption) => {
           if (this.kind === 'booksource' || o.mode !== BookSourceMergeMode.DUPLICATE) {
-            Text(o.label)
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.mergeMode === o.mode ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-              .height(30)
-              .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 12, right: 12 })
-              .borderRadius(HMOS_RADIUS_FULL)
-              .backgroundColor(this.mergeMode === o.mode ? this.colors.primary : this.colors.surfaceContainer)
-              .margin({ right: 8 })
-              .onClick((): void => {
+            AppButton({
+              label: o.label,
+              colors: this.colors,
+              variant: (this.mergeMode === o.mode ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+              sizeTier: APP_BTN_SM,
+              marginRight: 8,
+              onTap: (): void => {
                 this.mergeMode = o.mode;
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
         }, (o: MergeOption) => `${o.mode}`)
       }
       .width('100%')
       .margin({ bottom: 14 })
 
-      Text(this.isBusy ? '处理中…' : '拉取并导入')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN + 4)
-        .width('100%')
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.isBusy ? this.colors.surfaceVariant : this.colors.primary)
-        .onClick((): void => {
-          if (!this.isBusy) {
-            this.fetchAndImport().catch((e: Error) => {
-              ToastHelper.short(`导入失败：${e.message}`);
-            });
-          }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+      AppButton({
+        label: this.isBusy ? '处理中…' : '拉取并导入',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        isEnabled: !this.isBusy,
+        fullWidth: true,
+        onTap: (): void => {
+          this.fetchAndImport().catch((e: Error) => {
+            ToastHelper.short(`导入失败：${e.message}`);
+          });
+        }
+      })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -413,31 +403,25 @@ struct ImportRemotePage {
           .width('100%')
       }
       Row() {
-        Text('去书源管理查看')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .height(30)
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .padding({ left: 12, right: 12 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .onClick((): void => {
+        AppButton({
+          label: '去书源管理查看',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             router.pushUrl({ url: 'pages/BookSourcePage' }).catch(() => {});
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('去订阅源管理查看')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .height(30)
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .padding({ left: 12, right: 12 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .margin({ left: 8 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '去订阅源管理查看',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_SM,
+          marginLeft: 8,
+          onTap: (): void => {
             router.pushUrl({ url: 'pages/RssSourceManagePage' }).catch(() => {});
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .margin({ top: 10 })

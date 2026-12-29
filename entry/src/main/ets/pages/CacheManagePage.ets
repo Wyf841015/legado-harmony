@@ -13,7 +13,7 @@
  * 危险操作约定：全部清理必须二次确认（AppDialog destructive）；单本清理受 VM 保护名单兜底。
  */
 
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import {
   OrphanCacheRow, OrphanScanResult, classifyCacheEntries, selectedUrls,
   toggleRow, toggleAllRows, confirmText, deleteSummary, formatBytes
@@ -39,8 +39,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITL
   HMOS_TOUCH_TARGET_MIN,
   HMOS_BUTTON_HEIGHT_NORMAL
 } from '../theme/HmosTokens';
-
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_TEXT, APP_BTN_WARN_TONAL } from '../ui/AppButton';
 @Entry
 @Component
 struct CacheManagePage {
@@ -233,14 +232,12 @@ struct CacheManagePage {
       // ── 标题栏 ──
       Row() {
         // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
-        Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
-        .backgroundColor(Color.Transparent)
-        .accessibilityDescription('返回上一页')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { router.back(); })
+        HIconButton({
+          name: 'back',
+          iconColor: this.colors.onSurface,
+          description: '返回上一页',
+          onTap: (): void => { router.back(); }
+        })
 
         Text('缓存管理').fontSize(20).fontWeight(FontWeight.Bold)
           .fontColor(ResourceColorTokens.font_primary(this.colors))
@@ -289,14 +286,16 @@ struct CacheManagePage {
               Text('孤立缓存').fontSize(HMOS_FONT_BODY_L).fontWeight(FontWeight.Medium)
                 .fontColor(ResourceColorTokens.text1(this.colors))
               Blank()
-              Button(this.orphanScanning ? '扫描中…' : '扫描')
-                .height(36)
-                .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .enabled(!this.orphanScanning && !this.orphanDeleting)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
+              AppButton({
+                label: this.orphanScanning ? '扫描中…' : '扫描',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                isEnabled: !this.orphanScanning && !this.orphanDeleting,
+                onTap: (): void => {
                   this.scanOrphans();
-                })
+                }
+              })
             }
             .width('100%')
 
@@ -314,14 +313,13 @@ struct CacheManagePage {
                   .fontSize(HMOS_FONT_BODY_M)
                   .fontColor(ResourceColorTokens.text2(this.colors))
                 Blank()
-                Text(selectedUrls(this.orphanScan.orphans).length === this.orphanScan.orphans.length
-                  ? '取消全选' : '全选')
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(ResourceColorTokens.brand(this.colors))
-                  .height(32)
-                  .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .padding({ left: 8, right: 8 })
-                  .onClick((): void => {
+                AppButton({
+                  label: selectedUrls(this.orphanScan.orphans).length === this.orphanScan.orphans.length
+                  ? '取消全选' : '全选',
+                  colors: this.colors,
+                  variant: APP_BTN_TEXT,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => {
                     const scan = this.orphanScan;
                     if (scan === null) {
                       return;
@@ -330,8 +328,8 @@ struct CacheManagePage {
                       selectedUrls(scan.orphans).length === scan.orphans.length;
                     // 必须换成新对象：原地改字段 @State 不重渲染（见 core/CacheMaintenance 注释）
                     this.orphanScan = toggleAllRows(scan, !allSelected);
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }
               .width('100%')
               .margin({ top: 8 })
@@ -365,20 +363,22 @@ struct CacheManagePage {
                 .padding({ top: 6, bottom: 6 })
               }, (row: OrphanCacheRow, index: number) => `orphan-${index}-${row.dirName}`)
 
-              Button(this.orphanDeleting ? '清理中…' : '清理所选')
-                .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .width('100%')
-                .enabled(!this.orphanDeleting)
-                .margin({ top: 8 })
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
+              AppButton({
+                label: this.orphanDeleting ? '清理中…' : '清理所选',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                isEnabled: !this.orphanDeleting,
+                fullWidth: true,
+                marginTop: 8,
+                onTap: (): void => {
                   if (selectedUrls(this.orphanScan === null ? [] : this.orphanScan.orphans).length === 0) {
                     this.orphanTip = '还没有勾选任何书';
                     return;
                   }
                   this.confirmDeleteOrphans();
-                })
+                }
+              })
             }
 
             // meta 缺失的目录：bookUrl 判断不出来，不擅自删
@@ -406,11 +406,13 @@ struct CacheManagePage {
               Text('天前的章节缓存').fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
                 .margin({ left: 8 })
               Blank()
-              Button('清理').height(40)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .backgroundColor(ResourceColorTokens.brand(this.colors))
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.doClearByAge(); })
+              AppButton({
+                label: '清理',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                onTap: (): void => { this.doClearByAge(); }
+              })
             }.width('100%').margin({ top: 8 })
 
             Divider().margin({ top: 12, bottom: 12 }).color(ResourceColorTokens.border(this.colors))
@@ -423,11 +425,13 @@ struct CacheManagePage {
                 .onChange((value: string): void => { this.doApplyQuota(value); })
               Text('MB').fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors)).margin({ left: 8 })
               Blank()
-              Button('执行').height(40)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .backgroundColor(ResourceColorTokens.brand(this.colors))
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.doEnforceQuota(); })
+              AppButton({
+                label: '执行',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                onTap: (): void => { this.doEnforceQuota(); }
+              })
             }.width('100%').margin({ top: 8 })
 
             Divider().margin({ top: 12, bottom: 12 }).color(ResourceColorTokens.border(this.colors))
@@ -436,21 +440,21 @@ struct CacheManagePage {
               Text(`保护名单 ${this.vm.protectedUrls.length} 本`)
                 .fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
               Blank()
-              Button('自动清理', { type: ButtonType.Normal })
-                .height(40).borderRadius(HMOS_RADIUS_BUTTON)
-                .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .backgroundColor(ResourceColorTokens.brand_bg(this.colors))
-                .fontColor(ResourceColorTokens.brand(this.colors))
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .margin({ right: 10 })
-                .onClick((): void => { this.doAutoTrim(); })
-              Button('全部清理', { type: ButtonType.Normal })
-                .height(40).borderRadius(HMOS_RADIUS_BUTTON)
-                .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .backgroundColor(ResourceColorTokens.warn_bg(this.colors))
-                .fontColor(ResourceColorTokens.warn(this.colors))
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.systemConfirmDialog(); })
+              AppButton({
+                label: '自动清理',
+                colors: this.colors,
+                variant: APP_BTN_SECONDARY,
+                sizeTier: APP_BTN_MD,
+                marginRight: 10,
+                onTap: (): void => { this.doAutoTrim(); }
+              })
+              AppButton({
+                label: '全部清理',
+                colors: this.colors,
+                variant: APP_BTN_WARN_TONAL,
+                sizeTier: APP_BTN_MD,
+                onTap: (): void => { this.systemConfirmDialog(); }
+              })
             }.width('100%')
           }
           .width('100%').padding(16).margin({ top: 12 })
@@ -489,21 +493,23 @@ struct CacheManagePage {
                     .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 4 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-                Button(row.protected ? '取消保护' : '保护')
-                  .height(36).fontSize(HMOS_FONT_BODY_M)
-                  .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor(ResourceColorTokens.fill(this.colors))
-                  .fontColor(row.protected ? ResourceColorTokens.warn(this.colors) : ResourceColorTokens.text2(this.colors))
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.doToggleProtect(row); })
+                AppButton({
+                  label: row.protected ? '取消保护' : '保护',
+                  colors: this.colors,
+                  variant: row.protected ? APP_BTN_WARN_TONAL : APP_BTN_NEUTRAL,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { this.doToggleProtect(row); }
+                })
 
-                Button('清理')
-                  .height(36).fontSize(HMOS_FONT_BODY_M).margin({ left: 8 })
-                  .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor(ResourceColorTokens.danger(this.colors))
-                  .opacity(row.protected ? 0.4 : 1)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.doClearBook(row); })
+                AppButton({
+                  label: '清理',
+                  colors: this.colors,
+                  variant: APP_BTN_DANGER,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: !row.protected,
+                  marginLeft: 8,
+                  onTap: (): void => { this.doClearBook(row); }
+                })
               }
               .width('100%').padding(12)
               .margin({ top: 8 })

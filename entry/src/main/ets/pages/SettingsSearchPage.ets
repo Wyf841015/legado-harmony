@@ -31,7 +31,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -143,19 +143,17 @@ struct SettingsSearchPage {
         .margin({ top: 14, bottom: 8 })
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(SETTINGS_SEARCH_SUGGESTIONS, (s: string) => {
-          Text(s)
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.primary)
-            .height(30)
-            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 14, right: 14 })
-            .borderRadius(HMOS_RADIUS_FULL)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-            .margin({ right: 8, bottom: 8 })
-            .onClick((): void => {
+          AppButton({
+            label: s,
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_SM,
+            marginRight: 8,
+            marginBottom: 8,
+            onTap: (): void => {
               this.doSearch(s);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (s: string) => s)
       }
       .width('100%')

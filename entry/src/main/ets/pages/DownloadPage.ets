@@ -13,7 +13,7 @@
  * 危险操作约定：取消下载必须二次确认（AppDialog destructive）。
  */
 
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { DownloadViewModel, sharedDownloader } from '../viewmodel/DownloadViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
@@ -24,8 +24,7 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_SUBTITLE_L,
   HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT,
   HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
-
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_WARN_TONAL } from '../ui/AppButton';
 @Entry
 @Component
 struct DownloadPage {
@@ -80,14 +79,12 @@ struct DownloadPage {
       // ── 标题栏 ──
       Row() {
         // 返回：规范「非一级页面必须有明确返回」；热区 44vp（视觉字形更小）
-        Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
-        .backgroundColor(Color.Transparent)
-        .accessibilityDescription('返回上一页')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { router.back(); })
+        HIconButton({
+          name: 'back',
+          iconColor: this.colors.onSurface,
+          description: '返回上一页',
+          onTap: (): void => { router.back(); }
+        })
 
         Text('下载管理').fontSize(20).fontWeight(FontWeight.Bold)
           .fontColor(ResourceColorTokens.font_primary(this.colors))
@@ -149,28 +146,34 @@ struct DownloadPage {
 
           // ── 控制行 ──
           Row({ space: 8 }) {
-            Button(this.vm.pausedLabel(), { type: ButtonType.Normal })
-              .height(44).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(ResourceColorTokens.fill(this.colors))
-              .fontColor(ResourceColorTokens.text1(this.colors))
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => { this.doTogglePause(); })
-            Button('续传失败', { type: ButtonType.Normal })
-              .height(44).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(ResourceColorTokens.fill(this.colors))
-              .fontColor(ResourceColorTokens.text1(this.colors))
-              .enabled(this.vm.failedIndices.length > 0 || this.vm.failed > 0)
-              .opacity(this.vm.failedIndices.length > 0 || this.vm.failed > 0 ? 1 : 0.4)
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => { this.doResumeFailed(); })
-            Button('取消下载', { type: ButtonType.Normal })
-              .height(44).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(ResourceColorTokens.warn_bg(this.colors))
-              .fontColor(ResourceColorTokens.warn(this.colors))
-              .enabled(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停')
-              .opacity(this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停' ? 1 : 0.4)
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => { this.systemConfirmDialog(); })
+            AppButton({
+              label: this.vm.pausedLabel(),
+              colors: this.colors,
+              variant: APP_BTN_NEUTRAL,
+              sizeTier: APP_BTN_LG,
+              fill: true,
+              onTap: (): void => { this.doTogglePause(); }
+            })
+            AppButton({
+              label: '续传失败',
+              colors: this.colors,
+              variant: APP_BTN_NEUTRAL,
+              sizeTier: APP_BTN_LG,
+              isEnabled: this.vm.failedIndices.length > 0 || this.vm.failed > 0,
+              fill: true,
+              compact: true,
+              onTap: (): void => { this.doResumeFailed(); }
+            })
+            AppButton({
+              label: '取消下载',
+              colors: this.colors,
+              variant: APP_BTN_WARN_TONAL,
+              sizeTier: APP_BTN_LG,
+              isEnabled: this.vm.stateLabel === '下载中' || this.vm.stateLabel === '已暂停',
+              fill: true,
+              compact: true,
+              onTap: (): void => { this.systemConfirmDialog(); }
+            })
           }
           .width('100%').margin({ top: 12 })
 
@@ -180,15 +183,16 @@ struct DownloadPage {
               Text('清除失败记录（不影响已缓存章节）')
                 .fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
               Blank()
-              Button('清除').height(36).fontSize(HMOS_FONT_BODY_M)
-              .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .backgroundColor(ResourceColorTokens.fill(this.colors))
-                .fontColor(ResourceColorTokens.text2(this.colors))
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
+              AppButton({
+                label: '清除',
+                colors: this.colors,
+                variant: APP_BTN_NEUTRAL,
+                sizeTier: APP_BTN_MD,
+                onTap: (): void => {
                   this.vm.clearFailed(this.vm.bookUrl);
                   ToastHelper.short(this.vm.toastText.length > 0 ? this.vm.toastText : '已清除');
-                })
+                }
+              })
             }
             .width('100%').padding(12).margin({ top: 12 })
             .backgroundColor(ResourceColorTokens.card_bg(this.colors))

@@ -39,7 +39,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_LG, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -321,15 +321,15 @@ struct TxtTocRulePreviewPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('自动识别')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .onClick((): void => {
+      AppButton({
+        label: '自动识别',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.autoDetect();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -346,16 +346,18 @@ struct TxtTocRulePreviewPage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.primary)
           .layoutWeight(1)
-        Text('清空')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .onClick((): void => {
+        AppButton({
+          label: '清空',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_SUBTLE,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.sample = '';
             this.matchedTitles = [];
             this.matchedVolumes = [];
             this.matchCount = 0;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .margin({ bottom: 6 })

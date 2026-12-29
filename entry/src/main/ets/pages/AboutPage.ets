@@ -31,6 +31,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { AppButton, APP_BTN_LG, APP_BTN_SECONDARY } from '../ui/AppButton';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 赞助二维码放大后的边长（vp）；720×1080 的原图按宽度铺满、高度自适应 */
@@ -527,18 +528,17 @@ struct AboutPage {
 
   @Builder
   sponsorButton(channel: string) {
-    Text(this.sponsorName(channel))
-      .fontSize(HMOS_FONT_BODY_M)
-      .fontColor(this.colors.primary)
-      .textAlign(TextAlign.Center)
-      .layoutWeight(1)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_TAG)
-      .border({ width: 1, color: this.colors.primary })
-      .onClick((): void => {
+    AppButton({
+      label: this.sponsorName(channel),
+      colors: this.colors,
+      variant: APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_LG,
+      fill: true,
+      compact: true,
+      onTap: (): void => {
         this.openSponsor(channel);
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
 

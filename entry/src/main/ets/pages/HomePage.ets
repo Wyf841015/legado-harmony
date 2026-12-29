@@ -55,7 +55,7 @@ import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { SettingsBridge, KEY_HIDE_RECENT } from '../utils/SettingsBridge';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const RESULT_DETAIL_SHEET_HEIGHT: number = 520;
 const ERROR_DETAIL_SHEET_HEIGHT: number = 520;
 const RESTORE_CONFIRM_SHEET_HEIGHT: number = 420;
@@ -614,26 +614,27 @@ export struct HomePage {
         }, (cardId: number) => `layout-${cardId}`)
 
         Row() {
-          Text('恢复默认')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .height(40)
-            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
+          AppButton({
+            label: '恢复默认',
+            colors: this.colors,
+            variant: APP_BTN_TEXT_SUBTLE,
+            sizeTier: APP_BTN_MD,
+            fill: true,
+            compact: true,
+            onTap: (): void => {
               this.draft = defaultHomeLayout();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Button('保存')
-            .buttonStyle(ButtonStyleMode.EMPHASIZED)
-            .height(40)
-            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .layoutWeight(1)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => {
+            }
+          })
+          AppButton({
+            label: '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_MD,
+            fill: true,
+            onTap: (): void => {
               this.applyLayout();
-            })
+            }
+          })
         }
         .width('100%')
         .margin({ top: 12 })
@@ -1119,35 +1120,29 @@ export struct HomePage {
 
       // 动作行：备份 / 恢复（上游 HomeIntent.BackupClick / RestoreClick）
       Row() {
-        Text('立即备份')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .height(32)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .enabled(!this.backupBusy)
-          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+        AppButton({
+          label: '立即备份',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.backupBusy,
+          fill: true,
+          onTap: (): void => {
             this.showBackupSheet = true;
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('恢复')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .height(32)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .margin({ left: 8 })
-          .enabled(!this.backupBusy)
-          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '恢复',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.backupBusy,
+          fill: true,
+          marginLeft: 8,
+          onTap: (): void => {
             this.showRestoreSheet = true;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ bottom: 10 })
@@ -1185,15 +1180,16 @@ export struct HomePage {
         this.sheetRow('WebDAV', '上传到已配置的 WebDAV 服务器', (): void => {
           this.doWebDavBackup();
         })
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .width('100%')
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          onTap: (): void => {
             this.showBackupSheet = false;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -1227,15 +1223,16 @@ export struct HomePage {
           this.showRestoreSheet = false;
           this.loadWebDavList();
         })
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .width('100%')
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          onTap: (): void => {
             this.showRestoreSheet = false;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ bottom: 8 })
@@ -1486,31 +1483,27 @@ export struct HomePage {
   @Builder
   restoreConfirmSheetContent() {
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.restoreConfirmName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('恢复')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '恢复',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doRestore();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -1546,15 +1539,16 @@ export struct HomePage {
     }
     .constraintSize({ maxHeight: 320 })
     .scrollBar(BarState.Off)
-    Text('取消')
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontColor(this.colors.primary)
-      .width('100%')
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .onClick((): void => {
+    AppButton({
+      label: '取消',
+      colors: this.colors,
+      variant: APP_BTN_TEXT,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      onTap: (): void => {
         this.wdList = [];
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   @Builder
@@ -1604,34 +1598,33 @@ export struct HomePage {
     .width('100%')
     .margin({ bottom: 16 })
     Row() {
-      Text('关闭')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '关闭',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: (): void => {
           this.resultDetail = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('复制')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '复制',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
             this.resultDetail)).then((): void => {
             ToastHelper.short('已复制');
           }).catch((): void => {
             ToastHelper.short('复制失败');
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -1651,35 +1644,34 @@ export struct HomePage {
     .width('100%')
     .margin({ bottom: 16 })
     Row() {
-      Text('关闭')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '关闭',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: (): void => {
           this.errorDetail = '';
           this.bvm.errorText = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('复制')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '复制',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
             this.errorDetail)).then((): void => {
             ToastHelper.short('已复制');
           }).catch((): void => {
             ToastHelper.short('复制失败');
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -1703,31 +1695,27 @@ export struct HomePage {
         this.goalInput = v;
       })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showGoalEditor = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.saveGoal();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 16 })

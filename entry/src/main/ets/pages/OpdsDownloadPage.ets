@@ -17,7 +17,7 @@ import {
   OpdsDownloadManager, OpdsTask, OPDS_TASKS_KEY,
   OPDS_TASK_DONE, OPDS_TASK_FAILED, OPDS_TASK_CANCELLED, OPDS_TASK_PAUSED
 } from '../net/OpdsDownloadManager';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -85,15 +85,16 @@ struct OpdsDownloadPage {
             .fontSize(HMOS_FONT_CAPTION_M).fontColor(this.colors.onSurfaceVariant)
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 8 })
-        Text('清空已完成')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 10, right: 10 })
-          .onClick((): void => {
+        AppButton({
+          label: '清空已完成',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          onTap: (): void => {
             this.manager.clearFinished();
             ToastHelper.short('已清空结束的任务');
-          })
+          }
+        })
       }
       .width('100%')
       .height(HMOS_TITLE_BAR_HEIGHT)
@@ -135,24 +136,47 @@ struct OpdsDownloadPage {
 
               Row({ space: 8 }) {
                 if (task.state === OPDS_TASK_PAUSED) {
-                  Button('继续').fontSize(HMOS_FONT_CAPTION_M)
-                    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                    .onClick((): void => { this.runAction(task, 'resume'); })
+                  AppButton({
+                    label: '继续',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    onTap: (): void => { this.runAction(task, 'resume'); }
+                  })
                 } else if (task.isActive) {
-                  Button('暂停').fontSize(HMOS_FONT_CAPTION_M)
-                    .onClick((): void => { this.runAction(task, 'pause'); })
+                  AppButton({
+                    label: '暂停',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    onTap: (): void => { this.runAction(task, 'pause'); }
+                  })
                 }
                 if (task.isActive) {
-                  Button('停止').fontSize(HMOS_FONT_CAPTION_M)
-                    .onClick((): void => { this.runAction(task, 'stop'); })
+                  AppButton({
+                    label: '停止',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    onTap: (): void => { this.runAction(task, 'stop'); }
+                  })
                 } else {
-                  Button('重试').fontSize(HMOS_FONT_CAPTION_M)
-                    .onClick((): void => { this.runAction(task, 'retry'); })
+                  AppButton({
+                    label: '重试',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    onTap: (): void => { this.runAction(task, 'retry'); }
+                  })
                 }
                 Blank()
-                Button('删除').fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.onSurfaceVariant)
-                  .onClick((): void => { this.manager.remove(task.id); })
+                AppButton({
+                  label: '删除',
+                  colors: this.colors,
+                  variant: APP_BTN_NEUTRAL,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { this.manager.remove(task.id); }
+                })
               }
               .width('100%')
             }

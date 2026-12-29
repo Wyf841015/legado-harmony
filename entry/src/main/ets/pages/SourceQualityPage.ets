@@ -15,7 +15,7 @@ import { SourceQualityRecord, SourceQualityStore,
   SOURCE_DEFER_FAILURE_THRESHOLD } from '../service/SourceQualityStore';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -55,13 +55,14 @@ struct SourceQualityPage {
   @Builder
   navMenus() {
     Row() {
-      Button(this.rows.length > 0 ? '重置统计' : '统计为空')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .enabled(this.rows.length > 0)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { this.confirmReset = true; })
+      AppButton({
+        label: this.rows.length > 0 ? '重置统计' : '统计为空',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        isEnabled: this.rows.length > 0,
+        onTap: (): void => { this.confirmReset = true; }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -178,17 +179,22 @@ struct SourceQualityPage {
         .fontSize(HMOS_FONT_BODY_S)
         .fontColor(this.colors.onSurfaceVariant)
       Row({ space: 8 }) {
-        Button('取消')
-          .layoutWeight(1)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .fontColor(this.colors.onSurfaceVariant)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => { this.confirmReset = false; })
-        Button('重置')
-          .layoutWeight(1)
-          .backgroundColor(this.colors.primary)
-          .fontColor(this.colors.onPrimary)
-          .onClick((): void => { this.resetStats(); })
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => { this.confirmReset = false; }
+        })
+        AppButton({
+          label: '重置',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => { this.resetStats(); }
+        })
       }
       .width('100%')
     }

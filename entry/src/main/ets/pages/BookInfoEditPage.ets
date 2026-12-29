@@ -38,7 +38,7 @@ import { Md3ColorScheme, ThemeTokens,
   switchPointColor,
   switchStyleFor,
 } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -215,17 +215,15 @@ struct BookInfoEditPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onPrimary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 16, right: 16 })
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.save();
-        })
+        }
+      })
         .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
@@ -269,26 +267,25 @@ struct BookInfoEditPage {
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Button('文字')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .height(HMOS_BUTTON_HEIGHT_NORMAL)
-          .backgroundColor(this.fIsComic ? this.colors.surfaceContainerHigh : this.colors.primary)
-          .fontColor(this.fIsComic ? this.colors.onSurface : this.colors.onPrimary)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '文字',
+          colors: this.colors,
+          variant: (this.fIsComic ? APP_BTN_NEUTRAL : APP_BTN_PRIMARY),
+          sizeTier: APP_BTN_MD,
+          onTap: (): void => {
             this.fIsComic = false;
-          })
-        Button('漫画')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .height(HMOS_BUTTON_HEIGHT_NORMAL)
-          .backgroundColor(this.fIsComic ? this.colors.primary : this.colors.surfaceContainerHigh)
-          .fontColor(this.fIsComic ? this.colors.onPrimary : this.colors.onSurface)
-          .margin({ left: 8 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '漫画',
+          colors: this.colors,
+          variant: (this.fIsComic ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+          sizeTier: APP_BTN_MD,
+          marginLeft: 8,
+          onTap: (): void => {
             this.fIsComic = true;
-          })
+          }
+        })
       }
       .width('100%')
       .height(HMOS_TOUCH_TARGET_MIN)
@@ -319,24 +316,26 @@ struct BookInfoEditPage {
 
       // 相册选图（等价上游「设置 → 封面 → 从相册选择」），选完立即预览
       Row() {
-        Button('从相册选封面')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(HMOS_BUTTON_HEIGHT_NORMAL)
-          .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .layoutWeight(1)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '从相册选封面',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          fill: true,
+          onTap: (): void => {
             this.pickCoverFromAlbum();
-          })
-        Button('清除')
-          .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .height(HMOS_BUTTON_HEIGHT_NORMAL)
-          .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .margin({ left: 8 })
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '清除',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_MD,
+          marginLeft: 8,
+          onTap: (): void => {
             this.clearCustomCover();
-          })
+          }
+        })
         if (this.fCustomCover.length > 0) {
           Image(this.fCustomCover)
             .width(40)

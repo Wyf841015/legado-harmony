@@ -35,7 +35,8 @@ import {
   ExploreViewModel, ExploreSourceRow, ExploreKindRow, ExploreGroupOption,
   ExploreKindStatus, EXPLORE_GROUP_ALL
 } from '../viewmodel/ExploreViewModel';
-
+import { AppChip } from '../ui/AppChip';
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_SECONDARY, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL } from '../ui/AppButton';
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const ITEM_MENU_SHEET_HEIGHT: number = 440;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -507,21 +508,15 @@ export struct DiscoveryPage {
     Scroll() {
       Row() {
         ForEach(this.vm.groupOptions, (opt: ExploreGroupOption) => {
-          Text(`${opt.label}${opt.count > 0 ? ` ${opt.count}` : ''}`)
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(opt.group === this.vm.groupFilter ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-            .height(32)
-            .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 14, right: 14 })
-            .borderRadius(HMOS_RADIUS_FULL)
-            .backgroundColor(opt.group === this.vm.groupFilter
-              ? this.colors.primary
-              : Md3ColorScheme.withAlpha(this.colors.surfaceContainerHigh, 0.35))
-            .margin({ right: 8 })
-            .onClick((): void => {
+          AppChip({
+            label: `${opt.label}${opt.count > 0 ? ` ${opt.count}` : ''}`,
+            colors: this.colors,
+            selected: opt.group === this.vm.groupFilter,
+            marginRight: 8,
+            onTap: (): void => {
               this.vm.setGroup(opt.group);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (opt: ExploreGroupOption) => opt.group.length === 0 ? '__all__' : opt.group)
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -602,19 +597,17 @@ export struct DiscoveryPage {
 
   @Builder
   kindChip(row: ExploreSourceRow, kind: ExploreKindRow) {
-    Text(kind.name)
-      .fontSize(HMOS_FONT_CAPTION_M)
-      .fontColor(this.colors.primary)
-      .height(32)
-      .padding({ left: 12, right: 12 })
-      .margin({ right: 8, bottom: 6 })
-      .borderRadius(HMOS_RADIUS_TAG)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-      .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .onClick((): void => {
+    AppButton({
+      label: kind.name,
+      colors: this.colors,
+      variant: APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_MD,
+      marginRight: 8,
+      marginBottom: 6,
+      onTap: (): void => {
         this.openKind(row, kind);
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /* ─────────── 长按菜单 ─────────── */
@@ -635,23 +628,27 @@ export struct DiscoveryPage {
    }
         this.menuRow('刷新', false, (): void => { this.runMenuAction('refresh'); })
         this.menuRow('删除', true, (): void => { this.runMenuAction('delete'); })
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .width('100%')
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => { this.menuUrl = ''; })
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          onTap: (): void => { this.menuUrl = ''; }
+        })
   }
 
   @Builder
   menuRow(label: string, destructive: boolean, action: () => void) {
-    Text(label)
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontColor(destructive ? this.colors.error : this.colors.onSurface)
-      .width('100%')
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-      .onClick(action)
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: destructive ? APP_BTN_DANGER_TEXT : APP_BTN_TEXT_NEUTRAL,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      alignStart: true,
+      onTap: action
+    })
   }
 
   private runMenuAction(kind: string): void {
@@ -711,29 +708,25 @@ export struct DiscoveryPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteUrl = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const url: string = this.deleteUrl;
           this.deleteUrl = '';
           this.deleteName = '';
@@ -742,8 +735,8 @@ export struct DiscoveryPage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

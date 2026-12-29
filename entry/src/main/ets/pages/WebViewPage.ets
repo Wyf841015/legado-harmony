@@ -35,7 +35,7 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { parseImportUri } from '../core/QrImport';
-
+import { AppButton, APP_BTN_LG, APP_BTN_PRIMARY } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -185,16 +185,14 @@ struct WebViewPage {
               .onChange((v: string): void => {
                 this.inputUrl = v;
               })
-            Text('打开')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.onPrimary)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .width('100%')
-              .textAlign(TextAlign.Center)
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(this.colors.primary)
-              .margin({ top: 12 })
-              .onClick((): void => {
+            AppButton({
+              label: '打开',
+              colors: this.colors,
+              variant: APP_BTN_PRIMARY,
+              sizeTier: APP_BTN_LG,
+              fullWidth: true,
+              marginTop: 12,
+              onTap: (): void => {
                 let u: string = this.inputUrl.trim();
                 if (u.length === 0) {
                   ToastHelper.short('请输入地址');
@@ -206,8 +204,8 @@ struct WebViewPage {
                 this.errorText = '';
                 this.currentUrl = u;
                 this.targetUrl = u;
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
             Text('用途：书源登录、规则调试，或单纯浏览网页。\n带 Cookie 保存需求的场景（如 SourceLogin）会复用本页。')
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.onSurfaceVariant)

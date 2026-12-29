@@ -33,7 +33,7 @@ import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_TEXT } from '../ui/AppButton';
 const CLEAR_CONFIRM_SHEET_HEIGHT: number = 420;
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 420;
 const NOTE_EDITOR_SHEET_HEIGHT: number = 480;
@@ -491,32 +491,30 @@ struct BookmarkPage {
         this.editNote = v;
       })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showNoteEditor = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.vm.updateNote(this.editTime, this.editNote).then((): void => {
             this.showNoteEditor = false;
             this.afterVm();
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 12 })
@@ -534,13 +532,13 @@ struct BookmarkPage {
       .margin({ bottom: 16 })
 
     Column() {
-      Text('只删除这一条')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.error)
-        .width('100%')
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '只删除这一条',
+        colors: this.colors,
+        variant: APP_BTN_DANGER_TEXT,
+        sizeTier: APP_BTN_LG,
+        fullWidth: true,
+        onTap: (): void => {
           const t: number = this.deleteTime;
           this.resetDelete();
           this.vm.deleteOne(t).then((): void => {
@@ -548,16 +546,16 @@ struct BookmarkPage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
-      Text('删除这本书的全部书签')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.error)
-        .width('100%')
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '删除这本书的全部书签',
+        colors: this.colors,
+        variant: APP_BTN_DANGER_TEXT,
+        sizeTier: APP_BTN_LG,
+        fullWidth: true,
+        onTap: (): void => {
           const n: string = this.deleteBookName;
           const a: string = this.deleteBookAuthor;
           this.resetDelete();
@@ -566,19 +564,19 @@ struct BookmarkPage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Divider().color(Md3ColorScheme.withAlpha(this.colors.onSurface, 0.08))
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .width('100%')
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        fullWidth: true,
+        onTap: (): void => {
           this.resetDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -597,36 +595,32 @@ struct BookmarkPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showClearConfirm = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('清空')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '清空',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.showClearConfirm = false;
           this.vm.clearAll().then((): void => {
             this.afterVm();
           }).catch((e: Error) => {
             ToastHelper.short(`清空失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

@@ -231,11 +231,20 @@ Subtitle 18/16/14（Medium 500）· Body 16/14/12（Medium/Regular）· Caption 
 
 | 组件 | 规范要点 |
 |---|---|
-| **按钮** | 圆角 **20vp**；不可用态**背板不变、文本不透明度 40%**；最大宽 **448vp**（容器宽 − 两侧 16vp）|
+| **按钮** | 圆角 **20vp**；不可用态**背板不变、文本不透明度 40%**；最大宽 **448vp**（容器宽 − 两侧 16vp）；正文按钮统一用 `ui/AppButton.ets`，顶栏按钮统一用 `ui/AppTopBar.ets` 的 `HIconButton` / `HTextAction` |
 | **工具栏** | 高度 **52vp** |
 | **菜单** | 手机**固定宽 224vp**；电脑最小 224vp，不得低于 64vp |
-| **操作块 Chips** | 一排独立过滤器用 chips；分组切换用下划线 tab，勿混用 |
+| **操作块 Chips** | 一排独立过滤器用 chips（统一 `ui/AppChip.ets`：28vp 高 / 12fp / 胶囊 / 44vp 热区）；分组切换用下划线 tab，勿混用 |
 | **核心操作栏** | 高频主操作区，按钮数克制 |
+
+**统一按钮层 `ui/AppButton.ets` 规范（2026-12-30 全应用收口）**：
+
+- **尺寸档**（高度 / 字号 / 圆角 / 热区）：`APP_BTN_LG` 44vp / 16fp / 20vp / 44vp；`APP_BTN_MD` 36vp / 14fp / 16vp / 44vp；`APP_BTN_SM` 28vp / 12fp / 999 胶囊 / 44vp。
+- **11 个语义变体**：`primary`（primary 实底 + onPrimary）、`secondary`（primary 10% 浅底 + primary）、`danger`（error 实底 + onError）、`dangerTonal`（error 10% 浅底 + error）、`warnTonal`（warning 12% 浅底 + warning）、`neutral`（surfaceContainerHigh + onSurface）、`tonal`（secondaryContainer + onSecondaryContainer）、`text`（透明 + primary）、`textNeutral`（透明 + onSurface）、`textSubtle`（透明 + onSurfaceVariant）、`dangerText`（透明 + error）。
+- **布局属性**：`fill` 均分、`fullWidth` 满宽、`compact` 去左右内边距（多选操作栏）、`alignStart` 左对齐（弹层行操作）、`marginLeft/Top/Right/Bottom`。
+- **阅读页自定义色板**：`bgOverride` / `fgOverride` 仅用于阅读页用户主题色板，默认 -1 表示按变体从 `colors` 派生；禁止在页面中手写 `scrim` 作主按钮文字色。
+- **无障碍与反馈**：全部内置 `stateStyles`（pressed / disabled 0.4）、44vp 最小热区、`accessibilityDescription`（缺省取文案）、单行省略。
+- **顶栏**：`HIconButton`（44vp 圆形 + 22vp 图标 + 透明或 primary 底）与 `HTextAction`（14fp + 44vp 热区）统一承载，页面不再手写圆形图标返回按钮。
 
 ### 3.4 输入类
 

@@ -41,7 +41,7 @@ import { Md3ColorScheme, ThemeTokens,
   switchStyleFor,
 } from '../theme/ThemeTokens';
 import { PresetPalettes } from '../theme/PresetPalettes';
-
+import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 常用文字色 / 底色候选（覆盖阅读场景即可，不做完整取色器） */
@@ -394,15 +394,15 @@ struct HighlightGroupRulePage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('分组管理')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .onClick((): void => {
+      AppButton({
+        label: '分组管理',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/BookGroupPage' });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -421,19 +421,18 @@ struct HighlightGroupRulePage {
 
   @Builder
   tabItem(label: string, index: number) {
-    Text(label)
-      .fontSize(HMOS_FONT_BODY_S)
-      .fontColor(this.tab === index ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .layoutWeight(1)
-      .textAlign(TextAlign.Center)
-      .borderRadius(HMOS_RADIUS_BUTTON)
-      .backgroundColor(this.tab === index ? this.colors.primary : this.colors.surfaceContainerHigh)
-      .margin({ right: index === 0 ? 8 : 0 })
-      .onClick((): void => {
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: this.tab === index ? APP_BTN_TONAL : APP_BTN_TEXT_SUBTLE,
+      sizeTier: APP_BTN_LG,
+      fill: true,
+      compact: true,
+      marginRight: index === 0 ? 8 : 0,
+      onTap: (): void => {
         this.tab = index;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   @Builder
@@ -539,17 +538,14 @@ struct HighlightGroupRulePage {
   chipRow(labels: string[], values: number[], which: number) {
     Flex({ wrap: FlexWrap.Wrap }) {
       ForEach(labels, (label: string, i: number) => {
-        Text(label)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.chipCurrent(which) === values[i]
-            ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.chipCurrent(which) === values[i]
-            ? this.colors.primary : this.colors.surfaceContainerHigh)
-          .margin({ right: 6, bottom: 6 })
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-          .onClick((): void => {
+        AppButton({
+          label: label,
+          colors: this.colors,
+          variant: (this.chipCurrent(which) === values[i] ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+          sizeTier: APP_BTN_SM,
+          marginRight: 6,
+          marginBottom: 6,
+          onTap: (): void => {
             if (which === HighlightGroupRulePage.CHIP_BG_FIT) {
               this.hlBgFit = values[i];
             } else if (which === HighlightGroupRulePage.CHIP_TARGET) {
@@ -559,8 +555,8 @@ struct HighlightGroupRulePage {
             } else if (which === HighlightGroupRulePage.CHIP_WEIGHT) {
               this.hlWeight = values[i];
             }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }, (label: string, i: number) => `${label}-${i}`)
     }
     .width('100%')
@@ -591,16 +587,15 @@ struct HighlightGroupRulePage {
             })
             .hoverEffect(HoverEffect.Highlight)
         }, (c: number, i: number) => `${label}-${i}`)
-        Text('不设')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .onClick((): void => {
+        AppButton({
+          label: '不设',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.applyColor(which, 0);
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
     }
@@ -725,25 +720,27 @@ struct HighlightGroupRulePage {
           this.tagOrder = v;
         })
         Row() {
-          Button(this.editingTagId > 0 ? '保存修改' : '添加')
-            .buttonStyle(ButtonStyleMode.EMPHASIZED)
-            .height(HMOS_BUTTON_HEIGHT_NORMAL)
-            .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .layoutWeight(1)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => {
+          AppButton({
+            label: this.editingTagId > 0 ? '保存修改' : '添加',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_MD,
+            fill: true,
+            onTap: (): void => {
               this.saveTagRule();
-            })
+            }
+          })
           if (this.editingTagId > 0) {
-            Button('取消')
-              .buttonStyle(ButtonStyleMode.TEXTUAL)
-              .height(HMOS_BUTTON_HEIGHT_NORMAL)
-              .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .margin({ left: 8 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => {
+            AppButton({
+              label: '取消',
+              colors: this.colors,
+              variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD,
+              marginLeft: 8,
+              onTap: (): void => {
                 this.resetTagForm();
-              })
+              }
+            })
           }
         }
         .width('100%')
@@ -807,30 +804,28 @@ struct HighlightGroupRulePage {
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
-              Text('编辑')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.primary)
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .onClick((): void => {
+              AppButton({
+                label: '编辑',
+                colors: this.colors,
+                variant: APP_BTN_TONAL,
+                sizeTier: APP_BTN_SM,
+                onTap: (): void => {
                   this.editingTagId = rule.id;
                   this.tagPattern = rule.pattern;
                   this.tagGroup = rule.groupName;
                   this.tagOrder = `${rule.order}`;
-                })
-                .hoverEffect(HoverEffect.Highlight)
-              Text('删除')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.error)
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .margin({ left: 6 })
-                .onClick((): void => {
+                }
+              })
+              AppButton({
+                label: '删除',
+                colors: this.colors,
+                variant: APP_BTN_DANGER_TONAL,
+                sizeTier: APP_BTN_SM,
+                marginLeft: 6,
+                onTap: (): void => {
                   this.deleteTagRule(rule);
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
             .padding({ top: 8, bottom: 8 })
@@ -933,16 +928,15 @@ struct HighlightGroupRulePage {
               })
               .hoverEffect(HoverEffect.Highlight)
           }, (c: number, i: number) => `tc-${i}-${c}`)
-          Text('不设')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .onClick((): void => {
+          AppButton({
+            label: '不设',
+            colors: this.colors,
+            variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.hlTextColor = 0;
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
 
@@ -967,41 +961,42 @@ struct HighlightGroupRulePage {
               })
               .hoverEffect(HoverEffect.Highlight)
           }, (c: number, i: number) => `bc-${i}-${c}`)
-          Text('不设')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onSurfaceVariant)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .onClick((): void => {
+          AppButton({
+            label: '不设',
+            colors: this.colors,
+            variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.hlBgColor = 0;
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
 
         this.advancedStyles()
 
         Row() {
-          Button(this.editingHlId.length > 0 ? '保存修改' : '添加')
-            .buttonStyle(ButtonStyleMode.EMPHASIZED)
-            .height(HMOS_BUTTON_HEIGHT_NORMAL)
-            .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .layoutWeight(1)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => {
+          AppButton({
+            label: this.editingHlId.length > 0 ? '保存修改' : '添加',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_MD,
+            fill: true,
+            onTap: (): void => {
               this.saveHlRule();
-            })
+            }
+          })
           if (this.editingHlId.length > 0) {
-            Button('取消')
-              .buttonStyle(ButtonStyleMode.TEXTUAL)
-              .height(HMOS_BUTTON_HEIGHT_NORMAL)
-              .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .margin({ left: 8 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => {
+            AppButton({
+              label: '取消',
+              colors: this.colors,
+              variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD,
+              marginLeft: 8,
+              onTap: (): void => {
                 this.resetHlForm();
-              })
+              }
+            })
           }
         }
         .width('100%')
@@ -1050,28 +1045,26 @@ struct HighlightGroupRulePage {
                 .onChange((): void => {
                   this.toggleHl(rule);
                 })
-              Text('编辑')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.primary)
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .margin({ left: 8 })
-                .onClick((): void => {
+              AppButton({
+                label: '编辑',
+                colors: this.colors,
+                variant: APP_BTN_TONAL,
+                sizeTier: APP_BTN_SM,
+                marginLeft: 8,
+                onTap: (): void => {
                   this.editHl(rule);
-                })
-                .hoverEffect(HoverEffect.Highlight)
-              Text('删除')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.error)
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .margin({ left: 6 })
-                .onClick((): void => {
+                }
+              })
+              AppButton({
+                label: '删除',
+                colors: this.colors,
+                variant: APP_BTN_DANGER_TONAL,
+                sizeTier: APP_BTN_SM,
+                marginLeft: 6,
+                onTap: (): void => {
                   this.deleteHl(rule);
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
             .padding({ top: 8, bottom: 8 })

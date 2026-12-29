@@ -148,7 +148,8 @@ import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BookProgress } from '../core/BookProgress';
 import { pushProgress, pullProgress, shouldAdoptProgress } from '../sync/SyncManager';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
+import { AppChip } from '../ui/AppChip';
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
 const BOTTOM_BAR_HEIGHT: number = 72;
@@ -3264,16 +3265,16 @@ export struct ReaderPage {
       if (this.dictCandidates.length > 1) {
         Row({ space: 8 }) {
           ForEach(this.dictCandidates, (cand: string) => {
-            Text(cand)
-              .fontSize(HMOS_FONT_BODY_S)
-              .fontColor(cand === this.dictWord ? this.vm.accentColor() : this.vm.secondaryColor())
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .backgroundColor(this.vm.panelColor())
-              .borderRadius(HMOS_RADIUS_SMALL)
-              .onClick(() => {
+            AppChip({
+              label: cand,
+              colors: this.readerControlColors(),
+              selected: cand === this.dictWord,
+              bgOverride: this.vm.panelColor(),
+              fgOverride: cand === this.dictWord ? this.vm.accentColor() : this.vm.secondaryColor(),
+              onTap: (): void => {
                 this.lookupWord(cand);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }, (cand: string) => `cand-${cand}`)
         }
         .width('100%')
@@ -3317,30 +3318,31 @@ export struct ReaderPage {
       .alignItems(VerticalAlign.Center)
 
       Row() {
-        Button(this.translating ? '翻译中…' : '翻译本章')
-          .buttonStyle(ButtonStyleMode.EMPHASIZED)
-          .layoutWeight(1)
-          .height(40)
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .enabled(!this.translating)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: this.translating ? '翻译中…' : '翻译本章',
+          colors: this.readerControlColors(),
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.translating,
+          fill: true,
+          onTap: (): void => {
             this.translateChapter();
-          })
+          }
+        })
         // 重新翻译（上游 retranslate_chapter）：清缓存后重跑，解决「结果没变化」
-        Button('重新翻译')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .layoutWeight(0.6)
-          .height(40)
-          .margin({ left: 10 })
-          .enabled(!this.translating)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+        AppButton({
+          label: '重新翻译',
+          colors: this.readerControlColors(),
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.translating,
+          marginLeft: 10,
+          onTap: (): void => {
             this.retranslateChapter().catch((e: Error) => {
               this.translateTip = `重新翻译失败：${e.message}`;
             });
-          })
+          }
+        })
       }
       .width('90%')
       .constraintSize({ maxWidth: HMOS_DIALOG_MAX_WIDTH })
@@ -4106,79 +4108,87 @@ export struct ReaderPage {
 
       // 章节导航 + 定时（旧独立朗读页的 chapterBar，移植到页内控制条）
       Row({ space: 6 }) {
-        Text('上一章')
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.vm.secondaryColor())
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .padding({ top: 6, bottom: 6 })
-          .borderRadius(HMOS_RADIUS_SMALL)
-          .backgroundColor(this.vm.dividerColor())
-          .onClick((): void => {
+        AppButton({
+          label: '上一章',
+          colors: this.readerControlColors(),
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          compact: true,
+          bgOverride: this.vm.dividerColor(),
+          fgOverride: this.vm.secondaryColor(),
+          onTap: (): void => {
             this.switchAloudChapter(-1);
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text(this.sleepButtonText())
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-            ? this.vm.accentColor() : this.vm.secondaryColor())
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .padding({ top: 6, bottom: 6 })
-          .borderRadius(HMOS_RADIUS_SMALL)
-          .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-            ? this.vm.dividerColor() : this.vm.backgroundColor())
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: this.sleepButtonText(),
+          colors: this.readerControlColors(),
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          compact: true,
+          bgOverride: this.sleepRemainMs > 0 || this.sleepAtChapterEnd
+            ? this.vm.dividerColor() : this.vm.backgroundColor(),
+          fgOverride: this.sleepRemainMs > 0 || this.sleepAtChapterEnd
+            ? this.vm.accentColor() : this.vm.secondaryColor(),
+          onTap: (): void => {
             this.sleepPanelVisible = !this.sleepPanelVisible;
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('下一章')
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.vm.secondaryColor())
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .padding({ top: 6, bottom: 6 })
-          .borderRadius(HMOS_RADIUS_SMALL)
-          .backgroundColor(this.vm.dividerColor())
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '下一章',
+          colors: this.readerControlColors(),
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          compact: true,
+          bgOverride: this.vm.dividerColor(),
+          fgOverride: this.vm.secondaryColor(),
+          onTap: (): void => {
             this.switchAloudChapter(1);
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
 
       if (this.sleepPanelVisible) {
         Row({ space: 6 }) {
-          Text('15 分')
-            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
-            .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepTimer(15); }).hoverEffect(HoverEffect.Highlight)
-          Text('30 分')
-            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
-            .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepTimer(30); }).hoverEffect(HoverEffect.Highlight)
-          Text('60 分')
-            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
-            .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepTimer(60); }).hoverEffect(HoverEffect.Highlight)
-          Text('本章后停')
-            .fontSize(HMOS_FONT_BODY_S).fontColor(this.vm.accentColor()).layoutWeight(1)
-            .textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-            .onClick((): void => { this.startSleepAtChapterEnd(); }).hoverEffect(HoverEffect.Highlight)
+          AppButton({
+            label: '15 分', colors: this.readerControlColors(), variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM, fill: true, compact: true,
+            bgOverride: this.vm.dividerColor(), fgOverride: this.vm.accentColor(),
+            onTap: (): void => { this.startSleepTimer(15); }
+          })
+          AppButton({
+            label: '30 分', colors: this.readerControlColors(), variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM, fill: true, compact: true,
+            bgOverride: this.vm.dividerColor(), fgOverride: this.vm.accentColor(),
+            onTap: (): void => { this.startSleepTimer(30); }
+          })
+          AppButton({
+            label: '60 分', colors: this.readerControlColors(), variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM, fill: true, compact: true,
+            bgOverride: this.vm.dividerColor(), fgOverride: this.vm.accentColor(),
+            onTap: (): void => { this.startSleepTimer(60); }
+          })
+          AppButton({
+            label: '本章后停', colors: this.readerControlColors(), variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM, fill: true, compact: true,
+            bgOverride: this.vm.dividerColor(), fgOverride: this.vm.accentColor(),
+            onTap: (): void => { this.startSleepAtChapterEnd(); }
+          })
           if (this.sleepRemainMs > 0 || this.sleepAtChapterEnd) {
-            Text('取消')
-              .fontSize(HMOS_FONT_BODY_S).fontColor(ThemeTokens.current().error).layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 4, bottom: 4 })
-              .borderRadius(HMOS_RADIUS_SMALL).backgroundColor(this.vm.dividerColor())
-              .onClick((): void => {
+            AppButton({
+              label: '取消', colors: this.readerControlColors(), variant: APP_BTN_DANGER_TEXT,
+              sizeTier: APP_BTN_SM, fill: true, compact: true,
+              bgOverride: this.vm.dividerColor(), fgOverride: ThemeTokens.current().error,
+              onTap: (): void => {
                 this.cancelSleepTimer();
                 this.sleepPanelVisible = false;
                 ToastHelper.short('已取消定时关闭');
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
         }
         .width('100%')
@@ -4707,13 +4717,16 @@ export struct ReaderPage {
             .fontSize(this.vm.bodyFontSize() * 0.85)
             .fontColor(this.vm.textColor())
             .opacity(0.55)
-          Text('重试')
-            .fontSize(this.vm.bodyFontSize() * 0.85)
-            .fontColor(this.vm.accentColor())
-            .onClick(() => {
+          AppButton({
+            label: '重试',
+            colors: this.readerControlColors(),
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_SM,
+            fgOverride: this.vm.accentColor(),
+            onTap: (): void => {
               this.retryImage(url);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -6105,33 +6118,21 @@ export struct ReaderPage {
   @Builder
   navMenus() {
     Row({ space: 2 }) {
-      Button('目录')
-        .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.vm.panelForeground())
-        .height(TOUCH_TARGET)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          this.openToc();
-        })
-      Button('朗读')
-        .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.vm.panelForeground())
-        .height(TOUCH_TARGET)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          this.openReadAloud();
-        })
-      Button('Aa')
-        .buttonStyle(ButtonStyleMode.TEXTUAL)
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.vm.panelForeground())
-        .height(TOUCH_TARGET)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          this.openSettings();
-        })
+      AppButton({
+        label: '目录', colors: this.readerControlColors(), variant: APP_BTN_TEXT_NEUTRAL,
+        sizeTier: APP_BTN_LG, fgOverride: this.vm.panelForeground(),
+        onTap: (): void => { this.openToc(); }
+      })
+      AppButton({
+        label: '朗读', colors: this.readerControlColors(), variant: APP_BTN_TEXT_NEUTRAL,
+        sizeTier: APP_BTN_LG, fgOverride: this.vm.panelForeground(),
+        onTap: (): void => { this.openReadAloud(); }
+      })
+      AppButton({
+        label: 'Aa', colors: this.readerControlColors(), variant: APP_BTN_TEXT_NEUTRAL,
+        sizeTier: APP_BTN_LG, fgOverride: this.vm.panelForeground(),
+        onTap: (): void => { this.openSettings(); }
+      })
     }
     .padding({ right: 8 })
   }
@@ -6206,17 +6207,15 @@ export struct ReaderPage {
               .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.tocSecondary())
             Blank()
-            Text('刷新目录')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.tocAccent())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
+            AppButton({
+              label: '刷新目录', colors: this.readerControlColors(), variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD, fgOverride: this.tocAccent(),
+              onTap: (): void => {
                 this.vm.refreshTocFromSource().catch((raw: ESObject): void => {
                   console.error('[ReaderPage] 刷新目录失败: ' + `${raw}`);
                 });
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
             // 原来孤零零一个「缓存」，看不出是正文来源还是可点的动作
             Text('正文：' + this.vm.contentSourceText())
               .fontSize(HMOS_FONT_BODY_S)
@@ -6227,30 +6226,29 @@ export struct ReaderPage {
 
           // 目录翻页行：窗口渲染一页章节，靠按钮浏览全部（超长书不全量渲染避免卡顿）
           Row() {
-            Text('◀ 上一页')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.tocPageStart <= 0 ? this.tocSecondary() : this.tocAccent())
-              .height(TOUCH_TARGET)
-              .padding({ left: 12, right: 12 })
-              .onClick(() => {
+            AppButton({
+              label: '◀ 上一页', colors: this.readerControlColors(), variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD, isEnabled: this.tocPageStart > 0,
+              fgOverride: this.tocPageStart <= 0 ? this.tocSecondary() : this.tocAccent(),
+              onTap: (): void => {
                 this.tocPageStart = Math.max(0, this.tocPageStart - TOC_PAGE_SIZE);
-              })
+              }
+            })
             Blank()
             Text(this.tocPageLabel())
               .fontSize(HMOS_FONT_BODY_S)
               .fontColor(this.tocSecondary())
             Blank()
-            Text('下一页 ▶')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.tocPageStart + TOC_PAGE_SIZE >= this.vm.chapterCount
-                ? this.tocSecondary() : this.tocAccent())
-              .height(TOUCH_TARGET)
-              .padding({ left: 12, right: 12 })
-              .onClick(() => {
-                if (this.tocPageStart + TOC_PAGE_SIZE < this.vm.chapterCount) {
-                  this.tocPageStart += TOC_PAGE_SIZE;
-                }
-              })
+            AppButton({
+              label: '下一页 ▶', colors: this.readerControlColors(), variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD,
+              isEnabled: this.tocPageStart + TOC_PAGE_SIZE < this.vm.chapterCount,
+              fgOverride: this.tocPageStart + TOC_PAGE_SIZE >= this.vm.chapterCount
+                ? this.tocSecondary() : this.tocAccent(),
+              onTap: (): void => {
+                this.tocPageStart += TOC_PAGE_SIZE;
+              }
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 8 })
@@ -6266,39 +6264,36 @@ export struct ReaderPage {
             if (!this.vm.isLocalBook) {
               // 之前只有「禁用书源」一条路，点了就回不来 —— 按钮文案变成「已禁用」
               // 并且点不动，用户只能去书源管理里手动开回来。这里做成双向开关。
-              Text(this.sourceEnabled ? '禁用书源' : '启用书源')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.sourceEnabled ? this.tocSecondary() : this.tocAccent())
-                .height(TOUCH_TARGET)
-                .padding({ left: 8, right: 8 })
-                .onClick(() => {
+              AppButton({
+                label: this.sourceEnabled ? '禁用书源' : '启用书源',
+                colors: this.readerControlColors(), variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_MD, fgOverride: this.sourceEnabled ? this.tocSecondary() : this.tocAccent(),
+                onTap: (): void => {
                   if (this.sourceEnabled) {
                     this.disableCurrentSource();
                   } else {
                     this.enableCurrentSource();
                   }
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             // 用浏览器打开当前章节（上游 use_browser_open）
-            Text('浏览器')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.tocAccent())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
+            AppButton({
+              label: '浏览器', colors: this.readerControlColors(), variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD, fgOverride: this.tocAccent(),
+              onTap: (): void => {
                 this.openChapterInBrowser();
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text(this.refreshingChapter ? '重取中…' : '重取本章')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.refreshingChapter ? this.tocSecondary() : this.tocAccent())
-              .height(TOUCH_TARGET)
-              .padding({ left: 8, right: 8 })
-              .onClick(() => {
+              }
+            })
+            AppButton({
+              label: this.refreshingChapter ? '重取中…' : '重取本章',
+              colors: this.readerControlColors(), variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD, isEnabled: !this.refreshingChapter,
+              fgOverride: this.refreshingChapter ? this.tocSecondary() : this.tocAccent(),
+              onTap: (): void => {
                 this.refreshCurrentChapter();
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 8 })
@@ -6565,21 +6560,19 @@ export struct ReaderPage {
             // 字体
             Row() {
               ForEach(this.vm.fontOptions(), (option: object, index: number) => {
-                Text(`${this.vm.fontOptions()[index].label}`)
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.vm.fontFamily === this.vm.fontOptions()[index].family
-                    ? this.vm.backgroundColor() : this.vm.textColor())
-                  .backgroundColor(this.vm.fontFamily === this.vm.fontOptions()[index].family
-                    ? this.vm.accentColor() : this.vm.panelColor())
-                  .borderRadius(HMOS_RADIUS_CARD)
-                  .height(28)
-                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .padding({ left: 12, right: 12 })
-                  .margin({ right: 8 })
-                  .onClick(() => {
+                AppChip({
+                  label: `${this.vm.fontOptions()[index].label}`,
+                  colors: this.readerControlColors(),
+                  selected: this.vm.fontFamily === this.vm.fontOptions()[index].family,
+                  bgOverride: this.vm.fontFamily === this.vm.fontOptions()[index].family
+                    ? this.vm.accentColor() : this.vm.panelColor(),
+                  fgOverride: this.vm.fontFamily === this.vm.fontOptions()[index].family
+                    ? this.vm.backgroundColor() : this.vm.textColor(),
+                  marginRight: 8,
+                  onTap: (): void => {
                     this.changeFontFamily(this.vm.fontOptions()[index].family);
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }, (option: object, index: number) => `font-${index}`)
             }
             .width('100%')
@@ -6591,21 +6584,19 @@ export struct ReaderPage {
                 .fontColor(this.vm.textColor())
               Blank()
               ForEach([0, 1, 2], (type: number) => {
-                Text(type === 0 ? '原文' : (type === 1 ? '简体' : '繁体'))
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.vm.chineseConvert === type
-                    ? this.vm.backgroundColor() : this.vm.textColor())
-                  .backgroundColor(this.vm.chineseConvert === type
-                    ? this.vm.accentColor() : this.vm.panelColor())
-                  .borderRadius(HMOS_RADIUS_CARD)
-                  .height(28)
-                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .padding({ left: 12, right: 12 })
-                  .margin({ left: 8 })
-                  .onClick(() => {
+                AppChip({
+                  label: type === 0 ? '原文' : (type === 1 ? '简体' : '繁体'),
+                  colors: this.readerControlColors(),
+                  selected: this.vm.chineseConvert === type,
+                  bgOverride: this.vm.chineseConvert === type
+                    ? this.vm.accentColor() : this.vm.panelColor(),
+                  fgOverride: this.vm.chineseConvert === type
+                    ? this.vm.backgroundColor() : this.vm.textColor(),
+                  marginLeft: 8,
+                  onTap: (): void => {
                     this.changeChineseConvert(type);
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }, (type: number) => `convert-${type}`)
             }
             .width('100%')
@@ -6621,17 +6612,17 @@ export struct ReaderPage {
                   .fontSize(HMOS_FONT_BODY_S)
                   .fontColor(this.vm.accentColor())
                   .margin({ right: 8 })
-                Button(this.charsetBusy ? '切换中…' : '换编码')
-                  .buttonStyle(ButtonStyleMode.NORMAL)
-                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                  .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.vm.accentColor())
-                  .enabled(!this.charsetBusy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
+                AppButton({
+                  label: this.charsetBusy ? '切换中…' : '换编码',
+                  colors: this.readerControlColors(),
+                  variant: APP_BTN_TEXT,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: !this.charsetBusy,
+                  fgOverride: this.vm.accentColor(),
+                  onTap: (): void => {
                     this.switchCharset();
-                  })
+                  }
+                })
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
@@ -6790,17 +6781,17 @@ export struct ReaderPage {
               }
               Blank()
               if (this.autoTurnOn) {
-                Button('换间隔')
-                  .buttonStyle(ButtonStyleMode.NORMAL)
-                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                  .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .fontSize(HMOS_FONT_BODY_M)
-                  .fontColor(this.vm.accentColor())
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
+                AppButton({
+                  label: '换间隔',
+                  colors: this.readerControlColors(),
+                  variant: APP_BTN_TEXT,
+                  sizeTier: APP_BTN_MD,
+                  fgOverride: this.vm.accentColor(),
+                  marginRight: 8,
+                  onTap: (): void => {
                     this.cycleAutoTurnInterval();
-                  })
-                  .margin({ right: 8 })
+                  }
+                })
               }
               Toggle({ type: ToggleType.Switch, isOn: this.autoTurnOn })
                 .selectedColor(switchSelectedColor(this.readerControlColors()))
@@ -6909,15 +6900,16 @@ export struct ReaderPage {
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
-              Button(this.textWeightLabel())
-                .buttonStyle(ButtonStyleMode.NORMAL)
-                .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.vm.accentColor())
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
+              AppButton({
+                label: this.textWeightLabel(),
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_MD,
+                fgOverride: this.vm.accentColor(),
+                onTap: (): void => {
                   this.cycleTextWeight();
-                })
+                }
+              })
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -6928,15 +6920,16 @@ export struct ReaderPage {
                 .fontSize(HMOS_FONT_BODY_M)
                 .fontColor(this.vm.textColor())
               Blank()
-              Button(this.textAlignLabel())
-                .buttonStyle(ButtonStyleMode.NORMAL)
-                .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.vm.accentColor())
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
+              AppButton({
+                label: this.textAlignLabel(),
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_MD,
+                fgOverride: this.vm.accentColor(),
+                onTap: (): void => {
                   this.cycleTextAlign();
-                })
+                }
+              })
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -7421,24 +7414,30 @@ export struct ReaderPage {
             // 让用户能直接跳到相邻章节，而不是卡在错误页反复重试
             if (this.showError() && this.vm.chapterCount > 0) {
               Row({ space: 12 }) {
-                Button('上一章')
-                  .buttonStyle(ButtonStyleMode.NORMAL)
-                  .enabled(this.vm.chapterIndex > 0)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
+                AppButton({
+                  label: '上一章',
+                  colors: this.readerControlColors(),
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: this.vm.chapterIndex > 0,
+                  onTap: (): void => {
                     this.showChapterLoadingHint(this.vm.chapterIndex - 1);
                     this.vm.loadChapter(this.vm.chapterIndex - 1, false)
                       .then((): void => { this.statusText = this.vm.errorText; });
-                  })
-                Button('下一章')
-                  .buttonStyle(ButtonStyleMode.NORMAL)
-                  .enabled(this.vm.chapterIndex < this.vm.chapterCount - 1)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
+                  }
+                })
+                AppButton({
+                  label: '下一章',
+                  colors: this.readerControlColors(),
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: this.vm.chapterIndex < this.vm.chapterCount - 1,
+                  onTap: (): void => {
                     this.showChapterLoadingHint(this.vm.chapterIndex + 1);
                     this.vm.loadChapter(this.vm.chapterIndex + 1, false)
                       .then((): void => { this.statusText = this.vm.errorText; });
-                  })
+                  }
+                })
               }
               .width('100%')
               .justifyContent(FlexAlign.Center)
@@ -7475,10 +7474,14 @@ export struct ReaderPage {
                     Text('这一章是漫画，文字模式只显示图片地址')
                       .fontSize(HMOS_FONT_BODY_S)
                       .fontColor(this.vm.secondaryColor())
-                    Text('切换漫画模式 >')
-                      .fontSize(HMOS_FONT_BODY_S)
-                      .fontColor(this.vm.accentColor())
-                      .onClick((): void => { this.switchToMangaReader(); })
+                    AppButton({
+                      label: '切换漫画模式 >',
+                      colors: this.readerControlColors(),
+                      variant: APP_BTN_TEXT,
+                      sizeTier: APP_BTN_SM,
+                      fgOverride: this.vm.accentColor(),
+                      onTap: (): void => { this.switchToMangaReader(); }
+                    })
                   }
                   .width('100%')
                   .justifyContent(FlexAlign.Center)
@@ -7636,33 +7639,35 @@ export struct ReaderPage {
               .fontColor(this.vm.secondaryColor())
               .margin({ bottom: 18 })
             Row() {
-              Text('取消')
-                .fontSize(HMOS_FONT_SUBTITLE_M)
-                .fontColor(this.vm.panelForeground())
-                .height(TOUCH_TARGET)
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .borderRadius(HMOS_RADIUS_BUTTON)
-                .backgroundColor(this.vm.backgroundColor())
-                .onClick((): void => {
+              AppButton({
+                label: '取消',
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT_NEUTRAL,
+                sizeTier: APP_BTN_LG,
+                fill: true,
+                compact: true,
+                bgOverride: this.vm.backgroundColor(),
+                fgOverride: this.vm.panelForeground(),
+                onTap: (): void => {
                   this.pendingJump = -1;
-                })
-                .hoverEffect(HoverEffect.Highlight)
-              Text('跳转')
-                .fontSize(HMOS_FONT_SUBTITLE_M)
-                .fontColor(this.vm.accentColor())
-                .height(TOUCH_TARGET)
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .borderRadius(HMOS_RADIUS_BUTTON)
-                .backgroundColor(this.vm.backgroundColor())
-                .margin({ left: 12 })
-                .onClick((): void => {
+                }
+              })
+              AppButton({
+                label: '跳转',
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_LG,
+                fill: true,
+                compact: true,
+                bgOverride: this.vm.backgroundColor(),
+                fgOverride: this.vm.accentColor(),
+                marginLeft: 12,
+                onTap: (): void => {
                   this.confirmPendingJump().catch((raw: ESObject): void => {
                     console.error('[ReaderPage] 跳章失败: ' + `${raw}`);
                   });
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
           }
@@ -7746,38 +7751,38 @@ export struct ReaderPage {
                 .layoutWeight(1)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text('关闭')
-                .fontSize(HMOS_FONT_BODY_S)
-                .fontColor(this.vm.panelForeground())
-                .opacity(0.7)
-                .height(TOUCH_TARGET)
-                .padding({ left: 8, right: 8 })
-                .onClick(() => {
+              AppButton({
+                label: '关闭',
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT_SUBTLE,
+                sizeTier: APP_BTN_MD,
+                fgOverride: this.vm.panelForeground(),
+                onTap: (): void => {
                   this.clearPickedText();
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
 
             // 动作条：Flex 换行，窄屏也不会挤出屏幕
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(TEXT_SELECT_ACTIONS, (act: TextSelectAction) => {
-                Text(act.label)
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(act.implemented
-                    ? this.vm.panelForeground() : this.vm.secondaryColor())
-                  .opacity(act.implemented ? 1 : MORE_DISABLED_OPACITY)
-                  .height(TOUCH_TARGET)
-                  .padding({ left: 12, right: 12 })
-                  .borderRadius(HMOS_RADIUS_CARD)
-                  .backgroundColor(act.implemented
+                AppButton({
+                  label: act.label,
+                  colors: this.readerControlColors(),
+                  variant: APP_BTN_NEUTRAL,
+                  sizeTier: APP_BTN_SM,
+                  isEnabled: act.implemented,
+                  bgOverride: act.implemented
                     ? Md3ColorScheme.withAlpha(this.vm.accentColor(), 0.12)
-                    : Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5))
-                  .margin({ right: 8, top: 6 })
-                  .onClick(() => {
+                    : Md3ColorScheme.withAlpha(this.vm.dividerColor(), 0.5),
+                  fgOverride: act.implemented ? this.vm.panelForeground() : this.vm.secondaryColor(),
+                  marginRight: 8,
+                  marginTop: 6,
+                  onTap: (): void => {
                     this.onTextAction(act.id);
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }, (act: TextSelectAction) => `tsel-${act.id}-${act.implemented}`)
             }
             .width('100%')
@@ -7870,15 +7875,17 @@ export struct ReaderPage {
 
             // 进度行：两端是上/下一章，中间可拖动的进度条
             Row() {
-              Text(this.vm.hasPrevChapter() ? '上一章' : '已是首章')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 8, right: 8 })
-                .onClick(() => {
+              AppButton({
+                label: this.vm.hasPrevChapter() ? '上一章' : '已是首章',
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT_NEUTRAL,
+                sizeTier: APP_BTN_MD,
+                isEnabled: this.vm.hasPrevChapter(),
+                fgOverride: this.vm.hasPrevChapter() ? this.vm.panelForeground() : this.vm.secondaryColor(),
+                onTap: (): void => {
                   this.goPrev();
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
               Column() {
                 Progress({ value: this.progressValue(), total: 100, type: ProgressType.Linear })
                   .width('100%')
@@ -7895,15 +7902,17 @@ export struct ReaderPage {
               }
               .layoutWeight(1)
               .padding({ left: 4, right: 4 })
-              Text(this.vm.hasNextChapter() ? '下一章' : '已是末章')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.vm.hasNextChapter() ? this.vm.panelForeground() : this.vm.secondaryColor())
-                .height(TOUCH_TARGET)
-                .padding({ left: 8, right: 8 })
-                .onClick(() => {
+              AppButton({
+                label: this.vm.hasNextChapter() ? '下一章' : '已是末章',
+                colors: this.readerControlColors(),
+                variant: APP_BTN_TEXT_NEUTRAL,
+                sizeTier: APP_BTN_MD,
+                isEnabled: this.vm.hasNextChapter(),
+                fgOverride: this.vm.hasNextChapter() ? this.vm.panelForeground() : this.vm.secondaryColor(),
+                onTap: (): void => {
                   this.goNext();
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
             .height(BOTTOM_BAR_HEIGHT - 24)

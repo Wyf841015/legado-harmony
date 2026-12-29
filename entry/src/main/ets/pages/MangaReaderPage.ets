@@ -68,7 +68,7 @@ import { image } from '@kit.ImageKit';
 import { componentSnapshot } from '@kit.ArkUI';
 import { PageCurlOverlay } from '../ui/PageCurlOverlay';
 import { PageCurlGeometry } from '../core/PageCurlGeometry';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_TEXT } from '../ui/AppButton';
 /**
  * Image.onComplete 的回调参数（SDK 里是内联匿名类型，ArkTS 严格模式必须显式声明）。
  * 只用到 width/height —— 图片的**原始像素**尺寸，用来算宽高比。
@@ -2220,20 +2220,18 @@ struct MangaReaderPage {
               .fontSize(HMOS_FONT_BODY_M)
               .fontColor(this.colors.onSurfaceVariant)
               .textAlign(TextAlign.Center)
-            Text('重试')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(this.colors.primary)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .padding({ left: 20, right: 20 })
-              .borderRadius(HMOS_RADIUS_BUTTON)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-              .margin({ top: 16 })
-              .onClick((): void => {
+            AppButton({
+              label: '重试',
+              colors: this.colors,
+              variant: APP_BTN_SECONDARY,
+              sizeTier: APP_BTN_LG,
+              marginTop: 16,
+              onTap: (): void => {
                 this.load().catch((e: Error) => {
                   ToastHelper.short(`重试失败：${e.message}`);
                 });
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .layoutWeight(1)
@@ -2579,11 +2577,13 @@ struct MangaReaderPage {
         }
         .width('100%')
         Row() {
-          Text('完成')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
-            .padding({ left: 20, right: 20, top: 10, bottom: 10 })
-            .onClick((): void => { this.clipGridVisible = false; })
+          AppButton({
+            label: '完成',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_MD,
+            onTap: (): void => { this.clipGridVisible = false; }
+          })
         }
         .margin({ top: 16 })
       }
@@ -2758,41 +2758,35 @@ struct MangaReaderPage {
 
       // 翻章行
       Row() {
-        Text('上一章')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.hasPrev ? this.colors.primary : this.colors.onSurfaceVariant)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.hasPrev
-          ? Md3ColorScheme.withAlpha(this.colors.primary, 0.10)
-          : this.colors.surfaceContainer)
-        .onClick((): void => {
+        AppButton({
+          label: '上一章',
+          colors: this.colors,
+          variant: (this.hasPrev ? APP_BTN_SECONDARY : APP_BTN_NEUTRAL),
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => {
           if (this.hasPrev) {
             this.jump(-1);
           } else {
             ToastHelper.short('已经是第一章');
           }
+        }
         })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('下一章')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.hasNext ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.hasNext ? this.colors.primary : this.colors.surfaceContainer)
-        .margin({ left: 12 })
-        .onClick((): void => {
+      AppButton({
+        label: '下一章',
+        colors: this.colors,
+        variant: (this.hasNext ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           if (this.hasNext) {
             this.jump(1);
           } else {
             ToastHelper.short('已经是最后一章');
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       }
       .width('100%')
       .margin({ top: 4 })

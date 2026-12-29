@@ -18,12 +18,13 @@ import {
   listRecords, readCrash, removeCrash, clearAll, crashDir, isCrashRecordingEnabled
 } from '../service/CrashRecorder';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_MARGIN_SIDE,
   HMOS_RADIUS_CARD, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_MD, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 @Entry
 @Component
 struct CrashReportPage {
@@ -163,29 +164,26 @@ struct CrashReportPage {
     Column() {
       // 标题栏
       Row() {
-        Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(HMOS_TOUCH_TARGET_MIN).height(HMOS_TOUCH_TARGET_MIN)
-        .backgroundColor(Color.Transparent)
-        .accessibilityDescription('返回上一页')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { router.back(); })
+        HIconButton({
+          name: 'back',
+          iconColor: this.colors.onSurface,
+          description: '返回上一页',
+          onTap: (): void => { router.back(); }
+        })
 
         Text('崩溃报告').fontSize(20).fontWeight(FontWeight.Bold)
           .fontColor(ResourceColorTokens.font_primary(this.colors))
         Blank()
         if (this.records.length > 0) {
-          Text('清空')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(ResourceColorTokens.danger(this.colors))
-            .height(40)
-            .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 8, right: 8 })
-            .onClick((): void => {
+          AppButton({
+            label: '清空',
+            colors: this.colors,
+            variant: APP_BTN_DANGER_TEXT,
+            sizeTier: APP_BTN_MD,
+            onTap: (): void => {
               this.confirmClearAll();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%').height(HMOS_TITLE_BAR_HEIGHT)
@@ -217,27 +215,25 @@ struct CrashReportPage {
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('复制')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(ResourceColorTokens.brand(this.colors))
-              .height(32)
-              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 8, right: 8 })
-              .onClick((): void => {
+            AppButton({
+              label: '复制',
+              colors: this.colors,
+              variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_MD,
+              onTap: (): void => {
                 this.copyDetail();
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('返回列表')
-              .fontSize(HMOS_FONT_BODY_M)
-              .fontColor(ResourceColorTokens.text3(this.colors))
-              .height(32)
-              .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 8, right: 8 })
-              .onClick((): void => {
+              }
+            })
+            AppButton({
+              label: '返回列表',
+              colors: this.colors,
+              variant: APP_BTN_TEXT_SUBTLE,
+              sizeTier: APP_BTN_MD,
+              onTap: (): void => {
                 this.detailName = '';
                 this.detailText = '';
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 6 })
@@ -301,16 +297,15 @@ struct CrashReportPage {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
 
-                Text('删除')
-                  .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor(ResourceColorTokens.danger(this.colors))
-                  .height(36)
-                  .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .padding({ left: 8, right: 8 })
-                  .onClick((): void => {
+                AppButton({
+                  label: '删除',
+                  colors: this.colors,
+                  variant: APP_BTN_DANGER_TEXT,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => {
                     this.confirmDelete(record.fileName);
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }
               .width('100%')
               .padding(12)

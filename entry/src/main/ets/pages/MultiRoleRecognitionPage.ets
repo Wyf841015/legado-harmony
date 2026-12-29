@@ -23,7 +23,7 @@ import {
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** preferences key（与上游 cast_prefs 对应） */
 export const CAST_SYNTAX_KEY: string = 'castSyntax';
@@ -94,16 +94,16 @@ struct MultiRoleRecognitionPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('恢复默认')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .accessibilityDescription('恢复默认符号')
-        .onClick((): void => {
+      AppButton({
+        label: '恢复默认',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        description: '恢复默认符号',
+        onTap: (): void => {
           this.resetToDefault();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

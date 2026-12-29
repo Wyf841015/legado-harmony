@@ -48,7 +48,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
   switchSelectedColor, switchPointColor, switchStyleFor } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 648;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -610,18 +610,15 @@ struct AiProfilesPage {
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
-            Text('编辑')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.primary)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 10, right: 10 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-              .onClick((): void => {
+            AppButton({
+              label: '编辑',
+              colors: this.colors,
+              variant: APP_BTN_SECONDARY,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.openEditModel(m);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           Row() {
@@ -633,19 +630,16 @@ struct AiProfilesPage {
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.error)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 10, right: 10 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-              .onClick((): void => {
+            AppButton({
+              label: '删除',
+              colors: this.colors,
+              variant: APP_BTN_DANGER_TONAL,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.deleteId = m.id;
                 this.deleteName = m.displayName;
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .margin({ top: 8 })
@@ -705,32 +699,26 @@ struct AiProfilesPage {
           if (!p.builtIn) {
             Row() {
               Blank()
-              Text('编辑')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.primary)
-                .height(28)
-                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 10, right: 10 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-                .onClick((): void => {
+              AppButton({
+                label: '编辑',
+                colors: this.colors,
+                variant: APP_BTN_SECONDARY,
+                sizeTier: APP_BTN_SM,
+                onTap: (): void => {
                   this.openEditPrompt(p);
-                })
-                .hoverEffect(HoverEffect.Highlight)
-              Text('删除')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.error)
-                .height(28)
-                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 10, right: 10 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-                .margin({ left: 8 })
-                .onClick((): void => {
+                }
+              })
+              AppButton({
+                label: '删除',
+                colors: this.colors,
+                variant: APP_BTN_DANGER_TONAL,
+                sizeTier: APP_BTN_SM,
+                marginLeft: 8,
+                onTap: (): void => {
                   this.deleteId = p.id;
                   this.deleteName = p.name;
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
             .margin({ top: 8 })
@@ -795,45 +783,36 @@ struct AiProfilesPage {
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(t.isDefault ? '取消默认' : '设为默认')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.primary)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 10, right: 10 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-              .onClick((): void => {
+            AppButton({
+              label: t.isDefault ? '取消默认' : '设为默认',
+              colors: this.colors,
+              variant: APP_BTN_SECONDARY,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.toggleDefaultTask(t);
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('编辑')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.primary)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 10, right: 10 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-              .margin({ left: 8 })
-              .onClick((): void => {
+              }
+            })
+            AppButton({
+              label: '编辑',
+              colors: this.colors,
+              variant: APP_BTN_SECONDARY,
+              sizeTier: APP_BTN_SM,
+              marginLeft: 8,
+              onTap: (): void => {
                 this.openEditTask(t);
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.error)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 10, right: 10 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-              .margin({ left: 8 })
-              .onClick((): void => {
+              }
+            })
+            AppButton({
+              label: '删除',
+              colors: this.colors,
+              variant: APP_BTN_DANGER_TONAL,
+              sizeTier: APP_BTN_SM,
+              marginLeft: 8,
+              onTap: (): void => {
                 this.deleteId = t.id;
                 this.deleteName = t.name;
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .margin({ top: 8 })
@@ -904,19 +883,17 @@ struct AiProfilesPage {
                 .margin({ bottom: 6 })
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.providers, (p: AiProviderConfig): void => {
-                  Text(p.name.length > 0 ? p.name : p.id)
-                    .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor(this.fProviderId === p.id ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                    .height(28)
-                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                    .padding({ left: 10, right: 10 })
-                    .borderRadius(HMOS_RADIUS_TAG)
-                    .backgroundColor(this.fProviderId === p.id ? this.colors.primary : this.colors.surfaceContainer)
-                    .margin({ right: 6, bottom: 6 })
-                    .onClick((): void => {
+                  AppButton({
+                    label: p.name.length > 0 ? p.name : p.id,
+                    colors: this.colors,
+                    variant: (this.fProviderId === p.id ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                    sizeTier: APP_BTN_SM,
+                    marginRight: 6,
+                    marginBottom: 6,
+                    onTap: (): void => {
                       this.fProviderId = p.id;
-  })
-                    .hoverEffect(HoverEffect.Highlight)
+  }
+                  })
                 }, (p: AiProviderConfig): string => p.id)
    }
               .width('100%')
@@ -950,19 +927,17 @@ struct AiProfilesPage {
                 .margin({ bottom: 6 })
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(CAPABILITIES, (cap: string): void => {
-                  Text(cap)
-                    .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor(this.fCapabilities.indexOf(cap) >= 0 ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                    .height(28)
-                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                    .padding({ left: 10, right: 10 })
-                    .borderRadius(HMOS_RADIUS_TAG)
-                    .backgroundColor(this.fCapabilities.indexOf(cap) >= 0 ? this.colors.primary : this.colors.surfaceContainer)
-                    .margin({ right: 6, bottom: 6 })
-                    .onClick((): void => {
+                  AppButton({
+                    label: cap,
+                    colors: this.colors,
+                    variant: (this.fCapabilities.indexOf(cap) >= 0 ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                    sizeTier: APP_BTN_SM,
+                    marginRight: 6,
+                    marginBottom: 6,
+                    onTap: (): void => {
                       this.toggleCapability(cap);
-  })
-                    .hoverEffect(HoverEffect.Highlight)
+  }
+                  })
                 }, (cap: string): string => cap)
    }
               .width('100%')
@@ -973,19 +948,17 @@ struct AiProfilesPage {
                 .margin({ bottom: 6 })
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(REASONING_LEVELS, (level: string): void => {
-                  Text(level)
-                    .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor(this.fReasoning === level ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                    .height(28)
-                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                    .padding({ left: 10, right: 10 })
-                    .borderRadius(HMOS_RADIUS_TAG)
-                    .backgroundColor(this.fReasoning === level ? this.colors.primary : this.colors.surfaceContainer)
-                    .margin({ right: 6, bottom: 6 })
-                    .onClick((): void => {
+                  AppButton({
+                    label: level,
+                    colors: this.colors,
+                    variant: (this.fReasoning === level ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                    sizeTier: APP_BTN_SM,
+                    marginRight: 6,
+                    marginBottom: 6,
+                    onTap: (): void => {
                       this.fReasoning = level;
-  })
-                    .hoverEffect(HoverEffect.Highlight)
+  }
+                  })
                 }, (level: string): string => level)
    }
               .width('100%')
@@ -997,19 +970,17 @@ struct AiProfilesPage {
                 .margin({ bottom: 6 })
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.activeTab === 'prompt' ? PROMPT_TASK_TYPES : TASK_TYPES, (t: string) => {
-                  Text(t)
-                    .fontSize(HMOS_FONT_CAPTION_L)
-                    .fontColor(this.fTaskType === t ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                    .height(28)
-                    .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                    .padding({ left: 12, right: 12 })
-                    .borderRadius(HMOS_RADIUS_CARD)
-                    .backgroundColor(this.fTaskType === t ? this.colors.primary : this.colors.surfaceContainer)
-                    .margin({ right: 6, bottom: 6 })
-                    .onClick((): void => {
+                  AppButton({
+                    label: t,
+                    colors: this.colors,
+                    variant: (this.fTaskType === t ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                    sizeTier: APP_BTN_SM,
+                    marginRight: 6,
+                    marginBottom: 6,
+                    onTap: (): void => {
                       this.fTaskType = t;
-  })
-                    .hoverEffect(HoverEffect.Highlight)
+  }
+                  })
                 }, (t: string) => t)
    }
               .width('100%')
@@ -1080,31 +1051,27 @@ struct AiProfilesPage {
         .scrollBar(BarState.Off)
 
         Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.showEditor = false;
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
+  }
+          })
+          AppButton({
+            label: '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            marginLeft: 12,
+            onTap: (): void => {
               this.submit();
-  })
-            .hoverEffect(HoverEffect.Highlight)
+  }
+          })
    }
         .width('100%')
         .margin({ top: 12 })
@@ -1141,32 +1108,28 @@ struct AiProfilesPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteId = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

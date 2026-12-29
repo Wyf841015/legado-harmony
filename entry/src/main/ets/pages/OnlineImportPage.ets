@@ -62,7 +62,7 @@ import { Md3ColorScheme, ThemeTokens,
   switchPointColor,
   switchStyleFor,
 } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 与上游 OnLineImportViewModel 一致：去掉这个尾部标记后再发请求 */
 const NO_UA_SUFFIX: string = '#requestWithoutUA';
@@ -1016,22 +1016,24 @@ struct OnlineImportPage {
           .fontSize(HMOS_FONT_BODY_M)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('全选')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .onClick((): void => {
+        AppButton({
+          label: '全选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.selectAllRows(true);
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('全不选')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '全不选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_SUBTLE,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.selectAllRows(false);
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -1118,37 +1120,30 @@ struct OnlineImportPage {
       }
 
       Row() {
-        Text(this.busy ? '导入中…' : `确认导入 ${this.selectedCount()} 条`)
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors.onPrimary)
-          .height(HMOS_TOUCH_TARGET_MIN + 4)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.busy ? this.colors.surfaceVariant : this.colors.primary)
-          .onClick((): void => {
-            if (!this.busy) {
-              this.confirmImport().catch((e: Error): void => {
-                this.errorText = `导入失败：${e.message}`;
-              });
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .height(HMOS_TOUCH_TARGET_MIN + 4)
-          .width(80)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.surfaceContainer)
-          .margin({ left: 8 })
-          .onClick((): void => {
+        AppButton({
+          label: this.busy ? '导入中…' : `确认导入 ${this.selectedCount()} 条`,
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          isEnabled: !this.busy,
+          fill: true,
+          onTap: (): void => {
+            this.confirmImport().catch((e: Error): void => {
+              this.errorText = `导入失败：${e.message}`;
+            });
+          }
+        })
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          marginLeft: 8,
+          onTap: (): void => {
             this.showPreview = false;
             this.previewRows = [];
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .margin({ top: 12 })
@@ -1168,19 +1163,16 @@ struct OnlineImportPage {
         .fontColor(this.colors.onSurface)
         .width('100%')
       if (this.targetPage.length > 0) {
-        Text('去规则页查看')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .margin({ top: 10 })
-          .padding({ left: 12, right: 12 })
-          .height(30)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+        AppButton({
+          label: '去规则页查看',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_SM,
+          marginTop: 10,
+          onTap: (): void => {
             router.pushUrl({ url: this.targetPage }).catch((): void => {});
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
     }
     .width('100%')
@@ -1193,36 +1185,29 @@ struct OnlineImportPage {
   @Builder
   actionCard() {
     Row() {
-      Text(this.busy ? '拉取中…' : (this.resultText.length > 0 ? '重新导入' : '拉取并预览'))
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN + 4)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.busy ? this.colors.surfaceVariant : this.colors.primary)
-        .onClick((): void => {
-          if (!this.busy) {
-            this.prepareImport().catch((e: Error): void => {
-              this.errorText = `解析失败：${e.message}`;
-            });
-          }
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('复制链接')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(HMOS_TOUCH_TARGET_MIN + 4)
-        .width(96)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.surfaceContainer)
-        .margin({ left: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: this.busy ? '拉取中…' : (this.resultText.length > 0 ? '重新导入' : '拉取并预览'),
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        isEnabled: !this.busy,
+        fill: true,
+        onTap: (): void => {
+          this.prepareImport().catch((e: Error): void => {
+            this.errorText = `解析失败：${e.message}`;
+          });
+        }
+      })
+      AppButton({
+        label: '复制链接',
+        colors: this.colors,
+        variant: APP_BTN_NEUTRAL,
+        sizeTier: APP_BTN_LG,
+        marginLeft: 8,
+        onTap: (): void => {
           this.copyLink();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: HMOS_GAP_CARD })

@@ -43,7 +43,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY } from '../ui/AppButton';
 const PICKER_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -350,19 +350,17 @@ struct SourceDebugPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('开始')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.running ? this.colors.onSurfaceVariant : this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 16, right: 16 })
-        .borderRadius(HMOS_RADIUS_FULL)
-        .backgroundColor(this.running ? this.colors.surfaceContainerHigh : this.colors.primary)
-        .onClick((): void => {
+      AppButton({
+        label: '开始',
+        colors: this.colors,
+        variant: (this.running ? APP_BTN_NEUTRAL : APP_BTN_PRIMARY),
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.runDebug().catch((e: Error) => {
             ToastHelper.short(`调试失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -816,18 +814,16 @@ struct SourceDebugPage {
     .constraintSize({ maxHeight: 360 })
     .scrollBar(BarState.Auto)
 
-    Text('关闭')
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontColor(this.colors.primary)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .width('100%')
-      .textAlign(TextAlign.Center)
-      .borderRadius(HMOS_RADIUS_BUTTON)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-      .margin({ top: 10 })
-      .onClick((): void => {
+    AppButton({
+      label: '关闭',
+      colors: this.colors,
+      variant: APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 10,
+      onTap: (): void => {
         this.showPicker = false;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 }

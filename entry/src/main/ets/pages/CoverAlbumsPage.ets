@@ -44,7 +44,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTok
 import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { SemanticColors } from '../theme/SemanticColors';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 660;
 const ALBUM_EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -536,17 +536,15 @@ struct CoverAlbumsPage {
           })
           .hoverEffect(HoverEffect.Highlight)
       } else {
-        Text('导入图片')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onPrimary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 14, right: 14 })
-          .borderRadius(HMOS_RADIUS_FULL)
-          .backgroundColor(this.colors.primary)
-          .onClick((): void => {
+        AppButton({
+          label: '导入图片',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          onTap: (): void => {
             this.importImages();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
     }
     .height('100%')
@@ -582,18 +580,16 @@ struct CoverAlbumsPage {
             .fontSize(HMOS_FONT_BODY_M)
             .fontColor(this.colors.onSurfaceVariant)
             .textAlign(TextAlign.Center)
-          Text('新建相册')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .padding({ left: 18, right: 18 })
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-            .margin({ top: 14 })
-            .onClick((): void => {
+          AppButton({
+            label: '新建相册',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            marginTop: 14,
+            onTap: (): void => {
               this.openNewAlbum();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
         .padding({ top: 56, bottom: 56 })
@@ -622,45 +618,36 @@ struct CoverAlbumsPage {
             }
             .width('100%')
             Row() {
-              Text(r.album.id === this.selectedAlbumId ? '取消默认' : '设为默认封面')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.primary)
-                .height(28)
-                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 10, right: 10 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-                .onClick((): void => {
+              AppButton({
+                label: r.album.id === this.selectedAlbumId ? '取消默认' : '设为默认封面',
+                colors: this.colors,
+                variant: APP_BTN_SECONDARY,
+                sizeTier: APP_BTN_SM,
+                onTap: (): void => {
                   this.toggleDefaultAlbum(r.album);
-                })
-                .hoverEffect(HoverEffect.Highlight)
-              Text('重命名')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.primary)
-                .height(28)
-                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 10, right: 10 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-                .onClick((): void => {
+                }
+              })
+              AppButton({
+                label: '重命名',
+                colors: this.colors,
+                variant: APP_BTN_SECONDARY,
+                sizeTier: APP_BTN_SM,
+                onTap: (): void => {
                   this.openRenameAlbum(r.album);
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
               Blank()
-              Text('删除相册')
-                .fontSize(HMOS_FONT_CAPTION_L)
-                .fontColor(this.colors.error)
-                .height(28)
-                .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 10, right: 10 })
-                .borderRadius(HMOS_RADIUS_TAG)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-                .onClick((): void => {
+              AppButton({
+                label: '删除相册',
+                colors: this.colors,
+                variant: APP_BTN_DANGER_TONAL,
+                sizeTier: APP_BTN_SM,
+                onTap: (): void => {
                   this.deleteKind = 'album';
                   this.deleteId = r.album.id;
                   this.deleteLabel = r.album.name;
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
             .margin({ top: 8 })
@@ -795,31 +782,27 @@ struct CoverAlbumsPage {
         this.fAlbumName = v;
       })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showAlbumEditor = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.submitAlbum();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -833,33 +816,29 @@ struct CoverAlbumsPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteKind = '';
           this.deleteId = '';
           this.deleteLabel = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

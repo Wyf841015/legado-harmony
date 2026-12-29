@@ -10,7 +10,7 @@
  *
  * 数据：RssViewModel（← RssSourceDao）＋ backup/RssSourceIO.ets（本次新建的整源 JSON 解析）
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -32,7 +32,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
 } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
 const IMPORT_SHEET_HEIGHT: number = 620;
 const GROUP_MANAGE_SHEET_HEIGHT: number = 620;
 const DELETE_SHEET_HEIGHT: number = 420;
@@ -362,48 +362,40 @@ struct RssSourceManagePage {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Text('调试')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 6, right: 6 })
-        .onClick((): void => {
+      HTextAction({
+        label: '调试',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           router.pushUrl({
             url: 'pages/SourceDebugPage',
             params: { type: 'rss' }
           }).catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text(this.selectedUrls.length > 0 ? '取消' : '选择')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 6, right: 6 })
-        .onClick((): void => {
+        }
+      })
+      HTextAction({
+        label: this.selectedUrls.length > 0 ? '取消' : '选择',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           this.selectedUrls = this.selectedUrls.length > 0 ? [] : this.selectableUrls();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('导入')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 6, right: 6 })
-        .onClick((): void => {
+        }
+      })
+      HTextAction({
+        label: '导入',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           this.importText = '';
           this.showImport = true;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('导出')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 6, right: 6 })
-        .onClick((): void => {
+        }
+      })
+      HTextAction({
+        label: '导出',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           this.exportRules();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
           HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
@@ -537,34 +529,27 @@ struct RssSourceManagePage {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(this.groupChips, (name: string): void => {
-          Text(name)
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.groupFilter === name ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-            .height(30)
-            .padding({ left: 12, right: 12 })
-            .borderRadius(HMOS_RADIUS_FULL)
-            .backgroundColor(this.groupFilter === name ? this.colors.primary
-              : this.colors.surfaceContainerHigh)
-            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .onClick((): void => {
+          AppButton({
+            label: name,
+            colors: this.colors,
+            variant: (this.groupFilter === name ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.applyGroupFilter(name);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (name: string): string => name)
-        Text('分组管理')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .height(30)
-          .padding({ left: 12, right: 12 })
-          .borderRadius(HMOS_RADIUS_FULL)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+        AppButton({
+          label: '分组管理',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.groupOldName = '';
             this.groupNewName = '';
             this.showGroupSheet = true;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
     }
@@ -585,22 +570,24 @@ struct RssSourceManagePage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('全选')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8 })
-          .onClick((): void => {
+        AppButton({
+          label: '全选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.selectedUrls = this.selectableUrls();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('反选')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '反选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.invertSelection();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6, bottom: 6 })
@@ -634,15 +621,13 @@ struct RssSourceManagePage {
 
   @Builder
   batchBtn(label: string, action: () => void) {
-    Text(label)
-      .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(this.colors.primary)
-      .height(30)
-      .padding({ left: 12, right: 12 })
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .onClick(action).hoverEffect(HoverEffect.Highlight)
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_SM,
+      onTap: action
+    })
   }
 
   private doBatchEnabled(enabled: boolean): void {
@@ -698,31 +683,27 @@ struct RssSourceManagePage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.confirmBatchDelete = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doBatchDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -744,32 +725,28 @@ struct RssSourceManagePage {
         this.batchGroupDraft = v;
       })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.batchGroupAction = '';
           this.batchGroupDraft = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('确定')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '确定',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doBatchGroup();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 16 })
@@ -796,28 +773,30 @@ struct RssSourceManagePage {
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('重命名')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.primary)
-              .padding({ left: 8, right: 8 })
-              .onClick((): void => {
+            AppButton({
+              label: '重命名',
+              colors: this.colors,
+              variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.groupOldName = name;
                 this.groupNewName = name;
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_L)
-              .fontColor(this.colors.error)
-              .padding({ left: 8, right: 8 })
-              .onClick((): void => {
+              }
+            })
+            AppButton({
+              label: '删除',
+              colors: this.colors,
+              variant: APP_BTN_DANGER_TEXT,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.vm.deleteGroup(name).then((): void => {
                   ToastHelper.short(this.vm.lastMessage);
                   this.refreshAfterGroupChange();
                 }).catch((e: Error) => {
                   ToastHelper.short(`删除失败：${e.message}`);
                 });
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .height(HMOS_TOUCH_TARGET_MIN)
@@ -840,16 +819,13 @@ struct RssSourceManagePage {
           .onChange((v: string): void => {
             this.groupNewName = v;
           })
-        Text('保存')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.onPrimary)
-          .height(32)
-          .padding({ left: 12, right: 12 })
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.primary)
-          .margin({ left: 8 })
-          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+        AppButton({
+          label: '保存',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          marginLeft: 8,
+          onTap: (): void => {
             const from: string = this.groupOldName;
             const to: string = this.groupNewName.trim();
             this.groupOldName = '';
@@ -862,25 +838,25 @@ struct RssSourceManagePage {
             }).catch((e: Error) => {
               ToastHelper.short(`重命名失败：${e.message}`);
             });
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8 })
     }
 
-    Text('关闭')
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontColor(this.colors.primary)
-      .width('100%')
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .textAlign(TextAlign.Center)
-      .margin({ top: 8 })
-      .onClick((): void => {
+    AppButton({
+      label: '关闭',
+      colors: this.colors,
+      variant: APP_BTN_TEXT,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 8,
+      onTap: (): void => {
         this.showGroupSheet = false;
         this.groupOldName = '';
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /** 实际分组名（排除 5 个固定过滤项） */
@@ -1077,32 +1053,28 @@ struct RssSourceManagePage {
     .margin({ top: 8 })
 
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showImport = false;
           this.importText = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('开始导入')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '开始导入',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doImport();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 12 })
@@ -1117,29 +1089,25 @@ struct RssSourceManagePage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteUrl = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const url: string = this.deleteUrl;
           this.deleteUrl = '';
           this.deleteName = '';
@@ -1148,8 +1116,8 @@ struct RssSourceManagePage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

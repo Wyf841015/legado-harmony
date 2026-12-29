@@ -47,7 +47,7 @@ import {
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_FONT_BODY_L, HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON
 } from '../theme/HmosTokens';
-
+import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TONAL } from '../ui/AppButton';
 /** 材质强度偏移的可选值（-1 更薄 / 0 原样 / +1 更厚） */
 const INTENSITY_VALUES: number[] = [-1, 0, 1];
 const INTENSITY_LABELS: string[] = ['更薄', '标准', '更厚'];
@@ -342,17 +342,17 @@ struct CustomThemePage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text(this.dark ? '暗色预览' : '亮色预览')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .onClick((): void => {
+      AppButton({
+        label: this.dark ? '暗色预览' : '亮色预览',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.dark = !this.dark;
           // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）
           this.refreshPreview();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -514,26 +514,28 @@ struct CustomThemePage {
           this.themeName = v;
         })
       Row() {
-        Button('应用')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(40)
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .layoutWeight(1)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '应用',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          fill: true,
+          onTap: (): void => {
             this.applyNow();
-          })
-        Button('应用并保存')
-          .buttonStyle(ButtonStyleMode.EMPHASIZED)
-          .height(40)
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .layoutWeight(1)
-          .margin({ left: 10 })
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '应用并保存',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          fill: true,
+          marginLeft: 10,
+          onTap: (): void => {
             this.applyNow();
             this.saveCurrent();
-          })
+          }
+        })
       }
       .width('100%')
       .margin({ top: 10 })
@@ -560,24 +562,26 @@ struct CustomThemePage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.tertiary)
           .layoutWeight(1)
-        Text('导入主题包')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .accessibilityDescription('导入主题包')
-          .onClick((): void => {
+        AppButton({
+          label: '导入主题包',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          description: '导入主题包',
+          onTap: (): void => {
             this.importThemePackFile();
-          })
-        Text('导出主题包')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 4, top: 4, bottom: 4 })
-          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .accessibilityDescription('导出主题包')
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '导出主题包',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          description: '导出主题包',
+          onTap: (): void => {
             this.exportThemePackFile();
-          })
+          }
+        })
       }
       .width('100%')
       .margin({ bottom: 8 })
@@ -610,34 +614,30 @@ struct CustomThemePage {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
             .margin({ left: 10 })
-            Text('应用')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.primary)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-              .responseRegion({ x: 0, y: -12, width: '100%', height: 44 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(this.colors.surfaceContainerHigh)
-              .onClick((): void => {
+            AppButton({
+              label: '应用',
+              colors: this.colors,
+              variant: APP_BTN_TONAL,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 const hsl: number[] = hslOf(entry.seed);
                 this.hue = hsl[0];
                 this.sat = hsl[1] * 100;
                 this.light = hsl[2] * 100;
                 applyCustomTheme(entry.seed, this.dark);
                 ToastHelper.short(`已应用「${entry.name}」`);
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('删除')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.error)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-              .responseRegion({ x: 0, y: -12, width: '100%', height: 44 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(this.colors.surfaceContainerHigh)
-              .margin({ left: 6 })
-              .onClick((): void => {
+              }
+            })
+            AppButton({
+              label: '删除',
+              colors: this.colors,
+              variant: APP_BTN_DANGER_TONAL,
+              sizeTier: APP_BTN_SM,
+              marginLeft: 6,
+              onTap: (): void => {
                 this.removeEntry(entry);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           .width('100%')
           .padding({ top: 8, bottom: 8 })
@@ -937,32 +937,30 @@ struct CustomThemePage {
       .alignItems(VerticalAlign.Center)
 
       Row() {
-        Button('选择图片')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .height(32)
-          .backgroundColor(this.colors.primary)
-          .fontColor(this.colors.onPrimary)
-          .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '选择图片',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          onTap: (): void => {
             this.pickBackgroundImage().catch((raw: ESObject): void => {
               ToastHelper.short(`选图失败：${raw}`);
             });
-          })
+          }
+        })
         if (this.bgImageUri.length > 0) {
-          Button('清除')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .height(32)
-            .margin({ left: 8 })
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .fontColor(this.colors.onSurface)
-            .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .onClick((): void => {
+          AppButton({
+            label: '清除',
+            colors: this.colors,
+            variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_MD,
+            marginLeft: 8,
+            onTap: (): void => {
               this.clearBackgroundImage().catch((raw: ESObject): void => {
                 ToastHelper.short(`清除失败：${raw}`);
               });
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%')
@@ -1073,20 +1071,17 @@ struct CustomThemePage {
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
         ForEach(INTENSITY_LABELS, (label: string, i: number) => {
-          Text(label)
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.matIntensity === INTENSITY_VALUES[i] ? this.colors.onPrimary
-              : this.colors.onSurfaceVariant)
-            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.matIntensity === INTENSITY_VALUES[i] ? this.colors.primary
-              : this.colors.surfaceContainerHigh)
-            .margin({ left: 6 })
-            .onClick((): void => {
+          AppButton({
+            label: label,
+            colors: this.colors,
+            variant: (this.matIntensity === INTENSITY_VALUES[i] ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+            sizeTier: APP_BTN_SM,
+            marginLeft: 6,
+            onTap: (): void => {
               this.matIntensity = INTENSITY_VALUES[i];
               this.persistMaterialPrefs();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (label: string) => `intensity-${label}`)
       }
       .width('100%')

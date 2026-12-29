@@ -21,7 +21,8 @@
 
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
+import { AppChip } from '../ui/AppChip';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
@@ -74,7 +75,7 @@ import { RegexCastRuleDao, VoicePoolDao } from '../data/dao/VoiceDao';
 import { VoicePool } from '../core/VoicePoolEntities';
 import { RegexCastRule, REGEX_CAST_POOL_ROLE } from '../core/RegexCastRule';
 import { syncConfiguredTtsVoices } from '../playback/VoiceCatalogSync';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TONAL } from '../ui/AppButton';
 const EDITOR_SHEET_HEIGHT: number = 620;
 const IMPORT_SHEET_HEIGHT: number = 420;
 
@@ -721,16 +722,13 @@ export struct TtsEnginePage {
   @Builder
   navTitle() {
     Row({ space: 4 }) {
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(MD3_TOUCH_TARGET_MIN)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .backgroundColor(Color.Transparent)
-      .accessibilityDescription('返回')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        router.back();
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
+          router.back();
+        }
       })
 
       Column() {
@@ -794,16 +792,15 @@ export struct TtsEnginePage {
       // 「解析并编辑」放在输入框上方：软键盘弹起时内容整体上移，
       // 按钮仍留在键盘上方可见可点，不用先按返回收键盘（按返回会直接关掉导入浮层）。
       Row() {
-        Button('解析并编辑')
-          .fontSize(BODY_FONT_SIZE)
-          .fontColor(this.colors.onPrimary)
-          .backgroundColor(this.colors.primary)
-          .borderRadius(MD3_RADIUS_MEDIUM)
-          .height(FIELD_HEIGHT)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '解析并编辑',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          onTap: (): void => {
             this.applyImport();
-          })
+          }
+        })
       }
       .width('100%')
       .justifyContent(FlexAlign.End)
@@ -878,17 +875,16 @@ export struct TtsEnginePage {
         }
 
         if (this.noticeText.length > 0) {
-          Text(this.noticeText)
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.colors.onErrorContainer)
-            .width('100%')
-            .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 6 })
-            .backgroundColor(this.colors.errorContainer)
-            .maxLines(3)
-            .onClick((): void => {
+          AppButton({
+            label: this.noticeText,
+            colors: this.colors,
+            variant: APP_BTN_DANGER_TONAL,
+            sizeTier: APP_BTN_SM,
+            fullWidth: true,
+            onTap: (): void => {
               this.noticeText = '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%')
@@ -1056,20 +1052,17 @@ export struct TtsEnginePage {
             .margin({ right: 8 })
         }
 
-        Text(this.systemTesting ? '合成中…' : '试听')
-          .fontSize(CHIP_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 14, right: 14 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(MD3_RADIUS_FULL)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .onClick((): void => {
+        AppButton({
+          label: this.systemTesting ? '合成中…' : '试听',
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_LG,
+          onTap: (): void => {
             if (!this.systemTesting) {
               this.testSystem();
             }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
 
@@ -1176,19 +1169,16 @@ export struct TtsEnginePage {
         .fontColor(this.secondaryTextColor())
         .textAlign(TextAlign.Center)
         .margin({ top: 8 })
-      Text('新建' + engineKindLabel(this.tabKind()))
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onPrimary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 20, right: 20 })
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(MD3_RADIUS_FULL)
-        .margin({ top: 20 })
-        .onClick((): void => {
+      AppButton({
+        label: '新建' + engineKindLabel(this.tabKind()),
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        marginTop: 20,
+        onTap: (): void => {
           this.openCreate();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .layoutWeight(1)
@@ -1283,41 +1273,35 @@ export struct TtsEnginePage {
               .padding({ left: 8, right: 8 })
               .textAlign(TextAlign.Center)
           } else {
-            Text('使用')
-              .fontSize(META_FONT_SIZE)
-              .fontColor(this.colors.primary)
-              .backgroundColor(this.colors.surfaceContainerHigh)
-              .borderRadius(CHIP_RADIUS)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 8, right: 8 })
-              .textAlign(TextAlign.Center)
-              .onClick((): void => {
+            AppButton({
+              label: '使用',
+              colors: this.colors,
+              variant: APP_BTN_TONAL,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.chooseEngine(config);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
           Row() {
-            Text('编辑')
-              .fontSize(META_FONT_SIZE)
-              .fontColor(this.colors.primary)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 6, right: 6 })
-              .onClick((): void => {
+            AppButton({
+              label: '编辑',
+              colors: this.colors,
+              variant: APP_BTN_TEXT,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.openEdit(config);
-              })
-              .hoverEffect(HoverEffect.Highlight)
-            Text('删除')
-              .fontSize(META_FONT_SIZE)
-              .fontColor(this.colors.error)
-              .height(28)
-              .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-              .padding({ left: 6, right: 6 })
-              .onClick((): void => {
+              }
+            })
+            AppButton({
+              label: '删除',
+              colors: this.colors,
+              variant: APP_BTN_DANGER_TEXT,
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => {
                 this.askDelete(config);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }
         }
         .alignItems(HorizontalAlign.End)
@@ -1522,46 +1506,41 @@ export struct TtsEnginePage {
 
     // ⑥ 底部按钮：测试 / 取消 / 保存
     Row() {
-      Text(this.testBusy ? '测试中…' : '测试')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.testBusy ? this.disabledColor(this.colors.primary) : this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.pressedColor(this.colors.primary))
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .onClick((): void => {
+      AppButton({
+        label: this.testBusy ? '测试中…' : '测试',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        isEnabled: !this.testBusy,
+        fill: true,
+        onTap: (): void => {
           this.onTest();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
 
-      Text('取消')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.secondaryTextColor())
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.surfaceVariant)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .margin({ left: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_NEUTRAL,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 8,
+        onTap: (): void => {
           this.closeEditor();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
 
-      Text('保存')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onPrimary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .margin({ left: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 8,
+        onTap: (): void => {
           this.onSave();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 8 })
@@ -1695,17 +1674,13 @@ export struct TtsEnginePage {
   chipRow(labels: string[], which: number) {
     Row() {
       ForEach(labels, (label: string, index: number) => {
-        Text(label)
-          .fontSize(CHIP_FONT_SIZE)
-          .fontColor(this.isChipSelected(which, index)
-            ? this.colors.onSecondaryContainer : this.secondaryTextColor())
-          .backgroundColor(this.isChipSelected(which, index)
-            ? this.colors.secondaryContainer : this.colors.surfaceVariant)
-          .borderRadius(CHIP_RADIUS)
-          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 6, bottom: 6 })
-          .margin({ right: 6, bottom: 6 })
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-          .onClick((): void => {
+        AppChip({
+          label: label,
+          colors: this.colors,
+          selected: this.isChipSelected(which, index),
+          marginRight: 6,
+          marginBottom: 6,
+          onTap: (): void => {
             if (which === TtsEnginePage.CHIP_METHOD) {
               this.draftMethodIndex = index;
             } else if (which === TtsEnginePage.CHIP_FORMAT) {
@@ -1713,8 +1688,8 @@ export struct TtsEnginePage {
             } else if (which === TtsEnginePage.CHIP_PROVIDER) {
               this.draftProviderIndex = index;
             }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }, (label: string, index: number) => `chip-${index}-${label}`)
     }
     .width('100%')
@@ -1764,32 +1739,28 @@ export struct TtsEnginePage {
       .margin({ top: 8 })
 
     Row() {
-      Text('取消')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.pressedColor(this.colors.primary))
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteVisible = false;
           this.deleteKey = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onError)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.error)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.onDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 16 })

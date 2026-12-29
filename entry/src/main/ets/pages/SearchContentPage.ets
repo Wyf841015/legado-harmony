@@ -38,6 +38,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { readerRouteOf } from '../utils/ReaderRoute';
 import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
+import { AppButton, APP_BTN_DANGER, APP_BTN_LG, APP_BTN_PRIMARY } from '../ui/AppButton';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 单章最多保留的命中片段数（防止某章刷屏） */
@@ -358,16 +359,13 @@ struct SearchContentPage {
             });
           }
         })
-      Text(this.isSearching ? '停止' : '搜索')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 16, right: 16 })
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.isSearching ? this.colors.error : this.colors.primary)
-        .margin({ left: 8 })
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: this.isSearching ? '停止' : '搜索',
+        colors: this.colors,
+        variant: this.isSearching ? APP_BTN_DANGER : APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        marginLeft: 8,
+        onTap: (): void => {
           if (this.isSearching) {
             this.stopRequested = true;
             this.statusText = '正在停止…';
@@ -376,8 +374,8 @@ struct SearchContentPage {
               ToastHelper.short(`搜索失败：${e.message}`);
             });
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })

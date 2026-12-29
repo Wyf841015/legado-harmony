@@ -25,6 +25,8 @@
 
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
+import { AppChip } from '../ui/AppChip';
 import {HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_CARD, HMOS_GAP_CARD,
   HMOS_FONT_SUBTITLE_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
@@ -93,7 +95,7 @@ import { CastCharacterDao, ChapterRoleAssignmentDao } from '../data/dao/CastDao'
 import { CastCharacter } from '../core/CastCharacter';
 import { AppPrefs, PREF_READ_ALOUD_MULTI_ROLE } from '../utils/AppPrefs';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-
+import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 /** 全局色板缓存键（P4 主题服务写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 多角色识别符号配置的 preferences 键（与 MultiRoleRecognitionPage 一致） */
@@ -1091,15 +1093,16 @@ export struct ReadAloudPage {
           .fontSize(SECTION_FONT_SIZE)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Button(this.audioDownloading ? '合成中…' : '下载本章')
-          .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .height(HMOS_BUTTON_HEIGHT_NORMAL)
-          .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .enabled(!this.audioDownloading)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: this.audioDownloading ? '合成中…' : '下载本章',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.audioDownloading,
+          onTap: (): void => {
             this.downloadChapterAudio();
-          })
+          }
+        })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -1841,16 +1844,13 @@ export struct ReadAloudPage {
   topBar() {
     Row() {
       // 左上角：返回书籍（回原来的阅读页，位置不丢）
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'book', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(MD3_TOUCH_TARGET_MIN)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .backgroundColor(Color.Transparent)
-      .accessibilityDescription('返回书籍')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.openBookForRead();
+      HIconButton({
+        name: 'book',
+        iconColor: this.colors.onSurface,
+        description: '返回书籍',
+        onTap: (): void => {
+          this.openBookForRead();
+        }
       })
 
       // 中间状态用 layoutWeight 撑开，不用两个 Blank ——
@@ -1865,16 +1865,13 @@ export struct ReadAloudPage {
 
       // 右上角：语音引擎入口，一个图标（和左侧返回书籍对称）。
       // 用 audio 图标而不是齿轮：这里代表「声音/朗读引擎」，不是「设置」。
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'audio', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(MD3_TOUCH_TARGET_MIN)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .backgroundColor(Color.Transparent)
-      .accessibilityDescription('语音设置')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.openEngineSettings();
+      HIconButton({
+        name: 'audio',
+        iconColor: this.colors.onSurface,
+        description: '语音设置',
+        onTap: (): void => {
+          this.openEngineSettings();
+        }
       })
     }
     .width('100%')
@@ -2176,19 +2173,16 @@ export struct ReadAloudPage {
         .fontColor(this.secondaryTextColor())
         .textAlign(TextAlign.Center)
         .margin({ top: 8 })
-      Text('去配置引擎')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onPrimary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 20, right: 20 })
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(MD3_RADIUS_FULL)
-        .margin({ top: 20 })
-        .onClick((): void => {
+      AppButton({
+        label: '去配置引擎',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        marginTop: 20,
+        onTap: (): void => {
           this.openEngineSettings();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .layoutWeight(1)
@@ -2337,35 +2331,26 @@ export struct ReadAloudPage {
     Row() {
       // 次级操作统一为「无底文字按钮」，只在定时生效时给一层主色浅底作为状态标识；
       // 整条栏只留右侧「停止」一个带实底的主操作，避免三颗彩色胶囊互相抢注意力
-      Text(this.sleepButtonText())
-        .fontSize(META_FONT_SIZE + 1)
-        .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-          ? this.colors.primary : this.colors.onSurfaceVariant)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-          ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : Color.Transparent)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .accessibilityDescription('定时关闭')
-        .onClick((): void => {
+      AppButton({
+        label: this.sleepButtonText(),
+        colors: this.colors,
+        variant: (this.sleepRemainMs > 0 || this.sleepAtChapterEnd ? APP_BTN_SECONDARY : APP_BTN_TEXT_SUBTLE),
+        sizeTier: APP_BTN_LG,
+        description: '定时关闭',
+        onTap: (): void => {
           this.sleepPanelVisible = !this.sleepPanelVisible;
-        })
+        }
+      })
 
       Blank()
 
-      Text('目录')
-        .fontSize(META_FONT_SIZE + 1)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(Color.Transparent)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .accessibilityDescription('书籍目录')
-        .onClick((): void => {
+      AppButton({
+        label: '目录',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_LG,
+        description: '书籍目录',
+        onTap: (): void => {
           router.pushUrl({
             url: 'pages/TocPage',
             params: {
@@ -2377,21 +2362,19 @@ export struct ReadAloudPage {
           }).catch((raw: ESObject): void => {
             ToastHelper.short('打开目录失败: ' + `${raw}`);
           });
-        })
+        }
+      })
 
-      Text('停止')
-        .fontSize(META_FONT_SIZE + 1)
-        .fontColor(this.colors.onErrorContainer)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 16, right: 16 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.colors.errorContainer)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .accessibilityDescription('停止朗读')
-        .onClick((): void => {
+      AppButton({
+        label: '停止',
+        colors: this.colors,
+        variant: APP_BTN_DANGER_TONAL,
+        sizeTier: APP_BTN_LG,
+        description: '停止朗读',
+        onTap: (): void => {
           this.onStop();
-        })
+        }
+      })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -2568,17 +2551,16 @@ export struct ReadAloudPage {
             .width('100%')
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(this.voices, (voice: string, index: number) => {
-              Text(voice)
-                .fontSize(CHIP_FONT_SIZE)
-                .fontColor(index === this.voiceIndex ? this.colors.onSecondaryContainer : this.secondaryTextColor())
-                .backgroundColor(index === this.voiceIndex ? this.colors.secondaryContainer : this.colors.surfaceContainerHigh)
-                .borderRadius(CHIP_RADIUS)
-                .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 4, bottom: 4 })
-                .margin({ right: 6, top: 6 })
-                .onClick((): void => {
+              AppChip({
+                label: voice,
+                colors: this.colors,
+                selected: index === this.voiceIndex,
+                marginRight: 6,
+                marginTop: 6,
+                onTap: (): void => {
                   this.onPickVoice(index);
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }, (voice: string, index: number) => `voice-${index}-${voice}`)
           }
           .width('100%')

@@ -25,7 +25,7 @@ import {
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -154,12 +154,13 @@ struct GroupManagePage {
           .fontSize(HMOS_FONT_TITLE_S)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('返回')
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .responseRegion({ x: -10, y: 0, width: 44, height: HMOS_TOUCH_TARGET_MIN })
-          .onClick(() => { router.back(); }).hoverEffect(HoverEffect.Highlight)
+        AppButton({
+          label: '返回',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          onTap: () => { router.back(); }
+        })
       }
       .width('100%')
       .height(HMOS_TITLE_BAR_HEIGHT)
@@ -177,15 +178,14 @@ struct GroupManagePage {
           .borderRadius(HMOS_RADIUS_BUTTON)
           .layoutWeight(1)
           .onChange((v: string): void => { this.newName = v; })
-        Text('新建')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onPrimary)
-          .backgroundColor(this.colors.primary)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 16, right: 16 })
-          .margin({ left: 8 })
-          .onClick(() => { this.addGroup(); }).hoverEffect(HoverEffect.Highlight)
+        AppButton({
+          label: '新建',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          marginLeft: 8,
+          onTap: () => { this.addGroup(); }
+        })
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_CARD })
@@ -213,36 +213,44 @@ struct GroupManagePage {
                     .borderRadius(HMOS_RADIUS_BUTTON)
                     .layoutWeight(1)
                     .onChange((v: string): void => { this.editingName = v; })
-                  Text('保存')
-                    .fontSize(HMOS_FONT_BODY_S)
-                    .fontColor(this.colors.primary)
-                    .padding({ left: 8 })
-                    .onClick(() => { this.saveRename(row.groupId); }).hoverEffect(HoverEffect.Highlight)
+                  AppButton({
+                    label: '保存',
+                    colors: this.colors,
+                    variant: APP_BTN_TEXT,
+                    sizeTier: APP_BTN_SM,
+                    onTap: () => { this.saveRename(row.groupId); }
+                  })
                 } else {
                   Text(row.groupName)
                     .fontSize(HMOS_FONT_BODY_M)
                     .fontColor(this.colors.onSurface)
                     .layoutWeight(1)
                   if (!row.isBuiltIn) {
-                    Text(row.isPrivate ? '私密' : '公开')
-                      .fontSize(HMOS_FONT_BODY_S)
-                      .fontColor(row.isPrivate ? this.colors.error : this.colors.onSurfaceVariant)
-                      .padding({ left: 8 })
-                      .onClick(() => { this.togglePrivate(row); }).hoverEffect(HoverEffect.Highlight)
-                    Text('改名')
-                      .fontSize(HMOS_FONT_BODY_S)
-                      .fontColor(this.colors.primary)
-                      .padding({ left: 8 })
-                      .onClick(() => {
+                    AppButton({
+                      label: row.isPrivate ? '私密' : '公开',
+                      colors: this.colors,
+                      variant: row.isPrivate ? APP_BTN_DANGER_TEXT : APP_BTN_TEXT_SUBTLE,
+                      sizeTier: APP_BTN_SM,
+                      marginLeft: 8,
+                      onTap: () => { this.togglePrivate(row); }
+                    })
+                    AppButton({
+                      label: '改名',
+                      colors: this.colors,
+                      variant: APP_BTN_TEXT,
+                      sizeTier: APP_BTN_SM,
+                      onTap: () => {
                         this.editingId = row.groupId;
                         this.editingName = row.groupName;
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
-                    Text('删除')
-                      .fontSize(HMOS_FONT_BODY_S)
-                      .fontColor(this.colors.error)
-                      .padding({ left: 8 })
-                      .onClick(() => { this.removeGroup(row); }).hoverEffect(HoverEffect.Highlight)
+                      }
+                    })
+                    AppButton({
+                      label: '删除',
+                      colors: this.colors,
+                      variant: APP_BTN_DANGER_TEXT,
+                      sizeTier: APP_BTN_SM,
+                      onTap: () => { this.removeGroup(row); }
+                    })
                   } else {
                     Text('内置')
                       .fontSize(HMOS_FONT_BODY_S)

@@ -53,7 +53,8 @@ import {
 } from '../utils/AppPrefs';
 import { pickBgmUris, importBgmTracks } from '../playback/BgmPlayer';
 import { syncConfiguredTtsVoices } from '../playback/VoiceCatalogSync';
-
+import { AppChip } from '../ui/AppChip';
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -785,31 +786,24 @@ struct VoiceSettingsPage {
   /** 通用行操作按钮（避免重复样式） */
   @Builder
   actionChip(text: string, danger: boolean, onClick: () => void) {
-    Text(text)
-      .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(danger ? this.colors.error : this.colors.primary)
-      .height(28)
-      .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .padding({ left: 10, right: 10 })
-      .borderRadius(HMOS_RADIUS_TAG)
-      .backgroundColor(Md3ColorScheme.withAlpha(danger ? this.colors.error : this.colors.primary, 0.10))
-      .onClick(onClick)
-      .hoverEffect(HoverEffect.Highlight)
+    AppButton({
+      label: text,
+      colors: this.colors,
+      variant: danger ? APP_BTN_DANGER_TONAL : APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_SM,
+      onTap: onClick
+    })
   }
 
   /** 选中态芯片：selected 不经过 @Builder 形参，直接读 @State，避免按值冻结 */
   @Builder
   choiceChip(text: string, which: number, key: string, onClick: () => void) {
-    Text(text)
-      .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(this.chipSelected(which, key) ? this.colors.onSecondaryContainer : this.colors.onSurfaceVariant)
-      .height(28)
-      .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .padding({ left: 10, right: 10 })
-      .borderRadius(HMOS_RADIUS_TAG)
-      .backgroundColor(this.chipSelected(which, key) ? this.colors.secondaryContainer : this.colors.surfaceContainerHigh)
-      .onClick(onClick)
-      .hoverEffect(HoverEffect.Highlight)
+    AppChip({
+      label: text,
+      colors: this.colors,
+      selected: this.chipSelected(which, key),
+      onTap: onClick
+    })
   }
 
   private chipSelected(which: number, key: string): boolean {
@@ -942,13 +936,15 @@ struct VoiceSettingsPage {
                         .layoutWeight(1)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      Text('添加')
-                        .fontSize(HMOS_FONT_CAPTION_M)
-                        .fontColor(this.colors.primary)
-                        .padding({ left: 10, right: 6 })
-                        .onClick((): void => {
+                      AppButton({
+                        label: '添加',
+                        colors: this.colors,
+                        variant: APP_BTN_TEXT,
+                        sizeTier: APP_BTN_SM,
+                        onTap: (): void => {
                           this.addPoolMember(p.id, v.id);
-                        })
+                        }
+                      })
                     }
                     .width('100%')
                     .constraintSize({ minHeight: 32 })
@@ -1124,17 +1120,19 @@ struct VoiceSettingsPage {
                           .fontSize(HMOS_FONT_CAPTION_M)
                           .fontColor(this.colors.onSurface)
                           .layoutWeight(1)
-                        Text(this.bgmTracks.some((x: BgmTrack): boolean => x.id === t.id) ? '已关联' : '加入')
-                          .fontSize(HMOS_FONT_CAPTION_M)
-                          .fontColor(this.colors.primary)
-                          .padding({ left: 8, right: 4 })
-                          .onClick((): void => {
+                        AppButton({
+                          label: this.bgmTracks.some((x: BgmTrack): boolean => x.id === t.id) ? '已关联' : '加入',
+                          colors: this.colors,
+                          variant: APP_BTN_TEXT,
+                          sizeTier: APP_BTN_SM,
+                          onTap: (): void => {
                             if (this.bgmTracks.some((x: BgmTrack): boolean => x.id === t.id)) {
                               this.removeTrackFromPool(p.id, t.id);
                             } else {
                               this.addTrackToPool(p.id, t.id);
                             }
-                          })
+                          }
+                        })
                       }
                       .width('100%')
                       .constraintSize({ minHeight: 32 })
@@ -1454,21 +1452,17 @@ struct VoiceSettingsPage {
         .textAlign(TextAlign.Center)
       // 空态不止说「还没有」，再给一个直接可点的下一步动作（与右上角「+」等价，但更好找）
       if (ctaLabel.length > 0) {
-        Text(ctaLabel)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onPrimary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 20, right: 20 })
-          .textAlign(TextAlign.Center)
-          .backgroundColor(this.colors.primary)
-          .borderRadius(HMOS_RADIUS_FULL)
-          .margin({ top: HMOS_GAP_CARD })
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .accessibilityDescription(ctaLabel)
-          .onClick((): void => {
+        AppButton({
+          label: ctaLabel,
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          description: ctaLabel,
+          marginTop: 12,
+          onTap: (): void => {
             onCta();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
     }
     .width('100%')
@@ -1652,31 +1646,27 @@ struct VoiceSettingsPage {
       }
 
       Row() {
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-          .onClick((): void => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => {
             this.closeEditor();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('保存')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.onPrimary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.primary)
-          .margin({ left: 12 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '保存',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          marginLeft: 12,
+          onTap: (): void => {
             this.submit();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .margin({ top: 12 })
@@ -1730,33 +1720,29 @@ struct VoiceSettingsPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteKind = '';
           this.deleteId = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

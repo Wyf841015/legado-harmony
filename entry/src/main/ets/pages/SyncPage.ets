@@ -25,7 +25,7 @@ import {
   loadSyncConfig, saveSyncConfig, loadSyncStatus, testSyncConnection, listSyncDevices,
   sync
 } from '../sync/SyncManager';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TONAL } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const BACKEND_LABELS: string[] = ['本地协同', 'WebDAV', 'KOSync'];
 const POLICY_LABELS: string[] = ['最新优先', '本地优先', '远端优先'];
@@ -159,22 +159,20 @@ struct SyncPage {
 
   @Builder
   chipRow(label: string, which: number) {
-    Text(label)
-      .fontSize(HMOS_FONT_BODY_S)
-      .fontColor(this.isChipActive(which) ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-      .backgroundColor(this.isChipActive(which) ? this.colors.primary : this.colors.surfaceContainerHigh)
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .borderRadius(HMOS_RADIUS_CARD)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-      .accessibilityDescription(label)
-      .onClick((): void => {
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: (this.isChipActive(which) ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_LG,
+      description: label,
+      onTap: (): void => {
         if (which < 10) {
           this.selectBackend(which);
         } else {
           this.selectPolicy(which - 10);
         }
-      })
+      }
+    })
   }
 
   @Builder
@@ -210,16 +208,14 @@ struct SyncPage {
 
   @Builder
   actionButton(label: string, which: number) {
-    Button(label)
-      .fontSize(HMOS_FONT_BODY_S)
-      .fontColor(which === 0 ? this.colors.onPrimary : this.colors.onSurface)
-      .backgroundColor(which === 0 ? this.colors.primary : this.colors.surfaceContainerHigh)
-      .layoutWeight(1)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-      .enabled(!this.busy)
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: (which === 0 ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_LG,
+      isEnabled: !this.busy,
+      fill: true,
+      onTap: (): void => {
         if (which === 0) {
           this.runSync(SyncDirection.BOTH);
         } else if (which === 1) {
@@ -229,7 +225,8 @@ struct SyncPage {
         } else {
           this.testConnection();
         }
-      })
+      }
+    })
   }
 
   build() {
@@ -263,13 +260,13 @@ struct SyncPage {
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.davReady ? this.colors.onSurfaceVariant : this.colors.error)
               Row({ space: 8 }) {
-                Button('前往备份设置')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.primary)
-                  .backgroundColor(this.colors.surfaceContainerHigh)
-                  .height(HMOS_TOUCH_TARGET_MIN - 8)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { router.pushUrl({ url: 'pages/BackupPage' }); })
+                AppButton({
+                  label: '前往备份设置',
+                  colors: this.colors,
+                  variant: APP_BTN_TONAL,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { router.pushUrl({ url: 'pages/BackupPage' }); }
+                })
               }
             } else {
               Text('兼容 KOSync 标准协议，仅同步阅读百分比（不含章节内偏移与划线），'

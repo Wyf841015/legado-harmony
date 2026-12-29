@@ -30,7 +30,7 @@ import {
   HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD, HMOS_SCRIM_BASE, HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_SECONDARY } from './AppButton';
 /** 问题与建议的唯一受理入口（与 AboutPage 的「本工程仓库」同一地址） */
 export const ISSUES_URL: string = 'https://github.com/Wyf841015/legado-harmony/issues';
 /** 仓库主页（Issues 入口找不到时的兜底） */
@@ -250,19 +250,17 @@ export struct FeedbackDialog {
           .lineHeight(18)
           .margin({ top: 12 })
 
-        Text('关闭')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.primary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-          .margin({ top: 16 })
-          .onClick((): void => {
+        AppButton({
+          label: '关闭',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          marginTop: 16,
+          onTap: (): void => {
             this.onClose();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('88%')
       .constraintSize({ maxWidth: 420 })

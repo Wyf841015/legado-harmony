@@ -27,7 +27,7 @@ import {HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION
   HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S,
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TONAL } from '../ui/AppButton';
 /** 本组排序的可选方式（-1 跟随全局 / 0 最新阅读 / 1 书名 / 2 作者 / 3 手动） */
 const SORT_LABELS: string[] = ['跟随全局', '最新阅读', '书名', '作者', '手动'];
 
@@ -273,15 +273,15 @@ struct BookGroupPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('标签规则')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .onClick((): void => {
+      AppButton({
+        label: '标签规则',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/HighlightGroupRulePage' });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -318,51 +318,47 @@ struct BookGroupPage {
       .alignItems(HorizontalAlign.Start)
 
       if (this.editingId === group.groupId) {
-        Text('保存')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onPrimary)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.primary)
-          .onClick((): void => {
+        AppButton({
+          label: '保存',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.saveRename(group);
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('取消')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .margin({ left: 6 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          marginLeft: 6,
+          onTap: (): void => {
             this.editingId = 0;
             this.editingName = '';
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       } else {
-        Text('改名')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .onClick((): void => {
+        AppButton({
+          label: '改名',
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.editingId = group.groupId;
             this.editingName = group.groupName;
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text(group.show ? '隐藏' : '显示')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .margin({ left: 6 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: group.show ? '隐藏' : '显示',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          marginLeft: 6,
+          onTap: (): void => {
             this.toggleShow(group);
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
         DropDownMenu({
           actions: [
             { id: 'private', title: group.isPrivate ? '取消私密分组' : '设为私密分组',
@@ -387,17 +383,16 @@ struct BookGroupPage {
             .backgroundColor(this.colors.surfaceContainerHigh)
             .margin({ left: 6 })
         }
-        Text('删除')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.error)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .margin({ left: 6 })
-          .onClick((): void => {
+        AppButton({
+          label: '删除',
+          colors: this.colors,
+          variant: APP_BTN_DANGER_TONAL,
+          sizeTier: APP_BTN_SM,
+          marginLeft: 6,
+          onTap: (): void => {
             this.deleteGroup(group);
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
     }
     .width('100%')
@@ -430,15 +425,16 @@ struct BookGroupPage {
                   .onChange((v: string): void => {
                     this.newName = v;
                   })
-                Button('新建')
-                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
-                  .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                  .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .margin({ left: 8 })
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
+                AppButton({
+                  label: '新建',
+                  colors: this.colors,
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  marginLeft: 8,
+                  onTap: (): void => {
                     this.createGroup();
-                  })
+                  }
+                })
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
@@ -462,17 +458,18 @@ struct BookGroupPage {
                 .fontColor(this.colors.onSurfaceVariant)
                 .width('100%')
                 .lineHeight(18)
-              Button(this.busy ? '处理中…' : '立即应用')
-                .buttonStyle(ButtonStyleMode.EMPHASIZED)
-                .height(HMOS_BUTTON_HEIGHT_NORMAL)
-                .responseRegion({ x: 0, y: -3, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .width('100%')
-                .margin({ top: 10 })
-                .enabled(!this.busy)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => {
+              AppButton({
+                label: this.busy ? '处理中…' : '立即应用',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                isEnabled: !this.busy,
+                fullWidth: true,
+                marginTop: 10,
+                onTap: (): void => {
                   this.applyTagRules();
-                })
+                }
+              })
             }
             .width('100%')
             .padding(HMOS_GAP_CARD)

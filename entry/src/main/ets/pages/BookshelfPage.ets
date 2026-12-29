@@ -60,7 +60,7 @@ import {
 } from '../theme/HmosTokens';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 /**
  * 把 AppPrefs（preferences 落盘）接到 BookshelfViewModel 的偏好端口。
  * 这样 VM 不依赖 UIAbilityContext，纯逻辑测试可直接喂内存端口。
@@ -1984,71 +1984,70 @@ export struct BookshelfPage {
     Column() {
       Divider().color(this.colors.outlineVariant)
       Row() {
-        Text(this.vm.isAllSelected ? '取消全选' : '全选')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
+        AppButton({
+          label: this.vm.isAllSelected ? '取消全选' : '全选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: () => {
             if (this.vm.isAllSelected) {
               this.vm.clearSelection();
             } else {
               this.vm.selectAll();
             }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('反选')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
+          }
+        })
+        AppButton({
+          label: '反选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: () => {
             this.vm.invertSelection();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('置顶')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.doPin();
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('隐藏')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.doHide();
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('标签')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              const urls: string[] = this.vm.selectedBooks().map((b): string => b.bookUrl);
-              router.pushUrl({ url: 'pages/TagManagePage', params: { bookUrls: urls } })
-                .catch((e: Error): void => { ToastHelper.short(`打开失败：${e.message}`); });
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
+        AppButton({
+          label: '置顶',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.doPin();
+          }
+        })
+        AppButton({
+          label: '隐藏',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.doHide();
+          }
+        })
+        AppButton({
+          label: '标签',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            const urls: string[] = this.vm.selectedBooks().map((b): string => b.bookUrl);
+            router.pushUrl({ url: 'pages/TagManagePage', params: { bookUrls: urls } })
+              .catch((e: Error): void => { ToastHelper.short(`打开失败：${e.message}`); });
+          }
+        })
         DropDownMenu({
           actions: this.groupMenu(),
           actionMode: true,
@@ -2065,32 +2064,30 @@ export struct BookshelfPage {
             .textAlign(TextAlign.Center)
             .height(MD3_TOUCH_TARGET_MIN)
         }
-        Text('移出')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.vm.groupId > 0 ? this.colors.onSurfaceVariant
-            : Md3ColorScheme.withAlpha(this.colors.onSurface, DISABLED_OPACITY))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.doRemoveFromGroup();
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('删除')
-          .fontSize(CELL_TITLE_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.error
-            : Md3ColorScheme.withAlpha(this.colors.error, DISABLED_OPACITY))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.showDeleteConfirmDialog();
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+        AppButton({
+          label: '移出',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.doRemoveFromGroup();
+          }
+        })
+        AppButton({
+          label: '删除',
+          colors: this.colors,
+          variant: APP_BTN_DANGER_TEXT,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.showDeleteConfirmDialog();
+          }
+        })
       }
       .width('100%')
       .height(SELECTION_BAR_HEIGHT)
@@ -2110,17 +2107,17 @@ export struct BookshelfPage {
     this.actionRow(BOOK_ACT_HIDE)
     this.actionRow(BOOK_ACT_INFO)
     this.actionRow(BOOK_ACT_DELETE)
-    Text('取消')
-      .fontSize(SECTION_FONT_SIZE)
-      .fontColor(this.secondaryTextColor())
-      .width('100%')
-      .height(MD3_TOUCH_TARGET_MIN)
-      .textAlign(TextAlign.Center)
-      .margin({ top: 8 })
-      .onClick(() => {
+    AppButton({
+      label: '取消',
+      colors: this.colors,
+      variant: APP_BTN_TEXT_SUBTLE,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 8,
+      onTap: () => {
         this.showBookActions = false;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /**
@@ -2129,17 +2126,17 @@ export struct BookshelfPage {
    */
   @Builder
   actionRow(id: number) {
-    Text(this.bookActionLabel(id))
-      .fontSize(CELL_TITLE_FONT_SIZE)
-      .fontColor(id === BOOK_ACT_DELETE ? this.colors.error : this.colors.onSurface)
-      .width('100%')
-      .height(MD3_TOUCH_TARGET_MIN)
-      .textAlign(TextAlign.Center)
-      .accessibilityDescription(this.bookActionLabel(id))
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick(() => {
+    AppButton({
+      label: this.bookActionLabel(id),
+      colors: this.colors,
+      variant: id === BOOK_ACT_DELETE ? APP_BTN_DANGER_TEXT : APP_BTN_TEXT_NEUTRAL,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      description: this.bookActionLabel(id),
+      onTap: () => {
         this.onBookAction(id);
-      })
+      }
+    })
   }
 
   private bookActionLabel(id: number): string {
@@ -2220,17 +2217,17 @@ export struct BookshelfPage {
       .scrollBar(BarState.Auto)
     }
 
-    Text('完成')
-      .fontSize(SECTION_FONT_SIZE)
-      .fontColor(this.secondaryTextColor())
-      .width('100%')
-      .height(MD3_TOUCH_TARGET_MIN)
-      .textAlign(TextAlign.Center)
-      .margin({ top: 8 })
-      .onClick(() => {
+    AppButton({
+      label: '完成',
+      colors: this.colors,
+      variant: APP_BTN_TEXT_SUBTLE,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 8,
+      onTap: () => {
         this.showGroupPicker = false;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /* ── layoutSheetContent ──
@@ -2240,25 +2237,25 @@ export struct BookshelfPage {
   @Builder
   layoutSheetContent() {
     Row() {
-      Text('列表')
-        .fontSize(CELL_TITLE_FONT_SIZE)
-        .fontColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.onPrimary : this.colors.onSurface)
-        .backgroundColor(this.vm.layout === ShelfLayoutMode.LIST ? this.colors.primary : this.colors.surfaceVariant)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick(() => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
-      Text('网格')
-        .fontSize(CELL_TITLE_FONT_SIZE)
-        .fontColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.onPrimary : this.colors.onSurface)
-        .backgroundColor(this.vm.layout === ShelfLayoutMode.GRID ? this.colors.primary : this.colors.surfaceVariant)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .margin({ left: 8 })
-        .onClick(() => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
+      AppButton({
+        label: '列表',
+        colors: this.colors,
+        variant: (this.vm.layout === ShelfLayoutMode.LIST ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: () => { this.vm.setLayout(ShelfLayoutMode.LIST); this.showLayoutPanel = false; }
+      })
+      AppButton({
+        label: '网格',
+        colors: this.colors,
+        variant: (this.vm.layout === ShelfLayoutMode.GRID ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        marginLeft: 8,
+        onTap: () => { this.vm.setLayout(ShelfLayoutMode.GRID); this.showLayoutPanel = false; }
+      })
     }
     .width('100%')
     Text('网格列数：' + this.vm.gridColumns + '（跟随屏宽自动计算，切换列表/网格后生效）')
@@ -2266,16 +2263,15 @@ export struct BookshelfPage {
       .fontColor(this.secondaryTextColor())
       .width('100%')
       .margin({ top: 10 })
-    Text('关闭')
-      .fontSize(SECTION_FONT_SIZE)
-      .fontColor(this.colors.onPrimary)
-      .backgroundColor(this.colors.primary)
-      .borderRadius(MD3_RADIUS_MEDIUM)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .width('100%')
-      .textAlign(TextAlign.Center)
-      .margin({ top: 12 })
-      .onClick(() => { this.showLayoutPanel = false; }).hoverEffect(HoverEffect.Highlight)
+    AppButton({
+      label: '关闭',
+      colors: this.colors,
+      variant: APP_BTN_PRIMARY,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 12,
+      onTap: () => { this.showLayoutPanel = false; }
+    })
   }
 
   /* ── bookListExportSheetContent ──
@@ -2298,25 +2294,24 @@ export struct BookshelfPage {
     .backgroundColor(this.colors.surfaceVariant)
     .borderRadius(MD3_RADIUS_MEDIUM)
     Row() {
-      Text('关闭')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
-        .backgroundColor(this.colors.surfaceVariant)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick(() => { this.showBookListExport = false; }).hoverEffect(HoverEffect.Highlight)
-      Text('导出到文件')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onPrimary)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .margin({ left: 12 })
-        .onClick(() => { this.exportBookshelfToFile(); }).hoverEffect(HoverEffect.Highlight)
+      AppButton({
+        label: '关闭',
+        colors: this.colors,
+        variant: APP_BTN_NEUTRAL,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: () => { this.showBookListExport = false; }
+      })
+      AppButton({
+        label: '导出到文件',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: () => { this.exportBookshelfToFile(); }
+      })
     }
     .width('100%')
     .margin({ top: 12 })
@@ -2440,12 +2435,13 @@ export struct BookshelfPage {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Text('放回书架')
-                .fontSize(CELL_META_FONT_SIZE)
-                .fontColor(this.colors.primary)
-                .height(MD3_TOUCH_TARGET_MIN)
-                .padding({ left: 10, right: 10 })
-                .onClick(() => { this.unhideOne(book.bookUrl); }).hoverEffect(HoverEffect.Highlight)
+              AppButton({
+                label: '放回书架',
+                colors: this.colors,
+                variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_LG,
+                onTap: () => { this.unhideOne(book.bookUrl); }
+              })
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -2458,14 +2454,15 @@ export struct BookshelfPage {
       .scrollBar(BarState.Auto)
     }
 
-    Text('关闭')
-      .fontSize(SECTION_FONT_SIZE)
-      .fontColor(this.colors.primary)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .width('100%')
-      .textAlign(TextAlign.Center)
-      .margin({ top: 8 })
-      .onClick(() => { this.showHiddenBooks = false; }).hoverEffect(HoverEffect.Highlight)
+    AppButton({
+      label: '关闭',
+      colors: this.colors,
+      variant: APP_BTN_TEXT,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 8,
+      onTap: () => { this.showHiddenBooks = false; }
+    })
   }
   /* ── bookListImportSheetContent ──
    * 内容由系统半模态（bindSheet）承载：标题/拖拽把手/关闭按钮/液态玻璃材质/
@@ -2492,29 +2489,31 @@ export struct BookshelfPage {
         .margin({ top: 6 })
     }
     Row() {
-      Text('取消')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick(() => { this.showBookListImport = false; }).hoverEffect(HoverEffect.Highlight)
-      Text('预览')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick(() => { this.previewBookList(); }).hoverEffect(HoverEffect.Highlight)
-      Text('导入')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onPrimary)
-        .backgroundColor(this.colors.primary)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick(() => { this.confirmBookListImport(); }).hoverEffect(HoverEffect.Highlight)
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: () => { this.showBookListImport = false; }
+      })
+      AppButton({
+        label: '预览',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: () => { this.previewBookList(); }
+      })
+      AppButton({
+        label: '导入',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: () => { this.confirmBookListImport(); }
+      })
     }
     .width('100%')
     .margin({ top: 12 })

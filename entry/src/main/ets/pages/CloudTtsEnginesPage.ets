@@ -20,7 +20,7 @@
  * 说明：本页只负责「配置」。要让朗读真正用上云引擎，需要 ReadAloudController 侧
  * 按 engineId 构造 CloudTtsEngine —— 那部分已有实现，本页把配置补齐即可。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -46,7 +46,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { exportCloudTtsJson, parseCloudTtsJson } from '../viewmodel/CloudTtsIo';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 420;
 const VOICE_EDITOR_SHEET_HEIGHT: number = 420;
 const EDITOR_SHEET_HEIGHT: number = 620;
@@ -540,24 +540,20 @@ struct CloudTtsEnginesPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('导入')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .padding({ left: 6, right: 6 })
-        .height(CIRCLE_BTN_SIZE)
-        .onClick((): void => {
+      HTextAction({
+        label: '导入',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           this.importConfig();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('导出')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .padding({ left: 6, right: 6 })
-        .height(CIRCLE_BTN_SIZE)
-        .onClick((): void => {
+        }
+      })
+      HTextAction({
+        label: '导出',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           this.exportConfig();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
           HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
@@ -676,58 +672,46 @@ struct CloudTtsEnginesPage {
         .width('100%')
 
         Row() {
-          Text(b.engine.enabled ? '停用' : '启用')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .height(28)
-            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 10, right: 10 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.colors.surfaceContainer)
-            .onClick((): void => {
+          AppButton({
+            label: b.engine.enabled ? '停用' : '启用',
+            colors: this.colors,
+            variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.toggleEngine(b.engine as CloudTtsEngineEntity);
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('编辑')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.primary)
-            .height(28)
-            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 10, right: 10 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-            .margin({ left: 8 })
-            .onClick((): void => {
+            }
+          })
+          AppButton({
+            label: '编辑',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_SM,
+            marginLeft: 8,
+            onTap: (): void => {
               this.openEdit(b.engine as CloudTtsEngineEntity);
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('加音色')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.tertiary)
-            .height(28)
-            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 10, right: 10 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.tertiary, 0.10))
-            .margin({ left: 8 })
-            .onClick((): void => {
+            }
+          })
+          AppButton({
+            label: '加音色',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_SM,
+            marginLeft: 8,
+            onTap: (): void => {
               this.openVoiceNew(b.engine !== null ? b.engine.id : '');
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
           Blank()
-          Text('删除')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.error)
-            .height(28)
-            .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 10, right: 10 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-            .onClick((): void => {
+          AppButton({
+            label: '删除',
+            colors: this.colors,
+            variant: APP_BTN_DANGER_TONAL,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.deleteId = b.engine !== null ? b.engine.id : '';
               this.deleteName = b.engine !== null ? b.engine.name : '';
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
         .margin({ top: 10 })
@@ -786,18 +770,16 @@ struct CloudTtsEnginesPage {
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
         .textAlign(TextAlign.Center)
-      Text('新建引擎')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 18, right: 18 })
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-        .margin({ top: 14 })
-        .onClick((): void => {
+      AppButton({
+        label: '新建引擎',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        marginTop: 14,
+        onTap: (): void => {
           this.openNew();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .padding({ top: 56, bottom: 56 })
@@ -847,19 +829,17 @@ struct CloudTtsEnginesPage {
               .margin({ bottom: 6 })
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(PROVIDER_OPTIONS, (p: ProviderOption, idx: number) => {
-                Text(p.label)
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(this.fProviderIdx === idx ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                  .height(28)
-                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .padding({ left: 10, right: 10 })
-                  .borderRadius(HMOS_RADIUS_CARD)
-                  .backgroundColor(this.fProviderIdx === idx ? this.colors.primary : this.colors.surfaceContainer)
-                  .margin({ right: 6, bottom: 6 })
-                  .onClick((): void => {
+                AppButton({
+                  label: p.label,
+                  colors: this.colors,
+                  variant: (this.fProviderIdx === idx ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                  sizeTier: APP_BTN_SM,
+                  marginRight: 6,
+                  marginBottom: 6,
+                  onTap: (): void => {
                     this.fProviderIdx = idx;
-  })
-                  .hoverEffect(HoverEffect.Highlight)
+  }
+                })
               }, (p: ProviderOption) => p.value)
    }
             .width('100%')
@@ -890,31 +870,27 @@ struct CloudTtsEnginesPage {
         .scrollBar(BarState.Off)
 
         Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.showEditor = false;
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
+  }
+          })
+          AppButton({
+            label: '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            marginLeft: 12,
+            onTap: (): void => {
               this.submit();
-  })
-            .hoverEffect(HoverEffect.Highlight)
+  }
+          })
    }
         .width('100%')
         .margin({ top: 12 })
@@ -956,31 +932,27 @@ struct CloudTtsEnginesPage {
       this.vDisplayName = v;
     })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showVoiceEditor = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('添加')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '添加',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.submitVoice();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 12 })
@@ -995,32 +967,28 @@ struct CloudTtsEnginesPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteId = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doDelete();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

@@ -35,7 +35,7 @@ import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
 import { hmosGridColumnsOf } from '../theme/HmosTokens';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_SECONDARY, APP_BTN_TEXT_NEUTRAL } from '../ui/AppButton';
 const SOURCE_MENU_SHEET_HEIGHT: number = 660;
 
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
@@ -823,13 +823,15 @@ export struct RssPage {
 
   @Builder
   menuItem(label: string, destructive: boolean, action: () => void) {
-    Text(label)
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontColor(destructive ? this.colors.error : this.colors.onSurface)
-      .width('100%')
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD })
-      .onClick(action).hoverEffect(HoverEffect.Highlight)
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: destructive ? APP_BTN_DANGER_TEXT : APP_BTN_TEXT_NEUTRAL,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      alignStart: true,
+      onTap: action
+    })
   }
 
   /** 菜单动作分发（先取出目标 url 再清菜单态，避免读已清空的 @State） */
@@ -884,29 +886,25 @@ export struct RssPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteUrl = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const url: string = this.deleteUrl;
           this.deleteUrl = '';
           this.deleteName = '';
@@ -916,8 +914,8 @@ export struct RssPage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

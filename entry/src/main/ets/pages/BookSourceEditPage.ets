@@ -19,6 +19,7 @@
  */
 import { BottomSheet } from '../ui/BottomSheet';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
+import { HTextAction } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_SCRIM_BASE, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -43,7 +44,7 @@ import { Md3ColorScheme,
   switchStyleFor,
 } from '../theme/ThemeTokens';
 import { ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const PAGE_PADDING: number = 16;
 const SECTION_GAP: number = 14;
 const FIELD_GAP: number = 8;
@@ -277,16 +278,13 @@ struct BookSourceEditPage {
   @Builder
   editTopBar() {
     Row() {
-      Text('返回')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onSurfaceVariant)
-        .width(56)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      HTextAction({
+        label: '返回',
+        textColor: this.colors.onSurfaceVariant,
+        onTap: (): void => {
           router.back();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Text(this.isNew ? '新建书源' : '编辑书源')
         .fontSize(HMOS_FONT_BODY_L)
         .fontWeight(FontWeight.Medium)
@@ -319,19 +317,16 @@ struct BookSourceEditPage {
   tabChips() {
     Row() {
       ForEach(['基础', '规则', '高级'], (label: string, index: number) => {
-        Text(label)
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(index === this.activeTab ? this.colors.primary : this.colors.onSurfaceVariant)
-          .backgroundColor(index === this.activeTab
-            ? this.colors.secondaryContainer : Color.Transparent)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .borderRadius(HMOS_RADIUS_CARD)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => {
+        AppButton({
+          label: label,
+          colors: this.colors,
+          variant: (index === this.activeTab ? APP_BTN_TONAL : APP_BTN_TEXT_SUBTLE),
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          onTap: (): void => {
             this.activeTab = index;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       })
     }
     .width('100%')
@@ -411,16 +406,23 @@ struct BookSourceEditPage {
       .onChange((v: string): void => { this.varComment = v; })
       .margin({ top: 8 })
     Row() {
-      Text('取消')
-        .fontColor(this.colors.onSurfaceVariant)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => { this.showVarEditor = false; })
-      Text('保存')
-        .fontColor(this.colors.primary)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => { this.saveVariable(); })
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: (): void => { this.showVarEditor = false; }
+      })
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => { this.saveVariable(); }
+      })
     }
     .width('100%')
     .margin({ top: 16 })
@@ -644,17 +646,15 @@ struct BookSourceEditPage {
                 .fontColor(this.colors.onSurfaceVariant)
                 .opacity(0.7)
               Blank()
-              Text(TYPE_LABELS[this.typeIndex])
-                .fontSize(HMOS_FONT_BODY_M)
-                .height(34)
-                .responseRegion({ x: 0, y: -5, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .padding({ left: 12, right: 12 })
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .borderRadius(HMOS_RADIUS_CARD)
-                .onClick(() => {
+              AppButton({
+                label: TYPE_LABELS[this.typeIndex],
+                colors: this.colors,
+                variant: APP_BTN_NEUTRAL,
+                sizeTier: APP_BTN_MD,
+                onTap: () => {
                   this.typeIndex = (this.typeIndex + 1) % TYPE_LABELS.length;
-                })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
             }
             .width('100%')
             .margin({ top: FIELD_GAP })
@@ -812,15 +812,18 @@ struct BookSourceEditPage {
           .alignItems(HorizontalAlign.Start)
           }
 
-          Button(this.saving ? '保存中…' : '保存')
-            .width('100%')
-            .height(44)
-            .enabled(!this.saving)
-            .margin({ bottom: 24 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => {
+          AppButton({
+            label: this.saving ? '保存中…' : '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            isEnabled: !this.saving,
+            fullWidth: true,
+            marginBottom: 24,
+            onTap: (): void => {
               this.save();
-            })
+            }
+          })
         }
         .width('100%')
         .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 12 })

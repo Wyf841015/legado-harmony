@@ -27,7 +27,7 @@ import { Md3ColorScheme, ThemeTokens,
   switchPointColor,
   switchStyleFor,
 } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -220,11 +220,13 @@ struct SourceLoginFormPage {
   build() {
     Column() {
       Row() {
-        Text('返回')
-          .fontSize(HMOS_FONT_SUBTITLE_M)
-          .fontColor(this.colors.primary)
-          .responseRegion({ x: -8, y: -10, width: 44, height: 44 })
-          .onClick((): void => { router.back(); })
+        AppButton({
+          label: '返回',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_MD,
+          onTap: (): void => { router.back(); }
+        })
         Blank()
         Text(`${this.sourceName} 登录`)
           .fontSize(HMOS_FONT_BODY_L)
@@ -311,12 +313,15 @@ struct SourceLoginFormPage {
                 .width('100%')
             }
 
-            Button(this.submitting ? '提交中…' : '登录')
-              .width('100%')
-              .height(46)
-              .enabled(!this.submitting)
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick((): void => { this.submit(); })
+            AppButton({
+              label: this.submitting ? '提交中…' : '登录',
+              colors: this.colors,
+              variant: APP_BTN_PRIMARY,
+              sizeTier: APP_BTN_LG,
+              isEnabled: !this.submitting,
+              fullWidth: true,
+              onTap: (): void => { this.submit(); }
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 8, bottom: 24 })

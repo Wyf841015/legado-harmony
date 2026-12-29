@@ -27,7 +27,7 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { RssArticleListViewModel, RssArticleStatus } from '../viewmodel/RssArticleListViewModel';
 import { RssArticle } from '../core/RssArticle';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const RSS_READ_PAGE_URL: string = 'pages/RssReadPage';
 
@@ -191,15 +191,15 @@ struct RssArticleListPage {
           .fontColor(this.colors.onSurfaceVariant)
           .layoutWeight(1)
         if (this.historyRows.length > 0) {
-          Text('清空')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.error)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .padding({ left: 8, right: 8 })
-            .onClick((): void => {
+          AppButton({
+            label: '清空',
+            colors: this.colors,
+            variant: APP_BTN_DANGER_TEXT,
+            sizeTier: APP_BTN_LG,
+            onTap: (): void => {
               this.clearHistory();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%')
@@ -298,15 +298,15 @@ struct RssArticleListPage {
       .margin({ left: 8 })
 
       if (this.vm.unread > 0) {
-        Text('全部已读')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
-          .onClick((): void => {
+        AppButton({
+          label: '全部已读',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          onTap: (): void => {
             this.doMarkAllRead();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
 
       Stack() {
@@ -441,16 +441,17 @@ struct RssArticleListPage {
           .fontSize(HMOS_FONT_CAPTION_L)
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 6 })
-        Button('立即刷新')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(36)
-          .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .margin({ top: 12 })
-          .enabled(!this.vm.refreshing)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '立即刷新',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.vm.refreshing,
+          marginTop: 12,
+          onTap: (): void => {
             this.doRefresh();
-          })
+          }
+        })
       }
     }
     .width('100%')

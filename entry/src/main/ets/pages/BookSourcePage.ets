@@ -20,6 +20,7 @@
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M,
   HMOS_DIALOG_MAX_WIDTH
@@ -81,7 +82,7 @@ import { ONLINE_CHECK_KEYS, onlineCheckLabel } from '../service/OnlineSourceChec
 // ListItem 与 ArkUI 内建的 ListItem 同名，必须起别名
 import { AppListItem as MdListItem } from '../ui/ListItem';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 /** 全局色板缓存键（P4 主题切换写这里） */
 const ONLINE_CHECK_SHEET_HEIGHT: number = 620;
 const CHECK_SHEET_HEIGHT: number = 620;
@@ -1153,13 +1154,12 @@ struct BookSourcePage {
           expanded: $sourceMoreExpanded,
           colors: this.colors,
         }) {
-          Button({ type: ButtonType.Circle }) {
-            HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
-          }
-          .width(MD3_TOUCH_TARGET_MIN)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .backgroundColor(Color.Transparent)
-          .accessibilityDescription('更多操作')
+          HIconButton({
+            name: 'more',
+            iconColor: this.colors.onSurface,
+            description: '更多操作',
+            onTap: (): void => {}
+          })
         }
       }
     }
@@ -1472,15 +1472,15 @@ struct BookSourcePage {
         .fontColor(this.colors.onTertiaryContainer)
         .layoutWeight(1)
         .maxLines(2)
-      Text('清理')
-        .fontSize(ROW_META_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 })
-        .height(CONTROL_HEIGHT)
-        .onClick(() => {
+      AppButton({
+        label: '清理',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_MD,
+        onTap: () => {
           this.cleanGroups();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING, top: 6, bottom: 6 })
@@ -1688,12 +1688,14 @@ struct BookSourcePage {
     Column() {
       Divider().color(this.colors.outlineVariant)
       Row() {
-        Text(this.vm.isAllSelected ? '取消全选' : '全选')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
+        AppButton({
+          label: this.vm.isAllSelected ? '取消全选' : '全选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: () => {
             if (this.vm.isAllSelected) {
               this.vm.clearSelection();
             } else {
@@ -1702,117 +1704,121 @@ struct BookSourcePage {
             // 三者内部都走 rebuildVisible() 整体替换 vm.rows，
             // LazyForEach 只认 rowSource，必须同步，否则列表不刷新
             this.syncRows();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('反选')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
+          }
+        })
+        AppButton({
+          label: '反选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: () => {
             this.vm.invertSelection();
             this.syncRows();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('启用')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : this.disabledColor(this.colors.onSurface))
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.setSelectedEnabled(true);
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('禁用')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : this.disabledColor(this.colors.onSurface))
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.setSelectedEnabled(false);
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('改分组')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : this.disabledColor(this.colors.onSurface))
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.vm.openGroupDialog(SourceGroupDialogAction.SET_GROUP, '');
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('导出')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
+          }
+        })
+        AppButton({
+          label: '启用',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.setSelectedEnabled(true);
+          }
+        })
+        AppButton({
+          label: '禁用',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.setSelectedEnabled(false);
+          }
+        })
+        AppButton({
+          label: '改分组',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.vm.openGroupDialog(SourceGroupDialogAction.SET_GROUP, '');
+          }
+        })
+        AppButton({
+          label: '导出',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: () => {
             this.vm.openExportPanel();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('删除')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.error
-            : this.disabledColor(this.colors.error))
-          .layoutWeight(1)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.confirmDeleteVisible = true;
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
+        AppButton({
+          label: '删除',
+          colors: this.colors,
+          variant: APP_BTN_DANGER_TEXT,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.confirmDeleteVisible = true;
+          }
+        })
       }
       .width('100%')
       .height(SELECTION_BAR_HEIGHT / 2)
 
       // 第二行：上游批量发现 / 间隔体检（仅多选时可见，避免挤占正常阅读空间）
       Row() {
-        Text('允许发现')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : this.disabledColor(this.colors.onSurface))
-          .layoutWeight(1)
-          .height(SELECTION_BAR_HEIGHT / 2)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.setSelectedExplore(true);
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('禁止发现')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : this.disabledColor(this.colors.onSurface))
-          .layoutWeight(1)
-          .height(SELECTION_BAR_HEIGHT / 2)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.setSelectedExplore(false);
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('间隔体检')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.vm.selectedCount > 0 ? this.colors.onSurface
-            : this.disabledColor(this.colors.onSurface))
-          .layoutWeight(1)
-          .height(SELECTION_BAR_HEIGHT / 2)
-          .onClick(() => {
-            if (this.vm.selectedCount > 0) {
-              this.selectIntervalAndCheck();
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+        AppButton({
+          label: '允许发现',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.setSelectedExplore(true);
+          }
+        })
+        AppButton({
+          label: '禁止发现',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.setSelectedExplore(false);
+          }
+        })
+        AppButton({
+          label: '间隔体检',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          isEnabled: this.vm.selectedCount > 0,
+          onTap: () => {
+            this.selectIntervalAndCheck();
+          }
+        })
       }
       .width('100%')
       .height(SELECTION_BAR_HEIGHT / 2)
@@ -1993,16 +1999,17 @@ struct BookSourcePage {
             this.deleteOne(this.actionSheetUrl);
           },
         })
-        Text('取消')
-          .fontSize(SECTION_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .width('100%')
-          .height(MD3_TOUCH_TARGET_MIN)
-          .margin({ top: 8 })
-          .onClick(() => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          marginTop: 8,
+          onTap: () => {
             this.closeActionSheet();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .backgroundColor(this.colors.surfaceContainerHigh)
@@ -2028,15 +2035,15 @@ struct BookSourcePage {
   @Builder
   checkSheetContent() {
     Row() {
-      Text('重新体检')
-        .fontSize(ROW_META_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 })
-        .height(CONTROL_HEIGHT)
-        .onClick(() => {
+      AppButton({
+        label: '重新体检',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_MD,
+        onTap: () => {
           this.runCheck(this.vm.checkSelectedOnly);
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .justifyContent(FlexAlign.End)
@@ -2090,30 +2097,31 @@ struct BookSourcePage {
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING, bottom: 6 })
 
     Row() {
-      Text('开始在线体检')
-        .fontSize(ROW_META_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .layoutWeight(1)
-        .height(CONTROL_HEIGHT)
-        .onClick(() => {
+      AppButton({
+        label: '开始在线体检',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_MD,
+        fill: true,
+        onTap: () => {
           if (this.vm.onlineCheckBusy) {
             return;
           }
           this.vm.runOnlineCheck(false).catch((raw: ESObject): void => {
             this.reportError(raw);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       if (this.vm.onlineCheckBusy) {
-        Text('取消')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.levelColor(0))
-          .height(CONTROL_HEIGHT)
-          .padding({ left: 12, right: 8 })
-          .onClick(() => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_SUBTLE,
+          sizeTier: APP_BTN_SM,
+          onTap: () => {
             this.vm.cancelOnlineCheck();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
     }
     .width('100%')
@@ -2345,17 +2353,17 @@ struct BookSourcePage {
   })
 
         // 本地文件选择：手机上粘贴大段 JSON 不现实，走系统文件选择器直接读
-        Button(this.pickedSourcePath.length > 0 ? '重新选择本地文件' : '选择本地文件')
-          .fontSize(ROW_META_FONT_SIZE)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .width('100%')
-          .margin({ top: 8 })
-          .backgroundColor(this.colors.surfaceVariant)
-          .fontColor(this.colors.primary)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick(() => {
+        AppButton({
+          label: this.pickedSourcePath.length > 0 ? '重新选择本地文件' : '选择本地文件',
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          marginTop: 8,
+          onTap: () => {
             this.pickSourceFile();
-  })
+  }
+        })
 
         // 已选文件：显示**完整路径**（解码后），并说明它优先于上面的输入框
         if (this.pickedSourcePath.length > 0) {
@@ -2365,14 +2373,15 @@ struct BookSourcePage {
                 .fontSize(CHIP_FONT_SIZE)
                 .fontColor(this.colors.primary)
                 .layoutWeight(1)
-              Text('清除')
-                .fontSize(CHIP_FONT_SIZE)
-                .fontColor(this.secondaryTextColor())
-                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                .onClick(() => {
+              AppButton({
+                label: '清除',
+                colors: this.colors,
+                variant: APP_BTN_TEXT_SUBTLE,
+                sizeTier: APP_BTN_SM,
+                onTap: () => {
                   this.clearPickedFile();
-  })
-                .hoverEffect(HoverEffect.Highlight)
+                }
+              })
    }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -2433,16 +2442,17 @@ struct BookSourcePage {
         // 明细可展开：3907 条导入时 2583 条新增会把失败详情挤出可视区，
         // 默认 240vp + 点击展开 480vp，失败已置顶但仍给用户看全量明细的能力。
         if (this.vm.importDetailLines.length > 3) {
-          Text(this.importDetailExpanded ? '收起明细' : '展开全部明细')
-            .fontSize(CHIP_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .width('100%')
-            .textAlign(TextAlign.Center)
-            .margin({ top: 4 })
-            .onClick(() => {
+          AppButton({
+            label: this.importDetailExpanded ? '收起明细' : '展开全部明细',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_SM,
+            fullWidth: true,
+            marginTop: 4,
+            onTap: () => {
               this.importDetailExpanded = !this.importDetailExpanded;
-  })
-            .hoverEffect(HoverEffect.Highlight)
+  }
+          })
    }
 
         // 逐条勾选预览（对齐上游 BatchImportDialog）：解析后先列出，默认只勾新增+更新
@@ -2453,16 +2463,20 @@ struct BookSourcePage {
                 .fontSize(ROW_META_FONT_SIZE)
                 .fontColor(this.colors.onSurface)
                 .layoutWeight(1)
-              Text('全选')
-                .fontSize(CHIP_FONT_SIZE)
-                .fontColor(this.colors.primary)
-                .padding({ left: 6, right: 6 })
-                .onClick(() => this.vm.selectAllImportItems(true)).hoverEffect(HoverEffect.Highlight)
-              Text('全不选')
-                .fontSize(CHIP_FONT_SIZE)
-                .fontColor(this.colors.primary)
-                .padding({ left: 6, right: 6 })
-                .onClick(() => this.vm.selectAllImportItems(false)).hoverEffect(HoverEffect.Highlight)
+              AppButton({
+                label: '全选',
+                colors: this.colors,
+                variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_SM,
+                onTap: () => this.vm.selectAllImportItems(true)
+              })
+              AppButton({
+                label: '全不选',
+                colors: this.colors,
+                variant: APP_BTN_TEXT,
+                sizeTier: APP_BTN_SM,
+                onTap: () => this.vm.selectAllImportItems(false)
+              })
    }
             .width('100%')
             .margin({ top: 8, bottom: 4 })
@@ -2526,43 +2540,37 @@ struct BookSourcePage {
    }
 
         Row() {
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick(() => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: () => {
               // 关掉弹窗就把「已选文件」一并丢掉：下次打开不该带着上一次的文件
               this.clearPickedFile();
               this.vm.closeImportPanel();
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text(this.vm.importBusy ? '处理中…'
-            : this.vm.importPreviewItems.length > 0 ? `确认导入 ${this.vm.selectedImportCount()} 条`
-              : '解析并预览')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onPrimary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.vm.importBusy ? this.disabledColor(this.colors.primary)
-              : this.colors.primary)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick(() => {
-              if (!this.vm.importBusy) {
-                if (this.vm.importPreviewItems.length > 0) {
-                  this.confirmImportPreview();
-                } else {
-                  this.prepareImport();
-   }
-   }
-  })
-            .hoverEffect(HoverEffect.Highlight)
-   }
+  }
+          })
+          AppButton({
+            label: this.vm.importBusy ? '处理中…'
+              : this.vm.importPreviewItems.length > 0 ? `确认导入 ${this.vm.selectedImportCount()} 条`
+                : '解析并预览',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            isEnabled: !this.vm.importBusy,
+            fill: true,
+            marginLeft: 12,
+            onTap: () => {
+              if (this.vm.importPreviewItems.length > 0) {
+                this.confirmImportPreview();
+              } else {
+                this.prepareImport();
+              }
+            }
+          })
+        }
         .width('100%')
         .margin({ top: 16 })
   }
@@ -2570,18 +2578,16 @@ struct BookSourcePage {
   /* 导入弹窗里的去重模式单选片 */
   @Builder
   importModeChip(mode: BookSourceMergeMode, title: string) {
-    Text(title)
-      .fontSize(ROW_META_FONT_SIZE)
-      .fontColor(this.vm.importMode === mode ? this.colors.onPrimary : this.colors.onSurface)
-      .backgroundColor(this.vm.importMode === mode ? this.colors.primary
-        : this.colors.surfaceVariant)
-      .borderRadius(CHIP_RADIUS)
-      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-      .margin({ right: 8 })
-      .onClick(() => {
+    AppButton({
+      label: title,
+      colors: this.colors,
+      variant: (this.vm.importMode === mode ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_SM,
+      marginRight: 8,
+      onTap: () => {
         this.vm.setImportMode(mode);
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /* ── exportSheetContent（系统半模态承载）── */
@@ -2611,48 +2617,43 @@ struct BookSourcePage {
           .margin({ top: 12 })
 
         Row() {
-          Text('预览')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick(() => {
+          AppButton({
+            label: '预览',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: () => {
               this.previewExport();
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text(this.vm.exportBusy ? '导出中…' : '导出到文件')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onPrimary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.vm.exportBusy ? this.disabledColor(this.colors.primary)
-              : this.colors.primary)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick(() => {
-              if (!this.vm.exportBusy) {
-                this.doExport();
-   }
-  })
-            .hoverEffect(HoverEffect.Highlight)
-   }
+  }
+          })
+          AppButton({
+            label: this.vm.exportBusy ? '导出中…' : '导出到文件',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            isEnabled: !this.vm.exportBusy,
+            fill: true,
+            marginLeft: 12,
+            onTap: () => {
+              this.doExport();
+            }
+          })
+        }
         .width('100%')
         .margin({ top: 16 })
 
-        Text('关闭')
-          .fontSize(ROW_META_FONT_SIZE)
-          .fontColor(this.colors.onSurfaceVariant)
-          .width('100%')
-          .height(MD3_TOUCH_TARGET_MIN)
-          .margin({ top: 4 })
-          .onClick(() => {
+        AppButton({
+          label: '关闭',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_SUBTLE,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          marginTop: 4,
+          onTap: () => {
             this.vm.closeExportPanel();
-  })
-          .hoverEffect(HoverEffect.Highlight)
+  }
+        })
   }
 
   /* ── 通用文本输入弹窗（分组名 / 权重都用它） ── */
@@ -2680,31 +2681,27 @@ struct BookSourcePage {
           })
 
         Row() {
-          Text('取消')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.pressedColor(this.colors.primary))
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .onClick(() => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: () => {
               onCancel();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('确定')
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.onPrimary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.primary)
-            .borderRadius(MD3_RADIUS_MEDIUM)
-            .margin({ left: 12 })
-            .onClick(() => {
+            }
+          })
+          AppButton({
+            label: '确定',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            marginLeft: 12,
+            onTap: () => {
               onConfirm();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
         .margin({ top: 16 })
@@ -2729,31 +2726,27 @@ struct BookSourcePage {
       .fontColor(this.secondaryTextColor())
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.pressedColor(this.colors.primary))
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .onClick(() => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: () => {
           this.confirmDeleteVisible = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(SECTION_FONT_SIZE)
-        .fontColor(this.colors.onError)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.colors.error)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .margin({ left: 12 })
-        .onClick(() => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: () => {
           this.deleteSelected();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

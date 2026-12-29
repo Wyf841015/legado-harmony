@@ -28,7 +28,7 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 import { RssViewModel } from '../viewmodel/RssViewModel';
 import { RssSource } from '../core/RssSource';
-
+import { AppButton, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -221,19 +221,16 @@ struct RssSourceEditPage {
   tabChips() {
     Row() {
       ForEach(['基本', '发现', '条目', '正文'], (label: string, index: number) => {
-        Text(label)
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(index === this.activeTab ? this.colors.primary : this.colors.onSurfaceVariant)
-          .backgroundColor(index === this.activeTab
-            ? this.colors.secondaryContainer : Color.Transparent)
-          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-          .borderRadius(HMOS_RADIUS_CARD)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => {
+        AppButton({
+          label: label,
+          colors: this.colors,
+          variant: (index === this.activeTab ? APP_BTN_TONAL : APP_BTN_TEXT_SUBTLE),
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          onTap: (): void => {
             this.activeTab = index;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       })
     }
     .width('100%')
@@ -271,18 +268,15 @@ struct RssSourceEditPage {
           .height(CIRCLE_BTN_SIZE)
           .padding({ left: 8, right: 8 })
       }
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onPrimary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 16, right: 16 })
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .textAlign(TextAlign.Center)
-        .onClick((): void => {
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.save();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

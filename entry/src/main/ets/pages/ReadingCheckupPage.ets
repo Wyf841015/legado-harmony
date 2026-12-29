@@ -31,7 +31,7 @@ import {
   CHECKUP_REST_MINUTES_MIN, CHECKUP_REST_MINUTES_MAX, CHECKUP_REST_MINUTES_SUGGEST,
   CHECKUP_AUTO_TURN_ON_KEY, CHECKUP_AUTO_TURN_SECONDS_KEY
 } from '../core/ReadingCheckup';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TONAL } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const READER_SETTINGS_CHANGED_KEY: string = 'readerSettingsChangedAt';
 const PAGE_PADDING: number = 16;
@@ -557,26 +557,28 @@ struct ReadingCheckupPage {
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 2 })
         Row({ space: 8 }) {
-          Button('应用当前处方')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .backgroundColor(this.colors.primary)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => { this.applyPrescription(this.prescription); })
-          Button('复制处方码')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .onClick((): void => { this.copyPrescriptionCode(); })
+          AppButton({
+            label: '应用当前处方',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            onTap: (): void => { this.applyPrescription(this.prescription); }
+          })
+          AppButton({
+            label: '复制处方码',
+            colors: this.colors,
+            variant: APP_BTN_TONAL,
+            sizeTier: APP_BTN_LG,
+            onTap: (): void => { this.copyPrescriptionCode(); }
+          })
           if (this.canUndo) {
-            Button('撤销')
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.colors.onSurfaceVariant)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .backgroundColor(this.colors.surfaceContainerHigh)
-              .onClick((): void => { this.undo(); })
+            AppButton({
+              label: '撤销',
+              colors: this.colors,
+              variant: APP_BTN_NEUTRAL,
+              sizeTier: APP_BTN_LG,
+              onTap: (): void => { this.undo(); }
+            })
           }
         }
         .width('100%')
@@ -594,13 +596,13 @@ struct ReadingCheckupPage {
           .height(HMOS_TOUCH_TARGET_MIN)
           .fontSize(HMOS_FONT_CAPTION_M)
           .onChange((v: string): void => { this.codeInput = v; })
-        Button('导入')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onPrimary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .backgroundColor(this.colors.secondary)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => { this.importPrescriptionCode(); })
+        AppButton({
+          label: '导入',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          onTap: (): void => { this.importPrescriptionCode(); }
+        })
       }
       .width('100%')
       .margin({ top: 8 })
@@ -623,13 +625,13 @@ struct ReadingCheckupPage {
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .layoutWeight(1)
-          Button('全部采用建议')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .backgroundColor(this.colors.primary)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => { this.applyAllSuggestions(); })
+          AppButton({
+            label: '全部采用建议',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            onTap: (): void => { this.applyAllSuggestions(); }
+          })
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)
@@ -666,13 +668,14 @@ struct ReadingCheckupPage {
                 .fontColor(this.colors.onSurfaceVariant)
                 .layoutWeight(1)
               if (item.fixField.length > 0) {
-                Button('采用建议')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.primary)
-                  .height(HMOS_TOUCH_TARGET_MIN)
-                  .backgroundColor(this.colors.surfaceContainerHigh)
-                  .margin({ left: 8 })
-                  .onClick((): void => { this.applyIssueFix(item); })
+                AppButton({
+                  label: '采用建议',
+                  colors: this.colors,
+                  variant: APP_BTN_TONAL,
+                  sizeTier: APP_BTN_LG,
+                  marginLeft: 8,
+                  onTap: (): void => { this.applyIssueFix(item); }
+                })
               }
             }
             .width('100%')
@@ -686,13 +689,14 @@ struct ReadingCheckupPage {
                 .fontSize(HMOS_FONT_CAPTION_M)
                 .fontColor(this.colors.onSurfaceVariant)
                 .layoutWeight(1)
-              Button('去开启')
-                .fontSize(HMOS_FONT_CAPTION_M)
-                .fontColor(this.colors.primary)
-                .height(HMOS_TOUCH_TARGET_MIN)
-                .backgroundColor(this.colors.surfaceContainerHigh)
-                .margin({ left: 8 })
-                .onClick((): void => { this.applyIssueFix(item); })
+              AppButton({
+                label: '去开启',
+                colors: this.colors,
+                variant: APP_BTN_TONAL,
+                sizeTier: APP_BTN_LG,
+                marginLeft: 8,
+                onTap: (): void => { this.applyIssueFix(item); }
+              })
             }
             .width('100%')
             .margin({ top: 4, left: 56 })

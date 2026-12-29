@@ -48,7 +48,7 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { ResourceColorTokens } from '../theme/ResourceColorTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { readerRouteOf } from '../utils/ReaderRoute';
-
+import { AppButton, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 下载进度回调（ArkTS 不允许匿名对象字面量，显式实现 DownloadProgressSink） */
@@ -732,45 +732,49 @@ struct TocPage {
           .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 6 })
       }
       Row() {
-        Text('取消')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_SUBTLE,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: (): void => {
             this.selecting = false;
             this.selectedIndices = [];
             this.chapterSource.reload();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('反选')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '反选',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: (): void => {
             this.invertSelection();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('选到末尾')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '选到末尾',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: (): void => {
             this.selectToEnd();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('全选未缓存')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurface)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '全选未缓存',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          compact: true,
+          onTap: (): void => {
             const picked: number[] = [];
             for (let i = 0; i < this.chapters.length; i++) {
               const c: BookChapter = this.chapters[i];
@@ -781,28 +785,23 @@ struct TocPage {
             }
             this.selectedIndices = picked;
             ToastHelper.short(`已选 ${picked.length} 章未缓存`);
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text(this.downloading
-          ? '下载中…'
-          : `下载选中 ${this.selectedIndices.length}`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.selectedIndices.length > 0
-            ? this.colors.onPrimary
-            : Md3ColorScheme.withAlpha(this.colors.onPrimary, 0.4))
-          .layoutWeight(1.4)
-          .textAlign(TextAlign.Center)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.selectedIndices.length > 0
-            ? this.colors.primary : this.colors.surfaceContainerHigh)
-          .margin({ left: 6, right: 6 })
-          .onClick((): void => {
-            if (this.selectedIndices.length > 0 && !this.downloading) {
-              this.downloadSelected();
-            }
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
+        AppButton({
+          label: this.downloading
+            ? '下载中…'
+            : `下载选中 ${this.selectedIndices.length}`,
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          isEnabled: this.selectedIndices.length > 0 && !this.downloading,
+          fill: true,
+          marginLeft: 6,
+          marginRight: 6,
+          onTap: (): void => {
+            this.downloadSelected();
+          }
+        })
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 8, bottom: 8 })
@@ -839,17 +838,17 @@ struct TocPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text(this.reversed ? '倒序' : '正序')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .margin({ right: 6 })
-        .onClick((): void => {
+      AppButton({
+        label: this.reversed ? '倒序' : '正序',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        marginRight: 6,
+        onTap: (): void => {
           this.reversed = !this.reversed;
           this.syncVisible();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
         HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
       }

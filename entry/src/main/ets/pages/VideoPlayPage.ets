@@ -36,7 +36,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { SemanticColors } from '../theme/SemanticColors';
-
+import { AppButton, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -288,16 +288,14 @@ struct VideoPlayPage {
   /** 动作小胶囊（本页多处复用） */
   @Builder
   actionChip(label: string, action: () => void) {
-    Text(label)
-      .fontSize(HMOS_FONT_CAPTION_M)
-      .fontColor(this.colors.primary)
-      .height(30)
-      .padding({ left: 10, right: 10 })
-      .borderRadius(HMOS_RADIUS_TAG)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-      .margin({ right: 8 })
-      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .onClick(action).hoverEffect(HoverEffect.Highlight)
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_SM,
+      marginRight: 8,
+      onTap: action
+    })
   }
 
   /** 复制播放地址（上游 copy_play_url） */
@@ -364,31 +362,33 @@ struct VideoPlayPage {
         .width('100%')
         .margin({ top: 4, bottom: 10 })
       Row() {
-        Button(this.extracting ? '正在查找…' : '查找播放地址')
-          .buttonStyle(ButtonStyleMode.EMPHASIZED)
-          .height(40)
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .layoutWeight(1)
-          .enabled(!this.extracting)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: this.extracting ? '正在查找…' : '查找播放地址',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          isEnabled: !this.extracting,
+          fill: true,
+          onTap: (): void => {
             this.extractFromPage();
-          })
-        Button('用浏览器打开')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(40)
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .layoutWeight(1)
-          .margin({ left: 10 })
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '用浏览器打开',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          fill: true,
+          marginLeft: 10,
+          onTap: (): void => {
             router.pushUrl({
               url: 'pages/WebViewPage',
               params: { url: this.mediaUrl, title: this.chapterTitle }
             }).catch((e: Error) => {
               ToastHelper.short(`打开失败：${e.message}`);
             });
-          })
+          }
+        })
       }
       .width('100%')
       if (this.extractError.length > 0) {
@@ -467,22 +467,20 @@ struct VideoPlayPage {
                 .fontColor(this.colors.onSurfaceVariant)
               Blank()
               ForEach([0.75, 1, 1.25, 1.5, 2], (rate: number) => {
-                Text(`${rate}x`)
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.speed === rate ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                  .borderRadius(HMOS_RADIUS_TAG)
-                  .backgroundColor(this.speed === rate ? this.colors.primary
-                    : this.colors.surfaceContainerHigh)
-                  .margin({ left: 4 })
-                  .onClick((): void => {
+                AppButton({
+                  label: `${rate}x`,
+                  colors: this.colors,
+                  variant: (this.speed === rate ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                  sizeTier: APP_BTN_SM,
+                  marginLeft: 4,
+                  onTap: (): void => {
                     // 倍速写在 VideoOptions 里，改它必须重建组件 → 记住当前进度再切
                     this.resumeSeconds = this.seconds;
                     this.restored = false;
                     this.speed = rate;
                     ToastHelper.short(`倍速 ${rate}x`);
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }, (rate: number) => `rate-${rate}`)
             }
             .width('100%')

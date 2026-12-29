@@ -39,7 +39,7 @@ import { ReplaceRuleImportItem, ReplaceRuleMergeMode } from '../viewmodel/Replac
 import { ReplaceRuleRow, REPLACE_RULE_DEFAULT_TIMEOUT } from '../data/dao/ReplaceRuleDao';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 
 const EDITOR_SHEET_HEIGHT: number = 660;
@@ -600,20 +600,20 @@ struct ReplaceRulePage {
         .margin({ bottom: 8 })
 
         Row({ space: 12 }) {
-          Text('全选')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.primary)
-            .onClick((): void => {
-              this.vm.selectAllImportItems(true);
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('全不选')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.primary)
-            .onClick((): void => {
-              this.vm.selectAllImportItems(false);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+          AppButton({
+            label: '全选',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => { this.vm.selectAllImportItems(true); }
+          })
+          AppButton({
+            label: '全不选',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => { this.vm.selectAllImportItems(false); }
+          })
           Blank()
         }
         .width('100%')
@@ -668,32 +668,28 @@ struct ReplaceRulePage {
         .constraintSize({ maxHeight: IMPORT_SHEET_HEIGHT - 180 })
 
         Row({ space: 10 }) {
-          Text('取消')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .layoutWeight(1)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.vm.cancelImport();
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('导入')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onPrimary)
-            .layoutWeight(1)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .onClick((): void => {
+            }
+          })
+          AppButton({
+            label: '导入',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.vm.applyImport().then((n: number): void => {
                 ToastHelper.short(this.vm.lastMessage);
               });
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
         .margin({ top: 10, bottom: 10 })
@@ -735,32 +731,28 @@ struct ReplaceRulePage {
             this.onlineUrl = v;
           })
         Row({ space: 10 }) {
-          Text('取消')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onSurfaceVariant)
-            .layoutWeight(1)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.surfaceContainerHigh)
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_NEUTRAL,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.showOnlineImport = false;
-            })
-            .hoverEffect(HoverEffect.Highlight)
-          Text(this.onlineBusy ? '拉取中…' : '拉取')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onPrimary)
-            .layoutWeight(1)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .onClick((): void => {
+            }
+          })
+          AppButton({
+            label: this.onlineBusy ? '拉取中…' : '拉取',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               if (!this.onlineBusy) {
                 this.importFromUrl();
               }
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
       }
@@ -772,16 +764,15 @@ struct ReplaceRulePage {
   /** 同名处理方式 Chip：高亮在 builder 内读 this.vm.importMode（值参数不刷新） */
   @Builder
   importModeChip(mode: ReplaceRuleMergeMode, title: string) {
-    Text(title)
-      .fontSize(HMOS_FONT_CAPTION_M)
-      .fontColor(this.vm.importMode === mode ? this.colors.onPrimary : this.colors.onSurface)
-      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.vm.importMode === mode ? this.colors.primary : this.colors.surfaceContainerHigh)
-      .onClick((): void => {
+    AppButton({
+      label: title,
+      colors: this.colors,
+      variant: (this.vm.importMode === mode ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_SM,
+      onTap: (): void => {
         this.vm.setImportMode(mode);
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /**
@@ -830,15 +821,12 @@ struct ReplaceRulePage {
                       .onChange((v: string): void => {
                         this.renameInput = v;
                       })
-                    Text('确定')
-                      .fontSize(HMOS_FONT_CAPTION_L)
-                      .fontColor(this.colors.onPrimary)
-                      .height(HMOS_TOUCH_TARGET_MIN - 8)
-                      .padding({ left: 12, right: 12 })
-                      .textAlign(TextAlign.Center)
-                      .borderRadius(HMOS_RADIUS_BUTTON)
-                      .backgroundColor(this.colors.primary)
-                      .onClick((): void => {
+                    AppButton({
+                      label: '确定',
+                      colors: this.colors,
+                      variant: APP_BTN_PRIMARY,
+                      sizeTier: APP_BTN_MD,
+                      onTap: (): void => {
                         const target: string = this.renamingGroup;
                         this.vm.renameGroup(target, this.renameInput).then((n: number): void => {
                           ToastHelper.short(this.vm.lastMessage);
@@ -847,21 +835,18 @@ struct ReplaceRulePage {
                             this.renameInput = '';
                           }
                         });
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
-                    Text('取消')
-                      .fontSize(HMOS_FONT_CAPTION_L)
-                      .fontColor(this.colors.onSurfaceVariant)
-                      .height(HMOS_TOUCH_TARGET_MIN - 8)
-                      .padding({ left: 10, right: 10 })
-                      .textAlign(TextAlign.Center)
-                      .borderRadius(HMOS_RADIUS_BUTTON)
-                      .backgroundColor(this.colors.surfaceContainerHigh)
-                      .onClick((): void => {
+                      }
+                    })
+                    AppButton({
+                      label: '取消',
+                      colors: this.colors,
+                      variant: APP_BTN_NEUTRAL,
+                      sizeTier: APP_BTN_MD,
+                      onTap: (): void => {
                         this.renamingGroup = '';
                         this.renameInput = '';
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
+                      }
+                    })
                   }
                   .width('100%')
                   .padding({ top: 8, bottom: 8 })
@@ -873,25 +858,27 @@ struct ReplaceRulePage {
                       .layoutWeight(1)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text('重命名')
-                      .fontSize(HMOS_FONT_CAPTION_L)
-                      .fontColor(this.colors.primary)
-                      .padding({ left: 10, right: 10 })
-                      .onClick((): void => {
+                    AppButton({
+                      label: '重命名',
+                      colors: this.colors,
+                      variant: APP_BTN_TEXT,
+                      sizeTier: APP_BTN_SM,
+                      onTap: (): void => {
                         this.renamingGroup = g;
                         this.renameInput = g;
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
-                    Text('删除')
-                      .fontSize(HMOS_FONT_CAPTION_L)
-                      .fontColor(this.colors.error)
-                      .padding({ left: 10, right: 10 })
-                      .onClick((): void => {
+                      }
+                    })
+                    AppButton({
+                      label: '删除',
+                      colors: this.colors,
+                      variant: APP_BTN_DANGER_TEXT,
+                      sizeTier: APP_BTN_SM,
+                      onTap: (): void => {
                         this.vm.deleteGroup(g).then((): void => {
                           ToastHelper.short(this.vm.lastMessage);
                         });
-                      })
-                      .hoverEffect(HoverEffect.Highlight)
+                      }
+                    })
                   }
                   .width('100%')
                   .height(HMOS_TOUCH_TARGET_MIN)
@@ -927,21 +914,17 @@ struct ReplaceRulePage {
         }, (g: string) => g)
         // 管理入口放在 chip 条末尾而不是顶部工具栏：分组操作是低频的，
         // 挤进 topBar 会跟导入/导出/体检抢位置
-        Text('管理')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.primary)
-          .height(30)
-          .padding({ left: 12, right: 12 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_FULL)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => {
+        AppButton({
+          label: '管理',
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.renamingGroup = '';
             this.renameInput = '';
             this.showGroupSheet = true;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
     }
@@ -960,19 +943,15 @@ struct ReplaceRulePage {
    */
   @Builder
   groupTabItem(label: string, group: string) {
-    Text(label)
-      .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(this.vm.activeGroup === group ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-      .height(30)
-      .padding({ left: 12, right: 12 })
-      .textAlign(TextAlign.Center)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.vm.activeGroup === group ? this.colors.primary : this.colors.surfaceContainerHigh)
-      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .onClick((): void => {
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: (this.vm.activeGroup === group ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_SM,
+      onTap: (): void => {
         this.vm.setActiveGroup(group);
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   /* ─────────── 规则卡 ─────────── */
@@ -983,72 +962,80 @@ struct ReplaceRulePage {
       Text(`已选 ${this.vm.selectedCount()}`)
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
-      Text('全选')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '全选',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.selectAllVisible();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('反选')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '反选',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.invertSelection();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('取消')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.clearSelection();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Blank()
-      Text('启用')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '启用',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchSetEnabled(true).then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('禁用')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '禁用',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchSetEnabled(false).then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       // 置顶/置底：批量挪动是最常用的整理动作（新导入的一批规则要统一压到最前/最后）
-      Text('置顶')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '置顶',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchMoveToEdge(true).then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('置底')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '置底',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchMoveToEdge(false).then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.error)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchDelete().then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .height(40)
@@ -1252,31 +1239,27 @@ struct ReplaceRulePage {
    }
 
         Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.showEditor = false;
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
+  }
+          })
+          AppButton({
+            label: '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            marginLeft: 12,
+            onTap: (): void => {
               this.submitEditor();
-  })
-            .hoverEffect(HoverEffect.Highlight)
+  }
+          })
    }
         .width('100%')
         .margin({ top: 16 })
@@ -1330,29 +1313,25 @@ struct ReplaceRulePage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteId = 0;
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const id: number = this.deleteId;
           this.deleteId = 0;
           this.deleteName = '';
@@ -1370,8 +1349,8 @@ struct ReplaceRulePage {
               ToastHelper.short(`删除失败：${e.message}`);
             });
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

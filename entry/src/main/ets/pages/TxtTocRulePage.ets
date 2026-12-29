@@ -36,7 +36,7 @@ import {
 } from '../viewmodel/SmallRuleIO';
 import { TxtTocRule } from '../core/TxtTocRule';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -365,50 +365,49 @@ struct TxtTocRulePage {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Text('导入')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .margin({ right: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '导入',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        marginRight: 8,
+        onTap: (): void => {
           this.importRules();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('导出')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .margin({ right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '导出',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        marginRight: 8,
+        onTap: (): void => {
           this.exportRules();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text(this.vm.isMultiSelect ? '完成' : '多选')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .margin({ right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: this.vm.isMultiSelect ? '完成' : '多选',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        marginRight: 8,
+        onTap: (): void => {
           this.vm.toggleMultiSelect();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('预览')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .margin({ right: 8 })
-        .textAlign(TextAlign.Center)
-        .accessibilityDescription('规则预览')
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '预览',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        description: '规则预览',
+        marginRight: 8,
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/TxtTocRulePreviewPage' }).catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
           HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
@@ -454,32 +453,52 @@ struct TxtTocRulePage {
       Text(`已选 ${this.vm.selectedCount()}`)
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurfaceVariant)
-      Text('全选').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 }).onClick((): void => {
+      AppButton({
+        label: '全选',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.selectAllVisible();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('取消').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 }).onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.clearSelection();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Blank()
-      Text('启用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.primary)
-        .padding({ left: 8, right: 8 }).onClick((): void => {
+      AppButton({
+        label: '启用',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchSetEnabled(true).then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('禁用').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.onSurfaceVariant)
-        .padding({ left: 8, right: 8 }).onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '禁用',
+        colors: this.colors,
+        variant: APP_BTN_TEXT_SUBTLE,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchSetEnabled(false).then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除').fontSize(HMOS_FONT_CAPTION_L).fontColor(this.colors.error)
-        .padding({ left: 8, right: 8 }).onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.batchDelete().then((): void => this.afterVm());
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%').height(40)
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
@@ -647,31 +666,27 @@ struct TxtTocRulePage {
         .scrollBar(BarState.Off)
 
         Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.showEditor = false;
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
+  }
+          })
+          AppButton({
+            label: '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            marginLeft: 12,
+            onTap: (): void => {
               this.submit();
-  })
-            .hoverEffect(HoverEffect.Highlight)
+  }
+          })
    }
         .width('100%')
         .margin({ top: 16 })
@@ -706,29 +721,25 @@ struct TxtTocRulePage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteId = 0;
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const id: number = this.deleteId;
           this.deleteId = 0;
           this.deleteName = '';
@@ -746,8 +757,8 @@ struct TxtTocRulePage {
               ToastHelper.short(`删除失败：${e.message}`);
             });
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

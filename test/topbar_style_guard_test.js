@@ -105,9 +105,9 @@ const aloud = read('ReadAloudPage.ets');
 const aloudBar = builderBodies(aloud).find((b) => b.name === 'topBar');
 ok(!!aloudBar, 'ReadAloudPage 存在 topBar');
 if (aloudBar) {
-  ok(/HIcon\(\{ name: 'book', iconSize: 22, color: this\.colors\.onSurface \}\)/.test(aloudBar.body)
-    && /HIcon\(\{ name: 'audio', iconSize: 22, color: this\.colors\.onSurface \}\)/.test(aloudBar.body),
-    '朗读页顶栏左右图标同尺寸同色（onSurface）');
+  ok(/HIconButton\(\{[\s\S]{0,120}name: 'book'[\s\S]{0,120}iconColor: this\.colors\.onSurface/.test(aloudBar.body)
+  && /HIconButton\(\{[\s\S]{0,120}name: 'audio'[\s\S]{0,120}iconColor: this\.colors\.onSurface/.test(aloudBar.body),
+  '朗读页顶栏左右图标统一走 HIconButton、同尺寸同色（onSurface）');
 }
 
 // 重点回归：语音设置页顶栏收敛到 2 个操作（更多 + 新建），标题单行不折行

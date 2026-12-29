@@ -20,11 +20,14 @@ const audio = fs.readFileSync(path.join(ETS, 'pages/AudioPlayPage.ets'), 'utf8')
 const floatBar = fs.readFileSync(path.join(ETS, 'pages/AloudFloatPage.ets'), 'utf8');
 const EFFECT = /\.clickEffect\(\{ level: ClickEffectLevel\.LIGHT, scale: 0\.96 \}\)/g;
 
-console.log('\n[1] 音频播放页全部补点击缩放');
+console.log('\n[1] 音频播放页按压反馈');
 const audioEffects = (audio.match(EFFECT) || []).length;
-eq(audioEffects, 9, '音频页 9 处（返回 + transport 5 键 + aux 3 键）全部加 clickEffect');
+eq(audioEffects, 5, 'transport 5 键保留 clickEffect');
 const audioState = (audio.match(/stateStyles\(\{ pressed: \{ opacity: 0\.6 \} \}\)/g) || []).length;
-eq(audioState, 9, '9 处 stateStyles 一一对应，无遗漏');
+eq(audioState, 5, '5 处 transport stateStyles 一一对应');
+ok(audio.includes("import { HIconButton } from '../ui/AppTopBar'")
+  && /HIconButton\(\{\s*name: 'chevron_left'/.test(audio),
+  '顶部返回按钮已收口到公共 HIconButton（内置按压态与无障碍描述）');
 ok(/\.accessibilityDescription\('进15秒'\)[\s\S]{0,80}\.clickEffect/.test(audio),
   'transport 的进15秒按钮在描述后接 clickEffect');
 

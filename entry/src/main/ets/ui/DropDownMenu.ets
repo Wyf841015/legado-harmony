@@ -42,7 +42,7 @@ import {
 } from '../theme/ThemeTokens';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HIcon } from './HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG } from './AppButton';
 /** 触发条高度（vp）：≡ 触控基线下限 */
 const DROP_DOWN_TRIGGER_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
 /** 触发条左右内边距（vp） */
@@ -545,16 +545,16 @@ export struct DropDownMenu {
           .color(this.colors.outlineVariant)
           .margin({ top: DROP_DOWN_PANEL_PADDING })
 
-        Text(this.resetText)
-          .width('100%')
-          .height(DROP_DOWN_OPTION_HEIGHT)
-          .fontSize(DROP_DOWN_OPTION_FONT_SIZE)
-          .fontColor(this.colors.error)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
+        AppButton({
+          label: this.resetText,
+          colors: this.colors,
+          variant: APP_BTN_DANGER_TEXT,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          onTap: () => {
             this.handleReset();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
     }
     .width('100%')

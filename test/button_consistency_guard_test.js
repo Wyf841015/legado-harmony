@@ -1,0 +1,82 @@
+/**
+ * 全应用按钮一致性守卫（2026-12-30）。
+ *
+ * 统一组件层：
+ *   · ui/AppButton.ets —— 正文按钮唯一数值与交互来源（11 变体 × 3 尺寸档）
+ *   · ui/AppChip.ets   —— 可选芯片唯一来源（28vp / 12fp / 胶囊 / 44vp 热区）
+ *   · ui/AppTopBar.ets —— HIconButton / HTextAction 顶栏按钮唯一来源
+ *
+ * 守卫目标：防止新页面回退到手写 Text/Button 标准按钮、错用 scrim 作主按钮文字色、
+ * 或使用与 CustomComponent 冲突的 size 属性。
+ *
+ * 只跑本文件：node test/button_consistency_guard_test.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const U = require('./rule_test_util');
+const { ok, report } = U;
+
+const ETS = path.join(U.ROOT, 'entry/src/main/ets');
+const read = (p) => fs.readFileSync(path.join(ETS, p), 'utf8');
+const pagesDir = path.join(ETS, 'pages');
+const pageFiles = fs.readdirSync(pagesDir).filter((n) => n.endsWith('.ets'));
+const appButton = read('ui/AppButton.ets');
+const appChip = read('ui/AppChip.ets');
+const appTopBar = read('ui/AppTopBar.ets');
+const allPages = pageFiles.map((n) => ({ name: n, code: fs.readFileSync(path.join(pagesDir, n), 'utf8') }));
+const allApp = allPages.map((p) => p.code).join('\n');
+
+console.log('\n[1] 统一组件层契约');
+const VARIANTS = [
+  'APP_BTN_PRIMARY', 'APP_BTN_SECONDARY', 'APP_BTN_DANGER', 'APP_BTN_DANGER_TONAL',
+  'APP_BTN_WARN_TONAL', 'APP_BTN_NEUTRAL', 'APP_BTN_TONAL', 'APP_BTN_TEXT',
+  'APP_BTN_TEXT_NEUTRAL', 'APP_BTN_TEXT_SUBTLE', 'APP_BTN_DANGER_TEXT'
+];
+for (const v of VARIANTS) {
+  ok(appButton.includes(`export const ${v}: string`), `AppButton 导出 ${v}`);
+}
+ok(appButton.includes('export const APP_BTN_LG') && appButton.includes('export const APP_BTN_MD')
+  && appButton.includes('export const APP_BTN_SM'), '三档尺寸常量完整（44/36/28）');
+ok(/@Prop compact: boolean/.test(appButton) && /@Prop alignStart: boolean/.test(appButton),
+  'compact / alignStart 布局属性存在');
+ok(/@Prop bgOverride: number/.test(appButton) && /@Prop fgOverride: number/.test(appButton),
+  '阅读页自定义主题色板覆盖属性存在（默认 -1 走变体）');
+ok(/stateStyles\(\{/.test(appButton) && /accessibilityDescription\(/.test(appButton),
+  'AppButton 内置按压/禁用反馈与无障碍描述');
+ok(/@Prop selected: boolean/.test(appChip) && /HMOS_TOUCH_TARGET_MIN/.test(appChip)
+  && /stateStyles\(\{/.test(appChip), 'AppChip 内置选中态、44vp 热区与按压反馈');
+ok(/export struct HIconButton/.test(appTopBar) && /export struct HTextAction/.test(appTopBar),
+  '顶栏 HIconButton / HTextAction 存在');
+
+console.log('\n[2] 全应用调用覆盖');
+const appBtnCalls = (allApp.match(/\bAppButton\(\{/g) || []).length;
+const chipCalls = (allApp.match(/\bAppChip\(\{/g) || []).length;
+ok(appBtnCalls >= 500, `正文按钮 AppButton 覆盖 ${appBtnCalls} 处（≥ 500）`);
+ok(chipCalls >= 10, `可选芯片 AppChip 覆盖 ${chipCalls} 处（≥ 10）`);
+const noImport = allPages.filter((p) =>
+  /\bAppButton\(\{/.test(p.code) && !/from '\.\.\/ui\/AppButton'/.test(p.code));
+ok(noImport.length === 0, '所有调用 AppButton 的页面均已正确导入：' + JSON.stringify(noImport.map((p) => p.name)));
+const noChipImport = allPages.filter((p) =>
+  /\bAppChip\(\{/.test(p.code) && !/from '\.\.\/ui\/AppChip'/.test(p.code));
+ok(noChipImport.length === 0, '所有调用 AppChip 的页面均已正确导入：' + JSON.stringify(noChipImport.map((p) => p.name)));
+
+console.log('\n[3] 负向回归守卫');
+const rawBack = allPages.filter((p) =>
+  /Button\(\{\s*type:\s*ButtonType\.Circle\s*\}\)\s*\{\s*HIcon\(\{\s*name:\s*'back'/.test(p.code));
+ok(rawBack.length === 0, '页面不再手写圆形返回按钮（统一 HIconButton）：' + JSON.stringify(rawBack.map((p) => p.name)));
+const scrimText = allPages.filter((p) =>
+  /fontColor\(\s*ResourceColorTokens\.scrim\(/.test(p.code));
+ok(scrimText.length === 0, '不把 scrim（黑色 40%）当按钮文字色（对比度不足）：' + JSON.stringify(scrimText.map((p) => p.name)));
+const sizeProp = allPages.filter((p) =>
+  /\bAppButton\(\{[\s\S]{0,400}?\bsize:/.test(p.code));
+ok(sizeProp.length === 0, 'AppButton 不使用 CustomComponent 冲突属性 size（应传 sizeTier）：' + JSON.stringify(sizeProp.map((p) => p.name)));
+const unknownVariants = [];
+for (const p of allPages) {
+  for (const m of p.code.matchAll(/\bvariant:\s*'([^']+)'/g)) {
+    if (!VARIANTS.includes(m[1])) unknownVariants.push(`${p.name}:${m[1]}`);
+  }
+}
+ok(unknownVariants.length === 0, '不存在未定义的按钮变体：' + JSON.stringify(unknownVariants.slice(0, 5)));
+
+report();

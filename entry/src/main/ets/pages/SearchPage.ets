@@ -44,6 +44,7 @@ import { LoadingState, LoadingView } from '../ui/LoadingView';
 import { BottomSheet, SheetActionItem } from '../ui/BottomSheet';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
+import { AppChip } from '../ui/AppChip';
 import { BookCoverView } from '../ui/BookCoverView';
 import { fetchBookMeta } from '../core/bookmeta/DoubanBookMeta';
 import { fetchMangaMeta } from '../core/bookmeta/MangaMetaChain';
@@ -64,6 +65,7 @@ import {
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookRepository } from '../data/repository/BookRepository';
 import { HiddenWebViewHost } from '../components/HiddenWebViewHost';
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
 
 /** 全局色板缓存键（P4 主题切换写这里） */
 /** 书详情路由参数（ArkTS 要求对象字面量对应显式声明类型） */
@@ -1049,20 +1051,15 @@ struct SearchPage {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(FILTER_TYPES, (label: string, i: number) => {
-          Text(label)
-            .fontSize(SUBTITLE_FONT_SIZE)
-            .fontColor(this.vm.typeFilter === FILTER_VALUES[i] ? this.colors.onPrimary
-              : this.colors.onSurfaceVariant)
-            .height(CHIP_HEIGHT)
-            .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
-            .borderRadius(MD3_RADIUS_FULL)
-            .backgroundColor(this.vm.typeFilter === FILTER_VALUES[i] ? this.colors.primary
-              : this.chipBackground())
-            .onClick((): void => {
+          AppChip({
+            label: label,
+            colors: this.colors,
+            selected: this.vm.typeFilter === FILTER_VALUES[i],
+            onTap: (): void => {
               this.vm.typeFilter = FILTER_VALUES[i];
               this.refreshResultSource();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (label: string) => `f-${label}`)
         Row({ space: 2 }) {
           Text('精确')
@@ -1108,15 +1105,15 @@ struct SearchPage {
             .fontSize(SECTION_FONT_SIZE)
             .fontColor(this.colors.onSurfaceVariant)
 
-          Text(TEXT_CLEAR)
-            .fontSize(SECTION_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
-            .padding({ left: ROW_GAP, right: ROW_GAP })
-            .onClick(() => {
+          AppButton({
+            label: TEXT_CLEAR,
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_MD,
+            onTap: (): void => {
               this.handleHistoryClear();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         .width('100%')
         .height(MD3_TOUCH_TARGET_MIN)
@@ -1124,18 +1121,17 @@ struct SearchPage {
 
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.vm.historyWords, (word: string) => {
-            Text(word)
-              .fontSize(SUBTITLE_FONT_SIZE)
-              .fontColor(this.chipTextColor())
-              .height(CHIP_HEIGHT)
-              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
-              .backgroundColor(this.chipBackground())
-              .borderRadius(MD3_RADIUS_FULL)
-              .margin({ right: ROW_GAP, bottom: ROW_GAP })
-              .onClick(() => {
+            AppButton({
+              label: word,
+              colors: this.colors,
+              variant: APP_BTN_NEUTRAL,
+              sizeTier: APP_BTN_SM,
+              marginRight: ROW_GAP,
+              marginBottom: ROW_GAP,
+              onTap: (): void => {
                 this.pickWord(word);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }, (word: string) => `h-${word}`)
         }
         .width('100%')
@@ -1150,18 +1146,17 @@ struct SearchPage {
 
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.vm.hotWords, (word: string) => {
-            Text(word)
-              .fontSize(SUBTITLE_FONT_SIZE)
-              .fontColor(this.hotChipTextColor())
-              .height(CHIP_HEIGHT)
-              .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H })
-              .backgroundColor(this.chipBackground())
-              .borderRadius(MD3_RADIUS_FULL)
-              .margin({ right: ROW_GAP, bottom: ROW_GAP })
-              .onClick(() => {
+            AppButton({
+              label: word,
+              colors: this.colors,
+              variant: APP_BTN_SECONDARY,
+              sizeTier: APP_BTN_SM,
+              marginRight: ROW_GAP,
+              marginBottom: ROW_GAP,
+              onTap: (): void => {
                 this.pickWord(word);
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }, (word: string) => `hot-${word}`)
         }
         .width('100%')
@@ -1190,27 +1185,27 @@ struct SearchPage {
           .margin({ right: ROW_GAP })
 
         if (this.canCancel()) {
-          Text(TEXT_CANCEL)
-            .fontSize(PROGRESS_FONT_SIZE)
-            .fontColor(this.colors.error)
-            .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
-            .padding({ left: ROW_GAP, right: ROW_GAP })
-            .onClick(() => {
+          AppButton({
+            label: TEXT_CANCEL,
+            colors: this.colors,
+            variant: APP_BTN_DANGER_TEXT,
+            sizeTier: APP_BTN_MD,
+            onTap: (): void => {
               this.handleCancel();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
 
         if (this.vm.sources.length > 0) {
-          Text(this.sourcePanelToggleText())
-            .fontSize(PROGRESS_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .constraintSize({ minHeight: MD3_TOUCH_TARGET_MIN })
-            .padding({ left: ROW_GAP })
-            .onClick(() => {
+          AppButton({
+            label: this.sourcePanelToggleText(),
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_MD,
+            onTap: (): void => {
               this.toggleSourcePanel();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%')

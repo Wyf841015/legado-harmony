@@ -84,7 +84,9 @@ function main() {
     contains(body, 'stillOverQuota', '清不到配额内要如实提示');
     contains(body, 'this.busy = false;', 'finally 复位 busy');
     // 页面：按钮 + 动作方法
-    contains(cachePage, "Button('自动清理'", '页面有自动清理按钮');
+    ok(/AppButton\(\{[\s\S]{0,160}label: '自动清理'/.test(cachePage)
+      || cachePage.includes("Button('自动清理'"), '页面有自动清理按钮',
+      '找不到: 自动清理按钮（AppButton 或 Button）');
     contains(cachePage, 'this.doAutoTrim()', '按钮绑定 doAutoTrim');
     contains(cachePage, 'private doAutoTrim(): void {', '有 doAutoTrim 实现');
     contains(cachePage, 'this.vm.autoTrim()', 'doAutoTrim 调 VM');

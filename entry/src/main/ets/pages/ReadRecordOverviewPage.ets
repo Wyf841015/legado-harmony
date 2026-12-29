@@ -15,7 +15,7 @@
  * 未实现（诚实标注）：时间线视图与「聚合/最新」三视图切换、按作者合并同名记录、
  * 阅读字数口径（readWords 已有字段但未在 UI 呈现）。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
@@ -29,7 +29,7 @@ import { ReadRecordDetailRow } from '../data/dao/ReadRecordDao';
 import { ReadingHabitReport, HabitTip, analyzeReadingHabits } from '../core/ReadingHabit';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-
+import { AppButton, APP_BTN_MD, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
 /** 排行最多显示多少本 */
@@ -180,14 +180,13 @@ struct ReadRecordOverviewPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Button('记录')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => {
+      HTextAction({
+        label: '记录',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           router.back();
-        })
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -353,29 +352,23 @@ struct ReadRecordOverviewPage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('月报')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.reportMode === REPORT_MODE_MONTH ? this.colors.primary : this.colors.onSurfaceVariant)
-          .height(HMOS_TOUCH_TARGET_MIN - 8)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .backgroundColor(this.reportMode === REPORT_MODE_MONTH
-            ? this.colors.surfaceContainerHigh : Color.Transparent)
-          .borderRadius(HMOS_RADIUS_TAG)
-          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .accessibilityDescription('切换为月报')
-          .onClick((): void => { this.setReportMode(REPORT_MODE_MONTH); })
-        Text('年报')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.reportMode === REPORT_MODE_YEAR ? this.colors.primary : this.colors.onSurfaceVariant)
-          .height(HMOS_TOUCH_TARGET_MIN - 8)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .backgroundColor(this.reportMode === REPORT_MODE_YEAR
-            ? this.colors.surfaceContainerHigh : Color.Transparent)
-          .borderRadius(HMOS_RADIUS_TAG)
-          .margin({ left: 4 })
-          .responseRegion({ x: 0, y: 0, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .accessibilityDescription('切换为年报')
-          .onClick((): void => { this.setReportMode(REPORT_MODE_YEAR); })
+        AppButton({
+          label: '月报',
+          colors: this.colors,
+          variant: (this.reportMode === REPORT_MODE_MONTH ? APP_BTN_TONAL : APP_BTN_TEXT_SUBTLE),
+          sizeTier: APP_BTN_MD,
+          description: '切换为月报',
+          onTap: (): void => { this.setReportMode(REPORT_MODE_MONTH); }
+        })
+        AppButton({
+          label: '年报',
+          colors: this.colors,
+          variant: (this.reportMode === REPORT_MODE_YEAR ? APP_BTN_TONAL : APP_BTN_TEXT_SUBTLE),
+          sizeTier: APP_BTN_MD,
+          description: '切换为年报',
+          marginLeft: 4,
+          onTap: (): void => { this.setReportMode(REPORT_MODE_YEAR); }
+        })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)

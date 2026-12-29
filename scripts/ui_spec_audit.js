@@ -428,22 +428,33 @@ for (const f of componentFiles) {
 
 /* ─────────────── 10. 状态反馈（P1）─────────────── */
 
-// 按压反馈只看**按钮**的覆盖率。549 个 onClick 里大多是列表行/整块区域的点击，
-// 给它们加按压态反而会和滚动手势打架，规范也不要求；真正需要反馈的是 Button。
+// 按压反馈看**按钮**覆盖率。549 个 onClick 里大多是列表行/整块区域的点击，
+// 给它们加按压态反而会和滚动手势打架，规范也不要求；真正需要反馈的是按钮。
+// 统一组件层（AppButton / AppChip / HIconButton / HTextAction）在内部分别实现
+// stateStyles pressed/disabled，调用点按组件覆盖计入；组件自身实现文件不重复统计。
+const FEEDBACK_COMPONENT_FILES = new Set([
+  'ui/AppButton.ets', 'ui/AppChip.ets', 'ui/AppTopBar.ets', 'ui/AppDialog.ets',
+  'ui/LoadingView.ets', 'ui/SearchBar.ets', 'ui/AloudFloatBar.ets', 'ui/AudioFloatBar.ets'
+]);
 let buttonTotal = 0;
 let buttonWithFeedback = 0;
 for (const f of componentFiles) {
   const src = fs.readFileSync(f, 'utf8');
+  const isComponentImpl = FEEDBACK_COMPONENT_FILES.has(normPath(f).split('/ui/')[1]);
   for (const m of src.match(/\bButton\s*\([^]*?(?=\n\s*\n|$)/g) || []) {
     if (!/\.onClick\s*\(/.test(m)) continue;
     buttonTotal++;
     if (/\.stateStyles\s*\(/.test(m)) buttonWithFeedback++;
   }
+  // 统一按钮组件调用点：反馈由组件层统一提供
+  const unified = (src.match(/\b(?:AppButton|AppChip|HIconButton|HTextAction)\s*\(\{/g) || []).length;
+  buttonTotal += unified;
+  buttonWithFeedback += isComponentImpl ? 0 : unified;
 }
 if (buttonTotal > 0 && buttonWithFeedback < buttonTotal) {
   add('P1', 'pressed-feedback', ETS,
     `可点按钮 ${buttonTotal} 个，其中 ${buttonWithFeedback} 个有 pressed/disabled 反馈`,
-    'Button 加 stateStyles({pressed:{opacity:0.6},disabled:{opacity:0.4}})');
+    '裸 Button 加 stateStyles({pressed:{opacity:0.6},disabled:{opacity:0.4}})，或改用 AppButton / AppChip / HIconButton / HTextAction');
 }
 
 /* ─────────────── 11. Token 对齐（P0）─────────────── */

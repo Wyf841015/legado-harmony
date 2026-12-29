@@ -32,7 +32,7 @@ import {
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { readerRouteOf } from '../utils/ReaderRoute';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const CLEAR_CONFIRM_SHEET_HEIGHT: number = 660;
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -170,29 +170,32 @@ struct ReadRecordPage {
                     .fontSize(HMOS_FONT_CAPTION_M)
                     .fontColor(this.colors.onSurfaceVariant)
                     .layoutWeight(1)
-                  Text('全选')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .fontColor(this.colors.primary)
-                    .padding({ left: 8, right: 8 })
-                    .onClick(() => this.vm.selectAll()).hoverEffect(HoverEffect.Highlight)
-                  Text('取消')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .fontColor(this.colors.primary)
-                    .padding({ left: 8, right: 8 })
-                    .onClick(() => this.vm.clearSelection()).hoverEffect(HoverEffect.Highlight)
-                  Text('删除')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .fontColor(this.vm.selectedCount() > 0 ? this.colors.error
-                      : this.colors.onSurfaceVariant)
-                    .padding({ left: 8 })
-                    .onClick(() => {
-                      if (this.vm.selectedCount() > 0) {
-                        this.vm.deleteSelected().then((): void => {
-                          this.afterVm();
-                        });
-                      }
-                    })
-                    .hoverEffect(HoverEffect.Highlight)
+                  AppButton({
+                    label: '全选',
+                    colors: this.colors,
+                    variant: APP_BTN_TEXT,
+                    sizeTier: APP_BTN_SM,
+                    onTap: () => this.vm.selectAll()
+                  })
+                  AppButton({
+                    label: '取消',
+                    colors: this.colors,
+                    variant: APP_BTN_TEXT,
+                    sizeTier: APP_BTN_SM,
+                    onTap: () => this.vm.clearSelection()
+                  })
+                  AppButton({
+                    label: '删除',
+                    colors: this.colors,
+                    variant: APP_BTN_DANGER_TEXT,
+                    sizeTier: APP_BTN_SM,
+                    isEnabled: this.vm.selectedCount() > 0,
+                    onTap: () => {
+                      this.vm.deleteSelected().then((): void => {
+                        this.afterVm();
+                      });
+                    }
+                  })
                 }
                 .width('100%')
                 .padding({ top: 8, bottom: 8 })
@@ -280,28 +283,28 @@ struct ReadRecordPage {
     Row({ space: 8 }) {
       // 阅读概览（月报 / 年报 / 月历热力图 / 阅读习惯）之前只藏在 ⋮ 菜单里，
       // 曝光太低；这里给一个常驻可见入口，⋮ 菜单保留刷新与清空。
-      Text('概览')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .accessibilityDescription('阅读概览：月报年报与阅读习惯')
-        .onClick((): void => {
+      AppButton({
+        label: '概览',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        description: '阅读概览：月报年报与阅读习惯',
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text(this.vm.isMultiSelect ? '完成' : '多选')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: this.vm.isMultiSelect ? '完成' : '多选',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.vm.toggleMultiSelect();
           this.afterVm();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
           HIcon({ name: 'search', iconSize: 22,
             color: this.colors.onSurface })
@@ -418,16 +421,13 @@ struct ReadRecordPage {
   viewSwitch() {
     Row() {
       ForEach(READ_RECORD_VIEW_LABELS, (label: string, index: number) => {
-        Text(label)
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(index === this.vm.viewMode ? this.colors.primary : this.colors.onSurfaceVariant)
-          .backgroundColor(index === this.vm.viewMode
-            ? this.colors.secondaryContainer : Color.Transparent)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => {
+        AppButton({
+          label: label,
+          colors: this.colors,
+          variant: (index === this.vm.viewMode ? APP_BTN_TONAL : APP_BTN_TEXT_SUBTLE),
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          onTap: (): void => {
             if (index === this.vm.viewMode) {
               return;
             }
@@ -436,8 +436,8 @@ struct ReadRecordPage {
             }).catch((raw: ESObject): void => {
               ToastHelper.short('切换视图失败：' + `${raw}`);
             });
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       })
     }
     .width('100%')
@@ -577,29 +577,25 @@ struct ReadRecordPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteName = '';
           this.deleteAuthor = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const name: string = this.deleteName;
           const author: string = this.deleteAuthor;
           this.deleteName = '';
@@ -618,8 +614,8 @@ struct ReadRecordPage {
               ToastHelper.short(`删除失败：${e.message}`);
             });
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }
@@ -633,36 +629,32 @@ struct ReadRecordPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showClearConfirm = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('清空')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '清空',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.showClearConfirm = false;
           this.vm.clearAll().then((): void => {
             this.afterVm();
           }).catch((e: Error) => {
             ToastHelper.short(`清空失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

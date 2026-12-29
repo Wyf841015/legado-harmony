@@ -13,7 +13,7 @@ import {
   HMOS_RADIUS_CARD, HMOS_TOUCH_TARGET_MIN
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const LOG_FILES: string[] = ['app.log', 'app.1.log', 'app.2.log', 'app.3.log'];
 
@@ -78,14 +78,15 @@ struct AppLogPage {
             .fontSize(HMOS_FONT_CAPTION_M)
             .fontColor(this.colors.onSurfaceVariant)
             .layoutWeight(1)
-          Text('刷新')
-            .fontSize(HMOS_FONT_BODY_S)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .padding({ left: 8, right: 8 })
-            .onClick((): void => {
+          AppButton({
+            label: '刷新',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_LG,
+            onTap: (): void => {
               this.reload();
-            })
+            }
+          })
         }
         .width('100%')
         .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })

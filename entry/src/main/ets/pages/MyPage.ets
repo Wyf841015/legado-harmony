@@ -32,7 +32,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_T
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE, MD3_TOUCH_TARGET_MIN, switchSelectedColor, switchPointColor, switchStyleFor } from '../theme/ThemeTokens';
 import { SemanticColors } from '../theme/SemanticColors';
 import { FeedbackDialog } from '../ui/FeedbackDialog';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_SECONDARY } from '../ui/AppButton';
 const EXIT_CONFIRM_SHEET_HEIGHT: number = 648;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -505,31 +505,27 @@ export struct MyPage {
             // 上游 AnimatedVisibility(visible = isWebServiceRun)：开服务后才出现
             if (this.webServiceOn) {
               Row() {
-                Text('复制地址')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.primary)
-                  .height(HMOS_TOUCH_TARGET_MIN)
-                  .layoutWeight(1)
-                  .textAlign(TextAlign.Center)
-                  .borderRadius(HMOS_RADIUS_BUTTON)
-                  .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-                  .onClick((): void => {
+                AppButton({
+                  label: '复制地址',
+                  colors: this.colors,
+                  variant: APP_BTN_SECONDARY,
+                  sizeTier: APP_BTN_LG,
+                  fill: true,
+                  onTap: (): void => {
                     this.copyWebAddress();
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
-                Text('浏览器打开')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.colors.primary)
-                  .height(HMOS_TOUCH_TARGET_MIN)
-                  .layoutWeight(1)
-                  .textAlign(TextAlign.Center)
-                  .borderRadius(HMOS_RADIUS_BUTTON)
-                  .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-                  .margin({ left: 12 })
-                  .onClick((): void => {
+                  }
+                })
+                AppButton({
+                  label: '浏览器打开',
+                  colors: this.colors,
+                  variant: APP_BTN_SECONDARY,
+                  sizeTier: APP_BTN_LG,
+                  fill: true,
+                  marginLeft: 12,
+                  onTap: (): void => {
                     this.openWebAddress();
-                  })
-                  .hoverEffect(HoverEffect.Highlight)
+                  }
+                })
               }
               .width('100%')
               .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, bottom: HMOS_GAP_CARD })
@@ -696,19 +692,17 @@ export struct MyPage {
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ top: 10 })
 
-        Text('关闭')
-          .fontSize(HMOS_FONT_BODY_L)
-          .fontColor(this.colors.onSurfaceVariant)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.surfaceContainerLow)
-          .margin({ top: 14 })
-          .onClick((): void => {
+        AppButton({
+          label: '关闭',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fullWidth: true,
+          marginTop: 14,
+          onTap: (): void => {
             this.closeSponsor();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('86%')
       .constraintSize({ maxWidth: 420 })
@@ -754,32 +748,28 @@ export struct MyPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showExitConfirm = false;
           this.syncBackGuard();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('退出')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '退出',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doExit();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

@@ -44,7 +44,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 沙箱内存书的子目录 */
 const LOCAL_BOOK_DIR_NAME: string = 'books';
@@ -412,16 +412,17 @@ struct ImportLocalPage {
         .width('100%')
         .margin({ top: 4, bottom: 10 })
 
-      Button(this.batching ? '正在导入…' : '选择多个文件')
-        .buttonStyle(ButtonStyleMode.NORMAL)
-        .width('100%')
-        .height(40)
-        .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-        .enabled(!this.batching)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => {
+      AppButton({
+        label: this.batching ? '正在导入…' : '选择多个文件',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_MD,
+        isEnabled: !this.batching,
+        fullWidth: true,
+        onTap: (): void => {
           this.batchImport();
-        })
+        }
+      })
 
       if (this.batchResults.length > 0) {
         ForEach(this.batchResults, (line: string) => {
@@ -643,23 +644,20 @@ struct ImportLocalPage {
 
   @Builder
   saveButton() {
-    Text('导入到书架')
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontWeight(FontWeight.Medium)
-      .fontColor(this.colors.onPrimary)
-      .height(HMOS_TOUCH_TARGET_MIN + 4)
-      .width('100%')
-      .textAlign(TextAlign.Center)
-      .borderRadius(HMOS_RADIUS_BUTTON)
-      .backgroundColor(this.colors.primary)
-      .margin({ top: HMOS_GAP_CARD })
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
+    AppButton({
+      label: '导入到书架',
+      colors: this.colors,
+      variant: APP_BTN_PRIMARY,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 12,
+      onTap: (): void => {
         this.save().catch((raw: Object): void => {
           this.phase = ImportPhase.PARSED;
           this.errorText = `导入失败：${raw instanceof Error ? raw.message : String(raw)}`;
         });
-      })
+      }
+    })
   }
 
   @Builder

@@ -14,7 +14,7 @@
  *
  * 未实现（诚实标注）：有声增益的实时试听、翻页动画真机预览。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens,
@@ -37,7 +37,7 @@ import { TtsEngineStore } from '../playback/TtsEngineStore';
 
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
 
@@ -198,25 +198,25 @@ struct BookReadConfigPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Button('体检')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .onClick((): void => {
+      HTextAction({
+        label: '体检',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/ReadingCheckupPage' }).catch((): void => {});
-        })
-      Button(this.saving ? '保存中' : '保存')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onPrimary)
-        .height(CIRCLE_BTN_SIZE)
-        .backgroundColor(this.colors.primary)
-        .enabled(!this.saving)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: this.saving ? '保存中' : '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        isEnabled: !this.saving,
+        onTap: (): void => {
           this.save().catch((raw: ESObject): void => {
             ToastHelper.short(`保存失败：${raw}`);
           });
-        })
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -292,29 +292,24 @@ struct BookReadConfigPage {
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(which === 1 ? PLAY_MODE_LABELS : PAGE_ANIM_LABELS,
           (text: string, i: number) => {
-            Text(text)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
-                === (which === 1 ? PLAY_MODES[i] : PAGE_ANIMS[i])
-                ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-              .height(HMOS_TOUCH_TARGET_MIN)
-              .padding({ left: 10, right: 10 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
-                === (which === 1 ? PLAY_MODES[i] : PAGE_ANIMS[i])
-                ? this.colors.primary : this.colors.surfaceContainerHigh)
-              .margin({ right: 6, bottom: 6 })
-              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-              .accessibilityDescription(`${label}：${text}`)
-              .onClick((): void => {
+            AppButton({
+              label: text,
+              colors: this.colors,
+              variant: ((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
+                === (which === 1 ? PLAY_MODES[i] : PAGE_ANIMS[i]) ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+              sizeTier: APP_BTN_LG,
+              description: `${label}：${text}`,
+              marginRight: 6,
+              marginBottom: 6,
+              onTap: (): void => {
                 if (which === 1) {
                   this.cfg.playMode = PLAY_MODES[i];
                 } else if (which === 2) {
                   this.cfg.pageAnim = PAGE_ANIMS[i];
                 }
                 this.commitCfg();
-              })
-              .hoverEffect(HoverEffect.Highlight)
+              }
+            })
           }, (text: string) => `${label}-${text}`)
       }
       .width('100%')
@@ -344,33 +339,37 @@ struct BookReadConfigPage {
       if (this.editorKind === 1 && this.ttsOptions.length > 0) {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.ttsOptions, (key: string) => {
-            Text(key)
-              .fontSize(HMOS_FONT_CAPTION_M)
-              .fontColor(this.editorText === key ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-              .borderRadius(HMOS_RADIUS_TAG)
-              .backgroundColor(this.editorText === key ? this.colors.primary
-                : this.colors.surfaceContainerHigh)
-              .onClick((): void => { this.editorText = key; })
+            AppButton({
+              label: key,
+              colors: this.colors,
+              variant: (this.editorText === key ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+              sizeTier: APP_BTN_SM,
+              onTap: (): void => { this.editorText = key; }
+            })
           }, (key: string) => key)
         }
         .width('100%')
       }
       Row({ space: 8 }) {
-        Button(this.editorKind === 1 ? '跟随全局' : '恢复默认')
-          .layoutWeight(1)
-          .backgroundColor(this.colors.surfaceContainerHigh)
-          .fontColor(this.colors.onSurfaceVariant)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: this.editorKind === 1 ? '跟随全局' : '恢复默认',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => {
             this.editorText = '';
             this.applyTextEditor();
-          })
-        Button('确定')
-          .layoutWeight(1)
-          .backgroundColor(this.colors.primary)
-          .fontColor(this.colors.onPrimary)
-          .onClick((): void => { this.applyTextEditor(); })
+          }
+        })
+        AppButton({
+          label: '确定',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => { this.applyTextEditor(); }
+        })
       }
       .width('100%')
     }

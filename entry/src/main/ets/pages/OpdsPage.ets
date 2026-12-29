@@ -29,7 +29,7 @@ import { OpdsDownloadManager, OpdsTask } from '../net/OpdsDownloadManager';
 import { DbProvider } from '../data/db/DbProvider';
 import { BookRepository } from '../data/repository/BookRepository';
 import { Book, BOOK_LOCAL_TAG, BOOK_TYPE_TEXT, BOOK_TYPE_LOCAL } from '../core/Book';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 
@@ -298,10 +298,14 @@ struct OpdsPage {
             .fontColor(this.colors.onSurface)
             .placeholderColor(this.colors.onSurfaceVariant)
             .onChange((v: string): void => { this.newSourceUrl = v; });
-          Button('保存源')
-            .width('100%')
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => { void this.addSource(); });
+          AppButton({
+            label: '保存源',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fullWidth: true,
+            onTap: (): void => { void this.addSource(); }
+          })
         }
         .width('100%')
         .padding(12)
@@ -336,13 +340,13 @@ struct OpdsPage {
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start);
-                Text(this.pendingDeleteUrl === src.url ? '确认删除' : '删除')
-                  .fontSize(HMOS_FONT_CAPTION_M)
-                  .fontColor(this.pendingDeleteUrl === src.url ? this.colors.error : this.colors.onSurfaceVariant)
-                  .padding({ left: 10, right: 10 })
-                  .height(32)
-                  .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .onClick((): void => { void this.removeSource(src); });
+                AppButton({
+                  label: this.pendingDeleteUrl === src.url ? '确认删除' : '删除',
+                  colors: this.colors,
+                  variant: this.pendingDeleteUrl === src.url ? APP_BTN_DANGER_TEXT : APP_BTN_TEXT_SUBTLE,
+                  sizeTier: APP_BTN_SM,
+                  onTap: (): void => { void this.removeSource(src); }
+                })
                 HIcon({ name: 'chevron', iconSize: 18, color: this.colors.onSurfaceVariant });
               }
               .width('100%')
@@ -369,10 +373,14 @@ struct OpdsPage {
                 .fontColor(this.colors.onSurface)
                 .placeholderColor(this.colors.onSurfaceVariant)
                 .onChange((v: string): void => { this.urlInput = v; });
-              Button(this.busy ? '…' : '打开')
-                .enabled(!this.busy)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { void this.load(this.urlInput); });
+              AppButton({
+                label: this.busy ? '…' : '打开',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                isEnabled: !this.busy,
+                onTap: (): void => { void this.load(this.urlInput); }
+              })
             }
             .width('100%');
 
@@ -405,11 +413,13 @@ struct OpdsPage {
                     && item.downloads.length > 1) {
                     Row({ space: 6 }) {
                       ForEach(item.downloads, (link: OpdsDownloadLink) => {
-                        Button(link.label)
-                          .fontSize(HMOS_FONT_CAPTION_M)
-                          .padding({ left: 8, right: 8 })
-                          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                          .onClick((): void => { this.enqueueDownload(item, link); });
+                        AppButton({
+                          label: link.label,
+                          colors: this.colors,
+                          variant: APP_BTN_PRIMARY,
+                          sizeTier: APP_BTN_MD,
+                          onTap: (): void => { this.enqueueDownload(item, link); }
+                        })
                       }, (link: OpdsDownloadLink): string => link.ext + link.url);
                     }
                     .width('100%')
@@ -418,18 +428,30 @@ struct OpdsPage {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start);
                 if (item.isExternal) {
-                  Button('打开')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .onClick((): void => { this.openExternal(item); });
+                  AppButton({
+                    label: '打开',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    onTap: (): void => { this.openExternal(item); }
+                  })
                 } else if (item.isCatalog) {
-                  Button('进入')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .onClick((): void => { void this.load(item.detailUrl); });
+                  AppButton({
+                    label: '进入',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    onTap: (): void => { void this.load(item.detailUrl); }
+                  })
                 } else {
-                  Button(this.added.has(item.id.length > 0 ? item.id : item.detailUrl) ? '已加' : '加入')
-                    .fontSize(HMOS_FONT_CAPTION_M)
-                    .enabled(!this.added.has(item.id.length > 0 ? item.id : item.detailUrl))
-                    .onClick((): void => { void this.addToShelf(item); });
+                  AppButton({
+                    label: this.added.has(item.id.length > 0 ? item.id : item.detailUrl) ? '已加' : '加入',
+                    colors: this.colors,
+                    variant: APP_BTN_PRIMARY,
+                    sizeTier: APP_BTN_MD,
+                    isEnabled: !this.added.has(item.id.length > 0 ? item.id : item.detailUrl),
+                    onTap: (): void => { void this.addToShelf(item); }
+                  })
                 }
               }
               .width('100%')
@@ -439,10 +461,14 @@ struct OpdsPage {
             }, (item: OpdsEntry): string => item.id.length > 0 ? item.id : item.title);
 
             if (this.feed.nextUrl.length > 0) {
-              Button('下一页')
-                .width('100%')
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { void this.load(this.feed.nextUrl); });
+              AppButton({
+                label: '下一页',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_LG,
+                fullWidth: true,
+                onTap: (): void => { void this.load(this.feed.nextUrl); }
+              })
             }
           }
         }

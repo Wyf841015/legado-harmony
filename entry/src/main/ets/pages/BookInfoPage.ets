@@ -56,7 +56,7 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET
 } from '../theme/HmosTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TONAL } from '../ui/AppButton';
 /** 全局色板缓存键（P4 主题切换写这里） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -90,8 +90,6 @@ const TOP_ACTION_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
 const TOP_ACTION_PADDING_H: number = 8;
 /** 顶栏图标按钮的视觉尺寸（与文字按钮的字重/字高协调） */
 const TOP_ICON_SIZE: number = 22;
-/** 主按钮高度*/
-const ACTION_BUTTON_HEIGHT: number = 44;
 /** 简介折叠区最小高度（保证按钮位置稳定） */
 const INTRO_MIN_HEIGHT: number = 64;
 /** 轮播/列表行高 */
@@ -119,7 +117,6 @@ const SMALL_FONT_SIZE: number = TYPO_CAPTION;
 /* ── 不透明度 ── */
 const SECONDARY_TEXT_OPACITY: number = 0.62;
 const TERTIARY_TEXT_OPACITY: number = 0.45;
-const DISABLED_OPACITY: number = 0.38;
 const SCRIM_OPACITY: number = 0.32;
 
 /** 未显式传入色板时的兜底：优先 AppStorage 全局色板，否则 MD3 亮色基准 */
@@ -661,22 +658,6 @@ export struct BookInfoPage {
     return this.colors.outlineVariant;
   }
 
-  private buttonPrimaryBg(): number {
-    return this.colors.primary;
-  }
-
-  private buttonPrimaryText(): number {
-    return this.colors.onPrimary;
-  }
-
-  private buttonTonalBg(): number {
-    return this.colors.secondaryContainer;
-  }
-
-  private buttonTonalText(): number {
-    return this.colors.onSecondaryContainer;
-  }
-
   /* ── 页面状态判定（只读 VM 字段，不做计算） ── */
 
   private showLoading(): boolean {
@@ -737,33 +718,26 @@ export struct BookInfoPage {
 
       Row({ space: 12 }) {
         if (this.vm.canChangeSource()) {
-          Text('换源试试')
-            .fontSize(ACTION_FONT_SIZE)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.buttonPrimaryText())
-            .backgroundColor(this.buttonPrimaryBg())
-            .borderRadius(MD3_RADIUS_LARGE)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .padding({ left: 20, right: 20 })
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
+          AppButton({
+            label: '换源试试',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            onTap: () => {
               this.openSourceSheet();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
 
-        Text('重试')
-          .fontSize(ACTION_FONT_SIZE)
-          .fontColor(this.buttonTonalText())
-          .backgroundColor(this.buttonTonalBg())
-          .borderRadius(MD3_RADIUS_LARGE)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 20, right: 20 })
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
+        AppButton({
+          label: '重试',
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_LG,
+          onTap: () => {
             this.reload();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .margin({ top: 20 })
     }
@@ -1094,15 +1068,15 @@ export struct BookInfoPage {
             }
             if (this.vm.otherSourceCount() > 0) {
               // 搜索结果里同名的其它源：直接写在头部，让用户知道「不止这一个源」
-              Text(`可换 ${this.vm.otherSourceCount()} 个源`)
-                .fontSize(SMALL_FONT_SIZE)
-                .fontColor(this.colors.onSecondaryContainer)
-                .backgroundColor(this.colors.secondaryContainer)
-                .borderRadius(MD3_RADIUS_LARGE)
-                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                .onClick(() => {
+              AppButton({
+                label: `可换 ${this.vm.otherSourceCount()} 个源`,
+                colors: this.colors,
+                variant: APP_BTN_TONAL,
+                sizeTier: APP_BTN_SM,
+                onTap: () => {
                   this.openSourceSheet();
-                })
+                }
+              })
             }
           }
         }
@@ -1117,19 +1091,18 @@ export struct BookInfoPage {
     .alignItems(VerticalAlign.Center)
   }
 
-  /** 按钮组：加入书架 / 开始阅读 / 换源（颜色全取 token） */
+  /** 按钮组：加入书架 / 开始阅读 / 换源（统一走 AppButton） */
   @Builder
   actionRow() {
     Row({ space: 8 }) {
-      Text(this.vm.shelfButtonText())
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(this.vm.inBookshelf ? this.secondaryColor() : this.buttonTonalText())
-        .backgroundColor(this.vm.inBookshelf ? this.cardColor() : this.buttonTonalBg())
-        .borderRadius(MD3_RADIUS_LARGE)
-        .height(ACTION_BUTTON_HEIGHT)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .onClick(() => {
+      AppButton({
+        label: this.vm.shelfButtonText(),
+        colors: this.colors,
+        variant: this.vm.inBookshelf ? APP_BTN_NEUTRAL : APP_BTN_TONAL,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        onTap: () => {
           if (!this.vm.inBookshelf) {
             this.addToShelf();
             return;
@@ -1138,39 +1111,32 @@ export struct BookInfoPage {
           // 点下去毫无反馈，用户第一反应是界面卡住了。
           // 直接进阅读：既然已经在书架里，点它的自然预期就是接着看。
           this.startReading();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-        // 第二层②：与主按钮组同一套点击缩放反馈。
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        }
+      })
 
-      Text('开始阅读')
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(this.vm.canRead() ? this.buttonPrimaryText() : this.secondaryColor())
-        .backgroundColor(this.vm.canRead() ? this.buttonPrimaryBg() : this.cardColor())
-        .borderRadius(MD3_RADIUS_LARGE)
-        .height(ACTION_BUTTON_HEIGHT)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
-        .onClick(() => {
+      AppButton({
+        label: '开始阅读',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        isEnabled: this.vm.canRead(),
+        fill: true,
+        compact: true,
+        onTap: () => {
           this.startReading();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        }
+      })
 
-      Text('换源')
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(this.vm.canChangeSource() ? this.buttonTonalText() : this.secondaryColor())
-        .backgroundColor(this.vm.canChangeSource() ? this.buttonTonalBg() : this.cardColor())
-        .borderRadius(MD3_RADIUS_LARGE)
-        .height(ACTION_BUTTON_HEIGHT)
-        .padding({ left: 16, right: 16 })
-        .opacity(this.vm.canChangeSource() ? 1 : DISABLED_OPACITY)
-        .onClick(() => {
+      AppButton({
+        label: '换源',
+        colors: this.colors,
+        variant: APP_BTN_TONAL,
+        sizeTier: APP_BTN_LG,
+        isEnabled: this.vm.canChangeSource(),
+        onTap: () => {
           this.openSourceSheet();
-        })
-        .hoverEffect(HoverEffect.Highlight)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        }
+      })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -1180,35 +1146,31 @@ export struct BookInfoPage {
   @Builder
   cacheActionRow() {
     Row({ space: 8 }) {
-      Text('缓存整本')
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(this.vm.canRead() ? this.buttonTonalText() : this.secondaryColor())
-        .backgroundColor(this.vm.canRead() ? this.buttonTonalBg() : this.cardColor())
-        .borderRadius(MD3_RADIUS_LARGE)
-        .height(ACTION_BUTTON_HEIGHT)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
-        .onClick(() => {
+      AppButton({
+        label: '缓存整本',
+        colors: this.colors,
+        variant: APP_BTN_TONAL,
+        sizeTier: APP_BTN_LG,
+        isEnabled: this.vm.canRead(),
+        fill: true,
+        compact: true,
+        onTap: () => {
           this.startDownload('all');
-        })
-        .hoverEffect(HoverEffect.Highlight)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        }
+      })
 
-      Text('缓存未读')
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(this.vm.canRead() ? this.buttonTonalText() : this.secondaryColor())
-        .backgroundColor(this.vm.canRead() ? this.buttonTonalBg() : this.cardColor())
-        .borderRadius(MD3_RADIUS_LARGE)
-        .height(ACTION_BUTTON_HEIGHT)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .opacity(this.vm.canRead() ? 1 : DISABLED_OPACITY)
-        .onClick(() => {
+      AppButton({
+        label: '缓存未读',
+        colors: this.colors,
+        variant: APP_BTN_TONAL,
+        sizeTier: APP_BTN_LG,
+        isEnabled: this.vm.canRead(),
+        fill: true,
+        compact: true,
+        onTap: () => {
           this.startDownload('unread');
-        })
-        .hoverEffect(HoverEffect.Highlight)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        }
+      })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -1224,16 +1186,15 @@ export struct BookInfoPage {
           .fontColor(this.colors.onSurface)
         Blank()
         if (this.vm.introCanExpand) {
-          Text(this.vm.introExpanded ? '收起' : '展开')
-            .fontSize(SMALL_FONT_SIZE)
-            .fontColor(this.colors.primary)
-            .height(MD3_TOUCH_TARGET_MIN)
-            .padding({ left: 12 })
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
+          AppButton({
+            label: this.vm.introExpanded ? '收起' : '展开',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_LG,
+            onTap: () => {
               this.vm.toggleIntro();
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%')
@@ -1284,15 +1245,15 @@ export struct BookInfoPage {
           .fontSize(SECTION_TITLE_FONT_SIZE)
           .fontColor(this.colors.onSurface)
         Blank()
-        Text('在' + (this.vm.doubanMeta !== null ? this.vm.doubanMeta.source : '豆瓣') + '查看 ›')
-          .fontSize(SMALL_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 12 })
-          .onClick(() => {
+        AppButton({
+          label: '在' + (this.vm.doubanMeta !== null ? this.vm.doubanMeta.source : '豆瓣') + '查看 ›',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          onTap: () => {
             this.openDoubanUrl();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -1616,30 +1577,20 @@ export struct BookInfoPage {
   /** 冲突面板按钮（等宽两枚） */
   @Builder
   conflictAction(label: string, primary: boolean, enabled: boolean, action: () => void) {
-    Row() {
-      Text(label)
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(enabled
-          ? (primary ? this.buttonPrimaryText() : this.buttonTonalText())
-          : this.secondaryColor())
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-    }
-    .layoutWeight(1)
-    .height(ACTION_BUTTON_HEIGHT)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(enabled
-      ? (primary ? this.buttonPrimaryBg() : this.buttonTonalBg())
-      : this.cardColor())
-    .borderRadius(MD3_RADIUS_LARGE)
-    .opacity(enabled ? 1 : DISABLED_OPACITY)
-    .onClick(() => {
-      if (enabled) {
-        action();
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: primary ? APP_BTN_PRIMARY : APP_BTN_TONAL,
+      sizeTier: APP_BTN_LG,
+      isEnabled: enabled,
+      fill: true,
+      compact: true,
+      onTap: (): void => {
+        if (enabled) {
+          action();
+        }
       }
     })
-    .hoverEffect(HoverEffect.Highlight)
   }
 
   /* ═══════════ 更多菜单（对照上游 BookInfoMenuAction 20 项） ═══════════ */
@@ -1821,19 +1772,16 @@ export struct BookInfoPage {
         .fontSize(SMALL_FONT_SIZE)
         .fontColor(this.secondaryColor())
         .textAlign(TextAlign.Center)
-      Text('搜索其他书源')
-        .fontSize(ACTION_FONT_SIZE)
-        .fontColor(this.buttonPrimaryText())
-        .backgroundColor(this.buttonPrimaryBg())
-        .borderRadius(MD3_RADIUS_LARGE)
-        .height(ACTION_BUTTON_HEIGHT)
-        .padding({ left: 24, right: 24 })
-        .textAlign(TextAlign.Center)
-        .margin({ top: 8 })
-        .onClick(() => {
+      AppButton({
+        label: '搜索其他书源',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        marginTop: 8,
+        onTap: () => {
           this.searchSources();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .layoutWeight(1)
@@ -1852,20 +1800,20 @@ export struct BookInfoPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text(this.sourceSheetActionText())
-          .fontSize(SMALL_FONT_SIZE)
-          .fontColor(this.colors.primary)
-          .height(MD3_TOUCH_TARGET_MIN)
-          .padding({ left: 12, right: 12 })
-          .onClick(() => {
+        AppButton({
+          label: this.sourceSheetActionText(),
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          onTap: () => {
             // 搜索中：这个按钮变成「停止」，几千个源逐个搜可以随时打断
             if (this.vm.isSearchingSources) {
               this.vm.cancelSearchSources();
               return;
             }
             this.searchSources();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 8, bottom: 4 })

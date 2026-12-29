@@ -47,7 +47,7 @@ import { Md3ColorScheme, ThemeTokens,
   switchPointColor,
   switchStyleFor,
 } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 /** 备份页保存的连接信息（仅用于「带入备份账号」） */
@@ -487,13 +487,14 @@ struct RemoteBookPage {
       .alignItems(VerticalAlign.Center)
       .margin({ bottom: 8 })
 
-      Button('带入备份账号')
-        .buttonStyle(ButtonStyleMode.NORMAL)
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .margin({ bottom: 8 })
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { void this.applyBackupAccount(); })
+      AppButton({
+        label: '带入备份账号',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        marginBottom: 8,
+        onTap: (): void => { void this.applyBackupAccount(); }
+      })
 
       TextInput({ text: this.newName, placeholder: '源名称（如 坚果云书库）' })
         .height(HMOS_TOUCH_TARGET_MIN)
@@ -544,23 +545,27 @@ struct RemoteBookPage {
       .margin({ top: 10 })
 
       Row() {
-        Button('取消')
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .layoutWeight(1)
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => {
+        AppButton({
+          label: '取消',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          onTap: (): void => {
             this.showAddSource = false;
             this.editingId = '';
             this.newPassword = '';
-          })
-        Button(this.editingId.length > 0 ? '保存修改' : '保存源')
-          .buttonStyle(ButtonStyleMode.EMPHASIZED)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .layoutWeight(1)
-          .margin({ left: 8 })
-          .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .onClick((): void => { void this.saveSource(); })
+          }
+        })
+        AppButton({
+          label: this.editingId.length > 0 ? '保存修改' : '保存源',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_LG,
+          fill: true,
+          marginLeft: 8,
+          onTap: (): void => { void this.saveSource(); }
+        })
       }
       .width('100%')
       .margin({ top: 10 })
@@ -613,18 +618,22 @@ struct RemoteBookPage {
       .hoverEffect(HoverEffect.Highlight)
 
       Column({ space: 2 }) {
-        Text('编辑')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 4, top: 4, bottom: 4 })
-          .accessibilityDescription(`编辑 ${src.name}`)
-          .onClick((): void => { this.openEditForm(src); })
-        Text(this.pendingDeleteId === src.id ? '确认删除' : '删除')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.pendingDeleteId === src.id ? this.colors.error : this.colors.onSurfaceVariant)
-          .padding({ left: 8, right: 4, top: 4, bottom: 4 })
-          .accessibilityDescription(`删除 ${src.name}`)
-          .onClick((): void => { void this.removeSource(src); })
+        AppButton({
+          label: '编辑',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_SM,
+          description: `编辑 ${src.name}`,
+          onTap: (): void => { this.openEditForm(src); }
+        })
+        AppButton({
+          label: this.pendingDeleteId === src.id ? '确认删除' : '删除',
+          colors: this.colors,
+          variant: this.pendingDeleteId === src.id ? APP_BTN_DANGER_TEXT : APP_BTN_TEXT_SUBTLE,
+          sizeTier: APP_BTN_SM,
+          description: `删除 ${src.name}`,
+          onTap: (): void => { void this.removeSource(src); }
+        })
       }
       .alignItems(HorizontalAlign.End)
     }
@@ -641,14 +650,13 @@ struct RemoteBookPage {
   dirHeader() {
     Column() {
       Row() {
-        Text('\u2039 源列表')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .onClick((): void => { this.backToSources(); })
-          .hoverEffect(HoverEffect.Highlight)
+        AppButton({
+          label: '\u2039 源列表',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => { this.backToSources(); }
+        })
         Text(this.activeSource !== null ? this.activeSource.name : '')
           .fontSize(HMOS_FONT_TITLE_S)
           .fontColor(this.colors.onSurface)
@@ -669,11 +677,13 @@ struct RemoteBookPage {
             .fontSize(HMOS_FONT_BODY_S)
             .layoutWeight(1)
             .onChange((v: string): void => { this.activePassword = v; })
-          Button('连接')
-            .buttonStyle(ButtonStyleMode.NORMAL)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-            .onClick((): void => { this.loadDir(); })
+          AppButton({
+            label: '连接',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            onTap: (): void => { this.loadDir(); }
+          })
         }
         .width('100%')
         .margin({ bottom: 6 })
@@ -690,17 +700,16 @@ struct RemoteBookPage {
   breadcrumbBar() {
     Row() {
       if (parentDir(this.dir).length > 0 || this.dir.length > 0) {
-        Text('\u2039 上一级')
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-          .onClick((): void => {
+        AppButton({
+          label: '\u2039 上一级',
+          colors: this.colors,
+          variant: APP_BTN_SECONDARY,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.dir = parentDir(this.dir);
             this.loadDir();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       Text(this.dir.length === 0 ? '/' : `/${this.dir}`)
         .fontSize(HMOS_FONT_CAPTION_M)
@@ -761,23 +770,23 @@ struct RemoteBookPage {
           .color(this.colors.primary)
       } else if (!row.isDir && row.importable) {
         if (this.isImported(row)) {
-          Text('阅读')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.onPrimary)
-            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .margin({ right: 6 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.colors.primary)
-            .accessibilityDescription(`阅读 ${row.name}`)
-            .onClick((): void => { this.openReader(row); })
-          Text('更新')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.primary)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
-            .accessibilityDescription(`重新导入 ${row.name}`)
-            .onClick((): void => { this.importFile(row); })
+          AppButton({
+            label: '阅读',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_SM,
+            description: `阅读 ${row.name}`,
+            marginRight: 6,
+            onTap: (): void => { this.openReader(row); }
+          })
+          AppButton({
+            label: '更新',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_SM,
+            description: `重新导入 ${row.name}`,
+            onTap: (): void => { this.importFile(row); }
+          })
         } else {
           Text('导入')
             .fontSize(HMOS_FONT_CAPTION_M)

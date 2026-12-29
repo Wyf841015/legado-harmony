@@ -10,14 +10,14 @@ import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { MarkingViewModel, MarkingRow } from '../viewmodel/MarkingViewModel';
 import { ToastHelper } from '../ui/ToastHelper';
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { MD3_RADIUS_LARGE, Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import {
   HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_RADIUS_CARD,
   HMOS_FONT_TITLE_S, HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_M,
   HMOS_TOUCH_TARGET_MIN,
 } from '../theme/HmosTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_SECONDARY, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 书信息（阅读页写入） */
 const MARK_BOOK_NAME: string = 'markBookName';
@@ -141,49 +141,46 @@ struct MarkingListPage {
   filterTab(labelPrefix: string, value: number) {
     // 计数放在 Builder 内部直接依赖 this.rows：
     // 若把拼接好的字符串按值传进来，rows 异步刷新后 chip 计数不会重算。
-    Text(labelPrefix + ' ' + (value === 0 ? this.rows.length
-      : this.rows.filter((r: MarkingRow) => value === 1 ? !r.hasNote : r.hasNote).length))
-      .fontSize(HMOS_FONT_BODY_M)
-      .fontColor(this.filter === value ? this.colors.primary : this.colors.onSurfaceVariant)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .padding({ left: 14, right: 14 })
-      .borderRadius(HMOS_RADIUS_CARD)
-      .backgroundColor(this.filter === value
-        ? Md3ColorScheme.withAlpha(this.colors.primary, 0.14) : Color.Transparent)
-      .onClick(() => { this.filter = value; })
+    AppButton({
+      label: labelPrefix + ' ' + (value === 0 ? this.rows.length
+      : this.rows.filter((r: MarkingRow) => value === 1 ? !r.hasNote : r.hasNote).length),
+      colors: this.colors,
+      variant: (this.filter === value ? APP_BTN_SECONDARY : APP_BTN_TEXT_SUBTLE),
+      sizeTier: APP_BTN_LG,
+      onTap: () => { this.filter = value; }
+    })
   }
 
   build() {
     Column() {
       // 标题栏
       Row() {
-        Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(HMOS_TOUCH_TARGET_MIN)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .backgroundColor(Color.Transparent)
-        .accessibilityDescription('返回')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => { router.back(); })
+        HIconButton({
+          name: 'back',
+          iconColor: this.colors.onSurface,
+          description: '返回',
+          onTap: (): void => { router.back(); }
+        })
         Text('划线和笔记')
           .fontSize(HMOS_FONT_TITLE_S)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
-        Text('MD')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
-          .accessibilityDescription('导出 Markdown')
-          .onClick((): void => { this.exportMarkdownFile(); })
-        Text('JSON')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN)
-          .padding({ left: 8, right: 8 })
-          .accessibilityDescription('导出 JSON')
-          .onClick((): void => { this.exportJsonFile(); })
+        AppButton({
+          label: 'MD',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          description: '导出 Markdown',
+          onTap: (): void => { this.exportMarkdownFile(); }
+        })
+        AppButton({
+          label: 'JSON',
+          colors: this.colors,
+          variant: APP_BTN_TEXT,
+          sizeTier: APP_BTN_LG,
+          description: '导出 JSON',
+          onTap: (): void => { this.exportJsonFile(); }
+        })
         Text(this.rows.length + ' 条')
           .fontSize(HMOS_FONT_CAPTION_M)
           .fontColor(this.colors.onSurfaceVariant)

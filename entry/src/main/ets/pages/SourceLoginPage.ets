@@ -42,7 +42,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
 const CLEAR_SHEET_HEIGHT: number = 648;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -404,19 +404,19 @@ struct SourceLoginPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text(this.onlyLoginSources ? '全部' : '仅需登录')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .margin({ right: 6 })
-        .onClick((): void => {
+      AppButton({
+        label: this.onlyLoginSources ? '全部' : '仅需登录',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        marginRight: 6,
+        onTap: (): void => {
           this.onlyLoginSources = !this.onlyLoginSources;
           this.load().catch((e: Error) => {
             ToastHelper.short(`刷新失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
           HIcon({ name: 'refresh', iconSize: 22,
             color: this.colors.onSurface })
@@ -534,33 +534,27 @@ struct SourceLoginPage {
       .width('100%')
 
       Row() {
-        Text(r.loginUrl.length > 0 ? (r.hasCookie ? '重新登录' : '去登录') : '无可登录地址')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(r.loginUrl.length > 0 ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-          .height(30)
-          .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-          .padding({ left: 14, right: 14 })
-          .borderRadius(HMOS_RADIUS_TAG)
-          .backgroundColor(r.loginUrl.length > 0 ? this.colors.primary : this.colors.surfaceContainer)
-          .onClick((): void => {
+        AppButton({
+          label: r.loginUrl.length > 0 ? (r.hasCookie ? '重新登录' : '去登录') : '无可登录地址',
+          colors: this.colors,
+          variant: (r.loginUrl.length > 0 ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
             this.openLogin(r);
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
         if (r.hasCookie) {
-          Text(`清除登录（${r.cookieLength} 字符）`)
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.error)
-            .height(30)
-            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 12, right: 12 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.10))
-            .margin({ left: 8 })
-            .onClick((): void => {
+          AppButton({
+            label: `清除登录（${r.cookieLength} 字符）`,
+            colors: this.colors,
+            variant: APP_BTN_DANGER_TONAL,
+            sizeTier: APP_BTN_SM,
+            marginLeft: 8,
+            onTap: (): void => {
               this.clearUrl = r.url;
               this.clearName = r.name;
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         Blank()
       }
@@ -585,18 +579,16 @@ struct SourceLoginPage {
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
         .textAlign(TextAlign.Center)
-      Text('去书源管理')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 18, right: 18 })
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-        .margin({ top: 14 })
-        .onClick((): void => {
+      AppButton({
+        label: '去书源管理',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        marginTop: 14,
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/BookSourcePage' }).catch(() => {});
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .padding({ top: 56, bottom: 56 })
@@ -612,32 +604,28 @@ struct SourceLoginPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.clearUrl = '';
           this.clearName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('清除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '清除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doClear();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

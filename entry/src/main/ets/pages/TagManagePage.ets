@@ -10,7 +10,7 @@
  */
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import {
   HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_RADIUS_CARD,
@@ -22,7 +22,7 @@ import { GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { blurStyleFor } from '../theme/MaterialBlur';
 import { TagLibDao, TagStat } from '../data/dao/TagLibDao';
-
+import { AppButton, APP_BTN_MD, APP_BTN_PRIMARY } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -164,15 +164,12 @@ struct TagManagePage {
     Column() {
       // 顶栏
       Row() {
-        Button({ type: ButtonType.Circle }) {
-          HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(HMOS_TOUCH_TARGET_MIN)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .backgroundColor(Color.Transparent)
-        .accessibilityDescription('返回')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => { router.back(); })
+        HIconButton({
+          name: 'back',
+          iconColor: this.colors.onSurface,
+          description: '返回',
+          onTap: (): void => { router.back(); }
+        })
         Text('标签管理')
           .fontSize(HMOS_FONT_TITLE_S)
           .fontColor(this.colors.onSurface)
@@ -205,14 +202,30 @@ struct TagManagePage {
                   .fontColor(this.colors.onSurface)
                   .placeholderColor(this.colors.onSurfaceVariant)
                   .onChange((v: string): void => { this.newTag = v; })
-                Button('添加')
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { void this.addTagToTargets(); });
+                AppButton({
+                  label: '添加',
+                  colors: this.colors,
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { void this.addTagToTargets(); }
+                })
               }
               .width('100%');
               Row({ space: 8 }) {
-                Button('去掉选中').onClick((): void => { void this.removeTags(); });
-                Button('清空标签').onClick((): void => { void this.clearAllTags(); });
+                AppButton({
+                  label: '去掉选中',
+                  colors: this.colors,
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { void this.removeTags(); }
+                })
+                AppButton({
+                  label: '清空标签',
+                  colors: this.colors,
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { void this.clearAllTags(); }
+                })
               }
               .width('100%');
             }

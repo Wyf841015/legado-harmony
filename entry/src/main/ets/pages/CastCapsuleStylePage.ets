@@ -45,7 +45,7 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 import { PresetPalettes } from '../theme/PresetPalettes';
 import { CastCapsuleStyleStore } from '../playback/CastCapsuleStyleStore';
-
+import { AppButton, APP_BTN_LG, APP_BTN_TEXT } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** preferences 前缀：与上游 CastCapsuleStyleStore 的 key 空间对齐 */
@@ -285,15 +285,15 @@ struct CastCapsuleStylePage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('恢复默认')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .onClick((): void => {
+      AppButton({
+        label: '恢复默认',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.resetAll();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

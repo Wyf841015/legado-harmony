@@ -16,7 +16,7 @@
  */
 
 import { BottomSheet } from '../ui/BottomSheet';
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { AutoBackupService, PREF_AUTO_BACKUP_ON, PREF_AUTO_ON_EXIT, PREF_AUTO_ON_READ_EXIT,
   PREF_AUTO_INTERVAL_MS, AutoBackupTrigger } from '../backup/AutoBackupService';
 import { common } from '@kit.AbilityKit';
@@ -45,7 +45,7 @@ import { util } from '@kit.ArkTS';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_SUBTITLE_L, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_SMALL, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
-
+import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT, APP_BTN_TONAL, APP_BTN_WARN_TONAL } from '../ui/AppButton';
 const CONFIRM_RESTORE_SHEET_HEIGHT: number = 456;
 /** 导入 Legado ZIP 的安全上限（避免异常压缩包拖垮内存/存储） */
 const LEGADO_ZIP_MAX_BYTES: number = 64 * 1024 * 1024;
@@ -580,15 +580,13 @@ struct BackupPage {
       Column() {
         // ── 标题栏 ──
         Row() {
-          // 返回：规范「非一级页面必须有明确返回」；热区 44vp
-          Button({ type: ButtonType.Circle }) {
-            HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-          }
-          .width(MD3_TOUCH_TARGET_MIN).height(MD3_TOUCH_TARGET_MIN)
-          .backgroundColor(Color.Transparent)
-          .accessibilityDescription('返回上一页')
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-          .onClick((): void => { router.back(); })
+          // 返回：规范「非一级页面必须有明确返回」；统一走 HIconButton（44vp 热区）
+          HIconButton({
+            name: 'back',
+            iconColor: this.colors.onSurface,
+            description: '返回上一页',
+            onTap: (): void => { router.back(); }
+          })
 
           Text('备份与恢复').fontSize(20).fontWeight(FontWeight.Bold)
             .fontColor(ResourceColorTokens.font_primary(this.colors))
@@ -658,33 +656,39 @@ struct BackupPage {
               }
 
               Row() {
-                Button('立即备份', { type: ButtonType.Normal })
-                  .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON)
-                  .layoutWeight(1)
-                  .backgroundColor(ResourceColorTokens.brand(this.colors))
-                  .fontColor(ResourceColorTokens.scrim(this.colors))
-                  .enabled(!this.vm.busy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.doBackup(); })
-                Button('导出到文件', { type: ButtonType.Normal })
-                  .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON)
-                  .layoutWeight(1).margin({ left: 8 })
-                  .backgroundColor(ResourceColorTokens.card_bg(this.colors))
-                  .fontColor(ResourceColorTokens.brand(this.colors))
-                  .enabled(!this.vm.busy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.exportBackupToFile(); })
+                AppButton({
+                  label: '立即备份',
+                  colors: this.colors,
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_LG,
+                  isEnabled: !this.vm.busy,
+                  fill: true,
+                  compact: true,
+                  onTap: (): void => { this.doBackup(); }
+                })
+                AppButton({
+                  label: '导出到文件',
+                  colors: this.colors,
+                  variant: APP_BTN_TONAL,
+                  sizeTier: APP_BTN_LG,
+                  isEnabled: !this.vm.busy,
+                  fill: true,
+                  marginLeft: 8,
+                  onTap: (): void => { this.exportBackupToFile(); }
+                })
               }
               .width('100%')
               .margin({ top: 12 })
-              Button('导出 Legado ZIP（安卓兼容）', { type: ButtonType.Normal })
-                .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor(ResourceColorTokens.card_bg(this.colors))
-                .fontColor(ResourceColorTokens.brand(this.colors))
-                .margin({ top: 8 })
-                .enabled(!this.vm.busy)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.exportLegadoZipToFile(); })
+              AppButton({
+                label: '导出 Legado ZIP（安卓兼容）',
+                colors: this.colors,
+                variant: APP_BTN_TONAL,
+                sizeTier: APP_BTN_LG,
+                isEnabled: !this.vm.busy,
+                fullWidth: true,
+                marginTop: 8,
+                onTap: (): void => { this.exportLegadoZipToFile(); }
+              })
               Text('「导出到文件」会弹出系统文件选择器，位置由你自己定 —— 这样备份文件在文件管理器里能找到')
                 .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .width('100%').margin({ top: 6 }).lineHeight(17)
@@ -713,22 +717,26 @@ struct BackupPage {
               Text('选择本项目 .json 备份或安卓 Legado .zip 备份，先解析预览再恢复。')
                 .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors))
                 .margin({ top: 4 }).lineHeight(17)
-              Button('选择备份文件…', { type: ButtonType.Normal })
-                .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor(ResourceColorTokens.brand(this.colors))
-                .fontColor(ResourceColorTokens.scrim(this.colors))
-                .margin({ top: 12 })
-                .enabled(!this.vm.busy)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.pickBackupFile(); })
-              Button('导入 Legado ZIP…', { type: ButtonType.Normal })
-                .height(HMOS_TOUCH_TARGET_MIN).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor(ResourceColorTokens.card_bg(this.colors))
-                .fontColor(ResourceColorTokens.brand(this.colors))
-                .margin({ top: 8 })
-                .enabled(!this.vm.busy)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.pickLegadoZipFile(); })
+              AppButton({
+                label: '选择备份文件…',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_LG,
+                isEnabled: !this.vm.busy,
+                fullWidth: true,
+                marginTop: 12,
+                onTap: (): void => { this.pickBackupFile(); }
+              })
+              AppButton({
+                label: '导入 Legado ZIP…',
+                colors: this.colors,
+                variant: APP_BTN_TONAL,
+                sizeTier: APP_BTN_LG,
+                isEnabled: !this.vm.busy,
+                fullWidth: true,
+                marginTop: 8,
+                onTap: (): void => { this.pickLegadoZipFile(); }
+              })
 
               // 预览结果
               if (this.vm.previewOk) {
@@ -759,29 +767,30 @@ struct BackupPage {
                 .fontColor(ResourceColorTokens.text1(this.colors)).margin({ top: 14 })
               Row({ space: 8 }) {
                 ForEach([0, 1, 2], (index: number) => {
-                  Button(this.modeLabel(index), { type: ButtonType.Normal })
-                    .height(36).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-                    .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                    .backgroundColor(index === this.mergeModeIndex
-                      ? ResourceColorTokens.brand(this.colors) : ResourceColorTokens.fill(this.colors))
-                    .fontColor(index === this.mergeModeIndex
-                      ? ResourceColorTokens.scrim(this.colors) : ResourceColorTokens.text2(this.colors))
-                    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                    .onClick((): void => { this.doPickMode(index); })
+                  AppButton({
+                    label: this.modeLabel(index),
+                    colors: this.colors,
+                    variant: (index === this.mergeModeIndex ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                    sizeTier: APP_BTN_MD,
+                    fill: true,
+                    compact: true,
+                    onTap: (): void => { this.doPickMode(index); }
+                  })
                 }, (index: number): string => String(index))
               }.width('100%').margin({ top: 8 })
               Text(this.vm.sourceMergeModeLabel() + '；书籍按 bookUrl 覆盖；规则按 id 恢复。')
                 .fontSize(HMOS_FONT_BODY_S).fontColor(ResourceColorTokens.text3(this.colors)).margin({ top: 6 })
 
-              Button('恢复到设备', { type: ButtonType.Normal })
-                .height(44).borderRadius(HMOS_RADIUS_BUTTON).width('100%')
-                .backgroundColor(ResourceColorTokens.warn_bg(this.colors))
-                .fontColor(ResourceColorTokens.warn(this.colors))
-                .margin({ top: 12 })
-                .enabled(this.vm.canRestore() && !this.vm.busy)
-                .opacity(this.vm.canRestore() && !this.vm.busy ? 1 : 0.4)
-                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                .onClick((): void => { this.showRestoreConfirm = true; })
+              AppButton({
+                label: '恢复到设备',
+                colors: this.colors,
+                variant: APP_BTN_WARN_TONAL,
+                sizeTier: APP_BTN_LG,
+                isEnabled: this.vm.canRestore() && !this.vm.busy,
+                fullWidth: true,
+                marginTop: 12,
+                onTap: (): void => { this.showRestoreConfirm = true; }
+              })
             }
             .width('100%').padding(16).margin({ top: 12 })
             .backgroundColor(ResourceColorTokens.card_bg(this.colors))
@@ -823,14 +832,13 @@ struct BackupPage {
                   .height(40).layoutWeight(1)
                   .onChange((value: string): void => { this.vm.wdPassword = value; })
                 // 密码可见切换：坚果云等会生成一长串应用密码，看不见根本没法核对
-                Text(this.wdPasswordVisible ? '隐藏' : '显示')
-                  .fontSize(HMOS_FONT_BODY_S)
-                  .fontColor(ResourceColorTokens.brand(this.colors))
-                  .height(40)
-                  .padding({ left: 10, right: 10 })
-                  .textAlign(TextAlign.Center)
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .onClick((): void => { this.wdPasswordVisible = !this.wdPasswordVisible; })
+                AppButton({
+                  label: this.wdPasswordVisible ? '隐藏' : '显示',
+                  colors: this.colors,
+                  variant: APP_BTN_TEXT,
+                  sizeTier: APP_BTN_MD,
+                  onTap: (): void => { this.wdPasswordVisible = !this.wdPasswordVisible; }
+                })
               }.width('100%').margin({ top: 8 })
               TextInput({ text: this.vm.wdRemoteDir, placeholder: '远端目录（默认 backup）' })
                 .height(40).margin({ top: 8 })
@@ -840,30 +848,33 @@ struct BackupPage {
                 .onChange((value: string): void => { this.vm.wdDeviceName = value; })
 
               Row({ space: 8 }) {
-                Button('测试连接', { type: ButtonType.Normal })
-                  .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor(ResourceColorTokens.fill(this.colors))
-                  .fontColor(ResourceColorTokens.text1(this.colors))
-                  .enabled(!this.vm.busy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.runWebDavCheck(); })
-                Button('保存设置', { type: ButtonType.Normal })
-                  .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor(ResourceColorTokens.fill(this.colors))
-                  .fontColor(ResourceColorTokens.text1(this.colors))
-                  .enabled(!this.vm.busy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => { this.doSaveWebDavPrefs(); })
-                Button('上传备份', { type: ButtonType.Normal })
-                  .height(40).layoutWeight(1).borderRadius(HMOS_RADIUS_BUTTON)
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .backgroundColor(ResourceColorTokens.brand(this.colors))
-                  .fontColor(ResourceColorTokens.scrim(this.colors))
-                  .enabled(!this.vm.busy)
-                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-                  .onClick((): void => {
+                AppButton({
+                  label: '测试连接',
+                  colors: this.colors,
+                  variant: APP_BTN_NEUTRAL,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: !this.vm.busy,
+                  fill: true,
+                  onTap: (): void => { this.runWebDavCheck(); }
+                })
+                AppButton({
+                  label: '保存设置',
+                  colors: this.colors,
+                  variant: APP_BTN_NEUTRAL,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: !this.vm.busy,
+                  fill: true,
+                  onTap: (): void => { this.doSaveWebDavPrefs(); }
+                })
+                AppButton({
+                  label: '上传备份',
+                  colors: this.colors,
+                  variant: APP_BTN_PRIMARY,
+                  sizeTier: APP_BTN_MD,
+                  isEnabled: !this.vm.busy,
+                  fill: true,
+                  compact: true,
+                  onTap: (): void => {
                     this.syncBackupScope();
                     this.beginProgress('正在准备上传…');
                     this.vm.webDavBackup(Date.now(), (step: string): void => {
@@ -875,7 +886,8 @@ struct BackupPage {
                     });
                     ToastHelper.short(this.vm.toastText.length > 0
                       ? this.vm.toastText : '上传中…');
-                  })
+                  }
+                })
               }
               .width('100%').margin({ top: 10 })
 
@@ -1046,21 +1058,24 @@ struct BackupPage {
       .fontSize(HMOS_FONT_BODY_M).fontColor(ResourceColorTokens.text2(this.colors))
       .margin({ bottom: 16 }).lineHeight(20)
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L).fontColor(ResourceColorTokens.brand(this.colors))
-        .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(ResourceColorTokens.fill(this.colors))
-        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-        .onClick((): void => { this.showRestoreConfirm = false; })
-      Text('恢复')
-        .fontSize(HMOS_FONT_BODY_L).fontColor(ResourceColorTokens.scrim(this.colors))
-        .height(MD3_TOUCH_TARGET_MIN).layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(ResourceColorTokens.warn(this.colors))
-        .borderRadius(MD3_TOUCH_TARGET_MIN / 2)
-        .margin({ left: 12 })
-        .onClick((): void => { this.doRestore(); })
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_TONAL,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => { this.showRestoreConfirm = false; }
+      })
+      AppButton({
+        label: '恢复',
+        colors: this.colors,
+        variant: APP_BTN_WARN_TONAL,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        compact: true,
+        marginLeft: 12,
+        onTap: (): void => { this.doRestore(); }
+      })
     }.width('100%')
   }
     }

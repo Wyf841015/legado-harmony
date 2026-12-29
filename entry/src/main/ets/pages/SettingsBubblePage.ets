@@ -18,7 +18,7 @@ import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_FONT_CAPTION_L, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { ResourceColorTokens } from '../theme/ResourceColorTokens';
-
+import { AppButton, APP_BTN_SM, APP_BTN_TEXT_NEUTRAL } from '../ui/AppButton';
 @Entry
 @Component
 struct SettingsBubblePage {
@@ -69,26 +69,26 @@ struct SettingsBubblePage {
   build() {
     Column() {
       Row() {
-        Text('导入气泡包 ZIP')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(ResourceColorTokens.font_primary(this.colors))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .padding({ top: 10, bottom: 10 })
-          .onClick((): void => {
+        AppButton({
+          label: '导入气泡包 ZIP',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          onTap: (): void => {
             this.importPackages();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('导出气泡包 ZIP')
-          .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(ResourceColorTokens.font_primary(this.colors))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .padding({ top: 10, bottom: 10 })
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '导出气泡包 ZIP',
+          colors: this.colors,
+          variant: APP_BTN_TEXT_NEUTRAL,
+          sizeTier: APP_BTN_SM,
+          fill: true,
+          onTap: (): void => {
             this.exportPackages();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })

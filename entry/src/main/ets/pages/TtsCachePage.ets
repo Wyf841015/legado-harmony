@@ -32,7 +32,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_LG, APP_BTN_SECONDARY, APP_BTN_SM } from '../ui/AppButton';
 const CONFIRM_SHEET_HEIGHT: number = 632;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -327,18 +327,15 @@ struct TtsCachePage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         if (this.entries > 0) {
-          Text('清除')
-            .fontSize(HMOS_FONT_CAPTION_L)
-            .fontColor(this.colors.onError)
-            .height(30)
-            .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-            .padding({ left: 14, right: 14 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.colors.error)
-            .onClick((): void => {
+          AppButton({
+            label: '清除',
+            colors: this.colors,
+            variant: APP_BTN_DANGER,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.showConfirm = true;
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
       }
       .width('100%')
@@ -381,31 +378,27 @@ struct TtsCachePage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showConfirm = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('清除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '清除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.doClear();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

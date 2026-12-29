@@ -9,6 +9,8 @@
  */
 import { TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
+import { AppChip } from '../ui/AppChip';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { WidgetSnapshot } from '../utils/WidgetSnapshot';
@@ -27,7 +29,7 @@ import { HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_SUBTITLE_L, HMOS_GAP_CARD, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD,
   HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_MEDIUM, MD3_TOUCH_TARGET_MIN } from '../theme/ThemeTokens';
-
+import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_SECONDARY } from '../ui/AppButton';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const SLEEP_OPTIONS: number[] = [0, 15, 30, 60];
 const SPEEDS: number[] = [0.75, 1, 1.25, 1.5, 2];
@@ -526,18 +528,13 @@ struct AudioPlayPage {
   @Builder
   topBar() {
     Row() {
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'chevron_left', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(MD3_TOUCH_TARGET_MIN)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .backgroundColor(Color.Transparent)
-      .accessibilityDescription('返回')
-      .stateStyles({ pressed: { opacity: 0.6 } })
-      // 第二层③：与详情页/导航同一套点击缩放反馈。
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-      .onClick((): void => {
-        router.back();
+      HIconButton({
+        name: 'chevron_left',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
+          router.back();
+        }
       })
       Text((this.bookName.length > 0 ? this.bookName : '音频书') + ' · ' + (this.playing ? '播放中' : '已暂停'))
         .fontSize(META_FONT_SIZE)
@@ -617,16 +614,15 @@ struct AudioPlayPage {
           .fontColor(this.secondaryTextColor())
         Blank()
         ForEach(SPEEDS, (rate: number): void => {
-          Text(`${rate}x`)
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.speed === rate ? this.colors.onPrimary : this.secondaryTextColor())
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.speed === rate ? this.colors.primary : this.colors.surfaceContainerHigh)
-            .margin({ left: 4 })
-            .onClick((): void => {
+          AppChip({
+            label: `${rate}x`,
+            colors: this.colors,
+            selected: this.speed === rate,
+            marginLeft: 4,
+            onTap: (): void => {
               this.applySpeed(rate);
-            })
+            }
+          })
         }, (rate: number): string => `audio-rate-${rate}`)
       }
       .width('100%')
@@ -773,35 +769,25 @@ struct AudioPlayPage {
   @Builder
   auxBar() {
     Row() {
-      Text(this.sleepButtonText())
-        .fontSize(META_FONT_SIZE + 1)
-        .fontColor(this.sleepMinutes > 0 ? this.colors.primary : this.colors.onSurfaceVariant)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 14, right: 14 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.sleepMinutes > 0
-          ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : this.colors.surfaceContainerHigh)
-        .stateStyles({ pressed: { opacity: 0.6 } })
-        .accessibilityDescription('定时关闭')
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-        .onClick((): void => {
+      AppButton({
+        label: this.sleepButtonText(),
+        colors: this.colors,
+        variant: (this.sleepMinutes > 0 ? APP_BTN_SECONDARY : APP_BTN_NEUTRAL),
+        sizeTier: APP_BTN_LG,
+        description: '定时关闭',
+        onTap: (): void => {
           this.sleepPanelVisible = !this.sleepPanelVisible;
-        })
+        }
+      })
       Blank()
 
-      Text('目录')
-        .fontSize(META_FONT_SIZE + 1)
-        .fontColor(this.colors.onSurfaceVariant)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 14, right: 14 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.colors.surfaceContainerHigh)
-        .stateStyles({ pressed: { opacity: 0.6 } })
-        .accessibilityDescription('书籍目录')
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-        .onClick((): void => {
+      AppButton({
+        label: '目录',
+        colors: this.colors,
+        variant: APP_BTN_NEUTRAL,
+        sizeTier: APP_BTN_LG,
+        description: '书籍目录',
+        onTap: (): void => {
           router.pushUrl({
             url: 'pages/TocPage',
             params: {
@@ -813,22 +799,19 @@ struct AudioPlayPage {
           }).catch((e: Error): void => {
             ToastHelper.short(`打开目录失败：${e.message}`);
           });
-        })
+        }
+      })
 
-      Text('停止')
-        .fontSize(META_FONT_SIZE + 1)
-        .fontColor(this.colors.onErrorContainer)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .textAlign(TextAlign.Center)
-        .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.colors.errorContainer)
-        .stateStyles({ pressed: { opacity: 0.6 } })
-        .accessibilityDescription('停止播放')
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-        .onClick((): void => {
+      AppButton({
+        label: '停止',
+        colors: this.colors,
+        variant: APP_BTN_DANGER_TONAL,
+        sizeTier: APP_BTN_LG,
+        description: '停止播放',
+        onTap: (): void => {
           this.stop();
-        })
+        }
+      })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -840,16 +823,15 @@ struct AudioPlayPage {
     if (this.sleepPanelVisible) {
       Row() {
         ForEach(SLEEP_OPTIONS, (mins: number): void => {
-          Text(mins === 0 ? '关' : `${mins}分`)
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.sleepMinutes === mins ? this.colors.onPrimary : this.secondaryTextColor())
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .borderRadius(HMOS_RADIUS_TAG)
-            .backgroundColor(this.sleepMinutes === mins ? this.colors.primary : this.colors.surfaceContainerHigh)
-            .margin({ left: 6 })
-            .onClick((): void => {
+          AppChip({
+            label: mins === 0 ? '关' : `${mins}分`,
+            colors: this.colors,
+            selected: this.sleepMinutes === mins,
+            marginLeft: 6,
+            onTap: (): void => {
               this.setSleepTimer(mins);
-            })
+            }
+          })
         }, (mins: number): string => `sleep-${mins}`)
       }
       .width('100%')

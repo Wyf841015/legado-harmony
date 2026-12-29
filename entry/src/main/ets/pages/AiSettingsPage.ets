@@ -46,7 +46,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
   switchSelectedColor, switchPointColor, switchStyleFor } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TONAL } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 420;
 const EDITOR_SHEET_HEIGHT: number = 620;
 const MODEL_PICKER_SHEET_HEIGHT: number = 520;
@@ -624,19 +624,17 @@ struct AiSettingsPage {
       // 从档案选：手填输入框保留不动 —— 没建过档案的用户照样能用；
       // 建过档案的点一下就不必手打 modelId（容易打错，错了只在发消息时才报错）。
       if (this.profileOptions.length > 0) {
-        Text(`从模型档案选择（${this.profileOptions.length}）`)
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .height(HMOS_TOUCH_TARGET_MIN - 8)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.surfaceContainer)
-          .margin({ top: 8 })
-          .onClick((): void => {
+        AppButton({
+          label: `从模型档案选择（${this.profileOptions.length}）`,
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_MD,
+          fullWidth: true,
+          marginTop: 8,
+          onTap: (): void => {
             this.showModelPicker = true;
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       } else {
         Text('还没有模型档案，去「AI 模型档案」页拉取后可在这里选')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -644,24 +642,22 @@ struct AiSettingsPage {
           .width('100%')
           .margin({ top: 8 })
       }
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN - 8)
-        .width('100%')
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ top: 10 })
-        .onClick((): void => {
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_MD,
+        fullWidth: true,
+        marginTop: 10,
+        onTap: (): void => {
           const ctx = getContext(this) as common.UIAbilityContext;
           AppPrefs.setString(ctx, PREF_AI_CHAT_MODEL, this.modelName.trim()).then((): void => {
             ToastHelper.short('已保存模型名');
           }).catch((e: Error) => {
             ToastHelper.short(`保存失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
@@ -762,19 +758,17 @@ struct AiSettingsPage {
     .scrollBar(BarState.Off)
     .align(Alignment.Top)
 
-    Text('取消')
-      .fontSize(HMOS_FONT_BODY_L)
-      .fontColor(this.colors.primary)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .width('100%')
-      .textAlign(TextAlign.Center)
-      .borderRadius(HMOS_RADIUS_BUTTON)
-      .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-      .margin({ top: 12 })
-      .onClick((): void => {
+    AppButton({
+      label: '取消',
+      colors: this.colors,
+      variant: APP_BTN_SECONDARY,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 12,
+      onTap: (): void => {
         this.showModelPicker = false;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
   /* ── editorSheetContent（系统半模态承载）── */
   @Builder
@@ -789,19 +783,17 @@ struct AiSettingsPage {
               .margin({ bottom: 6 })
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(AI_PROVIDER_PRESETS, (p: AiProviderPreset): void => {
-                Text(p.name)
-                  .fontSize(HMOS_FONT_CAPTION_L)
-                  .fontColor(this.fName === p.name ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-                  .height(28)
-                  .responseRegion({ x: 0, y: -8, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                  .padding({ left: 10, right: 10 })
-                  .borderRadius(HMOS_RADIUS_TAG)
-                  .backgroundColor(this.fName === p.name ? this.colors.primary : this.colors.surfaceContainer)
-                  .margin({ right: 6, bottom: 6 })
-                  .onClick((): void => {
+                AppButton({
+                  label: p.name,
+                  colors: this.colors,
+                  variant: (this.fName === p.name ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+                  sizeTier: APP_BTN_SM,
+                  marginRight: 6,
+                  marginBottom: 6,
+                  onTap: (): void => {
                     this.applyPreset(p.id);
-  })
-                  .hoverEffect(HoverEffect.Highlight)
+  }
+                })
               }, (p: AiProviderPreset): string => p.id)
    }
             .width('100%')
@@ -875,33 +867,27 @@ struct AiSettingsPage {
               .margin({ bottom: 8 })
 
             Row() {
-              Text(this.isTesting ? '测试中…' : '测试连接')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.colors.primary)
-                .layoutWeight(1)
-                .height(36)
-                .textAlign(TextAlign.Center)
-                .borderRadius(HMOS_RADIUS_BUTTON)
-                .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.10))
-                .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .onClick((): void => {
+              AppButton({
+                label: this.isTesting ? '测试中…' : '测试连接',
+                colors: this.colors,
+                variant: APP_BTN_SECONDARY,
+                sizeTier: APP_BTN_MD,
+                fill: true,
+                onTap: (): void => {
                   this.testConnection();
-  })
-                .hoverEffect(HoverEffect.Highlight)
-              Text('拉取模型并保存')
-                .fontSize(HMOS_FONT_BODY_M)
-                .fontColor(this.colors.onPrimary)
-                .layoutWeight(1)
-                .height(36)
-                .textAlign(TextAlign.Center)
-                .borderRadius(HMOS_RADIUS_BUTTON)
-                .backgroundColor(this.colors.primary)
-                .margin({ left: 8 })
-                .responseRegion({ x: 0, y: -4, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-                .onClick((): void => {
+  }
+              })
+              AppButton({
+                label: '拉取模型并保存',
+                colors: this.colors,
+                variant: APP_BTN_PRIMARY,
+                sizeTier: APP_BTN_MD,
+                fill: true,
+                marginLeft: 8,
+                onTap: (): void => {
                   this.syncModels();
-  })
-                .hoverEffect(HoverEffect.Highlight)
+  }
+              })
    }
             .width('100%')
             if (this.testStatus.length > 0) {
@@ -926,31 +912,27 @@ struct AiSettingsPage {
         .scrollBar(BarState.Off)
 
         Row() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.primary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-            .onClick((): void => {
+          AppButton({
+            label: '取消',
+            colors: this.colors,
+            variant: APP_BTN_SECONDARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            onTap: (): void => {
               this.showEditor = false;
-  })
-            .hoverEffect(HoverEffect.Highlight)
-          Text('保存')
-            .fontSize(HMOS_FONT_BODY_L)
-            .fontColor(this.colors.onPrimary)
-            .height(HMOS_TOUCH_TARGET_MIN)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(this.colors.primary)
-            .margin({ left: 12 })
-            .onClick((): void => {
+  }
+          })
+          AppButton({
+            label: '保存',
+            colors: this.colors,
+            variant: APP_BTN_PRIMARY,
+            sizeTier: APP_BTN_LG,
+            fill: true,
+            marginLeft: 12,
+            onTap: (): void => {
               this.submit();
-  })
-            .hoverEffect(HoverEffect.Highlight)
+  }
+          })
    }
         .width('100%')
         .margin({ top: 12 })
@@ -958,36 +940,30 @@ struct AiSettingsPage {
 
   @Builder
   authChip(value: string, label: string) {
-    Text(label)
-      .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(this.fAuthType === value ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-      .height(30)
-      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .padding({ left: 12, right: 12 })
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.fAuthType === value ? this.colors.primary : this.colors.surfaceContainer)
-      .margin({ right: 8 })
-      .onClick((): void => {
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: (this.fAuthType === value ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_SM,
+      marginRight: 8,
+      onTap: (): void => {
         this.fAuthType = value;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   @Builder
   serviceChip(value: string, label: string) {
-    Text(label)
-      .fontSize(HMOS_FONT_CAPTION_L)
-      .fontColor(this.fServiceType === value ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-      .height(30)
-      .responseRegion({ x: 0, y: -7, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
-      .padding({ left: 12, right: 12 })
-      .borderRadius(HMOS_RADIUS_FULL)
-      .backgroundColor(this.fServiceType === value ? this.colors.primary : this.colors.surfaceContainer)
-      .margin({ right: 8 })
-      .onClick((): void => {
+    AppButton({
+      label: label,
+      colors: this.colors,
+      variant: (this.fServiceType === value ? APP_BTN_PRIMARY : APP_BTN_NEUTRAL),
+      sizeTier: APP_BTN_SM,
+      marginRight: 8,
+      onTap: (): void => {
         this.fServiceType = value;
-      })
-      .hoverEffect(HoverEffect.Highlight)
+      }
+    })
   }
 
   @Builder
@@ -1021,29 +997,25 @@ struct AiSettingsPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteId = '';
           this.deleteName = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const id: string = this.deleteId;
           this.deleteId = '';
           this.deleteName = '';
@@ -1057,8 +1029,8 @@ struct AiSettingsPage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

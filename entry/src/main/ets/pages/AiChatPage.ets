@@ -16,7 +16,7 @@
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
  *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -36,7 +36,7 @@ import { AiChatViewModel, ChatBubble } from '../viewmodel/AiChatViewModel';
 import { PendingToolCall } from '../ai/AiToolCalling';
 import { AiChatConversation } from '../core/AiChatConversation';
 import { HIcon } from '../ui/HarmonyIcon';
-
+import { AppButton, APP_BTN_DANGER, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
 const DELETE_SHEET_HEIGHT: number = 660;
 const RENAME_SHEET_HEIGHT: number = 660;
 const MODEL_EDITOR_SHEET_HEIGHT: number = 660;
@@ -280,30 +280,26 @@ struct AiChatPage {
           }
         })
         .hoverEffect(HoverEffect.Highlight)
-      Text('服务商')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 10, right: 6 })
-        .onClick((): void => {
+      HTextAction({
+        label: '服务商',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           router.pushUrl({ url: 'pages/AiProfilesPage' }).then((): void => {
             // 回来时重读一次配置（可能刚启用/停用了某条）
             this.vm.reloadProviders().catch((): void => {});
           }).catch((e: Error) => {
             ToastHelper.short(`打开失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('模型')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(CIRCLE_BTN_SIZE)
-        .padding({ left: 10, right: 10 })
-        .onClick((): void => {
+        }
+      })
+      HTextAction({
+        label: '模型',
+        textColor: this.colors.primary,
+        onTap: (): void => {
           this.modelInput = this.vm.modelName;
           this.showModelEditor = true;
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Stack() {
           HIcon({ name: 'add', iconSize: 22,
             color: this.colors.onPrimary })
@@ -365,14 +361,15 @@ struct AiChatPage {
         .onChange((value: string): void => {
           this.vm.conversationSearch = value;
         })
-      Text('清除')
-        .fontSize(HMOS_FONT_CAPTION_M)
-        .fontColor(this.colors.primary)
-        .padding({ left: 8 })
-        .onClick((): void => {
+      AppButton({
+        label: '清除',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_SM,
+        onTap: (): void => {
           this.vm.conversationSearch = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: 8 })
@@ -490,29 +487,29 @@ struct AiChatPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
         .margin({ left: 4 })
-      Text('重命名')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 6, right: 6 })
-        .onClick((): void => {
+      AppButton({
+        label: '重命名',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.renameId = this.vm.activeId;
           this.renameTitle = this.vm.activeTitle;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('摘要')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 6, right: 6 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '摘要',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: (): void => {
           this.vm.summarizeActive().then((): void => {
             this.afterVm();
           }).catch((e: Error) => {
             ToastHelper.short(`摘要失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       if (this.vm.isSending) {
         Text(this.vm.isStreaming ? '流式生成中…' : '生成中…（非流式）')
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -631,18 +628,19 @@ struct AiChatPage {
           })
           .hoverEffect(HoverEffect.Highlight)
         if (!b.isMine && b.parentMessageId.length > 0) {
-          Text('重新生成')
-            .fontSize(HMOS_FONT_CAPTION_M)
-            .fontColor(this.colors.primary)
-            .padding({ right: 12 })
-            .onClick((): void => {
+          AppButton({
+            label: '重新生成',
+            colors: this.colors,
+            variant: APP_BTN_TEXT,
+            sizeTier: APP_BTN_SM,
+            onTap: (): void => {
               this.vm.regenerateMessage(b.id).then((): void => {
                 this.afterVm();
               }).catch((e: Error): void => {
                 ToastHelper.short(`重新生成失败：${e.message}`);
               });
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }
         if (b.branchIndex > 0) {
           Text(`第 ${b.branchIndex + 1} 版`)
@@ -736,26 +734,24 @@ struct AiChatPage {
         .width('100%')
       }, (t: PendingToolCall): string => t.toolCall.id)
       Row({ space: 12 }) {
-        Text('拒绝')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onSurfaceVariant)
-          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.surfaceContainerHighest)
-          .onClick((): void => {
+        AppButton({
+          label: '拒绝',
+          colors: this.colors,
+          variant: APP_BTN_NEUTRAL,
+          sizeTier: APP_BTN_MD,
+          onTap: (): void => {
             this.rejectToolCalls();
-          })
-          .hoverEffect(HoverEffect.Highlight)
-        Text('允许执行')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.onPrimary)
-          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.colors.primary)
-          .onClick((): void => {
+          }
+        })
+        AppButton({
+          label: '允许执行',
+          colors: this.colors,
+          variant: APP_BTN_PRIMARY,
+          sizeTier: APP_BTN_MD,
+          onTap: (): void => {
             this.confirmToolCalls();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       }
       .width('100%')
       .justifyContent(FlexAlign.End)
@@ -836,36 +832,32 @@ struct AiChatPage {
         this.modelInput = v;
       })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.showModelEditor = false;
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           this.vm.saveModelName(this.ctx(), this.modelInput).then((): void => {
             this.showModelEditor = false;
             ToastHelper.short('已保存模型名');
           }).catch((e: Error) => {
             ToastHelper.short(`保存失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 16 })
@@ -886,29 +878,25 @@ struct AiChatPage {
         this.renameTitle = value;
       })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.renameId = '';
           this.renameTitle = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('保存')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onPrimary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.primary)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '保存',
+        colors: this.colors,
+        variant: APP_BTN_PRIMARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const id: string = this.renameId;
           const title: string = this.renameTitle;
           this.renameId = '';
@@ -918,8 +906,8 @@ struct AiChatPage {
           }).catch((e: Error): void => {
             ToastHelper.short(`重命名失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .margin({ top: 16 })
@@ -934,29 +922,25 @@ struct AiChatPage {
       .fontColor(this.colors.onSurfaceVariant)
       .margin({ bottom: 16 })
     Row() {
-      Text('取消')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.08))
-        .onClick((): void => {
+      AppButton({
+        label: '取消',
+        colors: this.colors,
+        variant: APP_BTN_SECONDARY,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        onTap: (): void => {
           this.deleteId = '';
           this.deleteTitle = '';
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('删除')
-        .fontSize(HMOS_FONT_BODY_L)
-        .fontColor(this.colors.onError)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HMOS_RADIUS_BUTTON)
-        .backgroundColor(this.colors.error)
-        .margin({ left: 12 })
-        .onClick((): void => {
+        }
+      })
+      AppButton({
+        label: '删除',
+        colors: this.colors,
+        variant: APP_BTN_DANGER,
+        sizeTier: APP_BTN_LG,
+        fill: true,
+        marginLeft: 12,
+        onTap: (): void => {
           const id: string = this.deleteId;
           this.deleteId = '';
           this.deleteTitle = '';
@@ -965,8 +949,8 @@ struct AiChatPage {
           }).catch((e: Error) => {
             ToastHelper.short(`删除失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
   }

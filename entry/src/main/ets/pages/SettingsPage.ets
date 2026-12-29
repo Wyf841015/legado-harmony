@@ -72,12 +72,13 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import {
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_BODY_L, HMOS_FONT_SUBTITLE_L,
   HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_SHEET, HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
-
+import { AppChip } from '../ui/AppChip';
+import { AppButton, APP_BTN_LG, APP_BTN_TEXT } from '../ui/AppButton';
 /** 全局色板缓存键（与 ui/ 下 11 个组件、其它页面同一口径） */
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
@@ -585,16 +586,13 @@ struct SettingsPage {
   @Builder
   navTitle() {
     Row({ space: 4 }) {
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(MD3_TOUCH_TARGET_MIN)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .backgroundColor(Color.Transparent)
-      .accessibilityDescription('返回')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        router.back();
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
+          router.back();
+        }
       })
 
       Column() {
@@ -615,15 +613,13 @@ struct SettingsPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Button({ type: ButtonType.Circle }) {
-        HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(MD3_TOUCH_TARGET_MIN)
-      .height(MD3_TOUCH_TARGET_MIN)
-      .accessibilityDescription('搜索设置')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索设置',
+        onTap: (): void => {
+          router.pushUrl({ url: 'pages/SettingsSearchPage' }).catch(() => {});
+        }
       })
     }
     .padding({ right: 8 })
@@ -1068,16 +1064,15 @@ struct SettingsPage {
   @Builder
   fontSizeStepper() {
     Row() {
-      Text('A-')
-        .fontSize(META_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 6, right: 6 })
-        .textAlign(TextAlign.Center)
-        .onClick(() => {
+      AppButton({
+        label: 'A-',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: () => {
           this.stepFontSize(-1);
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
 
       NumberStepper({
         value: $fontSize,
@@ -1091,16 +1086,15 @@ struct SettingsPage {
         },
       })
 
-      Text('A+')
-        .fontSize(META_FONT_SIZE)
-        .fontColor(this.colors.primary)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 6, right: 6 })
-        .textAlign(TextAlign.Center)
-        .onClick(() => {
+      AppButton({
+        label: 'A+',
+        colors: this.colors,
+        variant: APP_BTN_TEXT,
+        sizeTier: APP_BTN_LG,
+        onTap: () => {
           this.stepFontSize(1);
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .alignItems(VerticalAlign.Center)
   }
@@ -1130,24 +1124,15 @@ struct SettingsPage {
     Scroll() {
       Row() {
         ForEach(SETTINGS_FONT_CHOICES, (choice: ReaderFontChoice, index: number) => {
-          Text(choice.label)
-            .fontSize(META_FONT_SIZE)
-            .fontColor(this.vm.fontIndex() === index ? this.colors.onPrimaryContainer
-              : this.colors.onSurfaceVariant)
-            .height(FONT_CHIP_HEIGHT)
-            .padding({ left: 14, right: 14 })
-            .borderRadius(FONT_CHIP_HEIGHT / 2)
-            .backgroundColor(this.vm.fontIndex() === index ? this.colors.primaryContainer
-              : Md3ColorScheme.withAlpha(this.colors.surfaceVariant, 0))
-            .border({
-              width: 1,
-              color: this.vm.fontIndex() === index ? this.colors.primary : this.colors.outlineVariant,
-            })
-            .margin({ right: 8 })
-            .onClick(() => {
+          AppChip({
+            label: choice.label,
+            colors: this.colors,
+            selected: this.vm.fontIndex() === index,
+            marginRight: 8,
+            onTap: (): void => {
               this.onFontPick(index);
-            })
-            .hoverEffect(HoverEffect.Highlight)
+            }
+          })
         }, (choice: ReaderFontChoice, index: number) => `${index}-${choice.id}-${this.vm.fontIndex() === index ? 1 : 0}`)
       }
       .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
