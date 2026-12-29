@@ -17,6 +17,7 @@
  * 请求拦截改写（shouldOverrideUrlLoading）—— 这两项依赖书源规则引擎与本页深度耦合，
  * 属「书源调试」范畴，本页只提供浏览与取 Cookie。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -36,7 +37,6 @@ import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { parseImportUri } from '../core/QrImport';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -167,7 +167,7 @@ struct WebViewPage {
           // 通用浏览器模式：先输地址
           Column() {
             Text('\u{1F310}')
-              .fontSize(48)
+              .fontSize(38)
               .fontColor(this.colors.onSurfaceVariant)
               .margin({ bottom: 12 })
             Text('打开一个网页')

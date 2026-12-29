@@ -43,16 +43,19 @@
 
 | Token | Light | Dark | 用途 |
 |---|---|---|---|
-| brand | `#FF0A59F7` 宇宙蓝 | `#FF317AF7` | 主题/高亮 |
+| brand | `#FFB25534` 陶土橙 | `#FFE8A184` | 默认主题主色 / 高亮（`HmosTokens.HMOS_BRAND_*`） |
+| primary | `#FFA84A28` | 见 `HmosColorScheme.dark` | 默认配色（HMOS）主操作（`ColorScheme.ets`） |
+| secondary | `#FF0B4CC4` 宇宙蓝 | 见 `HmosColorScheme.dark` | 信息 / 链接次色 |
 | warning | `#FFE84026` | `#FFD94838` | 一级警示/危险操作 |
 | alert | `#FFED6F21` | `#FFDB6B42` | 二级警示 |
 | font_primary | `#E5000000` | `#FFFFFFFF` | 一级文本 |
 | font_secondary | `#99000000` | `#A9FFFFFF` | 二级文本 |
 | font_tertiary | `#66000000` | `#66FFFFFF` | 三级文本 |
 | font_fourth | `#33000000` | `#33FFFFFF` | 四级文本 |
-| font_emphasize | `#FF0A59F7` | `#FF5EA1FF` | 高亮文本 |
+| font_emphasize | `#FFB25534` | `#FFE8A184` | 高亮文本（随 primary） |
 
-- 背景基色：**宇宙蓝 + 雪域灰**（带淡蓝色相，不是纯灰）。
+- 背景基色：**雪域灰** `#FFF1F3F5`（带淡冷灰色相，不是纯灰）。
+- 默认配色（HMOS）以**陶土橙为主色、宇宙蓝为次色**；11 套预设（HMOS / August / Carlotta / Elink / GR / Koharu / Lemon / Mujika / Phoebe / Sora / Transparent）由 `theme/ColorScheme.ets` 提供，用户在主题页可切换。页面一律读 `Md3ColorScheme` 语义字段，不要写死上表色值。
 - `background_primary` / `background_secondary` **深色模式下都是黑色**；界面背景**不可用透明度**。
 - 交互色：`interactive_hover 8% / pressed 10% / focus 10% / disable 5% / select 12%`。
 - 系统默认保障**最小 3:1** 对比度；正文另见 §7.3 门槛。
@@ -110,6 +113,7 @@ Subtitle 18/16/14（Medium 500）· Body 16/14/12（Medium/Regular）· Caption 
 - 角标（面性图形，如铃铛、爱心）无需圆背板；**角标大小 8vp**。
 - 描边与不透明度分层：第一层 100%、第二层 50%。
 - 图标尺寸默认与字号一致（24 字号 → 24×24vp）。
+- 工程内 `HIcon` 尺寸档（`ui/AppTopBar.ets` 统一口径）：顶栏按钮内 **22**（`TOP_BAR_ICON_SIZE`）；列表/操作行 **20–24**；内联状态（勾选、箭头、关闭）**14–16**；空态插画 **48**。顶栏一律用 `AppTopBar` / `HIconButton`，页面不再各自声明 `CIRCLE_BTN_SIZE` 常量。
 
 ### 1.6 沉浸光感 Immersive Light（HarmonyOS 7 新材质）
 

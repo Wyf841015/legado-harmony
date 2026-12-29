@@ -23,6 +23,7 @@
  * 已接入：朗读悬浮胶囊 AloudFloatBar（颜色/圆角/头像几何/显示项）与 AloudFloatPage；
  *   bgImage / bgImageNight 暂未提供图片选择器（保留字段兼容上游数据）。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import common from '@ohos.app.ability.common';
@@ -46,7 +47,6 @@ import { PresetPalettes } from '../theme/PresetPalettes';
 import { CastCapsuleStyleStore } from '../playback/CastCapsuleStyleStore';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 /** preferences 前缀：与上游 CastCapsuleStyleStore 的 key 空间对齐 */
 const P: string = 'cast.capsule.';

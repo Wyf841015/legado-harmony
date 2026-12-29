@@ -2,9 +2,8 @@
  * 语音设置页 —— 朗读相关设置的统一归口入口。
  *
  * 入口口径（阅读页 / 朗读播放页 / 我的 → 语音设置 均指向本页）：
- *   · 顶栏「引擎」→ 朗读引擎页（HTTP 源 / 云端引擎 / 系统音色 / 试听）
- *   · 顶栏「云引擎」→ 云端引擎音色配置
- *   · 顶栏音乐图标 → TTS 缓存
+ *   · 顶栏「更多」动作菜单 → 朗读引擎页（HTTP 源 / 云端引擎 / 系统音色 / 试听）、
+ *     云端引擎音色配置、TTS 缓存（收敛为 2 个右侧操作，避免标题被挤折行）
  *   · 顶栏加号 → 按当前 tab 新建池 / 规则 / 音效预设
  *   · 四 tab：音色池 / BGM / 以角色 / 音效
  *   · 「以角色」tab 收纳多角色朗读的高级设置（识别符号、角色胶囊样式）
@@ -20,7 +19,7 @@
  * 数据：data/dao/VoiceDao.ets、data/dao/TtsDao.ets。
  */
 import { BottomSheet } from '../ui/BottomSheet';
-import { router } from '@kit.ArkUI';
+import { promptAction, router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -41,12 +40,13 @@ import {
   HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION,
   HMOS_RADIUS_CARD, HMOS_FONT_CAPTION_M, HMOS_FONT_CAPTION_L,
   HMOS_FONT_BODY_M, HMOS_FONT_BODY_L, HMOS_FONT_BODY_S, HMOS_TOUCH_TARGET_MIN,
-  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG
+  HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG, HMOS_RADIUS_FULL
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens,
   switchSelectedColor, switchPointColor, switchStyleFor,
 } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import {
   AppPrefs, PREF_READ_ALOUD_BGM_POOL, PREF_READ_ALOUD_BGM_VOLUME,
   DEFAULT_READ_ALOUD_BGM_VOLUME
@@ -57,7 +57,6 @@ import { syncConfiguredTtsVoices } from '../playback/VoiceCatalogSync';
 const DELETE_SHEET_HEIGHT: number = 660;
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 音效预设混响档位（0 = 不加混响；其余为平台 PresetReverb 档位号） */
 const REVERB_OPTIONS: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
@@ -707,62 +706,48 @@ struct VoiceSettingsPage {
     .height('100%')
   }
 
+  /** 顶栏「更多」：引擎 / 云引擎 / 缓存收敛进系统动作菜单，右侧仅留 2 个操作，标题不折行 */
+  private showMoreMenu(): void {
+    const actionColor: string = Md3ColorScheme.toRgbHex(this.colors.primary);
+    const b1: promptAction.Button = { text: '朗读引擎', color: actionColor };
+    const b2: promptAction.Button = { text: '云 TTS 引擎', color: actionColor };
+    const b3: promptAction.Button = { text: 'TTS 缓存', color: actionColor };
+    // buttons 必须是定长元组（[Button, Button?, …]），先逐个声明再内联成数组字面量
+    promptAction.showActionMenu({ title: '引擎与缓存', buttons: [b1, b2, b3] })
+      .then((res: promptAction.ActionMenuSuccessResponse) => {
+        const urls: string[] = ['pages/TtsEnginePage', 'pages/CloudTtsEnginesPage', 'pages/TtsCachePage'];
+        const url: string | undefined = urls[res.index];
+        if (url === undefined) {
+          return;
+        }
+        router.pushUrl({ url }).catch((e: Error) => {
+          ToastHelper.short(`打开失败：${e.message}`);
+        });
+      }).catch((e: Error) => {
+        ToastHelper.short(`打开失败：${e.message}`);
+      });
+  }
+
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Text('引擎')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .margin({ right: 6 })
-        .accessibilityDescription('朗读引擎配置')
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/TtsEnginePage' }).catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Text('云引擎')
-        .fontSize(HMOS_FONT_BODY_M)
-        .fontColor(this.colors.primary)
-        .height(HMOS_TOUCH_TARGET_MIN)
-        .padding({ left: 10, right: 10 })
-        .margin({ right: 6 })
-        .accessibilityDescription('云 TTS 引擎')
-        .onClick((): void => {
-          router.pushUrl({ url: 'pages/CloudTtsEnginesPage' }).catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
-          });
-        })
-        .hoverEffect(HoverEffect.Highlight)
-      Stack() {
-        HIcon({ name: 'music', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(CIRCLE_BTN_SIZE)
-      .height(CIRCLE_BTN_SIZE)
-      .borderRadius(CIRCLE_BTN_SIZE / 2)
-      .margin({ right: 8 })
-      .accessibilityDescription('TTS 缓存')
-      .onClick((): void => {
-        router.pushUrl({ url: 'pages/TtsCachePage' }).catch((e: Error) => {
-          ToastHelper.short(`打开失败：${e.message}`);
-        });
+      HIconButton({
+        name: 'more',
+        iconColor: this.colors.onSurface,
+        description: '引擎与缓存更多操作',
+        onTap: (): void => {
+          this.showMoreMenu();
+        }
       })
-      .hoverEffect(HoverEffect.Highlight)
-      Stack() {
-        HIcon({ name: 'add', iconSize: 22, color: this.colors.onPrimary })
-      }
-      .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-      .width(CIRCLE_BTN_SIZE)
-      .height(CIRCLE_BTN_SIZE)
-      .borderRadius(CIRCLE_BTN_SIZE / 2)
-      .backgroundColor(this.colors.primary)
-      .accessibilityDescription(this.addLabel())
-      .onClick((): void => {
-        this.openEditor(this.activeTab, '');
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.onPrimary,
+        bgColor: this.colors.primary,
+        description: this.addLabel(),
+        onTap: (): void => {
+          this.openEditor(this.activeTab, '');
+        }
       })
-      .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -851,7 +836,10 @@ struct VoiceSettingsPage {
   @Builder
   poolTab() {
     if (this.pools.length === 0) {
-      this.emptyView('还没有音色池\n音色池把多个音色打包成一组，旁白朗读时按段轮换使用')
+      this.emptyView('还没有音色池\n音色池把多个音色打包成一组，旁白朗读时按段轮换使用',
+        '新建音色池', (): void => {
+          this.openEditor('pool', '');
+        })
     } else {
       ForEach(this.pools, (p: VoicePool) => {
         Column() {
@@ -1080,7 +1068,10 @@ struct VoiceSettingsPage {
     }
 
     if (this.bgmPools.length === 0 && this.tracks.length === 0) {
-      this.emptyView('还没有 BGM\n点右上「导入音频」选择本机 mp3/wav，再建池关联曲目')
+      this.emptyView('还没有 BGM\n从本机导入 mp3/wav，再建池关联曲目',
+        '导入音频', (): void => {
+          this.importTracks();
+        })
     } else {
       if (this.bgmPools.length > 0) {
         Text(`BGM 池列表（${this.bgmPools.length}）`)
@@ -1249,7 +1240,10 @@ struct VoiceSettingsPage {
     .width('100%')
 
     if (this.rules.length === 0) {
-      this.emptyView('还没有匹配规则\n点右上「+」新建：命中引导语的角色名、匹配式、目标音色')
+      this.emptyView('还没有匹配规则\n命中引导语的角色名、匹配式、目标音色',
+        '新建匹配规则', (): void => {
+          this.openEditor('cast', '');
+        })
     } else {
       ForEach(this.rules, (r: RegexCastRule) => {
         Column() {
@@ -1328,7 +1322,10 @@ struct VoiceSettingsPage {
   @Builder
   effectTab() {
     if (this.effects.length === 0) {
-      this.emptyView('还没有音效预设\n点右上「+」新建：调整音高、语速（仅系统 TTS 引擎支持变调）')
+      this.emptyView('还没有音效预设\n调整音高、语速（仅系统 TTS 引擎支持变调）',
+        '新建音效预设', (): void => {
+          this.openEditor('effect', '');
+        })
     } else {
       ForEach(this.effects, (e: VoiceEffectPreset) => {
         Column() {
@@ -1447,16 +1444,35 @@ struct VoiceSettingsPage {
   }
 
   @Builder
-  emptyView(text: string) {
+  emptyView(text: string, ctaLabel: string = '', onCta: () => void = (): void => {}) {
     Column() {
       HIcon({ name: 'music', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
       Text(text)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
+        .textAlign(TextAlign.Center)
+      // 空态不止说「还没有」，再给一个直接可点的下一步动作（与右上角「+」等价，但更好找）
+      if (ctaLabel.length > 0) {
+        Text(ctaLabel)
+          .fontSize(HMOS_FONT_BODY_M)
+          .fontColor(this.colors.onPrimary)
+          .height(HMOS_TOUCH_TARGET_MIN)
+          .padding({ left: 20, right: 20 })
+          .textAlign(TextAlign.Center)
+          .backgroundColor(this.colors.primary)
+          .borderRadius(HMOS_RADIUS_FULL)
+          .margin({ top: HMOS_GAP_CARD })
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .accessibilityDescription(ctaLabel)
+          .onClick((): void => {
+            onCta();
+          })
+          .hoverEffect(HoverEffect.Highlight)
+      }
     }
     .width('100%')
-    .padding({ top: 56 })
+    .padding({ top: 56, left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
     .alignItems(HorizontalAlign.Center)
   }
 

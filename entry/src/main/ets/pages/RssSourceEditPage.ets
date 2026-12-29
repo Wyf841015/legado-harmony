@@ -11,6 +11,7 @@
  *
  * 数据：RssViewModel ← RssSourceDao；参数 sourceUrl 为空表示新建。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { router } from '@kit.ArkUI';
@@ -29,7 +30,6 @@ import { RssViewModel } from '../viewmodel/RssViewModel';
 import { RssSource } from '../core/RssSource';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

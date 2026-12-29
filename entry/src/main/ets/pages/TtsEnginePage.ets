@@ -800,6 +800,7 @@ export struct TtsEnginePage {
           .backgroundColor(this.colors.primary)
           .borderRadius(MD3_RADIUS_MEDIUM)
           .height(FIELD_HEIGHT)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.applyImport();
           })

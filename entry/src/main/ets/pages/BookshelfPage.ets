@@ -22,6 +22,7 @@
  *     删除确认已改用系统 AlertDialog.show（原自绘 confirmOverlay 已删除）。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { TYPO_BODY, TYPO_CAPTION, TYPO_META } from '../theme/Typography';
 import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -144,7 +145,6 @@ const SELECTION_BAR_HEIGHT: number = 64;
 /** 角标直径（vp） */
 const BADGE_SIZE: number = 16;
 /** 顶部圆形按钮尺寸（对齐上游三个/两个圆形按钮） */
-const CIRCLE_BTN_SIZE: number = 44;
 /** 遮罩不透明度（M3 scrim 标准值 32%） */
 const SCRIM_OPACITY: number = 0.32;
 /** 其它不透明度 */
@@ -966,6 +966,33 @@ export struct BookshelfPage {
     });
   }
 
+  /**
+   * 空态主按钮文案：搜索无结果 → 清空搜索；筛选无结果 → 显示全部；
+   * 真空书架 → 添加本地书籍（原先是「刷新」，空书架刷新不出书来，等于死路）。
+   */
+  private emptyActionLabel(): string {
+    if (this.vm.keyword.length > 0) {
+      return '清空搜索';
+    }
+    if (this.vm.filter !== ShelfFilter.ALL) {
+      return '显示全部';
+    }
+    return '添加本地书籍';
+  }
+
+  /** 空态主按钮动作：与 emptyActionLabel() 一一对应 */
+  private onEmptyAction(): void {
+    if (this.vm.keyword.length > 0) {
+      this.vm.clearKeyword();
+      return;
+    }
+    if (this.vm.filter !== ShelfFilter.ALL) {
+      this.selectFilter(ShelfFilter.ALL);
+      return;
+    }
+    this.navTo('pages/ImportLocalPage');
+  }
+
   private selectFilter(filter: ShelfFilter): void {
     this.showSortPanel = false;
     const task: Promise<void> = this.vm.setFilter(filter);
@@ -1533,13 +1560,9 @@ export struct BookshelfPage {
               state: LoadingState.EMPTY,
               message: this.vm.emptyText,
               colors: this.colors,
-              actionText: this.vm.keyword.length > 0 ? '清空搜索' : '刷新',
+              actionText: this.emptyActionLabel(),
               onAction: (): void => {
-                if (this.vm.keyword.length > 0) {
-                  this.vm.clearKeyword();
-                } else {
-                  this.reload();
-                }
+                this.onEmptyAction();
               }
             })
           }
@@ -1888,7 +1911,7 @@ export struct BookshelfPage {
             .backgroundColor(ResourceColorTokens.card_bg(this.colors))
             .height(BADGE_SIZE + 2)
             .constraintSize({ minWidth: BADGE_SIZE + 6 })
-            .padding({ left: 3, right: 3 })
+            .padding({ left: 4, right: 4 })
             .borderRadius(HMOS_RADIUS_SMALL)
             .textAlign(TextAlign.Center)
             .position({ x: '100%', y: 0 })

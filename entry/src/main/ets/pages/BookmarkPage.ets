@@ -9,6 +9,7 @@
  *
  * 数据：viewmodel/BookmarkViewModel.ets → data/dao/BookmarkDao.ets（本次新建，表早已建好）
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -37,7 +38,6 @@ const CLEAR_CONFIRM_SHEET_HEIGHT: number = 420;
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 420;
 const NOTE_EDITOR_SHEET_HEIGHT: number = 480;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

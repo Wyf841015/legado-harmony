@@ -16,6 +16,7 @@
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
  *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -40,7 +41,6 @@ const DELETE_SHEET_HEIGHT: number = 660;
 const RENAME_SHEET_HEIGHT: number = 660;
 const MODEL_EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

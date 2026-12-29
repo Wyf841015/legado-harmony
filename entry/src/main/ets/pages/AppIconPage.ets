@@ -8,7 +8,7 @@
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_MARGIN_SIDE,
-  HMOS_RADIUS_CARD, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_CARD, HMOS_TOUCH_TARGET_MIN, hmosGridColumnsOf } from '../theme/HmosTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
@@ -29,6 +29,16 @@ struct AppIconPage {
   @StorageProp(BP_WIDTH) private winWidth: number = 360;
   @StorageLink(APP_ICON_STORAGE_KEY) private appIconId: string = DEFAULT_APP_ICON_ID;
   @State private busy: boolean = false;
+
+  /** 图标网格列数：手机 3 / 折叠展开·平板竖 4 / 平板横屏 6（与订阅源网格同口径） */
+  private gridTemplate(): string {
+    const n: number = hmosGridColumnsOf(this.winWidth, 3, 4, 6);
+    let t: string = '';
+    for (let i = 0; i < n; i++) {
+      t += (i === 0 ? '1fr' : ' 1fr');
+    }
+    return t;
+  }
 
   private async onSelect(id: string): Promise<void> {
     if (this.busy || id === this.appIconId) {
@@ -94,7 +104,7 @@ struct AppIconPage {
         }
         .width(22)
         .height(22)
-        .borderRadius(11)
+        .borderRadius(8)
         .backgroundColor(this.colors.primary)
         .margin({ top: 4, right: 4 })
       }
@@ -130,7 +140,7 @@ struct AppIconPage {
               }
             }, (item: AppIconItem): string => item.id)
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(this.gridTemplate())
           .columnsGap(8)
           .rowsGap(8)
           .width('100%')

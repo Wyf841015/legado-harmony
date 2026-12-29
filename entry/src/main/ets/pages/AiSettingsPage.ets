@@ -16,6 +16,7 @@
  *
  * 数据：data/dao/AiChatDao.ets → ProviderProfileDao（本次补齐 CRUD）
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -42,14 +43,14 @@ import {
   HMOS_RADIUS_TAG, HMOS_RADIUS_FULL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor, switchPointColor, switchStyleFor } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const DELETE_SHEET_HEIGHT: number = 420;
 const EDITOR_SHEET_HEIGHT: number = 620;
 const MODEL_PICKER_SHEET_HEIGHT: number = 520;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -557,7 +558,9 @@ struct AiSettingsPage {
               })
 
               Toggle({ type: ToggleType.Switch, isOn: c.enabled })
-                .selectedColor(this.colors.primary)
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .margin({ right: 6 })
                 .onChange((isOn: boolean): void => {
                   this.toggleProvider(c, isOn);

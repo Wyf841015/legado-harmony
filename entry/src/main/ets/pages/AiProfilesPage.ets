@@ -18,6 +18,7 @@
  *   应用其 providerId、温度、topP、输出上限与推理档位（见 ProviderProfileDao.resolveForModel）。
  * 未覆盖（如实标注）：任务预设按 taskType 自动选择、摘要输出上限/模板编辑。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -44,7 +45,8 @@ import {
   HMOS_RADIUS_BUTTON, HMOS_RADIUS_TAG,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
-import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
+import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
+  switchSelectedColor, switchPointColor, switchStyleFor } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const DELETE_SHEET_HEIGHT: number = 648;
@@ -52,7 +54,6 @@ const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** 提示词预设目前只被 AI 对话（taskType=chat）消费 */
 const PROMPT_TASK_TYPES: string[] = ['chat'];
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -1044,7 +1045,9 @@ struct AiProfilesPage {
                 .fontColor(this.colors.onSurface)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.fEnabled })
-                .selectedColor(this.colors.primary)
+                .selectedColor(switchSelectedColor(this.colors))
+                .switchPointColor(switchPointColor(this.colors))
+                .switchStyle(switchStyleFor(this.colors))
                 .onChange((isOn: boolean): void => {
                   this.fEnabled = isOn;
                 })
@@ -1060,7 +1063,9 @@ struct AiProfilesPage {
                   .fontColor(this.colors.onSurface)
                   .layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.fIsDefault })
-                  .selectedColor(this.colors.primary)
+                  .selectedColor(switchSelectedColor(this.colors))
+                  .switchPointColor(switchPointColor(this.colors))
+                  .switchStyle(switchStyleFor(this.colors))
                   .onChange((isOn: boolean): void => {
                     this.fIsDefault = isOn;
                   })

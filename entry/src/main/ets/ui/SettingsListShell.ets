@@ -12,6 +12,7 @@
  * 首屏一次性读出全部开关/文本值，交互时先改内存再落盘（写失败只提示，不阻塞 UI）。
  */
 import { HIcon } from './HarmonyIcon';
+import { HIconButton } from './AppTopBar';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from './ToastHelper';
@@ -34,7 +35,6 @@ import { AppPrefs } from '../utils/AppPrefs';
 import { SettingItem, SettingGroup, SettingKind } from '../settings/SettingsPageDefs';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 36;
 
 function defaultColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -194,14 +194,14 @@ export struct SettingsListShell {
     Column() {
       // 标题栏
       Row() {
-        HIcon({ name: 'back', iconSize: 24, color: ResourceColorTokens.font_primary(this.colors) })
-          .width(CIRCLE_BTN_SIZE)
-          .height(CIRCLE_BTN_SIZE)
-          .accessibilityDescription('返回')
-          .onClick((): void => {
+        HIconButton({
+          name: 'back',
+          iconColor: this.colors.onSurface,
+          description: '返回',
+          onTap: (): void => {
             router.back();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
         Text(this.title)
           .fontSize(HMOS_FONT_TITLE_S)
           .fontWeight(FontWeight.Bold)

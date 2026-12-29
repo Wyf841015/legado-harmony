@@ -21,7 +21,7 @@
 /* ═══════════════════════ 一、色彩 Token ═══════════════════════ */
 
 /**
- * 基础色（ARGB，前两位透明度）。系统默认主题色为「宇宙蓝」，背景为「雪域灰」。
+ * 基础色（ARGB，前两位透明度）。默认配色（HMOS）以陶土橙为主色、宇宙蓝为次色，背景为「雪域灰」。
  * 深色模式下同名 Token 对应不同数值 —— 页面统一通过 ThemeTokens / ResourceColorTokens
  * 拿随主题变化的语义色；这里的 number 形态供阅读器/动态计算等场景使用。
  */
@@ -269,6 +269,22 @@ export function hmosColumnsOf(windowWidthVp: number): number {
     return HMOS_COLUMNS_TABLET;
   }
   return HMOS_COLUMNS_PHONE;
+}
+
+/**
+ * 按窗口宽度取「等宽卡片网格」列数（封面/图标/卡片网格用）。
+ * 与 hmosColumnsOf 的 4/8/12 栅格列区分：这里返回的是「几列等宽格子」。
+ * 默认口径与订阅源网格一致：手机 3 / 折叠展开·平板竖 4 / 平板横屏 6。
+ */
+export function hmosGridColumnsOf(windowWidthVp: number, phone: number = 3,
+  tablet: number = 4, desktop: number = 6): number {
+  if (windowWidthVp >= HMOS_BREAKPOINT_MD) {
+    return desktop;
+  }
+  if (windowWidthVp >= HMOS_BREAKPOINT_SM) {
+    return tablet;
+  }
+  return phone;
 }
 
 /** 按窗口宽度取左右边缘间距 */

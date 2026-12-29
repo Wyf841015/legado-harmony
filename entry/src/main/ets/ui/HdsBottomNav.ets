@@ -88,7 +88,8 @@ export struct HdsBottomNav {
     .barOverlap(true)
     .vertical(false)
     .scrollable(false)
-    .animationDuration(0)
+    // 规范最小动效档 100ms：既保留瞬时切换手感，又落在 100/150/200/300/350 档位内
+    .animationDuration(100)
     .barFloatingStyle({
       barBottomMargin: 0,
       // 对标 lxmusic：不声明 gradientMask / barWidth / barSideMargin，

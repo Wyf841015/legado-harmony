@@ -11,6 +11,7 @@
  * HarmonyOS 7 规范：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
  * 顶部标题栏沉浸光感 ULTRA_THIN、圆形按钮 44vp。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -43,7 +44,6 @@ const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 
 const EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 分组管理弹层高度：够放 6-7 个分组 */
 const GROUP_SHEET_HEIGHT: number = 420;
 /** 导入预览弹层高度 */

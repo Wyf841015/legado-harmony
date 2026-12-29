@@ -18,6 +18,7 @@
  *
  * 数据：data/dao/BookChapterDao.ets（既有，本次只接线）
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
 import { relationalStore } from '@kit.ArkData';
@@ -70,7 +71,6 @@ class TocChapterRef implements ChapterRef {
   url: string = '';
   baseUrl: string = '';
 }
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

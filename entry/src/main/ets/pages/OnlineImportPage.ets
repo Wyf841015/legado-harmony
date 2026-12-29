@@ -22,6 +22,7 @@
  * 这里只映射双方都有的排版字段（字号/行距/段距/页边距/缩进/主题档位），
  * 不认识的字段不写库也不报错；背景图/字体二进制不导入。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { parseImportUri, ImportIntent, kindLabelOf, pageHintOf, determineImportKind, looksLikeHttpUrl,
@@ -63,7 +64,6 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 与上游 OnLineImportViewModel 一致：去掉这个尾部标记后再发请求 */
 const NO_UA_SUFFIX: string = '#requestWithoutUA';
 /** 上游 ReadBookConfig.configFileName（注意不是 config.json） */

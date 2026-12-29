@@ -425,7 +425,7 @@ export struct RecommendPage {
                 .margin({ top: 4 })
             }
           }
-          .height(40)
+          .height(HMOS_TOUCH_TARGET_MIN)
           .justifyContent(FlexAlign.Center)
           .margin({ right: 16 })
           .stateStyles({ pressed: { opacity: 0.7 } })

@@ -17,6 +17,7 @@
  * 对「贴一段样例」来说太重，而且会把警告噪声混进预览结果。这里只做正则匹配，
  * 与真实解析共用 compilePattern，所以口径一致。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -58,7 +59,6 @@ function toParserRule(d: DbTocRule): ParserTocRule {
   };
   return out;
 }
-const CIRCLE_BTN_SIZE: number = 44;
 /** 预览最多展示的匹配行数 */
 const MAX_PREVIEW_ROWS: number = 60;
 /** 默认样例（贴进去就能看到效果） */

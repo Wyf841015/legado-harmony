@@ -165,7 +165,7 @@ struct SyncPage {
       .backgroundColor(this.isChipActive(which) ? this.colors.primary : this.colors.surfaceContainerHigh)
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
       .borderRadius(HMOS_RADIUS_CARD)
-      .height(38)
+      .height(HMOS_TOUCH_TARGET_MIN)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
       .accessibilityDescription(label)
       .onClick((): void => {
@@ -179,7 +179,7 @@ struct SyncPage {
 
   @Builder
   deviceRow(d: SyncDevice) {
-    Column({ space: 3 }) {
+    Column({ space: 4 }) {
       Row() {
         Text(d.name.length > 0 ? d.name : d.id)
           .fontSize(HMOS_FONT_BODY_S)
@@ -218,6 +218,7 @@ struct SyncPage {
       .height(HMOS_TOUCH_TARGET_MIN)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .enabled(!this.busy)
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
       .onClick((): void => {
         if (which === 0) {
           this.runSync(SyncDirection.BOTH);
@@ -267,6 +268,7 @@ struct SyncPage {
                   .fontColor(this.colors.primary)
                   .backgroundColor(this.colors.surfaceContainerHigh)
                   .height(HMOS_TOUCH_TARGET_MIN - 8)
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { router.pushUrl({ url: 'pages/BackupPage' }); })
               }
             } else {
@@ -297,7 +299,7 @@ struct SyncPage {
 
           Column({ space: 10 }) {
             Row() {
-              Column({ space: 3 }) {
+              Column({ space: 4 }) {
                 Text('自动同步')
                   .fontSize(HMOS_FONT_TITLE_S)
                   .fontColor(this.colors.onSurface)

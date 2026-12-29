@@ -709,7 +709,7 @@ export struct BookInfoPage {
       }
       .width(80)
       .height(80)
-      .borderRadius(40)
+      .borderRadius(32)
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.error, 0.12))
 
       Text('详情加载失败')

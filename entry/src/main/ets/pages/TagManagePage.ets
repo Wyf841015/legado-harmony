@@ -18,6 +18,9 @@ import {
   HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_S
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
+import { GlassScene } from '../theme/ImmersiveMaterialConfig';
+import { MaterialPrefs } from '../theme/MaterialPrefs';
+import { blurStyleFor } from '../theme/MaterialBlur';
 import { TagLibDao, TagStat } from '../data/dao/TagLibDao';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -48,6 +51,15 @@ struct TagManagePage {
       }
     }
     void this.reload();
+  }
+
+  /** 底色亮度 < 0.3 视为深色主题（毛玻璃 colorMode 要跟应用主题一致，避免浅底糊住正文） */
+  private isDarkScheme(): boolean {
+    const c: number = this.colors.surface;
+    const r: number = (c >> 16) & 0xFF;
+    const g: number = (c >> 8) & 0xFF;
+    const b: number = c & 0xFF;
+    return (r + g + b) / 3 / 255 < 0.3;
   }
 
   private async reload(): Promise<void> {
@@ -172,6 +184,12 @@ struct TagManagePage {
       .padding({ left: 8, right: HMOS_MARGIN_SIDE })
       .height(HMOS_TITLE_BAR_HEIGHT)
       .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.colors.surface)
+      // 自绘 Row 不在 systemMaterial 作用域内，走组件级毛玻璃 + 底色兜底
+      .backgroundBlurStyle(blurStyleFor(GlassScene.APP_TOP_BAR, MaterialPrefs.current()), {
+        colorMode: this.isDarkScheme() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        scale: 1.0
+      })
 
       Scroll() {
         Column({ space: HMOS_GAP_SECTION }) {
@@ -188,6 +206,7 @@ struct TagManagePage {
                   .placeholderColor(this.colors.onSurfaceVariant)
                   .onChange((v: string): void => { this.newTag = v; })
                 Button('添加')
+                  .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick((): void => { void this.addTagToTargets(); });
               }
               .width('100%');

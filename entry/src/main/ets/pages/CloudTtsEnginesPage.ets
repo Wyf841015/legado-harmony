@@ -20,6 +20,7 @@
  * 说明：本页只负责「配置」。要让朗读真正用上云引擎，需要 ReadAloudController 侧
  * 按 engineId 构造 CloudTtsEngine —— 那部分已有实现，本页把配置补齐即可。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -50,7 +51,6 @@ const DELETE_SHEET_HEIGHT: number = 420;
 const VOICE_EDITOR_SHEET_HEIGHT: number = 420;
 const EDITOR_SHEET_HEIGHT: number = 620;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

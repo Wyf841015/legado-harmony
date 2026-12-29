@@ -567,7 +567,7 @@ struct AudioPlayPage {
       } else {
         Column() {
           Text(this.coverInitial())
-            .fontSize(48)
+            .fontSize(38)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.colors.onPrimaryContainer)
         }
@@ -902,6 +902,7 @@ struct AudioPlayPage {
               // 第一梯队：热区补到 44vp 无障碍基线（原 40vp 偏小），错误态重试按钮更易点按
               .height(MD3_TOUCH_TARGET_MIN)
               .margin({ top: 12 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick((): void => {
                 this.errorText = '';
                 this.switchChapter(1, true); // force：错误态下 prepared 恒 false

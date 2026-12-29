@@ -136,6 +136,7 @@ struct OpdsDownloadPage {
               Row({ space: 8 }) {
                 if (task.state === OPDS_TASK_PAUSED) {
                   Button('继续').fontSize(HMOS_FONT_CAPTION_M)
+                    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                     .onClick((): void => { this.runAction(task, 'resume'); })
                 } else if (task.isActive) {
                   Button('暂停').fontSize(HMOS_FONT_CAPTION_M)

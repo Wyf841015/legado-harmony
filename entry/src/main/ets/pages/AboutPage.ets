@@ -11,6 +11,7 @@
  * 为什么版本不用常量：`bundleManager.getBundleInfoForSelfSync()` 读的是真实安装包信息，
  * 打包改版本号后无需改代码，也不会出现「界面版本与实际包不一致」。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { bundleManager, common } from '@kit.AbilityKit';
@@ -32,7 +33,6 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPT
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 赞助二维码放大后的边长（vp）；720×1080 的原图按宽度铺满、高度自适应 */
 const SPONSOR_QR_WIDTH: number = 260;
 /** 赞助浮层遮罩不透明度 */

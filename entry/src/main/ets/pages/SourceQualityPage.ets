@@ -60,6 +60,7 @@ struct SourceQualityPage {
         .fontColor(this.colors.primary)
         .height(HMOS_TOUCH_TARGET_MIN)
         .enabled(this.rows.length > 0)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => { this.confirmReset = true; })
     }
     .height('100%')
@@ -181,6 +182,7 @@ struct SourceQualityPage {
           .layoutWeight(1)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .fontColor(this.colors.onSurfaceVariant)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => { this.confirmReset = false; })
         Button('重置')
           .layoutWeight(1)

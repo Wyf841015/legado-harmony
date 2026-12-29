@@ -31,7 +31,7 @@ struct AloudOriginalPage {
   build() {
     Column() {
       Text(this.text)
-        .fontSize(17)
+        .fontSize(16)
         .fontColor(SemanticColors.aloudCardFg())
         .lineHeight(26)
         .maxLines(7)
@@ -42,6 +42,6 @@ struct AloudOriginalPage {
     .height('100%')
     .padding(14)
     .backgroundColor(SemanticColors.aloudCardBg())
-    .borderRadius(10)
+    .borderRadius(8)
   }
 }

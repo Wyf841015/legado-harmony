@@ -1957,7 +1957,7 @@ export struct ReadAloudPage {
       } else {
         Column() {
           Text(this.coverInitial())
-            .fontSize(48)
+            .fontSize(38)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.colors.onPrimaryContainer)
         }
@@ -2243,15 +2243,13 @@ export struct ReadAloudPage {
   nowPlayingCard() {
     Column() {
       Row() {
+        // 段进度已由下方 progressSection 常驻显示，这里只留章节名，避免同屏重复
         Text(this.chapterTitle)
           .fontSize(META_FONT_SIZE)
           .fontColor(this.secondaryTextColor())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text(ReadAloudText.progressText(this.segmentIndex, this.segmentTotal))
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.colors.primary)
       }
       .width('100%')
 
@@ -2337,17 +2335,18 @@ export struct ReadAloudPage {
   @Builder
   auxBar() {
     Row() {
-      // 定时按钮兼任倒计时显示：开启后直接看得到还剩多久，不用再点开面板确认
+      // 次级操作统一为「无底文字按钮」，只在定时生效时给一层主色浅底作为状态标识；
+      // 整条栏只留右侧「停止」一个带实底的主操作，避免三颗彩色胶囊互相抢注意力
       Text(this.sleepButtonText())
         .fontSize(META_FONT_SIZE + 1)
         .fontColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
           ? this.colors.primary : this.colors.onSurfaceVariant)
         .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 14, right: 14 })
+        .padding({ left: 12, right: 12 })
         .textAlign(TextAlign.Center)
         .borderRadius(MD3_RADIUS_MEDIUM)
         .backgroundColor(this.sleepRemainMs > 0 || this.sleepAtChapterEnd
-          ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : this.colors.surfaceContainerHigh)
+          ? Md3ColorScheme.withAlpha(this.colors.primary, 0.12) : Color.Transparent)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .accessibilityDescription('定时关闭')
         .onClick((): void => {
@@ -2360,10 +2359,10 @@ export struct ReadAloudPage {
         .fontSize(META_FONT_SIZE + 1)
         .fontColor(this.colors.onSurfaceVariant)
         .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 14, right: 14 })
+        .padding({ left: 12, right: 12 })
         .textAlign(TextAlign.Center)
         .borderRadius(MD3_RADIUS_MEDIUM)
-        .backgroundColor(this.colors.surfaceContainerHigh)
+        .backgroundColor(Color.Transparent)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .accessibilityDescription('书籍目录')
         .onClick((): void => {
@@ -2384,7 +2383,7 @@ export struct ReadAloudPage {
         .fontSize(META_FONT_SIZE + 1)
         .fontColor(this.colors.onErrorContainer)
         .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
+        .padding({ left: 16, right: 16 })
         .textAlign(TextAlign.Center)
         .borderRadius(MD3_RADIUS_MEDIUM)
         .backgroundColor(this.colors.errorContainer)
@@ -2424,7 +2423,9 @@ export struct ReadAloudPage {
         max: VOLUME_MAX,
         step: VOLUME_STEP,
         showBubble: false,
-        suffix: '',
+        // 内部值 0..1，界面按百分比显示（80%）；不再需要下面再汇总一行数值
+        displayScale: 100,
+        suffix: '%',
         colors: this.colors,
         onChange: (e: SliderChangeEvent): void => {
           this.onVolumeChange(e.value);
@@ -2432,17 +2433,12 @@ export struct ReadAloudPage {
       })
         .width('100%')
 
-      Row() {
-        Text(ReadAloudText.speedText(this.speedValue) + ' · 音量 ' + ReadAloudText.volumeText(this.volumeValue))
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.secondaryTextColor())
-        Blank()
-        Text('语速对下一段生效')
-          .fontSize(META_FONT_SIZE)
-          .fontColor(this.disabledColor(this.colors.onSurface))
-      }
-      .width('100%')
-      .padding({ left: 4, right: 4 })
+      // 原「1.2x · 音量 80%」汇总行与滑块标题行数值完全重复，删掉只留生效时机提示
+      Text('语速从下一段生效，音量立即生效')
+        .fontSize(META_FONT_SIZE)
+        .fontColor(this.disabledColor(this.colors.onSurface))
+        .width('100%')
+        .padding({ left: 4, right: 4 })
     }
     .width('100%')
   }
@@ -2476,7 +2472,7 @@ export struct ReadAloudPage {
           .backgroundColor(this.voiceModeMultiRole
             ? this.colors.primaryContainer : this.colors.secondaryContainer)
           .borderRadius(CHIP_RADIUS)
-          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 3, bottom: 3 })
+          .padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: 4, bottom: 4 })
         Blank()
         Text(this.voiceModeMultiRole ? '按角色自动切换' : '单一引擎')
           .fontSize(META_FONT_SIZE)

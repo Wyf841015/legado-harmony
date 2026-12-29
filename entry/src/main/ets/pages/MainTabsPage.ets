@@ -575,7 +575,7 @@ export struct MainTabsPage {
         Row()
           .width(i === this.activeTab ? 16 : 5)
           .height(5)
-          .borderRadius(2.5)
+          .borderRadius(4)
           .backgroundColor(i === this.activeTab
             ? this.colors.primary
             : Md3ColorScheme.withAlpha(this.colors.onSurface, 0.22))
@@ -583,8 +583,8 @@ export struct MainTabsPage {
       }, (i: number) => `${i}`)
     }
     // 第二梯队：左右内边距 11 → HMOS_GAP_CARD(12) token，纳入 4vp 间距网格
-    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 7, bottom: 7 })
-    .borderRadius(10)
+    .padding({ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD, top: 8, bottom: 8 })
+    .borderRadius(8)
     .backgroundColor(this.colors.surfaceContainerHigh)
     .border({ width: 1, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.10) })
     .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.onSurface, 0.18), offsetX: 0, offsetY: 3 })

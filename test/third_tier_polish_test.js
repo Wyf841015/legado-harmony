@@ -3,8 +3,8 @@
  *
  * 第三梯队清单原文：字号 13 档压到 ≤8 档建 typography 阶梯；
  * 圆角 2.5/10/18/40、间距 11、硬编码 0x33000000 归入 token。
- * 其中间距 11 / 0x33000000 已在第二梯队处理，圆角 2.5/10 是几何半高豁免、
- * 18 已随 44vp 热区改掉、40 是头像几何半高——剩余核心项就是字号阶梯。
+ * 其中间距 11 / 0x33000000 已在第二梯队处理，18 已随 44vp 热区改掉、
+ * 2.5/10 在 UI 全量整改中收敛到 4/8、40 收敛到 32——剩余核心项就是字号阶梯。
  *
  * 落地：新建 theme/Typography.ets（8 档，映射到官方 HMOS_FONT_*，不新增数值），
  * 把 19 个文件 / 74 处本地字号常量的随手值（11/13/15/22）归并为阶梯引用。
@@ -79,9 +79,10 @@ const all = sources.map(f => f.src).join('\n');
 ok(!/\.backgroundColor\(0x33000000\)/.test(all), '无硬编码 0x33000000 遮罩色');
 ok(!/\.padding\(\{[^}]*\b11\b/.test(all), '无 padding 11 随手间距');
 ok(!/\.borderRadius\(18\)/.test(all), '无 borderRadius(18) 随手圆角');
-// 保留的 2.5 / 10 / 40 是几何半高豁免
-ok(/\.borderRadius\(2\.5\)/.test(read('pages/MainTabsPage.ets')),
-  '圆角 2.5 保留（圆点几何半高豁免）');
+// 2.5 / 10 / 40 已随 UI 全量整改收敛到规范档（4 / 8 / 32）
+ok(!/\.borderRadius\(2\.5\)/.test(all) && !/\.borderRadius\(10\)/.test(all)
+  && !/\.borderRadius\(40\)/.test(all),
+  '圆角 2.5 / 10 / 40 已收敛到规范档（4 / 8 / 32）');
 
 console.log('\n[5] 书封未读角标不溢出（字号收敛回归）');
 const shelf = read('pages/BookshelfPage.ets');

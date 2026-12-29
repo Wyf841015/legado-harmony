@@ -14,6 +14,7 @@
  *
  * 未实现（诚实标注）：有声增益的实时试听、翻页动画真机预览。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens,
@@ -39,7 +40,6 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
-const CIRCLE_BTN_SIZE: number = 44;
 
 /** 自动播放模式（顺序/随机/单章） */
 const PLAY_MODES: number[] = [PLAY_MODE_ORDER, PLAY_MODE_RANDOM, PLAY_MODE_SINGLE];
@@ -297,7 +297,7 @@ struct BookReadConfigPage {
               .fontColor((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
                 === (which === 1 ? PLAY_MODES[i] : PAGE_ANIMS[i])
                 ? this.colors.onPrimary : this.colors.onSurfaceVariant)
-              .height(38)
+              .height(HMOS_TOUCH_TARGET_MIN)
               .padding({ left: 10, right: 10 })
               .borderRadius(HMOS_RADIUS_TAG)
               .backgroundColor((which === 1 ? this.cfg.playMode : this.cfg.pageAnim)
@@ -361,6 +361,7 @@ struct BookReadConfigPage {
           .layoutWeight(1)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .fontColor(this.colors.onSurfaceVariant)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.editorText = '';
             this.applyTextEditor();

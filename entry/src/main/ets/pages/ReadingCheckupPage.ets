@@ -562,6 +562,7 @@ struct ReadingCheckupPage {
             .fontColor(this.colors.onPrimary)
             .height(HMOS_TOUCH_TARGET_MIN)
             .backgroundColor(this.colors.primary)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => { this.applyPrescription(this.prescription); })
           Button('复制处方码')
             .fontSize(HMOS_FONT_CAPTION_M)
@@ -598,6 +599,7 @@ struct ReadingCheckupPage {
           .fontColor(this.colors.onPrimary)
           .height(HMOS_TOUCH_TARGET_MIN)
           .backgroundColor(this.colors.secondary)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => { this.importPrescriptionCode(); })
       }
       .width('100%')
@@ -626,6 +628,7 @@ struct ReadingCheckupPage {
             .fontColor(this.colors.onPrimary)
             .height(HMOS_TOUCH_TARGET_MIN)
             .backgroundColor(this.colors.primary)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => { this.applyAllSuggestions(); })
         }
         .width('100%')
@@ -653,7 +656,7 @@ struct ReadingCheckupPage {
             Text(item.detail)
               .fontSize(HMOS_FONT_CAPTION_M)
               .fontColor(this.colors.onSurfaceVariant)
-              .margin({ top: 3, left: 56 })
+              .margin({ top: 4, left: 56 })
               .width('100%')
           }
           if (!item.passed && item.suggestion.length > 0) {

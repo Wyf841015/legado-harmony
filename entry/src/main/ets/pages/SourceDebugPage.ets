@@ -18,6 +18,7 @@
  *   · 不覆盖详情页/目录页/正文页规则（那是 BookInfo/Reader 侧的事）
  *   这两项都写进页面底部说明，不装作支持。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -46,7 +47,6 @@ import { HIcon } from '../ui/HarmonyIcon';
 const PICKER_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 原始 HTML 展示上限（超长截断，避免一屏卡死） */
 const RAW_PREVIEW_LIMIT: number = 4000;
 

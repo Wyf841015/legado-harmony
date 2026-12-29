@@ -34,7 +34,7 @@ import { DataChangeBus } from '../core/DataChangeBus';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
-import { HMOS_BREAKPOINT_SM, HMOS_BREAKPOINT_MD } from '../theme/HmosTokens';
+import { hmosGridColumnsOf } from '../theme/HmosTokens';
 
 const SOURCE_MENU_SHEET_HEIGHT: number = 660;
 
@@ -88,16 +88,11 @@ export struct RssPage {
   @State private gridTpl: string = '1fr 1fr 1fr';
 
   /**
-   * 订阅源网格列数：手机 3 / 折叠展开·平板竖 4 / 平板横屏 6。
+   * 订阅源网格列数：手机 3 / 折叠展开·平板竖 4 / 平板横屏 6（统一走 hmosGridColumnsOf）。
    * 原来写死 `'1fr 1fr 1fr'`，在 840vp 上每列 270vp，图标与文字被拉得极散。
    */
   private gridTemplate(): string {
-    let n: number = 3;
-    if (this.winWidth >= HMOS_BREAKPOINT_MD) {
-      n = 6;
-    } else if (this.winWidth >= HMOS_BREAKPOINT_SM) {
-      n = 4;
-    }
+    const n: number = hmosGridColumnsOf(this.winWidth, 3, 4, 6);
     let t: string = '';
     for (let i = 0; i < n; i++) {
       t += (i === 0 ? '1fr' : ' 1fr');

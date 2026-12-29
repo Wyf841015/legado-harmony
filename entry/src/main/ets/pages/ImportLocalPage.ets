@@ -20,6 +20,7 @@
  *       网络失败就留空（书架显示书名首字占位），不影响入库。
  * 未覆盖（如实标注）：导入后自动分组的规则（上游按书名关键字分组）。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -45,7 +46,6 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 沙箱内存书的子目录 */
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 

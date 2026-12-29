@@ -19,6 +19,7 @@
  * —— 这两项需要 JS 引擎执行书源脚本，属「书源调试」范畴。当前做法是「打开网页人工登录」，
  * 对绝大多数需要登录的站点已经够用。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -45,7 +46,6 @@ import { HIcon } from '../ui/HarmonyIcon';
 const CLEAR_SHEET_HEIGHT: number = 648;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

@@ -18,6 +18,7 @@
  * 本工程的云引擎与音色在「语音设置 → 云引擎」里配置），音色从这里的选择器取；
  * 这里换成选择器即可，数据层不用改。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -46,7 +47,6 @@ import { HIcon } from '../ui/HarmonyIcon';
 const EDITOR_SHEET_HEIGHT: number = 660;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 旁白主体的固定 id */
 const SUBJECT_NARRATOR: string = 'narrator';
 /** 兜底主体的固定 id */

@@ -19,6 +19,7 @@
  *   并发 3、按 URL 哈希落盘到 cache/manga/<书哈希>/<章>/）、缓存进度提示。
  * 未覆盖（如实标注）：双指缩放拖拽、长按保存到相册。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
@@ -91,7 +92,6 @@ interface ImageLoadEvent {
 }
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 /**
  * 底栏工具序号。
@@ -2829,7 +2829,7 @@ struct MangaReaderPage {
       Text(this.chapterHint)
         .fontSize(HMOS_FONT_CAPTION_L)
         .fontColor(this.colors.onSurface)
-        .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
         .borderRadius(HMOS_RADIUS_FULL)
         .backgroundColor(Md3ColorScheme.withAlpha(this.colors.surface, 0.92))
         .shadow({ radius: 12, color: Md3ColorScheme.withAlpha(this.colors.scrim, 0.18), offsetY: 2 })

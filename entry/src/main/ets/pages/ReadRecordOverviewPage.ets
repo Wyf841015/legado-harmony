@@ -15,6 +15,7 @@
  * 未实现（诚实标注）：时间线视图与「聚合/最新」三视图切换、按作者合并同名记录、
  * 阅读字数口径（readWords 已有字段但未在 UI 呈现）。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
@@ -31,7 +32,6 @@ import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialC
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const PAGE_PADDING: number = 16;
-const CIRCLE_BTN_SIZE: number = 44;
 /** 排行最多显示多少本 */
 const RANKING_LIMIT: number = 10;
 /** 热力图每周列数（30 天约 5 列） */
@@ -463,7 +463,7 @@ struct ReadRecordOverviewPage {
                 .fontColor(this.colors.onSurfaceVariant)
             }
             .width('100%')
-            .padding({ top: 3, bottom: 3 })
+            .padding({ top: 4, bottom: 4 })
           }, (b: ReportBook, i: number) => `${b.name}#${b.author}#${i}`)
         }
 
@@ -482,7 +482,7 @@ struct ReadRecordOverviewPage {
                   .borderRadius(4)
                   .backgroundColor(m.readTime > 0 ? this.colors.primary : this.colors.surfaceContainerHigh)
                 Text(`${m.month}`)
-                  .fontSize(9)
+                  .fontSize(10)
                   .fontColor(this.colors.onSurfaceVariant)
                   .margin({ top: 4 })
               }
@@ -537,6 +537,7 @@ struct ReadRecordOverviewPage {
         }
         .width(28).height(28)
         .justifyContent(FlexAlign.Center)
+        .responseRegion({ x: -8, y: -8, width: HMOS_TOUCH_TARGET_MIN, height: HMOS_TOUCH_TARGET_MIN })
         .onClick((): void => { this.shiftMonth(-1); })
         Text(`${this.reportYear}年${this.reportMonth}月`)
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -548,6 +549,7 @@ struct ReadRecordOverviewPage {
         }
         .width(28).height(28)
         .justifyContent(FlexAlign.Center)
+        .responseRegion({ x: -8, y: -8, width: HMOS_TOUCH_TARGET_MIN, height: HMOS_TOUCH_TARGET_MIN })
         .onClick((): void => { this.shiftMonth(1); })
       }
       .width('100%')
@@ -594,21 +596,21 @@ struct ReadRecordOverviewPage {
 
       Row() {
         Text('少')
-          .fontSize(9)
+          .fontSize(10)
           .fontColor(this.colors.onSurfaceVariant)
         Column()
-          .width(12).height(12).borderRadius(3)
+          .width(12).height(12).borderRadius(4)
           .backgroundColor(this.colors.surfaceContainerHigh)
           .margin({ left: 4, right: 4 })
         Column()
-          .width(12).height(12).borderRadius(3)
+          .width(12).height(12).borderRadius(4)
           .backgroundColor(this.colors.primary).opacity(0.42)
           .margin({ right: 4 })
         Column()
-          .width(12).height(12).borderRadius(3)
+          .width(12).height(12).borderRadius(4)
           .backgroundColor(this.colors.primary).opacity(0.95)
         Text('多')
-          .fontSize(9)
+          .fontSize(10)
           .fontColor(this.colors.onSurfaceVariant)
           .margin({ left: 4 })
       }

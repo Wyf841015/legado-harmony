@@ -17,6 +17,7 @@
  * 为什么不做整本流式扫描：缓存是文件粒度、无索引，逐章读 + 匹配已是 O(总字数)；
  * 一次把全部章节正文读进内存会在大书上 OOM。这里按章处理完即释放。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -39,7 +40,6 @@ import { BookDao } from '../data/dao/BookDao';
 import { Book } from '../core/Book';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 单章最多保留的命中片段数（防止某章刷屏） */
 const MAX_HITS_PER_CHAPTER: number = 3;
 /** 片段前后保留的上下文长度 */

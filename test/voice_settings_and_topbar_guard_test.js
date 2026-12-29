@@ -28,8 +28,9 @@ ok(/private openEngineSettings\(\): void \{\s*router\.pushUrl\(\{ url: 'pages\/V
   'ReadAloudPage 引擎设置入口指向 VoiceSettingsPage');
 ok(!/router\.pushUrl\(\{ url: 'pages\/TtsEnginePage' \}\)[\s\S]{0,120}朗读/.test(reader),
   'ReaderPage 不再各自直跳 TtsEnginePage');
-ok(voice.includes("router.pushUrl({ url: 'pages/TtsEnginePage' })"),
-  'VoiceSettingsPage 统一承载到朗读引擎页的跳转');
+ok(voice.includes('showMoreMenu') && voice.includes("'pages/TtsEnginePage'")
+  && voice.includes("'pages/CloudTtsEnginesPage'") && voice.includes("'pages/TtsCachePage'"),
+  'VoiceSettingsPage 统一承载到朗读引擎页 / 云引擎 / 缓存的跳转（顶栏更多菜单）');
 ok(voice.includes("router.pushUrl({ url: 'pages/CastCapsuleStylePage' })")
   && voice.includes("router.pushUrl({ url: 'pages/MultiRoleRecognitionPage' })"),
   '多角色相关设置集中在语音设置页');

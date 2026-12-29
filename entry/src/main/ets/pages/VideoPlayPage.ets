@@ -12,6 +12,7 @@
  *   进度记忆（VideoPlaybackPrefs）、倍速 0.75~2x、失败时用浏览器打开。
  * 未覆盖（如实标注）：字幕（上游从视频书源的 subtitle 规则取，需要 JS 规则求值）。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { HttpClient, StrResponse } from '../net/HttpClient';
 import { MediaCandidate, extractMediaCandidates } from '../net/MediaUrlExtractor';
@@ -37,7 +38,6 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { SemanticColors } from '../theme/SemanticColors';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

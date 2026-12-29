@@ -16,6 +16,7 @@
  * 说明：不提供「按文件逐个删」——朗读缓存是按内容哈希寻址的音频片段，
  *   单条删没有意义（下次读同一段又会合成）。只给「看占用」和「一把清空」。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -34,7 +35,6 @@ import { HIcon } from '../ui/HarmonyIcon';
 
 const CONFIRM_SHEET_HEIGHT: number = 632;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

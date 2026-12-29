@@ -44,6 +44,7 @@ import { MaterialPrefs } from '../theme/MaterialPrefs';
 import { blurStyleFor, glassOn } from '../theme/MaterialBlur';
 import { CastCapsuleStyleData, CastCapsuleStyleStore, CAST_CAPSULE_STYLE_VERSION_KEY } from '../playback/CastCapsuleStyleStore';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
+import { HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 import { common } from '@kit.AbilityKit';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
@@ -523,7 +524,9 @@ export struct AloudFloatBar {
         .height(28)
         .backgroundColor(this.colors.primary)
         .margin({ left: this.expanded ? PAD : 0 })
+        .responseRegion({ x: -8, y: -8, width: HMOS_TOUCH_TARGET_MIN, height: HMOS_TOUCH_TARGET_MIN })
         .accessibilityDescription(this.expanded ? '收起播放控制' : '展开播放控制')
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => {
           this.toggleExpanded();
         })
@@ -531,7 +534,7 @@ export struct AloudFloatBar {
 
       if (this.expanded && this.csShowPool && this.voiceLabel().length > 0) {
         Text(this.voiceLabel())
-          .fontSize(11)
+          .fontSize(12)
           .fontColor(this.withAlpha(this.colors.onSurface, 0.65))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })

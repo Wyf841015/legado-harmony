@@ -26,9 +26,9 @@ struct ContinueReadCard {
     Column() {
       Row() {
         Text('📖')
-          .fontSize(22)
+          .fontSize(20)
         Text('继续阅读')
-          .fontSize(15)
+          .fontSize(16)
           .fontWeight(FontWeight.Bold)
           .fontColor(CARD_TITLE)
           .margin({ left: 8 })
@@ -39,7 +39,7 @@ struct ContinueReadCard {
 
       if (this.bookName.length > 0) {
         Text(this.bookName)
-          .fontSize(17)
+          .fontSize(16)
           .fontWeight(FontWeight.Bold)
           .fontColor(CARD_TITLE)
           .maxLines(1)
@@ -49,7 +49,7 @@ struct ContinueReadCard {
       }
 
       Text(this.chapterTitle)
-        .fontSize(13)
+        .fontSize(14)
         .fontColor(CARD_SUBTITLE)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -65,10 +65,10 @@ struct ContinueReadCard {
 
       Row() {
         Text('打开阅读')
-          .fontSize(13)
+          .fontSize(14)
           .fontColor(CARD_ACCENT_FG)
           .backgroundColor(CARD_ACCENT)
-          .borderRadius(14)
+          .borderRadius(16)
           .padding({ left: 14, right: 14, top: 6, bottom: 6 })
       }
       .width('100%')

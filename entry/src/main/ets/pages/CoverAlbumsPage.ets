@@ -19,6 +19,7 @@
  * 删除顺序（重要）：先删物理文件，成功后再删记录。
  *   反过来的话，删记录成功、删文件失败 → 沙箱里留下永远看不到也删不掉的孤儿文件。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -47,7 +48,6 @@ import { HIcon } from '../ui/HarmonyIcon';
 const DELETE_SHEET_HEIGHT: number = 660;
 const ALBUM_EDITOR_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 /** 图片所在子目录（相对 filesDir） */
 const COVER_DIR: string = 'covers';
 /** 相册内每行图片数 */

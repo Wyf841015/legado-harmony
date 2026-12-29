@@ -7,6 +7,7 @@
  *
  * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
 import {
@@ -56,7 +57,6 @@ const MATERIAL_PREVIEW_BAND_H: number = 76;
 const MATERIAL_PREVIEW_GLASS_H: number = 44;
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 /** 几个好看的起手种子色：色板定义在 theme/PresetPalettes，页面不再写死颜色字面量 */
 const SEED_PRESETS: number[] = PresetPalettes.themeSeedPresets();

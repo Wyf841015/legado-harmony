@@ -300,6 +300,7 @@ struct OpdsPage {
             .onChange((v: string): void => { this.newSourceUrl = v; });
           Button('保存源')
             .width('100%')
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => { void this.addSource(); });
         }
         .width('100%')
@@ -340,6 +341,7 @@ struct OpdsPage {
                   .fontColor(this.pendingDeleteUrl === src.url ? this.colors.error : this.colors.onSurfaceVariant)
                   .padding({ left: 10, right: 10 })
                   .height(32)
+                  .responseRegion({ x: 0, y: -6, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
                   .onClick((): void => { void this.removeSource(src); });
                 HIcon({ name: 'chevron', iconSize: 18, color: this.colors.onSurfaceVariant });
               }
@@ -369,6 +371,7 @@ struct OpdsPage {
                 .onChange((v: string): void => { this.urlInput = v; });
               Button(this.busy ? '…' : '打开')
                 .enabled(!this.busy)
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { void this.load(this.urlInput); });
             }
             .width('100%');
@@ -405,6 +408,7 @@ struct OpdsPage {
                         Button(link.label)
                           .fontSize(HMOS_FONT_CAPTION_M)
                           .padding({ left: 8, right: 8 })
+                          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                           .onClick((): void => { this.enqueueDownload(item, link); });
                       }, (link: OpdsDownloadLink): string => link.ext + link.url);
                     }
@@ -437,6 +441,7 @@ struct OpdsPage {
             if (this.feed.nextUrl.length > 0) {
               Button('下一页')
                 .width('100%')
+                .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                 .onClick((): void => { void this.load(this.feed.nextUrl); });
             }
           }

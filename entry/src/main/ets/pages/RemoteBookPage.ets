@@ -15,6 +15,7 @@
  *   · 不勾选时密码只进内存，不入 Preferences；
  *   · 点源进入时解密到仅存本页内存的变量，用于 WebDAV 请求。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -48,7 +49,6 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 const LOCAL_BOOK_DIR_NAME: string = 'books';
 /** 备份页保存的连接信息（仅用于「带入备份账号」） */
 const PREF_WD_BASE_URL: string = 'webdavBaseUrl';
@@ -490,33 +490,34 @@ struct RemoteBookPage {
       Button('带入备份账号')
         .buttonStyle(ButtonStyleMode.NORMAL)
         .fontSize(HMOS_FONT_CAPTION_M)
-        .height(36)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .margin({ bottom: 8 })
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick((): void => { void this.applyBackupAccount(); })
 
       TextInput({ text: this.newName, placeholder: '源名称（如 坚果云书库）' })
-        .height(40)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .fontSize(HMOS_FONT_BODY_S)
         .onChange((v: string): void => { this.newName = v; })
       TextInput({ text: this.newUrl, placeholder: 'https://dav.example.com/dav' })
-        .height(40)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .fontSize(HMOS_FONT_BODY_S)
         .margin({ top: 8 })
         .onChange((v: string): void => { this.newUrl = v; })
       TextInput({ text: this.newUsername, placeholder: '账号' })
-        .height(40)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .fontSize(HMOS_FONT_BODY_S)
         .margin({ top: 8 })
         .onChange((v: string): void => { this.newUsername = v; })
       TextInput({ text: this.newPassword,
         placeholder: this.editingId.length > 0 ? '密码（留空=沿用原密码）' : '密码' })
         .type(InputType.Password)
-        .height(40)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .fontSize(HMOS_FONT_BODY_S)
         .margin({ top: 8 })
         .onChange((v: string): void => { this.newPassword = v; })
       TextInput({ text: this.newDir, placeholder: '书库目录（留空=根目录，默认 books）' })
-        .height(40)
+        .height(HMOS_TOUCH_TARGET_MIN)
         .fontSize(HMOS_FONT_BODY_S)
         .margin({ top: 8 })
         .onChange((v: string): void => { this.newDir = normalizeDir(v); })
@@ -545,8 +546,9 @@ struct RemoteBookPage {
       Row() {
         Button('取消')
           .buttonStyle(ButtonStyleMode.NORMAL)
-          .height(40)
+          .height(HMOS_TOUCH_TARGET_MIN)
           .layoutWeight(1)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.showAddSource = false;
             this.editingId = '';
@@ -554,7 +556,7 @@ struct RemoteBookPage {
           })
         Button(this.editingId.length > 0 ? '保存修改' : '保存源')
           .buttonStyle(ButtonStyleMode.EMPHASIZED)
-          .height(40)
+          .height(HMOS_TOUCH_TARGET_MIN)
           .layoutWeight(1)
           .margin({ left: 8 })
           .responseRegion({ x: 0, y: -2, width: '100%', height: HMOS_TOUCH_TARGET_MIN })
@@ -663,13 +665,14 @@ struct RemoteBookPage {
         Row({ space: 8 }) {
           TextInput({ text: this.activePassword, placeholder: '输入 WebDAV 密码' })
             .type(InputType.Password)
-            .height(40)
+            .height(HMOS_TOUCH_TARGET_MIN)
             .fontSize(HMOS_FONT_BODY_S)
             .layoutWeight(1)
             .onChange((v: string): void => { this.activePassword = v; })
           Button('连接')
             .buttonStyle(ButtonStyleMode.NORMAL)
-            .height(40)
+            .height(HMOS_TOUCH_TARGET_MIN)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
             .onClick((): void => { this.loadDir(); })
         }
         .width('100%')

@@ -11,7 +11,7 @@
  * 真正落地的规范收敛（MainTabsPage 两处机器可判定残留）：
  *   - 遮罩硬编码 0x33000000 → Md3ColorScheme.withAlpha(colors.scrim, 0.2)
  *   - 页码指示器左右 padding 11 → HMOS_GAP_CARD(12)
- *   - 两处圆角 2.5 / 10 为几何半高（圆点/胶囊），合理豁免，保留并锁进守卫。
+ *   - 两处圆角 2.5 / 10 已在 UI 全量整改中收敛到规范档 4 / 8（小圆点/胶囊），锁进守卫。
  *
  * 静态源码守卫，不动 UI 运行环境。
  */
@@ -40,8 +40,8 @@ ok(!/\.padding\(\{ left: 11, right: 11/.test(tabs),
   '页码指示器左右 padding 不再是魔数 11');
 ok(/\.padding\(\{ left: HMOS_GAP_CARD, right: HMOS_GAP_CARD/.test(tabs),
   '页码指示器左右 padding 改用 HMOS_GAP_CARD(12) token');
-ok(/\.borderRadius\(2\.5\)/.test(tabs) && /\.borderRadius\(10\)/.test(tabs),
-  '圆角 2.5/10 保留（几何半高：小圆点/胶囊，非非规范档）');
+ok(/\.borderRadius\(4\)/.test(tabs) && /\.borderRadius\(8\)/.test(tabs),
+  '圆角收敛到规范档 4 / 8（小圆点 / 胶囊）');
 
 console.log('\n[1b] 底栏隐藏态入口与页码指示器');
 ok(/\.opacity\(this\.dotsVisible \? 1 : 0\)/.test(tabs) && !/dotsVisible \? 1 : 0\.55/.test(tabs),

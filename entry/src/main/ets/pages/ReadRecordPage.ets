@@ -10,6 +10,7 @@
  *
  * 数据：viewmodel/ReadRecordViewModel.ets → data/dao/ReadRecordDao.ets
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
@@ -35,7 +36,6 @@ import { readerRouteOf } from '../utils/ReaderRoute';
 const CLEAR_CONFIRM_SHEET_HEIGHT: number = 660;
 const DELETE_CONFIRM_SHEET_HEIGHT: number = 660;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);

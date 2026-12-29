@@ -125,6 +125,12 @@ export struct AppSlider {
   @Prop alwaysShowBubble: boolean = false;
   /** 数值后缀（如 'sp' / '%'） */
   @Prop suffix: string = '';
+  /**
+   * 显示缩放：内部值 × 该系数后再展示（默认 1）。
+   * 典型场景：音量内部用 0..1，界面要显示「80%」——传 100 + suffix '%'，
+   * 小数位数跟着 step × displayScale 走（0.05 → 缩放后 5，0 位小数）。
+   */
+  @Prop displayScale: number = 1;
   /** 标题；空串则不画标题行 */
   @Prop title: string = '';
   /** 是否可交互 */
@@ -185,7 +191,10 @@ export struct AppSlider {
 
   /** 显示保留的小数位数（受 SLIDER_MAX_DECIMALS 上限约束） */
   private displayDecimals(): number {
-    const stepDecimals: number = this.decimalsOf(this.step > 0 ? this.step : 1);
+    const base: number = this.step > 0 ? this.step : 1;
+    // 先按 displayScale 缩放再取小数位：0.05 × 100 = 5（先四舍五入消浮点尾数，否则会算成 15 位）
+    const scaled: number = Math.round(base * this.displayScale * 1000000) / 1000000;
+    const stepDecimals: number = this.decimalsOf(scaled);
     return stepDecimals > SLIDER_MAX_DECIMALS ? SLIDER_MAX_DECIMALS : stepDecimals;
   }
 
@@ -305,7 +314,7 @@ export struct AppSlider {
   /** 气泡/右侧数值的文字：定宽气泡里过长会被省略，所以先按位数收敛 */
   private formatValue(v: number): string {
     const decimals: number = this.displayDecimals();
-    const rounded: number = this.fixed(v);
+    const rounded: number = this.fixed(v * this.displayScale);
     return decimals > 0 ? rounded.toFixed(decimals) : `${Math.round(rounded)}`;
   }
 

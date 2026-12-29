@@ -20,6 +20,7 @@
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
  * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 44vp。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { picker } from '@kit.CoreFileKit';
@@ -70,7 +71,6 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const USE_HDS_TOP_BAR: boolean = true;
 
 /** 顶部圆形按钮尺寸（对齐截图的圆形图标按钮） */
-const CIRCLE_BTN_SIZE: number = 44;
 /** 环形进度直径 */
 const RING_SIZE: number = 132;
 

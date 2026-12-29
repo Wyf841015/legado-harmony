@@ -18,6 +18,7 @@
  * 未覆盖（如实标注）：分组迁移（属书架管理）、书源切换（属 BookSourceDebug）、
  *   字数/目录计数编辑（书源刷新时自动回填，手改会被覆盖）。
  */
+import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -39,7 +40,6 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
-const CIRCLE_BTN_SIZE: number = 44;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -275,6 +275,7 @@ struct BookInfoEditPage {
           .height(HMOS_BUTTON_HEIGHT_NORMAL)
           .backgroundColor(this.fIsComic ? this.colors.surfaceContainerHigh : this.colors.primary)
           .fontColor(this.fIsComic ? this.colors.onSurface : this.colors.onPrimary)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick((): void => {
             this.fIsComic = false;
           })

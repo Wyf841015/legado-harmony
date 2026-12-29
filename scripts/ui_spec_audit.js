@@ -116,9 +116,11 @@ function collectNumbers(text, method) {
 }
 
 const files = walk(ETS);
-const pageFiles = files.filter((f) => f.includes('/pages/'));
-const uiFiles = files.filter((f) => f.includes('/ui/'));
-const themeFiles = files.filter((f) => f.includes('/theme/'));
+// Windows 上 path.join 产生反斜杠，路径分类必须先归一化为 '/' 再判断
+const normPath = (p) => p.split(path.sep).join('/');
+const pageFiles = files.filter((f) => normPath(f).includes('/pages/'));
+const uiFiles = files.filter((f) => normPath(f).includes('/ui/'));
+const themeFiles = files.filter((f) => normPath(f).includes('/theme/'));
 const componentFiles = pageFiles.concat(uiFiles);
 
 const issues = [];
@@ -245,13 +247,18 @@ for (const f of componentFiles) {
   const lines = code.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].includes('.onClick')) continue;
-    // 向上找到**本条链**的组件开标签；只在开标签到 onClick 之间找 .height
+    // 向上沿**同一条链式调用**找组件开标签：只跨连续的 .method(...) 行，
+    // 一旦碰到组件闭合 `}` 就停止（说明 onClick 属于更外层容器，
+    // 内层装饰元素/加载圈的 height 不能算在它头上）。
     let openAt = -1;
     for (let j = i - 1; j >= Math.max(0, i - 40); j--) {
+      const t = lines[j].trim();
+      if (t.length === 0 || t.startsWith('//') || t.startsWith('*')) continue;
       if (COMP_OPEN_RE.test(lines[j])) {
         openAt = j;
         break;
       }
+      if (/^\}|\bif\s*\(|\belse\b/.test(t)) break;
     }
     if (openAt < 0) continue;
     for (let j = openAt; j <= i; j++) {
@@ -334,7 +341,9 @@ const allCode = componentFiles.map((f) => ({ f, code: stripCode(fs.readFileSync(
 // 这 6 个页面（Bookshelf/Reader/Settings/BookSource/TtsEngine/ReadAloud）都已是 Navigation，
 // 早先判据把它们全报成"未接材质"，是误报。
 const withTopBar = allCode.filter((x) => /HMOS_TITLE_BAR_HEIGHT|\btopBar\(/.test(x.code));
-const withMaterial = allCode.filter((x) => /systemMaterial|materialFor\(/.test(x.code));
+// 自绘顶栏接的是 blurStyleFor(scene, MaterialPrefs.current())（组件级毛玻璃），
+// 系统容器接的是 systemMaterial/materialFor —— 两种都是「材质已接线」，一并认可
+const withMaterial = allCode.filter((x) => /systemMaterial|materialFor\(|blurStyleFor\(/.test(x.code));
 /**
  * 自绘顶栏（`.hideTitleBar(true)`）豁免这条规则。
  *

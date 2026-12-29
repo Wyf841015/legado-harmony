@@ -110,7 +110,7 @@ if (aloudBar) {
     '朗读页顶栏左右图标同尺寸同色（onSurface）');
 }
 
-// 重点回归：语音设置页顶栏四个操作统一（文字 primary 无底 / 图标 44 透明圆钮 / 主操作 primary 实心圆）
+// 重点回归：语音设置页顶栏收敛到 2 个操作（更多 + 新建），标题单行不折行
 const voice = read('VoiceSettingsPage.ets');
 const voiceBar = builderBodies(voice).find((b) => b.name === 'navMenus');
 ok(!!voiceBar, 'VoiceSettingsPage 存在 navMenus');
@@ -118,11 +118,13 @@ if (voiceBar) {
   ok(!voiceBar.body.includes('surfaceContainerHigh')
     && !/withAlpha\(this\.colors\.primary,\s*0\.12\)/.test(voiceBar.body),
     '语音设置页顶栏无底片胶囊 / 无 surfaceContainerHigh 小方块');
-  ok((voiceBar.body.match(/\.height\(CIRCLE_BTN_SIZE\)/g) || []).length >= 2
-    && (voiceBar.body.match(/\.height\(HMOS_TOUCH_TARGET_MIN\)/g) || []).length >= 2,
-    '语音设置页顶栏按钮热区统一 44vp（圆钮 CIRCLE_BTN_SIZE / 文字 HMOS_TOUCH_TARGET_MIN）');
-  ok(/HIcon\(\{ name: 'music', iconSize: 22, color: this\.colors\.onSurface \}\)/.test(voiceBar.body),
-    '语音设置页缓存入口图标 22vp onSurface');
+  ok((voiceBar.body.match(/HIconButton\(\{/g) || []).length === 2,
+    '语音设置页顶栏使用公共 HIconButton，仅保留「更多 + 新建」2 个操作（标题不折行）');
+  ok(voice.includes('showMoreMenu()') && voice.includes("'朗读引擎'")
+    && voice.includes("'云 TTS 引擎'") && voice.includes("'TTS 缓存'"),
+    '引擎/云引擎/缓存入口收敛进顶栏更多动作菜单');
+  ok(voice.includes("import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar'"),
+    '语音设置页顶栏尺寸取自公共组件层');
 }
 
 report();
