@@ -37,7 +37,7 @@ export class RssSourceRow {
   icon: string = '';
   /** 分组原串（逗号/分号分隔） */
   group: string = '';
-  /** 是否启用（禁用项在网格里降透明度） */
+  /** 是否启用（订阅页只显示启用项；管理页展示全部并用透明度区分） */
   enabled: boolean = true;
   /** 置顶顺序（越大越前） */
   customOrder: number = 0;
@@ -279,12 +279,27 @@ export class RssViewModel {
     this.isEmpty = rows.length === 0;
   }
 
-  /** 重建分组下拉项（「全部」+ 各分组 + 计数） */
+  /** 订阅页可见行：只保留启用源（管理页仍用 rows 展示含禁用项的完整列表） */
+  enabledRows(): RssSourceRow[] {
+    return this.rows.filter((row: RssSourceRow): boolean => row.enabled);
+  }
+
+  /** 重建分组下拉项（「全部」+ 各分组 + 计数；管理页用，含禁用源） */
   rebuildGroupOptions(): void {
+    this.groupOptions = RssViewModel.groupOptionsOf(this.sources);
+  }
+
+  /** 订阅页分组下拉项：计数只含启用源，与网格可见项一致 */
+  enabledGroupOptions(): RssGroupOption[] {
+    const enabled: RssSource[] = this.sources.filter((s: RssSource): boolean => s.enabled);
+    return RssViewModel.groupOptionsOf(enabled);
+  }
+
+  private static groupOptionsOf(sources: RssSource[]): RssGroupOption[] {
     const order: string[] = [];
     const counts: Map<string, number> = new Map<string, number>();
-    for (let i = 0; i < this.sources.length; i++) {
-      const members: string[] = RssViewModel.groupMembers(this.sources[i].sourceGroup);
+    for (let i = 0; i < sources.length; i++) {
+      const members: string[] = RssViewModel.groupMembers(sources[i].sourceGroup);
       for (let j = 0; j < members.length; j++) {
         const g: string = members[j];
         const prev: number | undefined = counts.get(g);
@@ -298,12 +313,12 @@ export class RssViewModel {
     }
     order.sort((a: string, b: string): number => a.localeCompare(b));
     const options: RssGroupOption[] = [];
-    options.push(new RssGroupOption(RSS_GROUP_FILTER_ALL, '全部', this.sources.length));
+    options.push(new RssGroupOption(RSS_GROUP_FILTER_ALL, '全部', sources.length));
     for (let i = 0; i < order.length; i++) {
       const c: number | undefined = counts.get(order[i]);
       options.push(new RssGroupOption(order[i], order[i], c === undefined ? 0 : c));
     }
-    this.groupOptions = options;
+    return options;
   }
 
   /** 当前分组展示名（标题副标题用；'' → 「全部」） */

@@ -18,6 +18,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { RssSource } from '../../core/RssSource';
 import { TABLE_RSS_SOURCE } from '../db/Schema';
+import { DataChangeBus, DataChangeDomain } from '../../core/DataChangeBus';
 
 /**
  * rssSources 全列，**顺序即绑定参数顺序**（toValues 必须逐项对齐）。
@@ -344,11 +345,14 @@ export class RssSourceDao {
     await this.exec(`delete from ${TABLE_RSS_SOURCE} where sourceUrl = ?`, [url]);
   }
 
-  /** 设置启用/禁用（订阅页「禁用源」菜单） */
+  /** 设置启用/禁用（订阅页「禁用源」菜单、管理页开关/批量、编辑页保存） */
   async setEnabled(url: string, enabled: boolean): Promise<void> {
     await this.exec(
       `update ${TABLE_RSS_SOURCE} set enabled = ? where sourceUrl = ?`,
       [boolValue(enabled), url]);
+    // 写库成功后广播：订阅页只显示启用源，开关一变必须立即重查，
+    // 不能等返回主框架再靠 tabRevisible 兜底（订阅页 @Component 无有效 onPageShow）。
+    DataChangeBus.bump(DataChangeDomain.RSS);
   }
 
   /** 设置置顶顺序（订阅页「置顶」菜单；升序序号的相反数使置顶项排前） */

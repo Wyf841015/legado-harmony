@@ -10,7 +10,8 @@
  *     前两项固定为「规则」(R.string.rule_subscription) 与「收藏」(R.string.favorite)
  *   · 每项 RssSourceGridItem：图标 + 名称；点击 OpenSource；长按菜单
  *     ToTop(置顶) / Edit(编辑) / Login(登录) / Disable(禁用源) / Delete(删除)
- *   · 拉取/未启用源在网格里降透明度（上游 draw = 提醒/划线语义）
+ *   · 订阅页只显示启用源（禁用源在「订阅源管理」里展示与管理）；
+ *     启用/禁用写入成功后经 DataChangeDomain.RSS 自动重查，无需返回再手动刷新
  *
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、
  * 触控 ≥44vp、网格项最小 72vp、顶部标题栏沉浸光感 ULTRA_THIN、底部页签 THIN。
@@ -29,6 +30,7 @@ import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITL
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { SemanticColors } from '../theme/SemanticColors';
 import { RssViewModel, RssSourceRow, RssGroupOption, RSS_GROUP_FILTER_ALL } from '../viewmodel/RssViewModel';
+import { DataChangeBus } from '../core/DataChangeBus';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownMenuGroup, DropDownOption, DropDownSelectEvent } from '../ui/DropDownMenu';
 import { BP_WIDTH } from '../theme/BreakpointObserver';
@@ -131,8 +133,12 @@ export struct RssPage {
    */
   @Prop isActive: boolean = false;
   @StorageLink('dcb:tabRevisible') @Watch('onTabRevisible') private tabRevisibleVer: number = 0;
+  /** 订阅源启用/禁用后 DAO 广播（DataChangeDomain.RSS = dcb:rss），本页立即重查 */
+  @StorageLink('dcb:rss') @Watch('onRssSourceChanged') private rssVer: number = 0;
   /** 首次进入时 MainTabsPage 也会广播一次，那时本页 aboutToAppear 刚跑完，跳过 */
   private firstTabRevisible: boolean = true;
+  /** 本页自己触发的启用/禁用：VM 已随操作重查，跳过总线带来的二次查询 */
+  private selfMutating: boolean = false;
 
   private onTabRevisible(): void {
     if (this.firstTabRevisible) {
@@ -142,6 +148,18 @@ export struct RssPage {
     if (this.isActive) {
       this.showAgain();
     }
+  }
+
+  /** 在订阅源管理页/本页切换启用状态后，自动刷新订阅页（不依赖返回主框架） */
+  private onRssSourceChanged(): void {
+    if (this.selfMutating || !this.isActive || !this.vm.loadedOnce) {
+      return;
+    }
+    this.vm.refresh().then((): void => {
+      this.afterVmChange();
+    }).catch((e: Error) => {
+      ToastHelper.short(`刷新失败：${e.message}`);
+    });
   }
 
   /** 「重新可见」时要做的事（原来写在 onPageShow 里，但那个钩子对 @Component 无效） */
@@ -318,7 +336,7 @@ export struct RssPage {
 
   /** 循环切换订阅分组（原生菜单无二级子菜单，替代原 moreMenu 的分组列表） */
   private cycleRssGroup(): void {
-    const opts: RssGroupOption[] = this.vm.groupOptions;
+    const opts: RssGroupOption[] = this.vm.enabledGroupOptions();
     if (opts.length <= 1) {
       ToastHelper.short('只有一个分组');
       return;
@@ -361,7 +379,8 @@ export struct RssPage {
         Column() {
           // 上游快捷入口是 Grid 的固定 item，不随订阅源过滤结果消失
           this.quickEntriesRow()
-          if (this.vm.isEmpty) {
+          // 订阅页只展示启用源；禁用源仍留在管理页里可重新启用
+          if (this.vm.enabledRows().length === 0) {
             this.emptyView()
           } else {
             this.grid()
@@ -473,7 +492,7 @@ export struct RssPage {
       { id: RSS_MORE_ID_REFRESH, title: '刷新' },
     ];
     const groupOptions: DropDownOption[] = [];
-    const opts: RssGroupOption[] = this.vm.groupOptions;
+    const opts: RssGroupOption[] = this.vm.enabledGroupOptions();
     for (let i = 0; i < opts.length; i++) {
       const opt: RssGroupOption = opts[i];
       groupOptions.push({
@@ -586,7 +605,7 @@ export struct RssPage {
   grid() {
     Grid() {
       // 订阅源
-      ForEach(this.vm.rows, (row: RssSourceRow) => {
+      ForEach(this.vm.enabledRows(), (row: RssSourceRow) => {
         GridItem() {
           this.sourceCell(row)
         }
@@ -726,13 +745,7 @@ export struct RssPage {
     .justifyContent(FlexAlign.Center)
     .borderRadius(HMOS_RADIUS_CARD)
     .backgroundColor(this.colors.surfaceContainerLow)
-    // 禁用的源降透明度（上游 draw 提醒语义）
-    .opacity(row.enabled ? 1 : 0.45)
     .onClick((): void => {
-      if (!row.enabled) {
-        ToastHelper.short('该订阅源已禁用');
-        return;
-      }
       this.openSource(row);
     })
     .hoverEffect(HoverEffect.Highlight)
@@ -758,7 +771,9 @@ export struct RssPage {
       .backgroundColor(Md3ColorScheme.withAlpha(this.colors.primary, 0.12))
       .margin({ bottom: 16 })
       .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-      Text(this.vm.emptyText)
+      Text(this.vm.sources.length > 0
+        ? '没有启用的订阅源\n在「订阅源管理」里启用'
+        : this.vm.emptyText)
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
     }
@@ -851,9 +866,12 @@ export struct RssPage {
         ToastHelper.short('打开登录页失败：' + `${raw}`);
       });
     } else if (kind === 'toggle') {
+      this.selfMutating = true;
       this.vm.toggleEnabled(url).then((): void => {
+        this.selfMutating = false;
         this.afterVmChange();
       }).catch((e: Error) => {
+        this.selfMutating = false;
         ToastHelper.short(`操作失败：${e.message}`);
       });
     } else if (kind === 'delete') {
