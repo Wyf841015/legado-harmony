@@ -25,7 +25,6 @@ import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
-import { HTextAction } from '../ui/AppTopBar';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
   HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL,
@@ -151,6 +150,7 @@ import { BookProgress } from '../core/BookProgress';
 import { pushProgress, pullProgress, shouldAdoptProgress } from '../sync/SyncManager';
 import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 import { AppChip } from '../ui/AppChip';
+import { HIconButton } from '../ui/AppTopBar';
 /** 顶栏 / 底栏高度（vp） */
 const TOP_BAR_HEIGHT: number = 56;
 const BOTTOM_BAR_HEIGHT: number = 72;
@@ -6118,20 +6118,23 @@ export struct ReaderPage {
 
   @Builder
   navMenus() {
-    Row({ space: 2 }) {
-      HTextAction({
-        label: '目录',
-        textColor: this.vm.panelForeground(),
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'list',
+        iconColor: this.vm.panelForeground(),
+        description: '目录',
         onTap: (): void => { this.openToc(); }
       })
-      HTextAction({
-        label: '朗读',
-        textColor: this.vm.panelForeground(),
+      HIconButton({
+        name: 'audio',
+        iconColor: this.vm.panelForeground(),
+        description: '朗读',
         onTap: (): void => { this.openReadAloud(); }
       })
-      HTextAction({
-        label: 'Aa',
-        textColor: this.vm.panelForeground(),
+      HIconButton({
+        name: 'settings',
+        iconColor: this.vm.panelForeground(),
+        description: '阅读设置',
         onTap: (): void => { this.openSettings(); }
       })
     }

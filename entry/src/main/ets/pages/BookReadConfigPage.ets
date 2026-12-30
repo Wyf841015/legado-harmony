@@ -14,7 +14,7 @@
  *
  * 未实现（诚实标注）：有声增益的实时试听、翻页动画真机预览。
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens,
@@ -197,17 +197,19 @@ struct BookReadConfigPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: '体检',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'info',
+        iconColor: this.colors.onSurface,
+        description: '阅读体检',
         onTap: (): void => {
           router.pushUrl({ url: 'pages/ReadingCheckupPage' }).catch((): void => {});
         }
       })
-      HTextAction({
-        label: this.saving ? '保存中' : '保存',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'check',
+        iconColor: this.colors.primary,
+        description: this.saving ? '保存中' : '保存',
         onTap: (): void => {
           this.save().catch((raw: ESObject): void => {
           ToastHelper.short(`保存失败：${raw}`);

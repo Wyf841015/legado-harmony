@@ -20,10 +20,10 @@
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
-import { HIconButton, HTextAction } from '../ui/AppTopBar';
+import { HIconButton } from '../ui/AppTopBar';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M,
-  HMOS_DIALOG_MAX_WIDTH
+  HMOS_DIALOG_MAX_WIDTH, HMOS_MARGIN_SIDE
 } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -1091,17 +1091,19 @@ struct BookSourcePage {
   navMenus() {
     Row({ space: 4 }) {
       if (this.vm.isEditMode) {
-        HTextAction({
-          label: '取消',
-          textColor: this.colors.primary,
+        HIconButton({
+          name: 'close',
+          iconColor: this.colors.onSurface,
+          description: '取消',
           onTap: (): void => {
             this.vm.exitEditMode();
           }
         })
       } else {
-        HTextAction({
-          label: '调试',
-          textColor: this.colors.primary,
+        HIconButton({
+          name: 'settings',
+          iconColor: this.colors.onSurface,
+          description: '调试',
           onTap: (): void => {
             router.pushUrl({
               url: 'pages/SourceDebugPage',
@@ -1145,7 +1147,7 @@ struct BookSourcePage {
           colors: this.colors,
         }) {
           HIconButton({
-          menuTrigger: true,
+            menuTrigger: true,
             name: 'more',
             iconColor: this.colors.onSurface,
             description: '更多操作',
@@ -1155,7 +1157,7 @@ struct BookSourcePage {
       }
     }
     .alignItems(VerticalAlign.Center)
-    .padding({ right: 8 })
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** 导出 JSON 预览（复制到剪贴板的行为留给后续任务，这里只展示字符数） */

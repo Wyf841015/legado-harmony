@@ -399,7 +399,7 @@ struct RuleSubPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       Text(` ${this.subs.length}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)

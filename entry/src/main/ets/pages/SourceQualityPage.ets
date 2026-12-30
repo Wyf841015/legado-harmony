@@ -16,7 +16,7 @@ import { SourceQualityRecord, SourceQualityStore,
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
-import { HTextAction } from '../ui/AppTopBar';
+import { HIconButton } from '../ui/AppTopBar';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -56,9 +56,10 @@ struct SourceQualityPage {
   @Builder
   navMenus() {
     Row() {
-      HTextAction({
-        label: this.rows.length > 0 ? '重置统计' : '统计为空',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: this.rows.length > 0 ? '重置统计' : '统计为空',
         onTap: (): void => {
           this.confirmReset = true;
         }

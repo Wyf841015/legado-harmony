@@ -612,7 +612,7 @@ struct SettingsPage {
 
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       HIconButton({
         name: 'search',
         iconColor: this.colors.onSurface,

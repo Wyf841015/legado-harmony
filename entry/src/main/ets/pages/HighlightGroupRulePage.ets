@@ -11,7 +11,6 @@
  * 未在 UI 暴露的剩余列：自定义字体路径、段落间距、命中段长度偏移（可后续按同一折叠区扩展）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
-import { HTextAction } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -43,6 +42,7 @@ import { Md3ColorScheme, ThemeTokens,
 } from '../theme/ThemeTokens';
 import { PresetPalettes } from '../theme/PresetPalettes';
 import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
+import { HIconButton } from '../ui/AppTopBar';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 /** 常用文字色 / 底色候选（覆盖阅读场景即可，不做完整取色器） */
@@ -394,10 +394,11 @@ struct HighlightGroupRulePage {
    */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: '分组管理',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'folder',
+        iconColor: this.colors.onSurface,
+        description: '分组管理',
         onTap: (): void => {
           router.pushUrl({ url: 'pages/BookGroupPage' });
         }

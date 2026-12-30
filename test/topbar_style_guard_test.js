@@ -3,9 +3,9 @@
  *
  * 统一规范：
  *   1. 返回按钮：44vp 圆形热区 + 透明底 + 图标 22vp、onSurface
- *   2. 顶栏图标按钮：44vp 圆形热区 + 透明底 + 图标 22vp、onSurface
- *   3. 顶栏文字操作：primary、14vp、44vp 热区、无底色（不再用 primary 12% 胶囊或 surfaceContainerHigh 底）
- *   4. 主操作（新建/添加）：44vp primary 实心圆 + 图标 22vp、onPrimary
+ *   2. 顶栏操作：全图标 HIconButton，44vp 圆形热区 + 透明底 + 图标 22vp
+ *   3. 顶栏不再出现文字操作 / 实底按钮（全图标收敛，description 必传中文语义）
+ *   4. 主操作（add / check）图标用 primary，常规图标用 onSurface
  *   5. 一级页标题前的品牌图标（navTitle）保留 primary
  *
  * 只跑本文件：node test/topbar_style_guard_test.js

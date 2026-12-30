@@ -9,7 +9,7 @@
  *
  * 数据：viewmodel/SmallRuleViewModels.ets → data/dao/SmallRuleDaos.ets → txtTocRules 表
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -365,30 +365,33 @@ struct TxtTocRulePage {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      HTextAction({
-        label: '导入',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'download',
+        iconColor: this.colors.onSurface,
+        description: '导入',
         onTap: (): void => {
           this.importRules();
         }
       })
-      HTextAction({
-        label: '导出',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'share',
+        iconColor: this.colors.onSurface,
+        description: '导出',
         onTap: (): void => {
           this.exportRules();
         }
       })
-      HTextAction({
-        label: this.vm.isMultiSelect ? '完成' : '多选',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: this.vm.isMultiSelect ? 'check' : 'list',
+        iconColor: this.vm.isMultiSelect ? this.colors.primary : this.colors.onSurface,
+        description: this.vm.isMultiSelect ? '完成多选' : '多选',
         onTap: (): void => {
           this.vm.toggleMultiSelect();
         }
       })
-      HTextAction({
-        label: '预览',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'play',
+        iconColor: this.colors.onSurface,
         description: '规则预览',
         onTap: (): void => {
           router.pushUrl({ url: 'pages/TxtTocRulePreviewPage' }).catch((e: Error) => {

@@ -22,7 +22,7 @@
  *   · 颜色一律取 AppStorage 里的主题色板（P4 主题服务写入），页面里不硬编码色值
  */
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
-import { HIconButton, HTextAction } from '../ui/AppTopBar';
+import { HIconButton } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { AppPrefs } from '../utils/AppPrefs';
@@ -872,18 +872,15 @@ export struct BookInfoPage {
   }
 
   /**
-   * 顶栏文字按钮。
-   *
-   * 为什么不是「Text + height(44)」：Text 的定高只影响行框，字形按基线排，
-   * 视觉中心会比几何中心低 1~2vp —— 与右边纯几何居中的图标按钮并排时
-   * 一眼就能看出「没对齐」。这里用 Row 撑命中区、由 Flex 居中文字，
-   * 文字与图标就落在同一条中心线上。
+   * 顶栏图标按钮：全应用统一 44vp 透明底 + 22vp 图标 + 无障碍描述。
+   * 图标几何居中，与返回/更多按钮落在同一条中心线上。
    */
   @Builder
-  topTextButton(label: string, enabled: boolean, action: () => void) {
-    HTextAction({
-      label: label,
-      textColor: enabled ? this.colors.primary : this.tertiaryColor(),
+  topIconButton(name: string, description: string, enabled: boolean, action: () => void) {
+    HIconButton({
+      name: name,
+      iconColor: this.colors.onSurface,
+      description: description,
       isEnabled: enabled,
       onTap: action
     })
@@ -910,7 +907,7 @@ export struct BookInfoPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
 
-      this.topTextButton('目录', true, (): void => {
+      this.topIconButton('list', '目录', true, (): void => {
         router.pushUrl({
           url: 'pages/TocPage',
           params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name,
@@ -918,21 +915,21 @@ export struct BookInfoPage {
         });
       })
 
-      this.topTextButton('编辑', true, (): void => {
+      this.topIconButton('edit', '编辑书籍信息', true, (): void => {
         router.pushUrl({
           url: 'pages/BookInfoEditPage',
           params: { bookUrl: this.vm.bookUrl }
         });
       })
 
-      this.topTextButton('搜索', true, (): void => {
+      this.topIconButton('search', '搜索正文', true, (): void => {
         router.pushUrl({
           url: 'pages/SearchContentPage',
           params: { bookUrl: this.vm.bookUrl, bookName: this.vm.name }
         });
       })
 
-      this.topTextButton(this.vm.isLoadingInfo ? '刷新中' : '刷新', !this.vm.isLoadingInfo, (): void => {
+      this.topIconButton('refresh', this.vm.isLoadingInfo ? '刷新中' : '刷新', !this.vm.isLoadingInfo, (): void => {
         if (!this.vm.isLoadingInfo) {
           this.reload();
         }

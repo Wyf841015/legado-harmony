@@ -19,7 +19,7 @@
  * —— 这两项需要 JS 引擎执行书源脚本，属「书源调试」范畴。当前做法是「打开网页人工登录」，
  * 对绝大多数需要登录的站点已经够用。
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -404,9 +404,10 @@ struct SourceLoginPage {
   @Builder
   navMenus() {
     Row({ space: 4 }) {
-      HTextAction({
-        label: this.onlyLoginSources ? '全部' : '仅需登录',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: this.onlyLoginSources ? 'list' : 'key',
+        iconColor: this.colors.onSurface,
+        description: this.onlyLoginSources ? '显示全部' : '仅需登录',
         onTap: (): void => {
           this.onlyLoginSources = !this.onlyLoginSources;
           this.load().catch((e: Error) => {

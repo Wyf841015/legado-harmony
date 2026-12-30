@@ -731,7 +731,7 @@ struct VoiceSettingsPage {
 
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       HIconButton({
         name: 'more',
         iconColor: this.colors.onSurface,

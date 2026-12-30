@@ -20,7 +20,7 @@
  * 说明：本页只负责「配置」。要让朗读真正用上云引擎，需要 ReadAloudController 侧
  * 按 engineId 构造 CloudTtsEngine —— 那部分已有实现，本页把配置补齐即可。
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -539,17 +539,19 @@ struct CloudTtsEnginesPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: '导入',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'download',
+        iconColor: this.colors.onSurface,
+        description: '导入',
         onTap: (): void => {
           this.importConfig();
         }
       })
-      HTextAction({
-        label: '导出',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'share',
+        iconColor: this.colors.onSurface,
+        description: '导出',
         onTap: (): void => {
           this.exportConfig();
         }

@@ -18,7 +18,7 @@
  *
  * 数据：data/dao/BookChapterDao.ets（既有，本次只接线）
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
 import { relationalStore } from '@kit.ArkData';
@@ -838,9 +838,10 @@ struct TocPage {
   @Builder
   navMenus() {
     Row({ space: 4 }) {
-      HTextAction({
-        label: this.reversed ? '倒序' : '正序',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: this.reversed ? 'arrow_down' : 'arrow_up',
+        iconColor: this.colors.onSurface,
+        description: this.reversed ? '倒序' : '正序',
         onTap: (): void => {
           this.reversed = !this.reversed;
           this.syncVisible();

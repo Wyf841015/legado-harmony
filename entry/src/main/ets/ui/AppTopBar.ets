@@ -7,9 +7,9 @@
  *
  * 本文件是全应用顶栏的**唯一数值与交互来源**：
  *   · TOP_BAR_BTN_SIZE = 44vp（= HMOS_TOUCH_TARGET_MIN，无障碍触控基线）
- *   · TOP_BAR_ICON_SIZE = 22vp（与 14fp 文字操作视觉等高）
+ *   · TOP_BAR_ICON_SIZE = 22vp（顶栏图标唯一视觉尺寸）
  *   · HIconButton：44vp 圆形按钮 + 22vp HIcon + 按压态 + 无障碍描述
- *   · HTextAction：14fp primary 文字操作 + 44vp 热区 + 按压态 + 无障碍描述
+ *   · HTextAction：14fp 文字操作（保留导出以兼容历史调用；顶栏已全量收敛为图标按钮）
  *   · AppTopBar：自绘标题栏（返回 + 单行省略标题 + 右侧操作插槽 + 沉浸光感材质）
  *
  * 设计约束（2026-12-30 全应用顶栏收口）：
@@ -17,7 +17,8 @@
  *   · 标题 layoutWeight(1) + maxLines(1) + Ellipsis，绝不被右侧操作挤成两行
  *   · 右侧操作最多 3 个，超出用「更多」动作菜单收敛；Row 统一 space: 4，右侧留 16vp
  *   · 同一顶栏的操作一律 44vp 高、透明底，禁止「透明底圆钮 + 实底主色 FAB」混排
- *   · 颜色语义：新建/添加（add 图标）与文字动作用 primary；返回/更多/搜索/刷新等常规图标用 onSurface
+ *   · 全图标体系：顶栏不再出现文字按钮，全部为 HIconButton；description 必传中文语义
+ *   · 颜色语义：主操作（add 新建 / check 保存完成）用 primary；返回/更多/搜索/刷新等常规图标用 onSurface
  *   · 「更多」一律用 name: 'more' 的 HIconButton（22vp 三点图标），不再用文字「更多」
  *   · 颜色全部由调用方按当前 Md3ColorScheme 传入，组件不写死色值
  */

@@ -117,7 +117,7 @@ ok(aiChatNav.includes("name: 'add'") && aiChatNav.includes('iconColor: this.colo
   && !/backgroundColor\(this\.colors\.primary\)/.test(aiChatNav),
   'AI 对话页右上角「新建对话」与其余顶栏操作同为透明底体系');
 
-console.log('\n[5] 全应用顶栏统一口径（更多=图标、文字=HTextAction、颜色/尺寸一致）');
+console.log('\n[5] 全应用顶栏统一口径（全图标按钮、颜色/尺寸一致、无障碍描述齐全）');
 const topBarRegionsOf = (code) => {
   const re = /@Builder\s+(\w*(?:[Mm]enu|[Tt]op[Bb]ar|[Tt]itle[Bb]ar|[Hh]eader)\w*)\s*\(\)\s*\{/g;
   const out = [];
@@ -143,29 +143,42 @@ ok(solidPrimaryTop.length === 0,
 const rawTextActions = allTopBars.filter((r) =>
   /Button\(\)\s*\{\s*Text\(/.test(r.code) || /\bAppButton\(\{/.test(r.code));
 ok(rawTextActions.length === 0,
-  '顶栏文字操作统一 HTextAction（14fp / 44vp / primary），不手写 Button 或 AppButton：'
+  '顶栏操作统一走公共组件，不手写 Button 或 AppButton：'
   + JSON.stringify(rawTextActions.map((r) => `${r.page}#${r.name}`)));
+// 全图标收敛：顶栏不得再出现 HTextAction（含 topTextButton 等间接封装）
+const textActionTop = allTopBars.filter((r) => /\bHTextAction\(\{/.test(r.code));
+ok(textActionTop.length === 0,
+  '顶栏右侧操作全部为图标按钮（不再出现 HTextAction 文字动作）：'
+  + JSON.stringify(textActionTop.map((r) => `${r.page}#${r.name}`)));
+const textActionAny = allPages.filter((p) => /\bHTextAction\(\{/.test(p.code));
+ok(textActionAny.length === 0,
+  '全应用页面不再调用 HTextAction（统一 HIconButton）：'
+  + JSON.stringify(textActionAny.map((p) => p.name)));
 const badMoreColor = [];
 const badAddColor = [];
-const badTextColor = [];
+const badCheckColor = [];
+const badRegularColor = [];
+const missingDesc = [];
 for (const r of allTopBars) {
-  for (const b of r.code.matchAll(/HIconButton\(\{[\s\S]{0,260}?\}\)/g)) {
+  for (const b of r.code.matchAll(/HIconButton\(\{([\s\S]{0,420})/g)) {
     const c = b[0];
-    const n = (c.match(/name:\s*'([^']+)'/) || [])[1];
-    const col = (c.match(/iconColor:\s*([^,\n]+)/) || [])[1];
+    const n = (c.match(/name:\s*'([^']+)'/) || [])[1] || '';
+    const nExpr = (c.match(/name:\s*([^,\n]+)/) || [])[1] || '';
+    const col = (c.match(/iconColor:\s*([^,\n]+)/) || [])[1] || '';
+    if (!/description:\s*\S/.test(c.slice(0, 260))) missingDesc.push(`${r.page}#${r.name}:${n || nExpr}`);
     if (n === 'more' && col !== 'this.colors.onSurface') badMoreColor.push(`${r.page}#${r.name}`);
     if (n === 'add' && col !== 'this.colors.primary') badAddColor.push(`${r.page}#${r.name}`);
-  }
-  for (const b of r.code.matchAll(/HTextAction\(\{[\s\S]{0,260}?\}\)/g)) {
-    const col = (b[0].match(/textColor:\s*([^,\n]+)/) || [])[1];
-    if (col && !/^this\.colors\.primary$|^enabled \? this\.colors\.primary$|^this\.vm\.panelForeground\(\)$/.test(col.trim())) {
-      badTextColor.push(`${r.page}#${r.name}:${col.trim()}`);
+    if (n === 'check' && col !== 'this.colors.primary') badCheckColor.push(`${r.page}#${r.name}`);
+    if (n && ['search', 'refresh', 'back'].includes(n) && col !== 'this.colors.onSurface') {
+      badRegularColor.push(`${r.page}#${r.name}:${n}`);
     }
   }
 }
 ok(badMoreColor.length === 0, '全部「更多」图标统一 onSurface 色：' + JSON.stringify(badMoreColor));
 ok(badAddColor.length === 0, '全部「新建/添加」图标统一 primary 色：' + JSON.stringify(badAddColor));
-ok(badTextColor.length === 0, '全部顶栏文字动作统一 primary 色：' + JSON.stringify(badTextColor));
+ok(badCheckColor.length === 0, '全部「保存/完成」确认图标统一 primary 色：' + JSON.stringify(badCheckColor));
+ok(badRegularColor.length === 0, '全部「搜索/刷新/返回」常规图标统一 onSurface 色：' + JSON.stringify(badRegularColor));
+ok(missingDesc.length === 0, '全部顶栏图标按钮带无障碍描述：' + JSON.stringify(missingDesc.slice(0, 5)));
 
 console.log('\n[6] 窄插槽控件不越界（设置页字号/首行缩进步进器）');
 const settingsCode = read('pages/SettingsPage.ets');

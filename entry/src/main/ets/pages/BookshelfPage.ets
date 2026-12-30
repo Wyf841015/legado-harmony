@@ -22,7 +22,7 @@
  *     删除确认已改用系统 AlertDialog.show（原自绘 confirmOverlay 已删除）。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { TYPO_BODY, TYPO_CAPTION, TYPO_META } from '../theme/Typography';
 import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -1105,9 +1105,10 @@ export struct BookshelfPage {
   navMenus() {
     Row({ space: 4 }) {
       if (this.vm.isEditMode) {
-        HTextAction({
-          label: '取消',
-          textColor: this.colors.primary,
+        HIconButton({
+          name: 'close',
+          iconColor: this.colors.onSurface,
+          description: '取消',
           onTap: (): void => {
             this.vm.exitEditMode();
           }

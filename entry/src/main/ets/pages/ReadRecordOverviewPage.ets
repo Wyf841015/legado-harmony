@@ -15,7 +15,7 @@
  * 未实现（诚实标注）：时间线视图与「聚合/最新」三视图切换、按作者合并同名记录、
  * 阅读字数口径（readWords 已有字段但未在 UI 呈现）。
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
@@ -179,10 +179,11 @@ struct ReadRecordOverviewPage {
    */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: '记录',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'history',
+        iconColor: this.colors.onSurface,
+        description: '阅读记录',
         onTap: (): void => {
           router.back();
         }

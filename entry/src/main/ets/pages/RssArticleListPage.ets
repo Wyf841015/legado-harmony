@@ -17,7 +17,7 @@ import { RssReadRecord } from '../core/RssReadRecord';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { HIcon } from '../ui/HarmonyIcon';
-import { HIconButton, HTextAction } from '../ui/AppTopBar';
+import { HIconButton } from '../ui/AppTopBar';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_M,
   HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
@@ -295,9 +295,10 @@ struct RssArticleListPage {
       .margin({ left: 8 })
 
       if (this.vm.unread > 0) {
-        HTextAction({
-          label: '全部已读',
-          textColor: this.colors.primary,
+        HIconButton({
+          name: 'check',
+          iconColor: this.colors.primary,
+          description: '全部标为已读',
           onTap: (): void => {
             this.doMarkAllRead();
           }

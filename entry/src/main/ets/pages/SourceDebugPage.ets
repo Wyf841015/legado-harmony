@@ -18,7 +18,7 @@
  *   · 不覆盖详情页/目录页/正文页规则（那是 BookInfo/Reader 侧的事）
  *   这两项都写进页面底部说明，不装作支持。
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -350,9 +350,10 @@ struct SourceDebugPage {
   @Builder
   navMenus() {
     Row({ space: 4 }) {
-      HTextAction({
-        label: '开始',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'play',
+        iconColor: this.colors.primary,
+        description: '开始调试',
         isEnabled: !this.running,
         onTap: (): void => {
           this.runDebug().catch((e: Error) => {

@@ -7,7 +7,7 @@
  *
  * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
 import {
@@ -341,10 +341,11 @@ struct CustomThemePage {
    */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: this.dark ? '暗色预览' : '亮色预览',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: this.dark ? 'circle_fill_half' : 'circle',
+        iconColor: this.colors.onSurface,
+        description: this.dark ? '暗色预览' : '亮色预览',
         onTap: (): void => {
           this.dark = !this.dark;
           // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）

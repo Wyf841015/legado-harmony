@@ -533,7 +533,7 @@ struct AiProfilesPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       HIconButton({
         name: 'add',
         iconColor: this.colors.primary,

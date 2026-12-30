@@ -16,7 +16,7 @@
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
  *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -280,9 +280,10 @@ struct AiChatPage {
           }
         }
       })
-      HTextAction({
-        label: '服务商',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'cloud',
+        iconColor: this.colors.onSurface,
+        description: '服务商设置',
         onTap: (): void => {
           router.pushUrl({ url: 'pages/AiProfilesPage' }).then((): void => {
             // 回来时重读一次配置（可能刚启用/停用了某条）
@@ -292,9 +293,10 @@ struct AiChatPage {
           });
         }
       })
-      HTextAction({
-        label: '模型',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'ai',
+        iconColor: this.colors.onSurface,
+        description: '模型设置',
         onTap: (): void => {
           this.modelInput = this.vm.modelName;
           this.showModelEditor = true;
@@ -481,17 +483,19 @@ struct AiChatPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
         .margin({ left: 4 })
-      HTextAction({
-        label: '重命名',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'edit',
+        iconColor: this.colors.onSurface,
+        description: '重命名会话',
         onTap: (): void => {
           this.renameId = this.vm.activeId;
           this.renameTitle = this.vm.activeTitle;
         }
       })
-      HTextAction({
-        label: '摘要',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'doc_text',
+        iconColor: this.colors.onSurface,
+        description: '生成摘要',
         onTap: (): void => {
           this.vm.summarizeActive().then((): void => {
           this.afterVm();

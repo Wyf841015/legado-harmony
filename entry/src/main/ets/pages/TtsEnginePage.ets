@@ -21,7 +21,7 @@
 
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
-import { HIconButton, HTextAction } from '../ui/AppTopBar';
+import { HIconButton } from '../ui/AppTopBar';
 import { AppChip } from '../ui/AppChip';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
@@ -751,17 +751,19 @@ export struct TtsEnginePage {
   @Builder
   navMenus() {
     Row({ space: 4 }) {
-      HTextAction({
-        label: '导入',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'download',
+        iconColor: this.colors.onSurface,
+        description: '导入',
         onTap: (): void => {
           this.importVisible = true;
           this.importError = '';
         }
       })
-      HTextAction({
-        label: '新建',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '新建',
         onTap: (): void => {
           this.openCreate();
         }

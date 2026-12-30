@@ -10,7 +10,7 @@
  *
  * 数据：RssViewModel（← RssSourceDao）＋ backup/RssSourceIO.ets（本次新建的整源 JSON 解析）
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -358,13 +358,14 @@ struct RssSourceManagePage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      HTextAction({
-        label: '调试',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'settings',
+        iconColor: this.colors.onSurface,
+        description: '调试',
         onTap: (): void => {
           router.pushUrl({
             url: 'pages/SourceDebugPage',
@@ -374,24 +375,27 @@ struct RssSourceManagePage {
           });
         }
       })
-      HTextAction({
-        label: this.selectedUrls.length > 0 ? '取消' : '选择',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: this.selectedUrls.length > 0 ? 'close' : 'list',
+        iconColor: this.colors.onSurface,
+        description: this.selectedUrls.length > 0 ? '取消选择' : '选择订阅源',
         onTap: (): void => {
           this.selectedUrls = this.selectedUrls.length > 0 ? [] : this.selectableUrls();
         }
       })
-      HTextAction({
-        label: '导入',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'download',
+        iconColor: this.colors.onSurface,
+        description: '导入',
         onTap: (): void => {
           this.importText = '';
           this.showImport = true;
         }
       })
-      HTextAction({
-        label: '导出',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'share',
+        iconColor: this.colors.onSurface,
+        description: '导出',
         onTap: (): void => {
           this.exportRules();
         }

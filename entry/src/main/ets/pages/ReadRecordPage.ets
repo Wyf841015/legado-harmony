@@ -10,7 +10,7 @@
  *
  * 数据：viewmodel/ReadRecordViewModel.ets → data/dao/ReadRecordDao.ets
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
@@ -283,9 +283,9 @@ struct ReadRecordPage {
     Row({ space: 4 }) {
       // 阅读概览（月报 / 年报 / 月历热力图 / 阅读习惯）之前只藏在 ⋮ 菜单里，
       // 曝光太低；这里给一个常驻可见入口，⋮ 菜单保留刷新与清空。
-      HTextAction({
-        label: '概览',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'info',
+        iconColor: this.colors.onSurface,
         description: '阅读概览：月报年报与阅读习惯',
         onTap: (): void => {
           router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
@@ -293,9 +293,10 @@ struct ReadRecordPage {
           });
         }
       })
-      HTextAction({
-        label: this.vm.isMultiSelect ? '完成' : '多选',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: this.vm.isMultiSelect ? 'check' : 'list',
+        iconColor: this.vm.isMultiSelect ? this.colors.primary : this.colors.onSurface,
+        description: this.vm.isMultiSelect ? '完成多选' : '多选',
         onTap: (): void => {
           this.vm.toggleMultiSelect();
           this.afterVm();

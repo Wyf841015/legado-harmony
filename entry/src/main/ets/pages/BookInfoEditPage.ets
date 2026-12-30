@@ -18,7 +18,7 @@
  * 未覆盖（如实标注）：分组迁移（属书架管理）、书源切换（属 BookSourceDebug）、
  *   字数/目录计数编辑（书源刷新时自动回填，手改会被覆盖）。
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -214,15 +214,15 @@ struct BookInfoEditPage {
    */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: '保存',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'check',
+        iconColor: this.colors.primary,
+        description: '保存',
         onTap: (): void => {
           this.save();
         }
       })
-        .hoverEffect(HoverEffect.Highlight)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

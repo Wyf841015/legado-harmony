@@ -17,7 +17,7 @@
  * 对「贴一段样例」来说太重，而且会把警告噪声混进预览结果。这里只做正则匹配，
  * 与真实解析共用 compilePattern，所以口径一致。
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -320,10 +320,11 @@ struct TxtTocRulePreviewPage {
    */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      HTextAction({
-        label: '自动识别',
-        textColor: this.colors.primary,
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'wand_and_stars',
+        iconColor: this.colors.onSurface,
+        description: '自动识别',
         onTap: (): void => {
           this.autoDetect();
         }
