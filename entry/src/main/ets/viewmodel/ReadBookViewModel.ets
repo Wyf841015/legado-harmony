@@ -52,6 +52,7 @@ import { ChapterCache } from '../service/ChapterCache';
 import { LocalBookLoader, LocalBookTocResult } from '../book/LocalBookLoader';
 import { TxtParser, SPLIT_CHAPTER_MIN_BYTES } from '../book/TxtParser';
 import { AnalyzeRule, RuleVariableStore } from '../rule/engine/AnalyzeRule';
+import { safeCompile } from '../rule/SafeRegex';
 import { AnalyzeUrl, AnalyzeUrlParams } from '../rule/engine/AnalyzeUrl';
 import { injectSourceContext } from '../rule/engine/SourceContext';
 import { HttpClient, HttpRequest, RequestMethod, StrResponse, DEFAULT_USER_AGENT } from '../net/HttpClient';
@@ -190,7 +191,8 @@ function compileRuleRegex(pattern: string): RegExp | null {
     body = body.substring(4);
   }
   try {
-    return new RegExp(body, flags);
+    // 用户可配置正则统一走安全编译，高危结构返回 null（与 SafeRegex 口径一致）
+    return safeCompile(body, flags);
   } catch (e) {
     return null;
   }

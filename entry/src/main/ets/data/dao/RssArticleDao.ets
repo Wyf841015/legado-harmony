@@ -18,6 +18,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { RssArticle } from '../../core/RssArticle';
 import { TABLE_RSS_ARTICLE } from '../db/Schema';
+import { runStoreTransaction } from '../db/StoreTransaction';
 
 /**
  * rssArticles 全列，**顺序即绑定参数顺序**。
@@ -135,11 +136,15 @@ export class RssArticleDao {
       return 0;
     }
     let written: number = 0;
-    for (let i = 0; i < articles.length; i++) {
-      const a: RssArticle = articles[i];
-      await this.store.executeSql(RSS_ARTICLE_INSERT_SQL, this.toValues(a));
-      written = written + 1;
-    }
+    // 整批一个事务：避免上百条逐条 autocommit 卡页面，也保证中途失败能回滚
+    await runStoreTransaction(this.store, async (): Promise<void> => {
+      written = 0;
+      for (let i = 0; i < articles.length; i++) {
+        const a: RssArticle = articles[i];
+        await this.store.executeSql(RSS_ARTICLE_INSERT_SQL, this.toValues(a));
+        written = written + 1;
+      }
+    });
     return written;
   }
 

@@ -1,8 +1,12 @@
 #ifndef LEGADO_SYNC_HTTP_H
 #define LEGADO_SYNC_HTTP_H
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
+
+struct addrinfo;
 
 namespace legado {
 
@@ -16,6 +20,8 @@ struct SyncRequestOptions {
   std::string referer;
   std::vector<std::string> headers;
   int timeoutMs = 15000;
+  /** 响应体上限：同步 HTTP 在 UI 线程，绝不能无上限 append 到 OOM */
+  size_t maxBodyBytes = 8 * 1024 * 1024;
 };
 
 /**
@@ -39,6 +45,13 @@ std::string SyncRequestBase64(const SyncRequestOptions& opt);
 
 /** 系统有没有可用的 libcurl（决定 HTTPS 能不能走） */
 bool CurlAvailable();
+
+/**
+ * 带超时的 DNS 解析（getaddrinfo 线程 + 等待）。
+ * 成功返回 0 并通过 out 返回链表（调用方 freeaddrinfo）；超时返回 EAI_AGAIN。
+ */
+int ResolveWithTimeout(const std::string& host, const std::string& port,
+                       int64_t timeoutMs, struct addrinfo** out);
 
 }  // namespace legado
 

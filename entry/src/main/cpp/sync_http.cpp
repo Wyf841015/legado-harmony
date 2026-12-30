@@ -14,9 +14,16 @@
 #include <map>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <cstring>
 #include <dlfcn.h>
+#include <memory>
+#include <mutex>
+#include <netdb.h>
+#include <sys/socket.h>
 #include <sys/time.h>
+#include <thread>
 
 #include "sync_http.h"
 #include "tls_http.h"
@@ -60,10 +67,75 @@ static const int CURLOPT_REFERER_ID = 10016;
 static CurlApi g_curl;
 static bool g_curlProbed = false;
 
+namespace {
+struct DnsState {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool done = false;
+  bool abandoned = false;
+  int rc = 0;
+  struct addrinfo* res = nullptr;
+};
+}
+
+int ResolveWithTimeout(const std::string& host, const std::string& port,
+                       int64_t timeoutMs, struct addrinfo** out) {
+  *out = nullptr;
+  auto state = std::make_shared<DnsState>();
+  try {
+    std::thread([state, host, port]() {
+      struct addrinfo hints;
+      memset(&hints, 0, sizeof(hints));
+      hints.ai_family = AF_UNSPEC;
+      hints.ai_socktype = SOCK_STREAM;
+      struct addrinfo* res = nullptr;
+      const int rc = getaddrinfo(host.c_str(), port.c_str(), &hints, &res);
+      std::lock_guard<std::mutex> lock(state->mu);
+      state->rc = rc;
+      state->res = res;
+      state->done = true;
+      if (state->abandoned) {
+        if (res != nullptr) {
+          freeaddrinfo(res);
+          state->res = nullptr;
+        }
+        return;
+      }
+      state->cv.notify_all();
+    }).detach();
+  } catch (...) {
+    return -1;
+  }
+  const int64_t budget = timeoutMs > 0 ? timeoutMs : 1;
+  std::unique_lock<std::mutex> lock(state->mu);
+  const bool ok = state->cv.wait_for(lock, std::chrono::milliseconds(budget),
+                                     [&state]() { return state->done; });
+  if (!ok) {
+    state->abandoned = true;
+    return EAI_AGAIN;
+  }
+  *out = state->res;
+  return state->rc;
+}
+
+
+struct CurlWriteState {
+  std::string* out = nullptr;
+  size_t maxBytes = 8 * 1024 * 1024;
+  bool overflow = false;
+};
+
 static size_t WriteToString(char* ptr, size_t size, size_t nmemb, void* userdata) {
   const size_t total = size * nmemb;
-  std::string* out = static_cast<std::string*>(userdata);
-  out->append(ptr, total);
+  CurlWriteState* state = static_cast<CurlWriteState*>(userdata);
+  if (state == nullptr || state->out == nullptr) {
+    return 0;
+  }
+  if (state->out->size() + total > state->maxBytes) {
+    state->overflow = true;
+    return 0;  // 让 curl_easy_perform 立即中止
+  }
+  state->out->append(ptr, total);
   return total;
 }
 
@@ -231,16 +303,16 @@ static std::string ExtractLocation(const std::string& head, const std::string& b
 // deadlineMs 是绝对单调时钟毫秒：整条请求（含所有重定向）共享同一个截止时间，
 // 每跳只拿「剩余时间」，绝不能每跳各给一份 timeout —— 5 跳 × 4s = 20s，
 // 在 UI 主线程上必然触发 THREAD_BLOCK_6S。
-static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int64_t deadlineMs);
+static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int64_t deadlineMs, size_t maxBodyBytes);
 
 // 跟随最多 5 次重定向（共享同一个 deadline）
-static std::string RawHttpGet(const std::string& url, const std::string& ua, int64_t deadlineMs) {
+static std::string RawHttpGet(const std::string& url, const std::string& ua, int64_t deadlineMs, size_t maxBodyBytes) {
   std::string current = url;
   for (int hop = 0; hop < 5; ++hop) {
     if (NowMs() >= deadlineMs) {
       return "[synchttp] 请求预算已耗尽（重定向）：" + url;
     }
-    std::string resp = RawHttpGetOnce(current, ua, deadlineMs);
+    std::string resp = RawHttpGetOnce(current, ua, deadlineMs, maxBodyBytes);
     if (resp.rfind("[synchttp]", 0) == 0) {
       return resp;
     }
@@ -262,7 +334,7 @@ static std::string RawHttpGet(const std::string& url, const std::string& ua, int
   return "[synchttp] 重定向次数过多：" + url;
 }
 
-static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int64_t deadlineMs) {
+static std::string RawHttpGetOnce(const std::string& url, const std::string& ua, int64_t deadlineMs, size_t maxBodyBytes) {
   ParsedUrl u = ParseUrl(url);
   if (!u.ok) {
     return "[synchttp] URL 无法解析：" + url;
@@ -278,12 +350,16 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
     }
     return "[synchttp] 无可用 TLS 库，https 不支持";
   }
-  struct addrinfo hints;
-  memset(&hints, 0, sizeof(hints));
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
+  const int64_t dnsLeft = deadlineMs - NowMs();
+  if (dnsLeft <= 0) {
+    return "[synchttp] 请求预算已耗尽：" + u.host;
+  }
   struct addrinfo* res = nullptr;
-  if (getaddrinfo(u.host.c_str(), u.port.c_str(), &hints, &res) != 0 || res == nullptr) {
+  const int dnsRc = ResolveWithTimeout(u.host, u.port, dnsLeft, &res);
+  if (dnsRc == EAI_AGAIN) {
+    return "[synchttp] DNS 超时：" + u.host;
+  }
+  if (dnsRc != 0 || res == nullptr) {
     return "[synchttp] DNS 解析失败：" + u.host;
   }
   int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
@@ -353,6 +429,10 @@ static std::string RawHttpGetOnce(const std::string& url, const std::string& ua,
     ssize_t n = recv(fd, buf, sizeof(buf), 0);
     if (n <= 0) {
       break;
+    }
+    if (maxBodyBytes > 0 && resp.size() + static_cast<size_t>(n) > maxBodyBytes) {
+      close(fd);
+      return "[synchttp] 响应体过大（超过上限）";
     }
     resp.append(buf, static_cast<size_t>(n));
   }
@@ -432,7 +512,7 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
         if (loc.rfind("http://", 0) == 0) {
           // 掉到明文，交给 raw socket —— 必须带上共享 deadline，不能重新给
           // 一份完整 timeout，否则前面几跳 https 已用掉的时间被凭空抹掉。
-          return RawHttpGet(loc, opt.userAgent, startedAt + budgetMs);
+          return RawHttpGet(loc, opt.userAgent, startedAt + budgetMs, opt.maxBodyBytes);
         }
         current = loc;
         continue;
@@ -449,9 +529,12 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
       return "[synchttp] curl_easy_init 失败";
     }
     std::string body;
+    CurlWriteState writeState;
+    writeState.out = &body;
+    writeState.maxBytes = opt.maxBodyBytes > 0 ? opt.maxBodyBytes : (8 * 1024 * 1024);
     g_curl.easy_setopt(h, CURLOPT_URL_ID, opt.url.c_str());
     g_curl.easy_setopt(h, CURLOPT_WRITEFUNCTION_ID, (void*) WriteToString);
-    g_curl.easy_setopt(h, CURLOPT_WRITEDATA_ID, (void*) &body);
+    g_curl.easy_setopt(h, CURLOPT_WRITEDATA_ID, (void*) &writeState);
     g_curl.easy_setopt(h, CURLOPT_TIMEOUT_MS_ID, (long) budgetMs);
     g_curl.easy_setopt(h, CURLOPT_FOLLOWLOCATION_ID, (long) 1);
     g_curl.easy_setopt(h, CURLOPT_MAXREDIRS_ID, (long) 5);
@@ -490,7 +573,9 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
     }
     CURLcode rc = g_curl.easy_perform(h);
     std::string result;
-    if (rc != 0) {
+    if (writeState.overflow) {
+      result = "[synchttp] 响应体过大（超过上限）";
+    } else if (rc != 0) {
       const char* msg = (g_curl.easy_strerror != nullptr) ? g_curl.easy_strerror(rc) : "unknown";
       result = std::string("[synchttp] curl 错误：") + msg;
     } else {
@@ -512,7 +597,7 @@ std::string SyncRequest(const SyncRequestOptions& opt) {
   if (remainingMs() <= 0) {
     return "[synchttp] 请求预算已耗尽：" + opt.url;
   }
-  return RawHttpGet(opt.url, opt.userAgent, startedAt + budgetMs);
+  return RawHttpGet(opt.url, opt.userAgent, startedAt + budgetMs, opt.maxBodyBytes);
 }
 
 std::string SyncRequestBase64(const SyncRequestOptions& opt) {

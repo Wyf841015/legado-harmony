@@ -73,15 +73,13 @@ int64_t NowMs() {
  */
 int ConnectWithTimeout(mbedtls_net_context* ctx, const std::string& host,
                        const std::string& port, int64_t timeoutMs) {
-  struct addrinfo hints;
-  memset(&hints, 0, sizeof(hints));
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
+  const int64_t connectStarted = NowMs();
+  const int64_t totalBudget = timeoutMs > 0 ? timeoutMs : kConnectCapMs;
   struct addrinfo* res = nullptr;
-  if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || res == nullptr) {
-    return MBEDTLS_ERR_NET_UNKNOWN_HOST;
+  const int dnsRc = ResolveWithTimeout(host, port, totalBudget, &res);
+  if (dnsRc != 0 || res == nullptr) {
+    return dnsRc == EAI_AGAIN ? MBEDTLS_ERR_NET_CONNECT_FAILED : MBEDTLS_ERR_NET_UNKNOWN_HOST;
   }
-  const int budget = static_cast<int>(timeoutMs > 0 ? timeoutMs : kConnectCapMs);
   int lastErr = MBEDTLS_ERR_NET_CONNECT_FAILED;
   for (struct addrinfo* ai = res; ai != nullptr; ai = ai->ai_next) {
     const int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
@@ -97,7 +95,8 @@ int ConnectWithTimeout(mbedtls_net_context* ctx, const std::string& host,
       pfd.fd = fd;
       pfd.events = POLLOUT;
       pfd.revents = 0;
-      const int polled = poll(&pfd, 1, budget);
+      const int64_t remain = totalBudget - (NowMs() - connectStarted);
+      const int polled = poll(&pfd, 1, remain > 0 ? static_cast<int>(remain) : 1);
       if (polled > 0) {
         int soErr = 0;
         socklen_t soLen = sizeof(soErr);
@@ -328,6 +327,8 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
 
   std::string resp;
   unsigned char buf[8192];
+  const size_t maxBodyBytes = opt.maxBodyBytes > 0 ? opt.maxBodyBytes : (8 * 1024 * 1024);
+  bool tooLarge = false;
   while (true) {
     // 即便服务器持续吐数据（ret > 0 恒成立），也要受总 deadline 约束 ——
     // 否则 socket 级读超时永远不触发，UI 主线程会被这个循环占死。
@@ -336,6 +337,10 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
     }
     ret = mbedtls_ssl_read(&ssl, buf, sizeof(buf));
     if (ret > 0) {
+      if (resp.size() + static_cast<size_t>(ret) > maxBodyBytes) {
+        tooLarge = true;
+        break;
+      }
       resp.append(reinterpret_cast<char*>(buf), static_cast<size_t>(ret));
       continue;
     }
@@ -350,6 +355,9 @@ std::string HttpsRequest(const SyncRequestOptions& opt) {
 
   mbedtls_ssl_close_notify(&ssl);
   cleanup();
+  if (tooLarge) {
+    return "[synchttp] 响应体过大（超过上限）";
+  }
 
   // 去头 + chunked 解码
   const size_t headEnd = resp.find("\r\n\r\n");

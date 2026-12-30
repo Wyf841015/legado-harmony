@@ -29,6 +29,7 @@ import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { RssArticleListViewModel, RssArticleStatus } from '../viewmodel/RssArticleListViewModel';
 import { RssArticle } from '../core/RssArticle';
 import { AppButton, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
+import { ArrayDataSource } from '../ui/LazyData';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 const RSS_READ_PAGE_URL: string = 'pages/RssReadPage';
 
@@ -59,6 +60,8 @@ struct RssArticleListPage {
   @State private showHistory: boolean = false;
   @State private historyRows: RssReadRecord[] = [];
   @State private historyTotal: number = 0;
+  /** LazyForEach 数据源：文章可能很多，避免一次性创建全部行 */
+  private articleSource: ArrayDataSource<RssArticle> = new ArrayDataSource<RssArticle>();
 
   aboutToAppear(): void {
     const params: ESObject = router.getParams();
@@ -76,9 +79,11 @@ struct RssArticleListPage {
       // 首次点开必然是空的（要手动点刷新），这就是「页面打不开」的根因。
       // 先读库显示已有内容，再后台抓取，成功后刷新列表。
       return vm.load(sourceUrl).then((): Promise<void> => {
+        this.syncArticles();
         return vm.refresh();
       });
     }).then((): void => {
+      this.syncArticles();
       const msg: string = this.vm.refreshMessage;
       if (msg.length > 0 && msg !== '已是最新' && !msg.startsWith('已更新')) {
         ToastHelper.short(`抓取失败：${msg}`);
@@ -88,9 +93,15 @@ struct RssArticleListPage {
     });
   }
 
+  /** 把 vm.articles 推给 LazyForEach 数据源（所有改列表的路径调用） */
+  private syncArticles(): void {
+    this.articleSource.setItems(this.vm.articles.slice());
+  }
+
   /** 刷新（联网抓这个源） */
   private doRefresh(): void {
     this.vm.refresh().then((): void => {
+      this.syncArticles();
       if (this.vm.refreshMessage.length > 0) {
         ToastHelper.short(this.vm.refreshMessage);
       }
@@ -102,6 +113,7 @@ struct RssArticleListPage {
   /** 全部已读 */
   private doMarkAllRead(): void {
     this.vm.markAllRead().then((): void => {
+      this.articleSource.reload();
       ToastHelper.short('已全部标记为已读');
     }).catch((e: Error) => {
       ToastHelper.short(`操作失败：${e.message}`);
@@ -110,7 +122,9 @@ struct RssArticleListPage {
 
   /** 打开文章 */
   private openArticle(article: RssArticle): void {
-    this.vm.markRead(article).catch((): void => {
+    this.vm.markRead(article).then((): void => {
+      this.articleSource.reload();
+    }).catch((): void => {
     });
     // 落阅读记录（「最近阅读」抽屉用）。失败不影响打开文章
     this.recordRead(article).catch((): void => {
@@ -260,6 +274,7 @@ struct RssArticleListPage {
 
   private toggleStar(article: RssArticle): void {
     this.vm.toggleStar(article).then((starred: boolean): void => {
+      this.articleSource.reload();
       ToastHelper.short(starred ? '已收藏' : '已取消收藏');
     }).catch((e: Error) => {
       ToastHelper.short(`收藏失败：${e.message}`);
@@ -470,11 +485,11 @@ struct RssArticleListPage {
 
       if (this.vm.status === RssArticleStatus.READY) {
         List() {
-          ForEach(this.vm.articles, (article: RssArticle, index: number) => {
+          LazyForEach(this.articleSource, (article: RssArticle) => {
             ListItem() {
               this.articleRow(article)
             }
-          }, (article: RssArticle, index: number) => `${article.origin}-${article.link}-${index}-${article.read}`)
+          }, (article: RssArticle) => `${article.origin}|${article.link}`)
         }
         .width('100%')
         .layoutWeight(1)

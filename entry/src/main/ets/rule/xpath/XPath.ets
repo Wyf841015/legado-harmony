@@ -37,6 +37,7 @@
 
 import { HtmlNode, HtmlNodeType } from '../html/HtmlNode';
 import { SettingsBridge, KEY_XPATH_CACHE } from '../../utils/SettingsBridge';
+import { safeCompile } from '../SafeRegex';
 
 /** `*` 通配节点测试的名字占位 */
 export const XPATH_WILDCARD: string = '*';
@@ -1206,7 +1207,8 @@ export class XPathFunctionExpr implements XPathExpr {
       const pattern: string = argString(this.args, 1, ctx);
       let hit: boolean = false;
       try {
-        hit = new RegExp(pattern).test(source);
+        const re: RegExp | null = safeCompile(pattern);
+        hit = re !== null && re.test(source);
       } catch (error) {
         hit = false;
       }

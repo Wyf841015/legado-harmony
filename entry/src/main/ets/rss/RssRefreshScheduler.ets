@@ -88,6 +88,8 @@ export class RssSourceOutcome {
   updated: number = 0;
   /** 新增的文章（调用方拿去落库） */
   addedArticles: RssArticle[] = [];
+  /** 本次字段有变化、需要回写的已有文章 */
+  updatedArticles: RssArticle[] = [];
   /** 失败原因；成功为 '' */
   error: string = '';
   /** 耗时（ms） */
@@ -523,6 +525,7 @@ export class RssRefreshScheduler {
     outcome.added = merged.added.length;
     outcome.updated = merged.updated.length;
     outcome.addedArticles = merged.added;
+    outcome.updatedArticles = merged.updated;
 
     if (!token.valid) {
       return;  // 已超时，滞后任务不得推进水位 / 反写 ok=true（P2）

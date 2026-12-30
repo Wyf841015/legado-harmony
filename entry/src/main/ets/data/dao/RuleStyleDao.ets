@@ -15,6 +15,7 @@ import { relationalStore } from '@kit.ArkData';
 import { HighlightRule } from '../../core/HighlightRule';
 import { TagGroupRule } from '../../core/TagGroupRule';
 import { TABLE_HIGHLIGHT_RULE, TABLE_TAG_GROUP_RULE } from '../db/Schema';
+import { safeCompile } from '../../rule/SafeRegex';
 
 function colIndex(rs: relationalStore.ResultSet): Map<string, number> {
   const names: Array<string> = rs.getColumnNames();
@@ -274,10 +275,10 @@ export function groupNameOfTags(tags: string[], rules: TagRuleSpec[]): string {
     }
     let hit: boolean = false;
     try {
-      hit = new RegExp(pattern).test(joined);
+      const re: RegExp | null = safeCompile(pattern);
+      hit = re !== null && re.test(joined);
     } catch (e) {
-      // 非法正则退化成字面子串，避免一条坏规则让整批书分不了组
-      hit = joined.indexOf(pattern) >= 0;
+      hit = false;
     }
     if (hit) {
       return group;

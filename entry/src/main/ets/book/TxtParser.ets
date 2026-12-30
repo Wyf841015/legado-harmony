@@ -32,6 +32,7 @@ import { BookChapter, md5Encode16 } from '../core/BookChapter';
 import { Codec } from '../utils/Codec';
 import { FileUtils } from '../utils/FileUtils';
 import { StringUtils } from '../utils/StringUtils';
+import { safeCompile } from '../rule/SafeRegex';
 
 /* ═══════════ 常量 ═══════════ */
 
@@ -704,7 +705,7 @@ export class TxtParser {
       return null;
     }
     try {
-      return new RegExp(src, flags);
+      return safeCompile(src, flags);
     } catch (e) {
       return null;
     }

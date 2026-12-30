@@ -315,8 +315,9 @@ export class JsBuiltins {
         const limit: number = args.length > 1 ? Math.trunc(toNumber(args[1])) : -1;
         const sep: JsValue = args[0];
         let parts: string[] = [];
-        if (sep.type === JsType.REGEX && sep.regex !== null) {
-          parts = s.split(sep.regex);
+        if (sep.type === JsType.REGEX) {
+          const re: RegExp = this.makeRegex(sep.regexSource, sep.regexFlags, false);
+          parts = s.split(re);
         } else {
           const sepStr: string = toJsString(sep);
           parts = sepStr.length === 0 ? splitIntoChars(s) : s.split(sepStr);
@@ -390,8 +391,9 @@ export class JsBuiltins {
           return JsValue.ofNum(-1);
         }
         const pattern: JsValue = args[0];
-        if (pattern.type === JsType.REGEX && pattern.regex !== null) {
-          return JsValue.ofNum(s.search(pattern.regex));
+        if (pattern.type === JsType.REGEX) {
+          const re: RegExp = this.makeRegex(pattern.regexSource, pattern.regexFlags, false);
+          return JsValue.ofNum(s.search(re));
         }
         return JsValue.ofNum(s.indexOf(toJsString(pattern)));
       }
@@ -422,7 +424,7 @@ export class JsBuiltins {
   /** replace / replaceAll 的实现（含 $1..$9、$&、函数回调） */
   private replaceCore(s: string, pattern: JsValue, replacement: JsValue, all: boolean,
     invoke: JsCallbackInvoker): string {
-    const useRegex: boolean = pattern.type === JsType.REGEX && pattern.regex !== null;
+    const useRegex: boolean = pattern.type === JsType.REGEX;
     let flags: string = useRegex ? pattern.regexFlags : '';
     if (all && !useRegex) {
       // 字符串模式下 replaceAll 替换所有；用 split/join 避免正则转义问题
@@ -501,7 +503,7 @@ export class JsBuiltins {
 
   /** match：返回数组（含捕获组）或 null */
   private matchCore(s: string, pattern: JsValue): JsValue {
-    if (pattern.type === JsType.REGEX && pattern.regex !== null) {
+    if (pattern.type === JsType.REGEX) {
       const global: boolean = pattern.regexFlags.indexOf('g') >= 0;
       if (global) {
         const re: RegExp = this.makeRegex(pattern.regexSource, pattern.regexFlags, true);
@@ -532,7 +534,7 @@ export class JsBuiltins {
   }
 
   private matchAllCore(s: string, pattern: JsValue): JsValue {
-    if (pattern.type !== JsType.REGEX || pattern.regex === null) {
+    if (pattern.type !== JsType.REGEX) {
       const needle: string = toJsString(pattern);
       const out: JsValue[] = [];
       let from: number = 0;

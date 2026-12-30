@@ -107,7 +107,7 @@ export class RssArticleListViewModel {
     if (dao === null) {
       return;
     }
-    const stars: RssStar[] = await dao.all();
+    const stars: RssStar[] = await dao.allKeys();
     const set: Set<string> = new Set<string>();
     for (let i = 0; i < stars.length; i++) {
       set.add(scopeKey(stars[i].origin, stars[i].link));
@@ -142,13 +142,13 @@ export class RssArticleListViewModel {
         this.refreshMessage = outcome.error.length > 0 ? outcome.error : '刷新失败';
         return;
       }
-      const fetched: RssArticle[] = subscriber.getArticles(source.sourceUrl);
+      const changed: RssArticle[] = outcome.addedArticles.concat(outcome.updatedArticles);
       const dao: RssArticleDao | null = this.articleDao;
-      if (dao !== null && fetched.length > 0) {
-        await dao.upsertAll(fetched);
+      if (dao !== null && changed.length > 0) {
+        await dao.upsertAll(changed);
       }
       await this.reloadFromDb();
-      this.refreshMessage = fetched.length > 0 ? `已更新 ${fetched.length} 条` : '已是最新';
+      this.refreshMessage = changed.length > 0 ? `已更新 ${changed.length} 条` : '已是最新';
     } catch (raw) {
       this.refreshMessage = '刷新异常：' + describe(raw);
     } finally {

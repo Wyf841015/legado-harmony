@@ -102,6 +102,12 @@ export class RssStarDao {
       `select * from ${TABLE_RSS_STAR} order by starTime desc`, []);
   }
 
+  /** 只取收藏的主键，给文章列表页判断收藏态用（不加载 content 大字段） */
+  async allKeys(): Promise<RssStar[]> {
+    return await this.selectList(
+      `select origin, link from ${TABLE_RSS_STAR}`, []);
+  }
+
   /** 关键字搜索（标题 / 来源 / 描述） */
   async search(keyword: string): Promise<RssStar[]> {
     if (keyword.length === 0) {

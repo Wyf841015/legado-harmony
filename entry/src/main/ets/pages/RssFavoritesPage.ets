@@ -28,6 +28,7 @@ import {
 import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE } from '../theme/ThemeTokens';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
+import { ArrayDataSource } from '../ui/LazyData';
 import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_NEUTRAL } from '../ui/AppButton';
 const CLEAR_SHEET_HEIGHT: number = 420;
 const DELETE_SHEET_HEIGHT: number = 420;
@@ -79,6 +80,8 @@ struct RssFavoritesPage {
   @State private groupDraft: string = '';
 
   private dao: RssStarDao | null = null;
+  /** LazyForEach 数据源：收藏列表可能很多，不能一次性建出全部卡片 */
+  private rowSource: ArrayDataSource<RssStar> = new ArrayDataSource<RssStar>();
 
   /** 首次进入时框架会调；「从子页返回」时由 onPageShow 调同一条链路 */
   aboutToAppear(): void {
@@ -128,8 +131,14 @@ struct RssFavoritesPage {
       this.loadError = raw instanceof Error ? raw.message : String(raw);
       this.stars = [];
     } finally {
+      this.syncRows();
       this.isLoading = false;
     }
+  }
+
+  /** 把当前可见收藏推给 LazyForEach 数据源（筛选/刷新后调用） */
+  private syncRows(): void {
+    this.rowSource.setItems(this.visible());
   }
 
   /** 按分组过滤后的可见列表 */
@@ -345,24 +354,28 @@ struct RssFavoritesPage {
             this.groupBar()
           }
 
-          Scroll() {
-            Column() {
-              if (this.stars.length === 0) {
+          List() {
+            if (this.stars.length === 0) {
+              ListItem() {
                 this.emptyView()
-              } else {
-                ForEach(this.visible(), (s: RssStar) => {
-                  this.starCard(s)
-                }, (s: RssStar) => `${s.origin}|${s.link}`)
               }
-              Blank().height(HMOS_GAP_SECTION)
+            } else {
+              LazyForEach(this.rowSource, (s: RssStar) => {
+                ListItem() {
+                  this.starCard(s)
+                }
+              }, (s: RssStar) => `${s.origin}|${s.link}`)
             }
-            .width('100%')
-            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, bottom: HMOS_GAP_SECTION })
+            ListItem() {
+              Row() {
+                Blank().height(HMOS_GAP_SECTION)
+              }
+            }
           }
           .layoutWeight(1)
           .width('100%')
           .scrollBar(BarState.Off)
-          .align(Alignment.Top)
+          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE })
         }
         .width('100%')
         .height('100%')
@@ -519,6 +532,7 @@ struct RssFavoritesPage {
           marginRight: 8,
           onTap: (): void => {
             this.groupFilter = '';
+            this.syncRows();
           }
         })
         ForEach(this.groups, (g: string) => {
@@ -530,6 +544,7 @@ struct RssFavoritesPage {
             marginRight: 8,
             onTap: (): void => {
               this.groupFilter = g;
+              this.syncRows();
             }
           })
         }, (g: string) => g)

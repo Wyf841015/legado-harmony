@@ -125,11 +125,9 @@ export class JsValue {
     v.type = JsType.REGEX;
     v.regexSource = source;
     v.regexFlags = flags;
-    try {
-      v.regex = new RegExp(source, flags);
-    } catch (e) {
-      v.regex = null;
-    }
+    // 正则对象由 JsBuiltins 统一经 safeCompile 延迟编译；这里不预编译，
+    // 避免书源里的高危正则绕过 SafeRegex。
+    v.regex = null;
     return v;
   }
 

@@ -116,3 +116,19 @@
 | P2-1 标签规则 | 10 分钟 | 低中：补齐剩余正则入口 |
 
 **未验证/边界**：本轮未编译、未真机跑；P1-4 的 DNS 阻塞时长依赖具体网络环境，代码上可证明不在 deadline 内；P1-1/P1-2/P1-3 为静态路径 + Node 正则基准实测。
+
+## 修复状态（2026-12-30 当日修复）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| P1-1 正则旁路 | ✅ 已修 | `ReadBookViewModel` / `JsBuiltins` / `JsValue` / `XPath` / `TxtParser` / `RuleStyleDao` 统一走 `safeCompile`；JS 正则不再预编译裸 `RegExp`；`split/search/replace/match/matchAll` 全部走安全编译 |
+| P1-2 RSS 全量刷新逐行写 | ✅ 已修 | `RssSourceOutcome` 增加 `updatedArticles`；刷新只写新增+更新；`RssArticleDao.upsertAll` 包事务 |
+| P1-3 RSS 列表未虚拟化 | ✅ 已修 | `RssFavoritesPage` 改 `List + LazyForEach + ArrayDataSource`；`RssArticleListPage` 改 `LazyForEach` 并使用业务主键 key；`RssStarDao.allKeys()` 只查 `origin,link` |
+| P1-4 同步 HTTP 边界 | ✅ 已修 | 增加 `maxBodyBytes`（默认 8MB）覆盖 curl/raw/TLS；DNS 改带超时解析（`ResolveWithTimeout`），预算纳入总 deadline |
+| P2-1 标签规则 | ✅ 已修 | `RuleStyleDao.groupNameOfTags` 改 `safeCompile` |
+
+验证：`bash /vol2/1000/DevEco/scripts/build.sh` → `BUILD SUCCESSFUL in 1 min 21 s`，`ERROR 数: 0`；
+`rss_core_test.js` 228/0、`rss_local_file_import_test.js` 23/0、`rss_web_source_test.js` 69/0、
+`js_interp_test.js` 159/0、`js_runtime_parity_test.js` 71/0、`js-regex-safe-compile-test.js` 18/0、
+`tag_group_rule_test.js` 18/0、`xpath_semantics_test.js` 43/0、`jsonpath_semantics_test.js` 47/0。
+未真机验证；未打包（按约定只编译 HAP）。
