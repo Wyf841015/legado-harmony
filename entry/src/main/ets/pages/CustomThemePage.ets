@@ -7,6 +7,8 @@
  *
  * 配色派生在 theme/CustomThemeRegistry.ets，落盘与换肤在 viewmodel/CustomThemeViewModel.ets。
  */
+import { AppListItem as MdListItem } from '../ui/ListItem';
+import { BottomSheet } from '../ui/BottomSheet';
 import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { AppColorPicker, ColorSelectEvent } from '../ui/ColorPicker';
 import { SegmentedControl, SegmentChangeEvent } from '../ui/SegmentedControl';
@@ -88,6 +90,8 @@ struct CustomThemePage {
   @State private entries: CustomThemeEntry[] = [];
   /** 当前是否暗色（预览与换肤都按它算） */
   @State private dark: boolean = false;
+  /** 右上角「预览明暗」底部面板是否展开 */
+  @State private previewModeExpanded: boolean = false;
 
   /* ── 界面材质（对照上游 themeConfig 的 blur_effects / container_opacity 等） ── */
   @State private matEnabled: boolean = true;
@@ -205,6 +209,13 @@ struct CustomThemePage {
    */
   private sliderTrack(): number {
     return Md3ColorScheme.withAlpha(this.colors.primary, 0.24);
+  }
+
+  /** 切换本页调色预览的深浅色板（不影响「深色模式」持久设置） */
+  private setPreviewDark(dark: boolean): void {
+    this.dark = dark;
+    // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）
+    this.refreshPreview();
   }
 
   private refreshPreview(): void {
@@ -338,18 +349,19 @@ struct CustomThemePage {
    *
    * 自绘顶栏拿不到系统返回手势与标题动效，且 `.systemMaterial()` 挂在普通 Row 上
    * 不生效（`Material inactive: out of scope`）；改由 Navigation 标题栏承载。
+   *
+   * 原先是空心圆 / 半圆图标直接切换预览明暗，看不出用途；改为标准「更多」图标，
+   * 点击从底部弹出「预览明暗」面板，与书架更多菜单等全应用弹出风格一致。
    */
   @Builder
   navMenus() {
     Row({ space: 4 }) {
       HIconButton({
-        name: this.dark ? 'circle_fill_half' : 'circle',
+        name: 'more',
         iconColor: this.colors.onSurface,
-        description: this.dark ? '暗色预览' : '亮色预览',
+        description: '预览明暗',
         onTap: (): void => {
-          this.dark = !this.dark;
-          // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）
-          this.refreshPreview();
+          this.previewModeExpanded = true;
         }
       })
     }
@@ -358,15 +370,58 @@ struct CustomThemePage {
     .padding({ right: HMOS_MARGIN_SIDE })
   }
 
+  /** 右上角「预览明暗」的底部弹出内容 */
+  @Builder
+  previewModeSheetContent() {
+    Column() {
+      MdListItem({
+        title: '亮色预览',
+        value: this.dark ? '' : '当前',
+        showDivider: true,
+        colors: this.colors,
+        onItemClick: (): void => {
+          this.previewModeExpanded = false;
+          this.setPreviewDark(false);
+        }
+      })
+      MdListItem({
+        title: '暗色预览',
+        value: this.dark ? '当前' : '',
+        showDivider: false,
+        colors: this.colors,
+        onItemClick: (): void => {
+          this.previewModeExpanded = false;
+          this.setPreviewDark(true);
+        }
+      })
+      Text('仅切换本页预览，实际深浅由「深色模式」决定')
+        .fontSize(HMOS_FONT_CAPTION_M)
+        .fontColor(this.colors.onSurfaceVariant)
+        .width('100%')
+        .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: 12, bottom: 12 })
+    }
+    .width('100%')
+  }
+
   /** 实时预览：用一个卡片把关键色都摆出来 */
   @Builder
   previewCard() {
     Column() {
-      Text('预览')
-        .fontSize(HMOS_FONT_CAPTION_L)
-        .fontColor(this.colors.tertiary)
-        .width('100%')
-        .margin({ bottom: 8 })
+      Row() {
+        Text('预览')
+          .fontSize(HMOS_FONT_CAPTION_L)
+          .fontColor(this.colors.tertiary)
+        Blank()
+        Text(`${this.dark ? '暗色预览' : '亮色预览'} · 点击切换`)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.primary)
+          .onClick((): void => {
+            this.setPreviewDark(!this.dark);
+          })
+          .hoverEffect(HoverEffect.Highlight)
+      }
+      .width('100%')
+      .margin({ bottom: 8 })
       Row() {
         Text(this.seedHex())
           .fontSize(HMOS_FONT_CAPTION_M)
@@ -1276,42 +1331,62 @@ struct CustomThemePage {
   }
 
   build() {
-    Navigation() {
-      Column() {
+    Stack() {
+      Navigation() {
+        Column() {
 
-        Scroll() {
-          Column() {
-            this.darkModeSection()
-            this.presetSection()
-            this.materialSection()
-            this.bgSection()
-            this.navSection()
-            this.previewCard()
-            this.slidersCard()
-            this.actionsCard()
-            this.listCard()
-            Blank().height(HMOS_GAP_SECTION)
+          Scroll() {
+            Column() {
+              this.darkModeSection()
+              this.presetSection()
+              this.materialSection()
+              this.bgSection()
+              this.navSection()
+              this.previewCard()
+              this.slidersCard()
+              this.actionsCard()
+              this.listCard()
+              Blank().height(HMOS_GAP_SECTION)
+            }
+            .width('100%')
+            .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
           }
+          .layoutWeight(1)
           .width('100%')
-          .padding({ left: HMOS_MARGIN_SIDE, right: HMOS_MARGIN_SIDE, top: HMOS_GAP_CARD })
+          .scrollBar(BarState.Auto)
+          .align(Alignment.Top)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Auto)
-        .align(Alignment.Top)
+        .height('100%')
+        .backgroundColor(this.colors.background)
+        .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.colors.background)
-      .constraintSize({ maxWidth: contentMaxWidthOf(this.winWidth) })
+      .hideTitleBar(false)
+      .title('主题', {
+        systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
+      })
+      .menus(this.navMenus)
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .navBarWidth('100%')
+
+      if (this.previewModeExpanded) {
+        BottomSheet({
+          show: true,
+          title: '预览明暗',
+          sheetHeight: 264,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.previewModeExpanded = false;
+          },
+        }) {
+          this.previewModeSheetContent()
+        }
+      }
     }
-    .hideTitleBar(false)
-    .title('主题', {
-      systemMaterial: ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR)
-    })
-    .menus(this.navMenus)
-    .titleMode(NavigationTitleMode.Mini)
-    .mode(NavigationMode.Stack)
-    .navBarWidth('100%')
+    .width('100%')
+    .height('100%')
   }
 }

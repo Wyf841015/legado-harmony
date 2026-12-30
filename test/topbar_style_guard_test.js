@@ -120,11 +120,24 @@ if (voiceBar) {
     '语音设置页顶栏无底片胶囊 / 无 surfaceContainerHigh 小方块');
   ok((voiceBar.body.match(/HIconButton\(\{/g) || []).length === 2,
     '语音设置页顶栏使用公共 HIconButton，仅保留「更多 + 新建」2 个操作（标题不折行）');
-  ok(voice.includes('showMoreMenu()') && voice.includes("'朗读引擎'")
-    && voice.includes("'云 TTS 引擎'") && voice.includes("'TTS 缓存'"),
-    '引擎/云引擎/缓存入口收敛进顶栏更多动作菜单');
+  ok(voice.includes('moreActions()') && voice.includes("'朗读引擎'")
+    && voice.includes("'云 TTS 引擎'") && voice.includes("'TTS 缓存'")
+    && voice.includes('DropDownMenu({'),
+    '引擎/云引擎/缓存入口收敛进顶栏更多底部弹出面板');
   ok(voice.includes("import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar'"),
     '语音设置页顶栏尺寸取自公共组件层');
 }
+
+// 重点回归：主题页右上角不再用看不出用途的空心圆/半圆，改为「更多」拉起底部弹出面板
+const theme = read('CustomThemePage.ets');
+const themeMenus = builderBodies(theme).find((b) => b.name === 'navMenus');
+ok(!!themeMenus && /name: 'more'/.test(themeMenus.body)
+  && /description: '预览明暗'/.test(themeMenus.body),
+  '主题页右上角使用标准「更多」图标并标注「预览明暗」语义');
+ok(theme.includes("title: '预览明暗'") && theme.includes('BottomSheet({')
+  && !theme.includes("'circle_fill_half'") && !theme.includes("name: this.dark ? 'circle'"),
+  '主题页预览明暗改为鸿蒙 7 底部半模态，不再用 circle / circle_fill_half 裸图标');
+ok(/· 点击切换/.test(theme) && /setPreviewDark\(!this\.dark\)/.test(theme),
+  '主题页预览卡片直接标出当前明暗状态并可一键切换');
 
 report();
