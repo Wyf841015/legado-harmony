@@ -1118,7 +1118,10 @@ export struct BookshelfPage {
         HIconButton({
           name: 'search',
           iconColor: this.colors.onSurface,
-          description: '搜索'
+          description: '搜索',
+          onTap: (): void => {
+            this.toggleSearch();
+          }
         })
         DropDownMenu({
           actions: [

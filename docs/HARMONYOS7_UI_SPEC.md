@@ -249,6 +249,7 @@ Subtitle 18/16/14（Medium 500）· Body 16/14/12（Medium/Regular）· Caption 
 - **右侧同栏形态一致**：同一顶栏右侧操作全部为 44vp 透明底图标按钮；编辑页（如 `RssSourceEditPage`）「更多（`more`）+ 保存（`check`）」、书源详情（返回 + 目录/编辑/搜索/刷新 + 更多）均为全图标，不再「图标 + 文字」混用。
 - **`DropDownMenu` 图标触发区**：用 `HIconButton` 作 `DropDownMenu` 尾随触发区时必须传 `menuTrigger: true`——组件此时渲染为非 Button 的展示型 Stack 且不注册 `onClick`，点击才能透传给外层 `Stack.bindMenu`；否则内层 `Button` 会消费点击导致下拉菜单弹不出来。
 - **窄插槽步进器**：`NumberStepper` 放进 `AppListItem` 尾随插槽等父容器无界宽度场景时必须传 `compact: true`（数值区定宽 64vp，不设 `layoutWeight(1)`），否则会把同行的 `A+` / 按钮挤出屏幕；整宽用法（如 `TtsEnginePage` 的 `.width('100%')`）保持默认。
+- **按钮动作绑定（2026-12-30 审计）**：所有按钮/可点控件必须绑定有效动作，禁止空实现或漏绑——`HIconButton` / `AppButton` / `AppChip` 必传非空 `onTap`（`DropDownMenu` 触发区的 `HIconButton` 例外，需 `menuTrigger: true` 且由外层 `bindMenu` 响应）；手写 `Button(...)` 链式属性必须带 `onClick` 或 `bindMenu`；`DropDownMenu` 动作模式每项 `action` 非空、筛选模式 `onSelect` 非空；`AppListItem` 带 `showArrow: true` 的行必须绑定 `onItemClick`；空 `.onClick` 仅允许用于弹层卡片「吞掉点击防穿透」并写明注释。守卫：`test/button_action_binding_guard_test.js`（23 项，覆盖 119 个 `HIconButton` / 504 个 `AppButton` / 11 个 `AppChip` / 15 个 `DropDownMenu` / 12 个手写 `Button` / 66 个列表行）。
 
 ### 3.4 输入类
 

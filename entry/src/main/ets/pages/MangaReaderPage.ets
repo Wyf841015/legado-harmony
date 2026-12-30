@@ -2591,6 +2591,7 @@ struct MangaReaderPage {
       .backgroundColor(this.colors.surfaceContainer)
       .borderRadius(HMOS_RADIUS_CARD)
       .width('86%')
+      // 吞掉弹层内的点击，避免穿透到下层阅读区触发翻页/工具条切换（非按钮动作）
       .onClick((): void => {})
     }
     }
