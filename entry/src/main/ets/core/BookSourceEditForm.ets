@@ -88,6 +88,33 @@ export const CONTENT_RULE_FIELDS: RuleField[] = [
 ];
 
 /**
+ * 规则段顺序与段名（下标与下面两张表一一对应）。
+ *
+ * 页面按段渲染折叠区，预检结论按段名回填到字段行，所以两边必须是同一套下标。
+ */
+export const RULE_SECTION_TITLES: string[] = ['搜索', '详情', '目录', '正文'];
+
+/** 各段字段表（下标同 RULE_SECTION_TITLES） */
+export const RULE_SECTION_FIELDS: RuleField[][] = [
+  SEARCH_RULE_FIELDS, BOOK_INFO_RULE_FIELDS, TOC_RULE_FIELDS, CONTENT_RULE_FIELDS
+];
+
+/**
+ * 各段必填字段键（缺了整条链路取不到内容）。
+ *
+ * 只列「缺了必然断链」的：搜索没有列表/书名/详情地址就搜不到书；详情缺书名页面空；
+ * 目录缺列表/章节名/章节地址就抓不到目录；正文缺 content 就读不了正文。
+ * 其余字段留空是合法的（很多源只填一部分），不列进来。
+ */
+export const RULE_SECTION_REQUIRED: string[][] = [
+  ['bookList', 'name', 'bookUrl'],
+  ['name'],
+  ['chapterList', 'chapterName', 'chapterUrl'],
+  ['content']
+];
+
+
+/**
  * 规则对象 → Map（页面表单按 key 取值）。
  *
  * ArkTS 禁止 `for...in` 与动态下标，所以这里逐字段显式搬，别改成循环。

@@ -166,3 +166,76 @@ if (c === '\\') { /* ... */ RegexRule.bumpAtom(frames); /* ... */ }
 3. 后续可考虑：为书源编辑页加**规则预检**（用 `translatePattern` + `analyzeRisk` 在保存时提示
    「此正则含 JS 不支持的占有量词，将退化为字面替换」），把这类静默失效在**编辑期**暴露出来，
    而不是等到正文出现乱码。
+
+---
+
+# 追加：书源编辑页「规则预检」落地（承接第八节建议 3）
+
+## 九、做了什么
+
+把上一节「后续可考虑」的规则预检做成**已接入书源编辑页**的功能。
+
+### 新增 `entry/src/main/ets/rule/RulePrecheck.ets`
+
+预检模块：把规则串喂给**本工程真实引擎**（与运行时同一套 `AnalyzeRule.splitSourceRule` 分段 +
+`RegexRule.translatePattern` / `analyzeRisk` + `CssSelector` / `XPath` / `JsonPath` 编译 +
+`JsParser.parse`），输出分级结论。
+
+| 级别 | 文案 | 含义 | 触发 |
+|---|---|---|---|
+| `Error` | 失效 | 字段必然取不到值 | 选择器编译失败 / 规则无法分段 |
+| `Warn` | 降级 | 会静默降级 | 正则编译失败退化字面替换、回溯风险被守卫整条停用、JS 语法错降级空串、必填字段缺失 |
+| `Info` | 提示 | 语义差异或可优化 | Java→JS 翻译有副作用、`##` 后为空 |
+
+**不阻塞保存**：规则作者可能故意写「会失效」的规则（调试期占位）。
+
+### 口径铁律（都是踩过的坑）
+
+1. **字段类别分流**（`RuleFieldKind`）：`sourceRegex` / `replaceRegex` 是纯正则链，
+   `preUpdateJs` / `formatJs` / `imageDecode` / `payAction` / `callBackJs` / `webJs` 是裸 JS，
+   `checkKeyWord` / `imageStyle` / `canReName` 根本不是规则。
+   一律当 CSS 选择器审会 100% 假阳性（实测 4367 源里 49 条，如 `.*\.(mp3|m4a).*` 被报「CSS 选择器缺少类名」）。
+2. **带引擎分段标记回退**（`hasEngineSegments`）：值里有 `<js>` / `@js:` / `<webJs>` / `@webJs:` /
+   `@css:` / `@xpath:` / `@json:` 时一律交给引擎分段，别按字段类别硬审
+   （`replaceRegex` 实测 978 条里 65 条是 `<js>` 形态，整条按正则审会 45 条全假阳性）。
+3. **参数剥离**（`maskRuleParams`）：检查 JS 前必须先剥 `{{...}}` / `@get:` / `$N`
+   （引擎会先替换再求值），否则 4771 个真实 JS 段多出 141 条假失败。
+4. **JS 失败定 Warn 而非 Error**：151 条解析失败里有 11 条是本工程解释器能力缺口
+   （let/const/模板串/箭头函数参数解构），设备上无法用标准引擎交叉验证，标「必然错误」会误伤合法源。
+5. **编译判定必须用 `translatePattern`**（不是裸 `new RegExp`）：Java 语法会先翻译，
+   只翻内联标志会把 `\x{0028}` / `\Q..\E` / `\R` / `\h` / `\v` / `\p{Alpha}` 判成失败。
+6. **XPath 不做 `firstAt` 截断**：`div[2]/div/h3/a/@title` 里的 `@title` 是属性轴，
+   截断会砍成 `div[2]/div/h3/a/` 而误报编译失败。
+
+### 语料验证（4367 源 / 68181 条规则）
+
+最终结论数 **Error 6 / Warn 179 / Info 98**，与审计口径完全对齐
+（审计 5 条 CSS 编译失败 + detail 段 9 条正则编译失败；第 6 条 Error 是 `bi.init = $`，
+引擎实测 `getElement('$')` 返回 null、`getString('$')` 返回空串 —— **真阳性**）。
+非选择器字段假阳性 **49 → 0**。
+
+## 十、页面接入（`pages/BookSourceEditPage.ets`）
+
+- **字段级实时预检**：改一条规则只审这一条，结论直接挂在该字段输入框下方（不用点按钮）。
+- **整源预检**：规则页顶部「预检」按钮；首次进规则页自动跑一次；保存前再跑一次。
+  汇总卡显示 `失效 N · 降级 N · 提示 N` + 结论清单（按级别、段序排序，超 40 条截断并说明总数）。
+- **段折叠头带问题数**：折叠状态下也能看到哪一段有坑（按该段最高级别着色）。
+- **保存拦截**：只有 **失效** 才弹二次确认（「返回修改」/「仍要保存」）；
+  降级与提示不拦 —— 与「预检不阻塞保存」一致。
+
+段名 / 段字段表 / 必填字段表抽到 `core/BookSourceEditForm.ets`
+（`RULE_SECTION_TITLES` / `RULE_SECTION_FIELDS` / `RULE_SECTION_REQUIRED`），
+页面与预检入参共用同一套下标，避免两边漂移。
+
+## 十一、测试
+
+- 新增 `test/rule_precheck_test.js`（**94 断言 / 0 失败**）：
+  `[1]` 29 条合法写法必须静默（假阳性守卫，含 Tailwind 简写 / 无前缀 JSONPath / 字段访问链 /
+  `{{}}` 模板串 / Java 码点与内联标志 / CJK 长否定类）；
+  `[2]` 静默失效必须报出（占有量词 / 3 类回溯风险 / CSS 伪类未闭合 / `class=` 误写 / JS 语法错 / `##` 后为空）；
+  `[3]` 字段类别分流；`[4]` 带引擎分段标记回退；`[5]` `maskRuleParams`；
+  `[6]` 整源预检（必填 + 汇总）；`[7]` 级别文案；`[8]` 边界（空串 / null / undefined 零结论）。
+- `test/book_source_edit_form_test.js` 扩到 **54 断言 / 0 失败**（新增第 8 组：段表与必填表，
+  含「必填键必须存在于本段字段表」——拼错会导致永远报缺必填的假阳性）。
+- ArkTS 类型检查：新增/改动符号零诊断（剩余诊断全是 `.compiler` 类型集不覆盖的
+  ArkUI 组件层符号，与 `BookshelfPage.ets` 基线同源）。

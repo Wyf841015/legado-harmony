@@ -31,10 +31,14 @@ import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_
 import { parseStringMap, loginInfoMapToJson } from '../core/BaseSource';
 import {
   SEARCH_RULE_FIELDS, BOOK_INFO_RULE_FIELDS, TOC_RULE_FIELDS, CONTENT_RULE_FIELDS,
+  RULE_SECTION_TITLES, RULE_SECTION_FIELDS, RULE_SECTION_REQUIRED,
   RuleField, searchRuleToMap, bookInfoRuleToMap, tocRuleToMap, contentRuleToMap,
   applySearchRuleMap, applyBookInfoRuleMap, applyTocRuleMap, applyContentRuleMap,
   checkSourceBeforeSave, normalizeSourceUrl, isUrlChanged, hasNoContentRule, SourceEditCheck
 } from '../core/BookSourceEditForm';
+import {
+  precheckRule, precheckSource, PrecheckIssue, PrecheckLevel, RuleSectionInput, levelLabel
+} from '../rule/RulePrecheck';
 import { BookSourceDao } from '../data/dao/BookSourceDao';
 import { DbProvider } from '../data/db/DbProvider';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -62,6 +66,9 @@ function resolveColors(): Md3ColorScheme {
 const TYPE_LABELS: string[] = ['文本', '音频', '图片', '文件', '视频'];
 const TYPE_VALUES: number[] = [BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO,
   BOOK_SOURCE_TYPE_IMAGE, BOOK_SOURCE_TYPE_FILE, BOOK_SOURCE_TYPE_VIDEO];
+
+/** 预检问题列表最多渲染条数（单源实测最多十几条，这里只防极端手写源） */
+const PRECHECK_MAX_ROWS: number = 40;
 
 const VAR_EDITOR_SHEET_HEIGHT: number = 472;
 
@@ -108,6 +115,10 @@ struct BookSourceEditPage {
   @State private sourceVars: Map<string, string> = new Map<string, string>();
   @State private saving: boolean = false;
   @State private loadError: string = '';
+  /** 预检结论（整源；字段行按 section+field 过滤出自己那几条） */
+  @State private precheckIssues: PrecheckIssue[] = [];
+  /** 是否已经跑过整源预检（没跑过时不显示「没发现问题」，避免误导） */
+  @State private precheckRan: boolean = false;
   @StorageLink('appColorScheme') private colors: Md3ColorScheme = resolveColors();
 
   /** 编辑现有书源时为原 url；新建时为空 */
@@ -193,6 +204,227 @@ struct BookSourceEditPage {
       next.set(key, value);
     }
     return next;
+  }
+
+  /* ── 规则预检 ───────────────────────────────────────────────
+   * 规则写错时引擎**不报错**，只是静默失效（正则编译失败退化成字面替换、
+   * 回溯风险被守卫整条停用、选择器编译失败取不到值、JS 语法错降级空串）。
+   * 这些原本要等「正文出现乱码」才暴露，这里把它们提前到编辑期：
+   * 把规则喂给本工程真实引擎（与运行时同一套分段与编译），直接告诉用户会怎么失效。
+   *
+   * 两条口径：
+   *   1. 字段级实时预检 —— 改一条就只审这一条（单条规则编译是微秒级），
+   *      结论挂在该字段输入框下方，不用点按钮就能看到；
+   *   2. 整源预检 —— 「预检」按钮 / 保存前跑一次，含必填字段检查与汇总。
+   * 预检**不拦保存**：规则作者可能故意写「会失效」的规则（调试期占位）。
+   */
+
+  /** 段下标 → 字段表 */
+  private fieldsOf(section: number): RuleField[] {
+    return RULE_SECTION_FIELDS[section];
+  }
+
+  /** 段下标 → 规则 Map */
+  private mapOf(section: number): Map<string, string> {
+    if (section === 0) {
+      return this.searchMap;
+    }
+    if (section === 1) {
+      return this.bookInfoMap;
+    }
+    if (section === 2) {
+      return this.tocMap;
+    }
+    return this.contentMap;
+  }
+
+  /** 字段中文标签（预检结论要显示给人看） */
+  private labelOf(section: number, field: string): string {
+    const fields: RuleField[] = this.fieldsOf(section);
+    for (let i = 0; i < fields.length; i++) {
+      if (fields[i].key === field) {
+        return fields[i].label;
+      }
+    }
+    return field;
+  }
+
+  /** 该字段是否必填 */
+  private isRequired(section: number, field: string): boolean {
+    const req: string[] = RULE_SECTION_REQUIRED[section];
+    return req.indexOf(field) >= 0;
+  }
+
+  /** 组装整源预检入参（四段规则 + 必填字段 + 字段标签） */
+  private buildSectionInputs(): RuleSectionInput[] {
+    const out: RuleSectionInput[] = [];
+    for (let s = 0; s < RULE_SECTION_TITLES.length; s++) {
+      const sec: RuleSectionInput = new RuleSectionInput(RULE_SECTION_TITLES[s]);
+      const fields: RuleField[] = this.fieldsOf(s);
+      const map: Map<string, string> = this.mapOf(s);
+      for (let i = 0; i < fields.length; i++) {
+        const f: RuleField = fields[i];
+        const v: string | undefined = map.get(f.key);
+        sec.map.set(f.key, v === undefined ? '' : v);
+        sec.labels.set(f.key, f.label);
+      }
+      sec.required = RULE_SECTION_REQUIRED[s];
+      out.push(sec);
+    }
+    return out;
+  }
+
+  /** 整源预检（按钮 / 保存前调用） */
+  private runPrecheck(): void {
+    try {
+      const rep = precheckSource(this.buildSectionInputs());
+      this.precheckIssues = rep.issues;
+      this.precheckRan = true;
+    } catch (raw) {
+      const err = raw as Error;
+      // 预检自身出错不能影响编辑：清空结论并如实告知
+      this.precheckIssues = [];
+      this.precheckRan = false;
+      ToastHelper.short(`预检失败：${err.message}`);
+    }
+  }
+
+  /** 单字段实时预检：只替换该字段自己的结论，其它字段不动 */
+  private precheckField(section: number, field: string, value: string): void {
+    const title: string = RULE_SECTION_TITLES[section];
+    const label: string = this.labelOf(section, field);
+    let found: PrecheckIssue[] = [];
+    try {
+      found = precheckRule(value, title, field, label);
+    } catch (raw) {
+      found = [];
+    }
+    if (value.trim().length === 0 && this.isRequired(section, field)) {
+      found.push(new PrecheckIssue(PrecheckLevel.Warn, title, field, label,
+        '必填字段没填，这一环取不到内容', '缺字段：' + field, ''));
+    }
+    const next: PrecheckIssue[] = [];
+    for (let i = 0; i < this.precheckIssues.length; i++) {
+      const it: PrecheckIssue = this.precheckIssues[i];
+      if (!(it.section === title && it.field === field)) {
+        next.push(it);
+      }
+    }
+    for (let i = 0; i < found.length; i++) {
+      next.push(found[i]);
+    }
+    this.precheckIssues = next;
+  }
+
+  /** 某字段自己的结论（字段行下方渲染用） */
+  private issuesOf(section: number, field: string): PrecheckIssue[] {
+    const title: string = RULE_SECTION_TITLES[section];
+    const out: PrecheckIssue[] = [];
+    for (let i = 0; i < this.precheckIssues.length; i++) {
+      const it: PrecheckIssue = this.precheckIssues[i];
+      if (it.section === title && it.field === field) {
+        out.push(it);
+      }
+    }
+    return out;
+  }
+
+  /** 汇总列表：失效 → 降级 → 提示，同级按段序（ForEach 里不能写复杂表达式，抽出来） */
+  private sortedIssues(): PrecheckIssue[] {
+    const out: PrecheckIssue[] = [];
+    for (let i = 0; i < this.precheckIssues.length; i++) {
+      out.push(this.precheckIssues[i]);
+    }
+    out.sort((a: PrecheckIssue, b: PrecheckIssue): number => {
+      if (a.level !== b.level) {
+        return a.level - b.level;
+      }
+      return RULE_SECTION_TITLES.indexOf(a.section) - RULE_SECTION_TITLES.indexOf(b.section);
+    });
+    return out;
+  }
+
+  /** 汇总列表实际渲染条数（超长截断，剩余条数在摘要里说明） */
+  private visibleIssues(): PrecheckIssue[] {
+    const all: PrecheckIssue[] = this.sortedIssues();
+    return all.length > PRECHECK_MAX_ROWS ? all.slice(0, PRECHECK_MAX_ROWS) : all;
+  }
+
+  private countOf(level: PrecheckLevel): number {
+    let n: number = 0;
+    for (let i = 0; i < this.precheckIssues.length; i++) {
+      if (this.precheckIssues[i].level === level) {
+        n += 1;
+      }
+    }
+    return n;
+  }
+
+  /** 预检摘要文案 */
+  private precheckSummary(): string {
+    const e: number = this.countOf(PrecheckLevel.Error);
+    const w: number = this.countOf(PrecheckLevel.Warn);
+    const i: number = this.countOf(PrecheckLevel.Info);
+    const total: number = this.precheckIssues.length;
+    if (total === 0) {
+      return '没发现问题：这些规则引擎都能正常编译';
+    }
+    let text: string = `失效 ${e} · 降级 ${w} · 提示 ${i}`;
+    if (total > PRECHECK_MAX_ROWS) {
+      text += `（共 ${total} 条，只列出前 ${PRECHECK_MAX_ROWS} 条）`;
+    }
+    return text;
+  }
+
+  /** 摘要配色：有失效用 error，只有降级用 tertiary，否则 onSurfaceVariant */
+  private precheckSummaryColor(): number {
+    if (this.countOf(PrecheckLevel.Error) > 0) {
+      return this.colors.error;
+    }
+    if (this.countOf(PrecheckLevel.Warn) > 0) {
+      return this.colors.tertiary;
+    }
+    return this.colors.onSurfaceVariant;
+  }
+
+  /** 级别配色 */
+  private levelColor(level: PrecheckLevel): number {
+    if (level === PrecheckLevel.Error) {
+      return this.colors.error;
+    }
+    if (level === PrecheckLevel.Warn) {
+      return this.colors.tertiary;
+    }
+    return this.colors.onSurfaceVariant;
+  }
+
+  /** 保存前的预检拦截：只有「失效」才二次确认，降级/提示不拦 */
+  private confirmPrecheckThenSave(): void {
+    this.runPrecheck();
+    const errors: number = this.countOf(PrecheckLevel.Error);
+    if (errors === 0) {
+      this.save();
+      return;
+    }
+    AlertDialog.show({
+      title: '有规则会失效',
+      message: `预检发现 ${errors} 条规则引擎编译不过，对应字段会取不到值（常见表现：搜不到书 / 目录空 / 正文空白或乱码）。\n仍要保存吗？`,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '返回修改',
+        action: () => {
+          this.activeTab = 1;
+        }
+      },
+      secondaryButton: {
+        value: '仍要保存',
+        fontColor: this.colors.error,
+        action: () => {
+          this.save();
+        }
+      }
+    });
   }
 
   private async save(): Promise<void> {
@@ -330,6 +562,10 @@ struct BookSourceEditPage {
           fill: true,
           onTap: (): void => {
             this.activeTab = index;
+            // 第一次进规则页先跑一次整源预检（含必填字段检查），之后靠字段级实时预检
+            if (index === 1 && !this.precheckRan) {
+              this.runPrecheck();
+            }
           }
         })
       })
@@ -525,7 +761,29 @@ struct BookSourceEditPage {
           } else {
             this.contentMap = this.setRule(this.contentMap, ruleKey, v);
           }
+          // 改一条就只审这一条：结论直接挂在输入框下方，不用点「预检」
+          this.precheckField(section, ruleKey, v);
         })
+      // 字段级预检结论：失效/降级/提示逐条列出，detail 给会看规则的人
+      ForEach(this.issuesOf(section, ruleKey), (it: PrecheckIssue, index: number) => {
+        Column() {
+          Text(`${levelLabel(it.level)}：${it.message}`)
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.levelColor(it.level))
+            .width('100%')
+          if (it.detail.length > 0) {
+            Text(it.detail)
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.colors.onSurfaceVariant)
+              .opacity(0.7)
+              .width('100%')
+              .margin({ top: 1 })
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 3 })
+      }, (it: PrecheckIssue, index: number) => `${section}-${ruleKey}-${index}-${it.level}-${it.message}`)
     }
     .width('100%')
     .margin({ top: FIELD_GAP })
@@ -572,6 +830,12 @@ struct BookSourceEditPage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.colors.onSurface)
           .layoutWeight(1)
+        if (this.sectionIssueCount(index) > 0) {
+          Text(`${this.sectionIssueCount(index)} 条问题`)
+            .fontSize(HMOS_FONT_CAPTION_L)
+            .fontColor(this.sectionIssueColor(index))
+            .margin({ right: 8 })
+        }
         Text(`${this.filledCount(fields, map)}/${fields.length} 已填`)
           .fontSize(HMOS_FONT_BODY_S)
           .fontColor(this.colors.onSurfaceVariant)
@@ -591,6 +855,100 @@ struct BookSourceEditPage {
       }
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 该段问题条数（折叠时也能看到哪一段有坑） */
+  private sectionIssueCount(section: number): number {
+    const title: string = RULE_SECTION_TITLES[section];
+    let n: number = 0;
+    for (let i = 0; i < this.precheckIssues.length; i++) {
+      if (this.precheckIssues[i].section === title) {
+        n += 1;
+      }
+    }
+    return n;
+  }
+
+  /** 该段最高级别配色 */
+  private sectionIssueColor(section: number): number {
+    const title: string = RULE_SECTION_TITLES[section];
+    let worst: PrecheckLevel = PrecheckLevel.Info;
+    for (let i = 0; i < this.precheckIssues.length; i++) {
+      const it: PrecheckIssue = this.precheckIssues[i];
+      if (it.section === title && it.level < worst) {
+        worst = it.level;
+      }
+    }
+    return this.levelColor(worst);
+  }
+
+  /** 预检汇总卡：整源预检按钮 + 摘要 + 结论清单 */
+  @Builder
+  precheckCard() {
+    Column() {
+      Row() {
+        Text('规则预检')
+          .fontSize(HMOS_FONT_BODY_L)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors.onSurface)
+          .layoutWeight(1)
+        AppButton({
+          label: '预检',
+          colors: this.colors,
+          variant: APP_BTN_TONAL,
+          sizeTier: APP_BTN_SM,
+          onTap: (): void => {
+            this.runPrecheck();
+          }
+        })
+      }
+      .width('100%')
+
+      Text('规则写错时引擎不报错，只会静默失效（正则退化成字面替换、选择器取不到值）。这里用真实引擎提前试编译，只提示、不拦保存。')
+        .fontSize(HMOS_FONT_CAPTION_L)
+        .fontColor(this.colors.onSurfaceVariant)
+        .opacity(0.7)
+        .width('100%')
+        .margin({ top: 4 })
+
+      if (this.precheckRan || this.precheckIssues.length > 0) {
+        Text(this.precheckSummary())
+          .fontSize(HMOS_FONT_BODY_S)
+          .fontColor(this.precheckSummaryColor())
+          .width('100%')
+          .margin({ top: 8 })
+        ForEach(this.visibleIssues(), (it: PrecheckIssue, index: number) => {
+          Column() {
+            Text(`${levelLabel(it.level)} · ${it.section}/${it.fieldLabel}`)
+              .fontSize(HMOS_FONT_CAPTION_L)
+              .fontColor(this.levelColor(it.level))
+              .width('100%')
+            Text(it.message)
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontColor(this.colors.onSurface)
+              .width('100%')
+              .margin({ top: 1 })
+            if (it.detail.length > 0) {
+              Text(it.detail)
+                .fontSize(HMOS_FONT_CAPTION_L)
+                .fontColor(this.colors.onSurfaceVariant)
+                .opacity(0.7)
+                .width('100%')
+                .margin({ top: 1 })
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ top: 6, bottom: 6 })
+        }, (it: PrecheckIssue, index: number) => `${index}-${it.section}-${it.field}-${it.level}-${it.message}`)
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor(this.colors.surfaceContainerLow)
+    .borderRadius(CARD_RADIUS)
+    .margin({ bottom: SECTION_GAP })
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -802,6 +1160,7 @@ struct BookSourceEditPage {
           }
 
           if (this.activeTab === 1) {
+          this.precheckCard()
           Column() {
             this.cardTitle('规则', '留空表示沿用默认；展开逐项填')
             this.ruleSection(0, '搜索', SEARCH_RULE_FIELDS, this.searchMap)
@@ -826,7 +1185,8 @@ struct BookSourceEditPage {
             fullWidth: true,
             marginBottom: 24,
             onTap: (): void => {
-              this.save();
+              // 保存前整源预检：只有「失效」才二次确认，降级/提示不拦
+              this.confirmPrecheckThenSave();
             }
           })
         }

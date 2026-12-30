@@ -186,5 +186,30 @@ console.log('\n== 7. 正文规则缺失提醒 ==');
   ok('填了 → 不提醒', F.hasNoContentRule(m) === false);
 }
 
+console.log('\n== 8. 段表与必填表（页面预检按这两张表组装入参）==');
+{
+  ok('段名 4 个', F.RULE_SECTION_TITLES.length === 4, F.RULE_SECTION_TITLES.length);
+  ok('段字段表 4 组', F.RULE_SECTION_FIELDS.length === 4);
+  ok('必填表 4 组', F.RULE_SECTION_REQUIRED.length === 4);
+  ok('段字段表与导出字段表同源',
+    F.RULE_SECTION_FIELDS[0] === F.SEARCH_RULE_FIELDS &&
+    F.RULE_SECTION_FIELDS[1] === F.BOOK_INFO_RULE_FIELDS &&
+    F.RULE_SECTION_FIELDS[2] === F.TOC_RULE_FIELDS &&
+    F.RULE_SECTION_FIELDS[3] === F.CONTENT_RULE_FIELDS);
+  // 必填键必须是本段真实存在的字段键 —— 拼错会导致「永远报缺必填」的假阳性
+  let allExist = true;
+  let bad = '';
+  for (let s = 0; s < 4; s++) {
+    const keys = F.RULE_SECTION_FIELDS[s].map((f) => f.key);
+    for (const k of F.RULE_SECTION_REQUIRED[s]) {
+      if (!keys.includes(k)) { allExist = false; bad = `${F.RULE_SECTION_TITLES[s]}/${k}`; }
+    }
+  }
+  ok('必填键都存在于本段字段表', allExist, bad);
+  ok('正文必填 = content', F.RULE_SECTION_REQUIRED[3].join() === 'content');
+  ok('搜索必填 3 个', F.RULE_SECTION_REQUIRED[0].length === 3);
+  ok('目录必填 3 个', F.RULE_SECTION_REQUIRED[2].length === 3);
+}
+
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
