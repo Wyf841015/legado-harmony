@@ -39,6 +39,7 @@ import {
   TtsResponseFormat,
   TtsTemplate,
   TTS_PLACEHOLDER_SPEED,
+  TTS_PLACEHOLDER_SPEED_INVERSE,
   TTS_PLACEHOLDER_SPEED_TIMES,
   TTS_PLACEHOLDER_TEXT,
   TTS_PLACEHOLDER_TEXT_ENCODED,
@@ -161,6 +162,7 @@ export function allPlaceholders(): PlaceholderHint[] {
     new PlaceholderHint(TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED, '双重 URL 编码的文本（Android 版 java.encodeURI(java.encodeURI(speakText)) 等价）'),
     new PlaceholderHint(TTS_PLACEHOLDER_SPEED, '语速，0..80 的整数（5 = 原速，legado 口径）'),
     new PlaceholderHint(TTS_PLACEHOLDER_SPEED_TIMES, '倍速，形如 1.0 / 1.5（只认浮点倍速的源用这个）'),
+    new PlaceholderHint(TTS_PLACEHOLDER_SPEED_INVERSE, '倍速倒数，0.5x→2.00 / 1.5x→0.67（speed 表示时长倍率、越大越慢的源用）'),
     new PlaceholderHint(TTS_PLACEHOLDER_VOICE, '音色标识（云端一般是 voice name）'),
   ];
 }

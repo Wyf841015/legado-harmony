@@ -181,6 +181,8 @@ export const TTS_PLACEHOLDER_TEXT_DOUBLE_ENCODED: string = '{{speakTextDoubleEnc
 export const TTS_PLACEHOLDER_SPEED: string = '{{speakSpeed}}';
 export const TTS_PLACEHOLDER_VOICE: string = '{{speakVoice}}';
 export const TTS_PLACEHOLDER_SPEED_TIMES: string = '{{speakSpeedTimes}}';
+/** 倍速倒数（0.5x→2.00，2.0x→0.50；供 speed 表示「时长倍率」而非播放倍速的接口用） */
+export const TTS_PLACEHOLDER_SPEED_INVERSE: string = '{{speakSpeedInverse}}';
 
 /** 源级语速的取值范围（legado HttpTTS.speed 的 0..80 口径） */
 export const TTS_SOURCE_SPEED_MIN: number = 0;
@@ -207,6 +209,8 @@ export class TtsTemplateParams {
   speakSpeed: number = TTS_SOURCE_SPEED_DEFAULT;
   /** 倍速写法（"1.0" / "1.5"） */
   speedTimes: string = '1.0';
+  /** 倍速倒数（两位小数，"1.00" / "0.67" / "2.00"） */
+  speedInverse: string = '1.00';
   /** 是否对插入的文本做百分号编码（url 要编码，body 不要） */
   encodeText: boolean = true;
 }
@@ -354,6 +358,19 @@ export class TtsTemplate {
     return `${whole}.${tenth}`;
   }
 
+  /**
+   * 倍速 → 两位小数的倒数，给把 speed 当「时长倍率」（越大越慢）的源用，如 dds.dui.ai。
+   * 本应用朗读倍速 0.5x..2.0x，取倒数正好落在 DUI 接口实测有效区间 0.5..2.0。
+   */
+  static formatInverseMultiplier(multiplier: number): string {
+    const m: number = multiplier > 0 ? multiplier : 1;
+    const inv: number = TtsTemplate.clamp(1 / m, 0.5, 2.0);
+    const rounded: number = Math.round(inv * 100) / 100;
+    const whole: number = Math.floor(rounded);
+    const frac: number = Math.round((rounded - whole) * 100);
+    return `${whole}.${frac < 10 ? '0' : ''}${frac}`;
+  }
+
   /** 按参数替换模板里的全部占位符 */
   static apply(template: string, params: TtsTemplateParams): string {
     // 显式编码占位符不受 encodeText 影响：URL 与 POST body 里都能精确控制编码次数。
@@ -366,6 +383,7 @@ export class TtsTemplate {
     const inserted: string = params.encodeText ? once : params.text;
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_TEXT, inserted);
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_SPEED_TIMES, params.speedTimes);
+    out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_SPEED_INVERSE, params.speedInverse);
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_SPEED, `${params.speakSpeed}`);
     out = TtsTemplate.replaceAll(out, TTS_PLACEHOLDER_VOICE, params.voice);
     return out;
@@ -649,6 +667,7 @@ export class HttpTtsEngine implements TtsEngine {
     params.voice = voice;
     params.speakSpeed = TtsTemplate.resolveSpeakSpeed(profile.sourceSpeed, speed);
     params.speedTimes = TtsTemplate.formatMultiplier(speed);
+    params.speedInverse = TtsTemplate.formatInverseMultiplier(speed);
 
     const request: TtsHttpRequest = new TtsHttpRequest();
     params.encodeText = true;
@@ -664,6 +683,7 @@ export class HttpTtsEngine implements TtsEngine {
       bodyParams.voice = voice;
       bodyParams.speakSpeed = params.speakSpeed;
       bodyParams.speedTimes = params.speedTimes;
+      bodyParams.speedInverse = params.speedInverse;
       bodyParams.encodeText = false;
       request.body = TtsTemplate.apply(profile.bodyTemplate, bodyParams);
     } else if (request.method === 'POST' && TtsTemplate.containsTextPlaceholder(profile.urlTemplate)) {

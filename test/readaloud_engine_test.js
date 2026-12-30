@@ -330,6 +330,10 @@ async function main() {
     eq(ENGINE.TtsTemplate.resolveSpeakSpeed(-5, 1.0), 0, '负源语速钳到 0');
     eq(ENGINE.TtsTemplate.formatMultiplier(1.25), '1.3', '倍速保留一位小数');
     eq(ENGINE.TtsTemplate.formatMultiplier(1), '1.0', '整数倍速补 .0');
+    eq(ENGINE.TtsTemplate.formatInverseMultiplier(1.5), '0.67', '倍速倒数：1.5x → 0.67（两位小数）');
+    eq(ENGINE.TtsTemplate.formatInverseMultiplier(0.5), '2.00', '倍速倒数：0.5x → 2.00');
+    eq(ENGINE.TtsTemplate.formatInverseMultiplier(2.0), '0.50', '倍速倒数：2.0x → 0.50');
+    eq(ENGINE.TtsTemplate.formatInverseMultiplier(3.0), '0.50', '倍速倒数超界钳到 0.50');
     eq(ENGINE.TtsTemplate.encodeComponent('a b+c'), 'a%20b%2Bc', '百分号编码：空格与 +');
     eq(ENGINE.TtsTemplate.replaceAll('aaa', 'a', 'b'), 'bbb', 'replaceAll 全量替换');
   }
@@ -901,11 +905,35 @@ async function main() {
     'DUI 双重 java.encodeURI 正确翻译');
   ok(dui.hint.indexOf('voiceId') >= 0 && dui.hint.indexOf('400') >= 0,
     '重复 voiceId 给出 400 风险提示（不静默删参数）');
+  const duiLinked = IMPORT.parseAndroidTtsSource(
+    'https://dds.dui.ai/runtime/v1/synthesize?voiceId=madoufp_yubo'
+    + '&text={{java.encodeURI(java.encodeURI(speakText))}}'
+    + '&speed={{speakSpeedInverse}}&volume=100&audioType=wav');
+  ok(duiLinked.urlTemplate.indexOf('&speed={{speakSpeedInverse}}&') >= 0,
+    'Android 导入保留 {{speakSpeedInverse}} 运行时占位符');
   const duiFixed = IMPORT.parseAndroidTtsSource(
     'https://dds.dui.ai/runtime/v1/synthesize?voiceId=madoufp_yubo'
     + '&text={{java.encodeURI(java.encodeURI(speakText))}}'
     + '&speed=0.9&volume=100&audioType=wav');
   eq(duiFixed.hint.indexOf('重复') >= 0, false, '去掉重复 voiceId 后不再告警');
+
+  // DUI speed 是时长倍率（越大越慢，实测有效区间 0.5..2.0），模板用 {{speakSpeedInverse}} 联动
+  const duiProfile = httpProfile({
+    name: 'DUI',
+    urlTemplate: 'https://dds.dui.ai/runtime/v1/synthesize?voiceId=madoufp_yubo'
+      + '&text={{speakTextDoubleEncoded}}&speed={{speakSpeedInverse}}'
+      + '&volume=100&audioType=wav',
+  });
+  const duiReq1 = ENGINE.HttpTtsEngine.prepareRequest(duiProfile, '你好世界', '', 1.0);
+  ok(duiReq1.url.indexOf('&speed=1.00&') > 0, 'DUI 1.0x → speed=1.00');
+  const duiReqFast = ENGINE.HttpTtsEngine.prepareRequest(duiProfile, '你好世界', '', 2.0);
+  ok(duiReqFast.url.indexOf('&speed=0.50&') > 0, 'DUI 2.0x → speed=0.50（更快）');
+  const duiReqSlow = ENGINE.HttpTtsEngine.prepareRequest(duiProfile, '你好世界', '', 0.5);
+  ok(duiReqSlow.url.indexOf('&speed=2.00&') > 0, 'DUI 0.5x → speed=2.00（更慢）');
+  const duiReqMid = ENGINE.HttpTtsEngine.prepareRequest(duiProfile, '你好%世界', '', 1.5);
+  ok(duiReqMid.url.indexOf('&speed=0.67&') > 0, 'DUI 1.5x → speed=0.67');
+  ok(duiReqMid.url.indexOf('text=%25E4%25BD%25A0%25E5%25A5%25BD%2525%25E4%25B8%2596%25E7%2595%258C') > 0,
+    'DUI 文本双重编码（含 % 也安全）');
 
   console.log(`\n═════ ${pass} 通过 / ${fail} 失败 ═════`);
   process.exit(fail === 0 ? 0 : 1);
