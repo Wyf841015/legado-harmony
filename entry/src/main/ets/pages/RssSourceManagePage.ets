@@ -13,6 +13,8 @@
 import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { ArrayDataSource } from '../ui/LazyData';
@@ -33,7 +35,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
 import { DataChangeBus, DataChangeDomain } from '../core/DataChangeBus';
 import { HIcon } from '../ui/HarmonyIcon';
-import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
+import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE, APP_BTN_TONAL } from '../ui/AppButton';
 const IMPORT_SHEET_HEIGHT: number = 620;
 const GROUP_MANAGE_SHEET_HEIGHT: number = 620;
 const DELETE_SHEET_HEIGHT: number = 420;
@@ -44,6 +46,24 @@ const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
   return cached !== undefined ? cached : ThemeTokens.forDark(false);
+}
+
+/** picker 返回的 URI → 用户可读的完整路径（与书源页一致） */
+function fullPathOf(uri: string): string {
+  let p: string = uri.trim();
+  if (p.startsWith('file://')) {
+    p = p.substring('file://'.length);
+  } else if (p.startsWith('docs://')) {
+    p = p.substring('docs://'.length);
+  }
+  if (p.startsWith('docs/')) {
+    p = '/' + p.substring('docs/'.length);
+  }
+  try {
+    return decodeURIComponent(p);
+  } catch (e) {
+    return p;
+  }
 }
 
 @Entry
@@ -59,6 +79,10 @@ struct RssSourceManagePage {
   @State private showImport: boolean = false;
   @State private importText: string = '';
   @State private importOverwrite: boolean = true;
+  /* 本地文件导入：只记录选择，内容在点「开始导入」时才读取，避免大文件塞进输入框 */
+  @State private pickedFileUri: string = '';
+  @State private pickedFileName: string = '';
+  @State private pickedFilePath: string = '';
 
   /* 删除确认 */
   @State private deleteUrl: string = '';
@@ -136,12 +160,84 @@ struct RssSourceManagePage {
       });
   }
 
+  private clearPickedFile(): void {
+    this.pickedFileUri = '';
+    this.pickedFileName = '';
+    this.pickedFilePath = '';
+  }
+
+  /** 浏览本地订阅源文件：只记录选择，不立刻读内容 */
+  private async pickRssFile(): Promise<void> {
+    try {
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['订阅源文件|.json,.txt', '所有文件|.*'];
+      const pickerInst: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+      const selected: string[] = await pickerInst.select(options);
+      if (selected.length === 0) {
+        return;
+      }
+      const uri: string = selected[0];
+      const fullPath: string = fullPathOf(uri);
+      const slash: number = fullPath.lastIndexOf('/');
+      const name: string = slash >= 0 ? fullPath.substring(slash + 1) : fullPath;
+      this.pickedFileUri = uri;
+      this.pickedFileName = name;
+      this.pickedFilePath = fullPath;
+      ToastHelper.short(`已选择 ${name}，点「开始导入」`);
+      console.info('[RssSource] 已选择本地订阅源文件: ' + fullPath);
+    } catch (raw) {
+      ToastHelper.short('选择文件失败：' + `${raw}`);
+      console.warn('[RssSource] 选择文件失败: ' + `${raw}`);
+    }
+  }
+
+  /** 读取已选本地文件文本；失败提示并返回空串 */
+  private readPickedFileText(): string {
+    if (this.pickedFileUri.length === 0) {
+      return '';
+    }
+    let text: string = '';
+    try {
+      const file = fs.openSync(this.pickedFileUri, fs.OpenMode.READ_ONLY);
+      try {
+        const stat = fs.statSync(file.fd);
+        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+        const readLen: number = fs.readSync(file.fd, buf);
+        const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+        text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch (raw) {
+      ToastHelper.short('读取文件失败：' + `${raw}`);
+      console.warn('[RssSource] 读取文件失败: ' + `${raw}`);
+      return '';
+    }
+    this.clearPickedFile();
+    return text;
+  }
+
   private doImport(): void {
-    this.vm.importJson(this.importText, this.importOverwrite).then((): void => {
+    let input: string = this.importText;
+    if (this.pickedFileUri.length > 0) {
+      const text: string = this.readPickedFileText();
+      if (text.length === 0) {
+        return;
+      }
+      input = text;
+      console.info('[RssSource] 从文件导入 chars=' + text.length);
+    } else if (input.trim().length === 0) {
+      ToastHelper.short('请粘贴订阅源 JSON / 网址，或选择本地文件');
+      return;
+    }
+    this.vm.importJson(input, this.importOverwrite).then((): void => {
       this.showImport = false;
       this.importText = '';
+      this.clearPickedFile();
       this.afterVm();
-    }).catch((e: Error) => {
+    }).catch((e: Error): void => {
       ToastHelper.short(`导入失败：${e.message}`);
     });
   }
@@ -191,6 +287,7 @@ struct RssSourceManagePage {
     }
     if (this.showImport) {
       this.showImport = false;
+      this.clearPickedFile();
       return true;
     }
     return false;
@@ -288,6 +385,7 @@ struct RssSourceManagePage {
           colors: this.colors,
           onClose: (): void => {
             this.showImport = false;
+            this.clearPickedFile();
           },
         }) {
           this.importSheetContent()
@@ -393,6 +491,7 @@ struct RssSourceManagePage {
         description: '导入',
         onTap: (): void => {
           this.importText = '';
+          this.clearPickedFile();
           this.showImport = true;
         }
       })
@@ -1002,7 +1101,7 @@ struct RssSourceManagePage {
     Column() {
       HIcon({ name: 'circle_fill_half', iconSize: 48, color: this.colors.onSurfaceVariant })
         .margin({ bottom: 12 })
-      Text('还没有订阅源\n点右上「导入」粘贴订阅源 JSON，或「+」手动新建')
+      Text('还没有订阅源\n点右上「导入」粘贴或选择本地文件，或「+」手动新建')
         .fontSize(HMOS_FONT_BODY_M)
         .fontColor(this.colors.onSurfaceVariant)
         .textAlign(TextAlign.Center)
@@ -1016,8 +1115,8 @@ struct RssSourceManagePage {
   /* ── importSheetContent（系统半模态承载）── */
   @Builder
   importSheetContent() {
-    Text('粘贴 JSON 或网址：JSON 支持数组、{"sources":[...]} 或单个对象；'
-      + '只填网址且不是订阅源 JSON 时，会存成单网址源，点开按网页打开')
+    Text('粘贴 JSON / 网址，或浏览本地文件：JSON 支持数组、{"sources":[...]} 或单个对象；'
+      + '本地文件支持 .json / .txt，选中后优先于输入框')
       .fontSize(HMOS_FONT_CAPTION_M)
       .fontColor(this.colors.onSurfaceVariant)
       .width('100%')
@@ -1034,8 +1133,59 @@ struct RssSourceManagePage {
       .borderRadius(HMOS_RADIUS_BUTTON)
       .width('100%')
       .onChange((v: string): void => {
+        // 用户手动输入时丢弃已选本地文件，避免文件内容覆盖手动编辑
+        if (this.pickedFileUri.length > 0) {
+          this.clearPickedFile();
+        }
         this.importText = v;
       })
+
+    AppButton({
+      label: this.pickedFilePath.length > 0 ? '重新选择本地文件' : '选择本地文件',
+      colors: this.colors,
+      variant: APP_BTN_TONAL,
+      sizeTier: APP_BTN_LG,
+      fullWidth: true,
+      marginTop: 8,
+      onTap: () => {
+        this.pickRssFile();
+      }
+    })
+
+    if (this.pickedFilePath.length > 0) {
+      Column() {
+        Row() {
+          Text('已选文件（导入时优先使用）')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.colors.primary)
+            .layoutWeight(1)
+          AppButton({
+            label: '清除',
+            colors: this.colors,
+            variant: APP_BTN_TEXT_SUBTLE,
+            sizeTier: APP_BTN_SM,
+            onTap: () => {
+              this.clearPickedFile();
+            }
+          })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Text(this.pickedFilePath)
+          .fontSize(HMOS_FONT_CAPTION_M)
+          .fontColor(this.colors.onSurface)
+          .width('100%')
+          .margin({ top: 4 })
+          .copyOption(CopyOptions.LocalDevice)
+      }
+      .width('100%')
+      .padding(8)
+      .margin({ top: 8 })
+      .backgroundColor(this.colors.surfaceContainerHigh)
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .alignItems(HorizontalAlign.Start)
+    }
 
     Row() {
       Text('同地址覆盖已有')
@@ -1064,6 +1214,7 @@ struct RssSourceManagePage {
         onTap: (): void => {
           this.showImport = false;
           this.importText = '';
+          this.clearPickedFile();
         }
       })
       AppButton({
