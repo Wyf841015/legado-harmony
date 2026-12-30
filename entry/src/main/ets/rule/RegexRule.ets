@@ -598,10 +598,75 @@ export class RegexRule {
     return n;
   }
 
+  /**
+   * 把 Java/Rhino 的内联正则标志 `(?i)` / `(?s)` / `(?m)` / `(?is)` 翻成 JS 全局标志。
+   *
+   * legado 的 `##正则##替换` 跑在 Java Regex 上，书源大量使用 `(?i)` 忽略大小写
+   * （真实源统计 300+ 处）、`(?s)` 启用点号匹配换行。JS 的 RegExp 只认尾部标志，
+   * 遇到 `(?i)` 直接语法错，整条净化链静默失效。这里在统一编译入口剥掉这类
+   * 内联组并合并成 flags；`(?<=...)` / `(?:...)` / `(?=...)` 等结构原样保留。
+   *
+   * @returns [转换后的模式, 合并后的 flags]
+   */
+  static translateInlineFlags(pattern: string, flags: string): string[] {
+    let out: string = '';
+    let extra: string = '';
+    let inClass: boolean = false;
+    for (let i = 0; i < pattern.length; i++) {
+      const c: string = pattern.charAt(i);
+      if (c === '\\') {
+        if (i + 1 < pattern.length) {
+          out += c + pattern.charAt(i + 1);
+          i++;
+        } else {
+          out += c;
+        }
+        continue;
+      }
+      if (c === '[' && !inClass) {
+        inClass = true;
+        out += c;
+        continue;
+      }
+      if (c === ']' && inClass) {
+        inClass = false;
+        out += c;
+        continue;
+      }
+      if (!inClass && c === '(' && pattern.charAt(i + 1) === '?') {
+        let j: number = i + 2;
+        let code: string = '';
+        while (j < pattern.length && 'imsxu'.indexOf(pattern.charAt(j)) >= 0) {
+          code += pattern.charAt(j);
+          j++;
+        }
+        if (code.length > 0 && j < pattern.length && pattern.charAt(j) === ')') {
+          for (let k = 0; k < code.length; k++) {
+            const f: string = code.charAt(k);
+            if (extra.indexOf(f) < 0) {
+              extra += f;
+            }
+          }
+          i = j;
+          continue;
+        }
+      }
+      out += c;
+    }
+    let merged: string = flags;
+    for (let i = 0; i < extra.length; i++) {
+      if (merged.indexOf(extra.charAt(i)) < 0) {
+        merged += extra.charAt(i);
+      }
+    }
+    return [out, merged];
+  }
+
   /** 分组个数；-1 表示模式无法编译（用空分支探测，不受 `|` 影响） */
   static groupCount(pattern: string): number {
     try {
-      const probe = new RegExp('(?:' + pattern + ')|');
+      const t: string[] = RegexRule.translateInlineFlags(pattern, '');
+      const probe = new RegExp('(?:' + t[0] + ')|', t[1]);
       const m: RegExpExecArray | null = probe.exec('');
       return m === null ? 0 : m.length - 1;
     } catch (e) {
@@ -632,8 +697,10 @@ export class RegexRule {
     compiled.source = pattern;
     compiled.flags = flags;
     try {
-      // 空模式在 JS 里合法（匹配任意位置），这里放行
-      compiled.regex = new RegExp(pattern, flags);
+      // 空模式在 JS 里合法（匹配任意位置），这里放行；
+      // 先翻 Java 内联标志 (?i)/(?s)/(?m)，真源净化链大量使用
+      const t: string[] = RegexRule.translateInlineFlags(pattern, flags);
+      compiled.regex = new RegExp(t[0], t[1]);
       compiled.error = '';
     } catch (e) {
       const err = e as Error;
@@ -691,6 +758,23 @@ export class RegexRule {
         }
       }
       src = src.substring(close + 1);
+    }
+    // ①-b 中段的内联标志：Java 的 `(?i)` / `(?s)` 可以出现在模式任意位置（对该点之后生效），
+    // JS 直接语法错。真实书源里有 `.*：(?i)(\d+).*`、`(?i).*?[cＣ][oōΘ][мm] ` 这类写法，
+    // 不处理的话整条 `##` 编译失败 → 退化为字面串替换，净化静默失效。
+    // 这里统一提升为全局 flags（与 translateInlineFlags 同口径）：作用域放大到整条模式，
+    // 对「净化链」这类只做删除/替换的规则语义无实质影响，但绝不能让规则整体失效。
+    {
+      const t: string[] = RegexRule.translateInlineFlags(src, flags);
+      if (t[1] !== flags) {
+        for (let k = 0; k < t[1].length; k++) {
+          if (flags.indexOf(t[1].charAt(k)) < 0) {
+            flags += t[1].charAt(k);
+          }
+        }
+        spec.addIssue('中段内联标志已提升为全局 flags（作用域由「该点之后」放大为整条模式）');
+      }
+      src = t[0];
     }
     // ② 逐字符扫描，替换 Java 独有构造
     let out: string = '';
@@ -769,6 +853,25 @@ export class RegexRule {
           i = close < 0 ? src.length : close + 1;
           continue;
         }
+        if (n === 'x' && i + 2 < src.length && src.charAt(i + 2) === '{') {
+          // Java 的 `\x{0028}` / `\x{1F600}`：JS 只认 `\xHH` 与 `\uHHHH`，
+          // 原样保留会编译失败 → 整条 `##` 退化为字面串替换（净化静默失效）。
+          // 真实书源里这是「括号/符号区段」的主力写法，必须翻译。
+          const close: number = src.indexOf('}', i + 3);
+          if (close > 0) {
+            const hex: string = src.substring(i + 3, close);
+            if (/^[0-9a-fA-F]{1,6}$/.test(hex)) {
+              const code: number = Number.parseInt(hex, 16);
+              out += RegexRule.codePointToEscape(code);
+              if (code > 0xFFFF) {
+                spec.addIssue('\\x{' + hex + '} 已翻译为 UTF-16 代理对');
+              }
+              i = close + 1;
+              continue;
+            }
+            spec.addIssue('\\x{' + hex + '} 不是合法十六进制码点，未翻译');
+          }
+        }
         if (n === 'G') {
           spec.addIssue('\\G（上次匹配结束位置）JS 不支持');
           out += '\\G';
@@ -797,7 +900,12 @@ export class RegexRule {
         spec.addIssue('原子组 (?>...) JS 不支持（可用 (?=(...))\\1 改写）');
       }
       if ((c === '*' || c === '+' || c === '?') && i + 1 < src.length && src.charAt(i + 1) === '+') {
-        spec.addIssue('占有量词 ' + c + '+ JS 不支持（可改写为原子组语义或去掉 +）');
+        // 占有量词 `a++` / `a*+` / `a?+`（Java）：匹配尽量多且**不回溯**。
+        // 这里**故意不翻译**：等价改写要插入一个捕获组（`(?=(a+))\1`），
+        // 会让其后所有 `$N` / `\N` 的编号整体偏移，替换串语义被静默改掉；
+        // 而语料里真实正则段的占有量词只有 `(^|[。！？]++”?+)` 一种形态（3 个源），
+        // 收益远小于「静默改错替换结果」的风险。保持编译失败 → 退化为字面串替换（宁可规则不生效）。
+        spec.addIssue('占有量词 ' + c + '+ JS 不支持，已保持编译失败以免改错替换串编号');
       }
       out += c;
       i++;
@@ -813,6 +921,23 @@ export class RegexRule {
       spec.error = err.message;
     }
     return spec;
+  }
+
+  /**
+   * 码点 → JS 转义串。BMP 内用 `\uHHHH`，超 BMP 用 UTF-16 代理对（JS 非 u 模式不认 `\u{...}`）。
+   */
+  private static codePointToEscape(code: number): string {
+    if (code <= 0xFFFF) {
+      let hex: string = code.toString(16).toUpperCase();
+      while (hex.length < 4) {
+        hex = '0' + hex;
+      }
+      return '\\u' + hex;
+    }
+    const v: number = code - 0x10000;
+    const high: number = 0xD800 + (v >> 10);
+    const low: number = 0xDC00 + (v & 0x3FF);
+    return '\\u' + high.toString(16).toUpperCase() + '\\u' + low.toString(16).toUpperCase();
   }
 
   /** Java POSIX 字符类（\p{Alpha} 这类）→ ASCII 等价集合；不认识返回空串 */
@@ -876,8 +1001,13 @@ export class RegexRule {
         if (n === 's' || n === 'n' || n === 'r' || n === 'D' || n === 'W' || n === 'v' || n === 'R') {
           report.lineSafe = false;
         }
-        RegexRule.bumpAtom(frames);
-        i += 2;
+        // 字符类内的转义（`[^\u4E00-\u9FA5\s]` 里的 `\u` `\s`）已经由 `[` 记过一个原子，
+        // 这里再 bumpAtom 会把该分支的原子数虚高，把两个等长分支的
+        // `(?:[^\u4E00-\u9FA5\s]|[一二三]){4,}` 误判成「或分支长度不一」而整条降级。
+        if (!inClass) {
+          RegexRule.bumpAtom(frames);
+        }
+        i += RegexRule.escapeLength(pattern, i);
         continue;
       }
       if (inClass) {
@@ -986,6 +1116,53 @@ export class RegexRule {
     if (frames.length > 0) {
       frames[frames.length - 1].curBranchAtoms++;
     }
+  }
+
+  /**
+   * 一处转义序列占用的字符数。
+   * 只按 `\` + 2 前进会让 `\u4E00` 剩下的 `4E00` 被当成 4 个字面量原子，
+   * 分支原子数虚高 → 误判「或分支长度不一」。这里按序列整体跳过。
+   */
+  private static escapeLength(pattern: string, from: number): number {
+    if (from + 1 >= pattern.length) {
+      return 1;                                   // 末尾孤立的 `\`，交给编译期报错
+    }
+    const n: string = pattern.charAt(from + 1);
+    if (n === 'u') {
+      if (from + 2 < pattern.length && pattern.charAt(from + 2) === '{') {
+        const close: number = pattern.indexOf('}', from + 2);
+        return close < 0 ? 2 : close - from + 1;  // \u{1F600}
+      }
+      return RegexRule.hexRunLength(pattern, from + 2, 4) + 2;   // \u4E00
+    }
+    if (n === 'x') {
+      return RegexRule.hexRunLength(pattern, from + 2, 2) + 2;   // \x41
+    }
+    if (n === 'c') {
+      return 3;                                   // \cA 控制字符
+    }
+    if (n === 'p' || n === 'P') {
+      if (from + 2 < pattern.length && pattern.charAt(from + 2) === '{') {
+        const close: number = pattern.indexOf('}', from + 2);
+        return close < 0 ? 2 : close - from + 1;  // \p{L}
+      }
+      return 2;
+    }
+    return 2;                                     // \d \s \. \n \1 \b …
+  }
+
+  /** 从 from 起最多读 max 个十六进制字符，返回实际读到的个数 */
+  private static hexRunLength(pattern: string, from: number, max: number): number {
+    let count: number = 0;
+    while (count < max && from + count < pattern.length) {
+      const c: string = pattern.charAt(from + count);
+      const isHex: boolean = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!isHex) {
+        break;
+      }
+      count++;
+    }
+    return count;
   }
 
   /** 读取 from 处的量词信息（`*` `+` `{n,}` `{n,m}`；`?` 视为有界，不算无界） */

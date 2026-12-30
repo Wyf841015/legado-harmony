@@ -318,13 +318,12 @@ function auditSelector(rawSeg) {
   if (seg.length === 0 || seg === '\u0001') {
     return null;
   }
-  const low = seg.toLowerCase();
-  // 非选择器：URL 选项 JSON / 纯 URL / put,get
+  // 非选择器：URL 选项 JSON / 纯 URL / put,get / 模板串 / 宿主 JS 调用
   if (/^,\s*\{/.test(seg) || /^https?::?\/\//i.test(seg) || /^\{/.test(seg)) {
     stats.skipped++;
     return null;
   }
-  if (/^(put|get)\s*:/.test(seg)) {
+  if (/^(put|get)\s*:/.test(seg) || /^java\./.test(seg)) {
     return null;
   }
   // `##正则##替换###`：没有选择器部分，只有替换链 —— 按正则审，不按选择器审
@@ -341,11 +340,18 @@ function auditSelector(rawSeg) {
         err: String((e && e.message) || e).slice(0, 110) };
     }
   }
-  // 单独的 `+` / `-` 不是选择器（真实源里有这种占位/无意义值，legado 同样取不到东西）
   if (seg === '+' || seg === '-') {
     stats.skipped++;
     return null;
   }
+  // 上游列表前导 `-` / `+` 控制符（引擎已剥，审计兜底）
+  if (seg.length > 1 && (seg.startsWith('-') || seg.startsWith('+'))) {
+    const rest = seg.substring(1).trimStart();
+    if (rest.length > 0) {
+      seg = rest;
+    }
+  }
+  const low = seg.toLowerCase();
   let engine = 'css';
   let body = seg;
   if (low.startsWith('@css:') || low.startsWith('css:')) {
@@ -357,14 +363,19 @@ function auditSelector(rawSeg) {
   } else if (low.startsWith('@json:') || low.startsWith('json:')) {
     engine = 'json';
     body = seg.replace(/^@?json:/i, '');
-  } else if (low.startsWith('//') || low.startsWith('(/') || low.startsWith('./')) {
+  } else if (low.startsWith('/') || low.startsWith('(/') || low.startsWith('./')) {
     engine = 'xpath';
-  } else if (low.startsWith('$.') || low.startsWith('$[') || low.startsWith('$..')) {
+  } else if (low.startsWith('$.') || low.startsWith('$[') || low.startsWith('$..')
+    || low.startsWith('.[')) {
     engine = 'json';
   } else if (low.startsWith(':')) {
     return null;  // 正则链，由 mode 分支处理
   }
-  if (engine === 'css' && TAIL_FIELDS.has(low)) {
+  if (engine === 'css' && (TAIL_FIELDS.has(low) || /\{\{/.test(seg))) {
+    return null;
+  }
+  // 引擎 ElementStep.collect 原生处理 class./tag./id./text. 简写（含 Tailwind 冒号类名）
+  if (engine === 'css' && /^(class|tag|id|text)\.[^.\s]/.test(body)) {
     return null;
   }
   // `##正则##替换` 的替换部分不参与选择器编译

@@ -1115,8 +1115,29 @@ export class JsParser {
       if (this.accept(':')) {
         node.keys.push(key);
         node.children.push(this.parseAssign());
+      } else if (this.peek().isPunct('(')) {
+        // 方法简写：`{ open(url) { ... } }`（真源如 `const window = { open(url){...} }`）
+        const fn: JsNode = new JsNode(JsNodeType.FUNCTION);
+        fn.line = keyTok.line;
+        fn.text = key;
+        fn.flag = true;
+        this.expect('(');
+        while (!this.atEnd() && !this.peek().isPunct(')')) {
+          const p: JsToken = this.next();
+          if (p.type !== JsTokenType.IDENT) {
+            throw this.error('函数参数必须是标识符');
+          }
+          fn.keys.push(p.text);
+          if (!this.accept(',')) {
+            break;
+          }
+        }
+        this.expect(')');
+        fn.children.push(this.parseBlock());
+        node.keys.push(key);
+        node.children.push(fn);
       } else {
-        // 简写 {a} 与 方法 {f(){}} 都按「值 = 同名标识符」处理（方法不展开，避免过度实现）
+        // 简写 {a}：值 = 同名标识符
         node.keys.push(key);
         const ref: JsNode = new JsNode(JsNodeType.IDENT);
         ref.text = key;

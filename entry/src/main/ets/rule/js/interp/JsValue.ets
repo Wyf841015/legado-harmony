@@ -56,6 +56,10 @@ export class JsValue {
   /** 正则原文与 flags（RegExp 对象无法反查，单独存） */
   regexSource: string = '';
   regexFlags: string = '';
+  /** bind() 产生的绑定函数：原函数、绑定的 this 与预置参数 */
+  boundFn: JsValue | null = null;
+  boundThis: JsValue | null = null;
+  boundArgs: JsValue[] = [];
 
   static undefined(): JsValue {
     return new JsValue();
@@ -345,6 +349,9 @@ export function cloneValue(v: JsValue): JsValue {
       copy.regex = v.regex;
       copy.regexSource = v.regexSource;
       copy.regexFlags = v.regexFlags;
+      copy.boundFn = v.boundFn;
+      copy.boundThis = v.boundThis;
+      copy.boundArgs = v.boundArgs;
       return copy;
     }
   }

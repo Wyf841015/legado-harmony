@@ -2385,7 +2385,15 @@ export class BookInfoViewModel {
     const pageUrl: string = resp.finalUrl.length > 0 ? resp.finalUrl : searchUrl;
     const analyzer: AnalyzeRule = BookInfoViewModel.buildAnalyzer(resp.body, pageUrl, source,
       this.name, this.author, this.bookUrl);
-    const elements: ESObject[] = analyzer.getElements(rule.bookList);
+    // 上游 BookList：bookList 以 '-' 开头表示结果倒序，'+' 仅剥控制符
+    const rawListRule: string = rule.bookList.trim();
+    const reverseList: boolean = rawListRule.startsWith('-');
+    const listRule: string = (reverseList || rawListRule.startsWith('+'))
+      ? rawListRule.substring(1).trim() : rawListRule;
+    const elements: ESObject[] = analyzer.getElements(listRule);
+    if (reverseList) {
+      elements.reverse();
+    }
     const out: SourceCandidate[] = [];
     for (let i = 0; i < elements.length; i++) {
       const element: ESObject = elements[i];

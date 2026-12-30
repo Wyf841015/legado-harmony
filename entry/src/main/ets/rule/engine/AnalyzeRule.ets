@@ -1831,6 +1831,33 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
   // ═════════════ 6) splitSourceRule：复合规则 → SourceRule 列表 ═════════════
 
   /**
+   * 剥掉规则最前面的 `-` / `+` 控制符。
+   *
+   * 上游约定：目录列表规则以 `-` 开头表示倒序、`+` 表示正序，前缀本身不属于规则
+   * （由 BookChapterList 剥掉）。但书源工具/作者常把这个控制符直接写在任意规则字段
+   * 前面 —— `+@css:.bookbox`、`-$.data.comic_chapter.*`、`-@JSon:$.data.bookList`、
+   * `-@js:...`、`+//ul[@class=...]` 都真实存在。这些前缀对 CSS / XPath / JSONPath /
+   * JS / 正则来说都不是合法开头，留着会让整条规则求值为空；而搜索、换源、体检等
+   * 入口未必各自剥过。统一在分段入口剥一个字符：倒序语义仍由调用方按原文判断，
+   * 这里只负责让规则本身可解析。
+   *
+   * 安全性：合法的 CSS/XPath/JSONPath/JS/正则规则都不会以 `+` 或 `-` 开头
+   * （CSS 的 `+` 是相邻兄弟组合符，不能出现在最左端；`-` 只能出现在标识符内部），
+   * 所以不会误伤正常规则。
+   */
+  private static stripOrderPrefix(ruleStr: string): string {
+    if (ruleStr.length < 2) {
+      return ruleStr;
+    }
+    const first: string = ruleStr.charAt(0);
+    if (first !== '-' && first !== '+') {
+      return ruleStr;
+    }
+    const rest: string = ruleStr.substring(1).trimStart();
+    return rest.length > 0 ? rest : ruleStr;
+  }
+
+  /**
    * 把一条复合规则拆成规则列表（对应 AnalyzeRule.splitSourceRule）。
    *
    * 拆的是「求值顺序」而不是「选择器」：
@@ -1869,6 +1896,8 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     if (ruleStr === null || ruleStr === undefined || ruleStr.length === 0) {
       return [];
     }
+    // 列表/字段规则前导的 `-` / `+` 控制符不属于规则本体（见 stripOrderPrefix）
+    ruleStr = AnalyzeRule.stripOrderPrefix(ruleStr);
     // `@put:{...}` 必须在按 `@` 分段**之前**抽走（见 putMap 字段注释）
     ruleStr = this.absorbPutRules(ruleStr);
     const cacheKey: string = (allInOne ? 'A|' : 'N|') + ruleStr;
@@ -2590,8 +2619,13 @@ export class AnalyzeRule implements SourceRuleHost, RuleHost {
     rule.replacement = sr.replacement;
     rule.replaceFirst = sr.replaceFirst;
     rule.raw = sr.rule + RULE_SECTION_SEP + sr.replaceRegex + RULE_SECTION_SEP + sr.replacement;
+    // 守卫键必须覆盖整条 `##` 规则，而不是只有 `##` 之前的查询串：
+    // 同一查询串下常有多条不同的 `##` 替换（`id.c@html##<br>` / `id.c@html##风险正则`），
+    // 共用键会让一条被判高风险/失败的规则把同查询串的其它正常替换连带停用。
+    const guardKey: string = 'analyze:' + sr.rule + RULE_SECTION_SEP + sr.replaceRegex
+      + RULE_SECTION_SEP + sr.replacement + (sr.replaceFirst ? RULE_SECTION_SEP + 'first' : '');
     try {
-      const outcome: RegexOutcome = this.replaceRunner.applyReplace(text, rule, 'analyze:' + sr.rule);
+      const outcome: RegexOutcome = this.replaceRunner.applyReplace(text, rule, guardKey);
       if (outcome.ok) {
         return outcome.value;
       }

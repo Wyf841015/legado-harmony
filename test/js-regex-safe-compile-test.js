@@ -64,6 +64,12 @@ console.log('\n== 3. 行为验证 ==');
   ok('正常正则仍可用', S.safeCompile('a+', 'g') !== null);
   const never = /(?!)/;
   ok('降级正则永不匹配', !never.test('a'.repeat(30) + '!') && !never.test(''));
+  // legado Java 内联标志：真源净化链 300+ 处，JS 原生 RegExp 不认
+  ok('(?i) 忽略大小写', S.safeCompile('(?i)abc').test('ABC'));
+  ok('(?s) 点号匹配换行', S.safeCompile('(?s)a.b').test('a\nb'));
+  ok('(?mi) 多行忽略大小写', S.safeCompile('(?mi)^x$').test('hello\nX'));
+  ok('后行断言不被误翻', S.safeCompile('(?<=\\$)\\d+').test('$12'));
+  ok('非捕获组不被误翻', S.safeCompile('(?:a|b)+').test('ab'));
 }
 
 console.log(`\n合计 ${pass + fail} 项：${pass} 通过 / ${fail} 失败\n`);

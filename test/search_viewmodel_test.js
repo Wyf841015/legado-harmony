@@ -1251,6 +1251,27 @@ console.log('\n[14] 结果相关度排序：越贴近关键字越靠前');
   eq(precise[0], '斗破苍穹', '精确搜索命中目标书');
 }
 
+/* ═══════════ bookList 前导 `-`（倒序） / `+`（正序） ═══════════ */
+console.log('\n[前缀] bookList 前导 - / + 控制符');
+{
+  const html = searchHtml([
+    { name: '书甲', href: '/book/1' },
+    { name: '书乙', href: '/book/2' },
+    { name: '书丙', href: '/book/3' },
+  ]);
+  HTTP.reset();
+  HTTP.handler = () => ({ ok: true, body: html, callTime: 10 });
+  for (const [prefix, first] of [['', '书甲'], ['-', '书丙'], ['+', '书甲']]) {
+    const rule = ruleSearchOf();
+    rule.bookList = prefix + '.book-list .book';
+    const vm = new SearchViewModel(
+      fakeSourceRepo([makeSource('http://prefix.test', '前缀源', { rule })]), null);
+    await vm.search('书');
+    eq(vm.results.length, 3, 'bookList 前缀 "' + prefix + '" 解析出 3 条');
+    eq(vm.results[0].name, first, 'bookList 前缀 "' + prefix + '" 首条顺序');
+  }
+}
+
 }
 
 main().then(() => {

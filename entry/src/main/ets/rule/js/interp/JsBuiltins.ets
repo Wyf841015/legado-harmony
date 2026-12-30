@@ -19,7 +19,7 @@ import { JsInterp, JsEvalError } from './JsInterp';
 import { safeCompile } from '../../SafeRegex';
 
 /** 回调调用器（解释器注入：执行用户函数/箭头函数） */
-export type JsCallbackInvoker = (fn: JsValue, args: JsValue[]) => JsValue;
+export type JsCallbackInvoker = (fn: JsValue, args: JsValue[], thisArg?: JsValue) => JsValue;
 
 /**
  * String#indexOf / #includes 在 ArkTS 上会把长字符串整段复制成连续 buffer。
@@ -44,7 +44,7 @@ const STRING_METHODS: string[] = [
 const ARRAY_METHODS: string[] = [
   'join', 'slice', 'concat', 'map', 'filter', 'forEach', 'reduce', 'reduceRight',
   'indexOf', 'lastIndexOf', 'includes', 'find', 'findIndex', 'some', 'every',
-  'push', 'pop', 'shift', 'unshift', 'sort', 'reverse', 'flat', 'flatMap', 'fill', 'at',
+  'push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'flat', 'flatMap', 'fill', 'at',
   'toString', 'keys', 'values', 'entries',
   // Java/Kotlin 集合风格：书源常把 result 当 ArrayList 用
   // （`list.size()` / `list.get(i)` / `list.isEmpty()` / `list.toArray()`）
@@ -59,6 +59,9 @@ const OBJECT_METHODS: string[] = ['hasOwnProperty', 'toString', 'valueOf', 'prop
   // Date 实例（本解释器的 Date 是一个带 __ms 的普通对象，见 JsInterp.newBuiltin 的 Date 分支）
   'getTime', 'getFullYear', 'getMonth', 'getDate', 'getDay', 'getHours', 'getMinutes',
   'getSeconds', 'getMilliseconds', 'toISOString', 'toJSON',
+  'getUTCFullYear', 'getUTCMonth', 'getUTCDate', 'getUTCDay', 'getUTCHours',
+  'getUTCMinutes', 'getUTCSeconds', 'getUTCMilliseconds', 'toUTCString', 'toGMTString',
+  'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString',
   // Set / Map（用带 __kind 的普通对象承载，方法在这里分派）
   'add', 'clear', 'delete', 'keys', 'values', 'entries', 'forEach', 'set', 'get', 'has'];
 
@@ -66,9 +69,8 @@ const OBJECT_METHODS: string[] = ['hasOwnProperty', 'toString', 'valueOf', 'prop
 const NUMBER_METHODS: string[] = ['toFixed', 'toPrecision', 'toExponential', 'toString',
   'valueOf', 'toLocaleString'];
 
-/** 方法表：函数方法（书源里 Math.max.apply(null, arr) / fn.call(x) 这类写法常见）
- *  bind 没做：本解释器没有 this 绑定，做半套会让绑定参数静默丢失，比不支持更难查 */
-const FUNCTION_METHODS: string[] = ['call', 'apply'];
+/** 方法表：函数方法（call / apply / bind 都保留 thisArg） */
+const FUNCTION_METHODS: string[] = ['call', 'apply', 'bind'];
 
 export class JsBuiltins {
   private interp: JsInterp;
@@ -619,6 +621,26 @@ export class JsBuiltins {
         const end: number = args.length > 1 ? normalizeIndex(toNumber(args[1]), len) : len;
         return JsValue.ofArray(end <= start ? [] : items.slice(start, end));
       }
+      case 'splice': {
+        const len: number = items.length;
+        const start: number = normalizeIndex(args.length > 0 ? toNumber(args[0]) : 0, len);
+        let delCount: number = len - start;
+        if (args.length > 1) {
+          const raw: number = toNumber(args[1]);
+          delCount = Number.isFinite(raw)
+            ? Math.min(Math.max(Math.trunc(raw), 0), len - start) : 0;
+        }
+        const removed: JsValue[] = items.splice(start, delCount);
+        if (args.length > 2) {
+          const insert: JsValue[] = args.slice(2);
+          const next: JsValue[] = items.slice(0, start).concat(insert, items.slice(start));
+          items.length = 0;
+          for (let i = 0; i < next.length; i++) {
+            items.push(next[i]);
+          }
+        }
+        return JsValue.ofArray(removed);
+      }
       case 'concat': {
         const out: JsValue[] = items.slice();
         for (let i = 0; i < args.length; i++) {
@@ -1060,6 +1082,52 @@ export class JsBuiltins {
     if (method === 'getMilliseconds') {
       return JsValue.ofNum(d.getMilliseconds());
     }
+    if (method === 'getUTCFullYear') {
+      return JsValue.ofNum(d.getUTCFullYear());
+    }
+    if (method === 'getUTCMonth') {
+      return JsValue.ofNum(d.getUTCMonth());
+    }
+    if (method === 'getUTCDate') {
+      return JsValue.ofNum(d.getUTCDate());
+    }
+    if (method === 'getUTCDay') {
+      return JsValue.ofNum(d.getUTCDay());
+    }
+    if (method === 'getUTCHours') {
+      return JsValue.ofNum(d.getUTCHours());
+    }
+    if (method === 'getUTCMinutes') {
+      return JsValue.ofNum(d.getUTCMinutes());
+    }
+    if (method === 'getUTCSeconds') {
+      return JsValue.ofNum(d.getUTCSeconds());
+    }
+    if (method === 'getUTCMilliseconds') {
+      return JsValue.ofNum(d.getUTCMilliseconds());
+    }
+    if (method === 'toUTCString' || method === 'toGMTString') {
+      try {
+        return JsValue.ofStr(d.toUTCString());
+      } catch (e) {
+        return JsValue.ofStr('');
+      }
+    }
+    if (method === 'toLocaleString' || method === 'toLocaleDateString'
+      || method === 'toLocaleTimeString') {
+      try {
+        if (method === 'toLocaleDateString') {
+          return JsValue.ofStr(d.toLocaleDateString());
+        }
+        if (method === 'toLocaleTimeString') {
+          return JsValue.ofStr(d.toLocaleTimeString());
+        }
+        return JsValue.ofStr(d.toLocaleString());
+      } catch (e) {
+        return JsValue.ofStr(method === 'toLocaleTimeString' ? d.toTimeString()
+          : method === 'toLocaleDateString' ? d.toDateString() : d.toString());
+      }
+    }
     if (method === 'toISOString' || method === 'toJSON') {
       try {
         return JsValue.ofStr(d.toISOString());
@@ -1111,15 +1179,15 @@ export class JsBuiltins {
   /**
    * 函数方法：`call` / `apply` / `bind`。
    *
-   * 书源里的典型用法是 `Math.max.apply(null, [1,2,3])`、`fn.call(this, x)`。
-   * 本解释器没有真正的 this 绑定（调用时 scope 由闭包决定），所以这里把
-   * `thisArg` 忽略、只按参数调用 —— 对上面这类用法结果一致；
-   * 依赖 this 的写法本来在书源里就极少。
+   * 书源里的典型用法是 `Math.max.apply(null, [1,2,3])`、`fn.call(this, x)`、
+   * `fn.bind(this, x)`。thisArg 现在会真正传进 callClosure 的 `this` 作用域，
+   * 让对象字面量里的 `function(){ return this.x }` 与压缩 jsLib 的 this 依赖生效。
    */
   private callFunction(fn: JsValue, method: string, args: JsValue[], invoke: JsCallbackInvoker): JsValue {
+    const thisArg: JsValue = args.length > 0 ? args[0] : JsValue.undefined();
     if (method === 'call') {
       const callArgs: JsValue[] = args.length > 1 ? args.slice(1) : [];
-      return invoke(fn, callArgs);
+      return invoke(fn, callArgs, thisArg);
     }
     if (method === 'apply') {
       const callArgs: JsValue[] = [];
@@ -1127,8 +1195,26 @@ export class JsBuiltins {
         for (let i = 0; i < args[1].arr.length; i++) {
           callArgs.push(args[1].arr[i]);
         }
+      } else if (args.length > 1 && args[1].type === JsType.OBJECT) {
+        // 类数组 apply(null, {length: n, 0: ...})
+        const lenVal: JsValue | undefined = args[1].obj.get('length');
+        if (lenVal !== undefined && lenVal.type === JsType.NUMBER) {
+          const len: number = Math.min(Math.max(Math.trunc(lenVal.num), 0), 10000);
+          for (let i = 0; i < len; i++) {
+            const item: JsValue | undefined = args[1].obj.get(String(i));
+            callArgs.push(item === undefined ? JsValue.undefined() : item);
+          }
+        }
       }
-      return invoke(fn, callArgs);
+      return invoke(fn, callArgs, thisArg);
+    }
+    if (method === 'bind') {
+      const bound: JsValue = new JsValue();
+      bound.type = JsType.FUNCTION;
+      bound.boundFn = fn;
+      bound.boundThis = thisArg;
+      bound.boundArgs = args.length > 1 ? args.slice(1) : [];
+      return bound;
     }
     return JsValue.undefined();
   }

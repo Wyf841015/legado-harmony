@@ -30,7 +30,9 @@ export function safeCompile(pattern: string, flags: string = ''): RegExp | null 
     return null;
   }
   try {
-    return new RegExp(pattern, flags);
+    // 兼容 legado Java 正则的内联标志 (?i)/(?s)/(?m)，否则真源净化链整条失效
+    const t: string[] = RegexRule.translateInlineFlags(pattern, flags);
+    return new RegExp(t[0], t[1]);
   } catch (e) {
     return null;
   }

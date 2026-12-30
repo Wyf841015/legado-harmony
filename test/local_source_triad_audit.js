@@ -36,6 +36,19 @@ const { JsParser } = loadEts('rule/js/interp/JsParser.ets');
 const { CssSelector } = loadEts('rule/html/CssSelector.ets');
 const { XPath } = loadEts('rule/xpath/XPath.ets');
 const { JsonPath } = loadEts('rule/jsonpath/JsonPath.ets');
+const { RegexRule } = loadEts('rule/RegexRule.ets');
+
+/**
+ * 审计正则：**必须走引擎自己的 translatePattern**，不能只翻内联标志。
+ * 否则 Java 独有的 `\x{0028}` / `\Q..\E` / `\R` / `\h` / `\v` / `\p{Alpha}` / `\A` / `\z`
+ * 会被判成编译失败，而引擎实际翻译后能正常执行 —— 纯假阳性。
+ */
+function checkRegex(pattern) {
+  const spec = RegexRule.translatePattern(pattern);
+  if (!spec.valid) {
+    throw new Error(spec.error || '模式无法编译');
+  }
+}
 
 // 分段必须用引擎自己的 splitSourceRule（它会先抽走 @put / <js> / @js），
 // 自己按 @ 切会产生大量假失败。
@@ -97,9 +110,37 @@ function compileRule(ruleStr) {
       }
       continue;
     }
-    // 组合符拆开，各自编译
-    for (const one of splitTop(seg)) {
-      const r = compileSelector(one);
+    if (sr.mode === 4) {
+      // 正则链（`:(.*?)` 或 `$N` / `{{}}` / `@get:` 已定型为字面串）：
+      // 只校验 `##` 之间的正则合法性，不当 CSS 选择器编译
+      const parts = seg.split('##');
+      try {
+        for (let i = 1; i < parts.length; i += 2) {
+          checkRegex(parts[i]);
+        }
+      } catch (e) {
+        bad.push({ engine: 'regex', seg: cut(seg, 80), err: cut(e.message || e, 110) });
+      }
+      continue;
+    }
+    // `##` 之前是选择器，之后是 replaceRegex / replacement / replaceFirst：
+    // 两边口径完全不同，必须先切开再各自审。
+    // 不切就会把 `id.details@text##.*更新时间：|\|| |手机阅读.*` 里的 `|` 当组合符切碎，
+    // 报出一堆引擎实际能正常跑（返回 "2024"）的假失败。
+    const sections = seg.split('##');
+    const head = sections[0];
+    for (let i = 1; i < sections.length; i += 2) {
+      try {
+        checkRegex(sections[i]);
+      } catch (e) {
+        bad.push({ engine: 'regex', seg: cut(seg, 80), err: cut(e.message || e, 110) });
+      }
+    }
+    // 组合符拆开，各自编译。
+    // **必须带上 sr.mode**：引擎的 SourceRule.initRule 已经把 `@XPath:` / `@Json:` 前缀剥掉，
+    // 审计再按前缀猜就会把 `div[2]/div/h3/a/@title`（mode=XPath）当 CSS 编译而误报失败。
+    for (const one of splitTop(head)) {
+      const r = compileSelector(one, sr.mode);
       if (r !== null) {
         bad.push(r);
       }
@@ -135,13 +176,23 @@ const TAIL_FIELDS = new Set([
   'href', 'src', 'value', 'title', 'alt', 'data', 'ownhtml',
 ]);
 
-function compileSelector(raw) {
+/**
+ * 编译一个选择器段。`mode` 是引擎 splitSourceRule 判定的 RuleMode
+ * （0=Default/CSS 1=XPath 2=Json 3=Js 4=Regex 5=WebJs 6=Get）——
+ * **以它为准**，因为引擎的 SourceRule.initRule 已经把 `@XPath:` / `@Json:` 前缀剥掉了，
+ * 再按前缀猜就会把 `div[2]/div/h3/a/@title` 当 CSS 编译而误报失败。
+ */
+function compileSelector(raw, mode) {
   let seg = raw.trim();
   if (seg.length === 0 || seg === '\u0001') return null;
-  const low = seg.toLowerCase();
   // 与 rule_corpus_audit.js 一致的成熟口径：这些都不是选择器
   if (/^,\s*\{/.test(seg) || /^https?::?\/\//i.test(seg) || /^\{/.test(seg)) return null;
   if (/^(put|get)\s*:/.test(seg) || /@get\s*:/.test(seg) || /^\{\{/.test(seg)) return null;
+  if (/^java\./.test(seg)) return null;   // java.refreshBookUrl() 等宿主 JS 调用，不是选择器
+  // 裸 JS 片段（未被 <js>/@js: 包住，引擎按 Default 处理但求值必然为空）：
+  // `var time = Math.round(...)` / `<<js>` 这类不是选择器，审计不该当 CSS 编译。
+  if (/^(var|const|let|function|if|for|while|return)\s/.test(seg)) return null;
+  if (/^<+\s*(js|webJs)\b/i.test(seg)) return null;
   // `##正则##替换` / `##正则###`：纯替换链，按正则合法性审
   if (seg.startsWith('##')) {
     const parts = seg.split('##');
@@ -153,33 +204,54 @@ function compileSelector(raw) {
     }
   }
   if (seg === '+' || seg === '-') return null;
-  if (/^\$/.test(seg)) {
-    // JSONPath：交给 JsonPath.compile
+  // 上游列表前导 `-` / `+` 控制符（引擎已剥，审计兜底）
+  if (seg.length > 1 && (seg.startsWith('-') || seg.startsWith('+'))) {
+    const rest = seg.substring(1).trimStart();
+    if (rest.length > 0) seg = rest;
   }
+  const low = seg.toLowerCase();
   let engine = 'css';
   let body = seg;
-  if (low.startsWith('@css:') || low.startsWith('css:')) { body = seg.replace(/^@?css:/i, ''); }
+  // 引擎已判定的 mode 优先：前缀已被剥掉，只能靠 mode 知道该用哪个编译器。
+  if (mode === 1) { engine = 'xpath'; }
+  else if (mode === 2) { engine = 'json'; }
+  else if (mode === 6) { return null; }          // @get:key 取变量，不是选择器
+  else if (low.startsWith('@css:') || low.startsWith('css:')) { body = seg.replace(/^@?css:/i, ''); }
   else if (low.startsWith('@xpath:') || low.startsWith('xpath:')) { engine = 'xpath'; body = seg.replace(/^@?xpath:/i, ''); }
   else if (low.startsWith('@json:') || low.startsWith('json:')) { engine = 'json'; body = seg.replace(/^@?json:/i, ''); }
-  else if (low.startsWith('//') || low.startsWith('(/') || low.startsWith('./')) { engine = 'xpath'; }
-  else if (low.startsWith('$.') || low.startsWith('$[') || low.startsWith('$..')) { engine = 'json'; }
+  else if (low.startsWith('/') || low.startsWith('(/') || low.startsWith('./')) { engine = 'xpath'; }
+  else if (low.startsWith('$.') || low.startsWith('$[') || low.startsWith('$..') || low.startsWith('.[')) { engine = 'json'; }
+  // `$durl` 这类「$ + 标识符」是 JSON 顶层键访问：内容是 JSON 时引擎走 directKey 正常取值
+  // （实测返回 "http://x/y"），只有 HTML 内容才空。审计按 CSS 判失败属假阳性。
+  else if (/^\$[A-Za-z_$][\w$]*$/.test(seg)) { engine = 'json'; }
   else if (low.startsWith(':')) return null;
   // 字段链 / 占位符 / 模板串不是选择器
   if (engine === 'css') {
     const bare = body.replace(/^@/, '').replace(/##[\s\S]*$/, '').trim();
     if (TAIL_FIELDS.has(bare.toLowerCase())) return null;
     if (body === '+' || body === '-') return null;
-    if (/\{[\$.]/.test(body)) return null;   // 模板串 连载中{$.status}已完结
+    if (/\{\{|\{[\$.]/.test(body)) return null;   // 模板串 连载中{$.status}已完结 / {{...}}
+    // 引擎 ElementStep.collect 原生处理 class./tag./id./text. 简写（含 Tailwind 冒号类名），
+    // 不经 CssSelector.compile，审计不该把 "class.hover:text-primary" 判成伪类错。
+    // 点后允许空格：Tailwind 编译产物常写成 "class. Gap_size-4s__F67Nf Gap_direction-x__RsHk8"，
+    // 引擎实测能正常取值，审计不能因为这点空格报失败。
+    if (/^(class|tag|id|text)\.\s*\S/.test(bare)) return null;
   }
   let sel = body;
   const hash = sel.indexOf('##');
   if (hash > 0) sel = sel.slice(0, hash);
-  const at = firstAt(sel);
-  if (at === 0) return null;   // 以 @ 开头 = 字段访问链（@text/@onclick/@a@href），不是选择器
-  if (at > 0) sel = sel.slice(0, at);
+  // `@` 只有在 CSS/JSON 口径下才是「字段访问链」；XPath 里 `@title` / `@href` 是属性轴，
+  // 截断会把 `div[2]/div/h3/a/@title` 砍成 `div[2]/div/h3/a/` 而误报编译失败。
+  if (engine !== 'xpath') {
+    const at = firstAt(sel);
+    if (at === 0) return null;   // 以 @ 开头 = 字段访问链（@text/@onclick/@a@href），不是选择器
+    if (at > 0) sel = sel.slice(0, at);
+  }
   sel = sel.trim();
   if (sel.length === 0 || sel.indexOf('\u0001') >= 0) return null;
-  sel = sel.replace(/(!|\.)(-?\d+(:-?\d+)*(:-?\d+)?|\[-?\d*(:-?\d+)*(:-?\d+)?(,.*)?\])$/, '');
+  if (engine !== 'xpath') {
+    sel = sel.replace(/(!|\.)(-?\d+(:-?\d+)*(:-?\d+)?|\[-?\d*(:-?\d+)*(:-?\d+)?(,.*)?\])$/, '');
+  }
   if (sel.length === 0) return null;
   try {
     if (engine === 'css') CssSelector.compile(sel);
@@ -187,8 +259,42 @@ function compileSelector(raw) {
     else JsonPath.compile(sel);
     return null;
   } catch (e) {
+    // 无 `$.` 前缀的 JSONPath（`themeList..themeName` / `results.list.[*]` / `category_tag.*.*`）
+    // 在 JSON 内容上引擎实测正常，CSS 口径必然失败——按形态改判 JSON 引擎再审一次。
+    // 形态判定要排除 CSS 专有记号，否则 `div:nth-child(` 这类真错误会被 JsonPath 宽松吞掉。
+    if (engine === 'css' && looksLikeJsonPath(sel)) {
+      try {
+        JsonPath.compile(sel);
+        return null;
+      } catch (e2) {
+        return { engine: 'json', seg: cut(seg, 80), err: cut(e2.message || e2, 110) };
+      }
+    }
     return { engine, seg: cut(seg, 80), err: cut(e.message || e, 110) };
   }
+}
+
+/**
+ * 是否「形态上只能是 JSONPath」：含 CSS 不合法的递归/通配记号（`..` / `[*]` / `.*`），
+ * 且不含任何 CSS 专有记号（伪类冒号、id 井号、组合符、后代空格、选择器分组逗号）。
+ * 这样 `div:nth-child(` / `ul > li::` 仍按 CSS 报错，不会被 JsonPath.compile 的宽松吞掉。
+ *
+ * 引擎侧口径：`SourceRule.initRule` 对无 `$.` 前缀的规则，只有内容是 JSON 时才走 Json 模式，
+ * 所以审计不能一律按 CSS 判失败——那会把 JSON 源上实测正常的规则报成假失败。
+ */
+function looksLikeJsonPath(sel) {
+  if (!/\.\.|\[\*\]|\.\*/.test(sel)) return false;
+  if (/[:#>~+,\s]/.test(sel)) return false;
+  const tokens = sel.split('.');
+  let valid = 0;
+  for (const t of tokens) {
+    if (t === '') continue;                                   // `..` 递归下降产生的空段
+    if (/^[A-Za-z_$][\w$]*$/.test(t)) { valid++; continue; }  // 字段名
+    if (t === '*') { valid++; continue; }                     // 通配
+    if (/^\[[\w$*\d'"-]+\]$/.test(t)) { valid++; continue; }  // [*] / [0] / ['k']
+    return false;
+  }
+  return valid > 0;
 }
 
 function firstAt(sel) {

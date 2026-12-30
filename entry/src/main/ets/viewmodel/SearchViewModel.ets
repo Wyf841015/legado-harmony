@@ -1761,11 +1761,15 @@ export class SearchViewModel {
     row: SearchSourceRow | null = null): Promise<SearchBook[]> {
     const books: SearchBook[] = [];
     const searchRule: SearchRule = source.ruleSearch;
-    const listRule: string = searchRule.bookList.trim();
-    if (listRule.length === 0) {
+    const rawListRule: string = searchRule.bookList.trim();
+    if (rawListRule.length === 0) {
       // 没有列表规则 = 这不是「搜索结果页」型书源，无法解析
       return books;
     }
+    // 上游 BookList：bookList 以 '-' 开头表示结果倒序，'+' 仅剥控制符
+    const reverseList: boolean = rawListRule.startsWith('-');
+    const listRule: string = (reverseList || rawListRule.startsWith('+'))
+      ? rawListRule.substring(1).trim() : rawListRule;
     const listAnalyzer = new AnalyzeRule(this.jsBridge);
     listAnalyzer.setRuleName(source.bookSourceName);
     JsObjects.inject(listAnalyzer, source, null, null);
@@ -1776,6 +1780,9 @@ export class SearchViewModel {
       listAnalyzer.setRedirectUrl(resp.finalUrl);
     }
     const items: ESObject[] = listAnalyzer.getElements(listRule);
+    if (reverseList) {
+      items.reverse();
+    }
     // 把规则求值告警数带回去（@js 失败是 warn 不抛错，没有这个计数就看不出源坏了）
     if (row !== null) {
       row.warnCount = listAnalyzer.getWarnings().length;

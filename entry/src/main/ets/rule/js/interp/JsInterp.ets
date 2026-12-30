@@ -1466,11 +1466,13 @@ export class JsInterp {
           if (own.native.startsWith('@method|')) {
             return this.callInstanceMethod(own.native, receiver, args, scope);
           }
-          return this.invokeFunction(own, args);
+          // 对象字面量方法 / 挂到对象上的 function：把 receiver 绑成 this
+          return this.invokeFunction(own, args, receiver);
         }
       }
       const method: JsValue | null = this.builtins.callMethod(receiver, methodName, args,
-        (fn: JsValue, callArgs: JsValue[]): JsValue => this.invokeFunction(fn, callArgs));
+        (fn: JsValue, callArgs: JsValue[], thisArg?: JsValue): JsValue =>
+          this.invokeFunction(fn, callArgs, thisArg));
       if (method !== null) {
         return method;
       }
@@ -1600,13 +1602,17 @@ export class JsInterp {
     }
   }
 
-  /** 调用一个函数值 */
-  invokeFunction(callee: JsValue, args: JsValue[]): JsValue {
+  /** 调用一个函数值（thisArg 由对象方法调用 / call / apply / bind 传入） */
+  invokeFunction(callee: JsValue, args: JsValue[], thisArg?: JsValue): JsValue {
     if (callee.type !== JsType.FUNCTION) {
       throw new JsEvalError(`不可调用的值：${typeOf(callee)}`);
     }
+    if (callee.boundFn !== null) {
+      const merged: JsValue[] = callee.boundArgs.concat(args);
+      return this.invokeFunction(callee.boundFn, merged, callee.boundThis === null ? thisArg : callee.boundThis);
+    }
     if (callee.closure !== null) {
-      return this.callClosure(callee.closure, args);
+      return this.callClosure(callee.closure, args, thisArg);
     }
     if (callee.native.length > 0) {
       return this.callNative(callee.native, args, callee);
@@ -1614,7 +1620,7 @@ export class JsInterp {
     throw new JsEvalError('函数值为空');
   }
 
-  private callClosure(closure: JsClosure, args: JsValue[]): JsValue {
+  private callClosure(closure: JsClosure, args: JsValue[], thisArg?: JsValue): JsValue {
     this.depth += 1;
     if (this.depth > MAX_DEPTH) {
       this.depth -= 1;
@@ -1623,6 +1629,10 @@ export class JsInterp {
     const fnNode: JsNode = closure.node as JsNode;
     const defScope: JsScope = closure.scope as JsScope;
     const callScope: JsScope = new JsScope(defScope);
+    // 箭头函数沿用定义时的 this；普通函数把调用者传入的 thisArg 绑定到本层作用域
+    if (fnNode.type !== JsNodeType.ARROW) {
+      callScope.declare('this', thisArg === undefined ? JsValue.undefined() : thisArg);
+    }
     for (let i = 0; i < fnNode.keys.length; i++) {
       callScope.declare(fnNode.keys[i], i < args.length ? args[i] : JsValue.undefined());
     }
@@ -1778,6 +1788,24 @@ export class JsInterp {
       case 'Date.now': {
         return JsValue.ofNum(Date.now());
       }
+      case 'Date.parse': {
+        if (args.length === 0) {
+          return JsValue.ofNum(NaN);
+        }
+        return JsValue.ofNum(Date.parse(toJsString(args[0])));
+      }
+      case 'Date.UTC': {
+        // Date.UTC(year, month[, day[, hours[, minutes[, seconds[, ms]]]]])
+        const y: number = args.length > 0 ? toNumber(args[0]) : 1970;
+        const m: number = args.length > 1 ? toNumber(args[1]) : 0;
+        const d: number = args.length > 2 ? toNumber(args[2]) : 1;
+        const h: number = args.length > 3 ? toNumber(args[3]) : 0;
+        const mi: number = args.length > 4 ? toNumber(args[4]) : 0;
+        const s: number = args.length > 5 ? toNumber(args[5]) : 0;
+        const ms: number = args.length > 6 ? toNumber(args[6]) : 0;
+        const year: number = y >= 0 && y < 100 ? 1900 + y : y;
+        return JsValue.ofNum(Date.UTC(year, m, d, h, mi, s, ms));
+      }
       case 'Set': {
         // 用普通对象承载（不引新的 JsType）：__kind 标识类型、__items 存元素、size 随改随更
         const items: JsValue[] = [];
@@ -1803,11 +1831,48 @@ export class JsInterp {
         return JsValue.ofObject(setObj);
       }
       case 'Map': {
+        // `new Map([["a", 1], ["b", 2]])` / `new Map(otherMap)`：原先构造参数被忽略
+        const keys: JsValue[] = [];
+        const vals: JsValue[] = [];
+        const putKey = (k: JsValue, v: JsValue): void => {
+          for (let i = 0; i < keys.length; i++) {
+            if (jsEquals(keys[i], k, false)) {
+              vals[i] = v;
+              return;
+            }
+          }
+          keys.push(k);
+          vals.push(v);
+        };
+        if (args.length > 0) {
+          const src: JsValue = args[0];
+          if (src.type === JsType.ARRAY) {
+            for (let i = 0; i < src.arr.length; i++) {
+              const entry: JsValue = src.arr[i];
+              if (entry.type === JsType.ARRAY && entry.arr.length >= 2) {
+                putKey(entry.arr[0], entry.arr[1]);
+              }
+            }
+          } else if (src.type === JsType.OBJECT) {
+            const kindSlot: JsValue | undefined = src.obj.get('__kind');
+            if (kindSlot !== undefined && kindSlot.type === JsType.STRING && kindSlot.str === 'map') {
+              const ks: JsValue | undefined = src.obj.get('__keys');
+              const vs: JsValue | undefined = src.obj.get('__vals');
+              if (ks !== undefined && ks.type === JsType.ARRAY
+                && vs !== undefined && vs.type === JsType.ARRAY) {
+                const n: number = Math.min(ks.arr.length, vs.arr.length);
+                for (let i = 0; i < n; i++) {
+                  putKey(ks.arr[i], vs.arr[i]);
+                }
+              }
+            }
+          }
+        }
         const mapObj: Map<string, JsValue> = new Map<string, JsValue>();
         mapObj.set('__kind', JsValue.ofStr('map'));
-        mapObj.set('__keys', JsValue.ofArray([]));
-        mapObj.set('__vals', JsValue.ofArray([]));
-        mapObj.set('size', JsValue.ofNum(0));
+        mapObj.set('__keys', JsValue.ofArray(keys));
+        mapObj.set('__vals', JsValue.ofArray(vals));
+        mapObj.set('size', JsValue.ofNum(keys.length));
         return JsValue.ofObject(mapObj);
       }
       case 'Error':
@@ -1867,17 +1932,58 @@ export class JsInterp {
         return JsValue.ofArray([]);
       }
       const src: JsValue = args[0];
+      const mapFn: JsValue = args.length > 1 ? args[1] : JsValue.undefined();
+      const items: JsValue[] = [];
       if (src.type === JsType.ARRAY) {
-        return JsValue.ofArray(src.arr.slice());
-      }
-      if (src.type === JsType.STRING) {
-        const chars: JsValue[] = [];
-        for (let i = 0; i < src.str.length; i++) {
-          chars.push(JsValue.ofStr(src.str.charAt(i)));
+        for (let i = 0; i < src.arr.length; i++) {
+          items.push(src.arr[i]);
         }
-        return JsValue.ofArray(chars);
+      } else if (src.type === JsType.STRING) {
+        for (let i = 0; i < src.str.length; i++) {
+          items.push(JsValue.ofStr(src.str.charAt(i)));
+        }
+      } else if (src.type === JsType.OBJECT) {
+        // Set / Map 是本解释器的对象句柄（见 newBuiltin）；Array.from(new Set(...))
+        // 在真源里用于去重后转数组，原先一律返回空数组。
+        const kindSlot: JsValue | undefined = src.obj.get('__kind');
+        const kind: string = kindSlot !== undefined && kindSlot.type === JsType.STRING ? kindSlot.str : '';
+        const inner: JsValue | undefined = src.obj.get('__items');
+        if (kind === 'map') {
+          const ks: JsValue | undefined = src.obj.get('__keys');
+          const vs: JsValue | undefined = src.obj.get('__vals');
+          if (ks !== undefined && ks.type === JsType.ARRAY
+            && vs !== undefined && vs.type === JsType.ARRAY) {
+            const n: number = Math.min(ks.arr.length, vs.arr.length);
+            for (let i = 0; i < n; i++) {
+              items.push(JsValue.ofArray([ks.arr[i], vs.arr[i]]));
+            }
+          }
+        } else if (kind === 'set' || (inner !== undefined && inner.type === JsType.ARRAY)) {
+          if (inner !== undefined && inner.type === JsType.ARRAY) {
+            for (let i = 0; i < inner.arr.length; i++) {
+              items.push(inner.arr[i]);
+            }
+          }
+        } else {
+          // 类数组：`Array.from({length: 3}, (_, i) => i)`
+          const lenSlot: JsValue | undefined = src.obj.get('length');
+          if (lenSlot !== undefined && lenSlot.type === JsType.NUMBER) {
+            const len: number = Math.min(Math.max(Math.trunc(lenSlot.num), 0), 10000);
+            for (let i = 0; i < len; i++) {
+              const v: JsValue | undefined = src.obj.get(String(i));
+              items.push(v === undefined ? JsValue.undefined() : v);
+            }
+          }
+        }
       }
-      return JsValue.ofArray([]);
+      if (mapFn.type === JsType.FUNCTION) {
+        const mapped: JsValue[] = [];
+        for (let i = 0; i < items.length; i++) {
+          mapped.push(this.invokeFunction(mapFn, [items[i], JsValue.ofNum(i)]));
+        }
+        return JsValue.ofArray(mapped);
+      }
+      return JsValue.ofArray(items);
     }
     if (name === 'Array.of') {
       return JsValue.ofArray(args.slice());
@@ -1960,15 +2066,45 @@ export class JsInterp {
       return JsValue.ofArray(out);
     }
     if (name === 'Object.assign') {
-      const target: Map<string, JsValue> = new Map<string, JsValue>();
-      for (let i = 0; i < args.length; i++) {
+      // 标准语义是**原地修改** args[0] 并返回它；原先总造新对象，
+      // `Object.assign(o, {b:2}); o.b` 会拿不到 b（真源有 8 处在用）。
+      const hasTarget: boolean = args.length > 0 && args[0].type === JsType.OBJECT;
+      const target: Map<string, JsValue> = hasTarget ? args[0].obj : new Map<string, JsValue>();
+      for (let i = 1; i < args.length; i++) {
         if (args[i].type === JsType.OBJECT) {
           args[i].obj.forEach((v: JsValue, k: string): void => {
             target.set(k, v);
           });
         }
       }
-      return JsValue.ofObject(target);
+      return hasTarget ? args[0] : JsValue.ofObject(target);
+    }
+    if (name === 'Object.create') {
+      // 本解释器没有原型链：`Object.create(null)` 返回空字典；传入对象时浅拷贝其可枚举属性
+      const out: Map<string, JsValue> = new Map<string, JsValue>();
+      if (args.length > 0 && args[0].type === JsType.OBJECT) {
+        args[0].obj.forEach((v: JsValue, k: string): void => {
+          out.set(k, v);
+        });
+      }
+      return JsValue.ofObject(out);
+    }
+    if (name === 'Object.freeze' || name === 'Object.seal') {
+      return args.length > 0 ? args[0] : JsValue.undefined();
+    }
+    if (name === 'Object.getOwnPropertyNames') {
+      const out: JsValue[] = [];
+      if (args.length > 0 && args[0].type === JsType.OBJECT) {
+        args[0].obj.forEach((v: JsValue, k: string): void => {
+          out.push(JsValue.ofStr(k));
+        });
+      } else if (args.length > 0 && args[0].type === JsType.ARRAY) {
+        for (let i = 0; i < args[0].arr.length; i++) {
+          out.push(JsValue.ofStr(`${i}`));
+        }
+        out.push(JsValue.ofStr('length'));
+      }
+      return JsValue.ofArray(out);
     }
     if (name === 'Number.parseInt') {
       return JsValue.ofNum(jsParseInt(args.length > 0 ? toJsString(args[0]) : '',

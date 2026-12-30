@@ -144,6 +144,45 @@ function main() {
     eq(r.getString('$.bid', ITEM), '468914', '纯对象单段仍是键值直取');
   }
 
+  /* ── ⑥c 规则前导 `-` / `+` 控制符（真源回归） ── */
+  console.log('\n[6c] 前导 - / + 控制符');
+  {
+    // 上游约定列表规则开头的 `-` 表示倒序、`+` 正序，前缀本身不属于规则。
+    // 但真实书源把它写进了搜索/目录/字段等任意规则字段，入口未必都剥过；
+    // 引擎在分段入口统一剥一个字符，否则 CSS/XPath/JSONPath/JS 整条求值为空。
+    const PH = '<html><body>'
+      + '<div class="bookbox"><span class="bookname">书A</span></div>'
+      + '<div class="bookbox"><span class="bookname">书B</span></div>'
+      + '<div class="listmain"><dd><a href="/c/1">第一章</a></dd><dd><a href="/c/2">第二章</a></dd></div>'
+      + '<ul class="mulu"><li><a href="/m/1">序章</a></li></ul>'
+      + '</body></html>';
+    const PJ = JSON.stringify({
+      data: {
+        bookList: [{ name: '书A', url: '/b/1' }, { name: '书B', url: '/b/2' }],
+        comic_chapter: [{ name: '第1话', url: '/c/1' }, { name: '第2话', url: '/c/2' }],
+      },
+    });
+    const pr = new AnalyzeRule(evaluator);
+    pr.setContent(PH, 'https://x.com');
+    eq(pr.getElements('+@css:.bookbox').length, 2, '+@css 搜索列表可解析');
+    eq(pr.getString('+@css:.bookbox@text'), '书A\n书B', '+@css 字段取值');
+    eq(pr.getStringList('+@css:.listmain dd a@text'), ['第一章', '第二章'], '+@css 目录列表');
+    eq(pr.getStringList('+//ul[@class="mulu"]/li/a'), ['序章'], '+//XPath 目录列表');
+    eq(pr.getString('+@css:.bookbox@text##书A##书B'), '书B\n书B', '+@css 后接 ## 替换');
+    eq(pr.getString('+ @css:.bookbox@text'), '书A\n书B', '+ 后允许空白');
+    eq(pr.getString('-@css:.bookbox@text'), '书A\n书B', '-@css 字段取值');
+    eq(pr.getString('-@js:result.length'), String(PH.length), '-@js 整段 JS');
+    eq(pr.getString('+@js:result.length'), String(PH.length), '+@js 整段 JS');
+    eq(pr.getString('-<js>result.length</js>'), String(PH.length), '-<js> 整段 JS');
+
+    const pj = new AnalyzeRule(evaluator);
+    pj.setContent(PJ, 'https://x.com', true);
+    eq(pj.getElements('-@JSon:$.data.bookList').length, 2, '-@JSon 搜索列表');
+    eq(pj.getStringList('-$.data.comic_chapter.*').length, 2, '-JSONPath 目录列表');
+    eq(pj.getStringList('$.data.comic_chapter.*').length, 2, '无前缀 JSONPath 对照');
+    eq(pj.getString('-@js:result.length'), String(PJ.length), 'JSON 内容上的 -@js');
+  }
+
   /* ── ⑦ 边界 ── */
   console.log('\n[7] 边界与容错');
   eq(rule().getString(''), '', '空规则 → 空串');

@@ -361,7 +361,11 @@ export class ExploreBooksViewModel {
       return books;
     }
     // 上游支持 bookList 前面的 '-'（倒序）/'+'（正序）控制符
-    if (listRule.startsWith('-') || listRule.startsWith('+')) {
+    let reverseList: boolean = false;
+    if (listRule.startsWith('-')) {
+      reverseList = true;
+      listRule = listRule.substring(1).trim();
+    } else if (listRule.startsWith('+')) {
       listRule = listRule.substring(1).trim();
     }
     const rule: AnalyzeRule = new AnalyzeRule(jsBridge);
@@ -373,6 +377,9 @@ export class ExploreBooksViewModel {
       rule.setRedirectUrl(resp.finalUrl);
     }
     const items: ESObject[] = rule.getElements(listRule);
+    if (reverseList) {
+      items.reverse();
+    }
     const bookType: number = bookTypeOfSourceType(source.bookSourceType);
     for (let i = 0; i < items.length; i++) {
       const item: ESObject = items[i];

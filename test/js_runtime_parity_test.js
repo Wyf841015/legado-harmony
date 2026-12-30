@@ -207,6 +207,33 @@ eq('Map set/get', run('const m=new Map(); m.set("k","v"); m.get("k")'), 'v');
 eq('Map 覆盖同键', run('const m=new Map(); m.set("a",1); m.set("a",2); m.get("a")+""'), '2');
 eq('Map size', run('const m=new Map(); m.set("a",1); m.set("b",2); m.size+""'), '2');
 
+/* ═══ 7c. this 绑定 / Array.from / splice / Map 构造 / Date UTC ═══ */
+console.log('\n== 7c. this 绑定与 ES 内置补齐 ==');
+eq('对象 function 方法绑定 this', run('const o={x:3,f:function(){return this.x}}; o.f()+""'), '3');
+eq('对象方法简写绑定 this', run('const o={x:3,f(){return this.x}}; o.f()+""'), '3');
+eq('箭头函数沿用词法 this', run('const o={x:4,f(){return ()=>this.x}}; o.f()()+""'), '4');
+eq('fn.call(thisArg)', run('function f(){return this.x} f.call({x:7})+""'), '7');
+eq('fn.apply(thisArg, args)', run('function f(a){return this.x+a} f.apply({x:7},[3])+""'), '10');
+eq('fn.bind(thisArg, 预置参数)', run('function f(a,b){return this.x+a+b} const g=f.bind({x:10},2); g(3)+""'), '15');
+eq('Array.from(Set)', run('Array.from(new Set([1,1,2,3,3])).join("")'), '123');
+eq('Array.from(Map)', run('Array.from(new Map([["a",1],["b",2]])).map(x=>x[0]+x[1]).join("")'), 'a1b2');
+eq('Array.from 类数组 + mapFn', run('Array.from({length:3},(_,i)=>i*2).join("")'), '024');
+eq('Array.from(字符串)', run('Array.from("ab").join("-")'), 'a-b');
+eq('new Map(entries)', run('const m=new Map([["a",1],["b",2]]); m.get("b")+""'), '2');
+eq('new Map(otherMap)', run('const m=new Map([["a",1]]); const n=new Map(m); n.get("a")+""'), '1');
+eq('splice 删除（返回被删元素）', run('const a=[1,2,3,4]; a.splice(1,2).join("-")+"/"+a.join("-")'), '2-3/1-4');
+eq('splice 插入', run('const a=[1,4]; a.splice(1,0,2,3); a.join("-")'), '1-2-3-4');
+eq('splice 负索引', run('const a=[1,2,3]; a.splice(-1,1).join("")+"/"+a.join("")'), '3/12');
+eq('Date.UTC + getUTCHours', run('new Date(Date.UTC(2024,0,2,3,4,5)).getUTCHours()+""'), '3');
+eq('Date.getUTCDay', run('new Date(Date.UTC(2024,0,2)).getUTCDay()+""'), '2');
+eq('Date.parse', run('Date.parse("2024-01-02T00:00:00Z")+""'), '1704153600000');
+eq('Date.UTC', run('Date.UTC(2024,0,2)+""'), '1704153600000');
+eq('Date.toUTCString', run('new Date(Date.UTC(2024,0,2)).toUTCString()'), 'Tue, 02 Jan 2024 00:00:00 GMT');
+eq('Date.toLocaleDateString', run('new Date(Date.UTC(2024,0,2)).toLocaleDateString().length>0'), 'true');
+eq('Object.assign 原地修改目标', run('const o={a:1}; Object.assign(o,{b:2}); o.b+""'), '2');
+eq('Object.create(null) 空字典', run('const o=Object.create(null); o.k="v"; o.k'), 'v');
+eq('Object.getOwnPropertyNames', run('Object.getOwnPropertyNames({a:1,b:2}).join("-")'), 'a-b');
+
 /* ═══ 8. 环境差异（不是缺陷）═══ */
 console.log('\n== 8. 环境差异 ==');
 {
