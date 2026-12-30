@@ -215,6 +215,31 @@ const CoreSource = loadEts(path.join(ETS, 'core/RssSource.ets'));
   blank.sourceUrl = URL0;
   VM.upgradeToWebSource(blank, URL0);
   eq(blank.sourceName, 'legado.aoaostar.com', '名称为空时补主机名');
+
+  /* 旧数据/手工新建的纯网址源：没有文章规则也没有 startHtml，点开必须按网页打开 */
+  const legacy = new CoreSource.RssSource();
+  legacy.sourceUrl = 'https://legado.aoaostar.com/';
+  legacy.singleUrl = false;
+  legacy.sortUrl = '';
+  legacy.ruleArticles = '';
+  legacy.startHtml = '';
+  ok(VM.shouldOpenAsWeb(legacy), '无规则无起始页的 http 源按网页打开');
+  eq(VM.resolveSingleUrl(legacy), legacy.sourceUrl, '无规则旧源回退取主键地址');
+
+  legacy.ruleArticles = 'a@css:li';
+  ok(!VM.shouldOpenAsWeb(legacy), '配了文章规则的普通源仍走文章列表');
+
+  legacy.ruleArticles = '';
+  legacy.startHtml = '<html></html>';
+  ok(!VM.shouldOpenAsWeb(legacy), '配了起始页的普通源仍走起始页模式');
+
+  legacy.startHtml = '';
+  legacy.sourceUrl = 'ftp://a.com/feed';
+  ok(!VM.shouldOpenAsWeb(legacy), '非 http 地址不自动当网页源');
+
+  legacy.sourceUrl = URL0;
+  legacy.singleUrl = true;
+  ok(VM.shouldOpenAsWeb(legacy), 'singleUrl=true 恒按网页打开');
 }
 
 /* ═══════════ 静态核对：importJson 确实接上了回退，且判据用的是 looksLikeJson ═══════════ */
@@ -250,6 +275,20 @@ const CoreSource = loadEts(path.join(ETS, 'core/RssSource.ets'));
     '订阅源地址仅在新建时可编辑（isNew 而非 !isNew）');
   ok(editSrc.indexOf("this.field('订阅源地址', this.fUrl, 'https://example.com/feed', !this.isNew,") < 0,
     '订阅源地址不可被反向锁定');
+
+  /* 新建纯网址源自动落 singleUrl，管理页写库后广播订阅页刷新 */
+  ok(editSrc.indexOf('if (this.isNew && !s.singleUrl && s.ruleArticles.length === 0') >= 0,
+    '新建无规则源自动升级为单网址源');
+  ok(editSrc.indexOf("s.sortUrl = '首页::' + s.sourceUrl;") >= 0,
+    '新建自动升级时写入 首页::<主键>');
+
+  const rssPageSrc = fs.readFileSync(path.join(ETS, 'pages/RssPage.ets'), 'utf8');
+  ok(rssPageSrc.indexOf('RssViewModel.shouldOpenAsWeb(src)') >= 0,
+    '订阅页点击时用 shouldOpenAsWeb 兜底打开旧纯网址源');
+
+  const manageSrc = fs.readFileSync(path.join(ETS, 'pages/RssSourceManagePage.ets'), 'utf8');
+  ok(manageSrc.indexOf('DataChangeBus.bump(DataChangeDomain.RSS)') >= 0,
+    '管理页改动后广播订阅页刷新');
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);

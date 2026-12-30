@@ -31,6 +31,7 @@ import { Md3ColorScheme, ThemeTokens, MD3_RADIUS_LARGE,
   switchStyleFor,
 } from '../theme/ThemeTokens';
 import { RssViewModel, RssSourceRow } from '../viewmodel/RssViewModel';
+import { DataChangeBus, DataChangeDomain } from '../core/DataChangeBus';
 import { HIcon } from '../ui/HarmonyIcon';
 import { AppButton, APP_BTN_DANGER, APP_BTN_DANGER_TEXT, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_SM, APP_BTN_TEXT } from '../ui/AppButton';
 const IMPORT_SHEET_HEIGHT: number = 620;
@@ -117,6 +118,9 @@ struct RssSourceManagePage {
 
   private afterVm(): void {
     this.syncRows();
+    // 导入/编辑/删除后立刻通知订阅页重查（订阅页是冻结在 TabContent 里的 @Component，
+    // 自己拿不到 onPageShow，必须靠数据总线刷新，否则仍显示旧的单网址状态）
+    DataChangeBus.bump(DataChangeDomain.RSS);
     if (this.vm.lastMessage.length > 0) {
       ToastHelper.short(this.vm.lastMessage);
     }

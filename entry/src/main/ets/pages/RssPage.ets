@@ -652,25 +652,26 @@ export struct RssPage {
   private openSource(row: RssSourceRow): void {
     console.info('[RSS] openSource name=' + row.name + ' singleUrl=' + row.singleUrl
       + ' sortUrl=' + row.sortUrl + ' startHtml.len=' + row.startHtml.length);
-    if (row.singleUrl) {
-      const src: RssSource | null = this.vm.findByUrl(row.url);
-      if (src !== null) {
-        const url: string = RssViewModel.resolveSingleUrl(src);
-        if (url.toLowerCase().startsWith('http')) {
-          this.pushRead({ 'openUrl': url, 'title': row.name, 'origin': row.url });
-          return;
-        }
-        // 非 http（如 ftp / 自定义协议）交系统浏览器（上游 OpenExternalUrl）
-        const ctx = getContext(this) as common.UIAbilityContext;
-        ctx.startAbility({
-          action: 'ohos.want.action.viewData',
-          entities: ['entity.system.browsable'],
-          uri: url
-        }).catch((e: Error) => {
-          ToastHelper.short(`打开失败：${e.message}`);
-        });
+    const src: RssSource | null = this.vm.findByUrl(row.url);
+    if (src !== null && RssViewModel.shouldOpenAsWeb(src)) {
+      // 显式单网址源用 sortUrl；无规则的旧源/手工源直接用主键地址
+      const url: string = src.singleUrl
+        ? RssViewModel.resolveSingleUrl(src)
+        : src.sourceUrl.trim();
+      if (url.toLowerCase().startsWith('http')) {
+        this.pushRead({ 'openUrl': url, 'title': row.name, 'origin': row.url });
         return;
       }
+      // 非 http（如 ftp / 自定义协议）交系统浏览器（上游 OpenExternalUrl）
+      const ctx = getContext(this) as common.UIAbilityContext;
+      ctx.startAbility({
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: url
+      }).catch((e: Error) => {
+        ToastHelper.short(`打开失败：${e.message}`);
+      });
+      return;
     }
     if (row.startHtml.trim().length > 0) {
       this.pushRead({

@@ -625,6 +625,24 @@ export class RssViewModel {
   }
 
   /**
+   * 该订阅源是否应按网页打开。
+   *   · singleUrl=true：显式单网址源；
+   *   · 或者既没有文章列表规则（ruleArticles）、也没有起始页 HTML（startHtml），
+   *     且地址是 http(s)：这种源进文章列表必然是空的，直接按网页打开
+   *     （兼容历史遗留的普通源与手工新建的纯网址源）。
+   */
+  static shouldOpenAsWeb(src: RssSource): boolean {
+    if (src.singleUrl) {
+      return true;
+    }
+    const url: string = src.sourceUrl.trim().toLowerCase();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      return false;
+    }
+    return src.ruleArticles.trim().length === 0 && src.startHtml.trim().length === 0;
+  }
+
+  /**
    * 把已有订阅源就地升级为单网址源。
    * 沿用 src.sourceUrl 作为 sortUrl 的目标，避免尾斜杠写法不同导致库里出现两条同源记录，
    * 同时保留用户已设置的名称、分组、置顶、启用态等字段。

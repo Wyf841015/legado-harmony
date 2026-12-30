@@ -155,6 +155,14 @@ struct RssSourceEditPage {
     s.ruleDescription = this.fRuleDescription.trim();
     s.ruleImage = this.fRuleImage.trim();
     s.ruleContent = this.fRuleContent.trim();
+    // 新建时只填网页地址、没配任何文章解析规则 → 自动存成单网址源，
+    // 否则点开必然进空的文章列表（用户表现就是「添加了但打不开」）。
+    if (this.isNew && !s.singleUrl && s.ruleArticles.length === 0
+      && s.startHtml.length === 0 && s.sortUrl.length === 0) {
+      s.singleUrl = true;
+      s.sortUrl = '首页::' + s.sourceUrl;
+      this.fSingleUrl = true;
+    }
     return s;
   }
 
