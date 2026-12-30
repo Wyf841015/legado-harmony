@@ -891,6 +891,22 @@ async function main() {
     '坏 JSON 返回失败');
   eq(IMPORT.parseAndroidTtsSource('').ok, false, '空输入返回失败');
 
+  // 重复 voiceId 的 DUI 合成地址：服务端直接 400，导入期必须提示而不静默选一个
+  const dui = IMPORT.parseAndroidTtsSource(
+    'https://dds.dui.ai/runtime/v1/synthesize?voiceId=madoufp_yubo'
+    + '&text={{java.encodeURI(java.encodeURI(speakText))}}'
+    + '&speed=0.9&volume=100&audioType=wav&voiceId=yukaimp');
+  eq(dui.ok, true, 'DUI 地址格式可解析');
+  eq(dui.urlTemplate.indexOf('text={{speakTextDoubleEncoded}}') >= 0, true,
+    'DUI 双重 java.encodeURI 正确翻译');
+  ok(dui.hint.indexOf('voiceId') >= 0 && dui.hint.indexOf('400') >= 0,
+    '重复 voiceId 给出 400 风险提示（不静默删参数）');
+  const duiFixed = IMPORT.parseAndroidTtsSource(
+    'https://dds.dui.ai/runtime/v1/synthesize?voiceId=madoufp_yubo'
+    + '&text={{java.encodeURI(java.encodeURI(speakText))}}'
+    + '&speed=0.9&volume=100&audioType=wav');
+  eq(duiFixed.hint.indexOf('重复') >= 0, false, '去掉重复 voiceId 后不再告警');
+
   console.log(`\n═════ ${pass} 通过 / ${fail} 失败 ═════`);
   process.exit(fail === 0 ? 0 : 1);
 }

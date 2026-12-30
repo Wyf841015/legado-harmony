@@ -318,6 +318,37 @@ function defaultNameOf(url: string): string {
   return host.length > 0 ? 'Android 导入 · ' + host : 'Android 导入';
 }
 
+/** 检测 URL 查询串里重复的参数名；只提示不替用户选，避免静默改错音色 */
+function duplicateQueryKeys(url: string): string[] {
+  const qAt: number = url.indexOf('?');
+  if (qAt < 0) {
+    return [];
+  }
+  const hashAt: number = url.indexOf('#', qAt);
+  const query: string = hashAt < 0 ? url.substring(qAt + 1) : url.substring(qAt + 1, hashAt);
+  const parts: string[] = query.split('&');
+  const seen: Set<string> = new Set<string>();
+  const dup: Set<string> = new Set<string>();
+  for (let i = 0; i < parts.length; i++) {
+    const part: string = parts[i];
+    const eqAt: number = part.indexOf('=');
+    const key: string = (eqAt < 0 ? part : part.substring(0, eqAt)).trim();
+    if (key.length === 0) {
+      continue;
+    }
+    if (seen.has(key)) {
+      dup.add(key);
+    } else {
+      seen.add(key);
+    }
+  }
+  const out: string[] = [];
+  dup.forEach((k: string): void => {
+    out.push(k);
+  });
+  return out;
+}
+
 /**
  * 解析 Android 版一行配置，返回可直接填进编辑浮层的字段。
  * @param raw 用户粘贴的 `url,{...}` 原文，或仅 URL
@@ -386,6 +417,12 @@ export function parseAndroidTtsSource(raw: string, refSpeed: number = 5): Androi
   } else if (stats.evaluated > 0) {
     out.hint = '已按默认语速求值 ' + stats.evaluated
       + ' 处算术表达式；如需随朗读语速联动，可将对应参数改为 {{speakSpeed}}';
+  }
+  const dupKeys: string[] = duplicateQueryKeys(out.urlTemplate);
+  if (dupKeys.length > 0) {
+    const warn: string = '检测到查询参数重复：' + dupKeys.join('、')
+      + '；部分服务会直接返回 400，请只保留其中一个';
+    out.hint = out.hint.length > 0 ? out.hint + '；' + warn : warn;
   }
   out.ok = true;
   return out;
