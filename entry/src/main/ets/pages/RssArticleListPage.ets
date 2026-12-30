@@ -17,6 +17,7 @@ import { RssReadRecord } from '../core/RssReadRecord';
 import { relationalStore } from '@kit.ArkData';
 import { DbProvider } from '../data/db/DbProvider';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton, HTextAction } from '../ui/AppTopBar';
 import {
   HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_FONT_TITLE_M,
   HMOS_FONT_CAPTION_L, HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_TOUCH_TARGET_MIN,
@@ -270,18 +271,14 @@ struct RssArticleListPage {
   @Builder
   headerBar() {
     Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
+          router.back();
+        }
       })
-      .hoverEffect(HoverEffect.Highlight)
-
       Column() {
         Text(this.vm.sourceName.length > 0 ? this.vm.sourceName : '订阅文章')
           .fontSize(HMOS_FONT_TITLE_M)
@@ -298,30 +295,23 @@ struct RssArticleListPage {
       .margin({ left: 8 })
 
       if (this.vm.unread > 0) {
-        AppButton({
+        HTextAction({
           label: '全部已读',
-          colors: this.colors,
-          variant: APP_BTN_TEXT,
-          sizeTier: APP_BTN_LG,
+          textColor: this.colors.primary,
           onTap: (): void => {
             this.doMarkAllRead();
           }
         })
       }
 
-      Stack() {
-        HIcon({ name: 'time', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .margin({ left: 4 })
-      .accessibilityDescription('阅读记录')
-      .onClick((): void => {
-        this.openHistory();
+      HIconButton({
+        name: 'time',
+        iconColor: this.colors.onSurface,
+        description: '阅读记录',
+        onTap: (): void => {
+          this.openHistory();
+        }
       })
-      .hoverEffect(HoverEffect.Highlight)
-
       Stack() {
         if (this.vm.refreshing) {
           LoadingProgress()

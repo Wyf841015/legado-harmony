@@ -22,6 +22,7 @@ import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } 
 import { common } from '@kit.AbilityKit';
 import { RssSource } from '../core/RssSource';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HIconButton } from '../ui/AppTopBar';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S,
   HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE, HMOS_NAV_FLOAT_RESERVED,
@@ -432,19 +433,15 @@ export struct RssPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       // 搜索（统一 44vp 透明圆钮，与全应用顶栏一致）
-      Stack() {
-        HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .alignContent(Alignment.Center)
-      .accessibilityDescription('搜索')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.vm.toggleSearch();
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索',
+        onTap: (): void => {
+          this.vm.toggleSearch();
+        }
       })
       // 更多：订阅源管理入口 + 分组筛选（统一走 DropDownMenu，菜单文字/分组头/底板色走主题 token）
       DropDownMenu({
@@ -459,15 +456,11 @@ export struct RssPage {
           this.onMoreMenuSelect(e);
         },
       }) {
-        Stack() {
-          HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(44)
-        .height(44)
-        .borderRadius(HMOS_RADIUS_FULL)
-        .alignContent(Alignment.Center)
-        .accessibilityDescription('更多菜单')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
     }
     .height('100%')

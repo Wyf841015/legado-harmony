@@ -18,7 +18,7 @@
  *   · 不覆盖详情页/目录页/正文页规则（那是 BookInfo/Reader 侧的事）
  *   这两项都写进页面底部说明，不装作支持。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -349,12 +349,11 @@ struct SourceDebugPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      AppButton({
+    Row({ space: 4 }) {
+      HTextAction({
         label: '开始',
-        colors: this.colors,
-        variant: (this.running ? APP_BTN_NEUTRAL : APP_BTN_PRIMARY),
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
+        isEnabled: !this.running,
         onTap: (): void => {
           this.runDebug().catch((e: Error) => {
             ToastHelper.short(`调试失败：${e.message}`);

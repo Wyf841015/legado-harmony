@@ -19,7 +19,7 @@
  * —— 这两项需要 JS 引擎执行书源脚本，属「书源调试」范畴。当前做法是「打开网页人工登录」，
  * 对绝大多数需要登录的站点已经够用。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -403,35 +403,27 @@ struct SourceLoginPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      AppButton({
+    Row({ space: 4 }) {
+      HTextAction({
         label: this.onlyLoginSources ? '全部' : '仅需登录',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
-        marginRight: 6,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.onlyLoginSources = !this.onlyLoginSources;
           this.load().catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
+          ToastHelper.short(`刷新失败：${e.message}`);
           });
         }
       })
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('刷新')
-        .onClick((): void => {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新',
+        onTap: (): void => {
           this.load().catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
+          ToastHelper.short(`刷新失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

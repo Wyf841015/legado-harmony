@@ -638,7 +638,7 @@ struct SettingsPage {
         // 尾随闭包的 this 保持在 SettingsPage，$fontSize 才指向本页 @State。
         MdListItem({
           title: '字号',
-          subtitle: '正文与预览同步（12–40 fp）',
+          subtitle: '12–40 fp，正文同步',
           showDivider: true,
           colors: this.colors,
         }) {
@@ -1080,6 +1080,7 @@ struct SettingsPage {
         max: READER_FONT_SIZE_MAX,
         step: SETTINGS_FONT_SIZE_STEP,
         suffix: 'fp',
+        compact: true,
         colors: this.colors,
         onChange: (e: StepperValueEvent): void => {
           this.onFontSizeChange(e.value);
@@ -1109,6 +1110,7 @@ struct SettingsPage {
         max: SETTINGS_FIRST_LINE_INDENT_MAX,
         step: 1,
         suffix: '字',
+        compact: true,
         colors: this.colors,
         onChange: (e: StepperValueEvent): void => {
           this.onFirstLineIndentChange(e.value);

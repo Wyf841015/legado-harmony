@@ -20,7 +20,7 @@
  * HarmonyOS 7 规范落地：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
  * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 44vp。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { picker } from '@kit.CoreFileKit';
@@ -733,24 +733,19 @@ export struct HomePage {
 
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       // 齿轮 = 首页组件（上游 home_dashboard_settings）
       // HIcon 渲染的是裸 SymbolGlyph，直接给它宽高只会撑开布局、字形不居中，
       // 圆形按钮场景必须 Stack 定框（与 DiscoveryPage.topBar 同款写法）。
-      Stack() {
-        HIcon({ name: 'gearshape', iconSize: 22, color: this.colors.onSurface })
-      }
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .alignContent(Alignment.Center)
-        .accessibilityDescription('首页组件')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick((): void => {
+      HIconButton({
+        name: 'gearshape',
+        iconColor: this.colors.onSurface,
+        description: '首页组件',
+        onTap: (): void => {
           this.draft = this.layout.clone();
           this.showLayoutSheet = true;
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       DropDownMenu({
         actions: [
           { id: 'refresh', title: '刷新数据', action: () => {
@@ -765,16 +760,11 @@ export struct HomePage {
         expanded: $homeMoreExpanded,
         colors: this.colors,
       }) {
-        Stack() {
-          HIcon({ name: 'more', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .alignContent(Alignment.Center)
-        .accessibilityDescription('更多菜单')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
     }
     .height('100%')

@@ -24,6 +24,7 @@ import {
 } from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { AppButton, APP_BTN_LG, APP_BTN_TEXT } from '../ui/AppButton';
+import { HTextAction } from '../ui/AppTopBar';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 /** preferences key（与上游 cast_prefs 对应） */
 export const CAST_SYNTAX_KEY: string = 'castSyntax';
@@ -94,11 +95,9 @@ struct MultiRoleRecognitionPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      AppButton({
+      HTextAction({
         label: '恢复默认',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         description: '恢复默认符号',
         onTap: (): void => {
           this.resetToDefault();

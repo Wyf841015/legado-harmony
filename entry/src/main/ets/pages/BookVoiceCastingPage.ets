@@ -18,7 +18,7 @@
  * 本工程的云引擎与音色在「语音设置 → 云引擎」里配置），音色从这里的选择器取；
  * 这里换成选择器即可，数据层不用改。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -343,22 +343,17 @@ struct BookVoiceCastingPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('刷新')
-        .onClick((): void => {
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新',
+        onTap: (): void => {
           this.load().catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
+          ToastHelper.short(`刷新失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

@@ -16,7 +16,7 @@
  * 说明：不提供「按文件逐个删」——朗读缓存是按内容哈希寻址的音频片段，
  *   单条删没有意义（下次读同一段又会合成）。只给「看占用」和「一把清空」。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -214,20 +214,15 @@ struct TtsCachePage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('刷新统计')
-        .onClick((): void => {
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新统计',
+        onTap: (): void => {
           this.refresh();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

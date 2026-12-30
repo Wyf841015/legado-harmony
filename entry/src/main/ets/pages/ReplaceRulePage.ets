@@ -375,22 +375,16 @@ struct ReplaceRulePage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       // 返回
-      Stack() {
-          HIcon({ name: 'search', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .margin({ right: 8 })
-        .accessibilityDescription('搜索')
-        .onClick((): void => {
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索',
+        onTap: (): void => {
           this.vm.toggleSearch();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       DropDownMenu({
         actions: [
           { id: 'multi', title: this.vm.isMultiSelect ? '完成多选' : '多选',
@@ -416,16 +410,11 @@ struct ReplaceRulePage {
         expanded: $ruleMoreExpanded,
         colors: this.colors,
       }) {
-        Stack() {
-          HIcon({ name: 'more', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .margin({ right: 8 })
-        .accessibilityDescription('更多菜单')
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
       HIconButton({
         name: 'add',

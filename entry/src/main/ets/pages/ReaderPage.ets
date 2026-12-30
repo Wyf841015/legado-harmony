@@ -25,8 +25,9 @@ import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { MeasureUtils, MeasureOptions } from '@kit.ArkUI';
 import { TextMeasurer, PaginateOptions, Pages, paginate } from '../util/Paginator';
-import {HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
-  HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
+import { HTextAction } from '../ui/AppTopBar';
+import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
+  HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_M, HMOS_MARGIN_SIDE, HMOS_RADIUS_BUTTON, HMOS_RADIUS_CARD,
   HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL, HMOS_RADIUS_TAG, HMOS_TOUCH_TARGET_MIN, HMOS_BUTTON_HEIGHT_NORMAL,
   HMOS_DIALOG_MAX_WIDTH
 } from '../theme/HmosTokens';
@@ -6118,23 +6119,23 @@ export struct ReaderPage {
   @Builder
   navMenus() {
     Row({ space: 2 }) {
-      AppButton({
-        label: '目录', colors: this.readerControlColors(), variant: APP_BTN_TEXT_NEUTRAL,
-        sizeTier: APP_BTN_LG, fgOverride: this.vm.panelForeground(),
+      HTextAction({
+        label: '目录',
+        textColor: this.vm.panelForeground(),
         onTap: (): void => { this.openToc(); }
       })
-      AppButton({
-        label: '朗读', colors: this.readerControlColors(), variant: APP_BTN_TEXT_NEUTRAL,
-        sizeTier: APP_BTN_LG, fgOverride: this.vm.panelForeground(),
+      HTextAction({
+        label: '朗读',
+        textColor: this.vm.panelForeground(),
         onTap: (): void => { this.openReadAloud(); }
       })
-      AppButton({
-        label: 'Aa', colors: this.readerControlColors(), variant: APP_BTN_TEXT_NEUTRAL,
-        sizeTier: APP_BTN_LG, fgOverride: this.vm.panelForeground(),
+      HTextAction({
+        label: 'Aa',
+        textColor: this.vm.panelForeground(),
         onTap: (): void => { this.openSettings(); }
       })
     }
-    .padding({ right: 8 })
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   @Builder
@@ -7916,7 +7917,8 @@ export struct ReaderPage {
             }
             .width('100%')
             .height(BOTTOM_BAR_HEIGHT - 24)
-            .padding({ left: 4, right: 4, bottom: 4 })          }
+            .padding({ left: 4, right: 4, bottom: 4 })
+          }
           .width('100%')
           // 悬浮胶囊 + 半透明底（同朗读播放条）。
           // 材质在本位置不生效（内容区自绘浮条，不在沉浸光感的生效范围内），

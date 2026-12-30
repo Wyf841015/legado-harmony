@@ -44,6 +44,8 @@ const STEPPER_BUTTON_SIZE: number = 32;
 const STEPPER_TOUCH_EXPAND: number = 6;
 /** 中间数值区最小宽度（vp） */
 const STEPPER_VALUE_MIN_WIDTH: number = 48;
+/** 紧凑模式下「数值 + 后缀」区定宽（vp）：40 fp 最多 2 位数字，留足后缀与输入光标空间 */
+const STEPPER_COMPACT_VALUE_WIDTH: number = 64;
 /** ± / 数值字号（fp） */
 const STEPPER_BUTTON_FONT_SIZE: number = TYPO_SUBTITLE;
 const STEPPER_VALUE_FONT_SIZE: number = TYPO_BODY_L;
@@ -123,6 +125,12 @@ export struct NumberStepper {
   @Prop liveUpdate: boolean = false;
   /** 是否允许长按连发 */
   @Prop longPressRepeat: boolean = true;
+  /**
+   * 紧凑模式（默认 false）：中间数值区定宽而非 layoutWeight(1)。
+   * 用于 AppListItem 尾随插槽等父容器给出无界宽度的场景——
+   * 否则 layoutWeight(1) 会一路吃光剩余空间，把同行的 A+ / 按钮挤出屏幕。
+   */
+  @Prop compact: boolean = false;
   /** 长按开始连发的等待时长（ms） */
   @Prop repeatDelayMs: number = STEPPER_REPEAT_DELAY_MS;
   /** 连发间隔（ms） */
@@ -462,7 +470,8 @@ export struct NumberStepper {
           .hitTestBehavior(this.editable ? HitTestMode.None : HitTestMode.Default)
         }
       }
-      .layoutWeight(1)
+      .width(this.compact ? STEPPER_VALUE_MIN_WIDTH : '100%')
+      .layoutWeight(this.compact ? 0 : 1)
       .height('100%')
       .constraintSize({ minWidth: STEPPER_VALUE_MIN_WIDTH })
 
@@ -473,7 +482,8 @@ export struct NumberStepper {
           .margin({ left: STEPPER_SUFFIX_GAP })
       }
     }
-    .layoutWeight(1)
+    .width(this.compact ? STEPPER_COMPACT_VALUE_WIDTH : '100%')
+    .layoutWeight(this.compact ? 0 : 1)
     .height('100%')
     .constraintSize({ minWidth: STEPPER_VALUE_MIN_WIDTH })
     .alignItems(VerticalAlign.Center)
@@ -495,6 +505,7 @@ export struct NumberStepper {
       this.stepButton(1, STEPPER_PLUS_TEXT)
     }
     .height(STEPPER_HEIGHT)
+    .padding({ left: STEPPER_PADDING_H, right: STEPPER_PADDING_H })
     .borderRadius(MD3_RADIUS_SMALL)
     .border({ width: 1, color: this.colors.outlineVariant })
     .backgroundColor(Color.Transparent)

@@ -735,7 +735,7 @@ struct VoiceSettingsPage {
       HIconButton({
         name: 'more',
         iconColor: this.colors.onSurface,
-        description: '引擎与缓存更多操作',
+        description: '更多操作',
         onTap: (): void => {
           this.showMoreMenu();
         }

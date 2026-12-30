@@ -15,6 +15,7 @@ import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
 import { ToastHelper } from '../ui/ToastHelper';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { HMOS_FONT_BODY_L, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M, HMOS_FONT_TITLE_M,
   HMOS_MARGIN_SIDE, HMOS_RADIUS_CARD, HMOS_RADIUS_FULL, HMOS_RADIUS_SMALL,
   HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
@@ -139,18 +140,14 @@ struct ExploreBooksPage {
   @Builder
   headerBar() {
     Row() {
-      Stack() {
-        HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('返回')
-      .onClick((): void => {
-        router.back();
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
+          router.back();
+        }
       })
-      .hoverEffect(HoverEffect.Highlight)
-
       Column() {
         Text(this.kindName.length > 0 ? this.kindName : (this.sourceName.length > 0 ? this.sourceName : '发现'))
           .fontSize(HMOS_FONT_TITLE_M)
@@ -167,17 +164,14 @@ struct ExploreBooksPage {
       .layoutWeight(1)
       .margin({ left: 8 })
 
-      Stack() {
-        HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(HMOS_TOUCH_TARGET_MIN)
-      .height(HMOS_TOUCH_TARGET_MIN)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .accessibilityDescription('重新加载')
-      .onClick((): void => {
-        this.reload();
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '重新加载',
+        onTap: (): void => {
+          this.reload();
+        }
       })
-      .hoverEffect(HoverEffect.Highlight)
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)

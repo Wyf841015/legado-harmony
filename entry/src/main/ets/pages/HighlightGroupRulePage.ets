@@ -11,6 +11,7 @@
  * 未在 UI 暴露的剩余列：自定义字体路径、段落间距、命中段长度偏移（可后续按同一折叠区扩展）。
  */
 import { HIcon } from '../ui/HarmonyIcon';
+import { HTextAction } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -394,11 +395,9 @@ struct HighlightGroupRulePage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      AppButton({
+      HTextAction({
         label: '分组管理',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           router.pushUrl({ url: 'pages/BookGroupPage' });
         }

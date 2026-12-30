@@ -23,7 +23,7 @@
  * 已接入：朗读悬浮胶囊 AloudFloatBar（颜色/圆角/头像几何/显示项）与 AloudFloatPage；
  *   bgImage / bgImageNight 暂未提供图片选择器（保留字段兼容上游数据）。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import common from '@ohos.app.ability.common';
@@ -285,11 +285,9 @@ struct CastCapsuleStylePage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      AppButton({
+      HTextAction({
         label: '恢复默认',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.resetAll();
         }

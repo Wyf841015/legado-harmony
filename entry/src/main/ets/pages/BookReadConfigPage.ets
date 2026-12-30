@@ -205,15 +205,12 @@ struct BookReadConfigPage {
           router.pushUrl({ url: 'pages/ReadingCheckupPage' }).catch((): void => {});
         }
       })
-      AppButton({
+      HTextAction({
         label: this.saving ? '保存中' : '保存',
-        colors: this.colors,
-        variant: APP_BTN_PRIMARY,
-        sizeTier: APP_BTN_LG,
-        isEnabled: !this.saving,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.save().catch((raw: ESObject): void => {
-            ToastHelper.short(`保存失败：${raw}`);
+          ToastHelper.short(`保存失败：${raw}`);
           });
         }
       })

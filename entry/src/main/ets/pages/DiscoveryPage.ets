@@ -22,6 +22,7 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { ToastHelper } from '../ui/ToastHelper';
+import { HIconButton } from '../ui/AppTopBar';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_L, HMOS_FONT_CAPTION_M,
   HMOS_FONT_TITLE_M, HMOS_FONT_TITLE_S, HMOS_GAP_CARD, HMOS_GAP_SECTION, HMOS_MARGIN_SIDE,
@@ -367,58 +368,44 @@ export struct DiscoveryPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       // 圆形图标按钮：用 Stack 包裹 HIcon 让 22vp 图标居中于 44vp 热区。
       // 不能再改 HIcon 内部组件做居中（会给全项目 135 处裸用 HIcon 加 100% 容器，
       // 撑满父 Row 挤掉列表文字）；也不加历史上有事件的 .animation()。
-      Stack() {
-        HIcon({ name: 'search', iconSize: 22,
-          color: this.colors.onSurface })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .alignContent(Alignment.Center)
-      .accessibilityDescription('搜索')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.showSearch = !this.showSearch;
-        if (!this.showSearch) {
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索',
+        onTap: (): void => {
+          this.showSearch = !this.showSearch;
+          if (!this.showSearch) {
           this.keyword = '';
           this.vm.setKeyword('');
+          }
         }
       })
       // 分组切换（对应上游顶部中间的切换按钮）
       // 和搜索/刷新一样用 Stack 包一层，让 Symbol 在 44vp 热区里真正居中；
       // 裸 HIcon 直接设 44vp 只撑外框、图标仍按左上角排，真机上明显偏上偏左。
-      Stack() {
-        HIcon({ name: 'swap', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .alignContent(Alignment.Center)
-      .accessibilityDescription('切换分组')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.cycleGroup();
+      HIconButton({
+        name: 'swap',
+        iconColor: this.colors.onSurface,
+        description: '切换分组',
+        onTap: (): void => {
+          this.cycleGroup();
+        }
       })
-      Stack() {
-        HIcon({ name: 'refresh', iconSize: 22,
-          color: this.colors.onSurface })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .alignContent(Alignment.Center)
-      .accessibilityDescription('刷新')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.vm.refresh().catch((e: Error) => {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新',
+        onTap: (): void => {
+          this.vm.refresh().catch((e: Error) => {
           ToastHelper.short(`刷新失败：${e.message}`);
-        });
+          });
+        }
       })
-    }
+      }
     .height('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ right: HMOS_MARGIN_SIDE })

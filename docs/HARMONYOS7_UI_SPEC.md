@@ -245,6 +245,8 @@ Subtitle 18/16/14（Medium 500）· Body 16/14/12（Medium/Regular）· Caption 
 - **阅读页自定义色板**：`bgOverride` / `fgOverride` 仅用于阅读页用户主题色板，默认 -1 表示按变体从 `colors` 派生；禁止在页面中手写 `scrim` 作主按钮文字色。
 - **无障碍与反馈**：全部内置 `stateStyles`（pressed / disabled 0.4）、44vp 最小热区、`accessibilityDescription`（缺省取文案）、单行省略。
 - **顶栏**：`HIconButton`（44vp 圆形 + 22vp 图标）与 `HTextAction`（14fp + 44vp 热区）统一承载，页面不再手写圆形图标返回按钮。**同一顶栏的操作一律同尺寸、同透明底，禁止混排「透明底圆钮 + 实底主色 FAB」**；主操作仅通过 `iconColor: this.colors.primary` 提升层级，次要操作用 `iconColor: this.colors.onSurface`。顶栏操作过多时收紧 `Row` 间距（`space: 4`、不加重复 `marginRight`），避免末位 44vp 圆钮被挤出边界。
+- **顶栏语义统一（2026-12-30 全应用收口）**：「更多」一律用 `HIconButton({ name: 'more', iconColor: this.colors.onSurface, description: '更多操作' })`，不再出现文字「更多」；顶栏文字动作（保存 / 取消 / 导入 / 新建 / 开始 等）一律 `HTextAction` 且 `textColor: this.colors.primary`（阅读页按自定义色板 `panelForeground()`），不手写 `Button() { Text(...) }` 或用 `AppButton`。`add` 图标统一 `primary`，`more/search/refresh/back` 统一 `onSurface`。6 个主 tab 的 `HdsNavigation` 原生菜单项统一使用系统 SymbolGlyph 图标（40vp），不出现文字「更多」。
+- **窄插槽步进器**：`NumberStepper` 放进 `AppListItem` 尾随插槽等父容器无界宽度场景时必须传 `compact: true`（数值区定宽 64vp，不设 `layoutWeight(1)`），否则会把同行的 `A+` / 按钮挤出屏幕；整宽用法（如 `TtsEnginePage` 的 `.width('100%')`）保持默认。
 
 ### 3.4 输入类
 

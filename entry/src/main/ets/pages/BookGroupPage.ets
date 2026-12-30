@@ -28,6 +28,7 @@ import {HMOS_TITLE_BAR_HEIGHT, HMOS_MARGIN_SIDE, HMOS_GAP_CARD, HMOS_GAP_SECTION
   HMOS_TOUCH_TARGET_MIN, HMOS_RADIUS_BUTTON, HMOS_BUTTON_HEIGHT_NORMAL} from '../theme/HmosTokens';
 import { Md3ColorScheme, ThemeTokens } from '../theme/ThemeTokens';
 import { AppButton, APP_BTN_DANGER_TONAL, APP_BTN_LG, APP_BTN_MD, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_SM, APP_BTN_TEXT, APP_BTN_TONAL } from '../ui/AppButton';
+import { HTextAction } from '../ui/AppTopBar';
 /** 本组排序的可选方式（-1 跟随全局 / 0 最新阅读 / 1 书名 / 2 作者 / 3 手动） */
 const SORT_LABELS: string[] = ['跟随全局', '最新阅读', '书名', '作者', '手动'];
 
@@ -273,11 +274,9 @@ struct BookGroupPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      AppButton({
+      HTextAction({
         label: '标签规则',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           router.pushUrl({ url: 'pages/HighlightGroupRulePage' });
         }

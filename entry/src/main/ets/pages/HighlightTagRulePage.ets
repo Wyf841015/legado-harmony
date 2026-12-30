@@ -10,7 +10,7 @@
  * 数据：viewmodel/SmallRuleViewModels.ets → HighlightTagRuleDao → highlightTagRules 表
  * 注意：该表此前在 Schema 中缺失（实体已迁移），本次补 DDL + 迁移 v2，老库自动升级。
  */
-import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -358,29 +358,23 @@ struct HighlightTagRulePage {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      AppButton({
+      HTextAction({
         label: '导入',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.importRules();
         }
       })
-      AppButton({
+      HTextAction({
         label: '导出',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.exportRules();
         }
       })
-      AppButton({
+      HTextAction({
         label: this.vm.isMultiSelect ? '完成' : '多选',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.vm.toggleMultiSelect();
         }

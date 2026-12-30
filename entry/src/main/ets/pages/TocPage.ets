@@ -18,7 +18,7 @@
  *
  * 数据：data/dao/BookChapterDao.ets（既有，本次只接线）
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
 import { relationalStore } from '@kit.ArkData';
@@ -837,44 +837,33 @@ struct TocPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      AppButton({
+    Row({ space: 4 }) {
+      HTextAction({
         label: this.reversed ? '倒序' : '正序',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
-        marginRight: 6,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.reversed = !this.reversed;
           this.syncVisible();
         }
       })
-      Stack() {
-        HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(CIRCLE_BTN_SIZE)
-      .height(CIRCLE_BTN_SIZE)
-      .borderRadius(CIRCLE_BTN_SIZE / 2)
-      .accessibilityDescription('更多')
-      .onClick((): void => {
-        this.showMore = true;
-      })
-      .hoverEffect(HoverEffect.Highlight)
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 22,
-            color: this.colors.onSurface })
+      HIconButton({
+        name: 'more',
+        iconColor: this.colors.onSurface,
+        description: '更多操作',
+        onTap: (): void => {
+          this.showMore = true;
         }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('刷新')
-        .onClick((): void => {
+      })
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新',
+        onTap: (): void => {
           this.load().catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
+          ToastHelper.short(`刷新失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

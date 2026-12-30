@@ -21,10 +21,10 @@
 
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
-import { HIconButton } from '../ui/AppTopBar';
+import { HIconButton, HTextAction } from '../ui/AppTopBar';
 import { AppChip } from '../ui/AppChip';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
-import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M } from '../theme/HmosTokens';
+import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M, HMOS_MARGIN_SIDE } from '../theme/HmosTokens';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import {
@@ -750,35 +750,24 @@ export struct TtsEnginePage {
 
   @Builder
   navMenus() {
-    Row() {
-      Button() {
-        Text('导入')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-      }
-      .height(MD3_TOUCH_TARGET_MIN)
-      .padding({ left: 12, right: 12 })
-      .backgroundColor(Color.Transparent)
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.importVisible = true;
-        this.importError = '';
+    Row({ space: 4 }) {
+      HTextAction({
+        label: '导入',
+        textColor: this.colors.primary,
+        onTap: (): void => {
+          this.importVisible = true;
+          this.importError = '';
+        }
       })
-
-      Button() {
-        Text('新建')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-      }
-      .height(MD3_TOUCH_TARGET_MIN)
-      .padding({ left: 12, right: 12 })
-      .backgroundColor(this.pressedColor(this.colors.primary))
-      .borderRadius(MD3_RADIUS_MEDIUM)
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => {
-        this.openCreate();
+      HTextAction({
+        label: '新建',
+        textColor: this.colors.primary,
+        onTap: (): void => {
+          this.openCreate();
+        }
       })
     }
+    .padding({ right: HMOS_MARGIN_SIDE })
   }
 
   /** Android 版配置导入浮层 */

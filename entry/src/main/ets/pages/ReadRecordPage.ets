@@ -10,7 +10,7 @@
  *
  * 数据：viewmodel/ReadRecordViewModel.ets → data/dao/ReadRecordDao.ets
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { ArrayDataSource } from '../ui/LazyData';
@@ -280,45 +280,35 @@ struct ReadRecordPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       // 阅读概览（月报 / 年报 / 月历热力图 / 阅读习惯）之前只藏在 ⋮ 菜单里，
       // 曝光太低；这里给一个常驻可见入口，⋮ 菜单保留刷新与清空。
-      AppButton({
+      HTextAction({
         label: '概览',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         description: '阅读概览：月报年报与阅读习惯',
         onTap: (): void => {
           router.pushUrl({ url: 'pages/ReadRecordOverviewPage' }).catch((e: Error) => {
-            ToastHelper.short(`打开失败：${e.message}`);
+          ToastHelper.short(`打开失败：${e.message}`);
           });
         }
       })
-      AppButton({
+      HTextAction({
         label: this.vm.isMultiSelect ? '完成' : '多选',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.vm.toggleMultiSelect();
           this.afterVm();
         }
       })
-      Stack() {
-          HIcon({ name: 'search', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .margin({ right: 8 })
-        .accessibilityDescription('搜索')
-        .onClick((): void => {
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索',
+        onTap: (): void => {
           this.vm.toggleSearch();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       DropDownMenu({
         actions: [
           { id: 'refresh', title: '刷新', action: () => {
@@ -335,15 +325,11 @@ struct ReadRecordPage {
         expanded: $recordMoreExpanded,
         colors: this.colors,
       }) {
-        Stack() {
-          HIcon({ name: 'more', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('更多菜单')
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
     }
     .height('100%')

@@ -11,7 +11,7 @@
  *
  * 数据：RssViewModel ← RssSourceDao；参数 sourceUrl 为空表示新建。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { router } from '@kit.ArkUI';
@@ -245,7 +245,7 @@ struct RssSourceEditPage {
    */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       DropDownMenu({
         actions: [
           { id: 'debug', title: '调试此源', action: (): void => {
@@ -262,17 +262,15 @@ struct RssSourceEditPage {
         expanded: $rssEditMoreExpanded,
         colors: this.colors,
       }) {
-        Text('更多')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .height(CIRCLE_BTN_SIZE)
-          .padding({ left: 8, right: 8 })
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
-      AppButton({
+      HTextAction({
         label: '保存',
-        colors: this.colors,
-        variant: APP_BTN_PRIMARY,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.save();
         }

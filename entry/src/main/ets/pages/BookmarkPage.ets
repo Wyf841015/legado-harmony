@@ -9,7 +9,7 @@
  *
  * 数据：viewmodel/BookmarkViewModel.ets → data/dao/BookmarkDao.ets（本次新建，表早已建好）
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -270,24 +270,18 @@ struct BookmarkPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Stack() {
-          HIcon({ name: 'search', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .margin({ right: 8 })
-        .accessibilityDescription('搜索')
-        .onClick((): void => {
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索',
+        onTap: (): void => {
           this.vm.toggleSearch();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       DropDownMenu({
         actions: [
           { id: 'export_json', title: '导出 JSON', action: () => { this.exportBookmarks(true); } },
@@ -306,15 +300,11 @@ struct BookmarkPage {
         expanded: $bookmarkMoreExpanded,
         colors: this.colors,
       }) {
-        Stack() {
-          HIcon({ name: 'more', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('更多菜单')
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
     }
     .height('100%')

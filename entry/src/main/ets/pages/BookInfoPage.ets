@@ -22,6 +22,7 @@
  *   · 颜色一律取 AppStorage 里的主题色板（P4 主题服务写入），页面里不硬编码色值
  */
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_BODY, TYPO_CAPTION } from '../theme/Typography';
+import { HIconButton, HTextAction } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { AppPrefs } from '../utils/AppPrefs';
@@ -82,14 +83,6 @@ const SECTION_GAP: number = 16;
 const ROW_GAP: number = 12;
 /** 顶栏高度 */
 const TOP_BAR_HEIGHT: number = 56;
-/** 顶栏文字按钮：字号比小字大一档（去掉「资料/旁白」后横向有余量，太小的字反而难点） */
-const TOP_ACTION_FONT_SIZE: number = TYPO_BODY;
-/** 顶栏按钮命中区高度（M3 最小触控 44） */
-const TOP_ACTION_HEIGHT: number = MD3_TOUCH_TARGET_MIN;
-/** 顶栏文字按钮左右内边距 */
-const TOP_ACTION_PADDING_H: number = 8;
-/** 顶栏图标按钮的视觉尺寸（与文字按钮的字重/字高协调） */
-const TOP_ICON_SIZE: number = 22;
 /** 简介折叠区最小高度（保证按钮位置稳定） */
 const INTRO_MIN_HEIGHT: number = 64;
 /** 轮播/列表行高 */
@@ -888,32 +881,26 @@ export struct BookInfoPage {
    */
   @Builder
   topTextButton(label: string, enabled: boolean, action: () => void) {
-    Row() {
-      Text(label)
-        .fontSize(TOP_ACTION_FONT_SIZE)
-        .fontColor(enabled ? this.colors.primary : this.tertiaryColor())
-        .maxLines(1)
-    }
-    .height(TOP_ACTION_HEIGHT)
-    .padding({ left: TOP_ACTION_PADDING_H, right: TOP_ACTION_PADDING_H })
-    .justifyContent(FlexAlign.Center)
-    .alignItems(VerticalAlign.Center)
-    .onClick(action)
-    .hoverEffect(HoverEffect.Highlight)
+    HTextAction({
+      label: label,
+      textColor: enabled ? this.colors.primary : this.tertiaryColor(),
+      isEnabled: enabled,
+      onTap: action
+    })
   }
 
   /** 顶栏：返回 + 书名 + 目录/编辑/搜索/刷新 + 更多 */
   @Builder
   topBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        .width(MD3_TOUCH_TARGET_MIN)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .accessibilityDescription('返回')
-        .onClick(() => {
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
           router.back();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
 
       // 标题放书名：当前书源改由头部「书源」一行常驻显示（见 sourceRow）
       Text(this.vm.name.length > 0 ? this.vm.name : '书籍详情')
@@ -951,14 +938,14 @@ export struct BookInfoPage {
         }
       })
 
-      HIcon({ name: 'ellipsis_circle', iconSize: TOP_ICON_SIZE, color: this.colors.onSurface })
-        .width(MD3_TOUCH_TARGET_MIN)
-        .height(MD3_TOUCH_TARGET_MIN)
-        .accessibilityDescription('更多')
-        .onClick(() => {
+      HIconButton({
+        name: 'more',
+        iconColor: this.colors.onSurface,
+        description: '更多操作',
+        onTap: (): void => {
           this.showMoreMenu = true;
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .height(TOP_BAR_HEIGHT)

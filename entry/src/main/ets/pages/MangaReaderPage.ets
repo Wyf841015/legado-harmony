@@ -19,7 +19,7 @@
  *   并发 3、按 URL 哈希落盘到 cache/manga/<书哈希>/<章>/）、缓存进度提示。
  * 未覆盖（如实标注）：双指缩放拖拽、长按保存到相册。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
@@ -2628,22 +2628,17 @@ struct MangaReaderPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('重新解析')
-        .onClick((): void => {
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '重新解析',
+        onTap: (): void => {
           this.load().catch((e: Error) => {
-            ToastHelper.short(`重试失败：${e.message}`);
+          ToastHelper.short(`重试失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

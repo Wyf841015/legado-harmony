@@ -8,14 +8,17 @@
  * 本文件是全应用顶栏的**唯一数值与交互来源**：
  *   · TOP_BAR_BTN_SIZE = 44vp（= HMOS_TOUCH_TARGET_MIN，无障碍触控基线）
  *   · TOP_BAR_ICON_SIZE = 22vp（与 14fp 文字操作视觉等高）
- *   · HIconButton：44vp 圆形按钮 + 透明/primary 底 + 22vp HIcon + 按压态 + 无障碍描述
+ *   · HIconButton：44vp 圆形按钮 + 22vp HIcon + 按压态 + 无障碍描述
  *   · HTextAction：14fp primary 文字操作 + 44vp 热区 + 按压态 + 无障碍描述
  *   · AppTopBar：自绘标题栏（返回 + 单行省略标题 + 右侧操作插槽 + 沉浸光感材质）
  *
- * 设计约束：
+ * 设计约束（2026-12-30 全应用顶栏收口）：
  *   · 一级页左侧不出现返回；二级页必须有明确返回
  *   · 标题 layoutWeight(1) + maxLines(1) + Ellipsis，绝不被右侧操作挤成两行
- *   · 右侧操作最多 3 个，超出用「更多」动作菜单收敛
+ *   · 右侧操作最多 3 个，超出用「更多」动作菜单收敛；Row 统一 space: 4，右侧留 16vp
+ *   · 同一顶栏的操作一律 44vp 高、透明底，禁止「透明底圆钮 + 实底主色 FAB」混排
+ *   · 颜色语义：新建/添加（add 图标）与文字动作用 primary；返回/更多/搜索/刷新等常规图标用 onSurface
+ *   · 「更多」一律用 name: 'more' 的 HIconButton（22vp 三点图标），不再用文字「更多」
  *   · 颜色全部由调用方按当前 Md3ColorScheme 传入，组件不写死色值
  */
 import { router } from '@kit.ArkUI';
@@ -39,14 +42,14 @@ function defaultColors(): Md3ColorScheme {
   return ThemeTokens.forDark(false);
 }
 
-/** 标准顶栏圆形图标按钮：透明底或 primary 实心主操作，内置按压反馈与无障碍描述 */
+/** 标准顶栏圆形图标按钮：44vp 透明底 + 22vp HIcon + 按压态 + 无障碍描述 */
 @Component
 export struct HIconButton {
   /** HIcon 名称（见 ui/HarmonyIcon.ets ICON_PATHS） */
   @Prop name: string = 'back';
-  /** 图标颜色（number，与 Md3ColorScheme 字段一致） */
+  /** 图标颜色（number，与 Md3ColorScheme 字段一致）：主操作 primary，常规 onSurface */
   @Prop iconColor: ResourceColor = HMOS_FONT_PRIMARY_LIGHT;
-  /** 按钮底色，默认透明；主操作传 colors.primary */
+  /** 按钮底色，顶栏一律保持透明（保留属性以兼容特殊扩展场景） */
   @Prop bgColor: ResourceColor = Color.Transparent;
   /** 无障碍描述（必传：纯图标按钮必须能被读屏识别） */
   @Prop description: string = '';
@@ -87,6 +90,7 @@ export struct HTextAction {
   build() {
     Text(this.label)
       .fontSize(HMOS_FONT_BODY_M)
+      .fontWeight(FontWeight.Medium)
       .fontColor(this.textColor)
       .height(TOP_BAR_BTN_SIZE)
       .padding({ left: 10, right: 10 })

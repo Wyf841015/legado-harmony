@@ -15,7 +15,7 @@
  *   · 不勾选时密码只进内存，不入 Preferences；
  *   · 点源进入时解密到仅存本页内存的变量，用于 WebDAV 请求。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -435,17 +435,16 @@ struct RemoteBookPage {
   /** 标题栏右侧：源列表态显示「+」，目录态显示刷新 */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       if (this.activeSource === null) {
-        Stack() {
-          HIcon({ name: 'add', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('添加 WebDAV 源')
-          .onClick((): void => { this.openAddForm(); })
-          .hoverEffect(HoverEffect.Highlight)
+        HIconButton({
+          name: 'add',
+          iconColor: this.colors.primary,
+          description: '添加 WebDAV 源',
+          onTap: (): void => {
+            this.openAddForm();
+          }
+        })
       } else if (this.connected) {
         Stack() {
           if (this.loading) {
@@ -670,7 +669,7 @@ struct RemoteBookPage {
       .margin({ bottom: 6 })
 
       if (this.activePassword.length === 0) {
-        Row({ space: 8 }) {
+        Row({ space: 4 }) {
           TextInput({ text: this.activePassword, placeholder: '输入 WebDAV 密码' })
             .type(InputType.Password)
             .height(HMOS_TOUCH_TARGET_MIN)

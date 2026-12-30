@@ -117,4 +117,69 @@ ok(aiChatNav.includes("name: 'add'") && aiChatNav.includes('iconColor: this.colo
   && !/backgroundColor\(this\.colors\.primary\)/.test(aiChatNav),
   'AI 对话页右上角「新建对话」与其余顶栏操作同为透明底体系');
 
+console.log('\n[5] 全应用顶栏统一口径（更多=图标、文字=HTextAction、颜色/尺寸一致）');
+const topBarRegionsOf = (code) => {
+  const re = /@Builder\s+(\w*(?:[Mm]enu|[Tt]op[Bb]ar|[Tt]itle[Bb]ar|[Hh]eader)\w*)\s*\(\)\s*\{/g;
+  const out = [];
+  let m;
+  while ((m = re.exec(code))) {
+    if (/headerBlock|dirHeader|SheetContent|SheetHeader|readerSheetHeader/.test(m[1])) continue;
+    const rest = code.slice(m.index);
+    const j = rest.search(/\n  @Builder|\n  build\(\)/);
+    out.push({ name: m[1], code: j > 0 ? rest.slice(0, j) : rest.slice(0, 6000) });
+  }
+  return out;
+};
+const allTopBars = allPages.flatMap((p) => topBarRegionsOf(p.code).map((r) => ({ page: p.name, ...r })));
+const textMore = allTopBars.filter((r) => /Text\('更多'\)/.test(r.code));
+ok(textMore.length === 0,
+  '顶栏「更多」一律图标（HIconButton name: more），不再出现文字「更多」：'
+  + JSON.stringify(textMore.map((r) => `${r.page}#${r.name}`)));
+const solidPrimaryTop = allTopBars.filter((r) =>
+  /APP_BTN_PRIMARY|backgroundColor\(this\.colors\.primary\)|backgroundColor\(this\.pressedColor\(this\.colors\.primary\)\)/.test(r.code));
+ok(solidPrimaryTop.length === 0,
+  '顶栏不出现实底主色文字/图标按钮（统一透明底）：'
+  + JSON.stringify(solidPrimaryTop.map((r) => `${r.page}#${r.name}`)));
+const rawTextActions = allTopBars.filter((r) =>
+  /Button\(\)\s*\{\s*Text\(/.test(r.code) || /\bAppButton\(\{/.test(r.code));
+ok(rawTextActions.length === 0,
+  '顶栏文字操作统一 HTextAction（14fp / 44vp / primary），不手写 Button 或 AppButton：'
+  + JSON.stringify(rawTextActions.map((r) => `${r.page}#${r.name}`)));
+const badMoreColor = [];
+const badAddColor = [];
+const badTextColor = [];
+for (const r of allTopBars) {
+  for (const b of r.code.matchAll(/HIconButton\(\{[\s\S]{0,260}?\}\)/g)) {
+    const c = b[0];
+    const n = (c.match(/name:\s*'([^']+)'/) || [])[1];
+    const col = (c.match(/iconColor:\s*([^,\n]+)/) || [])[1];
+    if (n === 'more' && col !== 'this.colors.onSurface') badMoreColor.push(`${r.page}#${r.name}`);
+    if (n === 'add' && col !== 'this.colors.primary') badAddColor.push(`${r.page}#${r.name}`);
+  }
+  for (const b of r.code.matchAll(/HTextAction\(\{[\s\S]{0,260}?\}\)/g)) {
+    const col = (b[0].match(/textColor:\s*([^,\n]+)/) || [])[1];
+    if (col && !/^this\.colors\.primary$|^enabled \? this\.colors\.primary$|^this\.vm\.panelForeground\(\)$/.test(col.trim())) {
+      badTextColor.push(`${r.page}#${r.name}:${col.trim()}`);
+    }
+  }
+}
+ok(badMoreColor.length === 0, '全部「更多」图标统一 onSurface 色：' + JSON.stringify(badMoreColor));
+ok(badAddColor.length === 0, '全部「新建/添加」图标统一 primary 色：' + JSON.stringify(badAddColor));
+ok(badTextColor.length === 0, '全部顶栏文字动作统一 primary 色：' + JSON.stringify(badTextColor));
+
+console.log('\n[6] 窄插槽控件不越界（设置页字号/首行缩进步进器）');
+const settingsCode = read('pages/SettingsPage.ets');
+const trailingBuilders = ['fontSizeStepper', 'indentStepper'].map((name) => {
+  const start = settingsCode.indexOf(`  ${name}() {`);
+  return { name, code: start >= 0 ? settingsCode.slice(start, start + 900) : '' };
+});
+for (const b of trailingBuilders) {
+  ok(b.code.length > 0 && /NumberStepper\(\{[\s\S]*?compact:\s*true/.test(b.code),
+    `${b.name} 中的 NumberStepper 开启紧凑模式（定宽数值区，不撑出页面）`);
+}
+const stepperCode = read('ui/NumberStepper.ets');
+ok(/@Prop compact:\s*boolean\s*=\s*false/.test(stepperCode)
+  && /this\.compact \? STEPPER_COMPACT_VALUE_WIDTH : '100%'/.test(stepperCode),
+  'NumberStepper 紧凑模式仅收窄数值区，不影响整宽用法（TtsEnginePage）');
+
 report();

@@ -16,6 +16,7 @@ import { SourceQualityRecord, SourceQualityStore,
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { AppButton, APP_BTN_LG, APP_BTN_NEUTRAL, APP_BTN_PRIMARY, APP_BTN_TEXT } from '../ui/AppButton';
+import { HTextAction } from '../ui/AppTopBar';
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
 
 function resolveColors(): Md3ColorScheme {
@@ -55,13 +56,12 @@ struct SourceQualityPage {
   @Builder
   navMenus() {
     Row() {
-      AppButton({
+      HTextAction({
         label: this.rows.length > 0 ? '重置统计' : '统计为空',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
-        isEnabled: this.rows.length > 0,
-        onTap: (): void => { this.confirmReset = true; }
+        textColor: this.colors.primary,
+        onTap: (): void => {
+          this.confirmReset = true;
+        }
       })
     }
     .height('100%')

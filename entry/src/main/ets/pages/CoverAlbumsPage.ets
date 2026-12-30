@@ -19,7 +19,7 @@
  * 删除顺序（重要）：先删物理文件，成功后再删记录。
  *   反过来的话，删记录成功、删文件失败 → 沙箱里留下永远看不到也删不掉的孤儿文件。
  */
-import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -530,11 +530,9 @@ struct CoverAlbumsPage {
           }
         })
       } else {
-        AppButton({
+        HTextAction({
           label: '导入图片',
-          colors: this.colors,
-          variant: APP_BTN_PRIMARY,
-          sizeTier: APP_BTN_LG,
+          textColor: this.colors.primary,
           onTap: (): void => {
             this.importImages();
           }

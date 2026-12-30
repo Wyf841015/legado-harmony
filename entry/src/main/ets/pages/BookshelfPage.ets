@@ -22,7 +22,7 @@
  *     删除确认已改用系统 AlertDialog.show（原自绘 confirmOverlay 已删除）。
  *   · bindMenu（MenuElement[]）→ 排序面板用页面内浮层 + ui/ListItem 行自绘。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { TYPO_BODY, TYPO_CAPTION, TYPO_META } from '../theme/Typography';
 import { router, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -1103,35 +1103,22 @@ export struct BookshelfPage {
 
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       if (this.vm.isEditMode) {
-        Button() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
-        }
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .backgroundColor(Color.Transparent)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          this.vm.exitEditMode();
+        HTextAction({
+          label: '取消',
+          textColor: this.colors.primary,
+          onTap: (): void => {
+            this.vm.exitEditMode();
+          }
         })
       } else {
         // 顶栏统一 44vp 透明圆钮（图标 22vp onSurface）；Stack 包 HIcon 保证居中
-        Stack() {
-          HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
-        }
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .alignContent(Alignment.Center)
-        .accessibilityDescription('搜索')
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          this.toggleSearch();
+        HIconButton({
+          name: 'search',
+          iconColor: this.colors.onSurface,
+          description: '搜索'
         })
-
         DropDownMenu({
           actions: [
             { id: 'global_search', title: '全局搜索', action: () => { this.openSourceSearch(); } },
@@ -1153,16 +1140,12 @@ export struct BookshelfPage {
           expanded: $moreMenuExpanded,
           colors: this.colors,
         }) {
-          Stack() {
-            HIcon({ name: 'more', iconSize: 22, color: this.colors.onSurface })
-          }
-          .width(CIRCLE_BTN_SIZE)
-          .height(CIRCLE_BTN_SIZE)
-          .borderRadius(CIRCLE_BTN_SIZE / 2)
-          .alignContent(Alignment.Center)
-          .accessibilityDescription('更多菜单')
-          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        }
+          HIconButton({
+            name: 'more',
+            iconColor: this.colors.onSurface,
+            description: '更多操作'
+          })
+      }
       }
     }
     .height('100%')

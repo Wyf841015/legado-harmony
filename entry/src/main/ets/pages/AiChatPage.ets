@@ -255,31 +255,31 @@ struct AiChatPage {
   @Builder
   listTopBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回')
-        .onClick((): void => {
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
+        onTap: (): void => {
           router.back();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Text('AI 对话')
         .fontSize(HMOS_FONT_TITLE_S)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.colors.onSurface)
         .margin({ left: 4 })
       Blank()
-      HIcon({ name: 'search', iconSize: 22, color: this.colors.onSurface })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('搜索会话')
-        .onClick((): void => {
+      HIconButton({
+        name: 'search',
+        iconColor: this.colors.onSurface,
+        description: '搜索会话',
+        onTap: (): void => {
           this.showConversationSearch = !this.showConversationSearch;
           if (!this.showConversationSearch) {
             this.vm.conversationSearch = '';
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       HTextAction({
         label: '服务商',
         textColor: this.colors.primary,
@@ -465,14 +465,14 @@ struct AiChatPage {
   @Builder
   chatTopBar() {
     Row() {
-      HIcon({ name: 'back', iconSize: 22, color: this.colors.onSurface })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('返回会话列表')
-        .onClick((): void => {
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回会话列表',
+        onTap: (): void => {
           this.vm.backToList();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       Text(this.vm.activeTitle)
         .fontSize(HMOS_FONT_TITLE_S)
         .fontWeight(FontWeight.Bold)
@@ -481,26 +481,22 @@ struct AiChatPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
         .margin({ left: 4 })
-      AppButton({
+      HTextAction({
         label: '重命名',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.renameId = this.vm.activeId;
           this.renameTitle = this.vm.activeTitle;
         }
       })
-      AppButton({
+      HTextAction({
         label: '摘要',
-        colors: this.colors,
-        variant: APP_BTN_TEXT,
-        sizeTier: APP_BTN_LG,
+        textColor: this.colors.primary,
         onTap: (): void => {
           this.vm.summarizeActive().then((): void => {
-            this.afterVm();
+          this.afterVm();
           }).catch((e: Error) => {
-            ToastHelper.short(`摘要失败：${e.message}`);
+          ToastHelper.short(`摘要失败：${e.message}`);
           });
         }
       })

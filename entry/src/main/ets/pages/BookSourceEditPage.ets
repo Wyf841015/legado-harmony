@@ -17,12 +17,13 @@
  *   2. 分组/类型用循环按钮而不是下拉，跟阅读设置里「翻页动画」同样的理由：
  *      这套控件在真机上能点（bindMenu/SegmentButton 点不动）
  */
+import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { BottomSheet } from '../ui/BottomSheet';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
-import { HTextAction } from '../ui/AppTopBar';
+import { HIconButton } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { HMOS_FONT_BODY_L, HMOS_FONT_BODY_M, HMOS_FONT_BODY_S, HMOS_FONT_CAPTION_L,
-  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_SCRIM_BASE, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
+  HMOS_RADIUS_CARD, HMOS_RADIUS_SMALL, HMOS_SCRIM_BASE, HMOS_TITLE_BAR_HEIGHT, HMOS_TOUCH_TARGET_MIN } from '../theme/HmosTokens';
 
 import { relationalStore } from '@kit.ArkData';
 import { BookSource, BOOK_SOURCE_TYPE_TEXT, BOOK_SOURCE_TYPE_AUDIO, BOOK_SOURCE_TYPE_IMAGE,
@@ -278,9 +279,10 @@ struct BookSourceEditPage {
   @Builder
   editTopBar() {
     Row() {
-      HTextAction({
-        label: '返回',
-        textColor: this.colors.onSurfaceVariant,
+      HIconButton({
+        name: 'back',
+        iconColor: this.colors.onSurface,
+        description: '返回',
         onTap: (): void => {
           router.back();
         }
@@ -300,17 +302,19 @@ struct BookSourceEditPage {
         expanded: $editMoreExpanded,
         colors: this.colors,
       }) {
-        Text('更多')
-          .fontSize(HMOS_FONT_BODY_M)
-          .fontColor(this.colors.primary)
-          .width(56)
-          .textAlign(TextAlign.End)
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
     }
     .width('100%')
-    .height(48)
+    .height(HMOS_TITLE_BAR_HEIGHT)
     .padding({ left: PAGE_PADDING, right: PAGE_PADDING })
     .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.colors.surface)
+    .systemMaterial(ImmersiveMaterialConfig.materialFor(GlassScene.APP_TOP_BAR))
   }
 
   @Builder

@@ -15,6 +15,7 @@ import { BookItem, BookGroup } from '../core/qqrecommend/MultiSourceParser';
 import { ToastHelper } from '../ui/ToastHelper';
 import { ImmersiveMaterialConfig, GlassScene } from '../theme/ImmersiveMaterialConfig';
 import { HIcon } from '../ui/HarmonyIcon';
+import { HIconButton } from '../ui/AppTopBar';
 import { BookCoverView } from '../ui/BookCoverView';
 import {
   HMOS_FONT_BODY_M, HMOS_FONT_CAPTION_M, HMOS_FONT_SUBTITLE_L, HMOS_FONT_TITLE_M,
@@ -225,17 +226,15 @@ export struct RecommendPage {
 
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      Stack() {
-        HIcon({ name: 'refresh', iconSize: 22, color: this.colors.onSurface })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(HMOS_RADIUS_FULL)
-      .alignContent(Alignment.Center)
-      .accessibilityDescription('刷新推荐')
-      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-      .onClick((): void => { this.loadData(true); })
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新推荐',
+        onTap: (): void => {
+          this.loadData(true);
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

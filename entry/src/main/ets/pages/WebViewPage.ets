@@ -17,7 +17,7 @@
  * 请求拦截改写（shouldOverrideUrlLoading）—— 这两项依赖书源规则引擎与本页深度耦合，
  * 属「书源调试」范畴，本页只提供浏览与取 Cookie。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -320,23 +320,19 @@ struct WebViewPage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
-      Stack() {
-          HIcon({ name: 'refresh', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .accessibilityDescription('刷新')
-        .onClick((): void => {
+    Row({ space: 4 }) {
+      HIconButton({
+        name: 'refresh',
+        iconColor: this.colors.onSurface,
+        description: '刷新',
+        onTap: (): void => {
           try {
-            this.controller.refresh();
+          this.controller.refresh();
           } catch (raw) {
-            ToastHelper.short(`刷新失败：${raw instanceof Error ? raw.message : String(raw)}`);
+          ToastHelper.short(`刷新失败：${raw instanceof Error ? raw.message : String(raw)}`);
           }
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
       DropDownMenu({
         actions: [
           { id: 'copy_url', title: '复制当前地址', action: () => { this.copyUrl(); } },
@@ -352,15 +348,11 @@ struct WebViewPage {
         expanded: $webMoreExpanded,
         colors: this.colors,
       }) {
-        Stack() {
-          HIcon({ name: 'more', iconSize: 22,
-            color: this.colors.onSurface })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .accessibilityDescription('更多')
+        HIconButton({
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
       }
     }
     .height('100%')

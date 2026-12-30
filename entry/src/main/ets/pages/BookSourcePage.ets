@@ -20,7 +20,7 @@
 import { TYPO_TITLE_S, TYPO_BODY_L, TYPO_CAPTION } from '../theme/Typography';
 import { BottomSheet } from '../ui/BottomSheet';
 import { HIcon } from '../ui/HarmonyIcon';
-import { HIconButton } from '../ui/AppTopBar';
+import { HIconButton, HTextAction } from '../ui/AppTopBar';
 import { BP_WIDTH, contentMaxWidthOf } from '../theme/BreakpointObserver';
 import { HMOS_TOUCH_TARGET_MIN, HMOS_FONT_BODY_M,
   HMOS_DIALOG_MAX_WIDTH
@@ -1091,33 +1091,23 @@ struct BookSourcePage {
   navMenus() {
     Row({ space: 4 }) {
       if (this.vm.isEditMode) {
-        Button() {
-          Text('取消')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
-        }
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 12 })
-        .backgroundColor(Color.Transparent)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          this.vm.exitEditMode();
+        HTextAction({
+          label: '取消',
+          textColor: this.colors.primary,
+          onTap: (): void => {
+            this.vm.exitEditMode();
+          }
         })
       } else {
-        Button() {
-          Text('调试')
-            .fontSize(HMOS_FONT_BODY_M)
-            .fontColor(this.colors.primary)
-        }
-        .height(MD3_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 8 })
-        .backgroundColor(Color.Transparent)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => {
-          router.pushUrl({
-            url: 'pages/SourceDebugPage',
-            params: { type: 'book' }
-          }).catch(() => {});
+        HTextAction({
+          label: '调试',
+          textColor: this.colors.primary,
+          onTap: (): void => {
+            router.pushUrl({
+              url: 'pages/SourceDebugPage',
+              params: { type: 'book' }
+            }).catch(() => {});
+          }
         })
 
         DropDownMenu({
