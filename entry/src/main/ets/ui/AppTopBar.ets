@@ -55,26 +55,49 @@ export struct HIconButton {
   @Prop description: string = '';
   /** 是否禁用 */
   @Prop isEnabled: boolean = true;
+  /**
+   * 是否作为 DropDownMenu 的触发区（默认 false）。
+   * true 时渲染为非 Button 的展示型 Stack，不注册 onClick，
+   * 让点击透传给外层 Stack.bindMenu——否则内层 Button 会消费点击，下拉菜单弹不出来。
+   */
+  @Prop menuTrigger: boolean = false;
   /** 点击动作 */
   onTap: () => void = () => {};
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      HIcon({ name: this.name, iconSize: TOP_BAR_ICON_SIZE, color: this.iconColor })
+    if (this.menuTrigger) {
+      Stack() {
+        HIcon({ name: this.name, iconSize: TOP_BAR_ICON_SIZE, color: this.iconColor })
+      }
+      .width(TOP_BAR_BTN_SIZE)
+      .height(TOP_BAR_BTN_SIZE)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.bgColor)
+      .enabled(this.isEnabled)
+      .accessibilityDescription(this.description.length > 0 ? this.description : this.name)
+      .stateStyles({
+        pressed: { opacity: 1 - MD3_STATE_PRESS_OPACITY },
+        disabled: { opacity: 0.4 }
+      })
+      .hoverEffect(HoverEffect.Highlight)
+    } else {
+      Button({ type: ButtonType.Circle }) {
+        HIcon({ name: this.name, iconSize: TOP_BAR_ICON_SIZE, color: this.iconColor })
+      }
+      .width(TOP_BAR_BTN_SIZE)
+      .height(TOP_BAR_BTN_SIZE)
+      .borderRadius(HMOS_RADIUS_FULL)
+      .backgroundColor(this.bgColor)
+      .enabled(this.isEnabled)
+      .accessibilityDescription(this.description.length > 0 ? this.description : this.name)
+      .stateStyles({
+        pressed: { opacity: 1 - MD3_STATE_PRESS_OPACITY },
+        disabled: { opacity: 0.4 }
+      })
+      .onClick((): void => {
+        this.onTap();
+      })
     }
-    .width(TOP_BAR_BTN_SIZE)
-    .height(TOP_BAR_BTN_SIZE)
-    .borderRadius(HMOS_RADIUS_FULL)
-    .backgroundColor(this.bgColor)
-    .enabled(this.isEnabled)
-    .accessibilityDescription(this.description.length > 0 ? this.description : this.name)
-    .stateStyles({
-      pressed: { opacity: 1 - MD3_STATE_PRESS_OPACITY },
-      disabled: { opacity: 0.4 }
-    })
-    .onClick((): void => {
-      this.onTap();
-    })
   }
 }
 

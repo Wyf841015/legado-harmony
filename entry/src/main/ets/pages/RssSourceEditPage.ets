@@ -11,7 +11,7 @@
  *
  * 数据：RssViewModel ← RssSourceDao；参数 sourceUrl 为空表示新建。
  */
-import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
 import { router } from '@kit.ArkUI';
@@ -263,14 +263,16 @@ struct RssSourceEditPage {
         colors: this.colors,
       }) {
         HIconButton({
+          menuTrigger: true,
           name: 'more',
           iconColor: this.colors.onSurface,
           description: '更多操作'
         })
       }
-      HTextAction({
-        label: '保存',
-        textColor: this.colors.primary,
+      HIconButton({
+        name: 'check',
+        iconColor: this.colors.primary,
+        description: '保存',
         onTap: (): void => {
           this.save();
         }

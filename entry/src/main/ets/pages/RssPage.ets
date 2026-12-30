@@ -457,6 +457,7 @@ export struct RssPage {
         },
       }) {
         HIconButton({
+          menuTrigger: true,
           name: 'more',
           iconColor: this.colors.onSurface,
           description: '更多操作'

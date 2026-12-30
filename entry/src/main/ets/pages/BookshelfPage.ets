@@ -1141,6 +1141,7 @@ export struct BookshelfPage {
           colors: this.colors,
         }) {
           HIconButton({
+          menuTrigger: true,
             name: 'more',
             iconColor: this.colors.onSurface,
             description: '更多操作'

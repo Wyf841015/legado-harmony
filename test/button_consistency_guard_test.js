@@ -182,4 +182,25 @@ ok(/@Prop compact:\s*boolean\s*=\s*false/.test(stepperCode)
   && /this\.compact \? STEPPER_COMPACT_VALUE_WIDTH : '100%'/.test(stepperCode),
   'NumberStepper 紧凑模式仅收窄数值区，不影响整宽用法（TtsEnginePage）');
 
+console.log('\n[7] DropDownMenu 图标触发区可点击（点击透传给 bindMenu）');
+const topBarCode = read('ui/AppTopBar.ets');
+ok(/@Prop menuTrigger:\s*boolean\s*=\s*false/.test(topBarCode)
+  && /if \(this\.menuTrigger\)/.test(topBarCode),
+  'HIconButton 提供 menuTrigger 模式：渲染非 Button 展示层，不消费点击');
+const badMenuTriggers = [];
+for (const p of allPages) {
+  const re = /DropDownMenu\(\{[\s\S]*?\}\)\s*\{/g;
+  let m;
+  while ((m = re.exec(p.code))) {
+    const tail = p.code.slice(m.index + m[0].length, m.index + m[0].length + 300);
+    const hi = tail.indexOf('HIconButton({');
+    if (hi < 0 || hi > 120) continue;
+    const block = tail.slice(hi, hi + 220);
+    if (!/menuTrigger:\s*true/.test(block)) badMenuTriggers.push(p.name);
+  }
+}
+ok(badMenuTriggers.length === 0,
+  '所有 DropDownMenu 的 HIconButton 触发区设 menuTrigger: true：'
+  + JSON.stringify(badMenuTriggers));
+
 report();
