@@ -19,7 +19,8 @@
  * 数据：data/dao/VoiceDao.ets、data/dao/TtsDao.ets。
  */
 import { BottomSheet } from '../ui/BottomSheet';
-import { promptAction, router } from '@kit.ArkUI';
+import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
+import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { ToastHelper } from '../ui/ToastHelper';
@@ -110,6 +111,7 @@ struct VoiceSettingsPage {
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
   @State private activeTab: string = 'pool';
+  @State private moreExpanded: boolean = false;
   @State private isLoading: boolean = false;
   @State private loadError: string = '';
 
@@ -707,39 +709,41 @@ struct VoiceSettingsPage {
     .height('100%')
   }
 
-  /** 顶栏「更多」：引擎 / 云引擎 / 缓存收敛进系统动作菜单，右侧仅留 2 个操作，标题不折行 */
-  private showMoreMenu(): void {
-    const actionColor: string = Md3ColorScheme.toRgbHex(this.colors.primary);
-    const b1: promptAction.Button = { text: '朗读引擎', color: actionColor };
-    const b2: promptAction.Button = { text: '云 TTS 引擎', color: actionColor };
-    const b3: promptAction.Button = { text: 'TTS 缓存', color: actionColor };
-    // buttons 必须是定长元组（[Button, Button?, …]），先逐个声明再内联成数组字面量
-    promptAction.showActionMenu({ title: '引擎与缓存', buttons: [b1, b2, b3] })
-      .then((res: promptAction.ActionMenuSuccessResponse) => {
-        const urls: string[] = ['pages/TtsEnginePage', 'pages/CloudTtsEnginesPage', 'pages/TtsCachePage'];
-        const url: string | undefined = urls[res.index];
-        if (url === undefined) {
-          return;
+  /** 顶栏「更多」：引擎 / 云引擎 / 缓存收敛进底部弹出面板，右侧仅留 2 个操作 */
+  private moreActions(): DropDownAction[] {
+    const urls: string[] = ['pages/TtsEnginePage', 'pages/CloudTtsEnginesPage', 'pages/TtsCachePage'];
+    const titles: string[] = ['朗读引擎', '云 TTS 引擎', 'TTS 缓存'];
+    const actions: DropDownAction[] = [];
+    for (let i = 0; i < urls.length; i++) {
+      actions.push({
+        id: urls[i],
+        title: titles[i],
+        action: (): void => {
+          router.pushUrl({ url: urls[i] }).catch((e: Error) => {
+            ToastHelper.short(`打开失败：${e.message}`);
+          });
         }
-        router.pushUrl({ url }).catch((e: Error) => {
-          ToastHelper.short(`打开失败：${e.message}`);
-        });
-      }).catch((e: Error) => {
-        ToastHelper.short(`打开失败：${e.message}`);
       });
+    }
+    return actions;
   }
 
   @Builder
   navMenus() {
     Row({ space: 4 }) {
-      HIconButton({
-        name: 'more',
-        iconColor: this.colors.onSurface,
-        description: '更多操作',
-        onTap: (): void => {
-          this.showMoreMenu();
-        }
-      })
+      DropDownMenu({
+        actions: this.moreActions(),
+        actionMode: true,
+        expanded: $moreExpanded,
+        colors: this.colors,
+      }) {
+        HIconButton({
+          menuTrigger: true,
+          name: 'more',
+          iconColor: this.colors.onSurface,
+          description: '更多操作'
+        })
+      }
       HIconButton({
         name: 'add',
         iconColor: this.colors.primary,

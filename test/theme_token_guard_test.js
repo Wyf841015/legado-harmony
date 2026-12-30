@@ -188,8 +188,8 @@ ok(/tocFg\(\)[\s\S]{0,80}this\.vm\.textColor\(\)/.test(reader) &&
   /tocSecondary\(\)[\s\S]{0,80}this\.vm\.secondaryColor\(\)/.test(reader) &&
   /tocAccent\(\)[\s\S]{0,80}this\.vm\.accentColor\(\)/.test(reader),
   '目录前景/次级/强调色取阅读主题色板');
-ok(/Md3ColorScheme\.toRgbHex\(ThemeTokens\.current\(\)\.primary\)/.test(stripComments(readEts('pages/HomePage.ets'))),
-  '首页动作菜单按钮色取主题 primary');
+ok(/BottomSheet\(\{[\s\S]{0,400}colors:\s*this\.colors/.test(stripComments(readEts('pages/HomePage.ets'))),
+  '首页弹出面板走主题色板（不再用系统动作菜单按钮色）');
 const bs = stripComments(readEts('ui/BottomSheet.ets'));
 ok(/private sheetBackground\(\)/.test(bs) && /backgroundColor:\s*this\.sheetBackground\(\)/.test(bs),
   '通用 BottomSheet 显式设置 backgroundColor');
@@ -200,20 +200,18 @@ ok(rt.includes('0xFF6E5E49'), 'PARCHMENT 次级文字已调深（5.11:1）');
 ok(rt.includes('0xFF357047'), 'EYE_CARE 强调色已调深（5.08:1）');
 ok(rt.includes('0xFF858585'), 'PURE_BLACK 次级文字已调亮（浮层上 5.12:1）');
 
-console.log('\n[6] 12 处数组 bindMenu 迁移到 DropDownMenu（动作模式 token 化）');
+console.log('\n[6] 12 处数组菜单迁移到 DropDownMenu（鸿蒙 7 底部弹出 + token 化）');
 const dd = stripComments(readEts('ui/DropDownMenu.ets'));
 ok(dd.indexOf('@BuilderParam triggerSlot') >= 0, 'DropDownMenu 提供 triggerSlot 保留原触发按钮外观');
-ok(dd.indexOf('private actionMenu()') < 0 && dd.indexOf('actionMenu() {') >= 0, 'DropDownMenu 实现 actionMenu 构建器');
-const amBlock = dd.slice(dd.indexOf('actionMenu() {'), dd.indexOf('actionMenu() {') + 600);
-ok(amBlock.includes('Text(a.title)') && amBlock.includes('.fontColor(this.actionColor(a))'),
-  'actionMenu 的 Text 显式绑定主题色（onSurface / error）');
-const mmStart = dd.indexOf('private menuBackgroundColor()');
-ok(mmStart > 0 && dd.slice(mmStart, mmStart + 400).includes('this.colors.surfaceContainerHigh') &&
-  dd.slice(mmStart, mmStart + 400).includes('ImmersiveMaterialConfig.materialFor(GlassScene.POPUP_MENU)'),
-  '菜单底板无材质时兜底 surfaceContainerHigh、有材质时透明');
-ok(/backgroundColor:\s*this\.menuBackgroundColor\(\)/.test(dd) &&
-  (dd.match(/backgroundColor:\s*this\.menuBackgroundColor\(\)/g) || []).length === 3,
-  '动作、筛选自定义触发、筛选默认三种 bindMenu 都显式传 token 化 backgroundColor');
+ok(dd.indexOf('sheetContent() {') >= 0, 'DropDownMenu 实现底部面板内容构建器');
+const scBlock = dd.slice(dd.indexOf('sheetContent() {'), dd.indexOf('sheetContent() {') + 900);
+ok(scBlock.includes('AppListItem({') && scBlock.includes('destructive: a.destructive === true'),
+  '底部面板复用 AppListItem 行样式，破坏性动作走 error 色');
+ok(dd.indexOf('BottomSheet({') >= 0 && dd.indexOf('showEmptyHint: false') >= 0
+  && dd.indexOf('colors: this.colors') >= 0,
+  '底部半模态统一传主题色板、关闭空态提示');
+ok(dd.indexOf('bindMenu(') < 0 && dd.indexOf('showActionMenu') < 0,
+  'DropDownMenu 无系统锚点菜单/动作菜单残留');
 
 // 12 个原 bindMenu([...]) 页面：不得残留任何 .bindMenu(，统一走 DropDownMenu 且传入 colors: this.colors
 const MIGRATED_PAGES = [
@@ -250,11 +248,13 @@ ok(rss.includes("id: RSS_MORE_ID_MANAGE") && rss.includes("id: RSS_MORE_ID_REFRE
   'RssPage 管理动作与分组选项 id 前缀隔离');
 ok(rss.includes('this.vm.setGroup(groupKey)') && rss.includes('RSS_MORE_GROUP_PREFIX + this.currentGroupKey()'),
   'RssPage 保留分组切换逻辑与当前分组选中勾');
-ok(/handleOptionTap\(o, g\)/.test(dd) && dd.includes('MenuItemGroup({ header: () =>') &&
+ok(/handleOptionTap\(o, g\)/.test(dd) && dd.includes('this.groupHeaderText(g.title)') &&
   dd.includes('groupHeaderText(title: string)') && dd.includes('.fontColor(this.colors.onSurfaceVariant)'),
-  'DropDownMenu systemMenu 分组头走 token 色、点选回传真实所属分组');
-ok(dd.includes('this.customTrigger && this.hasGroups()') && dd.includes('.bindMenu(this.systemMenu'),
-  'DropDownMenu 支持筛选模式自定义触发器分支');
+  'DropDownMenu 底部筛选面板分组头走 token 色、点选回传真实所属分组');
+ok(dd.includes('this.customTrigger && this.hasGroups()') && dd.includes('this.bottomSheetNode()'),
+  'DropDownMenu 支持筛选模式自定义触发器分支，弹层走 BottomSheet');
+ok(stripComments(readEts('pages/HomePage.ets')).indexOf('showActionMenu') < 0,
+  '首页顶栏「更多」不再调用系统 showActionMenu，统一底部弹出');
 
 console.log('\n[7] 阅读页「更多」BottomSheet 面板底与内容同源（强制深色不糊字）');
 ok(bs.includes('@Prop usePanelTheme: boolean = false') && bs.includes('@Prop panelBg: number = 0') &&

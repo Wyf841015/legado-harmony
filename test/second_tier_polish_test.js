@@ -5,7 +5,7 @@
  *   - 响应式四页（Home/Discovery/My/BookInfo）：现网均为单列表布局，无多列网格，
  *     「内部列数」无改造对象；强行加 Grid 会改交互模型，高风险低收益。
  *   - AppSlider：build() 已用系统 Slider + trackColor + showTips。
- *   - DropDownMenu：已用系统 Button + bindMenu。
+ *   - DropDownMenu：已从系统 bindMenu 迁到底部半模态 BottomSheet（鸿蒙 7 统一操作风格）。
  *   - NumberStepper：build() 已用系统 Counter；自绘 stepButton 与 −/+ 字形是死代码。
  *
  * 真正落地的规范收敛（MainTabsPage 两处机器可判定残留）：
@@ -74,8 +74,10 @@ ok(/\.position\(\{ x: 0, y: 0 \}\)/.test(tabs),
   '点击层用 position 定位到顶部，不随 Stack 底部对齐');
 
 console.log('\n[2] 第二梯队清单核查结论锁定（防照过期手册返工）');
-ok(/\.bindMenu\(this\.systemMenu/.test(menu),
-  'DropDownMenu 已用系统 bindMenu，无需改');
+ok(/\.bindSheet\(/.test(sheet),
+  'BottomSheet 已用系统 bindSheet');
+ok(/BottomSheet\(\{/.test(menu) && menu.indexOf('.bindMenu(') < 0,
+  'DropDownMenu 已统一改为底部弹出 BottomSheet（不再用 bindMenu）');
 ok(/系统组件：Slider/.test(slider) && /\.trackColor\(/.test(slider),
   'AppSlider 已用系统 Slider + trackColor，无需改');
 ok(!/Counter\(\)/.test(stepper) && /this\.stepButton\(-1, STEPPER_MINUS_TEXT\)/.test(stepper) &&

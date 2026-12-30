@@ -210,7 +210,7 @@ const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
   ok(cfg.indexOf('BOOKSHELF_TOP_BAR') >= 0, 'BOOKSHELF_TOP_BAR 在枚举里');
 }
 
-/* ═══════════ 3. 底部面板 / 下拉菜单：挂在弹层选项里 ═══════════ */
+/* ═══════════ 3. 底部面板 / 菜单：统一由 BottomSheet 承载 BOTTOM_SHEET 材质 ═══════════ */
 
 {
   const sheet = read('ui/BottomSheet.ets');
@@ -219,11 +219,12 @@ const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
   ok(opts.indexOf('systemMaterial') >= 0, 'bindSheet 的 SheetOptions 里设了 systemMaterial');
   ok(opts.indexOf('GlassScene.BOTTOM_SHEET') >= 0, '用的是 BOTTOM_SHEET 场景');
 
-  const menu = read('ui/DropDownMenu.ets');
-  ok(menu.indexOf('ImmersiveMaterialConfig') >= 0, 'DropDownMenu 引入了材质配置');
-  const popts = menu.substring(menu.indexOf('bindMenu('), menu.indexOf('bindMenu(') + 500);
-  ok(popts.indexOf('systemMaterial') >= 0, 'bindMenu 的选项里设了 systemMaterial');
-  ok(popts.indexOf('GlassScene.POPUP_MENU') >= 0, '用的是 POPUP_MENU 场景');
+  const menu = read('ui/DropDownMenu.ets')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  ok(menu.indexOf('BottomSheet({') >= 0, 'DropDownMenu 改用 BottomSheet 底部弹出');
+  ok(menu.indexOf('bindMenu(') < 0, 'DropDownMenu 不再用系统 bindMenu 锚点下拉');
+  ok(menu.indexOf('Menu()') < 0 && menu.indexOf('MenuItem(') < 0,
+    'DropDownMenu 不再构造系统 Menu()/MenuItem()');
 }
 
 /* ═══════════ 4. 覆盖率：主要可见面逐个核对 ═══════════ */
@@ -241,7 +242,6 @@ const read = (rel) => fs.readFileSync(path.join(ETS, rel), 'utf8');
   const expected = {
     BOOKSHELF_TOP_BAR: ['pages/BookshelfPage.ets'],
     BOTTOM_SHEET: ['ui/BottomSheet.ets'],
-    POPUP_MENU: ['ui/DropDownMenu.ets'],
     APP_TOP_BAR: ['pages/HomePage.ets', 'pages/MyPage.ets', 'pages/DiscoveryPage.ets', 'pages/RssPage.ets'],
   };
 

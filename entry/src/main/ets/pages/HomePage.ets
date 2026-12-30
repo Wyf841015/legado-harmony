@@ -21,7 +21,7 @@
  * 顶部标题栏沉浸光感 ULTRA_THIN、数字用 Display 档、圆形按钮 44vp。
  */
 import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
-import { router, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
+import { router, SymbolGlyphModifier } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { picker } from '@kit.CoreFileKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -54,6 +54,7 @@ import { WebDavEntry } from '../backup/BackupManager';
 import { HomeRecentBookRow } from '../data/dao/ReadRecordDao';
 import { HIcon } from '../ui/HarmonyIcon';
 import { DropDownMenu, DropDownAction } from '../ui/DropDownMenu';
+import { AppListItem } from '../ui/ListItem';
 import { SettingsBridge, KEY_HIDE_RECENT } from '../utils/SettingsBridge';
 import { AppButton, APP_BTN_LG, APP_BTN_MD, APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_BTN_TEXT, APP_BTN_TEXT_SUBTLE } from '../ui/AppButton';
 const RESULT_DETAIL_SHEET_HEIGHT: number = 520;
@@ -262,37 +263,46 @@ export struct HomePage {
     });
   }
 
-  /** 原生顶栏「更多」：用系统动作菜单承载原 bindMenu 的四项，保证原生命中层可点 */
+  /** 顶栏「更多」的四项动作：HDS 原生菜单与普通顶栏 DropDownMenu 共用，统一从底部弹出 */
+  private homeMoreActions(): DropDownAction[] {
+    return [
+      { id: 'refresh', title: '刷新数据', action: () => {
+        this.vm.refresh().catch((e: Error) => {
+          ToastHelper.short(`刷新失败：${e.message}`);
+        });
+      } },
+      { id: 'goal', title: '阅读目标', action: () => { this.openGoalEditor(); } },
+      { id: 'settings', title: '设置', action: () => { this.go('pages/SettingsPage'); } },
+      { id: 'backup', title: '备份与恢复', action: () => { this.go('pages/BackupPage'); } }
+    ];
+  }
+
+  /** HDS 原生顶栏「更多」：只负责拉起底部半模态，不再调用系统动作菜单 */
   private showMoreMenu(): void {
-    // 按钮文字色必须跟主题走：写死 '#333333' 在深色主题的系统深底菜单上几乎看不见。
-    // 动作菜单底色由系统按应用色模式决定，取当前色板的 primary 深浅两档都够对比。
-    const actionColor: string = Md3ColorScheme.toRgbHex(ThemeTokens.current().primary);
-    const b1: promptAction.Button = { text: '刷新数据', color: actionColor };
-    const b2: promptAction.Button = { text: '阅读目标', color: actionColor };
-    const b3: promptAction.Button = { text: '设置', color: actionColor };
-    const b4: promptAction.Button = { text: '备份与恢复', color: actionColor };
-    promptAction.showActionMenu({ title: '更多', buttons: [b1, b2, b3, b4] }).then((res: promptAction.ActionMenuSuccessResponse) => {
-      switch (res.index) {
-        case 0:
-          this.vm.refresh().catch((e: Error) => {
-            ToastHelper.short(`刷新失败：${e.message}`);
-          });
-          break;
-        case 1:
-          this.openGoalEditor();
-          break;
-        case 2:
-          this.go('pages/SettingsPage');
-          break;
-        case 3:
-          this.go('pages/BackupPage');
-          break;
-        default:
-          break;
+    this.homeMoreExpanded = true;
+  }
+
+  /** HDS 原生顶栏「更多」的底部弹出内容（与书架更多菜单同一套 BottomSheet + AppListItem） */
+  @Builder
+  homeMoreSheetContent() {
+    Scroll() {
+      Column() {
+        ForEach(this.homeMoreActions(), (a: DropDownAction, index: number) => {
+          AppListItem({
+            title: a.title,
+            showDivider: index < 3,
+            colors: this.colors,
+            onItemClick: (): void => {
+              this.homeMoreExpanded = false;
+              a.action();
+            },
+          })
+        }, (a: DropDownAction) => a.id)
       }
-    }).catch(() => {
-      // 用户取消或无焦点，忽略
-    });
+      .width('100%')
+    }
+    .width('100%')
+    .scrollBar(BarState.Auto)
   }
 
   /** 打开阅读目标编辑弹窗（预填当前目标） */
@@ -423,6 +433,22 @@ export struct HomePage {
         .titleMode(NavigationTitleMode.Mini)
         .mode(NavigationMode.Stack)
         .navBarWidth('100%')
+      }
+
+      if (USE_HDS_TOP_BAR && this.homeMoreExpanded) {
+        BottomSheet({
+          show: true,
+          title: '更多',
+          sheetHeight: 320,
+          showClose: true,
+          showEmptyHint: false,
+          colors: this.colors,
+          onClose: (): void => {
+            this.homeMoreExpanded = false;
+          },
+        }) {
+          this.homeMoreSheetContent()
+        }
       }
 
       if (this.showGoalEditor) {
@@ -747,16 +773,7 @@ export struct HomePage {
         }
       })
       DropDownMenu({
-        actions: [
-          { id: 'refresh', title: '刷新数据', action: () => {
-            this.vm.refresh().catch((e: Error) => {
-              ToastHelper.short(`刷新失败：${e.message}`);
-            });
-          } },
-          { id: 'goal', title: '阅读目标', action: () => { this.openGoalEditor(); } },
-          { id: 'settings', title: '设置', action: () => { this.go('pages/SettingsPage'); } },
-          { id: 'backup', title: '备份与恢复', action: () => { this.go('pages/BackupPage'); } }
-        ] as DropDownAction[],
+        actions: this.homeMoreActions(),
         expanded: $homeMoreExpanded,
         colors: this.colors,
       }) {
