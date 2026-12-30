@@ -79,4 +79,42 @@ for (const p of allPages) {
 }
 ok(unknownVariants.length === 0, '不存在未定义的按钮变体：' + JSON.stringify(unknownVariants.slice(0, 5)));
 
+console.log('\n[4] 顶栏右侧操作一致性（同栏不混排实底与透明底圆钮）');
+const navMenusOf = (code) => {
+  const i = code.indexOf('navMenus()');
+  if (i < 0) return '';
+  const rest = code.slice(i);
+  const j = rest.search(/\n  @Builder|\n  build\(\)/);
+  return j > 0 ? rest.slice(0, j) : rest.slice(0, 6000);
+};
+const solidTopBar = allPages.filter((p) =>
+  /backgroundColor\(this\.colors\.primary\)/.test(navMenusOf(p.code))
+  || /HIconButton\(\{[\s\S]{0,240}?bgColor:\s*this\.colors\.primary/.test(p.code)
+  || /HIcon\(\{\s*name:\s*'add'[\s\S]{0,400}?\.backgroundColor\(this\.colors\.primary\)/.test(p.code));
+ok(solidTopBar.length === 0,
+  '顶栏不出现实底主色 FAB 圆钮（统一透明底 + 主色图标）：'
+  + JSON.stringify(solidTopBar.map((p) => p.name)));
+const voiceNav = navMenusOf(read('pages/VoiceSettingsPage.ets'));
+ok((voiceNav.match(/HIconButton\(\{/g) || []).length === 2
+  && !/bgColor:/.test(voiceNav)
+  && voiceNav.includes('iconColor: this.colors.onSurface')
+  && voiceNav.includes('iconColor: this.colors.primary'),
+  '语音设置页右上角「更多 / 新建」同为 44vp 透明底 HIconButton，仅主色图标区分层级');
+const ruleNavOverflow = ['DictRulePage.ets', 'HighlightTagRulePage.ets', 'TxtTocRulePage.ets']
+  .filter((name) => {
+    const nav = navMenusOf(read('pages/' + name));
+    return !nav.includes('Row({ space: 4 })') || /marginRight:\s*8/.test(nav);
+  });
+ok(ruleNavOverflow.length === 0,
+  '规则管理页顶栏操作间距收紧且无重复 marginRight，避免末位 44vp 圆钮被挤出边界：'
+  + JSON.stringify(ruleNavOverflow));
+const aiChatCode = read('pages/AiChatPage.ets');
+const aiChatStart = aiChatCode.indexOf('\n  listTopBar() {');
+const aiChatNav = aiChatStart >= 0
+  ? aiChatCode.slice(aiChatStart, aiChatCode.indexOf('\n  @Builder', aiChatStart))
+  : '';
+ok(aiChatNav.includes("name: 'add'") && aiChatNav.includes('iconColor: this.colors.primary')
+  && !/backgroundColor\(this\.colors\.primary\)/.test(aiChatNav),
+  'AI 对话页右上角「新建对话」与其余顶栏操作同为透明底体系');
+
 report();

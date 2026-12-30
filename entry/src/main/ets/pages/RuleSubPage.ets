@@ -12,7 +12,7 @@
  *
  * 数据：data/dao/RssExtraDaos.ets → RuleSubDao（ruleSubs 表）
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -403,20 +403,14 @@ struct RuleSubPage {
       Text(` ${this.subs.length}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
-      Stack() {
-          HIcon({ name: 'add', iconSize: 22,
-            color: this.colors.onPrimary })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription('添加规则订阅')
-        .onClick((): void => {
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '添加规则订阅',
+        onTap: (): void => {
           this.openNew();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

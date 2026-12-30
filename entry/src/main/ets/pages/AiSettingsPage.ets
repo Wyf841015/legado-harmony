@@ -16,7 +16,7 @@
  *
  * 数据：data/dao/AiChatDao.ets → ProviderProfileDao（本次补齐 CRUD）
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -496,19 +496,14 @@ struct AiSettingsPage {
   @Builder
   navMenus() {
     Row({ space: 8 }) {
-      Stack() {
-          HIcon({ name: 'add', iconSize: 22,
-            color: this.colors.onPrimary })
-        }
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription('新增服务商')
-        .onClick((): void => {
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '新增服务商',
+        onTap: (): void => {
           this.openNew();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

@@ -19,7 +19,7 @@
  * 删除顺序（重要）：先删物理文件，成功后再删记录。
  *   反过来的话，删记录成功、删文件失败 → 沙箱里留下永远看不到也删不掉的孤儿文件。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { relationalStore } from '@kit.ArkData';
@@ -521,20 +521,14 @@ struct CoverAlbumsPage {
   navMenus() {
     Row({ space: 8 }) {
       if (this.mode === ViewMode.LIST) {
-        Stack() {
-            HIcon({ name: 'add', iconSize: 22,
-              color: this.colors.onPrimary })
-          }
-          .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-          .width(CIRCLE_BTN_SIZE)
-          .height(CIRCLE_BTN_SIZE)
-          .borderRadius(CIRCLE_BTN_SIZE / 2)
-          .backgroundColor(this.colors.primary)
-          .accessibilityDescription('新建相册')
-          .onClick((): void => {
+        HIconButton({
+          name: 'add',
+          iconColor: this.colors.primary,
+          description: '新建相册',
+          onTap: (): void => {
             this.openNewAlbum();
-          })
-          .hoverEffect(HoverEffect.Highlight)
+          }
+        })
       } else {
         AppButton({
           label: '导入图片',

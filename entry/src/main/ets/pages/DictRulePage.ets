@@ -9,7 +9,7 @@
  *
  * 数据：viewmodel/SmallRuleViewModels.ets → data/dao/SmallRuleDaos.ets → dictRules 表
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -407,7 +407,7 @@ struct DictRulePage {
   /** 标题栏右侧内容（原自绘顶栏的右侧操作） */
   @Builder
   navMenus() {
-    Row({ space: 8 }) {
+    Row({ space: 4 }) {
       Text(` ${this.vm.totalCount}`)
         .fontSize(HMOS_FONT_CAPTION_M)
         .fontColor(this.colors.onSurfaceVariant)
@@ -416,7 +416,6 @@ struct DictRulePage {
         colors: this.colors,
         variant: APP_BTN_TEXT,
         sizeTier: APP_BTN_LG,
-        marginRight: 8,
         onTap: (): void => {
           this.importRules();
         }
@@ -426,7 +425,6 @@ struct DictRulePage {
         colors: this.colors,
         variant: APP_BTN_TEXT,
         sizeTier: APP_BTN_LG,
-        marginRight: 8,
         onTap: (): void => {
           this.exportRules();
         }
@@ -436,25 +434,18 @@ struct DictRulePage {
         colors: this.colors,
         variant: APP_BTN_TEXT,
         sizeTier: APP_BTN_LG,
-        marginRight: 8,
         onTap: (): void => {
           this.vm.toggleMultiSelect();
         }
       })
-      Stack() {
-          HIcon({ name: 'add', iconSize: 22,
-            color: this.colors.onPrimary })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription('新建规则')
-        .onClick((): void => {
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '新建规则',
+        onTap: (): void => {
           this.openNew();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

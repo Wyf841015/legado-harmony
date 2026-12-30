@@ -10,7 +10,7 @@
  *
  * 数据：RssViewModel（← RssSourceDao）＋ backup/RssSourceIO.ets（本次新建的整源 JSON 解析）
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -396,20 +396,14 @@ struct RssSourceManagePage {
           this.exportRules();
         }
       })
-      Stack() {
-          HIcon({ name: 'add', iconSize: 22,
-            color: this.colors.onPrimary })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription('新建订阅源')
-        .onClick((): void => {
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '新建订阅源',
+        onTap: (): void => {
           this.goEdit('');
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

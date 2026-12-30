@@ -11,7 +11,7 @@
  * HarmonyOS 7 规范：左右边缘 16vp、区块间距 24vp、卡片圆角 16vp、触控 ≥44vp、
  * 顶部标题栏沉浸光感 ULTRA_THIN、圆形按钮 44vp。
  */
-import { TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -427,20 +427,14 @@ struct ReplaceRulePage {
         .margin({ right: 8 })
         .accessibilityDescription('更多菜单')
       }
-      Stack() {
-          HIcon({ name: 'add', iconSize: 22,
-            color: this.colors.onPrimary })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription('新建规则')
-        .onClick((): void => {
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '新建规则',
+        onTap: (): void => {
           this.openNew();
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

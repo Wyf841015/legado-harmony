@@ -16,7 +16,7 @@
  *     缺任一条都会在界面上明确提示，不会静默失败，也不会伪造回复
  *   · 服务商配置走「我的 → AI 服务商 / AI 设置」，本页右上也有「服务商」直达
  */
-import { HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
+import { HIconButton, HTextAction, TOP_BAR_BTN_SIZE as CIRCLE_BTN_SIZE } from '../ui/AppTopBar';
 import { BottomSheet } from '../ui/BottomSheet';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -300,24 +300,18 @@ struct AiChatPage {
           this.showModelEditor = true;
         }
       })
-      Stack() {
-          HIcon({ name: 'add', iconSize: 22,
-            color: this.colors.onPrimary })
-        }
-        .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-        .width(CIRCLE_BTN_SIZE)
-        .height(CIRCLE_BTN_SIZE)
-        .borderRadius(CIRCLE_BTN_SIZE / 2)
-        .backgroundColor(this.colors.primary)
-        .accessibilityDescription('新建对话')
-        .onClick((): void => {
+      HIconButton({
+        name: 'add',
+        iconColor: this.colors.primary,
+        description: '新建对话',
+        onTap: (): void => {
           this.vm.newConversation().then((): void => {
             this.afterVm();
           }).catch((e: Error) => {
             ToastHelper.short(`新建失败：${e.message}`);
           });
-        })
-        .hoverEffect(HoverEffect.Highlight)
+        }
+      })
     }
     .width('100%')
     .height(HMOS_TITLE_BAR_HEIGHT)

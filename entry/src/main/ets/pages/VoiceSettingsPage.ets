@@ -742,8 +742,7 @@ struct VoiceSettingsPage {
       })
       HIconButton({
         name: 'add',
-        iconColor: this.colors.onPrimary,
-        bgColor: this.colors.primary,
+        iconColor: this.colors.primary,
         description: this.addLabel(),
         onTap: (): void => {
           this.openEditor(this.activeTab, '');
