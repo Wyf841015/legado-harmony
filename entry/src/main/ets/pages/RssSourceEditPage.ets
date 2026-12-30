@@ -289,7 +289,7 @@ struct RssSourceEditPage {
   basicCard() {
     Column() {
       this.cardTitle('基本信息')
-      this.field('订阅源地址', this.fUrl, 'https://example.com/feed', !this.isNew, (v: string): void => {
+      this.field('订阅源地址', this.fUrl, 'https://example.com/feed', this.isNew, (v: string): void => {
         this.fUrl = v;
       })
       this.field('名称', this.fName, '例如：某某资讯', true, (v: string): void => {

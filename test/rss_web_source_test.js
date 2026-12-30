@@ -186,6 +186,13 @@ const CoreSource = loadEts(path.join(ETS, 'core/RssSource.ets'));
   ok(editSrc.indexOf('this.fSingleUrl = s.singleUrl') >= 0, '编辑页载入时回填 singleUrl');
   ok(editSrc.indexOf('s.singleUrl = this.fSingleUrl') >= 0, '编辑页保存时写回 singleUrl');
   ok(editSrc.indexOf("Text('单网址源')") >= 0, '编辑页有「单网址源」开关 UI');
+
+  /* 订阅源地址是主键：新建时必须可编辑，编辑已有源时才锁定。
+     这里曾写成 !this.isNew，导致新建页地址不可填、根本无法添加订阅源。 */
+  ok(editSrc.indexOf("this.field('订阅源地址', this.fUrl, 'https://example.com/feed', this.isNew,") >= 0,
+    '订阅源地址仅在新建时可编辑（isNew 而非 !isNew）');
+  ok(editSrc.indexOf("this.field('订阅源地址', this.fUrl, 'https://example.com/feed', !this.isNew,") < 0,
+    '订阅源地址不可被反向锁定');
 }
 
 console.log(`\n合计：${pass} 通过 / ${fail} 失败`);
