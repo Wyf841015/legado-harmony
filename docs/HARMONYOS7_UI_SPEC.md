@@ -186,6 +186,7 @@ Subtitle 18/16/14（Medium 500）· Body 16/14/12（Medium/Regular）· Caption 
 - 全部使用 vp 布局 + 安全区避让；刘海/挖孔/手势区不放关键操作。
 - **系统导航条需为底部提供 28vp 的抬高避让**（沉浸式背景也要留）。
 - `setWindowLayoutFullScreen(true)` 时必须自己避让，ArkUI 不会帮你。
+- **HdsNavigation 沉浸顶栏 + `bottomBuilder` 分类条**：分类条覆盖在 `NavBarContent` 上方，框架不会自动为内容区留出它的高度。网格 / 列表 / **空态 / 加载态 / 错误态**必须共用同一个顶部避让常量（书架为 `BODY_TOP_RESERVE = 标题栏 + 分类条 + 额外余量`），否则空态内容在「含顶栏的整块高度」里垂直居中，图标会钻到分类条底下。
 
 ---
 

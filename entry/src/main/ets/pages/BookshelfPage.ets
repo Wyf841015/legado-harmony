@@ -133,6 +133,15 @@ const TAB_HEIGHT: number = 40;
  */
 const TITLE_BAR_EXTRA_RESERVE: number = 24;
 /**
+ * 内容区统一顶部避让（vp）：HdsNavigation 沉浸顶栏（标题 + bottomBuilder 分类条）
+ * 覆盖在 NavBarContent 上方，网格 / 列表 / 空态 / 加载态 / 错误态都必须下移这段距离。
+ * 空态以前漏了这段，`LoadingView` 在含顶栏的高度里垂直居中，图标会钻进分类条底下。
+ */
+const BODY_TOP_RESERVE: number = USE_HDS_TOP_BAR
+  ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT + TITLE_BAR_EXTRA_RESERVE : 0;
+/** 内容区统一底部避让（vp）：避让底部悬浮导航胶囊 */
+const BODY_BOTTOM_RESERVE: number = USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : PAGE_PADDING;
+/**
  * HDS 搜索栏浮层顶部避让（vp）：状态栏下内容区起点到分类条底部的距离。
  * 实测分类条底 ≈ y=452px，内容区起点 ≈ y=128px，设备密度 3 → 约 108vp。
  * 浮层用它把搜索栏精确放到分类条正下方，避免与分类条重叠。
@@ -1526,6 +1535,7 @@ export struct BookshelfPage {
           }
           .layoutWeight(1)
           .width('100%')
+          .padding({ top: BODY_TOP_RESERVE, bottom: BODY_BOTTOM_RESERVE })
           .justifyContent(FlexAlign.Center)
         } else if (this.vm.loadError.length > 0) {
           Column() {
@@ -1541,6 +1551,7 @@ export struct BookshelfPage {
           }
           .layoutWeight(1)
           .width('100%')
+          .padding({ top: BODY_TOP_RESERVE, bottom: BODY_BOTTOM_RESERVE })
           .justifyContent(FlexAlign.Center)
         } else if (this.vm.shouldShowEmpty()) {
           Column() {
@@ -1556,6 +1567,7 @@ export struct BookshelfPage {
           }
           .layoutWeight(1)
           .width('100%')
+          .padding({ top: BODY_TOP_RESERVE, bottom: BODY_BOTTOM_RESERVE })
           .justifyContent(FlexAlign.Center)
         } else if (this.vm.layout === ShelfLayoutMode.GRID) {
           this.gridBody()
@@ -1816,7 +1828,7 @@ export struct BookshelfPage {
     .columnsGap(SHELF_GRID_GAP)
     .rowsGap(SHELF_GRID_GAP)
     .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING,
-      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT + TITLE_BAR_EXTRA_RESERVE : 0,
+      top: BODY_TOP_RESERVE,
       bottom: USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : PAGE_PADDING })
     .layoutWeight(1)
     .width('100%')
@@ -1854,7 +1866,7 @@ export struct BookshelfPage {
     .width('100%')
     .divider({ strokeWidth: 0 })
     .padding({ left: SHELF_GRID_SIDE_PADDING, right: SHELF_GRID_SIDE_PADDING,
-      top: USE_HDS_TOP_BAR ? HMOS_TITLE_BAR_HEIGHT + TAB_HEIGHT + TITLE_BAR_EXTRA_RESERVE : 0,
+      top: BODY_TOP_RESERVE,
       bottom: USE_HDS_TOP_BAR ? HMOS_NAV_FLOAT_RESERVED : 0 })
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.onBodyWidth(Number.parseFloat(`${newArea.width}`));
