@@ -168,6 +168,55 @@ const CoreSource = loadEts(path.join(ETS, 'core/RssSource.ets'));
   eq(VM.resolveSingleUrl(src3), URL0, 'sortUrl 为空时退回 sourceUrl');
 }
 
+/* ═══════════ 尾斜杠兼容与重复导入升级 ═══════════ */
+
+{
+  eq(VM.urlVariants('https://a.com').join('|'),
+    'https://a.com|https://a.com/', '无尾斜杠时给出带斜杠变体');
+  eq(VM.urlVariants('https://a.com/').join('|'),
+    'https://a.com|https://a.com/', '有尾斜杠时给出无斜杠变体');
+  eq(VM.urlVariants('https://a.com///').join('|'),
+    'https://a.com|https://a.com/|https://a.com//|https://a.com///', '多个尾斜杠也能归一');
+  eq(VM.urlVariants('  https://a.com/  ').join('|'),
+    'https://a.com|https://a.com/', '先 trim 再生成变体');
+
+  ok(VM.sameWebUrl('https://legado.aoaostar.com', 'https://legado.aoaostar.com/'),
+    '尾斜杠差异视为同一网址');
+  ok(VM.sameWebUrl('https://legado.aoaostar.com///', 'https://legado.aoaostar.com'),
+    '多个尾斜杠视为同一网址');
+  ok(!VM.sameWebUrl('https://a.com/x', 'https://a.com/y'), '不同路径不是同一网址');
+  ok(!VM.sameWebUrl('https://a.com', 'https://b.com'), '不同主机不是同一网址');
+
+  const URL0 = 'https://legado.aoaostar.com';
+  const URL1 = URL0 + '/';
+  const old = new CoreSource.RssSource();
+  old.sourceUrl = URL1;
+  old.sourceName = '我的订阅';
+  old.sourceGroup = '收藏';
+  old.customOrder = 7;
+  old.enabled = true;
+  old.singleUrl = false;
+  old.sortUrl = '';
+
+  ok(!VM.isWebSourceFor(old, URL0), '普通源不算目标网址的网页源');
+  const upgraded = VM.upgradeToWebSource(old, URL0);
+  eq(upgraded.sourceUrl, URL1, '升级保留原主键（不产生尾斜杠重复条目）');
+  eq(upgraded.sourceName, '我的订阅', '升级保留用户自定义名称');
+  eq(upgraded.sourceGroup, '收藏', '升级保留分组');
+  eq(upgraded.customOrder, 7, '升级保留置顶顺序');
+  eq(upgraded.enabled, true, '升级保留启用态');
+  eq(upgraded.singleUrl, true, '升级置 singleUrl=true');
+  eq(upgraded.sortUrl, '首页::' + URL1, '升级写入 首页::<原主键>');
+  eq(VM.resolveSingleUrl(upgraded), URL1, '升级后 resolveSingleUrl 取回网页地址');
+  ok(VM.isWebSourceFor(upgraded, URL0), '升级后按无斜杠网址也能识别为同一网页源');
+  ok(VM.isWebSourceFor(upgraded, URL1), '升级后按带斜杠网址也能识别为同一网页源');
+
+  const blank = new CoreSource.RssSource();
+  blank.sourceUrl = URL0;
+  VM.upgradeToWebSource(blank, URL0);
+  eq(blank.sourceName, 'legado.aoaostar.com', '名称为空时补主机名');
+}
+
 /* ═══════════ 静态核对：importJson 确实接上了回退，且判据用的是 looksLikeJson ═══════════ */
 
 {
@@ -175,9 +224,17 @@ const CoreSource = loadEts(path.join(ETS, 'core/RssSource.ets'));
   ok(vmSrc.indexOf('importAsWebSource') >= 0, '存在网页源回退方法');
   ok(vmSrc.indexOf('RssViewModel.looksLikeJson(payload)') >= 0,
     '回退判据用 looksLikeJson 而非「解析失败」');
-  ok(vmSrc.indexOf("src.sortUrl = '首页::' + url") >= 0,
-    '回退时写入 首页::<url>，保证 resolveSingleUrl 取回原网址');
+  ok(vmSrc.indexOf("src.sortUrl = '首页::' + src.sourceUrl") >= 0,
+    '回退时写入 首页::<主键>，保证 resolveSingleUrl 取回原网址');
   ok(vmSrc.indexOf('src.singleUrl = true') >= 0, '回退时置 singleUrl=true');
+
+  /* 重复导入必须能升级已有普通源，而不是一句 exists && !overwrite 直接跳过。
+     只检查 importAsWebSource 函数体，JSON 导入路径仍保留 exists && !overwrite 去重。 */
+  const fnStart = vmSrc.indexOf('private async importAsWebSource');
+  const fnBody = vmSrc.substring(fnStart, vmSrc.indexOf('async importJson(', fnStart));
+  ok(fnBody.indexOf('RssViewModel.urlVariants(url)') >= 0, '回退按尾斜杠变体查找已有源');
+  ok(fnBody.indexOf('RssViewModel.upgradeToWebSource(src, url)') >= 0, '回退会就地升级已有源');
+  ok(fnBody.indexOf('exists && !overwrite') < 0, '网页源回退已移除「存在即跳过」的旧分支');
 
   /* 编辑页必须有「单网址源」开关：
      否则手动新建的网页地址永远 singleUrl=false，点开仍会被当 RSS 解析 → 打不开 */

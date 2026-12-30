@@ -601,6 +601,43 @@ export class RssViewModel {
     return s.length > 0 ? s : url.trim();
   }
 
+  /** 同一网址的常见写法（尾斜杠差异），用于去重匹配 */
+  static urlVariants(url: string): string[] {
+    const trimmed: string = url.trim();
+    const bare: string = trimmed.replace(/\/+$/, '');
+    const slashes: number = trimmed.length - bare.length;
+    const maxSlashes: number = Math.max(slashes, 1);
+    const out: string[] = [];
+    for (let i = 0; i <= maxSlashes; i++) {
+      out.push(bare + '/'.repeat(i));
+    }
+    return out;
+  }
+
+  /** 去掉尾斜杠后比较网址是否相同（兼容 https://a.com 与 https://a.com/ 的写法差异） */
+  static sameWebUrl(a: string, b: string): boolean {
+    return a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '');
+  }
+
+  /** 该实体是否已经是目标网址的单网址源 */
+  static isWebSourceFor(src: RssSource, url: string): boolean {
+    return src.singleUrl && RssViewModel.sameWebUrl(RssViewModel.resolveSingleUrl(src), url);
+  }
+
+  /**
+   * 把已有订阅源就地升级为单网址源。
+   * 沿用 src.sourceUrl 作为 sortUrl 的目标，避免尾斜杠写法不同导致库里出现两条同源记录，
+   * 同时保留用户已设置的名称、分组、置顶、启用态等字段。
+   */
+  static upgradeToWebSource(src: RssSource, url: string): RssSource {
+    src.singleUrl = true;
+    src.sortUrl = '首页::' + src.sourceUrl;
+    if (src.sourceName.trim().length === 0) {
+      src.sourceName = RssViewModel.hostOf(url);
+    }
+    return src;
+  }
+
   /**
    * 把一个「不是订阅源 JSON 的网址」存成单网址源。
    *
@@ -610,29 +647,51 @@ export class RssViewModel {
    * 点开就是网页本身。
    *
    * 返回 null 表示没有兜底成功（调用方继续走原来的报错路径）。
+   *
+   * 重复导入同一个网页地址时：
+   *   · 若已是该网址的网页源 → 跳过，不重复插入；
+   *   · 若此前按普通订阅源存过（singleUrl=false）→ **就地升级**为网页源，
+   *     不再因为「已存在」而跳过，这样旧数据无需手动删除/重建也能恢复网页打开。
+   * 尾斜杠差异（https://a.com 与 https://a.com/）按同一网址处理。
    */
   private async importAsWebSource(url: string,
     overwrite: boolean): Promise<RssSourceParseResult | null> {
     try {
       const dao: RssSourceDao = this.requireDao();
-      const exists: boolean = await dao.has(url);
-      if (exists && !overwrite) {
-        this.lastMessage = '该网址已存在，已跳过';
+      const variants: string[] = RssViewModel.urlVariants(url);
+      let existing: RssSource | null = null;
+      for (let i = 0; i < variants.length; i++) {
+        const candidate: RssSource | null = await dao.getByUrl(variants[i]);
+        if (candidate !== null) {
+          existing = candidate;
+          break;
+        }
+      }
+      if (existing !== null && !overwrite && RssViewModel.isWebSourceFor(existing, url)) {
+        this.lastMessage = '该网址已存为网页源，已跳过';
         return null;
       }
-      const src: RssSource = new RssSource();
-      src.sourceUrl = url;
-      src.sourceName = RssViewModel.hostOf(url);
-      src.enabled = true;
-      // 单网址源：点开直接当网页看，不做规则解析
-      src.singleUrl = true;
-      src.sortUrl = '首页::' + url;
-      src.articleStyle = 0;
+      let upgraded: boolean = false;
+      let src: RssSource;
+      if (existing !== null) {
+        src = existing;
+        upgraded = !RssViewModel.isWebSourceFor(src, url);
+      } else {
+        src = new RssSource();
+        src.sourceUrl = url;
+        src.sourceName = RssViewModel.hostOf(url);
+        src.enabled = true;
+        src.articleStyle = 0;
+      }
+      // 单网址源：点开直接当网页看，不做规则解析；沿用已有主键避免尾斜杠重复条目
+      RssViewModel.upgradeToWebSource(src, url);
       await dao.insert(src);
       await this.loadSources();
       const result: RssSourceParseResult = new RssSourceParseResult();
       result.sources.push(src);
-      this.lastMessage = `内容不是订阅源 JSON，已存为单网址源「${src.sourceName}」，点开会按网页打开`;
+      this.lastMessage = upgraded
+        ? `已把「${src.sourceName}」升级为网页源，点开会按网页打开`
+        : `内容不是订阅源 JSON，已存为单网址源「${src.sourceName}」，点开会按网页打开`;
       return result;
     } catch (raw) {
       console.error('[RSS] 网页源回退失败: ' + `${raw}`);
