@@ -534,6 +534,9 @@ export struct MainTabsPage {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .accessibilityDescription(tabDefOf(this.tabOfIndex(index)).label)
+    .scale({ x: this.activeTab === index ? 1.0 : 0.92, y: this.activeTab === index ? 1.0 : 0.92 })
+    .opacity(this.activeTab === index ? 1.0 : 0.78)
+    .animation({ duration: 150, curve: Curve.FastOutSlowIn })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
   }
 

@@ -218,6 +218,16 @@ struct OpdsPage {
     });
   }
 
+  // HarmonyOS 7 标准页面转场：新页淡入并轻微上移，返回时加速淡出
+  pageTransition() {
+    PageTransitionEnter({ type: RouteType.None, duration: 300, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+      .translate({ y: 16 })
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+      .translate({ y: -8 })
+  }
+
   build() {
     Column() {
       // 顶栏（对齐发现页 headerBar：圆形图标按钮 + 双行标题 + 玻璃态）

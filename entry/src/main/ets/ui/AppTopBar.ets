@@ -80,6 +80,7 @@ export struct HIconButton {
         pressed: { opacity: 1 - MD3_STATE_PRESS_OPACITY },
         disabled: { opacity: 0.4 }
       })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
       .hoverEffect(HoverEffect.Highlight)
     } else {
       Button({ type: ButtonType.Circle }) {
@@ -95,6 +96,7 @@ export struct HIconButton {
         pressed: { opacity: 1 - MD3_STATE_PRESS_OPACITY },
         disabled: { opacity: 0.4 }
       })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
       .onClick((): void => {
         this.onTap();
       })

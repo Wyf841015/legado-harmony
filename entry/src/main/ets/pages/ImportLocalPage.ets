@@ -445,6 +445,16 @@ struct ImportLocalPage {
   /** 当前窗口宽度（vp），由 BreakpointObserver 统一发布 → 宽屏限宽居中 */
   @StorageProp(BP_WIDTH) winWidth: number = 360;
 
+  // HarmonyOS 7 标准页面转场：新页淡入并轻微上移，返回时加速淡出
+  pageTransition() {
+    PageTransitionEnter({ type: RouteType.None, duration: 300, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+      .translate({ y: 16 })
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+      .translate({ y: -8 })
+  }
+
   build() {
     Navigation() {
       Column() {

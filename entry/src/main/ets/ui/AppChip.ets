@@ -110,6 +110,7 @@ export struct AppChip {
         pressed: { opacity: 1 - MD3_STATE_PRESS_OPACITY },
         disabled: { opacity: 0.4 }
       })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick((): void => {
         this.onTap();
       })
