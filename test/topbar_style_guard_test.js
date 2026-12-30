@@ -139,5 +139,9 @@ ok(theme.includes("title: '预览明暗'") && theme.includes('BottomSheet({')
   '主题页预览明暗改为鸿蒙 7 底部半模态，不再用 circle / circle_fill_half 裸图标');
 ok(/· 点击切换/.test(theme) && /setPreviewDark\(!this\.dark\)/.test(theme),
   '主题页预览卡片直接标出当前明暗状态并可一键切换');
+ok(theme.includes('backgroundColor(this.previewScheme.background)')
+  && theme.includes('backgroundColor(this.previewScheme.surfaceContainerLow)')
+  && theme.includes("ToastHelper.short(dark ? '已切换暗色预览'"),
+  '主题页预览整张卡片随 previewScheme 明暗翻转并有切换提示');
 
 report();

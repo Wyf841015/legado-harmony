@@ -216,6 +216,7 @@ struct CustomThemePage {
     this.dark = dark;
     // 预览色板按新的深浅色重算（否则切换「暗色预览」后色块还是亮的）
     this.refreshPreview();
+    ToastHelper.short(dark ? '已切换暗色预览' : '已切换亮色预览');
   }
 
   private refreshPreview(): void {
@@ -403,71 +404,99 @@ struct CustomThemePage {
     .width('100%')
   }
 
-  /** 实时预览：用一个卡片把关键色都摆出来 */
+  /**
+   * 实时预览：整张卡片按 previewScheme 渲染，亮/暗切换时背景、文字、色块、按钮一起翻，
+   * 而不是只有几个小色块变化、其余还停在页面全局配色上（那样看不出预览效果）。
+   */
   @Builder
   previewCard() {
     Column() {
       Row() {
         Text('预览')
           .fontSize(HMOS_FONT_CAPTION_L)
-          .fontColor(this.colors.tertiary)
+          .fontColor(this.previewScheme.tertiary)
         Blank()
         Text(`${this.dark ? '暗色预览' : '亮色预览'} · 点击切换`)
           .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.primary)
+          .fontColor(this.previewScheme.primary)
           .onClick((): void => {
             this.setPreviewDark(!this.dark);
           })
           .hoverEffect(HoverEffect.Highlight)
       }
       .width('100%')
-      .margin({ bottom: 8 })
-      Row() {
-        Text(this.seedHex())
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-        Blank()
-        Text(`H${Math.round(this.hue)} S${Math.round(this.sat)} L${Math.round(this.light)}`)
-          .fontSize(HMOS_FONT_CAPTION_M)
-          .fontColor(this.colors.onSurfaceVariant)
-      }
-      .width('100%')
+      .margin({ bottom: 10 })
 
-      Row() {
-        ForEach(this.previewChips, (c: number, idx: number) => {
-          Column()
-            .width(44)
-            .height(44)
-            .borderRadius(HMOS_RADIUS_BUTTON)
-            .backgroundColor(c)
-            .margin({ right: 8 })
-        }, (c: number, idx: number) => `sw-${idx}-${c}`)
-      }
-      .width('100%')
-      .margin({ top: 10 })
+      /** 模拟一屏应用界面：顶栏 + 内容区，明暗切换整块跟着翻 */
+      Column() {
+        Row() {
+          Text('预览效果')
+            .fontSize(HMOS_FONT_BODY_M)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.previewScheme.onSurface)
+          Blank()
+          Text(this.dark ? '暗色' : '亮色')
+            .fontSize(HMOS_FONT_CAPTION_M)
+            .fontColor(this.previewScheme.onSurfaceVariant)
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+        .backgroundColor(this.previewScheme.surfaceContainer)
 
-      Row() {
-        Text('按钮示例')
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.previewScheme.onPrimary)
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.previewScheme.primary)
-        Text('次要')
-          .fontSize(HMOS_FONT_BODY_S)
-          .fontColor(this.previewScheme.onSecondaryContainer)
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(HMOS_RADIUS_BUTTON)
-          .backgroundColor(this.previewScheme.secondaryContainer)
-          .margin({ left: 8 })
+        Column() {
+          Row() {
+            Text(this.seedHex())
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.previewScheme.onSurfaceVariant)
+            Blank()
+            Text(`H${Math.round(this.hue)} S${Math.round(this.sat)} L${Math.round(this.light)}`)
+              .fontSize(HMOS_FONT_CAPTION_M)
+              .fontColor(this.previewScheme.onSurfaceVariant)
+          }
+          .width('100%')
+
+          Row() {
+            ForEach(this.previewChips, (c: number, idx: number) => {
+              Column()
+                .width(44)
+                .height(44)
+                .borderRadius(HMOS_RADIUS_BUTTON)
+                .backgroundColor(c)
+                .margin({ right: 8 })
+            }, (c: number, idx: number) => `sw-${idx}-${c}`)
+          }
+          .width('100%')
+          .margin({ top: 10 })
+
+          Row() {
+            Text('按钮示例')
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontColor(this.previewScheme.onPrimary)
+              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(this.previewScheme.primary)
+            Text('次要')
+              .fontSize(HMOS_FONT_BODY_S)
+              .fontColor(this.previewScheme.onSecondaryContainer)
+              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+              .borderRadius(HMOS_RADIUS_BUTTON)
+              .backgroundColor(this.previewScheme.secondaryContainer)
+              .margin({ left: 8 })
+          }
+          .width('100%')
+          .margin({ top: 10 })
+        }
+        .width('100%')
+        .padding(14)
       }
       .width('100%')
-      .margin({ top: 10 })
+      .borderRadius(HMOS_RADIUS_BUTTON)
+      .backgroundColor(this.previewScheme.background)
     }
     .width('100%')
     .padding(HMOS_GAP_CARD)
     .borderRadius(HMOS_RADIUS_CARD)
-    .backgroundColor(this.colors.surfaceContainerLow)
+    .backgroundColor(this.previewScheme.surfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -1338,11 +1367,11 @@ struct CustomThemePage {
           Scroll() {
             Column() {
               this.darkModeSection()
+              this.previewCard()
               this.presetSection()
               this.materialSection()
               this.bgSection()
               this.navSection()
-              this.previewCard()
               this.slidersCard()
               this.actionsCard()
               this.listCard()
