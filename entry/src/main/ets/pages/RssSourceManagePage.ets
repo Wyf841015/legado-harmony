@@ -42,6 +42,8 @@ const DELETE_SHEET_HEIGHT: number = 420;
 const BATCH_GROUP_SHEET_HEIGHT: number = 520;
 const BATCH_DELETE_SHEET_HEIGHT: number = 420;
 const APP_COLOR_SCHEME_KEY: string = 'appColorScheme';
+/** 本地订阅源文件上限，避免超大文件一次性读入导致主线程卡顿或 OOM */
+const RSS_IMPORT_FILE_MAX_BYTES: number = 8 * 1024 * 1024;
 
 function resolveColors(): Md3ColorScheme {
   const cached: Md3ColorScheme | undefined = AppStorage.get<Md3ColorScheme>(APP_COLOR_SCHEME_KEY);
@@ -203,10 +205,24 @@ struct RssSourceManagePage {
       const file = fs.openSync(this.pickedFileUri, fs.OpenMode.READ_ONLY);
       try {
         const stat = fs.statSync(file.fd);
+        if (stat.size > RSS_IMPORT_FILE_MAX_BYTES) {
+          this.clearPickedFile();
+          ToastHelper.short('文件超过 8MB，请拆分后再导入');
+          return '';
+        }
+        if (stat.size <= 0) {
+          this.clearPickedFile();
+          ToastHelper.short('所选文件为空');
+          return '';
+        }
         const buf: ArrayBuffer = new ArrayBuffer(stat.size);
         const readLen: number = fs.readSync(file.fd, buf);
         const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
         text = decoder.decodeToString(new Uint8Array(buf.slice(0, readLen)));
+        // 兼容 Windows 记事本等带 BOM 的 UTF-8 文件，避免 JSON.parse 首字符失败
+        if (text.charCodeAt(0) === 0xFEFF) {
+          text = text.substring(1);
+        }
       } finally {
         fs.closeSync(file);
       }

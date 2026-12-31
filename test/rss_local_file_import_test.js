@@ -14,7 +14,8 @@ const U = require('./rule_test_util');
 const { ok, report } = U;
 
 const src = fs.readFileSync(
-  path.join(U.ROOT, 'entry/src/main/ets/pages/RssSourceManagePage.ets'), 'utf8');
+  path.join(U.ROOT, 'entry/src/main/ets/pages/RssSourceManagePage.ets'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 ok(src.includes("import { picker } from '@kit.CoreFileKit';"), '引入文件选择器 picker');
 ok(src.includes("import { fileIo as fs } from '@kit.CoreFileKit';"), '引入文件读写 fs');
@@ -34,6 +35,11 @@ ok(src.includes('private readPickedFileText(): string'), '存在读取已选文�
 ok(src.includes('fs.openSync(this.pickedFileUri, fs.OpenMode.READ_ONLY)'), '按选中 URI 只读打开文件');
 ok(src.includes('util.TextDecoder.create(\'utf-8\')'), '按 UTF-8 解码文件内容');
 ok(src.includes('this.clearPickedFile();\n    return text;'), '读取成功后清理选择态');
+ok(src.includes('RSS_IMPORT_FILE_MAX_BYTES: number = 8 * 1024 * 1024') &&
+  src.includes('stat.size > RSS_IMPORT_FILE_MAX_BYTES'), '超大文件设 8MB 上限并提前中止，避免主线程 OOM');
+ok(src.includes('stat.size <= 0') && src.includes('所选文件为空'), '空文件给出明确提示并清理选择态');
+ok(src.includes('text.charCodeAt(0) === 0xFEFF') && src.includes('text.substring(1)'),
+  '兼容带 UTF-8 BOM 的本地订阅源文件');
 
 ok(src.includes('let input: string = this.importText;'), '导入入口先准备输入内容');
 ok(src.includes('if (this.pickedFileUri.length > 0)') &&
