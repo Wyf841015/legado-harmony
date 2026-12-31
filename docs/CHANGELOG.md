@@ -7,6 +7,34 @@ README 里只保留面向使用者的要点，两者不重复。
 
 ---
 
+## 1.5.1 更新
+
+（承接 **1.5.0 发布之后**的全部改动；面向用户要点见 README 更新日志，应用内首次升级弹窗与「关于 → 查看更新说明」共用 `entry/src/main/ets/utils/ReleaseNotes.ets`）
+
+**新增**
+1. 订阅源导入支持浏览本地文件：导入面板新增「选择本地文件」，可选取 .json / .txt 订阅源文件，选中后优先于输入框内容解析，免去手工复制粘贴；
+2. 全页面接入鸿蒙 7 页面转场：79 个页面统一加入淡入淡出与轻位移转场，按钮与底部页签补充轻按缩放反馈，页面切换与点击手感更连贯；
+3. 性能与稳定性审查报告：新增审查文档，逐条记录正则旁路、RSS 写入与虚拟化、同步 HTTP 边界等问题的实测与修复口径；
+
+**修复**
+1. 用户可控正则绕过安全编译：补齐正文替换规则、TXT 目录规则、JS 解释器 split/search 与 XPath matches 四条主链路的 safeCompile 守卫，避免高风险回溯正则卡死 UI 线程；
+2. RSS 文章打开即全量刷新并逐条写库：改为只写新增与更新条目并整批事务提交，列表改用 LazyForEach 虚拟化，文章行 key 不再包含已读状态与下标；
+3. 同步 HTTP 边界保护：补 DNS 解析超时、响应体 8MB 上限与重定向共享总超时，避免异常服务端长时间挂起或撑爆内存；
+4. 本地订阅源文件兼容 UTF-8 BOM 并限制 8MB：带 BOM 的 JSON 不再首字符解析失败，空文件与超大文件给出明确提示并清理选择态；
+
+**优化**
+1. RSS 收藏页改用虚拟化列表：不再一次性建出全部收藏卡片，避免大收藏夹占用内存；
+2. 定向守卫测试补强：新增本地订阅源文件导入守卫（含 BOM / 8MB / 空文件 / CRLF 断言），锁定本次改动不回退；
+
+施工记录（关键决策与验证）：
+
+- 本地订阅源导入（`f32f1d9` / `a8dcd11`）：`RssSourceManagePage.pickRssFile()` 用 `picker.DocumentViewPicker` 单选 `.json,.txt` 或 `.*`，只记选择、导入时才 `readPickedFileText()`，优先于输入框内容；补 8MB 上限、空文件提示与 UTF-8 BOM（`0xFEFF`）剥离；`test/rss_local_file_import_test.js` 读取源码后统一 CRLF → LF 消除误报，26/0。
+- 鸿蒙 7 页面转场与动效（`b58007e`）：79 个页面统一 `pageTransition()`（进 300ms opacity+translateY 16、出 200ms opacity+translateY -8），`AppButton`/`AppChip` `clickEffect 0.96`、`HIconButton` `0.94`、`MainTabsPage` 非激活页签缩放 0.92 / 透明度 0.78。
+- 性能与稳定性审查（`9226231` / `9c83870`）：`docs/PERFORMANCE-STABILITY-AUDIT-2026-12-30.md` 记录 4 个 P1、1 个 P2 与实测口径；`ReadBookViewModel.compileRuleRegex`、`JsValue.ofRegex` + `JsBuiltins.split/search`、`XPath.matches`、`TxtParser.compilePattern` 全接管 `safeCompile`；`RssArticleDao.upsertAll()` 改 `runStoreTransaction()` 整批事务，VM 只写 `addedArticles.concat(updatedArticles)`；`RssArticleListPage` 与 `RssFavoritesPage` 改 `ArrayDataSource` + `LazyForEach`，`RssStarDao.allKeys()` 代替 `all()`；`sync_http.cpp` 补 `ResolveWithTimeout()`、响应体 8MB 上限与重定向共享 deadline。
+- 版本收尾：`AppScope/app.json5` versionCode `1001501` / versionName `1.5.1`，两份 `oh-package.json5` 同步 1.5.1；`README.md`、`docs/CHANGELOG.md`、`utils/ReleaseNotes.ets` 三处 1.5.1 更新内容逐条一致，`test/release_notes_test.js` 守卫同步并通过；定向测试全绿、未跑全量 `run-all.js`。
+
+---
+
 ## 1.5.0 更新
 
 （承接 **1.4.0 发布之后**的全部改动；面向用户要点见 README 更新日志，应用内首次升级弹窗与「关于 → 查看更新说明」共用 `entry/src/main/ets/utils/ReleaseNotes.ets`）
